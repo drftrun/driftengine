@@ -286,24 +286,22 @@ export class SceneTarget {
      * texels; `CLAMP_TO_EDGE`, because a sample that wrapped would pull the opposite edge of the
      * screen into a pane at the frame's border, which reads as a tear.
      */
-    if (this.colorCopy === null) this.colorCopy = gl.createTexture();
+    if (this.colorCopy !== null) gl.deleteTexture(this.colorCopy);
+    this.colorCopy = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.colorCopy);
     /*
      * **Every level, so glass can read a blurrier one.** Frosted glass reads the copy at a level its
      * frost picks, and a texture sampled through a mipmapping filter with a level missing is
      * incomplete and reads black — so the chain is allocated here, once per size, and filled only on
      * a frame that draws glass (`snapshotColor`). Plain refraction reads level 0, as it always has.
+     *
+     * **In one piece, by `texStorage2D`, and not a level at a time.** `heldMip.ts` draws level 1 while it
+     * reads level 0, so it tells the texture it ends at 0 for the length of the draw, and a driver refuses
+     * to draw into a level past the end of any texture but one made whole. What that costs is a new texture
+     * at a new size, since one made whole cannot be made again.
      */
     const levels = Math.floor(Math.log2(Math.max(width, height))) + 1;
-    for (let level = 0; level < levels; level += 1) {
-      const w = Math.max(1, width >> level);
-      const h = Math.max(1, height >> level);
-      if (this.floatColor) {
-        gl.texImage2D(gl.TEXTURE_2D, level, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
-      } else {
-        gl.texImage2D(gl.TEXTURE_2D, level, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-      }
-    }
+    gl.texStorage2D(gl.TEXTURE_2D, levels, this.floatColor ? gl.RGBA16F : gl.RGBA8, width, height);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, levels - 1);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);

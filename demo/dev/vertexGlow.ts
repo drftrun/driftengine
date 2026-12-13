@@ -276,6 +276,9 @@ async function main(): Promise<void> {
     renderer.drawMesh(forward, IDENTITY);
     renderer.setMaterial(null);
     renderer.endFrame();
+    /* The first frame asks for this pass's pipelines, which are compiled beside the frames: three drawn
+       without waiting show the forward quad alone, as this page did from the day they were. */
+    if (frame === 0) await renderer.ready();
     context.clearRect(0, 0, scratch.width, scratch.height);
     context.drawImage(canvas, 0, 0);
     pixels = context.getImageData(0, 0, scratch.width, scratch.height).data;

@@ -65,7 +65,7 @@ async function capture(base, backend, mapped) {
   const browser = await launch();
   const client = await connect(browser.port);
   const page = await client.page(
-    `${base}/emissive.html?backend=${backend}&emissivemap=${mapped}`,
+    `${base}/emissive.html?transform=none&backend=${backend}&emissivemap=${mapped}`,
     CSS_WIDTH,
     CSS_HEIGHT,
   );

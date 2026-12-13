@@ -72,7 +72,7 @@ async function shoot(base, backend, variant) {
     /* Before anything is measured: a software rasteriser's figures are not this machine's. */
     await requireHardwareGpu(client);
     const page = await client.page(
-      `${base}/editor.html?backend=${backend}&variant=${variant}&frames=3`,
+      `${base}/editor.html?transform=none&backend=${backend}&variant=${variant}&frames=3`,
       CSS_WIDTH,
       CSS_HEIGHT,
     );

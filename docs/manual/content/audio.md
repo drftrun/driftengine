@@ -3,6 +3,7 @@ title: Sound and music
 description: A mix of buses and snapshots, sounds by name, music whose kick drives lights, sounds placed among rooms and walls, and scripts that play it all.
 packages: ['@driftengine/audio']
 covers: ['Audio']
+plain: ['AnalyserNode']
 ---
 
 # Sound and music
@@ -269,6 +270,10 @@ encoding its own.
 a light should follow. `level` is the low end left once the bassline is masked out, which keeps
 moving with the kick on a loud master where `energy`, the raw low end, sits at its ceiling. The
 bands it listens to are `RHYTHM_BANDS`.
+
+For music that plays through nodes of your own, make a `KickDetector` and give it `heard`: an
+`AnalyserNode` connected straight to the source, with an `fftSize` of 8192, whose samples it listens
+to. Without `heard` it still works, from how the spectrum rises, and is later and less often right.
 
 Ahead of time, `analyseTrack(samples, sampleRate)` finds where the kicks are in a whole track: a
 `BeatMap` of beats and their strengths, a tempo and how sure it is, and a loudness envelope for

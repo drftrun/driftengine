@@ -95,6 +95,31 @@ function widest(a, b) {
   return { most, count };
 }
 
+/** The most the two backends' controls may differ at any pixel, of 255: what their rounding comes to. */
+const BACKENDS_APART = 6;
+
+/** The largest difference in any channel between two pictures, the page's own edge of a pane aside. */
+function farthest(a, b) {
+  const { width, height } = a;
+  let most = 0;
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const at = y * width + x;
+      for (let k = 0; k < 3; k++) {
+        const here = a.pixels[at * a.channels + k];
+        /* The nearest of the neighbours', so an edge half a pixel over is not a difference. */
+        let near = 255;
+        for (const step of [0, -1, 1, -width, width]) {
+          near = Math.min(near, Math.abs(here - b.pixels[(at + step) * b.channels + k]));
+        }
+        most = Math.max(most, near);
+      }
+    }
+  }
+  return most;
+}
+
+const controls = {};
 let failed = 0;
 /* `--angle=gl` runs WebGL2 on the driver's own OpenGL, which is what a Linux desktop's Chrome does. */
 const angle = argOf('angle', null);
@@ -113,6 +138,13 @@ try {
     await page.frames(2);
     const file = path.join(out, `${name}.png`);
     await page.screenshot(file);
+    /* A draw the driver refused draws nothing, the same nothing every time: no two captures differ. */
+    for (const line of page.complaints()) {
+      if (!/GL_INVALID|GL ERROR|WebGL: |WebGPU|validation|Error:/i.test(line)) continue;
+      failed++;
+      console.log(`FAIL  ${query}: ${line.slice(0, 200)}`);
+      break;
+    }
     await page.close();
     return readPng(file);
   };
@@ -122,6 +154,16 @@ try {
       const tag = `${backend}-${pass.replaceAll(' ', '-')}`;
       const query = (bad) => `backend=${backend}&bad=${bad}${extra}`;
       const control = await shoot(query('none'), `${tag}-none`);
+      /* Against the other backend and not only against itself: a pane drawn wrong is drawn wrong alike
+         with a bad texel and without, and a nearly black one passed every comparison below. */
+      controls[pass] ??= control;
+      const apart = farthest(controls[pass], control);
+      if (apart > BACKENDS_APART) {
+        failed++;
+        console.log(
+          `FAIL  ${backend}, ${pass}: the control is ${apart} of 255 from the other backend's`,
+        );
+      }
       const again = widest(control, await shoot(query('none'), `${tag}-again`));
       if (again.count > 0) {
         failed++;

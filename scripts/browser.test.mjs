@@ -19,6 +19,7 @@ function fixture() {
         if (dir === '/tmp/p-dead2') return { ownerPid: 300, chromePid: 301 };
         return null;
       },
+      ageMs: () => 3_600_000,
       isAlive: (pid) => pid === 100,
       killTree: (pid) => killed.push(pid),
       remove: (dir) => removed.push(dir),
@@ -51,6 +52,16 @@ test('a profile with no owner file is removed without killing anything', () => {
   reapOrphanProfiles(options);
   assert.ok(removed.includes('/tmp/p-junk'));
   assert.equal(killed.length, 2);
+});
+
+test('a directory a launch beside this one has made and not yet signed is left to it', () => {
+  const { options, removed } = fixture();
+  reapOrphanProfiles({ ...options, ageMs: (dir) => (dir === '/tmp/p-junk' ? 5 : 3_600_000) });
+  assert.ok(!removed.includes('/tmp/p-junk'));
+  assert.ok(
+    removed.includes('/tmp/p-dead'),
+    'an owner that is gone is gone however new its directory',
+  );
 });
 
 test('the sweep reports how many it reaped', () => {

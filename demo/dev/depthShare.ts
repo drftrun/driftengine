@@ -264,6 +264,8 @@ async function main(): Promise<void> {
     renderer.drawPass(handle);
     if (order === 'after') boxes();
     renderer.endFrame();
+    /* The first frame asks for the second pipeline's programs, which compile beside the frames. */
+    if (frame === 0) await renderer.ready();
     /* Read in the same task as the frame, before the canvas is handed to the compositor. */
     context.clearRect(0, 0, scratch.width, scratch.height);
     context.drawImage(canvas, 0, 0);

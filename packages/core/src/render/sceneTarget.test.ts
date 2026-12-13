@@ -390,3 +390,65 @@ describe('a snapshot inside another framebuffer', () => {
     expect(read?.args[1], 'and reading from it').toBe(probeFramebuffer);
   });
 });
+
+/**
+ * A frosted pane reads a blurred copy of the frame, and on a float frame each texel of that copy's
+ * second level is held to light as it is made (`heldMip.ts`), by drawing into the level while reading
+ * the first. The rule that makes it possible, OpenGL ES 3.0 §4.4.4: a texture made level by level can
+ * only be drawn into at a level between its base and its maximum, which here would be reading and
+ * writing one texture at once; one made whole by `texStorage2D` can at any level it has. Made the first
+ * way, every such draw was refused and frosted glass on WebGL2 came out nearly black.
+ */
+it('DRAWS INTO THE SECOND LEVEL OF THE COPY A PANE READS, which a driver allows only of a texture made whole', () => {
+  type Made = { whole: number; max: number };
+  const textures = new Map<unknown, Made>();
+  let bound: unknown = null;
+  let attached: { texture: unknown; level: number } | null = null;
+  const refused: string[] = [];
+  let intoLevelOne = 0;
+  const { gl } = recordingGl({
+    getExtension: () => ({}),
+    createTexture: () => {
+      const texture = {};
+      textures.set(texture, { whole: 0, max: 1000 });
+      return texture;
+    },
+    deleteTexture: (texture) => void textures.delete(texture),
+    bindTexture: (_target, texture) => void (bound = texture),
+    texStorage2D: (_target, levels) => {
+      const made = textures.get(bound);
+      if (made === undefined || made.whole > 0) refused.push('storage given to a texture twice');
+      else made.whole = levels as number;
+    },
+    texParameteri: (_target, name, value) => {
+      const made = textures.get(bound);
+      if (made !== undefined && name === 'TEXTURE_MAX_LEVEL') made.max = value as number;
+    },
+    framebufferTexture2D: (_target, _at, _kind, texture, level) =>
+      void (attached = { texture, level: level as number }),
+    drawArrays: () => {
+      if (attached === null || attached.level === 0) return;
+      intoLevelOne += 1;
+      const made = textures.get(attached.texture);
+      const allowed =
+        made !== undefined && (made.whole > attached.level || made.max >= attached.level);
+      if (!allowed)
+        refused.push(`a draw into level ${attached.level} of a texture that ends at ${made?.max}`);
+    },
+    getParameter: (name) => (name === 'TEXTURE_BINDING_2D' ? bound : 4),
+  });
+  const named = new Proxy(gl, {
+    get: (target, name: string) =>
+      name.startsWith('TEXTURE_MAX_LEVEL') || name === 'TEXTURE_BINDING_2D'
+        ? name
+        : (target as unknown as Record<string, unknown>)[name],
+  });
+  const target = new SceneTarget(named, 4, true);
+  target.begin(640, 480);
+  expect(target.snapshotColor(true, true), 'the copy was not made').not.toBeNull();
+  /* And at another size, since a texture made whole cannot be made again. */
+  target.begin(320, 200);
+  target.snapshotColor(true, true);
+  expect(intoLevelOne, 'the second level was never drawn').toBe(2);
+  expect(refused).toEqual([]);
+});

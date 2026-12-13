@@ -29,7 +29,15 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { sleep } from './cdp.mjs';
@@ -179,6 +187,9 @@ function killTree(pid, graceMs = 2000) {
  */
 const CLOSE_WAIT_MS = 3500;
 
+/** How long a directory may stand unsigned before it is taken for litter: a launch signs its own at once. */
+const UNSIGNED_MS = 60_000;
+
 /**
  * Remove every throwaway profile whose owning Node process is gone, killing whatever still runs
  * in it.
@@ -196,6 +207,7 @@ export function reapOrphanProfiles({
   root = tmpdir(),
   listProfiles = () => defaultListProfiles(root),
   readOwner = defaultReadOwner,
+  ageMs = (dir) => Date.now() - statSync(dir).mtimeMs,
   isAlive = defaultIsAlive,
   killTree: kill = killTree,
   remove = (dir) => rmSync(dir, { recursive: true, force: true }),
@@ -206,6 +218,9 @@ export function reapOrphanProfiles({
       const owner = readOwner(dir);
       /* A live owner is a run in progress, possibly in another terminal. Leave it alone. */
       if (owner !== null && isAlive(owner.ownerPid)) continue;
+      /* Unsigned and new is a launch beside this one, between making its directory and signing it.
+         Two browsers started at once took each other's away here, and one of them failed to start. */
+      if (owner === null && ageMs(dir) < UNSIGNED_MS) continue;
       if (owner !== null) kill(owner.chromePid);
       remove(dir);
       reaped++;

@@ -162,7 +162,7 @@ async function read(base, backend, query, shot) {
   const browser = await launch();
   const client = await connect(browser.port);
   const page = await client.page(
-    `${base}/pointshadow.html?backend=${backend}&${query}`,
+    `${base}/pointshadow.html?transform=none&backend=${backend}&${query}`,
     CSS_WIDTH,
     CSS_HEIGHT,
   );

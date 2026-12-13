@@ -1,5 +1,26 @@
 [
   {
+    "version": "4.15.1",
+    "date": "2026-12-13",
+    "entries": [
+      {
+        "kind": "fixed",
+        "short": "Frosted glass is itself again on WebGL2, where 4.15.0 showed it nearly black in a game that renders in HDR.",
+        "text": "Glass with a `frost` reads a blurred copy of the frame, and since 4.15.0 each texel of that copy is held to light as its first reduced level is made, by drawing into the level while reading the one above it. WebGL2 allows that only of a texture whose levels were allocated together, and this one's were allocated one by one, so the draw was refused, the level stayed empty and the pane came out dark grey, with an error in the console every frame. It is allocated whole now, and the two backends draw the same pane within 6 levels of 255. It needed `hdrScene`, glass with a `frost` and WebGL2 all at once; WebGPU was right throughout. The check written for that pass had compared the broken frame with itself: it compares the two backends now and reads the console."
+      },
+      {
+        "kind": "changed",
+        "short": "A `KickDetector` you build yourself hears kicks as `createKickDetector` does once you give it `heard`, an analyser on the music itself.",
+        "text": "The live detector of 4.15.0 listens to samples, and a game that gets it from `AudioGraph.createKickDetector()` has had it from the start. One built by hand from its own nodes works as it did before 4.15.0, from how the spectrum rises, until it is also given `heard`: an `AnalyserNode` connected straight to the source, with an `fftSize` of 8192. The notes for 4.15.0 did not say so. The manual does now."
+      },
+      {
+        "kind": "fixed",
+        "short": "Several browsers started at the same moment by `launch` no longer remove each other's folders, which made one of them fail to start.",
+        "text": "`launch` in `@driftengine/core/scripts/browser.mjs`, which `look` and the agent server use, clears what an interrupted run left behind before it starts. A launch beside it that had made its folder and not yet signed it looked like litter, and lost it. A folder nobody has signed is left alone for a minute now."
+      }
+    ]
+  },
+  {
     "version": "4.15.0",
     "date": "2026-12-13",
     "entries": [

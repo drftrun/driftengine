@@ -57,7 +57,7 @@ async function shoot(base, backend, query, file) {
     const client = await connect(browser.port);
     const renderer = await requireHardwareGpu(client);
     const page = await client.page(
-      `${base}/cutoutShadows.html?backend=${backend}${query}`,
+      `${base}/cutoutShadows.html?transform=none&backend=${backend}${query}`,
       WIDTH,
       HEIGHT,
     );

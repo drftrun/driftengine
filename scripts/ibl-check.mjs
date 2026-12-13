@@ -90,7 +90,7 @@ function vertical(image, cx, cy) {
 
 async function shoot(page, query) {
   await page.eval(
-    `location.href = ${JSON.stringify(`${BASE}/ibl.html?backend=${BACKEND}${query}`)}`,
+    `location.href = ${JSON.stringify(`${BASE}/ibl.html?transform=none&backend=${BACKEND}${query}`)}`,
     {
       awaitPromise: false,
     },
@@ -110,7 +110,7 @@ function check(name, ok, detail) {
 const browser = await launch();
 const client = await connect(browser.port);
 await requireHardwareGpu(client);
-const page = await client.page(`${BASE}/ibl.html?backend=${BACKEND}`, WIDTH, HEIGHT);
+const page = await client.page(`${BASE}/ibl.html?transform=none&backend=${BACKEND}`, WIDTH, HEIGHT);
 await page.settled('globalThis.__drawn === true', { settleMs: 900 });
 
 const on = await shoot(page, '');

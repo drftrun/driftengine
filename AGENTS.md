@@ -1494,7 +1494,7 @@ against a deliberate violation and watching it fail.**
 
 And **do not exclude a tracked file from `files`**.
 
-### Two ways a check can be worth nothing, both found here — hard rule (2026-09-20)
+### Three ways a check can be worth nothing, all found here — hard rule (2026-09-20, 2026-12-13)
 
 **A check that runs two copies of one expression proves they agree and nothing else.** Where the
 reference and the implementation are the same arithmetic typed twice, the check is testing a
@@ -1506,6 +1506,14 @@ and tells you nothing, while reading the neighbouring texel fires none.
 **And a test named for a mechanism can assert only an outcome.** Perturb the line the name refers
 to; if the test still passes, the name is a claim the test does not make. Around twenty test
 premises were wrong across this programme, all found this way.
+
+**And a check that compares a picture with its own control passes when both are wrong alike.** 4.15.0
+shipped frosted glass nearly black on WebGL2 in an HDR frame. The check written for that very pass was
+green: it counted the pixels a bad texel changed against the same frame without one, and the driver had
+refused the draw in both. It was found by opening a consumer. So a device check **reads the console**,
+where the refusal was said in full every frame, and **holds its control to something outside itself**:
+the other backend, or a number worked out by hand. And the control gets looked at once by a person
+before any figure taken from it is believed.
 
 **`npm run wgsl:check` reads the generated WGSL only.** A hand-written shader has no generator to
 disagree with, so nothing reads it until a device does — which is true of most of
