@@ -28,6 +28,7 @@ import { detailGlsl } from './detail.ts';
 import { emissiveFlowGlsl } from './emissiveFlow.ts';
 import { iridescentOverlayGlsl } from './iridescentOverlay.ts';
 import { baseDecalsGlsl } from './baseDecals.ts';
+import { leanGlsl } from './lean.ts';
 import { layeredGlsl } from './layered.ts';
 import { MAP_READS_GLSL } from './mapReads.ts';
 import { CHANNEL_BEND, LIT_CHANNEL_ATTRIBUTE } from '../vertexChannel.ts';
@@ -725,6 +726,7 @@ export function flatFrag(options: FlatShaderOptions): string {
       iridescentOverlayGlsl(options.iridescentOverlay ?? true),
       /* After the overlay, so its switch takes the next id; main calls it. baseDecals.ts. */
       baseDecalsGlsl(options.baseDecals ?? true),
+      leanGlsl(true, true, true),
       /* Where each map is read, after both of the ways it can be read otherwise. See mapReads.ts. */
       MAP_READS_GLSL,
       /* After the frame and the projection it calls, unconditional for the same reason as the

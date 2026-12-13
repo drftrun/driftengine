@@ -54,6 +54,8 @@ export class MaterialChanges {
    * opens one. A backend without slots writes 0 when it opens one.
    */
   slot = -1;
+  /** How many changes there have been: what a program written to only when it is drawn compares. */
+  changes = 0;
 
   get open(): boolean {
     return this.slot >= 0;
@@ -62,5 +64,6 @@ export class MaterialChanges {
   /** Something the material holds changed, or a pass reopened it: the next draw opens a new one. */
   dirty(): void {
     this.slot = -1;
+    this.changes += 1;
   }
 }

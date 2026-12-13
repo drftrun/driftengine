@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { MAX_POINT_LIGHTS, resolvePointLights } from './lightBudget.ts';
-import { createAreaLightBuffer } from './areaLights.ts';
+import { createAreaLightBuffer, type AreaLightBuffer } from './areaLights.ts';
 import {
   CLUSTER_COUNT,
   CLUSTER_TEXELS,
@@ -31,12 +31,14 @@ import {
   clusteredMode,
   createClusterLightSet,
   fillClusterLightSet,
+  frameLamps,
   halfBits,
   halfValue,
   lampSourceRadius,
   lightHasFixture,
   packSizeAndWeight,
   writeLightRecord,
+  type ClusterLightArrays,
   type ClusterLightSet,
 } from './clusteredLights.ts';
 
@@ -651,6 +653,31 @@ describe('the two-texel record', () => {
       clusteredMode(many({ coneCos: new Float32Array([-1, -2, -1, -2, 0.9, 0.8]) }), 2, 0),
     ).toBe(1);
     expect(clusteredMode(many(), 3, 16)).toBe(2);
+  });
+
+  it('A FRAME OF BARE LAMPS IS TOLD FROM ONE WITH ANYTHING MORE, whose surfaces need the code for it', () => {
+    const env = (count: number, extra: Partial<ClusterLightArrays> = {}): ClusterLightArrays => ({
+      lightCount: count,
+      lightPositions: new Float32Array(3 * 400),
+      lightColors: new Float32Array(3 * 400),
+      lightRadii: new Float32Array(400).fill(4),
+      lightWeights: new Float32Array(400).fill(1),
+      ...extra,
+    });
+    const cones = (light: number): Float32Array => {
+      const all = new Float32Array(800);
+      for (let i = 0; i < 400; i++) all.set(i === light ? [0.9, 0.8] : [-1, -2], i * 2);
+      return all;
+    };
+    const panel = { count: 1 } as AreaLightBuffer;
+    expect(frameLamps(env(0), 10)).toBe('none');
+    expect(frameLamps(env(3), 0)).toBe('bare');
+    expect(frameLamps(env(3), 10), 'a lamp with a shadow map').toBe('all');
+    expect(frameLamps(env(3, { lightConeCos: cones(2) }), 0), 'a spot among them').toBe('all');
+    expect(frameLamps(env(2, { lightConeCos: cones(2) }), 0), 'a spot not lit').toBe('bare');
+    expect(frameLamps(env(0, { areaLights: panel }), 0), 'a panel alone').toBe('all');
+    /* As many lamps as the table holds leave it no room for the panel, which is shaded all the same. */
+    expect(frameLamps(env(320, { areaLights: panel }), 0), 'a panel past the budget').toBe('all');
   });
 
   /*

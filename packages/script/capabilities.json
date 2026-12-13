@@ -1122,6 +1122,32 @@
       "implementation": "KickDetector.pulse"
     },
     {
+      "module": "drift/audio",
+      "name": "kicks",
+      "signature": "fn() -> u32",
+      "params": [],
+      "returns": "u32",
+      "effects": [
+        "nondeterministic"
+      ],
+      "deterministic": false,
+      "doc": "How many kicks the music has had. One more than last tick is a kick heard in this one. 0 when the host runs no kick detector.",
+      "implementation": "KickDetector.hits"
+    },
+    {
+      "module": "drift/audio",
+      "name": "kickStrength",
+      "signature": "fn() -> f32",
+      "params": [],
+      "returns": "f32",
+      "effects": [
+        "nondeterministic"
+      ],
+      "deterministic": false,
+      "doc": "How sure the last kick was and how loud, 0 to 1, for a game that acts on the sure ones alone. 0 when the host runs no kick detector.",
+      "implementation": "KickDetector.strength"
+    },
+    {
       "module": "drift/behavior",
       "name": "tick",
       "signature": "fn(behavior: Behavior) -> TreeStatus",

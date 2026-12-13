@@ -98,7 +98,9 @@ model.
 Once loaded, a loader answers what the file held: `parts` and `textures` to draw, `nodes`, `lights`,
 `skins`, `clips` and `morphs`, `colliders` and `navigation`, `entities`, a streamed world's
 `regions`, `modelBounds` and the `placement` it was fitted with. `transform` and `surface` let a
-consumer decide a material's look by its name as parts arrive, `onMesh` takes a mesh for drawing its
+consumer decide a material's look by its name as parts arrive: its opacity, reflectivity and metalness,
+glass where the file had no word for it, and a `finish`, so a car's paint is lacquered with
+`{ finish: { coat: 1, coatRoughness: 0.05 } }` whatever it was exported with. `onMesh` takes a mesh for drawing its
 own way, `onImage` takes each picture instead of uploading it, and `dispose()` releases everything.
 
 ## What an artist wrote on an object

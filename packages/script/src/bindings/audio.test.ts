@@ -244,6 +244,18 @@ describe('the mix, as dials a script turns by name', () => {
     expect((silent.exports.glow as () => number)()).toBe(0);
   });
 
+  it('counts the kicks and says how sure the last one was, for a rule that acts on one', async () => {
+    const source =
+      'import { kicks, kickStrength } from "drift/audio"\n\n' +
+      'fn heard() -> u32 {\n    return audio.kicks()\n}\n\n' +
+      'fn sure() -> f32 {\n    return audio.kickStrength()\n}\n';
+    const kicking = await run(source, fakeAudio(), { hits: 12, strength: 0.5 } as KickDetector);
+    expect((kicking.exports.heard as () => number)()).toBe(12);
+    expect((kicking.exports.sure as () => number)()).toBe(0.5);
+    const silent = await run(source, fakeAudio());
+    expect((silent.exports.heard as () => number)()).toBe(0);
+  });
+
   it('refuses the kick in a deterministic function, since a replay hears what the speakers did', () => {
     const result = compile(
       'import { pulse } from "drift/audio"\n\n@deterministic\nfn glow() -> f32 {\n    return audio.pulse()\n}\n',

@@ -42,6 +42,36 @@ const LACQUER: DrftFinish = {
   sheenMap: -1,
 };
 
+/*
+ * A consumer with six car paints could lacquer none of them: the coat came from the file or not at all,
+ * where every other look of a surface could be said by name.
+ */
+describe('a finish said over the file', () => {
+  const over = (
+    finish: Partial<DrftFinish> | null,
+    filed: DrftFinish | null = null,
+  ): DrftFinish | null => resolveDrawGrouping(material({ finish: filed }), { finish }).finish;
+
+  it('lacquers a surface the file left bare, and fills in what was not said', () => {
+    expect(over({ coat: 1, coatRoughness: 0.05 })).toEqual(LACQUER);
+  });
+
+  it("keeps the file's own for what it does not say", () => {
+    expect(over({ coatRoughness: 0.4 }, LACQUER)).toEqual({ ...LACQUER, coatRoughness: 0.4 });
+  });
+
+  it('takes a finish away whole, so the part merges with the bare ones again', () => {
+    const bare = drawKeyOf(material());
+    expect(over(null, LACQUER)).toBe(null);
+    expect(drawKeyOf(material({ finish: LACQUER }), { finish: null })).toBe(bare);
+    expect(drawKeyOf(material({ finish: LACQUER }), { finish: { coat: 0 } })).toBe(bare);
+  });
+
+  it('parts a lacquered draw from a bare one', () => {
+    expect(drawKeyOf(material(), { finish: { coat: 1 } })).not.toBe(drawKeyOf(material()));
+  });
+});
+
 describe('drawKeyOf', () => {
   it('gives two materials that set the same state the same key', () => {
     expect(drawKeyOf(material({ name: 'body' }))).toBe(drawKeyOf(material({ name: 'glass' })));

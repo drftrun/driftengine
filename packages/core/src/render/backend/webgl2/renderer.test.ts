@@ -887,16 +887,16 @@ test('LOCAL EXPOSURE DRAWS ITS GRID WHEN ASKED, with or without the eye adapting
  * backend, sampling nothing, drew it lit. Both backends now decide the same way, and a scene that
  * stops peeling stops paying for the fetch the same frame.
  */
-test('THE PEEL IS SAMPLED ONLY WHERE A PASS FILLED IT, as on the other backend', () => {
+test('A SHADOW LAYER IS SAMPLED ONLY WHERE A PASS FILLED IT, as on the other backend', () => {
   const { canvas, calls } = recordingGl({
     extensions: ['EXT_color_buffer_float'],
-    uniforms: ['uPeeledShadowEnabled'],
+    uniforms: ['uSunLayers'],
   });
   const renderer = new Renderer(canvas, resolveRenderQuality({ directionalShadowDepthLayers: 2 }));
   const env = createEnvironment();
   const camera = new Camera();
   camera.updateMatrices(16 / 9);
-  const peelFlag = (layers: readonly ('static' | 'static-peel' | 'dynamic')[]): unknown => {
+  const layersRead = (layers: readonly ('static' | 'static-peel' | 'dynamic')[]): unknown => {
     for (const layer of layers) {
       renderer.beginShadowPass(mat4.create(), layer);
       renderer.endShadowPass();
@@ -909,15 +909,17 @@ test('THE PEEL IS SAMPLED ONLY WHERE A PASS FILLED IT, as on the other backend',
       .filter(
         (call) =>
           call.name === 'uniform1i' &&
-          (call.args[0] as { name?: string } | null)?.name === 'uPeeledShadowEnabled',
+          (call.args[0] as { name?: string } | null)?.name === 'uSunLayers',
       );
     expect(uploads.length, 'the lit programs are told').toBeGreaterThan(0);
     return uploads.at(-1)?.args[1];
   };
 
-  expect(peelFlag(['static']), 'a frame that drew only the first layer').toBe(0);
-  expect(peelFlag(['static', 'static-peel', 'dynamic']), 'the movers draw after the peel').toBe(1);
-  expect(peelFlag(['static']), 'and the next frame that does not peel samples none').toBe(0);
+  expect(layersRead(['static']), 'a frame that drew only the first layer').toBe(0);
+  expect(layersRead(['static', 'static-peel']), 'the peel, and nothing that moves').toBe(1);
+  expect(layersRead(['static', 'static-peel', 'dynamic']), 'the movers after the peel').toBe(3);
+  /* What the movers' pass drew stays in its map, so it goes on being read until it is drawn again. */
+  expect(layersRead(['static']), 'the next frame that does not peel').toBe(2);
 });
 
 /**

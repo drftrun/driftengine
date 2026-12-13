@@ -1,4 +1,10 @@
-import { SUN_DYNAMIC_LAYER, SUN_PEELED_LAYER, SUN_STATIC_LAYER } from '../shadowMap.ts';
+import {
+  SUN_DYNAMIC_LAYER,
+  SUN_HAS_MOVERS,
+  SUN_HAS_PEEL,
+  SUN_PEELED_LAYER,
+  SUN_STATIC_LAYER,
+} from '../shadowMap.ts';
 import { glslIsFarDepth, glslSceneDepthToNdc } from '../depthConvention.ts';
 import { MAX_GLOBAL_MEDIUM_STEPS, MAX_MEDIUM_LAMPS } from '../globalMedium.ts';
 import { OCTAHEDRAL_GLSL } from './octahedral.ts';
@@ -45,6 +51,7 @@ import { OUTPUT_TRANSFORM_GLSL } from './outputTransform.ts';
  */
 export const MEDIUM_FRAG = `#version 300 es
 precision highp float;
+precision highp int;
 
 in vec2 vUv;
 
@@ -95,7 +102,7 @@ uniform mat4 uLightViewProj;
 uniform mat4 uMovingLightViewProj;
 /* The sun's static, moving and peeled maps, as layers of one array: see shadowMap.ts. */
 uniform highp sampler2DArray uSunShadows;
-uniform int uPeeledShadowEnabled;
+uniform int uSunLayers;
 
 /*
  * The lamps that scatter, the lit stage's own per-pixel set: globalMedium.ts's
@@ -185,13 +192,13 @@ float sunReach(vec3 worldPos) {
 
   float compare = p.z - SHADOW_BIAS;
   float blocked = occlusion(textureLod(uSunShadows, vec3(p.xy, ${SUN_STATIC_LAYER}.0), 0.0).r, compare);
-  if (uPeeledShadowEnabled != 0) {
+  if ((uSunLayers & ${SUN_HAS_PEEL}) != 0) {
     blocked = max(blocked, occlusion(textureLod(uSunShadows, vec3(p.xy, ${SUN_PEELED_LAYER}.0), 0.0).r, compare));
   }
   /* The moving layer at its own place, which is this one's where the two share a matrix. */
   vec4 movingPos = uMovingLightViewProj * vec4(worldPos, 1.0);
   vec3 pm = movingPos.xyz / movingPos.w * 0.5 + 0.5;
-  if (movingPos.w > 0.0 && pm.z <= 1.0 && pm.x >= 0.0 && pm.x <= 1.0 && pm.y >= 0.0 && pm.y <= 1.0) {
+  if ((uSunLayers & ${SUN_HAS_MOVERS}) != 0 && movingPos.w > 0.0 && pm.z <= 1.0 && pm.x >= 0.0 && pm.x <= 1.0 && pm.y >= 0.0 && pm.y <= 1.0) {
     blocked = max(blocked, occlusion(textureLod(uSunShadows, vec3(pm.xy, ${SUN_DYNAMIC_LAYER}.0), 0.0).r, pm.z - SHADOW_BIAS));
   }
   return mix(1.0, 1.0 - blocked, uSunShadow * edgeFade);

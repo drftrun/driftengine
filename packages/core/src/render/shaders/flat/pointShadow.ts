@@ -352,12 +352,14 @@ ${LIT_OUTPUT_TRANSFORM_GLSL}
  * their texture sizes differ because one is a 2D projection of a frustum and one
  * is an octahedral projection of the whole sphere, not because one is a lower
  * quality tier.
+ *
+ * The first six come first on purpose: they ring the rest. See SUN_RING_TAPS in shadowMap.ts.
  */
 #if DIRECTIONAL_SHADOWS
 const vec2 DIRECTIONAL_PCF_OFFSETS[${MAX_SHADOW_FILTER_TAPS}] = vec2[${MAX_SHADOW_FILTER_TAPS}](
   vec2(-0.326, -0.406), vec2( 0.519,  0.767), vec2( 0.962, -0.195), vec2(-0.696,  0.457),
-  vec2(-0.840, -0.074), vec2( 0.185, -0.893), vec2( 0.896,  0.412), vec2(-0.203,  0.621),
-  vec2( 0.473, -0.480), vec2( 0.507,  0.064), vec2(-0.322, -0.933), vec2(-0.792, -0.598)
+  vec2(-0.792, -0.598), vec2( 0.185, -0.893), vec2( 0.896,  0.412), vec2(-0.203,  0.621),
+  vec2( 0.473, -0.480), vec2( 0.507,  0.064), vec2(-0.322, -0.933), vec2(-0.840, -0.074)
 );
 
 /** Anything outside the light frustum or beyond its far plane counts as lit. */`;

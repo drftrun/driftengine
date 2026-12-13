@@ -1,8 +1,17 @@
 import { SURFACE_MODEL_SWITCH } from '../../surfaceModel.ts';
 import type { SurfaceModelKind } from '../../surfaceModel.ts';
-import { SKIN_HALF_SWITCH, type SkinHalf } from '../../shaders/flat/switches.ts';
+import {
+  LAMP_KINDS,
+  LAMPS,
+  MATERIAL_SWITCHES,
+  SKIN_HALF_SWITCH,
+  SURFACE_EXTRAS,
+  type LeanDraw,
+  type SkinHalf,
+} from '../../shaders/flat/switches.ts';
 import { DEPTH_COMPARE, DEPTH_FORMAT, depthOffsetForLayer } from '../../depthConvention.ts';
 import { FLAT_BINDINGS, FLAT_FRAG, FLAT_VERT } from '../../shaders/generated/flat.wgsl.ts';
+import { absentLocations, withoutAbsent } from './absentAttributes.ts';
 import { vertexBufferLayouts } from './buffers.ts';
 import type { LitSwitch, PipelineCache } from './pipelineCache.ts';
 import type { ClothViews } from './clothTextures.ts';
@@ -364,6 +373,7 @@ function flatFragmentConstants(
   model: SurfaceModelKind | null,
   skinPass: SkinHalf = 'whole',
   reflectionSurface = false,
+  lean: LeanDraw | null = null,
 ): Record<string, number> {
   const overrides = flatFragmentBindings(variant).overrides;
   if (overrides?.['GLASS_SHADOWS'] === undefined) {
@@ -387,10 +397,21 @@ function flatFragmentConstants(
       constants[String(id)] = reflectionSurface ? 1 : 0;
       continue;
     }
+    /* What this draw does without, from its key: see `flat/lean.ts`. On for every whole pipeline. */
+    if (name === SURFACE_EXTRAS) {
+      constants[String(id)] = lean?.plain === true ? 0 : 1;
+      continue;
+    }
+    if (name === LAMPS || name === LAMP_KINDS) {
+      const lamps = lean?.lamps ?? 'all';
+      constants[String(id)] = lamps === 'all' || (name === LAMPS && lamps === 'bare') ? 1 : 0;
+      continue;
+    }
     if (!(name in cache.litSwitches)) {
       throw new Error(`flatPass: variant "${variant}" declares a switch "${name}" no cache sets`);
     }
-    constants[String(id)] = cache.litSwitches[name as LitSwitch] ? 1 : 0;
+    const without = lean?.plain === true && MATERIAL_SWITCHES.includes(name as LitSwitch);
+    constants[String(id)] = !without && cache.litSwitches[name as LitSwitch] ? 1 : 0;
   }
   return constants;
 }
@@ -852,9 +873,10 @@ export function flatPipeline(
   reflectionSurface = false,
   /** An instanced pipeline that plays a bone animation. The key must carry it: `|anim`. */
   animated = false,
+  /** What its fragment stage is cut without, null for nothing. The key must carry it: `leanKey`. */
+  lean: LeanDraw | null = null,
 ): GPURenderPipeline | null {
-  /* None where draws skip a compile and this one has not landed: see `PipelineCache.lit`. */
-  return cache.lit(key, () =>
+  const describe = (): GPURenderPipelineDescriptor =>
     flatDescriptor(
       cache,
       device,
@@ -877,8 +899,13 @@ export function flatPipeline(
       skinPass,
       reflectionSurface,
       animated,
-    ),
-  );
+      lean,
+    );
+  /* A lean one is only started here, and found by a later draw. Of the rest, none where draws skip a
+     compile and this one has not landed. See `PipelineCache`. */
+  if (lean === null) return cache.lit(key, describe);
+  cache.compileLean(key, describe);
+  return null;
 }
 
 /**
@@ -1011,6 +1038,8 @@ function flatDescriptor(
   reflectionSurface = false,
   /** An instanced pipeline that plays a bone animation. See `shaders/boneAnimation.ts`. */
   animated = false,
+  /** What its fragment stage is cut without. See `flat/lean.ts`. */
+  lean: LeanDraw | null = null,
 ): GPURenderPipelineDescriptor {
   const offset = depthOffsetForLayer(depthLayer);
   /* The diffuse and colour halves are the same surface again, into the blur's targets; and so is
@@ -1020,11 +1049,14 @@ function flatDescriptor(
   const vertexBindings = flatVertexBindings(skinned, morphed, instanced, animated);
   const vertexSwitches = vertexConstants(vertexBindings, skinEight, cloth, model === 'lightmap');
   /* Every variant declares them all, so every lit pipeline may set them: see `PipelineCache`. */
-  const switches = flatFragmentConstants(variant, cache, model, skinPass, reflectionSurface);
+  const switches = flatFragmentConstants(variant, cache, model, skinPass, reflectionSurface, lean);
   const fragmentBindings = flatFragmentBindings(variant);
   const vertexOn = switchesOn(vertexBindings, vertexSwitches);
   const fragmentOn = switchesOn(fragmentBindings, switches);
-  const vertexText = FLAT_VERT.cut(vertexKey, vertexOn);
+  const { code: vertexText, gone } = withoutAbsent(
+    FLAT_VERT.cut(vertexKey, vertexOn),
+    absentLocations(present, instanced),
+  );
   const fragmentText = FLAT_FRAG.cut(variant, fragmentOn);
   return {
     label: key,
@@ -1040,7 +1072,7 @@ function flatDescriptor(
         code: vertexText,
       }),
       entryPoint: 'main',
-      buffers: vertexBufferLayouts(present, instanced),
+      buffers: vertexBufferLayouts(present, instanced, gone),
       constants: constantsIn(vertexText, vertexBindings, vertexSwitches),
     },
     fragment: {

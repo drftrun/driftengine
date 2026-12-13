@@ -212,6 +212,26 @@ export const AUDIO_CAPABILITIES: readonly CapabilityDefinition[] = [
       'host runs no kick detector.',
     'KickDetector.pulse',
   ),
+  define(
+    'kicks',
+    [],
+    'u32',
+    ['nondeterministic'],
+    false,
+    'How many kicks the music has had. One more than last tick is a kick heard in this one. 0 when ' +
+      'the host runs no kick detector.',
+    'KickDetector.hits',
+  ),
+  define(
+    'kickStrength',
+    [],
+    'f32',
+    ['nondeterministic'],
+    false,
+    'How sure the last kick was and how loud, 0 to 1, for a game that acts on the sure ones alone. 0 ' +
+      'when the host runs no kick detector.',
+    'KickDetector.strength',
+  ),
 ];
 
 /** How the runtime represents an option. Matches what the compiler generates for `some`/`none`. */
@@ -262,6 +282,12 @@ export function audioImplementation(
     },
     pulse(): number {
       return kick?.pulse ?? 0;
+    },
+    kicks(): number {
+      return kick?.hits ?? 0;
+    },
+    kickStrength(): number {
+      return kick?.strength ?? 0;
     },
   };
 }

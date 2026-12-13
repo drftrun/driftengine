@@ -119,6 +119,29 @@ describe('the detector a game follows', () => {
     }
   });
 
+  /*
+   * A page that acted on a kick watched for the pulse to jump and undid the detector's own formula to
+   * learn how sure it was. The third kick of each bar is struck softer than the two before it.
+   */
+  it('COUNTS EACH KICK AND SAYS HOW SURE IT IS, for a game that acts on one', () => {
+    const { samples, kicks } = play(ROCK, 8);
+    const { detector, at } = over(samples, 22050);
+    detector.update(0);
+    const strengths: number[] = [];
+    for (let frame = 1; frame < 8 * 60; frame++) {
+      at.currentTime = frame / 60;
+      detector.update((frame * 1000) / 60);
+      if (detector.hits > strengths.length) strengths.push(detector.strength);
+    }
+    expect(strengths.length).toBe(kicks.length);
+    for (let i = 2; i < strengths.length; i += 3) {
+      expect(strengths[i], `the soft kick of bar ${i / 3}`).toBeLessThan(
+        strengths[i - 1] as number,
+      );
+    }
+    for (const strength of strengths) expect(strength).toBeGreaterThan(0);
+  });
+
   it('starts again after a tab was hidden, rather than hearing the jump as a kick', () => {
     const { samples } = play({ bpm: 60, parts: { bass: 'X...............' } }, 10);
     const { detector, at } = over(samples, 22050);

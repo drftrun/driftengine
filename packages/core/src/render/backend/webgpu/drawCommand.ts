@@ -38,6 +38,8 @@ export interface DrawCommand {
   indexFormat: GPUIndexFormat;
   indexed: boolean;
   count: number;
+  /** The first index drawn: a joined mesh's draw is one for each run of its parts in view. */
+  firstIndex: number;
   instances: number;
   /** The first of them in the instance buffer: a run starts where the last one in its block ended. */
   firstInstance: number;
@@ -76,6 +78,7 @@ function emptyCommand(): DrawCommand {
     indexFormat: 'uint32',
     indexed: false,
     count: 0,
+    firstIndex: 0,
     firstInstance: 0,
     instances: 1,
     indirect: null,
@@ -92,18 +95,21 @@ export function createCommandPool(capacity: number): CommandPool {
 /**
  * Hand out the next command, growing if a frame overruns.
  *
- * The entry is **not cleared**, but for `bundles`. Every caller fills every field it uses, and
+ * The entry is **not cleared**, but for `bundles` and `firstIndex`. Every caller fills every field it uses, and
  * clearing here would be a write per field per draw for no reader — the same reasoning the node
  * arena uses. `bundles` is the exception because almost no caller knows it exists: a pooled command
  * that once carried a static list's bundles and was then taken for an ordinary draw would replay the
- * list instead, so the one field nobody fills is the one field put back here.
+ * list instead, so the one field nobody fills is the one field put back here. `firstIndex` is the other,
+ * for the same reason: one draw in a thousand starts anywhere but at the beginning.
  */
 export function takeCommand(pool: CommandPool): number {
   const at = pool.taken;
   while (at >= pool.commands.length) pool.commands.push(emptyCommand());
   pool.taken = at + 1;
   if (pool.taken > pool.highWater) pool.highWater = pool.taken;
-  (pool.commands[at] as DrawCommand).bundles = null;
+  const command = pool.commands[at] as DrawCommand;
+  command.bundles = null;
+  command.firstIndex = 0;
   return at;
 }
 

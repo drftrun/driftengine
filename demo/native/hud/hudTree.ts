@@ -16,7 +16,8 @@ import { MAX_TEXT_CELLS, textHeightPx, textWidthPx } from '../../../packages/cor
 import { addUiChild, createUiNode, layoutUiTree } from '../../../packages/ui2d/src/index.ts';
 import type { UiNode } from '../../../packages/ui2d/src/index.ts';
 
-import { SEPARATOR, pixelText, wrapParts } from './hudText.ts';
+import { SEPARATOR, wrapParts } from '../../textRows.ts';
+import { pixelText } from './hudText.ts';
 
 /** Pixels per cell of the pixel font: whole, so every stroke lands on a pixel. */
 export const HUD_CELL = 2;

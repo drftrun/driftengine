@@ -50,6 +50,31 @@ export function pipelineRefusal(
   return `[driftengine] ${gpuDrivenRefusal(backend)} (${reason})`;
 }
 
+/**
+ * Say in the console that the code that draws has not arrived, and leave the page waiting for it.
+ *
+ * **A page can wait for itself for ever, in silence.** Where a bundler keeps the code both halves share
+ * in the page's first file, as Vite does before version 8, a first module that awaits `createRenderer` at
+ * its top has not finished when the half it asked for needs it finished. No deadline helps: falling back
+ * asks for the other half, which needs the same file. The development server never shows it.
+ *
+ * It speaks and does not throw, because a slow connection looks the same from here for as long as it
+ * lasts, and that page is about to work. What would make it wrong is a way to tell the two apart.
+ */
+export async function sayWhenBackendIsLate(
+  fetching: Promise<unknown>,
+  ms: number,
+  say: (line: string) => void = (line) => console.warn(line),
+): Promise<void> {
+  if ((await withDeadline(fetching, ms)) !== TIMED_OUT) return;
+  say(
+    `[driftengine] The code that draws has not arrived after ${Math.round(ms / 1000)} seconds, and nothing ` +
+      'is drawn until it does. On a slow connection it is still coming. If this is a built page that never ' +
+      'draws, its first module awaits createRenderer at the top, and the code it waits for is waiting for ' +
+      'that module: call createRenderer from an async function instead.',
+  );
+}
+
 /** Everything about selection a caller may want to decide instead of inherit. */
 /**
  * The quality to build with, or a function of the backend `createRenderer` chose.
@@ -282,7 +307,9 @@ export async function createRenderer(
   const splash = mountSplash({ search, ...splashOptions });
 
   /* Started beside the question of which, and not after it: see `likelyBackend`. */
-  void preloadBackend({ search, preferWebGpu: options.preferWebGpu ?? true });
+  const budgetMs = options.backendTimeoutMs ?? BACKEND_TIMEOUT_MS;
+  const fetching = preloadBackend({ search, preferWebGpu: options.preferWebGpu ?? true });
+  void sayWhenBackendIsLate(fetching, budgetMs);
   const webgl2 = async (): Promise<RendererApi> =>
     new (await loadWebGl2Backend())(canvas, qualityFor('webgl2'));
 
@@ -345,7 +372,6 @@ export async function createRenderer(
    * while the engine's own boot never returned, because whatever it was waiting on was not inside
    * the promise the deadline was racing.
    */
-  const budgetMs = options.backendTimeoutMs ?? BACKEND_TIMEOUT_MS;
   /* Monotonic, and it has to be: `budgetMs - spent` below subtracts two readings. The wall clock
      steps — daylight saving, an NTP correction, a laptop resuming with a stale clock — and a
      forward step makes `spent` exceed the budget, so the engine falls back to WebGL2 reporting

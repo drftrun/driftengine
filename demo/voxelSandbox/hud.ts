@@ -14,11 +14,13 @@
  */
 import {
   DEFAULT_TEXT_STYLE,
+  MAX_TEXT_CELLS,
   textHeightPx,
   type RendererApi,
   srgbColor,
 } from '../../packages/core/src/index';
 
+import { wrapParts } from '../textRows';
 import { Block, blockDef, HOTBAR } from './blocks';
 import { hotbarLayout, slotLeft } from './hotbarLayout';
 
@@ -31,6 +33,22 @@ const TEXT_BRIGHT = srgbColor(1, 0.92, 0.62);
 
 /** How long a toast stays up, in seconds. */
 const TOAST_SEC = 2.4;
+
+/** The controls, in the reference's order, and the one binding this port adds: F to fly. */
+const HELP = [
+  'CLICK TO PLAY',
+  'WASD MOVE',
+  'SPACE JUMP',
+  'SHIFT SPRINT',
+  'MOUSE LOOK',
+  'L-CLICK BREAK',
+  'R-CLICK PLACE',
+  '1-0 / TAB SELECT',
+  'F FLY',
+  'CTRL+S SAVE',
+  'CTRL+O LOAD',
+  'F3 DEBUG',
+];
 
 export class Hud {
   /** Which slot the input layer has selected. The scene copies it in each frame. */
@@ -51,7 +69,9 @@ export class Hud {
   private readonly slotNumbers: TextHandle[];
   private readonly toastText: TextHandle;
   private readonly fpsText: TextHandle;
-  private readonly helpText: TextHandle;
+  private readonly helpText: TextHandle[] = [];
+  private helpRows: readonly string[] = [];
+  private helpRoom = -1;
 
   private readonly debug: string[] = ['', ''];
   /** Quantised, so an unchanged figure does not rewrite a text handle sixty times a second. */
@@ -77,7 +97,6 @@ export class Hud {
     });
     this.toastText = renderer.createText();
     this.fpsText = renderer.createText();
-    this.helpText = renderer.createText();
   }
 
   /** One string per line. See `debugLines` for why this is not one string with newlines. */
@@ -131,7 +150,7 @@ export class Hud {
       this.slotText,
       this.toastText,
       this.fpsText,
-      this.helpText,
+      ...this.helpText,
     ]) {
       this.renderer.disposeText(handle);
     }
@@ -301,32 +320,43 @@ export class Hud {
 
   /** The controls, until the player takes pointer lock and no longer needs them. */
   private drawHelp(width: number, height: number, cell: number): void {
-    /* The reference's line, in its order, plus the one binding this port adds: F to fly. */
-    const label =
-      'CLICK TO PLAY - WASD MOVE - SPACE JUMP - SHIFT SPRINT - MOUSE LOOK - ' +
-      'L-CLICK BREAK - R-CLICK PLACE - 1-0 / TAB SELECT - F FLY - ' +
-      'CTRL+S SAVE - CTRL+O LOAD - F3 DEBUG';
-    this.renderer.setText(this.helpText, label);
-    const w = label.length * cell * 6;
+    const room = width - cell * 24;
+    if (room !== this.helpRoom) {
+      this.helpRoom = room;
+      this.helpRows = wrapParts(HELP, room, cell, ' - ', MAX_TEXT_CELLS);
+      this.helpRows.forEach((row, i) => this.renderer.setText(this.helpHandle(i), row));
+    }
+    /* Under the readout, which is two rows from the top. A line is placed by its bottom edge. */
+    const top = cell * 34;
+    let widest = 0;
+    for (const row of this.helpRows) widest = Math.max(widest, row.length * cell * 6);
     this.renderer.fillPanel(
       {
-        left: Math.round((width - w) / 2) - cell * 2,
-        top: cell * 6,
-        width: w + cell * 4,
-        height: cell * 10,
+        left: Math.round((width - widest) / 2) - cell * 3,
+        top: top - cell * 10,
+        width: widest + cell * 6,
+        height: this.helpRows.length * cell * 10 + cell * 3,
       },
       PANEL_DIM,
       0.5,
     );
-    this.renderer.drawText(
-      this.helpText,
-      width,
-      height,
-      Math.round((width - w) / 2),
-      cell * 12,
-      { ...DEFAULT_TEXT_STYLE, cellSize: cell, color: CROSSHAIR, glow: 0, alpha: 1, reveal: 1 },
-      this.elapsed,
-    );
+    for (let i = 0; i < this.helpRows.length; i++) {
+      const length = (this.helpRows[i] ?? '').length;
+      this.renderer.drawText(
+        this.helpHandle(i),
+        width,
+        height,
+        Math.round((width - length * cell * 6) / 2),
+        top + i * cell * 10,
+        { ...DEFAULT_TEXT_STYLE, cellSize: cell, color: CROSSHAIR, glow: 0, alpha: 1, reveal: 1 },
+        this.elapsed,
+      );
+    }
+  }
+
+  /** The handle a row of the controls is drawn through, made when there first is such a row. */
+  private helpHandle(row: number): TextHandle {
+    return (this.helpText[row] ??= this.renderer.createText());
   }
 
   private drawToast(width: number, height: number, cell: number): void {

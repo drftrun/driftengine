@@ -1,6 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_PIPELINE, createRenderer, pipelineRefusal } from './createRenderer.ts';
+import {
+  DEFAULT_PIPELINE,
+  createRenderer,
+  pipelineRefusal,
+  sayWhenBackendIsLate,
+} from './createRenderer.ts';
 
 /*
  * No GL context exists in this environment, so what is checked here is the contract around
@@ -244,5 +249,39 @@ describe('the pipeline a caller asks for', () => {
     const refused = pipelineRefusal('gpu-driven', 'webgl2', 'no adapter') ?? '';
     expect(refused).toContain('driftengine');
     expect(refused).toContain('readback');
+  });
+});
+
+/*
+ * A built page that awaited `createRenderer` at the top of its first module stayed black with an empty
+ * console: the half that draws was waiting for the module that was waiting for it, and both deadlines
+ * here end in another import that waits the same way. The page cannot be saved from inside, so what is
+ * held is that it says so, once, and only when nothing has come.
+ */
+describe('A BACKEND THAT NEVER ARRIVES IS SAID OUT LOUD', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('says what it is waiting for, and how a page comes to wait for itself', async () => {
+    const said: string[] = [];
+    void sayWhenBackendIsLate(new Promise(() => undefined), 8_000, (line) => said.push(line));
+    await vi.advanceTimersByTimeAsync(7_999);
+    expect(said).toEqual([]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(/has not arrived after 8 seconds/);
+    expect(said[0]).toMatch(/awaits createRenderer at the top/);
+  });
+
+  it('says nothing where the code arrived, or where the caller asked for no deadline', async () => {
+    const said: string[] = [];
+    void sayWhenBackendIsLate(Promise.resolve('webgpu'), 8_000, (line) => said.push(line));
+    void sayWhenBackendIsLate(new Promise(() => undefined), Infinity, (line) => said.push(line));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(said).toEqual([]);
   });
 });

@@ -29,6 +29,30 @@ export const SUN_PEELED_LAYER = 2;
 export const SUN_GLASS_STATIC_LAYER = 3;
 export const SUN_GLASS_MOVING_LAYER = 4;
 
+/**
+ * Which layers past the static one a frame reads, as the bits `uSunLayers` carries.
+ *
+ * A layer no pass has drawn into reads as lit everywhere, so reading it is a fetch a tap that answers
+ * what is known already: 12 of the 26 a sunlit pixel made, in every scene whose shadows are all still.
+ */
+export const SUN_HAS_PEEL = 1;
+export const SUN_HAS_MOVERS = 2;
+
+/** The bits for a frame whose peel, and whose moving layer, a pass has filled. */
+export function sunLayersRead(peelFilled: boolean, moversFilled: boolean): number {
+  return (peelFilled ? SUN_HAS_PEEL : 0) | (moversFilled ? SUN_HAS_MOVERS : 0);
+}
+
+/**
+ * How many of the filter's taps are enough where they agree.
+ *
+ * **The first six ring the receiver near the filter's edge**, so a shadow's edge crossing the twelve crosses
+ * these first: whichever way a straight one lies, with the six agreeing at most one tap of the twelve
+ * answers otherwise. `flat.test.ts` holds the list's order to that. Most of a frame is well inside light or well inside shade, where the
+ * other six told it nothing, at a fetch and a comparison each.
+ */
+export const SUN_RING_TAPS = 6;
+
 /** The three passes a scene opens, by the names `beginShadowPass` takes. */
 export type SunShadowLayer = 'static' | 'static-peel' | 'dynamic';
 

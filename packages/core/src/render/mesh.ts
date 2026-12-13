@@ -1,5 +1,7 @@
 /** Static GPU mesh: interleaving is skipped in favor of three tight buffers. */
 
+import type { ReadonlyMat4 } from 'gl-matrix';
+
 import { INSTANCE_FLOATS, INSTANCE_STRIDE } from './instances.ts';
 import { MorphTexture } from './backend/webgl2/morphTexture.ts';
 import { ABSENT_ATTRIBUTE } from './vertexDefaults.ts';
@@ -19,6 +21,8 @@ import {
  * draws. Re-exported here so every consumer that took them from the renderer still can.
  */
 import { boundsOfPositions, createBounds } from '../math/bounds.ts';
+import type { Frustum } from '../math/frustum.ts';
+import { sectionsInView, sectionsOf, type MeshSections } from './meshSections.ts';
 import type { Bounds } from '../math/bounds.ts';
 
 export type { MeshData } from '@driftengine/drft';
@@ -194,6 +198,8 @@ export class Mesh {
   readonly isSkinnedEight: boolean;
   /** Whether it has texture coordinates, without which a material's maps read one texel. */
   readonly hasUvs: boolean;
+  /** The parts this was joined from, or null for a mesh drawn whole. See `meshSections.ts`. */
+  readonly sections: MeshSections | null = null;
   /**
    * Whether it carries a grain lane, which is where second coordinates ride (`lightmap.ts`): what
    * a bone animation reads each vertex's bone from.
@@ -277,6 +283,7 @@ export class Mesh {
       this.positionFloats = this.vertexCount * 3;
       this.indexCount = members.reduce((sum, member) => sum + member.indexCount, 0);
       joinBounds(members, data, this.bounds);
+      if (!this.isSkinned && !this.hasChannel) this.sections = sectionsOf(members);
       const array = gl.createVertexArray();
       if (array === null) throw new Error('createVertexArray failed');
       this.vao = array;
@@ -522,6 +529,33 @@ export class Mesh {
   }
 
   /**
+   * `draw`, leaving out the parts of a joined mesh a camera does not see: see `meshSections.ts`. Returns
+   * the draws issued.
+   */
+  drawSeen(gl: WebGL2RenderingContext, frustum: Frustum, model: ReadonlyMat4): number {
+    const runs = this.sections === null ? -1 : sectionsInView(this.sections, frustum, model);
+    if (runs < 0) {
+      this.draw(gl);
+      return 1;
+    }
+    if (runs === 0) return 0;
+    gl.bindVertexArray(this.vao);
+    for (const constant of this.constants) applyConstant(gl, constant.location, constant.value);
+    this.drawRuns(gl, runs);
+    return runs;
+  }
+
+  /** The runs `sectionsInView` found, from the buffers already bound. */
+  private drawRuns(gl: WebGL2RenderingContext, runs: number): void {
+    const found = (this.sections as MeshSections).runs;
+    const bytes = this.indexType === gl.UNSIGNED_SHORT ? 2 : 4;
+    for (let i = 0; i < runs; i++) {
+      const first = found[i * 2] as number;
+      gl.drawElements(gl.TRIANGLES, found[i * 2 + 1] as number, this.indexType, first * bytes);
+    }
+  }
+
+  /**
    * Draw this mesh once for each of `count` packed instances, writing nothing between two but the
    * placement and, where it changes, the tint. See `drawRun.ts`.
    *
@@ -534,7 +568,10 @@ export class Mesh {
     count: number,
     model: WebGLUniformLocation | null,
     tint: WebGLUniformLocation | null,
-  ): void {
+    /** What the camera sees, which a joined mesh draws the parts of: see `meshSections.ts`. */
+    frustum: Frustum,
+  ): number {
+    let draws = 0;
     gl.bindVertexArray(this.vao);
     for (const constant of this.constants) applyConstant(gl, constant.location, constant.value);
     const placed = RUN_MODEL;
@@ -549,6 +586,11 @@ export class Mesh {
       placed[7] = 0;
       placed[11] = 0;
       placed[15] = 1;
+      const runs =
+        this.sections === null
+          ? -1
+          : sectionsInView(this.sections, frustum, placed as ReadonlyMat4);
+      if (runs === 0) continue;
       gl.uniformMatrix4fv(model, false, placed);
       const nextR = packed[at + 16] as number;
       const nextG = packed[at + 17] as number;
@@ -559,9 +601,12 @@ export class Mesh {
         g = nextG;
         b = nextB;
       }
-      gl.drawElements(gl.TRIANGLES, this.indexCount, this.indexType, 0);
+      if (runs < 0) gl.drawElements(gl.TRIANGLES, this.indexCount, this.indexType, 0);
+      else this.drawRuns(gl, runs);
+      draws += Math.max(runs, 1);
     }
     if (r !== 1 || g !== 1 || b !== 1) gl.uniform3f(tint, 1, 1, 1);
+    return draws;
   }
 
   /**

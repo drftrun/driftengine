@@ -359,8 +359,8 @@ uniform float uShadowMapSize;
 uniform float uShadowDepthSpan;
 /** Horizontal world-space reach over which directional occlusion dissolves. */
 uniform float uShadowMaxDistance;
-/** 0 for a cheaper single-static-depth quality profile. */
-uniform int uPeeledShadowEnabled;
+/** Which layers past the static one hold anything: SUN_HAS_PEEL and SUN_HAS_MOVERS, shadowMap.ts. */
+uniform int uSunLayers;
 /** Maximum horizontal projection per vertical metre for directional shadows. */
 uniform float uShadowMaxSlope;
 #endif

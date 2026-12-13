@@ -59,7 +59,14 @@ Beside your `package.json`, in the project that produces the web build:
   "splash": { "show": true, "minMs": 1400 },
   "targets": ["linux-x64", "win-x64", "mac-arm64"],
   "steam": { "appId": null },
-  "android": { "permissions": [], "cleartextTraffic": false, "orientation": "unspecified" }
+  "background": "#0b0b0d",
+  "android": {
+    "permissions": [],
+    "cleartextTraffic": false,
+    "orientation": "unspecified",
+    "keepScreenOn": true,
+    "inspectable": false
+  }
 }
 ```
 
@@ -69,6 +76,16 @@ Beside your `package.json`, in the project that produces the web build:
 `icon` is a 1024x1024 PNG and defaults to the engine's own mark, because the alternative default is
 Electron's logo. `window.mode` is what the window is _created_ as — `borderless` makes it
 frameless — and is a different thing from the runtime mode a settings screen changes.
+
+`background` is the colour of the window before the game has painted anything, `#rrggbb`, on every
+target, and **black unless you give one**. A game whose first screen is light should say so here, or it
+opens on black. On Android it is the launcher's opening animation too.
+
+**`android.keepScreenOn` is true unless you say otherwise**, since a game is watched more than it is
+touched. With `false` the phone sleeps as it does anywhere, and the game keeps it awake while it needs to
+with `host.screen.keepAwake(true)`. `android.inspectable`, false by default, lets `chrome://inspect` on a
+computer open the page's inspector over USB. Leave it out of a build you ship: it lets anybody holding
+the phone and a cable read what the game has stored.
 
 ## Settings a game drives itself
 

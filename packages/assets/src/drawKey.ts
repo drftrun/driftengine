@@ -34,6 +34,12 @@ export interface DrawSurfaceOverride {
   readonly transmission?: number;
   readonly frost?: number;
   readonly tint?: readonly [number, number, number];
+  /**
+   * What lies over the surface: a clear coat, a sheen, or both. Fields left out are the file's own, or
+   * nothing where the file has no finish, so `{ coat: 1, coatRoughness: 0.05 }` lacquers a car's paint
+   * whatever it was exported with. Null takes the file's finish away.
+   */
+  readonly finish?: Partial<DrftFinish> | null;
 }
 
 /**
@@ -72,6 +78,34 @@ export interface DrawGrouping {
 
 const CLEAR: readonly [number, number, number] = [1, 1, 1];
 
+/** No finish at all, which an override states part of. */
+const BARE: DrftFinish = {
+  coat: 0,
+  coatRoughness: 0,
+  coatFollows: false,
+  coatMap: -1,
+  coatMapReads: 'both',
+  sheen: [0, 0, 0],
+  sheenRoughness: 0,
+  sheenMap: -1,
+};
+
+/**
+ * The file's finish with an override's over it, or null where the two leave nothing to draw.
+ *
+ * **Null and not a coat of zero**, because a part with a finish draws through a pipeline of its own: an
+ * override that turns a coat off has to give back the draw as well as the look.
+ */
+function finishOver(
+  filed: DrftFinish | null | undefined,
+  said: DrawSurfaceOverride['finish'],
+): DrftFinish | null {
+  if (said === undefined) return filed ?? null;
+  if (said === null) return null;
+  const finish = { ...BARE, ...filed, ...said };
+  return finish.coat > 0 || finish.sheen.some((channel) => channel > 0) ? finish : null;
+}
+
 /**
  * Resolve what a part will actually be drawn with.
  *
@@ -107,7 +141,7 @@ export function resolveDrawGrouping(
     transmission,
     frost: glass ? (override?.frost ?? material?.frost ?? 0) : 0,
     tint: glass ? (override?.tint ?? material?.tint ?? CLEAR) : CLEAR,
-    finish: material?.finish ?? null,
+    finish: finishOver(material?.finish, override?.finish),
   };
 }
 

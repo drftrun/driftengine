@@ -63,3 +63,58 @@ export const SKIN_HALF_SWITCH = {
   diffuse: 'SKIN_DIFFUSE',
   albedo: 'SKIN_ALBEDO',
 } as const;
+
+/** Everything a plain, opaque, unfaded surface has none of. See `lean.ts`. */
+export const SURFACE_EXTRAS = 'SURFACE_EXTRAS';
+/** The loops over the frame's lamps and area lights, with every shadow they filter. See `lean.ts`. */
+export const LAMPS = 'LAMPS';
+
+/** Switches a material turns on for the whole scene, which a surface without one is compiled without. */
+export const MATERIAL_SWITCHES: readonly LitSwitch[] = [
+  'SURFACE_EFFECTS',
+  'SURFACE_OVERLAY',
+  'WORLD_UVS',
+  'LAYERED',
+  'LAYER_LOOKS',
+  'SURFACE_DETAIL',
+  'EMISSIVE_FLOW',
+  'IRIDESCENT_OVERLAY',
+];
+
+/** Everything a lamp can be beside a bare point: what `clusteredMode` calls a fixture. See `lean.ts`. */
+export const LAMP_KINDS = 'LAMP_KINDS';
+
+/** What lamps a frame has: none, bare points alone, or any that is more. */
+export type FrameLamps = 'none' | 'bare' | 'all';
+
+/** Which parts of the lit stage a draw does without. Null, where one is asked for, is none. */
+export interface LeanDraw {
+  /** The surface has none of `SURFACE_EXTRAS` and none of `MATERIAL_SWITCHES`. */
+  readonly plain: boolean;
+  /** The lamps and area lights it is lit by. */
+  readonly lamps: FrameLamps;
+}
+
+/** The lean draws there are, by `plain` and by the frame's lamps, and null for the whole one. */
+const LEAN_DRAWS: Readonly<Record<FrameLamps, readonly [LeanDraw | null, LeanDraw]>> = {
+  all: [null, { plain: true, lamps: 'all' }],
+  bare: [
+    { plain: false, lamps: 'bare' },
+    { plain: true, lamps: 'bare' },
+  ],
+  none: [
+    { plain: false, lamps: 'none' },
+    { plain: true, lamps: 'none' },
+  ],
+};
+
+export function leanDraw(plain: boolean, lamps: FrameLamps): LeanDraw | null {
+  return LEAN_DRAWS[lamps][plain ? 1 : 0];
+}
+
+const LAMPS_KEY: Readonly<Record<FrameLamps, string>> = { all: '', bare: '|bare', none: '|dark' };
+
+/** What a lean draw adds to the key its program is kept under. */
+export function leanKey(lean: LeanDraw): string {
+  return `${lean.plain ? '|plain' : ''}${LAMPS_KEY[lean.lamps]}`;
+}

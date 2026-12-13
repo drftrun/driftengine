@@ -1,4 +1,5 @@
 import type { AreaLightBuffer } from './areaLights.ts';
+import type { FrameLamps } from './shaders/flat/switches.ts';
 
 /**
  * The froxel table: what it looks like in memory, and the CPU binner that fills it.
@@ -586,6 +587,21 @@ export function clusteredMode(lights: ClusterLightSet, count: number, shadowSlot
     if (lightHasFixture(lights, light, shadowSlots)) return 2;
   }
   return 1;
+}
+
+const lampScratch = createClusterLightSet();
+
+/**
+ * What lamps a frame has, which says how much of the lit stage its surfaces need: `lean.ts`.
+ *
+ * **A rectangle is asked about before the set is**, because the set holds only what its budget leaves room
+ * for, and the fixed arm shades a rectangle whatever the point lights took.
+ */
+export function frameLamps(env: ClusterLightArrays, shadowSlots: number): FrameLamps {
+  if ((env.areaLights?.count ?? 0) > 0) return 'all';
+  const set = fillClusterLightSet(env, lampScratch);
+  if (set.count === 0) return 'none';
+  return clusteredMode(set, set.count, shadowSlots) === 1 ? 'bare' : 'all';
 }
 
 /**

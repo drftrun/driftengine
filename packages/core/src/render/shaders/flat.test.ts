@@ -14,6 +14,7 @@
  */
 import { expect, test } from 'vitest';
 import { flatFrag, flatVert } from './flat/index.ts';
+import { SUN_RING_TAPS } from '../shadowMap.ts';
 import { DEPTH_INSTANCED_VERT, DEPTH_SKINNED_VERT, DEPTH_VERT } from './depth.ts';
 
 /** Everything switched on, which is the variant these behavioural terms belong to. */
@@ -815,7 +816,7 @@ test('a normal map perturbs the shading normal before either relief does', () =>
   const applied = source.indexOf(
     'if (uNormalStrength > 0.0) n = normalMapped(n, surfaceAt, frameAt, frameTangents);',
   );
-  const relief = source.indexOf('float reliefAmount = uRelief.x * max(vRelief, 0.0);');
+  const relief = source.indexOf('reliefAmount = uRelief.x * max(vRelief, 0.0);');
   expect(applied, 'the map is applied to the shading normal').toBeGreaterThan(-1);
   expect(relief, 'and the procedural relief is still there').toBeGreaterThan(-1);
   expect(applied, 'the map comes first').toBeLessThan(relief);
@@ -1741,4 +1742,32 @@ test('ADDED LIGHT FADES IN THE MEDIUM, a surface still recedes into it', () => {
     'vec3 shaded = applyOutputTransform( uFogEnabled == 2 ? lit * (1.0 - fog) : mix(lit, mediumColor(), fog) + glow);',
   );
   expect(source).toContain('if (uFogEnabled == 1) { glow = mediumGlow(');
+});
+
+/*
+ * The sun's filter stops at its first six taps where they agree, which is most of a frame. That is right as
+ * far as the six see whatever edge the twelve would: a straight shadow edge, at any angle, that all six
+ * stand on one side of may have at most one of the other six beyond it.
+ */
+test('THE TAPS THE SUN MAY STOP AT RING THE ONES IT SKIPS, for a shadow edge at any angle', () => {
+  const source = flatFrag({
+    pointShadows: false,
+    directionalShadows: true,
+    environmentProbe: false,
+    nightEmissive: false,
+  });
+  const list = /const vec2 DIRECTIONAL_PCF_OFFSETS\[12\] = vec2\[12\]\(([\s\S]*?)\n\);/.exec(
+    source,
+  );
+  const taps = [...(list?.[1] ?? '').matchAll(/vec2\(\s*(-?[\d.]+),\s*(-?[\d.]+)\)/g)].map(
+    ([, x, y]) => [Number(x), Number(y)] as const,
+  );
+  expect(taps).toHaveLength(12);
+  for (let degrees = 0; degrees < 360; degrees++) {
+    const [x, y] = [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)];
+    const along = taps.map(([tapX, tapY]) => tapX * x + tapY * y);
+    const ring = Math.max(...along.slice(0, SUN_RING_TAPS));
+    const missed = along.slice(SUN_RING_TAPS).filter((at) => at > ring);
+    expect(missed.length, `an edge facing ${degrees} degrees`).toBeLessThanOrEqual(1);
+  }
 });

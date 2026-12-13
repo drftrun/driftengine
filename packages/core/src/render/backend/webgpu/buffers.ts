@@ -1,4 +1,5 @@
 import { boundsOfPositions, createBounds } from '../../../math/bounds.ts';
+import { sectionsOf, type MeshSections } from '../../meshSections.ts';
 import type { Bounds } from '../../../math/bounds.ts';
 import { MorphTexture } from './morphTexture.ts';
 import { validateMeshData } from '../../mesh.ts';
@@ -257,6 +258,8 @@ export interface GpuMesh {
    * data it was built from.
    */
   readonly hasChannel: boolean;
+  /** The parts it was joined from, or null for a mesh drawn whole. See `meshSections.ts`. */
+  readonly sections: MeshSections | null;
   /**
    * This mesh's morph deltas, or null for geometry that does not deform.
    *
@@ -672,6 +675,7 @@ export function joinGpuMeshes(
     hasUvs: first.hasUvs,
     skinOffsets: first.skinOffsets,
     hasChannel: first.hasChannel,
+    sections: first.isSkinned || first.hasChannel ? null : sectionsOf(members),
     morph: null,
     update: null,
     updateColors: null,
@@ -909,6 +913,7 @@ function gpuMeshOf(parts: {
   readonly hasUvs: boolean;
   readonly skinOffsets: GpuMesh['skinOffsets'];
   readonly hasChannel: boolean;
+  readonly sections?: MeshSections | null;
   readonly morph: MorphTexture | null;
   readonly update: GpuMesh['update'];
   readonly updateColors: GpuMesh['updateColors'];
@@ -942,6 +947,7 @@ function gpuMeshOf(parts: {
     vertexCount: parts.vertexCount,
     hasUvs: parts.hasUvs,
     hasChannel: parts.hasChannel,
+    sections: parts.sections ?? null,
     morph: parts.morph,
     update: parts.update,
     updateColors: parts.updateColors,
@@ -1060,7 +1066,7 @@ const INSTANCE_ATTRIBUTES: GPUVertexAttribute[] = [
 ];
 
 /** The locations above, as the set the base layout must stand clear of on an instanced draw. */
-const INSTANCE_LOCATIONS: ReadonlySet<number> = new Set(
+export const INSTANCE_LOCATIONS: ReadonlySet<number> = new Set(
   INSTANCE_ATTRIBUTES.map((attribute) => attribute.shaderLocation),
 );
 
@@ -1074,6 +1080,8 @@ export function vertexBufferLayouts(
    * limit of eight, so there is room, and a mesh needs no second upload to be instanced.
    */
   instanced = false,
+  /** Locations the stage was written without: `absentAttributes.ts`. Their slots in the buffer stay. */
+  gone: ReadonlySet<number> | null = null,
 ): GPUVertexBufferLayout[] {
   const interleaved: GPUVertexAttribute[] = [];
   const constants: GPUVertexAttribute[] = [];
@@ -1148,6 +1156,7 @@ export function vertexBufferLayouts(
       offset += formatBytes(format);
       return;
     }
+    if (gone?.has(attribute.shaderLocation) === true) return;
     constants.push({
       shaderLocation: attribute.shaderLocation,
       offset: index * CONSTANT_SLOT,

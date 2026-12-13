@@ -2,22 +2,22 @@
 
 exports[`all sixteen fragment permutations are stable, by hash 1`] = `
 {
-  "directionalShadows": "44673f49:308519",
-  "directionalShadows+environmentProbe": "23fe2bd3:335088",
-  "directionalShadows+environmentProbe+nightEmissive": "3b8f06ad:337574",
-  "directionalShadows+nightEmissive": "a0a5da3d:311005",
-  "environmentProbe": "ab95754f:311848",
-  "environmentProbe+nightEmissive": "8fe5f3fb:314334",
-  "nightEmissive": "6f90cd97:287765",
-  "none": "4aa5c959:285279",
-  "pointShadows": "48e9f123:324716",
-  "pointShadows+directionalShadows": "a3acd33f:347956",
-  "pointShadows+directionalShadows+environmentProbe": "d38f08f9:374525",
-  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "74651239:377011",
-  "pointShadows+directionalShadows+nightEmissive": "97f01eb9:350442",
-  "pointShadows+environmentProbe": "40415d29:351285",
-  "pointShadows+environmentProbe+nightEmissive": "05ea7753:353771",
-  "pointShadows+nightEmissive": "ab64a09f:327202",
+  "directionalShadows": "76f0340d:312851",
+  "directionalShadows+environmentProbe": "ec93e8ad:339420",
+  "directionalShadows+environmentProbe+nightEmissive": "b3600d37:341906",
+  "directionalShadows+nightEmissive": "f27af071:315337",
+  "environmentProbe": "fddfbe99:315254",
+  "environmentProbe+nightEmissive": "da2a2b5d:317740",
+  "nightEmissive": "3917a537:291171",
+  "none": "98dbfb85:288685",
+  "pointShadows": "0ba8f5fd:328624",
+  "pointShadows+directionalShadows": "50ab8215:352790",
+  "pointShadows+directionalShadows+environmentProbe": "46f0dcf5:379359",
+  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "128e5a29:381845",
+  "pointShadows+directionalShadows+nightEmissive": "95f9e953:355276",
+  "pointShadows+environmentProbe": "a8765dd9:355193",
+  "pointShadows+environmentProbe+nightEmissive": "b6eaa9e7:357679",
+  "pointShadows+nightEmissive": "d0b7da31:331110",
 }
 `;
 
@@ -342,8 +342,8 @@ uniform float uShadowMapSize;
 uniform float uShadowDepthSpan;
 /** Horizontal world-space reach over which directional occlusion dissolves. */
 uniform float uShadowMaxDistance;
-/** 0 for a cheaper single-static-depth quality profile. */
-uniform int uPeeledShadowEnabled;
+/** Which layers past the static one hold anything: SUN_HAS_PEEL and SUN_HAS_MOVERS, shadowMap.ts. */
+uniform int uSunLayers;
 /** Maximum horizontal projection per vertical metre for directional shadows. */
 uniform float uShadowMaxSlope;
 /** One sampling budget drives both directional and point-light filtering. */
@@ -2335,14 +2335,18 @@ vec3 applyOutputTransform(vec3 c) {
  * their texture sizes differ because one is a 2D projection of a frustum and one
  * is an octahedral projection of the whole sphere, not because one is a lower
  * quality tier.
+ *
+ * The first six come first on purpose: they ring the rest. See SUN_RING_TAPS in shadowMap.ts.
  */
 const vec2 DIRECTIONAL_PCF_OFFSETS[12] = vec2[12](
   vec2(-0.326, -0.406), vec2( 0.519,  0.767), vec2( 0.962, -0.195), vec2(-0.696,  0.457),
-  vec2(-0.840, -0.074), vec2( 0.185, -0.893), vec2( 0.896,  0.412), vec2(-0.203,  0.621),
-  vec2( 0.473, -0.480), vec2( 0.507,  0.064), vec2(-0.322, -0.933), vec2(-0.792, -0.598)
+  vec2(-0.792, -0.598), vec2( 0.185, -0.893), vec2( 0.896,  0.412), vec2(-0.203,  0.621),
+  vec2( 0.473, -0.480), vec2( 0.507,  0.064), vec2(-0.322, -0.933), vec2(-0.840, -0.074)
 );
 
 /** Anything outside the light frustum or beyond its far plane counts as lit. */
+/* Taps this close together are one answer: less than a step of an eight-bit channel apart. */
+const float TAPS_AGREE = 0.0039;
 vec2 receiverPlaneDepthGradient(vec3 p) {
   vec3 dx = dFdx(p);
   vec3 dy = dFdy(p);
@@ -2408,16 +2412,24 @@ float movingSunFiltered(vec3 pm, vec2 gradient, float span) {
   float texel = 1.35 / uShadowMapSize;
   float slopeLimit = 9.1 / uShadowMapSize;
   float lit = 0.0;
+  float taken = 0.0;
+  float lowest = 1.0;
+  float highest = 0.0;
   for (int i = 0; i < 12; i++) {
     if (i >= uShadowFilterTaps) break;
+    if (i == 6 && highest - lowest < TAPS_AGREE) break;
     vec2 sampleUv = pm.xy + DIRECTIONAL_PCF_OFFSETS[i] * texel;
     vec2 texelCentre = (floor(sampleUv * uShadowMapSize) + 0.5) / uShadowMapSize;
     float slopeOffset = clamp(dot(gradient, texelCentre - pm.xy), -slopeLimit, slopeLimit);
     float tapReceiverDepth = pm.z + slopeOffset;
     float stored = textureLod(uSunShadows, vec3(sampleUv, 1.0), 0.0).r;
-    lit += directionalVisibilityAt(tapReceiverDepth, tapReceiverDepth - 0.14 / span, stored, span);
+    float tap = directionalVisibilityAt(tapReceiverDepth, tapReceiverDepth - 0.14 / span, stored, span);
+    lit += tap;
+    taken += 1.0;
+    lowest = min(lowest, tap);
+    highest = max(highest, tap);
   }
-  return mix(1.0, lit / float(max(uShadowFilterTaps, 1)), inside);
+  return mix(1.0, lit / max(taken, 1.0), inside);
 }
 
 float shadowFactor(float directionalNdl) {
@@ -2518,12 +2530,18 @@ float shadowFactor(float directionalNdl) {
    * centimetres, where a grazing plane's own depth moves more than the tolerance and the band
    * draws the acne it exists to avoid.
    */
+  bool peel = (uSunLayers & 1) != 0;
+  bool movers = (uSunLayers & 2) != 0;
   float coarseCompare = p.z - 1.0 / uShadowDepthSpan;
   float coarse =
-    directionalVisibility(p.z, coarseCompare, textureLod(uSunShadows, vec3(p.xy, 0.0), 0.0).r) *
-    (MOVING_SUN ? movingSunCoarse(pm, movingSunSpan()) :
-      directionalVisibility(p.z, coarseCompare, textureLod(uSunShadows, vec3(p.xy, 1.0), 0.0).r));
-  if (uPeeledShadowEnabled != 0) {
+    directionalVisibility(p.z, coarseCompare, textureLod(uSunShadows, vec3(p.xy, 0.0), 0.0).r);
+  if (MOVING_SUN) {
+    coarse *= movingSunCoarse(pm, movingSunSpan());
+  } else if (movers) {
+    coarse *=
+      directionalVisibility(p.z, coarseCompare, textureLod(uSunShadows, vec3(p.xy, 1.0), 0.0).r);
+  }
+  if (peel) {
     coarse *= directionalVisibility(p.z, coarseCompare, textureLod(uSunShadows, vec3(p.xy, 2.0), 0.0).r);
   }
   float strength = uShadowStrength * edgeFade * lowElevationFade;
@@ -2559,8 +2577,13 @@ float shadowFactor(float directionalNdl) {
   float staticLit = 0.0;
   float peeledLit = 0.0;
   float dynamicLit = 0.0;
+  /* How many taps were taken, and the darkest and lightest of them: see SUN_RING_TAPS. */
+  float taken = 0.0;
+  float lowest = 1.0;
+  float highest = 0.0;
   for (int i = 0; i < 12; i++) {
     if (i >= uShadowFilterTaps) break;
+    if (i == 6 && highest - lowest < TAPS_AGREE) break;
     vec2 offset = DIRECTIONAL_PCF_OFFSETS[i] * texel;
     vec2 sampleUv = p.xy + offset;
     // Depth textures use NEAREST filtering, so the fetched depth belongs to
@@ -2586,22 +2609,32 @@ float shadowFactor(float directionalNdl) {
      * there is no mip to select and level zero is the only thing \`texture\` could have read.
      */
     float staticDepth = textureLod(uSunShadows, vec3(sampleUv, 0.0), 0.0).r;
-    staticLit += directionalVisibility(tapReceiverDepth, compare, staticDepth);
-    if (uPeeledShadowEnabled != 0) {
+    float tap = directionalVisibility(tapReceiverDepth, compare, staticDepth);
+    staticLit += tap;
+    if (peel) {
       float peeledDepth = textureLod(uSunShadows, vec3(sampleUv, 2.0), 0.0).r;
-      peeledLit += directionalVisibility(tapReceiverDepth, compare, peeledDepth);
+      float peeledTap = directionalVisibility(tapReceiverDepth, compare, peeledDepth);
+      peeledLit += peeledTap;
+      tap *= peeledTap;
     } else {
       peeledLit += 1.0;
     }
     /* The moving layer here where it shares the static one's place; at its own below otherwise.
        Branched on the switch itself, never its negation: see overridableConstants in transform.mjs. */
     if (MOVING_SUN) {
-    } else {
+    } else if (movers) {
       float dynamicDepth = textureLod(uSunShadows, vec3(sampleUv, 1.0), 0.0).r;
-      dynamicLit += directionalVisibility(tapReceiverDepth, compare, dynamicDepth);
+      float dynamicTap = directionalVisibility(tapReceiverDepth, compare, dynamicDepth);
+      dynamicLit += dynamicTap;
+      tap *= dynamicTap;
+    } else {
+      dynamicLit += 1.0;
     }
+    taken += 1.0;
+    lowest = min(lowest, tap);
+    highest = max(highest, tap);
   }
-  float tapCount = float(max(uShadowFilterTaps, 1));
+  float tapCount = max(taken, 1.0);
   staticLit /= tapCount;
   peeledLit /= tapCount;
   dynamicLit = MOVING_SUN ? movingSunFiltered(pm, movingGradient, movingSunSpan()) : dynamicLit / tapCount;
@@ -4876,6 +4909,15 @@ vec3 baseDecals(vec3 base, vec3 world, vec3 geometric) {
 }
 
 
+/* A clip plane, a fade, a cutout, glass, relief, a highlight box or an order-independent weight. Grain is
+   not one: most built stone has it, and its branch cost the phone nothing that could be measured. */
+const bool SURFACE_EXTRAS = true;  // wgsl:override
+/* Whether any lamp or area light is in reach of this frame. */
+const bool LAMPS = true;  // wgsl:override
+/* Whether any of them is more than a bare point: a cone, a shadow, a profile, a cookie, a rectangle. */
+const bool LAMP_KINDS = true;  // wgsl:override
+
+
 /* The surface's coordinates moved onto the world's horizontal plane where a material projects them,
    with the frame's coordinates and the mesh's tangents, which no longer run along them, set aside. */
 void projectSurface(inout vec3 at, inout vec2 frameAt, inout int frameTangents) {
@@ -5102,7 +5144,9 @@ void main() {
   /* And the specular every highlight below reads: its layers' own, where a material gives them. */
   surfaceSpecular = vSpecular;
   if (LAYERED && layered()) surfaceSpecular = layeredSpecular(vSpecular);
-  if (dot(vec4(vWorldPos, 1.0), uClipPlane) < 0.0) discard;
+  if (SURFACE_EXTRAS) {
+    if (dot(vec4(vWorldPos, 1.0), uClipPlane) < 0.0) discard;
+  }
   /*
    * The layer's surface effects, zeros where the albedo array carries no table — see
    * surfaceEffects.ts. Scroll and flipbook move surfaceAt before any map reads it, so every map of
@@ -5120,9 +5164,13 @@ void main() {
   surfaceAt = modelSurfaceAt(surfaceAt);
   vec2 fxDx = dFdx(surfaceAt.xy);
   vec2 fxDy = dFdy(surfaceAt.xy);
-  if (uWriteMode.y != 0.0 && !ditherKeeps(uWriteMode.y)) discard;
+  if (SURFACE_EXTRAS) {
+    if (uWriteMode.y != 0.0 && !ditherKeeps(uWriteMode.y)) discard;
+  }
   /* An opacity spent on the screen door instead of the blend: preamble.ts. 0 keeps nothing. */
-  if (uWriteMode.z != 0.0 && ditherThreshold() >= vAlpha) discard;
+  if (SURFACE_EXTRAS) {
+    if (uWriteMode.z != 0.0 && ditherThreshold() >= vAlpha) discard;
+  }
   /* A draw's dissolve cuts the surface away before anything is shaded: overlay.ts. */
   if (SURFACE_OVERLAY) {
     if (overlayCuts(surfaceAt.xy)) discard;
@@ -5166,23 +5214,25 @@ void main() {
     // it samples, so a needle averaged thin down the chain is not lost; see cutoutCoverage.ts.
     // Behind a branch on a uniform, so a material with no cutoff pays nothing for it.
     float kept = texel.a;
-    if (uCutout.x > 0.0) {
-      float tested = cutoutAlpha(texel.a, frameAt * vec2(textureSize(uAlbedo, 0).xy));
-      if (uCutout.y == 0.0) {
-        if (tested < uCutout.x) discard;
-      } else {
-        /*
-         * A dithered edge: the pixel is kept by the share of it the texture covers. Under a
-         * temporal resolve the test is against noise that moves every frame, and a kept pixel is
-         * whole; multisampled, the share is the alpha the GPU turns into coverage. See
-         * cutoutDither.ts.
-         */
-        float share = cutoutShare(tested, uCutout.x);
-        if (uCutout.y == 1.0) {
-          if (!cutoutKeeps(share, gl_FragCoord.xy, uHighlightMin.w)) discard;
-          kept = 1.0;
+    if (SURFACE_EXTRAS) {
+      if (uCutout.x > 0.0) {
+        float tested = cutoutAlpha(texel.a, frameAt * vec2(textureSize(uAlbedo, 0).xy));
+        if (uCutout.y == 0.0) {
+          if (tested < uCutout.x) discard;
         } else {
-          kept = share;
+          /*
+           * A dithered edge: the pixel is kept by the share of it the texture covers. Under a
+           * temporal resolve the test is against noise that moves every frame, and a kept pixel is
+           * whole; multisampled, the share is the alpha the GPU turns into coverage. See
+           * cutoutDither.ts.
+           */
+          float share = cutoutShare(tested, uCutout.x);
+          if (uCutout.y == 1.0) {
+            if (!cutoutKeeps(share, gl_FragCoord.xy, uHighlightMin.w)) discard;
+            kept = 1.0;
+          } else {
+            kept = share;
+          }
         }
       }
     }
@@ -5253,8 +5303,8 @@ void main() {
   /* The light arriving at a glass pane from behind it, gathered in each light loop below and added
      over the see-through at the end. Stays zero for anything that is not glass. See glass.ts. */
   vec3 glassGlow = vec3(0.0);
-  float glassTransmission = uSeeThrough.z;
-  float glassFrost = uSeeThrough.w;
+  float glassTransmission = 0.0;
+  float glassFrost = 0.0;
   /*
    * **A thin surface lets light from behind through, coloured by itself**: a banner, a leaf, a
    * lampshade, an opaque material's \`diffuseTransmission\`, in the glass tint's spare lane. It
@@ -5262,7 +5312,12 @@ void main() {
    * or through the \`transmissionColor\` it names in the tint's colour lanes (transmission.ts).
    * None on glass, which has its own way through.
    */
-  float thin = glassTransmission > 0.0 ? 0.0 : uGlassTint.w;
+  float thin = 0.0;
+  if (SURFACE_EXTRAS) {
+    glassTransmission = uSeeThrough.z;
+    glassFrost = uSeeThrough.w;
+    thin = glassTransmission > 0.0 ? 0.0 : uGlassTint.w;
+  }
   bool seesBehind = glassTransmission > 0.0 || thin > 0.0;
 
   /*
@@ -5334,7 +5389,10 @@ void main() {
      * derivative spikes at every hard crease. See docs/IMPROVEMENTS.md.
      */
     /* Never below zero: a lightmapped mesh's coordinates ride this lane below it. See lightmap.ts. */
-    float reliefAmount = uRelief.x * max(vRelief, 0.0);
+    float reliefAmount = 0.0;
+    if (SURFACE_EXTRAS) {
+      reliefAmount = uRelief.x * max(vRelief, 0.0);
+    }
     /* Grown with the relief, before anything reads it. See the comment above: a normal that
        wanders cannot hold a highlight narrower than the wander. */
     /*
@@ -5375,22 +5433,24 @@ void main() {
      * variance is still roughness — a road that faded to smooth at distance would go glossy
      * instead of noisy, which is a worse artefact wearing better clothes.
      */
-    vec3 reliefPixel = fwidth(vWorldPos) * uRelief.y;
-    float reliefFootprint = max(max(reliefPixel.x, reliefPixel.y), reliefPixel.z);
-    float reliefResolved = reliefAmount * (1.0 - smoothstep(0.5, 1.5, reliefFootprint));
-    if (reliefResolved > 0.0) {
-      vec3 at = vWorldPos * uRelief.y;
-      /* One cell of the noise, which is one bump: the gradient over any smaller step is the
-         interpolant's own slope rather than the shape's. */
-      float here = grain(at);
-      float dx = grain(at + vec3(0.5, 0.0, 0.0)) - here;
-      float dy = grain(at + vec3(0.0, 0.5, 0.0)) - here;
-      float dz = grain(at + vec3(0.0, 0.0, 0.5)) - here;
-      vec3 slope = vec3(dx, dy, dz);
-      /* Only the part across the surface tilts it; pushing along the normal would move the point
-         rather than turn it, which a shading normal cannot express. */
-      slope -= n * dot(slope, n);
-      n = normalize(n - slope * reliefResolved * RELIEF_TILT);
+    if (SURFACE_EXTRAS) {
+      vec3 reliefPixel = fwidth(vWorldPos) * uRelief.y;
+      float reliefFootprint = max(max(reliefPixel.x, reliefPixel.y), reliefPixel.z);
+      float reliefResolved = reliefAmount * (1.0 - smoothstep(0.5, 1.5, reliefFootprint));
+      if (reliefResolved > 0.0) {
+        vec3 at = vWorldPos * uRelief.y;
+        /* One cell of the noise, which is one bump: the gradient over any smaller step is the
+           interpolant's own slope rather than the shape's. */
+        float here = grain(at);
+        float dx = grain(at + vec3(0.5, 0.0, 0.0)) - here;
+        float dy = grain(at + vec3(0.0, 0.5, 0.0)) - here;
+        float dz = grain(at + vec3(0.0, 0.0, 0.5)) - here;
+        vec3 slope = vec3(dx, dy, dz);
+        /* Only the part across the surface tilts it; pushing along the normal would move the point
+           rather than turn it, which a shading normal cannot express. */
+        slope -= n * dot(slope, n);
+        n = normalize(n - slope * reliefResolved * RELIEF_TILT);
+      }
     }
 
     /*
@@ -5414,59 +5474,61 @@ void main() {
      * and normalized: dividing the gradient by \`det\` instead would blow up on a fragment where
      * the surface is edge-on and the quad's footprint collapses.
      */
-    if (uMaterialFlags.x != 0 && uTextureRelief != 0.0) {
-      /*
-       * **A centred difference, not three.js's forward one, and that is what makes the two
-       * backends agree.** WebGL2's framebuffer counts y upward and WebGPU's counts it downward,
-       * so \`dFdy\` of anything points the opposite way on the two — which the construction below
-       * is built to survive, since \`sign(det)\` flips with it and cancels. A *forward* height
-       * difference breaks that cancellation, because \`h(uv + d) - h(uv)\` is not the negative of
-       * \`h(uv - d) - h(uv)\` anywhere the picture curves. Measured on the proof page: the y
-       * component of the perturbed normal disagreed between the backends by a mean of 18 of 255
-       * against 4 for the two components \`dFdx\` drives, with no dependence on pixel parity, so
-       * it was the direction rather than the precision. A centred difference is exactly
-       * antisymmetric, the cancellation holds, and it is the more accurate estimate besides: a
-       * forward difference reports the slope half a step away from the point it is used at.
-       */
-      vec2 duvdx = dFdx(vUv.xy);
-      vec2 duvdy = dFdy(vUv.xy);
-      /* Half, because a centred difference spans two steps and three.js's number means one. */
-      float reliefPerStep = uTextureRelief * 0.5;
-      float dHdx = (surfaceHeight(texture(uAlbedo, vec3(vUv.xy + duvdx, surfaceAt.z)).rgb)
-                  - surfaceHeight(texture(uAlbedo, vec3(vUv.xy - duvdx, surfaceAt.z)).rgb)) * reliefPerStep;
-      float dHdy = (surfaceHeight(texture(uAlbedo, vec3(vUv.xy + duvdy, surfaceAt.z)).rgb)
-                  - surfaceHeight(texture(uAlbedo, vec3(vUv.xy - duvdy, surfaceAt.z)).rgb)) * reliefPerStep;
+    if (SURFACE_EXTRAS) {
+      if (uMaterialFlags.x != 0 && uTextureRelief != 0.0) {
+        /*
+         * **A centred difference, not three.js's forward one, and that is what makes the two
+         * backends agree.** WebGL2's framebuffer counts y upward and WebGPU's counts it downward,
+         * so \`dFdy\` of anything points the opposite way on the two — which the construction below
+         * is built to survive, since \`sign(det)\` flips with it and cancels. A *forward* height
+         * difference breaks that cancellation, because \`h(uv + d) - h(uv)\` is not the negative of
+         * \`h(uv - d) - h(uv)\` anywhere the picture curves. Measured on the proof page: the y
+         * component of the perturbed normal disagreed between the backends by a mean of 18 of 255
+         * against 4 for the two components \`dFdx\` drives, with no dependence on pixel parity, so
+         * it was the direction rather than the precision. A centred difference is exactly
+         * antisymmetric, the cancellation holds, and it is the more accurate estimate besides: a
+         * forward difference reports the slope half a step away from the point it is used at.
+         */
+        vec2 duvdx = dFdx(vUv.xy);
+        vec2 duvdy = dFdy(vUv.xy);
+        /* Half, because a centred difference spans two steps and three.js's number means one. */
+        float reliefPerStep = uTextureRelief * 0.5;
+        float dHdx = (surfaceHeight(texture(uAlbedo, vec3(vUv.xy + duvdx, surfaceAt.z)).rgb)
+                    - surfaceHeight(texture(uAlbedo, vec3(vUv.xy - duvdx, surfaceAt.z)).rgb)) * reliefPerStep;
+        float dHdy = (surfaceHeight(texture(uAlbedo, vec3(vUv.xy + duvdy, surfaceAt.z)).rgb)
+                    - surfaceHeight(texture(uAlbedo, vec3(vUv.xy - duvdy, surfaceAt.z)).rgb)) * reliefPerStep;
 
-      vec3 dpdx = dFdx(vWorldPos);
-      vec3 dpdy = dFdy(vWorldPos);
-      vec3 acrossV = cross(dpdy, n);
-      vec3 acrossU = cross(n, dpdx);
-      float det = dot(dpdx, acrossV);
-      vec3 slope = sign(det) * (dHdx * acrossV + dHdy * acrossU);
-      /*
-       * **Capped at RELIEF_MAX_TILT, and that is not tuning.** This is *microscopic* relief:
-       * structure too small to model, standing on geometry that is still the real shape. Turned
-       * further than 45° it stops being that and starts lighting a face from behind its own
-       * surface, which no amount of texture detail is evidence for. And past that point the
-       * expression is near degenerate — \`slope\` has grown to the size of the term it is
-       * subtracted from, so the normalized result swings a long way for a small change in
-       * either, which is the fast-varying normal this engine already spent a release removing
-       * the sparkle from. The cap binds only where the picture is a cliff; at the amplitudes a
-       * photograph of a real surface produces, it never binds at all.
-       */
-      float lean = length(slope);
-      float limit = abs(det) * RELIEF_MAX_TILT;
-      if (lean > limit) slope *= limit / lean;
-      n = normalize(abs(det) * n - slope);
-      /* Widened for the same reason the procedural relief above widens it, and it is no more
-         optional here: a normal that wanders cannot hold a highlight narrower than the wander.
-         The amplitude is the caller's own stated one rather than a screen-space measurement,
-         which is the condition that made that widening safe there. */
-      surfaceRoughness = clamp(
-        surfaceRoughness + abs(uTextureRelief) * RELIEF_ROUGHNESS,
-        0.0,
-        1.0
-      );
+        vec3 dpdx = dFdx(vWorldPos);
+        vec3 dpdy = dFdy(vWorldPos);
+        vec3 acrossV = cross(dpdy, n);
+        vec3 acrossU = cross(n, dpdx);
+        float det = dot(dpdx, acrossV);
+        vec3 slope = sign(det) * (dHdx * acrossV + dHdy * acrossU);
+        /*
+         * **Capped at RELIEF_MAX_TILT, and that is not tuning.** This is *microscopic* relief:
+         * structure too small to model, standing on geometry that is still the real shape. Turned
+         * further than 45° it stops being that and starts lighting a face from behind its own
+         * surface, which no amount of texture detail is evidence for. And past that point the
+         * expression is near degenerate — \`slope\` has grown to the size of the term it is
+         * subtracted from, so the normalized result swings a long way for a small change in
+         * either, which is the fast-varying normal this engine already spent a release removing
+         * the sparkle from. The cap binds only where the picture is a cliff; at the amplitudes a
+         * photograph of a real surface produces, it never binds at all.
+         */
+        float lean = length(slope);
+        float limit = abs(det) * RELIEF_MAX_TILT;
+        if (lean > limit) slope *= limit / lean;
+        n = normalize(abs(det) * n - slope);
+        /* Widened for the same reason the procedural relief above widens it, and it is no more
+           optional here: a normal that wanders cannot hold a highlight narrower than the wander.
+           The amplitude is the caller's own stated one rather than a screen-space measurement,
+           which is the condition that made that widening safe there. */
+        surfaceRoughness = clamp(
+          surfaceRoughness + abs(uTextureRelief) * RELIEF_ROUGHNESS,
+          0.0,
+          1.0
+        );
+      }
     }
 
     /*
@@ -6147,847 +6209,869 @@ void main() {
      * same order and with the same clamps, because a fragment reading a froxel the binner filled
      * differently is a fragment lit by somebody else's lights.
      */
-    /*
-     * **Only in a build that clusters, and there only in a frame that does.** \`CLUSTERED_LIGHTS\` is
-     * the profile's \`clusteredLights\`, a pipeline constant the device compiles this whole arm away
-     * on: the view transform, two logarithms and the froxel fetch below ran on every lit pixel of
-     * every scene, clustered or not, and the arm's records held their registers through the loop.
-     */
-    int clusterBaseTexel = 0;
-    int clusterLights = 0;
-    bool clusteredArm = false;
-    if (CLUSTERED_LIGHTS) {
-      if (uClustered != 0) {
-        vec3 clusterView = (uView * vec4(vWorldPos, 1.0)).xyz;
-        float clusterDepth = -clusterView.z;
-        float clusterHalfH = max(clusterDepth, 1e-4) * uClusterFrustum.z;
-        float clusterHalfW = clusterHalfH * uClusterFrustum.w;
-        int clusterTileX = clamp(
-          int(floor((clusterView.x / clusterHalfW + 1.0) * 0.5 * float(CLUSTER_X))), 0, CLUSTER_X - 1);
-        int clusterTileY = clamp(
-          int(floor((clusterView.y / clusterHalfH + 1.0) * 0.5 * float(CLUSTER_Y))), 0, CLUSTER_Y - 1);
-        int clusterSlice = 0;
-        if (clusterDepth > uClusterFrustum.x) {
-          clusterSlice = clamp(
-            int(floor(log(clusterDepth / uClusterFrustum.x)
-              / log(uClusterFrustum.y / uClusterFrustum.x) * float(CLUSTER_Z))),
-            0, CLUSTER_Z - 1);
-        }
-        clusterBaseTexel = LIGHT_REGION_TEXELS
-          + (clusterTileX + clusterTileY * CLUSTER_X + clusterSlice * CLUSTER_X * CLUSTER_Y)
-            * CLUSTER_TEXELS;
-        clusterLights = int(clusterTexel(clusterBaseTexel).x);
-        clusteredArm = true;
-      }
-    }
-
-    /* The fixture atlas's size, asked once: its cookie band and its profile rows are found from it. */
-    vec2 fixtureSize = vec2(textureSize(uFixtureAtlas, 0));
-    /*
-     * Whether any light can carry a measured profile or a cookie, decided once rather than per
-     * light. \`LIGHT_FIXTURES\` is off until a consumer loads one, and the device compiles the
-     * fixture lookups away with it, which they hold their registers for in every scene otherwise.
-     */
-    bool fixtureProfiles = false;
-    bool fixtureShapes = false;
-    if (LIGHT_FIXTURES) {
-      fixtureProfiles = uFixtureShape.x > 1.0;
-      fixtureShapes = uFixtureShape.y > 1.0 || uFixtureShape.z > 0.0;
-    }
-
-    // Point lights. Inverse-square-ish falloff clipped to a finite radius, so a
-    // light can be culled without a visible seam.
-    for (int slot = 0; slot < LIGHT_LOOP_MAX; slot++) {
+    /* Every lamp and area light, left out of a program drawing a frame none of them reaches: lean.ts. */
+    if (LAMPS) {
       /*
-       * **The two arms differ in where a light's numbers come from and in nothing else.**
-       *
-       * Everything below reads \`lightPos\`, \`lightColor\`, \`lightRadius\`,
-       * \`lightSourceRadius\`, \`lightWeight\` and \`shadowSlot\`, so the clustered path is a
-       * different *source* for the same six values rather than a second copy of the shading. That
-       * is what makes the zero-pixel gate between the two arms mean something: if the body were
-       * duplicated, the gate would only be comparing two transcriptions.
+       * **Only in a build that clusters, and there only in a frame that does.** \`CLUSTERED_LIGHTS\` is
+       * the profile's \`clusteredLights\`, a pipeline constant the device compiles this whole arm away
+       * on: the view transform, two logarithms and the froxel fetch below ran on every lit pixel of
+       * every scene, clustered or not, and the arm's records held their registers through the loop.
        */
-      int i;
-      vec3 lightPos;
-      float lightRadius;
-      vec3 lightColor;
-      float lightSourceRadius;
-      float lightWeight;
-      int shadowSlot;
-      vec3 lightDir;
-      vec2 lightCone;
-      float iesProfile;
-      vec3 iesAxis;
-      float cookie;
-      /* The light's lighting channels, a mask: 1 unless it names others. See \`uLightIesAxis\`. */
-      float lightChannels = 1.0;
-      /* The light's own falloff exponent, or 0 for the frame's falloff. See \`uLightCone\`. */
-      float lightExponent = 0.0;
-      /* A clustered rectangle's barn doors: their cosine and length, none at 0. See \`areaBarnDoors\`. */
-      vec2 areaDoors = vec2(0.0);
-      /*
-       * **A rectangle in the froxel table** — one past the fixed arm's \`maxAreaLights\` — which
-       * its record says with a negative radius, its reach negated. Its fields come out of the
-       * fixture texels: sidedness, the right axis, the half extents and the up axis.
-       */
-      bool clusteredArea = false;
-      float areaTwoSided = 0.0;
-      if (clusteredArm) {
-      if (slot >= clusterLights) break;
-      /*
-       * Four indices to a texel. Selected with compares rather than by indexing the vector,
-       * because a dynamic component index is legal in GLSL ES 3.00 and is one more thing for a
-       * translator to disagree about on the one path that has no fallback beneath it.
-       */
-      uvec4 packedIndices = clusterTexel(clusterBaseTexel + 1 + (slot >> 2));
-      int component = slot & 3;
-      uint packedIndex = component == 0
-        ? packedIndices.x
-        : component == 1 ? packedIndices.y : component == 2 ? packedIndices.z : packedIndices.w;
-      i = int(packedIndex);
-      int record = i * LIGHT_TEXELS;
-      uvec4 rec0 = clusterTexel(record);
-      lightPos = vec3(
-        uintBitsToFloat(rec0.x), uintBitsToFloat(rec0.y), uintBitsToFloat(rec0.z));
-      lightRadius = uintBitsToFloat(rec0.w);
-      clusteredArea = lightRadius < 0.0;
-      lightRadius = abs(lightRadius);
-      /*
-       * **Out of reach is decided on the first texel, before the rest of the record is read.**
-       * A froxel holds every light whose sphere touches its box, so most of the lights a fragment
-       * walks never reach it, and each one used to cost all five texels before the falloff below
-       * said so. Both falloffs are zero at and past the radius, so this skips only lights the
-       * \`continue\` after the falloff would have skipped anyway: 17.5 ms of a 4K main pass with
-       * 320 lamps was 12.3 with this and the profile guard below, byte for byte the same picture.
-       */
-      if (length(lightPos - vWorldPos) >= lightRadius) continue;
-      /*
-       * **The second texel, and for a plain point light the last one.** The emitter size and the
-       * weight are two halves in one word, which is how nine numbers fit in two texels;
-       * \`unpackHalf2x16\` widens them exactly, and the fixed arm reads the same two values rounded
-       * the same way, so the arms stay one picture. See \`packSizeAndWeight\`.
-       */
-      uvec4 rec1 = clusterTexel(record + 1);
-      lightColor = vec3(
-        uintBitsToFloat(rec1.x), uintBitsToFloat(rec1.y), uintBitsToFloat(rec1.z));
-      vec2 sizeAndWeight = unpackHalf2x16(rec1.w);
-      lightSourceRadius = abs(sizeAndWeight.x);
-      lightWeight = sizeAndWeight.y;
-      /*
-       * **The fixture, read only for a light that has one.** What a plain light's record holds in
-       * the last four texels is exactly these values, so a light carrying no shadow slot, cone,
-       * profile, cookie, channels or falloff of its own shades the same whether they are read or assumed, and at heavy overlap
-       * reading them was a third of the pass. A branch on a value from a texture around
-       * \`texelFetch\` is not the 2026-08-07 case: an integer fetch takes no derivative.
-       *
-       * **Inside a branch on \`uClustered\` first**, which is 2 only in a frame where some light
-       * carries a fixture. The test on each light's flag is a branch on a value read from a
-       * texture, which a compiler may run both sides of, and it cost 1.3 ms of a 4K pass whose 320
-       * lamps were all plain; a uniform branch costs nothing, so such a frame never reaches it.
-       */
-      shadowSlot = -1;
-      lightDir = vec3(0.0);
-      lightCone = vec2(-1.0, -2.0);
-      iesProfile = -1.0;
-      iesAxis = vec3(0.0);
-      cookie = -1.0;
-      if (uClustered == 2) {
-        if ((rec1.w & LIGHT_FIXTURE_FLAG) != 0u) {
-          uvec4 rec2 = clusterTexel(record + 2);
-          uvec4 rec3 = clusterTexel(record + 3);
-          uvec4 rec4 = clusterTexel(record + 4);
-          uvec4 rec5 = clusterTexel(record + 5);
-          shadowSlot = clusteredArea ? -1 : int(uintBitsToFloat(rec2.x));
-          areaTwoSided = uintBitsToFloat(rec2.x);
-          lightDir = vec3(
-            uintBitsToFloat(rec2.y), uintBitsToFloat(rec2.z), uintBitsToFloat(rec2.w));
-          lightCone = vec2(uintBitsToFloat(rec3.x), uintBitsToFloat(rec3.y));
-          iesProfile = uintBitsToFloat(rec3.z);
-          cookie = uintBitsToFloat(rec3.w);
-          /* The photometric azimuth. See LIGHT_RECORD in clusteredLights.ts for why it costs a
-             texel rather than being derived from the direction. */
-          iesAxis = vec3(
-            uintBitsToFloat(rec4.x), uintBitsToFloat(rec4.y), uintBitsToFloat(rec4.z));
-          lightChannels = uintBitsToFloat(rec4.w);
-          lightExponent = uintBitsToFloat(rec5.x);
-          areaDoors = vec2(uintBitsToFloat(rec5.y), uintBitsToFloat(rec5.z));
+      int clusterBaseTexel = 0;
+      int clusterLights = 0;
+      bool clusteredArm = false;
+      if (CLUSTERED_LIGHTS) {
+        if (uClustered != 0) {
+          vec3 clusterView = (uView * vec4(vWorldPos, 1.0)).xyz;
+          float clusterDepth = -clusterView.z;
+          float clusterHalfH = max(clusterDepth, 1e-4) * uClusterFrustum.z;
+          float clusterHalfW = clusterHalfH * uClusterFrustum.w;
+          int clusterTileX = clamp(
+            int(floor((clusterView.x / clusterHalfW + 1.0) * 0.5 * float(CLUSTER_X))), 0, CLUSTER_X - 1);
+          int clusterTileY = clamp(
+            int(floor((clusterView.y / clusterHalfH + 1.0) * 0.5 * float(CLUSTER_Y))), 0, CLUSTER_Y - 1);
+          int clusterSlice = 0;
+          if (clusterDepth > uClusterFrustum.x) {
+            clusterSlice = clamp(
+              int(floor(log(clusterDepth / uClusterFrustum.x)
+                / log(uClusterFrustum.y / uClusterFrustum.x) * float(CLUSTER_Z))),
+              0, CLUSTER_Z - 1);
+          }
+          clusterBaseTexel = LIGHT_REGION_TEXELS
+            + (clusterTileX + clusterTileY * CLUSTER_X + clusterSlice * CLUSTER_X * CLUSTER_Y)
+              * CLUSTER_TEXELS;
+          clusterLights = int(clusterTexel(clusterBaseTexel).x);
+          clusteredArm = true;
         }
       }
-      } else {
-      i = slot;
-      if (i >= uLightCount || i >= MAX_LIGHTS) break;
-      lightPos = uLightPos[i];
-      lightRadius = uLightRadius[i];
-      lightColor = uLightColor[i];
-      lightSourceRadius = uLightSourceRadius[i];
-      lightWeight = uLightWeight[i];
-      shadowSlot = i;
-      lightDir = uLightDir[i];
-      lightCone = uLightCone[i].xy;
-      lightExponent = uLightCone[i].z;
-      iesProfile = uLightIesProfile[i];
-      iesAxis = uLightIesAxis[i].xyz;
-      lightChannels = uLightIesAxis[i].w;
-      cookie = uLightCookie[i];
-      }
+
+      /* The fixture atlas's size, asked once: its cookie band and its profile rows are found from it. */
+      vec2 fixtureSize = vec2(textureSize(uFixtureAtlas, 0));
       /*
-       * **A light shades a surface only where their channels meet**: the light's mask against the
-       * material's. Both default to channel 1, so a scene naming none takes every light as before
-       * — and **zero reads as that default on both sides**, so a pass that never writes the lane
-       * loses no light: an unwritten uniform is zero, and zero here would be every lamp switched
-       * off. A branch on a value read from a texture in the clustered arm, as the reach test above
-       * is, and it skips only what the light would add; no derivative is taken past it.
+       * Whether any light can carry a measured profile or a cookie, decided once rather than per
+       * light. \`LIGHT_FIXTURES\` is off until a consumer loads one, and the device compiles the
+       * fixture lookups away with it, which they hold their registers for in every scene otherwise.
        */
-      int litChannels = int(lightChannels);
-      int surfaceChannels = int(uCutout.w);
-      if (((litChannels == 0 ? 1 : litChannels) & (surfaceChannels == 0 ? 1 : surfaceChannels)) == 0) {
-        continue;
+      bool fixtureProfiles = false;
+      bool fixtureShapes = false;
+      if (LIGHT_FIXTURES) {
+        fixtureProfiles = uFixtureShape.x > 1.0;
+        fixtureShapes = uFixtureShape.y > 1.0 || uFixtureShape.z > 0.0;
       }
-      /*
-       * **A clustered rectangle is shaded here and goes no further**: by the fixed loop's own body
-       * (\`areaLight.ts\`), unshadowed — its occlusion is the fixed arm's, which is why the first
-       * \`maxAreaLights\` stay there — and windowed to nothing at its reach, as a lamp is, so the
-       * froxel it is binned into has no edge in the picture.
-       */
-      if (clusteredArea) {
-        vec3 seenCentre = lightPos;
-        vec2 seenHalf = lightCone;
-        if (!areaBarnDoors(seenCentre, lightDir, iesAxis, seenHalf, areaDoors)) continue;
-        float areaForm = areaSignedForm(n, seenCentre, lightDir, iesAxis, seenHalf);
-        float areaWindow = clamp(1.0 - pow(length(lightPos - vWorldPos) / max(lightRadius, 1e-4), 4.0), 0.0, 1.0);
-        areaForm = mix(max(0.0, areaForm), abs(areaForm), areaTwoSided);
-        if (areaForm > 0.0) {
-          areaLightAdd(
-            seenCentre, lightDir, iesAxis, seenHalf, lightColor * (areaWindow * areaWindow), areaForm,
-            1.0, vec3(1.0), n, albedo, metal, specColor, surfaceRoughness, modelled,
-            lampOpen, lampShadowed
-          );
+
+      // Point lights. Inverse-square-ish falloff clipped to a finite radius, so a
+      // light can be culled without a visible seam.
+      for (int slot = 0; slot < LIGHT_LOOP_MAX; slot++) {
+        /*
+         * **The two arms differ in where a light's numbers come from and in nothing else.**
+         *
+         * Everything below reads \`lightPos\`, \`lightColor\`, \`lightRadius\`,
+         * \`lightSourceRadius\`, \`lightWeight\` and \`shadowSlot\`, so the clustered path is a
+         * different *source* for the same six values rather than a second copy of the shading. That
+         * is what makes the zero-pixel gate between the two arms mean something: if the body were
+         * duplicated, the gate would only be comparing two transcriptions.
+         */
+        int i;
+        vec3 lightPos;
+        float lightRadius;
+        vec3 lightColor;
+        float lightSourceRadius;
+        float lightWeight;
+        int shadowSlot;
+        vec3 lightDir;
+        vec2 lightCone;
+        float iesProfile;
+        vec3 iesAxis;
+        float cookie;
+        /* The light's lighting channels, a mask: 1 unless it names others. See \`uLightIesAxis\`. */
+        float lightChannels = 1.0;
+        /* The light's own falloff exponent, or 0 for the frame's falloff. See \`uLightCone\`. */
+        float lightExponent = 0.0;
+        /* A clustered rectangle's barn doors: their cosine and length, none at 0. See \`areaBarnDoors\`. */
+        vec2 areaDoors = vec2(0.0);
+        /*
+         * **A rectangle in the froxel table** — one past the fixed arm's \`maxAreaLights\` — which
+         * its record says with a negative radius, its reach negated. Its fields come out of the
+         * fixture texels: sidedness, the right axis, the half extents and the up axis.
+         */
+        bool clusteredArea = false;
+        float areaTwoSided = 0.0;
+        if (clusteredArm) {
+        if (slot >= clusterLights) break;
+        /*
+         * Four indices to a texel. Selected with compares rather than by indexing the vector,
+         * because a dynamic component index is legal in GLSL ES 3.00 and is one more thing for a
+         * translator to disagree about on the one path that has no fallback beneath it.
+         */
+        uvec4 packedIndices = clusterTexel(clusterBaseTexel + 1 + (slot >> 2));
+        int component = slot & 3;
+        uint packedIndex = component == 0
+          ? packedIndices.x
+          : component == 1 ? packedIndices.y : component == 2 ? packedIndices.z : packedIndices.w;
+        i = int(packedIndex);
+        int record = i * LIGHT_TEXELS;
+        uvec4 rec0 = clusterTexel(record);
+        lightPos = vec3(
+          uintBitsToFloat(rec0.x), uintBitsToFloat(rec0.y), uintBitsToFloat(rec0.z));
+        lightRadius = uintBitsToFloat(rec0.w);
+        if (LAMP_KINDS) {
+          clusteredArea = lightRadius < 0.0;
         }
-        continue;
-      }
-      /* A DriftLight field's own light carries a negative weight, and is shaded exactly only for the
-         share of this pixel the field does not stand in for. See \`driftLight.ts\`. */
-      if (lightWeight < 0.0) lightWeight = -lightWeight * (1.0 - driftShare);
-      /*
-       * **The cone, and a point light's is one that admits every direction.**
-       *
-       * \`lightCone\` is the cosine of the inner angle then of the outer, and a light that declared
-       * no cone carries -1 and -2 — so the dot product, which is at least -1 for every direction
-       * on the sphere, is always at or past the upper edge and the term is exactly 1. Not
-       * approximately: \`smoothstep\` returns its upper bound outright once the argument reaches
-       * it, with no arithmetic in between, which is what makes every scene with no spot light
-       * bit-identical to the build before spot lights existed.
-       *
-       * **Not written as a branch on whether the light is a spot.** In the clustered arm that
-       * would be a branch on a value read from a texture, which is not provably uniform control
-       * flow, and the shadow fetches below sit inside this same loop — the 2026-08-07 rule is
-       * about exactly that. Two multiply-adds are cheaper than the flattening a compiler would do
-       * anyway.
-       *
-       * **What it costs** is that the edge is a smoothstep in the cosine rather than in the angle,
-       * so the falloff is very slightly biased toward the outer edge. **What would make it wrong**
-       * is a cone narrow enough for that bias to be visible, which is a few degrees, and at that
-       * width the shadow map's resolution is the larger problem.
-       */
-      vec3 toLight = lightPos - vWorldPos;
-      float dist = length(toLight);
-      /* The direction the light travels, which is what a cone is measured against. */
-      float coneFalloff =
-        smoothstep(lightCone.y, lightCone.x, dot(-toLight / max(dist, 1e-4), lightDir));
-      /*
-       * Two ways for a lamp to fade, and the difference is a look rather than a detail.
-       *
-       * The default shapes the falloff to the radius: it reaches zero exactly at the edge, so
-       * a light can be culled with no seam, and it stays gentle near the source. That is the
-       * right behaviour for a world of large soft sources and it is what every world here is
-       * authored against.
-       *
-       * Inverse-square is what a physically-based renderer does, and it is *violent* close
-       * in: at a tenth of a metre it is a hundred times the value at one metre, so a lamp
-       * mounted a few centimetres under a ceiling floods it and the panel around it reads as
-       * lit rather than as a dark plate with a bright strip in it. Windowed by the radius the
-       * same way three.js windows its own, so the light still ends where it says it does.
-       */
-      float falloff;
-      /*
-       * **A light may name its own falloff, and then it is the usual one for a light without
-       * inverse-square falloff**: \`(1 - (d/R)^2)^n\` with no distance term, so a fill authored to
-       * light a whole hall across a hundred metres does, where the inverse square would have it
-       * gone a few metres out. Zero is the frame's own rule below, which every light was before.
-       */
-      if (lightExponent > 0.0) {
-        float reach = dist / max(lightRadius, 1e-4);
-        falloff = pow(clamp(1.0 - reach * reach, 0.0, 1.0), lightExponent);
-      } else if (uLightFalloff == 1) {
-        float window = clamp(1.0 - pow(dist / max(lightRadius, 1e-4), 4.0), 0.0, 1.0);
-        falloff = window * window / max(dist * dist, 0.01);
-      } else {
-        falloff = clamp(1.0 - dist / lightRadius, 0.0, 1.0);
-      }
-      if (falloff <= 0.0) continue;
-      float ndl = max(dot(n, toLight / max(dist, 1e-4)), 0.0);
-      /*
-       * **A lamp behind a pane is not skipped when the surface is glass**: it lights the pane through
-       * the glass, shaped and shadowed like any lamp, and is added to glassGlow once its shape is
-       * known below. For everything else a lamp behind the surface is skipped here, as always.
-       */
-      float backNdl = seesBehind ? max(-dot(n, toLight / max(dist, 1e-4)), 0.0) : 0.0;
-      /* A model that sees light from behind keeps the lamps behind the surface. See models.ts. */
-      if (ndl <= 0.0 && backNdl <= 0.0 && !modelledBehind) continue;
+        lightRadius = abs(lightRadius);
+        /*
+         * **Out of reach is decided on the first texel, before the rest of the record is read.**
+         * A froxel holds every light whose sphere touches its box, so most of the lights a fragment
+         * walks never reach it, and each one used to cost all five texels before the falloff below
+         * said so. Both falloffs are zero at and past the radius, so this skips only lights the
+         * \`continue\` after the falloff would have skipped anyway: 17.5 ms of a 4K main pass with
+         * 320 lamps was 12.3 with this and the profile guard below, byte for byte the same picture.
+         */
+        if (length(lightPos - vWorldPos) >= lightRadius) continue;
+        /*
+         * **The second texel, and for a plain point light the last one.** The emitter size and the
+         * weight are two halves in one word, which is how nine numbers fit in two texels;
+         * \`unpackHalf2x16\` widens them exactly, and the fixed arm reads the same two values rounded
+         * the same way, so the arms stay one picture. See \`packSizeAndWeight\`.
+         */
+        uvec4 rec1 = clusterTexel(record + 1);
+        lightColor = vec3(
+          uintBitsToFloat(rec1.x), uintBitsToFloat(rec1.y), uintBitsToFloat(rec1.z));
+        vec2 sizeAndWeight = unpackHalf2x16(rec1.w);
+        lightSourceRadius = abs(sizeAndWeight.x);
+        lightWeight = sizeAndWeight.y;
+        /*
+         * **The fixture, read only for a light that has one.** What a plain light's record holds in
+         * the last four texels is exactly these values, so a light carrying no shadow slot, cone,
+         * profile, cookie, channels or falloff of its own shades the same whether they are read or assumed, and at heavy overlap
+         * reading them was a third of the pass. A branch on a value from a texture around
+         * \`texelFetch\` is not the 2026-08-07 case: an integer fetch takes no derivative.
+         *
+         * **Inside a branch on \`uClustered\` first**, which is 2 only in a frame where some light
+         * carries a fixture. The test on each light's flag is a branch on a value read from a
+         * texture, which a compiler may run both sides of, and it cost 1.3 ms of a 4K pass whose 320
+         * lamps were all plain; a uniform branch costs nothing, so such a frame never reaches it.
+         */
+        shadowSlot = -1;
+        lightDir = vec3(0.0);
+        lightCone = vec2(-1.0, -2.0);
+        iesProfile = -1.0;
+        iesAxis = vec3(0.0);
+        cookie = -1.0;
+        if (LAMP_KINDS) {
+          if (uClustered == 2) {
+            if ((rec1.w & LIGHT_FIXTURE_FLAG) != 0u) {
+              uvec4 rec2 = clusterTexel(record + 2);
+              uvec4 rec3 = clusterTexel(record + 3);
+              uvec4 rec4 = clusterTexel(record + 4);
+              uvec4 rec5 = clusterTexel(record + 5);
+              shadowSlot = clusteredArea ? -1 : int(uintBitsToFloat(rec2.x));
+              areaTwoSided = uintBitsToFloat(rec2.x);
+              lightDir = vec3(
+                uintBitsToFloat(rec2.y), uintBitsToFloat(rec2.z), uintBitsToFloat(rec2.w));
+              lightCone = vec2(uintBitsToFloat(rec3.x), uintBitsToFloat(rec3.y));
+              iesProfile = uintBitsToFloat(rec3.z);
+              cookie = uintBitsToFloat(rec3.w);
+              /* The photometric azimuth. See LIGHT_RECORD in clusteredLights.ts for why it costs a
+                 texel rather than being derived from the direction. */
+              iesAxis = vec3(
+                uintBitsToFloat(rec4.x), uintBitsToFloat(rec4.y), uintBitsToFloat(rec4.z));
+              lightChannels = uintBitsToFloat(rec4.w);
+              lightExponent = uintBitsToFloat(rec5.x);
+              areaDoors = vec2(uintBitsToFloat(rec5.y), uintBitsToFloat(rec5.z));
+            }
+          }
+        }
+        } else {
+        i = slot;
+        if (i >= uLightCount || i >= MAX_LIGHTS) break;
+        lightPos = uLightPos[i];
+        lightRadius = uLightRadius[i];
+        lightColor = uLightColor[i];
+        lightSourceRadius = uLightSourceRadius[i];
+        lightWeight = uLightWeight[i];
+        shadowSlot = -1;
+        lightDir = vec3(0.0);
+        lightCone = vec2(-1.0, -2.0);
+        iesProfile = -1.0;
+        iesAxis = vec3(0.0);
+        cookie = -1.0;
+        if (LAMP_KINDS) {
+          shadowSlot = i;
+          lightDir = uLightDir[i];
+          lightCone = uLightCone[i].xy;
+          lightExponent = uLightCone[i].z;
+          iesProfile = uLightIesProfile[i];
+          iesAxis = uLightIesAxis[i].xyz;
+          lightChannels = uLightIesAxis[i].w;
+          cookie = uLightCookie[i];
+        }
+        }
+        /*
+         * **A light shades a surface only where their channels meet**: the light's mask against the
+         * material's. Both default to channel 1, so a scene naming none takes every light as before
+         * — and **zero reads as that default on both sides**, so a pass that never writes the lane
+         * loses no light: an unwritten uniform is zero, and zero here would be every lamp switched
+         * off. A branch on a value read from a texture in the clustered arm, as the reach test above
+         * is, and it skips only what the light would add; no derivative is taken past it.
+         */
+        int litChannels = int(lightChannels);
+        int surfaceChannels = int(uCutout.w);
+        if (((litChannels == 0 ? 1 : litChannels) & (surfaceChannels == 0 ? 1 : surfaceChannels)) == 0) {
+          continue;
+        }
+        /*
+         * **A clustered rectangle is shaded here and goes no further**: by the fixed loop's own body
+         * (\`areaLight.ts\`), unshadowed — its occlusion is the fixed arm's, which is why the first
+         * \`maxAreaLights\` stay there — and windowed to nothing at its reach, as a lamp is, so the
+         * froxel it is binned into has no edge in the picture.
+         */
+        if (LAMP_KINDS) {
+          if (clusteredArea) {
+            vec3 seenCentre = lightPos;
+            vec2 seenHalf = lightCone;
+            if (!areaBarnDoors(seenCentre, lightDir, iesAxis, seenHalf, areaDoors)) continue;
+            float areaForm = areaSignedForm(n, seenCentre, lightDir, iesAxis, seenHalf);
+            float areaWindow = clamp(1.0 - pow(length(lightPos - vWorldPos) / max(lightRadius, 1e-4), 4.0), 0.0, 1.0);
+            areaForm = mix(max(0.0, areaForm), abs(areaForm), areaTwoSided);
+            if (areaForm > 0.0) {
+              areaLightAdd(
+                seenCentre, lightDir, iesAxis, seenHalf, lightColor * (areaWindow * areaWindow), areaForm,
+                1.0, vec3(1.0), n, albedo, metal, specColor, surfaceRoughness, modelled,
+                lampOpen, lampShadowed
+              );
+            }
+            continue;
+          }
+        }
+        /* A DriftLight field's own light carries a negative weight, and is shaded exactly only for the
+           share of this pixel the field does not stand in for. See \`driftLight.ts\`. */
+        if (lightWeight < 0.0) lightWeight = -lightWeight * (1.0 - driftShare);
+        /*
+         * **The cone, and a point light's is one that admits every direction.**
+         *
+         * \`lightCone\` is the cosine of the inner angle then of the outer, and a light that declared
+         * no cone carries -1 and -2 — so the dot product, which is at least -1 for every direction
+         * on the sphere, is always at or past the upper edge and the term is exactly 1. Not
+         * approximately: \`smoothstep\` returns its upper bound outright once the argument reaches
+         * it, with no arithmetic in between, which is what makes every scene with no spot light
+         * bit-identical to the build before spot lights existed.
+         *
+         * **Not written as a branch on whether the light is a spot.** In the clustered arm that
+         * would be a branch on a value read from a texture, which is not provably uniform control
+         * flow, and the shadow fetches below sit inside this same loop — the 2026-08-07 rule is
+         * about exactly that. Two multiply-adds are cheaper than the flattening a compiler would do
+         * anyway.
+         *
+         * **What it costs** is that the edge is a smoothstep in the cosine rather than in the angle,
+         * so the falloff is very slightly biased toward the outer edge. **What would make it wrong**
+         * is a cone narrow enough for that bias to be visible, which is a few degrees, and at that
+         * width the shadow map's resolution is the larger problem.
+         */
+        vec3 toLight = lightPos - vWorldPos;
+        float dist = length(toLight);
+        /* The direction the light travels, which is what a cone is measured against. */
+        float coneFalloff = 1.0;
+        if (LAMP_KINDS) {
+          coneFalloff =
+            smoothstep(lightCone.y, lightCone.x, dot(-toLight / max(dist, 1e-4), lightDir));
+        }
+        /*
+         * Two ways for a lamp to fade, and the difference is a look rather than a detail.
+         *
+         * The default shapes the falloff to the radius: it reaches zero exactly at the edge, so
+         * a light can be culled with no seam, and it stays gentle near the source. That is the
+         * right behaviour for a world of large soft sources and it is what every world here is
+         * authored against.
+         *
+         * Inverse-square is what a physically-based renderer does, and it is *violent* close
+         * in: at a tenth of a metre it is a hundred times the value at one metre, so a lamp
+         * mounted a few centimetres under a ceiling floods it and the panel around it reads as
+         * lit rather than as a dark plate with a bright strip in it. Windowed by the radius the
+         * same way three.js windows its own, so the light still ends where it says it does.
+         */
+        float falloff;
+        /*
+         * **A light may name its own falloff, and then it is the usual one for a light without
+         * inverse-square falloff**: \`(1 - (d/R)^2)^n\` with no distance term, so a fill authored to
+         * light a whole hall across a hundred metres does, where the inverse square would have it
+         * gone a few metres out. Zero is the frame's own rule below, which every light was before.
+         */
+        if (lightExponent > 0.0) {
+          float reach = dist / max(lightRadius, 1e-4);
+          falloff = pow(clamp(1.0 - reach * reach, 0.0, 1.0), lightExponent);
+        } else if (uLightFalloff == 1) {
+          float window = clamp(1.0 - pow(dist / max(lightRadius, 1e-4), 4.0), 0.0, 1.0);
+          falloff = window * window / max(dist * dist, 0.01);
+        } else {
+          falloff = clamp(1.0 - dist / lightRadius, 0.0, 1.0);
+        }
+        if (falloff <= 0.0) continue;
+        float ndl = max(dot(n, toLight / max(dist, 1e-4)), 0.0);
+        /*
+         * **A lamp behind a pane is not skipped when the surface is glass**: it lights the pane through
+         * the glass, shaped and shadowed like any lamp, and is added to glassGlow once its shape is
+         * known below. For everything else a lamp behind the surface is skipped here, as always.
+         */
+        float backNdl = seesBehind ? max(-dot(n, toLight / max(dist, 1e-4)), 0.0) : 0.0;
+        /* A model that sees light from behind keeps the lamps behind the surface. See models.ts. */
+        if (ndl <= 0.0 && backNdl <= 0.0 && !modelledBehind) continue;
 
-      /*
-       * Normal-offset bias.
-       *
-       * The deck is a single enormous flat plane, so the light grazes nearly all
-       * of it: one shadow texel covers a long stretch whose depth changes far
-       * faster than any depth bias can absorb. Pushing the *sample position*
-       * along the surface normal instead moves the receiver clear of its own
-       * occluder in the direction that actually matters, and it scales with how
-       * grazing the angle is. Without it the cubemap's face seams show as a
-       * diagonal cross and the whole plane bands.
-       */
-      /* How present this light's shadow is. See \`POINT_SHADOW_MIN_WEIGHT\`. */
-      float shadowWeight = clamp(falloff * 2.0, 0.0, 1.0);
-      float grazing = 1.0 - ndl;
-      float normalOffset = (0.06 + dist * 0.05) * grazing * grazing + 0.02;
-      /* Toward a lamp behind a thin surface, which is in the map itself: away from it, the surface
-         would stand in its own shadow. A pane is in no map, so glass keeps the usual side. */
-      vec3 receiverPoint = vWorldPos + (thin > 0.0 && ndl <= 0.0 ? -n : n) * normalOffset;
+        /*
+         * Normal-offset bias.
+         *
+         * The deck is a single enormous flat plane, so the light grazes nearly all
+         * of it: one shadow texel covers a long stretch whose depth changes far
+         * faster than any depth bias can absorb. Pushing the *sample position*
+         * along the surface normal instead moves the receiver clear of its own
+         * occluder in the direction that actually matters, and it scales with how
+         * grazing the angle is. Without it the cubemap's face seams show as a
+         * diagonal cross and the whole plane bands.
+         */
+        /* How present this light's shadow is. See \`POINT_SHADOW_MIN_WEIGHT\`. */
+        float shadowWeight = clamp(falloff * 2.0, 0.0, 1.0);
+        float grazing = 1.0 - ndl;
+        float normalOffset = (0.06 + dist * 0.05) * grazing * grazing + 0.02;
+        /* Toward a lamp behind a thin surface, which is in the map itself: away from it, the surface
+           would stand in its own shadow. A pane is in no map, so glass keeps the usual side. */
+        vec3 receiverPoint = vWorldPos + (thin > 0.0 && ndl <= 0.0 ? -n : n) * normalOffset;
 
-      /*
-       * uPointShadowWeight is how present the cubemap is, and it is the difference
-       * between a shadow arriving and a shadow appearing. A pool slot changing hands
-       * throws its image away, so the map behind a light can go from absent to complete
-       * between two frames; sampling it at full strength the frame it lands is a shadow
-       * switching on under a lamp that never moved. It ramps instead.
-       */
-      float occl = 1.0;
-      /*
-       * One lookup, where there were ten unrolled else-if arms.
-       *
-       * GLSL ES cannot index a sampler array with a non-constant expression, so twelve cubemaps
-       * meant twelve declared samplers and a chain comparing this light against each slot's
-       * owner. One array texture makes the map a *layer* — an ordinary integer — so the light
-       * indexes the arrays directly and the chain is a compare against -1.
-       */
-      /*
-       * **Indexed by the shadow slot, not by the light.** Clustering lifts how many lights shade a
-       * fragment and not how many shadow maps exist — the pool is a memory budget — so a clustered
-       * light either holds one of these slots or casts none, and \`-1\` says which. \`clamp\` keeps
-       * the read in range for a light with no slot, whose \`layer\` is then forced negative anyway;
-       * indexing a uniform array with -1 is undefined and would be a picture rather than an error.
-       *
-       * **And in range at the other end, which a shrunken budget is what made reachable.** A
-       * clustered light carries its slot in the froxel record rather than in \`i\`, so a build with
-       * \`maxLights\` below \`MAX_LIGHTS_PER_CLUSTER\` can be handed a slot past the end of these
-       * arrays — undefined again, and again as a picture. Past the end is treated as *no shadow*
-       * rather than clamped onto the last slot: a light wearing another light's occlusion is a
-       * wrong picture, where a light that occludes nothing is the engine's own stated trade
-       * everywhere else it runs out of room.
-       */
-      int shadowRead = clamp(shadowSlot, 0, MAX_LIGHTS - 1);
-      int layer = shadowSlot >= 0 && shadowSlot < MAX_LIGHTS ? uPointShadowLayer[shadowRead] : -1;
-      /* What the panes between this receiver and the lamp let through, per map: lampGlass.ts. */
-      vec3 staticGlass = vec3(1.0);
-      vec3 liveGlass = vec3(1.0);
-      if (layer >= 0 && shadowWeight > POINT_SHADOW_MIN_WEIGHT) {
-        staticGlass = pointGlassTint(
-          float(layer),
-          receiverPoint - uPointShadowProjection[shadowRead].xyz,
-          uPointShadowProjection[shadowRead].w,
-          uPointShadowNear[shadowRead],
-          uPointShadowSize[shadowRead]
-        );
-        occl = mix(
-          1.0,
-          pointShadow(
-            uPointShadows,
+        /*
+         * uPointShadowWeight is how present the cubemap is, and it is the difference
+         * between a shadow arriving and a shadow appearing. A pool slot changing hands
+         * throws its image away, so the map behind a light can go from absent to complete
+         * between two frames; sampling it at full strength the frame it lands is a shadow
+         * switching on under a lamp that never moved. It ramps instead.
+         */
+        float occl = 1.0;
+        /*
+         * One lookup, where there were ten unrolled else-if arms.
+         *
+         * GLSL ES cannot index a sampler array with a non-constant expression, so twelve cubemaps
+         * meant twelve declared samplers and a chain comparing this light against each slot's
+         * owner. One array texture makes the map a *layer* — an ordinary integer — so the light
+         * indexes the arrays directly and the chain is a compare against -1.
+         */
+        /*
+         * **Indexed by the shadow slot, not by the light.** Clustering lifts how many lights shade a
+         * fragment and not how many shadow maps exist — the pool is a memory budget — so a clustered
+         * light either holds one of these slots or casts none, and \`-1\` says which. \`clamp\` keeps
+         * the read in range for a light with no slot, whose \`layer\` is then forced negative anyway;
+         * indexing a uniform array with -1 is undefined and would be a picture rather than an error.
+         *
+         * **And in range at the other end, which a shrunken budget is what made reachable.** A
+         * clustered light carries its slot in the froxel record rather than in \`i\`, so a build with
+         * \`maxLights\` below \`MAX_LIGHTS_PER_CLUSTER\` can be handed a slot past the end of these
+         * arrays — undefined again, and again as a picture. Past the end is treated as *no shadow*
+         * rather than clamped onto the last slot: a light wearing another light's occlusion is a
+         * wrong picture, where a light that occludes nothing is the engine's own stated trade
+         * everywhere else it runs out of room.
+         */
+        int shadowRead = clamp(shadowSlot, 0, MAX_LIGHTS - 1);
+        int layer = shadowSlot >= 0 && shadowSlot < MAX_LIGHTS ? uPointShadowLayer[shadowRead] : -1;
+        /* What the panes between this receiver and the lamp let through, per map: lampGlass.ts. */
+        vec3 staticGlass = vec3(1.0);
+        vec3 liveGlass = vec3(1.0);
+        if (layer >= 0 && shadowWeight > POINT_SHADOW_MIN_WEIGHT) {
+          staticGlass = pointGlassTint(
             float(layer),
-            /*
-             * **From where the map was baked, not from where the light is.** The two are apart
-             * by up to \`pointShadowRebakeDistance\` for anything that wanders, and both things
-             * this asks the picture move with that gap: the distance it compares against the
-             * stored one, and which texel the single-tap blocker search lands in. See
-             * \`uPointShadowOrigin\`.
-             */
             receiverPoint - uPointShadowProjection[shadowRead].xyz,
             uPointShadowProjection[shadowRead].w,
             uPointShadowNear[shadowRead],
             uPointShadowSize[shadowRead]
-          ),
-          uPointShadowWeight[shadowRead]
-        );
-      }
+          );
+          occl = mix(
+            1.0,
+            pointShadow(
+              uPointShadows,
+              float(layer),
+              /*
+               * **From where the map was baked, not from where the light is.** The two are apart
+               * by up to \`pointShadowRebakeDistance\` for anything that wanders, and both things
+               * this asks the picture move with that gap: the distance it compares against the
+               * stored one, and which texel the single-tap blocker search lands in. See
+               * \`uPointShadowOrigin\`.
+               */
+              receiverPoint - uPointShadowProjection[shadowRead].xyz,
+              uPointShadowProjection[shadowRead].w,
+              uPointShadowNear[shadowRead],
+              uPointShadowSize[shadowRead]
+            ),
+            uPointShadowWeight[shadowRead]
+          );
+        }
 
-      // A live map contains movers only. Multiplication composes their occlusion
-      // with the immutable world map, while the weight makes ownership changes a
-      // crossfade rather than switching a whole character shadow in one frame.
-      float liveOccl = 1.0;
-      float liveWeight = 0.0;
-      int liveLayer =
-        shadowSlot >= 0 && shadowSlot < MAX_LIGHTS ? uLivePointShadowLayer[shadowRead] : -1;
-      if (liveLayer >= 0 && shadowWeight > POINT_SHADOW_MIN_WEIGHT) {
-        liveOccl = pointShadow(
-          uPointShadows,
-          float(liveLayer),
-          /* Its own bake origin, for the reason the static layer above gives. */
-          receiverPoint - uLivePointShadowProjection[shadowRead].xyz,
-          uLivePointShadowProjection[shadowRead].w,
-          uLivePointShadowNear[shadowRead],
-          uLivePointShadowSize[shadowRead]
-        );
-        liveWeight = uLivePointShadowWeight[shadowRead];
-        liveGlass = pointGlassTint(
-          float(liveLayer),
-          receiverPoint - uLivePointShadowProjection[shadowRead].xyz,
-          uLivePointShadowProjection[shadowRead].w,
-          uLivePointShadowNear[shadowRead],
-          uLivePointShadowSize[shadowRead]
-        );
-      }
-      occl *= mix(1.0, liveOccl, liveWeight);
-      /* Each map's glass faded in by that map's presence, as its occlusion is. */
-      vec3 lampGlass = mix(vec3(1.0), staticGlass, uPointShadowWeight[shadowRead]) * mix(vec3(1.0), liveGlass, liveWeight);
+        // A live map contains movers only. Multiplication composes their occlusion
+        // with the immutable world map, while the weight makes ownership changes a
+        // crossfade rather than switching a whole character shadow in one frame.
+        float liveOccl = 1.0;
+        float liveWeight = 0.0;
+        int liveLayer =
+          shadowSlot >= 0 && shadowSlot < MAX_LIGHTS ? uLivePointShadowLayer[shadowRead] : -1;
+        if (liveLayer >= 0 && shadowWeight > POINT_SHADOW_MIN_WEIGHT) {
+          liveOccl = pointShadow(
+            uPointShadows,
+            float(liveLayer),
+            /* Its own bake origin, for the reason the static layer above gives. */
+            receiverPoint - uLivePointShadowProjection[shadowRead].xyz,
+            uLivePointShadowProjection[shadowRead].w,
+            uLivePointShadowNear[shadowRead],
+            uLivePointShadowSize[shadowRead]
+          );
+          liveWeight = uLivePointShadowWeight[shadowRead];
+          liveGlass = pointGlassTint(
+            float(liveLayer),
+            receiverPoint - uLivePointShadowProjection[shadowRead].xyz,
+            uLivePointShadowProjection[shadowRead].w,
+            uLivePointShadowNear[shadowRead],
+            uLivePointShadowSize[shadowRead]
+          );
+        }
+        occl *= mix(1.0, liveOccl, liveWeight);
+        /* Each map's glass faded in by that map's presence, as its occlusion is. */
+        vec3 lampGlass = mix(vec3(1.0), staticGlass, uPointShadowWeight[shadowRead]) * mix(vec3(1.0), liveGlass, liveWeight);
 
-      // Blend occlusion out as the light fades, so a shadow can never be more
-      // present than the light casting it — and slot changes at the edge of
-      // range become invisible rather than a pop.
-      float shaded = mix(1.0, occl, shadowWeight);
-      /*
-       * The cone multiplies the distance falloff rather than replacing it, which is what makes a
-       * spot a point light with a direction rather than a second kind of light. It is exactly 1
-       * for a light that declared no cone, so this line is arithmetically the one it replaces.
-       */
-      /*
-       * **What a real fixture throws, rather than what a cone approximates.**
-       *
-       * An IES profile is a measured intensity by angle from the fixture's axis, so this is the
-       * same angle the cone is measured at, read out of one row of the atlas. A light with no
-       * profile carries a negative index and takes 1, which is the multiplicative identity and
-       * costs a fetch nobody can avoid — see below.
-       *
-       * **The fetch is unconditional and \`textureLod\`, both deliberately.** This loop is not
-       * provably uniform control flow: in the clustered arm the light index comes out of a
-       * texture. A branch on the profile index would therefore be a non-uniform branch around a
-       * sample, which is what the 2026-08-07 rule forbids and what lets a compiler flatten the
-       * loop and cost every arm. So the row is clamped to a valid one, the sample always happens,
-       * and the result is selected afterwards with a \`mix\` on a compare — which is arithmetic
-       * rather than control flow.
-       *
-       * **And skipped outright where nothing loaded a profile**, behind \`uFixtureShape.x\`, which is
-       * one while the atlas holds only its row of ones. A uniform is provably uniform control
-       * flow, so this branch is not the one the rule forbids. It was paid on every scene until a
-       * 4K frame of 320 lamps and no shadows measured it at 0.7 ms of the main pass, rising to
-       * 2.3 ms with the lamps overlapping, which is the scene this note used to say would make
-       * the fetch wrong. Every light then reads 1, which is what \`step(0.0, iesProfile)\` gave
-       * each of them anyway.
-       */
-      float iesRow = max(iesProfile, 0.0);
-      /* The direction the fixture throws toward this fragment, which both angles are measured on. */
-      vec3 iesRay = -toLight / max(dist, 1e-4);
-      /* The angle from the fixture's axis, as a fraction of the 0-to-180 arc every row spans. */
-      float iesU = 0.0;
-      if (fixtureProfiles) {
-        float iesAngle = acos(clamp(dot(iesRay, lightDir), -1.0, 1.0));
-        /* Clamped to the row's first and last texel centres, which is what the edge clamp of a
-           texture exactly one row wide gave; the atlas can be wider now, with cookies beside it. */
-        iesU = clamp(iesAngle / PI_IES * IES_WIDTH, 0.5, IES_WIDTH - 0.5) / fixtureSize.x;
-      }
-      /*
-       * **The azimuth about the fixture's own axis**, behind a branch on a uniform so a scene whose
-       * profiles are all axially symmetric pays none of this arithmetic. A \`uniform float\` is
-       * provably uniform control flow — no wavefront can diverge on it — so this is not the
-       * 2026-08-07 case, which is about a branch a compiler *cannot* prove uniform.
-       *
-       * The reference is orthogonalised against the aim rather than assumed perpendicular to it,
-       * so a caller may hand the fixture's own forward; one parallel to the aim leaves nothing to
-       * project and stays on the first plane rather than producing a NaN.
-       */
-      float iesTurns = 0.0;
-      vec3 cookieTint = vec3(1.0);
-      /*
-       * **The fixture's own frame, built once and shared by the azimuth and the cookie**, because
-       * both are asking the same question about a fixture — which way is up — and both read
-       * \`uLightIesAxis\` to answer it. Behind a branch on two uniforms, so a scene using neither
-       * builds no frame at all.
-       */
-      if (fixtureShapes) {
-        vec3 iesRef = iesAxis - lightDir * dot(iesAxis, lightDir);
-        float iesRefLen = length(iesRef);
-        if (iesRefLen > 1e-5) {
-          iesRef /= iesRefLen;
-          vec3 iesBinormal = cross(lightDir, iesRef);
-          if (uFixtureShape.y > 1.0) {
-            /* \`atan\` answers -PI..PI and \`fract\` of a negative wraps forward, so this is 0..1
-               across the whole turn without a branch on the sign. */
-            iesTurns = fract(atan(dot(iesRay, iesBinormal), dot(iesRay, iesRef)) / TAU_IES);
-          }
-          if (uFixtureShape.z > 0.0) {
-            /*
-             * **A perspective projection onto the plane one unit down the aim**, which is what a
-             * fixture actually throws: the mask grows with distance rather than being pasted on
-             * at a fixed size.
-             *
-             * Scaled by the *outer cone's* tangent so a cookie fills whatever cone it is given —
-             * a mask drawn once works in a narrow spot and a wide one. A light with no cone
-             * carries a cosine of -2 and the \`max\` below turns that into zero rather than a NaN;
-             * such a light also carries no cookie, so the result is discarded either way.
-             */
-            float cookieAlong = max(dot(iesRay, lightDir), 1e-4);
-            float cosOuter = lightCone.y;
-            float tanOuter = sqrt(max(1.0 - cosOuter * cosOuter, 0.0)) / max(cosOuter, 1e-3);
-            vec2 fromAxis =
-              vec2(dot(iesRay, iesRef), dot(iesRay, iesBinormal)) / cookieAlong;
-            vec2 cookieUv = fromAxis / max(tanOuter, 1e-3) * 0.5 + 0.5;
-            /*
-             * Clamped inside the tile rather than wrapped: past the cone edge the cone term is
-             * already zero, so what matters is only that the sample cannot reach the neighbouring
-             * cookie — which a bilinear fetch at a seam otherwise does.
-             */
-            float cookieTile = max(cookie, 0.0);
-            vec2 cookieAt = vec2(
-              (cookieTile + clamp(cookieUv.x, COOKIE_INSET, 1.0 - COOKIE_INSET)) * COOKIE_SPAN
-                / fixtureSize.x,
-              clamp(cookieUv.y, COOKIE_INSET, 1.0 - COOKIE_INSET) * COOKIE_SPAN / fixtureSize.y);
-            /* Unconditional and \`textureLod\`, and selected with a \`mix\` afterwards: the light
-               loop is not provably uniform control flow — the clustered arm reads its index from a
-               texture — so a branch on the *light's* cookie index around a sample is what the
-               2026-08-07 rule forbids. */
-            vec3 cookieSample = textureLod(uFixtureAtlas, cookieAt, 0.0).rgb;
-            cookieTint = mix(vec3(1.0), cookieSample, step(0.0, cookie));
+        // Blend occlusion out as the light fades, so a shadow can never be more
+        // present than the light casting it — and slot changes at the edge of
+        // range become invisible rather than a pop.
+        float shaded = mix(1.0, occl, shadowWeight);
+        /*
+         * The cone multiplies the distance falloff rather than replacing it, which is what makes a
+         * spot a point light with a direction rather than a second kind of light. It is exactly 1
+         * for a light that declared no cone, so this line is arithmetically the one it replaces.
+         */
+        /*
+         * **What a real fixture throws, rather than what a cone approximates.**
+         *
+         * An IES profile is a measured intensity by angle from the fixture's axis, so this is the
+         * same angle the cone is measured at, read out of one row of the atlas. A light with no
+         * profile carries a negative index and takes 1, which is the multiplicative identity and
+         * costs a fetch nobody can avoid — see below.
+         *
+         * **The fetch is unconditional and \`textureLod\`, both deliberately.** This loop is not
+         * provably uniform control flow: in the clustered arm the light index comes out of a
+         * texture. A branch on the profile index would therefore be a non-uniform branch around a
+         * sample, which is what the 2026-08-07 rule forbids and what lets a compiler flatten the
+         * loop and cost every arm. So the row is clamped to a valid one, the sample always happens,
+         * and the result is selected afterwards with a \`mix\` on a compare — which is arithmetic
+         * rather than control flow.
+         *
+         * **And skipped outright where nothing loaded a profile**, behind \`uFixtureShape.x\`, which is
+         * one while the atlas holds only its row of ones. A uniform is provably uniform control
+         * flow, so this branch is not the one the rule forbids. It was paid on every scene until a
+         * 4K frame of 320 lamps and no shadows measured it at 0.7 ms of the main pass, rising to
+         * 2.3 ms with the lamps overlapping, which is the scene this note used to say would make
+         * the fetch wrong. Every light then reads 1, which is what \`step(0.0, iesProfile)\` gave
+         * each of them anyway.
+         */
+        float iesRow = max(iesProfile, 0.0);
+        /* The direction the fixture throws toward this fragment, which both angles are measured on. */
+        vec3 iesRay = -toLight / max(dist, 1e-4);
+        /* The angle from the fixture's axis, as a fraction of the 0-to-180 arc every row spans. */
+        float iesU = 0.0;
+        if (fixtureProfiles) {
+          float iesAngle = acos(clamp(dot(iesRay, lightDir), -1.0, 1.0));
+          /* Clamped to the row's first and last texel centres, which is what the edge clamp of a
+             texture exactly one row wide gave; the atlas can be wider now, with cookies beside it. */
+          iesU = clamp(iesAngle / PI_IES * IES_WIDTH, 0.5, IES_WIDTH - 0.5) / fixtureSize.x;
+        }
+        /*
+         * **The azimuth about the fixture's own axis**, behind a branch on a uniform so a scene whose
+         * profiles are all axially symmetric pays none of this arithmetic. A \`uniform float\` is
+         * provably uniform control flow — no wavefront can diverge on it — so this is not the
+         * 2026-08-07 case, which is about a branch a compiler *cannot* prove uniform.
+         *
+         * The reference is orthogonalised against the aim rather than assumed perpendicular to it,
+         * so a caller may hand the fixture's own forward; one parallel to the aim leaves nothing to
+         * project and stays on the first plane rather than producing a NaN.
+         */
+        float iesTurns = 0.0;
+        vec3 cookieTint = vec3(1.0);
+        /*
+         * **The fixture's own frame, built once and shared by the azimuth and the cookie**, because
+         * both are asking the same question about a fixture — which way is up — and both read
+         * \`uLightIesAxis\` to answer it. Behind a branch on two uniforms, so a scene using neither
+         * builds no frame at all.
+         */
+        if (fixtureShapes) {
+          vec3 iesRef = iesAxis - lightDir * dot(iesAxis, lightDir);
+          float iesRefLen = length(iesRef);
+          if (iesRefLen > 1e-5) {
+            iesRef /= iesRefLen;
+            vec3 iesBinormal = cross(lightDir, iesRef);
+            if (uFixtureShape.y > 1.0) {
+              /* \`atan\` answers -PI..PI and \`fract\` of a negative wraps forward, so this is 0..1
+                 across the whole turn without a branch on the sign. */
+              iesTurns = fract(atan(dot(iesRay, iesBinormal), dot(iesRay, iesRef)) / TAU_IES);
+            }
+            if (uFixtureShape.z > 0.0) {
+              /*
+               * **A perspective projection onto the plane one unit down the aim**, which is what a
+               * fixture actually throws: the mask grows with distance rather than being pasted on
+               * at a fixed size.
+               *
+               * Scaled by the *outer cone's* tangent so a cookie fills whatever cone it is given —
+               * a mask drawn once works in a narrow spot and a wide one. A light with no cone
+               * carries a cosine of -2 and the \`max\` below turns that into zero rather than a NaN;
+               * such a light also carries no cookie, so the result is discarded either way.
+               */
+              float cookieAlong = max(dot(iesRay, lightDir), 1e-4);
+              float cosOuter = lightCone.y;
+              float tanOuter = sqrt(max(1.0 - cosOuter * cosOuter, 0.0)) / max(cosOuter, 1e-3);
+              vec2 fromAxis =
+                vec2(dot(iesRay, iesRef), dot(iesRay, iesBinormal)) / cookieAlong;
+              vec2 cookieUv = fromAxis / max(tanOuter, 1e-3) * 0.5 + 0.5;
+              /*
+               * Clamped inside the tile rather than wrapped: past the cone edge the cone term is
+               * already zero, so what matters is only that the sample cannot reach the neighbouring
+               * cookie — which a bilinear fetch at a seam otherwise does.
+               */
+              float cookieTile = max(cookie, 0.0);
+              vec2 cookieAt = vec2(
+                (cookieTile + clamp(cookieUv.x, COOKIE_INSET, 1.0 - COOKIE_INSET)) * COOKIE_SPAN
+                  / fixtureSize.x,
+                clamp(cookieUv.y, COOKIE_INSET, 1.0 - COOKIE_INSET) * COOKIE_SPAN / fixtureSize.y);
+              /* Unconditional and \`textureLod\`, and selected with a \`mix\` afterwards: the light
+                 loop is not provably uniform control flow — the clustered arm reads its index from a
+                 texture — so a branch on the *light's* cookie index around a sample is what the
+                 2026-08-07 rule forbids. */
+              vec3 cookieSample = textureLod(uFixtureAtlas, cookieAt, 0.0).rgb;
+              cookieTint = mix(vec3(1.0), cookieSample, step(0.0, cookie));
+            }
           }
         }
-      }
-      /*
-       * **One fetch, and the atlas's own linear filter does the blend between planes.**
-       *
-       * A profile occupies \`planes + 1\` rows with the last repeating the first, so a fractional
-       * row inside a profile is exactly the blend wanted and the wrap from the last plane back to
-       * the first is a blend into that repeat rather than a bleed into the next profile. The
-       * version this replaced took two explicit fetches and a \`mix\`, and cost **18,315 gzipped
-       * bytes on \`core-only\`** across the sixteen fragment permutations.
-       */
-      float photometric = 1.0;
-      if (fixtureProfiles) {
-        float iesBase = iesRow * (uFixtureShape.y + 1.0);
-        /* The profiles are the atlas's bottom rows, below any cookies. */
-        float iesTop = fixtureSize.y - uFixtureShape.x;
-        float iesV = (iesTop + iesBase + iesTurns * uFixtureShape.y + 0.5) / fixtureSize.y;
-        float iesGain = textureLod(uFixtureAtlas, vec2(iesU, iesV), 0.0).r;
-        photometric = mix(1.0, iesGain, step(0.0, iesProfile));
-      }
+        /*
+         * **One fetch, and the atlas's own linear filter does the blend between planes.**
+         *
+         * A profile occupies \`planes + 1\` rows with the last repeating the first, so a fractional
+         * row inside a profile is exactly the blend wanted and the wrap from the last plane back to
+         * the first is a blend into that repeat rather than a bleed into the next profile. The
+         * version this replaced took two explicit fetches and a \`mix\`, and cost **18,315 gzipped
+         * bytes on \`core-only\`** across the sixteen fragment permutations.
+         */
+        float photometric = 1.0;
+        if (fixtureProfiles) {
+          float iesBase = iesRow * (uFixtureShape.y + 1.0);
+          /* The profiles are the atlas's bottom rows, below any cookies. */
+          float iesTop = fixtureSize.y - uFixtureShape.x;
+          float iesV = (iesTop + iesBase + iesTurns * uFixtureShape.y + 0.5) / fixtureSize.y;
+          float iesGain = textureLod(uFixtureAtlas, vec2(iesU, iesV), 0.0).r;
+          photometric = mix(1.0, iesGain, step(0.0, iesProfile));
+        }
 
-      /* A light's own exponent already is its whole curve; the frame's smooth rule squares its own. */
-      float shape =
-        (lightExponent > 0.0 || uLightFalloff == 1 ? falloff : falloff * falloff) *
-        coneFalloff *
-        photometric;
-      glassGlow += lightColor * backNdl * shape * lightWeight * shaded * lampGlass;
-      if (ndl <= 0.0 && !modelledBehind) continue;
-      /*
-       * The cookie tints rather than scales, because a mask may be coloured — a stained window is
-       * the case that makes the difference — and a greyscale one is exactly a scale. Applied to
-       * the light's colour rather than to \`shape\`, which is a scalar and could not carry it.
-       */
-      lightColor *= cookieTint;
-      /*
-       * A model's answer to this lamp, held back and shadowed exactly as the standard terms below
-       * are — the shadowed sum through \`modelShade\`, which is where skin's penumbra reddens.
-       */
-      if (modelled) {
-        modelLight(toLight / max(dist, 1e-4), lightSourceRadius, dist);
-        vec3 lampModelLight = lightColor * shape * lightWeight;
-        lampOpen += (mDiffuse + mSpecular) * lampModelLight;
-        lampShadowed += (mDiffuse * modelShade(shaded) + mSpecular * shaded) * lampModelLight * lampGlass;
+        /* A light's own exponent already is its whole curve; the frame's smooth rule squares its own. */
+        float shape =
+          (lightExponent > 0.0 || uLightFalloff == 1 ? falloff : falloff * falloff) *
+          coneFalloff *
+          photometric;
+        glassGlow += lightColor * backNdl * shape * lightWeight * shaded * lampGlass;
+        if (ndl <= 0.0 && !modelledBehind) continue;
+        /*
+         * The cookie tints rather than scales, because a mask may be coloured — a stained window is
+         * the case that makes the difference — and a greyscale one is exactly a scale. Applied to
+         * the light's colour rather than to \`shape\`, which is a scalar and could not carry it.
+         */
+        lightColor *= cookieTint;
+        /*
+         * A model's answer to this lamp, held back and shadowed exactly as the standard terms below
+         * are — the shadowed sum through \`modelShade\`, which is where skin's penumbra reddens.
+         */
+        if (modelled) {
+          modelLight(toLight / max(dist, 1e-4), lightSourceRadius, dist);
+          vec3 lampModelLight = lightColor * shape * lightWeight;
+          lampOpen += (mDiffuse + mSpecular) * lampModelLight;
+          lampShadowed += (mDiffuse * modelShade(shaded) + mSpecular * shaded) * lampModelLight * lampGlass;
+          lightShade = min(lightShade, mix(1.0, shaded, lightWeight));
+          continue;
+        }
+        /*
+         * **A metal has no diffuse term, and this lamp kept giving it one.**
+         *
+         * The sun's diffuse has been multiplied by \`(1 - metal)\` since metalness arrived. The lamps'
+         * never was, and it is added *after* the environment blend, so it could not even be dimmed
+         * by the reflection standing in front of it: every point light in a scene laid a full
+         * Lambertian wash over a surface that physically reflects none of it, on top of everything
+         * else the surface showed.
+         *
+         * **That wash is what a metal looked like.** A broad, soft, view-independent term is the
+         * definition of matte, and in a room lit by its own fixtures it is most of the pixel — which
+         * is why a chromed subject read as painted plastic in a lamp-lit hall, a garage and a night
+         * street alike, and why raising what it reflected by four times moved almost nothing. The
+         * reflection was not missing; it was being drowned.
+         *
+         * The light is not lost. What a metal does with a lamp arrives through the highlight below,
+         * which is already metal-aware, and through the room it mirrors, which is where a lamp's
+         * energy belongs on a metal.
+         *
+         * This was written once before and taken back out, because removing it alone made a metal
+         * darker with nothing to replace what it lost. What replaces it is \`uEnvironmentGain\`: a
+         * consumer whose rooms are darker than the surfaces standing in them can raise what those
+         * surfaces reflect, rather than lighting a metal in a way metals are not lit.
+         *
+         * At metal 0 this is one multiply by 1.0 away from the expression it replaces.
+         */
+        /*
+         * Held back from \`lit\` until the loop is over, so the shadow can be resolved across a
+         * pair of pixels first. See the block below the loop; nothing else about this term moved.
+         */
+        vec3 lampDiffuse = albedo * lightColor * ndl * shape * lightWeight * (1.0 - metal);
+        lampOpen += lampDiffuse;
+        lampShadowed += lampDiffuse * shaded * lampGlass;
+
+        /*
+         * A lamp reflected in a polished surface, which point lights could not do at all.
+         *
+         * The specular term used to answer only to the dominant directional source, so a world
+         * with no sun in it had no highlights in it either. That is fine outdoors and wrong
+         * everywhere else: a waxed floor under a strip light reflects the *strip*, and it is
+         * most of what tells you the floor is polished rather than merely pale. An interior lit
+         * entirely by its own fixtures had no way to say so.
+         *
+         * Gated on vSpecular, which almost nothing carries, so the rest of the world pays one
+         * compare per light. Shares the sun's exponent and the same shadow and weight terms, so
+         * a highlight cannot outlive the light casting it or survive a light fading out.
+         */
+        /*
+         * The metal half is there because vSpecular defaults to 0 and every mesh meshBuilder builds
+         * takes that default, so a metal gated on the attribute alone would take no highlight from
+         * any lamp in the scene. The condition is the old one exactly when metal is 0, so nothing
+         * that binds no map takes a different branch than it took before.
+         */
+        if (surfaceSpecular > 0.0 || metal > 0.0) {
+          vec3 toEyeLamp = normalize(uCameraPos - vWorldPos);
+          vec3 lampHalfway = normalize(toLight / max(dist, 1e-4) + toEyeLamp);
+          /* The same grazing whitening the sun's highlight takes, and zero at metal 0 for the look. */
+          vec3 lampSpec = highlightTint(specColor, max(dot(toEyeLamp, lampHalfway), 0.0), metal);
+          /* The look's lobe, or GGX's own where the surface asks for it: see \`physicalLobe\`. */
+          float lampNdh = max(dot(n, lampHalfway), 0.0);
+          float lampLobe = physicalSpecular()
+            ? physicalLobe(lampNdh, ndl, dot(n, toEyeLamp), surfaceRoughness, lightSourceRadius, dist)
+            : sphereLobe(lampNdh, surfaceRoughness, lightSourceRadius, dist);
+          /* Held back with the diffuse half, and shadowed by the same term it always was. */
+          vec3 lampHighlight = lightColor * lampLobe * lampSpec * shape * lightWeight;
+          lampOpen += lampHighlight;
+          lampShadowed += lampHighlight * shaded * lampGlass;
+        }
+        /*
+         * The most any light in range shadows this point, for the emissive term below —
+         * weighted, because this one is not a colour multiply and would otherwise ignore
+         * the ramp entirely. A light arriving at zero brightness would still switch a
+         * shadow onto the marked line it is arriving over, which is precisely the surface
+         * it was first watched happening on.
+         */
         lightShade = min(lightShade, mix(1.0, shaded, lightWeight));
-        continue;
       }
-      /*
-       * **A metal has no diffuse term, and this lamp kept giving it one.**
-       *
-       * The sun's diffuse has been multiplied by \`(1 - metal)\` since metalness arrived. The lamps'
-       * never was, and it is added *after* the environment blend, so it could not even be dimmed
-       * by the reflection standing in front of it: every point light in a scene laid a full
-       * Lambertian wash over a surface that physically reflects none of it, on top of everything
-       * else the surface showed.
-       *
-       * **That wash is what a metal looked like.** A broad, soft, view-independent term is the
-       * definition of matte, and in a room lit by its own fixtures it is most of the pixel — which
-       * is why a chromed subject read as painted plastic in a lamp-lit hall, a garage and a night
-       * street alike, and why raising what it reflected by four times moved almost nothing. The
-       * reflection was not missing; it was being drowned.
-       *
-       * The light is not lost. What a metal does with a lamp arrives through the highlight below,
-       * which is already metal-aware, and through the room it mirrors, which is where a lamp's
-       * energy belongs on a metal.
-       *
-       * This was written once before and taken back out, because removing it alone made a metal
-       * darker with nothing to replace what it lost. What replaces it is \`uEnvironmentGain\`: a
-       * consumer whose rooms are darker than the surfaces standing in them can raise what those
-       * surfaces reflect, rather than lighting a metal in a way metals are not lit.
-       *
-       * At metal 0 this is one multiply by 1.0 away from the expression it replaces.
-       */
-      /*
-       * Held back from \`lit\` until the loop is over, so the shadow can be resolved across a
-       * pair of pixels first. See the block below the loop; nothing else about this term moved.
-       */
-      vec3 lampDiffuse = albedo * lightColor * ndl * shape * lightWeight * (1.0 - metal);
-      lampOpen += lampDiffuse;
-      lampShadowed += lampDiffuse * shaded * lampGlass;
 
       /*
-       * A lamp reflected in a polished surface, which point lights could not do at all.
+       * **Rectangular area lights: an exact diffuse integral and an approximate specular.**
        *
-       * The specular term used to answer only to the dominant directional source, so a world
-       * with no sun in it had no highlights in it either. That is fine outdoors and wrong
-       * everywhere else: a waxed floor under a strip light reflects the *strip*, and it is
-       * most of what tells you the floor is polished rather than merely pale. An interior lit
-       * entirely by its own fixtures had no way to say so.
+       * The diffuse half is the closed form of the cosine-weighted integral over a polygon, which is
+       * what a linearly transformed cosine reduces to when its matrix is the identity — so this is
+       * not an approximation of it, it *is* it. The specular half is a representative point handed to
+       * \`sphereLobe\`, which widens a lobe by the source's subtended angle and renormalises its
+       * energy; that is the approximate half, and it diverges from a fitted LTC at grazing angles
+       * where the real lobe stretches along the view. Both are stated at their definitions.
        *
-       * Gated on vSpecular, which almost nothing carries, so the rest of the world pays one
-       * compare per light. Shares the sun's exponent and the same shadow and weight terms, so
-       * a highlight cannot outlive the light casting it or survive a light fading out.
-       */
-      /*
-       * The metal half is there because vSpecular defaults to 0 and every mesh meshBuilder builds
-       * takes that default, so a metal gated on the attribute alone would take no highlight from
-       * any lamp in the scene. The condition is the old one exactly when metal is 0, so nothing
-       * that binds no map takes a different branch than it took before.
-       */
-      if (surfaceSpecular > 0.0 || metal > 0.0) {
-        vec3 toEyeLamp = normalize(uCameraPos - vWorldPos);
-        vec3 lampHalfway = normalize(toLight / max(dist, 1e-4) + toEyeLamp);
-        /* The same grazing whitening the sun's highlight takes, and zero at metal 0 for the look. */
-        vec3 lampSpec = highlightTint(specColor, max(dot(toEyeLamp, lampHalfway), 0.0), metal);
-        /* The look's lobe, or GGX's own where the surface asks for it: see \`physicalLobe\`. */
-        float lampNdh = max(dot(n, lampHalfway), 0.0);
-        float lampLobe = physicalSpecular()
-          ? physicalLobe(lampNdh, ndl, dot(n, toEyeLamp), surfaceRoughness, lightSourceRadius, dist)
-          : sphereLobe(lampNdh, surfaceRoughness, lightSourceRadius, dist);
-        /* Held back with the diffuse half, and shadowed by the same term it always was. */
-        vec3 lampHighlight = lightColor * lampLobe * lampSpec * shape * lightWeight;
-        lampOpen += lampHighlight;
-        lampShadowed += lampHighlight * shaded * lampGlass;
-      }
-      /*
-       * The most any light in range shadows this point, for the emissive term below —
-       * weighted, because this one is not a colour multiply and would otherwise ignore
-       * the ramp entirely. A light arriving at zero brightness would still switch a
-       * shadow onto the marked line it is arriving over, which is precisely the surface
-       * it was first watched happening on.
-       */
-      lightShade = min(lightShade, mix(1.0, shaded, lightWeight));
-    }
-
-    /*
-     * **Rectangular area lights: an exact diffuse integral and an approximate specular.**
-     *
-     * The diffuse half is the closed form of the cosine-weighted integral over a polygon, which is
-     * what a linearly transformed cosine reduces to when its matrix is the identity — so this is
-     * not an approximation of it, it *is* it. The specular half is a representative point handed to
-     * \`sphereLobe\`, which widens a lobe by the source's subtended angle and renormalises its
-     * energy; that is the approximate half, and it diverges from a fitted LTC at grazing angles
-     * where the real lobe stretches along the view. Both are stated at their definitions.
-     *
-     * **A loop over a count rather than a permutation**, and the arithmetic is on record: thirty
-     * lines of shared shader cost 6,215 gzipped bytes across the sixteen permutations this session
-     * and fifty cost 10,517, while the fifth flag clustered lighting nearly took would have cost
-     * 196,910. Compiled in unconditionally this is about a twentieth of what permuting it costs,
-     * and a count of zero is what makes it free at runtime.
-     *
-     * **It occludes, as of 2026-08-28.** It used to not, and the note here said so: the pool is
-     * octahedral and centred on a point, and a rectangle is not one. What settled it is that a
-     * rectangle *does* have a point — its centre — and that the only thing separating an area
-     * shadow from a point one is where the filter's width comes from. So the bake is a point
-     * light's bake and the filter is an ellipse the size of the emitter; see \`areaShadow\` for
-     * what that is exact about and what it approximates. Off unless a rectangle asks, because
-     * every scene that already declared one was authored against a light that passed through
-     * stone.
-     */
-    for (int a = 0; a < MAX_AREA_LIGHTS; a++) {
-      if (a >= uAreaLightCount) break;
-      vec3 centre = uAreaLightPos[a];
-      vec3 right = uAreaLightRight[a];
-      vec3 up = uAreaLightUp[a];
-      vec2 halfSize = uAreaLightSize[a].xy;
-      /*
-       * **The part of the rectangle this fragment sees past its barn doors** (\`areaBarnDoors\`),
-       * which its light and highlight come from. Its shadow keeps the whole rectangle's centre and
-       * size below, because that is what its map was baked from.
-       */
-      vec3 seenCentre = centre;
-      vec2 seenHalf = halfSize;
-      if (!areaBarnDoors(seenCentre, right, up, seenHalf, uAreaLightSize[a].zw)) continue;
-
-      /* The form factor and its sign, which is the sidedness: see \`areaSignedForm\`. */
-      float signedForm = areaSignedForm(n, seenCentre, right, up, seenHalf);
-      float form = mix(max(0.0, signedForm), abs(signedForm), uAreaLightTwoSided[a]);
-      /* The form factor is linear in the normal, so the one seen from behind is its negation. */
-      float backForm = seesBehind
-        ? mix(max(0.0, -signedForm), abs(signedForm), uAreaLightTwoSided[a])
-        : 0.0;
-      if (form <= 0.0 && backForm <= 0.0) continue;
-
-      /*
-       * **How much of the rectangle this fragment can actually see past whatever is in the way.**
+       * **A loop over a count rather than a permutation**, and the arithmetic is on record: thirty
+       * lines of shared shader cost 6,215 gzipped bytes across the sixteen permutations this session
+       * and fifty cost 10,517, while the fifth flag clustered lighting nearly took would have cost
+       * 196,910. Compiled in unconditionally this is about a twentieth of what permuting it costs,
+       * and a count of zero is what makes it free at runtime.
        *
-       * One octahedral layer baked from the rectangle's *centre*, filtered by an ellipse whose axes
-       * are the rectangle's own — see \`areaShadow\`, which is where the emitter's shape enters.
-       * Multiplies both halves below, because a surface in shadow is in shadow for its highlight
-       * too: occluding only the diffuse term leaves a specular streak hanging in mid-air where the
-       * caster is, which is the shape the water renderer's own notes call light passing through
+       * **It occludes, as of 2026-08-28.** It used to not, and the note here said so: the pool is
+       * octahedral and centred on a point, and a rectangle is not one. What settled it is that a
+       * rectangle *does* have a point — its centre — and that the only thing separating an area
+       * shadow from a point one is where the filter's width comes from. So the bake is a point
+       * light's bake and the filter is an ellipse the size of the emitter; see \`areaShadow\` for
+       * what that is exact about and what it approximates. Off unless a rectangle asks, because
+       * every scene that already declared one was authored against a light that passed through
        * stone.
-       *
-       * **Two layers, multiplied.** The static one holds the world and is baked once for a fixture
-       * that does not move; the live one holds movers only and is refreshed every frame. Their
-       * product is the composition, exactly as the point lights above compose theirs — a person
-       * walking under a lit awning is in the live layer and the awning's posts are in the static
-       * one, and neither map has to know about the other.
-       *
-       * **Not folded into \`lightShade\`**, which is what dims a self-lit surface when a lamp's
-       * shadow crosses it. That term needs a per-light "is this light arriving" weight so a light
-       * at zero brightness cannot switch a shadow onto a glowing inlay, and the point lights have
-       * one in their own range ramp. An area light's \`form\` is an irradiance fraction rather than
-       * a presence: it is 1 for a rectangle filling the sky and a few thousandths for a bright
-       * panel across a room, so using it directly barely dims anything, and any threshold over it
-       * is a constant nobody has measured. \`docs/IMPROVEMENTS.md\` carries the row.
        */
-      float areaOccl = 1.0;
-      vec3 areaGlass = vec3(1.0);
-      /*
-       * The sample position is pushed along the surface normal before the lookup, and it scales
-       * with how grazing the light is — the same cure and the same expression the point path uses a
-       * few hundred lines up. Depth bias alone cannot fix a grazing receiver without peter-panning,
-       * because one shadow texel then covers a stretch of floor whose depth changes faster than any
-       * constant. The direction to the rectangle's *centre* is what "grazing" means here, which is
-       * the same centre the map was baked from.
-       */
-      vec3 areaCentreVec = centre - vWorldPos;
-      float areaCentreDist = length(areaCentreVec);
-      float areaCentreNdl = areaCentreDist > 1e-4
-        ? max(dot(n, areaCentreVec / areaCentreDist), 0.0)
-        : 0.0;
-      float areaGrazing = 1.0 - areaCentreNdl;
-      float areaNormalOffset = (0.06 + areaCentreDist * 0.05) * areaGrazing * areaGrazing + 0.02;
-      vec3 areaShadowFrom = (vWorldPos + n * areaNormalOffset) - centre;
+      if (LAMP_KINDS) {
+        for (int a = 0; a < MAX_AREA_LIGHTS; a++) {
+          if (a >= uAreaLightCount) break;
+          vec3 centre = uAreaLightPos[a];
+          vec3 right = uAreaLightRight[a];
+          vec3 up = uAreaLightUp[a];
+          vec2 halfSize = uAreaLightSize[a].xy;
+          /*
+           * **The part of the rectangle this fragment sees past its barn doors** (\`areaBarnDoors\`),
+           * which its light and highlight come from. Its shadow keeps the whole rectangle's centre and
+           * size below, because that is what its map was baked from.
+           */
+          vec3 seenCentre = centre;
+          vec2 seenHalf = halfSize;
+          if (!areaBarnDoors(seenCentre, right, up, seenHalf, uAreaLightSize[a].zw)) continue;
+
+          /* The form factor and its sign, which is the sidedness: see \`areaSignedForm\`. */
+          float signedForm = areaSignedForm(n, seenCentre, right, up, seenHalf);
+          float form = mix(max(0.0, signedForm), abs(signedForm), uAreaLightTwoSided[a]);
+          /* The form factor is linear in the normal, so the one seen from behind is its negation. */
+          float backForm = seesBehind
+            ? mix(max(0.0, -signedForm), abs(signedForm), uAreaLightTwoSided[a])
+            : 0.0;
+          if (form <= 0.0 && backForm <= 0.0) continue;
+
+          /*
+           * **How much of the rectangle this fragment can actually see past whatever is in the way.**
+           *
+           * One octahedral layer baked from the rectangle's *centre*, filtered by an ellipse whose axes
+           * are the rectangle's own — see \`areaShadow\`, which is where the emitter's shape enters.
+           * Multiplies both halves below, because a surface in shadow is in shadow for its highlight
+           * too: occluding only the diffuse term leaves a specular streak hanging in mid-air where the
+           * caster is, which is the shape the water renderer's own notes call light passing through
+           * stone.
+           *
+           * **Two layers, multiplied.** The static one holds the world and is baked once for a fixture
+           * that does not move; the live one holds movers only and is refreshed every frame. Their
+           * product is the composition, exactly as the point lights above compose theirs — a person
+           * walking under a lit awning is in the live layer and the awning's posts are in the static
+           * one, and neither map has to know about the other.
+           *
+           * **Not folded into \`lightShade\`**, which is what dims a self-lit surface when a lamp's
+           * shadow crosses it. That term needs a per-light "is this light arriving" weight so a light
+           * at zero brightness cannot switch a shadow onto a glowing inlay, and the point lights have
+           * one in their own range ramp. An area light's \`form\` is an irradiance fraction rather than
+           * a presence: it is 1 for a rectangle filling the sky and a few thousandths for a bright
+           * panel across a room, so using it directly barely dims anything, and any threshold over it
+           * is a constant nobody has measured. \`docs/IMPROVEMENTS.md\` carries the row.
+           */
+          float areaOccl = 1.0;
+          vec3 areaGlass = vec3(1.0);
+          /*
+           * The sample position is pushed along the surface normal before the lookup, and it scales
+           * with how grazing the light is — the same cure and the same expression the point path uses a
+           * few hundred lines up. Depth bias alone cannot fix a grazing receiver without peter-panning,
+           * because one shadow texel then covers a stretch of floor whose depth changes faster than any
+           * constant. The direction to the rectangle's *centre* is what "grazing" means here, which is
+           * the same centre the map was baked from.
+           */
+          vec3 areaCentreVec = centre - vWorldPos;
+          float areaCentreDist = length(areaCentreVec);
+          float areaCentreNdl = areaCentreDist > 1e-4
+            ? max(dot(n, areaCentreVec / areaCentreDist), 0.0)
+            : 0.0;
+          float areaGrazing = 1.0 - areaCentreNdl;
+          float areaNormalOffset = (0.06 + areaCentreDist * 0.05) * areaGrazing * areaGrazing + 0.02;
+          vec3 areaShadowFrom = (vWorldPos + n * areaNormalOffset) - centre;
+
+          /*
+           * \`-1\` is a rectangle with no image: one that declined to cast, one that named no range,
+           * or one whose first bake has not landed yet. A layer index rather than a flag, for the
+           * reason the point path's is one — GLSL ES cannot index a sampler array with a non-constant
+           * expression, and a layer is an ordinary integer.
+           */
+          int areaLayer = uAreaShadowLayer[a];
+          if (areaLayer >= 0) {
+            areaOccl = mix(
+              1.0,
+              areaShadow(
+                uPointShadows,
+                float(areaLayer),
+                areaShadowFrom,
+                uAreaShadowFar[a],
+                uAreaShadowNear[a],
+                right,
+                up,
+                halfSize
+              ),
+              uAreaShadowWeight[a]
+            );
+            /* What the panes before the rectangle let through, faded in as its occlusion is. */
+            areaGlass = mix(
+              vec3(1.0),
+              areaGlassTint(float(areaLayer), areaShadowFrom, uAreaShadowFar[a], uAreaShadowNear[a], right, up, halfSize),
+              uAreaShadowWeight[a]
+            );
+          }
+          int areaLiveLayer = uLiveAreaShadowLayer[a];
+          if (areaLiveLayer >= 0) {
+            areaOccl *= mix(
+              1.0,
+              areaShadow(
+                uPointShadows,
+                float(areaLiveLayer),
+                areaShadowFrom,
+                uLiveAreaShadowFar[a],
+                uLiveAreaShadowNear[a],
+                right,
+                up,
+                halfSize
+              ),
+              uLiveAreaShadowWeight[a]
+            );
+            areaGlass *= mix(
+              vec3(1.0),
+              areaGlassTint(
+                float(areaLiveLayer),
+                areaShadowFrom,
+                uLiveAreaShadowFar[a],
+                uLiveAreaShadowNear[a],
+                right,
+                up,
+                halfSize
+              ),
+              uLiveAreaShadowWeight[a]
+            );
+          }
+
+          glassGlow += uAreaLightColor[a] * backForm * areaOccl * areaGlass;
+          if (form <= 0.0) continue;
+          /* The diffuse, the model's answer or the lobe integrated over the rectangle: see areaLight.ts. */
+          areaLightAdd(
+            seenCentre, right, up, seenHalf, uAreaLightColor[a], form, areaOccl, areaGlass,
+            n, albedo, metal, specColor, surfaceRoughness, modelled, lampOpen, lampShadowed
+          );
+        }
+      }
 
       /*
-       * \`-1\` is a rectangle with no image: one that declined to cast, one that named no range,
-       * or one whose first bake has not landed yet. A layer index rather than a flag, for the
-       * reason the point path's is one — GLSL ES cannot index a sampler array with a non-constant
-       * expression, and a layer is an ordinary integer.
+       * **The other half of the shadow filter: the two pixels of a column pair, folded together.**
+       *
+       * \`pointShadow\` turns its twelve taps by half a golden angle on every other column, so a
+       * pair of neighbouring pixels holds twenty-four places on the disk between them and neither
+       * holds more than twelve. This is where the pair becomes one filter. \`dFdx\` of a value is
+       * the difference across the pair, and half of it, signed by which of the two this pixel is,
+       * is exactly the average of both — so each pixel ends up shaded by all twenty-four taps
+       * while paying for twelve. It is the pairing \`ambientOcclusion.ts\` describes between its
+       * rotation tile and its blur, at the smallest size that needs no second pass.
+       *
+       * **After both lamp loops rather than beside the taps, and that is why this block exists at
+       * all.** A derivative is only defined where every pixel of the quad reaches it, and neither
+       * loop above reaches anything uniformly: the point loop \`continue\`s on falloff and on
+       * facing, and in the clustered arm its trip count is read from a froxel, so two neighbouring
+       * pixels can be shading different lights with a froxel boundary drawn across the screen
+       * where they stop agreeing. A \`dFdx\` in there is the 2026-08-07 rule's own case, and it
+       * would also invite a compiler to flatten the loop. Measured, too: with the turn taken from
+       * a per-fragment hash instead of the column, the same resolve made the penumbra *worse*
+       * than no resolve at all — 3.14 against 3.00 — because the hardware here answers a coarse
+       * derivative and the second row of a quad then borrows the first row's difference. The
+       * column tile is what makes that borrowing correct, so the two halves are one mechanism.
+       *
+       * Both lamp kinds are in the sums, because a rectangle's shadow is filtered by the same
+       * twelve taps and stippled the same way.
+       *
+       * **Clamped, and the clamp is a guard rather than tidying.** A fragment killed by the
+       * cutout or the clip plane above leaves its lane without a value for its neighbour to
+       * difference against, and GLSL ES says nothing about what comes back. What could reach the
+       * frame is a shadow term outside 0..1 on the pixel beside a cutout hole, which the clamp
+       * turns into a pixel that is merely fully lit or fully shadowed. **What would make this
+       * wrong** is a consumer whose cutout edges are most of the frame — dense foliage drawn as
+       * one alpha-tested sheet — where the honest answer is to resolve in a pass of its own,
+       * against a shadow term written to a target.
+       *
+       * The floor under the divisor costs nothing and answers the case where no lamp reached this
+       * pixel at all: both sums are zero there, so the ratio is zero and multiplying it back by
+       * the floor adds nothing.
        */
-      int areaLayer = uAreaShadowLayer[a];
-      if (areaLayer >= 0) {
-        areaOccl = mix(
-          1.0,
-          areaShadow(
-            uPointShadows,
-            float(areaLayer),
-            areaShadowFrom,
-            uAreaShadowFar[a],
-            uAreaShadowNear[a],
-            right,
-            up,
-            halfSize
-          ),
-          uAreaShadowWeight[a]
-        );
-        /* What the panes before the rectangle let through, faded in as its occlusion is. */
-        areaGlass = mix(
-          vec3(1.0),
-          areaGlassTint(float(areaLayer), areaShadowFrom, uAreaShadowFar[a], uAreaShadowNear[a], right, up, halfSize),
-          uAreaShadowWeight[a]
-        );
-      }
-      int areaLiveLayer = uLiveAreaShadowLayer[a];
-      if (areaLiveLayer >= 0) {
-        areaOccl *= mix(
-          1.0,
-          areaShadow(
-            uPointShadows,
-            float(areaLiveLayer),
-            areaShadowFrom,
-            uLiveAreaShadowFar[a],
-            uLiveAreaShadowNear[a],
-            right,
-            up,
-            halfSize
-          ),
-          uLiveAreaShadowWeight[a]
-        );
-        areaGlass *= mix(
-          vec3(1.0),
-          areaGlassTint(
-            float(areaLiveLayer),
-            areaShadowFrom,
-            uLiveAreaShadowFar[a],
-            uLiveAreaShadowNear[a],
-            right,
-            up,
-            halfSize
-          ),
-          uLiveAreaShadowWeight[a]
-        );
-      }
-
-      glassGlow += uAreaLightColor[a] * backForm * areaOccl * areaGlass;
-      if (form <= 0.0) continue;
-      /* The diffuse, the model's answer or the lobe integrated over the rectangle: see areaLight.ts. */
-      areaLightAdd(
-        seenCentre, right, up, seenHalf, uAreaLightColor[a], form, areaOccl, areaGlass,
-        n, albedo, metal, specColor, surfaceRoughness, modelled, lampOpen, lampShadowed
+      vec3 lampOpenFloor = max(lampOpen, vec3(1e-6));
+      vec3 lampShade = lampShadowed / lampOpenFloor;
+      lampShade = clamp(
+        lampShade - dFdx(lampShade) * (float(int(gl_FragCoord.x) & 1) - 0.5),
+        0.0,
+        1.0
       );
+      lit += lampOpenFloor * lampShade;
     }
-
-    /*
-     * **The other half of the shadow filter: the two pixels of a column pair, folded together.**
-     *
-     * \`pointShadow\` turns its twelve taps by half a golden angle on every other column, so a
-     * pair of neighbouring pixels holds twenty-four places on the disk between them and neither
-     * holds more than twelve. This is where the pair becomes one filter. \`dFdx\` of a value is
-     * the difference across the pair, and half of it, signed by which of the two this pixel is,
-     * is exactly the average of both — so each pixel ends up shaded by all twenty-four taps
-     * while paying for twelve. It is the pairing \`ambientOcclusion.ts\` describes between its
-     * rotation tile and its blur, at the smallest size that needs no second pass.
-     *
-     * **After both lamp loops rather than beside the taps, and that is why this block exists at
-     * all.** A derivative is only defined where every pixel of the quad reaches it, and neither
-     * loop above reaches anything uniformly: the point loop \`continue\`s on falloff and on
-     * facing, and in the clustered arm its trip count is read from a froxel, so two neighbouring
-     * pixels can be shading different lights with a froxel boundary drawn across the screen
-     * where they stop agreeing. A \`dFdx\` in there is the 2026-08-07 rule's own case, and it
-     * would also invite a compiler to flatten the loop. Measured, too: with the turn taken from
-     * a per-fragment hash instead of the column, the same resolve made the penumbra *worse*
-     * than no resolve at all — 3.14 against 3.00 — because the hardware here answers a coarse
-     * derivative and the second row of a quad then borrows the first row's difference. The
-     * column tile is what makes that borrowing correct, so the two halves are one mechanism.
-     *
-     * Both lamp kinds are in the sums, because a rectangle's shadow is filtered by the same
-     * twelve taps and stippled the same way.
-     *
-     * **Clamped, and the clamp is a guard rather than tidying.** A fragment killed by the
-     * cutout or the clip plane above leaves its lane without a value for its neighbour to
-     * difference against, and GLSL ES says nothing about what comes back. What could reach the
-     * frame is a shadow term outside 0..1 on the pixel beside a cutout hole, which the clamp
-     * turns into a pixel that is merely fully lit or fully shadowed. **What would make this
-     * wrong** is a consumer whose cutout edges are most of the frame — dense foliage drawn as
-     * one alpha-tested sheet — where the honest answer is to resolve in a pass of its own,
-     * against a shadow term written to a target.
-     *
-     * The floor under the divisor costs nothing and answers the case where no lamp reached this
-     * pixel at all: both sums are zero there, so the ratio is zero and multiplying it back by
-     * the floor adds nothing.
-     */
-    vec3 lampOpenFloor = max(lampOpen, vec3(1e-6));
-    vec3 lampShade = lampShadowed / lampOpenFloor;
-    lampShade = clamp(
-      lampShade - dFdx(lampShade) * (float(int(gl_FragCoord.x) & 1) - 0.5),
-      0.0,
-      1.0
-    );
-    lit += lampOpenFloor * lampShade;
     /*
      * DriftLight: every fixed light past the frame's choice, summed and occluded, for the share of
      * this pixel the exact lights above no longer cover. Diffuse only, and so no metal term: see
@@ -7123,9 +7207,11 @@ void main() {
     // Arrival glow: a world-space box lit independently of the clock, so
     // finishing a run reads the same at noon and at midnight. Costs one compare
     // per fragment and no extra draw call — the box is a uniform, not geometry.
-    if (uHighlightMax.w > 0.0) {
-      vec3 inside = step(uHighlightMin.xyz, vWorldPos) * step(vWorldPos, uHighlightMax.xyz);
-      lit += albedo * uHighlightMax.w * inside.x * inside.y * inside.z;
+    if (SURFACE_EXTRAS) {
+      if (uHighlightMax.w > 0.0) {
+        vec3 inside = step(uHighlightMin.xyz, vWorldPos) * step(vWorldPos, uHighlightMax.xyz);
+        lit += albedo * uHighlightMax.w * inside.x * inside.y * inside.z;
+      }
     }
   }
 
@@ -7226,56 +7312,58 @@ void main() {
    * splitting the specular out before the fog, which is a larger change to the one shader every
    * draw uses.
    */
-  if (uSeeThrough.x > 0.0 || glassTransmission > 0.0) {
-    /*
-     * **Bent by the shading normal, so a normal map shimmers what is seen through it** — a heat
-     * haze, a distortion sphere, a rippled pane. Until 4.8.6 this was the geometric normal and a
-     * mapped surface refracted as a smooth lens. An unlit draw shaded no normal, so it reads the
-     * map here, on a branch on uniforms alone, which keeps its derivatives legal.
-     */
-    vec3 refractN = shadingNormal;
-    if (uLightingEnabled == 0 && uNormalStrength > 0.0) refractN = normalMapped(refractN, surfaceAt, frameAt, frameTangents);
-    vec3 refractV = normalize(uCameraPos - vWorldPos);
-    ivec2 snapSize = textureSize(uRefractScene, 0);
-    vec2 screenUv = gl_FragCoord.xy / vec2(snapSize);
-    /*
-     * **The normal's sideways part as the eye sees it**: the shading normal in view space, its x
-     * and y across the screen, y turned to the way this frame's rows run (w of the tint). It was the
-     * normal's world x and y until 4.10.0, which on a quad facing the camera is the quad's own lean
-     * against the world's axes: one offset over the whole quad, a lens, with a normal map's tilt a
-     * small change on top. In view space a quad facing the eye bends by nothing but its map, which
-     * is a shimmer, and a pane bends by how it leans toward the eye wherever the eye stands.
-     */
-    vec3 seenN = mat3(uView) * refractN;
-    vec2 bend = vec2(seenN.x, seenN.y * uRefractTint.w);
-    vec2 bent = clamp(screenUv + bend * uSeeThrough.x, vec2(0.0), vec2(1.0));
-    /*
-     * **An explicit level, and frost is what picks it** — the 2026-08-07 rule, and the reason a
-     * frosted pane blurs rather than fades: the copy carries a mip chain on a frame that draws glass,
-     * so a milkier pane reads a coarser level of it. Level 0 on a copy with one level is exactly what
-     * \`texture()\` read here before, so plain refraction draws as it did.
-     */
-    /* Two short of the last level: a fully frosted pane still shows the large light and dark of what
-       is behind it, where the chain's last level is one texel, the whole frame's average. */
-    float levels = max(floor(log2(float(max(snapSize.x, snapSize.y)))) - 2.0, 0.0);
-    vec3 behind = heldLight(
-      textureLod(uRefractScene, bent, glassFrost * levels).rgb, 65504.0);
-    /* Unsigned: a pane passes the same light seen from either side, and so does its Fresnel. */
-    float cosView = max(abs(dot(refractN, refractV)), 0.05);
-    float pathLength = uSeeThrough.y * vThickness / cosView;
-    vec3 seen = behind * pow(uRefractTint.rgb, vec3(pathLength));
-    if (glassTransmission > 0.0) {
+  if (SURFACE_EXTRAS) {
+    if (uSeeThrough.x > 0.0 || glassTransmission > 0.0) {
       /*
-       * **Glass keeps its own surface and shows what is behind over it**, by how much it lets
-       * through and how little it reflects at this angle — Schlick's Fresnel at 0.04, the arithmetic
-       * \`glass.ts\` states. So a clear pane keeps its highlight, and a pane seen edge-on is a mirror.
-       * The glow of the lights behind it is added last, by how frosted it is.
+       * **Bent by the shading normal, so a normal map shimmers what is seen through it** — a heat
+       * haze, a distortion sphere, a rippled pane. Until 4.8.6 this was the geometric normal and a
+       * mapped surface refracted as a smooth lens. An unlit draw shaded no normal, so it reads the
+       * map here, on a branch on uniforms alone, which keeps its derivatives legal.
        */
-      float fresnel = 0.04 + 0.96 * pow(1.0 - cosView, 5.0);
-      shaded = mix(shaded, seen * uGlassTint.rgb, glassTransmission * (1.0 - fresnel)) +
-        applyOutputTransform(glassGlow * uGlassTint.rgb * (glassFrost * glassTransmission) * (1.0 - fog));
-    } else {
-      shaded = seen;
+      vec3 refractN = shadingNormal;
+      if (uLightingEnabled == 0 && uNormalStrength > 0.0) refractN = normalMapped(refractN, surfaceAt, frameAt, frameTangents);
+      vec3 refractV = normalize(uCameraPos - vWorldPos);
+      ivec2 snapSize = textureSize(uRefractScene, 0);
+      vec2 screenUv = gl_FragCoord.xy / vec2(snapSize);
+      /*
+       * **The normal's sideways part as the eye sees it**: the shading normal in view space, its x
+       * and y across the screen, y turned to the way this frame's rows run (w of the tint). It was the
+       * normal's world x and y until 4.10.0, which on a quad facing the camera is the quad's own lean
+       * against the world's axes: one offset over the whole quad, a lens, with a normal map's tilt a
+       * small change on top. In view space a quad facing the eye bends by nothing but its map, which
+       * is a shimmer, and a pane bends by how it leans toward the eye wherever the eye stands.
+       */
+      vec3 seenN = mat3(uView) * refractN;
+      vec2 bend = vec2(seenN.x, seenN.y * uRefractTint.w);
+      vec2 bent = clamp(screenUv + bend * uSeeThrough.x, vec2(0.0), vec2(1.0));
+      /*
+       * **An explicit level, and frost is what picks it** — the 2026-08-07 rule, and the reason a
+       * frosted pane blurs rather than fades: the copy carries a mip chain on a frame that draws glass,
+       * so a milkier pane reads a coarser level of it. Level 0 on a copy with one level is exactly what
+       * \`texture()\` read here before, so plain refraction draws as it did.
+       */
+      /* Two short of the last level: a fully frosted pane still shows the large light and dark of what
+         is behind it, where the chain's last level is one texel, the whole frame's average. */
+      float levels = max(floor(log2(float(max(snapSize.x, snapSize.y)))) - 2.0, 0.0);
+      vec3 behind = heldLight(
+        textureLod(uRefractScene, bent, glassFrost * levels).rgb, 65504.0);
+      /* Unsigned: a pane passes the same light seen from either side, and so does its Fresnel. */
+      float cosView = max(abs(dot(refractN, refractV)), 0.05);
+      float pathLength = uSeeThrough.y * vThickness / cosView;
+      vec3 seen = behind * pow(uRefractTint.rgb, vec3(pathLength));
+      if (glassTransmission > 0.0) {
+        /*
+         * **Glass keeps its own surface and shows what is behind over it**, by how much it lets
+         * through and how little it reflects at this angle — Schlick's Fresnel at 0.04, the arithmetic
+         * \`glass.ts\` states. So a clear pane keeps its highlight, and a pane seen edge-on is a mirror.
+         * The glow of the lights behind it is added last, by how frosted it is.
+         */
+        float fresnel = 0.04 + 0.96 * pow(1.0 - cosView, 5.0);
+        shaded = mix(shaded, seen * uGlassTint.rgb, glassTransmission * (1.0 - fresnel)) +
+          applyOutputTransform(glassGlow * uGlassTint.rgb * (glassFrost * glassTransmission) * (1.0 - fog));
+      } else {
+        shaded = seen;
+      }
     }
   }
   /*
@@ -7303,12 +7391,14 @@ void main() {
    * up holding the weighted sum of colour and the weighted sum of alpha. The revealage pass draws
    * the same geometry with this at 0, where the branch below is not taken at all.
    */
-  if (uWriteMode.x != 0.0) {
-    float z = distance(vWorldPos, uCameraPos) / 200.0;
-    float falloff = 0.03 / (1e-5 + z * z * z * z);
-    float w = alpha * clamp(falloff, 1e-2, 3e3);
-    outColor = vec4(shaded * alpha * w, alpha * w);
-    return;
+  if (SURFACE_EXTRAS) {
+    if (uWriteMode.x != 0.0) {
+      float z = distance(vWorldPos, uCameraPos) / 200.0;
+      float falloff = 0.03 / (1e-5 + z * z * z * z);
+      float w = alpha * clamp(falloff, 1e-2, 3e3);
+      outColor = vec4(shaded * alpha * w, alpha * w);
+      return;
+    }
   }
 
   /* WebGL2's frame writes the reflection maps itself, with the fog already reckoned above. */

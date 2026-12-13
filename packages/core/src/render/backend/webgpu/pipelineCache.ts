@@ -7,6 +7,10 @@ import { noLitSwitches, type LitSwitch } from '../../shaders/flat/switches.ts';
 
 export type { LitSwitch };
 
+/** How many frames a renderer draws before it starts compiling lean pipelines, and how many at a time. */
+export const LEANS_AFTER_FRAMES = 30;
+const LEANS_AT_ONCE = 2;
+
 /**
  * Render pipelines, built once and looked up by name.
  *
@@ -95,6 +99,10 @@ export class PipelineCache {
    * wait for readiness rather than discovering it mid-frame.
    */
   private readonly compiling = new Map<string, Promise<GPURenderPipeline>>();
+  /** The lean pipelines that have landed, and the ones under way. See `compileLean`. */
+  private readonly leans = new Map<string, GPURenderPipeline>();
+  private readonly leansCompiling = new Set<string>();
+  private framesBeforeLeans = LEANS_AFTER_FRAMES;
   /** Keys whose compile off the main thread failed, which `lit` then builds where asked for. */
   private readonly failed = new Set<string>();
 
@@ -266,6 +274,53 @@ export class PipelineCache {
     return null;
   }
 
+  /** The lean pipeline this key names, where it has landed. See `compileLean`. */
+  lean(key: string): GPURenderPipeline | undefined {
+    return this.leans.get(key);
+  }
+
+  /** Whether `compileLean` would start this one now, asked first so a draw builds no description. */
+  wantsLean(key: string): boolean {
+    return (
+      this.framesBeforeLeans === 0 &&
+      this.leansCompiling.size < LEANS_AT_ONCE &&
+      !this.leansCompiling.has(key) &&
+      !this.leans.has(key) &&
+      !this.failed.has(key) &&
+      typeof this.device.createRenderPipelineAsync === 'function'
+    );
+  }
+
+  /**
+   * Start a lean pipeline, for a later frame to find with `lean`. Until then its draws take the whole one
+   * they already hold, which draws the same pixels for more. See `shaders/flat/lean.ts`.
+   *
+   * **Compiled only for a draw that goes on being drawn**, off the main thread, a couple at a time and
+   * once the game is under way, so it takes nothing from a first frame or from a loading screen. `ready`
+   * does not wait for one, and a device with no way to compile off the main thread never has one.
+   */
+  compileLean(key: string, describe: () => GPURenderPipelineDescriptor): void {
+    if (!this.wantsLean(key)) return;
+    const generation = this.litGeneration;
+    this.leansCompiling.add(key);
+    this.device.createRenderPipelineAsync(this.described(describe)).then(
+      (built) => {
+        this.leansCompiling.delete(key);
+        /* One started before a switch was cut without what the switch turned on. */
+        if (generation === this.litGeneration) this.leans.set(key, built);
+      },
+      () => {
+        this.leansCompiling.delete(key);
+        this.failed.add(key);
+      },
+    );
+  }
+
+  /** A frame has begun. See `compileLean`. */
+  countFrame(): void {
+    if (this.framesBeforeLeans > 0) this.framesBeforeLeans -= 1;
+  }
+
   /**
    * Turn one of the lit stage's switches on, for every lit pipeline built from now on and every one
    * already built. See `litSwitches`.
@@ -281,6 +336,8 @@ export class PipelineCache {
     if (feature === 'GLASS_SHADOWS' && !this.glassShadows) return this.litRebuild;
     this.litSwitches[feature] = true;
     this.litGeneration += 1;
+    /* Cut without it, so draws go back to the whole ones until theirs are compiled again. */
+    this.leans.clear();
     const generation = this.litGeneration;
     this.litRebuild = this.litRebuild.then(async () => {
       /* A later switch has its own rebuild, which describes every pipeline with this one on too. */
@@ -312,5 +369,6 @@ export class PipelineCache {
    */
   dispose(): void {
     this.pipelines.clear();
+    this.leans.clear();
   }
 }

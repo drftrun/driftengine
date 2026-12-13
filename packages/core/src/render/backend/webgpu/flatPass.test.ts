@@ -1,7 +1,8 @@
 import { expect, test, vi } from 'vitest';
 
 import { DEPTH_OFFSET_SIGN, OVERLAY_DEPTH_UNITS } from '../../depthConvention.ts';
-import { PipelineCache } from './pipelineCache.ts';
+import { LEANS_AFTER_FRAMES, PipelineCache } from './pipelineCache.ts';
+import { leanDraw, leanKey, type LeanDraw } from '../../shaders/flat/switches.ts';
 import {
   flatFragmentBindings,
   flatPipeline,
@@ -183,13 +184,14 @@ test('every variant that can bend declares the wind, and the instanced one decla
  * cache again, after it on a surface overlay's, from the cache too, and on the reflection
  * pass's surface half, from the key, and whether the frame's draws write its maps, from the cache,
  * and on whether a material's maps are placed by the world, whether its layers are blended, and
- * last whether they are picked from shared arrays with looks of their own, all from the cache. The
+ * last whether they are picked from shared arrays with looks of their own, all from the cache, and
+ * then on the two a draw does without (`lean.ts`), from the key. The
  * moving sun's switch sits after the four, ahead of the shadow lookup that reads it. Every variant
  * declares every one of them, because a pipeline naming an override its
  * module lacks fails validation and drops the frame, the permutations without shadows included,
  * which read the glass switch nowhere. The models and halves are generated off, the lit features on.
  */
-test('EVERY LIT VARIANT DECLARES THE TWENTY-SIX SWITCHES ITS PIPELINES SET', () => {
+test('EVERY LIT VARIANT DECLARES THE TWENTY-EIGHT SWITCHES ITS PIPELINES SET', () => {
   const variants = Object.entries(FLAT_FRAG_WGSL);
   expect(variants.length).toBe(16);
   const switches = [
@@ -249,6 +251,11 @@ test('EVERY LIT VARIANT DECLARES THE TWENTY-SIX SWITCHES ITS PIPELINES SET', () 
       /@id\(24\) override IRIDESCENT_OVERLAY: bool = true;/,
     );
     expect(wgsl, `${variant}: BASE_DECALS`).toMatch(/@id\(25\) override BASE_DECALS: bool = true;/);
+    expect(wgsl, `${variant}: SURFACE_EXTRAS`).toMatch(
+      /@id\(26\) override SURFACE_EXTRAS: bool = true;/,
+    );
+    expect(wgsl, `${variant}: LAMPS`).toMatch(/@id\(27\) override LAMPS: bool = true;/);
+    expect(wgsl, `${variant}: LAMP_KINDS`).toMatch(/@id\(28\) override LAMP_KINDS: bool = true;/);
     const bindings = (FLAT_BINDINGS.flatFrag as Record<string, { overrides?: unknown }>)[variant];
     expect(bindings?.overrides, variant).toEqual({
       GLASS_SHADOWS: 0,
@@ -277,6 +284,9 @@ test('EVERY LIT VARIANT DECLARES THE TWENTY-SIX SWITCHES ITS PIPELINES SET', () 
       EMISSIVE_FLOW: 23,
       IRIDESCENT_OVERLAY: 24,
       BASE_DECALS: 25,
+      SURFACE_EXTRAS: 26,
+      LAMPS: 27,
+      LAMP_KINDS: 28,
     });
   }
 });
@@ -334,9 +344,16 @@ test('A LIT PIPELINE SETS ALL ITS SWITCHES, clustering from the profile and the 
     {},
   );
   const on = (k: number): string[] => switchesOf(descriptors[k]?.fragment);
-  expect(on(0)).toEqual(['CLUSTERED_LIGHTS']);
+  /* Every whole pipeline carries what a lean one goes without: `lean.ts`. */
+  expect(on(0)).toEqual(['CLUSTERED_LIGHTS', 'SURFACE_EXTRAS', 'LAMPS', 'LAMP_KINDS']);
   await cache.enable('DRIFT_LIGHT');
-  expect(on(1)).toEqual(['CLUSTERED_LIGHTS', 'DRIFT_LIGHT']);
+  expect(on(1)).toEqual([
+    'CLUSTERED_LIGHTS',
+    'DRIFT_LIGHT',
+    'SURFACE_EXTRAS',
+    'LAMPS',
+    'LAMP_KINDS',
+  ]);
   /* And each of the rest as it is first used, beside those already on. */
   for (const [k, name] of [
     'WORLD_UVS',
@@ -350,7 +367,7 @@ test('A LIT PIPELINE SETS ALL ITS SWITCHES, clustering from the profile and the 
   ].entries()) {
     await cache.enable(name as Parameters<typeof cache.enable>[0]);
     expect(on(k + 2), name).toContain(name);
-    expect(on(k + 2).length, name).toBe(k + 3);
+    expect(on(k + 2).length, name).toBe(k + 6);
   }
 });
 
@@ -428,9 +445,15 @@ test('A SKIN DRAWS ITS TWO HALVES THROUGH PIPELINES THAT SAY WHICH, the diffuse 
     );
   }
   const halves = (k: number) => switchesOf(descriptors[k]?.fragment);
-  expect(halves(0)).toEqual(['MODEL_SKIN']);
-  expect(halves(1)).toEqual(['MODEL_SKIN', 'SKIN_SCREEN']);
-  expect(halves(2)).toEqual(['MODEL_SKIN', 'SKIN_DIFFUSE']);
+  expect(halves(0)).toEqual(['MODEL_SKIN', 'SURFACE_EXTRAS', 'LAMPS', 'LAMP_KINDS']);
+  expect(halves(1)).toEqual(['MODEL_SKIN', 'SKIN_SCREEN', 'SURFACE_EXTRAS', 'LAMPS', 'LAMP_KINDS']);
+  expect(halves(2)).toEqual([
+    'MODEL_SKIN',
+    'SKIN_DIFFUSE',
+    'SURFACE_EXTRAS',
+    'LAMPS',
+    'LAMP_KINDS',
+  ]);
   expect(descriptors[1]?.depthStencil?.depthWriteEnabled).toBe(true);
   expect(descriptors[1]?.multisample?.alphaToCoverageEnabled).toBe(true);
   expect(descriptors[2]?.depthStencil?.depthWriteEnabled).toBe(false);
@@ -560,4 +583,72 @@ test('A LIT PIPELINE GIVES NO VALUE FOR A CONSTANT ITS OWN TEXT DOES NOT READ, w
     }
   }
   expect(given, 'and some are still asked, or this says nothing').toBeGreaterThan(0);
+});
+
+/*
+ * A shader that can throw a pixel away keeps a phone's GPU from rejecting hidden ones early, whether or
+ * not it ever does, so what matters is what the device is handed: the text, and not a constant in it.
+ */
+test('A LEAN PROGRAM CANNOT DISCARD A PIXEL AND HOLDS NO LAMP, where the whole one does both', async () => {
+  const { device, descriptors } = fakeDevice();
+  (device as { createRenderPipelineAsync?: unknown }).createRenderPipelineAsync = vi.fn(
+    (descriptor: GPURenderPipelineDescriptor) => {
+      descriptors.push(descriptor);
+      return Promise.resolve({});
+    },
+  );
+  const cache = new PipelineCache(device, 'bgra8unorm');
+  for (let frame = 0; frame < LEANS_AFTER_FRAMES; frame++) cache.countFrame();
+  const layout = {} as unknown as GPUBindGroupLayout;
+  const variant = 'directionalShadows+environmentProbe+pointShadows';
+  const build = async (lean: LeanDraw | null): Promise<string> => {
+    const key = `flat:s0:u0${lean === null ? '' : leanKey(lean)}`;
+    flatPipeline(
+      cache,
+      device,
+      layout,
+      variant,
+      key,
+      {},
+      false,
+      false,
+      false,
+      true,
+      0,
+      false,
+      'none',
+      false,
+      false,
+      false,
+      false,
+      null,
+      'whole',
+      false,
+      false,
+      lean,
+    );
+    /* Two compile at a time, so each has landed before the next is asked for. */
+    await Promise.resolve();
+    await Promise.resolve();
+    const stage = descriptors.at(-1)?.fragment?.module as { code?: string } | undefined;
+    return stage?.code ?? '';
+  };
+  const whole = await build(null);
+  expect(whole).toContain('discard;');
+  expect(whole).toContain('fn pointShadow');
+  const plain = await build(leanDraw(true, 'all'));
+  expect(plain).not.toContain('discard;');
+  expect(plain, 'lamps light a plain surface too').toContain('fn pointShadow');
+  const bare = await build(leanDraw(true, 'bare'));
+  expect(bare, 'a bare lamp still lights').toContain('uLightCount');
+  expect(whole, 'where the whole one has rectangles').toContain('fn areaSignedForm');
+  expect(bare, 'no rectangle').not.toContain('fn areaSignedForm');
+  expect(bare, 'no cone').not.toContain('uLightCone[');
+  expect(bare.length).toBeLessThan(plain.length);
+  const dark = await build(leanDraw(false, 'none'));
+  expect(dark, 'a leaf is cut out in the dark too').toContain('discard;');
+  expect(dark).not.toContain('fn pointShadow');
+  const both = await build(leanDraw(true, 'none'));
+  expect(both).not.toContain('discard;');
+  expect(both.length, 'and it is most of the shader that goes').toBeLessThan(whole.length * 0.6);
 });

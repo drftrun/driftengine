@@ -47,7 +47,13 @@
  *   halves of one frame disagreeing about the same light.
  */
 
-import { SUN_DYNAMIC_LAYER, SUN_PEELED_LAYER, SUN_STATIC_LAYER } from '../shadowMap.ts';
+import {
+  SUN_DYNAMIC_LAYER,
+  SUN_HAS_MOVERS,
+  SUN_HAS_PEEL,
+  SUN_PEELED_LAYER,
+  SUN_STATIC_LAYER,
+} from '../shadowMap.ts';
 import { resolveConditionals } from './conditionals.ts';
 import { OUTPUT_TRANSFORM_GLSL } from './outputTransform.ts';
 
@@ -111,6 +117,7 @@ export function lightVolumeFrag(options: LightVolumeShaderOptions): string {
   return resolveConditionals(
     `#version 300 es
 precision highp float;
+precision highp int;
 
 in vec3 vColor;
 in float vEnergy;
@@ -166,7 +173,7 @@ uniform mat4 uMovingLightViewProj;
 uniform float uShadowMapSize;
 /* The sun's static, moving and peeled maps, as layers of one array: see shadowMap.ts. */
 uniform highp sampler2DArray uSunShadows;
-uniform int uPeeledShadowEnabled;
+uniform int uSunLayers;
 #endif
 
 out vec4 fragColor;
@@ -330,13 +337,13 @@ float sunReach(vec3 worldPos) {
 
   float compare = p.z - BIAS;
   float blocked = occlusion(textureLod(uSunShadows, vec3(p.xy, ${SUN_STATIC_LAYER}.0), 0.0).r, compare);
-  if (uPeeledShadowEnabled != 0) {
+  if ((uSunLayers & ${SUN_HAS_PEEL}) != 0) {
     blocked = max(blocked, occlusion(textureLod(uSunShadows, vec3(p.xy, ${SUN_PEELED_LAYER}.0), 0.0).r, compare));
   }
   /* The moving layer at its own place, which is this one's where the two share a matrix. */
   vec4 movingPos = uMovingLightViewProj * vec4(worldPos, 1.0);
   vec3 pm = movingPos.xyz / movingPos.w * 0.5 + 0.5;
-  if (movingPos.w > 0.0 && pm.z <= 1.0 && pm.x >= 0.0 && pm.x <= 1.0 && pm.y >= 0.0 && pm.y <= 1.0) {
+  if ((uSunLayers & ${SUN_HAS_MOVERS}) != 0 && movingPos.w > 0.0 && pm.z <= 1.0 && pm.x >= 0.0 && pm.x <= 1.0 && pm.y >= 0.0 && pm.y <= 1.0) {
     blocked = max(blocked, occlusion(textureLod(uSunShadows, vec3(pm.xy, ${SUN_DYNAMIC_LAYER}.0), 0.0).r, pm.z - BIAS));
   }
   return mix(1.0, 1.0 - blocked, uSunShadow * edgeFade);

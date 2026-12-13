@@ -103,6 +103,7 @@ import {
   createLightClusters,
   refreshLightClusters,
   clusteredMode,
+  frameLamps,
   createClusterLightSet,
   type LightClusters,
   clusteredLightTotal,
@@ -308,7 +309,7 @@ import {
   DEPTH_VERT,
 } from '../../shaders/depth.ts';
 import { OCTAHEDRAL_EDGE, PointShadowArray, strideLayers } from '../../pointShadowArray.ts';
-import { SunShadowArray, type SunShadowLayer } from '../../shadowMap.ts';
+import { SunShadowArray, sunLayersRead, type SunShadowLayer } from '../../shadowMap.ts';
 import { POINT_SHADOW_SAMPLER, PointShadowSystem } from '../../pointShadowSystem.ts';
 import type { ShadowLight } from '../../pointShadowSystem.ts';
 import { castsDepth, glassOf } from '../../shadowCasters.ts';
@@ -444,7 +445,16 @@ import type { CutoutCaster } from '../../cutoutCaster.ts';
 import type { SurfaceTextureHandle } from '../api.ts';
 import { materialHasMaps, noteMapsWithoutUvs } from '../../mapsWithoutUvs.ts';
 import { VIEW_MODEL_DEPTH_SHARE, viewModelDepthRange } from '../../viewModel.ts';
-import { noLitSwitches, type LitSwitch } from '../../shaders/flat/switches.ts';
+import {
+  leanDraw,
+  leanKey,
+  noLitSwitches,
+  type FrameLamps,
+  type LeanDraw,
+  type LitSwitch,
+} from '../../shaders/flat/switches.ts';
+import { leanBound } from '../../shaders/flat/lean.ts';
+import { KeptMaterial, LeanPrograms, type LeanProgram } from './leanPrograms.ts';
 import {
   poseBounds,
   validatePointSkin,
@@ -1901,6 +1911,11 @@ export class WebGL2Renderer implements RendererApi {
    */
   private peelFilled = false;
   /**
+   * Whether a pass has ever drawn the moving layer. Never cleared: what one drew stays in the map and is
+   * read until the next, so only a world that never opened the layer is spared it. See `sunLayersRead`.
+   */
+  private moversFilled = false;
+  /**
    * Whether the depth pass this scatter draw interrupts wants back-face culling.
    *
    * Foliage is two-sided, so a scatter batch must be rasterised with culling off or
@@ -1950,6 +1965,67 @@ export class WebGL2Renderer implements RendererApi {
   private readonly litOn = noLitSwitches();
   private readonly litWanted = noLitSwitches();
   private litAsked = false;
+
+  /** The lean programs. See `leanPrograms.ts`. */
+  private readonly leans: LeanPrograms;
+  /** What `leanProgram` reads of the open material and the pass: see where each is set. */
+  private materialSwitched = false;
+  private materialPlain = true;
+  private readonly keptMaterial = new KeptMaterial();
+  private overlaid = false;
+  private reliefed = false;
+  private grainAmount = 1;
+  private frameLamps: FrameLamps = 'all';
+  private highlightGain = 0;
+
+  /** Ask for a switch the open material is why: a surface that has one is drawn by no lean program. */
+  private askForMaterial(feature: LitSwitch): void {
+    this.materialSwitched = true;
+    this.askLit(feature);
+  }
+
+  /**
+   * The lean program for the draw at hand, told all it has missed, or null where the draw takes the whole
+   * one: it has a cutout, a fade, glass or a shading model, or its program has not landed.
+   *
+   * **The dials below are every one a setter writes outside the material**, replayed from what this class
+   * keeps of each, since a lean program is not in the list those setters write to. `leanPrograms.test.ts`
+   * reads the setters and holds the list to them.
+   */
+  private leanProgram(variant: 'plain' | 'instanced'): LeanProgram | null {
+    const plain =
+      this.materialPlain &&
+      !this.overlaid &&
+      !this.reliefed &&
+      !this.reflectionPassActive &&
+      this.ditherFade === 0 &&
+      this.ditherOpacity === 0 &&
+      this.highlightGain === 0;
+    if (!plain) return null;
+    const lean = leanDraw(true, this.frameLamps) as LeanDraw;
+    const held = this.leans.take(variant + leanKey(lean), () => ({
+      vertex: flatVert({ skinned: false, morphed: false, instanced: variant === 'instanced' }),
+      fragment: leanBound(this.flatFragSource, lean),
+    }));
+    if (held === null) return null;
+    const { gl } = this;
+    gl.useProgram(held.program);
+    if (held.material === this.materials.changes) return held;
+    const u = held.uniforms;
+    if (held.material < 0 && this.lastPassCamera !== null && this.lastPassEnv !== null) {
+      this.writeMeshPassState(u, this.lastPassCamera, this.lastPassEnv);
+    }
+    held.material = this.materials.changes;
+    this.writeMaterialState(u, this.keptMaterial.material);
+    gl.uniform3fv(u['uEnvironmentDials'] ?? null, this.environmentDials);
+    gl.uniform4fv(u['uEnvironmentMixing'] ?? null, this.environmentMixing);
+    gl.uniform2fv(u['uEmission'] ?? null, this.emission);
+    gl.uniform4fv(u['uBaseDecals'] ?? null, this.baseDecalFloats);
+    gl.uniform1f(u['uGrain'] ?? null, this.grainAmount);
+    gl.uniform1i(u['uFogEnabled'] ?? null, this.surfaceFog);
+    gl.uniform4fv(u['uAmbientSH[0]'] ?? null, this.ambientSH);
+    return held;
+  }
 
   /** Ask for a switch, which the next `beginFrame` compiles in. Never glass with it turned off. */
   private askLit(feature: LitSwitch): void {
@@ -3252,6 +3328,9 @@ export class WebGL2Renderer implements RendererApi {
       readonly COMPLETION_STATUS_KHR: number;
     } | null;
     this.parallelCompile = this.quality.pipelineCompile === 'skip' ? this.completion : null;
+    this.leans = new LeanPrograms(gl, this.completion, RUN_COMPILE_FRAMES, (program, label) =>
+      uniformLocations(gl, program, label),
+    );
     this.clipControl = gl.getExtension('EXT_clip_control') as ClipControlExtension | null;
     if (REVERSED_DEPTH && this.clipControl !== null) {
       this.clipControl.clipControlEXT(
@@ -4492,6 +4571,13 @@ export class WebGL2Renderer implements RendererApi {
       this.gl.useProgram(target.program);
       this.writeMaterialState(target.uniforms, material);
     }
+    /* For a lean program, told at its draw: what this material was now, and whether one may draw it. */
+    this.materialPlain =
+      !this.materialSwitched &&
+      (material?.model ?? null) === null &&
+      ((material?.albedo ?? null) === null || (material?.cutout ?? 0) === 0) &&
+      (material?.diffuseTransmission ?? 0) === 0;
+    if (this.materialPlain) this.keptMaterial.keep(material);
     this.useFlatProgram();
   }
 
@@ -4534,6 +4620,7 @@ export class WebGL2Renderer implements RendererApi {
     material: SurfaceMaterial | null,
   ): void {
     const { gl } = this;
+    this.materialSwitched = false;
     const albedo = material?.albedo ?? null;
     const normal = material?.normal ?? null;
 
@@ -4604,7 +4691,7 @@ export class WebGL2Renderer implements RendererApi {
     );
     /* And its glow's scroll and mask, where the lit stage has room for them: emissiveFlow.ts. */
     if (packEmissiveFlow(material, this.flowFloats) && this.emissiveFlowFits()) {
-      this.askLit('EMISSIVE_FLOW');
+      this.askForMaterial('EMISSIVE_FLOW');
     } else {
       this.flowFloats.fill(0, 0, 4);
     }
@@ -4612,7 +4699,7 @@ export class WebGL2Renderer implements RendererApi {
     /* And its iridescent overlay, where it can be drawn: iridescentOverlay.ts. */
     const iridescent = this.iridescentOf(material);
     packIridescentOverlay(iridescent, material ?? {}, this.iridescentFloats);
-    if (iridescent !== null) this.askLit('IRIDESCENT_OVERLAY');
+    if (iridescent !== null) this.askForMaterial('IRIDESCENT_OVERLAY');
     gl.uniform4fv(u['uIridescence'] ?? null, this.iridescentFloats);
     /* And whether the frame's decals mark it. See `SurfaceMaterial.receivesDecals`. */
     gl.uniform4f(u['uDecalReceiver'] ?? null, material?.receivesDecals === false ? 1 : 0, 0, 0, 0);
@@ -4644,10 +4731,10 @@ export class WebGL2Renderer implements RendererApi {
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.emptyTexture2DArray);
     if (boundMap !== null) boundMap.bind(gl, MODEL_MAP_TEXTURE_UNIT);
     packSurfaceDetail(detail, (material?.orm ?? null) !== null, this.detailFloats);
-    if (detail !== null) this.askLit('SURFACE_DETAIL');
+    if (detail !== null) this.askForMaterial('SURFACE_DETAIL');
     gl.uniform4fv(u['uDetail'] ?? null, this.detailFloats);
     packSurfaceLayers(layers, this.layerFloats);
-    if (layers !== null) this.askLit('LAYERED');
+    if (layers !== null) this.askForMaterial('LAYERED');
     gl.uniform4fv(u['uLayers'] ?? null, this.layerFloats);
     packLayerLooks(layers, this.lookFloats);
     if (this.looksFit(layers)) this.askLit('LAYER_LOOKS');
@@ -4672,7 +4759,7 @@ export class WebGL2Renderer implements RendererApi {
     const projection = layeredProjection(material?.projection, layers);
     if (projection !== (material?.projection ?? null)) this.warnLayersTriplanar();
     packSurfaceProjection(this.projectionFits(projection) ? projection : null, this.projection);
-    if ((this.projection[0] as number) > 0) this.askLit('WORLD_UVS');
+    if ((this.projection[0] as number) > 0) this.askForMaterial('WORLD_UVS');
     gl.uniform4fv(u['uWorldUv'] ?? null, this.projection);
 
     /* The albedo's effects table, or the stand-in the shader reads as none. Before the early
@@ -4683,7 +4770,7 @@ export class WebGL2Renderer implements RendererApi {
     } else {
       albedo.bindEffects(gl, SURFACE_EFFECTS_TEXTURE_UNIT, this.emptyTexture2D);
       /* The first table bound is when the lit programs start reading one. See `litOn`. */
-      if (albedo.hasEffects) this.askLit('SURFACE_EFFECTS');
+      if (albedo.hasEffects) this.askForMaterial('SURFACE_EFFECTS');
     }
     gl.uniform1i(u['uSurfaceEffects'] ?? null, SURFACE_EFFECTS_TEXTURE_UNIT);
     if (albedo === null) {
@@ -4821,7 +4908,8 @@ export class WebGL2Renderer implements RendererApi {
       wanted = null;
     }
     packSurfaceOverlay(wanted, this.overlayFloats);
-    if (overlayLays(wanted)) this.askLit('SURFACE_OVERLAY');
+    this.overlaid = overlayLays(wanted);
+    if (this.overlaid) this.askLit('SURFACE_OVERLAY');
     this.materials.dirty();
     this.writeFlatVector('uOverlay', this.overlayFloats);
     this.bindOverlayMaps((wanted?.maps ?? null) as SurfaceTexture | null);
@@ -5172,7 +5260,8 @@ export class WebGL2Renderer implements RendererApi {
     this.releaseRun();
     if (this.contextLost) return;
     this.materials.dirty();
-    this.writeFlatFloat('uGrain', Math.min(1, Math.max(0, amount)));
+    this.grainAmount = Math.min(1, Math.max(0, amount));
+    this.writeFlatFloat('uGrain', this.grainAmount);
   }
 
   /**
@@ -5324,6 +5413,7 @@ export class WebGL2Renderer implements RendererApi {
     if (this.contextLost) return;
     this.materials.dirty();
     const strength = Math.min(1, Math.max(0, amount));
+    this.reliefed ||= strength > 0;
     const cycles = Math.max(0.01, cyclesPerMetre);
     for (const target of this.flatTargets) {
       this.gl.useProgram(target.program);
@@ -5361,7 +5451,9 @@ export class WebGL2Renderer implements RendererApi {
     this.releaseRun();
     if (this.contextLost) return;
     this.materials.dirty();
-    this.writeFlatFloat('uTextureRelief', Number.isFinite(scale) ? scale : 0);
+    const relief = Number.isFinite(scale) ? scale : 0;
+    this.reliefed ||= relief !== 0;
+    this.writeFlatFloat('uTextureRelief', relief);
   }
 
   /**
@@ -5637,9 +5729,13 @@ export class WebGL2Renderer implements RendererApi {
         : this.modelProgram(clip === null ? 'instanced' : 'animated', modelKind);
     /* Its model's program still compiling, where draws skip a compile: left out until it lands. */
     if (modelKind !== null && modelled === null) return;
+    const lean = blend || clip !== null ? null : this.leanProgram('instanced');
     const program =
-      modelled?.program ?? (clip === null ? this.flatInstancedProgram : this.flatAnimatedProgram);
+      lean?.program ??
+      modelled?.program ??
+      (clip === null ? this.flatInstancedProgram : this.flatAnimatedProgram);
     const u =
+      lean?.uniforms ??
       modelled?.uniforms ??
       (clip === null ? this.flatInstancedUniforms : this.flatAnimatedUniforms);
     if (program === null || u === null) return;
@@ -7484,6 +7580,7 @@ export class WebGL2Renderer implements RendererApi {
     const layer = this.activeSunLayer;
     if (!this.shadowPassActive || sun === null || layer === null) return;
     sun.end(this.gl);
+    if (layer === 'dynamic') this.moversFilled = true;
     if (layer === 'static-peel') this.peelFilled = true;
     /* The peel keeps no glass: its layer is the second opaque occluder and nothing else. */
     else this.flushSunGlass(layer === 'dynamic' ? 'dynamic' : 'static');
@@ -7569,6 +7666,8 @@ export class WebGL2Renderer implements RendererApi {
        given before it would hand `movingSunMatrix` a true the program can no longer honour. */
     if (!this.litOn.MOVING_SUN) this.movingRoom = null;
     this.flatFragSource = this.flatFragAt(this.lightBudget);
+    /* Cut from the source before this switch: compiled again as draws ask. */
+    this.leans.drop();
     const recompile = (
       old: WebGLProgram | null,
       skinned: boolean,
@@ -9005,6 +9104,7 @@ export class WebGL2Renderer implements RendererApi {
   beginFrame(clearColor: Vec3): void {
     this.releaseRun();
     if (this.contextLost) return;
+    this.leans.countFrame();
     /* One frame of the jitter's sequence however many times the frame binds its camera. */
     this.temporalHistory.nextFrame();
     /* A frame states its movers afresh. See `motionTarget.ts`. */
@@ -9507,7 +9607,7 @@ export class WebGL2Renderer implements RendererApi {
                `emptyTexture.ts` gives. It is black, which as a depth is an occluder at the light,
                so it is safe only because `sunShadow` is 0 whenever these maps do not exist. */
             sunShadows: this.sunShadows?.texture ?? this.emptyTexture2DArray,
-            peeledEnabled: this.peelFilled,
+            sunLayers: sunLayersRead(this.peelFilled, this.moversFilled),
             /* The lit stage's lamps and the shadows it resolved for them, this frame's. */
             lamps: resolveMediumLamps(
               this.mediumOptions,
@@ -9812,6 +9912,21 @@ export class WebGL2Renderer implements RendererApi {
       this.gl.useProgram(target.program);
       this.writeMeshPassState(target.uniforms, camera, env);
     }
+    /* And the lean ones, whose material is written when a draw takes one. See `leanProgram`. */
+    for (const lean of this.leans.all()) {
+      this.gl.useProgram(lean.program);
+      this.writeMeshPassState(lean.uniforms, camera, env);
+      lean.material = 0;
+    }
+    this.materialSwitched = false;
+    this.materialPlain = true;
+    this.keptMaterial.keep(null);
+    this.overlaid = false;
+    this.reliefed = false;
+    this.grainAmount = 1;
+    /* With no lamp, or none that is more than a point, surfaces are drawn without the code for one. */
+    this.frameLamps = frameLamps(env, this.quality.pointShadows ? this.lightBudget.maxLights : 0);
+    this.highlightGain = env.highlightGain ?? 0;
     /* Leave the plain program current, which is what every other pass expects to find. */
     this.useFlatProgram();
   }
@@ -10107,7 +10222,7 @@ export class WebGL2Renderer implements RendererApi {
     gl.uniformMatrix4fv(u['uMovingLightViewProj'] ?? null, false, moving);
     gl.uniform1f(u['uMovingShadowDepthSpan'] ?? null, orthographicDepthSpan(moving));
     gl.uniform1f(u['uShadowMaxDistance'] ?? null, this.quality.directionalShadowMaxDistance);
-    gl.uniform1i(u['uPeeledShadowEnabled'] ?? null, this.peelFilled ? 1 : 0);
+    gl.uniform1i(u['uSunLayers'] ?? null, sunLayersRead(this.peelFilled, this.moversFilled));
     gl.uniform1f(u['uShadowMaxSlope'] ?? null, this.quality.directionalShadowMaxSlope);
     gl.uniform1i(u['uShadowFilterTaps'] ?? null, this.quality.shadowFilterTaps);
     /* The near corner, and in its w the frame the cutout dither moves with. See `uHighlightMin`.
@@ -10529,10 +10644,13 @@ export class WebGL2Renderer implements RendererApi {
     run.mesh = null;
     if (mesh === null || this.contextLost) return;
     const gathered = count >= RUN_WORTH && !mesh.hasChannel && this.runsGather(count);
-    const u = gathered ? this.flatInstancedUniforms : this.flatUniforms;
+    const lean = this.leanProgram(gathered ? 'instanced' : 'plain');
+    const u = lean?.uniforms ?? (gathered ? this.flatInstancedUniforms : this.flatUniforms);
     if (u === null) return;
-    if (gathered) gl.useProgram(this.flatInstancedProgram);
-    else this.useFlatProgram();
+    if (lean === null) {
+      if (gathered) gl.useProgram(this.flatInstancedProgram);
+      else this.useFlatProgram();
+    }
     gl.uniform1i(u['uHasTangents'] ?? null, mesh.hasTangents ? 1 : 0);
     if (run.keeps) this.reflectionTargets?.on();
     gl.depthFunc(this.reversedDepth ? gl.GREATER : gl.LESS);
@@ -10555,8 +10673,15 @@ export class WebGL2Renderer implements RendererApi {
         mesh.drawRun(gl, this.runBuffer, count);
       }
     } else {
-      for (let i = 0; i < count; i++) this.drawBudget.ask();
-      mesh.drawEach(gl, run.packed, count, u['uModel'] ?? null, u['uTint'] ?? null);
+      const draws = mesh.drawEach(
+        gl,
+        run.packed,
+        count,
+        u['uModel'] ?? null,
+        u['uTint'] ?? null,
+        this.frustum,
+      );
+      for (let i = 0; i < draws; i++) this.drawBudget.ask();
     }
     if (layer > 0) {
       gl.polygonOffset(0, 0);
@@ -10566,7 +10691,7 @@ export class WebGL2Renderer implements RendererApi {
     if (run.coverage) gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     gl.depthFunc(this.reversedDepth ? gl.GEQUAL : gl.LEQUAL);
     if (run.keeps) this.reflectionTargets?.off();
-    if (gathered) this.useFlatProgram();
+    if (gathered || lean !== null) this.useFlatProgram();
   }
 
   /**
@@ -10996,7 +11121,7 @@ export class WebGL2Renderer implements RendererApi {
     if (coverage) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     if (layer === 0) {
       if (this.materialDoubleSided) gl.disable(gl.CULL_FACE);
-      mesh.draw(gl);
+      mesh.drawSeen(gl, this.frustum, model);
       if (this.materialDoubleSided) gl.enable(gl.CULL_FACE);
       if (coverage) gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
       if (again) gl.depthMask(true);
@@ -11019,7 +11144,7 @@ export class WebGL2Renderer implements RendererApi {
     const offset = depthOffsetForLayer(layer, this.reversedDepth);
     gl.polygonOffset(offset.slope, offset.units);
     if (this.materialDoubleSided) gl.disable(gl.CULL_FACE);
-    mesh.draw(gl);
+    mesh.drawSeen(gl, this.frustum, model);
     if (this.materialDoubleSided) gl.enable(gl.CULL_FACE);
     if (coverage) gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     if (again) gl.depthMask(true);
@@ -11182,7 +11307,7 @@ export class WebGL2Renderer implements RendererApi {
       gl.polygonOffset(offset.slope, offset.units);
     }
     if (this.materialDoubleSided) gl.disable(gl.CULL_FACE);
-    mesh.draw(gl);
+    mesh.drawSeen(gl, this.frustum, model);
     if (this.materialDoubleSided) gl.enable(gl.CULL_FACE);
     if (offset.units !== 0) {
       gl.polygonOffset(0, 0);
@@ -11652,7 +11777,7 @@ export class WebGL2Renderer implements RendererApi {
         gl.uniformMatrix4fv(u['uLightViewProj'] ?? null, false, env.lightViewProj);
         gl.uniformMatrix4fv(u['uMovingLightViewProj'] ?? null, false, this.movingLightFor(env));
         gl.uniform1f(u['uShadowMapSize'] ?? null, this.quality.directionalShadowMapSize);
-        gl.uniform1i(u['uPeeledShadowEnabled'] ?? null, this.peelFilled ? 1 : 0);
+        gl.uniform1i(u['uSunLayers'] ?? null, sunLayersRead(this.peelFilled, this.moversFilled));
 
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.sunShadows?.texture ?? this.emptyTexture2DArray);

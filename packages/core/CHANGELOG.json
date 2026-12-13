@@ -1,5 +1,51 @@
 [
   {
+    "version": "4.16.0",
+    "date": "2026-12-13",
+    "entries": [
+      {
+        "kind": "changed",
+        "short": "A phone does less work for the same picture: a surface is drawn without the shader code it has no use for, and a frame with no lamps without the code for lamps.",
+        "text": "The lit shader held everything a surface might do, and a phone's GPU pays for that whether a surface does it or not: a shader that may throw a pixel away keeps the GPU from skipping hidden ones, and code behind a switch still takes room. Surfaces with no cutout, fade, glass, relief or clip plane are drawn now by a second program without that code, and so is every surface in a frame with no lamps, or with lamps that are plain points and cast no shadow, without the code for spots, panels, profiles and shadows. It is compiled in the background once a game has been drawing for half a second, and the whole program draws until it is ready, so nothing waits for it. Both backends, and nothing to turn on. With 256 plain lamps a frame on a desktop takes 17% less time on WebGPU and 21% less on WebGL2, and the picture is the same to the bit. On a Galaxy S23 Ultra the GPU's work for that frame went from 17.8 million cycles to 5.3 on WebGPU and from 15.2 to 4.3 on WebGL2, and it runs at 60 frames a second where it ran at 20 to 40. With the next two changes, the Sponza atrium went from 21.9 million cycles to 10.0 on WebGPU and from 20.0 to 10.2 on WebGL2: WebGPU draws it at 60 at the median where 4.15.1 drew 18 to 24, and WebGL2 does until the phone grows warm and slows its GPU, and then at 30."
+      },
+      {
+        "kind": "changed",
+        "short": "The sun's soft shadow costs a few lookups where a pixel is wholly lit or wholly shaded, and nothing at all for moving things in a frame where none cast.",
+        "text": "The filter took every one of its samples for every pixel, twice over: once in the map of what stands still and once in the map of what moves, and that second map was read even when nothing had been drawn into it. It is told now which maps hold anything, and so are the fog and the shafts of light. On a surface its first six samples go round the edge of what it filters: where all six agree the pixel is wholly in the sun or wholly in shade and the rest are not taken. Only the soft edge takes all twelve. A shadow thinner than the filter that all six miss would be missed. Across the demos and the examples a few pixels on the edges of shadows moved, never more than 131 of a frame's 921,600."
+      },
+      {
+        "kind": "changed",
+        "short": "Parts of a model joined to be drawn together are left out again when the camera cannot see them.",
+        "text": "`joinMeshes`, and a loaded model with many parts of one material, put those parts in one mesh so that they take one draw. All of them were then drawn whichever way the camera looked. A joined mesh of 30,000 triangles or more remembers its parts now, and draws the runs of them in view, from the same buffers and with no change of material. In the Sponza atrium the main view went from 3.75 million triangles to 2.64 million, in 90 draws. A mesh with a rig, or one whose shader bends it, is drawn whole as before."
+      },
+      {
+        "kind": "changed",
+        "short": "On WebGPU a vertex no longer reads what its mesh does not have, which a large field of copies pays for most.",
+        "text": "A mesh without roughness, grain, a glow colour or tangents still had them fetched for every vertex, from a buffer that gave each the same value. Those are constants in the shader now, as they always were on WebGL2. A copy of a plain mesh reads nine attributes a vertex where it read sixteen. On a Galaxy S23 Ultra 262,144 copies take 6.9 million GPU cycles a frame where they took 25.3, and run at 60 frames a second where they ran at 24 to 30."
+      },
+      {
+        "kind": "added",
+        "short": "A `KickDetector` counts the kicks it hears in `hits`, and says in `strength` how sure it was of the last one and how loud it was.",
+        "text": "`hits` is one more than last frame when a kick was heard in this one, so a game that looks once a frame misses none and needs no flag of its own. `strength` is 0 to 1: the detector would rather hear one too many than miss one, so over a dense mix a game that acts on a kick can ask for a least strength. Both are in DriftScript as `audio.kicks()` and `audio.kickStrength()`."
+      },
+      {
+        "kind": "added",
+        "short": "A part of a loaded model can be given a `finish` by name: a clear coat or a sheen, whatever the file was exported with.",
+        "text": "The override a game gives a part as a model loads took its opacity, reflectivity, metalness and glass. It takes a `finish` as well, so `{ finish: { coat: 1, coatRoughness: 0.05 } }` lacquers a car's paint. What it leaves out is kept from the file, and null takes the file's finish away."
+      },
+      {
+        "kind": "changed",
+        "short": "A page whose renderer never arrives says so in the console after eight seconds, where it stayed blank and said nothing.",
+        "text": "With Vite 7 or older, a built page that awaits `createRenderer` at the top of its first module waits for itself: the renderer's file needs the game's, and the game's is waiting for the renderer. The development server draws, the built page stays blank, and nothing was said. `createRenderer` names that cause in the console now when its renderer has not arrived in eight seconds, and the manual says to call it from a function."
+      },
+      {
+        "kind": "changed",
+        "short": "The packager builds desktop games on Electron 43.9.1.",
+        "text": "`@driftengine/package` asks for `electron` at `^43.9.1`, with the security fixes since 43.8.1. Its README now also says what `background`, `android.keepScreenOn` and `android.inspectable` are when a game gives none: black, true and false."
+      }
+    ]
+  },
+  {
     "version": "4.15.1",
     "date": "2026-12-13",
     "entries": [

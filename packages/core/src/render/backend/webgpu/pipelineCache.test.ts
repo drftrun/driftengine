@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { PipelineCache } from './pipelineCache.ts';
+import { LEANS_AFTER_FRAMES, PipelineCache } from './pipelineCache.ts';
 
 /*
  * Pipeline creation is the expensive operation in WebGPU, and `AGENTS.md` forbids allocating
@@ -174,4 +174,51 @@ it('WAITS IN ready() FOR A SWITCH’S REBUILD TO LAND', async () => {
   land({ rebuilt: true } as unknown as GPURenderPipeline);
   await ready;
   expect(settled).toBe(true);
+});
+
+/*
+ * A lean program is the whole one cut, so a frame may hold either and look the same. What it may not do is
+ * wait for one, or go on drawing with one cut without a feature the scene has since turned on.
+ */
+describe('lean pipelines', () => {
+  const described = () => ({}) as GPURenderPipelineDescriptor;
+  function leanCache() {
+    const landings: ((pipeline: unknown) => void)[] = [];
+    const createRenderPipelineAsync = vi.fn(() => new Promise((resolve) => landings.push(resolve)));
+    const device = { createRenderPipelineAsync, createRenderPipeline: vi.fn(() => ({})) };
+    return { cache: new PipelineCache(device as unknown as GPUDevice, 'bgra8unorm'), landings };
+  }
+
+  it('start once a game is under way, and are nothing until they land', async () => {
+    const { cache, landings } = leanCache();
+    cache.compileLean('a|plain', described);
+    expect(landings, 'a first frame pays for none').toHaveLength(0);
+    for (let frame = 0; frame < LEANS_AFTER_FRAMES; frame++) cache.countFrame();
+    cache.compileLean('a|plain', described);
+    cache.compileLean('a|plain', described);
+    expect(landings, 'and one is started once').toHaveLength(1);
+    expect(cache.lean('a|plain')).toBeUndefined();
+    await cache.ready();
+    landings[0]?.({ lean: true });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(cache.lean('a|plain')).toEqual({ lean: true });
+  });
+
+  it('ARE DROPPED WHEN A FEATURE IS TURNED ON, one still compiling with them', async () => {
+    const { cache, landings } = leanCache();
+    for (let frame = 0; frame < LEANS_AFTER_FRAMES; frame++) cache.countFrame();
+    cache.compileLean('a|plain', described);
+    cache.compileLean('b|plain', described);
+    landings[0]?.({ lean: 'a' });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(cache.lean('a|plain')).toBeDefined();
+    void cache.enable('DRIFT_LIGHT');
+    expect(cache.lean('a|plain')).toBeUndefined();
+    landings[1]?.({ lean: 'b' });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(cache.lean('b|plain'), 'cut before the switch').toBeUndefined();
+  });
 });

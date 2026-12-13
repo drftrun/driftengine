@@ -19,7 +19,7 @@ The page links each module to the chapters whose examples import it. The languag
 types, records and the rest, is at [script.driftengine.dev](https://script.driftengine.dev/docs).
 
 <!-- generated script-reach -->
-25 modules and 343 functions, written from `capabilities.json` by `npm run manual:sync`.
+25 modules and 345 functions, written from `capabilities.json` by `npm run manual:sync`.
 
 | Module | Functions | Deterministic | Bound from |
 |---|---|---|---|
@@ -28,7 +28,7 @@ types, records and the rest, is at [script.driftengine.dev](https://script.drift
 | [`drift/2d`](#drift2d) | 12 | 7 | arguments |
 | [`drift/ai`](#driftai) | 9 | 7 | `services.ai` |
 | [`drift/animation`](#driftanimation) | 17 | 9 | arguments |
-| [`drift/audio`](#driftaudio) | 9 | 3 | `services.audio` |
+| [`drift/audio`](#driftaudio) | 11 | 3 | `services.audio` |
 | [`drift/behavior`](#driftbehavior) | 8 | 4 | `services.behavior` |
 | [`drift/camera`](#driftcamera) | 2 | 1 | arguments |
 | [`drift/chemistry`](#driftchemistry) | 53 | 53 | `services.chemistry` |
@@ -153,6 +153,8 @@ Bound when the host passes `services.audio` to `bindModule`; without it, an impo
 | `fade` | `fn(bus: String, level: f32, seconds: f32) -> bool` | no | Move a bus's fader to level over seconds. |
 | `recall` | `fn(snapshot: String, seconds: f32) -> bool` | no | Crossfade every level, mute and send to a snapshot the host captured, over seconds. |
 | `pulse` | `fn() -> f32` | no | How hard the music is kicking, 0 to 1, spiking on each kick and falling back. |
+| `kicks` | `fn() -> u32` | no | How many kicks the music has had. |
+| `kickStrength` | `fn() -> f32` | no | How sure the last kick was and how loud, 0 to 1, for a game that acts on the sure ones alone. |
 
 ### drift/behavior
 

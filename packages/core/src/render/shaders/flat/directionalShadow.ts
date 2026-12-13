@@ -4,12 +4,17 @@ import {
   SUN_DYNAMIC_LAYER,
   SUN_GLASS_MOVING_LAYER,
   SUN_GLASS_STATIC_LAYER,
+  SUN_HAS_MOVERS,
+  SUN_HAS_PEEL,
   SUN_PEELED_LAYER,
+  SUN_RING_TAPS,
   SUN_STATIC_LAYER,
 } from '../../shadowMap.ts';
 import { FROST_RADIUS_CAP, FROST_SPREAD } from '../../glassShadow.ts';
 
-export const DIRECTIONALSHADOW_GLSL = `vec2 receiverPlaneDepthGradient(vec3 p) {
+export const DIRECTIONALSHADOW_GLSL = `/* Taps this close together are one answer: less than a step of an eight-bit channel apart. */
+const float TAPS_AGREE = 0.0039;
+vec2 receiverPlaneDepthGradient(vec3 p) {
   vec3 dx = dFdx(p);
   vec3 dy = dFdy(p);
   float determinant = dx.x * dy.y - dx.y * dy.x;
@@ -74,16 +79,24 @@ float movingSunFiltered(vec3 pm, vec2 gradient, float span) {
   float texel = 1.35 / uShadowMapSize;
   float slopeLimit = 9.1 / uShadowMapSize;
   float lit = 0.0;
+  float taken = 0.0;
+  float lowest = 1.0;
+  float highest = 0.0;
   for (int i = 0; i < ${MAX_SHADOW_FILTER_TAPS}; i++) {
     if (i >= uShadowFilterTaps) break;
+    if (i == ${SUN_RING_TAPS} && highest - lowest < TAPS_AGREE) break;
     vec2 sampleUv = pm.xy + DIRECTIONAL_PCF_OFFSETS[i] * texel;
     vec2 texelCentre = (floor(sampleUv * uShadowMapSize) + 0.5) / uShadowMapSize;
     float slopeOffset = clamp(dot(gradient, texelCentre - pm.xy), -slopeLimit, slopeLimit);
     float tapReceiverDepth = pm.z + slopeOffset;
     float stored = textureLod(uSunShadows, vec3(sampleUv, ${SUN_DYNAMIC_LAYER}.0), 0.0).r;
-    lit += directionalVisibilityAt(tapReceiverDepth, tapReceiverDepth - 0.14 / span, stored, span);
+    float tap = directionalVisibilityAt(tapReceiverDepth, tapReceiverDepth - 0.14 / span, stored, span);
+    lit += tap;
+    taken += 1.0;
+    lowest = min(lowest, tap);
+    highest = max(highest, tap);
   }
-  return mix(1.0, lit / float(max(uShadowFilterTaps, 1)), inside);
+  return mix(1.0, lit / max(taken, 1.0), inside);
 }
 
 float shadowFactor(float directionalNdl) {
@@ -184,12 +197,18 @@ float shadowFactor(float directionalNdl) {
    * centimetres, where a grazing plane's own depth moves more than the tolerance and the band
    * draws the acne it exists to avoid.
    */
+  bool peel = (uSunLayers & ${SUN_HAS_PEEL}) != 0;
+  bool movers = (uSunLayers & ${SUN_HAS_MOVERS}) != 0;
   float coarseCompare = p.z - 1.0 / uShadowDepthSpan;
   float coarse =
-    directionalVisibility(p.z, coarseCompare, textureLod(uSunShadows, vec3(p.xy, ${SUN_STATIC_LAYER}.0), 0.0).r) *
-    (MOVING_SUN ? movingSunCoarse(pm, movingSunSpan()) :
-      directionalVisibility(p.z, coarseCompare, textureLod(uSunShadows, vec3(p.xy, ${SUN_DYNAMIC_LAYER}.0), 0.0).r));
-  if (uPeeledShadowEnabled != 0) {
+    directionalVisibility(p.z, coarseCompare, textureLod(uSunShadows, vec3(p.xy, ${SUN_STATIC_LAYER}.0), 0.0).r);
+  if (MOVING_SUN) {
+    coarse *= movingSunCoarse(pm, movingSunSpan());
+  } else if (movers) {
+    coarse *=
+      directionalVisibility(p.z, coarseCompare, textureLod(uSunShadows, vec3(p.xy, ${SUN_DYNAMIC_LAYER}.0), 0.0).r);
+  }
+  if (peel) {
     coarse *= directionalVisibility(p.z, coarseCompare, textureLod(uSunShadows, vec3(p.xy, ${SUN_PEELED_LAYER}.0), 0.0).r);
   }
   float strength = uShadowStrength * edgeFade * lowElevationFade;
@@ -225,8 +244,13 @@ float shadowFactor(float directionalNdl) {
   float staticLit = 0.0;
   float peeledLit = 0.0;
   float dynamicLit = 0.0;
+  /* How many taps were taken, and the darkest and lightest of them: see SUN_RING_TAPS. */
+  float taken = 0.0;
+  float lowest = 1.0;
+  float highest = 0.0;
   for (int i = 0; i < ${MAX_SHADOW_FILTER_TAPS}; i++) {
     if (i >= uShadowFilterTaps) break;
+    if (i == ${SUN_RING_TAPS} && highest - lowest < TAPS_AGREE) break;
     vec2 offset = DIRECTIONAL_PCF_OFFSETS[i] * texel;
     vec2 sampleUv = p.xy + offset;
     // Depth textures use NEAREST filtering, so the fetched depth belongs to
@@ -252,22 +276,32 @@ float shadowFactor(float directionalNdl) {
      * there is no mip to select and level zero is the only thing \`texture\` could have read.
      */
     float staticDepth = textureLod(uSunShadows, vec3(sampleUv, ${SUN_STATIC_LAYER}.0), 0.0).r;
-    staticLit += directionalVisibility(tapReceiverDepth, compare, staticDepth);
-    if (uPeeledShadowEnabled != 0) {
+    float tap = directionalVisibility(tapReceiverDepth, compare, staticDepth);
+    staticLit += tap;
+    if (peel) {
       float peeledDepth = textureLod(uSunShadows, vec3(sampleUv, ${SUN_PEELED_LAYER}.0), 0.0).r;
-      peeledLit += directionalVisibility(tapReceiverDepth, compare, peeledDepth);
+      float peeledTap = directionalVisibility(tapReceiverDepth, compare, peeledDepth);
+      peeledLit += peeledTap;
+      tap *= peeledTap;
     } else {
       peeledLit += 1.0;
     }
     /* The moving layer here where it shares the static one's place; at its own below otherwise.
        Branched on the switch itself, never its negation: see overridableConstants in transform.mjs. */
     if (MOVING_SUN) {
-    } else {
+    } else if (movers) {
       float dynamicDepth = textureLod(uSunShadows, vec3(sampleUv, ${SUN_DYNAMIC_LAYER}.0), 0.0).r;
-      dynamicLit += directionalVisibility(tapReceiverDepth, compare, dynamicDepth);
+      float dynamicTap = directionalVisibility(tapReceiverDepth, compare, dynamicDepth);
+      dynamicLit += dynamicTap;
+      tap *= dynamicTap;
+    } else {
+      dynamicLit += 1.0;
     }
+    taken += 1.0;
+    lowest = min(lowest, tap);
+    highest = max(highest, tap);
   }
-  float tapCount = float(max(uShadowFilterTaps, 1));
+  float tapCount = max(taken, 1.0);
   staticLit /= tapCount;
   peeledLit /= tapCount;
   dynamicLit = MOVING_SUN ? movingSunFiltered(pm, movingGradient, movingSunSpan()) : dynamicLit / tapCount;

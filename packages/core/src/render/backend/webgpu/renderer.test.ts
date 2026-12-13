@@ -3053,9 +3053,9 @@ describe('the webgpu renderer', () => {
 
     const staging = materialBlock(renderer, stub.device);
     const fields = flatFragmentScratch(variantFor(quality)).fields;
-    const enabled = fields['uPeeledShadowEnabled'];
-    if (enabled === undefined) throw new Error('the peel flag is not in this variant');
-    expect(new Int32Array(staging)[enabled.offset / 4]).toBe(1);
+    const read = fields['uSunLayers'];
+    if (read === undefined) throw new Error('the layers read are not in this variant');
+    expect(new Int32Array(staging)[read.offset / 4], 'the peel and the movers').toBe(3);
   });
 
   /*
@@ -8996,6 +8996,70 @@ describe('the probes a frame traces', () => {
       expect.stringMatching(/^depth\|/),
     ]);
   });
+
+  /*
+   * A program cut without cutouts draws a leaf as its whole card, and one cut without lamps leaves a lit
+   * room dark, so what is asserted is what each surface may not be given. Read off the pipeline each draw
+   * is recorded with, once lean ones have had time to land, and with every one of them there to be picked.
+   */
+  it.each([true, false])(
+    'A SURFACE IS DRAWN WITHOUT ONLY WHAT IT HAS NONE OF: cutouts, fades, glass and lamps, with lamps that cast %s',
+    async (pointShadows) => {
+      /* A lamp that cannot cast, and is nothing more than a point, needs less of the stage than one that can. */
+      const lit = pointShadows ? '' : '|bare';
+      const stub = stubSurface();
+      const named = (descriptor: GPURenderPipelineDescriptor) => ({
+        label: String(descriptor.label),
+        getBindGroupLayout: () => ({}),
+      });
+      Object.assign(stub.device, {
+        createRenderPipeline: named,
+        createRenderPipelineAsync: (descriptor: GPURenderPipelineDescriptor) =>
+          Promise.resolve(named(descriptor)),
+      });
+      const renderer = freshRenderer(stub, resolveRenderQuality({ pointShadows }));
+      const mesh = stubMesh(renderer);
+      const { camera } = stubScene();
+      const image = { width: 1, height: 1 } as unknown as ImageBitmap;
+      const leaf = renderer.createSurfaceTexture(image, {});
+      const model = mat4.create();
+      /** What a surface is drawn without after forty frames of it, '' for nothing. */
+      const without = async (dress: () => void, lamps = 0): Promise<string> => {
+        const env = createEnvironment({ lightCount: lamps });
+        for (let frame = 0; frame < 40; frame++) {
+          stub.pass.setPipeline.mockClear();
+          renderer.beginFrame([0, 0, 0]);
+          renderer.bindMeshPass(camera, env);
+          dress();
+          renderer.drawMesh(mesh, model);
+          renderer.endFrame();
+          await Promise.resolve();
+          await Promise.resolve();
+        }
+        const drawn = stub.pass.setPipeline.mock.calls
+          .map(([pipeline]) => String((pipeline as { label?: string }).label ?? ''))
+          .find((label) => label.includes('|flat'));
+        if (drawn === undefined) throw new Error('the surface was not drawn');
+        return /(\|plain)?(\|bare|\|dark)?$/.exec(drawn)?.[0] ?? '';
+      };
+
+      expect(await without(() => renderer.setMaterial({}))).toBe('|plain|dark');
+      expect(await without(() => renderer.setMaterial({}), 1), 'under a lamp').toBe(`|plain${lit}`);
+      const dresses: [string, () => void][] = [
+        ['a cutout', () => renderer.setMaterial({ albedo: leaf, cutout: 0.5 })],
+        ['a fade', () => renderer.setDitherFade(0.5)],
+        ['a dithered opacity', () => renderer.setDitherOpacity(true)],
+        ['a thin surface', () => renderer.setMaterial({ diffuseTransmission: 0.5 })],
+        ['a relief read off a picture', () => renderer.setSurfaceTextureRelief(0.5)],
+      ];
+      for (const [name, dress] of dresses) {
+        expect(await without(dress), name).toBe('|dark');
+        expect(await without(dress, 1), `${name}, under a lamp`).toBe(lit);
+      }
+      /* Off again, the next surface is as lean as the first. */
+      expect(await without(() => renderer.setMaterial({}))).toBe('|plain|dark');
+    },
+  );
 
   it('A TWO-SIDED SURFACE IS DRAWN AND CAST WITH NOTHING CULLED, and a one-sided one keeps its culling', () => {
     /*

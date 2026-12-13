@@ -1,6 +1,6 @@
 /**
  * What the native harness's interface can write: a string brought into the glyphs the engine's
- * pixel font has, and a readout broken into lines that fit the window.
+ * pixel font has.
  *
  * **The pixel font, because it is the engine's only text in screen space.** SDF text is drawn into
  * the world, through the scene's own camera, which the harness neither has nor should reach for. The
@@ -10,7 +10,7 @@
  * character this drops.
  */
 
-import { countCells, hasGlyph, textWidthPx } from '../../../packages/core/src/index';
+import { hasGlyph } from '../../../packages/core/src/index';
 
 /** Characters the font lacks, spelled with ones it has. */
 const SPELLED: Readonly<Record<string, string>> = {
@@ -29,37 +29,4 @@ export function pixelText(text: string): string {
     else if (hasGlyph(character)) out += character.toUpperCase();
   }
   return out;
-}
-
-/** What goes between two parts of a readout on one line. */
-export const SEPARATOR = ' · ';
-
-/**
- * Parts joined on lines no wider than `width` pixels at `cellSize` and lighting no more than
- * `cellLimit` cells, broken only between parts. The limit is the engine's per-text cap
- * (`MAX_TEXT_CELLS`), past which a line is cut mid-glyph. A part too big for either is a line of
- * its own rather than being cut, because a readout that overflows is still read and one that is
- * truncated is not.
- */
-export function wrapParts(
-  parts: readonly string[],
-  width: number,
-  cellSize: number,
-  separator = SEPARATOR,
-  cellLimit = Number.POSITIVE_INFINITY,
-): string[] {
-  const lines: string[] = [];
-  let line = '';
-  for (const part of parts) {
-    const joined = line === '' ? part : line + separator + part;
-    const tooBig = textWidthPx(joined, cellSize) > width || countCells(joined) > cellLimit;
-    if (line !== '' && tooBig) {
-      lines.push(line);
-      line = part;
-    } else {
-      line = joined;
-    }
-  }
-  if (line !== '') lines.push(line);
-  return lines;
 }

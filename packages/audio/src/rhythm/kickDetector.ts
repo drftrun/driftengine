@@ -47,6 +47,9 @@ export interface KickDetectorNodes {
 }
 
 const PEAK_FOLLOW = 0.25;
+/** What the pulse jumps to on a kick: the least, and what a sure one adds to it. */
+const PULSE_LEAST = 0.55;
+const PULSE_SPAN = 1 - PULSE_LEAST;
 const PEAK_FOLLOW_TIME = 0.02;
 
 /**
@@ -99,6 +102,14 @@ export class KickDetector {
 
   /** 0–1, spiking on a kick and decaying back. What a light should follow. */
   pulse = 0;
+  /** How many kicks there have been. One more than last frame is a kick heard in this one. */
+  hits = 0;
+  /**
+   * 0–1, how sure the last hit was and how loud, for a game that acts on a kick rather than glowing with
+   * it. The detector would rather hear one too many than miss one, so over a dense mix a tom or a bass note
+   * is counted now and then, and tends to come with less strength than the kicks: ask for a least one.
+   */
+  strength = 0;
   /** Smoothed low-end presence, for anything that wants level rather than hits. */
   energy = 0;
   /**
@@ -175,8 +186,7 @@ export class KickDetector {
     if (this.live !== null) {
       this.pulse = kickPulseAfter(this.pulse, dtSec);
       if (this.listen(this.live)) {
-        this.lastHitMs = nowMs - this.live.ago * 1000;
-        this.pulse = Math.max(this.pulse, 0.55 + 0.45 * this.live.strength);
+        this.struck(nowMs - this.live.ago * 1000, this.live.strength);
       }
       this.energy = Math.min(1, (bands.sub + bands.punch) * 1.6);
       this.level = Math.min(1, this.core.whitened);
@@ -192,13 +202,20 @@ export class KickDetector {
     // rather than from whatever was left of the previous one.
     this.pulse = kickPulseAfter(this.pulse, dtSec);
     if (hit) {
-      this.lastHitMs = nowMs;
-      this.pulse = Math.min(1, 0.55 + (onset - onsetFloor) / Math.max(1e-6, onsetFloor * 3));
+      this.struck(nowMs, (onset - onsetFloor) / Math.max(1e-6, onsetFloor * 3) / PULSE_SPAN);
     }
     this.energy = Math.min(1, lowSum * 1.6);
     /* Clamped only so the documented range holds; the whitening is what keeps it well below 1
        on real material, and that is the property a consumer is reading it for. */
     this.level = Math.min(1, this.core.whitened);
+  }
+
+  /** A kick, `atMs` and `sure` of itself: the pulse a light follows starts from how sure it is. */
+  private struck(atMs: number, sure: number): void {
+    this.lastHitMs = atMs;
+    this.hits++;
+    this.strength = Math.max(0, Math.min(1, sure));
+    this.pulse = Math.max(this.pulse, PULSE_LEAST + PULSE_SPAN * this.strength);
   }
 
   /**

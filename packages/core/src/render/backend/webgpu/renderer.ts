@@ -1,4 +1,6 @@
 import { vertexPackingOf } from '../../vertexPacking.ts';
+import { leanDraw, leanKey, type FrameLamps, type LeanDraw } from '../../shaders/flat/switches.ts';
+import { sectionsInView } from '../../meshSections.ts';
 import {
   PLAIN_STROKE,
   createResolvedStroke,
@@ -488,6 +490,7 @@ import {
   SUN_GLASS_STATIC_LAYER,
   SUN_PEELED_LAYER,
   SUN_STATIC_LAYER,
+  sunLayersRead,
 } from '../../shadowMap.ts';
 import type { SceneCasterMaterial, ShadowCasterSink, ShadowCasters } from '../../shadowCasters.ts';
 import {
@@ -728,6 +731,7 @@ import { createPassRegistry, drainRegistry, passAt, registerIn, unregisterIn } f
 import { ClusterBinner } from './clusterBinner.ts';
 import {
   clusteredMode,
+  frameLamps,
   createClusterLightSet,
   clusteredLightTotal,
   fillClusterLightSet,
@@ -2363,6 +2367,11 @@ export class WebGPURenderer implements RendererApi {
    * coverage edge is pipeline state here (`|a2c`), and a blended draw tests hard.
    */
   private cutoutResolveStaged: CutoutResolve = 'hard';
+  /** What `leanFor` reads that no uniform says: see where each is set. */
+  private materialSwitched = false;
+  private overlaid = false;
+  private frameLamps: FrameLamps = 'all';
+  private highlightGain = 0;
   /**
    * Whether this frame is being reconstructed, settled once in `bindMeshPass`.
    *
@@ -3683,7 +3692,8 @@ export class WebGPURenderer implements RendererApi {
       f[emissive + 1] = asked?.[1] ?? 1;
       f[emissive + 2] = asked?.[2] ?? 1;
       /* And its glow's scroll and mask, the first time a material asks: emissiveFlow.ts. */
-      if (packEmissiveFlow(material, this.flowFloats)) this.enableLit('EMISSIVE_FLOW');
+      const flows = packEmissiveFlow(material, this.flowFloats);
+      if (flows) this.enableLit('EMISSIVE_FLOW');
       f.set(this.flowFloats, this.materialField('uEmissiveFlow'));
       /* And its iridescent overlay, the first time a material lays one: iridescentOverlay.ts. */
       const iridescent = this.iridescentOf(material);
@@ -3723,6 +3733,14 @@ export class WebGPURenderer implements RendererApi {
       f.set(this.detailFloats, this.materialField('uDetail'));
       if (detail !== null) this.enableLit('SURFACE_DETAIL');
       f.set(this.modelParams, this.materialField('uModelParams'));
+      /* Whether it asks for any of `MATERIAL_SWITCHES` but the overlay, which is laid beside it. */
+      this.materialSwitched =
+        flows ||
+        iridescent !== null ||
+        layers !== null ||
+        detail !== null ||
+        (this.projection[0] as number) > 0 ||
+        (albedo?.effectsView ?? null) !== null;
     });
     /*
      * **One lookup for the whole material, and nothing thrown away.**
@@ -3867,7 +3885,8 @@ export class WebGPURenderer implements RendererApi {
     if (this.surface.lost) return;
     packSurfaceOverlay(overlay, this.overlayFloats);
     /* The first overlay laid is when the lit pipelines start carrying one. */
-    if (overlayLays(overlay)) this.enableLit('SURFACE_OVERLAY');
+    this.overlaid = overlayLays(overlay);
+    if (this.overlaid) this.enableLit('SURFACE_OVERLAY');
     this.overlayMaps = (overlay?.maps ?? null) as GpuSurfaceTexture | null;
     this.material((f) => f.set(this.overlayFloats, this.materialField('uOverlay')));
   }
@@ -5454,7 +5473,11 @@ export class WebGPURenderer implements RendererApi {
       );
       ring.writeFloat(fragmentSlot, at('uShadowMapSize'), this.quality.directionalShadowMapSize);
       /* Sampled only where a pass filled it — see `peelFilled` for why existing is not enough. */
-      ring.writeInt(fragmentSlot, at('uPeeledShadowEnabled'), this.peelFilled ? 1 : 0);
+      ring.writeInt(
+        fragmentSlot,
+        at('uSunLayers'),
+        sunLayersRead(this.peelFilled, this.moversFilled),
+      );
     }
 
     const key = `lightVolume|${this.lightVolumeVariant}|${resolved.inside ? 'front' : 'back'}|${
@@ -6301,6 +6324,8 @@ export class WebGPURenderer implements RendererApi {
    * is per frame because every scene that peels does so every frame.
    */
   private peelFilled = false;
+  /** Whether a pass has ever drawn the moving layer: `moversFilled` on the other backend, and its reason. */
+  private moversFilled = false;
   /** One slot per caster, the same trick `perDraw` uses and for the same reason. */
   private readonly shadowDraws: UniformRing;
   private shadowEncoder: GPUCommandEncoder | null = null;
@@ -7507,7 +7532,7 @@ export class WebGPURenderer implements RendererApi {
      * zeroes a new texture too, and only ANGLE on Vulkan happened to hand one back reading 1.
      *
      * Found by dumping the flat block off both live renderers and comparing it field by field;
-     * `uPeeledShadowEnabled` came back 1 against 0 and pointed straight at the maps behind it.
+     * the peel's own flag came back 1 against 0 and pointed straight at the maps behind it.
      * Bug 10, arrived at from the other direction.
      */
     const clear = device.createCommandEncoder({ label: 'shadow.clear' });
@@ -8555,6 +8580,8 @@ export class WebGPURenderer implements RendererApi {
    */
   beginFrame(clearColor: Vec3): void {
     this.cullFrame += 1;
+    for (const cache of this.pipelineTargets) cache.countFrame();
+    this.latePipelines?.countFrame();
     this.cutoutFrame = (this.cutoutFrame + 1) % 64;
     /* Whatever an update replaced during the last frame; nothing recorded can read it now. */
     for (const texture of this.retiredTextures) texture.destroy();
@@ -9357,6 +9384,10 @@ export class WebGPURenderer implements RendererApi {
     f[at('uCutout') + 1] = 0;
     this.cutoutResolveStaged = 'hard';
     this.materialHasMaps = false;
+    this.materialSwitched = false;
+    this.overlaid = false;
+    /* With no lamp, or none that is more than a point, surfaces are drawn without the code for one. */
+    this.frameLamps = frameLamps(env, this.quality.pointShadows ? MAX_POINT_LIGHTS : 0);
 
     /*
      * **The camera medium, which this pass did not upload until 2026-08-29.**
@@ -9544,6 +9575,7 @@ export class WebGPURenderer implements RendererApi {
     f.set(env.highlightMax, at('uHighlightMax'));
     /* The gain in the far corner's w. See `uHighlightMax`. */
     f[at('uHighlightMax') + 3] = env.highlightGain;
+    this.highlightGain = env.highlightGain;
     /*
      * No grading here. `renderer.ts` grades in this pass only when there is no composite to do
      * it in; this backend has no composite yet, and adding one is its own row. Exposure is 1
@@ -9721,7 +9753,7 @@ export class WebGPURenderer implements RendererApi {
       f[at('uShadowMaxDistance')] = this.quality.directionalShadowMaxDistance;
       f[at('uShadowMaxSlope')] = this.quality.directionalShadowMaxSlope;
       /* Sampled only where a pass filled it — see `peelFilled` for why existing is not enough. */
-      i[at('uPeeledShadowEnabled')] = this.peelFilled ? 1 : 0;
+      i[at('uSunLayers')] = sunLayersRead(this.peelFilled, this.moversFilled);
     }
 
     /*
@@ -10526,6 +10558,35 @@ export class WebGPURenderer implements RendererApi {
         splits ? 'scene' : 'whole',
       );
     }
+    const lean = into === null && !splits ? this.leanFor(base, blend) : null;
+    const thin = lean === null ? '' : key + leanKey(lean);
+    if (pipeline !== null && lean !== null && pipelines.wantsLean(thin)) {
+      flatPipeline(
+        pipelines,
+        this.surface.device,
+        this.flatLayoutFor(skinned, morphed),
+        this.variant,
+        thin,
+        this.meshPresent.get(base) ?? {},
+        adds ? 'additive' : blend,
+        skinned,
+        morphed,
+        depthWrite,
+        layer,
+        false,
+        this.oitMode,
+        this.materialDoubleSided,
+        coverage,
+        eight,
+        clothed,
+        modelKind,
+        'whole',
+        false,
+        false,
+        lean,
+      );
+    }
+    if (pipeline !== null && lean !== null) pipeline = pipelines.lean(thin) ?? pipeline;
     /* A split skin draws its three halves or none of them. */
     if (
       pipeline !== null &&
@@ -10571,6 +10632,15 @@ export class WebGPURenderer implements RendererApi {
     /* Geometry that has not all arrived is not drawn, nor a mesh with none. See `GpuMesh.complete`
        and `GpuMesh.indexCount`. */
     if (!mesh.complete || mesh.indexCount === 0) return;
+
+    /* The parts of a joined mesh in view, where it has any: `meshSections.ts`. A static list draws every
+       part in every view, since a bundle cannot leave one out. */
+    const { sections } = mesh;
+    const runs =
+      sections === null || this.staticRecording !== null
+        ? -1
+        : sectionsInView(sections, this.frustum, model as ReadonlyMat4);
+    if (runs === 0) return;
 
     const slot = this.perDraw.allocate();
     if (slot === null) {
@@ -10724,10 +10794,9 @@ export class WebGPURenderer implements RendererApi {
        * the uniform rings are the state arena this design would otherwise have had to build —
        * so the command carries them as its two dynamic offsets.
        */
-      const command = blend
-        ? this.recordBlended(0, lands)
-        : this.recordDraw(0, this.currentTarget());
-      if (command !== null) {
+      let recorded = false;
+      let command = blend ? this.recordBlended(0, lands) : this.recordDraw(0, this.currentTarget());
+      for (let run = 0; command !== null; run++) {
         command.pipeline = pipeline;
         command.bindGroup = this.flatBindGroupFor(skinned, morphed, deltas);
         command.offsetA = slot;
@@ -10742,8 +10811,13 @@ export class WebGPURenderer implements RendererApi {
         command.indexBuffer = mesh.indexBuffer;
         command.indexFormat = mesh.indexFormat;
         command.indexed = true;
-        command.count = mesh.indexCount;
-      } else {
+        command.count = runs < 0 ? mesh.indexCount : (sections?.runs[run * 2 + 1] ?? 0);
+        command.firstIndex = runs < 0 ? 0 : (sections?.runs[run * 2] ?? 0);
+        recorded = true;
+        if (run + 1 >= runs) break;
+        command = blend ? this.recordBlended(0, lands) : this.recordDraw(0, this.currentTarget());
+      }
+      if (!recorded) {
         const pass = this.openPass();
         if (pass === null) return;
         pass.setPipeline(pipeline);
@@ -10757,7 +10831,11 @@ export class WebGPURenderer implements RendererApi {
           pass.setVertexBuffer(index, mesh.vertexBuffers[index] as GPUBuffer);
         }
         pass.setIndexBuffer(mesh.indexBuffer, mesh.indexFormat);
-        pass.drawIndexed(mesh.indexCount);
+        if (runs < 0) pass.drawIndexed(mesh.indexCount);
+        for (let run = 0; run < runs; run++) {
+          const first = sections?.runs[run * 2] ?? 0;
+          pass.drawIndexed(sections?.runs[run * 2 + 1] ?? 0, 1, first);
+        }
       }
       if (splits) {
         this.keepSkinDiffuse(
@@ -11171,8 +11249,66 @@ export class WebGPURenderer implements RendererApi {
         animated,
       );
     }
+    const lean = into === null ? this.leanFor(base, blend) : null;
+    if (pipeline === null || lean === null) return pipeline;
+    const thin = key + leanKey(lean);
+    if (pipelines.wantsLean(thin)) {
+      flatPipeline(
+        pipelines,
+        this.surface.device,
+        !animated ? this.flatLayoutFor(false, false) : this.animatedBindGroupLayout,
+        this.variant,
+        thin,
+        this.meshPresent.get(base) ?? {},
+        adds ? 'additive' : blend,
+        false,
+        false,
+        depthWrite,
+        layer,
+        true,
+        'none',
+        this.materialDoubleSided,
+        coverage,
+        false,
+        false,
+        modelKind,
+        'whole',
+        false,
+        animated,
+        lean,
+      );
+    }
+    return pipelines.lean(thin) ?? pipeline;
+  }
 
-    return pipeline;
+  /**
+   * What the draw at hand does without, under the open material: see `shaders/flat/lean.ts`.
+   *
+   * **Read off the block the draw will be given**, rather than off what each setter was last told, so a
+   * dial added to a surface tomorrow is missing here in one place. A mirror's draws are cut by its plane,
+   * and what `createStaticDraws` records is replayed under frames with lamps in them: neither is lean.
+   */
+  private leanFor(base: string, blend: boolean): LeanDraw | null {
+    if (this.staticRecording !== null) return null;
+    const f = this.perFrameFloats;
+    const at = (name: string): number => f[this.materialField(name)] as number;
+    const second = (name: string, lane: number): number =>
+      f[this.materialField(name) + lane] as number;
+    const present = this.meshPresent.get(base);
+    const plain =
+      !blend &&
+      this.materialModel === null &&
+      !this.materialSwitched &&
+      !this.overlaid &&
+      !this.reflectionPassActive &&
+      at('uCutout') === 0 &&
+      second('uWriteMode', 1) === 0 &&
+      second('uWriteMode', 2) === 0 &&
+      second('uGlassTint', 3) === 0 &&
+      at('uTextureRelief') === 0 &&
+      (at('uRelief') === 0 || present?.['relief'] !== true) &&
+      this.highlightGain === 0;
+    return leanDraw(plain, this.frameLamps);
   }
 
   /**
@@ -12316,6 +12452,7 @@ export class WebGPURenderer implements RendererApi {
     this.retiredSunTexture = null;
     /* The map now holds a rendered peel rather than whatever it was created with. */
     if (this.shadowLayerIsPeel) this.peelFilled = true;
+    if (this.shadowLayerIsDynamic) this.moversFilled = true;
     this.shadowLayerIsPeel = false;
     this.shadowPass = null;
     this.shadowEncoder = null;
@@ -14843,7 +14980,10 @@ export class WebGPURenderer implements RendererApi {
       (env === null ? this.mediumIdentity : this.movingLightFor(env)) as Float32Array,
       at('uMovingLightViewProj'),
     );
-    ints[at('uPeeledShadowEnabled')] = this.peelView === null || !this.peelFilled ? 0 : 1;
+    ints[at('uSunLayers')] = sunLayersRead(
+      this.peelView !== null && this.peelFilled,
+      this.moversFilled,
+    );
     /* The lit stage's lamps and the shadows it resolved for them, this frame's. */
     const lamps = resolveMediumLamps(
       options,
@@ -16067,8 +16207,12 @@ export class WebGPURenderer implements RendererApi {
     if (command.indexed && command.indexBuffer !== null) {
       pass.setIndexBuffer(command.indexBuffer, command.indexFormat);
       if (command.indirect !== null) pass.drawIndexedIndirect(command.indirect, 0);
-      else if (command.firstInstance === 0) pass.drawIndexed(command.count, command.instances);
-      else pass.drawIndexed(command.count, command.instances, 0, 0, command.firstInstance);
+      else if (command.firstInstance === 0 && command.firstIndex === 0) {
+        pass.drawIndexed(command.count, command.instances);
+      } else {
+        const { count, instances, firstIndex, firstInstance } = command;
+        pass.drawIndexed(count, instances, firstIndex, 0, firstInstance);
+      }
     } else {
       pass.draw(command.count, command.instances);
     }

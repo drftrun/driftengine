@@ -271,6 +271,10 @@ a light should follow. `level` is the low end left once the bassline is masked o
 moving with the kick on a loud master where `energy`, the raw low end, sits at its ceiling. The
 bands it listens to are `RHYTHM_BANDS`.
 
+For a game that acts on a kick, `hits` counts them, so one more than last frame is a kick heard in this
+one, and `strength` says how sure it was and how loud, 0 to 1. The detector would rather hear one too many
+than miss one. Over a dense mix, ask for a least strength.
+
 For music that plays through nodes of your own, make a `KickDetector` and give it `heard`: an
 `AnalyserNode` connected straight to the source, with an `fftSize` of 8192, whose samples it listens
 to. Without `heard` it still works, from how the spectrum rises, and is later and less often right.

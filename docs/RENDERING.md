@@ -504,6 +504,18 @@ saving and usually the wrong one, especially anywhere without a settings screen:
 sample count, reflection scale and shadow sizes are the terms the frame is actually bound on. The
 demos went from 8.09 MP and 809.6 MB a frame to 1.60 MP and 49.7 MB with every pass still drawn.
 
+**7. A surface pays for what it might do, so ask only of the surfaces that need it.** From 4.16.0 a
+surface with no cutout, dither fade, glass, texture relief, highlight box or shading model is drawn by
+a program without their code, and one that can throw a pixel away is not: a phone's GPU skips the
+pixels behind a surface only where the surface cannot discard. A frame's lamps decide the rest, for
+every surface in it. None at all costs nothing, plain points with `pointShadows` off cost a distance
+and a falloff each, and **one spot, one panel or one lamp that can cast puts the code for all of them
+into every pixel of the frame**. Both programs are one source, cut (`shaders/flat/lean.ts`), so there
+is nothing to turn on and no picture to choose between. What it gives up is the second compile, which
+happens in the background after the first thirty frames, with the whole program drawing meanwhile.
+Measured on an Adreno 740, in GPU cycles a frame, 4.15.1 against 4.16.0: 256 plain lamps 17.8 million
+to 5.3 on WebGPU and 15.2 to 4.3 on WebGL2.
+
 ## 4d. Instanced mesh draws, and the ring that was never a limit
 
 **Shipped 2026-09-01.** A mesh already on the device can be given a per-instance placement and

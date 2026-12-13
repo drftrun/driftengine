@@ -25,7 +25,7 @@ export interface MediumLight {
   readonly movingLightViewProj: ReadonlyMat4;
   /** The sun's static, moving and peeled maps, as one array. See `shadowMap.ts`. */
   readonly sunShadows: WebGLTexture;
-  readonly peeledEnabled: boolean;
+  readonly sunLayers: number;
   /** The lamps that scatter, as `resolveMediumLamps` lays them out: none while `lampScatter` is 0. */
   readonly lamps: ResolvedMediumLamps;
   /** The lamps' shadow array, the lit stage's; the placeholder where there is none. */
@@ -254,7 +254,7 @@ export class GlobalMediumPass {
       false,
       light.movingLightViewProj as Float32Array,
     );
-    gl.uniform1i(u['uPeeledShadowEnabled'] ?? null, light.peeledEnabled ? 1 : 0);
+    gl.uniform1i(u['uSunLayers'] ?? null, light.sunLayers);
     const lamps = light.lamps;
     gl.uniform1i(u['uLampCount'] ?? null, lamps.count);
     gl.uniform1i(u['uLampFalloff'] ?? null, lamps.falloff);
