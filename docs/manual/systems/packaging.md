@@ -248,8 +248,8 @@ leaves it to the phone, and a game played sideways asks for `sensorLandscape` (t
 - **`keepScreenOn`** is true unless you say otherwise, since a game is watched more than it is touched.
   With false the phone sleeps as it does anywhere, and the page keeps it awake while it needs to:
   `host.screen.keepAwake(true)`, or the Screen Wake Lock API it is built on, which the host answers.
-- **`inspectable`** lets `chrome://inspect` on a computer open the page's inspector over USB, for a
-  fault only the phone shows. Leave it out of a build you ship: anyone holding the phone can use it.
+- **`inspectable`** lets `chrome://inspect` on a computer open the page's inspector over USB, for
+  what only the phone shows. Leave it out of a build you ship: anyone holding the phone can use it.
 - **The page stops when the app does.** Its animations and its location updates pause while the app is
   behind another, on top of the focus event your game already gets.
 

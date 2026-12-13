@@ -29,6 +29,7 @@ import {
   manualFiles,
   parseFrontmatter,
   packageNames,
+  proseOf,
   readManual,
   resolveSample,
   runDirectives,
@@ -268,6 +269,36 @@ test('every API name a page mentions is one a consumer can import', () => {
  * arrive with is "what does this one do and how do I start". So each must be named under some
  * page's `packages:`, which is also what puts its install line on that page.
  */
+/*
+ * The site that publishes the manual refuses these in its prose, and until 2026-12-13 nothing here did:
+ * twice a release went out with a sentence the site would not build, and the manual had to be corrected
+ * after the tag. The patterns are its own (`packages/kit/src/rules.mjs` there), and a change to one is a
+ * change to both. The site has a fifth rule, about naming other products, which stays there.
+ */
+const HOUSE_RULES = [
+  ['an em dash', /\u2014/],
+  ['three negatives in a row', /\bno\b[^.]*\bno\b[^.]*\bno\b/i],
+  [
+    'a promise of when',
+    /\b(soon|shortly|imminent|any day now|in the coming (weeks|months)|by the end of|later this year|next year)\b/i,
+  ],
+  ['a defect, advertised', /\b(bugs?|broken|faults?|glitch|regression|stutter)\b/i],
+];
+
+test('the prose keeps the rules of the site that publishes it', () => {
+  const found = [];
+  for (const page of present) {
+    const prose = proseOf(page.body).replace(/`[^`\n]*`/g, 'code');
+    for (const passage of [page.title, page.description, ...prose.split(/\n\s*\n/)]) {
+      for (const [rule, pattern] of HOUSE_RULES) {
+        const hit = pattern.exec(passage);
+        if (hit !== null) found.push(`${page.relative}: ${rule}: "${hit[0].slice(0, 60)}"`);
+      }
+    }
+  }
+  assert.deepEqual(found, []);
+});
+
 test('every package has a page, or is listed as still waiting for one', () => {
   const all = packageNames(ROOT);
   const waiting = readJson('uncovered.json').packages;

@@ -68,7 +68,7 @@ A sky has up to two `layers`:
 - `base` and `top`, in metres: the flat foot of a layer, and the highest any of it grows.
 - `cover`, how much of the sky it hides seen from straight above, 0 to 1. What you ask is what is drawn,
   to within a few hundredths.
-- `kind`: `'heaps'`, each on its own and domed, or a `'sheet'` broken into cells.
+- `kind`: `'heaps'`, each on its own and domed, or a `'sheet'` parted into cells.
 - `density` and `size`, 1 unless stated: how much light it lets through, and how large its billows are.
 
 `masses` are clouds you put where you want them, a storm over a ridge or a landmark to fly toward: a

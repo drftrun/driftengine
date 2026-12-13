@@ -47,7 +47,7 @@ A game usually owns its page. A product viewer, a portfolio or a picture in an a
 three things help there.
 
 **Fetch it when it is needed.** A page downloads the half of the engine it draws with, WebGPU's or
-WebGL2's, and `createRenderer` fetches it as soon as it is called. On a page that loads its viewer late
+WebGL2's, and `createRenderer` fetches it when it is called. On a page that loads its viewer late
 that is after the viewer's own code has arrived and run. `preloadBackend` starts the fetch beside yours.
 It adds about a kilobyte to the script that calls it:
 

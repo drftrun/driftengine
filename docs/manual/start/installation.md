@@ -98,6 +98,14 @@ The template's settings are fine. What the engine relies on is a target that all
 }
 ```
 
+> [!NOTE]
+> **With Vite 7 or older, call `createRenderer` from a function** and not at the top of the page's first
+> module. The engine fetches the renderer a page draws with when it is called. Vite 8 gives the code that
+> renderer shares with your game a file of its own; older ones keep it in your game's file, and a file
+> that awaits at its top what is waiting for that file never goes on. The development server draws, and
+> the built page stays blank, with nothing in the console. Put the start of the game in an
+> `async` function and call it.
+
 The packages ship compiled JavaScript with declaration files, so nothing else is needed to get
 types.
 
