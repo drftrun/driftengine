@@ -77,7 +77,8 @@ bool areaBarnDoors(inout vec3 centre, vec3 right, vec3 up, inout vec2 halfSize, 
  * own energy: the diffuse by the exact form factor over the centre's cosine, the specular by the
  * form factor. An approximation, stated: a model's lobe is not integrated over the rectangle as the
  * standard lobe is, so a glossy model under a large softbox shows a lobe from its centre rather than
- * its shape.
+ * its shape. **A finish is the exception**: the standard surface is beneath it and is lit as it always is,
+ * by what gets past, and its coat reflects the rectangle's shape over that.
  *
  * **The standard lobe is integrated over the rectangle**, rather than sampled at one point on it.
  * What stood here once handed the closest point on the rectangle to \`sphereLobe\` and scaled it by
@@ -110,7 +111,8 @@ void areaLightAdd(
   inout vec3 lampOpen,
   inout vec3 lampShadowed
 ) {
-  if (modelled) {
+  bool overStandard = modelOverStandard();
+  if (modelled && !overStandard) {
     vec3 areaL = normalize(centre - vWorldPos);
     modelLight(areaL, 0.0, 0.0);
     vec3 areaModel = (mDiffuse * (form / max(dot(n, areaL), 1e-3)) + mSpecular * form) * color;
@@ -119,7 +121,8 @@ void areaLightAdd(
     return;
   }
   /* Held back with the point lamps', and shadowed by the same term it always was. */
-  vec3 areaDiffuse = albedo * color * form * (1.0 - metal);
+  float under = modelUnder();
+  vec3 areaDiffuse = albedo * color * form * (1.0 - metal) * under;
   lampOpen += areaDiffuse;
   lampShadowed += areaDiffuse * occl * glass;
 
@@ -133,10 +136,15 @@ void areaLightAdd(
     if (coverage > 0.0) {
       vec2 areaDfg = envBrdfApprox(max(dot(n, toEyeArea), 0.0), roughness);
       vec3 areaSpec = specColor * areaDfg.x + vec3(areaDfg.y);
-      vec3 areaHighlight = areaSpec * color * coverage;
+      vec3 areaHighlight = areaSpec * color * coverage * under;
       lampOpen += areaHighlight;
       lampShadowed += areaHighlight * occl * glass;
     }
+  }
+  if (overStandard) {
+    vec3 areaOver = modelRectangle(centre, right, up, halfSize, form) * color;
+    lampOpen += areaOver;
+    lampShadowed += areaOver * occl * glass;
   }
 }
 `;

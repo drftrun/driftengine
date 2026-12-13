@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { concatMeshes } from '../../../geometry/meshConcat.ts';
 import type { MeshData } from '../../mesh.ts';
 import { UPLOAD_BYTES_PER_STEP } from '../../uploadStep.ts';
 import { vertexPackingOf } from '../../vertexPacking.ts';
@@ -7,6 +8,7 @@ import {
   VERTEX_LAYOUT,
   createGpuMesh,
   createGpuMeshIncremental,
+  joinGpuMeshes,
   vertexBufferLayouts,
 } from './buffers.ts';
 import { markPacking } from './vertexFormats.ts';
@@ -929,5 +931,89 @@ describe('vertexBufferLayouts, instanced', () => {
       channel: new Float32Array([0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0]),
     });
     expect(channelled.hasChannel).toBe(true);
+  });
+});
+
+describe('a mesh that was given a name', () => {
+  it('is named in each of its buffers, which is what a refusal from the device quotes', () => {
+    const { device, created } = fakeDevice();
+    createGpuMesh(device, triangle(), false, false, 'kerb');
+    expect(created.map(({ label }) => label)).toEqual([
+      'mesh.vertices of "kerb"',
+      'mesh.constants of "kerb"',
+      'mesh.indices of "kerb"',
+    ]);
+  });
+});
+
+describe('meshes already on the device as one', () => {
+  /** A strip of `vertices`, each number its own, so a byte out of place is another number. */
+  const strip = (vertices: number, seed: number, color = 1): MeshData => {
+    const numbers = (width: number, step: number): Float32Array =>
+      Float32Array.from({ length: vertices * width }, (_, i) => ((i + seed) * step) % 1);
+    return {
+      positions: numbers(3, 7.31),
+      normals: numbers(3, 0.137),
+      colors: new Float32Array(vertices * 3).fill(color),
+      emissive: new Float32Array(vertices),
+      uvs: numbers(2, 3.7),
+      tangents: numbers(4, 0.093),
+      indices: Uint32Array.from({ length: (vertices - 2) * 3 }, (_, i) => i % vertices),
+    };
+  };
+  const submitTo = (device: GPUDevice) => (buffers: GPUCommandBuffer[]) =>
+    device.queue.submit(buffers);
+
+  it('HOLD THE BYTES UPLOADING THEM JOINED WOULD HAVE, at either index width', () => {
+    for (const sizes of [
+      [5, 3, 9],
+      [40_000, 30_001, 4],
+    ]) {
+      const { device, memory } = fakeDevice();
+      const data = sizes.map((size, at) => strip(size, at * 13));
+      const members = data.map((one) => createGpuMesh(device, one));
+      const joined = joinGpuMeshes(device, members, data, submitTo(device));
+      const uploaded = createGpuMesh(device, concatMeshes(data));
+      const bytes = (buffer: unknown): Uint8Array => memory.get(buffer as object) as Uint8Array;
+
+      expect(joined?.vertexBuffers).toHaveLength(uploaded.vertexBuffers.length);
+      uploaded.vertexBuffers.forEach((buffer, at) => {
+        expect(
+          Buffer.compare(bytes(joined?.vertexBuffers[at]), bytes(buffer)),
+          `buffer ${at}`,
+        ).toBe(0);
+      });
+      expect(Buffer.compare(bytes(joined?.indexBuffer), bytes(uploaded.indexBuffer))).toBe(0);
+      const said = ({
+        indexCount,
+        indexFormat,
+        vertexCount,
+        vertexStride,
+        hasTangents,
+        bounds,
+      }: typeof uploaded) => ({
+        ...{ indexCount, indexFormat, vertexCount, vertexStride, hasTangents, bounds },
+      });
+      expect(said(joined as typeof uploaded)).toEqual(said(uploaded));
+      expect(joined?.complete).toBe(true);
+    }
+  });
+
+  it('ARE NOT ONE WHERE A ROW OF ONE MEANS SOMETHING ELSE IN ANOTHER', () => {
+    const { device } = fakeDevice();
+    const join = (data: MeshData[], options: { dynamic?: boolean } = {}) =>
+      joinGpuMeshes(
+        device,
+        data.map((one) => createGpuMesh(device, one, options.dynamic === true)),
+        data,
+        submitTo(device),
+      );
+    expect(join([strip(4, 0), strip(4, 1)])).not.toBeNull();
+    /* One colour a mesh is a constant beside its rows and not in them, so these two would turn one. */
+    expect(join([strip(4, 0, 1), strip(4, 1, 0.5)]), 'a white one and a grey one').toBeNull();
+    expect(join([strip(4, 0), strip(4, 1)], { dynamic: true }), 'rewritten ones').toBeNull();
+    const arriving = createGpuMeshIncremental(device, strip(4, 0)).mesh;
+    expect(joinGpuMeshes(device, [arriving], [strip(4, 0)], submitTo(device))).toBeNull();
+    expect(joinGpuMeshes(device, [], [], submitTo(device))).toBeNull();
   });
 });

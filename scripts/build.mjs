@@ -29,8 +29,10 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { emitModules } from './emitModules.mjs';
+import { writeMcpContent } from './mcpContent.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const TSC = path.join(ROOT, 'node_modules', '.bin', 'tsc');
@@ -147,6 +149,13 @@ function stampBanner(dir) {
   writeFileSync(barrel, BANNER + text);
 }
 
+/**
+ * The engine's own comment stripper, out of the build of core it was just compiled into: this script is
+ * JavaScript and it is not. Core is built before every package that has shaders, since they import it.
+ */
+const STRIPPER = path.join(ROOT, 'packages/core/dist/build/shaderComments.js');
+let shaderText;
+
 let failed = 0;
 for (const entry of selected) {
   const config = path.join(ROOT, 'packages', entry.dir, 'tsconfig.build.json');
@@ -163,8 +172,14 @@ for (const entry of selected) {
     execFileSync(TSC, ['-p', config], { cwd: ROOT, stdio: 'pipe' });
     /* What `tsc` does not see: the modules a package starts by URL. See `emitModules.mjs`. */
     const dir = path.join(ROOT, 'packages', entry.dir);
-    emitModules(path.join(dir, 'src'), path.join(dir, 'dist'));
+    /* The one just compiled, where this run compiles it: an older build's is another stripper. */
+    const fresh = entry.dir === 'core' || !selected.some(({ dir: other }) => other === 'core');
+    if (shaderText === undefined && fresh && existsSync(STRIPPER)) {
+      shaderText = (await import(pathToFileURL(STRIPPER).href)).stripShaderComments;
+    }
+    emitModules(path.join(dir, 'src'), path.join(dir, 'dist'), shaderText);
     stampBanner(entry.dir);
+    if (entry.dir === 'mcp') writeMcpContent(ROOT);
     console.log('ok');
   } catch (error) {
     failed++;

@@ -107,6 +107,12 @@ public final class HostBridge {
     return true;
   }
 
+  /** Keep the screen lit while the page asks. The shim answers `navigator.wakeLock` with this. */
+  @JavascriptInterface
+  public void keepAwake(boolean on) {
+    activity.runOnUiThread(() -> activity.keepAwake(on));
+  }
+
   /**
    * The display's real refresh rate, which is the whole point of having a shell.
    *

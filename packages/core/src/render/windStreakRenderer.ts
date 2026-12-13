@@ -11,7 +11,7 @@ import {
   type WindStreakSettings,
 } from './windStreakDraw.ts';
 import type { WindField } from './windField.ts';
-import { blendCovering } from './sceneCoverage.ts';
+import { blendCovering, endBlend } from './sceneCoverage.ts';
 
 /**
  * Makes the wind visible once it is strong enough to be worth seeing.
@@ -126,7 +126,7 @@ export class WindStreakRenderer {
     gl.bindVertexArray(null);
     gl.enable(gl.CULL_FACE);
     gl.depthMask(true);
-    gl.disable(gl.BLEND);
+    endBlend(gl);
     return true;
   }
 

@@ -130,7 +130,26 @@ export interface ParticlePoolOptions {
    */
   alphaStart?: number;
   alphaEnd?: number;
+  /**
+   * How quickly a particle takes the speed of the air `update` is handed, per second, and how quickly
+   * it loses it once that air is still. 6 if absent: most of a gust's speed in half a second. Dust is
+   * all but the air itself and wants more; a drop of water has weight and wants a good deal less.
+   */
+  airFollow?: number;
 }
+
+/**
+ * The speed of the air where a particle is, metres a second, written into `out`: a gust, a fan, a
+ * blast, a wind field. Called once a live particle and an update, so it allocates nothing, and `out`
+ * is the pool's own scratch, holding nothing that was asked for.
+ */
+export type ParticleAir = (x: number, y: number, z: number, out: Float32Array) => void;
+
+/** A particle's share of the air is spent below this speed, metres a second. */
+const STILL_AIR = 1e-4;
+
+/** `airFollow` where the options name none. */
+const DEFAULT_AIR_FOLLOW = 6;
 
 export class ParticlePool {
   readonly instances: InstanceData;
@@ -166,6 +185,19 @@ export class ParticlePool {
    * the next `update` to be drawn at all.
    */
   private readonly drawnAt: Int32Array;
+  /**
+   * What each particle carries of the air's speed, three floats a slot: made the first time an update
+   * is handed air, so a pool no air reaches holds none of it.
+   *
+   * **Kept beside the particle's own velocity rather than added to it**, because the two decay at
+   * different rates. A puff of steam goes on rising long after the gust that bent it, and a push
+   * folded into its velocity is carried for as long as the steam's own slow drag allows: metres,
+   * where the eye expects a hand's width.
+   */
+  private carried: Float32Array | null = null;
+  /** Whether any particle still carries some, so a pool in still air pays one branch an update. */
+  private carrying = false;
+  private readonly airAt = new Float32Array(3);
   private next = 0;
 
   constructor(private readonly options: ParticlePoolOptions) {
@@ -226,6 +258,7 @@ export class ParticlePool {
     this.vx[i] = vx;
     this.vy[i] = vy;
     this.vz[i] = vz;
+    if (this.carried !== null) this.carried.fill(0, i * 3, i * 3 + 3);
     this.age[i] = 0;
     this.life[i] = this.options.lifeSec * lifeScale;
     // Hashed rather than sequential: neighbouring particles must not share a
@@ -254,10 +287,19 @@ export class ParticlePool {
    * Compacting as it goes: live particles are written to the front of the
    * instance data, so the draw call submits exactly the live count and dead
    * particles cost nothing but the loop iteration.
+   *
+   * With `air`, every live particle takes the air's speed where it is, at `airFollow`, and is moved by
+   * it on top of its own motion; without, what it still carries dies away at the same rate. Leave it
+   * out while nothing blows: the pool then does nothing a pool without it does not.
    */
-  update(dt: number): void {
+  update(dt: number, air?: ParticleAir): void {
     const o = this.options;
     let count = 0;
+    if (air !== undefined) this.carried ??= new Float32Array(this.age.length * 3);
+    const carried = air !== undefined || this.carrying ? this.carried : null;
+    /* The share of the gap to the air's speed closed over this step: the same at any frame rate. */
+    const take = carried === null ? 0 : 1 - Math.exp(-(o.airFollow ?? DEFAULT_AIR_FOLLOW) * dt);
+    let carrying = false;
     for (let i = 0; i < this.age.length; i++) {
       const age = this.age[i] as number;
       if (age === Infinity) {
@@ -281,6 +323,13 @@ export class ParticlePool {
       this.vx[i] = vx;
       this.vy[i] = vy;
       this.vz[i] = vz;
+      if (carried !== null && this.carry(carried, i, take, air)) carrying = true;
+      if (carried !== null) {
+        /* Moved and drawn by both, so a spark in a gust streaks the way it is going. */
+        vx += carried[i * 3] as number;
+        vy += carried[i * 3 + 1] as number;
+        vz += carried[i * 3 + 2] as number;
+      }
       const px = (this.x[i] as number) + vx * dt;
       const py = (this.y[i] as number) + vy * dt;
       const pz = (this.z[i] as number) + vz * dt;
@@ -292,8 +341,32 @@ export class ParticlePool {
       this.writeDrawn(i, count, next / life, px, py, pz, vx, vy, vz);
       count++;
     }
+    this.carrying = carrying;
     this.instances.count = count;
     this.particles.count = count;
+  }
+
+  /** Bring what one particle carries toward the air's speed where it is. False once it is spent. */
+  private carry(
+    carried: Float32Array,
+    i: number,
+    take: number,
+    air: ParticleAir | undefined,
+  ): boolean {
+    const out = this.airAt;
+    out.fill(0);
+    if (air !== undefined) air(this.x[i] as number, this.y[i] as number, this.z[i] as number, out);
+    const at = i * 3;
+    let speedSq = 0;
+    for (let axis = 0; axis < 3; axis++) {
+      const held = carried[at + axis] as number;
+      const now = held + ((out[axis] as number) - held) * take;
+      carried[at + axis] = now;
+      speedSq += now * now;
+    }
+    if (speedSq >= STILL_AIR * STILL_AIR) return true;
+    carried.fill(0, at, at + 3);
+    return false;
   }
 
   /**
@@ -371,6 +444,8 @@ export class ParticlePool {
   clear(): void {
     this.age.fill(Infinity);
     this.drawnAt.fill(-1);
+    this.carried?.fill(0);
+    this.carrying = false;
     this.instances.count = 0;
     this.particles.count = 0;
     this.next = 0;

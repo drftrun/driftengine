@@ -7,7 +7,7 @@ import { compileProgram, uniformLocations } from './shader.ts';
 import { SDF_TEXT_FRAG, SDF_TEXT_VERT } from './shaders/sdfText.ts';
 import type { SurfaceTexture } from './surfaceTexture.ts';
 import { SDF_TEXT_TEXTURE_UNIT } from './lightBudget.ts';
-import { blendCovering } from './sceneCoverage.ts';
+import { blendCovering, endBlend } from './sceneCoverage.ts';
 
 /**
  * Text from a signed distance field, on WebGL2.
@@ -164,7 +164,7 @@ export class SdfTextRenderer {
     gl.drawElements(gl.TRIANGLES, this.layout.quadCount * 6, gl.UNSIGNED_INT, 0);
 
     gl.bindVertexArray(null);
-    gl.disable(gl.BLEND);
+    endBlend(gl);
     gl.depthMask(true);
     return true;
   }

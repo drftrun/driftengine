@@ -1,3 +1,4 @@
+import { setViewport } from './glViewport.ts';
 import { mat3 } from 'gl-matrix';
 
 import { createEmptyTexture2D } from './emptyTexture.ts';
@@ -335,7 +336,7 @@ export class PointShadowArray implements PointShadowTarget {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.parked);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.scratchFramebuffer);
-    gl.viewport(0, 0, this.faceSize, this.faceSize);
+    setViewport(gl, 0, 0, this.faceSize, this.faceSize);
     gl.clear(gl.DEPTH_BUFFER_BIT);
   }
 
@@ -370,7 +371,7 @@ export class PointShadowArray implements PointShadowTarget {
   ): void {
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
     gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, this.current, 0, physical);
-    gl.viewport(0, 0, OCTAHEDRAL_EDGE, OCTAHEDRAL_EDGE);
+    setViewport(gl, 0, 0, OCTAHEDRAL_EDGE, OCTAHEDRAL_EDGE);
 
     gl.useProgram(this.program);
     gl.bindVertexArray(this.vao);

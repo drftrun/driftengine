@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { planMcpInto } from './mcp.ts';
 import {
   SKILL_DIRS,
   isEmptyDirectory,
@@ -30,19 +31,22 @@ interface Parsed {
   readonly directory: string;
   readonly template: string;
   readonly skill: boolean;
+  readonly mcp: boolean;
   readonly help: boolean;
 }
 
-/** `[directory] [--template <name>] [--skill] [--help]`, with `--template=<name>` too. */
+/** `[directory] [--template <name>] [--skill] [--mcp] [--help]`, with `--template=<name>` too. */
 export function parseArgs(args: readonly string[]): Parsed {
   let directory: string | undefined;
   let template = 'starter';
   let skill = false;
+  let mcp = false;
   let help = false;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index] ?? '';
     if (arg === '--help' || arg === '-h') help = true;
     else if (arg === '--skill') skill = true;
+    else if (arg === '--mcp') mcp = true;
     else if (arg === '--template' || arg === '-t') {
       const value = args[index + 1];
       if (value === undefined || value.startsWith('-'))
@@ -55,7 +59,8 @@ export function parseArgs(args: readonly string[]): Parsed {
     else if (directory === undefined) directory = arg;
     else throw new Error(`one directory at a time: got ${directory} and ${arg}`);
   }
-  return { directory: directory ?? (skill ? '.' : 'my-game'), template, skill, help };
+  const existing = skill || mcp;
+  return { directory: directory ?? (existing ? '.' : 'my-game'), template, skill, mcp, help };
 }
 
 function version(): string {
@@ -72,12 +77,16 @@ function usage(): string {
   return `Start a DriftEngine game.
 
   npm create @driftengine@latest [directory] -- [--template <name>]
-  npm create @driftengine@latest [directory] -- --skill
+  npm create @driftengine@latest [directory] -- [--skill] [--mcp]
 
 directory          where the project goes; it must be empty. Defaults to my-game.
 --template <name>  which program to start from. Defaults to starter.
 --skill            add the driftengine skill to an existing project instead, in
                    ${SKILL_DIRS.join(' and ')}, replacing an older copy.
+--mcp              tell the agents of an existing project about @driftengine/mcp, the
+                   local server they ask about the engine and run the game with, in
+                   .mcp.json, .cursor/mcp.json and .codex/config.toml. Adds to what
+                   those files hold and changes nothing else in them.
 
 Templates:
 ${list}
@@ -106,17 +115,30 @@ export function main(
 
   const dir = path.resolve(cwd, parsed.directory);
   try {
-    if (parsed.skill) {
-      writePlan(dir, planSkill(PACKAGE_ROOT), { replace: SKILL_DIRS });
-      out(`Wrote the driftengine skill, for DriftEngine ${version()}, into:`);
-      for (const skillDir of SKILL_DIRS) out(`  ${path.join(dir, skillDir)}`);
+    if (parsed.skill || parsed.mcp) {
+      /* Read first, so that a file it cannot add to stops it before the skill is written. */
+      const servers = parsed.mcp ? planMcpInto(dir) : [];
+      if (parsed.skill) {
+        writePlan(dir, planSkill(PACKAGE_ROOT), { replace: SKILL_DIRS });
+        out(`Wrote the driftengine skill, for DriftEngine ${version()}, into:`);
+        for (const skillDir of SKILL_DIRS) out(`  ${path.join(dir, skillDir)}`);
+      }
+      if (parsed.mcp) {
+        writePlan(dir, servers, { over: servers.map((file) => file.path) });
+        out('Told the coding agents of this project about @driftengine/mcp, in:');
+        for (const file of servers) out(`  ${path.join(dir, file.path)}`);
+        out(`
+Install it, at the version of your @driftengine/core, and restart the agent:
+
+  npm install --save-dev @driftengine/mcp@${version()}`);
+      }
       return 0;
     }
 
     if (!isEmptyDirectory(dir)) {
       err(
-        `create-driftengine: ${dir} is not empty. Pick a new directory, or add the skill to an ` +
-          'existing project with --skill.',
+        `create-driftengine: ${dir} is not empty. Pick a new directory, or add the skill and ` +
+          'the server to an existing project with --skill --mcp.',
       );
       return 1;
     }
@@ -134,7 +156,9 @@ export function main(
   npm run check    typecheck, test, and look at it on WebGPU and WebGL2
 
 AGENTS.md tells a coding agent how this project works and how to check a change.
-The driftengine skill, in ${SKILL_DIRS.join(' and ')}, teaches it the engine.`);
+The driftengine skill, in ${SKILL_DIRS.join(' and ')}, teaches it the engine.
+.mcp.json, .cursor/mcp.json and .codex/config.toml start @driftengine/mcp, the local server it
+asks about the engine and looks at, plays and measures the game with.`);
     return 0;
   } catch (error) {
     err(`create-driftengine: ${(error as Error).message}`);

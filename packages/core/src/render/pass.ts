@@ -91,6 +91,16 @@ export type PassDevice = {
        * decides it by this.
        */
       readonly reconstruction: boolean;
+      /**
+       * Whether the canvas lies over a page (`RenderQualityOptions.transparentCanvas`), where the
+       * frame's alpha is how much of the page still shows.
+       *
+       * **An opaque pipeline has to say none of it does**: give its colour target
+       * `blend: SCENE_OPAQUE_OVER_PAGE`, or the page shows through what it draws. A blended one that
+       * states `SCENE_ALPHA_COVERS`, `_TRANSMITS` or `_KEEPS` is right already. On WebGL2 the context
+       * arrives with that blend on, so a pass that leaves blending alone is right there too.
+       */
+      readonly overPage?: boolean;
     }
 );
 
@@ -153,6 +163,12 @@ export type PassContext = {
       readonly format: GPUTextureFormat;
       readonly depthFormat: GPUTextureFormat;
       readonly samples: number;
+      /**
+       * Whether this draw lands on a canvas over a page, after `endFrame`, where what covers states
+       * `CANVAS_ALPHA_COVERS` for its alpha and not `SCENE_ALPHA_COVERS`. `blendCovering` knows on
+       * WebGL2.
+       */
+      readonly coversCanvas?: boolean;
     }
 );
 

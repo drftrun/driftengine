@@ -16,6 +16,11 @@
  * directory. **So is a library whose licence asks that it stay replaceable** (`LINKED_LIBRARIES`),
  * left an import and reported with the directory that imports it, where it is found.
  *
+ * **What a game may never ask for is a file of its own**, beside `game.mjs`: whatever is imported when it is needed,
+ * the drawing backend a machine does not use and the Opus decoder among them. One file of everything was nine
+ * megabytes to read and compile before a first frame. Names are left as they were written, so an error in a
+ * player's log still says where it was.
+ *
  * What it gives up: a module named by a URL that is not a literal is left alone, and fails where it
  * is loaded — the same limit a browser bundler has.
  */
@@ -176,6 +181,8 @@ export async function bundleNative(
     absWorkingDir: projectDir,
     metafile: true,
     logLevel: 'warning',
+    minifyWhitespace: true,
+    minifySyntax: true,
   };
   const record = (metafile: Metafile | undefined): void => {
     for (const input of Object.keys(metafile?.inputs ?? {})) {
@@ -188,7 +195,12 @@ export async function bundleNative(
       await esbuild({
         ...common,
         stdin: { contents: source, resolveDir: projectDir, sourcefile: 'entry.mjs', loader: 'js' },
-        outfile: join(appDir, 'game.mjs'),
+        outdir: appDir,
+        entryNames: 'game',
+        /* In the one directory, since what they name by URL is found from where they are. */
+        chunkNames: '[name]-[hash]',
+        outExtension: { '.js': '.mjs' },
+        splitting: true,
         plugins: [plugin('./modules/', found, projectDir, linked)],
       })
     ).metafile,

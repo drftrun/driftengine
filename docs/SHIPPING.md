@@ -313,8 +313,9 @@ Before an artifact goes to anybody who is not you:
 - **An APK that installs on a phone and cannot go to a store.** That is the generated debug key doing
   exactly what it says. Fine for testing, and it is not a route to a listing.
 - **iOS, which is written and has never been compiled.** The Swift host, the scheme handler, the
-  project spec and the build step all exist and no machine has run them. Expect to fix something on
-  the first run: that is the honest expectation rather than a worry. The one open question is
+  project spec and the build step all exist and no Mac has run them. They are checked as far as they
+  can be without one: the Swift against stand-ins for UIKit and WebKit, the spec through XcodeGen.
+  Expect to fix something on the first run: that is the honest expectation rather than a worry. The one open question is
   whether WebKit treats the custom scheme as a secure context. Load
   `drift://localhost/__drift/originProbe.html` on the first device and read the table: the host has
   to be `localhost`, because that is what makes the origin trustworthy, and the shell's own assets

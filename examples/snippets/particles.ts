@@ -12,11 +12,51 @@ import type {
   Environment,
   FlockParams,
   ParticleHandle,
+  ParticleAir,
   ParticleInstances,
+  ParticlePool,
   RendererApi,
   SurfaceTextureHandle,
   Vec3,
 } from '@driftengine/core';
+
+// #region air
+/**
+ * A blast: air thrown outward from a point for a fifth of a second, falling off over three metres.
+ * Every pool handed it is pushed, so steam, dust and sparks already in the air all answer one blow.
+ */
+export function blastAir(): {
+  strike(x: number, y: number, z: number, speed: number): void;
+  update(pools: readonly ParticlePool[], dt: number): void;
+} {
+  const at = new Float32Array(3);
+  let speed = 0;
+  let left = 0;
+  const air: ParticleAir = (x, y, z, out) => {
+    const dx = x - at[0]!;
+    const dy = y - at[1]!;
+    const dz = z - at[2]!;
+    const far = Math.hypot(dx, dy, dz);
+    if (far >= 3 || far === 0) return;
+    const push = (speed * (1 - far / 3)) / far;
+    out[0] = dx * push;
+    out[1] = dy * push;
+    out[2] = dz * push;
+  };
+  return {
+    strike(x, y, z, metresPerSecond) {
+      at.set([x, y, z]);
+      speed = metresPerSecond;
+      left = 0.2;
+    },
+    update(pools, dt) {
+      left -= dt;
+      /* No air at all once it is spent: what the particles still carry dies away by itself. */
+      for (const pool of pools) pool.update(dt, left > 0 ? air : undefined);
+    },
+  };
+}
+// #endregion
 
 // #region planned
 /**

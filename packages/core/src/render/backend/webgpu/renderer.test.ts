@@ -15,7 +15,6 @@ import {
   flatFragmentBindings,
   flatFragmentScratch,
   flatVariant,
-  flatVertexBindings,
 } from './flatPass.ts';
 import { eyeModel, hairModel, skinModel } from '../../surfaceModel.ts';
 import { computeLightMatrix } from '../../lightMatrix.ts';
@@ -53,7 +52,7 @@ import { createInstanceData } from '../../instancedMesh.ts';
 import { DEFAULT_SDF_TEXT_STYLE } from '../../sdfTextLayout.ts';
 import { Camera } from '../../camera.ts';
 import { MeshBuilder } from '../../../geometry/meshBuilder.ts';
-import { createEnvironment } from '../webgl2/renderer.ts';
+import { createEnvironment } from '../../environment.ts';
 import type { SkyColors } from '../webgl2/renderer.ts';
 import { PROBE_HISTORY } from './probeBake.ts';
 import {
@@ -73,6 +72,21 @@ import {
   createRayHit,
   fingerprintBodies,
 } from '@driftengine/physics';
+
+/** The switches a stage was cut to, which its module's label says: those that are off have left the text. */
+function switchesOf(stage: GPUProgrammableStage | undefined): string[] {
+  const label = (stage?.module as { label?: string } | undefined)?.label ?? '';
+  return /\[(.*)\]$/.exec(label)?.[1]?.split(' ') ?? [];
+}
+
+/** Whether a pipeline is one of the lit stage's, and not a caster's or an effect's. */
+function isLit(descriptor: GPURenderPipelineDescriptor): boolean {
+  return (
+    (descriptor.fragment?.module as { label?: string } | undefined)?.label?.startsWith(
+      'flat.frag:',
+    ) === true
+  );
+}
 
 /**
  * A surface with no GPU behind it, whose loss can be flipped on demand.
@@ -205,7 +219,9 @@ function stubSurface(limits: Record<string, number> = {}, features: string[] = [
     /* Typed for the same reason `beginRenderPass` is: an untyped stub records no arguments. */
     createTexture,
     createSampler: vi.fn(() => ({ label: 'sampler' })),
-    createShaderModule: vi.fn(() => ({ label: 'module' })),
+    createShaderModule: vi.fn((module: { label?: string }) => ({
+      label: module.label ?? 'module',
+    })),
     /*
      * Typed so the descriptor is recorded; a test reads the cull mode back off it.
      *
@@ -1472,6 +1488,72 @@ describe('the webgpu renderer', () => {
       stub.pass.drawIndexed.mock.calls.length,
       'and all three are drawn',
     ).toBeGreaterThanOrEqual(3);
+  });
+
+  /** A run of like draws is recorded as one, and gives back what its first few took. See `drawRun.ts`. */
+  it('A RUN OF ONE MESH IS ONE DRAW OF AS MANY INSTANCES, and what is not alike ends it', () => {
+    const stub = stubSurface();
+    const renderer = freshRenderer(stub, resolveRenderQuality({}));
+    const { camera, env } = stubScene();
+    const crate = stubMesh(renderer);
+    const other = stubMesh(renderer);
+    const placed = (i: number) => mat4.fromTranslation(mat4.create(), [i, 0, 0]);
+    /** The index count and the instances of each draw a frame issues. */
+    const drawnBy = (draw: () => void): unknown[][] => {
+      renderer.beginFrame([0, 0, 0]);
+      renderer.bindMeshPass(camera, env);
+      stub.pass.drawIndexed.mockClear();
+      draw();
+      renderer.endFrame();
+      return stub.pass.drawIndexed.mock.calls.map((call) => call.slice(0, 2));
+    };
+    const run = (mesh: ReturnType<typeof stubMesh>, count: number): void => {
+      for (let i = 0; i < count; i++) renderer.drawMesh(mesh, placed(i));
+    };
+    const ones = (count: number): number[][] => Array.from({ length: count }, () => [3, 1]);
+
+    expect(
+      drawnBy(() => run(crate, 7)),
+      'too few to gather',
+    ).toEqual(ones(7));
+    expect(drawnBy(() => run(crate, 100))).toEqual([[3, 100]]);
+    expect(renderer.frameBudget.lines.find((line) => line.name === 'draws')?.used).toBe(1);
+
+    expect(
+      drawnBy(() => {
+        run(crate, 20);
+        renderer.drawMesh(other, placed(0));
+        run(crate, 20);
+      }),
+      'another mesh between, drawn where it was asked for',
+    ).toEqual([
+      [3, 20],
+      [3, 1],
+      [3, 20],
+    ]);
+    expect(
+      drawnBy(() => {
+        run(crate, 20);
+        renderer.setMaterial({ roughnessScale: 0.2 });
+        run(crate, 20);
+        renderer.setMaterial(null);
+      }),
+      'and another material',
+    ).toEqual([
+      [3, 20],
+      [3, 20],
+    ]);
+    /* A tint is an instance's own; a depth layer is the pipeline's. */
+    const red: [number, number, number] = [1, 0, 0];
+    expect(
+      drawnBy(() => {
+        for (let i = 0; i < 20; i++) renderer.drawMesh(crate, placed(i), 0, i % 2 ? red : null);
+        for (let i = 0; i < 20; i++) renderer.drawMesh(crate, placed(i), 1);
+      }),
+    ).toEqual([
+      [3, 20],
+      [3, 20],
+    ]);
   });
 
   /**
@@ -2789,13 +2871,13 @@ describe('the webgpu renderer', () => {
       const lit = (): GPURenderPipelineDescriptor[] =>
         stub.device.createRenderPipeline.mock.calls
           .map(([descriptor]) => descriptor)
-          /* A lit pipeline is one carrying the glass switch; a caster's pipelines carry none. */
-          .filter((descriptor) => descriptor.fragment?.constants !== undefined);
+          .filter((descriptor) => isLit(descriptor));
       const built = lit().length;
       expect(built, glassShadows).toBeGreaterThan(0);
       for (const descriptor of lit()) {
-        /* The switch's id, which is what an override declared with one answers to. */
-        expect(descriptor.fragment?.constants?.['0'], `${glassShadows}: before any glass`).toBe(0);
+        expect(switchesOf(descriptor.fragment), `${glassShadows}: before any glass`).not.toContain(
+          'GLASS_SHADOWS',
+        );
       }
 
       const caster = {
@@ -2829,7 +2911,9 @@ describe('the webgpu renderer', () => {
       }
       expect(rebuilt.length, 'every lit pipeline rebuilt').toBe(built);
       for (const descriptor of rebuilt) {
-        expect(descriptor.fragment?.constants?.['0'], `rebuilt: ${descriptor.label}`).toBe(1);
+        expect(switchesOf(descriptor.fragment), `rebuilt: ${descriptor.label}`).toContain(
+          'GLASS_SHADOWS',
+        );
       }
     }
   });
@@ -3044,6 +3128,30 @@ describe('the webgpu renderer', () => {
       const span = floats[(fields['uMovingShadowDepthSpan']?.offset ?? -4) / 4] as number;
       expect(span, `${own}`).toBeCloseTo(own ? 18 : 240, 3);
     }
+  });
+
+  /*
+   * **A refused shadow pass leaves no timer open.** `endShadowPass` returns before it closes the
+   * bracket when there was no pass, so one opened ahead of the refusal stood over whatever the frame
+   * drew next, and that pass's time was read as the shadows'.
+   */
+  it('REFUSES A LAYER THE PROFILE HAS NO MAP FOR, AND LEAVES THE GPU TIMER CLOSED', () => {
+    const { surface } = stubSurface();
+    const renderer = new WebGPURenderer(
+      surface,
+      resolveRenderQuality({ directionalShadowDepthLayers: 1 }),
+    );
+    const begun: string[] = [];
+    const ended: string[] = [];
+    vi.spyOn(renderer.gpuTimer, 'begin').mockImplementation((slot) => void begun.push(slot));
+    vi.spyOn(renderer.gpuTimer, 'end').mockImplementation(() => void ended.push('end'));
+    expect(renderer.beginShadowPass(mat4.create(), 'static-peel')).toBe(false);
+    renderer.endShadowPass();
+    expect([begun.length, ended.length]).toEqual([0, 0]);
+    expect(renderer.beginShadowPass(mat4.create(), 'static')).toBe(true);
+    renderer.endShadowPass();
+    expect([begun.length, ended.length]).toEqual([1, 1]);
+    expect(renderer.movingSunMatrix).toBe(true);
   });
 
   /*
@@ -6962,7 +7070,6 @@ function stubClothBinding() {
  * frame records its draws and replays them at `endFrame`.
  */
 function skinnedDraws(stub: ReturnType<typeof stubSurface>) {
-  const cloth = String(flatVertexBindings(true, false).overrides?.['CLOTH_BOUND']);
   const groups = stub.device.createBindGroup.mock.results.map((result) => result.value);
   type Call = { order: number; run: () => void };
   const calls: Call[] = [];
@@ -6992,9 +7099,12 @@ function skinnedDraws(stub: ReturnType<typeof stubSurface>) {
     calls.push({
       order: stub.pass.drawIndexed.mock.invocationCallOrder[k] as number,
       run: () => {
-        const constants = (pipeline as GPURenderPipelineDescriptor | null)?.vertex.constants;
-        if (constants?.[cloth] === undefined || pipeline?.fragment?.constants === undefined) return;
-        out.push({ cloth: constants[cloth] === 1, views: [...bound.values()].flat() });
+        const drawn = pipeline as GPURenderPipelineDescriptor | null;
+        if (drawn === null || !isLit(drawn)) return;
+        out.push({
+          cloth: switchesOf(drawn.vertex).includes('CLOTH_BOUND'),
+          views: [...bound.values()].flat(),
+        });
       },
     });
   });
@@ -7176,12 +7286,11 @@ describe('a shading model', () => {
     renderer.setMaterial(null);
     renderer.drawMesh(mesh, mat4.create());
     renderer.endFrame();
-    const hair = (p: unknown) =>
-      (p as { descriptor?: GPURenderPipelineDescriptor }).descriptor?.fragment?.constants?.['7'];
     const lit = stub.pass.setPipeline.mock.calls
-      .map(([p]) => hair(p))
-      .filter((c) => c !== undefined);
-    expect(lit).toEqual([1, 0]);
+      .map(([p]) => (p as { descriptor?: GPURenderPipelineDescriptor }).descriptor)
+      .filter((descriptor) => descriptor !== undefined && isLit(descriptor))
+      .map((descriptor) => switchesOf(descriptor?.fragment).includes('MODEL_HAIR'));
+    expect(lit).toEqual([true, false]);
     const field =
       (flatFragmentBindings(variantFor(quality)).materialFields?.['uModelParams']?.offset ?? -4) /
       4;
@@ -7245,9 +7354,12 @@ describe('a shading model', () => {
          colour 12. */
       const halves = stub.pass.setPipeline.mock.calls
         .map(([p]) => (p as { descriptor?: GPURenderPipelineDescriptor }).descriptor)
-        .map((d) => d?.fragment?.constants)
-        .filter((c) => c !== undefined && c['8'] !== undefined)
-        .map((c) => `${c?.['8']}${c?.['10']}${c?.['11']}${c?.['12']}`);
+        .filter((d) => d !== undefined && isLit(d))
+        .map((d) =>
+          ['MODEL_SKIN', 'SKIN_SCREEN', 'SKIN_DIFFUSE', 'SKIN_ALBEDO']
+            .map((name) => (switchesOf(d?.fragment).includes(name) ? '1' : '0'))
+            .join(''),
+        );
       if (skinScattering === 'screen-space') {
         expect(skinPasses).toEqual([
           'skin.diffuse',
@@ -7407,10 +7519,11 @@ describe('the frame budget', () => {
       const { surface } = stubSurface();
       const renderer = new WebGPURenderer(surface, quality);
       const { camera, env } = stubScene();
-      const mesh = stubMesh(renderer);
+      /* Two meshes by turns, since draws of one in a row are gathered into one: `drawRun.ts`. */
+      const meshes = [stubMesh(renderer), stubMesh(renderer)] as const;
       renderer.beginFrame([0, 0, 0]);
       renderer.bindMeshPass(camera, env);
-      for (let i = 0; i < 60; i++) renderer.drawMesh(mesh, mat4.create());
+      for (let i = 0; i < 60; i++) renderer.drawMesh(meshes[i % 2 === 0 ? 0 : 1], mat4.create());
       const draws = renderer.frameBudget.lines.find((line) => line.name === 'draws');
       expect(draws?.ceiling).toBe(ceiling);
       expect(draws?.dropped, `dropped on a ring of ${ceiling}`).toBe(dropped);

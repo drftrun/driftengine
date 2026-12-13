@@ -24,6 +24,12 @@ export interface DrftNode {
   readonly scale: readonly [number, number, number];
   readonly mesh: number;
   readonly name: string;
+  /**
+   * What its author wrote on it, by name: Blender's custom properties, a glTF node's `extras`. Absent
+   * where nothing was. Text is kept as it is and any other value as its JSON, so `true` is `'true'`
+   * and a list of three numbers is `'[1,2,3]'`: the engine reads none of it and gives it no meaning.
+   */
+  readonly props?: Readonly<Record<string, string>>;
 }
 
 /** i32 parent, 3 floats, 4 floats, 3 floats, i32 mesh. */
@@ -131,6 +137,96 @@ export function readNodes(buffer: ArrayBuffer, offset: number, byteLength: numbe
       mesh: view.getInt32(at + 44, true),
       name: name.value,
     });
+  }
+  return nodes;
+}
+
+/* --- PROP --- */
+
+/**
+ * The properties of the nodes that have any, or null where none does, which writes no chunk.
+ *
+ * **A chunk of its own rather than more of `NODE`**, whose names run to its end: a reader from before
+ * 1.25 skips this one by its length and opens the same hierarchy it always did.
+ */
+export function buildNodeProps(nodes: readonly DrftNode[]): Uint8Array | null {
+  const parts: Uint8Array[] = [];
+  const word = (value: number): Uint8Array => {
+    const bytes = new Uint8Array(4);
+    new DataView(bytes.buffer).setUint32(0, value, true);
+    return bytes;
+  };
+  let described = 0;
+  nodes.forEach((node, index) => {
+    const entries = Object.entries(node.props ?? {});
+    if (entries.length === 0) return;
+    described += 1;
+    parts.push(word(index), word(entries.length));
+    for (const [name, value] of entries) parts.push(encodeString(name), encodeString(value));
+  });
+  if (described === 0) return null;
+  parts.unshift(word(described));
+  const bytes = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    bytes.set(part, at);
+    at += part.length;
+  }
+  return bytes;
+}
+
+/** Each described node's properties, by its position in `NODE`. */
+export function readNodeProps(
+  buffer: ArrayBuffer,
+  offset: number,
+  byteLength: number,
+): Map<number, Record<string, string>> {
+  const view = new DataView(buffer, offset, byteLength);
+  let at = 0;
+  const word = (): number => {
+    if (at + 4 > byteLength) throw new DrftError('PROP ends in the middle of a node');
+    const value = view.getUint32(at, true);
+    at += 4;
+    return value;
+  };
+  const text = (): string => {
+    if (at + 4 > byteLength) throw new DrftError('PROP ends in the middle of a node');
+    const read = decodeString(view, at);
+    at = read.next;
+    return read.value;
+  };
+  const props = new Map<number, Record<string, string>>();
+  const described = word();
+  for (let i = 0; i < described; i++) {
+    const node = word();
+    const pairs = word();
+    const held: Record<string, string> = {};
+    for (let k = 0; k < pairs; k++) {
+      const name = text();
+      /* Defined rather than assigned, so a property called `__proto__` is one more property. */
+      Object.defineProperty(held, name, {
+        value: text(),
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+    }
+    props.set(node, held);
+  }
+  return props;
+}
+
+/** The nodes with what `PROP` wrote on them; the same nodes where it wrote nothing. */
+export function withProps(
+  nodes: DrftNode[],
+  props: ReadonlyMap<number, Record<string, string>>,
+): DrftNode[] {
+  for (const [index, held] of props) {
+    const node = nodes[index];
+    if (node === undefined) {
+      throw new DrftError(`PROP describes node ${index}, and NODE holds ${nodes.length}`);
+    }
+    nodes[index] = { ...node, props: held };
   }
   return nodes;
 }

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { plumeShaders, type PlumeMaterial } from '../../plumeMaterial.ts';
+import { PLUME_GLSL } from '../../shaders/plumes.ts';
+import { PLUME_WGSL } from './plumeShaders.ts';
 import {
   ARCANE_FRAG_SIZE,
   FIRE_FRAG_SIZE,
@@ -36,7 +38,7 @@ describe('the plume fragment uniform block', () => {
    */
   it('places every shared field at the same offset in all three materials', () => {
     const blocks = MATERIALS.map((material) => {
-      const bindings = plumeShaders(material).fragmentBindings as {
+      const bindings = plumeShaders(PLUME_WGSL, material).fragmentBindings as {
         readonly fields: Record<string, { readonly offset: number }>;
       };
       return { material, fields: bindings.fields };
@@ -69,8 +71,10 @@ describe('the plume fragment uniform block', () => {
 
   it('resolves both compilations of every material in the table', () => {
     for (const material of MATERIALS) {
-      const shaders = plumeShaders(material);
-      expect(shaders.fragmentSource.length, `${material} has no GLSL`).toBeGreaterThan(0);
+      const glsl = plumeShaders(PLUME_GLSL, material);
+      const shaders = plumeShaders(PLUME_WGSL, material);
+      expect(glsl.fragmentSource.length, `${material} has no GLSL`).toBeGreaterThan(0);
+      expect(glsl.label).toBe(shaders.label);
       expect(shaders.fragmentWgsl.length, `${material} has no WGSL`).toBeGreaterThan(0);
       expect(shaders.label).toBe(`plume:${material}`);
     }

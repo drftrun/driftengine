@@ -11,6 +11,7 @@
  * single-sample texture shared by every mesh pass. This is a depth *render target*, not an art
  * texture: AGENTS.md's "zero textures" rule is about the payload, and nothing here adds to it.
  */
+import { setViewport } from './glViewport.ts';
 import { SHADOW_DEPTH_CLEAR } from './depthConvention.ts';
 import { DEFAULT_RENDER_QUALITY } from './renderQuality.ts';
 
@@ -122,7 +123,7 @@ export class SunShadowArray {
      */
     const frameClear = gl.getParameter(gl.DEPTH_CLEAR_VALUE) as number;
     gl.clearDepth(SHADOW_DEPTH_CLEAR);
-    gl.viewport(0, 0, size, size);
+    setViewport(gl, 0, 0, size, size);
     for (let layer = 0; layer < this.layers; layer++) {
       gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, texture, 0, layer);
       gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -224,7 +225,7 @@ export class SunShadowArray {
   }
 
   private clearAndRaster(gl: WebGL2RenderingContext): void {
-    gl.viewport(0, 0, this.size, this.size);
+    setViewport(gl, 0, 0, this.size, this.size);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     /*
      * Store the face nearest the sun. Culling front faces stores the far side

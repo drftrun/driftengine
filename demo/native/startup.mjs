@@ -9,11 +9,14 @@
  * `.startup/`. One launch warms the disk cache and is not counted; the median of the rest is the
  * number. `--electron` does the same for the desktop target, for the comparison.
  *
- * **The ceilings are the record, and a start or an archive past one fails.** Measured 2026-09-19 on
- * an RX 9070 XT under COSMIC: the native start 730 ms median (715–750) from spawn to first frame —
- * about 275 ms to reach the game's `mount`, 355 to build a WebGPU renderer, 85 to its first frame —
- * and the archive 61.3 MB. Of the renderer's 355 ms, the adapter and the device are 30; the rest is
- * its pipelines, which the binding has no cache for (Chrome builds the same renderer in 75 ms warm).
+ * **The ceilings are the record, and a start or an archive past one fails.** Measured 2026-12-13 on
+ * an RX 9070 XT under COSMIC: the native start 645 ms median from spawn to first frame — about 190 ms
+ * to reach the game's `mount`, 355 to build a WebGPU renderer, 90 to its first frame — and the archive
+ * 60.7 MB. It was 730 in September and had crept to 1,294 by the start of that month: half of it
+ * shaders read and compiled that no pipeline of a first frame uses, and the rest one script of nine
+ * megabytes, which is several now, read as they are asked for and kept compiled. Of the renderer's
+ * 355 ms, the adapter and the device are 30; the rest is its pipelines, which the binding has no cache
+ * for (Chrome builds the same renderer in 75 ms warm).
  * The ceilings leave room for that machine's variance and not for a regression: **what would change
  * them** is a pipeline cache, which lowers the first, or a new binding, which moves the second.
  *
@@ -35,7 +38,7 @@ const PROGRAM = join(HERE, 'startup');
 const OUT = join(HERE, '.startup');
 const MARKER = '[startup] first frame';
 
-const START_CEILING_MS = 1000;
+const START_CEILING_MS = 800;
 const ARCHIVE_CEILING_MB = 70;
 
 const args = process.argv.slice(2);
@@ -60,8 +63,11 @@ function bytes(path) {
 
 const mb = (n) => `${(n / 1e6).toFixed(1)} MB`;
 
-/** Spawn to the marker line, and the line; the whole process group is ended after it. */
-function launch(command, launchArgs) {
+/**
+ * Spawn to the marker line, and the line; the whole process group is ended `linger` milliseconds after it. The
+ * launch that warms the caches lingers, since the game writes one of them once its first frame is up.
+ */
+function launch(command, launchArgs, linger = 0) {
   return new Promise((resolve, reject) => {
     const started = performance.now();
     const child = spawn(command, launchArgs, { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -78,9 +84,13 @@ function launch(command, launchArgs) {
       if (at < 0) return;
       const ms = performance.now() - started;
       clearTimeout(timer);
-      try {
-        process.kill(-child.pid, 'SIGTERM');
-      } catch {}
+      child.stdout.off('data', listen);
+      child.stderr.off('data', listen);
+      setTimeout(() => {
+        try {
+          process.kill(-child.pid, 'SIGTERM');
+        } catch {}
+      }, linger);
       child.once('exit', () =>
         setTimeout(() => resolve({ ms, line: seen.slice(at).split('\n')[0] }), 300),
       );
@@ -92,7 +102,7 @@ function launch(command, launchArgs) {
 }
 
 async function time(label, command, launchArgs = []) {
-  await launch(command, launchArgs);
+  await launch(command, launchArgs, 2000);
   const times = [];
   let line = '';
   for (let i = 0; i < runs; i++) {

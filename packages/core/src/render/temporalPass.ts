@@ -1,3 +1,4 @@
+import { setViewport } from './glViewport.ts';
 import { compileProgram, uniformLocations } from './shader.ts';
 import { FULLSCREEN_VERT } from './shaders/fullscreen.ts';
 import { TEMPORAL_RESOLVE_FRAG } from './shaders/temporalResolve.ts';
@@ -161,6 +162,8 @@ export class TemporalPass {
     depthToViewZ: Float32Array,
     /** Where the frame's movers stood last frame (`motionTarget.ts`), or null for the camera's alone. */
     motion: WebGLTexture | null = null,
+    /** Whether the frame lies over a page, whose alpha is resolved with the colour. */
+    overPage = false,
   ): WebGLTexture {
     const { gl } = this;
     this.ensureSize(width, height);
@@ -169,7 +172,7 @@ export class TemporalPass {
     const history = 1 - this.write;
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffers[target]);
-    gl.viewport(0, 0, width, height);
+    setViewport(gl, 0, 0, width, height);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
     gl.disable(gl.CULL_FACE);
@@ -199,6 +202,7 @@ export class TemporalPass {
     gl.uniform1f(this.uniforms['uMotionOn'] ?? null, motion === null ? 0 : 1);
     gl.uniform4fv(this.uniforms['uDepthToViewZ'] ?? null, depthToViewZ);
     gl.uniform1f(this.uniforms['uAntiFlicker'] ?? null, this.recordFloat ? 1 : 0);
+    gl.uniform1f(this.uniforms['uOverPage'] ?? null, overPage ? 1 : 0);
 
     gl.uniformMatrix4fv(this.uniforms['uReprojection'] ?? null, false, reprojection);
     gl.uniform2f(this.uniforms['uTexel'] ?? null, 1 / width, 1 / height);

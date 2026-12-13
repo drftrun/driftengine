@@ -28,6 +28,8 @@ function part(name: string, over: Partial<DrftPart> = {}): DrftPart {
     blend: false,
     doubleSided: false,
     glass: null,
+    finish: null,
+    finishMap: -1,
     instances: null,
     reveal: 1,
     ...over,

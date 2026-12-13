@@ -8,6 +8,11 @@ For how the engine works, load the **driftengine** skill (`.agents/skills/drifte
 `.claude/skills/driftengine/SKILL.md`). It covers the shape of a program, the rules the compiler
 cannot check, the traps that look like engine bugs, and where every API is documented.
 
+The `driftengine` MCP server (`@driftengine/mcp`, configured in `.mcp.json`, `.cursor/mcp.json` and
+`.codex/config.toml`) gives an agent tools for this version of the engine: `lookup_api` and
+`search_docs` for the API and the manual, `check_script` for `.drs` files, and `look`, `play` and
+`measure`, which run the game and return pictures and numbers. Use them if you have them.
+
 ## Commands
 
 ```sh
@@ -32,8 +37,8 @@ and `.driftengine/look/webgl2.png` and they show what the change should show.
   `npm run look -- --headed`, which opens a real browser window. If it still cannot look, say so
   plainly; do not claim the picture was checked.
 - `look` sees the first seconds after boot. Something reached only by playing — a later level, a
-  menu behind a key press — is not in its pictures: drive the page as the skill's "Seeing past the
-  first seconds" shows, or say what was and was not looked at.
+  menu behind a key press — is not in its pictures: use the `play` tool, or drive the page as the
+  skill's "Seeing past the first seconds" shows, or say what was and was not looked at.
 
 ## Rules for code in this project
 

@@ -129,7 +129,7 @@ export function insetPipeline(
       fragment: {
         module,
         entryPoint: 'fragmentMain',
-        targets: [{ format: cache.format, writeMask: writeColor ? 0xf : 0 }],
+        targets: [{ ...cache.opaqueTarget, writeMask: writeColor ? 0xf : 0 }],
       },
       primitive: { topology: 'triangle-list' as const, cullMode: 'none' as const },
       multisample: { count: cache.sampleCount },

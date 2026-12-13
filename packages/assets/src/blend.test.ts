@@ -107,7 +107,7 @@ function comparable(material: DrftMaterial, imported: ModelImport): Record<strin
 }
 
 describe('the direct .blend reader', () => {
-  it.each(['mesh', 'hierarchy', 'normals', 'materials', 'shapes', 'lights'])(
+  it.each(['mesh', 'hierarchy', 'normals', 'materials', 'shapes', 'lights', 'finish', 'placed'])(
     "A .blend READS AS BLENDER'S OWN EXPORT OF IT: %s",
     async (name) => {
       const { mine, blender } = await both(name);
@@ -149,11 +149,11 @@ describe('the direct .blend reader', () => {
     ]);
   });
 
-  it('A COMPRESSED FILE WITH NO DECOMPRESSOR IS TOLD WHAT TO PASS', async () => {
+  it('A COMPRESSED FILE OPENS WITH NO DECOMPRESSOR GIVEN, AS IT DOES WITH ONE', async () => {
     const bytes = new Uint8Array(readFileSync(new URL('shapes.blend', FIXTURES)));
-    await expect(readModel({ name: 'shapes.blend', bytes })).rejects.toThrow(
-      'needs a "decompress"',
-    );
+    const { mine } = await both('shapes');
+    const alone = await readModel({ name: 'shapes.blend', bytes });
+    expect(alone.meshes).toEqual(mine.meshes);
   });
 });
 
@@ -251,4 +251,26 @@ describe('the .blend container', () => {
       expect(thing?.ptr('next')).toBe(0x2000n);
     },
   );
+});
+
+describe('what an artist wrote on an object', () => {
+  it('COMES THROUGH AS BLENDER’S OWN EXPORTER WRITES IT, every kind of property', async () => {
+    const { mine, blender } = await both('properties');
+    const props = (model: ModelImport): Record<string, unknown> =>
+      Object.fromEntries((model.nodes ?? []).map((node) => [node.name, node.props]));
+    expect(props(mine)).toEqual(props(blender));
+    expect(props(mine)).toEqual({
+      Crate: {
+        role: 'cover.low',
+        health: '40',
+        weight: '12.5',
+        breakable: 'true',
+        corner: '[1,2,3]',
+        push: '[0.5,-0.25]',
+        named: 'caffè ☕',
+      },
+      Plain: undefined,
+      Spawn: { role: 'spawn.0' },
+    });
+  });
 });

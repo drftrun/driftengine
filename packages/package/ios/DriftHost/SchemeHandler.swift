@@ -48,10 +48,22 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
 
     private let root: URL
     private let shell: URL
+    private let policy: String
 
-    init(root: URL, shell: URL) {
+    /// `cleartext` is `ios.cleartextTraffic`: whether a game may reach `http://` and `ws://`, which is
+    /// the same answer the system is given in the Info.plist, so the page and it cannot disagree.
+    init(root: URL, shell: URL, cleartext: Bool) {
         self.root = root.standardizedFileURL
         self.shell = shell.standardizedFileURL
+        // The same policy the desktop shell serves: everything a game does is allowed and a script
+        // from somewhere else is not.
+        policy =
+            "default-src 'self' drift: blob: data:; "
+            + "script-src 'self' drift: blob: 'unsafe-inline' 'wasm-unsafe-eval'; "
+            + "style-src 'self' drift: 'unsafe-inline'; "
+            + "img-src 'self' drift: blob: data: https:; "
+            + "media-src 'self' drift: blob: data: https:; "
+            + "connect-src 'self' drift: blob: data: https: wss:" + (cleartext ? " http: ws:" : "")
     }
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
@@ -73,33 +85,57 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
             return
         }
 
-        guard let data = try? Data(contentsOf: resolved) else {
+        // Mapped rather than read: a model or a track is tens of megabytes, and this runs on the main
+        // thread, where a page asking for ten of them at boot would hold up the first frame.
+        guard let data = try? Data(contentsOf: resolved, options: .mappedIfSafe) else {
             task.didFailWithError(URLError(.fileDoesNotExist))
             return
         }
 
-        let response = HTTPURLResponse(
-            url: url,
-            statusCode: 200,
-            httpVersion: "HTTP/1.1",
-            headerFields: [
-                "Content-Type": Self.contentType(for: resolved.pathExtension.lowercased()),
-                "Content-Length": String(data.count),
-                // The same policy the desktop shell serves: everything a game does is allowed and
-                // a script from somewhere else is not.
-                "Content-Security-Policy":
-                    "default-src 'self' drift: blob: data:; "
-                    + "script-src 'self' drift: blob: 'unsafe-inline' 'wasm-unsafe-eval'; "
-                    + "style-src 'self' drift: 'unsafe-inline'; "
-                    + "img-src 'self' drift: blob: data: https:; "
-                    + "media-src 'self' drift: blob: data: https:; "
-                    + "connect-src 'self' drift: blob: data: https: wss:",
-            ]
-        )!
+        var headers = [
+            "Content-Type": Self.contentType(for: resolved.pathExtension.lowercased()),
+            "Accept-Ranges": "bytes",
+            "Content-Security-Policy": policy,
+        ]
+        var status = 200
+        var body = data
+        // **An `<audio>` or a `<video>` asks for a piece at a time on this platform and plays nothing
+        // at all when it is answered with the whole**, without an error a page could read.
+        if let asked = task.request.value(forHTTPHeaderField: "Range"),
+           let range = Self.range(asked, of: data.count) {
+            body = data.subdata(in: range)
+            status = 206
+            headers["Content-Range"] = "bytes \(range.lowerBound)-\(range.upperBound - 1)/\(data.count)"
+        }
+        headers["Content-Length"] = String(body.count)
 
+        guard let response = HTTPURLResponse(
+            url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)
+        else {
+            task.didFailWithError(URLError(.cannotParseResponse))
+            return
+        }
         task.didReceive(response)
-        task.didReceive(data)
+        task.didReceive(body)
         task.didFinish()
+    }
+
+    /// The bytes a `Range` header asks for, or nil where it asks for what cannot be served in one
+    /// piece, which is answered with the whole file as the standard allows.
+    static func range(_ header: String, of count: Int) -> Range<Int>? {
+        guard header.hasPrefix("bytes="), count > 0 else { return nil }
+        let ends = header.dropFirst("bytes=".count)
+            .split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
+        guard ends.count == 2 else { return nil }
+        guard let first = Int(ends[0]) else {
+            // `bytes=-500`: the last five hundred.
+            guard ends[0].isEmpty, let last = Int(ends[1]), last > 0 else { return nil }
+            return max(0, count - last)..<count
+        }
+        guard first >= 0, first < count else { return nil }
+        if ends[1].isEmpty { return first..<count }
+        guard let last = Int(ends[1]), last >= first else { return nil }
+        return first..<min(last + 1, count)
     }
 
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {
@@ -114,14 +150,29 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
         case "html": return "text/html; charset=utf-8"
         case "js", "mjs": return "text/javascript; charset=utf-8"
         case "css": return "text/css; charset=utf-8"
-        case "json": return "application/json; charset=utf-8"
+        case "json", "map": return "application/json; charset=utf-8"
+        case "txt": return "text/plain; charset=utf-8"
         case "wasm": return "application/wasm"
         case "svg": return "image/svg+xml"
         case "png": return "image/png"
         case "jpg", "jpeg": return "image/jpeg"
         case "webp": return "image/webp"
+        case "avif": return "image/avif"
+        case "gif": return "image/gif"
+        case "ico": return "image/x-icon"
+        case "woff2": return "font/woff2"
+        case "woff": return "font/woff"
+        case "ttf": return "font/ttf"
+        case "otf": return "font/otf"
+        case "gltf": return "model/gltf+json"
+        case "glb": return "model/gltf-binary"
         case "ktx2": return "image/ktx2"
-        case "ogg": return "audio/ogg"
+        case "mp4", "m4v": return "video/mp4"
+        case "mov": return "video/quicktime"
+        case "webm": return "video/webm"
+        case "ogg", "opus": return "audio/ogg"
+        case "m4a": return "audio/mp4"
+        case "aac": return "audio/aac"
         case "mp3": return "audio/mpeg"
         case "wav": return "audio/wav"
         default: return "application/octet-stream"

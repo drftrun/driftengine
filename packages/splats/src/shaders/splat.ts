@@ -140,12 +140,12 @@ uvec4 fetchTexel(int splat, int which) {
  * authored-in-GLSL-generated-to-WGSL arrangement exists for, and it is invisible until a browser
  * compiles the shader: the WGSL was correct the whole time.
  */
-vec4 unpackRgba8(uint packed) {
+vec4 unpackRgba8(uint bits) {
   return vec4(
-    float(packed & 0xFFu),
-    float((packed >> 8) & 0xFFu),
-    float((packed >> 16) & 0xFFu),
-    float((packed >> 24) & 0xFFu)
+    float(bits & 0xFFu),
+    float((bits >> 8) & 0xFFu),
+    float((bits >> 16) & 0xFFu),
+    float((bits >> 24) & 0xFFu)
   ) / 255.0;
 }
 

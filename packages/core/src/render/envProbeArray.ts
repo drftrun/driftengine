@@ -1,5 +1,6 @@
 /** Every probe in a grid as one array texture, and the scratch a bake fills it through. */
 
+import { setViewport } from './glViewport.ts';
 import { ggxMaxLevelFor, irradianceLevelFor, roughnessForLevel } from './prefilterEnvMap.ts';
 
 /**
@@ -144,7 +145,7 @@ export class EnvProbeArray {
       /* A level is half the width of the one below it, and the viewport has to say so or the
          triangle covers a quarter of the target and leaves the rest at whatever was there. */
       const size = Math.max(1, this.edge >> level);
-      gl.viewport(0, 0, size, size);
+      setViewport(gl, 0, 0, size, size);
       gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.texture, level, layer);
       if (level === 0 && gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
         this.unusable = true;

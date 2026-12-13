@@ -2,7 +2,7 @@ import { compileProgram, uniformLocations } from './shader.ts';
 import { BOLT_FRAG, BOLT_VERT } from './shaders/bolt.ts';
 import { buildSegmentQuads, expandBoltSegments } from './segmentQuads.ts';
 import type { BoltSegments } from './boltPool.ts';
-import { blendKeeping } from './sceneCoverage.ts';
+import { blendKeeping, endBlend } from './sceneCoverage.ts';
 
 /**
  * One draw call for a pool of electrical arcs.
@@ -97,7 +97,7 @@ export class BoltBatch {
 
     gl.enable(gl.CULL_FACE);
     gl.depthMask(true);
-    gl.disable(gl.BLEND);
+    endBlend(gl);
   }
 
   dispose(gl: WebGL2RenderingContext): void {

@@ -111,12 +111,33 @@ describe('parseManifest', () => {
   });
 });
 
+describe('the window before the game paints', () => {
+  it('is black unless the manifest says, and is written as every platform reads it', () => {
+    expect(parseManifest(valid).background).toBe('#000000');
+    expect(parseManifest({ ...valid, background: '#F4F1EA' }).background).toBe('#f4f1ea');
+    expect(parseManifest({ ...valid, background: '#fa0' }).background).toBe('#ffaa00');
+  });
+
+  it('refuses what is not a colour, since it goes into an Android resource as it stands', () => {
+    for (const background of ['white', '#12345', '#12345678', 'rgb(0,0,0)', 3, '#00000"']) {
+      expect(() => parseManifest({ ...valid, background })).toThrow(/"background" is/);
+    }
+  });
+});
+
 describe('the android block', () => {
   /*
    * **Absent means nothing asked for, which is the posture the manifest template documents.** A
    * game that needs the network says so, and the asking is then visible in the store listing
    * rather than granted to every game the packager ever builds.
    */
+  it('keeps the screen on and the inspector off until a game says otherwise', () => {
+    const { android } = parseManifest(valid);
+    expect([android.keepScreenOn, android.inspectable]).toEqual([true, false]);
+    const asked = parseManifest({ ...valid, android: { keepScreenOn: false, inspectable: true } });
+    expect([asked.android.keepScreenOn, asked.android.inspectable]).toEqual([false, true]);
+  });
+
   it('defaults to no permissions and no cleartext', () => {
     const parsed = parseManifest(valid);
     expect(parsed.android.permissions).toEqual([]);

@@ -5,7 +5,7 @@ import { Mesh } from '../../mesh.ts';
 import { Renderer } from './renderer.ts';
 import { recordingGl } from '../../rendererHarness.ts';
 import { BloomPass } from '../../bloomPass.ts';
-import { createEnvironment } from './renderer.ts';
+import { createEnvironment } from '../../environment.ts';
 import { computeLightMatrix } from '../../lightMatrix.ts';
 import { Camera } from '../../camera.ts';
 import { MeshBuilder } from '../../../geometry/meshBuilder.ts';
@@ -61,6 +61,14 @@ function submitOneTranslucentPane(sceneSamples: number): number {
   const before = calls.filter((call) => call.name === 'drawElements').length;
   renderer.drawTranslucentMesh(mesh, mat4.create(), 0.5);
   return calls.filter((call) => call.name === 'drawElements').length - before;
+}
+
+/**
+ * Make the draws a renderer is holding back for a run, so a test can read the calls they came to. Asking
+ * what the frame has drawn is what makes them. See `drawRun.ts`.
+ */
+function madeBy(renderer: Renderer): void {
+  void renderer.frameBudget;
 }
 
 /**
@@ -382,6 +390,7 @@ test('binds a replayed material once for the run of draws that share it', () => 
       sink.mesh(mesh, mat4.create(), material);
     }
   });
+  madeBy(renderer);
 
   expect(
     calls.filter((call) => call.name === 'drawElements').length - before,
@@ -551,8 +560,11 @@ function shadowSlotsInUploadedTable(vectors: number): number[] {
   renderer.beginFrame([0, 0, 0]);
   renderer.bindMeshPass(camera, environment);
 
-  const upload = calls.filter((call) => call.name === 'texSubImage2D').at(-1);
-  const table = upload?.args.at(-1) as Uint32Array | undefined;
+  /* The records' own upload: the table, from its first row. See `refreshLightClusters`. */
+  const upload = calls.find(
+    (call) => call.name === 'texSubImage2D' && call.args[3] === 0 && call.args.at(-1) === 0,
+  );
+  const table = upload?.args.at(-2) as Uint32Array | undefined;
   if (table === undefined) throw new Error('the cluster table was never uploaded');
   const slots: number[] = [];
   const asFloat = new Float32Array(1);
@@ -766,6 +778,7 @@ test('A TWO-SIDED DRAW TURNS CULLING OFF AROUND ITSELF, and a one-sided draw lea
   const around = (draw: () => void): string[] => {
     const start = calls.length;
     draw();
+    madeBy(renderer);
     return calls
       .slice(start)
       .filter(
@@ -1028,6 +1041,7 @@ test('A DOUBLE-SIDED MATERIAL DRAWS BOTH SIDES OF AN INSTANCED BATCH, as it does
   renderer.setMaterial({ doubleSided: true });
   const meshAt = calls.length;
   renderer.drawMesh(mesh, mat4.create());
+  madeBy(renderer);
   expect(drewUnculled(meshAt, 'drawElements'), 'the control: a mesh').toBe(true);
 
   const batchAt = calls.length;
@@ -1535,6 +1549,31 @@ test('READS THE MOVING LAYER THROUGH THE MATRIX ITS PASS WAS DRAWN WITH, AND ITS
 });
 
 /**
+ * **A shadow pass says whether it opened**, so a caller on either backend may skip what it cannot
+ * draw, and a device without room for the moving layer's own matrix says so before one is chosen.
+ * 256 fragment vectors is a mid-range phone's, whose lights are budgeted up to the last few of them.
+ */
+test('SAYS WHETHER THERE IS A SHADOW PASS TO DRAW INTO, AND WHOSE MATRIX THE MOVING LAYER IS READ BY', () => {
+  const asked = (quality: Parameters<typeof resolveRenderQuality>[0]): boolean[] => {
+    const { canvas } = recordingGl({});
+    const renderer = new Renderer(canvas, resolveRenderQuality(quality));
+    return (['static', 'static-peel', 'dynamic'] as const).map((layer) => {
+      const open = renderer.beginShadowPass(mat4.create(), layer);
+      renderer.endShadowPass();
+      return open;
+    });
+  };
+  expect(asked({})).toEqual([true, true, true]);
+  expect(asked({ directionalShadowDepthLayers: 1 })).toEqual([true, false, true]);
+  expect(asked({ directionalShadows: false })).toEqual([false, false, false]);
+
+  const roomy = recordingGl({});
+  expect(new Renderer(roomy.canvas, resolveRenderQuality({})).movingSunMatrix).toBe(true);
+  const least = recordingGl({ fragmentUniformVectors: 256 });
+  expect(new Renderer(least.canvas, resolveRenderQuality({})).movingSunMatrix).toBe(false);
+});
+
+/**
  * **A material's projection reaches every flat program, and a pass starts without one.** What
  * WebGPU's twin asserts from its blocks, asserted here from the uploads: `uWorldUv` carries the
  * material's kind, repeats a metre and sharpness, and `bindMeshPass` puts zeros back.
@@ -1809,6 +1848,7 @@ test('A PROGRAM BUILT MID-PASS DRAWS WITH THE FADE AND THE OPACITY DITHER ALREAD
   renderer.drawMesh(mesh, mat4.create());
   renderer.setMaterial(null);
   renderer.drawMesh(mesh, mat4.create());
+  madeBy(renderer);
 
   /* Each program's last `uWriteMode`, and what the program current at each draw held. */
   const held = new Map<unknown, number[]>();
@@ -2179,6 +2219,7 @@ test("A MATERIAL'S MODEL CHOOSES THE PROGRAM, AND AN EYE'S AXIS IS EACH DRAW'S",
   const eye = lastDraw();
   renderer.setMaterial(null);
   renderer.drawMesh(mesh, mat4.create());
+  madeBy(renderer);
   const plain = lastDraw();
 
   expect([skin.model, eye.model, plain.model]).toEqual(['SKIN', 'EYE', 'standard']);
@@ -2791,4 +2832,57 @@ test("REFUSES A MATERIAL'S DETAIL ON A PART WITH NO ROOM FOR ITS THIRTY-THREE VE
   const last = uploads.at(-1);
   expect(last, 'uDetail uploaded').toBeDefined();
   expect((last?.args[1] as Float32Array | undefined)?.[0], 'drawn without').toBe(0);
+});
+
+/**
+ * A run of like draws is one draw, and until its program is built it is the same draws with nothing set
+ * again between them. See `drawRun.ts`.
+ */
+test('A RUN OF ONE MESH SETS ITS STATE ONCE, AND IS ONE DRAW ONCE ITS PROGRAM IS BUILT', () => {
+  const { gl, canvas, calls } = recordingGl();
+  const renderer = new Renderer(canvas, resolveRenderQuality({}));
+  const mesh = new Mesh(gl, GEOMETRY);
+  const camera = new Camera();
+  camera.updateMatrices(16 / 9);
+  const env = createEnvironment();
+  const count = (from: number, name: string): number =>
+    calls.slice(from).filter((call) => call.name === name).length;
+  /** A frame of `draws` of one mesh, and where its calls began. */
+  const frame = (draws: number): number => {
+    renderer.beginFrame([0, 0, 0]);
+    renderer.bindMeshPass(camera, env);
+    const from = calls.length;
+    for (let i = 0; i < draws; i++) {
+      renderer.drawMesh(mesh, mat4.fromTranslation(mat4.create(), [i, 0, 0]));
+    }
+    expect(calls.length, 'nothing is drawn while more may follow').toBe(from);
+    madeBy(renderer);
+    return from;
+  };
+
+  const short = frame(5);
+  expect(count(short, 'drawElements')).toBe(5);
+  expect(count(short, 'uniformMatrix4fv'), 'a placement each').toBe(5);
+  expect(count(short, 'useProgram'), 'one program for them all').toBe(1);
+  expect(count(short, 'bindVertexArray')).toBe(1);
+  expect(renderer.frameBudget.lines.find((line) => line.name === 'draws')?.used).toBe(5);
+
+  /* Long enough to be worth a program, which is started and not waited for. */
+  expect(count(frame(100), 'drawElements')).toBe(100);
+  for (let i = 0; i < 62; i++) renderer.endFrame();
+  const gathered = frame(100);
+  expect(count(gathered, 'drawElements')).toBe(0);
+  expect(count(gathered, 'drawElementsInstanced')).toBe(1);
+  expect(renderer.frameBudget.lines.find((line) => line.name === 'draws')?.used).toBe(1);
+
+  /* And a material between two of them is two runs, each under its own. */
+  renderer.beginFrame([0, 0, 0]);
+  renderer.bindMeshPass(camera, env);
+  const from = calls.length;
+  for (let i = 0; i < 20; i++) renderer.drawMesh(mesh, mat4.create());
+  renderer.setMaterial({ roughnessScale: 0.2 });
+  expect(count(from, 'drawElementsInstanced'), 'made before the material changes').toBe(1);
+  for (let i = 0; i < 20; i++) renderer.drawMesh(mesh, mat4.create());
+  madeBy(renderer);
+  expect(count(from, 'drawElementsInstanced')).toBe(2);
 });

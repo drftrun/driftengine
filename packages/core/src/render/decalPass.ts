@@ -7,7 +7,7 @@ import { DEPTH_01_TO_CLIP } from './lightVolumeDraw.ts';
 import { compileProgram, uniformLocations } from './shader.ts';
 import { DECAL_PROJECT_FRAG } from './shaders/decalProject.ts';
 import { FULLSCREEN_VERT } from './shaders/fullscreen.ts';
-import { blendKeeping } from './sceneCoverage.ts';
+import { blendKeeping, endBlend } from './sceneCoverage.ts';
 
 /**
  * Drawn decals on WebGL2: one scissored triangle per mark, multiplied into the finished scene.
@@ -115,7 +115,7 @@ export class DecalPass {
      * draw and rasterising something undefined.
      */
     gl.bindTexture(gl.TEXTURE_2D, null);
-    gl.disable(gl.BLEND);
+    endBlend(gl);
     gl.depthMask(true);
     gl.enable(gl.DEPTH_TEST);
   }

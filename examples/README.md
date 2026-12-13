@@ -25,6 +25,7 @@ and the page keeps running with the new code.
 | [`game-2d/`](game-2d/)           | A whole game — paddle, ball, bricks, score, lives, win and loss — laid out in the XY plane.      |
 | [`postprocess/`](postprocess/)   | Ambient occlusion, bloom, and the two settings bloom is useless without.                         |
 | [`antialiasing/`](antialiasing/) | `sceneSamples` at 1 and at 4, on the edges where the difference is visible.                      |
+| [`letters/`](letters/)           | A title in solid letters, cut and bevelled from a font's own outlines, rising one by one.        |
 | [`overlay-text/`](overlay-text/) | Screen-space panels and the built-in font, a keycap prompt, and a portrait in a box of its own.  |
 | [`lines/`](lines/)               | Strokes with width in metres, an antialiased edge, and a buffer rewritten in place.              |
 | [`materials/`](materials/)       | Image maps built in code, metalness and roughness, and the per-draw surface dials.               |
@@ -34,7 +35,8 @@ and the page keeps running with the new code.
 | [`driftlight/`](driftlight/)     | Seven hundred candles, the sixteen nearest shaded exactly and the rest summed by DriftLight.     |
 | [`driftray/`](driftray/)         | Bounced light traced on the GPU, following a wall that changes colour. WebGPU.                   |
 | [`air/`](air/)                   | A sunbeam through a window, fire and smoke, and a medium that fills the room.                    |
-| [`sky/`](sky/)                   | A day in ninety seconds: sun, moon, stars, clouds, and lamps that come on at dusk.               |
+| [`sky/`](sky/)                   | A day in ninety seconds under a sky of real air: sun, moon, stars, clouds, lamps at dusk.        |
+| [`clouds/`](clouds/)             | Clouds with a body, from under them, among them and above, and a storm put by hand.              |
 | [`weather/`](weather/)           | Fog, one wind, rain, lightning and puddles that mirror the street.                               |
 | [`water/`](water/)               | The open sea under three winds, a planar reflection, and caustics under a pier.                  |
 | [`look/`](look/)                 | Exposure, a colour grade, vignette, grain, a fade, depth of field and motion blur.               |

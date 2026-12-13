@@ -39,6 +39,8 @@ export interface DrawCommand {
   indexed: boolean;
   count: number;
   instances: number;
+  /** The first of them in the instance buffer: a run starts where the last one in its block ended. */
+  firstInstance: number;
   /**
    * A `drawIndexedIndirect` record to draw from instead of `count` and `instances`: an instance
    * cull's survivors, counted on the device. Null for every other draw.
@@ -74,6 +76,7 @@ function emptyCommand(): DrawCommand {
     indexFormat: 'uint32',
     indexed: false,
     count: 0,
+    firstInstance: 0,
     instances: 1,
     indirect: null,
     bundles: null,

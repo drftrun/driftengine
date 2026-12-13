@@ -16,6 +16,8 @@ import {
   fullPermissionName,
   type AndroidOrientation,
 } from './mobile/androidManifest.ts';
+import { parseIosOptions, type IosOptions } from './mobile/iosProject.ts';
+import { parseImageOptions, type ImageOptions } from './images.ts';
 
 export type WebGpuPolicy = 'prefer' | 'require' | 'off';
 export type Target =
@@ -69,6 +71,14 @@ export interface PackageManifest {
   readonly steam: { readonly appId: number | null };
   readonly splash: { readonly show: boolean; readonly minMs: number };
   /**
+   * What is done to the game's files on their way into an application.
+   *
+   * **`images` re-encodes its pictures**, each under the name it had: `quality`, 1 to 100 and 80 unless
+   * said; `maxSize`, the longer side's most in pixels, none unless said; and `only`, the folders it is
+   * meant for. Null, and nothing touched, unless a manifest asks. See `images.ts`.
+   */
+  readonly assets: { readonly images: ImageOptions | null };
+  /**
    * What the Android build asks the platform for. Nothing, unless a game says otherwise.
    *
    * **`permissions` is empty by default and that default is the feature**: the manifest template
@@ -87,12 +97,48 @@ export interface PackageManifest {
    * value Android documents for an activity (`landscape`, `sensorLandscape`, `portrait`, ...). A
    * game played sideways says so here, and the activity starts that way before any of its code
    * runs; one Android does not know is refused rather than written.
+   *
+   * **Location, camera and microphone are asked of the player when the page asks for them**, and
+   * only where the permission is declared here: `navigator.geolocation` wants `ACCESS_FINE_LOCATION`
+   * or `ACCESS_COARSE_LOCATION`, and `getUserMedia` wants `CAMERA` or `RECORD_AUDIO`. One that is not
+   * declared is refused to the page, as a player's no is.
+   *
+   * **`keepScreenOn` is true by default**, since a game is watched rather than touched. False lets
+   * the phone sleep, and the page keeps the screen lit while it needs to with the Screen Wake Lock
+   * API or `ScreenPresentation.keepAwake`, which the host answers either way.
+   *
+   * **`inspectable` is false by default**, and true lets `chrome://inspect` on a computer the phone
+   * is plugged into open the page's inspector. A build to find a fault with and not one to ship: it
+   * lets whoever holds the phone and a cable read the game's storage.
    */
   readonly android: {
     readonly permissions: readonly string[];
     readonly cleartextTraffic: boolean;
     readonly orientation: AndroidOrientation;
+    readonly keepScreenOn: boolean;
+    readonly inspectable: boolean;
   };
+  /**
+   * What the iOS build tells the system, and what it asks the player for.
+   *
+   * **`usage` is the permissions**: `camera`, `microphone`, `location` and `localNetwork`, each the
+   * sentence the player is shown when the page first asks. One without a sentence is refused to the
+   * page, as a permission an Android build does not declare is. `photos` is the sentence for saving a
+   * clip from the share sheet, and has a default because every build offers that.
+   *
+   * **`orientation` is `any`, `landscape` or `portrait`**, not Android's own list: iOS takes the ways a
+   * game may be held and turns between them itself. `cleartextTraffic`, `keepScreenOn` and `inspectable`
+   * mean what they mean for Android, with the same defaults; the inspector is Safari's, on a Mac.
+   */
+  readonly ios: IosOptions;
+  /**
+   * The colour of the window before the game has painted anything, `#rrggbb`. Black by default.
+   *
+   * The window is drawn before the web view and the web view before the page, so a game that opens on
+   * another colour flashes twice on its way in. This is both of them, on a desktop, on Android from
+   * the launcher's own opening animation on, and on iOS.
+   */
+  readonly background: string;
   /**
    * Who an installer says this is from.
    *
@@ -118,6 +164,16 @@ function requireString(source: Record<string, unknown>, field: string): string {
     throw new Error(`drift.package.json: "${field}" must be a non-empty string`);
   }
   return value;
+}
+
+/** A colour as the platforms' own files write it: `#rrggbb`, the short form spelled out. */
+function checkColour(value: unknown): string {
+  const text = typeof value === 'string' ? value.toLowerCase() : '';
+  if (/^#[0-9a-f]{6}$/.test(text)) return text;
+  if (/^#[0-9a-f]{3}$/.test(text)) return text.replace(/[0-9a-f]/g, '$&$&');
+  throw new Error(
+    `drift.package.json: "background" is ${JSON.stringify(value)}, expected a colour like "#0b0b0d"`,
+  );
 }
 
 export function parseManifest(raw: unknown): PackageManifest {
@@ -210,6 +266,9 @@ export function parseManifest(raw: unknown): PackageManifest {
         ? source.publisher
         : (id.split('.')[1] ?? id),
     icon: typeof source.icon === 'string' && source.icon.length > 0 ? source.icon : null,
+    assets: {
+      images: parseImageOptions(((source.assets ?? {}) as Record<string, unknown>).images),
+    },
     android: {
       permissions,
       cleartextTraffic: androidRaw.cleartextTraffic === true,
@@ -217,7 +276,11 @@ export function parseManifest(raw: unknown): PackageManifest {
         androidRaw.orientation === undefined
           ? 'unspecified'
           : checkOrientation(androidRaw.orientation),
+      keepScreenOn: androidRaw.keepScreenOn !== false,
+      inspectable: androidRaw.inspectable === true,
     },
+    ios: parseIosOptions(source.ios),
+    background: source.background === undefined ? '#000000' : checkColour(source.background),
     splash: {
       show: splashRaw.show !== false,
       minMs:

@@ -8,7 +8,22 @@ import { LINE_FRAG, LINE_VERT } from './line.ts';
  * all, which is why the only portable wide line is a triangle.
  */
 test('the vertex stage expands across the segment and the view', () => {
-  expect(LINE_VERT).toContain('cross(dir, view)');
+  expect(LINE_VERT).toContain('vec3 across = cross(facing, along);');
+});
+
+/*
+ * **Every quad over a pixel must measure it alike, to the last bit**, or a pixel between two segments
+ * is drawn by both or by neither. So what is measured is the line of sight through the pixel's own
+ * coordinates, and the interpolated position only where a draw was told the wrong target.
+ */
+test('A PIXEL IS MEASURED FROM ITS OWN COORDINATES, not from the quad that drew it', () => {
+  expect(LINE_FRAG).toContain('uSight + uSightX * gl_FragCoord.x + uSightY * gl_FragCoord.y');
+  const measure = LINE_FRAG.slice(
+    LINE_FRAG.indexOf('float measure('),
+    LINE_FRAG.indexOf('void main()'),
+  );
+  expect(measure.length).toBeGreaterThan(500);
+  expect(measure).not.toContain('vWorldPos');
 });
 
 /* A model matrix, unlike the arc shader, which takes world-space paths only. A line is
@@ -23,7 +38,10 @@ test('the vertex stage places its endpoints through a model matrix', () => {
  * constant band is tuned for one and wrong at the rest.
  */
 test('the edge is antialiased against the screen-space derivative', () => {
-  expect(LINE_FRAG).toContain('fwidth');
+  expect(LINE_FRAG).toContain('max(pixelAlong(mAway, ray) / mHalf, uSoftness)');
+  /* Taken before anything branches, which is where a derivative means something. */
+  const main = LINE_FRAG.slice(LINE_FRAG.indexOf('void main()'));
+  expect(main.indexOf('dFdy(vWorldPos)')).toBeLessThan(main.indexOf('if ('));
 });
 
 /* Fogged, which is the other half of the difference from an arc: a drawn line is a thing in

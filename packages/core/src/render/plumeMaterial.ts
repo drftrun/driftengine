@@ -1,10 +1,3 @@
-import { ARCANE_FRAG } from './shaders/arcane.ts';
-import { FIRE_FRAG, PLUME_VERT } from './shaders/fire.ts';
-import { SMOKE_FRAG } from './shaders/smoke.ts';
-import { ARCANE_FRAG_WGSL, ARCANE_BINDINGS } from './shaders/generated/arcane.wgsl.ts';
-import { FIRE_FRAG_WGSL, PLUME_VERT_WGSL, FIRE_BINDINGS } from './shaders/generated/fire.wgsl.ts';
-import { SMOKE_FRAG_WGSL, SMOKE_BINDINGS } from './shaders/generated/smoke.wgsl.ts';
-
 /**
  * Which plume material a caller wants, by name rather than by source.
  *
@@ -24,75 +17,23 @@ import { SMOKE_FRAG_WGSL, SMOKE_BINDINGS } from './shaders/generated/smoke.wgsl.
  */
 export type PlumeMaterial = 'fire' | 'smoke' | 'arcane';
 
-/** The two source pairs one material resolves to, one per backend. */
-export interface PlumeShaders {
-  readonly label: string;
-  readonly vertexSource: string;
-  readonly fragmentSource: string;
-  readonly vertexWgsl: string;
-  readonly fragmentWgsl: string;
-  /** What the generator recorded about the fragment stage's uniform block. */
-  readonly fragmentBindings: unknown;
-  readonly vertexBindings: unknown;
-}
-
 /**
- * Every plume this engine ships, with both compilations of each.
+ * A material's shaders from one backend's table of them, or say which names exist.
  *
- * One table rather than a lookup per backend: a material present in one and absent from the
- * other is precisely the drift the 2026-08-13 rule in `AGENTS.md` exists to prevent, and here
- * it would be a plume that draws on WebGL2 and throws on WebGPU.
+ * **A table a backend, each with every name**, which their types hold them to: a material present in one
+ * and absent from the other would be a plume that draws on WebGL2 and throws on WebGPU, the drift the
+ * 2026-08-13 rule in `AGENTS.md` exists to prevent. They are two tables and not one because a page draws
+ * with one backend, and one table handed it the other's shaders too.
  */
-const MATERIALS: Readonly<Record<PlumeMaterial, PlumeShaders>> = {
-  fire: {
-    label: 'plume:fire',
-    vertexSource: PLUME_VERT,
-    fragmentSource: FIRE_FRAG,
-    vertexWgsl: PLUME_VERT_WGSL,
-    fragmentWgsl: FIRE_FRAG_WGSL,
-    vertexBindings: FIRE_BINDINGS.PLUME_VERT,
-    fragmentBindings: FIRE_BINDINGS.FIRE_FRAG,
-  },
-  smoke: {
-    label: 'plume:smoke',
-    vertexSource: PLUME_VERT,
-    fragmentSource: SMOKE_FRAG,
-    vertexWgsl: PLUME_VERT_WGSL,
-    fragmentWgsl: SMOKE_FRAG_WGSL,
-    /* Smoke shares the plume vertex stage; its own file records only the fragment one. */
-    vertexBindings: FIRE_BINDINGS.PLUME_VERT,
-    fragmentBindings: SMOKE_BINDINGS.SMOKE_FRAG,
-  },
-  /*
-   * A radial counter-rotating swirl rather than a rising column, so it reads as a spell
-   * containing a thing rather than as a fire underneath it.
-   *
-   * **Added because a consumer already drew with it.** The shader has existed here since
-   * before the second backend and a consumer passed it as `ARCANE_FRAG`, which the move to
-   * named materials took away with nothing to replace it — the one effect in either consumer
-   * that the material table did not already cover. It is the only material that reads
-   * `uTint`, and that is why: an aura takes the day's glow colour, so relics shift with the
-   * palette exactly as the lamps do.
-   */
-  arcane: {
-    label: 'plume:arcane',
-    vertexSource: PLUME_VERT,
-    fragmentSource: ARCANE_FRAG,
-    vertexWgsl: PLUME_VERT_WGSL,
-    fragmentWgsl: ARCANE_FRAG_WGSL,
-    /* Arcane shares the plume vertex stage; its own file records only the fragment one. */
-    vertexBindings: FIRE_BINDINGS.PLUME_VERT,
-    fragmentBindings: ARCANE_BINDINGS.ARCANE_FRAG,
-  },
-};
-
-/** Resolve a material name, or say which names exist. */
-export function plumeShaders(material: PlumeMaterial): PlumeShaders {
-  const found = MATERIALS[material];
+export function plumeShaders<Shaders>(
+  table: Readonly<Record<PlumeMaterial, Shaders>>,
+  material: PlumeMaterial,
+): Shaders {
+  const found = table[material];
   if (found === undefined) {
     throw new Error(
       `createPlumes: unknown plume material "${String(material)}". ` +
-        `Known materials: ${Object.keys(MATERIALS).join(', ')}.`,
+        `Known materials: ${Object.keys(table).join(', ')}.`,
     );
   }
   return found;

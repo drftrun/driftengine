@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { MAX_POINT_LIGHTS, bindPointLights } from './lightBudget.ts';
-import { createEnvironment } from './backend/webgl2/renderer.ts';
+import { createEnvironment } from './environment.ts';
 
 /**
  * What a uniform is handed when a consumer has not bound everything.

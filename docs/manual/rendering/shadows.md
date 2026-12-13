@@ -171,7 +171,9 @@ export function tightMovers(
     renderer.shadowMapSize,
     movingMatrix,
   );
-  renderer.beginShadowPass(movingMatrix, 'dynamic');
+  /* A small phone under WebGL2 may have no room for a second matrix: there, the still world's. */
+  const through = renderer.movingSunMatrix ? movingMatrix : env.lightViewProj;
+  renderer.beginShadowPass(through, 'dynamic');
   renderer.drawShadowCasters(moving);
   renderer.endShadowPass();
 }
@@ -182,9 +184,14 @@ const movingMatrix = new Float32Array(16);
 Nothing else changes: a scene that draws both layers with one matrix draws exactly as it did, and the
 moving layer's own matrix is compiled into the lit stage only the first time a frame draws that layer
 with a different one. The tight square belongs inside the wide one, since a receiver outside the wide
-square takes no sun shadow at all. On WebGL2 the moving matrix takes five fragment uniform vectors;
-where a part has no room for them it is refused, said once, and the layer is read through the
-environment's matrix, so draw both layers with that matrix there.
+square takes no sun shadow at all. On WebGL2 the moving matrix takes five fragment uniform vectors,
+which a mid-range phone may not have left. `movingSunMatrix` is false there and the layer is read
+through the environment's matrix, so draw it with that one, as the example does; asked each frame, it
+also follows a scene that starts using another feature. It is always true on WebGPU.
+
+`beginShadowPass` returns whether there is a layer to draw into: false for `'static-peel'` with one
+depth layer, and for all three with directional shadows off. What is drawn after a false does nothing,
+so check it only to save preparing the casters.
 
 ## Every kind of caster
 
@@ -211,6 +218,11 @@ The sink takes rigid meshes, skinned meshes with the palette the visible draw us
 batches, and scatter batches with the same wind the visible draw used. A caster drawn one way and
 shadowed another throws a shadow that has come loose from it: a skinned figure submitted as a plain
 mesh casts its bind pose.
+
+Rigid casters cost what their kinds cost, not what their number does. Eight or more with the same mesh,
+the same sidedness and the same cutout are drawn as one, wherever in your list they come, so offer
+things in the order that suits your game. What you pass is copied as you pass it: one matrix reused for
+every object is fine. A mesh with a [channel](meshes.md) that sways is still drawn on its own.
 
 A material may ride along. A cutout material, one with an albedo map and a `cutout` threshold, casts
 the shape its alpha leaves, so a leaf card casts a leaf. A glass material writes no depth; with

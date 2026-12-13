@@ -1,4 +1,4 @@
-import type { DrftMaterial } from '@driftengine/drft';
+import type { DrftFinish, DrftMaterial } from '@driftengine/drft';
 
 /**
  * What decides whether two parts of one model become a single draw call.
@@ -66,6 +66,8 @@ export interface DrawGrouping {
   readonly transmission: number;
   readonly frost: number;
   readonly tint: readonly [number, number, number];
+  /** What lies over the surface, or null: a lacquered part and a bare one are two pipelines. */
+  readonly finish: DrftFinish | null;
 }
 
 const CLEAR: readonly [number, number, number] = [1, 1, 1];
@@ -105,6 +107,7 @@ export function resolveDrawGrouping(
     transmission,
     frost: glass ? (override?.frost ?? material?.frost ?? 0) : 0,
     tint: glass ? (override?.tint ?? material?.tint ?? CLEAR) : CLEAR,
+    finish: material?.finish ?? null,
   };
 }
 
@@ -124,5 +127,5 @@ export function drawKeyOf(
   override?: DrawSurfaceOverride,
 ): string {
   const g = resolveDrawGrouping(material, override);
-  return `${g.albedo}:${g.orm}:${g.normal}:${g.emissive}:${g.opacity}:${g.reflectivity}:${g.roughnessScale}:${g.metallicScale}:${g.occlusionStrength}:${g.cutout}:${g.blend ? 1 : 0}:${g.doubleSided ? 1 : 0}:${g.transmission}:${g.frost}:${g.tint[0]},${g.tint[1]},${g.tint[2]}`;
+  return `${g.albedo}:${g.orm}:${g.normal}:${g.emissive}:${g.opacity}:${g.reflectivity}:${g.roughnessScale}:${g.metallicScale}:${g.occlusionStrength}:${g.cutout}:${g.blend ? 1 : 0}:${g.doubleSided ? 1 : 0}:${g.transmission}:${g.frost}:${g.tint[0]},${g.tint[1]},${g.tint[2]}${g.finish === null ? '' : `:${JSON.stringify(g.finish)}`}`;
 }

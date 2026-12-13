@@ -38,5 +38,7 @@ export function writePartMaterial(
   out.occlusionStrength = part.occlusionStrength;
   out.cutout = part.cutout;
   out.doubleSided = part.doubleSided;
+  out.model = part.finish;
+  out.modelMap = at(textures, part.finishMap);
   return out;
 }

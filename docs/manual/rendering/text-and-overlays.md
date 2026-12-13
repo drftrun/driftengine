@@ -1,14 +1,15 @@
 ---
 title: Text and overlays
-description: A built-in pixel font for heads-up displays, panels and keycaps, a portrait in a box of its own, and distance-field text in the world.
+description: A built-in pixel font for heads-up displays, panels and keycaps, a portrait in a box of its own, and text in the world, flat or in solid letters.
 packages: ['@driftengine/core']
 ---
 
 # Text and overlays
 
-The engine draws text two ways. A 5×7 pixel font is built into the code from bitmasks, so a heads-up
+The engine draws text three ways. A 5×7 pixel font is built into the code from bitmasks, so a heads-up
 display downloads nothing and carries nothing to license. Signed-distance-field text draws a font you
-supply, crisp at any size, in the world. Menus, buttons and layout are the job of the
+supply, crisp at any size, in the world. And [solid letters](#solid-letters) are cut from a font's own
+outlines, for a title with a body to it. Menus, buttons and layout are the job of the
 `@driftengine/ui2d` package, in the Input and interface section.
 
 <!-- run: overlay-text -->
@@ -180,3 +181,61 @@ font would show its cells.
 The engine repository's `npm run sdf-font` makes a font's atlas and metrics from a TTF or OTF file,
 and can bake pre-shaped runs of a script that joins or reorders its letters, since the engine itself
 does no shaping. Whoever runs it is responsible for that font's licence.
+
+## Solid letters
+
+<!-- run: letters -->
+
+```ts sample=letters/main.ts#font
+const file = await fetch(new URL('./RobotoSlab-Bold-latin.ttf', import.meta.url));
+let font = readFont(await file.arrayBuffer());
+```
+
+`readFont(bytes)` opens a `.ttf`, an `.otf`, or the first font of a `.ttc`, as they are: nothing is baked
+and nothing else is installed. A web font, `.woff` or `.woff2`, is one of those packed for a download,
+so use the file it was packed from. The whole of Latin in one weight is ten or twenty kilobytes once a
+tool such as `pyftsubset` has cut the rest of a font away.
+
+`buildFontMesh(font, text, style)` is a line of text as one `MeshData`, to draw, light and shadow like any
+other: x along the line, y up it, its face toward +z. For letters that move by themselves, `layOutText`
+says where each goes and `buildGlyphMesh` makes one:
+
+```ts sample=letters/main.ts#letters
+/** Lay the words out, and make each letter a mesh of its own that can move by itself. */
+function write(): void {
+  for (const mesh of new Set(letters.map((letter) => letter.mesh))) renderer.disposeMesh(mesh);
+  const laid = layOutText(font, WORDS, { size: 1.5, lineHeight: 1.05, baseline: 'bottom' });
+  const style: LetterStyle = {
+    size: 1.5,
+    depth: 0.22,
+    ...CUTS[cut],
+    color: srgbColor(0.96, 0.93, 0.86),
+    sideColor: srgbColor(0.82, 0.22, 0.12),
+  };
+  /* One mesh for each glyph, however many times it comes. */
+  const cutOnce = new Map<number, MeshHandle>();
+  letters = laid.letters.map(({ glyph, x, y }) => {
+    const mesh = cutOnce.get(glyph) ?? renderer.createMesh(buildGlyphMesh(font, glyph, style));
+    cutOnce.set(glyph, mesh);
+    return { mesh, x, y, model: new Float32Array(16) };
+  });
+  width = laid.width;
+  height = laid.height;
+}
+```
+
+Where the letters go is in ems, except `size`, the em in metres, of which a capital is about seven tenths:
+`align`, `baseline`, `letterSpacing` and `lineHeight`. Letters are kerned as the font says. How they are
+cut:
+
+- `depth`, how thick, 0.2 of an em unless stated.
+- `bevel`, how far the edge between face and side is cut back, 0.02 unless stated, and `bevelSteps`, 3 for
+  a round one and 1 for a straight one. It is cut into the letter, so a word is as wide with it as without,
+  and a stroke too thin for the whole of it takes what it can.
+- `color` for the faces, `sideColor` for the sides and the bevel, and `emissive`.
+- `tolerance`, how far a curve may stray from the font's. Smaller is rounder, and more triangles.
+
+Faces and sides carry texture coordinates, an em to the unit, so brushed metal or a lacquer with
+a clear coat, [one of the shading models](materials.md#shading-models), goes on as it would on anything else. Letters are laid side
+by side in the order they come: a script that joins or reorders its letters needs a shaper, which this is
+not. For letters of cubes and no font file, `buildTextMesh` makes the pixel font solid.

@@ -7,6 +7,7 @@ import { ABSENT_ATTRIBUTE } from '../../vertexDefaults.ts';
 import { UPLOAD_BYTES_PER_STEP } from '../../uploadStep.ts';
 import { INSTANCE_STRIDE } from '../../instances.ts';
 import { compactIndices } from '../../indexWidth.ts';
+import { joinBounds, joinIndices } from '../../meshJoin.ts';
 import {
   SNORM16_ONE,
   UNORM16_ONE,
@@ -229,6 +230,11 @@ export interface GpuMesh {
    */
   readonly hasTangents: boolean;
   /**
+   * What each attribute this mesh has no stream for reads as, as its constants buffer holds them. Two
+   * meshes of one layout may still differ here, a white one beside a red one. See `joinGpuMeshes`.
+   */
+  readonly constantValues: Float32Array;
+  /**
    * Whether this mesh carries a rig, which decides the vertex variant a draw takes.
    *
    * The twin of `Mesh.isSkinned` on the other backend. Recorded at upload rather than derived at
@@ -342,8 +348,9 @@ export function createGpuMesh(
   data: MeshData,
   dynamic = false,
   dynamicColors = false,
+  label?: string,
 ): GpuMesh {
-  const { mesh, upload } = createGpuMeshIncremental(device, data, dynamic, dynamicColors);
+  const { mesh, upload } = createGpuMeshIncremental(device, data, dynamic, dynamicColors, label);
   while (upload.next().done !== true);
   return mesh;
 }
@@ -378,7 +385,10 @@ export function createGpuMeshIncremental(
   data: MeshData,
   dynamic = false,
   dynamicColors = false,
+  /** What a person calls it, beside what each buffer is. See `MeshOptions.label`. */
+  label?: string,
 ): IncrementalGpuMesh {
+  const named = label === undefined ? '' : ` of "${label}"`;
   /*
    * The other backend's refusal, and the premise of the interleave below: every attribute holds
    * exactly a vertex's worth for every vertex, so nothing reads past the end of its array.
@@ -428,18 +438,12 @@ export function createGpuMeshIncremental(
    * the device's rather than a wall of validation.
    */
   const byteLength = align4(buffer.byteLength);
-  const ceiling = device.limits.maxBufferSize;
-  if (typeof ceiling === 'number' && byteLength > ceiling) {
-    throw new Error(
-      `this mesh needs a ${Math.round(byteLength / 1024 / 1024)} MB vertex buffer and this GPU ` +
-        `allows ${Math.round(ceiling / 1024 / 1024)} MB, so it cannot be drawn. A model this ` +
-        'large has to be split or simplified before it is baked.',
-    );
-  }
+  refuseOversize(device, byteLength);
   const vertices = device.createBuffer({
-    label: 'mesh.vertices',
+    label: `mesh.vertices${named}`,
     size: byteLength,
-    usage: USAGE.VERTEX | USAGE.COPY_DST,
+    /* Copied from as well as written: by `joinGpuMeshes`. */
+    usage: USAGE.VERTEX | USAGE.COPY_DST | USAGE.COPY_SRC,
   });
 
   /*
@@ -453,7 +457,7 @@ export function createGpuMeshIncremental(
    * every emissive surface whose mesh omitted the attribute stopped emitting on this backend.
    */
   const constants = device.createBuffer({
-    label: 'mesh.constants',
+    label: `mesh.constants${named}`,
     size: CONSTANT_SLOT * VERTEX_LAYOUT.length,
     usage: USAGE.VERTEX | USAGE.COPY_DST,
   });
@@ -476,7 +480,7 @@ export function createGpuMeshIncremental(
   /* Sixteen bits where every vertex fits, which every draw of this mesh says: indexWidth.ts. */
   const indices = compactIndices(data.indices, vertexCount);
   const indexBuffer = device.createBuffer({
-    label: 'mesh.indices',
+    label: `mesh.indices${named}`,
     size: align4(indices.byteLength),
     usage: USAGE.INDEX | USAGE.COPY_DST,
   });
@@ -487,12 +491,12 @@ export function createGpuMeshIncremental(
   const streams = dynamic
     ? {
         positions: device.createBuffer({
-          label: 'mesh.positions',
+          label: `mesh.positions${named}`,
           size: streamBytes,
           usage: USAGE.VERTEX | USAGE.COPY_DST | USAGE.COPY_SRC | USAGE.STORAGE,
         }),
         normals: device.createBuffer({
-          label: 'mesh.normals',
+          label: `mesh.normals${named}`,
           size: streamBytes,
           usage: USAGE.VERTEX | USAGE.COPY_DST | USAGE.STORAGE,
         }),
@@ -502,7 +506,7 @@ export function createGpuMeshIncremental(
   const colorStream =
     packing.colors === 'stream'
       ? device.createBuffer({
-          label: 'mesh.colors',
+          label: `mesh.colors${named}`,
           size: streamBytes,
           usage: USAGE.VERTEX | USAGE.COPY_DST,
         })
@@ -539,6 +543,7 @@ export function createGpuMeshIncremental(
   const mesh = gpuMeshOf({
     vertices,
     constants,
+    constantValues: absent,
     streams,
     colorStream,
     indexBuffer,
@@ -588,6 +593,101 @@ export function createGpuMeshIncremental(
     progress,
   };
   return { mesh, upload: uploadSteps(job) };
+}
+
+/** Refuse a vertex buffer past what the device makes, in words. See where it is first called. */
+function refuseOversize(device: GPUDevice, byteLength: number): void {
+  const ceiling = device.limits.maxBufferSize;
+  if (typeof ceiling !== 'number' || byteLength <= ceiling) return;
+  throw new Error(
+    `this mesh needs a ${Math.round(byteLength / 1024 / 1024)} MB vertex buffer and this GPU ` +
+      `allows ${Math.round(ceiling / 1024 / 1024)} MB, so it cannot be drawn. A model this ` +
+      'large has to be split or simplified before it is baked.',
+  );
+}
+
+/**
+ * `members` as one mesh, their rows copied on the device and only the indices written. Null where
+ * their constants differ or one can be rewritten or deformed. **The caller has already asked that
+ * every member has one pipeline key**, which is the layout of a row. See `meshJoin.ts`.
+ *
+ * The copies are submitted here rather than recorded for later, because a caller lets the members go
+ * as soon as it has this, and a buffer destroyed before its copy is submitted takes the submit with it.
+ */
+export function joinGpuMeshes(
+  device: GPUDevice,
+  members: readonly GpuMesh[],
+  data: readonly MeshData[],
+  submit: (buffers: GPUCommandBuffer[]) => void,
+): GpuMesh | null {
+  const [first] = members;
+  if (first === undefined || !members.every((member) => joinable(member, first))) return null;
+  const stride = first.vertexStride;
+  const vertexCount = members.reduce((sum, member) => sum + member.vertexCount, 0);
+  refuseOversize(device, align4(vertexCount * stride));
+  const vertices = device.createBuffer({
+    label: 'mesh.vertices',
+    size: align4(vertexCount * stride),
+    usage: USAGE.VERTEX | USAGE.COPY_DST | USAGE.COPY_SRC,
+  });
+  const constants = device.createBuffer({
+    label: 'mesh.constants',
+    size: first.constantValues.byteLength,
+    usage: USAGE.VERTEX | USAGE.COPY_DST,
+  });
+  device.queue.writeBuffer(constants, 0, first.constantValues);
+  const indices = joinIndices(data);
+  const indexBuffer = device.createBuffer({
+    label: 'mesh.indices',
+    size: align4(indices.byteLength),
+    usage: USAGE.INDEX | USAGE.COPY_DST,
+  });
+  device.queue.writeBuffer(indexBuffer, 0, indices);
+  const encoder = device.createCommandEncoder({ label: 'mesh.join' });
+  let at = 0;
+  for (const member of members) {
+    const bytes = member.vertexCount * stride;
+    if (bytes > 0) {
+      encoder.copyBufferToBuffer(member.vertexBuffers[0] as GPUBuffer, 0, vertices, at, bytes);
+    }
+    at += bytes;
+  }
+  submit([encoder.finish()]);
+  return gpuMeshOf({
+    vertices,
+    constants,
+    constantValues: first.constantValues,
+    streams: null,
+    colorStream: null,
+    indexBuffer,
+    indexFormat: indices instanceof Uint16Array ? 'uint16' : 'uint32',
+    stride,
+    indexCount: data.reduce((sum, { indices: own }) => sum + own.length, 0),
+    bounds: joinBounds(members, data, createBounds()),
+    progress: { uploaded: true },
+    hasTangents: first.hasTangents,
+    isSkinned: first.isSkinned,
+    isSkinnedEight: first.isSkinnedEight,
+    vertexCount,
+    hasUvs: first.hasUvs,
+    skinOffsets: first.skinOffsets,
+    hasChannel: first.hasChannel,
+    morph: null,
+    update: null,
+    updateColors: null,
+  });
+}
+
+/** Whether a mesh's rows can follow `first`'s in one buffer and be read as they were. */
+function joinable(mesh: GpuMesh, first: GpuMesh): boolean {
+  return (
+    mesh.complete &&
+    mesh.morph === null &&
+    mesh.update === null &&
+    mesh.updateColors === null &&
+    mesh.vertexStride === first.vertexStride &&
+    mesh.constantValues.every((value, at) => value === first.constantValues[at])
+  );
 }
 
 /** One attribute as a mesh interleaves it: how it travels, the format it is read with, where. */
@@ -793,6 +893,7 @@ function skinOffsetsOf(fields: readonly Field[]): GpuMesh['skinOffsets'] {
 function gpuMeshOf(parts: {
   readonly vertices: GPUBuffer;
   readonly constants: GPUBuffer;
+  readonly constantValues: Float32Array;
   readonly streams: { readonly positions: GPUBuffer; readonly normals: GPUBuffer } | null;
   readonly colorStream: GPUBuffer | null;
   readonly indexBuffer: GPUBuffer;
@@ -825,6 +926,7 @@ function gpuMeshOf(parts: {
   if (colorStream !== null) vertexBuffers.push(colorStream);
   return {
     vertexBuffers,
+    constantValues: parts.constantValues,
     vertexStride: parts.stride,
     skinOffsets: parts.skinOffsets,
     indexBuffer,

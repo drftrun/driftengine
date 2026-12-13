@@ -331,7 +331,7 @@ been unreliable here.
 
 | You have         | Pass it    | Tier | Notes                                                                                                                                                                                                                                                                                                                                       |
 | ---------------- | ---------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.glb`, `.gltf`  | the file   | 1    | The best thing to hand it. Y-up is mandated by the specification, so there is no axis to guess. Both material models are read, the core one and the archived `KHR_materials_pbrSpecularGlossiness`.                                                                                                                                         |
+| `.glb`, `.gltf`  | the file   | 1    | The best thing to hand it. Y-up is mandated by the specification, so there is no axis to guess. Both material models are read, the core one and the archived `KHR_materials_pbrSpecularGlossiness`. Draco, meshopt, quantised and sparse geometry and Basis pictures are read as they are.                                                  |
 | `.obj` + `.mtl`  | the `.obj` | 1    | The `.mtl` is named inside the file and found beside it. A bare `.obj` still imports.                                                                                                                                                                                                                                                       |
 | `.stl`           | the file   | 1    | Triangles and nothing else. Almost always Z-up: expect to pass `--up z`.                                                                                                                                                                                                                                                                    |
 | `.usdz`, `.usda` | the file   | 1    | A `.usdz` carries its own textures, so nothing needs resolving.                                                                                                                                                                                                                                                                             |
@@ -602,6 +602,10 @@ transmissive material's roughness raises its frost too, because rough glass _is_
 unless a map carries the roughness, where the factor only scales the map and says nothing. A
 material stating diffuse transmission alone stays opaque: that is a leaf or a sheet of paper, and
 glass would draw it see-through and drop its shadow.
+
+**A coat and a sheen are read the same way.** `KHR_materials_clearcoat` and `KHR_materials_sheen` make a
+material a finish, lacquer or varnish over it, satin or velvet on it, and so do the Coat and the Sheen of
+Blender's Principled shader.
 
 **Most bought models cannot say it**, because their format or their exporter had no word for glass:
 the panes arrive as an opaque grey. Declare them by name in the loader's `surface` override, which

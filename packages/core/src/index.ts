@@ -82,6 +82,27 @@ export {
   resolveDaylight,
 } from './environment/daylight.ts';
 export type { DaylightKey, DaylightPalette, DaylightState } from './environment/daylight.ts';
+/*
+ * The other way to light a day: from the air. `buildAirTable` works the sky out once, for every height of the
+ * sun; `SkyColors.air` draws it and `resolveSkylight` says what it lays on the ground, so nothing is authored
+ * and the two cannot disagree.
+ */
+export { buildAirTable } from './environment/airTable.ts';
+export type { AirTable } from './environment/airTable.ts';
+export type { AirOptions } from './environment/airModel.ts';
+export { createSkylight, resolveSkylight, skyRadiance } from './environment/skylight.ts';
+export type { SkyAir, Skylight } from './environment/skylight.ts';
+/*
+ * Clouds with a body, for a sky somebody looks up at or flies through: layers by height and cover, and clouds put
+ * by hand, lit by whatever light the caller names and shading the world under them. Apart from the renderer, so
+ * a game that draws none pays nothing for them.
+ */
+export { Clouds } from './render/clouds/clouds.ts';
+export type { CloudOptions, CloudRenderer } from './render/clouds/clouds.ts';
+export { buildCloudNoise } from './render/clouds/cloudNoise.ts';
+export type { CloudNoise } from './render/clouds/cloudNoise.ts';
+export type { CloudCover, CloudFrame, CloudLayer } from './render/clouds/cloudState.ts';
+export type { CloudMass } from './render/clouds/cloudMasses.ts';
 
 export {
   TAU,
@@ -125,9 +146,10 @@ export { billboardMatrix, billboardMatrixY } from './render/billboard.ts';
 export { Mesh } from './render/mesh.ts';
 export type { MeshData } from './render/mesh.ts';
 export { UPLOAD_BYTES_PER_STEP } from './render/uploadStep.ts';
-export { MAX_DEPTH_LAYER, Renderer, WebGL2Renderer } from './render/backend/webgl2/renderer.ts';
+export { MAX_DEPTH_LAYER } from './render/depthConvention.ts';
+export { Renderer, WebGL2Renderer } from './render/backend/webgl2/renderer.ts';
+export type { Environment } from './render/environment.ts';
 export type {
-  Environment,
   FilmOptions,
   LightVolumeDrawOptions,
   SkyColors,
@@ -203,6 +225,8 @@ export {
   mipLevelCount,
   type MipPipelines,
 } from './render/backend/webgpu/surfaceTexturePass.ts';
+/* An image into a pass's own texture, a canvas nobody has drawn on being the blank it shows. */
+export { copyImageToTexture } from './render/backend/webgpu/copyImage.ts';
 export { createPassAttachment } from './render/passTarget.ts';
 /*
  * What a pass drawing the world does with `PrepareContext.jitter`, so a reconstructed frame's
@@ -244,6 +268,8 @@ export type {
  * take one.
  */
 export { createRenderer } from './render/backend/createRenderer.ts';
+/* Its WebGPU half fetched early, for a page that loads its game late. */
+export { preloadBackend } from './render/backend/preload.ts';
 /*
  * Both halves of that call, because a consumer that passes options had no name for them.
  * `CreateRendererOptions` is what `preferWebGpu` lives on, so without it the only way to hold
@@ -506,20 +532,25 @@ export type {
 export type { ClothBindingData } from './render/clothBindingData.ts';
 export type { PointSkinData } from './render/pointSkin.ts';
 /*
- * A material's shading model, for what the standard one is not: brushed metal, hair, skin, an eye.
+ * A material's shading model, for what the standard one is not: brushed metal, hair, skin, an eye, and
+ * a surface under a clear coat or with a sheen on it.
  * A frozen descriptor made by a factory and set as `SurfaceMaterial.model`; each is a pipeline of
  * its own, compiled the first time a draw asks.
  */
 export {
   anisotropicModel,
   eyeModel,
+  finishModel,
   hairModel,
   lightmapModel,
   skinModel,
 } from './render/surfaceModel.ts';
 export type {
   AnisotropicModel,
+  CoatNormal,
   EyeModel,
+  FinishMap,
+  FinishModel,
   HairModel,
   LightmapModel,
   SkinModel,
@@ -734,7 +765,7 @@ export { createFlame, flameFrequencyHz, updateFlame } from './render/flameLight.
 export type { Flame, FlameOptions } from './render/flameLight.ts';
 export { computeLightMatrix, computeLightMatrixForBounds } from './render/lightMatrix.ts';
 export { PlumeRenderer } from './render/plumeRenderer.ts';
-export { createEnvironment } from './render/backend/webgl2/renderer.ts';
+export { createEnvironment } from './render/environment.ts';
 export type { InsetRect } from './render/backend/webgl2/renderer.ts';
 export { TrampleField, TRAMPLE_SLOTS } from './render/trample.ts';
 export type { PlumePlacement, PlumeOptions, PlumeBlend } from './render/plumeRenderer.ts';
@@ -827,6 +858,20 @@ export { buildLightVolume } from './geometry/lightVolume.ts';
 export type { LightVolumeOptions } from './geometry/lightVolume.ts';
 export { buildTextMesh, textMeshHeightM, textMeshWidthM } from './geometry/textMesh.ts';
 export type { TextMeshStyle } from './geometry/textMesh.ts';
+/*
+ * Letters cut from a font's own outlines, bevelled and lit, from a `.ttf` or an `.otf` a game brings: `readFont`,
+ * then `buildFontMesh` for a line of them, or `layOutText` and `buildGlyphMesh` for letters that move by themselves.
+ */
+export { readFont } from './geometry/font/fontFile.ts';
+export type { Font } from './geometry/font/fontFile.ts';
+export type { GlyphContour, GlyphPath } from './geometry/font/outline.ts';
+export { buildFontMesh, buildGlyphMesh, layOutText } from './geometry/font/letters.ts';
+export type {
+  LaidOutText,
+  LetterLayout,
+  LetterStyle,
+  PlacedLetter,
+} from './geometry/font/letters.ts';
 export { CausticsRenderer } from './render/causticsRenderer.ts';
 export type { CausticSheet } from './render/causticsRenderer.ts';
 export { buildSheets } from './render/surfaceSheet.ts';
@@ -860,9 +905,11 @@ export {
  * A pass blending into the scene states one of these for its alpha. See `sceneCoverage.ts`.
  */
 export {
+  CANVAS_ALPHA_COVERS,
   SCENE_ALPHA_COVERS,
   SCENE_ALPHA_KEEPS,
   SCENE_ALPHA_TRANSMITS,
+  SCENE_OPAQUE_OVER_PAGE,
   blendCovering,
   blendKeeping,
   blendTransmitting,
@@ -1122,6 +1169,7 @@ export {
 export { ParticlePool, DEVICE_PARTICLE_FLOATS } from './render/particlePool.ts';
 export type {
   DeviceParticles,
+  ParticleAir,
   ParticlePoolOptions,
   ParticleInstances,
 } from './render/particlePool.ts';
@@ -1141,7 +1189,8 @@ export { BoltPool } from './render/boltPool.ts';
 export type { BoltPoolOptions, BoltSegments, BoltColors } from './render/boltPool.ts';
 export { BoltBatch } from './render/boltBatch.ts';
 export { createLineSegments, setPolyline } from './render/linePoints.ts';
-export type { LineSegments } from './render/linePoints.ts';
+export type { LineSegments, PolylineOptions } from './render/linePoints.ts';
+export type { LineCap, LineJoin, LineStroke } from './render/lineStroke.ts';
 export { FlockRenderer } from './render/flockRenderer.ts';
 /*
  * Text is reached through the renderer, not constructed.

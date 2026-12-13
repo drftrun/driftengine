@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { gltfToMeshes, readGlb } from './gltf.ts';
-import type { GltfDocument } from './gltf.ts';
+import type { GltfAccessor, GltfDocument } from './gltf.ts';
 import { validateMeshData } from '@driftengine/drft';
 import { writeDrft } from '@driftengine/drft';
 import { readDrft } from '@driftengine/drft';
@@ -213,10 +213,32 @@ test('a version this reader does not implement is refused by name', () => {
   expect(() => gltfToMeshes(doc, buffers)).toThrow(/version "1.0"/);
 });
 
-test('a sparse accessor is refused with an instruction, not a wrong mesh', () => {
+test('A SPARSE ACCESSOR IS ITS OWN VALUES WITH A FEW PUT OVER THEM, OR OVER NOTHING', () => {
   const { doc, buffers } = triangleDoc();
-  (doc.accessors as { sparse?: unknown }[])[0]!.sparse = { count: 1 };
-  expect(() => gltfToMeshes(doc, buffers)).toThrow(/sparse/);
+  const accessor = (doc.accessors as GltfAccessor[])[0] as GltfAccessor;
+  const before = gltfToMeshes(doc, buffers).meshes[0]?.positions.slice() as Float32Array;
+  /* Point 1 moved, its place as two bytes and its value as three floats, in a buffer of their own. */
+  const patch = new Uint8Array(16);
+  new DataView(patch.buffer).setUint16(0, 1, true);
+  [5, 6, 7].forEach((v, i) => new DataView(patch.buffer).setFloat32(4 + i * 4, v, true));
+  const views = [...(doc.bufferViews ?? []), { buffer: buffers.length, byteLength: 16 }];
+  const at = views.length - 1;
+  const sparse = {
+    count: 1,
+    indices: { bufferView: at, componentType: 5123 },
+    values: { bufferView: at, byteOffset: 4 },
+  };
+  const read = (changed: GltfAccessor): number[] => {
+    const accessors = [changed, ...(doc.accessors ?? []).slice(1)];
+    const patched = { ...doc, accessors, bufferViews: views };
+    return [...(gltfToMeshes(patched, [...buffers, patch]).meshes[0] as MeshData).positions];
+  };
+  const moved = [...before];
+  moved.splice(3, 3, 5, 6, 7);
+  expect(read({ ...accessor, sparse })).toEqual(moved);
+  const { bufferView: _none, ...empty } = accessor;
+  expect(read({ ...empty, sparse })).toEqual([0, 0, 0, 5, 6, 7, 0, 0, 0]);
+  expect(() => read({ ...accessor, count: 1, sparse })).toThrow(/past its end/);
 });
 
 test('a cyclic node graph is refused rather than recursing until the stack gives out', () => {
@@ -763,6 +785,60 @@ test('A METAL WHOSE COLOUR IS IN A TEXTURE IS GIVEN NO WHITE HIGHLIGHT, which dr
   expect(read.materials[0]?.specular, 'the material').toBe(0);
   expect((read.meshes[0] as MeshData).specular?.[0], 'and the lane the shader reads').toBe(0);
   expect(read.materials[0]?.roughness, "the specification's roughness is kept").toBe(1);
+});
+
+test('A CLEAR COAT AND A SHEEN ARRIVE AS A FINISH, each image read by the channels the file named', () => {
+  const paint = readMaterial({
+    name: 'paint',
+    pbrMetallicRoughness: {},
+    normalTexture: { index: 3 },
+    extensions: {
+      KHR_materials_clearcoat: {
+        clearcoatFactor: 0.75,
+        clearcoatRoughnessFactor: 0.25,
+        clearcoatTexture: { index: 1 },
+        clearcoatRoughnessTexture: { index: 1 },
+        clearcoatNormalTexture: { index: 3 },
+      },
+      KHR_materials_sheen: { sheenColorFactor: [0.5, 0.25, 1], sheenRoughnessFactor: 0.5 },
+    },
+  }).materials[0];
+  expect(paint?.finish).toEqual({
+    coat: 0.75,
+    coatRoughness: 0.25,
+    /* The coat names the surface's own normal map, so it follows it. */
+    coatFollows: true,
+    coatMap: 1,
+    coatMapReads: 'both',
+    sheen: [0.5, 0.25, 1],
+    sheenRoughness: 0.5,
+    sheenMap: -1,
+  });
+
+  const coat = (textures: object): unknown =>
+    readMaterial({
+      name: 'x',
+      extensions: { KHR_materials_clearcoat: { clearcoatFactor: 1, ...textures } },
+    }).materials[0]?.finish;
+  /* An image named for one channel means nothing by the other. */
+  expect(coat({ clearcoatTexture: { index: 1 } })).toMatchObject({
+    coatMap: 1,
+    coatMapReads: 'coat',
+    coatFollows: false,
+  });
+  expect(coat({ clearcoatRoughnessTexture: { index: 2 } })).toMatchObject({
+    coatMap: 2,
+    coatMapReads: 'roughness',
+  });
+  /* A coat with a normal map of its own lies smooth, and one whose surface has none too. */
+  expect(coat({ clearcoatNormalTexture: { index: 4 } })).toMatchObject({ coatFollows: false });
+
+  /* The factors are nothing unless stated, so an extension that says neither is no finish. */
+  const bare = readMaterial({
+    name: 'bare',
+    extensions: { KHR_materials_clearcoat: {}, KHR_materials_sheen: { sheenRoughnessFactor: 1 } },
+  }).materials[0];
+  expect(bare?.finish).toBeUndefined();
 });
 
 test('A MATERIAL THAT TRANSMITS LIGHT ARRIVES AS GLASS, and rough glass is frosted glass', () => {

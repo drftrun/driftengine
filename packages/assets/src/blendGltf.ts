@@ -20,7 +20,7 @@ import { invert, multiply } from './blendMatrix.ts';
 import { readBlendMesh } from './blendMesh.ts';
 import { cornerNormals } from './blendNormals.ts';
 import { meshPrimitives } from './blendGeometry.ts';
-import { readBlendSurface } from './blendMaterial.ts';
+import { customProperties, readBlendSurface } from './blendMaterial.ts';
 import type { BlendSurface, ChannelSource } from './blendMaterial.ts';
 import { judgeModifiers } from './blendModifiers.ts';
 import { OB_ARMATURE, OB_LAMP, OB_MESH, placeObjects } from './blendScene.ts';
@@ -251,6 +251,9 @@ export function blendToGltf(blend: BlendData, options: BlendGltfOptions = {}): B
 
   placed.forEach((p, i) => {
     const node: Record<string, unknown> = { name: p.name };
+    /* What the artist wrote on the object, where Blender's own exporter puts it. */
+    const written = customProperties(p.object);
+    if (written !== null) node['extras'] = written;
     const parentWorld = p.parent >= 0 ? (worlds[p.parent] as Mat4) : null;
     node['matrix'] =
       parentWorld === null ? worlds[i] : multiply(invert(parentWorld), worlds[i] as Mat4);
@@ -611,6 +614,22 @@ function surfaceToGltf(
     out.extensions = {
       ...out.extensions,
       KHR_materials_transmission: { transmissionFactor: surface.transmission },
+    };
+  if (surface.coat > 0)
+    out.extensions = {
+      ...out.extensions,
+      KHR_materials_clearcoat: {
+        clearcoatFactor: surface.coat,
+        clearcoatRoughnessFactor: surface.coatRoughness,
+      },
+    };
+  if (Math.max(...surface.sheen) > 0)
+    out.extensions = {
+      ...out.extensions,
+      KHR_materials_sheen: {
+        sheenColorFactor: surface.sheen,
+        sheenRoughnessFactor: surface.sheenRoughness,
+      },
     };
   if (surface.alphaMode !== 'OPAQUE') out['alphaMode'] = surface.alphaMode;
   if (surface.alphaMode === 'MASK' && surface.alphaCutoff !== 0.5)

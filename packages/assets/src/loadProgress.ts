@@ -1,4 +1,10 @@
-import type { GlassOptions, MeshHandle, InstancedHandle, MeshInstances } from '@driftengine/core';
+import type {
+  FinishModel,
+  GlassOptions,
+  InstancedHandle,
+  MeshHandle,
+  MeshInstances,
+} from '@driftengine/core';
 
 /**
  * The vocabulary of a load in flight: which phase it is in, how far it has got, and what a
@@ -141,6 +147,13 @@ export interface DrftPart {
    * override said. One object per merged group, shared by its parts, so it is not rebuilt per draw.
    */
   readonly glass: GlassOptions | null;
+  /**
+   * The finish over this part, from its file: a clear coat, a sheen or both, as `SurfaceMaterial.model`
+   * takes it, or null for a part with neither. One object per merged group, like `glass`.
+   */
+  readonly finish: FinishModel | null;
+  /** Which image scales it, `SurfaceMaterial.modelMap`, or -1 for none. */
+  readonly finishMap: number;
   /**
    * The copies this part is drawn as, or null for a part drawn once.
    *

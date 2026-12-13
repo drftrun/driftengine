@@ -1,6 +1,6 @@
 {
   "name": "@driftengine/package",
-  "version": "4.14.4",
+  "version": "4.15.0",
   "description": "Builds an installable application from a game built on the engine",
   "license": "Apache-2.0",
   "type": "module",
@@ -49,10 +49,14 @@
     "drift-package": "bin/drift-package.mjs"
   },
   "peerDependencies": {
-    "@driftengine/core": "4.14.4",
+    "@driftengine/core": "4.15.0",
     "steamworks.js": ">=0.4.0"
   },
   "dependencies": {
+    "@jsquash/jpeg": "1.6.0",
+    "@jsquash/png": "3.1.1",
+    "@jsquash/resize": "2.1.1",
+    "@jsquash/webp": "1.5.0",
     "electron": "^43.8.1",
     "electron-builder": "^26.18.1",
     "esbuild": "0.28.2",

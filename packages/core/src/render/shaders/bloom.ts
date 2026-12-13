@@ -1,3 +1,5 @@
+import { HELD_LIGHT_GLSL, LIGHT_SPREAD_MOST } from './heldLight.ts';
+
 /**
  * Bloom: the three stages of spreading a bright thing past its own pixels.
  *
@@ -138,18 +140,16 @@ uniform float uRamp;
 
 out vec4 fragColor;
 
-/**
- * A ceiling on what any one pixel may contribute, well above anything a scene means.
- *
- * Not a look control. A half-float target can hold an infinity, and an infinity through the
- * threshold below is inf/inf, which is a NaN that the chain then spreads across the whole
- * frame — the one failure mode where a post pass destroys the picture rather than degrading
- * it. Anything above this is indistinguishable after the tone curve anyway.
- */
-const float BLOOM_CEILING = 256.0;
+${HELD_LIGHT_GLSL}
 ${BLOOM_BRIGHTNESS}
+/*
+ * **Held to light before anything is made of it** (heldLight.ts). Not a look control: the threshold
+ * below turns an infinity into inf/inf, and the chain spreads the NaN across the frame, the one
+ * failure where a post pass destroys the picture rather than degrading it. It was a \`min\` against
+ * the same ceiling, which a compiler may answer with either operand for a NaN.
+ */
 vec3 fetch(vec2 uv) {
-  vec3 c = min(textureLod(uSource, uv, 0.0).rgb, vec3(BLOOM_CEILING));
+  vec3 c = heldLight(textureLod(uSource, uv, 0.0).rgb, ${LIGHT_SPREAD_MOST.toFixed(1)});
   float bright = brightness(c);
   /* A ramp keeps a share of the colour, all of it a ramp's width past the line. */
   if (uRamp > 0.0) return c * clamp((bright - uThreshold) / uRamp, 0.0, 1.0);

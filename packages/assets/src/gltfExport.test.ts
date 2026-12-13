@@ -424,7 +424,20 @@ function level(lamps: 'entries' | 'elsewhere' | 'none' = 'none'): DrftSource {
         frost: 0.25,
         tint: [0.9, 1, 0.9],
       }),
-      material('house far', { ormMap: -1, reflectivity: 0.5 }),
+      material('house far', {
+        ormMap: -1,
+        reflectivity: 0.5,
+        finish: {
+          coat: 0.75,
+          coatRoughness: 0.125,
+          coatFollows: false,
+          coatMap: -1,
+          coatMapReads: 'both',
+          sheen: [0.25, 0.5, 1],
+          sheenRoughness: 0.5,
+          sheenMap: -1,
+        },
+      }),
       /* An opacity on an opaque material, which glTF ignores and an editor may write as one. */
       material('crate', { opacity: Math.fround(0.65) }),
     ],
@@ -436,6 +449,7 @@ function level(lamps: 'entries' | 'elsewhere' | 'none' = 'none'): DrftSource {
         scale: [1, 1, 1],
         mesh: -1,
         name: 'Level',
+        props: { role: 'root', limits: '[0,12.5]', night: 'true' },
       },
       {
         parent: 0,
@@ -564,7 +578,17 @@ describe('a .drft exported to glTF and baked again', () => {
     const { glb, baked } = await roundTrip(original, false);
     expectSameChunks(baked, original);
     expect(chunks(original).map((c) => c.code)).toEqual(
-      expect.arrayContaining(['LODM', 'NODE', 'INST', 'LITE', 'ENTS', 'REGN', 'SDFV', 'COLL']),
+      expect.arrayContaining([
+        'LODM',
+        'PROP',
+        'NODE',
+        'INST',
+        'LITE',
+        'ENTS',
+        'REGN',
+        'SDFV',
+        'COLL',
+      ]),
     );
     /* Each lamp on the entry it hung on, which is one object of its name in an editor. */
     const { json } = readGlb(glb.slice().buffer);

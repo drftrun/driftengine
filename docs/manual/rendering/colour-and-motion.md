@@ -164,9 +164,17 @@ example sets them in TypeScript.
   difference into a colour grade, whose lattice has the fewest steps exactly where two curves
   differ most, in the shadows. It is applied by the composite alone, so it needs `screenEffects`
   and `hdrScene`; without them every pass grades with `'aces'`, and the renderer says so once.
+- `'agx'` is for a scene full of strong coloured light. As a light brightens it goes to white through
+  a paler version of its own hue, where `'aces'` turns a bright blue purple and a bright red orange.
+  It costs contrast: mid grey comes out at 0.21 and a white wall lit at 1 at about 0.6, so expect to
+  raise `outputExposure` or add contrast with a colour grade. It is the curve Blender shows a scene
+  through by default, so a scene judged there reads the same here.
+- `'neutral'` keeps a colour as it was given until it nears white, then eases it in. Use it where a
+  surface has to come out the colour it was painted: a product, a brand, a part in a configurator.
+  It is the curve Khronos publishes for that, and it has no film look at all.
 
 **If a scene looks dark and flat, try `'aces'` with an `outputExposure` before touching a light.**
-The default stays `'none'` only so no existing game changes. With `screenEffects` on, the curve is
+With `screenEffects` on, the curve is
 applied once at the end of the frame; without it, each pass applies it itself.
 
 ## High dynamic range displays

@@ -167,6 +167,8 @@ function fakeRenderer(): RendererApi {
   let next = 1;
   return {
     createMesh: () => ({ id: next++ }),
+    /* Nothing alike enough to copy, so a group is joined from its data as it always was. */
+    joinMeshes: () => null,
     disposeMesh: () => {},
     createSurfaceTexture: () => ({ id: next++ }),
     updateSurfaceTexture: () => {},
@@ -218,7 +220,7 @@ async function partsFrom(materials: readonly DrftMaterial[], options: DrftLoader
     materials,
   });
   await loader.consume(new Response(drft), { footprint: 1, height: 1, baseY: 0 });
-  /* Drained generously: uploads are budgeted per frame and the merge runs one group a frame. */
+  /* Drained generously: uploads and merges are both budgeted per frame. */
   for (let frame = 0; frame < 16; frame++) loader.update(1 / 60);
   return loader.parts;
 }
@@ -1237,4 +1239,119 @@ test('A PART SAYS WHETHER IT IS GLASS, from its file or from the override', asyn
   const pane = parts.find((part) => part.albedo === 1);
   expect(pane?.glass).toEqual({ transmission: 0.9, frost: 0.5, tint: [1, 0.9, 0.8] });
   expect(parts.find((part) => part.albedo === 2)?.glass, 'a wall is not glass').toBeNull();
+});
+
+/** A renderer that says what it was asked for, and joins whatever it is handed. */
+function watchedRenderer() {
+  const calls = { created: 0, joined: [] as number[][], disposed: [] as number[] };
+  const renderer = {
+    ...fakeRenderer(),
+    createMesh: () => ({ id: ++calls.created }),
+    joinMeshes: (members: readonly { id: number }[]) => {
+      calls.joined.push(members.map(({ id }) => id));
+      return { id: 100 + calls.joined.length };
+    },
+    disposeMesh: (mesh: { id: number }) => calls.disposed.push(mesh.id),
+  } as unknown as RendererApi;
+  return { calls, renderer };
+}
+const idsOf = (loader: DrftLoader): number[] =>
+  loader.parts.map(({ mesh }) => (mesh as unknown as { id: number }).id).sort((a, b) => a - b);
+
+/**
+ * A model's vertices went to the device twice, part by part and then group by group, and the second
+ * time was a third of the main thread's work in loading it.
+ */
+test('A GROUP IS JOINED FROM THE PARTS ALREADY ON THE DEVICE, and a group of one is that part', async () => {
+  const { calls, renderer } = watchedRenderer();
+  const loader = new DrftLoader(renderer, {});
+  const drft = writeDrft({
+    head: { name: 'joined' },
+    meshes: [triangle(), triangle(), triangle()],
+    materials: [
+      material({ name: 'wall', albedo: 0 }),
+      material({ name: 'pier', albedo: 0 }),
+      material({ name: 'door', albedo: 1 }),
+    ],
+  });
+  await loader.consume(new Response(drft), { footprint: 1, height: 1, baseY: 0 });
+  for (let frame = 0; frame < 32; frame++) loader.update(1 / 60);
+
+  expect(calls.created, 'each part once and nothing again').toBe(3);
+  expect(calls.joined, 'the two walls, in order').toEqual([[1, 2]]);
+  expect(idsOf(loader), 'the door as it was, and the walls joined').toEqual([3, 101]);
+  expect(calls.disposed.sort(), 'the parts the join replaced, and not the door').toEqual([1, 2]);
+  loader.dispose();
+  expect(calls.disposed.sort((a, b) => a - b)).toEqual([1, 2, 3, 101]);
+});
+
+test('A MORPHED PART IS STILL DRAWN ONCE THE MODEL IS READY, though nothing is merged with it', async () => {
+  const { calls, renderer } = watchedRenderer();
+  const loader = new DrftLoader(renderer, {});
+  const drft = writeDrft({
+    head: { name: 'face' },
+    meshes: [
+      { ...triangle(), morphTargets: new Float32Array(3 * 2 * 3).fill(0.5), morphTargetCount: 2 },
+      triangle(),
+    ],
+    materials: [material({ name: 'skin' }), material({ name: 'skin' })],
+  });
+  await loader.consume(new Response(drft), { footprint: 1, height: 1, baseY: 0 });
+  for (let frame = 0; frame < 32; frame++) loader.update(1 / 60);
+
+  expect(loader.progress.phase).toBe('ready');
+  expect(idsOf(loader), 'the face and what it would have been merged with').toEqual([1, 2]);
+  expect(calls.disposed).toEqual([]);
+});
+
+/**
+ * Binding one image made a texture of every one decoded by then, and each of those then had its own
+ * turn and was uploaded again over itself: a model's images went to the device twice.
+ */
+test('AN IMAGE GOES TO THE DEVICE ONCE, in the frame it is counted in, and is then let go', async () => {
+  const closed: number[] = [];
+  let decoded = 0;
+  vi.stubGlobal(
+    'createImageBitmap',
+    vi.fn(() => {
+      const id = ++decoded;
+      return Promise.resolve({ width: 4, height: 4, close: () => closed.push(id) });
+    }),
+  );
+  try {
+    const uploads = { made: 0, again: 0 };
+    const renderer = {
+      ...fakeRenderer(),
+      createSurfaceTexture: () => ({ id: ++uploads.made }),
+      updateSurfaceTexture: () => uploads.again++,
+    } as unknown as RendererApi;
+    const loader = new DrftLoader(renderer, { uploadsPerFrame: 2, uploadMsPerFrame: 1e6 });
+    const names = ['a', 'b', 'c', 'd', 'e'];
+    const drft = writeDrft({
+      head: { name: 'painted' },
+      meshes: [triangle()],
+      materials: [material({ name: 'wall', albedo: 0 })],
+      textures: names.map((name) => ({
+        name,
+        codec: CODEC_PNG,
+        width: 4,
+        height: 4,
+        bytes: new Uint8Array(8),
+      })),
+    });
+    await loader.consume(new Response(drft), { footprint: 1, height: 1, baseY: 0 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const done: number[] = [];
+    for (let frame = 0; frame < 4; frame++) {
+      loader.update(1 / 60);
+      done.push(loader.progress.imagesDone);
+      expect(uploads.made, 'as many textures as images counted').toBe(done[frame]);
+    }
+    expect(done, 'as many a frame as the ceiling and the clock allow').toEqual([2, 4, 5, 5]);
+    expect(uploads.again).toBe(0);
+    expect(closed.sort()).toEqual([1, 2, 3, 4, 5]);
+    expect(names.every((name) => loader.textures?.has(name) === true)).toBe(true);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

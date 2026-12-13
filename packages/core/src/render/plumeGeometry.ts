@@ -23,14 +23,52 @@ const CORNERS = [
   [-1, 1],
 ] as const;
 
-/** The five attribute streams and the index list. */
+/** The six attribute streams and the index list. */
 export interface PlumeGeometryData {
   readonly centers: Float32Array;
   readonly corners: Float32Array;
   readonly sizes: Float32Array;
   readonly seeds: Float32Array;
   readonly blades: Float32Array;
+  /** The wind each plume leans on beside the batch's own, `x, z` a vertex; nothing until it is set. */
+  readonly winds: Float32Array;
   readonly indices: Uint32Array;
+}
+
+/** Floats a plume's span holds in a two-float stream. */
+const PAIR_SPAN = PLUME_VERTS * 2;
+
+/**
+ * One plume's size, written at `scale` of the size it was built with, 0 hiding it: the first float
+ * written, or -1 for an index outside the batch.
+ *
+ * **`built` is the size stream as it was built, laid out as `sizes` is**, so the two are read at one
+ * offset. It is the batch's own copy because a size scaled from the last one written would compound,
+ * and a fire going on and off would shrink to nothing. One function for both backends: each had its
+ * own, and WebGPU's read the copy as one pair a plume, which is one pair a *vertex*, so in a batch of
+ * unlike plumes the second was scaled from the first's size.
+ */
+export function scalePlume(
+  sizes: Float32Array,
+  built: Float32Array,
+  index: number,
+  scale: number,
+): number {
+  const at = index * PAIR_SPAN;
+  if (at < 0 || at + PAIR_SPAN > sizes.length) return -1;
+  for (let i = at; i < at + PAIR_SPAN; i++) sizes[i] = (built[i] ?? 0) * scale;
+  return at;
+}
+
+/** One plume's own wind, metres a second beside the batch's: the first float written, or -1. */
+export function leanPlume(winds: Float32Array, index: number, x: number, z: number): number {
+  const at = index * PAIR_SPAN;
+  if (at < 0 || at + PAIR_SPAN > winds.length) return -1;
+  for (let i = at; i < at + PAIR_SPAN; i += 2) {
+    winds[i] = x;
+    winds[i + 1] = z;
+  }
+  return at;
 }
 
 export function buildPlumeGeometry(plumes: readonly PlumePlacement[]): PlumeGeometryData {
@@ -40,6 +78,7 @@ export function buildPlumeGeometry(plumes: readonly PlumePlacement[]): PlumeGeom
   const sizes = new Float32Array(count * PLUME_VERTS * 2);
   const seeds = new Float32Array(count * PLUME_VERTS);
   const blades = new Float32Array(count * PLUME_VERTS);
+  const winds = new Float32Array(count * PAIR_SPAN);
   const indices = new Uint32Array(count * 6 * PLUME_BLADES);
 
   for (let f = 0; f < count; f++) {
@@ -71,5 +110,5 @@ export function buildPlumeGeometry(plumes: readonly PlumePlacement[]): PlumeGeom
       indices[i + 5] = base + 3;
     }
   }
-  return { centers, corners, sizes, seeds, blades, indices };
+  return { centers, corners, sizes, seeds, blades, winds, indices };
 }

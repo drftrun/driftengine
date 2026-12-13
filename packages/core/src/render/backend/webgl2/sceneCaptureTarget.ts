@@ -1,3 +1,4 @@
+import { setViewport } from '../../glViewport.ts';
 import { glSceneDepthFormat } from '../../depthConvention.ts';
 import type { SurfaceTexture } from '../../surfaceTexture.ts';
 
@@ -87,7 +88,7 @@ export class GlSceneCaptureTarget {
     depthClear: number,
   ): void {
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.multisampleFramebuffer ?? this.resolveFramebuffer);
-    gl.viewport(0, 0, this.width, this.height);
+    setViewport(gl, 0, 0, this.width, this.height);
     gl.clearColor(clear[0], clear[1], clear[2], 1);
     gl.clearDepth(depthClear);
     gl.depthMask(true);

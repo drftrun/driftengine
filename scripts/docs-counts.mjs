@@ -53,9 +53,13 @@ export const TEST_ROOTS = ['packages', 'demo', 'editor', 'tools', 'examples'];
 /**
  * Directories under the roots that hold copies rather than tests: `@driftengine/create` carries the
  * first game's test as a file a started project runs, generated from `examples/`, where the suite
- * runs the original. Counting the copy made every full run look filtered.
+ * runs the original, and `@driftengine/mcp` carries the examples themselves once it is built. Counting
+ * a copy made every full run look filtered.
  */
-const COPIES = new Set([path.join(ROOT, 'packages', 'create', 'templates')]);
+const COPIES = new Set([
+  path.join(ROOT, 'packages', 'create', 'templates'),
+  path.join(ROOT, 'packages', 'mcp', 'content'),
+]);
 
 export function surveyTestFiles() {
   let total = 0;

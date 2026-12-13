@@ -1,3 +1,4 @@
+import { installWakeLock } from './wakeLock.ts';
 import type { DisplayInfo, WindowMode } from '@driftengine/core';
 
 import type { DriftHostBridge } from '../preload/bridge.ts';
@@ -40,6 +41,11 @@ export interface NativeShimSurface {
    * that an application should not: a game there answers false and draws no exit button.
    */
   canQuit(): boolean;
+  /**
+   * Keep the screen lit, or stop. Absent from a host whose web view answers the Screen Wake Lock API
+   * by itself, as iOS's does.
+   */
+  keepAwake?(on: boolean): void;
   /**
    * Writing a file, in three calls, because a bridge that can only carry strings cannot carry a
    * twenty megabyte clip in one.
@@ -201,6 +207,8 @@ export function installShim(native: NativeShimSurface): DriftHostBridge {
     },
   };
   (globalThis as { __driftHostEvents?: HostEvents }).__driftHostEvents = events;
+  /* An older host's shim surface has no answer for it, and the page keeps what the web view has. */
+  if (typeof native.keepAwake === 'function') installWakeLock((on) => native.keepAwake?.(on));
 
   const saveFile = async (name: string, bytes: Uint8Array): Promise<boolean> => {
     if (!native.saveBegin(name, mimeForName(name))) return false;

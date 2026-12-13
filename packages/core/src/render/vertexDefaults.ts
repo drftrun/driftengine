@@ -106,7 +106,7 @@ export const ABSENT_ATTRIBUTE: Readonly<Record<string, readonly number[]>> = {
  *
  * Shared because both backends have to agree about which curve a profile named, and because
  * getting it wrong is invisible: the codes are small integers and every one of them is a legal
- * value that produces a picture. `flat.ts` reads `0` as none, `1` as sRGB and `2` as ACES.
+ * value that produces a picture. `outputTransform.ts` says what each one runs.
  */
 export const OUTPUT_TRANSFORM_CODE: Readonly<Record<string, number>> = {
   none: 0,
@@ -114,6 +114,8 @@ export const OUTPUT_TRANSFORM_CODE: Readonly<Record<string, number>> = {
   aces: 2,
   shoulder: 3,
   filmic: 4,
+  agx: 5,
+  neutral: 6,
 };
 
 /**

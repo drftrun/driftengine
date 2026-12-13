@@ -1,6 +1,8 @@
 node_modules/
 dist/
 *.log
+# The manual and the examples, copied in as `@driftengine/mcp` is built.
+/packages/mcp/content/
 .DS_Store
 *.local
 # The root's `models/` only: a bought asset or a fetched checkpoint. Unanchored, this matched every

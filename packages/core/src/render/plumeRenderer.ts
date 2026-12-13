@@ -1,12 +1,12 @@
-import { PLUME_VERTS } from './plumeGeometry.ts';
 import type { FrameView } from './frameView.ts';
 import { compileProgram, uniformLocations } from './shader.ts';
 import { bindAtmosphere } from './atmosphere.ts';
 import { plumeShaders, type PlumeMaterial } from './plumeMaterial.ts';
-import { buildPlumeGeometry } from './plumeGeometry.ts';
+import { PLUME_GLSL } from './shaders/plumes.ts';
+import { buildPlumeGeometry, leanPlume, PLUME_VERTS, scalePlume } from './plumeGeometry.ts';
 import type { Atmosphere } from './atmosphere.ts';
 import type { Vec3 } from '../math/color.ts';
-import { blendCovering, blendKeeping } from './sceneCoverage.ts';
+import { blendCovering, blendKeeping, endBlend } from './sceneCoverage.ts';
 
 /**
  * Batched camera-facing quads for volumetric effects — flames, smoke, steam,
@@ -63,8 +63,8 @@ export interface PlumeOptions {
   tint?: Vec3;
 }
 
-/* The shared count, so both backends step a plume's vertices the same way. */
-const VERTS_PER_PLUME = PLUME_VERTS;
+/** Floats one plume's vertices take in a two-float stream, which is what a change to one uploads. */
+const PLUME_SPAN = PLUME_VERTS * 2;
 
 export class PlumeRenderer {
   private readonly program: WebGLProgram;
@@ -81,7 +81,11 @@ export class PlumeRenderer {
    */
   private readonly sizeBuffer: WebGLBuffer;
   private readonly sizes: Float32Array;
+  /** The sizes as built, so a hidden plume comes back exactly as it was. See `scalePlume`. */
   private readonly baseSizes: Float32Array;
+  /** Each plume's own wind, kept for the same reason as the sizes. See `setWind`. */
+  private readonly windBuffer: WebGLBuffer;
+  private readonly winds: Float32Array;
   private readonly blend: PlumeBlend;
   private readonly sizePulse: number;
   private readonly windResponse: number;
@@ -94,7 +98,7 @@ export class PlumeRenderer {
     options: PlumeOptions,
     noiseOctaves: number,
   ) {
-    const shaders = plumeShaders(options.material);
+    const shaders = plumeShaders(PLUME_GLSL, options.material);
     this.program = compileProgram(gl, shaders.vertexSource, shaders.fragmentSource, shaders.label);
     this.uniforms = uniformLocations(gl, this.program, 'plumeRenderer');
     this.blend = options.blend;
@@ -104,7 +108,7 @@ export class PlumeRenderer {
     this.tint = options.tint ?? [1, 1, 1];
 
     /* Built in `plumeGeometry.ts`, so both backends lay out the same crossed quads. */
-    const { centers, corners, sizes, seeds, blades, indices } = buildPlumeGeometry(plumes);
+    const { centers, corners, sizes, seeds, blades, winds, indices } = buildPlumeGeometry(plumes);
     this.indexCount = indices.length;
 
     const vao = gl.createVertexArray();
@@ -116,15 +120,10 @@ export class PlumeRenderer {
     this.sizeBuffer = this.attach(gl, 2, sizes, 2, shaders.label);
     this.attach(gl, 3, seeds, 1, shaders.label);
     this.attach(gl, 4, blades, 1, shaders.label);
+    this.windBuffer = this.attach(gl, 5, winds, 2, shaders.label);
     this.sizes = sizes;
-    // The authored sizes, so a hidden plume can be restored to exactly what it was.
-    this.baseSizes = new Float32Array(plumes.length * 2);
-    for (let f = 0; f < plumes.length; f++) {
-      const plume = plumes[f];
-      if (plume === undefined) continue;
-      this.baseSizes[f * 2] = plume.width;
-      this.baseSizes[f * 2 + 1] = plume.height;
-    }
+    this.baseSizes = Float32Array.from(sizes);
+    this.winds = winds;
 
     const indexBuffer = gl.createBuffer();
     if (indexBuffer === null) throw new Error(`${shaders.label}: createBuffer failed`);
@@ -142,17 +141,24 @@ export class PlumeRenderer {
    * *when*; the renderer has no idea what a slick is.
    */
   setScale(gl: WebGL2RenderingContext, index: number, scale: number): void {
-    const span = VERTS_PER_PLUME * 2;
-    const base = index * span;
-    if (base < 0 || base + span > this.sizes.length) return;
-    const width = this.baseSizes[index * 2] ?? 0;
-    const height = this.baseSizes[index * 2 + 1] ?? 0;
-    for (let c = 0; c < VERTS_PER_PLUME; c++) {
-      this.sizes[base + c * 2] = width * scale;
-      this.sizes[base + c * 2 + 1] = height * scale;
-    }
+    const at = scalePlume(this.sizes, this.baseSizes, index, scale);
+    if (at < 0) return;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.sizeBuffer);
-    gl.bufferSubData(gl.ARRAY_BUFFER, base * 4, this.sizes.subarray(base, base + span));
+    gl.bufferSubData(gl.ARRAY_BUFFER, at * 4, this.sizes, at, PLUME_SPAN);
+  }
+
+  /**
+   * Lean one plume on a wind of its own, m/s beside the batch's; 0, 0 for none, which is how every
+   * plume starts. Held until set again.
+   *
+   * For a gust that reaches one torch and not the next: the batch's wind is one uniform, so leaning
+   * one plume meant drawing it as a batch of its own.
+   */
+  setWind(gl: WebGL2RenderingContext, index: number, x: number, z: number): void {
+    const at = leanPlume(this.winds, index, x, z);
+    if (at < 0) return;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.windBuffer);
+    gl.bufferSubData(gl.ARRAY_BUFFER, at * 4, this.winds, at, PLUME_SPAN);
   }
 
   /**
@@ -219,7 +225,7 @@ export class PlumeRenderer {
 
     gl.enable(gl.CULL_FACE);
     gl.depthMask(true);
-    gl.disable(gl.BLEND);
+    endBlend(gl);
   }
 
   dispose(gl: WebGL2RenderingContext): void {

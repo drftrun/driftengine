@@ -20,6 +20,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { checkMcp } from './mcpRoom.mjs';
+
 /** The npm in use, launched through this Node so Windows needs no `.cmd` shim or shell. */
 function npm(args, cwd) {
   const cli = process.env['npm_execpath'];
@@ -59,7 +61,7 @@ export function thirdPartyClosure(modules, roots) {
  * Start every template in `room`, install it against the extracted packages, and run its scripts.
  * Returns the number of failures, having printed one line per step.
  */
-export function checkStarters({ room, modules, look = false }) {
+export async function checkStarters({ room, modules, look = false }) {
   const create = path.join(modules, 'create');
   const templates = readdirSync(path.join(create, 'templates')).filter((name) =>
     existsSync(path.join(create, 'templates', name, 'template.json')),
@@ -86,6 +88,11 @@ export function checkStarters({ room, modules, look = false }) {
       dep.startsWith('@driftengine/'),
     );
     for (const dep of engine) delete parsed.dependencies[dep];
+    for (const dep of Object.keys(parsed.devDependencies)) {
+      if (!dep.startsWith('@driftengine/')) continue;
+      engine.push(dep);
+      delete parsed.devDependencies[dep];
+    }
     const external = thirdPartyClosure(modules, engine);
     writeFileSync(manifestFile, JSON.stringify(parsed));
     const installed = npm(
@@ -109,6 +116,10 @@ export function checkStarters({ room, modules, look = false }) {
       if (step === 'look' || !ok) console.log(indent(`${result.stdout}${result.stderr}`));
       if (!ok) failed++;
     }
+    const problems = await checkMcp(dir, { look });
+    console.log(`  ${`${name} mcp`.padEnd(34)}${problems.length === 0 ? 'ok' : 'FAILED'}`);
+    if (problems.length > 0) console.log(indent(problems.join('\n')));
+    failed += problems.length;
   }
   return failed;
 }

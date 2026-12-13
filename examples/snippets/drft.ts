@@ -3,6 +3,7 @@
  *
  * A snippet, typechecked with the examples and quoted by the manual's `.drft` chapter.
  */
+import type { DrftNode } from '@driftengine/drft';
 import { LoadTracker, MeshBuilder } from '@driftengine/core';
 import { readDrft, writeDrft } from '@driftengine/drft';
 
@@ -34,5 +35,15 @@ export function loadingLine(levelFraction: number): string {
   loading.report('level', levelFraction);
   const { fraction, activeId } = loading.summary;
   return `${Math.round(fraction * 100)}%, waiting on the ${activeId}`;
+}
+// #endregion
+
+// #region props
+/**
+ * What an artist tagged in the modelling tool: an object whose custom property `role` is `spawn` is
+ * a place to start, whatever the object is called.
+ */
+export function spawnPoints(nodes: readonly DrftNode[]): (readonly [number, number, number])[] {
+  return nodes.filter((node) => node.props?.role === 'spawn').map((node) => node.translation);
 }
 // #endregion

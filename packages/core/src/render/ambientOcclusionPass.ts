@@ -1,4 +1,6 @@
-import { AO_BLUR_FRAG, AO_FRAG, AO_STORE } from './shaders/ambientOcclusion.ts';
+import { setViewport } from './glViewport.ts';
+import { AO_STORE } from './occlusionStore.ts';
+import { AO_BLUR_FRAG, AO_FRAG } from './shaders/ambientOcclusion.ts';
 import { FULLSCREEN_VERT } from './shaders/fullscreen.ts';
 import { compileProgram, uniformLocations } from './shader.ts';
 
@@ -135,7 +137,7 @@ export class AmbientOcclusionPass {
     gl.disable(gl.CULL_FACE);
     gl.depthMask(false);
     gl.bindVertexArray(this.vao);
-    gl.viewport(0, 0, width, height);
+    setViewport(gl, 0, 0, width, height);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.estimateFramebuffer);
     gl.useProgram(this.estimateProgram);

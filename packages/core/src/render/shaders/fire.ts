@@ -17,6 +17,8 @@ layout(location = 1) in vec2 aCorner;
 layout(location = 2) in vec2 aSize;
 layout(location = 3) in float aSeed;
 layout(location = 4) in float aBlade;
+/** This plume's own wind, beside the batch's: nothing unless \`setPlumeWind\` was asked for one. */
+layout(location = 5) in vec2 aWind;
 
 uniform mat4 uViewProj;
 uniform vec3 uCameraPos;
@@ -92,7 +94,7 @@ void main() {
 
   // Quadratic in height: a column bends away from its anchor rather than
   // shearing uniformly, which would slide its base off the fire.
-  world.xz += uWind * (uWindResponse * rise * rise * size.y);
+  world.xz += (uWind + aWind) * (uWindResponse * rise * rise * size.y);
 
   vUv = vec2(aCorner.x * 0.5 + 0.5, aCorner.y * 0.5 + 0.5);
   vSeed = aSeed;

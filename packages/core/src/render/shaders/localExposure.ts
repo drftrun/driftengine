@@ -27,6 +27,7 @@
  * strength is the caller's for that reason.
  */
 import { ADAPTED_KEY, METER_GRID, METER_MAX_LOG2, METER_MIN_LOG2, METER_TAPS } from './exposure.ts';
+import { HELD_LIGHT_GLSL, LIGHT_MOST } from './heldLight.ts';
 
 /** Bands of log luminance, and how many stops each is wide. */
 export const LOCAL_BINS = 10;
@@ -59,7 +60,7 @@ in vec2 vUv;
 uniform highp sampler2D uScene;
 
 out vec2 fragColor;
-
+${HELD_LIGHT_GLSL}
 void main() {
   float uvBlock = vUv.x * ${BLOCKS};
   float band = floor(uvBlock);
@@ -69,7 +70,7 @@ void main() {
   for (int y = 0; y < ${METER_TAPS}; y++) {
     for (int x = 0; x < ${METER_TAPS}; x++) {
       vec2 uv = corner + (vec2(float(x), float(y)) + 0.5) / ${(METER_GRID * METER_TAPS).toFixed(1)};
-      vec3 c = textureLod(uScene, uv, 0.0).rgb;
+      vec3 c = heldLight(textureLod(uScene, uv, 0.0).rgb, ${LIGHT_MOST.toFixed(1)});
       float level = clamp(log2(max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-8)), ${MIN}, ${MAX});
       float tapBand = floor(clamp((level - ${MIN}) / ${STOPS}, 0.0, ${LAST}));
       float kept = band > ${LAST} || tapBand == band ? 1.0 : 0.0;

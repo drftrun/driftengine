@@ -1,4 +1,5 @@
 /** The fragment entry point, which assembles everything above into a colour. */
+import { LIGHT_MOST } from '../heldLight.ts';
 
 export const MAIN_GLSL = `void main() {
   /*
@@ -550,7 +551,7 @@ export const MAIN_GLSL = `void main() {
       modelLight(uDirectionalDir, 0.0, 0.0);
       float sunModelFacing = modelledBehind ? 1.0 : sunFacing;
       lit = modelAmbient(ambient) + sunColor * mDiffuse * modelShade(sunShade) * sunModelFacing;
-      sunModelSpecular = mSpecular * sunColor * sunShade * sunModelFacing;
+      sunModelSpecular = modelSunSpecular() * sunColor * sunShade * sunModelFacing;
     } else {
       lit = albedo * (ambient + sunColor * direct * (1.0 - metal));
     }
@@ -987,6 +988,11 @@ export const MAIN_GLSL = `void main() {
       reflectedTint = mix(vec3(1.0), albedo, metal) * weight;
       reflectedProbe = environment * reflectedTint;
       reflectedRoughness = surfaceRoughness;
+      if (modelled) {
+        /* A coat and a sheen lie on top of all of that: finish.ts. */
+        lit += modelOver(ambient, sunColor * (sunShade * sunFacing));
+        modelReflected(reflectedProbe, reflectedTint, reflectedRoughness);
+      }
     }
     /* The reflection pass's surface half leaves here, before the lamps: reflectionSurface.ts. */
     if (REFLECTION_SURFACE) {
@@ -1168,10 +1174,10 @@ export const MAIN_GLSL = `void main() {
        */
       uvec4 packedIndices = clusterTexel(clusterBaseTexel + 1 + (slot >> 2));
       int component = slot & 3;
-      uint packed = component == 0
+      uint packedIndex = component == 0
         ? packedIndices.x
         : component == 1 ? packedIndices.y : component == 2 ? packedIndices.z : packedIndices.w;
-      i = int(packed);
+      i = int(packedIndex);
       int record = i * LIGHT_TEXELS;
       uvec4 rec0 = clusterTexel(record);
       lightPos = vec3(
@@ -2104,7 +2110,11 @@ export const MAIN_GLSL = `void main() {
   }
   /* The diffuse pass leaves here, with skin's diffuse and the profile it is spread by. */
   if (modelDiffuseAlone()) {
-    outColor = vec4(modelDiffuseOut(diffuseAlone * ormOcclusion, fog), skinProfileCode());
+    /* The skin blur spreads it, and nothing between here and there grades it: heldLight.ts. */
+    outColor = vec4(
+      heldLight(modelDiffuseOut(diffuseAlone * ormOcclusion, fog), ${LIGHT_MOST.toFixed(1)}),
+      skinProfileCode()
+    );
     return;
   }
 
@@ -2192,7 +2202,8 @@ export const MAIN_GLSL = `void main() {
     /* Two short of the last level: a fully frosted pane still shows the large light and dark of what
        is behind it, where the chain's last level is one texel, the whole frame's average. */
     float levels = max(floor(log2(float(max(snapSize.x, snapSize.y)))) - 2.0, 0.0);
-    vec3 behind = textureLod(uRefractScene, bent, glassFrost * levels).rgb;
+    vec3 behind = heldLight(
+      textureLod(uRefractScene, bent, glassFrost * levels).rgb, ${LIGHT_MOST.toFixed(1)});
     /* Unsigned: a pane passes the same light seen from either side, and so does its Fresnel. */
     float cosView = max(abs(dot(refractN, refractV)), 0.05);
     float pathLength = uSeeThrough.y * vThickness / cosView;

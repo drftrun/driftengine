@@ -63,8 +63,14 @@ export function rewriteModuleUrls(code) {
   });
 }
 
-/** Copy `src`'s hand-written modules into `dist`, and rename the module URLs in its emit. */
-export function emitModules(src, dist) {
+/**
+ * Copy `src`'s hand-written modules into `dist`, and rename the module URLs in its emit.
+ *
+ * `shaderText` is what takes the comments out of a module's shaders, for the modules that hold any: a
+ * shader is a string, so `tsc` and every minifier after it keep its commentary, and it was a fifth of what
+ * a page downloaded.
+ */
+export function emitModules(src, dist, shaderText = (code) => code) {
   for (const file of files(src)) {
     if (!file.endsWith('.mjs') || file.endsWith('.test.mjs')) continue;
     const target = path.join(dist, path.relative(src, file));
@@ -75,7 +81,8 @@ export function emitModules(src, dist) {
     if (!file.endsWith('.js') && !file.endsWith('.mjs')) continue;
     const code = readFileSync(file, 'utf8');
     const renamed = rewriteModuleUrls(code);
-    if (renamed !== code) writeFileSync(file, renamed);
+    const emitted = /[\\/]shaders[\\/]/.test(file) ? shaderText(renamed) : renamed;
+    if (emitted !== code) writeFileSync(file, emitted);
   }
 }
 

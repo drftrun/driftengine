@@ -125,6 +125,55 @@ every run, which a replay needs. When the pool is full, the oldest particle is r
 `update(dt)` advances every particle and rebuilds the data the batch draws. Call it from the
 simulation step, as here, or from the render step for an effect that is pure decoration.
 
+## Moving the air
+
+```ts sample=snippets/particles.ts#air
+/**
+ * A blast: air thrown outward from a point for a fifth of a second, falling off over three metres.
+ * Every pool handed it is pushed, so steam, dust and sparks already in the air all answer one blow.
+ */
+export function blastAir(): {
+  strike(x: number, y: number, z: number, speed: number): void;
+  update(pools: readonly ParticlePool[], dt: number): void;
+} {
+  const at = new Float32Array(3);
+  let speed = 0;
+  let left = 0;
+  const air: ParticleAir = (x, y, z, out) => {
+    const dx = x - at[0]!;
+    const dy = y - at[1]!;
+    const dz = z - at[2]!;
+    const far = Math.hypot(dx, dy, dz);
+    if (far >= 3 || far === 0) return;
+    const push = (speed * (1 - far / 3)) / far;
+    out[0] = dx * push;
+    out[1] = dy * push;
+    out[2] = dz * push;
+  };
+  return {
+    strike(x, y, z, metresPerSecond) {
+      at.set([x, y, z]);
+      speed = metresPerSecond;
+      left = 0.2;
+    },
+    update(pools, dt) {
+      left -= dt;
+      /* No air at all once it is spent: what the particles still carry dies away by itself. */
+      for (const pool of pools) pool.update(dt, left > 0 ? air : undefined);
+    },
+  };
+}
+```
+
+`update(dt, air)` takes the speed of the air: a function called with each live particle's position,
+which writes metres a second into `out`. A particle takes that speed at `airFollow`, per second, and
+loses it at the same rate once the air is still. Dust is all but the air itself and wants 10 or more;
+a drop of water has weight and wants 2. The default, 6, gives most of a gust's speed in half a second.
+
+The air moves a particle on top of its own motion and is kept apart from it, so steam bent by a gust
+straightens up and goes on rising. For the same wind as the grass, write the wind field's `x` and `z`
+into `out`. Leave `air` out while nothing blows: the pool then costs what it did without it.
+
 ## Drawing
 
 ```ts sample=particles/main.ts#batches

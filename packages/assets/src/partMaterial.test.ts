@@ -1,4 +1,6 @@
+import { finishModel } from '@driftengine/core';
 import { expect, test } from 'vitest';
+
 import { writePartMaterial } from './partMaterial.ts';
 import type { DrftPart } from './loadProgress.ts';
 
@@ -28,6 +30,8 @@ function part(overrides: Partial<DrftPart>): DrftPart {
     opacity: 1,
     reflectivity: 0.04,
     cutout: 0.5,
+    finish: null,
+    finishMap: -1,
     reveal: 1,
     ...overrides,
   } as DrftPart;
@@ -45,7 +49,19 @@ test('EVERY FIELD THAT SHAPES THE SURFACE ARRIVES, THE OCCLUSION STRENGTH INCLUD
     metallicScale: 0.3,
     occlusionStrength: 0,
     cutout: 0.5,
+    model: null,
+    modelMap: null,
   });
+});
+
+/* And the one before it in the same scratch, a lacquered part, leaves nothing on the one after. */
+test('A FINISH ARRIVES WITH ITS MAP, and is gone from the next part that has none', () => {
+  const out = {};
+  const finish = finishModel({ coat: 1 });
+  writePartMaterial(part({ finish, finishMap: 2 }), textures as never, out);
+  expect(out).toMatchObject({ model: finish, modelMap: { name: 't2' } });
+  writePartMaterial(part({}), textures as never, out);
+  expect(out).toMatchObject({ model: null, modelMap: null });
 });
 
 test('a part with no maps, or no texture set yet, binds none', () => {

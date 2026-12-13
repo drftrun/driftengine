@@ -18,7 +18,9 @@ import type {
   CompressedTextureSource,
   SurfaceSource,
 } from '../../compressedSource.ts';
+import { HELD_LIGHT_WGSL, LIGHT_SPREAD_MOST } from '../../shaders/heldLight.ts';
 import { createCompressedTexture } from './compressedUpload.ts';
+import { copyImageToTexture } from './copyImage.ts';
 import type { PipelineCache } from './pipelineCache.ts';
 import { shaderModule } from './shaderModules.ts';
 
@@ -67,6 +69,32 @@ fn vertexMain(@builtin(vertex_index) index: u32) -> Varying {
 @fragment
 fn fragmentMain(in: Varying) -> @location(0) vec4<f32> {
   return textureSampleLevel(source, samp, in.uv, 0.0);
+}
+`;
+
+/**
+ * The same blit for the first level of a chain whose source is the frame itself, with every texel
+ * held to light before it is averaged: see `heldLight.ts`. Four fetches weighted by hand where the
+ * sampler weights them above, because a filtered read has already averaged the bad texel in.
+ */
+const HELD_MIP_WGSL = `${MIP_WGSL}
+${HELD_LIGHT_WGSL}
+fn lightAt(at: vec2<i32>, last: vec2<i32>) -> vec4<f32> {
+  let texel = textureLoad(source, clamp(at, vec2<i32>(0), last), 0);
+  return vec4<f32>(heldLight(texel.rgb, ${LIGHT_SPREAD_MOST.toFixed(1)}), texel.a);
+}
+
+@fragment
+fn heldMain(in: Varying) -> @location(0) vec4<f32> {
+  let size = vec2<f32>(textureDimensions(source));
+  let last = vec2<i32>(size) - 1;
+  let at = in.uv * size - 0.5;
+  let corner = vec2<i32>(floor(at));
+  let share = fract(at);
+  let low = mix(lightAt(corner, last), lightAt(corner + vec2<i32>(1, 0), last), share.x);
+  let high =
+    mix(lightAt(corner + vec2<i32>(0, 1), last), lightAt(corner + vec2<i32>(1, 1), last), share.x);
+  return mix(low, high, share.y);
 }
 `;
 
@@ -158,17 +186,21 @@ export function mipBlitPipeline(
   device: GPUDevice,
   pipelines: MipPipelines,
   format: GPUTextureFormat,
+  /** Hold each texel to light first, for a level made of the frame itself. See `HELD_MIP_WGSL`. */
+  held = false,
 ): GPURenderPipeline {
-  return pipelines.get(`surface.mip:${format}`, () => ({
-    label: `surface.mip:${format}`,
+  const label = held ? 'surface.mip.held' : 'surface.mip';
+  const code = held ? HELD_MIP_WGSL : MIP_WGSL;
+  return pipelines.get(`${label}:${format}`, () => ({
+    label: `${label}:${format}`,
     layout: 'auto' as const,
     vertex: {
-      module: shaderModule(device, { label: 'surface.mip', code: MIP_WGSL }),
+      module: shaderModule(device, { label, code }),
       entryPoint: 'vertexMain',
     },
     fragment: {
-      module: shaderModule(device, { label: 'surface.mip', code: MIP_WGSL }),
-      entryPoint: 'fragmentMain',
+      module: shaderModule(device, { label, code }),
+      entryPoint: held ? 'heldMain' : 'fragmentMain',
       targets: [{ format }],
     },
     primitive: { topology: 'triangle-list' as const },
@@ -452,10 +484,11 @@ export class GpuSurfaceTexture {
      * agreed. Measure both source types, or a texture pipeline is half tested.
      */
     for (let layer = 0; layer < sources.length; layer++) {
-      this.device.queue.copyExternalImageToTexture(
+      copyImageToTexture(
+        this.device,
         { source: sources[layer] as GPUCopyExternalImageSource, flipY: false },
         { texture, origin: [0, 0, layer] },
-        [this.width, this.height],
+        { width: this.width, height: this.height },
       );
     }
     if (this.levels > 1) this.generateMips(texture);

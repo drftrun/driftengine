@@ -246,16 +246,19 @@ test('a fallback source is preferred over the extension it falls back from', () 
   expect([...(textures[0]?.bytes ?? [])]).toEqual([...PNG]);
 });
 
-test('a basis texture is refused by name rather than drawn untextured in silence', () => {
-  const { warnings } = withTextures([{ extensions: { KHR_texture_basisu: { source: 0 } } }]);
-  expect(warnings.some((w) => w.includes('KHR_texture_basisu'))).toBe(true);
+test('A BASIS TEXTURE IS THE PICTURE A MODEL SHOWS WHERE IT NAMES NO OTHER', () => {
+  const { textures, warnings } = withTextures([
+    { extensions: { KHR_texture_basisu: { source: 0 } } },
+  ]);
+  expect(textures[0]?.bytes).toBeDefined();
+  expect(warnings.filter((line) => line.includes('texture') || line.includes('image'))).toEqual([]);
 });
 
 test('an extension the file requires and this reader does not know is named', () => {
   const { warnings } = withTextures([{ source: 0 }], {
-    extensionsRequired: ['KHR_draco_mesh_compression'],
+    extensionsRequired: ['VENDOR_folded_meshes'],
   });
-  expect(warnings.some((w) => w.includes('KHR_draco_mesh_compression'))).toBe(true);
+  expect(warnings.some((w) => w.includes('VENDOR_folded_meshes'))).toBe(true);
 });
 
 test('A BLENDED MATERIAL SAYS IT BLENDS EVEN AT FULL OPACITY, because its texture carries the alpha', () => {

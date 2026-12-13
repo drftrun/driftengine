@@ -14,6 +14,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 
+import { parseIosOptions } from './mobile/iosProject.ts';
 import type { PackageManifest } from './manifest.ts';
 import {
   buildNative,
@@ -45,7 +46,16 @@ const MANIFEST: PackageManifest = {
   targets: ['native-linux-x64'],
   native: { entry: 'src/native.mjs' },
   steam: { appId: null },
-  android: { permissions: [], cleartextTraffic: false, orientation: 'unspecified' },
+  ios: parseIosOptions(undefined),
+  background: '#000000',
+  assets: { images: null },
+  android: {
+    permissions: [],
+    cleartextTraffic: false,
+    orientation: 'unspecified',
+    keepScreenOn: false,
+    inspectable: false,
+  },
   splash: { show: true, minMs: 1400 },
   publisher: 'example',
   icon: null,
@@ -209,6 +219,22 @@ describe('a native build, end to end', () => {
     expect(readFileSync(join(root, 'title'), 'utf8')).toContain(
       'exec "$here/runtime/node" "$here/app/game.mjs" "$@"',
     );
+    /* What Node compiles is kept under the game's own id, in the player's cache and nowhere else, or not at all. */
+    const keeps = (env: Record<string, string>): string => {
+      const script = readFileSync(join(root, 'title'), 'utf8').replace(
+        /^exec .*$/m,
+        'echo "$NODE_COMPILE_CACHE"',
+      );
+      return execFileSync('/bin/sh', ['-c', script], { env, encoding: 'utf8' }).trim();
+    };
+    expect(keeps({ PATH: '/bin:/usr/bin', HOME: '/home/a player' })).toBe(
+      `/home/a player/.cache/${MANIFEST.id}/code`,
+    );
+    expect(keeps({ PATH: '/bin:/usr/bin', HOME: '/h', XDG_CACHE_HOME: '/c' })).toBe(
+      `/c/${MANIFEST.id}/code`,
+    );
+    expect(keeps({ PATH: '/bin:/usr/bin', NODE_COMPILE_CACHE: '/x', HOME: '/h' })).toBe('/x');
+    expect(keeps({ PATH: '/bin:/usr/bin' })).toBe('');
     expect(readFileSync(join(root, 'app', 'public', 'car.drft'), 'utf8')).toBe('model');
     expect(readdirSync(join(root, 'app', 'modules')).some((f) => f.startsWith('workerScope'))).toBe(
       true,
@@ -251,9 +277,15 @@ describe('a native build, end to end', () => {
     /* The game's own licence is the game's to state. */
     expect(index).not.toContain('\ntitle ');
     /* The LGPL library is its own file in node_modules, and the GPL it is written against goes too. */
-    expect(readFileSync(join(root, 'app', 'game.mjs'), 'utf8')).toMatch(
-      /from ["']codec-parser["']/,
+    const scripts = readdirSync(join(root, 'app')).filter(
+      (file) => file.endsWith('.mjs') && file !== 'probe.mjs',
     );
+    const decoder = scripts.filter((file) =>
+      /from\s*["']codec-parser["']/.test(readFileSync(join(root, 'app', file), 'utf8')),
+    );
+    /* And the decoder that asks for it is a file a start does not read. */
+    expect(decoder.length).toBe(1);
+    expect(decoder[0]).not.toBe('game.mjs');
     expect(readFileSync(join(root, 'licenses', 'GPL-3.0.txt'), 'utf8')).toMatch(
       /^\s+GNU GENERAL PUBLIC LICENSE\s+Version 3, 29 June 2007/,
     );

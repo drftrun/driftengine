@@ -1,9 +1,9 @@
+import { AO_STORE } from '../occlusionStore.ts';
 import { expect, test } from 'vitest';
 import {
   AO_BLUR_DEPTH_TOLERANCE,
   AO_BLUR_FRAG,
   AO_FRAG,
-  AO_STORE,
   AO_THIN,
   blurWeight,
   gtaoArc,

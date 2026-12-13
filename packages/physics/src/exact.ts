@@ -133,10 +133,6 @@ function pow2(exponent: number): number {
   return exponent < 0 ? 1 / result : result;
 }
 
-/** The two halves of a scale too large or too small to be one double. Both are exact. */
-const TWO_1023 = pow2(1023);
-const TWO_M1000 = pow2(-1000);
-
 /** sin on [-π/4, π/4]. */
 function sinKernel(x: number): number {
   const z = x * x;
@@ -254,9 +250,15 @@ export function exactExp(x: number): number {
    * arrangement, and it makes an answer below `2^-1022` the correctly rounded scaling of the sum
    * rather than zero or a second rounding. Between the two, one multiply by an exact power of two is
    * one rounding already, and the answers there are the bits they always were.
+   *
+   * **The two halves are computed here rather than once at module scope**, though only past
+   * |x| > 708 does either branch run. A constant initialised by calling `pow2` is a call a bundler
+   * cannot prove free of effects, so it kept `pow2` and its table in every bundle importing any
+   * function in this file, `exp` or not: 183 bytes gzipped on a program calling only `exactAcos`,
+   * measured in 4.14.4, against tree-shaking this header promises.
    */
-  if (k > 1023) return sum * 2 * TWO_1023;
-  if (k < -1021) return sum * pow2(k + 1000) * TWO_M1000;
+  if (k > 1023) return sum * 2 * pow2(1023);
+  if (k < -1021) return sum * pow2(k + 1000) * pow2(-1000);
   return sum * pow2(k);
 }
 

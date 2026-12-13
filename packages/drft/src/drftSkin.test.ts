@@ -7,12 +7,15 @@ import {
   CHUNK_ENTRY_BYTES,
   CHUNK_MORP,
   CHUNK_NODE,
+  CHUNK_PROP,
   CHUNK_REQUIRED,
   CHUNK_SKIN,
   DRFT_VERSION_MINOR,
   HEADER_BYTES,
 } from './drftFormat.ts';
 import { readDrft } from './drftRead.ts';
+import { buildNodeProps, readNodeProps, withProps } from './drftSkin.ts';
+import { DrftStream } from './drftStream.ts';
 import { writeDrft } from './drftWrite.ts';
 
 function triangle(): MeshData {
@@ -281,5 +284,59 @@ describe('MORP at 1.7', () => {
        number — a test that pins the container version to the last chunk added has to be edited by
        every chunk after it, which is a test about bookkeeping rather than about the format. */
     expect(DRFT_VERSION_MINOR).toBeGreaterThanOrEqual(7);
+  });
+});
+
+describe('PROP at 1.25', () => {
+  const still = {
+    parent: -1,
+    translation: [0, 0, 0] as const,
+    rotation: [0, 0, 0, 1] as const,
+    scale: [1, 1, 1] as const,
+    mesh: -1,
+  };
+  const NODES: DrftNode[] = [
+    { ...still, name: 'wall', props: { role: 'solid', 'caffè ☕': '[1,2,3]', empty: '' } },
+    { ...still, name: 'plain' },
+    { ...still, name: 'spawn', props: { role: 'spawn.0', __proto__x: 'kept' } },
+  ];
+
+  it('CARRIES WHAT IS WRITTEN ON EACH NODE, and nothing on the node with nothing', () => {
+    const asset = readDrft(writeDrft({ meshes: [triangle()], nodes: NODES }));
+    expect(asset.nodes).toEqual(NODES);
+    expect(asset.nodes[1]).not.toHaveProperty('props');
+  });
+
+  it('hands a streamed node over with its properties, which arrive ahead of it', () => {
+    const buffer = writeDrft({ meshes: [triangle()], nodes: NODES });
+    let streamed: readonly DrftNode[] = [];
+    const stream = new DrftStream({
+      onNodes: (nodes) => {
+        streamed = nodes;
+      },
+    });
+    const bytes = new Uint8Array(buffer);
+    for (let at = 0; at < bytes.length; at += 7) stream.push(bytes.subarray(at, at + 7));
+    stream.end();
+    expect(streamed).toEqual(NODES);
+  });
+
+  it('is optional, and a file with no properties is the file it always was', () => {
+    expect(flagsOfChunk(writeDrft({ meshes: [triangle()], nodes: NODES }), CHUNK_PROP)).toBe(0);
+    const bare = NODES.map((node) => ({ ...still, name: node.name }));
+    expect(() =>
+      flagsOfChunk(writeDrft({ meshes: [triangle()], nodes: bare }), CHUNK_PROP),
+    ).toThrow();
+  });
+
+  it('refuses a chunk that names a node the file has not got, or ends inside one', () => {
+    const one = buildNodeProps([{ ...still, name: 'a', props: { k: 'v' } }]) as Uint8Array;
+    const far = one.slice();
+    new DataView(far.buffer).setUint32(4, 9, true);
+    const read = (bytes: Uint8Array): DrftNode[] =>
+      withProps([{ ...still, name: 'a' }], readNodeProps(bytes.slice().buffer, 0, bytes.length));
+    expect(read(one)[0]?.props).toEqual({ k: 'v' });
+    expect(() => read(far)).toThrow(/node 9/);
+    expect(() => read(one.subarray(0, one.length - 4))).toThrow(/ends in the middle|runs past/);
   });
 });

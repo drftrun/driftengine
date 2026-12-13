@@ -1,29 +1,15 @@
 /**
- * What a kick is, in one place.
+ * A kick from the levels of seven bands: how much of the low end a bass line does not explain, and how
+ * fast that rises.
  *
- * Two analysers decide it: `beatMap.ts` offline, where an edit is cut, and `kickDetector.ts`
- * live, where a light flashes. Their headers have always claimed the same bands, the same
- * whitening and the same gates, because a replay whose cuts disagree with the lights in its own
- * footage is the most confusing possible bug. They were two copies of that claim, and two copies
- * drift: by the time this module was written they disagreed in two ways that a reader comparing
- * the constants would not have seen.
+ * **What `KickDetector.level` reads, and what its hits come from where it has no samples to listen to.**
+ * It was what a kick is for both analysers until 4.15.0, when measuring them on real music said what
+ * energy cannot: in music led by an 808 the low end is loud and rising for the bass as often as for the
+ * drum. `kicks.ts` and `liveKicks.ts` ask other questions, and score 0.86 and 0.70 on songs where this had
+ * 0.06 and 0.53.
  *
- *  - **Whitening.** Offline it was `kickBand - mask`; live it was `rms * 0.6 + kickBand * 0.6 -
- *    mask`, a different quantity with a term the offline path has no equivalent for.
- *  - **Time.** Every envelope was a fixed per-*step* lerp, and the two step at different rates:
- *    a 5 ms hop offline, one call per rendered frame live. The same constant `0.1` is therefore
- *    a 47 ms time constant in one and a 158 ms time constant in the other, and live it also
- *    changed with the consumer's frame rate, so the same track detected differently on a 60 Hz
- *    screen and a 144 Hz one.
- *
- * So the shared part lives here and both call it. The envelopes take a `dtSec` and smooth in
- * *time* rather than per step, which is what makes one set of constants mean one thing at any
- * rate. The rates are derived from the offline hop the constants were tuned at, so the offline
- * analyser is unchanged to the last bit and the live one moves onto its terms.
- *
- * What stays outside: how the bands are measured (an FFT hop offline, an `AnalyserNode` live),
- * peak picking and tempo, which need to look forward, and the pulse envelope, which is a
- * lighting concern rather than a detection one.
+ * The envelopes take a `dtSec` and smooth in *time* rather than per step, so one set of constants means
+ * one thing at any rate: a 5 ms hop, and a frame at 60 or at 144 a second.
  */
 
 /** The seven band levels a kick is decided from, each 0 to 1. */

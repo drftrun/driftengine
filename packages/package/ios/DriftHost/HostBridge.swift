@@ -39,10 +39,11 @@ final class HostBridge: NSObject, WKScriptMessageHandlerWithReply {
         // A real number, which is the whole point of a shell: 60 on most devices and 120 on a
         // ProMotion one, and a game pacing itself against a guess would be wrong on both.
         let hz = screen.maximumFramesPerSecond
+        let refreshHz: Any = hz > 0 ? hz as Any : NSNull()
 
         let state: [String: Any] = [
             "snapshot": store,
-            "refreshHz": hz > 0 ? hz : NSNull(),
+            "refreshHz": refreshHz,
             "mode": "fullscreen",
             "size": ["width": Int(bounds.width), "height": Int(bounds.height)],
             "displays": [[
@@ -51,7 +52,7 @@ final class HostBridge: NSObject, WKScriptMessageHandlerWithReply {
                 "width": Int(bounds.width),
                 "height": Int(bounds.height),
                 "scale": screen.scale,
-                "refreshHz": hz > 0 ? hz : NSNull(),
+                "refreshHz": refreshHz,
                 "primary": true,
             ]],
             "fullscreen": true,
@@ -67,7 +68,7 @@ final class HostBridge: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     func userContentController(
-        _ controller: WKUserContentController,
+        _ content: WKUserContentController,
         didReceive message: WKScriptMessage,
         replyHandler: @escaping (Any?, String?) -> Void
     ) {
@@ -98,6 +99,10 @@ final class HostBridge: NSObject, WKScriptMessageHandlerWithReply {
 
         case "save":
             save(payload: payload, reply: replyHandler)
+
+        case "keepAwake":
+            controller?.keepAwake(payload["on"] as? Bool ?? false)
+            replyHandler(true, nil)
 
         case "openExternal":
             if let raw = payload["url"] as? String, let url = URL(string: raw),
@@ -142,18 +147,7 @@ final class HostBridge: NSObject, WKScriptMessageHandlerWithReply {
         }
 
         DispatchQueue.main.async { [weak self] in
-            guard let host = self?.controller else {
-                reply(false, nil)
-                return
-            }
-            let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-            // An iPad presents this from a point rather than from the bottom, and one with no
-            // anchor throws rather than appearing.
-            sheet.popoverPresentationController?.sourceView = host.view
-            sheet.popoverPresentationController?.sourceRect = CGRect(
-                x: host.view.bounds.midX, y: host.view.bounds.midY, width: 0, height: 0)
-            host.present(sheet, animated: true)
-            reply(true, nil)
+            reply(self?.controller?.share(file: url) ?? false, nil)
         }
     }
 }

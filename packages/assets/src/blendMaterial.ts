@@ -55,6 +55,11 @@ export interface BlendSurface {
   readonly emissionStrength: number;
   readonly emissionMap: ChannelSource | null;
   readonly transmission: number;
+  /** The Principled shader's Coat and Sheen, as glTF says them: amounts, roughnesses, a linear colour. */
+  readonly coat: number;
+  readonly coatRoughness: number;
+  readonly sheen: [number, number, number];
+  readonly sheenRoughness: number;
   readonly doubleSided: boolean;
   /** The UV map the maps read, by name, or null for the render map. */
   readonly uvMap: string | null;
@@ -441,6 +446,10 @@ export function readBlendSurface(material: BlendStruct, version: number): BlendS
     emissionStrength: 1,
     emissionMap: null,
     transmission: 0,
+    coat: 0,
+    coatRoughness: 0,
+    sheen: [0, 0, 0],
+    sheenRoughness: 0,
     doubleSided: (blendFlag & MA_BL_CULL_BACKFACE) === 0,
     uvMap: null,
     uvTransform: null,
@@ -514,6 +523,7 @@ export function readBlendSurface(material: BlendStruct, version: number): BlendS
     if (transmission.link !== null)
       reader.note('its Transmission is driven by a node, so it is treated as opaque');
     else surface.transmission = scalarOf(transmission, 0);
+    if (kind === 'ShaderNodeBsdfPrincipled') finishOf(shader, graph, reader, surface);
 
     alphaOf(shader, graph, reader, material, version, surface);
     occlusionOf(graph, reader, output as BlendStruct, surface);
@@ -533,6 +543,43 @@ export function readBlendSurface(material: BlendStruct, version: number): BlendS
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
+/**
+ * The Principled shader's Coat and Sheen. Blender 4 named them and gave the sheen a colour and a
+ * roughness; before it they were Clearcoat and a Sheen whose Tint was a share of the base colour, which
+ * glTF has no word for, so an older sheen is white.
+ *
+ * **Two numbers are kept that Blender's own exporter leaves out**, both as Blender draws them: a sheen's
+ * weight, which scales its tint here and is dropped there unless it is 0, and a coat's roughness at the
+ * shader's default, which is written there as nothing and so read as a mirror.
+ */
+function finishOf(
+  shader: BlendStruct,
+  graph: Graph,
+  reader: Reader,
+  surface: Mutable<BlendSurface>,
+): void {
+  const amount = (fallback: number, ...names: [string, ...string[]]): number => {
+    const input = graph.input(shader, ...names);
+    if (input.link !== null)
+      reader.note(`its ${names[0]} is driven by a node, so its value is used`);
+    return scalarOf(input, fallback);
+  };
+  surface.coat = amount(0, 'Coat Weight', 'Clearcoat');
+  if (surface.coat > 0) {
+    surface.coatRoughness = amount(0.03, 'Coat Roughness', 'Clearcoat Roughness');
+  }
+  const weight = amount(0, 'Sheen Weight', 'Sheen');
+  if (weight <= 0) return;
+  surface.sheenRoughness = amount(0.5, 'Sheen Roughness');
+  const tint = reader.colour(shader, ['Sheen Tint'], 'Sheen Tint').factor;
+  const coloured = tint !== null && tint !== undefined && tint.length >= 3 ? tint : [1, 1, 1];
+  surface.sheen = [0, 1, 2].map((c) => Math.min((coloured[c] ?? 1) * weight, 1)) as [
+    number,
+    number,
+    number,
+  ];
+}
 
 const toRgb = (v: number[]): [number, number, number] => [v[0] ?? 0, v[1] ?? 0, v[2] ?? 0];
 
@@ -650,7 +697,27 @@ function alphaClip(
   return null;
 }
 
-/** An ID's custom properties that are plain values, for glTF's `extras`. */
+/** What an `IDP_ARRAY` holds, by its `subtype`: the numbers' bytes and how each is read. */
+const ARRAY_VALUES: Readonly<
+  Record<number, { readonly width: number; readonly read: (v: DataView, at: number) => unknown }>
+> = {
+  1: { width: 4, read: (v, at) => v.getInt32(at, true) },
+  2: { width: 4, read: (v, at) => v.getFloat32(at, true) },
+  8: { width: 8, read: (v, at) => v.getFloat64(at, true) },
+  10: { width: 1, read: (v, at) => v.getInt8(at) !== 0 },
+};
+
+/** An array property's values, or null where it holds something that is not a plain number. */
+function arrayProperty(property: BlendStruct, data: BlendStruct): unknown[] | null {
+  const kind = ARRAY_VALUES[property.int('subtype')];
+  const bytes = property.file.raw(data.ptr('pointer'), property.scope);
+  const length = property.int('len');
+  if (kind === undefined || bytes === null || bytes.length < length * kind.width) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return Array.from({ length }, (_, i) => kind.read(view, i * kind.width));
+}
+
+/** An ID's custom properties that are plain values or lists of them, for glTF's `extras`. */
 export function customProperties(id: BlendStruct): Record<string, unknown> | null {
   const header = id.sub('id');
   if (!header.has('properties')) return null;
@@ -661,11 +728,14 @@ export function customProperties(id: BlendStruct): Record<string, unknown> | nul
     const name = property.string('name');
     const type = property.int('type');
     const data = property.sub('data');
-    /* IDP_STRING 0, IDP_INT 1, IDP_FLOAT 2, IDP_DOUBLE 8, IDP_BOOLEAN 10. */
+    /* IDP_STRING 0, IDP_INT 1, IDP_FLOAT 2, IDP_ARRAY 5, IDP_DOUBLE 8, IDP_BOOLEAN 10. */
     if (type === 0) out[name] = property.file.text(data.ptr('pointer'), property.scope);
     else if (type === 1) out[name] = data.int('val');
     else if (type === 10) out[name] = data.int('val') !== 0;
-    else if (type === 2)
+    else if (type === 5) {
+      const values = arrayProperty(property, data);
+      if (values !== null) out[name] = values;
+    } else if (type === 2)
       out[name] = new DataView(new Int32Array([data.int('val')]).buffer).getFloat32(0, true);
     else if (type === 8) {
       const bits = new Int32Array([data.int('val'), data.int('val2')]);

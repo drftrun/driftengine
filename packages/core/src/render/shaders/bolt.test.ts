@@ -9,5 +9,5 @@ test('AN ARC STAYS FINITE WHERE MULTISAMPLING SHADES A PIXEL OFF ITS QUAD', () =
    * backends, and the bloom spreads it into a white disc around every arc.
    */
   expect(BOLT_FRAG).toContain('float across = clamp(1.0 - abs(vSide), 0.0, 1.0);');
-  expect(BOLT_FRAG_WGSL).toMatch(/across = clamp\(\(1f - abs\(_e\d+\)\), 0f, 1f\);/);
+  expect(BOLT_FRAG_WGSL).toMatch(/across = clamp\(\(1f - abs\(\w+\)\), 0f, 1f\);/);
 });

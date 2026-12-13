@@ -42,7 +42,7 @@ export function resolveFringe(intensity: number, start: number, out: Float32Arra
 
 /**
  * `withFringe(scene)`: the scene's colour with red and green read again where the lens put them.
- * Reads `uScene` and `vUv`, which the including stage declares, and `uFringe`, which this declares.
+ * Reads `vUv` and calls `sceneLight`, which the including stage declares, and `uFringe`, which this declares.
  */
 export const FRINGE_GLSL = `
 /** Red's and green's pull at the frame's edge, and where it begins: see shaders/fringe.ts. */
@@ -54,6 +54,6 @@ vec3 withFringe(vec3 scene) {
   vec2 past = sign(lens) * clamp(abs(lens) - uFringe.z, 0.0, 1.0);
   vec2 red = (lens - past * uFringe.x) * 0.5 + 0.5;
   vec2 green = (lens - past * uFringe.y) * 0.5 + 0.5;
-  return vec3(textureLod(uScene, red, 0.0).r, textureLod(uScene, green, 0.0).g, scene.b);
+  return vec3(sceneLight(red).r, sceneLight(green).g, scene.b);
 }
 `;

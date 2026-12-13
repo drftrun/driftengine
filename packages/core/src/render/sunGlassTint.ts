@@ -1,3 +1,5 @@
+import { setViewport } from './glViewport.ts';
+
 /**
  * What the sun's light keeps of itself through glass: an RGBA8 array of two layers, static and
  * moving, beside the sun's depth array. RGB is the product of every pane's
@@ -45,7 +47,7 @@ export class SunGlassTint {
   begin(gl: WebGL2RenderingContext, layer: number): void {
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
     gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.texture, 0, layer);
-    gl.viewport(0, 0, this.size, this.size);
+    setViewport(gl, 0, 0, this.size, this.size);
     gl.clearBufferfv(gl.COLOR, 0, CLEAR);
     gl.disable(gl.DEPTH_TEST);
     gl.depthMask(false);

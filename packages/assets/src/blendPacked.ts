@@ -1,5 +1,5 @@
 /**
- * Undoing the compression a `.blend` was saved with, through a decompressor the host supplies.
+ * Undoing the compression a `.blend` was saved with, through a decompressor the host supplies or the one here.
  *
  * **Blender has saved compressed files two ways.** Before 3.0 the whole file was one gzip stream.
  * From 3.0 it is zstd in the *seekable* layout: the file cut into independent frames, and a table
@@ -8,10 +8,9 @@
  * the end of the first frame and say nothing: Node 22's `zstdDecompressSync` returned 67 KB of a
  * three-frame, 330 KB fixture, which then read as a file that ends before its `ENDB`.
  *
- * **The decoder is the host's, not this module's.** Node has both; a browser has gzip in
- * `DecompressionStream` and, depending on the browser, no zstd at all. Shipping a zstd decoder
- * here would be owning a correctness risk the platform already carries, which is the argument
- * `fbxInflate.ts` makes for deflate. A host without one is told the name of what to pass.
+ * **The host's decoder is used where it gives one**, being several times faster, and Node has both.
+ * Without one a file still opens: gzip through `DecompressionStream`, which every browser has, and zstd
+ * through `zstd.ts`, since none has that.
  *
  * What it gives up: a zstd file with no seek table — one no Blender writes — is handed to the
  * decoder whole, and a decoder that stops after one frame then truncates it. The truncation is
@@ -20,12 +19,21 @@
 
 import { DrftError } from '@driftengine/drft';
 import { blendCompression } from './blendFile.ts';
+import { decompressZstd } from './zstd.ts';
 
 /** Decompress one gzip stream or one zstd frame. Supplied by the host. */
 export type BlendDecompress = (
   compressed: Uint8Array,
   codec: 'gzip' | 'zstd',
 ) => Uint8Array | Promise<Uint8Array>;
+
+async function ownDecompress(bytes: Uint8Array, codec: 'gzip' | 'zstd'): Promise<Uint8Array> {
+  if (codec === 'zstd') return decompressZstd(bytes);
+  const plain = new Blob([bytes as Uint8Array<ArrayBuffer>])
+    .stream()
+    .pipeThrough(new DecompressionStream('gzip'));
+  return new Uint8Array(await new Response(plain).arrayBuffer());
+}
 
 const SEEKABLE_MAGIC = 0x8f92eab1;
 const SKIPPABLE_MAGIC = 0x184d2a5e;
@@ -62,16 +70,10 @@ export function zstdFrames(bytes: Uint8Array): { packed: number; plain: number }
  */
 export async function unpackBlend(
   bytes: Uint8Array,
-  decompress: BlendDecompress | undefined,
+  decompress: BlendDecompress = ownDecompress,
 ): Promise<Uint8Array> {
   const codec = blendCompression(bytes);
   if (codec === null) return bytes;
-  if (decompress === undefined) {
-    throw new DrftError(
-      `.blend saved with ${codec} compression needs a "decompress" to be read. Bake it with ` +
-        '`npm run bake`, which supplies one, or pass decompress to readModel.',
-    );
-  }
   if (codec === 'gzip') return decompress(bytes, 'gzip');
   const frames = zstdFrames(bytes);
   if (frames === null) return decompress(bytes, 'zstd');

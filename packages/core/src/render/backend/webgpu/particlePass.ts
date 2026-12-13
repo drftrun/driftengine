@@ -1,7 +1,8 @@
 import { DEPTH_COMPARE } from '../../depthConvention.ts';
 import { particleShaders, type ParticleMaterial } from '../../particleMaterial.ts';
+import { PARTICLE_WGSL } from './particleShaders.ts';
 import { PARTICLE_BINDINGS } from '../../shaders/generated/particle.wgsl.ts';
-import { PARTICLE_BLADES, PARTICLE_INDICES, PARTICLE_VERTS } from '../../shaders/particle.ts';
+import { PARTICLE_BLADES, PARTICLE_INDICES, PARTICLE_VERTS } from '../../particleQuad.ts';
 import type { ParticleInstances } from '../../particlePool.ts';
 import { DEVICE_PARTICLE_FLOATS } from '../../particlePool.ts';
 import { packSpriteStream, type ParticleBlend, type ParticleFacing } from '../../particleBatch.ts';
@@ -445,7 +446,7 @@ export function particlePipeline(
   material: ParticleMaterial,
   blend: ParticleBlend,
 ): GPURenderPipeline {
-  const shaders = particleShaders(material);
+  const shaders = particleShaders(PARTICLE_WGSL, material);
   return cache.get(`particle:${material}:${blend}`, () => ({
     label: `particle:${material}`,
     layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),

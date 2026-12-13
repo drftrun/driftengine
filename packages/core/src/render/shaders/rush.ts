@@ -26,8 +26,10 @@ import { AUTO_EXPOSURE_GLSL } from './exposure.ts';
 import { LOCAL_EXPOSURE_GLSL } from './localExposure.ts';
 import { FILM_LOOK_GLSL } from './filmLook.ts';
 import { HIGHLIGHT_SHOULDER_GLSL } from './outputTransform.ts';
+import { TONE_CURVES_GLSL } from './toneCurves.ts';
 import { FILMIC_GLSL } from '../filmicCurve.ts';
 import { FRINGE_GLSL } from './fringe.ts';
+import { HELD_LIGHT_GLSL, LIGHT_MOST } from './heldLight.ts';
 
 export const RUSH_FRAG = `#version 300 es
 precision highp float;
@@ -40,6 +42,11 @@ precision highp int;
 in vec2 vUv;
 
 uniform sampler2D uScene;
+${HELD_LIGHT_GLSL}
+/** The scene at \`uv\`, held to light because what reads it averages: see heldLight.ts. */
+vec3 sceneLight(vec2 uv) {
+  return heldLight(textureLod(uScene, uv, 0.0).rgb, ${LIGHT_MOST.toFixed(1)});
+}
 /** 0 for a stationary character, 1 at the fastest the game allows. */
 uniform float uStrength;
 /**
@@ -72,6 +79,8 @@ uniform float uOutputExposure;
  * is multiplied as an encoded pixel takes it. 0 where the scene is linear light and this grades it.
  */
 uniform int uSceneGraded;
+/** Whether the canvas lies over a page, and the scene's alpha is how much of it shows. */
+uniform int uOverPage;
 /**
  * The \`filmic\` curve's eight constants, solved once a curve by \`resolveFilmicCurve\`: (slope, black
  * clip, white clip, toe scale) and (shoulder scale, toe match, straight match, shoulder match).
@@ -272,12 +281,15 @@ vec3 acesFilmic(vec3 x) {
 }
 
 ${HIGHLIGHT_SHOULDER_GLSL}
+${TONE_CURVES_GLSL}
 ${FILMIC_GLSL}
 vec3 grade(vec3 c) {
   if (uOutputTransform == 0) return c;
   if (uOutputTransform == 2) c = acesFilmic(c);
   if (uOutputTransform == 3) c = highlightShoulder(c * uOutputExposure);
   if (uOutputTransform == 4) c = filmicCurve(c * uOutputExposure);
+  if (uOutputTransform == 5) c = agxCurve(c * uOutputExposure);
+  if (uOutputTransform == 6) c = neutralCurve(c * uOutputExposure);
   return linearToSrgb(c);
 }
 
@@ -360,8 +372,8 @@ vec3 cameraBlur(vec3 scene) {
   vec3 sum = scene;
   for (int i = 1; i <= 4; i++) {
     float t = float(i) / 4.0 * 0.5;
-    sum += textureLod(uScene, vUv + velocity * t, 0.0).rgb;
-    sum += textureLod(uScene, vUv - velocity * t, 0.0).rgb;
+    sum += sceneLight(vUv + velocity * t);
+    sum += sceneLight(vUv - velocity * t);
   }
   return sum / 9.0;
 }
@@ -384,11 +396,29 @@ vec3 finish(vec3 light) {
   return withGrain(withVeil(applyColourGrade(grade(lensed))), gl_FragCoord.xy);
 }
 
+/*
+ * A pixel as the browser takes it. Over a page the light is premultiplied by how much of the pixel
+ * the scene covers, and the curve is made for light that is not: so the covered part is graded as the
+ * colour it is and covered again, which is what keeps an edge the colour of its surface rather than a
+ * bright rim. **Light added over nothing has no surface to be**, a spark or a bloom past an outline, so
+ * it is graded as it stands and added to the page, less what the grade makes of black. Between the two
+ * is told by brightness: a pixel several times brighter than its cover can hold is light.
+ */
+vec4 presented(vec3 light, float through) {
+  if (uOverPage == 0) return vec4(finish(light), 1.0);
+  float cover = 1.0 - through;
+  vec3 added = max(finish(light) - finish(vec3(0.0)), vec3(0.0));
+  if (cover <= 0.0) return vec4(added, 0.0);
+  vec3 covered = finish(light / cover) * cover;
+  float held = max(light.r, max(light.g, light.b)) / cover;
+  return vec4(mix(covered, added, smoothstep(1.0, 4.0, held) * through), cover);
+}
+
 ${FRINGE_GLSL}
 void main() {
   vec4 sampled = textureLod(uScene, vUv, 0.0);
   /* The lens's colour fringe first, on the scene as it arrived. See shaders/fringe.ts. */
-  vec3 scene = withFringe(sampled.rgb);
+  vec3 scene = withFringe(heldLight(sampled.rgb, ${LIGHT_MOST.toFixed(1)}));
   if (uMotionStrength > 0.0) scene = cameraBlur(scene);
   /*
    * Defocus after the camera smear and before everything else, because a lens is the last thing
@@ -410,7 +440,8 @@ void main() {
    * pixel darkened them by a corner they hide. Where nothing blended landed the share is 1 and
    * this is the frame it was.
    */
-  float share = clamp(sampled.a, 0.0, 1.0);
+  float through = clamp(sampled.a, 0.0, 1.0);
+  float share = uOverPage != 0 ? 1.0 : through;
   float ao = mix(1.0, textureLod(uAo, vUv + uAoOffset, 0.0).r, uAoStrength * share);
   /* Darkening a graded pixel's light by a factor is darkening the pixel by that factor encoded. */
   if (uSceneGraded != 0) ao = linearToSrgb(vec3(ao)).x;
@@ -433,7 +464,7 @@ void main() {
   float edge = smoothstep(inner, 1.0, radius);
   float amount = edge * uStrength;
   if (amount <= 0.0) {
-    fragColor = vec4(finish(withBloom(scene * ao)), 1.0);
+    fragColor = presented(withBloom(scene * ao), through);
     return;
   }
 
@@ -448,10 +479,10 @@ void main() {
     /* textureLod for the same reason as the occlusion taps: this loop is reached through a
        branch on amount, which varies across the frame, so it is not uniform control flow.
        Identical output — the scene texture has one storage level. */
-    sum += textureLod(uScene, vUv + step * (float(i) / 6.0), 0.0).rgb;
+    sum += sceneLight(vUv + step * (float(i) / 6.0));
   }
   vec3 blurred = sum / 7.0;
 
-  fragColor = vec4(finish(withBloom(mix(scene, blurred, amount) * ao)), 1.0);
+  fragColor = presented(withBloom(mix(scene, blurred, amount) * ao), through);
 }
 `;

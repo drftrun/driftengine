@@ -13,12 +13,13 @@
  * unit a lit program binds, because it runs in the middle of a frame and the draws after it must
  * find their textures where they left them.
  */
+import { setViewport } from '../../glViewport.ts';
 import {
   SKIN_BLUR_ALBEDO_UNIT,
   SKIN_BLUR_DEPTH_UNIT,
   SKIN_BLUR_TEXTURE_UNIT,
 } from '../../lightBudget.ts';
-import { blendKeeping } from '../../sceneCoverage.ts';
+import { blendKeeping, endBlend } from '../../sceneCoverage.ts';
 import type { SceneTarget } from '../../sceneTarget.ts';
 import { compileProgram, uniformLocations } from '../../shader.ts';
 import { FULLSCREEN_VERT } from '../../shaders/fullscreen.ts';
@@ -117,7 +118,7 @@ export class GlSkinScatter {
   begin(): void {
     const { gl } = this;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.drawFramebuffer);
-    gl.viewport(0, 0, this.width, this.height);
+    setViewport(gl, 0, 0, this.width, this.height);
     if (!this.cleared) {
       gl.clearBufferfv(gl.COLOR, 0, CLEAR);
       this.cleared = true;
@@ -129,7 +130,7 @@ export class GlSkinScatter {
   beginAlbedo(): void {
     const { gl } = this;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.albedoFramebuffer);
-    gl.viewport(0, 0, this.width, this.height);
+    setViewport(gl, 0, 0, this.width, this.height);
     if (!this.albedoCleared) {
       gl.clearBufferfv(gl.COLOR, 0, CLEAR);
       this.albedoCleared = true;
@@ -186,7 +187,7 @@ export class GlSkinScatter {
     gl.bindTexture(gl.TEXTURE_2D, depth ?? empty);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.acrossFramebuffer);
-    gl.viewport(0, 0, this.width, this.height);
+    setViewport(gl, 0, 0, this.width, this.height);
     gl.activeTexture(gl.TEXTURE0 + SKIN_BLUR_TEXTURE_UNIT);
     gl.bindTexture(gl.TEXTURE_2D, this.diffuse);
     this.step[0] = 1 / this.width;
@@ -209,7 +210,7 @@ export class GlSkinScatter {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     /* The world pass's own state, as the next draw expects to find it. */
-    gl.disable(gl.BLEND);
+    endBlend(gl);
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
     gl.depthMask(true);

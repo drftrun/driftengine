@@ -21,6 +21,9 @@ import type { Bounds } from '../math/bounds.ts';
 /** Bumped on every world recomputation, so a caller can tell whether anything happened. */
 let revisions = 0;
 
+/** The axis a rotation is being set about: one for them all, since an object turning does so every frame. */
+const axis = new Float64Array(3);
+
 export class SceneNode {
   /** Local translation. Written in place; call `markMoved` if you write it directly. */
   readonly position = new Float32Array([0, 0, 0]);
@@ -114,7 +117,10 @@ export class SceneNode {
   setRotationAxisAngle(x: number, y: number, z: number, radians: number): void {
     const length = Math.sqrt(x * x + y * y + z * z);
     const scale = length > 1e-12 ? 1 / length : 0;
-    quat.setAxisAngle(this.rotation, [x * scale, y * scale, z * scale], radians);
+    axis[0] = x * scale;
+    axis[1] = y * scale;
+    axis[2] = z * scale;
+    quat.setAxisAngle(this.rotation, axis, radians);
     this.markMoved();
   }
 
@@ -234,6 +240,11 @@ export class SceneNode {
     let cy = this.worldMatrix[13] ?? 0;
     let cz = this.worldMatrix[14] ?? 0;
     let radius = 0;
+    if (local === null && this.children.length === 0) {
+      /* A point where it stands, which is what most objects moved one at a time are. */
+      this.placeBounds(cx, cy, cz, 0);
+      return;
+    }
 
     if (local !== null) {
       const lx = local.centre[0] ?? 0;
@@ -286,16 +297,23 @@ export class SceneNode {
       radius = grown;
     }
 
-    this.worldBounds.centre[0] = cx;
-    this.worldBounds.centre[1] = cy;
-    this.worldBounds.centre[2] = cz;
-    this.worldBounds.radius = radius;
-    this.worldBounds.min[0] = cx - radius;
-    this.worldBounds.min[1] = cy - radius;
-    this.worldBounds.min[2] = cz - radius;
-    this.worldBounds.max[0] = cx + radius;
-    this.worldBounds.max[1] = cy + radius;
-    this.worldBounds.max[2] = cz + radius;
+    this.placeBounds(cx, cy, cz, radius);
+  }
+
+  /** @internal The sphere and the box around it. */
+  private placeBounds(x: number, y: number, z: number, radius: number): void {
+    const { worldBounds } = this;
+    const { centre, min, max } = worldBounds;
+    centre[0] = x;
+    centre[1] = y;
+    centre[2] = z;
+    worldBounds.radius = radius;
+    min[0] = x - radius;
+    min[1] = y - radius;
+    min[2] = z - radius;
+    max[0] = x + radius;
+    max[1] = y + radius;
+    max[2] = z + radius;
     revisions += 1;
     this.boundsRevision = revisions;
   }
@@ -306,8 +324,11 @@ export class SceneNode {
       mat4.fromRotationTranslationScale(this.localMatrix, this.rotation, this.position, this.scale);
       this.localDirty = false;
     }
-    if (parentWorld === null) this.worldMatrix.set(this.localMatrix);
-    else mat4.multiply(this.worldMatrix, parentWorld, this.localMatrix);
+    if (parentWorld === null) {
+      /* A loop and not `set`, which for sixteen numbers costs more to call than they do to copy. */
+      const { worldMatrix, localMatrix } = this;
+      for (let k = 0; k < 16; k += 1) worldMatrix[k] = localMatrix[k] as number;
+    } else mat4.multiply(this.worldMatrix, parentWorld, this.localMatrix);
     revisions += 1;
     this.worldRevision = revisions;
   }

@@ -537,6 +537,72 @@ def _cycles(obj):
             curve.modifiers.new('CYCLES')
 
 
+def scene_properties(directory):
+    """Objects an artist tagged: every kind of custom property a game reads, and one with none."""
+    fresh()
+    verts, faces = cube_data()
+    crate = mesh_object('Crate', verts, faces)
+    crate['role'] = 'cover.low'
+    crate['health'] = 40
+    crate['weight'] = 12.5
+    crate['breakable'] = True
+    crate['corner'] = [1, 2, 3]
+    crate['push'] = [0.5, -0.25]
+    crate['named'] = 'caffè ☕'
+    plain = mesh_object('Plain', verts, faces)
+    plain.location = (4.0, 0.0, 0.0)
+    spawn = link(bpy.data.objects.new('Spawn', None))
+    spawn['role'] = 'spawn.0'
+    spawn.location = (0.0, 2.0, 0.0)
+    save(directory, 'properties')
+
+
+def scene_finish(directory):
+    """The Principled shader's Coat and Sheen: one of each, both, and a material with neither."""
+    fresh()
+    verts, faces = cube_data()
+    for x, (name, inputs) in enumerate([
+        ('Lacquer', {'Coat Weight': 0.75, 'Coat Roughness': 0.125}),
+        # A weight of 1: Blender's exporter writes the tint alone, whatever share of it is asked for.
+        ('Velvet', {'Sheen Weight': 1.0, 'Sheen Roughness': 0.25,
+                    'Sheen Tint': (0.5, 0.25, 1.0, 1.0)}),
+        ('LacqueredCloth', {'Coat Weight': 1.0, 'Coat Roughness': 0.25, 'Sheen Weight': 1.0}),
+        ('Bare', {}),
+    ]):
+        mat = material(name)
+        for socket, value in inputs.items():
+            principled(mat).inputs[socket].default_value = value
+        cube = mesh_object(name, verts, faces)
+        cube.location = (x * 3.0, 0.0, 0.0)
+        cube.data.materials.append(mat)
+    save(directory, 'finish')
+
+
+def scene_placed(directory):
+    """An image moved, turned and scaled unevenly by a Mapping node, which glTF says as a transform."""
+    fresh()
+    albedo = image('albedo', 4, lambda x, y: (x / 3, y / 3, 0.5, 1.0))
+    mat = material('Placed')
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    tex = nodes.new('ShaderNodeTexImage')
+    tex.image = albedo
+    mapping = nodes.new('ShaderNodeMapping')
+    mapping.inputs['Location'].default_value = (0.1, 0.2, 0.0)
+    mapping.inputs['Rotation'].default_value = (0.0, 0.0, 0.5)
+    mapping.inputs['Scale'].default_value = (2.0, 3.0, 1.0)
+    coordinates = nodes.new('ShaderNodeUVMap')
+    coordinates.uv_map = 'UVMap'
+    links.new(coordinates.outputs['UV'], mapping.inputs['Vector'])
+    links.new(mapping.outputs['Vector'], tex.inputs['Vector'])
+    links.new(tex.outputs['Color'], principled(mat).inputs['Base Color'])
+    plane = mesh_object('Placed', [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)], [(0, 1, 2, 3)])
+    uv = plane.data.uv_layers.new(name='UVMap')
+    for i, at in enumerate([(0, 0), (1, 0), (1, 1), (0, 1)]):
+        uv.data[i].uv = at
+    plane.data.materials.append(mat)
+    save(directory, 'placed')
+
+
 SCENES = {
     'mesh': scene_mesh,
     'hierarchy': scene_hierarchy,
@@ -547,6 +613,9 @@ SCENES = {
     'modifiers': scene_modifiers,
     'rig': scene_rig,
     'motion': scene_motion,
+    'properties': scene_properties,
+    'finish': scene_finish,
+    'placed': scene_placed,
 }
 
 

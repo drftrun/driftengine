@@ -1,4 +1,5 @@
 import type { Bounds } from '../../math/bounds.ts';
+import type { LineStroke } from '../lineStroke.ts';
 import type { Vec3 } from '../../math/color.ts';
 import type { Camera } from '../camera.ts';
 import type { ReadonlyMat4 } from 'gl-matrix';
@@ -257,6 +258,12 @@ export interface PrepareOptions {
 /** What a mesh needs to be told at creation that its geometry cannot say. */
 export interface MeshOptions {
   /**
+   * What to call it when something is wrong with it: in WebGPU's own messages, which name the buffer
+   * they refuse, and in the report of coincident surfaces (`scripts/surfaces.mjs`). A material or a
+   * prop's name is enough, and two meshes may share one.
+   */
+  readonly label?: string;
+  /**
    * Whether this mesh's positions will be rewritten with `updateMesh`.
    *
    * Costs a `DYNAMIC_DRAW` hint on WebGL2, and on WebGPU two buffers of its own for the positions
@@ -280,6 +287,7 @@ export type RendererApi = Omit<
   | 'gpuTimer'
   | 'createMesh'
   | 'createMeshIncremental'
+  | 'joinMeshes'
   | 'updateMesh'
   | 'updateMeshColors'
   | 'drawMesh'
@@ -303,6 +311,7 @@ export type RendererApi = Omit<
   | 'drawPlumes'
   | 'disposePlumes'
   | 'setPlumeScale'
+  | 'setPlumeWind'
   | 'createCaustics'
   | 'drawCaustics'
   | 'disposeCaustics'
@@ -638,6 +647,13 @@ export type RendererApi = Omit<
   setPlumeScale(plumes: PlumeHandle, index: number, scale: number): void;
 
   /**
+   * Lean one plume of a batch on a wind of its own, m/s along x and z beside the one `drawPlumes` is
+   * given, as far as the batch's `windResponse` says; 0, 0 for none. Held until set again, and one
+   * value a frame: a batch drawn twice in a frame leans the same way both times on WebGPU.
+   */
+  setPlumeWind(plumes: PlumeHandle, index: number, x: number, z: number): void;
+
+  /**
    * A surface lit by nearby water. Null where the profile has water off or there are no sheets,
    * so a scene's own `drawCaustics(null, …)` guard reads the same on either backend.
    */
@@ -715,6 +731,12 @@ export type RendererApi = Omit<
    * `widthM` is the stroke's own half-width and `minWidthPerMetre` the floor that keeps a
    * distant line above a pixel. `softness` widens the antialiased edge inward, as a fraction
    * of the half-width; zero is a clean edge. See `Renderer.drawLines`.
+   *
+   * **Segments that follow one another are drawn as one stroke**, each starting where the last ended,
+   * which is what `setPolyline` writes: corners joined, round unless `stroke.join` says mitred or
+   * bevelled; ends square at the last point unless `stroke.cap` says round, or square half a width
+   * past it; and every pixel covered once, so a line at half opacity is one colour through its corners
+   * and wherever it runs back over itself. `stroke.normal` lays it flat, a route on a floor.
    */
   drawLines(
     lines: LineHandle,
@@ -728,6 +750,7 @@ export type RendererApi = Omit<
     softness?: number,
     minWidthPerMetre?: number,
     additive?: boolean,
+    stroke?: LineStroke,
   ): void;
 
   /** Release a batch of line segments. Takes no context; see `Renderer.disposeScatter`. */
@@ -978,6 +1001,20 @@ export type RendererApi = Omit<
    * from them before a byte of it has landed.
    */
   createMeshIncremental(data: MeshData, options?: MeshOptions): IncrementalMeshHandle;
+
+  /**
+   * Meshes this renderer already holds as one mesh, in order, their vertices copied on the device.
+   *
+   * What a loader wants that draws each part as it arrives and everything alike as one once they all
+   * have: the vertices are packed and sent once rather than twice. `data` is what each was made from,
+   * in the same order, for its indices and its bounds. The members are untouched and still the
+   * caller's to dispose.
+   *
+   * **Null where they cannot be**: one carries an attribute another does not, or the same attribute
+   * stored another way (`vertexPacking.ts`), or one is dynamic, morphed or still arriving. Join the data
+   * then, with `concatMeshes`, which fills in what a member lacks.
+   */
+  joinMeshes(members: readonly MeshHandle[], data: readonly MeshData[]): MeshHandle | null;
 
   /**
    * Rewrite a mesh's positions, and its normals where the caller has them.

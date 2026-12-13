@@ -8,7 +8,7 @@
  * file needs none of this work at load.
  */
 import { writeDrft } from '@driftengine/drft';
-import type { DrftMaterial } from '@driftengine/drft';
+import type { DrftMaterial, DrftTextureSource } from '@driftengine/drft';
 import {
   DEFAULT_COARSE_CELLS,
   assetCandidates,
@@ -16,11 +16,12 @@ import {
   browserInflate,
   browserInflateRaw,
   buildCoarseLevel,
-  describeImage,
   dropDefaultAttributes,
   extensionOf,
+  identifyTexture,
   isOutlineWorthWriting,
   orientMeshes,
+  placeholderTexture,
   prepareFbxInflate,
   prepareZipInflate,
   readModel,
@@ -41,22 +42,6 @@ export interface ConvertRequest {
 export type ConvertReply =
   | { readonly ok: true; readonly drft: ArrayBuffer; readonly meshes: number; readonly ms: number }
   | { readonly ok: false; readonly reason: string };
-
-/**
- * A compressed `.blend`: gzip, which Blender wrote up to 2.9, is the browser's own; zstd, which it
- * writes from 3.0, is not a browser format, so such a file is refused with what to do instead.
- */
-async function unpack(compressed: Uint8Array, codec: 'gzip' | 'zstd'): Promise<Uint8Array> {
-  if (codec === 'zstd') {
-    throw new Error(
-      'this .blend is saved with zstd, which a browser cannot decompress: save it uncompressed, or bake it',
-    );
-  }
-  const stream = new Blob([compressed.slice()])
-    .stream()
-    .pipeThrough(new DecompressionStream('gzip'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
 
 // #region convert
 async function convert({ name, bytes, folder, dropped }: ConvertRequest): Promise<ConvertReply> {
@@ -81,7 +66,6 @@ async function convert({ name, bytes, folder, dropped }: ConvertRequest): Promis
     name,
     bytes: file,
     beside,
-    decompress: unpack,
     ...(inflate === undefined ? {} : { inflate }),
     ...(inflateRaw === undefined ? {} : { inflateRaw }),
   });
@@ -91,20 +75,16 @@ async function convert({ name, bytes, folder, dropped }: ConvertRequest): Promis
   const oriented = up === undefined ? imported.meshes : orientMeshes(imported.meshes, up);
   const meshes = oriented.map((mesh) => dropDefaultAttributes(weldMesh(mesh)));
 
-  /* The pictures the model carries or names, by what their own bytes say they are. A picture
-     that cannot be found is left out, and the surfaces that wear it draw untextured. */
-  const textures = [];
-  for (const reference of imported.textures ?? []) {
-    const image = reference.bytes ?? (await beside(reference.name));
-    if (image === null) continue;
-    const info = describeImage(image);
-    textures.push({
-      name: reference.name,
-      codec: info.codec,
-      width: info.width,
-      height: info.height,
-      bytes: image,
-    });
+  /* The pictures the model carries or names, by what their own bytes say they are, a compressed one
+     as blocks. One that cannot be found is a white texel in its place, so that the surfaces that
+     wear it draw untextured and every other keeps its own. */
+  const warnings: string[] = [];
+  const textures: DrftTextureSource[] = [];
+  for (const { name: picture, bytes: carried } of imported.textures ?? []) {
+    const image = carried ?? (await beside(picture));
+    textures.push(
+      image === null ? placeholderTexture(picture) : identifyTexture(picture, image, warnings),
+    );
   }
 
   /* A coarse outline of the whole model, drawn while the rest arrives, where one is worth it. */

@@ -1,7 +1,7 @@
 {
   "name": "@driftengine/workspace",
   "private": true,
-  "version": "4.14.4",
+  "version": "4.15.0",
   "license": "Apache-2.0",
   "type": "module",
   "workspaces": [
@@ -65,9 +65,9 @@
     "native:startup": "node demo/native/startup.mjs"
   },
   "devDependencies": {
-    "@driftengine/assets": "4.14.4",
-    "@driftengine/core": "4.14.4",
-    "@driftengine/drft": "4.14.4",
+    "@driftengine/assets": "4.15.0",
+    "@driftengine/core": "4.15.0",
+    "@driftengine/drft": "4.15.0",
     "@jsquash/jpeg": "1.6.0",
     "@types/node": "^26.2.0",
     "@webgpu/glslang": "^0.0.15",
@@ -78,6 +78,10 @@
     "tsx": "^4.23.12",
     "typescript": "^7.0.2",
     "vitest": "^4.1.10"
+  },
+  "overrides": {
+    "minimatch@^9.0.0": "^11.0.13",
+    "minimatch@^10.0.0": "^11.0.13"
   },
   "engines": {
     "node": ">=22.12.0"

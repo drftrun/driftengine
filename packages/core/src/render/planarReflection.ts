@@ -1,5 +1,6 @@
 /** GPU target and mirrored camera for one horizontal planar reflection. */
 
+import { setViewport } from './glViewport.ts';
 import type { ReadonlyMat4 } from 'gl-matrix';
 import type { Vec3 } from '../math/color.ts';
 import { Camera } from './camera.ts';
@@ -104,7 +105,7 @@ export class PlanarReflection {
     reflectionClipPlane(source.position[1] ?? 0, planeY, this.clipPlane);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
-    gl.viewport(0, 0, this.width, this.height);
+    setViewport(gl, 0, 0, this.width, this.height);
     gl.clearColor(clearColor[0], clearColor[1], clearColor[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     return reflected;

@@ -4,7 +4,7 @@ description: Turning a web build into a desktop, mobile or native application wi
 packages: ['@driftengine/package', '@driftengine/native-host']
 areas: ['package']
 covers: ['Packaging']
-plain: ['APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_ID', 'APPLE_TEAM_ID', 'CSC_KEY_PASSWORD', 'CSC_LINK', 'DRIFT_ANDROID_KEY_ALIAS', 'DRIFT_ANDROID_KEYSTORE', 'DRIFT_ANDROID_KEYSTORE_PASSWORD', 'ELECTRON_RUN_AS_NODE', 'WIN_CSC_KEY_PASSWORD', 'WIN_CSC_LINK', 'WKWebView']
+plain: ['APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_ID', 'APPLE_TEAM_ID', 'CSC_KEY_PASSWORD', 'CSC_LINK', 'DRIFT_ANDROID_KEY_ALIAS', 'DRIFT_ANDROID_KEYSTORE', 'DRIFT_ANDROID_KEYSTORE_PASSWORD', 'ELECTRON_RUN_AS_NODE', 'MODIFY_AUDIO_SETTINGS', 'RECORD_AUDIO', 'WIN_CSC_KEY_PASSWORD', 'WIN_CSC_LINK', 'WKWebView', 'DeviceMotionEvent']
 ---
 
 # Packaging an application
@@ -48,13 +48,36 @@ know the build carries your edit.
   "splash": { "show": true, "minMs": 1400 },
   "targets": ["linux-x64", "win-x64", "mac-arm64"],
   "steam": { "appId": null },
-  "android": { "permissions": [], "cleartextTraffic": false, "orientation": "unspecified" }
+  "android": { "permissions": [], "cleartextTraffic": false, "orientation": "unspecified" },
+  "ios": { "usage": {}, "orientation": "any" }
 }
 ```
 
 `id`, `name`, `entry` and `targets` are required, and a refusal names the field it is about. `icon`
 is a 1024 by 1024 PNG and defaults to the engine's mark. `window.mode` is what the window is created
 as, `borderless` for a frameless one, and is not the mode a settings screen changes later.
+
+## Smaller pictures
+
+A game full of photographs is mostly photographs: in one app of 2,294 of them they were 44 MB of a 49 MB
+APK. `assets.images` re-encodes them as the application is packaged:
+
+```jsonc
+"assets": {
+  "images": { "quality": 50, "maxSize": 600, "only": ["photos"] }
+}
+```
+
+- **`quality`**, 1 to 100, for WebP and JPEG, 80 unless you say. A PNG has no quality and stays lossless.
+- **`maxSize`**, the most the longer side may be, in pixels. Without it every picture keeps its size, and a
+  PNG is left alone.
+- **`only`**, the folders or files of your web build it is meant for. Without it, all of them. Leave out a
+  sprite sheet or an atlas: their cells are found by pixel, and a resized one finds the wrong ones.
+
+Each picture keeps its name and its format, so nothing in your game changes, and it is the packaged copy
+that is re-encoded, never your own file. One that would not come out smaller is kept as it was, and so is
+an animated one and one whose colours are wider than sRGB; the build says how many. That app's photographs
+came down to 25 MB in four seconds, and a build after that reuses them.
 
 ## One host on every platform
 
@@ -152,7 +175,7 @@ installs the host at the engine's version and names a module exporting `mount(ca
 bundled game, its web build for the game's own `fetch`, and every package's licence.
 
 Measured on one machine with the starter packaged both ways, the native archive was 61 MB against
-Electron's 122, built in 7 seconds against 3 minutes, and reached its first frame in 750 ms on
+Electron's 122, built in 7 seconds against 3 minutes, and reached its first frame in 650 ms on
 WebGPU, most of it compiling pipelines, which the binding cannot cache. It leaves out what a browser
 adds around the canvas: the rest of the DOM, WebGL2, clip export, WebXR, the badge and a store.
 Every published scene is drawn by the host and by Chrome and compared pixel for pixel by `npm run
@@ -208,6 +231,32 @@ false for a public one. `orientation` is the activity's `android:screenOrientati
 leaves it to the phone, and a game played sideways asks for `sensorLandscape` (turnable) or
 `landscape` (not), held from the first frame rather than turned once the game's code runs.
 
+```jsonc
+"background": "#0b0b0d",
+"android": {
+  "permissions": ["INTERNET", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "CAMERA"],
+  "keepScreenOn": false,
+  "inspectable": true
+}
+```
+
+- **Location, camera and microphone** are asked of the player when the page asks for them, with
+  `navigator.geolocation` or `getUserMedia`, and only where the manifest declares the permission. One
+  that is not declared is refused to the page, the same as a player's no. A position wants both location
+  permissions, so the player can choose how exact; a microphone wants `RECORD_AUDIO` and
+  `MODIFY_AUDIO_SETTINGS`.
+- **`keepScreenOn`** is true unless you say otherwise, since a game is watched more than it is touched.
+  With false the phone sleeps as it does anywhere, and the page keeps it awake while it needs to:
+  `host.screen.keepAwake(true)`, or the Screen Wake Lock API it is built on, which the host answers.
+- **`inspectable`** lets `chrome://inspect` on a computer open the page's inspector over USB, for a
+  fault only the phone shows. Leave it out of a build you ship: anyone holding the phone can use it.
+- **The page stops when the app does.** Its animations and its location updates pause while the app is
+  behind another, on top of the focus event your game already gets.
+
+`background` is the colour of the window before the game has painted anything, for every target, black
+unless you give one. On Android the app opens on it from the launcher's own animation, so a game whose
+first screen is light should name that colour here.
+
 Android refuses an unsigned APK, so without a keystore the packager generates one under
 `~/.cache/driftengine/toolchain/keystores/` and says so on every build. **Back that file up.** It
 is the application's identity: a phone refuses an update signed by a different key, and the only way
@@ -224,9 +273,39 @@ npx drift-package build --target=ios
 
 A `WKWebView` serving the game over a custom scheme, with WebKit as the renderer because Apple
 requires it. A clip goes to the share sheet, since there is no Downloads folder. The build is
-unsigned unless `APPLE_TEAM_ID` is set. This target has not yet been built on a Mac: the bridge it
-shares with Android is tested, and the Swift and the project are written against Apple's
-documentation.
+unsigned unless `APPLE_TEAM_ID` is set.
+
+```jsonc
+"ios": {
+  "usage": {
+    "location": "Places you on the map.",
+    "camera": "Puts your room behind the game."
+  },
+  "orientation": "landscape",
+  "keepScreenOn": true,
+  "inspectable": false,
+  "cleartextTraffic": false
+}
+```
+
+- **`usage` is the permissions.** iOS shows the player a sentence for each thing a game asks for, so the
+  sentence is the declaration: `camera`, `microphone`, `location`, and `localNetwork` for a game that
+  reaches a machine on the player's own network. They are asked when the page asks, and one with no
+  sentence is refused to the page. `photos` is the sentence for saving a clip to the photo library and
+  has a default, because the share sheet offers that in every build.
+- **`orientation`** is `any`, `landscape` or `portrait`. The page cannot lock it on iOS, so a game played
+  one way says so here.
+- **`keepScreenOn`, `inspectable` and `cleartextTraffic`** mean what they do on Android, with the same
+  defaults. The inspector is Safari's, on a Mac the phone is plugged into, from iOS 16.4.
+- **A page iOS ends for memory is started again**, rather than left as a black screen. Its saves are in
+  the host and survive it.
+
+A game that steers by tilting calls `DeviceMotionEvent.requestPermission()` from a tap, as it does in
+Safari, and the host answers yes.
+
+This target has **not yet been built on a Mac**, so expect to fix something on the first build. The bridge
+it shares with Android is tested, the Swift is type-checked against Apple's documented interfaces, and
+the project file is checked as far as a machine without Xcode can.
 
 ## What a device says about itself
 

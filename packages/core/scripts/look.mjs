@@ -14,6 +14,11 @@
  *   3. Is it moving, or did the loop stop?
  *   4. Which backend drew it, and on which GPU?
  *
+ * And one that no photograph answers, because it shows only while the camera moves: are there two
+ * surfaces in one plane, whose order is decided by rounding? `surfaces.mjs` works that out from what
+ * the frame draws. What it finds is said and does not fail a look unless `surfaces: 'fail'` asks, since
+ * it cannot know what is hidden behind a wall.
+ *
  * Each backend is photographed on its own, through `?backend=`, because the engine's own rule is
  * that a picture looked at on one backend has not been looked at: a uniform one backend never
  * uploads draws a plausible frame on that backend and a different one on the other.
@@ -191,6 +196,50 @@ const DRAWN_WITH = `(() => {
   return found === undefined ? null : found.type;
 })()`;
 
+/**
+ * `surfaces.mjs` put into the page before its own scripts, watching whatever renderer `createRenderer`
+ * makes there. It says nothing itself: the report is this module's.
+ */
+async function surfacesWatch(allow) {
+  const source = await readFile(new URL('./surfaces.mjs', import.meta.url), 'utf8');
+  return `(() => {
+${source.replaceAll(/^export /gm, '')}
+globalThis.__driftengineRenderer = (renderer) => {
+  globalThis.__driftengineSurfaces = watchSurfaces(renderer, {
+    report: () => {},
+    allow: ${JSON.stringify(allow)},
+  });
+};
+})();
+//# sourceURL=driftengine-surfaces`;
+}
+
+/** How long the next frame and the arithmetic over it may take, for a frame of two million triangles. */
+const SURFACES_MS = 30_000;
+
+/** The next frame's coincident surfaces, or null where no renderer was announced or no frame came. */
+async function surfacesOf(page) {
+  const watched = await page.eval(`(() => {
+    const surfaces = globalThis.__driftengineSurfaces;
+    if (surfaces === undefined) return false;
+    surfaces.look().then(({ findings, triangles, unseen }) => {
+      const found = findings.map(({ message, position, area }) => ({ message, position, area }));
+      globalThis.__driftengineFound = { triangles, unseen, found };
+    });
+    return true;
+  })()`);
+  if (!watched) return null;
+  try {
+    await page.settled('globalThis.__driftengineFound !== undefined', {
+      timeoutMs: SURFACES_MS,
+      settleMs: 0,
+    });
+  } catch {
+    return null;
+  }
+  return await page.eval('globalThis.__driftengineFound');
+}
+
 /** Hides everything on the page except its canvases, so a frame's statistics are the canvas's. */
 const CANVAS_ONLY = `(() => {
   const style = document.createElement('style');
@@ -238,7 +287,12 @@ export async function look({
   moveMs = 500,
   flags = gpuFlagsFor(),
   headless = true,
+  surfaces = 'warn',
+  allow = [],
 } = {}) {
+  if (!['warn', 'fail', 'off'].includes(surfaces)) {
+    throw new Error(`look: surfaces is ${JSON.stringify(surfaces)}, expected warn, fail or off`);
+  }
   if (typeof url !== 'string') throw new Error('look: pass the address of the running game as url');
   if (flags === null) {
     throw new Error(
@@ -255,8 +309,14 @@ export async function look({
     try {
       report.gpu = await requireHardwareGpu(client);
       const timing = { bootMs, settleMs, drawMs, moveMs };
+      const beforeLoad = surfaces === 'off' ? WATCH : `${WATCH}\n${await surfacesWatch(allow)}`;
       for (const backend of backends) {
-        report.captures.push(await lookAt(client, { url, backend, out, width, height, ...timing }));
+        report.captures.push(
+          await lookAt(client, {
+            ...{ url, backend, out, width, height, surfaces, beforeLoad },
+            ...timing,
+          }),
+        );
       }
     } finally {
       client.close();
@@ -275,6 +335,7 @@ export async function look({
 
 async function lookAt(client, options) {
   const { url, backend, out, width, height, bootMs, settleMs, drawMs, moveMs } = options;
+  const { surfaces, beforeLoad } = options;
   const address = lookUrl(url, backend);
   const file = path.join(out, `${backend}.png`);
   const canvasFile = path.join(out, `${backend}.canvas.png`);
@@ -288,9 +349,10 @@ async function lookAt(client, options) {
     errors: [],
     warnings: [],
     logs: [],
+    surfaces: null,
     problems: [],
   };
-  const page = await client.page(address, width, height, { beforeLoad: WATCH });
+  const page = await client.page(address, width, height, { beforeLoad });
   try {
     try {
       await page.settled(`${DRAWN_WITH} !== null`, { timeoutMs: bootMs, settleMs });
@@ -321,6 +383,12 @@ async function lookAt(client, options) {
       await sleep(moveMs);
       const second = await photograph(page, canvasFile);
       await page.eval(RESTORE);
+      if (surfaces !== 'off') capture.surfaces = await surfacesOf(page);
+      if (surfaces === 'fail' && (capture.surfaces?.found.length ?? 0) > 0) {
+        capture.problems.push(
+          count(capture.surfaces.found.length, 'pair') + ' of coincident surfaces',
+        );
+      }
       await photograph(page, file);
       capture.stats = frameStats(second);
       capture.moved = changedShare(first, second);
@@ -345,6 +413,31 @@ async function lookAt(client, options) {
 const percent = (share) => `${(share * 100).toFixed(1)}%`;
 const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
+/** What the frame's surfaces were, said in full for the first backend that found them. */
+function surfaceLines({ surfaces, stats }, captures) {
+  if (surfaces === undefined || stats === null) return [];
+  if (surfaces === null) return [];
+  const { found, unseen } = surfaces;
+  const part =
+    unseen > 0
+      ? [`  surfaces: ${unseen} triangles past the first ${surfaces.triangles} were not looked at`]
+      : [];
+  if (found.length === 0) return part;
+  const same = captures.find(
+    (other) =>
+      other.surfaces?.found !== undefined &&
+      other.surfaces.found.length === found.length &&
+      other.surfaces.found.every(({ message }, i) => message === found[i].message),
+  );
+  if (same !== undefined && same.surfaces !== surfaces) {
+    return [
+      ...part,
+      `  surfaces: the same ${count(found.length, 'pair')} in one plane as on ${same.backend}`,
+    ];
+  }
+  return [...part, ...found.map(({ message }) => `  surfaces: ${message}`)];
+}
+
 /** The report as lines a person or an agent reads top to bottom: the verdict is the last line. */
 export function formatLook(report) {
   const lines = [`look: ${report.url}`, `gpu: ${report.gpu}`];
@@ -366,6 +459,7 @@ export function formatLook(report) {
           : '  still: no pixel changed between two frames, so nothing animates or the loop stopped',
       );
     }
+    lines.push(...surfaceLines(capture, report.captures));
     for (const line of capture.errors) lines.push(`  ${line}`);
     for (const line of capture.warnings) lines.push(`  ${line}`);
     for (const problem of capture.problems) lines.push(`  problem: ${problem}`);

@@ -1,3 +1,4 @@
+import { setViewport } from './glViewport.ts';
 import {
   EXPOSURE_ADAPT_FRAG,
   EXPOSURE_METER_FRAG,
@@ -126,7 +127,7 @@ export class ExposurePass {
     gl.bindVertexArray(this.vao);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.meterFramebuffer);
-    gl.viewport(0, 0, METER_GRID, METER_GRID);
+    setViewport(gl, 0, 0, METER_GRID, METER_GRID);
     gl.useProgram(this.meterProgram);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, scene);
@@ -135,7 +136,7 @@ export class ExposurePass {
 
     if (local) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.localFramebuffer);
-      gl.viewport(0, 0, LOCAL_GRID_WIDTH, METER_GRID);
+      setViewport(gl, 0, 0, LOCAL_GRID_WIDTH, METER_GRID);
       gl.useProgram(this.localProgram);
       gl.uniform1i(this.localUniforms['uScene'] ?? null, 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -144,7 +145,7 @@ export class ExposurePass {
     const into = this.writing;
     const from = 1 - into;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.heldFramebuffers[into] ?? null);
-    gl.viewport(0, 0, 1, 1);
+    setViewport(gl, 0, 0, 1, 1);
     gl.useProgram(this.adaptProgram);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.meter);

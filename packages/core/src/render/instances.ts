@@ -138,6 +138,10 @@ export const INSTANCE_STRIDE = INSTANCE_FLOATS * 4;
 export function packInstances(instances: MeshInstances, out: Float32Array): void {
   const { models, tints, alphas, lightmapRegions, uvRegions } = instances;
   const count = Math.min(instances.count, instances.capacity);
+  if (alphas === undefined && lightmapRegions === undefined && uvRegions === undefined) {
+    packPlain(models, tints, count, out);
+    return;
+  }
   for (let i = 0; i < count; i += 1) {
     const at = i * INSTANCE_FLOATS;
     const m = i * 16;
@@ -162,6 +166,44 @@ export function packInstances(instances: MeshInstances, out: Float32Array): void
     out[at + 17] = tints[t + 1] as number;
     out[at + 18] = tints[t + 2] as number;
     out[at + 19] = alphas?.[i] ?? 1;
+  }
+}
+
+/**
+ * The same for a batch that gives only placements and tints, which is most of them, written out: a
+ * hundred thousand that move are two million numbers a frame, and the loops and the tests around each
+ * of them cost more than they did.
+ */
+function packPlain(
+  models: Float32Array,
+  tints: Float32Array,
+  count: number,
+  out: Float32Array,
+): void {
+  for (let i = 0; i < count; i += 1) {
+    const at = i * INSTANCE_FLOATS;
+    const m = i * 16;
+    const t = i * 3;
+    out[at] = models[m] as number;
+    out[at + 1] = models[m + 1] as number;
+    out[at + 2] = models[m + 2] as number;
+    out[at + 3] = 1;
+    out[at + 4] = models[m + 4] as number;
+    out[at + 5] = models[m + 5] as number;
+    out[at + 6] = models[m + 6] as number;
+    out[at + 7] = 1;
+    out[at + 8] = models[m + 8] as number;
+    out[at + 9] = models[m + 9] as number;
+    out[at + 10] = models[m + 10] as number;
+    out[at + 11] = 0;
+    out[at + 12] = models[m + 12] as number;
+    out[at + 13] = models[m + 13] as number;
+    out[at + 14] = models[m + 14] as number;
+    out[at + 15] = 0;
+    out[at + 16] = tints[t] as number;
+    out[at + 17] = tints[t + 1] as number;
+    out[at + 18] = tints[t + 2] as number;
+    out[at + 19] = 1;
   }
 }
 

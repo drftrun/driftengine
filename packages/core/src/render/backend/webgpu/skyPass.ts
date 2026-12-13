@@ -49,7 +49,7 @@ export function createSkyBindGroup(
 }
 
 /**
- * The sky pipeline.
+ * The sky pipeline, for this module's sky or for the one of real air, which differs in its colours alone.
  *
  * **Depth is tested but not written**, which is what `gl.depthMask(false)` does on the
  * WebGL2 path. The sky sits at the far plane, so writing its depth would push every later
@@ -59,9 +59,11 @@ export function skyPipeline(
   cache: PipelineCache,
   device: GPUDevice,
   layout: GPUBindGroupLayout,
+  label = 'sky',
+  fragment: string = SKY_FRAG_WGSL,
 ): GPURenderPipeline {
-  return cache.get('sky', () => ({
-    label: 'sky',
+  return cache.get(label, () => ({
+    label,
     layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
     vertex: {
       module: shaderModule(device, { label: 'sky.vert', code: SKY_VERT_WGSL }),
@@ -69,9 +71,9 @@ export function skyPipeline(
       buffers: [],
     },
     fragment: {
-      module: shaderModule(device, { label: 'sky.frag', code: SKY_FRAG_WGSL }),
+      module: shaderModule(device, { label: `${label}.frag`, code: fragment }),
       entryPoint: 'main',
-      targets: [{ format: cache.format }],
+      targets: [cache.opaqueTarget],
     },
     primitive: { topology: 'triangle-list' },
     multisample: { count: cache.sampleCount },

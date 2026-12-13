@@ -642,12 +642,18 @@ export class AudioGraph {
       kick.fftSize = 512;
       kick.smoothingTimeConstant = 0.08;
 
+      /* The music itself, a fifth of a second of it, so a game at any rate misses none between frames.
+         Its spectrum is never asked for, and an analyser works none out until it is. */
+      const heard = this.context.createAnalyser();
+      heard.fftSize = 8192;
+
+      this.layoutNodes.music.input.connect(heard);
       this.layoutNodes.music.input.connect(wide);
       this.layoutNodes.music.input.connect(lowpass);
       lowpass.connect(bandpass);
       bandpass.connect(kick);
 
-      return new KickDetector({ wide, kick, bandpass, context: this.context });
+      return new KickDetector({ wide, kick, bandpass, heard, context: this.context });
     } catch {
       // A browser that will not give us an analyser gets a game with steady
       // lights, which is the same game.

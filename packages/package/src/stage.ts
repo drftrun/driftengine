@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { refuseLyingFilesystem } from './identity.ts';
 import type { Identity } from './identity.ts';
 import type { PackageManifest } from './manifest.ts';
+import { packImages } from './images.ts';
 import { resourceDir } from './resources.ts';
 import type { ResourceOptions } from './resources.ts';
 
@@ -186,6 +187,7 @@ export async function stageApp(
   await cp(resolve(projectDir, dirname(manifest.entry)), join(stageDir, 'app'), {
     recursive: true,
   });
+  await packImages(manifest, join(stageDir, 'app'), 'desktop');
 }
 
 /**

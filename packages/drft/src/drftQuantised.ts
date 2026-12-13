@@ -323,6 +323,26 @@ function octDecode(qu: number, qw: number, out: Float32Array | Float64Array, at:
   out[at + 2] = z / len;
 }
 
+/**
+ * `count` numbers of the file from `at`, as the file holds them: a view where they are aligned to
+ * themselves, which a chunk of a file is, and a copy where they are not. Read one by one through a
+ * `DataView`, as these were, the decode took twice as long.
+ */
+function wordsAt<T extends Float32Array | Uint32Array | Uint16Array | Int16Array>(
+  Words: {
+    new (buffer: ArrayBufferLike, at?: number, count?: number): T;
+    BYTES_PER_ELEMENT: number;
+  },
+  buffer: ArrayBufferLike,
+  at: number,
+  count: number,
+): T {
+  const width = Words.BYTES_PER_ELEMENT;
+  return at % width === 0
+    ? new Words(buffer, at, count)
+    : new Words(buffer.slice(at, at + count * width));
+}
+
 export function decodeQuantisedMesh(
   buffer: ArrayBufferLike,
   offset: number,
@@ -355,37 +375,30 @@ export function decodeQuantisedMesh(
       need(width * 4, entry.name);
       for (let c = 0; c < width; c++) {
         const x = view.getFloat32(at + c * 4, true);
-        for (let v = 0; v < vertices; v++) values[v * width + c] = x;
+        for (let i = c; i < values.length; i += width) values[i] = x;
       }
       at += width * 4;
     } else if (encoding === RAW) {
       need(vertices * width * 4, entry.name);
-      for (let i = 0; i < vertices * width; i++) values[i] = view.getFloat32(at + i * 4, true);
+      values.set(wordsAt(Float32Array, buffer, offset + at, vertices * width));
       at += vertices * width * 4;
     } else if (encoding === RANGE16) {
       need(width * 8 + vertices * width * 2, entry.name);
-      const lo = new Float32Array(width);
-      const hi = new Float32Array(width);
-      for (let c = 0; c < width; c++) lo[c] = view.getFloat32(at + c * 4, true);
-      for (let c = 0; c < width; c++) hi[c] = view.getFloat32(at + width * 4 + c * 4, true);
-      at += width * 8;
-      for (let v = 0; v < vertices; v++) {
-        for (let c = 0; c < width; c++) {
-          const q = view.getUint16(at + (v * width + c) * 2, true);
-          values[v * width + c] =
-            (lo[c] as number) + (q / 65535) * ((hi[c] as number) - (lo[c] as number));
+      const codes = wordsAt(Uint16Array, buffer, offset + at + width * 8, vertices * width);
+      /* A component at a time, so each loop has its range in hand and walks one cursor. */
+      for (let c = 0; c < width; c++) {
+        const lo = view.getFloat32(at + c * 4, true);
+        const span = view.getFloat32(at + width * 4 + c * 4, true) - lo;
+        for (let i = c; i < codes.length; i += width) {
+          values[i] = lo + ((codes[i] as number) / 65535) * span;
         }
       }
-      at = align(at + vertices * width * 2);
+      at = align(at + width * 8 + vertices * width * 2);
     } else if (encoding === OCTAHEDRAL || encoding === OCTAHEDRAL_SIGNED) {
       need(vertices * 4, entry.name);
+      const codes = wordsAt(Int16Array, buffer, offset + at, vertices * 2);
       for (let v = 0; v < vertices; v++) {
-        octDecode(
-          view.getInt16(at + v * 4, true),
-          view.getInt16(at + v * 4 + 2, true),
-          values,
-          v * width,
-        );
+        octDecode(codes[v * 2] as number, codes[v * 2 + 1] as number, values, v * width);
       }
       at += vertices * 4;
       if (encoding === OCTAHEDRAL_SIGNED) {
@@ -402,12 +415,13 @@ export function decodeQuantisedMesh(
   }
   const narrow = (flags & INDICES_16) !== 0;
   need(indexCount * (narrow ? 2 : 4), 'its indices');
-  const indices = new Uint32Array(indexCount);
+  const words = narrow
+    ? wordsAt(Uint16Array, buffer, offset + at, indexCount)
+    : wordsAt(Uint32Array, buffer, offset + at, indexCount);
+  const indices = new Uint32Array(words);
   for (let i = 0; i < indexCount; i++) {
-    const index = narrow ? view.getUint16(at + i * 2, true) : view.getUint32(at + i * 4, true);
-    if (index >= vertices)
-      throw new DrftError(`MSHQ index ${i} names vertex ${index} of ${vertices}`);
-    indices[i] = index;
+    if ((indices[i] as number) < vertices) continue;
+    throw new DrftError(`MSHQ index ${i} names vertex ${indices[i]} of ${vertices}`);
   }
   out['indices'] = indices;
   return out as unknown as MeshData;

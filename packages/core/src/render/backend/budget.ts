@@ -49,6 +49,8 @@ export interface BudgetCounter extends BudgetLine {
   ask(): void;
   /** One of them was refused, and the frame is marked. */
   drop(): void;
+  /** `count` of those asked for were not wanted after all: draws gathered into one. See `drawRun.ts`. */
+  withdraw(count: number): void;
   /**
    * The ceiling, where it is a construction-time option and not known when the line is declared.
    * Called at construction, once; a line keeps the place it was declared in, which is the order a
@@ -74,6 +76,10 @@ class Line implements BudgetCounter {
   /** One more of this thing was asked for, whether or not it will fit. */
   ask(): void {
     this.used += 1;
+  }
+
+  withdraw(count: number): void {
+    this.used -= count;
   }
 
   /** One of them was refused. Marks the frame, which is what a consumer asserts on. */

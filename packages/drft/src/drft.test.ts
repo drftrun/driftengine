@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import { MeshBuilder } from '@driftengine/core';
 import { readDrft } from './drftRead.ts';
 import { writeDrft } from './drftWrite.ts';
@@ -12,6 +12,7 @@ import {
   MATERIAL_ENTRY_BYTES,
   fourCC,
 } from './drftFormat.ts';
+import type { DrftFinish, DrftMaterial } from './drftFormat.ts';
 import type { MeshData } from './meshData.ts';
 
 /**
@@ -632,6 +633,84 @@ for (const [stride, absent] of [
     }
   });
 }
+
+/*
+ * **A finish is in the file**, 1.25, past everything an older reader knows, and only in a file that has
+ * one: without it every entry is the length it was, so a bake that lacquers nothing is the same file.
+ */
+describe('a finish', () => {
+  const mesh: MeshData = {
+    positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+    normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+    colors: new Float32Array(9).fill(0.5),
+    emissive: new Float32Array(3),
+    indices: new Uint32Array([0, 1, 2]),
+  };
+  const plain: DrftMaterial = {
+    name: 'plain',
+    color: [1, 0, 0],
+    specular: 0.5,
+    roughness: 0.25,
+    emissive: 0,
+    emissiveColor: [-1, -1, -1],
+    opacity: 1,
+    albedo: -1,
+    reflectivity: 0,
+    normalMap: -1,
+    ormMap: -1,
+    emissiveMap: -1,
+    roughnessScale: 1,
+    metallicScale: 1,
+    occlusionStrength: 0,
+    cutout: 0,
+    doubleSided: true,
+  };
+  const finish: DrftFinish = {
+    coat: 0.75,
+    coatRoughness: 0.125,
+    coatFollows: true,
+    coatMap: 1,
+    coatMapReads: 'roughness',
+    sheen: [0.5, 0.25, 1],
+    sheenRoughness: 0.5,
+    sheenMap: 0,
+  };
+  const textures = [0, 1].map((i) => ({
+    name: `map${i}.raw`,
+    codec: CODEC_RAW,
+    width: 1,
+    height: 1,
+    bytes: new Uint8Array([0, 0, 0, 255]),
+  }));
+  const written = (...materials: DrftMaterial[]): ArrayBuffer =>
+    writeDrft({ meshes: materials.map(() => mesh), materials, textures });
+  const stride = (file: ArrayBuffer): number => {
+    const view = new DataView(file);
+    for (let i = 0; i < view.getUint32(12, true); i++) {
+      if (view.getUint32(32 + i * 16, true) !== fourCC('MATL')) continue;
+      return view.getUint32(view.getUint32(36 + i * 16, true) + 4, true);
+    }
+    return 0;
+  };
+
+  it('ROUND-TRIPS EVERY FIELD, BESIDE A MATERIAL WITH NONE IN THE SAME FILE', () => {
+    const { materials } = readDrft(written(plain, { ...plain, name: 'lacquer', finish }));
+    expect(materials[0]?.finish).toBeNull();
+    expect(materials[1]).toMatchObject({ name: 'lacquer', doubleSided: true, finish });
+    for (const coatMapReads of ['both', 'coat'] as const) {
+      const other = { ...finish, coatMapReads, coatFollows: false };
+      const [read] = readDrft(written({ ...plain, finish: other })).materials;
+      expect(read?.finish).toEqual(other);
+    }
+  });
+
+  it('costs a file without one nothing, and names an image the file has to have', () => {
+    expect(stride(written(plain))).toBe(MATERIAL_ENTRY_BYTES);
+    expect(stride(written(plain, { ...plain, finish }))).toBe(MATERIAL_ENTRY_BYTES + 32);
+    const missing = written({ ...plain, finish: { ...finish, sheenMap: 7 } });
+    expect(() => readDrft(missing)).toThrow(/names sheen texture 7/);
+  });
+});
 
 /*
  * **Glass is in the file**, 1.19: how much light passes, how milky it is and the colour it takes, so a

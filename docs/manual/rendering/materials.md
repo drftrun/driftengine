@@ -75,8 +75,10 @@ The picture arrives when it did before; the encode follows on a core of its own,
 for a 2048² image on a desktop processor and several times that on a phone's.
 
 Textures compressed for a phone ahead of time skip both steps. `readKtx2` from `@driftengine/assets`
-reads an uncompressed KTX2 file of ASTC, ETC2, EAC or BC as the blocks it carries, and says which
-colour space its format names. `encodeEtc2Chain` makes ETC2 or EAC blocks and their chain from
+reads a KTX2 file of ASTC, ETC2, EAC or BC as the blocks it carries, and says which
+colour space its format names. A Basis Universal file is for every device, so it is turned into this
+one's blocks as it is read: `readKtx2(bytes)` makes BC1, BC3 or BC7, and
+`readKtx2(bytes, { target: 'etc2' })` makes ETC2 from the smaller of its two kinds, ETC1S. `encodeEtc2Chain` makes ETC2 or EAC blocks and their chain from
 pixels you hold; run it in a worker. A two-channel BC5 or EAC normal map keeps its two channels and
 the lit stage rebuilds the third.
 
@@ -330,7 +332,7 @@ the factor up, or the capture as its `albedo` on an unlit draw.
 ## Shading models
 
 Most surfaces are the standard model: a diffuse term and one highlight whose width the roughness
-sets. A few are made of something it cannot describe, and a material names one of four others with
+sets. A few are made of something it cannot describe, and a material names one of five others with
 `model`, made by a factory that checks the numbers and freezes them. Leave `model` out, or pass
 `null`, for the standard model.
 
@@ -364,6 +366,14 @@ sets. A few are made of something it cannot describe, and a material names one o
   reads less foreshortened than a painted one. The iris is lit as the shallow cone it is, light
   pooling on the side away from the source, under the cornea's sharp highlight. `axis` is the eye's
   forward direction in the mesh and `joint` the bone it turns with.
+- `finishModel({ coat, coatRoughness, coatNormal, sheen, sheenRoughness, map })`, for something over the
+  standard surface: a clear coat, a sheen, or both. `coat`, 0 to 1, is a layer of lacquer with a
+  highlight and a reflection of its own, as sharp as `coatRoughness` says whatever is beneath: car
+  paint, varnished wood, glazed ceramic. It lies as smooth as the mesh, so a carbon weave shows through
+  a flat lacquer; `coatNormal: 'surface'` makes it follow the material's normal map instead. `sheen` is
+  the colour fibres return at a surface's edges, for satin, velvet and dusty cloth, and
+  `sheenRoughness` how far in from the edge it reaches. Each takes from what is beneath it what it
+  returns, so a finish never makes a surface brighter than the light on it.
 
 `modelMap` is an image of a model's own channels, read at the albedo's coordinates and uploaded as
 `'linear'`:
@@ -381,6 +391,10 @@ sets. A few are made of something it cannot describe, and a material names one o
   centimetre.
 - eye: red is the iris, 1 inside it, and green the cornea's height above it as a share of
   `irisDepth`.
+- finish: `map` says what it holds. With `'coat'`, red scales the coat and green its roughness, and blue
+  and alpha are the coat's own normal under `coatNormal: 'map'`. With `'sheen'`, red, green and blue are
+  the sheen's colour as an image is painted, and alpha scales its roughness. With `'both'`, the map is an
+  array: the coat's layer, then the sheen's.
 
 Without a map each model has its own answer: the anisotropic stretch follows the tangent, skin reads
 its curvature from the screen and takes a part's thickness to be its curvature's diameter, and the
@@ -388,7 +402,12 @@ iris is a disc of `irisRadius` about the texture's centre.
 
 Hair, skin and the eye ignore the per-vertex `specular` value: their highlights are physical, set by
 their own index of refraction, and their width is the material's roughness, or the cornea's.
-Anisotropic metal takes its colour and strength from the ORM map as any metal does.
+Anisotropic metal takes its colour and strength from the ORM map as any metal does. Beneath a finish is
+the standard surface, so everything that shapes one still does.
+
+A model from a file brings its own finish: glTF's `KHR_materials_clearcoat` and `KHR_materials_sheen`, and
+the Coat and Sheen of Blender's Principled shader, are read into it, kept in a `.drft` and drawn by
+`DrftLoader` with nothing to set.
 
 A model costs a pipeline of its own, compiled the first time a draw asks for it, so a scene that names
 none pays nothing. The models belong to the forward path; the [GPU-driven](gpu-driven.md)

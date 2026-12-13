@@ -439,8 +439,8 @@ export const crowded = createPointLightBuffer(MAX_CLUSTERED_LIGHTS);
 ```
 
 With the `clusteredLights` quality option on, the view is divided into froxels, each fragment shades
-only the lights in its own froxel, and the budget becomes 320 lights. Size the buffer to
-`MAX_CLUSTERED_LIGHTS`, as above.
+only the lights in its own froxel, and the budget becomes 320 lights. A single froxel holds 76 of them,
+and lights past that are left out of it. Size the buffer to `MAX_CLUSTERED_LIGHTS`, as above.
 
 It costs one texture unit on WebGL2 and a binning pass every frame, on the main thread on WebGL2 and
 on the GPU on WebGPU: measured at 0.411 ms with sixteen lights and 2.6 ms with 256. Binning cost

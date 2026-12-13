@@ -95,7 +95,8 @@ test('the neighbourhood includes its diagonals', () => {
 test('THE HISTORY IS READ SHARP, through Catmull-Rom rather than one bilinear fetch', () => {
   expect(TEMPORAL_RESOLVE_FRAG).toContain('vec3 history = historyCatmullRom(wasUv);');
   expect(TEMPORAL_RESOLVE_FRAG).toContain('vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);');
-  expect(TEMPORAL_RESOLVE_FRAG).not.toContain('textureLod(uHistory, wasUv');
+  /* Its colour: over a page the alpha is an outline's cover, held to the frame's own nine. */
+  expect(TEMPORAL_RESOLVE_FRAG).not.toMatch(/textureLod\(uHistory, wasUv[^)]*\)\.(rgb|[^a])/);
 });
 
 /**

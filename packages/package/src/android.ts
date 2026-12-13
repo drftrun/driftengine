@@ -5,6 +5,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { PackageManifest } from './manifest.ts';
+import { packImages } from './images.ts';
 import { resourceDir } from './resources.ts';
 import type { ResourceOptions } from './resources.ts';
 import { missingReferences } from './mobile/assetCheck.ts';
@@ -60,6 +61,7 @@ export async function buildAndroid(
   await mkdir(assets, { recursive: true });
   const distDir = resolve(projectDir, dirname(manifest.entry));
   await cp(distDir, assets, { recursive: true });
+  await packImages(manifest, assets, 'android');
   await checkAssetReferences(assets, basename(manifest.entry));
 
   /*
@@ -95,6 +97,16 @@ export async function buildAndroid(
   if (manifest.android.permissions.length > 0) {
     console.log(`[drift-package] android: permissions ${manifest.android.permissions.join(', ')}`);
   }
+  if (
+    manifest.android.permissions.includes('android.permission.RECORD_AUDIO') &&
+    !manifest.android.permissions.includes('android.permission.MODIFY_AUDIO_SETTINGS')
+  ) {
+    /* Android grants the one without the other and the web view then opens no microphone. */
+    console.log(
+      '[drift-package] android: RECORD_AUDIO alone opens no microphone in a web view; declare ' +
+        'MODIFY_AUDIO_SETTINGS beside it, which the player is not asked about',
+    );
+  }
   if (manifest.android.cleartextTraffic) {
     /*
      * Said out loud because it is a security posture rather than a setting: the build now permits
@@ -105,6 +117,16 @@ export async function buildAndroid(
   }
   if (manifest.android.orientation !== 'unspecified') {
     console.log(`[drift-package] android: held ${manifest.android.orientation}`);
+  }
+
+  if (!manifest.android.keepScreenOn) {
+    console.log('[drift-package] android: the screen may sleep unless the page keeps it on');
+  }
+  if (manifest.android.inspectable) {
+    /* Said for the reason cleartext is: a posture rather than a setting, and not one to ship. */
+    console.log(
+      '[drift-package] android: the page can be inspected over USB; do not ship this build',
+    );
   }
 
   if (manifest.icon !== null) {
@@ -133,6 +155,9 @@ export async function buildAndroid(
     `-PdriftAppName=${manifest.name}`,
     `-PdriftVersionName=${version}`,
     `-PdriftVersionCode=${versionCodeFor(version)}`,
+    `-PdriftBackground=${manifest.background}`,
+    `-PdriftKeepScreenOn=${String(manifest.android.keepScreenOn)}`,
+    `-PdriftInspectable=${String(manifest.android.inspectable)}`,
     `-PdriftKeystore=${keystore.path}`,
     `-PdriftKeystorePassword=${keystore.password}`,
     `-PdriftKeyAlias=${keystore.alias}`,

@@ -14,6 +14,8 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { planMcp } from './mcp.ts';
+
 /** A file of the plan: where it goes under the project, and what it holds. */
 export interface PlannedFile {
   readonly path: string;
@@ -111,6 +113,7 @@ export function manifest(
     else dependencies[name] = `^${options.engineVersion}`;
   }
   const devDependencies: Record<string, string> = {
+    '@driftengine/mcp': `^${options.engineVersion}`,
     '@types/node': versionOf(versions, '@types/node'),
     typescript: versionOf(versions, 'typescript'),
     vite: versionOf(versions, 'vite'),
@@ -184,7 +187,7 @@ export function planProject(packageRoot: string, options: ProjectOptions): Plann
     plan.push({ path: relative, content: named(read(file)) });
   }
 
-  plan.push(...planSkill(packageRoot));
+  plan.push(...planMcp(), ...planSkill(packageRoot));
   return plan;
 }
 
@@ -192,16 +195,18 @@ export function planProject(packageRoot: string, options: ProjectOptions): Plann
  * Write a plan under `dir`, refusing before writing anything if a file is in the way.
  *
  * `replace` names path prefixes that may be overwritten — the skill's own folders, when the skill
- * is being refreshed — and everything else is refused by name, so nothing a person edited is lost.
+ * is being refreshed — and `over` the files a plan has already read and added to. Everything else is
+ * refused by name, so nothing a person edited is lost.
  */
 export function writePlan(
   dir: string,
   plan: readonly PlannedFile[],
-  { replace = [] as readonly string[] } = {},
+  { replace = [] as readonly string[], over = [] as readonly string[] } = {},
 ): string[] {
   const inTheWay = plan
     .map((file) => file.path)
     .filter((relative) => existsSync(path.join(dir, relative)))
+    .filter((relative) => !over.includes(relative))
     .filter((relative) => !replace.some((prefix) => relative.startsWith(`${prefix}/`)));
   if (inTheWay.length > 0) {
     throw new Error(

@@ -1,3 +1,5 @@
+import { HELD_LIGHT_GLSL, LIGHT_MOST } from './heldLight.ts';
+
 /**
  * Eye adaptation: the frame's own brightness, measured on the GPU and followed over time.
  *
@@ -45,7 +47,7 @@ in vec2 vUv;
 uniform highp sampler2D uScene;
 
 out float fragColor;
-
+${HELD_LIGHT_GLSL}
 void main() {
   /* This texel's corner, and taps spread evenly over its share of the frame. */
   vec2 corner = vUv - vec2(0.5 / ${METER_GRID.toFixed(1)});
@@ -53,7 +55,8 @@ void main() {
   for (int y = 0; y < ${METER_TAPS}; y++) {
     for (int x = 0; x < ${METER_TAPS}; x++) {
       vec2 uv = corner + (vec2(float(x), float(y)) + 0.5) / ${(METER_GRID * METER_TAPS).toFixed(1)};
-      vec3 c = textureLod(uScene, uv, 0.0).rgb;
+      /* One NaN would make the sum one, and the frame's exposure with it: see heldLight.ts. */
+      vec3 c = heldLight(textureLod(uScene, uv, 0.0).rgb, ${LIGHT_MOST.toFixed(1)});
       float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
       sum += clamp(log2(max(luma, 1e-8)), ${METER_MIN_LOG2.toFixed(1)}, ${METER_MAX_LOG2.toFixed(1)});
     }

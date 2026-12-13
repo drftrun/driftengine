@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { installIosShim } from './iosShim.ts';
 import type { IosState } from './iosShim.ts';
@@ -118,5 +118,23 @@ describe('installIosShim', () => {
     expect(await installIosShim(stubState(), call).saveFile('a.png', new Uint8Array([1]))).toBe(
       false,
     );
+  });
+});
+
+describe('the screen wake lock on iOS', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('IS THE STANDARD ONE, and each change is one message to the host', async () => {
+    vi.stubGlobal('navigator', {});
+    const call = vi.fn(async () => true);
+    installIosShim(stubState(), call);
+    const { wakeLock } = navigator as unknown as {
+      wakeLock: { request: (type?: string) => Promise<{ release(): Promise<void> }> };
+    };
+    const lock = await wakeLock.request('screen');
+    expect(call).toHaveBeenLastCalledWith('keepAwake', { on: true });
+    await lock.release();
+    expect(call).toHaveBeenLastCalledWith('keepAwake', { on: false });
+    expect(call).toHaveBeenCalledTimes(2);
   });
 });

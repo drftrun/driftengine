@@ -3,7 +3,7 @@
  * stage reads as `uSurfaceScene`. Each backend only uploads them, so the two cannot disagree about
  * what a wetness of 1.4 means — it means 1, as a share of lit windows past one means all of them.
  */
-import type { Environment } from './backend/webgl2/renderer.ts';
+import type { Environment } from './environment.ts';
 
 const unit = (value: number | undefined): number => Math.min(1, Math.max(0, value ?? 0));
 

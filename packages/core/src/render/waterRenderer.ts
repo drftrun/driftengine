@@ -10,7 +10,7 @@ import { bindPointLights } from './lightBudget.ts';
 import type { PointLightSet } from './lightBudget.ts';
 import { DEFAULT_RENDER_QUALITY } from './renderQuality.ts';
 import { createResolvedWater, resolveWater, waterAppearance } from './waterDraw.ts';
-import { blendCovering } from './sceneCoverage.ts';
+import { blendCovering, endBlend } from './sceneCoverage.ts';
 
 /**
  * An endless wave surface. Game-agnostic: it takes a height, colours and a
@@ -345,7 +345,7 @@ export class WaterRenderer {
     gl.bindVertexArray(null);
 
     gl.enable(gl.CULL_FACE);
-    gl.disable(gl.BLEND);
+    endBlend(gl);
     gl.bindTexture(gl.TEXTURE_2D, null);
   }
 

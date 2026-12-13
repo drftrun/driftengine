@@ -110,7 +110,7 @@ vec4 dofTap(vec2 direction, float radius, float centreDepth) {
   float weight = depth >= centreDepth ? 1.0 : circleOfConfusion(depth);
   /* textureLod: this is reached through a branch on the circle of confusion, which varies across
      the frame, so it is not uniform control flow. Identical output — one storage level. */
-  return vec4(textureLod(uScene, uv, 0.0).rgb * weight, weight);
+  return vec4(sceneLight(uv) * weight, weight);
 }
 
 /**

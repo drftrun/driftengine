@@ -34,17 +34,6 @@ import { MAX_POINT_LIGHTS } from '../lightBudget.ts';
  */
 
 /**
- * Blades in the cross, and the vertices and indices that costs.
- *
- * Still two under `facing: 'camera'`, where the second is collapsed to zero area in the
- * vertex stage rather than dropped here — so one pair of buffers serves both facings and a
- * batch chooses per pool. See `uCameraFacing`.
- */
-export const PARTICLE_BLADES = 2;
-export const PARTICLE_VERTS = PARTICLE_BLADES * 4;
-export const PARTICLE_INDICES = PARTICLE_BLADES * 6;
-
-/**
  * Shared noise. Value noise, two octaves, exactly the construction `SMOKE_FRAG`
  * uses — a particle and a plume standing in the same scene must not be eroded by
  * different mathematics, or the small effect reads as a different material from

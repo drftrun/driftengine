@@ -3,9 +3,11 @@
  *
  * A snippet, typechecked with the examples and quoted by the manual's meshes chapter.
  */
-import { MeshBuilder, StepBudget } from '@driftengine/core';
+import { mat4 } from 'gl-matrix';
+
+import { concatMeshes, MeshBuilder, StepBudget } from '@driftengine/core';
 import { validateMeshData } from '@driftengine/drft';
-import type { IncrementalMeshHandle, MeshData, RendererApi } from '@driftengine/core';
+import type { IncrementalMeshHandle, MeshData, MeshHandle, RendererApi } from '@driftengine/core';
 
 // #region builder
 /** A lamp post: every shape added to one builder becomes one mesh and one draw. */
@@ -52,6 +54,41 @@ export function waveFlag(renderer: RendererApi) {
     renderer.updateMesh(mesh, positions);
     return mesh;
   };
+}
+// #endregion
+
+// #region join
+/** Everything drawn alike as one mesh, once each has been on screen as it arrived. */
+export function joinArrived(
+  renderer: RendererApi,
+  arrived: readonly MeshHandle[],
+  data: readonly MeshData[],
+): MeshHandle {
+  const joined = renderer.joinMeshes(arrived, data) ?? renderer.createMesh(concatMeshes(data));
+  for (const mesh of arrived) renderer.disposeMesh(mesh);
+  return joined;
+}
+// #endregion
+
+// #region coincident
+/** A road and the kerb along it, their tops level: the kerb on a layer of its own, so it is the one seen. */
+export function drawStreet(renderer: RendererApi, data: MeshData, kerbData: MeshData): () => void {
+  const road = renderer.createMesh(data, { label: 'road' });
+  const kerb = renderer.createMesh(kerbData, { label: 'kerb' });
+  const here = mat4.create();
+  return () => {
+    renderer.drawMesh(road, here);
+    renderer.drawMesh(kerb, here, 1);
+  };
+}
+// #endregion
+
+// #region watch
+/** In a development build, before any mesh: a warning for each pair of surfaces in one plane. */
+export async function watchWhileDeveloping(renderer: RendererApi, development: boolean) {
+  if (!development) return;
+  const { watchSurfaces } = await import('@driftengine/core/scripts/surfaces.mjs');
+  watchSurfaces(renderer, { allow: [['road', 'road markings']] });
 }
 // #endregion
 

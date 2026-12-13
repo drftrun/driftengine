@@ -49,6 +49,9 @@ test('A NEW PROJECT IS A RUNNABLE GAME, ITS AGENT INSTRUCTIONS AND THE SKILL IN 
     'AGENTS.md',
     'README.md',
     'scripts/look.mjs',
+    '.mcp.json',
+    '.cursor/mcp.json',
+    '.codex/config.toml',
     '.agents/skills/driftengine/SKILL.md',
     '.agents/skills/driftengine/references/manual.md',
     '.claude/skills/driftengine/SKILL.md',
@@ -62,6 +65,7 @@ test('A NEW PROJECT IS A RUNNABLE GAME, ITS AGENT INSTRUCTIONS AND THE SKILL IN 
   assert.equal(manifest.dependencies['@driftengine/script'], `^${ENGINE}`);
   /* The language exactly, never a range: two compilers in one tree refuse every script. */
   assert.match(manifest.dependencies.driftscript, /^\d+\.\d+\.\d+$/);
+  assert.equal(manifest.devDependencies['@driftengine/mcp'], `^${ENGINE}`);
   assert.equal(manifest.scripts.check, 'npm run typecheck && npm test && npm run look');
 
   /* The placeholder is gone everywhere the name goes. */
@@ -118,17 +122,65 @@ test('--skill writes only the skill into an existing project, and refreshes an o
   assert.ok(!existsSync(path.join(cwd, 'AGENTS.md')));
 });
 
+test('--mcp ADDS THE SERVER TO WHAT EACH AGENT ALREADY HAS, AND TWICE IS THE SAME AS ONCE', () => {
+  const cwd = scratch();
+  writeFileSync(path.join(cwd, 'package.json'), '{"name":"existing"}');
+  writeFileSync(
+    path.join(cwd, '.mcp.json'),
+    '{\n\t"mcpServers": {\n\t\t"other": { "command": "other-server" }\n\t},\n\t"kept": 1\n}\n',
+  );
+  mkdirSync(path.join(cwd, '.codex'));
+  writeFileSync(path.join(cwd, '.codex', 'config.toml'), 'model = "x"\n');
+
+  const read = (file) => readFileSync(path.join(cwd, file), 'utf8');
+  const result = run(['--mcp'], cwd);
+  assert.equal(result.code, 0, result.err);
+  const server = {
+    command: 'node',
+    args: ['node_modules/@driftengine/mcp/bin/driftengine-mcp.mjs'],
+  };
+  assert.deepEqual(JSON.parse(read('.mcp.json')), {
+    mcpServers: { other: { command: 'other-server' }, driftengine: server },
+    kept: 1,
+  });
+  assert.match(read('.mcp.json'), /^\t"mcpServers"/m, 'the indentation it had');
+  assert.deepEqual(JSON.parse(read('.cursor/mcp.json')), { mcpServers: { driftengine: server } });
+  assert.match(read('.codex/config.toml'), /^model = "x"\n\n\[mcp_servers\.driftengine\]\n/);
+  assert.equal(read('package.json'), '{"name":"existing"}');
+  assert.ok(!existsSync(path.join(cwd, '.claude')), 'the skill was not asked for');
+  assert.match(result.out, new RegExp(`npm install --save-dev @driftengine/mcp@${ENGINE}`));
+
+  const once = ['.mcp.json', '.cursor/mcp.json', '.codex/config.toml'].map(read);
+  assert.equal(run(['--mcp', '--skill'], cwd).code, 0);
+  assert.deepEqual(['.mcp.json', '.cursor/mcp.json', '.codex/config.toml'].map(read), once);
+  assert.ok(existsSync(path.join(cwd, '.claude/skills/driftengine/SKILL.md')));
+});
+
+test('--mcp leaves a file it cannot add to as it is, writes nothing, and says what to add', () => {
+  const cwd = scratch();
+  mkdirSync(path.join(cwd, '.cursor'));
+  writeFileSync(path.join(cwd, '.cursor', 'mcp.json'), '{ // mine\n }');
+  const result = run(['--skill', '--mcp'], cwd);
+  assert.equal(result.code, 1);
+  assert.match(result.err, /\.cursor\/mcp\.json is there and is not plain JSON.*mcpServers/s);
+  assert.equal(readFileSync(path.join(cwd, '.cursor', 'mcp.json'), 'utf8'), '{ // mine\n }');
+  assert.ok(!existsSync(path.join(cwd, '.mcp.json')));
+  assert.ok(!existsSync(path.join(cwd, '.claude')));
+});
+
 test('it never waits for an answer: no arguments at all is a project called my-game', () => {
   assert.deepEqual(parseArgs([]), {
     directory: 'my-game',
     template: 'starter',
     skill: false,
+    mcp: false,
     help: false,
   });
   assert.deepEqual(parseArgs(['--template=first-game', 'a']), {
     directory: 'a',
     template: 'first-game',
     skill: false,
+    mcp: false,
     help: false,
   });
   assert.throws(() => parseArgs(['--interactive']), /unknown option --interactive/);

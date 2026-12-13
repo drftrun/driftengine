@@ -3,6 +3,7 @@ import type { DisplayInfo, WindowMode } from '@driftengine/core';
 import type { DriftHostBridge } from '../preload/bridge.ts';
 import { SAVE_CHUNK_BYTES, base64Of, mimeForName } from './bridgeShim.ts';
 import { showDeviceReport } from './report.ts';
+import { installWakeLock } from './wakeLock.ts';
 
 /**
  * The same bridge again, from a platform with no synchronous return.
@@ -61,6 +62,8 @@ export function installIosShim(state: IosState, call: IosCall): DriftHostBridge 
       for (const handler of quitHandlers) handler();
     },
   };
+
+  installWakeLock((on) => send('keepAwake', { on }));
 
   const noPicker = (): never => {
     throw new Error('[driftengine] no file picker on this platform; a desktop shell has one');

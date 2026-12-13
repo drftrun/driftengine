@@ -40,12 +40,6 @@ export function accessorFloats(
   const accessor = doc.accessors?.[index];
   if (accessor === undefined)
     throw new DrftError(`gltf: ${what} names accessor ${index}, which is absent`);
-  if (accessor.sparse !== undefined) {
-    throw new DrftError(
-      `gltf: ${what} uses a sparse accessor, which this reader does not implement. ` +
-        `Re-export without sparse accessors, or convert with a tool that expands them.`,
-    );
-  }
   const components = TYPE_COMPONENTS[accessor.type];
   const componentBytes = COMPONENT_BYTES[accessor.componentType];
   if (components === undefined || componentBytes === undefined) {
@@ -55,9 +49,55 @@ export function accessorFloats(
   }
 
   const out = new Float32Array(accessor.count * components);
-  if (accessor.bufferView === undefined) return out; // Defined as zeroes.
+  const laid = { components, componentBytes, componentType: accessor.componentType };
+  /* With no view of its own an accessor is all zeroes, and may be sparse over them. */
+  if (accessor.bufferView !== undefined) {
+    const base = { bufferView: accessor.bufferView, byteOffset: accessor.byteOffset ?? 0 };
+    readInto(out, doc, buffers, base, laid, accessor.count, (i) => i, what);
+  }
+  const { sparse } = accessor;
+  if (sparse !== undefined) {
+    const indexBytes = COMPONENT_BYTES[sparse.indices.componentType] ?? 4;
+    const places = new Float64Array(sparse.count);
+    const single = {
+      components: 1,
+      componentBytes: indexBytes,
+      componentType: sparse.indices.componentType,
+    };
+    readInto(places, doc, buffers, sparse.indices, single, sparse.count, (i) => i, what);
+    const place = (i: number): number => {
+      const at = places[i] as number;
+      if (at >= accessor.count) throw new DrftError(`gltf: ${what} puts a value past its end`);
+      return at;
+    };
+    readInto(out, doc, buffers, sparse.values, laid, sparse.count, place, what);
+  }
+  if (accessor.normalized === true) {
+    /* Normalised integers carry their range in the type, which is why this is not a cast; and a signed
+       one has a value further down than up, which stands for -1 as the next one does. */
+    const scale = normalisedScale(accessor.componentType);
+    for (let i = 0; i < out.length; i++) out[i] = Math.max((out[i] as number) * scale, -1);
+  }
+  return out;
+}
 
-  const bufferView = doc.bufferViews?.[accessor.bufferView];
+/** `count` values out of a buffer view into `out`, each at the place `at` gives it. */
+function readInto(
+  out: Float32Array | Float64Array,
+  doc: GltfDocument,
+  buffers: readonly Uint8Array[],
+  from: { readonly bufferView: number; readonly byteOffset?: number },
+  laid: {
+    readonly components: number;
+    readonly componentBytes: number;
+    readonly componentType: number;
+  },
+  count: number,
+  at: (i: number) => number,
+  what: string,
+): void {
+  const { components, componentBytes, componentType } = laid;
+  const bufferView = doc.bufferViews?.[from.bufferView];
   if (bufferView === undefined)
     throw new DrftError(`gltf: ${what} names a bufferView that is absent`);
   const source = buffers[bufferView.buffer];
@@ -65,23 +105,18 @@ export function accessorFloats(
     throw new DrftError(`gltf: ${what} names buffer ${bufferView.buffer}, absent`);
 
   const stride = bufferView.byteStride ?? components * componentBytes;
-  const base = (bufferView.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
+  const base = (bufferView.byteOffset ?? 0) + (from.byteOffset ?? 0);
   const view = new DataView(source.buffer, source.byteOffset, source.byteLength);
-
-  /* Normalised integers carry their range in the type, which is why this is not a cast. */
-  const scale = accessor.normalized === true ? normalisedScale(accessor.componentType) : 1;
-
-  for (let i = 0; i < accessor.count; i++) {
-    const at = base + i * stride;
+  for (let i = 0; i < count; i++) {
+    const into = at(i) * components;
     for (let c = 0; c < components; c++) {
-      const offset = at + c * componentBytes;
+      const offset = base + i * stride + c * componentBytes;
       if (offset + componentBytes > source.byteLength) {
         throw new DrftError(`gltf: ${what} reads past the end of its buffer at ${offset}`);
       }
-      out[i * components + c] = readComponent(view, offset, accessor.componentType) * scale;
+      out[into + c] = readComponent(view, offset, componentType);
     }
   }
-  return out;
 }
 
 function readComponent(view: DataView, at: number, componentType: number): number {

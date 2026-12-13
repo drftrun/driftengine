@@ -41,8 +41,18 @@ export interface ShaderCommentOptions {
   include?: (id: string) => boolean;
 }
 
-/** Enough of a marker that a template literal is GLSL rather than prose or a message. */
+/**
+ * What only shader code has: a stage's own words, or a function or a declaration of its types. A shader
+ * is assembled from pieces, and a piece that is three functions has none of the first kind; asking for
+ * those alone left most of the lit shader's commentary in every consumer's bundle.
+ */
 const GLSL_MARKERS = ['#version', 'void main', 'uniform ', 'layout('];
+const SHADER_CODE =
+  /\b(?:void|float|int|uint|bool|[iu]?vec[234]|mat[234])\s+\w+\s*[(=;]|\bfn\s+\w+\s*\(|\b(?:var|let|const)(?:<[^>]*>)?\s+\w+\s*[:=]/;
+
+function isShader(span: string): boolean {
+  return GLSL_MARKERS.some((marker) => span.includes(marker)) || SHADER_CODE.test(span);
+}
 
 const DEFAULT_INCLUDE = (id: string): boolean => id.includes('/shaders/');
 
@@ -73,7 +83,7 @@ const TEMPLATE_LITERAL = /`(?:[^`\\]|\\[\s\S])*`/g;
 export function stripShaderComments(source: string): string {
   let changed = false;
   const out = source.replace(TEMPLATE_LITERAL, (span) => {
-    if (!GLSL_MARKERS.some((marker) => span.includes(marker))) return span;
+    if (!isShader(span)) return span;
     const stripped = stripComments(span);
     if (stripped === span) return span;
     changed = true;
@@ -155,6 +165,10 @@ function isIntact(before: string, after: string): boolean {
 
 /**
  * The plugin, for a consumer's bundler configuration.
+ *
+ * **The engine's own packages are published with this done already**, by `scripts/build.mjs`: a page that
+ * installs them needs no plugin, and this is for a bundle made from their source, or for shaders of a
+ * consumer's own.
  *
  * `apply: 'build'` so a dev server serves the shaders as written — that is where they are
  * read and edited, and a stripped shader in devtools would cost exactly the debuggability

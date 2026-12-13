@@ -1,18 +1,19 @@
 import { compileProgram, uniformLocations } from './shader.ts';
 import { LINE_FRAG, LINE_VERT } from './shaders/line.ts';
-import { buildSegmentQuads, expandLineSegments } from './segmentQuads.ts';
+import { CANDIDATE_TEXELS, STROKE_TEXELS_WIDE, StrokeTexels } from './lineStroke.ts';
 import type { LineSegments } from './linePoints.ts';
-import { blendCovering, blendKeeping } from './sceneCoverage.ts';
+import { blendCovering, blendKeeping, endBlend } from './sceneCoverage.ts';
+
+/** The unit the stroke's texels are read from: the one a pass may bind over freely. */
+const STROKE_UNIT = 0;
 
 /**
- * One draw call for a polyline with a real width — an audio waveform, a trail, a plotted
- * curve, anything that is a stroke rather than a surface.
+ * One draw call for a polyline with a real width: an audio waveform, a trail, a plotted
+ * curve, a route on a map, anything that is a stroke rather than a surface.
  *
- * Four vertices per segment rather than instancing, exactly as `BoltBatch` is: a segment's
- * two endpoints *are* its geometry, so there is no repeated base shape to instance and an
- * instanced version would upload the same two positions per vertex anyway. `SEGMENT_CORNERS`
- * and the index list come from `segmentQuads.ts`, shared with the arc renderer so the two
- * cannot drift into two different meshes for the same segment.
+ * Six vertices a segment and no vertex buffer: both stages read the segments out of one texture,
+ * because a fragment has to know its neighbours and not only itself. `lineStroke.ts` writes it, for
+ * this backend and the other, and `shaders/line.ts` says what is made of it.
  *
  * **Alpha blended, depth tested, depth write off — not additive.** An arc is light arriving
  * and adds to what is behind it; a line is a surface-ish thing that occludes in colour but
@@ -25,65 +26,69 @@ import { blendCovering, blendKeeping } from './sceneCoverage.ts';
 export class LineBatch {
   readonly program: WebGLProgram;
   readonly uniforms: Record<string, WebGLUniformLocation>;
+  /** The segments as the shader reads them, and what is known of the strokes they make. */
+  readonly texels: StrokeTexels;
 
+  /** Empty, and required: WebGL2 draws nothing without one bound. */
   private readonly vao: WebGLVertexArrayObject;
-  private readonly buffers: WebGLBuffer[] = [];
-  private readonly fromBuffer: WebGLBuffer;
-  private readonly toBuffer: WebGLBuffer;
-  /** Scratch, expanded from the segment list's per-segment arrays to per-vertex ones. */
-  private readonly from: Float32Array;
-  private readonly to: Float32Array;
-  private readonly capacity: number;
+  private readonly texture: WebGLTexture;
+  private segmentsStale = false;
 
   constructor(gl: WebGL2RenderingContext, capacity: number, label: string) {
     this.program = compileProgram(gl, LINE_VERT, LINE_FRAG, label);
     this.uniforms = uniformLocations(gl, this.program, 'lineBatch');
-    this.capacity = capacity;
-
-    const verts = capacity * 4;
-    this.from = new Float32Array(verts * 3);
-    this.to = new Float32Array(verts * 3);
-
-    /*
-     * The corner layout and the index list are the only static data: which end of the
-     * segment a vertex sits at, and which side of it. Everything else arrives per frame.
-     * Built in `segmentQuads.ts`, so both a bolt and a line draw the same quad.
-     */
-    const { corners, indices } = buildSegmentQuads(capacity);
-
+    this.texels = new StrokeTexels(capacity);
     const vao = gl.createVertexArray();
     if (vao === null) throw new Error(`${label}: createVertexArray failed`);
+    const texture = gl.createTexture();
+    if (texture === null) throw new Error(`${label}: createTexture failed`);
     this.vao = vao;
-    gl.bindVertexArray(vao);
-    // Locations pinned to `line.ts`'s own `layout(location = ...)` qualifiers: 0 aFrom, 1
-    // aTo, 2 aCorner. There is no third dynamic attribute — a line has no envelope to carry.
-    this.fromBuffer = this.dynamic(gl, 0, verts * 3, 3, label);
-    this.toBuffer = this.dynamic(gl, 1, verts * 3, 3, label);
-    this.staticAttr(gl, 2, corners, 2, label);
-
-    const indexBuffer = gl.createBuffer();
-    if (indexBuffer === null) throw new Error(`${label}: createBuffer failed`);
-    this.buffers.push(indexBuffer);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
-    gl.bindVertexArray(null);
+    this.texture = texture;
+    gl.activeTexture(gl.TEXTURE0 + STROKE_UNIT);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32UI, STROKE_TEXELS_WIDE, this.texels.height);
+    /* An integer texture filters nothing, and is incomplete while it says it might. */
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
-  /**
-   * Send this frame's polyline, expanding each segment to its four vertices.
-   *
-   * The expansion is `expandLineSegments`, which the other backend calls too, so the number of
-   * segments drawn — and whether anything is — is decided in one place.
-   */
-  upload(gl: WebGL2RenderingContext, data: LineSegments): number {
-    const count = expandLineSegments(data, this.capacity, this.from, this.to);
-    if (count === 0) return 0;
-    const verts = count * 4;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.fromBuffer);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.from, 0, verts * 3);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.toBuffer);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.to, 0, verts * 3);
-    return count;
+  /** Take this frame's segments: how many are live. Uploaded by `bind`, once their lists are made. */
+  take(data: LineSegments): number {
+    if (this.texels.update(data)) this.segmentsStale = true;
+    return this.texels.count;
+  }
+
+  /** Upload what changed and bind the texels for the draw. `listed` says the candidates did. */
+  bind(gl: WebGL2RenderingContext, listed: boolean): void {
+    const { texels, uniforms } = this;
+    gl.activeTexture(gl.TEXTURE0 + STROKE_UNIT);
+    gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    /* A list's length is on its segment, so making lists writes the segments' rows again too. */
+    if (this.segmentsStale || listed) this.upload(gl, 0, texels.segmentRows);
+    if (listed) {
+      const first = texels.listsAt / STROKE_TEXELS_WIDE;
+      const rows = Math.ceil((texels.count * CANDIDATE_TEXELS) / STROKE_TEXELS_WIDE);
+      this.upload(gl, first, rows);
+    }
+    this.segmentsStale = false;
+    gl.uniform1i(uniforms['uStroke'] ?? null, STROKE_UNIT);
+    gl.uniform1i(uniforms['uListsAt'] ?? null, texels.listsAt);
+  }
+
+  private upload(gl: WebGL2RenderingContext, row: number, rows: number): void {
+    gl.texSubImage2D(
+      gl.TEXTURE_2D,
+      0,
+      0,
+      row,
+      STROKE_TEXELS_WIDE,
+      rows,
+      gl.RGBA_INTEGER,
+      gl.UNSIGNED_INT,
+      this.texels.words,
+      row * STROKE_TEXELS_WIDE * 4,
+    );
   }
 
   /**
@@ -106,57 +111,24 @@ export class LineBatch {
     if (additive) blendKeeping(gl, gl.SRC_ALPHA, gl.ONE);
     else blendCovering(gl, gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
-    // The quad billboards toward the view direction the same way a bolt's does — see
-    // `line.ts`'s own `cross(dir, view)` — so its winding can flip with the camera exactly
-    // as a bolt's can, and culling it would drop the line from half the angles it is seen.
+    /* The quad turns to the viewer, so its winding flips with the camera and culling it would drop
+       the line from half the angles it is seen from. */
     gl.disable(gl.CULL_FACE);
 
     gl.bindVertexArray(this.vao);
-    gl.drawElements(gl.TRIANGLES, segmentCount * 6, gl.UNSIGNED_INT, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, segmentCount * 6);
     gl.bindVertexArray(null);
+    /* Unbound, or the next program to sample this unit finds integers where it wants colours. */
+    gl.bindTexture(gl.TEXTURE_2D, null);
 
     gl.enable(gl.CULL_FACE);
     gl.depthMask(true);
-    gl.disable(gl.BLEND);
+    endBlend(gl);
   }
 
   dispose(gl: WebGL2RenderingContext): void {
-    for (const buffer of this.buffers) gl.deleteBuffer(buffer);
-    this.buffers.length = 0;
+    gl.deleteTexture(this.texture);
     gl.deleteVertexArray(this.vao);
     gl.deleteProgram(this.program);
-  }
-
-  private dynamic(
-    gl: WebGL2RenderingContext,
-    location: number,
-    floats: number,
-    size: number,
-    label: string,
-  ): WebGLBuffer {
-    const buffer = gl.createBuffer();
-    if (buffer === null) throw new Error(`${label}: createBuffer failed`);
-    this.buffers.push(buffer);
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, floats * 4, gl.DYNAMIC_DRAW);
-    gl.enableVertexAttribArray(location);
-    gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0);
-    return buffer;
-  }
-
-  private staticAttr(
-    gl: WebGL2RenderingContext,
-    location: number,
-    data: Float32Array,
-    size: number,
-    label: string,
-  ): void {
-    const buffer = gl.createBuffer();
-    if (buffer === null) throw new Error(`${label}: createBuffer failed`);
-    this.buffers.push(buffer);
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(location);
-    gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0);
   }
 }

@@ -1,6 +1,6 @@
 import { RHYTHM_BANDS, createBandEnergies } from './bands.ts';
 import type { BandEnergies } from './bands.ts';
-import { KickCore } from './kickCore.ts';
+import { detectKicks } from './kicks.ts';
 
 /**
  * Offline rhythm analysis: where the kicks are in a whole track.
@@ -19,11 +19,8 @@ import { KickCore } from './kickCore.ts';
  *   3. **Structure.** Choosing where to spend the best shot needs to see the
  *      whole track. Real-time analysis by definition cannot.
  *
- * The detection is ported from a production kick detector, whose central idea is
- * *whitening*: in bass-led electronic music the low end is dominated by a sustained
- * 808, so raw low energy is loud all the time and useless. Subtract a weighted
- * bassline/mud/low-mid mask from the kick band and take the difference between
- * a fast and a slow envelope, and only the transient survives.
+ * What is a kick, and when it starts, is `kicks.ts`'s. This adds what a whole track says around them: its
+ * tempo, and how loud it is as it goes.
  */
 export interface BeatMap {
   /**
@@ -49,62 +46,9 @@ export interface BeatMap {
 const HOP_SEC = 0.005;
 /** Energy envelope resolution, for structure rather than for timing. */
 const ENERGY_HZ = 10;
-/**
- * Refractory period, from the prior art. A kick's body rings for longer than
- * this, and without it one hit is reported three times.
- */
-const MIN_INTERVAL_SEC = 0.074;
-/**
- * Half-width of the peak-picking window, in hops (±40 ms).
- *
- * A candidate must be the largest onset within this window. Wider merges
- * genuinely separate kicks at fast tempos; narrower lets a ringing tail count
- * as its own peak, which is how one hit became two beats 64 ms apart in the
- * first working version.
- */
-const PEAK_WINDOW_HOPS = 8;
-/**
- * Where a transient is considered to have *started*, as a fraction of its peak.
- *
- * Reporting the peak itself is late and, worse, late by an amount that varies
- * with how sharp the hit is — soft kicks land tens of milliseconds behind hard
- * ones, so an edit drifts against its own music. Walking back to a fixed
- * fraction of the peak gives the same reference point for every hit.
- */
-const ONSET_BACKTRACK = 0.35;
-/**
- * Minimum strength for a beat to be reported at all.
- *
- * A transient that barely clears its own adaptive floor is indistinguishable
- * from the track breathing, and its *timing* is correspondingly vague — the
- * peak is broad, so the reported instant wanders. Nothing downstream would cut
- * on one anyway, since the director weights by strength.
- */
-const MIN_STRENGTH = 0.03;
 /** Plausible tempo range. Outside it the estimate is a harmonic, not a tempo. */
 const MIN_BPM = 60;
 const MAX_BPM = 200;
-
-/*
- * The smoothing, whitening, floors and shape gates moved to `kickCore.ts`, which `kickDetector`
- * now shares with this file. They were the same numbers in both, applied at different rates and
- * to a different whitening — see that module's header. The hop below is the step they were tuned
- * at and is what the core's own rates are derived from, so nothing about this file's output
- * moved when they left it.
- */
-
-/** How much of each masking band is subtracted from the kick band. */
-
-/**
- * Settling time before any beat may be reported.
- *
- * Every filter and running mean starts at zero, so the first hop of any track
- * looks like an enormous transient against a floor of nothing — a guaranteed
- * false beat at the start of every song, including one that opens with four
- * bars of silence. The curves are built over a warm-up prefix first and that
- * prefix is then discarded, so a genuine downbeat at 0 is still found.
- */
-const WARMUP_SEC = 0.5;
 
 /** A map with no beats in it, for when there is no music to analyse. */
 export function emptyBeatMap(durationSec = 0): BeatMap {
@@ -121,8 +65,7 @@ export function emptyBeatMap(durationSec = 0): BeatMap {
 
 export function analyseTrack(samples: Float32Array, sampleRate: number): BeatMap {
   const durationSec = samples.length / sampleRate;
-  const curves = buildCurves(samples, sampleRate);
-  const { beats, strength } = pickPeaks(curves);
+  const { beats, strength } = detectKicks(samples, sampleRate);
   const { bpm, confidence } = estimateTempo(beats);
 
   return {
@@ -130,154 +73,28 @@ export function analyseTrack(samples: Float32Array, sampleRate: number): BeatMap
     strength: Float32Array.from(strength),
     bpm,
     bpmConfidence: confidence,
-    energy: curves.energy,
+    energy: loudnessOf(samples, sampleRate),
     energyHz: ENERGY_HZ,
     durationSec,
   };
 }
 
-interface Curves {
-  /** Whitened transient strength per hop. */
-  readonly onset: Float32Array;
-  /** Adaptive threshold per hop. */
-  readonly floor: Float32Array;
-  /** Whether the spectral shape at this hop is kick-like at all. */
-  readonly shaped: Uint8Array;
-  readonly energy: Float32Array;
-  readonly hopSec: number;
-}
-
-/**
- * One pass over the samples, producing the curves peak-picking works on.
- *
- * Separated from peak-picking because they want opposite things: this is
- * causal and streaming, that one needs to look forward and backward. Trying to
- * do both at once is what produces a detector that fires on the wrong edge.
- */
-function buildCurves(samples: Float32Array, sampleRate: number): Curves {
+/** The bands' levels summed, `ENERGY_HZ` times a second. */
+function loudnessOf(samples: Float32Array, sampleRate: number): Float32Array {
   const hopSamples = Math.max(1, Math.round(sampleRate * HOP_SEC));
   const hops = Math.max(1, Math.floor(samples.length / hopSamples));
-  const warmupHops = Math.min(hops, Math.round(WARMUP_SEC / HOP_SEC));
-
+  const hopsEach = Math.max(1, Math.round(1 / (ENERGY_HZ * HOP_SEC)));
+  const energy = new Float32Array(Math.max(1, Math.ceil(hops / hopsEach)));
   const filters = createBandFilters(sampleRate);
-  const energies = createBandEnergies();
-
-  const onset = new Float32Array(hops);
-  const floor = new Float32Array(hops);
-  const shaped = new Uint8Array(hops);
-  const energyHops = Math.max(1, Math.round(1 / (ENERGY_HZ * HOP_SEC)));
-  const energy = new Float32Array(Math.max(1, Math.ceil(hops / energyHops)));
-
-  /* Every running mean, envelope and gate this analyser shares with the live detector. */
-  const core = new KickCore();
-  let energyAccum = 0;
-  let energyCount = 0;
-  let energyIndex = 0;
-
-  // Warm-up runs the same maths over the opening prefix and throws the results
-  // away, leaving the filters and running means settled for the real pass.
-  for (let pass = 0; pass < warmupHops + hops; pass++) {
-    const settling = pass < warmupHops;
-    const hop = settling ? pass : pass - warmupHops;
-    const start = hop * hopSamples;
-    measureBands(samples, start, hopSamples, filters, energies);
-
-    const { sub, punch, bassline, mud, lowMid, high } = energies;
-
-    if (!settling) {
-      energyAccum += sub + punch + bassline + mud + lowMid + high;
-      energyCount++;
-      if (energyCount >= energyHops && energyIndex < energy.length) {
-        energy[energyIndex++] = energyAccum / energyCount;
-        energyAccum = 0;
-        energyCount = 0;
-      }
-    }
-
-    /*
-     * The shared decision: whitening, onset, flux, the adaptive floors and the shape gates, all
-     * in `kickCore.ts` so that a kick means the same thing here and in `kickDetector.ts`. The
-     * hop is what the core smooths over, which is what its own constants were tuned at.
-     */
-    core.step(energies, HOP_SEC);
-
-    if (settling) continue;
-
-    /*
-     * The offline path's own extra condition on top of the shared shape gates: the whitened
-     * level has to clear its own floor as well. Live, that is one of the two threshold tests
-     * `KickCore.rising` makes; here it belongs with the shape because peak picking applies the
-     * onset threshold itself, a few lines further on, against a curve it can look along.
-     */
-    const kickLike = core.shaped && core.whitened > core.energyFloor;
-
-    onset[hop] = core.onset;
-    floor[hop] = core.onsetFloor;
-    shaped[hop] = kickLike ? 1 : 0;
+  const bands = createBandEnergies();
+  for (let hop = 0; hop < hops; hop++) {
+    measureBands(samples, hop * hopSamples, hopSamples, filters, bands);
+    const at = Math.floor(hop / hopsEach);
+    const count = Math.min(hopsEach, hops - at * hopsEach);
+    const { sub, punch, bassline, mud, lowMid, high } = bands;
+    energy[at] = (energy[at] as number) + (sub + punch + bassline + mud + lowMid + high) / count;
   }
-
-  if (energyCount > 0 && energyIndex < energy.length) {
-    energy[energyIndex] = energyAccum / energyCount;
-  }
-
-  return { onset, floor, shaped, energy, hopSec: HOP_SEC };
-}
-
-/**
- * Turn the onset curve into beat times.
- *
- * A beat is a local maximum of the onset that clears its adaptive floor and is
- * shaped like a kick. Reporting the peak itself would be late by an amount that
- * varies with how sharp the hit is, so the time is walked back to where the
- * transient crossed a fixed fraction of that peak — the same reference point
- * for a soft kick and a hard one.
- */
-function pickPeaks(curves: Curves): { beats: number[]; strength: number[] } {
-  const { onset, floor, shaped, hopSec } = curves;
-  const beats: number[] = [];
-  const strength: number[] = [];
-  let lastBeatSec = -Infinity;
-
-  for (let hop = 0; hop < onset.length; hop++) {
-    if (shaped[hop] !== 1) continue;
-    const value = onset[hop] ?? 0;
-    const threshold = floor[hop] ?? 0;
-    if (value <= threshold) continue;
-
-    // Must be the largest onset nearby, or a ringing tail counts as its own hit.
-    let isPeak = true;
-    const from = Math.max(0, hop - PEAK_WINDOW_HOPS);
-    const to = Math.min(onset.length - 1, hop + PEAK_WINDOW_HOPS);
-    for (let i = from; i <= to; i++) {
-      if (i === hop) continue;
-      const other = onset[i] ?? 0;
-      // Ties go to the earlier hop, so a plateau reports its leading edge.
-      if (other > value || (other === value && i < hop)) {
-        isPeak = false;
-        break;
-      }
-    }
-    if (!isPeak) continue;
-
-    // Walk back to the start of the rise.
-    let onsetHop = hop;
-    const target = value * ONSET_BACKTRACK;
-    while (onsetHop > from && (onset[onsetHop - 1] ?? 0) > target) onsetHop--;
-
-    const atSec = onsetHop * hopSec;
-    if (atSec - lastBeatSec <= MIN_INTERVAL_SEC) continue;
-
-    // How far past its own floor the transient reached, which scales with the
-    // track rather than with an absolute level.
-    const power = Math.min(1, (value - threshold) / Math.max(1e-6, threshold * 4));
-    if (power < MIN_STRENGTH) continue;
-
-    lastBeatSec = atSec;
-    beats.push(atSec);
-    strength.push(power);
-  }
-
-  return { beats, strength };
+  return energy;
 }
 
 /**

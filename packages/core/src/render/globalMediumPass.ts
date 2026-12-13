@@ -1,3 +1,4 @@
+import { setViewport } from './glViewport.ts';
 import { mat4 } from 'gl-matrix';
 import type { ReadonlyMat4 } from 'gl-matrix';
 
@@ -7,7 +8,7 @@ import { DEPTH_01_TO_CLIP } from './lightVolumeDraw.ts';
 import { compileProgram, uniformLocations } from './shader.ts';
 import { FULLSCREEN_VERT } from './shaders/fullscreen.ts';
 import { MEDIUM_FRAG, MEDIUM_UPSAMPLE_FRAG } from './shaders/globalMedium.ts';
-import { blendCovering, blendTransmitting } from './sceneCoverage.ts';
+import { blendCovering, blendTransmitting, endBlend } from './sceneCoverage.ts';
 
 /** What the march needs about the light: the sun, the sky, and the lamps that scatter. */
 export interface MediumLight {
@@ -200,7 +201,7 @@ export class GlobalMediumPass {
     this.depthToViewZ[3] = this.invProjection[15] ?? 1;
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
-    gl.viewport(0, 0, this.width, this.height);
+    setViewport(gl, 0, 0, this.width, this.height);
     /* One triangle over a target with no depth attachment, so nothing inherited from the scene
        pass is tested against a buffer that is not there. */
     gl.disable(gl.DEPTH_TEST);
@@ -301,7 +302,7 @@ export class GlobalMediumPass {
     const { gl } = this;
     const u = this.upsampleUniforms;
 
-    gl.viewport(0, 0, frameWidth, frameHeight);
+    setViewport(gl, 0, 0, frameWidth, frameHeight);
     gl.disable(gl.DEPTH_TEST);
     gl.depthMask(false);
     gl.disable(gl.CULL_FACE);
@@ -332,7 +333,7 @@ export class GlobalMediumPass {
     gl.bindTexture(gl.TEXTURE_2D, null);
     /* Back to the blend every other pass in this renderer assumes it inherits. */
     blendCovering(gl, gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    gl.disable(gl.BLEND);
+    endBlend(gl);
     gl.depthMask(true);
     gl.enable(gl.DEPTH_TEST);
   }

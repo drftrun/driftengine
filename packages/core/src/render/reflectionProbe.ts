@@ -1,5 +1,6 @@
 /** A cubemap of the scene from one point, for surfaces that mirror the room they stand in. */
 
+import { setViewport } from './glViewport.ts';
 import type { Vec3 } from '../math/color.ts';
 import { Camera } from './camera.ts';
 import { roughnessForLevel } from './prefilterEnvMap.ts';
@@ -416,7 +417,7 @@ export class ReflectionProbe {
       /* A level is half the width of the one below it, and the viewport has to say so or the
          triangle covers a quarter of the target and leaves the rest at the clear colour. */
       const size = Math.max(1, this.size >> level);
-      gl.viewport(0, 0, size, size);
+      setViewport(gl, 0, 0, size, size);
       const roughness = roughnessForLevel(level, this.maxLod);
       for (let face = 0; face < 6; face++) {
         gl.framebufferTexture2D(
@@ -478,7 +479,7 @@ export class ReflectionProbe {
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.depth);
-    gl.viewport(0, 0, this.size, this.size);
+    setViewport(gl, 0, 0, this.size, this.size);
 
     for (let face = first; face < end; face++) {
       const aim = FACES[face];

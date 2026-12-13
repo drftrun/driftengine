@@ -15,7 +15,7 @@
       android:hardwareAccelerated="true"
       android:allowBackup="false"
       android:usesCleartextTraffic="false"
-      android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+      android:theme="@style/DriftHost">
 
     <activity
         android:name=".MainActivity"

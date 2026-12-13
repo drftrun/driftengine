@@ -3,12 +3,15 @@
  * would at forty degrees north in June, clouds drifting, the moon and stars at night, and two lamps
  * that come on at dusk.
  *
- * The sky's position comes from the celestial clock, its colours from a daylight palette, and the
- * exposure eases toward what the palette says the eye would settle on.
+ * The sky's position comes from the celestial clock. Its light comes from the air: a table of what the
+ * Earth's does to the sun's, worked out once, which the sky is drawn from and the world is lit by.
+ * `?look=palette` takes both from a palette somebody wrote instead, which is for a day that should look
+ * as they want and not as it would. Either way the exposure eases toward what an eye would settle on.
  */
 import {
   MeshBuilder,
   SceneNode,
+  buildAirTable,
   celestialStateAt,
   computeLightMatrix,
   createCelestialState,
@@ -16,14 +19,16 @@ import {
   createDaylightState,
   createEnvironment,
   createPointLightBuffer,
+  createSkylight,
   easeExposure,
   moonIllumination,
   resolveDaylight,
+  resolveSkylight,
   selectPointLights,
   srgbColor,
 } from '@driftengine/core';
-import type { PointLightSource, ShadowCasters, SkyColors } from '@driftengine/core';
-import { flagNumber, openStage } from '../common/stage';
+import type { PointLightSource, ShadowCasters, SkyAir, SkyColors, Vec3 } from '@driftengine/core';
+import { flag, flagNumber, openStage } from '../common/stage';
 
 const stage = await openStage({ outputTransform: 'aces', directionalShadows: true });
 const { renderer, camera } = stage;
@@ -43,6 +48,19 @@ const celestial = createCelestialState();
 function hourAt(seconds: number): number {
   return (START_HOUR + (seconds / DAY_SECONDS) * 24) % 24;
 }
+// #endregion
+
+// #region air
+/** What the Earth's air does to light, for every height of the sun: a tenth of a second, once. */
+const MOON: Vec3 = [0.3, 0.32, 0.36];
+const moonlight: Vec3 = [0, 0, 0];
+const air: SkyAir = {
+  table: buildAirTable({ altitude: 120 }),
+  sunlight: [4, 4, 4],
+  moonlight,
+  starlight: [0.007, 0.009, 0.016],
+};
+const skylight = createSkylight();
 // #endregion
 
 // #region palette
@@ -96,6 +114,7 @@ const palette = createDaylightPalette([
 ]);
 const light = createDaylightState();
 // #endregion
+const WRITTEN = flag('look', 'air') === 'palette';
 
 const env = createEnvironment({ fogHeightFalloff: 0.02 });
 const sky: SkyColors = {
@@ -116,7 +135,7 @@ const sky: SkyColors = {
 
 /** The set: a low hill and a ring of stones, with two lamps at the gap. */
 const set = new MeshBuilder();
-set.addBox([0, -0.5, 0], [60, 0.5, 60], [0.32, 0.36, 0.22]);
+set.addBox([0, -0.5, 0], [3000, 0.5, 3000], [0.32, 0.36, 0.22]);
 for (let i = 0; i < 12; i += 1) {
   if (i === 0) continue;
   const a = (i / 12) * Math.PI * 2;
@@ -155,44 +174,83 @@ let time = 0;
 let exposure = 1;
 let shownAt = 0;
 
+/** The light of the moment from the air, and the body that casts its shadows. */
+function lightFromAir(): Vec3 {
+  // #region real
+  const full = moonIllumination(celestial.moonPhase);
+  for (let c = 0; c < 3; c += 1) moonlight[c] = (MOON[c] as number) * full;
+  resolveSkylight(air, celestial.sunDir, celestial.moonDir, skylight);
+
+  /* Whichever body gives more light casts the shadows: the moon takes over once the sun has set. */
+  const bySun = skylight.sunColor[1] >= skylight.moonColor[1];
+  env.directionalDir = bySun ? celestial.sunDir : celestial.moonDir;
+  env.directionalColor = bySun ? skylight.sunColor : skylight.moonColor;
+  env.ambient = skylight.ambient;
+  env.ambientGround = skylight.ambientGround;
+  env.fogColor = skylight.fogColor;
+  env.fogDensity = 0.0012;
+  /* The haze glows toward the sun, at dusk as well, when it is no longer what lights the ground. */
+  env.fogSunGlow = { color: skylight.fogGlow, exponent: 8, direction: celestial.sunDir };
+  env.shadowStrength = 1;
+
+  sky.air = air;
+  sky.top = skylight.skyTop;
+  sky.horizon = skylight.skyHorizon;
+  sky.deep = skylight.skyDeep;
+
+  /* An eye opens as the light goes, and not all the way: a night stays darker than a day. */
+  const settled = Math.min(0.45 / Math.max(skylight.level, 1e-4) ** 0.75, 5);
+  exposure = easeExposure(exposure, settled, time - shownAt, 1.5);
+  /* Stars and the moon are as bright as the exposure makes them, which here is many times over. */
+  sky.nightFactor = celestial.nightFactor / Math.max(exposure, 1);
+  // #endregion
+  return env.directionalDir;
+}
+
+/** The same from a palette somebody wrote. */
+function lightFromPalette(): Vec3 {
+  // #region written
+  resolveDaylight(celestial.dayFactor, palette, light);
+
+  /* Whichever body is up lights the world; the sky draws both and hides what has set. */
+  env.directionalDir = celestial.dayFactor > 0.5 ? celestial.sunDir : celestial.moonDir;
+  const moonlight = moonIllumination(celestial.moonPhase);
+  for (let c = 0; c < 3; c += 1)
+    env.directionalColor[c] = light.sunColor[c] + light.moonColor[c] * moonlight;
+  env.ambient = light.ambient;
+  env.ambientGround = light.ambientGround;
+  env.fogColor = light.fogColor;
+  env.fogDensity = light.fogDensity;
+  env.shadowStrength = light.shadowStrength;
+  env.emissiveGain = light.emissiveGain;
+
+  sky.top = light.skyTop;
+  sky.horizon = light.skyHorizon;
+  sky.deep = light.skyDeep;
+  sky.nightFactor = celestial.nightFactor;
+  exposure = easeExposure(exposure, light.exposure, time - shownAt, 1.5);
+  // #endregion
+  return env.directionalDir;
+}
+
 stage.run({
   simulate(dt) {
     time += dt;
   },
   render() {
-    // #region frame
+    // #region bodies
     const hour = hourAt(time);
     celestialStateAt(MIDSUMMER + hour * 3_600_000, NORTH, celestial, SITE);
-    resolveDaylight(celestial.dayFactor, palette, light);
-
-    /* Whichever body is up lights the world; the sky draws both and hides what has set. */
-    const body = celestial.dayFactor > 0.5 ? celestial.sunDir : celestial.moonDir;
-    env.directionalDir = body;
-    const moonlight = moonIllumination(celestial.moonPhase);
-    for (let c = 0; c < 3; c += 1)
-      env.directionalColor[c] = light.sunColor[c] + light.moonColor[c] * moonlight;
-    env.ambient = light.ambient;
-    env.ambientGround = light.ambientGround;
-    env.fogColor = light.fogColor;
-    env.fogDensity = light.fogDensity;
-    env.shadowStrength = light.shadowStrength;
-    env.emissiveGain = light.emissiveGain;
-    env.nightFactor = celestial.nightFactor;
-
-    sky.top = light.skyTop;
-    sky.horizon = light.skyHorizon;
-    sky.deep = light.skyDeep;
     sky.sunDir = celestial.sunDir;
     sky.moonDir = celestial.moonDir;
     sky.moonPhase = celestial.moonPhase;
-    sky.nightFactor = celestial.nightFactor;
+    env.nightFactor = celestial.nightFactor;
+    // #endregion
+    const body = WRITTEN ? lightFromPalette() : lightFromAir();
     sky.cloudOffsetX = time * 1.5;
     sky.cloudOffsetZ = time * 0.6;
-
-    exposure = easeExposure(exposure, light.exposure, time - shownAt, 1.5);
     renderer.setOutputExposure(exposure);
     shownAt = time;
-    // #endregion
 
     /* The lamps follow the night on a steeper curve, so they are off all afternoon. */
     const lit = Math.min(1, celestial.nightFactor * celestial.nightFactor * 1.4);
@@ -203,7 +261,7 @@ stage.run({
     }
 
     camera.fovYDeg = 55;
-    camera.far = 600;
+    camera.far = 5000;
     camera.position[0] = -13;
     camera.position[1] = 2.2;
     camera.position[2] = 4;

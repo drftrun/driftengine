@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { gzipSync } from 'node:zlib';
-import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -117,5 +117,76 @@ test('importing core alone does not pull in an optional package', () => {
         `If adding ${label} does not grow the bundle, the tree-shaking is not working and both ` +
         'numbers are measuring the same thing.',
     );
+  }
+});
+
+/*
+ * **One reproducible transcendental does not bring the others.** `exact.ts` promises that a bundle
+ * calling `exactAcos` carries none of `exp`'s machinery, and 4.14.4 broke that with no gate
+ * noticing: two constants initialised by calling `pow2` at module scope are calls a bundler has to
+ * keep, so `pow2` and its table rode along in every bundle importing any of the five functions,
+ * 183 bytes gzipped on a program calling only `exactAcos`. Through the barrel, as a consumer
+ * imports it. `acos`'s own coefficient is the control that the bundle holds what it asked for, and
+ * the power table's largest entry, as esbuild minifies it, is the tell.
+ */
+test('a bundle calling only exactAcos carries none of exp', () => {
+  const bundle = execFileSync(
+    ESBUILD,
+    [
+      '--bundle',
+      '--minify',
+      '--format=esm',
+      '--platform=browser',
+      '--conditions=drift-source',
+      '--loader=ts',
+    ],
+    {
+      cwd: ROOT,
+      input: "import { exactAcos } from '@driftengine/physics';\nconsole.log(exactAcos(0.5));\n",
+      encoding: 'utf8',
+    },
+  );
+  assert.ok(bundle.includes('3255658186224009'), 'the bundle does not hold acos itself');
+  assert.ok(
+    !bundle.includes('13407807929942597'),
+    "exp's power table is in a bundle that never calls exp: something at module scope in " +
+      'exact.ts runs code, and a bundler keeps whatever that code reaches',
+  );
+});
+
+/*
+ * **An entry script that only preloads carries none of the engine.** `preloadBackend` exists for a
+ * page whose first script has to stay small: the two halves of the WebGPU backend are fetched by it
+ * and are not in it. Bundled with splitting, as a bundler builds a page with dynamic imports, and the
+ * entry is what is measured: the backend itself is in the chunks beside it, which is the control.
+ */
+test('a page that only preloads the backend ships next to nothing first', () => {
+  const out = mkdtempSync(path.join(tmpdir(), 'preload-'));
+  try {
+    execFileSync(
+      ESBUILD,
+      [
+        '--bundle',
+        '--minify',
+        '--splitting',
+        '--format=esm',
+        '--platform=browser',
+        '--conditions=drift-source',
+        '--loader=ts',
+        `--outdir=${out}`,
+      ],
+      {
+        cwd: ROOT,
+        input: "import { preloadBackend } from '@driftengine/core';\nvoid preloadBackend();\n",
+        stdio: ['pipe', 'ignore', 'pipe'],
+      },
+    );
+    const sizes = readdirSync(out).map((file) => [file, statSync(path.join(out, file)).size]);
+    const entry = sizes.find(([file]) => file.startsWith('stdin'))?.[1] ?? Infinity;
+    const largest = Math.max(...sizes.map(([, size]) => size));
+    assert.ok(largest > 500_000, 'the backend is in no chunk, so this measured nothing');
+    assert.ok(entry < 2_000, `the entry is ${entry} bytes: something of the engine came with it`);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
   }
 });

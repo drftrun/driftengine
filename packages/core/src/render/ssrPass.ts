@@ -1,3 +1,4 @@
+import { setViewport } from './glViewport.ts';
 import { mat4 } from 'gl-matrix';
 import type { ReadonlyMat4 } from 'gl-matrix';
 
@@ -9,7 +10,7 @@ import { FULLSCREEN_VERT } from './shaders/fullscreen.ts';
 import { SSR_MATERIAL_RESOLVE_FRAG, SSR_RESOLVE_FRAG } from './shaders/ssrResolve.ts';
 import type { ResolvedFrameReflections } from './frameReflections.ts';
 import { SSR_TRACE_FRAG } from './shaders/ssrTrace.ts';
-import { blendKeeping } from './sceneCoverage.ts';
+import { blendKeeping, endBlend } from './sceneCoverage.ts';
 
 /**
  * Screen-space reflection on WebGL2: a scissored trace per surface, then one composite.
@@ -134,7 +135,7 @@ export class SsrPass {
     mat4.multiply(this.depthToWorld, this.depthToWorld, DEPTH_01_TO_CLIP);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
-    gl.viewport(0, 0, width, height);
+    setViewport(gl, 0, 0, width, height);
     gl.disable(gl.DEPTH_TEST);
     gl.depthMask(false);
     gl.disable(gl.CULL_FACE);
@@ -198,7 +199,7 @@ export class SsrPass {
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, null);
-    gl.disable(gl.BLEND);
+    endBlend(gl);
     gl.depthMask(true);
     gl.enable(gl.DEPTH_TEST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -229,7 +230,7 @@ export class SsrPass {
     mat4.multiply(this.depthToWorld, this.depthToWorld, DEPTH_01_TO_CLIP);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
-    gl.viewport(0, 0, width, height);
+    setViewport(gl, 0, 0, width, height);
     gl.disable(gl.DEPTH_TEST);
     gl.depthMask(false);
     gl.disable(gl.CULL_FACE);
@@ -325,7 +326,7 @@ export class SsrPass {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, null);
     }
-    gl.disable(gl.BLEND);
+    endBlend(gl);
     gl.depthMask(true);
     gl.enable(gl.DEPTH_TEST);
   }
@@ -358,7 +359,7 @@ export class SsrPass {
      */
     gl.bindTexture(gl.TEXTURE_2D, null);
 
-    gl.disable(gl.BLEND);
+    endBlend(gl);
     gl.depthMask(true);
     gl.enable(gl.DEPTH_TEST);
   }

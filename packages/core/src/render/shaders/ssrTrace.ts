@@ -22,6 +22,7 @@
 
 import { glslIsFarDepth } from '../depthConvention.ts';
 import { ENV_BRDF_GLSL } from './flat/lobes.ts';
+import { HELD_LIGHT_GLSL, LIGHT_SPREAD_MOST } from './heldLight.ts';
 
 /**
  * The most samples the march may take. `uSsrSteps` breaks out early.
@@ -92,6 +93,7 @@ uniform sampler2D uSsrTintMap;
 out vec4 fragColor;
 
 ${ENV_BRDF_GLSL}
+${HELD_LIGHT_GLSL}
 
 /** What the frame drew at a screen position, as a world point. */
 vec3 worldAt(vec2 uv, float stored) {
@@ -267,7 +269,8 @@ void main() {
       float away = clamp((dot(normalize(ray), view) + 1.0) * 0.5, 0.0, 1.0);
       float reach = 1.0 - clamp(hitDistance / max(uSsrReach, 1.0e-4), 0.0, 1.0);
       weight = mask * edge * away * reach;
-      found = textureLod(uSsrScene, hitUv, 0.0).rgb * uSsrTint;
+      /* The resolve blurs what rays found, so one that met a bad texel is held: heldLight.ts. */
+      found = heldLight(textureLod(uSsrScene, hitUv, 0.0).rgb, ${LIGHT_SPREAD_MOST.toFixed(1)}) * uSsrTint;
     }
   }
 

@@ -64,7 +64,9 @@ export const SCENE_ALPHA_KEEPS: GPUBlendComponent = {
  * caller already had. `src` and `dst` are the colour factors.
  */
 export function blendCovering(gl: WebGL2RenderingContext, src: number, dst: number): void {
-  gl.blendFuncSeparate(src, dst, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
+  /* On a canvas over a page the alpha is the cover itself by now: `CANVAS_ALPHA_COVERS`. */
+  const source = overPage.get(gl)?.presented === true ? gl.ONE : gl.ZERO;
+  gl.blendFuncSeparate(src, dst, source, gl.ONE_MINUS_SRC_ALPHA);
 }
 
 /** `SCENE_ALPHA_TRANSMITS` on WebGL2, beside the colour factors `src` and `dst`. */
@@ -75,4 +77,79 @@ export function blendTransmitting(gl: WebGL2RenderingContext, src: number, dst: 
 /** `SCENE_ALPHA_KEEPS` on WebGL2, beside the colour factors `src` and `dst`. */
 export function blendKeeping(gl: WebGL2RenderingContext, src: number, dst: number): void {
   gl.blendFuncSeparate(src, dst, gl.ZERO, gl.ONE);
+}
+
+/*
+ * **Over a page (`RenderQualityOptions.transparentCanvas`) the same alpha is how much of the page still
+ * shows**, and every rule above already says it: the clear is 1 because nothing is drawn, what covers
+ * takes its share, light added keeps it. One thing changes, which is that an opaque draw has to write 0
+ * where it wrote 1, so an opaque target carries a blend of its own there. The composite then hands the
+ * browser a colour and the share that is not page.
+ *
+ * What it gives up is the other reading: with no share of the surface left to read, the composite
+ * darkens a puff of smoke by the corner behind it again, in this mode alone.
+ */
+
+/** An opaque target over a page: the colour written as it is, and none of the page behind it. */
+export const SCENE_OPAQUE_OVER_PAGE: GPUBlendState = {
+  color: { srcFactor: 'one', dstFactor: 'zero', operation: 'add' },
+  alpha: { srcFactor: 'zero', dstFactor: 'zero', operation: 'add' },
+};
+
+/**
+ * Whether a profile draws over a page, said once where it asks to and cannot: the composite is what
+ * makes a colour and a coverage of the frame, so a frame drawn straight to the canvas has neither.
+ */
+export function drawsOverPage(
+  quality: { readonly transparentCanvas: boolean; readonly screenEffects: boolean },
+  backend: string,
+): boolean {
+  if (!quality.transparentCanvas) return false;
+  if (quality.screenEffects) return true;
+  console.warn(
+    `${backend}: transparentCanvas needs screenEffects, whose composite is what knows how much of ` +
+      'the page shows; the canvas stays opaque.',
+  );
+  return false;
+}
+
+/**
+ * A blended draw onto the canvas once the frame is presented over a page: an interface after
+ * `endFrame`. The composite has turned the share of the page into the cover the browser blends by, so
+ * what covers adds to it.
+ */
+export const CANVAS_ALPHA_COVERS: GPUBlendComponent = {
+  srcFactor: 'one',
+  dstFactor: 'one-minus-src-alpha',
+  operation: 'add',
+};
+
+/**
+ * The contexts drawing over a page, and whether the frame has been presented: held by context because
+ * the passes that blend are handed no more than that.
+ */
+const overPage = new WeakMap<WebGL2RenderingContext, { presented: boolean }>();
+
+/** Say that a context draws over a page, for the life of the context. */
+export function drawOverPage(gl: WebGL2RenderingContext): void {
+  overPage.set(gl, { presented: false });
+}
+
+/** Say whether what is drawn next lands in the scene or on the canvas after it. */
+export function drawsOnCanvas(gl: WebGL2RenderingContext, presented: boolean): void {
+  const held = overPage.get(gl);
+  if (held !== undefined) held.presented = presented;
+}
+
+/**
+ * The state an opaque draw into the scene expects, which a blended one puts back when it is done:
+ * blending off, or over a page the blend that writes `SCENE_OPAQUE_OVER_PAGE`.
+ */
+export function endBlend(gl: WebGL2RenderingContext): void {
+  if (overPage.get(gl)?.presented !== false) {
+    gl.disable(gl.BLEND);
+    return;
+  }
+  gl.enable(gl.BLEND);
+  gl.blendFuncSeparate(gl.ONE, gl.ZERO, gl.ZERO, gl.ZERO);
 }

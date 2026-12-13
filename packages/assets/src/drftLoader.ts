@@ -1,9 +1,10 @@
 /** Loading a `.drft` into drawable parts progressively, without stalling the frame. */
 
 import type { MeshData } from '@driftengine/drft';
-import type { MeshHandle, RendererApi, ShadowCasters, Vec3 } from '@driftengine/core';
+import type { MeshHandle, MeshOptions, RendererApi, ShadowCasters, Vec3 } from '@driftengine/core';
 import type {
   CompressedTextureSource,
+  FinishModel,
   GlassOptions,
   SurfaceTextureHandle,
 } from '@driftengine/core';
@@ -11,6 +12,7 @@ import {
   MeshBuilder,
   computeLightMatrixForBounds,
   concatMeshes,
+  finishModel,
   placeMesh,
 } from '@driftengine/core';
 import { PartDraws } from './partDraws.ts';
@@ -217,7 +219,7 @@ export interface DrftLoaderOptions {
    * Take each image as it decodes, by the name its `TEXS` chunk gives it, and upload none: for a
    * consumer that builds its own textures — a world packing every picture into a layer of an
    * array — where a surface texture of each as well would spend the memory twice. On the same
-   * frame clock as an upload, one a frame; `null` for an image that did not decode. Materials in
+   * frame clock as an upload; `null` for an image that did not decode. Materials in
    * the file that name an image then draw untextured, which is the consumer's to answer.
    */
   readonly onImage?: (name: string, image: ImageBitmap | null) => void;
@@ -309,7 +311,7 @@ export class DrftLoader {
    * copying in a single frame, and it landed exactly where a viewer had just started looking at a
    * finished car. Adding each part to its group as it is uploaded spreads that cost over the whole
    * load, where there is already a budget governing it, and leaves only one `build` and one upload
-   * per group to do at the end — which `update` then spends one group per frame.
+   * per group to do at the end — which `update` then spends on the frame's clock.
    */
   private readonly groups = new Map<
     string,
@@ -328,11 +330,15 @@ export class DrftLoader {
       doubleSided: boolean;
       /** Built once when the group is made, and shared by every part drawn from it. */
       glass: GlassOptions | null;
+      finish: FinishModel | null;
+      finishMap: number;
       /** The group's parts, placed, joined once when the group is built. See `concatMeshes`. */
       members: MeshData[];
+      /** What each of them is drawn with until then, which is what the group is joined from. */
+      meshes: MeshHandle[];
     }
   >();
-  /** Group keys still to be built and uploaded, drained one per frame after the stream ends. */
+  /** Group keys still to be built, drained on the frame's clock after the stream ends. */
   private readonly mergeQueue: string[] = [];
   private readonly mergedParts: DrftPart[] = [];
   /**
@@ -345,7 +351,7 @@ export class DrftLoader {
    */
   private readonly arrivals: DrftPart[] = [];
   private readonly finished: DrftPart[] = [];
-  /** Decoded images waiting for the GPU, uploaded one per frame for the same reason. */
+  /** Decoded images waiting for the GPU, uploaded on the frame's clock. */
   private readonly imageQueue: number[] = [];
   /** Which images have arrived at full size, so a late preview cannot blur one of them again. */
   private readonly sharp: boolean[] = [];
@@ -369,7 +375,6 @@ export class DrftLoader {
   private readonly swaps: {
     readonly ordinal: number;
     readonly blocks: CompressedTextureSource;
-    readonly source: BcImage;
   }[] = [];
   private readonly chunks: DrftTexture[] = [];
   private materials: readonly DrftMaterial[] = [];
@@ -909,7 +914,9 @@ export class DrftLoader {
 
         onTexture: (texture, ordinal) => {
           if (this.disposed) return;
-          this.chunks.push(texture);
+          /* Its name and its size, and not its bytes: those are a view over the file, which one image
+             held would keep whole for as long as the model lives. The decode below has them. */
+          this.chunks.push({ ...texture, bytes: NO_BYTES });
           /*
            * The phase moves here and the count does not. The bytes arriving is not the picture
            * being right: what follows is a decode this deliberately does not await, and until it
@@ -1068,18 +1075,29 @@ export class DrftLoader {
       begun++;
     }
 
-    /* One image a frame, and only into a frame that has room for it. A 2048 square decodes
-       off-thread and then uploads with its mips, which is the single most expensive thing in a
-       load and lands right after the geometry — on top of the parts, until this was clocked. */
-    if (
+    /*
+     * As many images as the frame has room for, under the same ceiling the parts have. A 2048 square
+     * decodes off-thread and then uploads with its mips, which is the single most expensive thing in a
+     * load and lands right after the geometry, so it is the clock that says when to stop.
+     *
+     * It was one a frame whatever the clock said, and a model of seventy images then waited seventy
+     * frames for them with the main thread idle: half a second of a two-second load.
+     */
+    for (
+      let spent = 0;
+      spent < budget &&
       this.imageQueue.length > 0 &&
-      mayBeginMore(begun, performance.now() - startedMs, msBudget)
+      mayBeginMore(begun, performance.now() - startedMs, msBudget);
+      spent++
     ) {
       const ordinal = this.imageQueue.shift();
       if (ordinal !== undefined) {
         const take = this.options.onImage;
         if (take === undefined) this.rebuildTextures(ordinal);
-        else take(this.chunks[ordinal]?.name ?? '', bitmapOf(this.images[ordinal] ?? null));
+        else {
+          take(this.chunks[ordinal]?.name ?? '', bitmapOf(this.images[ordinal] ?? null));
+          this.images[ordinal] = null;
+        }
         /*
          * Counted here, once, and only for the image itself.
          *
@@ -1098,11 +1116,11 @@ export class DrftLoader {
       begun++;
     }
 
-    /* An encoded chain whose image has gone up since it arrived; one a frame, as images go. */
+    /* An encoded chain whose image has gone up since it arrived, one a frame. */
     if (this.swaps.length > 0 && mayBeginMore(begun, performance.now() - startedMs, msBudget)) {
       for (let at = 0; at < this.swaps.length; at++) {
         const swap = this.swaps[at] as (typeof this.swaps)[number];
-        if (!this.swapIn(swap.ordinal, swap.blocks, swap.source)) continue;
+        if (!this.swapIn(swap.ordinal, swap.blocks)) continue;
         this.swaps.splice(at, 1);
         changed = true;
         begun++;
@@ -1130,13 +1148,16 @@ export class DrftLoader {
       if (this.mergeQueue.length === 0 && this.mergedParts.length === 0) {
         for (const key of this.groups.keys()) this.mergeQueue.push(key);
       }
-      /* One group a frame, and not in a frame the parts have already spent. A merge is a copy of
-         every vertex in its group and it lands in exactly the frames where the last parts are
-         still arriving: 11 to 36 ms measured, on top of 34 ms of parts. */
-      const key = this.mergeQueue.shift();
-      if (key !== undefined) {
-        this.buildGroup(key);
+      /* As many groups as the frame has room for. One whose parts are laid out alike is joined on the
+         device, for a copy of its indices; one whose parts are not is every vertex copied and sent
+         again, 11 to 36 ms measured, and the clock stops behind it. */
+      while (
+        this.mergeQueue.length > 0 &&
+        mayBeginMore(begun, performance.now() - startedMs, msBudget)
+      ) {
+        this.buildGroup(this.mergeQueue.shift() as string);
         changed = true;
+        begun++;
       }
       if (this.mergeQueue.length === 0) {
         this.merged = true;
@@ -1257,6 +1278,8 @@ export class DrftLoader {
       blend: false,
       doubleSided: false,
       glass: null,
+      finish: null,
+      finishMap: -1,
       reveal: this.outlinePart?.reveal ?? 0,
       instances: null,
     };
@@ -1316,7 +1339,7 @@ export class DrftLoader {
     if (this.regionStore.owns(ordinal)) {
       try {
         this.regionStore.arrived(ordinal, {
-          mesh: this.renderer.createMesh(placed),
+          mesh: this.renderer.createMesh(placed, labelled(material)),
           albedo,
           orm,
           normal,
@@ -1330,6 +1353,7 @@ export class DrftLoader {
           blend,
           doubleSided,
           glass: glassOf(g),
+          ...finishOf(g),
           reveal: 1,
           instances: null,
         });
@@ -1359,10 +1383,18 @@ export class DrftLoader {
         blend,
         doubleSided,
         glass: glassOf(g),
+        ...finishOf(g),
       });
     }
 
-    const key = drawKeyOf(material, override);
+    /*
+     * **A morphed part is a group of its own, and never merged.** A merged group concatenates
+     * vertices from several parts, and one part's deltas applied across that buffer would deform
+     * whatever geometry happened to follow it. Alone it is kept as it was uploaded: one left out of
+     * every group instead was disposed with the rest at the merge, and a face vanished at `ready`.
+     */
+    const merged = drawKeyOf(material, override);
+    const key = dressed.morphTargets === undefined ? merged : `${merged}|morph:${ordinal}`;
     let group = this.groups.get(key);
     if (group === undefined) {
       group = {
@@ -1379,20 +1411,15 @@ export class DrftLoader {
         blend,
         doubleSided,
         glass: glassOf(g),
+        ...finishOf(g),
         members: [],
+        meshes: [],
       };
       this.groups.set(key, group);
     }
-    /* Not merged, for the reason above: a group's deltas would deform its neighbours. */
-    if (dressed.morphTargets === undefined) group.members.push(placed);
-
     try {
       /*
-       * **A morphed part is never merged.** A merged group concatenates vertices from several
-       * parts, and one part's deltas applied across that buffer would deform whatever geometry
-       * happened to follow it.
-       *
-       * So the deltas are scaled by the fit and handed straight to `createMesh`. **Scaled and not
+       * The deltas are scaled by the fit and handed straight to `createMesh`. **Scaled and not
        * translated** — a delta is a displacement, and moving it by the fit's offset would drag
        * every vertex toward the origin of the model rather than deform it in place.
        */
@@ -1404,8 +1431,10 @@ export class DrftLoader {
               morphTargetCount: dressed.morphTargetCount,
             }
           : placed;
-      const uploaded = this.renderer.createMesh(morphable);
+      const uploaded = this.renderer.createMesh(morphable, labelled(material));
       this.singles.push(uploaded);
+      group.members.push(placed);
+      group.meshes.push(uploaded);
       const part: DrftPart = {
         mesh: uploaded,
         albedo,
@@ -1421,6 +1450,8 @@ export class DrftLoader {
         blend,
         doubleSided,
         glass: group.glass,
+        finish: group.finish,
+        finishMap: group.finishMap,
         reveal: 0,
         instances: null,
       };
@@ -1471,12 +1502,29 @@ export class DrftLoader {
     }
   }
 
+  /**
+   * A group's parts as one mesh: the part itself where there is one, the meshes they are already drawn
+   * with joined on the device where they are alike, and their data joined and uploaded where not.
+   */
+  private joined(members: readonly MeshData[], meshes: readonly MeshHandle[]): MeshHandle {
+    const [only] = meshes;
+    if (meshes.length === 1 && only !== undefined) {
+      /* Kept past the swap that disposes the rest of them. */
+      this.singles.splice(this.singles.indexOf(only), 1);
+      return only;
+    }
+    return (
+      this.renderer.joinMeshes(meshes, members) ?? this.renderer.createMesh(concatMeshes(members))
+    );
+  }
+
   private buildGroup(key: string): void {
     const group = this.groups.get(key);
-    if (group === undefined) return;
+    /* One whose every part failed to upload has nothing to draw. */
+    if (group === undefined || group.meshes.length === 0) return;
     try {
       this.mergedParts.push({
-        mesh: this.renderer.createMesh(concatMeshes(group.members)),
+        mesh: this.joined(group.members, group.meshes),
         albedo: group.albedo,
         orm: group.orm,
         normal: group.normal,
@@ -1490,6 +1538,8 @@ export class DrftLoader {
         blend: group.blend,
         doubleSided: group.doubleSided,
         glass: group.glass,
+        finish: group.finish,
+        finishMap: group.finishMap,
         reveal: 1,
         instances: null,
       });
@@ -1558,6 +1608,11 @@ export class DrftLoader {
    * Rebuilt rather than mutated because `TextureSet` is immutable once made, and this happens
    * once per image rather than once per frame. Addressing by name is what stops a regroup
    * silently reassigning an image to a different surface.
+   *
+   * **This image and no other.** It made a texture of every one decoded by then, and each of those
+   * then had its own turn and went up again over itself: a model was sent to the device twice, in
+   * frames whose clock had counted one image of it. And the decoded image is let go here, because the
+   * device has it: a hall of seventy held a quarter of a gigabyte of them for as long as it was open.
    */
   private rebuildTextures(ordinal: number): void {
     if (this.disposed) return;
@@ -1571,9 +1626,11 @@ export class DrftLoader {
      */
     const existing = previous?.at(ordinal) ?? null;
     const arrived = this.images[ordinal] ?? null;
+    this.images[ordinal] = null;
     /* Blocks never arrive as a replacement: a BC texture has no preview to replace. */
     if (existing !== null && arrived !== null && !isCompressedSource(arrived)) {
       this.renderer.updateSurfaceTexture(existing, arrived);
+      bitmapOf(arrived)?.close();
       return;
     }
 
@@ -1586,17 +1643,17 @@ export class DrftLoader {
     this.textureSet = TextureSet.from(this.chunks, (_, at) => {
       const held = previous?.at(at) ?? null;
       if (held !== null) return held;
-      const image = this.images[at] ?? null;
-      if (image === null) return null;
+      if (at !== ordinal || arrived === null) return null;
       const anisotropy = this.options.anisotropy;
       const wrap = this.options.textureWrap;
       const colorSpace = spaces[at] ?? 'linear';
-      return this.renderer.createSurfaceTexture(this.uploadable(image, colorSpace === 'srgb'), {
+      return this.renderer.createSurfaceTexture(this.uploadable(arrived, colorSpace === 'srgb'), {
         ...(anisotropy === undefined ? {} : { anisotropy }),
         ...(wrap === undefined ? {} : { wrap }),
         colorSpace,
       });
     });
+    bitmapOf(arrived)?.close();
   }
 
   /**
@@ -1667,8 +1724,7 @@ export class DrftLoader {
       .encode(image, srgb)
       .then((blocks) => {
         if (this.disposed) return;
-        if (!this.swapIn(ordinal, blocks, image))
-          this.swaps.push({ ordinal, blocks, source: image });
+        if (!this.swapIn(ordinal, blocks)) this.swaps.push({ ordinal, blocks });
       })
       .catch((error: unknown) => {
         /* Said once: the texture stays the image it already is, which is a cost and not a fault. */
@@ -1683,17 +1739,14 @@ export class DrftLoader {
 
   /**
    * An encoded chain into the texture its image went up as: false where that texture is not made
-   * yet. **The decoded image is let go**, and the BC blocks it came from held in its place — a
-   * view over the file the loader keeps anyway — so a texture made again from them later decodes
-   * as it first did. A chain the texture refuses, where the slot came to read a colour space the
-   * blocks have no twin in, leaves the image where it is.
+   * yet. A chain the texture refuses, where the slot came to read a colour space the blocks have no
+   * twin in, leaves the image where it is.
    */
-  private swapIn(ordinal: number, blocks: CompressedTextureSource, source: BcImage): boolean {
+  private swapIn(ordinal: number, blocks: CompressedTextureSource): boolean {
     const held = this.textureSet?.at(ordinal) ?? null;
     if (held === null) return false;
     try {
       this.renderer.updateSurfaceTexture(held, blocks);
-      this.images[ordinal] = source;
     } catch (error) {
       if (!this.warnedEtc2) {
         this.warnedEtc2 = true;
@@ -1805,6 +1858,13 @@ const AS_AUTHORED = {
   colorSpaceConversion: 'none',
 } as const satisfies ImageBitmapOptions;
 
+/** A part's mesh called what its file calls its surface, which is all the file says of it. */
+const labelled = (material: DrftMaterial | undefined): MeshOptions =>
+  material === undefined || material.name === '' ? {} : { label: material.name };
+
+/** What an image's chunk is kept with once its bytes have gone to be decoded. */
+const NO_BYTES = new Uint8Array(0);
+
 /** What the loader holds for an image: decoded, or blocks to upload as they are. */
 type LoadedImage = ImageBitmap | ImageData | BcImage;
 
@@ -1883,4 +1943,30 @@ async function decodeImage(texture: DrftTexture, longestSide?: number): Promise<
     resizeHeight: Math.max(1, Math.round(texture.height * scale)),
     resizeQuality: 'medium',
   });
+}
+
+/**
+ * The finish a resolved surface has, as the engine's model and the image that scales it.
+ *
+ * **One image, though a file may name two**: a coat's and a sheen's are layers of one array to the
+ * renderer, and a file has them as images of their own size. Where both are named the coat's is read,
+ * since a coat's edge is drawn and a sheen's fades, and the sheen keeps its colour and roughness whole.
+ */
+function finishOf(g: DrawGrouping): { finish: FinishModel | null; finishMap: number } {
+  const { finish } = g;
+  if (finish === null) return { finish: null, finishMap: -1 };
+  const { coat, coatRoughness, coatFollows, coatMap, coatMapReads, sheen, sheenRoughness } = finish;
+  const coated = coatMap >= 0 && coat > 0;
+  const reads = { both: 'coat', coat: 'coat-amount', roughness: 'coat-roughness' } as const;
+  return {
+    finish: finishModel({
+      coat,
+      coatRoughness,
+      coatNormal: coatFollows ? 'surface' : 'mesh',
+      sheen: [sheen[0], sheen[1], sheen[2]],
+      sheenRoughness,
+      map: coated ? reads[coatMapReads] : 'sheen',
+    }),
+    finishMap: coated ? coatMap : finish.sheenMap,
+  };
 }

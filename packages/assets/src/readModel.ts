@@ -300,6 +300,12 @@ async function dispatch(source: ModelSource): Promise<ModelImport> {
     const doc = JSON.parse(new TextDecoder().decode(bytes)) as GltfDocument;
     const buffers: Uint8Array[] = [];
     for (const entry of doc.buffers ?? []) {
+      /* The plain form of what is packed in another buffer, which is read there. */
+      const { EXT_meshopt_compression: ext, KHR_meshopt_compression: khr } = entry.extensions ?? {};
+      if (ext?.fallback === true || khr?.fallback === true) {
+        buffers.push(new Uint8Array(0));
+        continue;
+      }
       if (entry.uri === undefined) throw new DrftError('gltf: a buffer with no uri needs a .glb');
       if (entry.uri.startsWith('data:')) {
         const comma = entry.uri.indexOf(',');

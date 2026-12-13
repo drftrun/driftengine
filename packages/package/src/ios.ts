@@ -5,8 +5,16 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { missingReferences } from './mobile/assetCheck.ts';
+import {
+  iosCatalog,
+  iosColorSet,
+  iosIconSet,
+  iosProductName,
+  iosSpec,
+} from './mobile/iosProject.ts';
 import { versionCodeFor } from './mobile/versionCode.ts';
 import type { PackageManifest } from './manifest.ts';
+import { packImages } from './images.ts';
 import { resourceDir } from './resources.ts';
 import type { ResourceOptions } from './resources.ts';
 import { findXcodeGen } from './toolchain.ts';
@@ -22,10 +30,10 @@ const HERE = dirname(fileURLToPath(import.meta.url));
  * the shape a sideloading tool re-signs — and takes the signed path only when `APPLE_TEAM_ID` is
  * in the environment, where automatic signing has something to work with.
  *
- * **Written, and not yet run.** No Mac has built this: the Swift, the spec and this file were
- * written against Apple's documented behaviour, and the first person to run it should expect to
- * fix something. What is *not* guessed is the shape of the bridge — that is shared with Android
- * and tested — and the containment rule in the scheme handler, which mirrors the desktop shell's.
+ * **Written, and not yet run.** No Mac has built this: the first person to run it should expect to fix
+ * something. What has been checked is everything that can be without one: the Swift type-checks against
+ * stand-ins declaring the UIKit and WebKit it uses, XcodeGen reads the finished spec, and the bridge is
+ * shared with Android and tested.
  *
  * **One question is still open and it gates the whole tier**: whether WebKit treats a custom
  * scheme as a *secure context*. If it does not, `crossOriginIsolated` is false and the answer is a
@@ -63,6 +71,7 @@ export async function buildIos(
      `www` root inside the bundle, so absolute references land where they point. */
   const distDir = resolve(projectDir, dirname(manifest.entry));
   await cp(distDir, join(projectRoot, 'www'), { recursive: true });
+  await packImages(manifest, join(projectRoot, 'www'), 'ios');
   await checkReferences(join(projectRoot, 'www'), basename(manifest.entry));
   /* Served under `drift://localhost/__drift/`, so the origin probe and the mark are reachable
      without a second host — which would not be `localhost`, and so would not be secure. */
@@ -86,14 +95,53 @@ export async function buildIos(
 
   const version = await consumerVersion(projectDir);
   const team = process.env.APPLE_TEAM_ID ?? '';
-  const spec = (await readFile(join(projectRoot, 'project.yml'), 'utf8'))
-    .replace(/__DRIFT_APP_NAME__/g, manifest.name)
-    .replace(/__DRIFT_APP_ID__/g, manifest.id)
-    .replace(/__DRIFT_VERSION_NAME__/g, version)
-    .replace(/__DRIFT_VERSION_CODE__/g, String(versionCodeFor(version)))
-    .replace(/__DRIFT_TEAM_ID__/g, team);
+  const template = await readFile(join(projectRoot, 'project.yml'), 'utf8');
+  const spec = iosSpec(template, {
+    id: manifest.id,
+    name: manifest.name,
+    version,
+    versionCode: versionCodeFor(version),
+    team,
+    background: manifest.background,
+    ios: manifest.ios,
+  });
   await writeFile(join(projectRoot, 'project.yml'), spec, 'utf8');
 
+  /* Written into the copy rather than kept as a folder in the template: both are the game's. */
+  const catalog = join(projectRoot, 'DriftHost', 'Assets.xcassets');
+  const icon =
+    manifest.icon === null
+      ? join(await resourceDir('assets', options.resourceRoot), 'icon.png')
+      : resolve(projectDir, manifest.icon);
+  await mkdir(join(catalog, 'AppIcon.appiconset'), { recursive: true });
+  await mkdir(join(catalog, 'LaunchBackground.colorset'), { recursive: true });
+  await writeFile(join(catalog, 'Contents.json'), iosCatalog(), 'utf8');
+  await cp(icon, join(catalog, 'AppIcon.appiconset', 'icon.png'));
+  await writeFile(
+    join(catalog, 'AppIcon.appiconset', 'Contents.json'),
+    iosIconSet('icon.png'),
+    'utf8',
+  );
+  await writeFile(
+    join(catalog, 'LaunchBackground.colorset', 'Contents.json'),
+    iosColorSet(manifest.background),
+    'utf8',
+  );
+
+  const asked = Object.keys(manifest.ios.usage);
+  if (asked.length > 0) console.log(`[drift-package] ios: may ask for ${asked.join(', ')}`);
+  if (manifest.ios.cleartextTraffic) {
+    console.log('[drift-package] ios: cleartext traffic permitted (http:// and ws:// allowed)');
+  }
+  if (manifest.ios.orientation !== 'any') {
+    console.log(`[drift-package] ios: held ${manifest.ios.orientation}`);
+  }
+  if (!manifest.ios.keepScreenOn) {
+    console.log('[drift-package] ios: the screen may sleep unless the page keeps it on');
+  }
+  if (manifest.ios.inspectable) {
+    console.log('[drift-package] ios: Safari can inspect the page; do not ship this build');
+  }
   console.log(
     `[drift-package] ios: ${team === '' ? 'unsigned — a sideloading tool re-signs it' : `signing with team ${team}`}`,
   );
@@ -117,7 +165,9 @@ export async function buildIos(
       'archive',
       ...(team === ''
         ? ['CODE_SIGNING_ALLOWED=NO', 'CODE_SIGNING_REQUIRED=NO', 'CODE_SIGN_IDENTITY=']
-        : [`DEVELOPMENT_TEAM=${team}`]),
+        : /* Without the flag automatic signing makes no profile from a command line, and the first
+             build of a new identifier stops at having none. */
+          [`DEVELOPMENT_TEAM=${team}`, '-allowProvisioningUpdates']),
     ],
     projectRoot,
   );
@@ -132,8 +182,8 @@ export async function buildIos(
   await rm(payload, { recursive: true, force: true });
   await mkdir(payload, { recursive: true });
   await cp(
-    join(archive, 'Products', 'Applications', `${manifest.name}.app`),
-    join(payload, `${manifest.name}.app`),
+    join(archive, 'Products', 'Applications', `${iosProductName(manifest.name)}.app`),
+    join(payload, `${iosProductName(manifest.name)}.app`),
     { recursive: true },
   );
   const ipa = join(outDir, `${manifest.name.replace(/[^\w.-]+/g, '-')}-${version}.ipa`);

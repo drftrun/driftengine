@@ -1,9 +1,11 @@
 /** Static GPU mesh: interleaving is skipped in favor of three tight buffers. */
 
+import { INSTANCE_FLOATS, INSTANCE_STRIDE } from './instances.ts';
 import { MorphTexture } from './backend/webgl2/morphTexture.ts';
 import { ABSENT_ATTRIBUTE } from './vertexDefaults.ts';
 import { UPLOAD_BYTES_PER_STEP } from './uploadStep.ts';
 import { compactIndices } from './indexWidth.ts';
+import { joinBounds, joinIndices } from './meshJoin.ts';
 import {
   fixedArray,
   sharedValue,
@@ -97,6 +99,15 @@ function applyConstant(
   else gl.vertexAttrib4f(location, x, y, z, w);
 }
 
+/** A run's placements, one at a time. Consumed by the upload that follows it. */
+const RUN_MODEL = new Float32Array(16);
+
+/** Meshes already on the device, and the data each was made from. See `meshJoin.ts`. */
+interface JoinedMeshes {
+  readonly members: readonly Mesh[];
+  readonly data: readonly MeshData[];
+}
+
 export class Mesh {
   private readonly vao: WebGLVertexArrayObject;
   private readonly buffers: WebGLBuffer[] = [];
@@ -188,6 +199,8 @@ export class Mesh {
    * a bone animation reads each vertex's bone from.
    */
   readonly hasGrain: boolean;
+  /** Whether it carries a per-vertex channel, which an instance has no lane for. See `InstancedMesh`. */
+  readonly hasChannel: boolean;
   /** How many vertices it has, which a cloth binding is checked against. */
   readonly vertexCount: number;
 
@@ -244,14 +257,40 @@ export class Mesh {
    */
   constructor(
     gl: WebGL2RenderingContext,
-    data: MeshData,
+    source: MeshData | JoinedMeshes,
     dynamic = false,
     spread = false,
     dynamicColors = false,
   ) {
-    validateMeshData(data);
     this.spread = spread;
+    if ('members' in source) {
+      const { members, data } = source;
+      const first = members[0] as Mesh;
+      this.hasUvs = first.hasUvs;
+      this.hasChannel = first.hasChannel;
+      this.hasGrain = first.hasGrain;
+      this.hasTangents = first.hasTangents;
+      this.isSkinned = first.isSkinned;
+      this.isSkinnedEight = first.isSkinnedEight;
+      this.morph = null;
+      this.vertexCount = members.reduce((sum, member) => sum + member.vertexCount, 0);
+      this.positionFloats = this.vertexCount * 3;
+      this.indexCount = members.reduce((sum, member) => sum + member.indexCount, 0);
+      joinBounds(members, data, this.bounds);
+      const array = gl.createVertexArray();
+      if (array === null) throw new Error('createVertexArray failed');
+      this.vao = array;
+      gl.bindVertexArray(array);
+      this.constants.push(...first.constants);
+      this.copyAttributes(gl, members);
+      this.indexType = this.attachIndices(gl, joinIndices(data));
+      gl.bindVertexArray(null);
+      return;
+    }
+    const data = source;
+    validateMeshData(data);
     this.hasUvs = data.uvs !== undefined;
+    this.hasChannel = data.channel !== undefined;
     boundsOfPositions(data.positions, this.bounds);
     this.positionFloats = data.positions.length;
     const vao = gl.createVertexArray();
@@ -393,16 +432,76 @@ export class Mesh {
       this.attachAttribute(gl, ATTR_CHANNEL, data.channel, 4);
     }
 
-    const indexBuffer = gl.createBuffer();
-    if (indexBuffer === null) throw new Error('createBuffer failed');
-    this.buffers.push(indexBuffer);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
-    this.indexBuffer = indexBuffer;
-    const indices = compactIndices(data.indices, this.vertexCount);
-    this.indexType = indices instanceof Uint16Array ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT;
-    this.allocate(gl, gl.ELEMENT_ARRAY_BUFFER, indexBuffer, indices, gl.STATIC_DRAW);
+    this.indexType = this.attachIndices(gl, compactIndices(data.indices, this.vertexCount));
 
     gl.bindVertexArray(null);
+  }
+
+  /**
+   * Whether these can be one mesh by copying their buffers: every one uploaded, none rewritten or
+   * deformed, and all of them reading the same attributes the same way and the same constants.
+   */
+  static joinable(members: readonly Mesh[]): boolean {
+    const [first] = members;
+    if (first === undefined) return false;
+    return members.every(
+      (mesh) =>
+        mesh.complete &&
+        mesh.morph === null &&
+        mesh.deformable === null &&
+        mesh.recolourable === null &&
+        mesh.layout.length === first.layout.length &&
+        mesh.layout.every((attribute, at) => {
+          const other = first.layout[at];
+          return (
+            attribute.location === other?.location &&
+            attribute.size === other.size &&
+            attribute.type === other.type
+          );
+        }) &&
+        mesh.constants.length === first.constants.length &&
+        mesh.constants.every(({ location, value }, at) => {
+          const other = first.constants[at];
+          return location === other?.location && value.every((part, c) => part === other.value[c]);
+        }),
+    );
+  }
+
+  /** Every attribute of `members`, each into one buffer of this mesh's, copied on the device. */
+  private copyAttributes(gl: WebGL2RenderingContext, members: readonly Mesh[]): void {
+    (members[0] as Mesh).layout.forEach(({ location, size, type, normalized }, which) => {
+      const bytes = size * (type === gl.FLOAT ? 4 : 2);
+      const buffer = gl.createBuffer();
+      if (buffer === null) throw new Error('createBuffer failed');
+      this.buffers.push(buffer);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, this.vertexCount * bytes, gl.STATIC_DRAW);
+      let at = 0;
+      for (const member of members) {
+        const length = member.vertexCount * bytes;
+        gl.bindBuffer(
+          gl.COPY_READ_BUFFER,
+          (member.layout[which] as { buffer: WebGLBuffer }).buffer,
+        );
+        gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.ARRAY_BUFFER, 0, at, length);
+        at += length;
+      }
+      gl.enableVertexAttribArray(location);
+      gl.vertexAttribPointer(location, size, type, normalized, 0, 0);
+      this.layout.push({ location, buffer, size, type, normalized });
+    });
+    gl.bindBuffer(gl.COPY_READ_BUFFER, null);
+  }
+
+  /** The index buffer, into the bound vertex array; the type a draw of it names. */
+  private attachIndices(gl: WebGL2RenderingContext, indices: Uint16Array | Uint32Array): number {
+    const buffer = gl.createBuffer();
+    if (buffer === null) throw new Error('createBuffer failed');
+    this.buffers.push(buffer);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer);
+    this.indexBuffer = buffer;
+    this.allocate(gl, gl.ELEMENT_ARRAY_BUFFER, buffer, indices, gl.STATIC_DRAW);
+    return indices instanceof Uint16Array ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT;
   }
 
   /** Caller is responsible for having the flat program + uniforms bound. */
@@ -420,6 +519,49 @@ export class Mesh {
       applyConstant(gl, constant.location, value);
     }
     gl.drawElements(gl.TRIANGLES, this.indexCount, this.indexType, 0);
+  }
+
+  /**
+   * Draw this mesh once for each of `count` packed instances, writing nothing between two but the
+   * placement and, where it changes, the tint. See `drawRun.ts`.
+   *
+   * **What a draw costs on this backend is its calls**, and a draw after another of the same mesh in
+   * the same material needs two of them: the rest is still bound.
+   */
+  drawEach(
+    gl: WebGL2RenderingContext,
+    packed: Float32Array,
+    count: number,
+    model: WebGLUniformLocation | null,
+    tint: WebGLUniformLocation | null,
+  ): void {
+    gl.bindVertexArray(this.vao);
+    for (const constant of this.constants) applyConstant(gl, constant.location, constant.value);
+    const placed = RUN_MODEL;
+    let r = 1;
+    let g = 1;
+    let b = 1;
+    for (let i = 0; i < count; i += 1) {
+      const at = i * INSTANCE_FLOATS;
+      /* An affine placement's bottom row carries the instance's texture cell. See `packRunInstance`. */
+      for (let k = 0; k < 16; k += 1) placed[k] = packed[at + k] as number;
+      placed[3] = 0;
+      placed[7] = 0;
+      placed[11] = 0;
+      placed[15] = 1;
+      gl.uniformMatrix4fv(model, false, placed);
+      const nextR = packed[at + 16] as number;
+      const nextG = packed[at + 17] as number;
+      const nextB = packed[at + 18] as number;
+      if (nextR !== r || nextG !== g || nextB !== b) {
+        gl.uniform3f(tint, nextR, nextG, nextB);
+        r = nextR;
+        g = nextG;
+        b = nextB;
+      }
+      gl.drawElements(gl.TRIANGLES, this.indexCount, this.indexType, 0);
+    }
+    if (r !== 1 || g !== 1 || b !== 1) gl.uniform3f(tint, 1, 1, 1);
   }
 
   /**
@@ -469,6 +611,33 @@ export class Mesh {
     return vao;
   }
 
+  /** The vertex array this mesh's gathered runs draw through, made the first time one is. */
+  private runArray: WebGLVertexArrayObject | null = null;
+  /** The instance that array reads first: WebGL2 draws no other, so the columns are pointed at it. */
+  private runFirst = 0;
+
+  /** Draw a gathered run: `count` instances from `first` of `instances`, the renderer's own buffer. */
+  drawRun(gl: WebGL2RenderingContext, instances: WebGLBuffer, count: number, first = 0): void {
+    this.runArray ??= this.createInstanceArray(gl, instances, INSTANCE_STRIDE);
+    if (first !== this.runFirst) {
+      this.runFirst = first;
+      gl.bindVertexArray(this.runArray);
+      gl.bindBuffer(gl.ARRAY_BUFFER, instances);
+      const from = first * INSTANCE_STRIDE;
+      for (let column = 0; column < 5; column += 1) {
+        gl.vertexAttribPointer(
+          11 + column,
+          4,
+          gl.FLOAT,
+          false,
+          INSTANCE_STRIDE,
+          from + column * 16,
+        );
+      }
+    }
+    this.drawInstancesThrough(gl, this.runArray, count);
+  }
+
   /** Draw `count` instances through a batch's own vertex array. See `createInstanceArray`. */
   drawInstancesThrough(
     gl: WebGL2RenderingContext,
@@ -487,6 +656,7 @@ export class Mesh {
     this.morph?.dispose(gl);
     for (const buffer of this.buffers) gl.deleteBuffer(buffer);
     gl.deleteVertexArray(this.vao);
+    if (this.runArray !== null) gl.deleteVertexArray(this.runArray);
     for (const vao of this.motionArrays) if (vao !== null) gl.deleteVertexArray(vao);
     if (this.previousPositions !== null) gl.deleteBuffer(this.previousPositions);
   }

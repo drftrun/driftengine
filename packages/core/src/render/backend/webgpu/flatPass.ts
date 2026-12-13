@@ -1,12 +1,8 @@
 import { SURFACE_MODEL_SWITCH } from '../../surfaceModel.ts';
 import type { SurfaceModelKind } from '../../surfaceModel.ts';
-import { SKIN_HALF_SWITCH, type SkinHalf } from '../../shaders/flat/models.ts';
+import { SKIN_HALF_SWITCH, type SkinHalf } from '../../shaders/flat/switches.ts';
 import { DEPTH_COMPARE, DEPTH_FORMAT, depthOffsetForLayer } from '../../depthConvention.ts';
-import {
-  FLAT_BINDINGS,
-  FLAT_FRAG_WGSL,
-  FLAT_VERT_WGSL,
-} from '../../shaders/generated/flat.wgsl.ts';
+import { FLAT_BINDINGS, FLAT_FRAG, FLAT_VERT } from '../../shaders/generated/flat.wgsl.ts';
 import { vertexBufferLayouts } from './buffers.ts';
 import type { LitSwitch, PipelineCache } from './pipelineCache.ts';
 import type { ClothViews } from './clothTextures.ts';
@@ -397,6 +393,51 @@ function flatFragmentConstants(
     constants[String(id)] = cache.litSwitches[name as LitSwitch] ? 1 : 0;
   }
   return constants;
+}
+
+/**
+ * The switches a stage's constants turn on, by name: what its text is cut to, so the module holds the
+ * code of those and of no others. See `storedShaders.ts`.
+ */
+function switchesOn(
+  stage: StageBindings,
+  constants: Readonly<Record<string, number>>,
+): ReadonlySet<string> {
+  const on = new Set<string>();
+  for (const [name, id] of Object.entries(stage.overrides ?? {})) {
+    if (constants[String(id)] === 1) on.add(name);
+  }
+  return on;
+}
+
+/**
+ * Of a stage's constants, those its text still reads once it is cut: a switch that is off has taken with it the
+ * lines that asked, and is only declared.
+ *
+ * **A device may refuse a value for a constant its stage does not use**, as *not found*, and Chrome's has stopped
+ * doing so while the native host's Dawn and any older browser still do: every lit pipeline of the cut shaders was
+ * refused there, and nothing was drawn. Read off the text because the text is what the device reads.
+ */
+function constantsIn(
+  text: string,
+  stage: StageBindings,
+  constants: Readonly<Record<string, number>>,
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [name, id] of Object.entries(stage.overrides ?? {})) {
+    const value = constants[String(id)];
+    if (value === undefined) continue;
+    /* Once is its declaration, and a second time is somebody asking. */
+    const word = new RegExp(`\\b${name}\\b`, 'g');
+    word.test(text);
+    if (word.test(text)) out[String(id)] = value;
+  }
+  return out;
+}
+
+/** A module's label, with what it was cut to: an error names the label, and the text has lost the names. */
+function labelled(name: string, on: ReadonlySet<string>): string {
+  return on.size === 0 ? name : `${name} [${[...on].join(' ')}]`;
 }
 
 /** The material block's binding, which every lit variant declares. */
@@ -975,6 +1016,16 @@ function flatDescriptor(
   /* The diffuse and colour halves are the same surface again, into the blur's targets; and so is
      the reflection pass's surface half, into its two. */
   const diffuseAlone = skinPass === 'diffuse' || skinPass === 'albedo' || reflectionSurface;
+  const vertexKey = flatVertexKey(skinned, morphed, instanced, animated);
+  const vertexBindings = flatVertexBindings(skinned, morphed, instanced, animated);
+  const vertexSwitches = vertexConstants(vertexBindings, skinEight, cloth, model === 'lightmap');
+  /* Every variant declares them all, so every lit pipeline may set them: see `PipelineCache`. */
+  const switches = flatFragmentConstants(variant, cache, model, skinPass, reflectionSurface);
+  const fragmentBindings = flatFragmentBindings(variant);
+  const vertexOn = switchesOn(vertexBindings, vertexSwitches);
+  const fragmentOn = switchesOn(fragmentBindings, switches);
+  const vertexText = FLAT_VERT.cut(vertexKey, vertexOn);
+  const fragmentText = FLAT_FRAG.cut(variant, fragmentOn);
   return {
     label: key,
     layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
@@ -985,26 +1036,20 @@ function flatDescriptor(
        * layout validates, draws, and is wrong, exactly as this file's header says.
        */
       module: shaderModule(device, {
-        label: `flat.vert:${flatVertexKey(skinned, morphed, instanced, animated)}`,
-        code: FLAT_VERT_WGSL[flatVertexKey(skinned, morphed, instanced, animated)] ?? '',
+        label: labelled(`flat.vert:${vertexKey}`, vertexOn),
+        code: vertexText,
       }),
       entryPoint: 'main',
       buffers: vertexBufferLayouts(present, instanced),
-      constants: vertexConstants(
-        flatVertexBindings(skinned, morphed, instanced, animated),
-        skinEight,
-        cloth,
-        model === 'lightmap',
-      ),
+      constants: constantsIn(vertexText, vertexBindings, vertexSwitches),
     },
     fragment: {
       module: shaderModule(device, {
-        label: `flat.frag:${variant}`,
-        code: FLAT_FRAG_WGSL[variant] ?? '',
+        label: labelled(`flat.frag:${variant}`, fragmentOn),
+        code: fragmentText,
       }),
       entryPoint: 'main',
-      /* Every variant declares it, so every lit pipeline may set it: see `PipelineCache`. */
-      constants: flatFragmentConstants(variant, cache, model, skinPass, reflectionSurface),
+      constants: constantsIn(fragmentText, fragmentBindings, switches),
       targets: reflectionSurface
         ? [null, { format: REFLECTION_SURFACE_FORMAT }, { format: REFLECTION_SURFACE_FORMAT }]
         : [
@@ -1029,7 +1074,7 @@ function flatDescriptor(
                         alpha: SCENE_ALPHA_COVERS,
                       },
                     }
-                  : { format: cache.format }),
+                  : cache.opaqueTarget),
           ],
     },
     primitive: { topology: 'triangle-list', cullMode: doubleSided ? 'none' : 'back' },

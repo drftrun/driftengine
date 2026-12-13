@@ -10,6 +10,7 @@ import { FIXTURE_V1_6 } from './fixtures/v1-6.ts';
 import { FIXTURE_V1_7 } from './fixtures/v1-7.ts';
 import { FIXTURE_V1_9 } from './fixtures/v1-9.ts';
 import { FIXTURE_V1_11 } from './fixtures/v1-11.ts';
+import { FIXTURE_V1_25 } from './fixtures/v1-25.ts';
 import type { MeshData } from './meshData.ts';
 
 /**
@@ -326,4 +327,38 @@ test('a file written by version 1.11 still opens, with a skin whole for the firs
 
   expect(plain.joints, 'and a mesh with no influences is given none').toBeUndefined();
   expect(plain.weights).toBeUndefined();
+});
+
+test('A FILE WRITTEN BY VERSION 1.25 STILL OPENS, with the finish on a surface and what is written on a node', () => {
+  /*
+   * The numbers are the ones the generator was given, and no reader had a hand in them. A finish is the first thing
+   * to make a material's entry longer only in a file that has one, so both lengths of entry are in the same file's
+   * reach: the plain material here is read with the long stride and has to come out plain.
+   */
+  const asset = readDrft(decode(FIXTURE_V1_25));
+
+  expect([asset.versionMajor, asset.versionMinor]).toEqual([1, 25]);
+  expect(asset.head.generator).toContain('1.25');
+  expect(asset.materials.map(({ name }) => name)).toEqual(['plain', 'lacquer']);
+  expect(asset.materials[0]?.finish).toBeNull();
+  expect(asset.materials[0]).toMatchObject({ color: [1, 0.5, 0.25], albedo: 0, doubleSided: true });
+  expect(asset.materials[1]?.finish).toEqual({
+    coat: 0.75,
+    coatRoughness: 0.125,
+    coatFollows: true,
+    coatMap: 1,
+    coatMapReads: 'roughness',
+    sheen: [0.5, 0.25, 1],
+    sheenRoughness: 0.5,
+    sheenMap: 0,
+  });
+  expect(asset.textures.map(({ name, width }) => [name, width])).toEqual([
+    ['a.raw', 1],
+    ['b.raw', 1],
+    ['blocks', 4],
+  ]);
+  expect(asset.nodes.map(({ name, props }) => [name, props])).toEqual([
+    ['door', { role: 'exit', caffè: '[1,2]' }],
+    ['plain', undefined],
+  ]);
 });

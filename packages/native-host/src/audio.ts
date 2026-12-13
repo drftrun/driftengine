@@ -28,8 +28,6 @@
 
 import { createRequire } from 'node:module';
 
-import { OggOpusDecoder } from 'ogg-opus-decoder';
-
 import { correctAutomation } from './audioParams.ts';
 
 type WebAudioModule = {
@@ -78,8 +76,12 @@ function opusLength(bytes: Uint8Array): number {
   return Math.max(0, granule - preSkip);
 }
 
-/** Opus to an `AudioBuffer` at `target`'s rate. */
+/**
+ * Opus to an `AudioBuffer` at `target`'s rate. The decoder is three megabytes of script and is loaded by the first
+ * stream that needs it, so a game's start does not wait for it to be read.
+ */
 async function decodeOpus(bytes: Uint8Array, target: BaseAudioContext): Promise<AudioBuffer> {
+  const { OggOpusDecoder } = await import('ogg-opus-decoder');
   const decoder = new OggOpusDecoder();
   await decoder.ready;
   try {

@@ -41,6 +41,7 @@
  * and the uniform `recon: ReconParams`, whose struct this module declares.
  */
 import { wgslSceneDepthToNdc } from '../../depthConvention.ts';
+import { HELD_LIGHT_WGSL, LIGHT_SPREAD_MOST } from '../heldLight.ts';
 import { PLANAR_FROM, PLANAR_TO } from '../../recon/disocclusion.ts';
 import { DEPTH_SWING_WIDTH } from '../../recon/resolve.ts';
 import { FLICKER_BLEND, FLICKER_REPEAT, STILL_FROM, STILL_TO } from '../../temporalAa.ts';
@@ -905,6 +906,7 @@ ${RECON_PARAMS_WGSL}
 @group(0) @binding(10) var swingTexture: texture_2d<f32>;
 @group(0) @binding(11) var swingOut: texture_storage_2d<r32float, write>;
 
+${HELD_LIGHT_WGSL}
 /* Rows flip here: the reference's row 0 is the bottom one and a texture's is the top. */
 fn reconRenderRow(y: i32) -> i32 {
   return i32(recon.renderSize.y) - 1 - y;
@@ -914,8 +916,9 @@ fn reconOutputRow(y: i32) -> i32 {
   return i32(recon.outputSize.y) - 1 - y;
 }
 
+/* Held to light, because a history never lets go of a value that is not: see heldLight.ts. */
 fn reconScene(x: i32, y: i32) -> vec3<f32> {
-  return textureLoad(sceneTexture, vec2<i32>(x, reconRenderRow(y)), 0).xyz;
+  return heldLight(textureLoad(sceneTexture, vec2<i32>(x, reconRenderRow(y)), 0).xyz, ${LIGHT_SPREAD_MOST.toFixed(1)});
 }
 
 fn reconDepth(x: i32, y: i32) -> f32 {
@@ -948,7 +951,7 @@ fn reconSwing(x: i32, y: i32) -> f32 {
 fn reconSceneBilinear(p: vec2<f32>) -> vec3<f32> {
   let size = vec2<f32>(f32(recon.renderSize.x), f32(recon.renderSize.y));
   let uv = vec2<f32>(p.x + 0.5, size.y - 0.5 - p.y) / size;
-  return textureSampleLevel(sceneTexture, linearSampler, uv, 0.0).xyz;
+  return heldLight(textureSampleLevel(sceneTexture, linearSampler, uv, 0.0).xyz, ${LIGHT_SPREAD_MOST.toFixed(1)});
 }
 
 /*

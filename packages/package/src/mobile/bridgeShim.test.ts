@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { installShim } from './bridgeShim.ts';
 import type { NativeShimSurface } from './bridgeShim.ts';
@@ -266,5 +266,66 @@ describe('installShim', () => {
       expect(native.saveBegin).not.toHaveBeenCalled();
       vi.unstubAllGlobals();
     });
+  });
+});
+
+describe('the screen wake lock', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** A page the shim is installed in: its `wakeLock`, what the host was told, and a way to hide it. */
+  function page(): {
+    request: (type?: string) => Promise<{ release(): Promise<void>; released: boolean }>;
+    told: boolean[];
+    hide: () => void;
+  } {
+    const told: boolean[] = [];
+    let onVisibility = (): void => undefined;
+    const doc = {
+      visibilityState: 'visible',
+      addEventListener: (_type: string, heard: () => void) => (onVisibility = heard),
+    };
+    vi.stubGlobal('navigator', {});
+    vi.stubGlobal('document', doc);
+    installShim(stubNative({ keepAwake: (on) => told.push(on) }));
+    const { wakeLock } = navigator as unknown as {
+      wakeLock: {
+        request: (type?: string) => Promise<{ release(): Promise<void>; released: boolean }>;
+      };
+    };
+    return {
+      request: (type) => wakeLock.request(type),
+      told,
+      hide: () => {
+        doc.visibilityState = 'hidden';
+        onVisibility();
+      },
+    };
+  }
+
+  it('KEEPS THE SCREEN LIT WHILE ANY LOCK IS HELD, the standard way', async () => {
+    const { request, told } = page();
+    const first = await request('screen');
+    const second = await request();
+    await first.release();
+    expect(told, 'one reason is still held').toEqual([true, true, true]);
+    await second.release();
+    await second.release();
+    expect(told).toEqual([true, true, true, false]);
+    expect([first.released, second.released]).toEqual([true, true]);
+  });
+
+  it('lets go of every lock when the page is hidden, and gives none while it is', async () => {
+    const { request, told, hide } = page();
+    const lock = await request();
+    hide();
+    expect(lock.released).toBe(true);
+    expect(told.at(-1)).toBe(false);
+    await expect(request()).rejects.toThrow(/not visible/);
+  });
+
+  it('leaves the browser’s own where the host has none to offer', () => {
+    vi.stubGlobal('navigator', { wakeLock: 'the browser’s' });
+    installShim(stubNative());
+    expect((navigator as unknown as { wakeLock: unknown }).wakeLock).toBe('the browser’s');
   });
 });

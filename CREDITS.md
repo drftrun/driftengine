@@ -4,6 +4,27 @@ Everything in this repository is written for it, except where this file says oth
 below names what came from somewhere else, who made it, the licence it carries, and whether any of
 it ships in this tree.
 
+## Two tone curves
+
+The numbers of the `agx` and `neutral` output transforms are their publishers'; the code around them
+is this repository's. No file of theirs is here.
+
+- **AgX** is by **Troy Sobotka**. Its matrices for the Rec. 2020 primaries are the ones Blender and
+  [Filament](https://github.com/google/filament) (**Apache 2.0**) apply, and the polynomial that
+  stands for its sigmoid is **Benjamin Wrensch**'s, published in
+  [Minimal AgX implementation](https://iolite-engine.com/blog_posts/minimal_agx_implementation).
+- **PBR Neutral** is by **the Khronos Group**, published in
+  [ToneMapping](https://github.com/KhronosGroup/ToneMapping) under **Apache 2.0**.
+
+## The Earth's air
+
+The constants of `buildAirTable`, how much the air's molecules, haze and ozone scatter and absorb, are the
+ones **Eric Bruneton** published in
+[Precomputed Atmospheric Scattering](https://ebruneton.github.io/precomputed_atmospheric_scattering/)
+and **Sébastien Hillaire** uses in _A Scalable and Production Ready Sky and Atmosphere Rendering
+Technique_ (2020), whose way of counting light scattered more than twice is used too. The code is this
+repository's, and no file of theirs is here.
+
 ## The voxel sandbox demo
 
 `demo/voxelSandbox/` is a port of the **Voxel Sandbox** demo from
@@ -45,8 +66,8 @@ are not committed, not bundled, and absent from the published package.
 
 ## The SDF font atlases
 
-**These are the only third-party-derived files actually committed to this tree**, which is why this
-entry matters more than the two above it. `demo/dev/public/fonts/latin/atlas.png` and
+**These and the fonts below are the only third-party-derived files actually committed to this tree**,
+which is why this entry matters more than those above it. `demo/dev/public/fonts/latin/atlas.png` and
 `demo/dev/public/fonts/arabic-run/atlas.png` are signed-distance-field atlases baked by
 `npm run sdf-font` from two system fonts. A rasterised, distance-transformed atlas is a derivative
 of the original outlines, so each carries its original's licence.
@@ -69,6 +90,14 @@ from, the glyph set, and the command that regenerates each one.
 
 **Neither reaches a published package.** `demo/` is not inside any package, and every package ships
 only its own `dist`, `src`, `README.md`, `LICENSE` and `NOTICE`.
+
+## The fonts
+
+- **Roboto Slab Bold** by **Christian Robertson**, copyright Google 2013, under the **Apache License 2.0**.
+  `examples/letters/RobotoSlab-Bold-latin.ttf` is its Latin letters, with the licence beside it in
+  `examples/letters/LICENSE-RobotoSlab.txt`; `scripts/fixtures/font/` holds ten of its glyphs for the tests,
+  once as they are and once with their outlines rewritten as PostScript curves, with the same licence beside
+  them. None of them is in a published package.
 
 ## The proprietary model formats this engine reads
 

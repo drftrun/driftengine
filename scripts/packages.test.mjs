@@ -171,6 +171,12 @@ test('the package count the root README states is the number of packages', () =>
     'twenty-two': 22,
     'twenty-three': 23,
     'twenty-four': 24,
+    'twenty-five': 25,
+    'twenty-six': 26,
+    'twenty-seven': 27,
+    'twenty-eight': 28,
+    'twenty-nine': 29,
+    thirty: 30,
   };
   const stated = WORDS[match[1].toLowerCase()];
   assert.ok(stated !== undefined, `unrecognised number word "${match[1]}"`);
@@ -340,6 +346,8 @@ const COLUMN = {
   package: { words: 'a build tool' },
   /* Run once by `npm create`, never imported into a game, so it has no bundle to measure. */
   create: { words: 'a command' },
+  /* Started by a coding agent on a developer's machine, and the same. */
+  mcp: { words: 'a command' },
 };
 
 test('the root README states a cost for every package, and it is the measured one', () => {

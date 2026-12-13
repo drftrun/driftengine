@@ -15,6 +15,9 @@
  * photographing a software rasteriser's guess. `npm run look -- --headed` opens a real browser
  * window instead of a headless one, for a machine whose headless browser cannot reach its GPU.
  *
+ * It also lists surfaces in one plane, which flicker as the camera moves. `look({ surfaces: 'fail' })`
+ * makes them fail, and `allow: [['road', 'paint']]` names a pair of mesh labels that is meant.
+ *
  * A game that waits for a click before it draws photographs its waiting screen; add whatever query
  * flag the game reads to skip that, and pass it in the address below.
  */

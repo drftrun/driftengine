@@ -19,7 +19,14 @@
  * the WGSL toolchain design. Change them there first.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { shareItems } from './wgsl/share.mjs';
+import {
+  assemble,
+  compactItems,
+  compactText,
+  shortNames,
+  storeShaders,
+  type Stored,
+} from './wgsl/compact.mjs';
 import path from 'node:path';
 
 import { compileToWgsl, hasNaga, validateWgsl } from './wgsl/compile.mjs';
@@ -203,59 +210,88 @@ async function sourcesFrom(src: string, file: string): Promise<Source[]> {
   return found;
 }
 
+/** A `const bool` a pipeline may set, as naga writes one. */
+const SWITCH = /\boverride (\w+): bool\b/g;
+
+/** A file's permuted shaders, stored together. See `wgsl/compact.mjs`. */
+function stored(permuted: readonly (Source & { wgsl: string })[], names: Map<string, string>) {
+  const switches = new Set<string>();
+  for (const { wgsl } of permuted)
+    for (const [, name] of wgsl.matchAll(SWITCH)) switches.add(name!);
+  const store = storeShaders(
+    Object.fromEntries(
+      permuted.map((entry) => [`${entry.name}:${entry.variant}`, compactItems(entry.wgsl, names)]),
+    ),
+    [...switches],
+  );
+  return { store, switches: [...switches] };
+}
+
+/**
+ * Every text a permuted shader can be handed over as, read by naga before any of it is written: each
+ * permutation whole and with every switch off, and the first and the last of them, which have the least
+ * and the most in them, with each switch on alone and off alone.
+ */
+function validateCuts(store: Stored, switches: readonly string[], file: string): void {
+  const keys = Object.keys(store.tables);
+  for (const [k, key] of keys.entries()) {
+    const table = store.tables[key] as number[];
+    validateWgsl(assemble(store, table, null), `${file} ${key}`);
+    if (switches.length === 0) continue;
+    validateWgsl(assemble(store, table, new Set()), `${file} ${key} with every switch off`);
+    if (k !== 0 && k !== keys.length - 1) continue;
+    for (const name of switches) {
+      validateWgsl(assemble(store, table, new Set([name])), `${file} ${key} with ${name} alone`);
+      const others = new Set(switches.filter((other) => other !== name));
+      validateWgsl(assemble(store, table, others), `${file} ${key} with all but ${name}`);
+    }
+  }
+}
+
 /** The generated module for one shader file. */
 function render(file: string, entries: (Source & { wgsl: string; bindings: unknown })[]): string {
+  const names = shortNames(entries.map((entry) => entry.wgsl));
+  const plain = entries.filter((entry) => entry.variant === undefined);
+  const permuted = entries.filter((entry) => entry.variant !== undefined);
   const head =
     `/*\n * Generated from ../${file} by \`npm run wgsl\`. Do not edit.\n *\n` +
     ` * The GLSL beside this file is the source of truth. A hand edit here is discarded by\n` +
-    ` * the next generation, and \`npm run wgsl:check\` fails the build when this is stale.\n */\n\n`;
+    ` * the next generation, and \`npm run wgsl:check\` fails the build when this is stale.\n */\n\n` +
+    (permuted.length === 0
+      ? ''
+      : `import { storedShader, type ShaderStore } from '../storedShaders.ts';\n\n`);
 
   const lines: string[] = [];
-  const plain = entries.filter((entry) => entry.variant === undefined);
-  const permuted = entries.filter((entry) => entry.variant !== undefined);
-
   for (const entry of plain) {
-    lines.push(`export const ${entry.name}_WGSL = ${JSON.stringify(entry.wgsl)};\n`);
+    const text = compactText(entry.wgsl, names);
+    validateWgsl(text, `${file} ${entry.name}`);
+    lines.push(`export const ${entry.name}_WGSL = ${JSON.stringify(text)};\n`);
   }
 
-  /*
-   * Permuted shaders share their items: each distinct top-level item once, each permutation a list
-   * of indices joined on first use. See `wgsl/share.mjs` for why, and `main` below for the naga
-   * validation of every shader as it will be reassembled.
-   */
+  /* Permuted shaders share their lines, and each is cut to what a pipeline uses as it is read. */
   if (permuted.length > 0) {
-    const { parts, index } = shareItems(
-      Object.fromEntries(permuted.map((entry) => [`${entry.name}:${entry.variant}`, entry.wgsl])),
-    );
+    const { store, switches } = stored(permuted, names);
+    validateCuts(store, switches, file);
+    const { tables, ...kept } = store;
     lines.push(
-      `/** Every distinct top-level item of the permutations below, once. See \`wgsl/share.mjs\`. */\n` +
-        `const PARTS: readonly string[] = ${JSON.stringify(parts)};\n\n` +
-        `/** A permutation from its items, joined the first time it is asked for and kept. */\n` +
-        `function permutations(table: Readonly<Record<string, readonly number[]>>): Readonly<Record<string, string>> {\n` +
-        `  const out: Record<string, string> = {};\n` +
-        `  for (const [key, at] of Object.entries(table)) {\n` +
-        `    let text: string | null = null;\n` +
-        `    Object.defineProperty(out, key, {\n` +
-        `      enumerable: true,\n` +
-        `      get: () => (text ??= at.map((i) => PARTS[i] as string).join('\\n\\n')),\n` +
-        `    });\n` +
-        `  }\n` +
-        `  return out;\n` +
-        `}\n`,
+      `/** The permutations below, every line of them once. See \`scripts/wgsl/compact.mjs\`. */\n` +
+        `const STORE: ShaderStore = ${JSON.stringify(kept)};\n`,
     );
     for (const name of new Set(permuted.map((entry) => entry.name))) {
       const mine = permuted.filter((entry) => entry.name === name);
-      const constant = `${name.replace(/([a-z])([A-Z])/g, '$1_$2').toUpperCase()}_WGSL`;
+      const constant = name.replace(/([a-z])([A-Z])/g, '$1_$2').toUpperCase();
       lines.push(
         `/** One entry per permutation, keyed by the flags that are on. See \`variantKey\`. */\n` +
-          `export const ${constant}: Readonly<Record<string, string>> = permutations({\n` +
+          `export const ${constant}: ReturnType<typeof storedShader> = storedShader(STORE, {\n` +
           mine
             .map(
               (entry) =>
-                `  ${JSON.stringify(entry.variant)}: ${JSON.stringify(index[`${entry.name}:${entry.variant}`])},`,
+                `  ${JSON.stringify(entry.variant)}: ${JSON.stringify(tables[`${entry.name}:${entry.variant}`])},`,
             )
             .join('\n') +
-          '\n});\n',
+          '\n});\n' +
+          `/** Each permutation whole, with every switch's code in it. */\n` +
+          `export const ${constant}_WGSL: Readonly<Record<string, string>> = ${constant}.whole;\n`,
       );
     }
   }
@@ -371,22 +407,6 @@ async function main(): Promise<void> {
 
       /* `flat/index.ts` writes `flat.wgsl.ts`: the directory is the shader's name. */
       const target = path.join(OUT, `${stemOf(file)}.wgsl.ts`);
-      /*
-       * Every permuted shader validated as it will be reassembled — cut into items, temporaries
-       * renumbered, joined — before anything is written, so the sharing can only ever emit what
-       * naga accepts. See `wgsl/share.mjs`.
-       */
-      const permutedEntries = entries.filter((entry) => entry.variant !== undefined);
-      if (permutedEntries.length > 0) {
-        const { rebuilt } = shareItems(
-          Object.fromEntries(
-            permutedEntries.map((entry) => [`${entry.name}:${entry.variant}`, entry.wgsl]),
-          ),
-        );
-        for (const [key, text] of Object.entries(rebuilt as Record<string, string>)) {
-          validateWgsl(text, `${file} ${key}`);
-        }
-      }
       const next = render(file, entries);
       let current: string | null = null;
       try {

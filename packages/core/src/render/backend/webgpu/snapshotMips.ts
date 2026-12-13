@@ -19,7 +19,8 @@ import type { MipPipelines } from './surfaceTexturePass.ts';
 import { mipBlitPipeline } from './surfaceTexturePass.ts';
 
 export class SnapshotMips {
-  private readonly pipeline: GPURenderPipeline;
+  /** One a level, because the first may hold what it reads and the rest never do. */
+  private readonly pipelines: GPURenderPipeline[] = [];
   private readonly targets: GPUTextureView[] = [];
   private readonly groups: GPUBindGroup[] = [];
 
@@ -31,27 +32,37 @@ export class SnapshotMips {
     /** One layer of an array texture, where the chain is a layer's rather than the texture's. */
     layer: number | null = null,
     private readonly label = 'refract.mips',
+    /**
+     * Whether level 0 is the frame itself, whose texels are held to light before the first average:
+     * one that is not a number would otherwise fill every coarser texel above it, and a frosted pane
+     * shows those as blocks. See `heldLight.ts`.
+     */
+    held = false,
   ) {
-    this.pipeline = mipBlitPipeline(device, pipelines, format);
     const sampler = device.createSampler({
       label: 'refract.mips.sampler',
       magFilter: 'linear',
       minFilter: 'linear',
     });
-    const layout = this.pipeline.getBindGroupLayout(0);
     const at =
       layer === null ? {} : { dimension: '2d' as const, baseArrayLayer: layer, arrayLayerCount: 1 };
     for (let level = 1; level < texture.mipLevelCount; level++) {
       const source = texture.createView({ ...at, baseMipLevel: level - 1, mipLevelCount: 1 });
+      const holds = held && level === 1;
+      const pipeline = mipBlitPipeline(device, pipelines, format, holds);
+      this.pipelines.push(pipeline);
       this.targets.push(texture.createView({ ...at, baseMipLevel: level, mipLevelCount: 1 }));
       this.groups.push(
         device.createBindGroup({
           label: `refract.mips.${String(level)}`,
-          layout,
-          entries: [
-            { binding: 0, resource: source },
-            { binding: 1, resource: sampler },
-          ],
+          layout: pipeline.getBindGroupLayout(0),
+          /* The held blit fetches its texels one by one, so its layout has no sampler in it. */
+          entries: holds
+            ? [{ binding: 0, resource: source }]
+            : [
+                { binding: 0, resource: source },
+                { binding: 1, resource: sampler },
+              ],
         }),
       );
     }
@@ -71,7 +82,7 @@ export class SnapshotMips {
           },
         ],
       });
-      pass.setPipeline(this.pipeline);
+      pass.setPipeline(this.pipelines[i] as GPURenderPipeline);
       pass.setBindGroup(0, this.groups[i] as GPUBindGroup);
       pass.draw(3);
       pass.end();

@@ -44,6 +44,7 @@ import { fileURLToPath } from 'node:url';
 import { refuseLyingFilesystem } from './identity.ts';
 import type { PackageManifest } from './manifest.ts';
 import { bundleNative, NATIVE_MODULES } from './nativeBundle.ts';
+import { packImages } from './images.ts';
 import { copyPackages, findPackage, packageDirOf, runtimeClosure } from './nativeCopy.ts';
 import { copyleftOf, type FetchText, nodeLicense, writeLicenses } from './nativeLicenses.ts';
 import { consumerVersion } from './stage.ts';
@@ -60,9 +61,16 @@ const INSTALL_ONLY: Readonly<Record<string, readonly string[]>> = {
   '@kmamal/sdl': ['tar'],
 };
 
-const LAUNCHER = `#!/bin/sh
+/**
+ * The launcher. **Node keeps what it has compiled**, in the player's cache folder and under the game's own id, so
+ * the second start reads it instead of compiling the same script again; a few megabytes, made again whenever it
+ * is missing or the game or its Node has changed, and never written where the game is installed.
+ */
+const launcherFor = (id: string): string => `#!/bin/sh
 # Starts this game on DriftEngine's native host: the Node in runtime/ runs app/game.mjs.
 here=$(dirname "$(readlink -f "$0")")
+cache=\${XDG_CACHE_HOME:-\${HOME:+$HOME/.cache}}
+[ -z "$cache" ] || export NODE_COMPILE_CACHE="\${NODE_COMPILE_CACHE:-$cache/${id}/code}"
 exec "$here/runtime/node" "$here/app/game.mjs" "$@"
 `;
 
@@ -239,9 +247,10 @@ export async function buildNative(
   const modules = runtimeClosure([...hosted, ...bundle.linked], INSTALL_ONLY);
   await copyPackages(modules, join(app, 'node_modules'), { platform: 'linux', arch: 'x64' });
   await cp(resolve(cwd, dirname(manifest.entry)), join(app, 'public'), { recursive: true });
+  await packImages(manifest, join(app, 'public'), 'native');
   await mkdir(join(root, 'runtime'));
   await copyFile(node.path, join(root, 'runtime', 'node'));
-  await writeFile(join(root, executable), LAUNCHER);
+  await writeFile(join(root, executable), launcherFor(manifest.id));
   /* After writing rather than as a write option, which the umask would narrow. */
   await chmod(join(root, 'runtime', 'node'), 0o755);
   await chmod(join(root, executable), 0o755);

@@ -123,13 +123,23 @@ function chooseNearest(count: number, keep: number): void {
   }
 }
 
-/** Sort the first `count` candidates nearest first. An insertion sort: `count` is a slot budget. */
+/** Shell's gaps, after Ciura: what keeps a wide list from the square an insertion sort costs it. */
+const GAPS = [132, 57, 23, 10, 4, 1];
+
+/**
+ * Sort the first `count` candidates nearest first. An insertion sort over gaps that close to one: a slot
+ * budget is sixteen and the gaps do nothing for it, and a froxel table's is 320, where without them
+ * this was the dearest part of choosing. `before` never calls two candidates equal, so the order is the
+ * same whichever way it is reached.
+ */
 function sortCandidates(count: number): void {
-  for (let at = 1; at < count; at++) {
-    let back = at;
-    while (back > 0 && before(back, back - 1)) {
-      swap(back, back - 1);
-      back--;
+  for (const gap of GAPS) {
+    for (let at = gap; at < count; at++) {
+      let back = at;
+      while (back >= gap && before(back, back - gap)) {
+        swap(back, back - gap);
+        back -= gap;
+      }
     }
   }
 }

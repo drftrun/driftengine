@@ -1,4 +1,12 @@
 import { vertexPackingOf } from '../../vertexPacking.ts';
+import {
+  PLAIN_STROKE,
+  createResolvedStroke,
+  resolveSight,
+  resolveStroke,
+} from '../../lineStroke.ts';
+import type { LineStroke } from '../../lineStroke.ts';
+import { CssBox } from '../../cssBox.ts';
 import { markPacking, markPackingOfKey, packingKey } from './vertexFormats.ts';
 import { mat4 } from 'gl-matrix';
 import type { ProbeBakeOptions } from '../../reflectionProbe.ts';
@@ -26,11 +34,13 @@ import {
 import { MotionPass } from './motionPass.ts';
 import { LatePass } from './latePass.ts';
 import { SnapshotMips } from './snapshotMips.ts';
+import { copyImageToTexture } from './copyImage.ts';
 import { resolveGlass } from '../../glass.ts';
 import type { GlassOptions, ResolvedGlass } from '../../glass.ts';
 import { routesLate, tracksMotion } from '../../recon/lateRouting.ts';
 import { frameOfChange, keepsPrevious, pairedInstances } from '../../recon/changeFrames.ts';
-import { INSTANCE_STRIDE } from '../../instances.ts';
+import { INSTANCE_FLOATS, INSTANCE_STRIDE } from '../../instances.ts';
+import { RUN_WORTH, createRunLead, packRunInstance, runsShare } from '../../drawRun.ts';
 import { DEFAULT_DISOCCLUSION } from '../../recon/disocclusion.ts';
 import { DEFAULT_RECON_QUALITY } from '../../recon/resolve.ts';
 import type { ReadonlyMat4 } from 'gl-matrix';
@@ -67,6 +77,7 @@ import {
   resolveAtmosphere,
   type ResolvedAtmosphere,
 } from '../../atmosphere.ts';
+import { AIR_SKY_FIELDS, AirSkyPass } from './airSkyPass.ts';
 import { AMBIENT_SH_FLOATS, packAmbientSH } from '../../ambientHarmonics.ts';
 import {
   lightmapTexels,
@@ -108,7 +119,7 @@ import {
 import type { WindStreakOptions } from '../../windStreakRenderer.ts';
 import type { WindField } from '../../windField.ts';
 import type { FlockParams } from '../../flockRenderer.ts';
-import { expandBoltSegments, expandLineSegments } from '../../segmentQuads.ts';
+import { expandBoltSegments } from '../../segmentQuads.ts';
 import { LIVE_POINT_SHADOW_MAPS, MAX_POINT_LIGHTS, POINT_SHADOW_POOL } from '../../lightBudget.ts';
 import { roughnessForLevel } from '../../prefilterEnvMap.ts';
 import { equirectToCubeFaces } from '../../equirectToCube.ts';
@@ -305,7 +316,7 @@ import {
   type FilmicCurve,
 } from '../../filmicCurve.ts';
 import { ExposurePass } from './exposurePass.ts';
-import { AO_STORE } from '../../shaders/ambientOcclusion.ts';
+import { AO_STORE } from '../../occlusionStore.ts';
 import { clampAutoExposure } from '../../shaders/exposure.ts';
 import { LOCAL_EXPOSURE_FLOATS, resolveLocalExposure } from '../../shaders/localExposure.ts';
 import type { LocalExposureOptions } from '../../shaders/localExposure.ts';
@@ -439,7 +450,7 @@ import { buildPlumeGeometry } from '../../plumeGeometry.ts';
 import type { ParticleMaterial } from '../../particleMaterial.ts';
 import { facingCode, type ParticleBatchOptions } from '../../particleBatch.ts';
 import type { DeviceParticles, ParticleInstances } from '../../particlePool.ts';
-import { PARTICLE_INDICES } from '../../shaders/particle.ts';
+import { PARTICLE_INDICES } from '../../particleQuad.ts';
 import type { PlumeOptions, PlumePlacement } from '../../plumeRenderer.ts';
 import type { InstanceData } from '../../instancedMesh.ts';
 import {
@@ -483,6 +494,7 @@ import {
   VERTEX_LAYOUT,
   createGpuMesh,
   createGpuMeshIncremental,
+  joinGpuMeshes,
   type GpuMesh,
   type StagedRewrite,
 } from './buffers.ts';
@@ -629,9 +641,9 @@ import {
   LINE_VERT_FIELDS,
   LINE_VERT_SIZE,
   createGpuLines,
-  createLineBindGroup,
   createLineBindGroupLayout,
   linePipeline,
+  uploadGpuLines,
   type GpuLines,
 } from './linePass.ts';
 import {
@@ -741,8 +753,12 @@ import type {
 } from '../../pass.ts';
 import type { Arena, FlushSchedule, ScheduledPass } from '../../frame/index.ts';
 import { GpuInstancedBatch } from './instanced.ts';
+import { RUN_BLOCK, RunInstances } from './runInstances.ts';
+import type { RunBlock } from './runInstances.ts';
 import type { InstancedOptions, MeshInstances } from '../../instances.ts';
 import { cutoutOf } from '../../cutoutCaster.ts';
+import { CasterGather } from '../../casterGather.ts';
+import type { CasterKind } from '../../casterGather.ts';
 import { CUTOUT_RESOLVE_CODE, resolveCutout } from '../../cutoutDither.ts';
 import type { CutoutResolve } from '../../cutoutDither.ts';
 import type { CutoutCaster } from '../../cutoutCaster.ts';
@@ -814,6 +830,11 @@ const MAX_OVERLAYS = 64;
  * and passes nobody has written yet; the cost is sixteen kilobytes.
  */
 const MAX_SKY_DRAWS = 64;
+
+/** What both skies are told: the authored one and the one of real air, each in a block of its own. */
+const SKY_COMMON_FIELDS: Readonly<
+  Record<Extract<keyof typeof SKY_FIELDS, keyof typeof AIR_SKY_FIELDS>, { offset: number }>
+> = SKY_FIELDS;
 
 /** The draw a preparation asks pipelines for: every option at its default. See `prepareMesh`. */
 const PREPARED_DRAW: TranslucentMeshOptions = {};
@@ -1525,6 +1546,23 @@ interface SunTintTarget {
   readonly mips: readonly [SnapshotMips, SnapshotMips];
 }
 
+/** One gathered caster's placement, for the draw that follows it. */
+const CASTER_MODEL = new Float32Array(16);
+
+/** A mesh's buffers into a pass, an instance buffer behind them where there is one. */
+function bindGeometry(
+  pass: GPURenderPassEncoder,
+  geometry: GpuMesh,
+  instances: GPUBuffer | null,
+): void {
+  const { vertexBuffers } = geometry;
+  for (let at = 0; at < vertexBuffers.length; at++) {
+    pass.setVertexBuffer(at, vertexBuffers[at] as GPUBuffer);
+  }
+  if (instances !== null) pass.setVertexBuffer(vertexBuffers.length, instances);
+  pass.setIndexBuffer(geometry.indexBuffer, geometry.indexFormat);
+}
+
 export class WebGPURenderer implements RendererApi {
   /**
    * Real timestamp queries, where the adapter offers them.
@@ -1663,6 +1701,10 @@ export class WebGPURenderer implements RendererApi {
   private skinPaletteData: Float32Array | null = null;
 
   private readonly surface: GpuSurface;
+  /** Whether the page shows where nothing is drawn. See `RenderQualityOptions.transparentCanvas`. */
+  private readonly overPage: boolean;
+  /** The canvas's size on the page, kept so an overlay asking each frame lays nothing out. */
+  private readonly cssBox: CssBox;
   /** The encoder for the frame in flight, or null between frames. */
   private encoder: GPUCommandEncoder | null = null;
   /** Which optional attributes each mesh key supplied. See the fallback in `submitMesh`. */
@@ -2460,9 +2502,14 @@ export class WebGPURenderer implements RendererApi {
    * pass draws against the depth the scene left and every attachment in a pass must agree about its
    * sample count — `RECONSTRUCTION_MULTISAMPLE_REFUSAL` says the rest. Whether a *frame* is
    * reconstructed adds one more question, the mirror's, and that one belongs to the frame.
+   *
+   * **And no page behind it**: the reconstruction's history keeps a weight in its alpha, so there is
+   * nowhere to accumulate an outline, and one taken from each jittered frame alone crawls.
    */
   private get reconstructionWanted(): boolean {
-    return this.quality.reconstruction > 0 && this.hasComposite && this.samples === 1;
+    return (
+      this.quality.reconstruction > 0 && this.hasComposite && this.samples === 1 && !this.overPage
+    );
   }
 
   /** What a frame pass writes into: the scene target where there is one, the swap chain else. */
@@ -2517,6 +2564,8 @@ export class WebGPURenderer implements RendererApi {
   private readonly correctedViewProj = new Float32Array(16);
 
   private readonly skyLayout: GPUBindGroupLayout;
+  /** The sky of real air, made when a scene first draws one. */
+  private airSky: AirSkyPass | null = null;
   /**
    * A slot a sky draw, as every per-draw resource here is: see `UniformRing` and the 2026-08-27 rule.
    * It was one buffer rewritten at each draw, which gave every sky in an encoder the last camera.
@@ -2863,6 +2912,7 @@ export class WebGPURenderer implements RendererApi {
       this.lineVerts,
       this.lineFrags,
       this.skyUniforms,
+      ...(this.airSky === null ? [] : [this.airSky.ring]),
     ];
     return this.ringList;
   }
@@ -2871,6 +2921,7 @@ export class WebGPURenderer implements RendererApi {
     /* Culls first: a submit that follows may carry a draw reading what they write. */
     this.instanceCulls?.flush();
     for (const ring of this.rings()) ring.flush();
+    this.runInstances?.flush();
     this.materialStore.flush();
   }
 
@@ -5831,14 +5882,21 @@ export class WebGPURenderer implements RendererApi {
   /** One slot per draw, not one block like `boltBindGroup` — see `linePass.ts`'s own comment. */
   private readonly lineVerts: UniformRing;
   private readonly lineFrags: UniformRing;
-  private readonly lineBindGroup: GPUBindGroup;
+  /** What a draw's stroke resolves to, refilled per draw. */
+  private readonly lineStroke = createResolvedStroke();
   /** Said once rather than every frame, for the reason `warnedFull` gives. */
   private warnedLinesFull = false;
 
-  /** Build a batch for a polyline. `capacity` is in segments, not points. See `boltPass.ts`'s
-   * `createBolts` for the shape; a line's batch carries two dynamic streams instead of three. */
+  /** Build a batch for a polyline. `capacity` is in segments, not points. See `Renderer.createLines`. */
   createLines(segmentCapacity: number, label = 'lines'): GpuLines {
-    return createGpuLines(this.surface.device, segmentCapacity, label);
+    return createGpuLines(
+      this.surface.device,
+      segmentCapacity,
+      label,
+      this.lineLayout,
+      this.lineVerts.buffer,
+      this.lineFrags.buffer,
+    );
   }
 
   disposeLines(lines: GpuLines): void {
@@ -5846,23 +5904,17 @@ export class WebGPURenderer implements RendererApi {
   }
 
   /**
-   * Draw a polyline.
-   *
-   * The per-frame streams are expanded by `expandLineSegments` and written whole, the same
-   * shape `drawBolts` uses for its own three. `uModel` is the one field `LINE_VERT` carries
-   * that `BOLT_VERT` does not — see `linePass.ts`'s own comment for why: an arc has no model
-   * transform and a line, usually attached to something that moves, does.
+   * Draw a polyline. See `RendererApi.drawLines`, and `lineStroke.ts` for what makes it one stroke.
    *
    * Takes a slot from `lineVerts`/`lineFrags` rather than writing a single shared block —
    * `MAX_OVERLAYS` draws a frame, the same ceiling `drawSdfText` uses, because a caller drawing
    * more than one polyline a frame (several trails, a waveform split into pieces) is the normal
    * case here rather than the exception a single bolt pool is.
    *
-   * **The uniforms are ringed; `lines.fromBuffer`/`.toBuffer` are not.** See `createLines`'s own
-   * comment for the contract that protects them instead: this handle's geometry must not change
-   * between two draws of it inside one frame, because these two buffers get exactly one write
-   * each here, and a second write before the frame's command buffer submits silently replaces
-   * the first for every draw already recorded against it.
+   * **The uniforms are ringed; the segments are not.** See `createLines`'s own comment for the
+   * contract that protects them instead: this handle's geometry must not change between two draws of
+   * it inside one frame, because a second write before the frame's command buffer submits silently
+   * replaces the first for every draw already recorded against it.
    */
   drawLines(
     lines: GpuLines,
@@ -5876,11 +5928,13 @@ export class WebGPURenderer implements RendererApi {
     softness = 0,
     minWidthPerMetre = 0,
     additive = false,
+    stroke: LineStroke = PLAIN_STROKE,
   ): void {
     if (!this.canDraw() || data.count === 0) return;
-    const count = expandLineSegments(data, lines.capacity, lines.from, lines.to);
+    const { texels } = lines;
+    const changed = texels.update(data);
+    const { count } = texels;
     if (count === 0) return;
-    const verts = count * 4;
 
     const vertexSlot = this.lineVerts.allocate();
     const fragmentSlot = this.lineFrags.allocate();
@@ -5894,9 +5948,30 @@ export class WebGPURenderer implements RendererApi {
       return;
     }
 
-    const { queue } = this.surface.device;
-    queue.writeBuffer(lines.fromBuffer, 0, lines.from, 0, verts * 3);
-    queue.writeBuffer(lines.toBuffer, 0, lines.to, 0, verts * 3);
+    const blended = opacity < 1 || softness > 0 || additive;
+    const listed = resolveStroke(
+      texels,
+      stroke,
+      model,
+      camera.position,
+      widthM,
+      minWidthPerMetre,
+      blended,
+      this.encoderEpoch,
+      this.lineStroke,
+    );
+    const rect = this.drawnRect();
+    resolveSight(
+      camera.view,
+      camera.projection,
+      rect[0] as number,
+      rect[1] as number,
+      rect[2] as number,
+      rect[3] as number,
+      true,
+      this.lineStroke,
+    );
+    uploadGpuLines(this.surface.device, lines, changed, listed);
 
     const atV = (name: string): number => LINE_VERT_FIELDS[name]?.offset ?? 0;
     mat4.multiply(this.correctedViewProj, CLIP_CORRECTION, camera.viewProjection);
@@ -5905,11 +5980,22 @@ export class WebGPURenderer implements RendererApi {
     this.lineVerts.writeFloats(vertexSlot, atV('uCameraPos'), camera.position);
     this.lineVerts.writeFloat(vertexSlot, atV('uWidth'), widthM);
     this.lineVerts.writeFloat(vertexSlot, atV('uMinWidthPerMetre'), minWidthPerMetre);
+    this.lineVerts.writeFloats(vertexSlot, atV('uStyle'), this.lineStroke.style);
+    this.lineVerts.writeFloats(vertexSlot, atV('uNormal'), this.lineStroke.normal);
 
     const atF = (name: string): number => LINE_FRAG_FIELDS[name]?.offset ?? 0;
+    this.lineFrags.writeFloats(fragmentSlot, atF('uModel'), model as ArrayLike<number>);
+    this.lineFrags.writeFloats(fragmentSlot, atF('uCameraPos'), camera.position);
+    this.lineFrags.writeFloat(fragmentSlot, atF('uWidth'), widthM);
+    this.lineFrags.writeFloat(fragmentSlot, atF('uMinWidthPerMetre'), minWidthPerMetre);
+    this.lineFrags.writeFloats(fragmentSlot, atF('uStyle'), this.lineStroke.style);
+    this.lineFrags.writeFloats(fragmentSlot, atF('uNormal'), this.lineStroke.normal);
+    this.lineFrags.writeFloats(fragmentSlot, atF('uSight'), this.lineStroke.sight);
+    this.lineFrags.writeFloats(fragmentSlot, atF('uSightX'), this.lineStroke.sightX);
+    this.lineFrags.writeFloats(fragmentSlot, atF('uSightY'), this.lineStroke.sightY);
+    this.lineFrags.writeInt(fragmentSlot, atF('uListsAt'), texels.listsAt);
     this.lineFrags.writeFloats(fragmentSlot, atF('uColor'), color);
     this.lineFrags.writeFloat(fragmentSlot, atF('uOpacity'), opacity);
-    this.lineFrags.writeFloats(fragmentSlot, atF('uCameraPos'), camera.position);
     this.lineFrags.writeFloat(fragmentSlot, atF('uSoftness'), softness);
     this.lineFrags.writeInt(fragmentSlot, atF('uOutputTransform'), this.passGrade());
     this.lineFrags.writeFloat(fragmentSlot, atF('uOutputExposure'), this.passGradeExposure());
@@ -5928,31 +6014,21 @@ export class WebGPURenderer implements RendererApi {
       this.lineLayout,
       additive,
     );
-    /* Two uniform blocks and three vertex buffers, and no attachment among them. */
     const lineCommand = this.recordBlended(0);
     if (lineCommand !== null) {
       lineCommand.pipeline = linePipe;
-      lineCommand.bindGroup = this.lineBindGroup;
+      lineCommand.bindGroup = lines.bindGroup;
       lineCommand.offsetA = vertexSlot;
       lineCommand.offsetB = fragmentSlot;
       lineCommand.offsetCount = 2;
-      lineCommand.vertexBuffers[0] = lines.fromBuffer;
-      lineCommand.vertexBuffers[1] = lines.toBuffer;
-      lineCommand.vertexBuffers[2] = lines.corners;
-      lineCommand.vertexCount = 3;
-      lineCommand.indexBuffer = lines.indices;
-      lineCommand.indexed = true;
+      lineCommand.vertexCount = 0;
       lineCommand.count = count * 6;
     } else {
       const pass = this.openPass();
       if (pass === null) return;
       pass.setPipeline(linePipe);
-      pass.setBindGroup(0, this.lineBindGroup, [vertexSlot, fragmentSlot]);
-      pass.setVertexBuffer(0, lines.fromBuffer);
-      pass.setVertexBuffer(1, lines.toBuffer);
-      pass.setVertexBuffer(2, lines.corners);
-      pass.setIndexBuffer(lines.indices, 'uint32');
-      pass.drawIndexed(count * 6);
+      pass.setBindGroup(0, lines.bindGroup, [vertexSlot, fragmentSlot]);
+      pass.draw(count * 6);
     }
   }
 
@@ -6448,6 +6524,11 @@ export class WebGPURenderer implements RendererApi {
       : env.lightViewProj;
   }
 
+  /** Always: the lit stage has room for that matrix here. See `Renderer.movingSunMatrix`. */
+  get movingSunMatrix(): boolean {
+    return true;
+  }
+
   /** The moving layer's own matrix on, the first time a frame draws that layer with one. */
   private enableMovingSun(env: Environment): void {
     if (this.pipelines.litSwitches.MOVING_SUN || !this.movingLightKnown) return;
@@ -6488,6 +6569,129 @@ export class WebGPURenderer implements RendererApi {
     frost: 0,
     tint: [1, 1, 1],
   };
+  /** The rigid casters of the enumeration under way. See `casterGather.ts`. */
+  private readonly casters = new CasterGather<GpuMesh & { key?: string }, GpuSurfaceTexture>();
+  /** Their placements, for as long as one shadow encoder records. */
+  private casterInstances: RunInstances | null = null;
+
+  /** Everything `casters` contains into the open depth pass, like with like. */
+  private castAll(casters: ShadowCasters): void {
+    this.casters.begin();
+    casters(this.casterSink);
+    this.casters.drain(this.castKind);
+  }
+
+  private readonly castKind = (
+    kind: CasterKind<GpuMesh & { key?: string }, GpuSurfaceTexture>,
+  ): void => {
+    const { mesh, twoSided, cutout } = kind;
+    if (mesh === null) return;
+    let at = kind.first;
+    if (kind.count < RUN_WORTH) {
+      for (let i = 0; i < kind.count; i++) {
+        at = this.casters.modelOf(at, CASTER_MODEL);
+        this.castMesh(mesh, CASTER_MODEL, twoSided, cutout);
+      }
+      return;
+    }
+    this.casterInstances ??= new RunInstances(this.surface.device, 'casters');
+    let left = kind.count;
+    while (left > 0) {
+      const block = this.casterInstances.open(1);
+      const count = Math.min(left, RUN_BLOCK - block.used);
+      at = this.casters.copy(at, count, block.staging, block.used);
+      this.castInstances(mesh, block.buffer, block.used, count, twoSided, cutout);
+      block.used += count;
+      left -= count;
+    }
+  };
+
+  /** One rigid caster, drawn now. */
+  private castMesh(
+    geometry: GpuMesh & { key?: string },
+    model: Float32Array,
+    twoSided: boolean,
+    cutout: CutoutCaster<GpuSurfaceTexture> | null,
+  ): void {
+    const pass = this.shadowPass;
+    if (pass === null) return;
+    /* A cutout caster's group is looked up before a slot is spent, so a miss costs nothing. */
+    const cutoutGroup = cutout === null ? null : this.cutoutGroup(cutout.albedo);
+    const slot = this.shadowDraws.allocate();
+    if (slot === null) return;
+    this.shadowDraws.writeFloats(
+      slot,
+      DEPTH_VERT_FIELDS.uLightViewProj.offset,
+      this.correctedLightViewProj,
+    );
+    this.shadowDraws.writeFloats(slot, DEPTH_VERT_FIELDS.uModel.offset, model);
+    this.writeShadowWind(slot);
+    const cuts = cutout !== null && cutoutGroup !== null;
+    if (cuts) this.writeCutout(slot, cutout, DEPTH_CUTOUT_VERT_FIELDS);
+    /* A two-sided caster casts from whichever face the light sees: nothing culled. */
+    const cull = twoSided ? 'none' : this.depthCullMode;
+    pass.setPipeline(
+      depthPipeline(
+        this.pipelines,
+        this.surface.device,
+        cuts ? this.shadowCutoutLayout : this.shadowLayout,
+        `${cuts ? 'depth-cutout' : 'depth'}|${cull}|${geometry.key ?? ''}`,
+        this.presentOf(geometry),
+        cull,
+        false,
+        false,
+        cuts,
+      ),
+    );
+    pass.setBindGroup(0, cutoutGroup ?? this.shadowGroup(), [slot]);
+    bindGeometry(pass, geometry, null);
+    pass.drawIndexed(geometry.indexCount);
+  }
+
+  /**
+   * `count` instances from `first` of `instances` into the depth pass. Only the light matrix goes with
+   * them: the instanced depth variant has no `uModel`, its placement being the four attribute columns
+   * the buffer supplies.
+   */
+  private castInstances(
+    geometry: GpuMesh & { key?: string },
+    instances: GPUBuffer,
+    first: number,
+    count: number,
+    twoSided: boolean,
+    cutout: CutoutCaster<GpuSurfaceTexture> | null,
+  ): void {
+    const pass = this.shadowPass;
+    if (pass === null) return;
+    const cutoutGroup = cutout === null ? null : this.cutoutGroup(cutout.albedo);
+    const slot = this.shadowDraws.allocate();
+    if (slot === null) return;
+    this.shadowDraws.writeFloats(
+      slot,
+      DEPTH_VERT_FIELDS.uLightViewProj.offset,
+      this.correctedLightViewProj,
+    );
+    const cuts = cutout !== null && cutoutGroup !== null;
+    if (cuts) this.writeCutout(slot, cutout, DEPTH_INSTANCED_CUTOUT_VERT_FIELDS);
+    const cull = twoSided ? 'none' : this.depthCullMode;
+    pass.setPipeline(
+      depthPipeline(
+        this.pipelines,
+        this.surface.device,
+        cuts ? this.shadowCutoutLayout : this.shadowLayout,
+        `${cuts ? 'depth-instanced-cutout' : 'depth-instanced'}|${cull}|${geometry.key ?? ''}`,
+        this.presentOf(geometry),
+        cull,
+        false,
+        true,
+        cuts,
+      ),
+    );
+    pass.setBindGroup(0, cutoutGroup ?? this.shadowGroup(), [slot]);
+    bindGeometry(pass, geometry, instances);
+    pass.drawIndexed(geometry.indexCount, count, 0, 0, first);
+  }
+
   private readonly casterSink: ShadowCasterSink = {
     mesh: (mesh, model, material) => {
       if (!this.drawingGlassDepth && !castsDepth(material)) {
@@ -6498,49 +6702,16 @@ export class WebGPURenderer implements RendererApi {
         }
         return;
       }
-      const pass = this.shadowPass;
-      if (pass === null) return;
-      /* A cutout caster's group is looked up before a slot is spent, so a miss costs nothing. */
-      const cutout = cutoutOf(material);
-      const cutoutGroup =
-        cutout === null ? null : this.cutoutGroup(cutout.albedo as unknown as GpuSurfaceTexture);
-      const slot = this.shadowDraws.allocate();
-      if (slot === null) return;
-
-      this.shadowDraws.writeFloats(
-        slot,
-        DEPTH_VERT_FIELDS.uLightViewProj.offset,
-        this.correctedLightViewProj,
-      );
-      this.shadowDraws.writeFloats(slot, DEPTH_VERT_FIELDS.uModel.offset, model as Float32Array);
-      this.writeShadowWind(slot);
-      if (cutout !== null && cutoutGroup !== null)
-        this.writeCutout(slot, cutout, DEPTH_CUTOUT_VERT_FIELDS);
-
       const geometry = mesh as GpuMesh & { key?: string };
       if (geometry.vertexBuffers === undefined || geometry.indexCount === 0) return;
-      const cuts = cutoutGroup !== null;
-      /* A two-sided caster casts from whichever face the light sees: nothing culled. */
-      const cull = material?.doubleSided === true ? 'none' : this.depthCullMode;
-      pass.setPipeline(
-        depthPipeline(
-          this.pipelines,
-          this.surface.device,
-          cuts ? this.shadowCutoutLayout : this.shadowLayout,
-          `${cuts ? 'depth-cutout' : 'depth'}|${cull}|${geometry.key ?? ''}`,
-          this.presentOf(geometry),
-          cull,
-          false,
-          false,
-          cuts,
-        ),
-      );
-      pass.setBindGroup(0, cutoutGroup ?? this.shadowGroup(), [slot]);
-      for (let index = 0; index < geometry.vertexBuffers.length; index++) {
-        pass.setVertexBuffer(index, geometry.vertexBuffers[index] as GPUBuffer);
-      }
-      pass.setIndexBuffer(geometry.indexBuffer, geometry.indexFormat);
-      pass.drawIndexed(geometry.indexCount);
+      const twoSided = material?.doubleSided === true;
+      const cutout = cutoutOf(material) as CutoutCaster<GpuSurfaceTexture> | null;
+      /* Held with those like it until the enumeration is done. See `casterGather.ts`. */
+      const held =
+        this.casters.open &&
+        !geometry.hasChannel &&
+        this.casters.add(geometry, model as Float32Array, twoSided, cutout);
+      if (!held) this.castMesh(geometry, model as Float32Array, twoSided, cutout);
     },
     /**
      * A batch of rigid meshes into the depth map, placed by the same matrices the visible draw
@@ -6561,75 +6732,53 @@ export class WebGPURenderer implements RendererApi {
       if (geometry.vertexBuffers === undefined || geometry.indexCount === 0) return;
       const count = Math.min(data.count, gpuBatch.capacity);
       if (count === 0) return;
-      const cutout = cutoutOf(material);
+      const twoSided = material?.doubleSided === true;
+      const cutout = cutoutOf(material) as CutoutCaster<GpuSurfaceTexture> | null;
+      const clip = gpuBatch.animation;
+      if (clip === null) {
+        this.castInstances(geometry, gpuBatch.buffer, 0, count, twoSided, cutout);
+        return;
+      }
       /* A crowd casts where its clip has moved it, through the animated variant. */
-      const animation = gpuBatch.animation === null ? null : this.animationViews(gpuBatch);
-      if (gpuBatch.animation !== null && animation === null) return;
-      const cutoutTexture =
-        cutout === null ? null : (cutout.albedo as unknown as GpuSurfaceTexture);
-      const cutoutGroup =
-        animation !== null
-          ? this.animatedDepthGroup(gpuBatch, animation, cutoutTexture)
-          : cutoutTexture === null
-            ? null
-            : this.cutoutGroup(cutoutTexture);
-      if (animation !== null && cutoutGroup === null) return;
-
+      const animation = this.animationViews(gpuBatch);
+      if (animation === null) return;
+      const group = this.animatedDepthGroup(gpuBatch, animation, cutout?.albedo ?? null);
+      if (group === null) return;
       const slot = this.shadowDraws.allocate();
       if (slot === null) return;
-      /* Only the light matrix: the instanced depth variant has no uModel, its placement being
-         the four attribute columns the batch's buffer supplies. */
       this.shadowDraws.writeFloats(
         slot,
         DEPTH_VERT_FIELDS.uLightViewProj.offset,
         this.correctedLightViewProj,
       );
-      const cuts = cutoutTexture !== null && cutoutGroup !== null;
-      if (cutout !== null && cuts) {
-        this.writeCutout(slot, cutout, DEPTH_INSTANCED_CUTOUT_VERT_FIELDS);
-      }
-      const clip = gpuBatch.animation;
-      if (animation !== null && clip !== null) {
-        const fields = cuts
-          ? DEPTH_INSTANCED_ANIMATED_CUTOUT_VERT_FIELDS
-          : DEPTH_INSTANCED_ANIMATED_VERT_FIELDS;
-        this.shadowDraws.writeFloat(slot, fields.uSceneTime.offset, this.animationTime);
-        this.shadowDraws.writeFloat(slot, fields.uBoneClip.offset, clip.framesPerSecond);
-        this.shadowDraws.writeFloat(slot, fields.uBoneClip.offset + 4, clip.boneScale);
-      }
-
-      const cull = material?.doubleSided === true ? 'none' : this.depthCullMode;
-      const animated = animation !== null;
+      if (cutout !== null) this.writeCutout(slot, cutout, DEPTH_INSTANCED_CUTOUT_VERT_FIELDS);
+      const fields =
+        cutout === null
+          ? DEPTH_INSTANCED_ANIMATED_VERT_FIELDS
+          : DEPTH_INSTANCED_ANIMATED_CUTOUT_VERT_FIELDS;
+      this.shadowDraws.writeFloat(slot, fields.uSceneTime.offset, this.animationTime);
+      this.shadowDraws.writeFloat(slot, fields.uBoneClip.offset, clip.framesPerSecond);
+      this.shadowDraws.writeFloat(slot, fields.uBoneClip.offset + 4, clip.boneScale);
+      const cull = twoSided ? 'none' : this.depthCullMode;
       pass.setPipeline(
         depthPipeline(
           this.pipelines,
           this.surface.device,
-          animated
-            ? cuts
-              ? this.shadowAnimatedCutoutLayout
-              : this.shadowAnimatedLayout
-            : cuts
-              ? this.shadowCutoutLayout
-              : this.shadowLayout,
-          `${cuts ? 'depth-instanced-cutout' : 'depth-instanced'}${animated ? '-animated' : ''}` +
+          cutout === null ? this.shadowAnimatedLayout : this.shadowAnimatedCutoutLayout,
+          `${cutout === null ? 'depth-instanced' : 'depth-instanced-cutout'}-animated` +
             `|${cull}|${geometry.key ?? ''}`,
           this.presentOf(geometry),
           cull,
           false,
           true,
-          cuts,
+          cutout !== null,
           false,
           false,
-          animated,
+          true,
         ),
       );
-      pass.setBindGroup(0, cutoutGroup ?? this.shadowGroup(), [slot]);
-      let index = 0;
-      for (; index < geometry.vertexBuffers.length; index++) {
-        pass.setVertexBuffer(index, geometry.vertexBuffers[index] as GPUBuffer);
-      }
-      pass.setVertexBuffer(index, gpuBatch.buffer);
-      pass.setIndexBuffer(geometry.indexBuffer, geometry.indexFormat);
+      pass.setBindGroup(0, group, [slot]);
+      bindGeometry(pass, geometry, gpuBatch.buffer);
       pass.drawIndexed(geometry.indexCount, count);
     },
     skinnedMesh: (mesh, model, palette, material, cloth) => {
@@ -6812,11 +6961,11 @@ export class WebGPURenderer implements RendererApi {
 
   /** Viewport in CSS pixels, which is what a screen-space overlay lays out against. */
   get cssWidth(): number {
-    return this.surface.canvas.clientWidth;
+    return this.cssBox.width;
   }
 
   get cssHeight(): number {
-    return this.surface.canvas.clientHeight;
+    return this.cssBox.height;
   }
 
   /** Drawing-buffer aspect, guarded against a zero-height canvas exactly as WebGL2 guards it. */
@@ -6981,6 +7130,7 @@ export class WebGPURenderer implements RendererApi {
     rendererName = 'WebGPU',
   ) {
     this.surface = surface;
+    this.cssBox = new CssBox(surface.canvas);
     this.rendererName = rendererName;
     this.capabilityClamped = quality.capabilityClamp && isWeakGpuFamily(rendererName);
     this.quality = this.capabilityClamped
@@ -7046,12 +7196,22 @@ export class WebGPURenderer implements RendererApi {
      */
     /* Off compiles none of the glass lookup into a lit pipeline: see `PipelineCache.glassShadows`. */
     const glassShadows = quality.glassShadows !== 'off';
+    /* `createRenderer` asked the same of the profile when it configured the canvas. */
+    this.overPage = quality.transparentCanvas && quality.screenEffects;
+    if (this.overPage && quality.reconstruction > 0) {
+      console.warn(
+        'WebGPU: a frame over a page (transparentCanvas) is not reconstructed, since the history ' +
+          'has no room for its outline; it is drawn at its own size. `temporalAa` or `sceneSamples` ' +
+          'smooths it.',
+      );
+    }
     this.pipelines = new PipelineCache(
       device,
       quality.screenEffects ? sceneColorFormat(quality.hdrScene) : surface.format,
       this.samples,
       glassShadows,
       quality.clusteredLights,
+      this.overPage ? 'scene' : 'no',
     );
     /*
      * The canvas' own state, for the pass `ensurePass` reopens after `endFrame`.
@@ -7062,13 +7222,27 @@ export class WebGPURenderer implements RendererApi {
      * one object. See the field.
      */
     this.overlayPipelines =
-      this.pipelines.format === surface.format && this.samples === 1
+      this.pipelines.format === surface.format && this.samples === 1 && !this.overPage
         ? this.pipelines
-        : new PipelineCache(device, surface.format, 1, glassShadows, quality.clusteredLights);
+        : new PipelineCache(
+            device,
+            surface.format,
+            1,
+            glassShadows,
+            quality.clusteredLights,
+            this.overPage ? 'canvas' : 'no',
+          );
     this.latePipelines =
       this.pipelines.format === RECON_HISTORY_FORMAT && this.samples === 1
         ? this.pipelines
-        : new PipelineCache(device, RECON_HISTORY_FORMAT, 1, glassShadows, quality.clusteredLights);
+        : new PipelineCache(
+            device,
+            RECON_HISTORY_FORMAT,
+            1,
+            glassShadows,
+            quality.clusteredLights,
+            this.overPage ? 'scene' : 'no',
+          );
     /*
      * Screen-space skin needs the composite: linear light to add into, and the depth it resolves.
      * Without one it is the pre-integrated fit alone, which is the default anyway, and said once.
@@ -8236,12 +8410,6 @@ export class WebGPURenderer implements RendererApi {
       USAGE_UNIFORM_DST,
       'line.fragRing',
     );
-    this.lineBindGroup = createLineBindGroup(
-      device,
-      this.lineLayout,
-      this.lineVerts.buffer,
-      this.lineFrags.buffer,
-    );
 
     /*
      * A factory rather than a size, because the pool is `renderer.ts`'s and knows no device.
@@ -8430,6 +8598,8 @@ export class WebGPURenderer implements RendererApi {
     this.growRings();
     this.budget.reset();
     this.perDraw.reset();
+    this.run.mesh = null;
+    this.runInstances?.reset();
     /*
      * The palette ring, and the chosen slot with it.
      *
@@ -8484,6 +8654,7 @@ export class WebGPURenderer implements RendererApi {
     this.lineVerts.reset();
     this.lineFrags.reset();
     this.skyUniforms.reset();
+    this.airSky?.ring.reset();
     /* The pass ring, and the open slots with it: last frame's pass slots are gone. Its materials
        stay in the store, which a draw finds them in again. */
     this.passRing.reset();
@@ -8560,7 +8731,8 @@ export class WebGPURenderer implements RendererApi {
      * at 92 MB a frame at 824x1830. `ensurePass` opens it on the first draw that wants it, which
      * for such a scene is after the last mirror, so it is opened once and cleared once.
      */
-    const frameClear = this.clearOf(clearColor);
+    /* The page is the background where it shows, so nothing is painted over it. */
+    const frameClear = this.clearOf(this.overPage ? BLACK_CLEAR : clearColor);
     this.pendingClearColor[0] = frameClear[0];
     this.pendingClearColor[1] = frameClear[1];
     this.pendingClearColor[2] = frameClear[2];
@@ -8809,7 +8981,21 @@ export class WebGPURenderer implements RendererApi {
     const dynamic = options.dynamic === true;
     const dynamicColors = options.dynamicColors === true;
     const fullKey = this.warmFlatPipelines(data, dynamic, dynamicColors);
-    return this.keyed(createGpuMesh(this.surface.device, data, dynamic, dynamicColors), fullKey);
+    return this.keyed(
+      createGpuMesh(this.surface.device, data, dynamic, dynamicColors, options.label),
+      fullKey,
+    );
+  }
+
+  /** Meshes already on the device as one, copied there. See `RendererApi.joinMeshes`. */
+  joinMeshes(members: readonly GpuMesh[], data: readonly MeshData[]): GpuMesh | null {
+    const keys = members.map((member) => (member as GpuMesh & { key: string }).key);
+    const [key] = keys;
+    if (key === undefined || keys.some((other) => other !== key)) return null;
+    const joined = joinGpuMeshes(this.surface.device, members, data, (buffers) =>
+      this.submit(buffers),
+    );
+    return joined === null ? null : this.keyed(joined, key);
   }
 
   /**
@@ -8831,6 +9017,7 @@ export class WebGPURenderer implements RendererApi {
       data,
       dynamic,
       dynamicColors,
+      options.label,
     );
     const surface = this.surface;
     return {
@@ -9824,7 +10011,196 @@ export class WebGPURenderer implements RendererApi {
     /* An opaque draw meets the medium as the dial says: `submitMesh` reads an absent `fog` as
        true, which is a translucent draw's default and would put every opaque draw back in the fog
        `setSurfaceFog(false)` took it out of. */
-    this.submitMesh(mesh, model, tint, 1, false, { depthLayer, fog: this.surfaceFog !== FOG_OFF });
+    const continues = this.continuesRun(mesh, depthLayer);
+    if (continues && this.joinRun(model, tint)) return;
+    const mark = this.perDraw.mark();
+    const taken = this.commands.taken;
+    const options = this.opaqueOptions;
+    options.depthLayer = depthLayer;
+    options.fog = this.surfaceFog !== FOG_OFF;
+    this.submitMesh(mesh, model, tint, 1, false, options);
+    this.followRun(continues, mesh, model, tint, depthLayer, mark, taken);
+  }
+
+  /** An opaque draw's options, rewritten in place: one object for every `drawMesh` there is. */
+  private readonly opaqueOptions: { depthLayer: number; fog: boolean } = {
+    depthLayer: 0,
+    fog: true,
+  };
+
+  /**
+   * The run of like draws being recorded, and everything a draw has to share with it to be the next
+   * of it. `mesh` is null where there is none. See `drawRun.ts`.
+   */
+  private readonly run = {
+    mesh: null as GpuMesh | null,
+    /** How many draws it has, gathered or not. */
+    length: 0,
+    /** The one draw it became, or null while its draws are still separate. */
+    command: null as DrawCommand | null,
+    block: null as RunBlock | null,
+    /** Where the recorder stood after its last draw: anything recorded since ends it. */
+    taken: 0,
+    nodes: 0,
+    /** Where the per-draw ring stood before its first, to give its slots back. */
+    mark: 0,
+    layer: 0,
+    material: 0,
+    pass: 0,
+    view: 0,
+    twoSided: false,
+    scaleU: 0,
+    scaleV: 0,
+    offsetU: 0,
+    offsetV: 0,
+    /** Its first draws as instances, until there are enough of them to gather. */
+    lead: createRunLead(),
+  };
+  private runInstances: RunInstances | null = null;
+
+  /** Whether the next draw of `mesh` would be recorded exactly as the run's last one was. */
+  private continuesRun(mesh: GpuMesh, depthLayer: number): boolean {
+    const { run } = this;
+    return (
+      run.mesh === mesh &&
+      run.taken === this.commands.taken &&
+      run.nodes === this.arena.count &&
+      run.layer === depthLayer &&
+      run.material === this.materials.slot &&
+      run.pass === this.passBlock.slot &&
+      run.view === this.viewBlock.slot &&
+      run.twoSided === this.materialDoubleSided &&
+      run.scaleU === this.uvScale[0] &&
+      run.scaleV === this.uvScale[1] &&
+      run.offsetU === this.uvOffset[0] &&
+      run.offsetV === this.uvOffset[1]
+    );
+  }
+
+  /** One more of a gathered run is one more instance. False where the run is not one draw yet. */
+  private joinRun(model: ArrayLike<number>, tint: Vec3 | null): boolean {
+    const { command, block } = this.run;
+    if (command === null || block === null || block.used >= RUN_BLOCK) return false;
+    if (!packRunInstance(block.staging, block.used * INSTANCE_FLOATS, model, tint)) return false;
+    block.used += 1;
+    command.instances += 1;
+    return true;
+  }
+
+  /**
+   * After a draw recorded on its own: count it into the run it continues, or start one with it, and
+   * gather the run once it is long enough to be worth it.
+   */
+  private followRun(
+    continues: boolean,
+    mesh: GpuMesh,
+    model: ArrayLike<number>,
+    tint: Vec3 | null,
+    depthLayer: number,
+    mark: number,
+    taken: number,
+  ): void {
+    const { run } = this;
+    /* Nothing a run can hold, per `drawRun.ts`, or not recorded as one draw and nothing else: left
+       out, issued straight into an open pass, or with a half of its own beside it. */
+    if (
+      this.commands.taken !== taken + 1 ||
+      this.staticRecording !== null ||
+      this.framePresented ||
+      mesh.isSkinned ||
+      mesh.hasChannel ||
+      mesh.morph !== null ||
+      !runsShare(this.materialModel?.kind ?? null) ||
+      this.reflectionSurfaceKeeps()
+    ) {
+      run.mesh = null;
+      return;
+    }
+    const at = continues && run.command === null ? run.length : 0;
+    if (at < RUN_WORTH && !packRunInstance(run.lead, at * INSTANCE_FLOATS, model, tint)) {
+      run.mesh = null;
+      return;
+    }
+    if (at === 0) {
+      run.mesh = mesh;
+      run.command = null;
+      run.mark = mark;
+      run.layer = depthLayer;
+      run.material = this.materials.slot;
+      run.pass = this.passBlock.slot;
+      run.view = this.viewBlock.slot;
+      run.twoSided = this.materialDoubleSided;
+      run.scaleU = this.uvScale[0] as number;
+      run.scaleV = this.uvScale[1] as number;
+      run.offsetU = this.uvOffset[0] as number;
+      run.offsetV = this.uvOffset[1] as number;
+    }
+    run.length = at + 1;
+    if (run.length === RUN_WORTH) this.gatherRun(mesh, depthLayer);
+    run.taken = this.commands.taken;
+    run.nodes = this.arena.count;
+  }
+
+  /**
+   * Take back the draws a run was recorded as and record one in their place.
+   *
+   * They are the last things recorded, which is what `continuesRun` held each of them to, so taking
+   * them back is moving three counters. A run whose instanced pipeline is still compiling is left as
+   * it is, and asks again the next time it is drawn.
+   */
+  private gatherRun(mesh: GpuMesh, depthLayer: number): void {
+    const layer = Math.min(Math.max(Math.round(depthLayer), 0), MAX_DEPTH_LAYER);
+    const coverage = this.cutoutResolveStaged === 'coverage';
+    const pipeline = this.instancedPipeline(
+      mesh,
+      false,
+      false,
+      false,
+      this.opaqueOptions,
+      true,
+      layer,
+      coverage,
+    );
+    if (pipeline === null) return;
+    const { run } = this;
+    this.commands.taken -= RUN_WORTH;
+    this.arena.count -= RUN_WORTH;
+    this.perDraw.rewind(run.mark);
+    this.drawBudget.withdraw(RUN_WORTH);
+
+    /* The slot and the command just given back, so neither is refused. */
+    const slot = this.perDraw.allocate();
+    const command = this.recordDraw(0, this.currentTarget());
+    if (slot === null || command === null) return;
+    this.perDraw.writeFloats(slot, FLAT_VERT_FIELDS.uUvScale.offset, this.uvScale);
+    this.perDraw.writeFloats(slot, FLAT_VERT_FIELDS.uUvOffset.offset, this.uvOffset);
+    this.perDraw.writeInt(slot, FLAT_VERT_FIELDS.uHasTangents.offset, mesh.hasTangents ? 1 : 0);
+
+    this.runInstances ??= new RunInstances(this.surface.device);
+    const block = this.runInstances.open(RUN_WORTH);
+    block.staging.set(run.lead, block.used * INSTANCE_FLOATS);
+    command.pipeline = pipeline;
+    command.bindGroup = this.flatBindGroupFor(false, false, null);
+    command.offsetA = slot;
+    command.offsetB = run.pass;
+    command.offsetC = run.material;
+    command.offsetD = run.view;
+    command.offsetCount = 4;
+    let index = 0;
+    for (; index < mesh.vertexBuffers.length; index++) {
+      command.vertexBuffers[index] = mesh.vertexBuffers[index] as GPUBuffer;
+    }
+    command.vertexBuffers[index] = block.buffer;
+    command.vertexCount = index + 1;
+    command.indexBuffer = mesh.indexBuffer;
+    command.indexFormat = mesh.indexFormat;
+    command.indexed = true;
+    command.count = mesh.indexCount;
+    command.instances = RUN_WORTH;
+    command.firstInstance = block.used;
+    block.used += RUN_WORTH;
+    run.command = command;
+    run.block = block;
   }
 
   /**
@@ -11188,19 +11564,24 @@ export class WebGPURenderer implements RendererApi {
    *
    * All three layers, which is what the shader multiplies together. The `dynamic` one used to
    * return false here — see `dynamicMap` for what that cost and why nothing caught it.
+   *
+   * Answers whether there is a pass to draw into, as the other backend does and for its reasons.
    */
   beginShadowPass(lightViewProj: ReadonlyMat4, layer: ShadowLayer = 'static'): boolean {
     if (this.surface.lost) return false;
-    /* Bracketed here and closed in `endShadowPass`, matching `renderer.ts:2251` exactly — the
-       two backends have to attribute the same passes to the same slot or the numbers cannot
-       be compared, which is the whole reason a consumer reads them. */
-    this.gpuTimer.begin('shadows');
     const peel = layer === 'static-peel';
     const dynamic = layer === 'dynamic';
     /* No peel map means the profile asked for one depth layer, as it does on the other side;
        no dynamic map means directional shadows are off entirely. */
     const view = peel ? this.peelView : dynamic ? this.dynamicView : this.shadowView;
     if (view === null) return false;
+    /*
+     * Bracketed here and closed in `endShadowPass`, as WebGL2 does: the two have to attribute the
+     * same passes to the same slot or their numbers cannot be compared. **After the refusal above**,
+     * whose `endShadowPass` returns before it closes anything: opened first, a peel asked of one
+     * depth layer left the bracket standing over whatever the frame drew next.
+     */
+    this.gpuTimer.begin('shadows');
 
     this.lightViewProj.set(lightViewProj as Float32Array);
     /* The moving layer is read through the matrix it is drawn with: see `movingLightFor`. */
@@ -11224,6 +11605,7 @@ export class WebGPURenderer implements RendererApi {
      */
     if (layer === 'static') this.peelFilled = false;
     this.shadowDraws.reset();
+    this.casterInstances?.reset();
     this.scatterDepthDraws.reset();
     this.shadowEncoder = this.surface.device.createCommandEncoder({ label: 'shadow' });
     this.shadowPass = this.shadowEncoder.beginRenderPass({
@@ -11584,7 +11966,7 @@ export class WebGPURenderer implements RendererApi {
 
   drawShadowCasters(casters: ShadowCasters): void {
     if (this.surface.lost || this.shadowPass === null) return;
-    casters(this.casterSink);
+    this.castAll(casters);
   }
 
   /** Close the shadow pass and submit it, so the frame can sample what it wrote. */
@@ -11926,6 +12308,7 @@ export class WebGPURenderer implements RendererApi {
       this.flushSunGlass(this.shadowEncoder, this.shadowLayerIsDynamic ? 'dynamic' : 'static');
     }
     this.shadowDraws.flush();
+    this.casterInstances?.flush();
     this.scatterDepthDraws.flush();
     this.submit([this.shadowEncoder.finish()]);
     /* A growth's old texture, copied out of by what was just submitted and needed no longer. */
@@ -12162,6 +12545,7 @@ export class WebGPURenderer implements RendererApi {
      * submission, so the ring is flushed once and the slots are up before any of them reads.
      */
     this.shadowDraws.reset();
+    this.casterInstances?.reset();
     this.scatterDepthDraws.reset();
     this.glassTint?.frag.reset();
     this.shadowEncoder = this.surface.device.createCommandEncoder({ label: 'pointShadow' });
@@ -12210,6 +12594,7 @@ export class WebGPURenderer implements RendererApi {
     } finally {
       this.depthCullMode = 'back';
       this.shadowDraws.flush();
+      this.casterInstances?.flush();
       this.scatterDepthDraws.flush();
       this.glassTint?.frag.flush();
       /*
@@ -12326,7 +12711,7 @@ export class WebGPURenderer implements RendererApi {
     });
     /* A face is an enumeration of its own: its glass is its own. */
     this.glassCasters.clear();
-    casters(this.casterSink);
+    this.castAll(casters);
     this.shadowPass.end();
     this.shadowPass = null;
     /*
@@ -12707,8 +13092,16 @@ export class WebGPURenderer implements RendererApi {
     if (!this.canDraw()) return;
     this.frameSky = sky;
 
-    const f = this.skyFloats;
-    const at = (name: keyof typeof SKY_FIELDS): number => SKY_FIELDS[name].offset / 4;
+    const air = sky.air ?? null;
+    if (air !== null && this.airSky === null) {
+      this.airSky = new AirSkyPass(this.surface.device, MAX_SKY_DRAWS, USAGE_UNIFORM_DST);
+      this.ringList = null;
+    }
+    const real = air === null ? null : this.airSky;
+    const f = real?.floats ?? this.skyFloats;
+    const ints = real?.ints ?? this.skyInts;
+    const fields: typeof SKY_COMMON_FIELDS = real === null ? SKY_FIELDS : AIR_SKY_FIELDS;
+    const at = (name: keyof typeof SKY_COMMON_FIELDS): number => fields[name].offset / 4;
 
     /*
      * Through the corrected clip space, because the sky unprojects its own NDC and its
@@ -12717,18 +13110,24 @@ export class WebGPURenderer implements RendererApi {
     mat4.multiply(this.skyInvViewProj, camera.invViewProjection, INVERSE_CLIP_CORRECTION);
     f.set(this.skyInvViewProj, at('uInvViewProj'));
     f.set(camera.position, at('uCameraPos'));
-    f.set(sky.top, at('uTopColor'));
-    f.set(sky.horizon, at('uHorizonColor'));
-    f.set(sky.deep, at('uDeepColor'));
     f.set(sky.sunDir, at('uSunDir'));
-    f.set(sky.sunColor, at('uSunColor'));
-    f[at('uSunDiscExponent')] = discExponent(sky.sunAngularRadius);
     f.set(sky.moonDir, at('uMoonDir'));
     f.set(sky.moonColor, at('uMoonColor'));
     f[at('uMoonAngularRadius')] = sky.moonAngularRadius;
     f[at('uMoonPhase')] = sky.moonPhase;
     f[at('uNightFactor')] = sky.nightFactor;
-    f.set([sky.cloudOffsetX, sky.cloudOffsetZ], at('uCloudOffset'));
+    f[at('uCloudOffset')] = sky.cloudOffsetX;
+    f[at('uCloudOffset') + 1] = sky.cloudOffsetZ;
+    f[at('uCloudAmount')] = sky.clouds ?? 1;
+    if (real === null || air === null) {
+      f.set(sky.top, SKY_FIELDS.uTopColor.offset / 4);
+      f.set(sky.horizon, SKY_FIELDS.uHorizonColor.offset / 4);
+      f.set(sky.deep, SKY_FIELDS.uDeepColor.offset / 4);
+      f.set(sky.sunColor, SKY_FIELDS.uSunColor.offset / 4);
+      f[SKY_FIELDS.uSunDiscExponent.offset / 4] = discExponent(sky.sunAngularRadius);
+    } else {
+      real.write(air, sky);
+    }
 
     /* The two fields that make a sky stop being one. See the note above. */
     const medium = resolveAtmosphere(
@@ -12739,10 +13138,11 @@ export class WebGPURenderer implements RendererApi {
     );
     f.set(medium.underwaterColor, at('uUnderwaterColor'));
     f[at('uUnderwaterFactor')] = medium.underwaterFactor;
-    this.skyInts[at('uOutputTransform')] = this.passGrade();
+    ints[at('uOutputTransform')] = this.passGrade();
     f[at('uOutputExposure')] = this.passGradeExposure();
 
-    const slot = this.skyUniforms.allocate();
+    const ring = real?.ring ?? this.skyUniforms;
+    const slot = ring.allocate();
     if (slot === null) {
       if (!this.warnedSkyFull) {
         this.warnedSkyFull = true;
@@ -12752,14 +13152,18 @@ export class WebGPURenderer implements RendererApi {
       }
       return;
     }
-    this.skyUniforms.writeFloats(slot, 0, f);
+    ring.writeFloats(slot, 0, f);
 
-    const skyPipe = skyPipeline(this.pipelines, this.surface.device, this.skyLayout);
-    /* Reads nothing: the group is one uniform buffer, and the sky samples no attachment. */
+    const skyPipe =
+      real === null
+        ? skyPipeline(this.pipelines, this.surface.device, this.skyLayout)
+        : real.pipeline(this.pipelines);
+    const group = real === null || air === null ? this.skyBindGroup : real.groupOf(air.table);
+    /* Reads nothing the frame draws: a uniform buffer, and for real air a block that is its own. */
     const skyCommand = this.recordDraw(0, this.currentTarget());
     if (skyCommand !== null) {
       skyCommand.pipeline = skyPipe;
-      skyCommand.bindGroup = this.skyBindGroup;
+      skyCommand.bindGroup = group;
       skyCommand.offsetA = slot;
       skyCommand.offsetCount = 1;
       skyCommand.count = 3;
@@ -12767,7 +13171,7 @@ export class WebGPURenderer implements RendererApi {
       const pass = this.openPass();
       if (pass === null) return;
       pass.setPipeline(skyPipe);
-      pass.setBindGroup(0, this.skyBindGroup, [slot]);
+      pass.setBindGroup(0, group, [slot]);
       pass.draw(3);
     }
   }
@@ -12907,6 +13311,7 @@ export class WebGPURenderer implements RendererApi {
     f[at('uOutputExposure')] = graded ? this.exposure : 1;
     /* The occlusion multiplied in as an encoded pixel takes it, where the passes graded the scene. */
     i[at('uSceneGraded')] = this.passGrade() !== 0 ? 1 : 0;
+    i[at('uOverPage')] = this.overPage ? 1 : 0;
     f.set(this.filmA, at('uFilmA'));
     f.set(this.filmB, at('uFilmB'));
     f[at('uDisplayHeadroom')] = this.headroom;
@@ -13548,6 +13953,7 @@ export class WebGPURenderer implements RendererApi {
       context.format = RECON_HISTORY_FORMAT;
       context.depthFormat = DEPTH_FORMAT;
       context.samples = 1;
+      context.coversCanvas = false;
       definition.draw(context as PassContext);
       context.jitter = this.passJitter;
       pass.end();
@@ -13912,6 +14318,7 @@ export class WebGPURenderer implements RendererApi {
       f[depthRow + 3] = 1;
     }
     f[at('uAntiFlicker')] = 1;
+    f[at('uOverPage')] = this.overPage ? 1 : 0;
     /* The camera's motion alone: this backend follows a mover through its reconstruction. */
     f[at('uMotionOn')] = 0;
     device.queue.writeBuffer(this.taaUniforms, 0, this.taaStaging);
@@ -15439,6 +15846,7 @@ export class WebGPURenderer implements RendererApi {
       this.flushing = false;
       resetArena(this.arena);
       resetPool(this.commands);
+      this.run.mesh = null;
       this.flushesThisFrame += 1;
       if (cause === 'verb') this.verbFlushesThisFrame += 1;
     }
@@ -15599,6 +16007,7 @@ export class WebGPURenderer implements RendererApi {
     command.indexFormat = 'uint32';
     command.indexed = false;
     command.instances = 1;
+    command.firstInstance = 0;
     command.indirect = null;
     recordNode(this.arena, VERB_DRAW, reads, writes, at, 0);
     if (this.framePresented) this.queueOverlayFlush();
@@ -15658,7 +16067,8 @@ export class WebGPURenderer implements RendererApi {
     if (command.indexed && command.indexBuffer !== null) {
       pass.setIndexBuffer(command.indexBuffer, command.indexFormat);
       if (command.indirect !== null) pass.drawIndexedIndirect(command.indirect, 0);
-      else pass.drawIndexed(command.count, command.instances);
+      else if (command.firstInstance === 0) pass.drawIndexed(command.count, command.instances);
+      else pass.drawIndexed(command.count, command.instances, 0, 0, command.firstInstance);
     } else {
       pass.draw(command.count, command.instances);
     }
@@ -15993,10 +16403,10 @@ export class WebGPURenderer implements RendererApi {
    */
   resize(): void {
     if (this.surface.lost) return;
-    const canvas = this.surface.context.canvas as HTMLCanvasElement;
+    this.cssBox.measure();
     drawingBufferSize(
-      canvas.clientWidth,
-      canvas.clientHeight,
+      this.cssBox.width,
+      this.cssBox.height,
       Math.min(globalThis.devicePixelRatio || 1, this.quality.maxDevicePixelRatio) * this.scale,
       this.lockedWidth,
       this.lockedHeight,
@@ -16386,6 +16796,7 @@ export class WebGPURenderer implements RendererApi {
     format: GPUTextureFormat;
     depthFormat: GPUTextureFormat;
     samples: number;
+    coversCanvas: boolean;
   } = {
     backend: 'webgpu',
     pass: null,
@@ -16395,6 +16806,7 @@ export class WebGPURenderer implements RendererApi {
     format: 'rgba8unorm',
     depthFormat: DEPTH_FORMAT,
     samples: 1,
+    coversCanvas: false,
   };
 
   /**
@@ -16414,6 +16826,7 @@ export class WebGPURenderer implements RendererApi {
     context.outputExposure = this.passGradeExposure();
     context.format = target.format;
     context.samples = target.sampleCount;
+    context.coversCanvas = this.overPage && target === this.overlayPipelines;
     return context as PassContext;
   }
 
@@ -16796,6 +17209,7 @@ export class WebGPURenderer implements RendererApi {
       samples: this.samples,
       /* Whether a pass drawing the world owes the frame its jitter and its depth. See `PassDevice`. */
       reconstruction: this.reconstructionWanted,
+      overPage: this.overPage,
     };
   }
 
@@ -16849,8 +17263,8 @@ export class WebGPURenderer implements RendererApi {
     if (this.surface.lost || pass === null)
       return Math.max(rect.width, 1) / Math.max(rect.height, 1);
     const canvas = this.surface.context.canvas as HTMLCanvasElement;
-    const cssWidth = Math.max(canvas.clientWidth, 1);
-    const cssHeight = Math.max(canvas.clientHeight, 1);
+    const cssWidth = Math.max(this.cssBox.width, 1);
+    const cssHeight = Math.max(this.cssBox.height, 1);
     const origin = canvas.getBoundingClientRect();
     /*
      * **CSS pixels to the pixels of the attachment this pass draws into.** Mid-frame that is the
@@ -16904,6 +17318,11 @@ export class WebGPURenderer implements RendererApi {
 
     pass.setViewport(clampedX, clampedY, clampedW, clampedH, 0, 1);
     pass.setScissorRect(clampedX, clampedY, clampedW, clampedH);
+    this.insetOpen = true;
+    this.insetRect[0] = clampedX;
+    this.insetRect[1] = clampedY;
+    this.insetRect[2] = clampedW;
+    this.insetRect[3] = clampedH;
 
     const slot = this.insetUniforms.allocate();
     if (slot !== null) {
@@ -17004,6 +17423,7 @@ export class WebGPURenderer implements RendererApi {
      * quad, so it goes through `ensurePass` and flushes there.
      */
     if (this.quality.frameGraph) this.flushGraph();
+    this.insetOpen = false;
     const pass = this.pass;
     if (this.surface.lost || pass === null) return;
     /* The whole of what this pass draws into: the scene's size mid-frame, the canvas after. */
@@ -17031,6 +17451,26 @@ export class WebGPURenderer implements RendererApi {
 
   private readonly passSizeOut: [number, number] = [0, 0];
 
+  /** The rectangle an open inset was given, and whether one is open. */
+  private readonly insetRect = new Int32Array(4);
+  private insetOpen = false;
+  private readonly drawnRectOut = new Int32Array(4);
+
+  /**
+   * Where in its attachment a draw lands, in pixels: an inset's rectangle, or all of what this draw is
+   * rasterised at, which after a reconstruction is the output and not the render. A mirror or a probe's
+   * face may be another size; a reader has to survive being told the wrong one, as a line does.
+   */
+  private drawnRect(): Int32Array {
+    if (this.insetOpen) return this.insetRect;
+    const out = this.drawnRectOut;
+    const [width, height] = this.passSize();
+    const late = this.drawsLate();
+    out[2] = late ? this.surface.canvas.width : width;
+    out[3] = late ? this.surface.canvas.height : height;
+    return out;
+  }
+
   /**
    * Copy a rectangle of the frame into a 2D canvas, pixel for pixel.
    *
@@ -17046,8 +17486,8 @@ export class WebGPURenderer implements RendererApi {
     this.flushOverlay();
     const canvas = this.surface.context.canvas as HTMLCanvasElement;
     const origin = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / Math.max(canvas.clientWidth, 1);
-    const scaleY = canvas.height / Math.max(canvas.clientHeight, 1);
+    const scaleX = canvas.width / Math.max(this.cssBox.width, 1);
+    const scaleY = canvas.height / Math.max(this.cssBox.height, 1);
     const sw = Math.max(1, Math.round(rect.width * scaleX));
     const sh = Math.max(1, Math.round(rect.height * scaleY));
     if (target.width !== sw || target.height !== sh) {
@@ -17639,6 +18079,12 @@ export class WebGPURenderer implements RendererApi {
   setPlumeScale(plumes: GpuPlumes, index: number, scale: number): void {
     if (this.surface.lost) return;
     plumes.setScale(index, scale);
+  }
+
+  /** Lean one plume in a batch on a wind of its own. See `RendererApi.setPlumeWind`. */
+  setPlumeWind(plumes: GpuPlumes, index: number, x: number, z: number): void {
+    if (this.surface.lost) return;
+    plumes.setWind(index, x, z);
   }
 
   /** Scratch for `drawingBufferSize`, which fills a caller's object rather than allocating. */
@@ -18309,10 +18755,12 @@ export class WebGPURenderer implements RendererApi {
     for (let tile = 0; tile < this.decalImages.length; tile++) {
       const source = this.decalImages[tile];
       if (source === undefined || !this.decalImageFits(source)) continue;
-      this.surface.device.queue.copyExternalImageToTexture(
+      copyImageToTexture(
+        this.surface.device,
         { source: source as GPUCopyExternalImageSource },
         { texture, origin: { x: tile * BASE_DECAL_TILE, y: top } },
         { width: BASE_DECAL_TILE, height: BASE_DECAL_TILE },
+        8,
       );
     }
   }
@@ -18393,10 +18841,12 @@ export class WebGPURenderer implements RendererApi {
     for (let tile = 0; tile < this.cookieImages.length; tile++) {
       const source = this.cookieImages[tile];
       if (source === undefined) continue;
-      device.queue.copyExternalImageToTexture(
+      copyImageToTexture(
+        device,
         { source: source as GPUCopyExternalImageSource },
         { texture, origin: { x: tile * COOKIE_TILE, y: 0 } },
         { width: COOKIE_TILE, height: COOKIE_TILE },
+        8,
       );
     }
     this.copyDecalImages(texture);
@@ -18862,6 +19312,9 @@ export class WebGPURenderer implements RendererApi {
       this.pipelines,
       this.refractSnapshot,
       reconstructed ? RECON_HISTORY_FORMAT : format,
+      null,
+      'refract.mips',
+      true,
     );
     /*
      * **Every cached flat bind group is stale the moment this view changes**, and the failure is
@@ -19406,6 +19859,8 @@ export class WebGPURenderer implements RendererApi {
    * the 2026-08-13 rule asks for — one decision, bound twice.
    */
   dispose(): void {
+    this.runInstances?.dispose();
+    this.casterInstances?.dispose();
     this.skinScatter?.dispose();
     this.motionPass?.dispose();
     this.motionPass = null;

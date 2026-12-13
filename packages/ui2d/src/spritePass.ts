@@ -290,7 +290,7 @@ export function createSpritePass(options: SpritePassOptions = {}): SpritePass {
         ctx.pass,
         gpu,
         batch,
-        spritePipelineFor(device, gpu, ctx.format, ctx.depthFormat, ctx.samples),
+        spritePipelineFor(device, gpu, ctx.format, ctx.depthFormat, ctx.samples, ctx.coversCanvas),
       );
     },
 

@@ -49,6 +49,15 @@ export { describeImage } from './imageInfo.ts';
 export type { ImageInfo } from './imageInfo.ts';
 export type { AssetReference } from './assetPath.ts';
 export { readGlb, gltfToMeshes } from './gltf.ts';
+/*
+ * What packs a glTF's geometry, and what packs a KTX2 or a `.blend`, undone. The readers here use them
+ * themselves; these are for a file of one that comes from somewhere else.
+ */
+export { decodeDraco } from './draco/index.ts';
+export type { DracoAttribute, DracoMesh } from './draco/index.ts';
+export { decodeMeshopt } from './meshopt.ts';
+export type { MeshoptFilter, MeshoptMode, MeshoptView } from './meshopt.ts';
+export { decompressZstd } from './zstd.ts';
 export type { GltfDocument } from './gltf.ts';
 export { parseObj, parseMtl } from './obj.ts';
 export { parseStl } from './stl.ts';
@@ -277,13 +286,14 @@ export { decodeBc } from './bcDecode.ts';
 export { decodeBcImage } from './bcImage.ts';
 export { flipBc5Green } from './bcFlip.ts';
 /*
- * Blocks a phone samples. `readKtx2` takes a texture compressed offline — ASTC, ETC2 or BC — as the
- * blocks it carries, for `createSurfaceTexture`; `encodeEtc2Chain` makes ETC2 or EAC blocks and
+ * Blocks a device samples. `readKtx2` takes a texture compressed offline — ASTC, ETC2 or BC — as the
+ * blocks it carries, for `createSurfaceTexture`, and a Basis one as the blocks of the device `target` names; `encodeEtc2Chain` makes ETC2 or EAC blocks and
  * their chain from pixels a caller holds, which is what the loader's worker does with a BC texture
  * on a device that samples ETC2 and not BC. A 2048² image is 262,144 blocks: call it in a worker.
  */
 export { readKtx2 } from './ktx2.ts';
 export type { Ktx2Texture } from './ktx2.ts';
+export type { BasisTarget } from './basis/index.ts';
 export { encodeEtc2 } from './etc2Encode.ts';
 export type { Etc2Format } from './etc2Encode.ts';
 export { encodeEtc2Chain } from './etc2Chain.ts';

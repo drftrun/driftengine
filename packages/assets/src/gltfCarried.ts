@@ -11,8 +11,15 @@
  * are only ever written by the export, so a damaged one is a damaged file.
  */
 
-import type { DrftLight, DrftMaterial, MeshData } from '@driftengine/drft';
-import { ENGINE_ATTRIBUTES, LIGHT_ROUNDING, malformed, readRecord, within } from './driftExtras.ts';
+import type { DrftFinish, DrftLight, DrftMaterial, MeshData } from '@driftengine/drft';
+import {
+  DRIFT_EXTRAS,
+  ENGINE_ATTRIBUTES,
+  LIGHT_ROUNDING,
+  malformed,
+  readRecord,
+  within,
+} from './driftExtras.ts';
 import type { EngineAttribute, LightRecord, MeshRecord, NodeRecord } from './driftExtras.ts';
 import type { GltfDocument, GltfMaterial } from './gltf.ts';
 import { accessorFloats } from './gltfAccessor.ts';
@@ -31,6 +38,19 @@ function triple(value: unknown, where: string, field: string): [number, number, 
 function number(value: unknown, where: string, field: string): number {
   if (!isNumber(value)) throw malformed(where, `${field} is not a number`);
   return value;
+}
+
+/**
+ * What an author wrote on a node, as a `.drft` keeps it: every key of its `extras` but the export's own
+ * record, text as it is and any other value as its JSON. Undefined where there is none, so a node that
+ * carries nothing has nothing to carry.
+ */
+export function authoredProps(extras: unknown): Record<string, string> | undefined {
+  if (typeof extras !== 'object' || extras === null || Array.isArray(extras)) return undefined;
+  const entries = Object.entries(extras as Record<string, unknown>)
+    .filter(([name, value]) => name !== DRIFT_EXTRAS && value !== undefined)
+    .map(([name, value]) => [name, typeof value === 'string' ? value : JSON.stringify(value)]);
+  return entries.length === 0 ? undefined : (Object.fromEntries(entries) as Record<string, string>);
 }
 
 /** A node's record: whether the export invented it, the mesh it names, and a light's direction. */
@@ -182,6 +202,30 @@ function materialFrom(value: unknown, where: string): DrftMaterial {
     ...(m['transmission'] === undefined ? {} : { transmission: n('transmission') }),
     ...(m['frost'] === undefined ? {} : { frost: n('frost') }),
     ...(m['tint'] === undefined ? {} : { tint: triple(m['tint'], where, 'tint') }),
+    ...(m['finish'] === undefined || m['finish'] === null
+      ? {}
+      : { finish: finishFrom(m['finish'], where) }),
+  };
+}
+
+function finishFrom(value: unknown, where: string): DrftFinish {
+  if (typeof value !== 'object' || value === null) throw malformed(where, 'finish is not a finish');
+  const f = value as Record<string, unknown>;
+  const n = (field: string): number => number(f[field], where, `finish.${field}`);
+  const { coatFollows, coatMapReads } = f;
+  if (typeof coatFollows !== 'boolean') throw malformed(where, 'finish.coatFollows is not a flag');
+  if (coatMapReads !== 'both' && coatMapReads !== 'coat' && coatMapReads !== 'roughness') {
+    throw malformed(where, 'finish.coatMapReads is not one of its three');
+  }
+  return {
+    coat: n('coat'),
+    coatRoughness: n('coatRoughness'),
+    coatFollows,
+    coatMap: n('coatMap'),
+    coatMapReads,
+    sheen: triple(f['sheen'], where, 'finish.sheen'),
+    sheenRoughness: n('sheenRoughness'),
+    sheenMap: n('sheenMap'),
   };
 }
 

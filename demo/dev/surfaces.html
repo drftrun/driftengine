@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Coincident surfaces</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #101216;
+        overflow: hidden;
+      }
+      canvas {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+      }
+      #stats {
+        position: fixed;
+        left: 11px;
+        bottom: 11px;
+        font:
+          12px ui-monospace,
+          monospace;
+        color: #7c8aa0;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="stage"></canvas>
+    <div id="stats">starting</div>
+    <script type="module" src="./surfaces.ts"></script>
+  </body>
+</html>

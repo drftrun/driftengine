@@ -387,33 +387,6 @@ export function clusterViewBounds(
   out[5] = zFar;
 }
 
-/**
- * `clusterViewBounds` for a slice whose depths and half extents the caller already has. The same
- * arithmetic in the same order, so the same box to the bit; the binner's inner loop uses this.
- */
-function sliceBounds(
-  i: number,
-  j: number,
-  zNear: number,
-  zFar: number,
-  halfWNear: number,
-  halfWFar: number,
-  halfHNear: number,
-  halfHFar: number,
-  out: Float32Array,
-): void {
-  const xLo = -1 + (2 * i) / CLUSTER_X;
-  const xHi = -1 + (2 * (i + 1)) / CLUSTER_X;
-  const yLo = -1 + (2 * j) / CLUSTER_Y;
-  const yHi = -1 + (2 * (j + 1)) / CLUSTER_Y;
-  out[0] = Math.min(xLo * halfWNear, xLo * halfWFar, xHi * halfWNear, xHi * halfWFar);
-  out[3] = Math.max(xLo * halfWNear, xLo * halfWFar, xHi * halfWNear, xHi * halfWFar);
-  out[1] = Math.min(yLo * halfHNear, yLo * halfHFar, yHi * halfHNear, yHi * halfHFar);
-  out[4] = Math.max(yLo * halfHNear, yLo * halfHFar, yHi * halfHNear, yHi * halfHFar);
-  out[2] = zNear;
-  out[5] = zFar;
-}
-
 /** The light arrays the binner reads, in the shape `Environment` already carries them. */
 export interface ClusterLightSet {
   readonly count: number;
@@ -570,14 +543,6 @@ const bitsUint = new Uint32Array(bits);
 function floatBits(value: number): number {
   bitsFloat[0] = value;
   return bitsUint[0] ?? 0;
-}
-
-/** The squared distance from a point to an axis-aligned box, zero inside it. */
-function distanceSqToBounds(x: number, y: number, z: number, b: Float32Array): number {
-  const dx = x < (b[0] ?? 0) ? (b[0] ?? 0) - x : x > (b[3] ?? 0) ? x - (b[3] ?? 0) : 0;
-  const dy = y < (b[1] ?? 0) ? (b[1] ?? 0) - y : y > (b[4] ?? 0) ? y - (b[4] ?? 0) : 0;
-  const dz = z < (b[2] ?? 0) ? (b[2] ?? 0) - z : z > (b[5] ?? 0) ? z - (b[5] ?? 0) : 0;
-  return dx * dx + dy * dy + dz * dz;
 }
 
 /**
@@ -820,8 +785,6 @@ export function buildLightClusters(
   table: Uint32Array,
   shadowSlots: number,
 ): number {
-  const count = clusteredLightTotal(lights);
-
   /*
    * The whole cluster region, not just the counts.
    *
@@ -833,6 +796,60 @@ export function buildLightClusters(
    * replaces; agreeing about the invisible bytes is what keeps the comparison exact.
    */
   table.fill(0, LIGHT_REGION_TEXELS * 4);
+  const count = writeLightRecords(lights, shadowSlots, table);
+  binLights(lights, view, near, far, tanHalfFovY, aspect, table, wholeTable);
+  return count;
+}
+
+/** The slices a binning writes into, as `[first, last]`: empty where the first is past the last. */
+export type SliceSpan = Int32Array;
+const wholeTable: SliceSpan = new Int32Array(2);
+
+/** Every light's record, into the head of the table. Answers how many there are. */
+function writeLightRecords(
+  lights: ClusterLightSet,
+  shadowSlots: number,
+  table: Uint32Array,
+): number {
+  const count = clusteredLightTotal(lights);
+  for (let light = 0; light < count; light++) {
+    writeLightRecord(lights, light, shadowSlots, table, lightBase(light));
+  }
+  return count;
+}
+
+/** The bounds a slice's tiles have across and up, as `clusterViewBounds` rounds them. See `binLights`. */
+const tileLowX = new Float32Array(CLUSTER_X);
+const tileHighX = new Float32Array(CLUSTER_X);
+const tileLowY = new Float32Array(CLUSTER_Y);
+const tileHighY = new Float32Array(CLUSTER_Y);
+const sliceDepth = new Float32Array(2);
+/** How far, squared, a light is from each tile across and up, for the slice being binned. */
+const offX = new Float64Array(CLUSTER_X);
+
+/**
+ * Put every light in the froxels it reaches, into a table whose froxel lists are empty. Its records
+ * are written already. `span` is left saying which slices were written.
+ *
+ * **A froxel's box is three intervals, so how far a light is from it is three numbers added**, and two
+ * of the three are the same along a whole row or a whole column. Worked out once each, the innermost
+ * loop is an addition and a comparison where it was a box of eight products and three tests. The sum is
+ * taken across, up, then deep over the bounds `clusterViewBounds` rounds, which is the other binner's own
+ * order: the two tables are compared byte for byte, so the answer has to be the same to the bit.
+ */
+function binLights(
+  lights: ClusterLightSet,
+  view: Float32Array,
+  near: number,
+  far: number,
+  tanHalfFovY: number,
+  aspect: number,
+  table: Uint32Array,
+  span: SliceSpan,
+): void {
+  const count = clusteredLightTotal(lights);
+  span[0] = CLUSTER_Z;
+  span[1] = -1;
   for (let k = 0; k <= CLUSTER_Z; k++) sliceDepths[k] = sliceNearDepth(k, near, far);
 
   for (let light = 0; light < count; light++) {
@@ -844,9 +861,6 @@ export function buildLightClusters(
     const y = from[slot * 3 + 1] ?? 0;
     const z = from[slot * 3 + 2] ?? 0;
     const radius = area ? areaReach(lights, light) : (lights.radii[light] ?? 0);
-
-    /* The record, as the shader reads it. World space; see the note above. */
-    writeLightRecord(lights, light, shadowSlots, table, lightBase(light));
 
     /* Column-major, as gl-matrix builds it. The view looks down -z, so depth is -vz. */
     const vx = (view[0] ?? 0) * x + (view[4] ?? 0) * y + (view[8] ?? 0) * z + (view[12] ?? 0);
@@ -949,23 +963,185 @@ export function buildLightClusters(
         Math.max(yLo / halfHNear, yLo / halfHFar, yHi / halfHNear, yHi / halfHFar),
         CLUSTER_Y,
       );
+      sliceDepth[0] = zNear;
+      sliceDepth[1] = zFar;
+      const dz =
+        depth < (sliceDepth[0] as number)
+          ? (sliceDepth[0] as number) - depth
+          : depth > (sliceDepth[1] as number)
+            ? depth - (sliceDepth[1] as number)
+            : 0;
+      const dzSq = dz * dz;
+      if (dzSq > radiusSq) continue;
+      for (let i = iLo; i <= iHi; i++) {
+        const lo = -1 + (2 * i) / CLUSTER_X;
+        const hi = -1 + (2 * (i + 1)) / CLUSTER_X;
+        tileLowX[i] = Math.min(lo * halfWNear, lo * halfWFar, hi * halfWNear, hi * halfWFar);
+        tileHighX[i] = Math.max(lo * halfWNear, lo * halfWFar, hi * halfWNear, hi * halfWFar);
+        const low = tileLowX[i] as number;
+        const high = tileHighX[i] as number;
+        const dx = vx < low ? low - vx : vx > high ? vx - high : 0;
+        offX[i] = dx * dx;
+      }
+      if (k < (span[0] as number)) span[0] = k;
+      if (k > (span[1] as number)) span[1] = k;
       for (let j = jLo; j <= jHi; j++) {
+        const lo = -1 + (2 * j) / CLUSTER_Y;
+        const hi = -1 + (2 * (j + 1)) / CLUSTER_Y;
+        tileLowY[j] = Math.min(lo * halfHNear, lo * halfHFar, hi * halfHNear, hi * halfHFar);
+        tileHighY[j] = Math.max(lo * halfHNear, lo * halfHFar, hi * halfHNear, hi * halfHFar);
+        const low = tileLowY[j] as number;
+        const high = tileHighY[j] as number;
+        const dy = vy < low ? low - vy : vy > high ? vy - high : 0;
+        const dySq = dy * dy;
+        if (dySq + dzSq > radiusSq) continue;
+        const row = j * CLUSTER_X + k * CLUSTER_X * CLUSTER_Y;
         for (let i = iLo; i <= iHi; i++) {
-          sliceBounds(i, j, zNear, zFar, halfWNear, halfWFar, halfHNear, halfHFar, bounds);
-          if (distanceSqToBounds(vx, vy, depth, bounds) > radiusSq) continue;
-          if (
-            spot &&
-            coneBoxGap(vx, vy, depth, axisX, axisY, axisZ, coneCos, coneSin, bounds) > 0
-          ) {
-            continue;
+          if ((offX[i] as number) + dySq + dzSq > radiusSq) continue;
+          if (spot) {
+            boxOf(i, j);
+            if (coneBoxGap(vx, vy, depth, axisX, axisY, axisZ, coneCos, coneSin, bounds) > 0) {
+              continue;
+            }
           }
-          insert(table, i + j * CLUSTER_X + k * CLUSTER_X * CLUSTER_Y, light, bounds);
+          insert(table, i, j, i + row, light);
         }
       }
     }
   }
-  return count;
 }
+
+/** The box of one tile of the slice being binned, out of the intervals it is made of. */
+function boxOf(i: number, j: number): void {
+  bounds[0] = tileLowX[i] as number;
+  bounds[1] = tileLowY[j] as number;
+  bounds[2] = sliceDepth[0] as number;
+  bounds[3] = tileHighX[i] as number;
+  bounds[4] = tileHighY[j] as number;
+  bounds[5] = sliceDepth[1] as number;
+}
+
+/**
+ * A renderer's froxel table and what it was last built from, so a frame like the last one builds and
+ * uploads nothing. See `refreshLightClusters`.
+ */
+export interface LightClusters {
+  readonly table: Uint32Array;
+  /** The records as they were last written, to tell what changed of them. */
+  readonly records: Uint32Array;
+  /** The view and the frustum, then how many lights. */
+  readonly seen: Float64Array;
+  /** The slices with a light in them. */
+  readonly span: SliceSpan;
+  /** Texture rows to upload, as `[first, last]`, of records and then of froxels; none where empty. */
+  readonly recordRows: Int32Array;
+  readonly clusterRows: Int32Array;
+  count: number;
+}
+
+export function createLightClusters(): LightClusters {
+  return {
+    table: createClusterTable(),
+    records: new Uint32Array(LIGHT_REGION_TEXELS * 4),
+    seen: new Float64Array(21).fill(Number.NaN),
+    span: Int32Array.of(CLUSTER_Z, -1),
+    recordRows: Int32Array.of(0, -1),
+    clusterRows: Int32Array.of(0, -1),
+    count: 0,
+  };
+}
+
+/** This frame's view and frustum, beside `LightClusters.seen`. */
+const viewNow = new Float64Array(21);
+const SLICE_TEXELS = CLUSTER_X * CLUSTER_Y * CLUSTER_TEXELS;
+const CLUSTER_ROW = LIGHT_REGION_TEXELS / TABLE_WIDTH;
+
+/**
+ * Bring the table up to this frame, doing only what changed, and say which rows of it to upload.
+ *
+ * **Most frames change less than all of it.** A lamp that flickers changes its colour, which is in its
+ * record and in no froxel's list; a world seen from a camera that stands still changes nothing. So the
+ * records are written and compared, the froxels are binned again only when something they are binned by
+ * moved — a light's place, its reach, its cone, the camera — and only the slices that hold a light now
+ * or held one before are cleared and sent. At 256 lights that is 0.4 ms of a WebGL2 frame a still scene
+ * does not spend.
+ */
+export function refreshLightClusters(
+  held: LightClusters,
+  lights: ClusterLightSet,
+  view: Float32Array,
+  near: number,
+  far: number,
+  tanHalfFovY: number,
+  aspect: number,
+  shadowSlots: number,
+): void {
+  const { table, records, seen, span, recordRows, clusterRows } = held;
+  const count = writeLightRecords(lights, shadowSlots, table);
+  viewNow.set(view);
+  viewNow[16] = near;
+  viewNow[17] = far;
+  viewNow[18] = tanHalfFovY;
+  viewNow[19] = aspect;
+  viewNow[20] = count * (MAX_CLUSTERED_LIGHTS + 1) + lights.count;
+  let moved = false;
+  for (let k = 0; k < viewNow.length; k++) {
+    if (seen[k] === viewNow[k]) continue;
+    seen[k] = viewNow[k] as number;
+    moved = true;
+  }
+
+  recordRows[0] = 0;
+  recordRows[1] = -1;
+  clusterRows[0] = 0;
+  clusterRows[1] = -1;
+  let last = -1;
+  for (let light = 0; light < count; light++) {
+    const base = lightBase(light);
+    for (let field = 0; field < LIGHT_TEXELS * 4; field++) {
+      const value = table[base + field] as number;
+      if (records[base + field] === value) continue;
+      records[base + field] = value;
+      last = light;
+      if (BINNED_BY[field] === 1) moved = true;
+    }
+  }
+  if (last >= 0) recordRows[1] = Math.floor((lightBase(last) / 4 + LIGHT_TEXELS - 1) / TABLE_WIDTH);
+  held.count = count;
+  if (!moved) return;
+
+  const firstBefore = span[0] as number;
+  const lastBefore = span[1] as number;
+  if (lastBefore >= firstBefore) {
+    const from = (LIGHT_REGION_TEXELS + firstBefore * SLICE_TEXELS) * 4;
+    table.fill(0, from, (LIGHT_REGION_TEXELS + (lastBefore + 1) * SLICE_TEXELS) * 4);
+  }
+  binLights(lights, view, near, far, tanHalfFovY, aspect, table, span);
+  const first = Math.min(firstBefore, span[0] as number);
+  const final = Math.max(lastBefore, span[1] as number);
+  if (final < first) return;
+  clusterRows[0] = CLUSTER_ROW + Math.floor((first * SLICE_TEXELS) / TABLE_WIDTH);
+  clusterRows[1] = CLUSTER_ROW + Math.ceil(((final + 1) * SLICE_TEXELS) / TABLE_WIDTH) - 1;
+}
+
+/** Which of a record's fields decide the froxels a light is put in: place, reach, aim and cone. */
+const BINNED_BY = ((): Uint8Array => {
+  const by = new Uint8Array(LIGHT_TEXELS * 4);
+  for (const field of [
+    LIGHT_RECORD.positionX,
+    LIGHT_RECORD.positionY,
+    LIGHT_RECORD.positionZ,
+    LIGHT_RECORD.radius,
+    LIGHT_RECORD.directionX,
+    LIGHT_RECORD.directionY,
+    LIGHT_RECORD.directionZ,
+    LIGHT_RECORD.cosInner,
+    LIGHT_RECORD.cosOuter,
+  ]) {
+    by[field] = 1;
+  }
+  return by;
+})();
 
 /**
  * How far a froxel lies outside a spot's cone, in metres, or a negative number where the cone
@@ -1037,63 +1213,96 @@ function tileOf(ndc: number, tiles: number): number {
  * computed, so it is computed once, at the insert that placed the member.
  */
 let memberDistance: Float64Array | null = null;
+/** A full cluster's farthest member, and the slot it is in. See `findFarthest`. */
+let farthest: Float64Array | null = null;
+let farthestSlot: Uint8Array | null = null;
 
 /**
- * Put a light into a cluster, applying the overflow rule. `box` is the cluster's bounds, which the
- * caller has just tested the light against.
+ * Put a light into a cluster, applying the overflow rule. `i` and `j` are its tile in the slice being
+ * binned, whose box the light was just tested against.
  *
- * Lights arrive in increasing index, so the common path appends and the list is already sorted.
- * The sort only runs on the rare path where a replacement broke that order.
+ * Lights arrive in increasing index, so appending one leaves the list sorted.
  */
-function insert(table: Uint32Array, cluster: number, light: number, box: Float32Array): void {
+function insert(table: Uint32Array, i: number, j: number, cluster: number, light: number): void {
   const base = clusterBase(cluster);
-  const count = table[base] ?? 0;
-  const distances = (memberDistance ??= new Float64Array(CLUSTER_COUNT * MAX_LIGHTS_PER_CLUSTER));
-  const at = cluster * MAX_LIGHTS_PER_CLUSTER;
-  const cx = ((box[0] ?? 0) + (box[3] ?? 0)) * 0.5;
-  const cy = ((box[1] ?? 0) + (box[4] ?? 0)) * 0.5;
-  const cz = ((box[2] ?? 0) + (box[5] ?? 0)) * 0.5;
-  const mine = centreDistanceSq(light, cx, cy, cz);
+  const count = table[base] as number;
   if (count < MAX_LIGHTS_PER_CLUSTER) {
     table[base + 4 + count] = light;
-    distances[at + count] = mine;
     table[base] = count + 1;
+    if (count + 1 === MAX_LIGHTS_PER_CLUSTER) measureMembers(table, base, i, j, cluster);
     return;
   }
 
   /* Full. Drop the farthest member if this one is nearer, measured from the cluster's own centre. */
-  let worstSlot = -1;
-  let worst = mine;
-  for (let n = 0; n < MAX_LIGHTS_PER_CLUSTER; n++) {
-    const d = distances[at + n] ?? 0;
-    if (d > worst) {
-      worst = d;
-      worstSlot = n;
-    }
+  boxOf(i, j);
+  const mine = fromCentre(light);
+  if (!(((farthest as Float64Array)[cluster] as number) > mine)) return;
+  const distances = memberDistance as Float64Array;
+  const at = cluster * MAX_LIGHTS_PER_CLUSTER;
+  /* Out of its slot, the rest moved down over it, and this one last, which is where its index puts it:
+     lights arrive in order, so the list stays sorted without being sorted. */
+  for (
+    let n = (farthestSlot as Uint8Array)[cluster] as number;
+    n < MAX_LIGHTS_PER_CLUSTER - 1;
+    n++
+  ) {
+    table[base + 4 + n] = table[base + 5 + n] as number;
+    distances[at + n] = distances[at + n + 1] as number;
   }
-  if (worstSlot < 0) return;
-  table[base + 4 + worstSlot] = light;
-  distances[at + worstSlot] = mine;
-  sortMembers(table, base, distances, at);
+  table[base + 4 + MAX_LIGHTS_PER_CLUSTER - 1] = light;
+  distances[at + MAX_LIGHTS_PER_CLUSTER - 1] = mine;
+  findFarthest(distances, at, cluster);
 }
 
 /**
- * Sort a full cluster's index slots ascending, carrying each member's distance with it. An insertion
- * sort: sixteen integers, so this is not a hot loop.
+ * Note which member of a full cluster is farthest, the first of them where two are as far. Kept rather
+ * than looked for at each insert: past the first few, most lights offered to a full cluster are farther
+ * than all it holds, and one comparison says so.
  */
-function sortMembers(table: Uint32Array, base: number, distances: Float64Array, at: number): void {
-  for (let n = 1; n < MAX_LIGHTS_PER_CLUSTER; n++) {
-    const value = table[base + 4 + n] ?? 0;
-    const distance = distances[at + n] ?? 0;
-    let m = n - 1;
-    while (m >= 0 && (table[base + 4 + m] ?? 0) > value) {
-      table[base + 4 + m + 1] = table[base + 4 + m] ?? 0;
-      distances[at + m + 1] = distances[at + m] ?? 0;
-      m--;
+function findFarthest(distances: Float64Array, at: number, cluster: number): void {
+  let worst = -1;
+  let slot = 0;
+  for (let n = 0; n < MAX_LIGHTS_PER_CLUSTER; n++) {
+    const d = distances[at + n] as number;
+    if (d > worst) {
+      worst = d;
+      slot = n;
     }
-    table[base + 4 + m + 1] = value;
-    distances[at + m + 1] = distance;
   }
+  (farthest as Float64Array)[cluster] = worst;
+  (farthestSlot as Uint8Array)[cluster] = slot;
+}
+
+/**
+ * A cluster's members' distances, taken once when it fills. Only a full one ever reads them, and two
+ * megabytes written an insert at a time were most of what an insert cost.
+ */
+function measureMembers(
+  table: Uint32Array,
+  base: number,
+  i: number,
+  j: number,
+  cluster: number,
+): void {
+  const distances = (memberDistance ??= new Float64Array(CLUSTER_COUNT * MAX_LIGHTS_PER_CLUSTER));
+  const at = cluster * MAX_LIGHTS_PER_CLUSTER;
+  boxOf(i, j);
+  for (let n = 0; n < MAX_LIGHTS_PER_CLUSTER; n++) {
+    distances[at + n] = fromCentre(table[base + 4 + n] as number);
+  }
+  farthest ??= new Float64Array(CLUSTER_COUNT);
+  farthestSlot ??= new Uint8Array(CLUSTER_COUNT);
+  findFarthest(distances, at, cluster);
+}
+
+/** A light's squared distance from the middle of `bounds`. */
+function fromCentre(light: number): number {
+  return centreDistanceSq(
+    light,
+    ((bounds[0] as number) + (bounds[3] as number)) * 0.5,
+    ((bounds[1] as number) + (bounds[4] as number)) * 0.5,
+    ((bounds[2] as number) + (bounds[5] as number)) * 0.5,
+  );
 }
 
 function centreDistanceSq(light: number, cx: number, cy: number, cz: number): number {

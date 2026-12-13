@@ -46,3 +46,17 @@ test('rewriting a polyline reuses the same buffers', () => {
   expect(segments.from).toBe(from);
   expect(segments.to).toBe(to);
 });
+
+test('a closed polyline runs back to its first point, and takes one more segment for it', () => {
+  const segments = createLineSegments(8);
+  const triangle = [0, 0, 0, 1, 0, 0, 0, 0, 1];
+  expect(setPolyline(segments, triangle, 3, { closed: true })).toBe(3);
+  expect([...segments.from.slice(6, 9)]).toEqual([0, 0, 1]);
+  expect([...segments.to.slice(6, 9)]).toEqual([0, 0, 0]);
+  /* Given its first point again it is closed already, and gains nothing of no length. */
+  expect(setPolyline(segments, [...triangle, 0, 0, 0], 4, { closed: true })).toBe(3);
+  /* Two points make a line, not a ring. */
+  expect(setPolyline(segments, triangle, 2, { closed: true })).toBe(1);
+  const full = createLineSegments(2);
+  expect(setPolyline(full, triangle, 3, { closed: true }), 'the tail is what is lost').toBe(2);
+});

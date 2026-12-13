@@ -13,7 +13,7 @@ Read in order. It ends with a complete game.
 
 - `start/introduction.md`: **Introduction.** What DriftEngine is, what ships in it, how its packages divide, and where to start reading this manual.
 - `start/installation.md`: **Installation.** Add DriftEngine to a project, set up the page, TypeScript and DriftScript, pick a backend for testing, and know what the licence asks of you.
-- `start/with-an-agent.md`: **Working with a coding agent.** Start a project a coding agent can build on, give the agent the engine's skill, and check every change by looking at the game on both backends.
+- `start/with-an-agent.md`: **Working with a coding agent.** Start a project a coding agent can build on, give the agent the engine's skill and tools, and check every change by looking at the game on both backends.
 - `start/hello-world.md`: **Hello world.** A complete first program. A renderer on a canvas, light, two meshes, a camera, a loop that turns a cube on a fixed clock, and a rule in DriftScript.
 - `start/the-loop.md`: **The loop.** A fixed simulation step, rendering between steps with alpha, pausing without freezing the screen, and the tick count replays and networking key on.
 - `start/moving-things.md`: **Moving things.** Read the keyboard, the mouse, a gamepad and a touch screen through one action map, and turn what you read into movement on the fixed step.
@@ -60,7 +60,8 @@ Everything that puts pixels on the screen: meshes and materials, lights and shad
 - `rendering/driftlight.md`: **DriftLight.** Every fixed light in a scene lights the world, near or far: the lights the frame does not shade summed into an occluded volume.
 - `rendering/driftray.md`: **DriftRay.** Light that bounces, traced on the GPU through signed distance fields into the probe grid every frame, so a room follows its own changes. WebGPU only.
 - `rendering/reflections.md`: **Reflections.** What shiny surfaces show: the sky gradient, a captured room, a grid of probes baked a little at a time, bounced light and an HDR sky.
-- `rendering/sky-and-atmosphere.md`: **Sky and atmosphere.** A procedural sky with sun, moon, stars and clouds, a celestial clock for a real latitude and date, and a palette that lights the hours.
+- `rendering/sky-and-atmosphere.md`: **Sky and atmosphere.** A sky of real air that lights the world under it, or one you paint; a sun, moon and stars placed by a celestial clock for a real latitude and date.
+- `rendering/clouds.md`: **Clouds.** Clouds with a body to stand under, fly through and look down on, by height and cover or put by hand, lit by the sky and shading the ground.
 - `rendering/fog-and-weather.md`: **Fog and weather.** Height fog and linear fog, the underwater atmosphere, one wind for the scene, rain that stops under roofs, lightning, and storm debris.
 - `rendering/water.md`: **Water.** One water for sea, lake, fountain and canal: waves the wind builds, Fresnel and planar reflections, caustics, and the view from below.
 - `rendering/wet-surfaces.md`: **Wet surfaces.** A world that gets wet in the rain and dries after, puddles that fade at their rims and mirror the street, and the sheen of an oil slick.
@@ -69,7 +70,7 @@ Everything that puts pixels on the screen: meshes and materials, lights and shad
 - `rendering/drifttr.md`: **DriftTR.** Draw the scene at a fraction of the output size and rebuild the full picture from this frame and the ones before it, on WebGPU.
 - `rendering/gpu-driven.md`: **The GPU-driven pipeline.** A second pipeline for very large scenes on WebGPU: the device culls, picks detail and draws clusters, and shades once per material.
 - `rendering/particles.md`: **Particles.** Sparks, smoke and motes from a pool and a batch, deterministic emission, textured sprites and flipbooks, particles placed by your own plan, and birds.
-- `rendering/text-and-overlays.md`: **Text and overlays.** A built-in pixel font for heads-up displays, panels and keycaps, a portrait in a box of its own, and distance-field text in the world.
+- `rendering/text-and-overlays.md`: **Text and overlays.** A built-in pixel font for heads-up displays, panels and keycaps, a portrait in a box of its own, and text in the world, flat or in solid letters.
 - `rendering/picking.md`: **Picking.** What is under the pointer, from meshes registered for it, with the hit's point and distance, moving pickables, and a set of your own.
 - `rendering/custom-passes.md`: **Custom passes and compute.** Add a draw pass of your own, fill targets it owns before the frame opens, dispatch compute on WebGPU, and keep a pass right on both backends.
 

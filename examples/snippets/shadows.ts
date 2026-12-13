@@ -95,7 +95,9 @@ export function tightMovers(
     renderer.shadowMapSize,
     movingMatrix,
   );
-  renderer.beginShadowPass(movingMatrix, 'dynamic');
+  /* A small phone under WebGL2 may have no room for a second matrix: there, the still world's. */
+  const through = renderer.movingSunMatrix ? movingMatrix : env.lightViewProj;
+  renderer.beginShadowPass(through, 'dynamic');
   renderer.drawShadowCasters(moving);
   renderer.endShadowPass();
 }

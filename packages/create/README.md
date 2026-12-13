@@ -20,6 +20,7 @@ the next steps it prints say to.
 | `[directory]`       | Where the project goes. It must be empty, or hold only `.git`. Defaults to `my-game` |
 | `--template <name>` | `starter`, a lit cube and a rule in DriftScript, or `first-game`, a complete 3D game |
 | `--skill`           | Add the skill to an existing project instead, replacing an older copy of it          |
+| `--mcp`             | Tell an existing project's agents about `@driftengine/mcp`, adding to their files    |
 | `--help`            | The options and the templates                                                        |
 
 ## What a project holds
@@ -34,6 +35,8 @@ my-game/
   .agents/skills/driftengine/   the skill, where Codex, Cursor and others read skills
   .claude/skills/driftengine/   the same skill, where Claude Code reads it
   scripts/look.mjs        npm run look
+  .mcp.json  .cursor/mcp.json  .codex/config.toml
+                          how each agent starts `@driftengine/mcp`, the engine's local tools
 ```
 
 `npm run check` typechecks, runs the tests in Node, and runs `look`, which serves the game, opens

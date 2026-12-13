@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { parseIosOptions } from './mobile/iosProject.ts';
 import { initFiles } from './init.ts';
 import type { PackageManifest } from './manifest.ts';
 
@@ -13,7 +14,16 @@ const manifest: PackageManifest = {
   targets: ['linux-x64', 'win-x64'],
   native: null,
   steam: { appId: null },
-  android: { permissions: [], cleartextTraffic: false, orientation: 'unspecified' },
+  ios: parseIosOptions(undefined),
+  background: '#000000',
+  assets: { images: null },
+  android: {
+    permissions: [],
+    cleartextTraffic: false,
+    orientation: 'unspecified',
+    keepScreenOn: false,
+    inspectable: false,
+  },
   splash: { show: true, minMs: 1400 },
   publisher: 'example',
   icon: null,

@@ -74,10 +74,14 @@ export function buildNodeGraph(
       translation: [...entry.translation],
       rotation: [...entry.rotation],
       scale: [...entry.scale],
-      extras: recordExtras({
-        entry: k,
-        ...(entry.mesh < 0 ? {} : { mesh: entry.mesh }),
-      } satisfies NodeRecord),
+      /* What its author wrote on it beside the record, where an editor shows the one and not the other. */
+      extras: {
+        ...entry.props,
+        ...recordExtras({
+          entry: k,
+          ...(entry.mesh < 0 ? {} : { mesh: entry.mesh }),
+        } satisfies NodeRecord),
+      },
     });
   });
   /* Linked once every entry exists, since a file may list a child before its parent. */

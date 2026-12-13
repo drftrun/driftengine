@@ -3,6 +3,7 @@ import { DrftError } from '@driftengine/drft';
 
 import type { GltfDocument } from './gltf.ts';
 import { accessorFloats } from './gltfAccessor.ts';
+import { unpackGltf } from './gltfUnpack.ts';
 import { restoreDuration } from './gltfCarried.ts';
 
 /**
@@ -37,9 +38,10 @@ export interface GltfAnimated {
   readonly clips: readonly AnimationClip[];
 }
 
-export function readGltfSkins(doc: GltfDocument, buffers: readonly Uint8Array[]): GltfAnimated {
-  const definitions = doc.skins ?? [];
+export function readGltfSkins(source: GltfDocument, packed: readonly Uint8Array[]): GltfAnimated {
+  const definitions = source.skins ?? [];
   if (definitions.length === 0) return { skins: [], clips: [] };
+  const { doc, buffers } = unpackGltf(source, packed);
 
   /* Which node is whose child, which glTF states only in the other direction. */
   const parentOf = new Map<number, number>();

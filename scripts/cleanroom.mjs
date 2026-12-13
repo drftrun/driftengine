@@ -126,6 +126,9 @@ for (const p of manifests) {
  *
  * What it gives up is a package that ships a generated file on purpose; it would have to be tracked
  * or come out of `src`, and naming it here as an exception is the change that would make this wrong.
+ *
+ * `@driftengine/mcp` carries the manual and the examples, which are tracked where they are written:
+ * a page in it is allowed for its original, so one copied from a file nobody committed is still found.
  */
 const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.mjs', '.js', '.cjs'];
 const unexplained = (p) => {
@@ -146,7 +149,16 @@ const unexplained = (p) => {
   walk(path.join(modules, p.manifest.name.split('/')[1]), '');
   return out;
 };
+const PAGES = new Set(
+  execFileSync('git', ['ls-files', '--', 'docs/manual', 'examples'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  })
+    .split('\n')
+    .map((file) => file.replace(/^docs\//, '')),
+);
 const builtFromSource = (dir, file) => {
+  if (dir === 'mcp' && file.startsWith('content/')) return PAGES.has(file.slice('content/'.length));
   if (!file.startsWith('dist/')) return false;
   const stem = file.slice('dist/'.length).replace(/(\.d)?\.(m?js|m?ts)$/, '');
   return SOURCE_EXTENSIONS.some((ext) =>
@@ -170,6 +182,16 @@ for (const p of manifests) {
   const missing = missingModules(path.join(modules, p.manifest.name.split('/')[1], 'dist'));
   for (const line of missing) console.log(`  ${p.manifest.name}: ${line}`);
   failed += missing.length;
+}
+
+/* And every page is there: a server with no manual answers every question with nothing. */
+const pages = [...PAGES].filter((file) =>
+  /^manual\/.*\.md$|^examples\/.*\.(?:ts|drs|html)$/.test(file),
+);
+for (const page of pages) {
+  if (existsSync(path.join(modules, 'mcp', 'content', page))) continue;
+  console.log(`  @driftengine/mcp: ${page} is not in the tarball`);
+  failed++;
 }
 
 /* Every entry point every package declares, imported under plain node, one process each. */
@@ -210,7 +232,7 @@ for (const p of manifests) {
 
 const importFailures = failed;
 if (importFailures === 0) {
-  failed += checkStarters({ room, modules, look: process.argv.includes('--look') });
+  failed += await checkStarters({ room, modules, look: process.argv.includes('--look') });
 }
 
 if (!KEEP) rmSync(room, { recursive: true, force: true });

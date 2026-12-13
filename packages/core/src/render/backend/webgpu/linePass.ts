@@ -4,7 +4,7 @@ import {
   LINE_FRAG_WGSL,
   LINE_VERT_WGSL,
 } from '../../shaders/generated/line.wgsl.ts';
-import { buildSegmentQuads } from '../../segmentQuads.ts';
+import { CANDIDATE_TEXELS, STROKE_TEXELS_WIDE, StrokeTexels } from '../../lineStroke.ts';
 import type { UniformFields } from './scatterPass.ts';
 import { DEPTH_FORMAT } from './flatPass.ts';
 import type { PipelineCache } from './pipelineCache.ts';
@@ -12,19 +12,12 @@ import { shaderModule } from './shaderModules.ts';
 import { SCENE_ALPHA_COVERS } from '../../sceneCoverage.ts';
 
 /**
- * The line pass: a polyline with a real width, four vertices a segment.
+ * The line pass: a polyline with a real width, joined at its corners.
  *
- * **The plain sibling of `boltPass.ts`, sharing its quad and nothing after that.** Both turn a
- * segment into a camera-facing quad from `segmentQuads.ts`, because neither filament has a
- * thickness to see around; a bolt is additive light with no model transform and a line is a
- * fogged, alpha-blended thing in the world that moves with whatever it is attached to, hence
- * the extra `uModel` field `LINE_VERT` carries and `BOLT_VERT` does not.
- *
- * The per-frame streams are two positions, not bolt's five — no `along`/`fade`/`seed`/
- * `brightness` to carry, because a line has no envelope. `expandLineSegments` is its own function
- * beside `expandBoltSegments` in `segmentQuads.ts` rather than folded into it — teaching that one a
- * `LineSegments` shape too would grow a union coupling two renderers that share only a quad — and
- * both backends call it, so the count a batch draws is decided once.
+ * **No vertex buffers.** Both stages read the segments from one texture, six vertices a segment, since
+ * a fragment has to know its neighbours to leave them the pixels that are theirs. `lineStroke.ts`
+ * writes the texels and `shaders/line.ts` says what is made of them, for this backend and WebGL2 alike;
+ * what is here is the texture, its bind group and the pipeline.
  *
  * **Uniforms are a `UniformRing`, one slot a draw, not a single block like `boltPass.ts`'s.**
  * A bolt pool is drawn once a frame in every scene that has shipped so far, so a single block
@@ -45,87 +38,81 @@ export const LINE_FRAG_SIZE = LINE_BINDINGS.LINE_FRAG.uniformSize;
 
 const VERT_BINDING = LINE_BINDINGS.LINE_VERT.uniforms;
 const FRAG_BINDING = LINE_BINDINGS.LINE_FRAG.uniforms;
+const VERT_STROKE = LINE_BINDINGS.LINE_VERT.textures.uStroke.texture;
+const FRAG_STROKE = LINE_BINDINGS.LINE_FRAG.textures.uStroke.texture;
 
 const VISIBILITY_VERTEX = 0x1;
 const VISIBILITY_FRAGMENT = 0x2;
-const USAGE_VERTEX = 0x0020 | 0x0008; // VERTEX | COPY_DST
-const USAGE_INDEX = 0x0010 | 0x0008; // INDEX | COPY_DST
+const USAGE_TEXELS = 0x4 | 0x2; // TEXTURE_BINDING | COPY_DST
 
 /** A polyline batch on the device, behind the surface's opaque handle. */
 export interface GpuLines {
-  readonly fromBuffer: GPUBuffer;
-  readonly toBuffer: GPUBuffer;
-  readonly corners: GPUBuffer;
-  readonly indices: GPUBuffer;
-  readonly capacity: number;
-  /** Staging, expanded from the segment list's per-segment arrays to per-vertex ones. */
-  readonly from: Float32Array;
-  readonly to: Float32Array;
+  /** The segments as the shader reads them, and what is known of the strokes they make. */
+  readonly texels: StrokeTexels;
+  readonly texture: GPUTexture;
+  /** Its texels beside the two uniform rings, so a batch's draws differ only in their offsets. */
+  readonly bindGroup: GPUBindGroup;
   dispose(): void;
 }
 
-export function createGpuLines(device: GPUDevice, capacity: number, label: string): GpuLines {
-  const verts = capacity * 4;
-  const geometry = buildSegmentQuads(capacity);
-
-  const dynamic = (floats: number, name: string): GPUBuffer =>
-    device.createBuffer({
-      label: `${label}.${name}`,
-      size: Math.max(4, floats * 4),
-      usage: USAGE_VERTEX,
-    });
-
-  const fromBuffer = dynamic(verts * 3, 'from');
-  const toBuffer = dynamic(verts * 3, 'to');
-
-  const corners = device.createBuffer({
-    label: `${label}.corners`,
-    size: Math.max(4, geometry.corners.byteLength),
-    usage: USAGE_VERTEX,
+export function createGpuLines(
+  device: GPUDevice,
+  capacity: number,
+  label: string,
+  layout: GPUBindGroupLayout,
+  vertices: GPUBuffer,
+  fragments: GPUBuffer,
+): GpuLines {
+  const texels = new StrokeTexels(capacity);
+  const texture = device.createTexture({
+    label: `${label}.segments`,
+    size: [STROKE_TEXELS_WIDE, texels.height],
+    format: 'rgba32uint',
+    usage: USAGE_TEXELS,
   });
-  device.queue.writeBuffer(corners, 0, geometry.corners);
-
-  const indices = device.createBuffer({
-    label: `${label}.indices`,
-    size: Math.max(4, geometry.indices.byteLength),
-    usage: USAGE_INDEX,
+  const view = texture.createView();
+  const bindGroup = device.createBindGroup({
+    label: `${label}.bindGroup`,
+    layout,
+    entries: [
+      { binding: VERT_BINDING, resource: { buffer: vertices, size: LINE_VERT_SIZE } },
+      { binding: FRAG_BINDING, resource: { buffer: fragments, size: LINE_FRAG_SIZE } },
+      { binding: VERT_STROKE, resource: view },
+      { binding: FRAG_STROKE, resource: view },
+    ],
   });
-  device.queue.writeBuffer(indices, 0, geometry.indices);
-
-  return {
-    fromBuffer,
-    toBuffer,
-    corners,
-    indices,
-    capacity,
-    from: new Float32Array(verts * 3),
-    to: new Float32Array(verts * 3),
-    dispose(): void {
-      fromBuffer.destroy();
-      toBuffer.destroy();
-      corners.destroy();
-      indices.destroy();
-    },
-  };
+  return { texels, texture, bindGroup, dispose: () => texture.destroy() };
 }
 
-/** `aFrom`, `aTo`, `aCorner` — one buffer each, at the locations `line.ts` declares. No fourth
- * dynamic attribute: unlike a bolt, a line carries no envelope. */
-export function lineVertexLayouts(): GPUVertexBufferLayout[] {
-  return [
-    {
-      arrayStride: 12,
-      attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' as GPUVertexFormat }],
-    },
-    {
-      arrayStride: 12,
-      attributes: [{ shaderLocation: 1, offset: 0, format: 'float32x3' as GPUVertexFormat }],
-    },
-    {
-      arrayStride: 8,
-      attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x2' as GPUVertexFormat }],
-    },
-  ];
+/**
+ * Send what changed: the segments, and their candidate lists where those were made again, in which
+ * case the segments too, since a list's length is on its segment.
+ */
+export function uploadGpuLines(
+  device: GPUDevice,
+  lines: GpuLines,
+  changed: boolean,
+  listed: boolean,
+): void {
+  const { texels } = lines;
+  const write = (row: number, rows: number): void =>
+    device.queue.writeTexture(
+      { texture: lines.texture, origin: [0, row, 0] },
+      texels.words,
+      {
+        offset: row * STROKE_TEXELS_WIDE * 16,
+        bytesPerRow: STROKE_TEXELS_WIDE * 16,
+        rowsPerImage: rows,
+      },
+      [STROKE_TEXELS_WIDE, rows],
+    );
+  if (changed || listed) write(0, texels.segmentRows);
+  if (listed) {
+    write(
+      texels.listsAt / STROKE_TEXELS_WIDE,
+      Math.ceil((texels.count * CANDIDATE_TEXELS) / STROKE_TEXELS_WIDE),
+    );
+  }
 }
 
 /**
@@ -150,23 +137,8 @@ export function createLineBindGroupLayout(device: GPUDevice): GPUBindGroupLayout
         visibility: VISIBILITY_FRAGMENT,
         buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: LINE_FRAG_SIZE },
       },
-    ],
-  });
-}
-
-/** Bound once against the ring's two buffers; every draw supplies its own dynamic offset. */
-export function createLineBindGroup(
-  device: GPUDevice,
-  layout: GPUBindGroupLayout,
-  vertices: GPUBuffer,
-  fragments: GPUBuffer,
-): GPUBindGroup {
-  return device.createBindGroup({
-    label: 'line.bindGroup',
-    layout,
-    entries: [
-      { binding: VERT_BINDING, resource: { buffer: vertices, size: LINE_VERT_SIZE } },
-      { binding: FRAG_BINDING, resource: { buffer: fragments, size: LINE_FRAG_SIZE } },
+      { binding: VERT_STROKE, visibility: VISIBILITY_VERTEX, texture: { sampleType: 'uint' } },
+      { binding: FRAG_STROKE, visibility: VISIBILITY_FRAGMENT, texture: { sampleType: 'uint' } },
     ],
   });
 }
@@ -178,8 +150,7 @@ export function createLineBindGroup(
  * `boltPipeline`'s additive, matching `LineBatch.drawTo`'s WebGL2 state exactly: a line occludes
  * in colour but must not punch a hole in the depth buffer from its own soft antialiased edge,
  * the same discipline the SDF text pass follows. Nothing culled for the reason `lineBatch.ts`
- * gives: the quad billboards toward the view the same way a bolt's does, so its winding can flip
- * with the camera angle.
+ * gives: the quad turns to the view, so its winding flips with the camera angle.
  */
 export function linePipeline(
   cache: PipelineCache,
@@ -202,7 +173,7 @@ export function linePipeline(
     vertex: {
       module: shaderModule(device, { label: 'line.vert', code: LINE_VERT_WGSL }),
       entryPoint: 'main',
-      buffers: lineVertexLayouts(),
+      buffers: [],
     },
     fragment: {
       module: shaderModule(device, { label: 'line.frag', code: LINE_FRAG_WGSL }),

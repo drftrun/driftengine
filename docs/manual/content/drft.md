@@ -55,7 +55,7 @@ optional or required. Most of what a container can carry is optional:
 - Surfaces: `MATL`, a material per mesh with the pictures it wears; `TEXS`, the pictures;
   `DTEX`, a material as a [decode program](../worlds/drifttexture.md); `SUBS`, which
   [substance](../simulation/chemistry.md) each material is made of; `SDFV`, signed distance fields.
-- A scene: `NODE`, the hierarchy; `LITE`, its lights; `LVOL`, fixed light summed into a volume;
+- A scene: `NODE`, the hierarchy; `PROP`, what its author wrote on each node; `LITE`, its lights; `LVOL`, fixed light summed into a volume;
   `COLL`, the hulls it collides as; `NAVM`, a [navigation mesh](../simulation/navigation.md);
   `ENTS`, its [entities](../simulation/entities.md).
 - Motion: `SKIN`, `ANIM` and `MORP`, a rig, its clips and its morph targets.
@@ -100,6 +100,26 @@ Once loaded, a loader answers what the file held: `parts` and `textures` to draw
 `regions`, `modelBounds` and the `placement` it was fitted with. `transform` and `surface` let a
 consumer decide a material's look by its name as parts arrive, `onMesh` takes a mesh for drawing its
 own way, `onImage` takes each picture instead of uploading it, and `dispose()` releases everything.
+
+## What an artist wrote on an object
+
+Blender's custom properties and a glTF node's `extras` come through a bake as a node's `props`, by name,
+so an object can be tagged in the modelling tool and keep its own name:
+
+```ts sample=snippets/drft.ts#props
+/**
+ * What an artist tagged in the modelling tool: an object whose custom property `role` is `spawn` is
+ * a place to start, whatever the object is called.
+ */
+export function spawnPoints(nodes: readonly DrftNode[]): (readonly [number, number, number])[] {
+  return nodes.filter((node) => node.props?.role === 'spawn').map((node) => node.translation);
+}
+```
+
+Every value is text. A number, a switch or a list is its JSON, so `JSON.parse(node.props.health)` gives
+the number back. In Blender they are under Object Properties, Custom Properties; nothing has to be
+switched on for a `.blend`, and a glTF exported from Blender needs _Include, Custom Properties_. A node
+with none has no `props`.
 
 ## Waiting for more than one thing
 

@@ -1,11 +1,12 @@
-import { Renderer } from './webgl2/renderer.ts';
 import { resolveRenderQuality, type RenderQualityOptions } from '../renderQuality.ts';
 import type { RenderBackend, RendererApi } from './api.ts';
 import { BACKEND_TIMEOUT_MS, forcedBackend, selectBackend } from './select.ts';
+import { loadWebGl2Backend, loadWebGpuBackend, preloadBackend } from './preload.ts';
 import { TIMED_OUT, withDeadline } from './deadline.ts';
 import { mountSplash, type MountedSplash, type SplashOptions } from '../../ui/splash.ts';
 import { gpuDrivenRefusal, gpuDrivenSupported } from '../gpudriven/pipeline.ts';
 import { browserHighDynamicRange, chooseDisplayRange } from '../displayRange.ts';
+import { drawsOverPage } from '../sceneCoverage.ts';
 
 /**
  * Which of the two pipelines is drawing.
@@ -238,6 +239,11 @@ function presentOnFirstFrame(renderer: RendererApi, splash: MountedSplash): void
   });
 }
 
+/** Where a watching instrument asks to be told of a renderer. Nothing in the engine sets it. */
+type RendererWatch = typeof globalThis & {
+  __driftengineRenderer?: (renderer: RendererApi) => void;
+};
+
 /**
  * Build a renderer on the best backend this browser will actually give us.
  *
@@ -275,6 +281,11 @@ export async function createRenderer(
         : options.splash;
   const splash = mountSplash({ search, ...splashOptions });
 
+  /* Started beside the question of which, and not after it: see `likelyBackend`. */
+  void preloadBackend({ search, preferWebGpu: options.preferWebGpu ?? true });
+  const webgl2 = async (): Promise<RendererApi> =>
+    new (await loadWebGl2Backend())(canvas, qualityFor('webgl2'));
+
   /**
    * Attach the badge to whichever renderer was built. Every return goes through here, including
    * the two failure paths — a fallback still paints, and a badge that outlived a fallback would
@@ -300,6 +311,9 @@ export async function createRenderer(
       throw new Error(refused);
     }
     if (splash !== null) presentOnFirstFrame(result.renderer, splash);
+    /* For an instrument watching the page from outside, which put this there before the page loaded
+       and needs the renderer before a mesh is made of it: `scripts/surfaces.mjs`, through `look`. */
+    (globalThis as RendererWatch).__driftengineRenderer?.(result.renderer);
     /*
      * **Read off the renderer here rather than carried down from the choice**, and the difference
      * is the fallback. `choice.rendererName` is the *adapter's* name and is null on every WebGL2
@@ -366,16 +380,14 @@ export async function createRenderer(
     try {
       const construction = (async () => {
         /*
-         * Imported dynamically so a bundler can split them out. A consumer that ends up on
-         * WebGL2 — every consumer today, and every browser without WebGPU afterwards — should
-         * not be made to download a backend it will never construct.
+         * Imported dynamically so a bundler can split them out, and on their way already where this
+         * was the likely answer: see `preloadBackend` above.
          *
          * **And it is an await over a network, which is why it is inside the race.** In a packaged
          * artifact these chunks come back through the application's own protocol handler; a request
          * that never answers is a boot that never finishes, and nothing about it is a GPU fault.
          */
-        const { createGpuSurface } = await import('./webgpu/device.ts');
-        const { WebGPURenderer } = await import('./webgpu/renderer.ts');
+        const { createGpuSurface, WebGPURenderer } = await loadWebGpuBackend();
         stage = 'creating the surface';
         const profile = resolveRenderQuality(qualityFor('webgpu'));
         const surface = createGpuSurface(
@@ -387,6 +399,7 @@ export async function createRenderer(
             profile.highDynamicRange &&
               (options.highDynamicRangeDisplay ?? browserHighDynamicRange)(),
           ),
+          drawsOverPage(profile, 'WebGPU'),
         );
         stage = 'constructing the renderer';
         return { surface, WebGPURenderer };
@@ -397,7 +410,7 @@ export async function createRenderer(
       if (settled === TIMED_OUT) {
         device.destroy();
         return built({
-          renderer: new Renderer(canvas, qualityFor('webgl2')),
+          renderer: await webgl2(),
           backend: 'webgl2',
           reason: `WebGPU stalled while ${stage}, fell back after ${budgetMs} ms`,
         });
@@ -430,7 +443,7 @@ export async function createRenderer(
       choice.device.destroy();
       const detail = error instanceof Error ? error.message : String(error);
       return built({
-        renderer: new Renderer(canvas, qualityFor('webgl2')),
+        renderer: await webgl2(),
         backend: 'webgl2',
         reason: `WebGPU surface failed, fell back: ${detail}`,
       });
@@ -458,7 +471,7 @@ export async function createRenderer(
     console.warn(`[driftengine] WebGPU was asked for and is not being used: ${choice.reason}`);
   }
   return built({
-    renderer: new Renderer(canvas, qualityFor('webgl2')),
+    renderer: await webgl2(),
     backend: 'webgl2',
     reason: choice.reason,
   });

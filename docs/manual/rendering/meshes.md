@@ -161,6 +161,65 @@ an iterator that advances the upload in bounded steps. `StepBudget` spends a sli
 it and reports its worst single step, so a streamed world never drops a frame to an upload.
 `mesh.complete` says when it has all arrived.
 
+## Joining meshes already uploaded
+
+```ts sample=snippets/meshes.ts#join
+/** Everything drawn alike as one mesh, once each has been on screen as it arrived. */
+export function joinArrived(
+  renderer: RendererApi,
+  arrived: readonly MeshHandle[],
+  data: readonly MeshData[],
+): MeshHandle {
+  const joined = renderer.joinMeshes(arrived, data) ?? renderer.createMesh(concatMeshes(data));
+  for (const mesh of arrived) renderer.disposeMesh(mesh);
+  return joined;
+}
+```
+
+A model that streams in is drawn a part at a time, and is worth one mesh per material once it is
+complete. `joinMeshes` copies the parts' vertices together on the GPU, so nothing is packed or sent a
+second time; it only writes the indices. It returns null where the parts are not stored alike, such as
+one with tangents beside one without, or two of one colour each and not the same one, and then
+`concatMeshes` joins their data instead. `DrftLoader` does this for every model it streams.
+
+## Two surfaces in one plane
+
+Two surfaces that lie in the same plane have the same depth, so which one is seen is decided pixel by
+pixel by rounding, and the picture flickers in stripes as the camera moves. A kerb laid flush with a road
+does it, and so does a box drawn twice, or a floor of tiles that overlap. Settle it by drawing one of them
+on a higher `depthLayer`, `drawMesh`'s third argument, or by leaving a gap.
+
+`npm run look` finds them for you and says which two meshes they are, where, and how much they overlap.
+Give your meshes names and it uses them:
+
+```ts sample=snippets/meshes.ts#coincident
+/** A road and the kerb along it, their tops level: the kerb on a layer of its own, so it is the one seen. */
+export function drawStreet(renderer: RendererApi, data: MeshData, kerbData: MeshData): () => void {
+  const road = renderer.createMesh(data, { label: 'road' });
+  const kerb = renderer.createMesh(kerbData, { label: 'kerb' });
+  const here = mat4.create();
+  return () => {
+    renderer.drawMesh(road, here);
+    renderer.drawMesh(kerb, here, 1);
+  };
+}
+```
+
+Outside `look`, the same watch can run in your own page while you develop. Put it on before the first
+mesh is made; it reads one frame, warns once a pair, and is never in a production build:
+
+```ts sample=snippets/meshes.ts#watch
+/** In a development build, before any mesh: a warning for each pair of surfaces in one plane. */
+export async function watchWhileDeveloping(renderer: RendererApi, development: boolean) {
+  if (!development) return;
+  const { watchSurfaces } = await import('@driftengine/core/scripts/surfaces.mjs');
+  watchSurfaces(renderer, { allow: [['road', 'road markings']] });
+}
+```
+
+`allow` names pairs you mean. Only surfaces facing the camera are compared, and what is hidden behind
+something else is still reported, since the watch knows geometry and not visibility.
+
 ## Performance
 
 - Merge static geometry. One mesh drawn once beats a hundred drawn once each.

@@ -18,6 +18,7 @@
  * The vertex stage is `FULLSCREEN_VERT`, shared with the occlusion pass, its blur and the rush.
  */
 import { glslSceneDepthToNdc } from '../depthConvention.ts';
+import { HELD_LIGHT_GLSL, LIGHT_SPREAD_MOST } from './heldLight.ts';
 import {
   FLICKER_BLEND,
   FLICKER_MEMORY,
@@ -35,6 +36,11 @@ in vec2 vUv;
 
 /** This frame, rasterised with the projection jittered by \`jitterOffset\`. */
 uniform sampler2D uScene;
+${HELD_LIGHT_GLSL}
+/** The scene at \`uv\`, held to light because what reads it averages: see heldLight.ts. */
+vec3 sceneLight(vec2 uv) {
+  return heldLight(textureLod(uScene, uv, 0.0).rgb, ${LIGHT_SPREAD_MOST.toFixed(1)});
+}
 /** What this pass wrote last frame: resolved, and conceptually unjittered. */
 uniform sampler2D uHistory;
 /**
@@ -95,6 +101,8 @@ uniform float uPeriodStart;
  * pass is not run at all when the effect is off.
  */
 uniform float uHistoryBlend;
+/** Above 0 over a page, where the alpha is the outline itself and takes a history too. */
+uniform float uOverPage;
 
 layout(location = 0) out vec4 fragColor;
 /** The record carried out, in the texture uFlicker reads next frame. */
@@ -149,7 +157,7 @@ void neighbourhood(out vec3 lo, out vec3 hi) {
   hi = vec3(-1e9);
   for (int y = -1; y <= 1; y++) {
     for (int x = -1; x <= 1; x++) {
-      vec3 c = textureLod(uScene, vUv + vec2(float(x), float(y)) * uTexel, 0.0).rgb;
+      vec3 c = sceneLight(vUv + vec2(float(x), float(y)) * uTexel);
       lo = min(lo, c);
       hi = max(hi, c);
     }
@@ -218,12 +226,12 @@ vec3 historyCatmullRom(vec2 uv) {
 
 void main() {
   /*
-   * **The alpha is this frame's and takes no history.** It is how much of the pixel is still the
+   * **The alpha is this frame's and takes no history**, but over a page, below. It is how much of the pixel is still the
    * opaque surface (sceneCoverage.ts), which the composite's occlusion reads after this has
    * replaced the scene, so it passes through untouched. The history is read for its colour alone.
    */
   vec4 sampled = textureLod(uScene, vUv, 0.0);
-  vec3 current = sampled.rgb;
+  vec3 current = heldLight(sampled.rgb, ${LIGHT_SPREAD_MOST.toFixed(1)});
   float share = sampled.a;
 
   /* Nothing to blend towards: the first frame, a resize, a cut, or the effect switched off. */
@@ -343,6 +351,24 @@ void main() {
     repeated * still
   );
   flickerMotionOut = vec4(metres, swingOut, 0.0, 0.0);
+  /*
+   * **Over a page the alpha is resolved as the colour is.** The colour there is premultiplied by it,
+   * so an edge averaged over its jittered frames beside this frame's alpha alone is light with the
+   * wrong cover: a dark rim where the one has the surface and the other the page. Held to this
+   * frame's own nine, as the colour is, so an outline that moved leaves nothing behind.
+   */
+  if (uOverPage > 0.5) {
+    float least = share;
+    float most = share;
+    for (int y = -1; y <= 1; y++) {
+      for (int x = -1; x <= 1; x++) {
+        float tap = textureLod(uScene, vUv + vec2(float(x), float(y)) * uTexel, 0.0).a;
+        least = min(least, tap);
+        most = max(most, tap);
+      }
+    }
+    share = mix(share, clamp(textureLod(uHistory, wasUv, 0.0).a, least, most), blend);
+  }
   fragColor = vec4(mix(current, bounded, blend), share);
 }
 `;

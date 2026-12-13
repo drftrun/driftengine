@@ -11,7 +11,13 @@
  *
  * **`startupReport` prints when the first frame reached the screen**, in milliseconds since the
  * process began, which is how the packaging target's cold start is measured.
+ *
+ * **What Node has compiled by then is written out as soon as that frame is up**, where the launcher gave it a place
+ * to: Node would do it as the process ends, and a game is as often killed as closed. It costs a few hundredths of a
+ * second the first time a version runs, at the one moment nothing is moving yet, and nothing on any start after.
  */
+
+import * as nodeModule from 'node:module';
 
 import { type HostOptions, startHost } from './runtime.ts';
 
@@ -38,6 +44,7 @@ export async function runGame(options: GameOptions): Promise<void> {
   await entry.mount(host.canvas as unknown as HTMLCanvasElement);
   await host.run({
     after: ({ drawn }) => {
+      if (drawn === 1) (nodeModule as { flushCompileCache?: () => void }).flushCompileCache?.();
       if (options.startupReport === true && drawn === 0) {
         console.log(`[driftengine] first frame after ${Math.round(performance.now())} ms`);
       }

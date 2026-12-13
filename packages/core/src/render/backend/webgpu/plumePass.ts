@@ -1,7 +1,8 @@
 import { DEPTH_COMPARE } from '../../depthConvention.ts';
 import type { Vec3 } from '../../../math/color.ts';
-import { PLUME_VERTS } from '../../plumeGeometry.ts';
+import { leanPlume, PLUME_VERTS, scalePlume, type PlumeGeometryData } from '../../plumeGeometry.ts';
 import { plumeShaders, type PlumeMaterial } from '../../plumeMaterial.ts';
+import { PLUME_WGSL } from './plumeShaders.ts';
 import { ARCANE_BINDINGS } from '../../shaders/generated/arcane.wgsl.ts';
 import { FIRE_BINDINGS } from '../../shaders/generated/fire.wgsl.ts';
 import { SMOKE_BINDINGS } from '../../shaders/generated/smoke.wgsl.ts';
@@ -59,13 +60,14 @@ const VISIBILITY_FRAGMENT = 0x2;
 const USAGE_VERTEX = 0x0020 | 0x0008;
 const USAGE_INDEX = 0x0010 | 0x0008;
 
-/** `aCenter`, `aCorner`, `aSize`, `aSeed`, `aBlade` — one buffer each, as the GL path holds them. */
+/** `aCenter`, `aCorner`, `aSize`, `aSeed`, `aBlade`, `aWind`: one buffer each, as in WebGL2. */
 const ATTRIBUTES: readonly { location: number; floats: number }[] = [
   { location: 0, floats: 3 },
   { location: 1, floats: 2 },
   { location: 2, floats: 2 },
   { location: 3, floats: 1 },
   { location: 4, floats: 1 },
+  { location: 5, floats: 2 },
 ];
 
 const FORMATS: Readonly<Record<number, GPUVertexFormat>> = {
@@ -110,22 +112,14 @@ export interface GpuPlumes {
    * floats rather than a re-upload of the batch.
    */
   setScale(index: number, scale: number): void;
+  /** Lean one plume on a wind of its own beside the batch's. See `PlumeRenderer.setWind`. */
+  setWind(index: number, x: number, z: number): void;
   dispose(): void;
-}
-
-/** The five attribute streams a plume batch is built from, already laid out by the caller. */
-export interface PlumeGeometry {
-  readonly centers: Float32Array;
-  readonly corners: Float32Array;
-  readonly sizes: Float32Array;
-  readonly seeds: Float32Array;
-  readonly blades: Float32Array;
-  readonly indices: Uint32Array;
 }
 
 export function createGpuPlumes(
   device: GPUDevice,
-  geometry: PlumeGeometry,
+  geometry: PlumeGeometryData,
   material: PlumeMaterial,
   blend: 'additive' | 'alpha',
   sizePulse: number,
@@ -139,6 +133,7 @@ export function createGpuPlumes(
     geometry.sizes,
     geometry.seeds,
     geometry.blades,
+    geometry.winds,
   ];
   for (let i = 0; i < streams.length; i++) {
     const data = streams[i] as Float32Array;
@@ -157,14 +152,13 @@ export function createGpuPlumes(
   });
   device.queue.writeBuffer(indexBuffer, 0, geometry.indices);
 
-  /*
-   * The sizes are kept on the CPU as well as uploaded, and the originals beside them, because
-   * `setScale` multiplies the *base* size rather than the current one — scaling a scaled plume
-   * would compound, and a slick cycling on and off would shrink to nothing.
-   */
+  /* Kept on the CPU as well as uploaded, to scale from the size as built. See `scalePlume`. */
   const sizes = Float32Array.from(geometry.sizes);
   const baseSizes = Float32Array.from(geometry.sizes);
+  const winds = Float32Array.from(geometry.winds);
   const sizeBuffer = buffers[2] as GPUBuffer;
+  const windBuffer = buffers[5] as GPUBuffer;
+  const span = PLUME_VERTS * 2;
 
   return {
     vertexBuffers: buffers,
@@ -176,16 +170,12 @@ export function createGpuPlumes(
     windResponse,
     tint,
     setScale(index: number, scale: number): void {
-      const span = PLUME_VERTS * 2;
-      const base = index * span;
-      if (base < 0 || base + span > sizes.length) return;
-      const width = baseSizes[index * 2] ?? 0;
-      const height = baseSizes[index * 2 + 1] ?? 0;
-      for (let c = 0; c < PLUME_VERTS; c++) {
-        sizes[base + c * 2] = width * scale;
-        sizes[base + c * 2 + 1] = height * scale;
-      }
-      device.queue.writeBuffer(sizeBuffer, base * 4, sizes, base, span);
+      const at = scalePlume(sizes, baseSizes, index, scale);
+      if (at >= 0) device.queue.writeBuffer(sizeBuffer, at * 4, sizes, at, span);
+    },
+    setWind(index: number, x: number, z: number): void {
+      const at = leanPlume(winds, index, x, z);
+      if (at >= 0) device.queue.writeBuffer(windBuffer, at * 4, winds, at, span);
     },
     dispose(): void {
       for (const b of buffers) b.destroy();
@@ -269,7 +259,7 @@ export function plumePipeline(
   material: PlumeMaterial,
   blend: 'additive' | 'alpha',
 ): GPURenderPipeline {
-  const shaders = plumeShaders(material);
+  const shaders = plumeShaders(PLUME_WGSL, material);
   return cache.get(`plume:${material}:${blend}`, () => ({
     label: `plume:${material}`,
     layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),

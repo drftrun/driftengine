@@ -415,7 +415,7 @@ export const FLOORS = {
    */
   /* Raised 2026-10-01 by +120: a mesh's channel and an assembly's sway survive a bake. */
   /* Raised 2026-10-06 by +362, 4.8.6: `MeshData.lightmapUvs` checked, and refused beside grain or relief. */
-  'drft-only': 14659,
+  'drft-only': 15147,
   /*
    * Raised 2026-08-22 by the normal map, and again the same day by the ORM map. Both splits are
    * measured rather than assumed.
@@ -992,7 +992,22 @@ export const FLOORS = {
    * generated WGSL in the lit stage whether a scene turns them on or not, which is where most of it
    * lies. `nav-only` and `tools-only` moved by a byte each with the core modules they share.
    */
-  'core-only': 989641,
+  /*
+   * **Lowered 2026-12-13 by 290,239, 29%, for 4.15.0, with every `core-*` entry by about as much**: the
+   * generated WGSL is stored folded, with short names, and its sixteen lit permutations share their lines
+   * (`scripts/wgsl/compact.mjs`). What this entry counts is both backends together, which is no page's
+   * download any more: each is fetched by the page that draws with it (`render/backend/preload.ts`), and
+   * the published build has no shader comments either, which this measures the source of and so does not
+   * show. The same release raised it by what it added, strokes and gathered draws the most of it.
+   *
+   * **Raised again before that release went out, by +21,518, 3.1%**, measured at each commit after the
+   * folding: the models joined on loading +1,571 and the casters gathered +1,796; the AgX and neutral
+   * curves +4,056, in every pass that grades itself; a surface's finish +7,487, a lit switch in sixteen
+   * permutations; and the sky of real air +5,645, a program of its own beside the authored sky's. The
+   * clouds, the letters and the decoders of packed models are each reached by importing them, and cost
+   * this entry nothing. `drft-only` is +488 for the same release: a node's properties and the finish.
+   */
+  'core-only': 720920,
   /**
    * **The gizmo, 2026-09-03: 4,642 bytes over core, which is 4.53 KB gzipped.**
    *
@@ -1020,7 +1035,7 @@ export const FLOORS = {
   /* Raised 2026-10-12 with `core-only`, for 4.13.3. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.4. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.5. */
-  'core-and-gizmo': 994734,
+  'core-and-gizmo': 725587,
   /**
    * **A skinned cloth, 2026-10-05: 14,393 bytes over core, paid only by a game that imports it.**
    *
@@ -1041,7 +1056,7 @@ export const FLOORS = {
   /* Raised 2026-10-12 with `core-only`, for 4.13.3. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.4. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.5. */
-  'core-and-cloth': 1007099,
+  'core-and-cloth': 738390,
   /*
    * Both carry the same drift as `core-only` — they are that bundle plus a package — and both sat
    * at 2.9% of their old floors, which is inside the tolerance and one commit from outside it. A
@@ -1069,7 +1084,7 @@ export const FLOORS = {
   /* Raised 2026-10-12 with `core-only`, for 4.13.3. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.4. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.5. */
-  'core-and-audio': 995937,
+  'core-and-audio': 730301,
   /*
    * **`@driftengine/splats`, measured 2026-08-25 on the commit that published it.** Core alone is
    * 524,402 and this is 536,676, so the whole package — two readers, the packing, the counting
@@ -1106,7 +1121,7 @@ export const FLOORS = {
   /* Raised 2026-10-12 with `core-only`, for 4.13.3. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.4. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.5. */
-  'core-and-animation': 996132,
+  'core-and-animation': 727119,
   /*
    * **The four floors below moved with core rather than on their own account, 2026-08-25.** Each
    * is that bundle plus a package, so core's +5,342 for Track A is in every one of them — and each
@@ -1156,7 +1171,7 @@ export const FLOORS = {
   /* Raised 2026-10-12 with `core-only`, for 4.13.3. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.4. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.5. */
-  'core-and-script': 1031227,
+  'core-and-script': 762053,
   /*
    * **`@driftengine/texture`, measured on the commit that published it.** Standalone, like
    * `drft-only` and `entities-only`: the package imports no renderer, so this is the whole of what
@@ -1239,7 +1254,7 @@ export const FLOORS = {
   /* Lowered 2026-10-11 by one byte, esbuild's output for an unchanged graph. */
   /* Moved 2026-10-12 by one byte, esbuild's output for an unchanged graph. */
   /* Lowered 2026-10-12 by a byte, for 4.13.5. */
-  'nav-only': 9052,
+  'nav-only': 9051,
   /*
    * **The whole argument of Wave 5B Task 7, as a number.** The inspector, the console, the
    * profiler and the network panel, plus the command stack that makes their edits undoable — the
@@ -1277,7 +1292,7 @@ export const FLOORS = {
    */
   /* Moved 2026-10-12 by one byte, esbuild's output for an unchanged graph. */
   /* Lowered 2026-10-12 by a byte, for 4.13.5. */
-  'tools-only': 5782,
+  'tools-only': 5778,
   /*
    * **`@driftengine/capture` as it first ships: one model's definition.** Depth Anything 3's
    * backbone, head and camera decoder as functions of their weights, the rotary and positional
@@ -1350,7 +1365,7 @@ export const FLOORS = {
    * Raised 2026-10-11 by +143 for 4.13.0: a fit hands its colour over encoded, through the encode
    * and its slope for the l=1 band, both in the reproducible arithmetic the fit already carries.
    */
-  'capture-only': 73103,
+  'capture-only': 73527,
   /* Lowered 2026-09-30 twice with `core-only`: the generated WGSL stores each shared item once. */
   /* Raised 2026-10-01 with `core-only`: 4.6.0's engine fixes. */
   /* Raised 2026-10-01 with `core-only`, 4.6.1. */
@@ -1366,7 +1381,7 @@ export const FLOORS = {
   /* Raised 2026-10-12 with `core-only`, for 4.13.3. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.4. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.5. */
-  'core-and-splats': 1007272,
+  'core-and-splats': 738010,
   /*
    * **Measured 2026-09-02, on the commit that published `@driftengine/terrain`.** Core alone is
    * 629,614 and this is the first number beside it, so the difference is the whole package: a
@@ -1398,7 +1413,7 @@ export const FLOORS = {
   /* Raised 2026-10-12 with `core-only`, for 4.13.3. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.4. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.5. */
-  'core-and-terrain': 990969,
+  'core-and-terrain': 722315,
   /**
    * **The 2D layer: 8.7 KB gzipped over core**, and it sits where Track D's price table says it
    * should.
@@ -1443,7 +1458,7 @@ export const FLOORS = {
   /* Raised 2026-10-12 with `core-only`, for 4.13.3. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.4. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.5. */
-  'core-and-ui2d': 1000469,
+  'core-and-ui2d': 732002,
   /* Lowered 2026-09-30 twice with `core-only`: the generated WGSL stores each shared item once. */
   /*
    * Raised 2026-10-01 by +7,689: `core-only`'s 4,725, and 2,740 that predates it — the loader's
@@ -1463,7 +1478,7 @@ export const FLOORS = {
   /* Raised 2026-10-12 with `core-only`, for 4.13.3. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.4. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.5. */
-  'core-and-assets': 1019127,
+  'core-and-assets': 751666,
   /**
    * **What placing a sound in the world costs, published rather than hidden.**
    *
@@ -1489,7 +1504,7 @@ export const FLOORS = {
   /* Raised 2026-10-12 with `core-only`, for 4.13.3. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.4. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.5. */
-  'core-audio-spatial': 998034,
+  'core-audio-spatial': 732492,
   /**
    * **The entity model with no engine at all: 632 bytes gzipped.**
    *
@@ -1700,7 +1715,7 @@ export const FLOORS = {
    */
   /* Re-measured 2026-10-01, 2 bytes under: drift through its imports, not this package. */
   /* Lowered 2026-10-12 by a byte, for 4.13.5. */
-  'xr-only': 10871,
+  'xr-only': 10869,
   /* Raised 2026-10-01 by +240: a kerb a character steps off, and scenery colliding by region. */
   /*
    * **Re-measured 2026-10-04 at 48,153, and 1,052 of the 1,639 predate the change that tripped it.**

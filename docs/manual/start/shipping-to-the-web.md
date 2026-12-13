@@ -41,6 +41,62 @@ Anything your own code fetches by an absolute path needs the same treatment. Aud
 case: the helper that lists a sound's candidate files defaults to `/audio`, and takes a second
 argument for the folder they really live in.
 
+## A canvas inside a page
+
+A game usually owns its page. A product viewer, a portfolio or a picture in an article shares one, and
+three things help there.
+
+**Fetch it when it is needed.** A page downloads the half of the engine it draws with, WebGPU's or
+WebGL2's, and `createRenderer` fetches it as soon as it is called. On a page that loads its viewer late
+that is after the viewer's own code has arrived and run. `preloadBackend` starts the fetch beside yours.
+It adds about a kilobyte to the script that calls it:
+
+```ts sample=snippets/page.ts#preload
+/**
+ * The page's own small script. The viewer is a module of its own, fetched when it nears the screen,
+ * and the half of the engine this page draws with is fetched beside it rather than after it.
+ */
+export function startWhenSeen(
+  stage: HTMLElement,
+  loadViewer: () => Promise<{ mount(stage: HTMLElement): void }>,
+): void {
+  const seen = new IntersectionObserver(
+    (entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      seen.disconnect();
+      void preloadBackend();
+      void loadViewer().then((viewer) => viewer.mount(stage));
+    },
+    { rootMargin: '100% 0px' },
+  );
+  seen.observe(stage);
+}
+```
+
+**Let the page show through.** With `transparentCanvas` the canvas is clear wherever nothing is drawn:
+
+```ts sample=snippets/page.ts#transparent
+/** A model standing on the page itself: nothing is drawn where the model is not. */
+export function viewerRenderer(canvas: HTMLCanvasElement) {
+  return createRenderer(
+    canvas,
+    { transparentCanvas: true, sceneSamples: 4, hdrScene: true, outputTransform: 'aces' },
+    { splash: false },
+  );
+}
+```
+
+Outlines are as smooth as `sceneSamples` makes them, glass and smoke tint the page behind, and added
+light, a spark or a bloom, is added to the page. The colour you give `beginFrame` is not drawn, since
+the page is the background, so leave the sky out too. It works by the composite pass, so it needs
+`screenEffects`, which is on by default, and DriftTR reconstruction is not run with it. The same canvas
+drawn into another, or uploaded as a texture, keeps its transparency.
+
+**Don't lay the page out every frame.** Reading a size from an element makes the browser lay out the
+whole page first if anything on it changed, and in a long page being scrolled that can cost more than
+the frame. `renderer.cssWidth` and `cssHeight` don't: the renderer keeps the canvas's size and is told
+when it changes. Use them for the camera's aspect instead of `canvas.clientWidth`.
+
 ## Testing on a phone
 
 Serve the development build on your network and open it on the phone:

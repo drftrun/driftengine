@@ -1,5 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+  readdirSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -88,6 +95,32 @@ describe('a library the bundle links rather than holds', () => {
     expect([...bundled.inputs].some((file) => file.includes('codec-parser'))).toBe(false);
     expect(execFileSync(process.execPath, [join(app, 'game.mjs')], { encoding: 'utf8' })).toBe(
       'decoded by THE LIBRARY\n',
+    );
+  });
+});
+
+describe('what a game asks for later', () => {
+  it('IS A FILE OF ITS OWN, READ WHEN IT IS ASKED FOR, and finds what it names by URL from there', async () => {
+    const project = mkdtempSync(join(tmpdir(), 'native-bundle-'));
+    const files: Record<string, string> = {
+      'later.js':
+        "import { readFileSync } from 'node:fs';\n" +
+        "export const said = () => 'SAID LATE, ' + readFileSync(new URL('./named.js', import.meta.url), 'utf8').length;\n",
+      'named.js': "export const helper = 'NAMED BY URL';\n",
+    };
+    for (const [path, contents] of Object.entries(files))
+      writeFileSync(join(project, path), contents);
+    const app = join(project, 'app');
+    await bundleNative(
+      "console.log('first');\nconst { said } = await import('./later.js');\nconsole.log(said().slice(0, 9));\n",
+      app,
+      project,
+    );
+    const scripts = readdirSync(app).filter((file) => file.endsWith('.mjs'));
+    expect(scripts.length).toBeGreaterThan(1);
+    expect(readFileSync(join(app, 'game.mjs'), 'utf8')).not.toContain('SAID LATE');
+    expect(execFileSync(process.execPath, [join(app, 'game.mjs')], { encoding: 'utf8' })).toBe(
+      'first\nSAID LATE\n',
     );
   });
 });

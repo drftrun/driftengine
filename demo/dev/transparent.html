@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>DriftEngine — a canvas over a page</title>
+<style>
+  body {
+    margin: 0;
+    background: #fff;
+    font:
+      14px/1.5 ui-monospace,
+      monospace;
+  }
+  /* Four bands of page, so what shows through is told from what does not. */
+  #page {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      to bottom,
+      #ffffff 0 25%,
+      #2f6fe0 25% 50%,
+      #e0a32f 50% 75%,
+      #101418 75% 100%
+    );
+  }
+  #stage {
+    position: relative;
+    height: 100vh;
+  }
+  canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  #stats {
+    position: absolute;
+    left: 0.7rem;
+    bottom: 0.7rem;
+    color: #7d8ea1;
+    pointer-events: none;
+  }
+</style>
+<div id="stage">
+  <div id="page"></div>
+  <canvas id="canvas"></canvas>
+  <div id="stats"></div>
+</div>
+<script type="module" src="./transparent.ts"></script>

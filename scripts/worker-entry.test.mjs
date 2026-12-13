@@ -56,6 +56,9 @@ function workerEntries() {
     for (const name of readdirSync(dir)) {
       const full = path.join(dir, name);
       if (name === 'node_modules' || name === 'dist') continue;
+      /* The packager's workers are started by Node, on the machine that builds, and no page's bundler
+         ever meets them. */
+      if (full === path.join(ROOT, 'packages', 'package')) continue;
       if (statSync(full).isDirectory()) {
         walk(full);
         continue;

@@ -33,8 +33,14 @@ import { PREFILTER_SAMPLE_COUNTS } from './prefilterEnvMap.ts';
  * graded against such a curve is matched by its numbers (`setFilmicCurve`) rather than by a lookup
  * table. Applied by the composite alone, so it needs `screenEffects` and `hdrScene`; without them
  * every pass grades with `aces` and the renderer says so once. See `filmicCurve.ts`.
+ *
+ * `agx` sends every saturated light to white through a paler version of its own hue as it brightens,
+ * where `aces` turns a bright blue purple and a bright red orange, and costs contrast for it.
+ * `neutral` leaves a colour as it was given until it nears white, for a product or a brand's colour
+ * that has to come out as itself. Both are published curves, the ones other renderers and modelling
+ * tools offer under these names, so a scene looked at there reads the same here: `toneCurves.ts`.
  */
-export type OutputTransform = 'none' | 'srgb' | 'aces' | 'shoulder' | 'filmic';
+export type OutputTransform = 'none' | 'srgb' | 'aces' | 'shoulder' | 'filmic' | 'agx' | 'neutral';
 
 /**
  * The three settings whose accepted values are a closed set, written as one.
@@ -588,6 +594,22 @@ export interface RenderQuality {
    */
   readonly screenEffects: boolean;
   /**
+   * Let the page show through the canvas wherever nothing is drawn, and through whatever lets it.
+   * Off by default, where the canvas is opaque and the browser composites it for nothing.
+   *
+   * For a model standing on a web page, or a picture laid over another one: edges are as smooth as
+   * `sceneSamples` makes them, glass and smoke tint the page behind, and light added over nothing,
+   * a spark or a bloom, is added to the page. The colour `beginFrame` is given is not drawn, since the
+   * page is the background, and no sky should be either. The canvas is premultiplied, so a copy of
+   * it into another canvas or a texture keeps all of this.
+   *
+   * Needs `screenEffects`, whose composite is what turns the frame's light into a colour and a
+   * coverage; without it the canvas stays opaque, said once. What it gives up: ambient occlusion
+   * darkens a blended surface by the corner behind it, motion blur and a lens's defocus do not soften
+   * the outline against the page, and a reconstruction is not run.
+   */
+  readonly transparentCanvas: boolean;
+  /**
    * Multisample the off-screen scene target: 1 is off, 4 is the usual asked-for figure.
    *
    * **This is the missing half of a decision that was only half made.** The renderer asks
@@ -1063,6 +1085,7 @@ export const DEFAULT_RENDER_QUALITY: Readonly<RenderQuality> = Object.freeze({
   liveShadowFacesPerFrame: 12,
   water: true,
   screenEffects: true,
+  transparentCanvas: false,
   sceneSamples: 1,
   planarReflections: false,
   hdrScene: false,
@@ -1237,6 +1260,7 @@ export function resolveRenderQuality(options: RenderQualityOptions = {}): Readon
       Math.max(0, options.cameraMotionBlur ?? DEFAULT_RENDER_QUALITY.cameraMotionBlur),
     ),
     temporalAa: options.temporalAa ?? DEFAULT_RENDER_QUALITY.temporalAa,
+    transparentCanvas: options.transparentCanvas ?? DEFAULT_RENDER_QUALITY.transparentCanvas,
     orderIndependent: options.orderIndependent ?? DEFAULT_RENDER_QUALITY.orderIndependent,
     screenSpaceReflections:
       options.screenSpaceReflections ?? DEFAULT_RENDER_QUALITY.screenSpaceReflections,

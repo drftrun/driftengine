@@ -112,7 +112,7 @@ test('AN IMAGE OF ANOTHER SIZE IS COPIED WHOLE into a texture of its size, and t
   /* ⌊log2 8⌋ + 1: 8, 4, 2 and 1 texels across. */
   expect(descriptor.mipLevelCount).toBe(4);
   const copy = device.queue.copyExternalImageToTexture as unknown as ReturnType<typeof vi.fn>;
-  expect(copy.mock.calls.at(-1)?.[2]).toEqual([8, 2]);
+  expect(copy.mock.calls.at(-1)?.[2]).toEqual({ width: 8, height: 2 });
   expect(replaced, 'the texture it replaced, for the renderer to retire').toBe(first);
   expect(texture.view, 'a new view, which every binding of the old one must drop').not.toBe(
     firstView,

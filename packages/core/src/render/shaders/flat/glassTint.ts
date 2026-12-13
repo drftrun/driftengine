@@ -24,50 +24,6 @@ vec4 glassUnmix(vec4 mip, float centreClarity) {
 `;
 }
 
-/**
- * The lit stage's switches, by the name of the constant each is: the decision both backends make
- * about which optional code a lit program carries. See `litSwitchesGlsl`.
- */
-export type LitSwitch =
-  | 'GLASS_SHADOWS'
-  | 'CLUSTERED_LIGHTS'
-  | 'LIGHT_FIXTURES'
-  | 'SURFACE_EFFECTS'
-  | 'DRIFT_LIGHT'
-  | 'PHYSICAL_SPECULAR'
-  | 'SURFACE_OVERLAY'
-  | 'REFLECTION_MAPS'
-  | 'WORLD_UVS'
-  | 'MOVING_SUN'
-  | 'LAYERED'
-  | 'LAYER_LOOKS'
-  | 'SURFACE_DETAIL'
-  | 'EMISSIVE_FLOW'
-  | 'IRIDESCENT_OVERLAY'
-  | 'BASE_DECALS';
-
-/** Every switch off: what a renderer starts from before its profile and its content say otherwise. */
-export function noLitSwitches(): Record<LitSwitch, boolean> {
-  return {
-    GLASS_SHADOWS: false,
-    CLUSTERED_LIGHTS: false,
-    LIGHT_FIXTURES: false,
-    SURFACE_EFFECTS: false,
-    DRIFT_LIGHT: false,
-    PHYSICAL_SPECULAR: false,
-    SURFACE_OVERLAY: false,
-    REFLECTION_MAPS: false,
-    WORLD_UVS: false,
-    MOVING_SUN: false,
-    LAYERED: false,
-    LAYER_LOOKS: false,
-    SURFACE_DETAIL: false,
-    EMISSIVE_FLOW: false,
-    IRIDESCENT_OVERLAY: false,
-    BASE_DECALS: false,
-  };
-}
-
 /** Which of the lit stage's optional features a build reads. See `litSwitchesGlsl`. */
 export interface LitSwitches {
   readonly clusteredLights: boolean;

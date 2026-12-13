@@ -219,8 +219,8 @@ export interface SurfaceMaterial<Texture = SurfaceTexture> {
   receivesDecals?: boolean;
   /**
    * How the surface answers light, when the standard model is not what it is made of: brushed
-   * metal, hair, skin, an eye — `anisotropicModel`, `hairModel`, `skinModel`, `eyeModel`. Null or
-   * absent is the standard model, exactly as before. **A pipeline of its own**, compiled the first
+   * metal, hair, skin, an eye — `anisotropicModel`, `hairModel`, `skinModel`, `eyeModel` — or it lies
+   * under a clear coat or has a sheen, `finishModel`. Null or absent is the standard model, exactly as before. **A pipeline of its own**, compiled the first
    * time a draw asks, so a scene that names no model pays for none. See `surfaceModel.ts`.
    */
   model?: SurfaceModel | null;
@@ -777,6 +777,12 @@ function uploadImages(
 }
 
 /**
+ * The most each context filters, asked once. The question waits for everything already sent to the
+ * GPU's process, the images of a model among it: asked again per texture it was 158 ms of a load.
+ */
+const MOST_ANISOTROPY = new WeakMap<WebGL2RenderingContext, number>();
+
+/**
  * Set anisotropic filtering when the driver offers it, and stay silent when it does not.
  *
  * Silent because the extension is an enhancement with an exact fallback — the same
@@ -789,6 +795,10 @@ function applyAnisotropy(gl: WebGL2RenderingContext, requested: number): void {
     gl.getExtension('EXT_texture_filter_anisotropic') ??
     gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
   if (ext === null) return;
-  const max = gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number;
+  let max = MOST_ANISOTROPY.get(gl);
+  if (max === undefined) {
+    max = gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number;
+    MOST_ANISOTROPY.set(gl, max);
+  }
   gl.texParameterf(gl.TEXTURE_2D_ARRAY, ext.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(requested, max));
 }

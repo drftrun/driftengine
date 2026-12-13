@@ -54,6 +54,7 @@ export function textureColorSpaces(
     readonly normalMap: number;
     readonly ormMap: number;
     readonly emissiveMap: number;
+    readonly finish?: { readonly coatMap: number; readonly sheenMap: number } | null;
   }[],
   count: number,
 ): ('srgb' | 'linear')[] {
@@ -64,6 +65,11 @@ export function textureColorSpaces(
     if (material.emissiveMap >= 0) colour.add(material.emissiveMap);
     if (material.normalMap >= 0) data.add(material.normalMap);
     if (material.ormMap >= 0) data.add(material.ormMap);
+    /* A sheen's colour too: it shares its map's other layer with a coat's numbers, and is decoded where
+       it is read. See the engine's `FinishModel.map`. */
+    for (const index of [material.finish?.coatMap ?? -1, material.finish?.sheenMap ?? -1]) {
+      if (index >= 0) data.add(index);
+    }
   }
   const out: ('srgb' | 'linear')[] = [];
   for (let at = 0; at < count; at++) {

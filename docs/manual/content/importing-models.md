@@ -25,7 +25,9 @@ names dropped beside it. It is 28.7 KB gzipped on top of core.
 Every format is read by a reader that runs anywhere, with no filesystem and no native code, and is
 given what it needs as arguments. Support is tiered, and the tier is stated wherever the format is:
 
-- **Supported**: glTF 2.0, `.gltf` and `.glb`, which is the one to export when you can choose;
+- **Supported**: glTF 2.0, `.gltf` and `.glb`, which is the one to export when you can choose, whether
+  its geometry is plain, quantised, or compressed by Draco or meshoptimizer, and whether its pictures
+  are PNG, JPEG, WebP or Basis in KTX2. Nothing has to be installed or hosted for any of them;
   Wavefront `.obj` with its `.mtl`; `.stl`; USD as `.usdz` or `.usda`; and `.3mf`.
 - **Experimental**: `.fbx`, `.kn5`, and Blender's own `.blend`, from 2.79 to 5.x, read from the
   file's description of itself: meshes, normals, UVs, colour attributes, shape keys, Principled
@@ -63,7 +65,6 @@ async function convert({ name, bytes, folder, dropped }: ConvertRequest): Promis
     name,
     bytes: file,
     beside,
-    decompress: unpack,
     ...(inflate === undefined ? {} : { inflate }),
     ...(inflateRaw === undefined ? {} : { inflateRaw }),
   });
@@ -73,20 +74,16 @@ async function convert({ name, bytes, folder, dropped }: ConvertRequest): Promis
   const oriented = up === undefined ? imported.meshes : orientMeshes(imported.meshes, up);
   const meshes = oriented.map((mesh) => dropDefaultAttributes(weldMesh(mesh)));
 
-  /* The pictures the model carries or names, by what their own bytes say they are. A picture
-     that cannot be found is left out, and the surfaces that wear it draw untextured. */
-  const textures = [];
-  for (const reference of imported.textures ?? []) {
-    const image = reference.bytes ?? (await beside(reference.name));
-    if (image === null) continue;
-    const info = describeImage(image);
-    textures.push({
-      name: reference.name,
-      codec: info.codec,
-      width: info.width,
-      height: info.height,
-      bytes: image,
-    });
+  /* The pictures the model carries or names, by what their own bytes say they are, a compressed one
+     as blocks. One that cannot be found is a white texel in its place, so that the surfaces that
+     wear it draw untextured and every other keeps its own. */
+  const warnings: string[] = [];
+  const textures: DrftTextureSource[] = [];
+  for (const { name: picture, bytes: carried } of imported.textures ?? []) {
+    const image = carried ?? (await beside(picture));
+    textures.push(
+      image === null ? placeholderTexture(picture) : identifyTexture(picture, image, warnings),
+    );
   }
 
   /* A coarse outline of the whole model, drawn while the rest arrives, where one is worth it. */
@@ -112,8 +109,8 @@ beyond its own bytes is passed in:
   look in those places.
 - `inflate` and `inflateRaw`, decompressors for `.fbx` and `.3mf`, which `prepareFbxInflate` and
   `prepareZipInflate` make ready from the browser's own, since the parse that uses them cannot wait.
-- `decompress`, for a compressed `.blend`. Blender wrote gzip until 2.9, which a browser has, and
-  zstd from 3.0, which a browser does not, so the example refuses such a file with what to do.
+- `decompress`, for a compressed `.blend`, and only if you have a faster one: both of the ways Blender
+  compresses a file are undone without it.
 
 A format that needs one of these and is not given it fails with the name of what to pass.
 `readModel` answers with `meshes`, `materials` paired to them by position, the `textures` the model

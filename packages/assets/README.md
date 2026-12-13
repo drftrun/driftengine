@@ -3,7 +3,7 @@
 Model readers, the loader that streams a `.drft` file onto the screen, and the textures a phone
 samples.
 
-**Cost: 28.8 KB gzipped on top of core.** Measured by `scripts/size-gate.test.mjs`, which fails if it
+**Cost: 30.0 KB gzipped on top of core.** Measured by `scripts/size-gate.test.mjs`, which fails if it
 drifts more than 3% — the number is a fact about the build rather than a claim in a document.
 
 - **Readers.** glTF and GLB, OBJ, STL, USD and 3MF, and experimentally FBX and Blender's `.blend`,
@@ -18,8 +18,12 @@ drifts more than 3% — the number is a fact about the build rather than a claim
   `@driftengine/assets/bcWorkers`; without a worker nothing is encoded and the textures stay RGBA.
   The encode costs about 0.7 s for a 2048² image on a desktop processor, and several times that on a
   phone's, on a core of its own.
-- **Textures compressed offline.** `readKtx2` takes an uncompressed KTX2 file — ASTC, ETC2, EAC or
-  BC — as the blocks it carries, for `createSurfaceTexture`. `encodeEtc2Chain` makes an ETC2 or EAC
+- **Compressed models open as they are.** Draco and meshoptimizer geometry, quantised attributes, Basis
+  textures, Zstandard: each is undone by a decoder of this package's own, with no WebAssembly to host and
+  nothing to configure, in a browser, a worker or Node. They are held to what the official encoders
+  write, and cost a game that imports nothing at run time nothing.
+- **Textures compressed offline.** `readKtx2` takes a KTX2 file — ASTC, ETC2, EAC or BC — as the blocks
+  it carries, for `createSurfaceTexture`, and a Basis one as BC or ETC2, whichever the device samples. `encodeEtc2Chain` makes an ETC2 or EAC
   chain from pixels a caller holds; run it in a worker.
 - **The way back out.** `drftToGlb` writes what `readDrft` returns as a glTF 2.0 binary, so a baked
   character or level opens in Blender with its bone names, attachment points, clips and lamps, and

@@ -473,7 +473,9 @@ export function askedQuality(search: string = location.search): RenderQualityOpt
     transform === 'srgb' ||
     transform === 'aces' ||
     transform === 'shoulder' ||
-    transform === 'filmic'
+    transform === 'filmic' ||
+    transform === 'agx' ||
+    transform === 'neutral'
       ? { outputTransform: transform }
       : {}),
     ...(samples === undefined ? {} : { sceneSamples: Math.round(samples) }),

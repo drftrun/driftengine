@@ -326,7 +326,7 @@ the tree in April of this repository's life — and it named three documents tha
 the first thing an agent reads, so a wrong map here costs more than a wrong map anywhere else.
 
 ```
-packages/           Twenty-four engine packages, all on the engine's version line.
+packages/           Twenty-five engine packages, all on the engine's version line.
   core/             The runtime: loop, RNG, storage, input, geometry, cameras, renderer,
                     scene graph and culling. Barrel at src/index.ts, the public surface.
                     Re-exports @driftengine/physics wholesale.
@@ -360,6 +360,8 @@ packages/           Twenty-four engine packages, all on the engine's version lin
                     two are coupled, and the coupling crosses as data.
   create/           `npm create @driftengine`: a project, its AGENTS.md and the skill.
                     templates/ is generated from examples/ and skills/ — never edit it.
+  mcp/              The local server a coding agent asks about the engine and runs the game
+                    with. Node, no dependency; content/ is copied in when it is built.
 scripts/            Tooling a person or an agent runs, never a game. changelog.mjs writes
                     release notes; bake.ts and drft-diff.ts are the asset pipeline's;
                     shots.mjs is the visual gate; determinism.test.mjs is the physics one.
@@ -396,6 +398,7 @@ served by `npm run examples`.
 | A complete 3D game: physics, a character, shadows, sound | `examples/first-game/`                                            |
 | Ambient occlusion, bloom, tone mapping                   | `examples/postprocess/`                                           |
 | Multisampling                                            | `examples/antialiasing/`                                          |
+| Solid letters from a font file, bevelled                 | `examples/letters/`                                               |
 | Screen-space panels and text                             | `examples/overlay-text/`                                          |
 | Strokes and polylines in the world                       | `examples/lines/`                                                 |
 | Image-based materials and the per-draw surface dials     | `examples/materials/`                                             |
@@ -406,6 +409,7 @@ served by `npm run examples`.
 | Bounced light traced by DriftRay (WebGPU)                | `examples/driftray/`                                              |
 | Light shafts, plumes and the global medium               | `examples/air/`                                                   |
 | Sky, celestial clock and daylight palette                | `examples/sky/`                                                   |
+| Clouds with a body: layers by cover, a storm by hand     | `examples/clouds/`                                                |
 | Fog, wind, rain, lightning and wet puddles               | `examples/weather/`                                               |
 | Water, planar reflection and caustics                    | `examples/water/`                                                 |
 | Exposure, grading, depth of field, motion blur           | `examples/look/`                                                  |
@@ -502,6 +506,13 @@ barrel is: nothing in them is written twice, and nothing in them is a claim no t
   would be lenient**: a warning fails it, a flat canvas fails it, a backend that fell back fails it,
   and no hardware GPU is exit 2 rather than a picture. It finds Chrome or Edge on Windows, macOS and
   Linux; it has been run on Linux only, and the first run on the others is a measurement owed.
+- **`@driftengine/mcp` is the same kit as tools an agent calls, and it answers only from the project**
+  (2026-12-13): the installed `.d.ts`, the installed instruments, the project's own Vite. Nothing in it
+  restates the engine, so nothing in it goes stale when the engine moves. A fact an agent should know
+  goes in the manual or in a comment, and the server finds it there. **Standard output is its protocol**:
+  one `console.log` reaching it is a line the client cannot read, which is why `cli.ts` sends every
+  other writer to standard error and the clean room asks a real server over a real pipe. Its list of
+  tools is in every conversation of every project that has it, so `running.test.ts` caps its length.
 
 ## How a consumer consumes this
 
@@ -772,6 +783,10 @@ the lockfile, ninety-six places.** One manifest and no range, because the comman
 engine's version into the projects it starts from its own manifest rather than naming a package —
 which makes it the first package whose version is a value it hands out, so a bump that misses it
 starts every new project on the previous release. Counted with the snippet above before the commit.
+
+**And on 2026-12-13, by `@driftengine/mcp`: twenty-seven manifests, seventy ranges and the lockfile,
+ninety-eight places.** One manifest and one range, its peer on core. The projects `create` starts pin
+it as well, by the same version `create` hands out, so that is no place of its own.
 
 **The commit that adds a package or a range is the commit that corrects this paragraph and raises the floors.**
 A package once moved to 0.7.1 with no changelog entry, leaving a consumer failing on its engine
@@ -1413,6 +1428,7 @@ stems; the payload budget applies to audio too.
   there were eleven, which is the same drift the version-bump paragraph documents about itself:
   `node -e` over every manifest's `dependencies`, `peerDependencies` and `optionalDependencies`.
   As of 2026-09-20: `gl-matrix`, `driftscript`, `mp4-muxer`, `@jsquash/jpeg` (Apache-2.0),
+  `@jsquash/webp`, `@jsquash/png` and `@jsquash/resize` (Apache-2.0, the packager's alone),
   `ogg-opus-decoder`, `node-web-audio-api` (BSD-3-Clause), `@kmamal/gpu`, `@kmamal/sdl`,
   `electron`, `electron-builder`, `esbuild` and `tsx`.
   - **One copyleft package reaches the tree, transitively, and it must never be bundled.**
@@ -1433,12 +1449,15 @@ stems; the payload budget applies to audio too.
   - **Dependabot watches what this repository installs, and its pull requests are folded into a
     release rather than merged** (2026-11-03). Alerts were on and security updates were off, so 120
     alerts had piled up with nothing proposing a fix; `.github/dependabot.yml` says what is proposed
-    and why, and why a merge button is the wrong way in. **Two moderate advisories are not
-    fixable here**: `glob` below 14 and `minimatch` below 11 arrive only through electron-builder's
-    tree and the GPU binding's build chain, and no release of either parent takes the fixed major.
-    An `overrides` across a major breaks a `require` written for the old export. `@kmamal/gpu`
-    0.2.1 drops that chain but moves Dawn to another commit, which is a native-host change to
-    measure, not a security patch.
+    and why, and why a merge button is the wrong way in. **Two packages stay behind their fix**,
+    both looked at on 2026-12-13. `tar` below 8: 8 no longer answers the stream form
+    (`Tar.extract({ gzip: true, C })`) that both native bindings' install scripts call, and an
+    override to it fails their install **without a word**, because they are optional and npm drops an
+    optional package whose script fails. `glob` below 14: `@electron/asar` 3.4.1, which
+    electron-builder 26 pins, calls the module as a function. Both go when electron-builder 27 and
+    new bindings ship. `minimatch` is held at its fixed major by the root's `overrides`, which reach
+    this checkout and no consumer's. **After any change to the lockfile, look at
+    `node_modules/@kmamal`**: an empty folder there is the native host gone.
 
 ### A list of roots is a scope, and a scope nobody re-reads shrinks — hard rule (2026-09-20)
 
@@ -1526,7 +1545,7 @@ must be told not to here, and a trailer that slips in is removed before the comm
 
 **A commit log is a statement about provenance**, and this repository now makes three others that
 have to agree with it: the copyright line in `LICENSE`, the holder named in `NOTICE`, and the
-`author` field in twenty-four manifests. A trailer naming a tool as co-author contradicts all three at
+`author` field in every manifest. A trailer naming a tool as co-author contradicts all three at
 once, in the one record a reader checks when they want to know who stands behind the code.
 
 ## Definition of done

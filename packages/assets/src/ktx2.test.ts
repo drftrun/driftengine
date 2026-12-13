@@ -1,3 +1,5 @@
+import { zstdCompressSync } from 'node:zlib';
+
 import { describe, expect, it } from 'vitest';
 
 import { readKtx2 } from './ktx2.ts';
@@ -81,11 +83,20 @@ describe('a KTX2 texture', () => {
     expect(srgb).toBe(false);
   });
 
+  it('PACKED ONCE MORE BY ZSTANDARD IS THE SAME BLOCKS', () => {
+    const levels = [filled(32, 7), filled(8, 9), filled(8, 1), filled(8, 2)];
+    const packed = levels.map((level) => new Uint8Array(zstdCompressSync(level)));
+    const { source } = readKtx2(
+      ktx2({ vkFormat: 147, width: 8, height: 8, scheme: 2, levels: packed }),
+    );
+    expect(source.levels.map((level) => [...level])).toEqual(levels.map((level) => [...level]));
+  });
+
   it('REFUSES WHAT A SURFACE TEXTURE CANNOT BE, BY NAME', () => {
     const level = [filled(32, 0)];
     const etc = { vkFormat: 147, width: 8, height: 8, levels: level };
     expect(() => readKtx2(ktx2({ ...etc, scheme: 1 }))).toThrow(/BasisLZ/);
-    expect(() => readKtx2(ktx2({ ...etc, scheme: 2 }))).toThrow(/Zstandard/);
+    expect(() => readKtx2(ktx2({ ...etc, scheme: 3 }))).toThrow(/zlib/);
     expect(() => readKtx2(ktx2({ ...etc, vkFormat: 143 }))).toThrow(/HDR BC6H/);
     expect(() => readKtx2(ktx2({ ...etc, vkFormat: 154 }))).toThrow(/signed EAC R11/);
     expect(() => readKtx2(ktx2({ ...etc, vkFormat: 37 }))).toThrow(/vkFormat 37/);

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+import { parseIosOptions } from './mobile/iosProject.ts';
 import type { PackageManifest } from './manifest.ts';
 import { stageApp, stagedManifest } from './stage.ts';
 
@@ -25,7 +26,16 @@ describe('the packed package.json', () => {
         targets: ['linux-x64'],
         native: null,
         steam: { appId: null },
-        android: { permissions: [], cleartextTraffic: false, orientation: 'unspecified' },
+        ios: parseIosOptions(undefined),
+        background: '#000000',
+        assets: { images: null },
+        android: {
+          permissions: [],
+          cleartextTraffic: false,
+          orientation: 'unspecified',
+          keepScreenOn: false,
+          inspectable: false,
+        },
         splash: { show: true, minMs: 1400 },
         publisher: 'example',
         icon: null,
@@ -64,7 +74,16 @@ describe('staging on a filesystem that misreports identity', () => {
     targets: ['linux-x64'],
     native: null,
     steam: { appId: null },
-    android: { permissions: [], cleartextTraffic: false, orientation: 'unspecified' },
+    ios: parseIosOptions(undefined),
+    background: '#000000',
+    assets: { images: null },
+    android: {
+      permissions: [],
+      cleartextTraffic: false,
+      orientation: 'unspecified',
+      keepScreenOn: false,
+      inspectable: false,
+    },
     splash: { show: true, minMs: 1400 },
     publisher: 'example',
     icon: null,

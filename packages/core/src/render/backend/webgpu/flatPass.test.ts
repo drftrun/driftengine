@@ -12,6 +12,12 @@ import {
 } from './flatPass.ts';
 import { FLAT_BINDINGS, FLAT_FRAG_WGSL } from '../../shaders/generated/flat.wgsl.ts';
 
+/** The switches a stage was cut to, which its module's label says: those that are off have left the text. */
+function switchesOf(stage: GPUProgrammableStage | undefined): string[] {
+  const label = (stage?.module as { label?: string } | undefined)?.label ?? '';
+  return /\[(.*)\]$/.exec(label)?.[1]?.split(' ') ?? [];
+}
+
 /**
  * The depth state a blended draw is built with, which on this backend is pipeline state.
  *
@@ -37,7 +43,7 @@ function fakeDevice(): { device: GPUDevice; descriptors: GPURenderPipelineDescri
       return { id: descriptors.length };
     }),
     createPipelineLayout: vi.fn(() => ({})),
-    createShaderModule: vi.fn(() => ({})),
+    createShaderModule: vi.fn((module: { label?: string; code: string }) => ({ ...module })),
   } as unknown as GPUDevice;
   return { device, descriptors };
 }
@@ -179,11 +185,11 @@ test('every variant that can bend declares the wind, and the instanced one decla
  * and on whether a material's maps are placed by the world, whether its layers are blended, and
  * last whether they are picked from shared arrays with looks of their own, all from the cache. The
  * moving sun's switch sits after the four, ahead of the shadow lookup that reads it. Every variant
- * declares all twenty-one, because a pipeline naming an override its
+ * declares every one of them, because a pipeline naming an override its
  * module lacks fails validation and drops the frame, the permutations without shadows included,
  * which read the glass switch nowhere. The models and halves are generated off, the lit features on.
  */
-test('EVERY LIT VARIANT DECLARES THE TWENTY-FIVE SWITCHES ITS PIPELINES SET', () => {
+test('EVERY LIT VARIANT DECLARES THE TWENTY-SIX SWITCHES ITS PIPELINES SET', () => {
   const variants = Object.entries(FLAT_FRAG_WGSL);
   expect(variants.length).toBe(16);
   const switches = [
@@ -218,28 +224,31 @@ test('EVERY LIT VARIANT DECLARES THE TWENTY-FIVE SWITCHES ITS PIPELINES SET', ()
     expect(wgsl, `${variant}: PHYSICAL_SPECULAR`).toMatch(
       /@id\(14\) override PHYSICAL_SPECULAR: bool = true;/,
     );
+    expect(wgsl, `${variant}: MODEL_FINISH`).toMatch(
+      /@id\(15\) override MODEL_FINISH: bool = false;/,
+    );
     expect(wgsl, `${variant}: SURFACE_OVERLAY`).toMatch(
-      /@id\(15\) override SURFACE_OVERLAY: bool = true;/,
+      /@id\(16\) override SURFACE_OVERLAY: bool = true;/,
     );
     expect(wgsl, `${variant}: REFLECTION_SURFACE`).toMatch(
-      /@id\(16\) override REFLECTION_SURFACE: bool = false;/,
+      /@id\(17\) override REFLECTION_SURFACE: bool = false;/,
     );
     expect(wgsl, `${variant}: REFLECTION_MAPS`).toMatch(
-      /@id\(17\) override REFLECTION_MAPS: bool = true;/,
+      /@id\(18\) override REFLECTION_MAPS: bool = true;/,
     );
-    expect(wgsl, `${variant}: WORLD_UVS`).toMatch(/@id\(18\) override WORLD_UVS: bool = true;/);
-    expect(wgsl, `${variant}: LAYERED`).toMatch(/@id\(19\) override LAYERED: bool = true;/);
-    expect(wgsl, `${variant}: LAYER_LOOKS`).toMatch(/@id\(20\) override LAYER_LOOKS: bool = true;/);
+    expect(wgsl, `${variant}: WORLD_UVS`).toMatch(/@id\(19\) override WORLD_UVS: bool = true;/);
+    expect(wgsl, `${variant}: LAYERED`).toMatch(/@id\(20\) override LAYERED: bool = true;/);
+    expect(wgsl, `${variant}: LAYER_LOOKS`).toMatch(/@id\(21\) override LAYER_LOOKS: bool = true;/);
     expect(wgsl, `${variant}: SURFACE_DETAIL`).toMatch(
-      /@id\(21\) override SURFACE_DETAIL: bool = true;/,
+      /@id\(22\) override SURFACE_DETAIL: bool = true;/,
     );
     expect(wgsl, `${variant}: EMISSIVE_FLOW`).toMatch(
-      /@id\(22\) override EMISSIVE_FLOW: bool = true;/,
+      /@id\(23\) override EMISSIVE_FLOW: bool = true;/,
     );
     expect(wgsl, `${variant}: IRIDESCENT_OVERLAY`).toMatch(
-      /@id\(23\) override IRIDESCENT_OVERLAY: bool = true;/,
+      /@id\(24\) override IRIDESCENT_OVERLAY: bool = true;/,
     );
-    expect(wgsl, `${variant}: BASE_DECALS`).toMatch(/@id\(24\) override BASE_DECALS: bool = true;/);
+    expect(wgsl, `${variant}: BASE_DECALS`).toMatch(/@id\(25\) override BASE_DECALS: bool = true;/);
     const bindings = (FLAT_BINDINGS.flatFrag as Record<string, { overrides?: unknown }>)[variant];
     expect(bindings?.overrides, variant).toEqual({
       GLASS_SHADOWS: 0,
@@ -257,16 +266,17 @@ test('EVERY LIT VARIANT DECLARES THE TWENTY-FIVE SWITCHES ITS PIPELINES SET', ()
       SKIN_ALBEDO: 12,
       MODEL_LIGHTMAP: 13,
       PHYSICAL_SPECULAR: 14,
-      SURFACE_OVERLAY: 15,
-      REFLECTION_SURFACE: 16,
-      REFLECTION_MAPS: 17,
-      WORLD_UVS: 18,
-      LAYERED: 19,
-      LAYER_LOOKS: 20,
-      SURFACE_DETAIL: 21,
-      EMISSIVE_FLOW: 22,
-      IRIDESCENT_OVERLAY: 23,
-      BASE_DECALS: 24,
+      MODEL_FINISH: 15,
+      SURFACE_OVERLAY: 16,
+      REFLECTION_SURFACE: 17,
+      REFLECTION_MAPS: 18,
+      WORLD_UVS: 19,
+      LAYERED: 20,
+      LAYER_LOOKS: 21,
+      SURFACE_DETAIL: 22,
+      EMISSIVE_FLOW: 23,
+      IRIDESCENT_OVERLAY: 24,
+      BASE_DECALS: 25,
     });
   }
 });
@@ -287,19 +297,21 @@ test('A LIT PIPELINE READS GLASS ONLY ONCE ITS CACHE IS TOLD THERE IS GLASS, and
       cache,
       device,
       {} as unknown as GPUBindGroupLayout,
-      'none',
+      /* A variant with a sun's shadow in it, since without one there is no glass to read and no change. */
+      'directionalShadows',
       'flat:s0:u0',
       {},
     );
-    /* By its id, 0, not its name: Chrome refuses the name of an override declared with an id. */
-    expect(descriptors[0]?.fragment?.constants?.['0'], `${glassShadows}, before`).toBe(0);
+    expect(switchesOf(descriptors[0]?.fragment), `${glassShadows}, before`).not.toContain(
+      'GLASS_SHADOWS',
+    );
 
     await cache.enable('GLASS_SHADOWS');
     if (!glassShadows) {
       expect(descriptors, 'nothing rebuilt where glass shadows are off').toHaveLength(1);
       continue;
     }
-    expect(descriptors[1]?.fragment?.constants?.['0'], 'rebuilt with the switch on').toBe(1);
+    expect(switchesOf(descriptors[1]?.fragment), 'rebuilt with it').toContain('GLASS_SHADOWS');
     expect(cache.peek('flat:s0:u0'), 'and that is the pipeline a draw finds').not.toBe(before);
   }
 });
@@ -313,69 +325,33 @@ test('A LIT PIPELINE READS GLASS ONLY ONCE ITS CACHE IS TOLD THERE IS GLASS, and
 test('A LIT PIPELINE SETS ALL ITS SWITCHES, clustering from the profile and the rest as they are used', async () => {
   const { device, descriptors } = fakeDevice();
   const cache = new PipelineCache(device, 'bgra8unorm', 1, true, true);
-  flatPipeline(cache, device, {} as unknown as GPUBindGroupLayout, 'none', 'flat:s0:u0', {});
-  const off = {
-    '5': 0,
-    '6': 0,
-    '7': 0,
-    '8': 0,
-    '9': 0,
-    '10': 0,
-    '11': 0,
-    '12': 0,
-    '13': 0,
-    '14': 0,
-    '15': 0,
-    '16': 0,
-    '17': 0,
-    '18': 0,
-    '19': 0,
-    '20': 0,
-    '21': 0,
-    '22': 0,
-    '23': 0,
-    '24': 0,
-  };
-  expect(descriptors[0]?.fragment?.constants).toEqual({
-    '0': 0,
-    '1': 1,
-    '2': 0,
-    '3': 0,
-    '4': 0,
-    ...off,
-  });
-
+  flatPipeline(
+    cache,
+    device,
+    {} as unknown as GPUBindGroupLayout,
+    'directionalShadows+environmentProbe+pointShadows',
+    'flat:s0:u0',
+    {},
+  );
+  const on = (k: number): string[] => switchesOf(descriptors[k]?.fragment);
+  expect(on(0)).toEqual(['CLUSTERED_LIGHTS']);
   await cache.enable('DRIFT_LIGHT');
-  expect(descriptors[1]?.fragment?.constants).toEqual({
-    '0': 0,
-    '1': 1,
-    '2': 0,
-    '3': 0,
-    '4': 1,
-    ...off,
-  });
-  /* And a material's projection, last, by its id 18; and the moving sun's matrix, by its id 5. */
-  await cache.enable('WORLD_UVS');
-  expect(descriptors[2]?.fragment?.constants?.['18']).toBe(1);
-  await cache.enable('MOVING_SUN');
-  expect(descriptors[3]?.fragment?.constants?.['5']).toBe(1);
-  /* And a material's layers, by its id 19, and their picks and looks, by 20. */
-  await cache.enable('LAYERED');
-  expect(descriptors[4]?.fragment?.constants?.['19']).toBe(1);
-  await cache.enable('LAYER_LOOKS');
-  expect(descriptors[5]?.fragment?.constants?.['20']).toBe(1);
-  /* And a material's tiled detail, by 21. */
-  await cache.enable('SURFACE_DETAIL');
-  expect(descriptors[6]?.fragment?.constants?.['21']).toBe(1);
-  /* And a material's glow moved and masked, by 22. */
-  await cache.enable('EMISSIVE_FLOW');
-  expect(descriptors[7]?.fragment?.constants?.['22']).toBe(1);
-  /* And a material's iridescent overlay, by 23. */
-  await cache.enable('IRIDESCENT_OVERLAY');
-  expect(descriptors[8]?.fragment?.constants?.['23']).toBe(1);
-  /* And the frame's base decals, by 24. */
-  await cache.enable('BASE_DECALS');
-  expect(descriptors[9]?.fragment?.constants?.['24']).toBe(1);
+  expect(on(1)).toEqual(['CLUSTERED_LIGHTS', 'DRIFT_LIGHT']);
+  /* And each of the rest as it is first used, beside those already on. */
+  for (const [k, name] of [
+    'WORLD_UVS',
+    'MOVING_SUN',
+    'LAYERED',
+    'LAYER_LOOKS',
+    'SURFACE_DETAIL',
+    'EMISSIVE_FLOW',
+    'IRIDESCENT_OVERLAY',
+    'BASE_DECALS',
+  ].entries()) {
+    await cache.enable(name as Parameters<typeof cache.enable>[0]);
+    expect(on(k + 2), name).toContain(name);
+    expect(on(k + 2).length, name).toBe(k + 3);
+  }
 });
 
 /*
@@ -408,15 +384,13 @@ test('A MODELLED PIPELINE TURNS ON ITS OWN MODEL AND NO OTHER, and keeps it thro
     'hair',
   );
   flatPipeline(cache, device, layout, 'none', 'flat:s0:u0', {});
-  const models = (k: number) => {
-    const c = descriptors[k]?.fragment?.constants ?? {};
-    return [c['6'], c['7'], c['8'], c['9']];
-  };
-  expect(models(0)).toEqual([0, 1, 0, 0]);
-  expect(models(1)).toEqual([0, 0, 0, 0]);
+  const models = (k: number) =>
+    switchesOf(descriptors[k]?.fragment).filter((name) => name.startsWith('MODEL_'));
+  expect(models(0)).toEqual(['MODEL_HAIR']);
+  expect(models(1)).toEqual([]);
   await cache.enable('SURFACE_EFFECTS');
-  expect(models(2)).toEqual([0, 1, 0, 0]);
-  expect(descriptors[2]?.fragment?.constants?.['3']).toBe(1);
+  expect(models(2)).toEqual(['MODEL_HAIR']);
+  expect(switchesOf(descriptors[2]?.fragment)).toContain('SURFACE_EFFECTS');
 });
 
 /*
@@ -453,13 +427,10 @@ test('A SKIN DRAWS ITS TWO HALVES THROUGH PIPELINES THAT SAY WHICH, the diffuse 
       half,
     );
   }
-  const halves = (k: number) => {
-    const c = descriptors[k]?.fragment?.constants ?? {};
-    return [c['8'], c['10'], c['11']];
-  };
-  expect(halves(0)).toEqual([1, 0, 0]);
-  expect(halves(1)).toEqual([1, 1, 0]);
-  expect(halves(2)).toEqual([1, 0, 1]);
+  const halves = (k: number) => switchesOf(descriptors[k]?.fragment);
+  expect(halves(0)).toEqual(['MODEL_SKIN']);
+  expect(halves(1)).toEqual(['MODEL_SKIN', 'SKIN_SCREEN']);
+  expect(halves(2)).toEqual(['MODEL_SKIN', 'SKIN_DIFFUSE']);
   expect(descriptors[1]?.depthStencil?.depthWriteEnabled).toBe(true);
   expect(descriptors[1]?.multisample?.alphaToCoverageEnabled).toBe(true);
   expect(descriptors[2]?.depthStencil?.depthWriteEnabled).toBe(false);
@@ -546,8 +517,8 @@ test('THE REFLECTION SURFACE HALF WRITES ITS TWO MAPS AGAINST THE DEPTH THE FRAM
     true,
   );
   const [frame, surface] = descriptors;
-  expect(frame?.fragment?.constants?.['16'], 'the frame’s own: off').toBe(0);
-  expect(surface?.fragment?.constants?.['16'], 'the surface half: on').toBe(1);
+  expect(switchesOf(frame?.fragment), 'the frame’s own').not.toContain('REFLECTION_SURFACE');
+  expect(switchesOf(surface?.fragment), 'the surface half').toContain('REFLECTION_SURFACE');
   expect(surface?.fragment?.targets).toEqual([
     null,
     { format: 'rgba16float' },
@@ -555,4 +526,38 @@ test('THE REFLECTION SURFACE HALF WRITES ITS TWO MAPS AGAINST THE DEPTH THE FRAM
   ]);
   expect(surface?.depthStencil?.depthWriteEnabled).toBe(false);
   expect(surface?.depthStencil?.depthCompare).toBe('equal');
+});
+
+/*
+ * **A pipeline gives a value to no constant its text does not read.** Cutting a shader to its switches leaves some
+ * of them declared and asked by nobody, and a device whose Dawn is older than Chrome's refuses a value for one, as
+ * not found: the native host drew nothing at all on 2026-12-13, while every browser here drew every scene.
+ */
+test('A LIT PIPELINE GIVES NO VALUE FOR A CONSTANT ITS OWN TEXT DOES NOT READ, whatever is on', async () => {
+  const { device, descriptors } = fakeDevice();
+  const cache = new PipelineCache(device, 'bgra8unorm', 1, true, true);
+  flatPipeline(cache, device, {} as unknown as GPUBindGroupLayout, 'none', 'flat:s0:u0', {});
+  for (const name of [
+    'DRIFT_LIGHT',
+    'WORLD_UVS',
+    'LAYERED',
+    'BASE_DECALS',
+    'GLASS_SHADOWS',
+  ] as const) {
+    await cache.enable(name);
+  }
+  expect(descriptors.length).toBe(6);
+  const ids = Object.entries(flatFragmentBindings(flatVariant({} as never)).overrides ?? {});
+  let given = 0;
+  for (const { fragment } of descriptors) {
+    if (fragment === undefined) throw new Error('a lit pipeline with no fragment stage');
+    const text = (fragment.module as unknown as { code: string }).code;
+    for (const [name, id] of ids) {
+      const asks = (text.match(new RegExp(`\\b${name}\\b`, 'g')) ?? []).length;
+      const value = fragment.constants?.[String(id)];
+      expect(value !== undefined, `${name}, named ${asks} times`).toBe(asks > 1);
+      if (value !== undefined) given++;
+    }
+  }
+  expect(given, 'and some are still asked, or this says nothing').toBeGreaterThan(0);
 });

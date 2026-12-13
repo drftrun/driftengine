@@ -5,10 +5,11 @@
  * phone's textures in the file is the answer to a device that cannot hold them all as RGBA even
  * for the moment `etc2Load.ts` re-encodes them in.
  *
- * **Uncompressed containers of 2D block textures only.** Refused, each by name: a supercompressed
- * file, since BasisLZ needs a transcoder and Zstandard or zlib an inflater, and this engine ships
- * neither — a texture tool writes the same blocks with supercompression off; a format no device
- * here samples as blocks — HDR BC6H, the signed BC4, BC5 and EAC, anything that is not blocks; and a
+ * **A Basis file is for every device and none**, so it is turned into this one's blocks on the way
+ * (`basis/`), which is what `target` says: `'bc'` for a desktop, `'etc2'` for a phone. A file of a
+ * device's own blocks is what it is, whatever is asked, packed again by Zstandard or not.
+ *
+ * **2D textures only.** Refused, each by name: a format no device here samples as blocks — HDR BC6H, the signed BC4, BC5 and EAC, anything that is not blocks; and a
  * cube, an array or a volume, which a surface texture is none of.
  *
  * **BC1 with and without alpha are one format here**, as they are to WebGPU, so a texel a file
@@ -21,6 +22,9 @@
 import { levelBytes } from '@driftengine/core';
 import type { BlockFormat, CompressedTextureSource } from '@driftengine/core';
 
+import { isBasis, isKtx2, readBasis, type BasisTarget } from './basis/index.ts';
+import { decompressZstd } from './zstd.ts';
+
 /** A KTX2 file's blocks, and the colour space its format names. */
 export interface Ktx2Texture {
   /** The blocks, for `createSurfaceTexture` where `uploadsCompressed` says the device takes them. */
@@ -28,8 +32,6 @@ export interface Ktx2Texture {
   /** Whether the file's format is an sRGB one: the `colorSpace` to create the texture in. */
   readonly srgb: boolean;
 }
-
-const IDENTIFIER = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
 
 const ASTC_SIZES = [
   '4x4',
@@ -87,12 +89,20 @@ const REFUSED: ReadonlyMap<number, string> = new Map([
 ]);
 
 const SUPERCOMPRESSION = ['', 'BasisLZ', 'Zstandard', 'zlib'];
+const ZSTANDARD = 2;
 
-/** `bytes` as a KTX2 file of one 2D block texture. Throws, naming the reason, on anything else. */
-export function readKtx2(bytes: Uint8Array): Ktx2Texture {
-  if (bytes.length < 80 || IDENTIFIER.some((byte, i) => bytes[i] !== byte)) {
+/**
+ * `bytes` as a KTX2 file of one 2D block texture, a Basis one as `target`'s blocks. Throws, naming the
+ * reason, on anything else.
+ */
+export function readKtx2(
+  bytes: Uint8Array,
+  { target = 'bc' }: { target?: BasisTarget } = {},
+): Ktx2Texture {
+  if (bytes.length < 80 || !isKtx2(bytes)) {
     throw new Error('readKtx2: not a KTX2 file (its first twelve bytes are not the identifier)');
   }
+  if (isBasis(bytes)) return readBasis(bytes, target);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const u32 = (at: number): number => view.getUint32(at, true);
   const u64 = (at: number): number => {
@@ -108,10 +118,10 @@ export function readKtx2(bytes: Uint8Array): Ktx2Texture {
   const levelCount = Math.max(1, u32(40));
   const scheme = u32(44);
 
-  if (scheme !== 0) {
+  if (scheme !== 0 && scheme !== ZSTANDARD) {
     throw new Error(
       `readKtx2: the file is supercompressed with ${SUPERCOMPRESSION[scheme] ?? `scheme ${scheme}`}, ` +
-        'which this engine does not undo; write it with supercompression off',
+        'which this engine does not undo; write it with Zstandard or with supercompression off',
     );
   }
   const known = VK_FORMATS.get(vkFormat);
@@ -136,16 +146,18 @@ export function readKtx2(bytes: Uint8Array): Ktx2Texture {
     const offset = u64(entry);
     const length = u64(entry + 8);
     const expected = levelBytes(format, width, height, level);
-    if (length !== expected) {
-      throw new Error(
-        `readKtx2: level ${level} of a ${width}x${height} ${format} texture is ${expected} bytes, ` +
-          `and the file gives it ${length}`,
-      );
-    }
     if (offset + length > bytes.length) {
       throw new Error(`readKtx2: level ${level} runs past the end of the file`);
     }
-    levels.push(bytes.subarray(offset, offset + length));
+    const held = bytes.subarray(offset, offset + length);
+    const plain = scheme === ZSTANDARD ? decompressZstd(held) : held;
+    if (plain.length !== expected) {
+      throw new Error(
+        `readKtx2: level ${level} of a ${width}x${height} ${format} texture is ${expected} bytes, ` +
+          `and the file gives it ${plain.length}`,
+      );
+    }
+    levels.push(plain);
   }
   return { source: { format, width, height, levels }, srgb };
 }

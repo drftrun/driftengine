@@ -286,7 +286,7 @@ export function scatterPipeline(
     fragment: {
       module: shaderModule(device, { label: 'scatter.frag', code: SCATTER_FRAG_WGSL }),
       entryPoint: 'main',
-      targets: [{ format: cache.format }],
+      targets: [cache.opaqueTarget],
     },
     primitive: { topology: 'triangle-list', cullMode: 'none' },
     multisample: { count: cache.sampleCount },

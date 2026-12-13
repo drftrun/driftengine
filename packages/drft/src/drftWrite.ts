@@ -11,7 +11,7 @@
 
 import type { AnimationClip, DrftSkin } from './animationData.ts';
 import type { DrftNode } from './drftSkin.ts';
-import { buildClip, buildMorph, buildNodes, buildSkin } from './drftSkin.ts';
+import { buildClip, buildMorph, buildNodeProps, buildNodes, buildSkin } from './drftSkin.ts';
 import type { MeshData } from './meshData.ts';
 import { validateMeshData } from './meshData.ts';
 import {
@@ -39,6 +39,7 @@ import {
   CHUNK_LODF,
   CHUNK_MORP,
   CHUNK_NODE,
+  CHUNK_PROP,
   CHUNK_INST,
   CHUNK_REGN,
   CHUNK_LVOL,
@@ -58,7 +59,11 @@ import {
   CHUNK_SDFV,
   CHUNK_SUBS,
   CHUNK_TEXS,
+  FINISH_FOLLOWS,
+  FINISH_READS_COAT,
+  FINISH_READS_ROUGHNESS,
   MATERIAL_ENTRY_BYTES,
+  MATERIAL_FINISH_BYTES,
   DRFT_MAGIC,
   DRFT_VERSION_MAJOR,
   DRFT_VERSION_MINOR,
@@ -67,7 +72,7 @@ import {
   HEADER_BYTES,
   align,
 } from './drftFormat.ts';
-import type { DrftHead, DrftMaterial, DrftSplats } from './drftFormat.ts';
+import type { DrftFinish, DrftHead, DrftMaterial, DrftSplats } from './drftFormat.ts';
 import { coarseFirstOrder } from './coarseFirst.ts';
 import { type DrftSubstanceEntry, buildSubs } from './drftSubs.ts';
 import { type DrftSdfvEntry, buildSdfv } from './sdfv.ts';
@@ -615,11 +620,13 @@ function buildMaterials(materials: readonly DrftMaterial[]): PendingChunk {
   let nameBytes = 0;
   for (const name of names) nameBytes += name.length;
 
-  const bytes = new Uint8Array(align(8 + materials.length * MATERIAL_ENTRY_BYTES + nameBytes));
+  const finished = materials.some(({ finish }) => finish !== undefined && finish !== null);
+  const stride = MATERIAL_ENTRY_BYTES + (finished ? MATERIAL_FINISH_BYTES : 0);
+  const bytes = new Uint8Array(align(8 + materials.length * stride + nameBytes));
   const view = new DataView(bytes.buffer);
   view.setUint32(0, materials.length, true);
-  view.setUint32(4, MATERIAL_ENTRY_BYTES, true);
-  let namesAt = 8 + materials.length * MATERIAL_ENTRY_BYTES;
+  view.setUint32(4, stride, true);
+  let namesAt = 8 + materials.length * stride;
   for (const name of names) {
     bytes.set(name, namesAt);
     namesAt += name.length;
@@ -648,7 +655,9 @@ function buildMaterials(materials: readonly DrftMaterial[]): PendingChunk {
     view.setFloat32(at + 72, material.cutout, true);
     view.setUint32(
       at + 76,
-      (material.blend === true ? 1 : 0) | (material.doubleSided === true ? 2 : 0),
+      (material.blend === true ? 1 : 0) |
+        (material.doubleSided === true ? 2 : 0) |
+        finishFlags(material.finish),
       true,
     );
     /* Glass, 1.19: after the flags word, so every earlier offset stays where readers expect it. */
@@ -657,9 +666,29 @@ function buildMaterials(materials: readonly DrftMaterial[]): PendingChunk {
     view.setFloat32(at + 88, material.tint?.[0] ?? 1, true);
     view.setFloat32(at + 92, material.tint?.[1] ?? 1, true);
     view.setFloat32(at + 96, material.tint?.[2] ?? 1, true);
-    at += MATERIAL_ENTRY_BYTES;
+    if (finished) writeFinish(view, at + MATERIAL_ENTRY_BYTES, material.finish);
+    at += stride;
   }
   return { code: CHUNK_MATL, flags: 0, bytes };
+}
+
+/** The three things about a finish that are yes or no: see `MATERIAL_FINISH_BYTES`. */
+function finishFlags(finish: DrftFinish | null | undefined): number {
+  if (finish === undefined || finish === null) return 0;
+  return (
+    (finish.coatFollows ? FINISH_FOLLOWS : 0) |
+    (finish.coatMapReads === 'roughness' ? 0 : FINISH_READS_COAT) |
+    (finish.coatMapReads === 'coat' ? 0 : FINISH_READS_ROUGHNESS)
+  );
+}
+
+function writeFinish(view: DataView, at: number, finish: DrftFinish | null | undefined): void {
+  view.setFloat32(at, finish?.coat ?? 0, true);
+  view.setFloat32(at + 4, finish?.coatRoughness ?? 0, true);
+  for (let c = 0; c < 3; c++) view.setFloat32(at + 8 + c * 4, finish?.sheen[c] ?? 0, true);
+  view.setFloat32(at + 20, finish?.sheenRoughness ?? 0, true);
+  view.setInt32(at + 24, finish?.coatMap ?? -1, true);
+  view.setInt32(at + 28, finish?.sheenMap ?? -1, true);
 }
 
 /**
@@ -768,6 +797,8 @@ export function writeDrft(source: DrftSource): ArrayBuffer {
    * wait for both; and all three are small beside the parts, so nothing is delayed by much.
    */
   for (const node of source.nodes === undefined ? [] : [source.nodes]) {
+    const props = buildNodeProps(node);
+    if (props !== null) chunks.push({ code: CHUNK_PROP, flags: 0, bytes: props });
     chunks.push({ code: CHUNK_NODE, flags: 0, bytes: buildNodes(node) });
   }
   /*

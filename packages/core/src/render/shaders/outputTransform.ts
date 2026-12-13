@@ -1,3 +1,6 @@
+import { HELD_LIGHT_GLSL, LIGHT_MOST } from './heldLight.ts';
+import { TONE_CURVES_GLSL } from './toneCurves.ts';
+
 /**
  * The grade every forward pass applies when it is the last one to touch the frame.
  *
@@ -117,10 +120,16 @@ vec3 acesFilmic(vec3 x) {
 
 ${LINEAR_TO_SRGB_GLSL}
 ${HIGHLIGHT_SHOULDER_GLSL}
+${TONE_CURVES_GLSL}
+${HELD_LIGHT_GLSL}
 vec3 applyOutputTransform(vec3 c) {
+  /* Whatever is written is light, graded here or not: see heldLight.ts. */
+  c = heldLight(c, ${LIGHT_MOST.toFixed(1)});
   if (uOutputTransform == 0) return c;
   if (uOutputTransform == 2) c = acesFilmic(c);
   if (uOutputTransform == 3) c = highlightShoulder(c * uOutputExposure);
+  if (uOutputTransform == 5) c = agxCurve(c * uOutputExposure);
+  if (uOutputTransform == 6) c = neutralCurve(c * uOutputExposure);
   return linearToSrgb(c);
 }
 `;
@@ -134,7 +143,7 @@ vec3 applyOutputTransform(vec3 c) {
  * a branch that costs one compare.
  */
 export const OUTPUT_TRANSFORM_GLSL = `
-/** 0 none, 1 sRGB, 2 ACES then sRGB, 3 the highlight shoulder then sRGB. See renderQuality.ts. */
+/** 0 none, 1 sRGB, and then a curve before it: 2 ACES, 3 the shoulder, 5 AgX, 6 neutral. */
 uniform int uOutputTransform;
 /** Scales the scene into the tone curve. 1 is the reference grade. See renderQuality.ts. */
 uniform float uOutputExposure;
@@ -147,7 +156,7 @@ ${OUTPUT_TRANSFORM_BODY_GLSL}`;
  * the same program it always has.
  */
 export const LIT_OUTPUT_TRANSFORM_GLSL = `
-/** 0 none, 1 sRGB, 2 ACES then sRGB, 3 the highlight shoulder then sRGB. See renderQuality.ts. */
+/** 0 none, 1 sRGB, and then a curve before it: 2 ACES, 3 the shoulder, 5 AgX, 6 neutral. */
 uniform int uOutputTransform; // wgsl:material
 /** Scales the scene into the tone curve. 1 is the reference grade. See renderQuality.ts. */
 uniform float uOutputExposure; // wgsl:material

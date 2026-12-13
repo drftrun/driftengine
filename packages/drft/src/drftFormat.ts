@@ -23,7 +23,7 @@ export const DRFT_VERSION_MAJOR = 1;
  * Additive revisions within a generation: new optional chunks, new attribute bits, new
  * enum values with a defined fallback. Never a changed meaning.
  */
-export const DRFT_VERSION_MINOR = 24;
+export const DRFT_VERSION_MINOR = 25;
 
 /** Bytes before the chunk table. */
 export const HEADER_BYTES = 32;
@@ -287,6 +287,13 @@ export const CHUNK_REGN = fourCC('REGN');
 export const CHUNK_LVOL = fourCC('LVOL');
 
 /**
+ * What an author wrote on the nodes: names and values `NODE` has no field for. Optional, and written
+ * ahead of `NODE`, so a streaming reader hands a node over with what is written on it. See
+ * `buildNodeProps`. Added in 1.25.
+ */
+export const CHUNK_PROP = fourCC('PROP');
+
+/**
  * The meshes that are pieces of a kit, drawn only as copies inside assembled meshes. **Required**,
  * and written ahead of the geometry; see `drftAssembly.ts`. Added in 1.23.
  */
@@ -339,6 +346,7 @@ export const KNOWN_CHUNKS: ReadonlySet<number> = new Set([
   CHUNK_MSHQ,
   CHUNK_REGN,
   CHUNK_LVOL,
+  CHUNK_PROP,
   CHUNK_KITS,
   CHUNK_MSHC,
 ]);
@@ -699,6 +707,30 @@ export interface DrftMaterial {
   readonly frost?: number;
   /** The colour light takes through the glass; white is clear. 1.19. */
   readonly tint?: readonly [number, number, number];
+  /** What lies over the surface: a clear coat, a sheen, or both. 1.25. Absent or null is neither. */
+  readonly finish?: DrftFinish | null;
+}
+
+/**
+ * A clear coat over a surface, a sheen on it, or both, in the terms of glTF's `KHR_materials_clearcoat`
+ * and `KHR_materials_sheen`. Added in 1.25. See the engine's `finishModel`.
+ */
+export interface DrftFinish {
+  /** 0 to 1: how much of the surface the coat covers, 0 none. Scaled by its map's red. */
+  readonly coat: number;
+  /** 0 to 1. Scaled by its map's green. */
+  readonly coatRoughness: number;
+  /** Whether the coat follows the material's normal map, rather than lying smooth over it. */
+  readonly coatFollows: boolean;
+  /** The image scaling the two, read as data, or -1 for none; and which of its channels do. */
+  readonly coatMap: number;
+  readonly coatMapReads: 'both' | 'coat' | 'roughness';
+  /** Linear, black for no sheen. Scaled by its map's colour. */
+  readonly sheen: readonly [number, number, number];
+  /** 0 to 1. Scaled by its map's alpha. */
+  readonly sheenRoughness: number;
+  /** The image scaling the two, its colour as painted, or -1 for none. */
+  readonly sheenMap: number;
 }
 
 /** Floats in a `MATL` entry, then the signed texture indices that follow them. */
@@ -720,6 +752,16 @@ export const MATERIAL_INDICES = 4;
  */
 export const MATERIAL_FLAGS = 1;
 export const MATERIAL_ENTRY_BYTES = MATERIAL_FLOATS * 4 + MATERIAL_INDICES * 4 + MATERIAL_FLAGS * 4;
+/**
+ * A finish after all of that, since 1.25: six floats and two signed texture indices, in every entry of a
+ * chunk where any material has one and in none of a chunk where none has, so a file without is byte for
+ * byte what 1.24 wrote. What a number cannot say is in the flags word: bit 2, the coat follows the
+ * surface's normal; bits 3 and 4, its map's red and its green are read.
+ */
+export const MATERIAL_FINISH_BYTES = 32;
+export const FINISH_FOLLOWS = 4;
+export const FINISH_READS_COAT = 8;
+export const FINISH_READS_ROUGHNESS = 16;
 
 /** What `HEAD` says about the asset as a whole. */
 export interface DrftHead {

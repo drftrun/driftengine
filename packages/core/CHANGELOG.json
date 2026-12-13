@@ -1,5 +1,131 @@
 [
   {
+    "version": "4.15.0",
+    "date": "2026-12-13",
+    "entries": [
+      {
+        "kind": "added",
+        "short": "A sky of real air: the Earth's, worked out once for every height of the sun, with the light it lays on the world from the same arithmetic.",
+        "text": "`buildAirTable(options)` works out what the Earth's air does to light, molecules, haze and ozone, with light scattered any number of times and the ground's share of it, once for every height of the sun; `SkyColors.air` draws the sky from it on both backends, and `resolveSkylight(air, sunDir, moonDir, out)` says what the sun still is when it reaches the ground, the ambient from above and below, the horizon's colour for fog and how much brighter that is toward the sun, what lights a cloud, and how much light there is for an exposure to follow. Nothing is recomputed as the sun moves. A sunset, the pink band opposite it, the Earth's shadow climbing after it and a blue moonlit night are what the arithmetic gives and not effects to switch on. Altitude, haze, ozone, the colour air scatters, the ground's colour and the planet's radius are options, so another planet is too. **Checked** against a path tracer written apart from it, which counts every order of scattering: within 12 per cent by day and at sunset and 20 with the sun three degrees down, and what is drawn is within two levels of 255 of `skyRadiance`'s own answer on both backends. It costs a tenth of a second once, on a desktop, or nothing on the page's thread through `airTableInWorker` from `@driftengine/core/skyWorkers`. **What it gives up**: it is seen from one height, so it is a sky from the ground or a low flight and not a planet from space. The authored sky and its palettes are as they were. `SkyColors.clouds`, 0 to 1, is new for both: how much of the sky's own thin cloud is drawn."
+      },
+      {
+        "kind": "added",
+        "short": "Clouds with a body: `Clouds` draws layers by height and cover, and clouds put by hand, to stand under, fly through and look down on.",
+        "text": "`new Clouds(renderer, { noise })` draws up to two layers of cloud, each a foot and a top in metres, a share of the sky it covers and heaps or a broken sheet, and any number of clouds put by hand, a storm with its head of ice spread downwind among them. They are lit by the sun from whichever side it is on, by the sky above and the ground below, shade each other, and throw their shadow on the world; a tower stands before one, half in it or behind it as it should. Every line of sight is sampled at the same distances and every read of the noise takes the width of what it stands for, so nothing flickers as the camera moves and no frame leans on the last. **The cover drawn is the cover asked**, to within a few hundredths seen from straight above, at every cover from none to a closed sky, which `scripts/clouds-check.mjs` holds on both backends. About a millisecond of GPU time at 1920 by 1080 on an RX 9070 XT, two with a storm in view, and half of it the copy of the frame's depth. It is built on `registerPass` and outside the renderer, so a game that draws none downloads none. The noise is built in a worker by `cloudNoiseInWorker`. **What it gives up**: their shadow darkens the finished picture, so a lamp under a cloud dims a little with its ground; a renderer with `screenEffects` off draws them without a shadow on the world; and they are in no mirror or reflection probe."
+      },
+      {
+        "kind": "added",
+        "short": "Solid letters from a font file: `readFont` opens a `.ttf` or an `.otf`, and `buildFontMesh` cuts a line of text from its own outlines, bevelled.",
+        "text": "`readFont(bytes)` opens a TrueType or an OpenType font as it is, with nothing baked and nothing installed, and `buildFontMesh(font, text, style)` is a line of text as one mesh: kerned as the font says, as thick as it is asked, with a round bevel, a straight one or none, faces and sides in colours of their own and texture coordinates on both. `layOutText` and `buildGlyphMesh` are the two halves of that, for a title whose letters move by themselves. The bevel is cut into the letter, so a word is as wide with one as without, and a stroke too thin to take the whole of it takes what it can. Held to fontTools over 32,804 glyphs of 593 fonts and to HarfBuzz over 2,909 kerned pairs, all agreeing. **What it gives up**: letters are laid side by side, so a script that joins or reorders them needs a shaper; a `.woff` or `.woff2` is refused with what to use instead; and a variable font is read at its default weight. `buildTextMesh`, the pixel font in cubes, is as it was."
+      },
+      {
+        "kind": "added",
+        "short": "A finish over a surface: `finishModel` lays a clear coat, a sheen of fibres, or both over any material, and glTF's and Blender's are read.",
+        "text": "`finishModel({ coat, coatRoughness, sheen, sheenRoughness })` is a shading model for lacquer, car paint, varnished wood, satin and velvet: a clear coat with a highlight and a reflection of its own over whatever the surface is, following its normal map or lying smooth over it, and a sheen that catches light at a cloth's edges. Each takes from what is beneath it what it sends back, so nothing is brighter than the light on it. A map says where the coat is and how rough, or what colour the sheen is. Lamps, area lights, the sky, probes and the frame's own reflections all light it, alike on both backends and within two levels of 255 of its arithmetic. glTF's `KHR_materials_clearcoat` and `KHR_materials_sheen` and Blender's Coat and Sheen are read by the importers, kept in a `.drft` and drawn by the loader. The container is version 1.25 for it: a file with no finish is the size it was, and a reader of 1.24 opens either."
+      },
+      {
+        "kind": "added",
+        "short": "Two more output curves: `agx`, where a strong coloured light goes to white through its own hue, and `neutral`, where a colour stays as it was given.",
+        "text": "`outputTransform: 'agx'` is the curve Blender shows a scene with, in which a blue lamp or a red flare bleaches as film does and does not turn to a flat cyan or yellow; `'neutral'` is the Khronos Group's for products, which leaves everything below its shoulder the colour it was painted. Both are applied by every pass that grades itself and by the resolve, on both backends and by the GPU-driven pipeline, and the clear colour with them. Every combination is within a level of 255 of the published formulas, measured on the canvas. No default has changed."
+      },
+      {
+        "kind": "added",
+        "short": "Compressed models open as they are: Draco, meshoptimizer, quantised and sparse geometry, Basis textures and Zstandard, with nothing to install or host.",
+        "text": "A glTF packed by Draco or meshoptimizer, with quantised or sparse attributes, with `KHR_texture_transform`, or with Basis Universal pictures is read by `readModel` and the baker like any other. Every decoder is `@driftengine/assets`' own, in TypeScript with no WebAssembly, so nothing is hosted beside the page and nothing is configured, and a game that imports no model at run time carries none of them. Held to what the official encoders write: 2,406 meshopt streams and 1,100 Draco meshes with none wrong, and Basis pictures within about a decibel of the official converter's blocks, its ETC2 colour blocks byte for byte. `readKtx2` takes a Basis file as the blocks of the device it is asked for, `{ target: 'bc' }` or `'etc2'`, and one packed by Zstandard, and a Basis picture in a model is embedded in a `.drft` as blocks with its mip chain. A compressed `.blend` opens in a browser without a `decompress` being passed, which is now only for a faster one."
+      },
+      {
+        "kind": "added",
+        "short": "`@driftengine/mcp`: a coding agent gets the engine as tools, from the version a project has installed, and runs the game to see what it made.",
+        "text": "A local Model Context Protocol server with no dependency. It searches the manual and the examples of the installed version, looks a name up in the packages' own declarations and says when there is no such name, compiles the project's DriftScript, reads what clips and bones a model has, and runs the game in a browser on the machine's GPU: photographs it on either backend, plays it by a list of steps, and measures a frame on the processor and on the GPU. A project from `npm create @driftengine` has it configured for Claude Code, VS Code, Cursor and Codex, and `npm create @driftengine . -- --mcp` adds it to one there is. Its answers come from the project and not from a service, and it sends nothing anywhere. It has been driven by its own tests over a real pipe and not yet by any of those four."
+      },
+      {
+        "kind": "added",
+        "short": "A polyline is one stroke: corners filled round, mitred or bevelled, ends of three kinds, closed on itself, and every pixel of it covered once.",
+        "text": "`setPolyline` links its segments, and `drawLines` takes how the stroke is drawn: `join` round, mitred to a limit or bevelled, `cap` butt, round or square, and `normal` to lay it flat in a plane as a route painted on a floor. `{ closed: true }` joins its end to its beginning. At an opacity below 1 it is one even colour at its corners and where it runs back over itself, where it was darker at every joint; each pixel is covered once, up to 32 of its segments deep. Still nothing is allocated as it is rewritten. **What changes for a line that asks for nothing**: its corners are filled, where the outside of each was a notch."
+      },
+      {
+        "kind": "added",
+        "short": "What an artist writes on an object comes through: Blender's custom properties and a glTF node's extras are `DrftNode.props`.",
+        "text": "A spawn point, a door's key or a trigger's name, typed in Blender as a custom property or kept in a glTF node's `extras`, is on the node as `props`, names to strings, a list or a number as the JSON it is. They are in a `.drft` in an optional chunk, `PROP`, streamed with the node, and written back as `extras` by `drftToGlb`, where Blender shows them again."
+      },
+      {
+        "kind": "added",
+        "short": "A canvas the page shows through, `transparentCanvas`, and a page that fetches its backend early with `preloadBackend`.",
+        "text": "With `transparentCanvas: true` the page is seen wherever the scene drew nothing, on both backends, with smooth outlines, glass that tints the page behind it and light that adds to it: a model in an article, a character over a form. `preloadBackend()` starts fetching the backend this machine will draw with while a page is still loading what else it needs. A canvas nobody has drawn on is uploaded as a blank image by `createSurfaceTexture` on WebGPU, as it was on WebGL2, and the canvas's size on the page is kept from an observer, where reading it each frame made the browser lay the page out."
+      },
+      {
+        "kind": "added",
+        "short": "`look` finds surfaces that lie in one plane facing one way, which flicker as the camera moves, and names both by the `label` a mesh now takes.",
+        "text": "Two surfaces in one plane are drawn in an order rounding decides, which changes with the camera: a decal's quad on a wall, two boxes with one top. `npm run look` works them out from what a frame draws, inside one mesh and between copies of one as well, and says which two, where, over how much area, and what to do: give one a higher `depthLayer` or move them apart. `surfaces: 'fail'` makes it fail the look, and a pair that is meant can be allowed. It decides no order by itself and costs a shipped game nothing. `createMesh` takes a `label` for it, which a device's errors name too."
+      },
+      {
+        "kind": "added",
+        "short": "Small asks: particles take the speed of the air, a plume leans on a wind of its own, and a shadow pass and the sun's moving layer answer for themselves.",
+        "text": "`ParticlePool.update(dt, air)` asks `air(x, y, z, out)` for the speed of the air where each live particle is, and it takes it at `airFollow` a second: a gust, a fan, a blast. `setPlumeWind(plumes, index, x, z)` leans one plume of a batch. `beginShadowPass` answers whether it opened, on both backends, so a caller skips the casters of a pass that did not. `movingSunMatrix` says whether the sun's moving layer may be drawn with a matrix of its own."
+      },
+      {
+        "kind": "added",
+        "short": "The Android host answers what a page asks of a phone, its application is smaller, and the iOS host is level with it.",
+        "text": "A manifest's `permissions` declares the location, the camera and the microphone, and the player is asked when the page asks. The screen stays on while the page holds the standard wake lock, or always with `keepScreenOn`; the page's sensors and loops stop with the app; the window opens in the manifest's `background` on every target; and `inspectable` lets a build be looked at over USB. R8 drops what the host does not call, 61 KB of code where it was 914. `assets.images: { quality, maxSize }` re-encodes a game's pictures as it is packaged, on every target, each under its own name: 2,294 photographs went from 44 MB to 25. On iOS the same, with the scene life cycle the iOS 27 SDK requires, the game's own version, icon and launch colour, downloads, dialogs, media asked for in pieces, and a page the system ended started again. **How far each was checked**: the Android application was built and taken apart and not run on a phone; the iOS one was type-checked and its project generated on Linux, and has not been built on a Mac."
+      },
+      {
+        "kind": "changed",
+        "short": "Like draws are drawn together by themselves: ten thousand separate `drawMesh` calls go from 18.6 ms a frame to 4.5, and from 28 to 3.2 on WebGL2.",
+        "text": "Eight `drawMesh` calls or more in a row, of one mesh in one material, are gathered into one instanced draw on both backends, tints and all, with nothing for a caller to do and the same picture pixel for pixel. Shadow casters are put with those like them wherever in an enumeration they come: ten thousand go from 22 ms a map to 3.2 on WebGPU and from 20 to 1.3 on WebGL2, and on WebGPU the casters past a frame's 4,096 draws, which were left out, cast. A batch of instances that stands still is kept in the device's own memory on WebGL2, where a million cost 1.0 ms a frame instead of 3.6. The table of clustered lights is brought up to date and not built again: 256 lights on WebGL2 go from 0.87 ms to 0.24, byte for byte the same table. Measured on one desktop with an RX 9070 XT."
+      },
+      {
+        "kind": "changed",
+        "short": "A page's first frame comes sooner: 140 ms on WebGPU where it was 234, and a download of 296 KB where it was 600.",
+        "text": "A page downloads the backend it draws with and not both, started while the device is still being asked for, and a lit pipeline is compiled from only the lines its switches would run, which halves its compile. The generated WGSL is stored folded, and shader comments are left out of the published build. On WebGL2 the first frame goes from 81 ms to 74 and the download from 335 KB to 197. Measured on the starter, on one desktop. What a bundler puts in one file holds both backends, which is what a package's README counts: 704.0 KB for core where it was 966.4."
+      },
+      {
+        "kind": "changed",
+        "short": "A model loads in two thirds of the time: Sponza in 1.54 s where it took 2.46, and in 1.31 on WebGL2 where it took 2.12.",
+        "text": "What is drawn alike is joined from the parts already on the device, by a new `RendererApi.joinMeshes`, where it was packed and sent a second time; each image goes up once where it went up twice; and images and joins fill the time a frame has and do not take one a frame. A loaded model keeps a tenth of the buffers it kept and none of its decoded images. Packing a mesh, which every mesh a game makes goes through, costs a fifth of what it did. A part with morph targets is still there once the model is ready, where joining had dropped it."
+      },
+      {
+        "kind": "changed",
+        "short": "Kicks are found where they are struck: `analyseTrack` finds 0.97 of drum-machine kicks and 0.86 of songs', where it found 0.24 and 0.06.",
+        "text": "Both are F-measures, on tracks left out of the fit. A candidate is now where the low end stops being what came before it, its attack is where a short prediction of the signal fails, and what it brought is measured with what was already ringing taken away, so a drum is told from the bass it is played over; a kick is placed a millisecond from its hit, where it was 30 late. The live detector listens to the samples and asks the same questions with what it can know 25 ms after the hit: on music neither was fitted to, 0.88 on beats where it had 0.55 and 0.70 on songs where it had 0.53, the same at any frame rate, for a tenth of a millisecond a frame. A beat map made before differs from one made now, so one kept with a level should be made again if its kicks matter."
+      },
+      {
+        "kind": "changed",
+        "short": "The native host is on screen in half the time: 642 ms to a first frame on one machine where it took 1,294.",
+        "text": "What a start never asks for, the other backend and the Opus decoder among them, is in files of its own beside `game.mjs` and is not read; the rest has its whitespace out, with names left as they were so a player's log still says where an error was; and what Node has compiled is written once the first frame is up, under the game's own id in the player's cache folder, and read on the next start. The archive of the smallest game is 60.7 MB."
+      },
+      {
+        "kind": "fixed",
+        "short": "One texel that is not a number no longer spreads: light is held where it is written and where it is averaged.",
+        "text": "A texel that is not a number, is below nothing or is past what a half float holds went through the bloom, a frosted pane's copy of the frame, the exposure meters, the lens and the temporal passes, and blackened or whitened everything they averaged it into: one changed 183,000 pixels of a frame. Every pass that writes light holds it and every pass that averages it reads it held, on both backends, so one bad texel changes two."
+      },
+      {
+        "kind": "fixed",
+        "short": "Lit surfaces draw on a browser that keeps to GLSL's reserved words, where `packed` in two shaders drew nothing under WebGL2.",
+        "text": "A Chromium on an Intel Arc refused the lit shader and the splat shader for a variable named `packed`, which the language reserves, and nothing lit was drawn. Both are renamed, and a gate reads every shader against the specification's list."
+      },
+      {
+        "kind": "fixed",
+        "short": "On WebGPU one plume of a batch is scaled from its own size, and a shadow pass that did not open leaves no GPU timer open.",
+        "text": "`setPlumeScale(plumes, index, scale)` scaled a plume from another's size on WebGPU. A shadow pass refused for want of the map it peels left its timer open, and the frames after it reported no times."
+      },
+      {
+        "kind": "fixed",
+        "short": "Importing one of the reproducible transcendentals no longer brings the table of another: 183 bytes off a program calling only `exactAcos`.",
+        "text": "`exactExp` computed the two halves of its edge scale as its module loaded, which kept it and its table of powers in every bundle that imported any of them."
+      },
+      {
+        "kind": "fixed",
+        "short": "The manual says what the code does: one sun's map around the player and not cascades, and 76 lights a froxel.",
+        "text": "It also said the lit shader has six texture units left, and it has none, and that probes do not stand on a grid, and they do. The example that opens a model put every picture after a missing one on the wrong surface, and shows a blank in its place now."
+      },
+      {
+        "kind": "note",
+        "short": "Dependencies are at their fixed releases, with two held back and the reasons written down; none is new to a game.",
+        "text": "The three proposals open for this repository are taken, Electron 43.8.12 and `tar` 7.5.24 among them. `tar` 8 and `glob` 14 wait, the first because the native bindings' installers fail under it without a word, the second because the desktop packager's archive library calls it as it was. No package a game installs gains a dependency."
+      }
+    ]
+  },
+  {
     "version": "4.14.4",
     "date": "2026-11-15",
     "entries": [

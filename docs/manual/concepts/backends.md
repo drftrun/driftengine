@@ -29,7 +29,9 @@ them and all three in any report of a problem.
 
 `?backend=webgl2` or `?backend=webgpu` on the page's address forces the choice, which is the
 quickest way to compare a scene on both. `preferWebGpu: false` in the renderer's options skips
-WebGPU entirely.
+WebGPU entirely. A page downloads only the backend it draws with. `preloadBackend()` starts that
+download before you build a renderer, for a page that loads its game late; see
+[Shipping to the web](../start/shipping-to-the-web.md).
 
 ## Tuning per backend
 

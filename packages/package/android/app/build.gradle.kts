@@ -11,6 +11,9 @@ val driftAppId: String = (project.findProperty("driftAppId") as String?) ?: "dev
 val driftAppName: String = (project.findProperty("driftAppName") as String?) ?: "DriftEngine Host"
 val driftVersionName: String = (project.findProperty("driftVersionName") as String?) ?: "0.0.0"
 val driftVersionCode: Int = ((project.findProperty("driftVersionCode") as String?) ?: "1").toInt()
+val driftBackground: String = (project.findProperty("driftBackground") as String?) ?: "#000000"
+val driftKeepScreenOn: String = (project.findProperty("driftKeepScreenOn") as String?) ?: "true"
+val driftInspectable: String = (project.findProperty("driftInspectable") as String?) ?: "false"
 
 /*
  * Signing comes in as properties too, and never from a file in this template. Android will not
@@ -35,6 +38,11 @@ android {
     versionCode = driftVersionCode
     versionName = driftVersionName
     resValue("string", "app_name", driftAppName)
+    /* Resources rather than constants, so the theme can open the window in this colour before any
+       of the host's code has run. */
+    resValue("color", "drift_background", driftBackground)
+    resValue("bool", "drift_keep_screen_on", driftKeepScreenOn)
+    resValue("bool", "drift_inspectable", driftInspectable)
   }
 
   signingConfigs {
@@ -61,8 +69,14 @@ android {
     }
     getByName("release") {
       isDebuggable = false
-      isMinifyEnabled = false
-      /* Nothing to shrink: the host is two files, and the game is assets rather than code. */
+      /*
+       * The host is three files and the game is assets, and what there is to shrink is the library
+       * beside them: `androidx.webkit` came in whole, 2.7 MB of classes for the two the host calls.
+       * `proguard-rules.pro` keeps what is reached by name and not by a call.
+       */
+      isMinifyEnabled = true
+      isShrinkResources = true
+      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       if (driftKeystore != null) {
         signingConfig = signingConfigs.getByName("drift")
       }

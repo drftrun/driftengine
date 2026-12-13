@@ -108,7 +108,9 @@ export function drftToGlb(asset: DrftAsset, options: GlbExportOptions = {}): Glb
 
   const used = [
     ...(asset.lights.length > 0 ? ['KHR_lights_punctual'] : []),
-    ...(materials.some((m) => m['extensions'] !== undefined) ? ['KHR_materials_transmission'] : []),
+    ...new Set(
+      materials.flatMap((m) => Object.keys((m['extensions'] as object | undefined) ?? {})),
+    ),
     ...(pictures.webp ? ['EXT_texture_webp'] : []),
   ];
   const document: Record<string, unknown> = {

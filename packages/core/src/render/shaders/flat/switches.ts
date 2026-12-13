@@ -1,0 +1,65 @@
+/**
+ * The lit stage's switches by name, which both backends decide and neither needs the GLSL for.
+ *
+ * Apart from the shader text they switch, because a module that holds both hands every page that asks
+ * for a name the text as well: WebGPU's renderer imported four shaders it has generated copies of.
+ */
+/**
+ * The lit stage's switches, by the name of the constant each is: the decision both backends make
+ * about which optional code a lit program carries. See `litSwitchesGlsl`.
+ */
+export type LitSwitch =
+  | 'GLASS_SHADOWS'
+  | 'CLUSTERED_LIGHTS'
+  | 'LIGHT_FIXTURES'
+  | 'SURFACE_EFFECTS'
+  | 'DRIFT_LIGHT'
+  | 'PHYSICAL_SPECULAR'
+  | 'SURFACE_OVERLAY'
+  | 'REFLECTION_MAPS'
+  | 'WORLD_UVS'
+  | 'MOVING_SUN'
+  | 'LAYERED'
+  | 'LAYER_LOOKS'
+  | 'SURFACE_DETAIL'
+  | 'EMISSIVE_FLOW'
+  | 'IRIDESCENT_OVERLAY'
+  | 'BASE_DECALS';
+
+/** Every switch off: what a renderer starts from before its profile and its content say otherwise. */
+export function noLitSwitches(): Record<LitSwitch, boolean> {
+  return {
+    GLASS_SHADOWS: false,
+    CLUSTERED_LIGHTS: false,
+    LIGHT_FIXTURES: false,
+    SURFACE_EFFECTS: false,
+    DRIFT_LIGHT: false,
+    PHYSICAL_SPECULAR: false,
+    SURFACE_OVERLAY: false,
+    REFLECTION_MAPS: false,
+    WORLD_UVS: false,
+    MOVING_SUN: false,
+    LAYERED: false,
+    LAYER_LOOKS: false,
+    SURFACE_DETAIL: false,
+    EMISSIVE_FLOW: false,
+    IRIDESCENT_OVERLAY: false,
+    BASE_DECALS: false,
+  };
+}
+
+/**
+ * Which half of a skin a lit pipeline draws under `skinScattering: 'screen-space'`: the whole
+ * surface (every other pipeline), the frame's half without its diffuse, the diffuse's light alone
+ * into the blur's target, or the colour that light is multiplied by after the blur into a target
+ * of its own — those last two depth-tested for equality against what the frame's half wrote and
+ * writing none, since they are the same surface drawn again. See `skinBlur.ts`.
+ */
+export type SkinHalf = 'whole' | 'scene' | 'diffuse' | 'albedo';
+
+/** The constant each half of a skin turns on. See `SkinHalf`. */
+export const SKIN_HALF_SWITCH = {
+  scene: 'SKIN_SCREEN',
+  diffuse: 'SKIN_DIFFUSE',
+  albedo: 'SKIN_ALBEDO',
+} as const;

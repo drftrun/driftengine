@@ -13,7 +13,7 @@
  * up is a viewer's exact picture of an engine-only field, which no glTF field could have given.
  */
 
-import type { DrftMaterial } from '@driftengine/drft';
+import type { DrftFinish, DrftMaterial } from '@driftengine/drft';
 import type { GltfMaterial, GltfPbrMetallicRoughness } from './gltf.ts';
 
 const unit = (value: number): number => Math.min(1, Math.max(0, value));
@@ -41,6 +41,12 @@ export function gltfMaterialOf(material: DrftMaterial, vertexColours: boolean): 
   };
   const emission = emissionOf(material);
   const transmission = material.transmission ?? 0;
+  const extensions = {
+    ...(transmission > 0
+      ? { KHR_materials_transmission: { transmissionFactor: unit(transmission) } }
+      : {}),
+    ...finishOut(material.finish ?? null, material.normalMap),
+  };
   return {
     name: material.name,
     pbrMetallicRoughness: pbr,
@@ -56,8 +62,48 @@ export function gltfMaterialOf(material: DrftMaterial, vertexColours: boolean): 
         ? { alphaMode: 'MASK', alphaCutoff: material.cutout }
         : {}),
     ...(material.doubleSided === true ? { doubleSided: true } : {}),
-    ...(transmission > 0
-      ? { extensions: { KHR_materials_transmission: { transmissionFactor: unit(transmission) } } }
+    ...(Object.keys(extensions).length > 0 ? { extensions } : {}),
+  };
+}
+
+/** A finish as the two extensions that say it: `finishOf` in `gltf.ts`, the other way. */
+function finishOut(
+  finish: DrftFinish | null,
+  normalMap: number,
+): NonNullable<GltfMaterial['extensions']> {
+  if (finish === null) return {};
+  const { coat, coatMap, coatMapReads, sheen, sheenMap } = finish;
+  return {
+    ...(coat > 0
+      ? {
+          KHR_materials_clearcoat: {
+            clearcoatFactor: unit(coat),
+            clearcoatRoughnessFactor: unit(finish.coatRoughness),
+            ...(coatMap >= 0 && coatMapReads !== 'roughness'
+              ? { clearcoatTexture: { index: coatMap } }
+              : {}),
+            ...(coatMap >= 0 && coatMapReads !== 'coat'
+              ? { clearcoatRoughnessTexture: { index: coatMap } }
+              : {}),
+            ...(finish.coatFollows && normalMap >= 0
+              ? { clearcoatNormalTexture: { index: normalMap } }
+              : {}),
+          },
+        }
+      : {}),
+    ...(Math.max(...sheen) > 0
+      ? {
+          KHR_materials_sheen: {
+            sheenColorFactor: [unit(sheen[0]), unit(sheen[1]), unit(sheen[2])],
+            sheenRoughnessFactor: unit(finish.sheenRoughness),
+            ...(sheenMap >= 0
+              ? {
+                  sheenColorTexture: { index: sheenMap },
+                  sheenRoughnessTexture: { index: sheenMap },
+                }
+              : {}),
+          },
+        }
       : {}),
   };
 }
@@ -110,5 +156,21 @@ function standardFields(material: GltfMaterial): unknown[] {
     masked ? (material.alphaCutoff ?? 0.5) : 0,
     material.doubleSided === true,
     material.extensions?.KHR_materials_transmission?.transmissionFactor ?? 0,
+    ...finishFields(material),
+  ];
+}
+
+function finishFields(material: GltfMaterial): unknown[] {
+  const coat = material.extensions?.KHR_materials_clearcoat;
+  const sheen = material.extensions?.KHR_materials_sheen;
+  return [
+    coat?.clearcoatFactor ?? 0,
+    coat?.clearcoatRoughnessFactor ?? 0,
+    coat?.clearcoatTexture?.index ?? -1,
+    coat?.clearcoatRoughnessTexture?.index ?? -1,
+    coat?.clearcoatNormalTexture?.index ?? -1,
+    sheen?.sheenColorFactor ?? [0, 0, 0],
+    sheen?.sheenRoughnessFactor ?? 0,
+    sheen?.sheenColorTexture?.index ?? -1,
   ];
 }

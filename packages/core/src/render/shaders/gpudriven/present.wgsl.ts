@@ -18,6 +18,7 @@
  * grades and the frame's code where it does not. The colour is premultiplied by its coverage, so it
  * is graded as a colour and covered again: a pane against the sky keeps the share it had.
  */
+import { HELD_LIGHT_WGSL, LIGHT_MOST } from '../heldLight.ts';
 
 /**
  * `applyOutputTransform` in WGSL: the WGSL twin of `OUTPUT_TRANSFORM_BODY_GLSL` in
@@ -69,16 +70,55 @@ fn highlightShoulder(c: vec3<f32>) -> vec3<f32> {
   return c * ((0.8 + 0.2 * e / (e + 0.2)) / m);
 }
 
-fn applyOutputTransform(colour: vec3<f32>) -> vec3<f32> {
+fn agxCurve(c: vec3<f32>) -> vec3<f32> {
+  let agxIn = mat3x3<f32>(
+    vec3<f32>(0.5448121, 0.1404193, 0.0888171),
+    vec3<f32>(0.3737974, 0.7541078, 0.1788598),
+    vec3<f32>(0.0813810, 0.1053967, 0.7323154),
+  );
+  let agxOut = mat3x3<f32>(
+    vec3<f32>(1.1271006, -0.1413298, -0.1413298),
+    vec3<f32>(-0.1106066, 1.1578237, -0.1106066),
+    vec3<f32>(-0.0164939, -0.0164939, 1.2519364),
+  );
+  let toSrgb = mat3x3<f32>(
+    vec3<f32>(1.6605, -0.1246, -0.0182),
+    vec3<f32>(-0.5876, 1.1329, -0.1006),
+    vec3<f32>(-0.0728, -0.0083, 1.1187),
+  );
+  let stops = (log2(max(agxIn * c, vec3<f32>(1e-10))) + 12.47393) / 16.499999;
+  let x = clamp(stops, vec3<f32>(0.0), vec3<f32>(1.0));
+  let x2 = x * x;
+  let x4 = x2 * x2;
+  let y = 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x
+    - 0.00232;
+  let light = toSrgb * pow(max(agxOut * y, vec3<f32>(0.0)), vec3<f32>(2.2));
+  return clamp(light, vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+fn neutralCurve(colour: vec3<f32>) -> vec3<f32> {
+  let low = min(colour.r, min(colour.g, colour.b));
   var c = colour;
+  if (low < 0.08) { c -= low - 6.25 * low * low; } else { c -= 0.04; }
+  let peak = max(c.r, max(c.g, c.b));
+  if (peak < 0.76) { return c; }
+  let held = 1.0 - 0.0576 / (peak - 0.52);
+  return mix(vec3<f32>(held), c * (held / peak), 1.0 / (0.15 * (peak - held) + 1.0));
+}
+
+${HELD_LIGHT_WGSL}
+fn applyOutputTransform(colour: vec3<f32>) -> vec3<f32> {
+  var c = heldLight(colour, ${LIGHT_MOST.toFixed(1)});
+  if (grade.transform == 0) { return c; }
   if (grade.transform == 2) { c = acesFilmic(c); }
   if (grade.transform == 3) { c = highlightShoulder(c * grade.exposure); }
+  if (grade.transform == 5) { c = agxCurve(c * grade.exposure); }
+  if (grade.transform == 6) { c = neutralCurve(c * grade.exposure); }
   return linearToSrgb(c);
 }
 
-/* Premultiplied in and out: the colour graded, its coverage kept. Untouched at code 0. */
+/* Premultiplied in and out: the colour held and graded, its coverage kept. Nothing at none of it. */
 fn graded(texel: vec4<f32>) -> vec4<f32> {
-  if (grade.transform == 0) { return texel; }
   return vec4<f32>(applyOutputTransform(texel.rgb / texel.a) * texel.a, texel.a);
 }
 `;

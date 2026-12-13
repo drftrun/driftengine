@@ -1,3 +1,4 @@
+import { setViewport } from './glViewport.ts';
 import { glSceneDepthFormat } from './depthConvention.ts';
 import { clampGrain, clampVignette, grainSeed } from './shaders/filmLook.ts';
 import { FRINGE_FLOATS, resolveFringe } from './shaders/fringe.ts';
@@ -7,6 +8,7 @@ import { clampAutoExposure } from './shaders/exposure.ts';
 import { LOCAL_EXPOSURE_FLOATS, resolveLocalExposure } from './shaders/localExposure.ts';
 import type { LocalExposureOptions } from './shaders/localExposure.ts';
 import { BloomPass } from './bloomPass.ts';
+import { HeldMip } from './heldMip.ts';
 import {
   type ColourGradeLut,
   GRADE_PLACEHOLDER_SIZE,
@@ -86,6 +88,8 @@ export class SceneTarget {
   private colorCopyFilled = false;
   /** Whether this frame's copy has its mip chain, which frosted glass reads. See `snapshotColor`. */
   private colorCopyMips = false;
+  /** What fills that chain from a float copy, made the first time a frame draws glass. */
+  private heldMip: HeldMip | null = null;
   /**
    * The colour grade, as a 3D texture on unit 4, and the table it was built from.
    *
@@ -165,6 +169,8 @@ export class SceneTarget {
      * `RenderQuality.discardResolvedAttachments`.
      */
     private readonly discardResolved = true,
+    /** Whether the frame is drawn over a page, so the composite gives the canvas its coverage. */
+    private readonly overPage = false,
   ) {
     /*
      * Clamped to MAX_SAMPLES rather than trusted. Asking for more than the part supports
@@ -454,7 +460,7 @@ export class SceneTarget {
   bind(): void {
     const { gl } = this;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.msaaFramebuffer ?? this.framebuffer);
-    gl.viewport(0, 0, this.width, this.height);
+    setViewport(gl, 0, 0, this.width, this.height);
   }
 
   /**
@@ -627,7 +633,14 @@ export class SceneTarget {
     /* Bound on whichever unit is active and handed back, so the caller's texture there survives. */
     const previous = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
     gl.bindTexture(gl.TEXTURE_2D, this.colorCopy);
-    gl.generateMipmap(gl.TEXTURE_2D);
+    if (this.floatColor) {
+      /* Held to light on the way: a float target can hold what is not. See `heldMip.ts`. */
+      this.heldMip ??= new HeldMip(gl);
+      const levels = Math.floor(Math.log2(Math.max(this.width, this.height))) + 1;
+      this.heldMip.fill(this.colorCopy, this.width, this.height, levels);
+    } else {
+      gl.generateMipmap(gl.TEXTURE_2D);
+    }
     gl.bindTexture(gl.TEXTURE_2D, previous);
     this.colorCopyMips = true;
   }
@@ -996,6 +1009,7 @@ export class SceneTarget {
         temporal.periodStart,
         temporal.depthToViewZ,
         temporal.motion ?? null,
+        this.overPage,
       );
     }
 
@@ -1023,7 +1037,7 @@ export class SceneTarget {
     }
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, this.width, this.height);
+    setViewport(gl, 0, 0, this.width, this.height);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
     gl.disable(gl.CULL_FACE);
@@ -1038,6 +1052,7 @@ export class SceneTarget {
     gl.uniform1i(this.uniforms['uOutputTransform'] ?? null, grade.transform);
     gl.uniform1f(this.uniforms['uOutputExposure'] ?? null, grade.exposure);
     gl.uniform1i(this.uniforms['uSceneGraded'] ?? null, grade.sceneGraded === true ? 1 : 0);
+    gl.uniform1i(this.uniforms['uOverPage'] ?? null, this.overPage ? 1 : 0);
     if (grade.film !== undefined) {
       gl.uniform4fv(this.uniforms['uFilmA'] ?? null, grade.film, 0, 4);
       gl.uniform4fv(this.uniforms['uFilmB'] ?? null, grade.film, 4, 4);
@@ -1209,6 +1224,7 @@ export class SceneTarget {
   dispose(): void {
     const { gl } = this;
     this.ao?.dispose();
+    this.heldMip?.dispose();
     this.exposure?.dispose();
     this.ao = null;
     this.bloom?.dispose();

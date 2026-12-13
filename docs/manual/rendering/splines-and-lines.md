@@ -136,9 +136,68 @@ stage.renderer.drawLines(
 
 `setPolyline` rewrites the buffer in place from a flat list of points and returns how many segments
 are live. `drawLines` takes the batch, the segments, a model matrix, the camera, the environment,
-then a colour, a width **in metres**, an opacity, an edge softness, and a minimum width per metre of
-distance, which stops a far stroke from thinning below a pixel and flickering. A last `additive`
-argument makes a stroke add light instead of covering what is behind it.
+then a colour, **half the width in metres**, an opacity, an edge softness, and a minimum half-width
+per metre of distance, which stops a far stroke from thinning below a pixel and flickering. An
+`additive` argument makes a stroke add light instead of covering what is behind it.
+
+### Corners, ends and one colour
+
+Segments that follow one another, each starting exactly where the last one ended, are drawn as **one
+stroke**, which is what `setPolyline` writes. Its corners are filled and round, its ends are square at
+the last point, and every pixel is covered once. So a line at half opacity is one colour from end to
+end, at its corners and where it runs back over itself.
+
+```ts sample=snippets/splines.ts#stroke
+/** A route painted on the floor: mitred corners, round ends, flat rather than facing the camera. */
+const PAINTED: LineStroke = { join: 'miter', cap: 'round', normal: [0, 1, 0] };
+const CORNERS = new Float32Array([0, 0.02, 0, 4, 0.02, 0, 4, 0.02, 3, 1, 0.02, 3]);
+
+export function paintRoute(renderer: RendererApi) {
+  /* Four corners and closed, so four segments: one more than the same points left open. */
+  const segments = createLineSegments(4);
+  const lines = renderer.createLines(4, 'route');
+  return (camera: Camera, env: Environment, floor: SceneNode, closed: boolean): void => {
+    setPolyline(segments, CORNERS, 4, { closed });
+    /* A quarter of a metre wide, so 0.125 either side, at half opacity: one colour throughout. */
+    renderer.drawLines(
+      lines,
+      segments,
+      floor.worldMatrix,
+      camera,
+      env,
+      [0.2, 0.7, 1],
+      0.125,
+      0.5,
+      0,
+      0,
+      false,
+      PAINTED,
+    );
+  };
+}
+```
+
+The last argument of `drawLines` says how the stroke is drawn:
+
+| Field        | Values                          | What it does                                                         |
+| ------------ | ------------------------------- | -------------------------------------------------------------------- |
+| `join`       | `'round'`, `'miter'`, `'bevel'` | The outside of a corner. Round by default.                           |
+| `miterLimit` | a number, 4 by default          | How many half-widths a mitre may reach before it is cut to a bevel.  |
+| `cap`        | `'butt'`, `'round'`, `'square'` | An end: at the point, a half disc past it, or a half square past it. |
+| `normal`     | a unit vector, in world space   | Lays the stroke flat in that plane, instead of facing the camera.    |
+
+`setPolyline` with `{ closed: true }` runs the last point back to the first and joins them, so a ring
+has no ends. It takes one segment more than the open line, so give the buffer and the batch room.
+
+Two strokes are still two things: each blends over what is behind it, the other included. One stroke
+that crosses itself only as the camera sees it, such as a spiral seen from the side, blends where one
+part is behind another. A stroke packed so densely that more than 32 of its segments cover one pixel
+can show a darker patch there when it is translucent.
+
+An opaque, hard-edged stroke costs next to nothing on the CPU, however often it changes. One that is
+translucent, soft or additive also works out which of its segments overlap, in each frame its points
+change: about 0.1 ms for 220 segments and 2 ms for 2,000 on a desktop, and nothing while it stands
+still.
 
 Lines are blended and fogged like anything else in the world. For a stroke that is light itself, an arc
 or a beam, see [Particles and effects](particles.md), which draws bolts.

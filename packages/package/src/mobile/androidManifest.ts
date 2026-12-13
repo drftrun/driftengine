@@ -8,6 +8,10 @@ export interface AndroidOptions {
   readonly cleartextTraffic: boolean;
   /** The activity's `android:screenOrientation`, one of `ANDROID_ORIENTATIONS`. */
   readonly orientation: AndroidOrientation;
+  /** Whether the screen stays lit for as long as the app is in front. */
+  readonly keepScreenOn: boolean;
+  /** Whether a computer the phone is plugged into may inspect the page. */
+  readonly inspectable: boolean;
 }
 
 /**
@@ -45,6 +49,8 @@ export const NO_ANDROID_OPTIONS: AndroidOptions = Object.freeze({
   permissions: Object.freeze([]) as readonly string[],
   cleartextTraffic: false,
   orientation: 'unspecified',
+  keepScreenOn: true,
+  inspectable: false,
 });
 
 /** Refuse an orientation Android does not document, at parse time where a consumer can fix it. */

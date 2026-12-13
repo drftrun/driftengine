@@ -142,11 +142,12 @@ export class InstancedMesh {
 
     // Per-instance: divisor 1, so each advances once per copy rather than once
     // per vertex. Sized to capacity now and rewritten later, because resizing a
-    // buffer mid-frame is a stall.
+    // buffer mid-frame is a stall. Stored as what does not change, because a field
+    // is placed once and read every frame: see `backend/webgl2/instanced.ts`.
     const instanced = (location: number, size: number): WebGLBuffer => {
       const buffer = make();
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, capacity * size * 4, gl.DYNAMIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, capacity * size * 4, gl.STATIC_DRAW);
       gl.enableVertexAttribArray(location);
       gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0);
       gl.vertexAttribDivisor(location, 1);

@@ -1,4 +1,9 @@
-import { noLitSwitches, type LitSwitch } from '../../shaders/flat/glassTint.ts';
+import {
+  CANVAS_ALPHA_COVERS,
+  SCENE_ALPHA_COVERS,
+  SCENE_OPAQUE_OVER_PAGE,
+} from '../../sceneCoverage.ts';
+import { noLitSwitches, type LitSwitch } from '../../shaders/flat/switches.ts';
 
 export type { LitSwitch };
 
@@ -26,6 +31,10 @@ export class PipelineCache {
    * it is about to be used on. `webgpu/renderer.ts` chooses it, once.
    */
   readonly format: GPUTextureFormat;
+  /** The target of a pass that blends nothing: `format`, and over a page the alpha that says so. */
+  readonly opaqueTarget: GPUColorTargetState;
+  /** Whether a blended draw here covers a canvas over a page. See `CANVAS_ALPHA_COVERS`. */
+  private readonly coversCanvas: boolean;
 
   /**
    * How many samples every pipeline here rasterises at.
@@ -104,12 +113,36 @@ export class PipelineCache {
     glassShadows = true,
     /** The profile's `clusteredLights`, which compiles the clustered arm in or leaves it out. */
     clusteredLights = false,
+    /**
+     * Where this draws when the canvas lies over a page (`transparentCanvas`): into the scene, whose
+     * alpha is how much of the page shows, or onto the canvas after it, whose alpha is the cover.
+     */
+    overPage: 'no' | 'scene' | 'canvas' = 'no',
   ) {
     this.device = device;
     this.format = format;
+    this.opaqueTarget =
+      overPage === 'scene' ? { format, blend: SCENE_OPAQUE_OVER_PAGE } : { format };
+    this.coversCanvas = overPage === 'canvas';
     this.sampleCount = sampleCount;
     this.glassShadows = glassShadows;
     this.litSwitches.CLUSTERED_LIGHTS = clusteredLights;
+  }
+
+  /**
+   * What a pass described, its blended targets covering the canvas where this cache draws onto one.
+   * Here rather than in each pass, because a pass states what its draw does to what is behind it and
+   * only the cache knows that what is behind it is a canvas over a page.
+   */
+  private described(describe: () => GPURenderPipelineDescriptor): GPURenderPipelineDescriptor {
+    const descriptor = describe();
+    if (!this.coversCanvas || descriptor.fragment === undefined) return descriptor;
+    const targets = [...descriptor.fragment.targets].map((target) =>
+      target?.blend?.alpha === SCENE_ALPHA_COVERS
+        ? { ...target, blend: { color: target.blend.color, alpha: CANVAS_ALPHA_COVERS } }
+        : target,
+    );
+    return { ...descriptor, fragment: { ...descriptor.fragment, targets } };
   }
 
   /** How many distinct pipelines have been built. Read by tests and diagnostics. */
@@ -147,8 +180,8 @@ export class PipelineCache {
      */
     const build =
       typeof this.device.createRenderPipelineAsync === 'function'
-        ? this.device.createRenderPipelineAsync(describe())
-        : Promise.resolve(this.device.createRenderPipeline(describe()));
+        ? this.device.createRenderPipelineAsync(this.described(describe))
+        : Promise.resolve(this.device.createRenderPipeline(this.described(describe)));
     const promise = build.then(
       (built) => {
         /* A lit pipeline started before a switch is not kept: the switch rebuilds it. */
@@ -210,7 +243,7 @@ export class PipelineCache {
     if (lit) this.litDescribers.set(key, describe);
     const existing = this.pipelines.get(key);
     if (existing !== undefined) return existing;
-    const built = this.device.createRenderPipeline(describe());
+    const built = this.device.createRenderPipeline(this.described(describe));
     this.pipelines.set(key, built);
     return built;
   }
@@ -253,7 +286,7 @@ export class PipelineCache {
       /* A later switch has its own rebuild, which describes every pipeline with this one on too. */
       if (generation !== this.litGeneration) return;
       const rebuilt = [...this.litDescribers].map(([key, describe]) => {
-        const descriptor = describe();
+        const descriptor = this.described(describe);
         const build =
           typeof this.device.createRenderPipelineAsync === 'function'
             ? this.device.createRenderPipelineAsync(descriptor)

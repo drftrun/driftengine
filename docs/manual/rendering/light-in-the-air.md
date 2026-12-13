@@ -122,7 +122,8 @@ fire shows it from every side. The options:
 `drawPlumes(plumes, camera, time, env, windX, windZ)` draws a batch after the opaque scene; pass the
 same wind the grass and the dust use. A batch is placed once, since fires do not move, and
 `setPlumeScale(plumes, index, scale)` resizes one plume, 0 to hide it: an oil slick that burns on a
-cycle. The `plumeNoiseOctaves` quality option sets how much detail the noise has, 3 by default.
+cycle. `setPlumeWind(plumes, index, x, z)` leans one plume on a wind of its own beside the batch's, so
+a door thrown open bends the nearest torch and not the rest; 0, 0 stands it up again. The `plumeNoiseOctaves` quality option sets how much detail the noise has, 3 by default.
 
 A plume does not light anything. The brazier in the example has a flickering point light beside its
 fire for that.

@@ -231,6 +231,14 @@ build that quietly changed its build tools is a build whose output changed for n
 `doctor` tells you which targets this machine is not ready for, and prints the command that fixes
 each one.
 
+## Smaller pictures
+
+`"assets": { "images": { "quality": 50, "maxSize": 600, "only": ["photos"] } }` re-encodes a game's WebP,
+JPEG and PNG files as it is packaged, for every target, each under the name it had. Off unless a manifest
+asks; `only` is the folders it is meant for, and a sprite sheet is not one of them. Animated files and
+files with colours beyond sRGB are left as they were. 2,294 photographs went from 44.2 MB to 25.2 in 3.4
+seconds, and in 0.3 the next time, since results are kept in the toolchain cache.
+
 ## Android
 
 ```sh
@@ -245,6 +253,9 @@ workers and `crossOriginIsolated` all work without a loopback server listening i
 bridge is injected before the game's own scripts through `addDocumentStartJavaScript`, which is the
 mobile equivalent of the desktop preload, so `createHost` finds the same `__driftHost` it finds on
 the desktop.
+
+The host itself adds **61 KB**: R8 drops what it does not call of the one library beside it, and
+`android/app/proguard-rules.pro` keeps what the page reaches by name.
 
 ### An APK asks for nothing until a game says so
 
@@ -355,7 +366,8 @@ the archive carries everything that runs it:
     startup/                   what the archive holds, and what a Steam depot would upload
       startup                  the launcher: the Node beside it, running the game
       runtime/node             the Node that ran the build
-      app/game.mjs             the game, the host and the engine, bundled for Node
+      app/game.mjs             the game, the host and the engine, bundled for Node, with what
+                               is read only when asked for in files beside it
       app/modules/             each module the bundle starts by URL: workers, the thread bootstrap
       app/node_modules/        the modules that cannot be bundled, and what they load
       app/public/              the game's web build, which its `fetch` of a relative path reads
@@ -378,7 +390,7 @@ repository:
 | -------------------- | ----------------------------- | ------------------------------------- |
 | archive              | 61.3 MB                       | 121.7 MB tarball, 128.5 MB AppImage   |
 | unpacked             | 181.2 MB, of which Node 124.8 | 330.6 MB                              |
-| spawn to first frame | 750 ms, WebGPU                | 380 ms, WebGL2 — it offered no WebGPU |
+| spawn to first frame | 650 ms, WebGPU                | 380 ms, WebGL2 — it offered no WebGPU |
 | build                | 7 s                           | 3 min 13 s                            |
 
 The native start is mostly the renderer's pipelines, compiled on every launch because the binding
@@ -476,8 +488,12 @@ to Photos, Files or a message.
 seven days at a time through Xcode's own interface rather than through anything a script can drive,
 so the default output is an archive and an unsigned `.ipa` — the shape a sideloading tool re-signs.
 
-**Not yet run on a Mac.** The Swift, the project spec and the build step are written against
-Apple's documented behaviour and nothing here has compiled them. What is not guessed is the bridge,
+**What a game asks for is in `ios`**, beside `android`: `usage`, a sentence for each of `camera`,
+`microphone`, `location` and `localNetwork`; `orientation`, one of `any`, `landscape` and `portrait`; and
+`keepScreenOn`, `inspectable` and `cleartextTraffic` with Android's meanings and defaults.
+
+**Not yet run on a Mac.** The Swift is type-checked against stand-ins for UIKit and WebKit, the project
+spec is generated and read back, and no Xcode has compiled either. What is not guessed is the bridge,
 which is shared with Android and tested, and the containment rule in the scheme handler, which
 mirrors the desktop shell's. **One question still gates the tier**: whether WebKit treats a custom
 scheme as a secure context. If it does not, `crossOriginIsolated` is false and the answer is a

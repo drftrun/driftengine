@@ -1,7 +1,8 @@
+import { setViewport } from './glViewport.ts';
 import { compileProgram, uniformLocations } from './shader.ts';
 import { FULLSCREEN_VERT } from './shaders/fullscreen.ts';
 import { OIT_RESOLVE_FRAG } from './shaders/oitResolve.ts';
-import { blendTransmitting } from './sceneCoverage.ts';
+import { blendTransmitting, endBlend } from './sceneCoverage.ts';
 
 /**
  * Order-independent transparency on WebGL2: two targets, two passes over the same geometry, and a
@@ -138,7 +139,7 @@ export class OitPass {
     const { gl } = this;
     this.ensureSize(width, height, depth);
 
-    gl.viewport(0, 0, width, height);
+    setViewport(gl, 0, 0, width, height);
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(false);
     gl.enable(gl.BLEND);
@@ -160,7 +161,7 @@ export class OitPass {
     submit(false);
 
     gl.depthMask(true);
-    gl.disable(gl.BLEND);
+    endBlend(gl);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
@@ -207,7 +208,7 @@ export class OitPass {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, null);
 
-    gl.disable(gl.BLEND);
+    endBlend(gl);
     gl.depthMask(true);
     gl.enable(gl.DEPTH_TEST);
   }

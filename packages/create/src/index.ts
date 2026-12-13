@@ -7,6 +7,7 @@
  * files the command writes without parsing its output.
  */
 export { main, parseArgs } from './cli.ts';
+export { planMcp, planMcpInto } from './mcp.ts';
 export {
   SKILL_DIRS,
   isEmptyDirectory,

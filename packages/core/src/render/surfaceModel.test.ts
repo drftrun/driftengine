@@ -5,6 +5,7 @@ import {
   anisotropicModel,
   eyeAxisInWorld,
   eyeModel,
+  finishModel,
   hairModel,
   packModel,
   skinModel,
@@ -15,6 +16,36 @@ const packed = (...args: Parameters<typeof packModel>): number[] => {
   packModel(...args);
   return Array.from(args[2], (v) => Math.round(v * 1e6) / 1e6);
 };
+
+/*
+ * A finish has eight numbers' worth to say in seven lanes: which way its coat faces is the coat's sign,
+ * and what its map holds is bits: 1 the coat's amount, 8 its roughness, 2 the sheen's layer, 4 a normal
+ * in the coat's.
+ */
+describe('a finish', () => {
+  it('IS PACKED BESIDE THE SURFACE IT COVERS, ITS MAP AND THE WAY ITS COAT FACES IN BITS', () => {
+    const out = new Float32Array(8);
+    const both = { coat: 0.5, coatRoughness: 0.25, sheenRoughness: 0.75, map: 'both' } as const;
+    expect(packed(finishModel({ ...both, sheen: [0.125, 0.25, 1] }), true, out, true)).toEqual([
+      0.125, 0.25, 1, 0.75, 0.5, 0.25, 1, 11,
+    ]);
+    expect(packed(finishModel({ coat: 0.5, coatNormal: 'surface' }), false, out)[4]).toBe(-0.5);
+    expect(packed(finishModel({ coat: 0.5, coatNormal: 'map' }), true, out)[7]).toBe(13);
+    expect(packed(finishModel({ map: 'coat-amount' }), true, out)[7]).toBe(1);
+    expect(packed(finishModel({ map: 'coat-roughness' }), true, out)[7]).toBe(8);
+    expect(packed(finishModel({ map: 'sheen' }), true, out)[7]).toBe(2);
+    expect(packed(finishModel({ map: 'both', coatNormal: 'map' }), false, out)[7]).toBe(0);
+  });
+
+  it('is nothing over the surface unless asked for, and refuses what is not a finish', () => {
+    const out = new Float32Array(8);
+    expect(packed(finishModel(), false, out).slice(0, 5)).toEqual([0, 0, 0, 0.5, 0]);
+    expect(() => finishModel({ coat: 2 })).toThrow(/coat must be from 0 to 1/);
+    expect(() => finishModel({ sheen: [0, 0, 3] })).toThrow(/sheen must be from 0 to 1/);
+    expect(() => finishModel({ map: 'orm' as never })).toThrow(/must be one of coat, coat-amount/);
+    expect(() => finishModel({ coatNormal: 'own' as never })).toThrow(/'mesh', 'surface' or 'map'/);
+  });
+});
 
 /*
  * **Each model in the two vectors the lit stage reads**, laid out as `packModel` says and the

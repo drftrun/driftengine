@@ -7,7 +7,7 @@ import type { Atmosphere } from './atmosphere.ts';
 import { buildSheets } from './surfaceSheet.ts';
 import type { SheetSpan } from './surfaceSheet.ts';
 import { seaStateForWind } from './seaState.ts';
-import { blendKeeping } from './sceneCoverage.ts';
+import { blendKeeping, endBlend } from './sceneCoverage.ts';
 
 /**
  * A surface lit by nearby water: the floor of a pool, the bottom of a flooded
@@ -168,7 +168,7 @@ export class CausticsRenderer {
     gl.bindVertexArray(null);
     gl.enable(gl.CULL_FACE);
     gl.depthMask(true);
-    gl.disable(gl.BLEND);
+    endBlend(gl);
     return true;
   }
 

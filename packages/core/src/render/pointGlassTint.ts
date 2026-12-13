@@ -1,3 +1,4 @@
+import { setViewport } from './glViewport.ts';
 import { mat3 } from 'gl-matrix';
 
 import { createEmptyTexture2D } from './emptyTexture.ts';
@@ -109,7 +110,7 @@ export class PointGlassTint {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.parked);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.scratchFramebuffer);
-    gl.viewport(0, 0, this.faceSize, this.faceSize);
+    setViewport(gl, 0, 0, this.faceSize, this.faceSize);
     gl.clearBufferfv(gl.COLOR, 0, CLEAR);
     gl.disable(gl.DEPTH_TEST);
     gl.depthMask(false);
@@ -128,7 +129,7 @@ export class PointGlassTint {
     gl.disable(gl.BLEND);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
     gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.texture, 0, layer);
-    gl.viewport(0, 0, this.edge, this.edge);
+    setViewport(gl, 0, 0, this.edge, this.edge);
     gl.useProgram(this.program);
     gl.bindVertexArray(this.vao);
     gl.activeTexture(gl.TEXTURE0);

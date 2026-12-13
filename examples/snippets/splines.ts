@@ -4,8 +4,22 @@
  *
  * A snippet, typechecked with the examples and quoted by the manual's splines chapter.
  */
-import { RibbonSurface, Spline, buildRibbon, createSurfaceHit } from '@driftengine/core';
-import type { RendererApi, SplinePoint } from '@driftengine/core';
+import {
+  RibbonSurface,
+  Spline,
+  buildRibbon,
+  createLineSegments,
+  createSurfaceHit,
+  setPolyline,
+} from '@driftengine/core';
+import type {
+  Camera,
+  Environment,
+  LineStroke,
+  RendererApi,
+  SceneNode,
+  SplinePoint,
+} from '@driftengine/core';
 
 // #region spline
 /** Control points carry a bank, in radians, and a width, in metres, as well as a position. */
@@ -47,5 +61,35 @@ export function groundUnder(
   if (!surface.sample(x, z, hit, y)) return null; // over a gap, or off the route
   // hit.distanceM is how far along, hit.lateralM how far off the centre line, hit.normal* the face.
   return hit.y;
+}
+// #endregion
+
+// #region stroke
+/** A route painted on the floor: mitred corners, round ends, flat rather than facing the camera. */
+const PAINTED: LineStroke = { join: 'miter', cap: 'round', normal: [0, 1, 0] };
+const CORNERS = new Float32Array([0, 0.02, 0, 4, 0.02, 0, 4, 0.02, 3, 1, 0.02, 3]);
+
+export function paintRoute(renderer: RendererApi) {
+  /* Four corners and closed, so four segments: one more than the same points left open. */
+  const segments = createLineSegments(4);
+  const lines = renderer.createLines(4, 'route');
+  return (camera: Camera, env: Environment, floor: SceneNode, closed: boolean): void => {
+    setPolyline(segments, CORNERS, 4, { closed });
+    /* A quarter of a metre wide, so 0.125 either side, at half opacity: one colour throughout. */
+    renderer.drawLines(
+      lines,
+      segments,
+      floor.worldMatrix,
+      camera,
+      env,
+      [0.2, 0.7, 1],
+      0.125,
+      0.5,
+      0,
+      0,
+      false,
+      PAINTED,
+    );
+  };
 }
 // #endregion

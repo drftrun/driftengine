@@ -92,6 +92,7 @@
        all of both. So does the command that starts a project, which writes files and nothing else. */
     "packages/native-host/src",
     "packages/create/src",
+    "packages/mcp/src",
     "demo/native",
     /* The city demo's bake reads the reference's source off disk; checked there as well. */
     "demo/sprawl/bake",

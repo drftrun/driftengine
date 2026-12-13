@@ -1,6 +1,9 @@
 package dev.driftengine.host;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -13,6 +16,8 @@ import android.view.WindowManager;
 import android.widget.Toast;
 import android.os.Message;
 import android.security.NetworkSecurityPolicy;
+import android.webkit.GeolocationPermissions;
+import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -27,7 +32,10 @@ import androidx.webkit.WebViewFeature;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 
 /**
  * One activity, one WebView, and nothing else.
@@ -67,6 +75,13 @@ public final class MainActivity extends Activity {
   private HostBridge bridge;
   private long lastBackAt = 0L;
 
+  /** Whether the build keeps the screen on, and whether the page is asking for it now. */
+  private boolean screenAlwaysOn = true;
+  private boolean screenWanted = false;
+
+  /** What to do with the player's answers, one entry a question, its request code its position. */
+  private final List<Runnable> asked = new ArrayList<>();
+
   @Override
   protected void onCreate(Bundle state) {
     super.onCreate(state);
@@ -83,7 +98,11 @@ public final class MainActivity extends Activity {
             .addPathHandler("/", new WebViewAssetLoader.AssetsPathHandler(this))
             .build();
 
+    /* Before the first WebView, which is when it is read. See `android.inspectable`. */
+    WebView.setWebContentsDebuggingEnabled(getResources().getBoolean(R.bool.drift_inspectable));
     web = new WebView(this);
+    /* White otherwise, over a window that is not, for as long as the page takes to paint. */
+    web.setBackgroundColor(getColor(R.color.drift_background));
     web.getSettings().setJavaScriptEnabled(true);
     web.getSettings().setDomStorageEnabled(true);
     /* A game's own audio is not an autoplaying advert, and the engine's mixer starts on the first
@@ -115,6 +134,9 @@ public final class MainActivity extends Activity {
     if (NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted()) {
       web.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
     }
+    web.getSettings().setGeolocationEnabled(
+        declares(Manifest.permission.ACCESS_FINE_LOCATION)
+            || declares(Manifest.permission.ACCESS_COARSE_LOCATION));
     web.setWebViewClient(new LocalContentClient(loader, this));
     web.setWebChromeClient(new ExternalWindowClient(this));
     /*
@@ -143,9 +165,10 @@ public final class MainActivity extends Activity {
     }
 
     setContentView(web);
-    /* The screen stays on: a game is watched rather than read, and a player holding a controller
-       touches nothing for minutes at a time. */
-    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    /* On by default: a game is watched rather than read, and a player holding a controller touches
+       nothing for minutes at a time. `android.keepScreenOn: false` leaves it to the page. */
+    screenAlwaysOn = getResources().getBoolean(R.bool.drift_keep_screen_on);
+    applyScreen();
     applyImmersive(true);
 
     web.loadUrl(ORIGIN + "/index.html");
@@ -184,9 +207,75 @@ public final class MainActivity extends Activity {
     window.getDecorView().setSystemUiVisibility(on ? flags : View.SYSTEM_UI_FLAG_VISIBLE);
   }
 
+  /** Keep the screen on for the page, or stop: the host's half of the Screen Wake Lock API. */
+  void keepAwake(boolean on) {
+    screenWanted = on;
+    applyScreen();
+  }
+
+  private void applyScreen() {
+    if (screenAlwaysOn || screenWanted) {
+      getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    } else {
+      getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+  }
+
+  /**
+   * Whether the manifest asks for a permission.
+   *
+   * <p><b>Read back from the installed package rather than passed in</b>, as the cleartext policy
+   * is and for its reason: the manifest is the one place a build says what it may ask for.
+   */
+  private boolean declares(String permission) {
+    try {
+      PackageInfo info =
+          getPackageManager().getPackageInfo(getPackageName(), PackageManager.GET_PERMISSIONS);
+      return info.requestedPermissions != null
+          && Arrays.asList(info.requestedPermissions).contains(permission);
+    } catch (PackageManager.NameNotFoundException impossible) {
+      return false;
+    }
+  }
+
+  private boolean granted(String permission) {
+    return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+  }
+
+  /**
+   * Ask the player for whichever of these the manifest declares and they have not given, then carry on.
+   *
+   * <p><b>When the page asks and not when the app starts</b>, so the question comes with its reason
+   * on screen. `then` runs either way and looks at what was granted: a player who said no, and a
+   * permission nobody declared, are the same answer to the page.
+   */
+  void askFor(List<String> permissions, Runnable then) {
+    List<String> wanted = new ArrayList<>();
+    for (String permission : permissions) {
+      if (declares(permission) && !granted(permission)) wanted.add(permission);
+    }
+    if (wanted.isEmpty()) {
+      then.run();
+      return;
+    }
+    asked.add(then);
+    requestPermissions(wanted.toArray(new String[0]), asked.size() - 1);
+  }
+
+  @Override
+  public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+    super.onRequestPermissionsResult(code, permissions, results);
+    if (code < 0 || code >= asked.size()) return;
+    Runnable then = asked.get(code);
+    if (then == null) return;
+    asked.set(code, null);
+    then.run();
+  }
+
   @Override
   protected void onResume() {
     super.onResume();
+    if (web != null) web.onResume();
     pushFocus(true);
   }
 
@@ -195,6 +284,9 @@ public final class MainActivity extends Activity {
     /* Told on the way out rather than the way back, so a game can pause its simulation and mute
        its mixer while the person is somewhere else. */
     pushFocus(false);
+    /* Its animations, and its GPS: left running, a page that watches the position goes on reading
+       it from inside a pocket. Its own timers and sockets are not touched. */
+    if (web != null) web.onPause();
     super.onPause();
   }
 
@@ -349,7 +441,14 @@ public final class MainActivity extends Activity {
     }
   }
 
-  /** `target="_blank"` and `window.open`, which arrive here rather than as a navigation. */
+  /**
+   * `target="_blank"` and `window.open`, which arrive here rather than as a navigation, and the
+   * page's own requests for the player's position, camera and microphone.
+   *
+   * <p><b>Left unanswered, those requests are refused without a word</b>: the page is told no, the
+   * player is never asked, and neither end says why. Each is granted to the game's own origin alone,
+   * and only as far as the player granted it.
+   */
   private static final class ExternalWindowClient extends WebChromeClient {
     private final MainActivity host;
 
@@ -366,6 +465,61 @@ public final class MainActivity extends Activity {
       host.openExternal(hit == null ? null : hit.getExtra());
       /* False: no window is created, and the game carries on where it was. */
       return false;
+    }
+
+    @Override
+    public void onGeolocationPermissionsShowPrompt(
+        String origin, GeolocationPermissions.Callback callback) {
+      if (origin == null || !origin.startsWith(ORIGIN)) {
+        callback.invoke(origin, false, false);
+        return;
+      }
+      /* Both at once: from Android 12 a player is asked how exact, and only if both are. */
+      host.askFor(
+          Arrays.asList(
+              Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+          () ->
+              callback.invoke(
+                  origin,
+                  host.granted(Manifest.permission.ACCESS_FINE_LOCATION)
+                      || host.granted(Manifest.permission.ACCESS_COARSE_LOCATION),
+                  /* Not remembered here: Android remembers the player's answer, and can change it. */
+                  false));
+    }
+
+    @Override
+    public void onPermissionRequest(PermissionRequest request) {
+      if (!request.getOrigin().toString().startsWith(ORIGIN)) {
+        request.deny();
+        return;
+      }
+      List<String> needed = new ArrayList<>();
+      for (String resource : request.getResources()) {
+        String permission = permissionFor(resource);
+        if (permission != null) needed.add(permission);
+      }
+      host.askFor(
+          needed,
+          () -> {
+            List<String> allowed = new ArrayList<>();
+            for (String resource : request.getResources()) {
+              String permission = permissionFor(resource);
+              if (permission != null && host.granted(permission)) allowed.add(resource);
+            }
+            if (allowed.isEmpty()) request.deny();
+            else request.grant(allowed.toArray(new String[0]));
+          });
+    }
+
+    /** The permission behind what a page asks for, or null for a thing this host does not give. */
+    private static String permissionFor(String resource) {
+      if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)) {
+        return Manifest.permission.CAMERA;
+      }
+      if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) {
+        return Manifest.permission.RECORD_AUDIO;
+      }
+      return null;
     }
   }
 }

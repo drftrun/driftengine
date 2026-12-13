@@ -190,7 +190,11 @@ test('every engine manifest carries the workspace version', () => {
    * with the snippet first. It names no `@driftengine/*` range: it writes the engine's version into
    * the projects it starts, read from its own manifest, so the ranges stay at sixty-nine.
    */
-  assert.ok(engine.length >= 26, `only ${engine.length} engine manifests found`);
+  /*
+   * **Raised to 27 on 2026-12-13 by `@driftengine/mcp`, in the commit that created it**, counted with
+   * the snippet first: one manifest, and one range, its peer on core.
+   */
+  assert.ok(engine.length >= 27, `only ${engine.length} engine manifests found`);
 });
 
 test('every engine range pins the workspace version, and the language pin agrees with itself', () => {
@@ -293,7 +297,8 @@ test('every engine range pins the workspace version, and the language pin agrees
    * one `license` field the root manifest had gained earlier. A count that agrees with itself from
    * two directions is the only kind this paragraph has ever been able to trust.
    */
-  assert.ok(engineRanges >= 69, `only ${engineRanges} engine ranges found`);
+  /* **Raised to 70 on 2026-12-13 by `@driftengine/mcp`**: its peer on core, at the commit that made it. */
+  assert.ok(engineRanges >= 70, `only ${engineRanges} engine ranges found`);
 
   /*
    * The language pins, which are now pins on a published package.

@@ -37,6 +37,21 @@ export interface LookCapture {
   readonly warnings: readonly string[];
   /** Every console line, `level: text`. */
   readonly logs: readonly string[];
+  /**
+   * The surfaces of one frame that lie in one plane facing one way, so that rounding decides which is
+   * seen: see `surfaces.mjs`. Null where they were not asked for, or where the page made its renderer
+   * without `createRenderer`.
+   */
+  readonly surfaces: {
+    readonly found: readonly {
+      readonly message: string;
+      readonly position: readonly [number, number, number];
+      readonly area: number;
+    }[];
+    readonly triangles: number;
+    /** Triangles past the most it reads, which it did not look at. */
+    readonly unseen: number;
+  } | null;
   readonly problems: readonly string[];
 }
 
@@ -70,6 +85,13 @@ export interface LookOptions {
   readonly flags?: readonly string[] | null;
   /** `false` opens a real window, for a machine whose headless browser cannot reach its GPU. */
   readonly headless?: boolean;
+  /**
+   * What to do with coincident surfaces: `'warn'`, the default, lists them; `'fail'` lists them and
+   * makes the look fail; `'off'` does not look for them.
+   */
+  readonly surfaces?: 'warn' | 'fail' | 'off';
+  /** Pairs of meshes meant to share a plane, by `MeshOptions.label`; `'*'` is any mesh. */
+  readonly allow?: readonly (readonly [string, string])[];
 }
 
 export function gpuFlagsFor(platform?: string): string[] | null;

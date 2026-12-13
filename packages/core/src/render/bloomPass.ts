@@ -1,3 +1,4 @@
+import { setViewport } from './glViewport.ts';
 import {
   BLOOM_DOWNSAMPLE_FRAG,
   BLOOM_PREFILTER_FRAG,
@@ -185,7 +186,7 @@ export class BloomPass {
     /* Threshold, full resolution into level 0. The only stage that reads the scene. */
     gl.useProgram(this.prefilterProgram);
     gl.bindFramebuffer(gl.FRAMEBUFFER, top.framebuffer);
-    gl.viewport(0, 0, top.width, top.height);
+    setViewport(gl, 0, 0, top.width, top.height);
     gl.bindTexture(gl.TEXTURE_2D, scene);
     gl.uniform1i(this.prefilterUniforms['uSource'] ?? null, 0);
     gl.uniform1f(this.prefilterUniforms['uThreshold'] ?? null, threshold);
@@ -201,7 +202,7 @@ export class BloomPass {
       const source = levels[index - 1];
       if (target === undefined || source === undefined) break;
       gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
-      gl.viewport(0, 0, target.width, target.height);
+      setViewport(gl, 0, 0, target.width, target.height);
       gl.bindTexture(gl.TEXTURE_2D, source.texture);
       this.uploadTexel(this.downsampleUniforms, source.width, source.height);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -237,7 +238,7 @@ export class BloomPass {
         deepest ? (response[from + 2] ?? 1) : 1,
       );
       gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
-      gl.viewport(0, 0, target.width, target.height);
+      setViewport(gl, 0, 0, target.width, target.height);
       gl.bindTexture(gl.TEXTURE_2D, source.texture);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }

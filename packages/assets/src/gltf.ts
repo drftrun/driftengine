@@ -19,16 +19,20 @@
 
 import type { DrftLight, DrftNode, MeshData } from '@driftengine/drft';
 import { DrftError } from '@driftengine/drft';
-import type { DrftMaterial } from '@driftengine/drft';
+import type { DrftFinish, DrftMaterial } from '@driftengine/drft';
 import { generateTangents } from '@driftengine/core';
 import type { AssetReference } from './assetPath.ts';
 import { MAX_MORPH_TARGETS } from '@driftengine/core';
 import { accessorFloats } from './gltfAccessor.ts';
+import { place, sharedPlacement } from './gltfPlacement.ts';
+import { unpackGltf } from './gltfUnpack.ts';
+import type { MeshoptFilter, MeshoptMode } from './meshopt.ts';
 import type { GltfSkin } from './gltfSkin.ts';
 import { readGltfSkins } from './gltfSkin.ts';
 import { writeInfluences } from './influences.ts';
 import type { MeshRecord } from './driftExtras.ts';
 import {
+  authoredProps,
   carriedAttributes,
   inContract,
   meshRecord,
@@ -41,35 +45,70 @@ import { readCarried } from './gltfCarriedScene.ts';
 import type { DrftCarried } from './gltfCarriedScene.ts';
 
 /* The subset of the schema this reads. Everything else is ignored or refused by name. */
-interface GltfAccessor {
+export interface GltfAccessor {
   bufferView?: number;
   byteOffset?: number;
   componentType: number;
   count: number;
   type: string;
   normalized?: boolean;
-  sparse?: unknown;
+  /** Values to put over the rest, by where they go: what is left of a target most of which is nothing. */
+  sparse?: {
+    count: number;
+    indices: { bufferView: number; byteOffset?: number; componentType: number };
+    values: { bufferView: number; byteOffset?: number };
+  };
 }
-interface GltfBufferView {
+export interface GltfBufferView {
   buffer: number;
   byteOffset?: number;
   byteLength: number;
   byteStride?: number;
+  extensions?: {
+    EXT_meshopt_compression?: GltfMeshoptView;
+    KHR_meshopt_compression?: GltfMeshoptView;
+  };
 }
-interface GltfPrimitive {
+/** A buffer view packed by meshoptimizer: where its bytes are, and what they unpack to. */
+export interface GltfMeshoptView {
+  buffer: number;
+  byteOffset?: number;
+  byteLength: number;
+  byteStride: number;
+  count: number;
+  mode: MeshoptMode;
+  filter?: MeshoptFilter;
+}
+export interface GltfPrimitive {
   attributes: Record<string, number>;
   indices?: number;
   material?: number;
   mode?: number;
   /** Morph targets: one entry per target, each naming its own delta accessors. */
   targets?: Record<string, number>[];
+  extensions?: {
+    KHR_draco_mesh_compression?: { bufferView: number; attributes: Record<string, number> };
+  };
+}
+/** An image a material shows, and where on it the mesh is: see `gltfPlacement.ts`. */
+export interface GltfTextureInfo {
+  index: number;
+  texCoord?: number;
+  extensions?: {
+    KHR_texture_transform?: {
+      offset?: number[];
+      rotation?: number;
+      scale?: number[];
+      texCoord?: number;
+    };
+  };
 }
 export interface GltfPbrMetallicRoughness {
   baseColorFactor?: number[];
   metallicFactor?: number;
   roughnessFactor?: number;
-  baseColorTexture?: { index: number; texCoord?: number };
-  metallicRoughnessTexture?: { index: number; texCoord?: number };
+  baseColorTexture?: GltfTextureInfo;
+  metallicRoughnessTexture?: GltfTextureInfo;
 }
 /**
  * `KHR_materials_pbrSpecularGlossiness`: Khronos' first PBR material model, archived in 2020.
@@ -83,12 +122,12 @@ export interface GltfPbrMetallicRoughness {
 interface GltfSpecularGlossiness {
   /** RGB the diffuse colour, A the opacity. Multiplies `diffuseTexture` where there is one. */
   diffuseFactor?: number[];
-  diffuseTexture?: { index: number; texCoord?: number };
+  diffuseTexture?: GltfTextureInfo;
   /** The specular *colour*, which is what carries a metal's tint in this model. */
   specularFactor?: number[];
   glossinessFactor?: number;
   /** RGB the specular colour, A the glossiness. Both multiply the factors above. */
-  specularGlossinessTexture?: { index: number; texCoord?: number };
+  specularGlossinessTexture?: GltfTextureInfo;
 }
 /**
  * The three extensions that together say a material is glass: how much light passes
@@ -106,6 +145,20 @@ interface GltfDiffuseTransmission {
 interface GltfVolume {
   attenuationColor?: number[];
 }
+/** What lies over a surface: see `finishOf`. */
+interface GltfClearcoat {
+  clearcoatFactor?: number;
+  clearcoatTexture?: GltfTextureInfo;
+  clearcoatRoughnessFactor?: number;
+  clearcoatRoughnessTexture?: GltfTextureInfo;
+  clearcoatNormalTexture?: GltfTextureInfo & { scale?: number };
+}
+interface GltfSheen {
+  sheenColorFactor?: number[];
+  sheenColorTexture?: GltfTextureInfo;
+  sheenRoughnessFactor?: number;
+  sheenRoughnessTexture?: GltfTextureInfo;
+}
 export interface GltfMaterial {
   pbrMetallicRoughness?: GltfPbrMetallicRoughness;
   /**
@@ -119,11 +172,13 @@ export interface GltfMaterial {
     KHR_materials_transmission?: GltfTransmission;
     KHR_materials_diffuse_transmission?: GltfDiffuseTransmission;
     KHR_materials_volume?: GltfVolume;
+    KHR_materials_clearcoat?: GltfClearcoat;
+    KHR_materials_sheen?: GltfSheen;
   };
-  normalTexture?: { index: number; texCoord?: number; scale?: number };
+  normalTexture?: GltfTextureInfo & { scale?: number };
   /** `strength` is a mix from 1, not a multiply: 0 means unoccluded. */
-  occlusionTexture?: { index: number; texCoord?: number; strength?: number };
-  emissiveTexture?: { index: number; texCoord?: number };
+  occlusionTexture?: GltfTextureInfo & { strength?: number };
+  emissiveTexture?: GltfTextureInfo;
   emissiveFactor?: number[];
   /** `OPAQUE`, `MASK` or `BLEND`. Absent means opaque, which the specification states. */
   alphaMode?: string;
@@ -197,7 +252,15 @@ export interface GltfDocument {
   meshes?: { primitives: GltfPrimitive[]; name?: string; extras?: Record<string, unknown> }[];
   accessors?: GltfAccessor[];
   bufferViews?: GltfBufferView[];
-  buffers?: { byteLength: number; uri?: string }[];
+  buffers?: {
+    byteLength: number;
+    uri?: string;
+    /** `fallback`: the plain form of what is packed elsewhere, for a reader that cannot unpack it. */
+    extensions?: {
+      EXT_meshopt_compression?: { fallback?: boolean };
+      KHR_meshopt_compression?: { fallback?: boolean };
+    };
+  }[];
   materials?: GltfMaterial[];
   images?: GltfImage[];
   textures?: GltfTexture[];
@@ -402,23 +465,15 @@ function normalMatrix(m: readonly number[]): number[] {
  * extension's image is smaller, but nothing here knows the two are the same picture. What would
  * make it wrong is a baker that decodes AVIF, where the extension's image may be the better source.
  *
- * Basis is refused by name: it is a GPU transcoding format, and this engine uploads decoded images.
  */
-function textureSource(
-  texture: GltfTexture | undefined,
-  index: number,
-  warnings: string[],
-): number | undefined {
+function textureSource(texture: GltfTexture | undefined): number | undefined {
   if (texture?.source !== undefined) return texture.source;
   const ext = texture?.extensions;
-  if (ext?.KHR_texture_basisu !== undefined) {
-    warnings.push(
-      `texture ${index} is KHR_texture_basisu, which this reader does not transcode; export ` +
-        'the model with PNG, JPEG or WebP images',
-    );
-    return undefined;
-  }
-  return ext?.EXT_texture_webp?.source ?? ext?.EXT_texture_avif?.source;
+  return (
+    ext?.KHR_texture_basisu?.source ??
+    ext?.EXT_texture_webp?.source ??
+    ext?.EXT_texture_avif?.source
+  );
 }
 
 function readImages(
@@ -428,7 +483,7 @@ function readImages(
 ): AssetReference[] {
   const out: AssetReference[] = [];
   for (let i = 0; i < (doc.textures ?? []).length; i++) {
-    const source = textureSource(doc.textures?.[i], i, warnings);
+    const source = textureSource(doc.textures?.[i]);
     const image = source === undefined ? undefined : doc.images?.[source];
     if (image === undefined) {
       warnings.push(`texture ${i} names no image this reader can find; it will draw untextured`);
@@ -738,6 +793,7 @@ function materialOf(material: GltfMaterial | undefined): DrftMaterial {
     transmission: glass.transmission,
     frost: glass.frost,
     tint: glass.tint,
+    ...finishOf(material),
   };
 }
 
@@ -778,6 +834,46 @@ function glassOf(
   return { transmission, frost, tint };
 }
 
+/**
+ * A material's clear coat and sheen, `KHR_materials_clearcoat` and `KHR_materials_sheen`, or nothing.
+ *
+ * **An image is taken whole or by the channels the file gave a meaning.** A coat's amount is red of one
+ * image and its roughness green of another that is nearly always the same one; where they are two, the
+ * amount's is read and the roughness stands as its factor. A sheen's colour and its roughness are the same
+ * story, red to blue and alpha: an image named for its colour alone is read whole, since one with no alpha
+ * reads as 1, and one named for its roughness alone is left.
+ *
+ * A coat with the surface's own normal map follows it, and any other lies smooth: a third normal map has
+ * no slot of its own here. What that gives up is a coat rippled over a smooth base.
+ */
+function finishOf(material: GltfMaterial | undefined): { finish: DrftFinish } | object {
+  const coated = material?.extensions?.KHR_materials_clearcoat;
+  const sheened = material?.extensions?.KHR_materials_sheen;
+  const coat = unit(coated?.clearcoatFactor, 0);
+  const colour = sheened?.sheenColorFactor;
+  const sheen: [number, number, number] = [
+    unit(colour?.[0], 0),
+    unit(colour?.[1], 0),
+    unit(colour?.[2], 0),
+  ];
+  if (coat === 0 && Math.max(...sheen) === 0) return {};
+  const amount = coated?.clearcoatTexture?.index ?? -1;
+  const roughness = coated?.clearcoatRoughnessTexture?.index ?? -1;
+  const normal = coated?.clearcoatNormalTexture?.index ?? -1;
+  return {
+    finish: {
+      coat,
+      coatRoughness: unit(coated?.clearcoatRoughnessFactor, 0),
+      coatFollows: normal >= 0 && normal === material?.normalTexture?.index,
+      coatMap: amount >= 0 ? amount : roughness,
+      coatMapReads: amount === roughness ? 'both' : amount < 0 ? 'roughness' : 'coat',
+      sheen,
+      sheenRoughness: unit(sheened?.sheenRoughnessFactor, 0),
+      sheenMap: sheened?.sheenColorTexture?.index ?? -1,
+    },
+  };
+}
+
 /** What a caller can tell the reader about what it is going to do with the result. */
 export interface GltfReadOptions {
   /**
@@ -804,6 +900,14 @@ const KNOWN_REQUIRED = new Set([
   'EXT_texture_webp',
   'EXT_texture_avif',
   'KHR_lights_punctual',
+  'KHR_materials_clearcoat',
+  'KHR_materials_sheen',
+  'KHR_draco_mesh_compression',
+  'EXT_meshopt_compression',
+  'KHR_meshopt_compression',
+  'KHR_mesh_quantization',
+  'KHR_texture_transform',
+  'KHR_texture_basisu',
 ]);
 
 /**
@@ -814,8 +918,8 @@ const KNOWN_REQUIRED = new Set([
  * attributes. Merging them would mean losing the distinction the file was drawing.
  */
 export function gltfToMeshes(
-  doc: GltfDocument,
-  buffers: readonly Uint8Array[],
+  source: GltfDocument,
+  packed: readonly Uint8Array[],
   options?: GltfReadOptions,
 ): {
   meshes: MeshData[];
@@ -827,6 +931,7 @@ export function gltfToMeshes(
   /** What a `.drft` export carried for the asset as a whole; absent for any other document. */
   carried?: DrftCarried;
 } {
+  const { doc, buffers } = unpackGltf(source, packed);
   const version = doc.asset?.version ?? '';
   if (!version.startsWith('2')) {
     throw new DrftError(`gltf: asset version "${version}", and this reader implements 2.0`);
@@ -938,6 +1043,7 @@ export function gltfToMeshes(
     if (!invented) {
       positions.push(record?.entry);
       links.push(record?.mesh ?? -1);
+      const props = authoredProps(node.extras);
       nodes.push({
         parent: parentNode,
         translation: [
@@ -954,6 +1060,7 @@ export function gltfToMeshes(
         scale: [node.scale?.[0] ?? 1, node.scale?.[1] ?? 1, node.scale?.[2] ?? 1],
         mesh: -1,
         name: node.name ?? `node ${nodeIndex}`,
+        ...(props === undefined ? {} : { props }),
       });
     }
 
@@ -1230,11 +1337,22 @@ function buildPrimitive(
     emissiveColor[i * 3 + 2] = named ? (emissiveFactor[2] ?? 0) : -1;
   }
 
-  const uvIndex = primitive.attributes['TEXCOORD_0'];
+  const { placement, shared } = sharedPlacement(doc.materials?.[primitive.material ?? -1]);
+  if (!shared) {
+    warnings.push(
+      `${label}: its material's images are placed apart, by coordinates or a transform of their own, ` +
+        "and all of them are read by the colour's",
+    );
+  }
+  /* A set the mesh does not have is the first one's, which is what a file meant by a slip of the pen. */
+  const uvName =
+    primitive.attributes[`TEXCOORD_${placement.set}`] === undefined
+      ? 'TEXCOORD_0'
+      : `TEXCOORD_${placement.set}`;
+  const uvIndex = primitive.attributes[uvName];
   const uvs =
-    uvIndex === undefined
-      ? undefined
-      : accessorFloats(doc, buffers, uvIndex, `${label} TEXCOORD_0`);
+    uvIndex === undefined ? undefined : accessorFloats(doc, buffers, uvIndex, `${label} ${uvName}`);
+  if (uvs !== undefined) place(uvs, placement);
 
   /*
    * A tangent frame, read where the source has one and derived where it does not.

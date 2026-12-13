@@ -96,6 +96,7 @@ import { resolveGlass, type GlassOptions, type ResolvedGlass } from '../../glass
 import type { GlassShadows } from '../../renderQuality.ts';
 import { GLASS_TINT_BLEND } from './glassTintPass.ts';
 import { SnapshotMips } from './snapshotMips.ts';
+import { SCENE_ALPHA_COVERS } from '../../sceneCoverage.ts';
 import type { MipPipelines } from './surfaceTexturePass.ts';
 import type { GpuDrivenFrameShape, GpuDrivenPassName } from '../../gpudriven/pipeline.ts';
 import { createDeps, resetDeps } from '../../frame/deps.ts';
@@ -897,6 +898,8 @@ export class GpuDrivenPass implements PassDefinition {
   /** See `GpuDrivenShadowOptions.followRadius`. Unset, the map is fitted to the whole scene. */
   private readonly shadowFollow: number | undefined;
   private frameDepthFormat: GPUTextureFormat | null = null;
+  /** Whether the frame lies over a page, whose share its blit then takes. See `PassDevice`. */
+  private overPage = false;
 
   /* Bind groups that outlive a resize. */
   private lodGroup: GPUBindGroup | null = null;
@@ -1065,6 +1068,7 @@ export class GpuDrivenPass implements PassDefinition {
      * actually handed over.
      */
     this.frameDepthFormat = device.depthFormat;
+    this.overPage = device.overPage === true;
     /*
      * **Handed over under reconstruction whether or not it was asked for.** A pixel of this
      * pipeline's with no depth in the frame reads as the clear — infinitely far — so the resolve
@@ -1871,7 +1875,10 @@ export class GpuDrivenPass implements PassDefinition {
              */
             blend: {
               color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
-              alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+              /* Over a page that coverage is what hides it; see `SCENE_ALPHA_COVERS`. */
+              alpha: this.overPage
+                ? SCENE_ALPHA_COVERS
+                : { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
             },
           },
         ],
@@ -2252,6 +2259,7 @@ export class GpuDrivenPass implements PassDefinition {
           'rgba16float',
           null,
           'gpu-driven colour mips',
+          true,
         )
       : null;
     this.oitAccum = device.createTexture({

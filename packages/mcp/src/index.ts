@@ -1,0 +1,10 @@
+/*! DriftEngine | Copyright 2026 Drift Technologies | Apache-2.0 | https://github.com/drftrun/driftengine */
+/**
+ * What the `driftengine-mcp` command serves, for a host that serves it some other way: an editor with the
+ * tools in its own process, or a test that calls one without a client.
+ */
+export { main, serverFor } from './cli.ts';
+export { Project, findProject } from './project.ts';
+export { McpServer, serve } from './protocol.ts';
+export type { CallContext, Content, Schema, ServerOptions, Tool, ToolResult } from './protocol.ts';
+export { toolsFor } from './tools.ts';

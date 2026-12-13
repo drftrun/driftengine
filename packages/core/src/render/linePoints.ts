@@ -29,12 +29,22 @@ export function createLineSegments(capacity: number): LineSegments {
   };
 }
 
+/** What a polyline is beyond its points. */
+export interface PolylineOptions {
+  /** Join the last point back to the first, so the stroke has no ends. Takes one more segment. */
+  readonly closed?: boolean;
+}
+
 /**
  * Rewrite a polyline from a flat point list, three floats a point.
  *
- * Returns how many segments were written, which is `pointCount - 1` clamped to capacity: a
- * caller that overruns loses its tail rather than its frame, the same rule
- * `expandBoltSegments` follows.
+ * Returns how many segments were written, which is `pointCount - 1`, or `pointCount` where it is
+ * closed, clamped to capacity: a caller that overruns loses its tail rather than its frame, the same
+ * rule `expandBoltSegments` follows.
+ *
+ * **The segments follow one another, and that is what draws them as one stroke** (`lineStroke.ts`):
+ * each starts where the last ended. A ring given with its first point again at the end is closed
+ * already, so `closed` is for one given without it; two points are not a ring, and stay a line.
  *
  * A list of one point writes nothing rather than a zero-length segment. A degenerate segment
  * is not harmless: its direction is undefined, so the shader falls back to an arbitrary
@@ -44,11 +54,13 @@ export function setPolyline(
   out: LineSegments,
   points: ArrayLike<number>,
   pointCount: number,
+  options: PolylineOptions = NO_OPTIONS,
 ): number {
-  const count = Math.max(0, Math.min(pointCount - 1, out.capacity));
+  const closing = options.closed === true && pointCount > 2 && !returns(points, pointCount);
+  const count = Math.max(0, Math.min(closing ? pointCount : pointCount - 1, out.capacity));
   for (let s = 0; s < count; s++) {
     const a = s * 3;
-    const b = a + 3;
+    const b = s + 1 === pointCount ? 0 : a + 3;
     out.from[a] = points[a] as number;
     out.from[a + 1] = points[a + 1] as number;
     out.from[a + 2] = points[a + 2] as number;
@@ -58,4 +70,14 @@ export function setPolyline(
   }
   out.count = count;
   return count;
+}
+
+const NO_OPTIONS: PolylineOptions = {};
+
+/** Whether the last point is the first one again. */
+function returns(points: ArrayLike<number>, pointCount: number): boolean {
+  const last = (pointCount - 1) * 3;
+  return (
+    points[last] === points[0] && points[last + 1] === points[1] && points[last + 2] === points[2]
+  );
 }

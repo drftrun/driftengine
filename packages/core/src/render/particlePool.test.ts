@@ -183,4 +183,56 @@ describe('ParticlePool', () => {
     expect(() => new ParticlePool(options({ capacity: 2.5 }))).toThrow();
     expect(() => new ParticlePool(options({ lifeSec: 0 }))).toThrow();
   });
+
+  describe('air that moves', () => {
+    /* At `airFollow` ln 2 a second closes exactly half the gap, so every number below is by hand. */
+    const gust = (_x: number, _y: number, _z: number, out: Float32Array): void => {
+      out[0] = 4;
+    };
+    const halving = { airFollow: Math.LN2, lifeSec: 100 };
+
+    test('A GUST CARRIES PARTICLES ALREADY IN THE AIR, and lets go of them when it stops', () => {
+      const pool = new ParticlePool(options(halving));
+      pool.emit(0, 0, 0, 0, 0, 0, 1);
+      pool.update(1, gust);
+      expect(pool.particles.positions[0]).toBeCloseTo(2, 5);
+      pool.update(1, gust);
+      expect(pool.particles.positions[0]).toBeCloseTo(5, 5);
+      pool.update(1);
+      expect(pool.particles.positions[0]).toBeCloseTo(6.5, 5);
+      expect(pool.particles.velocities[0]).toBeCloseTo(1.5, 5);
+      for (let i = 0; i < 40; i++) pool.update(1);
+      expect(pool.particles.positions[0]).toBeCloseTo(8, 3);
+      expect(pool.particles.velocities[0]).toBe(0);
+    });
+
+    test('a particle keeps its own motion through a gust: the two decay apart', () => {
+      const pool = new ParticlePool(options(halving));
+      pool.emit(0, 0, 0, 0, 1, 0, 1);
+      pool.update(1, gust);
+      for (let i = 0; i < 30; i++) pool.update(1);
+      expect(pool.particles.positions[1]).toBeCloseTo(31, 4);
+      expect(pool.particles.velocities[1]).toBeCloseTo(1, 6);
+    });
+
+    test('the air is asked where each particle is, so a gust reaches only what it reaches', () => {
+      const pool = new ParticlePool(options(halving));
+      pool.emit(0, 0, 0, 0, 0, 0, 1);
+      pool.emit(10, 0, 0, 0, 0, 0, 2);
+      pool.update(1, (x, _y, _z, out) => {
+        if (x < 5) out[2] = 2;
+      });
+      expect(pool.particles.positions[2]).toBeCloseTo(1, 5);
+      expect(pool.particles.positions[5]).toBe(0);
+    });
+
+    test('a slot taken by a new particle starts still, whatever the last one carried', () => {
+      const pool = new ParticlePool(options({ ...halving, capacity: 1 }));
+      pool.emit(0, 0, 0, 0, 0, 0, 1);
+      pool.update(1, gust);
+      pool.emit(0, 0, 0, 0, 0, 0, 2);
+      pool.update(1);
+      expect(pool.particles.positions[0]).toBe(0);
+    });
+  });
 });

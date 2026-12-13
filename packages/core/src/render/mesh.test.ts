@@ -496,3 +496,50 @@ test('BINDS EACH ATTRIBUTE AS IT TRAVELS: FIXED POINT READ NORMALISED, A SHARED 
   const batch = pointers(at);
   for (const [location, read] of expected) expect(batch.get(location), `${location}`).toEqual(read);
 });
+
+/*
+ * The other backend's twin of `joinGpuMeshes`, held to the same two things: the members' buffers end to
+ * end, and a refusal where one reads what another does not.
+ */
+test('MESHES JOINED ARE THEIR BUFFERS END TO END, attribute by attribute', () => {
+  const { gl, calls } = recordingGl();
+  const uvs = new Float32Array([0, 0, 1, 0, 0, 1]);
+  const data = [0, 1].map(() => ({ ...base, uvs }));
+  const members = data.map((one) => new Mesh(gl, one));
+  calls.length = 0;
+  const joined = new Mesh(gl, { members, data });
+
+  const copies = calls.filter((call) => call.name === 'copyBufferSubData').map(({ args }) => args);
+  /* Positions and coordinates as floats, normals as sixteen bits; the colour and the glow are
+     constants, with no buffer to copy. */
+  expect(copies.map(([, , from, to, size]) => [from, to, size])).toEqual([
+    [0, 0, 36],
+    [0, 36, 36],
+    [0, 0, 18],
+    [0, 18, 18],
+    [0, 0, 24],
+    [0, 24, 24],
+  ]);
+  const sized = calls.filter((call) => call.name === 'bufferData').map(({ args }) => args[1]);
+  expect(sized.slice(0, 3)).toEqual([72, 36, 48]);
+  expect([...(sized[3] as Uint16Array)], 'the second past the first').toEqual([0, 1, 2, 3, 4, 5]);
+  expect([joined.vertexCount, joined.indexCount, joined.hasUvs, joined.complete]).toEqual([
+    6,
+    6,
+    true,
+    true,
+  ]);
+  expect(joined.bounds).toEqual(members[0]?.bounds);
+});
+
+test('A WHITE MESH AND A GREY ONE ARE NOT JOINED, nor one that is rewritten', () => {
+  const { gl } = recordingGl();
+  const white = new Mesh(gl, base);
+  const grey = new Mesh(gl, { ...base, colors: new Float32Array(9).fill(0.5) });
+  const uvs = new Float32Array(6);
+  expect(Mesh.joinable([white, new Mesh(gl, base)])).toBe(true);
+  expect(Mesh.joinable([white, grey])).toBe(false);
+  expect(Mesh.joinable([white, new Mesh(gl, { ...base, uvs })])).toBe(false);
+  expect(Mesh.joinable([new Mesh(gl, base, true), new Mesh(gl, base, true)])).toBe(false);
+  expect(Mesh.joinable([])).toBe(false);
+});

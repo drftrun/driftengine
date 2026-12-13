@@ -7,9 +7,16 @@ covers: ['Instancing that culls', 'Draws', 'Static draws', 'Crowds from bone tex
 
 # Instancing
 
-Drawing a mesh a thousand times with `drawMesh` costs a thousand draws and, if the material changes
-between them, a thousand material changes. An instanced batch draws every copy in one call, with one
-material, from an array of model matrices and tints.
+An instanced batch draws every copy of a mesh in one call, with one material, from an array of model
+matrices and tints.
+
+**Objects you draw one at a time are gathered for you.** Eight or more `drawMesh` calls in a row with the
+same mesh, the same material and the same depth layer are drawn as one, tints included, so a thousand
+crates each with their own node cost one draw and the copying of their matrices. Two things end a run: a
+call that changes what is drawn or how, and an object the instanced path cannot carry, which is a skin,
+morph weights, a per-vertex channel, or an eye, skin or lightmapped material. So draw like with like. A
+batch of your own is still cheaper where nothing moves, since it sends its matrices once, and it is the
+one that culls instance by instance.
 
 <!-- run: instancing -->
 

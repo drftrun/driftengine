@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DrftMaterial } from '@driftengine/drft';
+import type { DrftFinish, DrftMaterial } from '@driftengine/drft';
 import { drawKeyOf, resolveDrawGrouping } from './drawKey.ts';
 
 /*
@@ -31,6 +31,17 @@ function material(fields: Partial<DrftMaterial> = {}): DrftMaterial {
   } as DrftMaterial;
 }
 
+const LACQUER: DrftFinish = {
+  coat: 1,
+  coatRoughness: 0.05,
+  coatFollows: false,
+  coatMap: -1,
+  coatMapReads: 'both',
+  sheen: [0, 0, 0],
+  sheenRoughness: 0,
+  sheenMap: -1,
+};
+
 describe('drawKeyOf', () => {
   it('gives two materials that set the same state the same key', () => {
     expect(drawKeyOf(material({ name: 'body' }))).toBe(drawKeyOf(material({ name: 'glass' })));
@@ -52,6 +63,7 @@ describe('drawKeyOf', () => {
     ['occlusionStrength', { occlusionStrength: 0.5 }],
     ['cutout', { cutout: 0.5 }],
     ['transmission', { transmission: 0.5 }],
+    ['finish', { finish: LACQUER }],
   ] as const)('separates two materials differing only in %s', (_name, fields) => {
     expect(drawKeyOf(material(fields))).not.toBe(drawKeyOf(material()));
   });
@@ -74,6 +86,17 @@ describe('drawKeyOf', () => {
   });
 });
 
+/* Two finishes are two draws as well: one is the other's coat at another roughness. */
+it('separates two finished materials by anything their finishes differ in', () => {
+  const rubbed = { ...LACQUER, coatRoughness: 0.4 };
+  expect(drawKeyOf(material({ finish: LACQUER }))).not.toBe(
+    drawKeyOf(material({ finish: rubbed })),
+  );
+  expect(drawKeyOf(material({ finish: LACQUER }))).toBe(
+    drawKeyOf(material({ finish: { ...LACQUER } })),
+  );
+});
+
 describe('resolveDrawGrouping', () => {
   it('reports the fields the loader stores on a group, resolved', () => {
     expect(
@@ -94,6 +117,7 @@ describe('resolveDrawGrouping', () => {
       transmission: 0,
       frost: 0,
       tint: [1, 1, 1],
+      finish: null,
     });
   });
 
@@ -114,6 +138,7 @@ describe('resolveDrawGrouping', () => {
       transmission: 0,
       frost: 0,
       tint: [1, 1, 1],
+      finish: null,
     });
   });
 });

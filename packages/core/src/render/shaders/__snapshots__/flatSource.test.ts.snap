@@ -2,22 +2,22 @@
 
 exports[`all sixteen fragment permutations are stable, by hash 1`] = `
 {
-  "directionalShadows": "eb4ab240:298165",
-  "directionalShadows+environmentProbe": "8618f9fc:324176",
-  "directionalShadows+environmentProbe+nightEmissive": "3ec43610:326662",
-  "directionalShadows+nightEmissive": "ca1ea98e:300651",
-  "environmentProbe": "d90051e8:300936",
-  "environmentProbe+nightEmissive": "ec8b7732:303422",
-  "nightEmissive": "a100bea4:277411",
-  "none": "6219a758:274925",
-  "pointShadows": "979db25c:314362",
-  "pointShadows+directionalShadows": "16f609e8:337602",
-  "pointShadows+directionalShadows+environmentProbe": "9029a49c:363613",
-  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "e912083a:366099",
-  "pointShadows+directionalShadows+nightEmissive": "b4250540:340088",
-  "pointShadows+environmentProbe": "bab368f4:340373",
-  "pointShadows+environmentProbe+nightEmissive": "30eebe18:342859",
-  "pointShadows+nightEmissive": "def3504a:316848",
+  "directionalShadows": "44673f49:308519",
+  "directionalShadows+environmentProbe": "23fe2bd3:335088",
+  "directionalShadows+environmentProbe+nightEmissive": "3b8f06ad:337574",
+  "directionalShadows+nightEmissive": "a0a5da3d:311005",
+  "environmentProbe": "ab95754f:311848",
+  "environmentProbe+nightEmissive": "8fe5f3fb:314334",
+  "nightEmissive": "6f90cd97:287765",
+  "none": "4aa5c959:285279",
+  "pointShadows": "48e9f123:324716",
+  "pointShadows+directionalShadows": "a3acd33f:347956",
+  "pointShadows+directionalShadows+environmentProbe": "d38f08f9:374525",
+  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "74651239:377011",
+  "pointShadows+directionalShadows+nightEmissive": "97f01eb9:350442",
+  "pointShadows+environmentProbe": "40415d29:351285",
+  "pointShadows+environmentProbe+nightEmissive": "05ea7753:353771",
+  "pointShadows+nightEmissive": "ab64a09f:327202",
 }
 `;
 
@@ -2201,7 +2201,7 @@ vec3 areaGlassTint(
 layout(location = 0) out vec4 outColor;
 
 
-/** 0 none, 1 sRGB, 2 ACES then sRGB, 3 the highlight shoulder then sRGB. See renderQuality.ts. */
+/** 0 none, 1 sRGB, and then a curve before it: 2 ACES, 3 the shoulder, 5 AgX, 6 neutral. */
 uniform int uOutputTransform; // wgsl:material
 /** Scales the scene into the tone curve. 1 is the reference grade. See renderQuality.ts. */
 uniform float uOutputExposure; // wgsl:material
@@ -2273,10 +2273,58 @@ vec3 highlightShoulder(vec3 c) {
   return c * ((0.8 + 0.2 * e / (e + 0.2)) / m);
 }
 
+
+vec3 agxCurve(vec3 c) {
+  const mat3 AGX_IN = mat3(
+    0.5448121, 0.1404193, 0.0888171,
+    0.3737974, 0.7541078, 0.1788598,
+    0.0813810, 0.1053967, 0.7323154
+  );
+  const mat3 AGX_OUT = mat3(
+     1.1271006, -0.1413298, -0.1413298,
+    -0.1106066,  1.1578237, -0.1106066,
+    -0.0164939, -0.0164939,  1.2519364
+  );
+  const mat3 REC2020_TO_SRGB = mat3(
+     1.6605, -0.1246, -0.0182,
+    -0.5876,  1.1329, -0.1006,
+    -0.0728, -0.0083,  1.1187
+  );
+  /* Stops about the published ends, -12.47393 and 4.026069, as 0 to 1. */
+  vec3 x = clamp((log2(max(AGX_IN * c, vec3(1e-10))) + 12.47393) / 16.499999, 0.0, 1.0);
+  vec3 x2 = x * x;
+  vec3 x4 = x2 * x2;
+  x = 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x
+    - 0.00232;
+  return clamp(REC2020_TO_SRGB * pow(max(AGX_OUT * x, vec3(0.0)), vec3(2.2)), 0.0, 1.0);
+}
+
+vec3 neutralCurve(vec3 c) {
+  float low = min(c.r, min(c.g, c.b));
+  c -= low < 0.08 ? low - 6.25 * low * low : 0.04;
+  float peak = max(c.r, max(c.g, c.b));
+  if (peak < 0.76) return c;
+  float held = 1.0 - 0.0576 / (peak - 0.52);
+  return mix(vec3(held), c * (held / peak), 1.0 / (0.15 * (peak - held) + 1.0));
+}
+
+
+/* A fragment stage's integers are sixteen bits unless it says otherwise, and these are thirty-two. */
+precision highp int;
+/** \`c\` as light: a channel that is not a number is none, and the rest held between 0 and \`most\`. */
+vec3 heldLight(vec3 c, float most) {
+  uvec3 bits = floatBitsToUint(c) & uvec3(0x7fffffffu);
+  return clamp(mix(c, vec3(0.0), greaterThan(bits, uvec3(0x7f800000u))), vec3(0.0), vec3(most));
+}
+
 vec3 applyOutputTransform(vec3 c) {
+  /* Whatever is written is light, graded here or not: see heldLight.ts. */
+  c = heldLight(c, 65504.0);
   if (uOutputTransform == 0) return c;
   if (uOutputTransform == 2) c = acesFilmic(c);
   if (uOutputTransform == 3) c = highlightShoulder(c * uOutputExposure);
+  if (uOutputTransform == 5) c = agxCurve(c * uOutputExposure);
+  if (uOutputTransform == 6) c = neutralCurve(c * uOutputExposure);
   return linearToSrgb(c);
 }
 
@@ -3275,6 +3323,8 @@ const bool MODEL_LIGHTMAP = false;  // wgsl:override
  * on for good, as \`litSwitchesGlsl\`'s are; declared last so every switch before it keeps its id.
  */
 const bool PHYSICAL_SPECULAR = true;  // wgsl:override
+/* The standard surface under a coat or a sheen (finish.ts). After them all, for the same reason. */
+const bool MODEL_FINISH = false;  // wgsl:override
 
 /*
  * A model's numbers, two vectors a material — the lit stage's uniform budget has no more room
@@ -3290,6 +3340,7 @@ bool modelOn() {
   if (MODEL_HAIR) return true;
   if (MODEL_SKIN) return true;
   if (MODEL_EYE) return true;
+  if (MODEL_FINISH) return true;
   return false;
 }
 
@@ -3342,6 +3393,8 @@ vec4 mMap;
  */
 vec3 mDiffuse;
 vec3 mSpecular;
+/* The part of \`mSpecular\` that lies over the surface rather than in it: a finish's. */
+vec3 mOver;
 
 /**
  * Normalised GGX — the distribution itself, not the engine's peak-normalised look — for the models
@@ -3779,6 +3832,144 @@ float eyeReflectance() {
 }
 
 
+const float COAT_F0 = 0.0400;
+const float SHEEN_MIN_ROUGHNESS = 0.0700;
+
+/* The layers over this texel, gathered with the surface. */
+float fCoat;
+float fCoatRoughness;
+vec3 fCoatNormal;
+vec3 fSheen;
+float fSheenRoughness;
+/* What is left of the light past the coat; past the sheen as well; and the sheen's from every side. */
+float fPastCoat;
+float fUnder;
+vec3 fSheenAround;
+/* The room as the coat shows it, and by how much: \`finishOver\`'s, for the frame's reflections. */
+vec3 fRoom;
+float fRoomShare;
+
+float coatFresnel(float cosine) {
+  return COAT_F0 + (1.0 - COAT_F0) * pow(1.0 - cosine, 5.0);
+}
+
+/** How much of the light from every side a white sheen returns: \`sheenAlbedo\`. */
+float sheenAlbedo(float ndv, float roughness) {
+  float r = max(roughness, SHEEN_MIN_ROUGHNESS);
+  float a = -0.0845 + -0.6947 * r + 0.1001 / r;
+  float b = 0.8042 + -1.0342 * r + -1.1043 / r;
+  float c = -2.1174 + 2.4674 * r + -0.1487 / r;
+  return min(exp(a + b * ndv + c * ndv * ndv), 1.0);
+}
+
+/** A painted colour as light: the cubic that follows the sRGB curve to within a level of 255. */
+vec3 paintedLight(vec3 c) {
+  return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878);
+}
+
+void finishSurface(vec3 at) {
+  fSheen = uModelParams[0].rgb;
+  fSheenRoughness = uModelParams[0].w;
+  fCoat = abs(uModelParams[1].x);
+  fCoatRoughness = uModelParams[1].y;
+  /* The mesh's own normal, on the side of the surface that is being shaded. */
+  vec3 outward = normalize(vNormal);
+  fCoatNormal = dot(outward, mNormal) < 0.0 ? -outward : outward;
+  if (uModelParams[1].x < 0.0) fCoatNormal = mNormal;
+  /* 1 the coat's amount, 8 its roughness, 4 its normal, and 2 a sheen's layer, which is the next one where
+     any of those is in the first. A uniform, so a fetch here is in uniform control flow. */
+  int mapped = int(uModelParams[1].w + 0.5);
+  if ((mapped & 1) != 0) fCoat *= mMap.r;
+  if ((mapped & 8) != 0) fCoatRoughness *= mMap.g;
+  if ((mapped & 4) != 0) {
+    vec2 tilt = mMap.ba * 2.0 - 1.0;
+    float rise = sqrt(max(1.0 - dot(tilt, tilt), 0.0));
+    fCoatNormal = normalize(mTangent * tilt.x + mBitangent * tilt.y + fCoatNormal * rise);
+  }
+  if ((mapped & 2) != 0) {
+    vec4 sheen = (mapped & 13) != 0 ? texture(uModelMap, vec3(at.xy, at.z + 1.0)) : mMap;
+    fSheen *= paintedLight(sheen.rgb);
+    fSheenRoughness *= sheen.a;
+  }
+  float returned = sheenAlbedo(max(dot(mNormal, mToEye), 0.0), fSheenRoughness);
+  fPastCoat = 1.0 - fCoat * coatFresnel(max(dot(fCoatNormal, mToEye), 0.0));
+  fUnder = fPastCoat * (1.0 - max(fSheen.r, max(fSheen.g, fSheen.b)) * returned);
+  fSheenAround = fSheen * (returned * fPastCoat);
+}
+
+/** The cloth's lobe, in this engine's light units: \`sheenLobe\` times π. */
+float clothLobe(float ndh, float ndl, float ndv, float roughness) {
+  float r = max(roughness, SHEEN_MIN_ROUGHNESS);
+  float inverse = 1.0 / (r * r);
+  float sine = sqrt(max(1.0 - ndh * ndh, 0.0));
+  return 0.5 * (2.0 + inverse) * pow(sine, inverse) * min(0.25 / max(ndl + ndv - ndl * ndv, 1e-4), 1.0);
+}
+
+/**
+ * The sheen's answer to a light along \`l\` whose light arrives here by \`share\`, what is past the coat
+ * of it: the cosine of its angle for a lamp, and a rectangle's form factor.
+ */
+vec3 finishSheen(vec3 l, float share) {
+  /* No lower than the share: a rectangle's centre may be under the horizon with the rest of it above,
+     and at the edge of the surface the lobe would then be divided by nothing. */
+  float ndl = max(dot(mNormal, l), share);
+  float ndh = max(dot(mNormal, normalize(l + mToEye)), 0.0);
+  float ndv = max(dot(mNormal, mToEye), 0.0);
+  return fSheen * (clothLobe(ndh, ndl, ndv, fSheenRoughness) * share * fPastCoat);
+}
+
+void finishLight(vec3 l, float sourceRadius, float dist) {
+  standardLight(l, sourceRadius, dist);
+  vec3 h = normalize(l + mToEye);
+  float coat = fCoat * coatFresnel(max(dot(mToEye, h), 0.0)) * physicalLobe(
+    max(dot(fCoatNormal, h), 0.0),
+    max(dot(fCoatNormal, l), 0.0),
+    dot(fCoatNormal, mToEye),
+    fCoatRoughness,
+    sourceRadius,
+    dist
+  );
+  mOver = vec3(coat) + finishSheen(l, max(dot(mNormal, l), 0.0));
+  mDiffuse *= fUnder;
+  mSpecular = mSpecular * fUnder + mOver;
+}
+
+/**
+ * What the coat and the sheen return of a rectangle whose form factor here is \`form\`. The coat reflects
+ * its shape, as the standard lobe does beneath it: \`quadCoverage\`, and the environment BRDF for how much.
+ */
+vec3 finishRectangle(vec3 centre, vec3 right, vec3 up, vec2 halfSize, float form) {
+  vec3 l = normalize(centre - vWorldPos);
+  vec3 x = right * halfSize.x;
+  vec3 y = up * halfSize.y;
+  float seen = quadCoverage(
+    fCoatNormal, vWorldPos, mToEye, fCoatRoughness, centre - x + y, centre + x + y, centre + x - y, centre - x - y
+  );
+  vec2 dfg = envBrdfApprox(max(dot(fCoatNormal, mToEye), 0.0), fCoatRoughness);
+  float coat = fCoat * (COAT_F0 * dfg.x + dfg.y) * seen;
+  return vec3(coat) + finishSheen(l, form);
+}
+
+/**
+ * What the coat and the sheen add that does not come from a lamp, and the sun's light on them: \`ambient\`
+ * the light from every side here, \`sun\` the sun's, shadowed. Reads derivatives, so under a branch on the
+ * switches alone.
+ */
+vec3 finishOver(vec3 ambient, vec3 sun) {
+  vec3 mirrored = reflect(-mToEye, fCoatNormal);
+  fRoom = mix(uAmbientGround, uAmbient, mirrored.y * 0.5 + 0.5);
+  /* The level \`main\` picks for the surface beneath, at the coat's roughness: see it for why. */
+  float swingRad = max(length(fwidth(mirrored)), 1e-6);
+  float boxLod = max(fCoatRoughness * uEnvironmentMaxLod, log2(max(swingRad * uEnvironmentEdge * 0.6366, 1.0)));
+  float lobeRough = min(1.0, sqrt(fCoatRoughness * fCoatRoughness + 0.25 * min(swingRad, 1.0)));
+  float lod = clamp(mix(boxLod, lobeRough * uEnvironmentMaxLod, uEnvironmentDials.x), 0.0, uEnvironmentMaxLod);
+  fRoom = mix(fRoom, gridRadiance(mirrored, lod, vWorldPos), uEnvironmentEnabled);
+  vec2 dfg = envBrdfApprox(max(dot(fCoatNormal, mToEye), 0.0), fCoatRoughness);
+  fRoomShare = fCoat * (COAT_F0 * dfg.x + dfg.y);
+  return fRoom * fRoomShare + fSheenAround * ambient + mOver * sun;
+}
+
+
 /**
  * Where the material's maps are read: the surface's own coordinate, but for an eye, whose iris is
  * seen through its cornea and moved by it (\`eyeRefraction.ts\`). Before any map is read, and on a
@@ -3818,6 +4009,7 @@ void modelSurface(vec3 n, vec3 albedo, float roughness, float metal, vec3 at) {
   if (MODEL_HAIR) hairSurface(at);
   if (MODEL_SKIN) skinSurface();
   if (MODEL_EYE) eyeSurface(at);
+  if (MODEL_FINISH) finishSurface(at);
 }
 
 /**
@@ -3842,6 +4034,10 @@ void modelLight(vec3 l, float sourceRadius, float dist) {
     eyeLight(l, sourceRadius, dist);
     return;
   }
+  if (MODEL_FINISH) {
+    finishLight(l, sourceRadius, dist);
+    return;
+  }
   standardLight(l, sourceRadius, dist);
 }
 
@@ -3858,7 +4054,55 @@ vec3 modelAmbient(vec3 ambient) {
   if (MODEL_SKIN) {
     if (SKIN_SCREEN) return vec3(0.0);
   }
+  if (MODEL_FINISH) return mAlbedo * ambient * fUnder;
   return mAlbedo * ambient;
+}
+
+/**
+ * The sun's highlight that the environment is then blended over, as it is over the standard one: all of
+ * it, but for what lies on top of the surface, which \`modelOver\` adds after.
+ */
+vec3 modelSunSpecular() {
+  if (MODEL_FINISH) return mSpecular - mOver;
+  return mSpecular;
+}
+
+/**
+ * What lies over the surface once the environment is in it, for the light from every side and the sun's:
+ * nothing but a finish's. Before the lamps, while \`mOver\` is the sun's.
+ */
+vec3 modelOver(vec3 ambient, vec3 sun) {
+  if (MODEL_FINISH) return finishOver(ambient, sun);
+  return vec3(0.0);
+}
+
+/** What the frame's own reflections replace: the surface's, or its coat's where there is one. */
+void modelReflected(inout vec3 probe, inout vec3 tint, inout float roughness) {
+  if (MODEL_FINISH) {
+    if (fRoomShare > 0.0) {
+      probe = fRoom * fRoomShare;
+      tint = vec3(fRoomShare);
+      roughness = fCoatRoughness;
+    }
+  }
+}
+
+/** Whether the standard surface is there beneath the model, to be lit as it always is. */
+bool modelOverStandard() {
+  if (MODEL_FINISH) return true;
+  return false;
+}
+
+/** How much of a light reaches the standard surface beneath the model. */
+float modelUnder() {
+  if (MODEL_FINISH) return fUnder;
+  return 1.0;
+}
+
+/** What lies over the surface returns of a rectangle of light, whose form factor here is \`form\`. */
+vec3 modelRectangle(vec3 centre, vec3 right, vec3 up, vec2 halfSize, float form) {
+  if (MODEL_FINISH) return finishRectangle(centre, right, up, halfSize, form);
+  return vec3(0.0);
 }
 
 /** Light arriving from every side at once — DriftLight's — as this surface returns it. */
@@ -3867,6 +4111,7 @@ vec3 modelIrradiance(vec3 irradiance) {
   if (MODEL_SKIN) {
     if (SKIN_SCREEN) return vec3(0.0);
   }
+  if (MODEL_FINISH) return (mAlbedo * ((1.0 - mMetal) * fUnder) + fSheenAround) * irradiance;
   return mAlbedo * irradiance * (1.0 - mMetal);
 }
 
@@ -3877,7 +4122,7 @@ vec3 modelReflectNormal(vec3 n) {
 }
 
 /**
- * The environment the reflection blends toward: black in skin's diffuse pass, so the blend dims
+ * The environment the reflection blends toward: what a finish lets past, black in skin's diffuse pass, so the blend dims
  * the light before it by the reflection's share — as the whole surface's does, and only that light,
  * the lamps arriving after it — and adds none of the reflection, which is the scene pass's half.
  */
@@ -3885,6 +4130,7 @@ vec3 modelEnvironment(vec3 environment) {
   if (MODEL_SKIN) {
     if (SKIN_DIFFUSE) return vec3(0.0);
   }
+  if (MODEL_FINISH) return environment * fUnder;
   return environment;
 }
 
@@ -4764,7 +5010,8 @@ bool areaBarnDoors(inout vec3 centre, vec3 right, vec3 up, inout vec2 halfSize, 
  * own energy: the diffuse by the exact form factor over the centre's cosine, the specular by the
  * form factor. An approximation, stated: a model's lobe is not integrated over the rectangle as the
  * standard lobe is, so a glossy model under a large softbox shows a lobe from its centre rather than
- * its shape.
+ * its shape. **A finish is the exception**: the standard surface is beneath it and is lit as it always is,
+ * by what gets past, and its coat reflects the rectangle's shape over that.
  *
  * **The standard lobe is integrated over the rectangle**, rather than sampled at one point on it.
  * What stood here once handed the closest point on the rectangle to \`sphereLobe\` and scaled it by
@@ -4797,7 +5044,8 @@ void areaLightAdd(
   inout vec3 lampOpen,
   inout vec3 lampShadowed
 ) {
-  if (modelled) {
+  bool overStandard = modelOverStandard();
+  if (modelled && !overStandard) {
     vec3 areaL = normalize(centre - vWorldPos);
     modelLight(areaL, 0.0, 0.0);
     vec3 areaModel = (mDiffuse * (form / max(dot(n, areaL), 1e-3)) + mSpecular * form) * color;
@@ -4806,7 +5054,8 @@ void areaLightAdd(
     return;
   }
   /* Held back with the point lamps', and shadowed by the same term it always was. */
-  vec3 areaDiffuse = albedo * color * form * (1.0 - metal);
+  float under = modelUnder();
+  vec3 areaDiffuse = albedo * color * form * (1.0 - metal) * under;
   lampOpen += areaDiffuse;
   lampShadowed += areaDiffuse * occl * glass;
 
@@ -4820,10 +5069,15 @@ void areaLightAdd(
     if (coverage > 0.0) {
       vec2 areaDfg = envBrdfApprox(max(dot(n, toEyeArea), 0.0), roughness);
       vec3 areaSpec = specColor * areaDfg.x + vec3(areaDfg.y);
-      vec3 areaHighlight = areaSpec * color * coverage;
+      vec3 areaHighlight = areaSpec * color * coverage * under;
       lampOpen += areaHighlight;
       lampShadowed += areaHighlight * occl * glass;
     }
+  }
+  if (overStandard) {
+    vec3 areaOver = modelRectangle(centre, right, up, halfSize, form) * color;
+    lampOpen += areaOver;
+    lampShadowed += areaOver * occl * glass;
   }
 }
 
@@ -5370,7 +5624,7 @@ void main() {
       modelLight(uDirectionalDir, 0.0, 0.0);
       float sunModelFacing = modelledBehind ? 1.0 : sunFacing;
       lit = modelAmbient(ambient) + sunColor * mDiffuse * modelShade(sunShade) * sunModelFacing;
-      sunModelSpecular = mSpecular * sunColor * sunShade * sunModelFacing;
+      sunModelSpecular = modelSunSpecular() * sunColor * sunShade * sunModelFacing;
     } else {
       lit = albedo * (ambient + sunColor * direct * (1.0 - metal));
     }
@@ -5801,6 +6055,11 @@ void main() {
       reflectedTint = mix(vec3(1.0), albedo, metal) * weight;
       reflectedProbe = environment * reflectedTint;
       reflectedRoughness = surfaceRoughness;
+      if (modelled) {
+        /* A coat and a sheen lie on top of all of that: finish.ts. */
+        lit += modelOver(ambient, sunColor * (sunShade * sunFacing));
+        modelReflected(reflectedProbe, reflectedTint, reflectedRoughness);
+      }
     }
     /* The reflection pass's surface half leaves here, before the lamps: reflectionSurface.ts. */
     if (REFLECTION_SURFACE) {
@@ -5982,10 +6241,10 @@ void main() {
        */
       uvec4 packedIndices = clusterTexel(clusterBaseTexel + 1 + (slot >> 2));
       int component = slot & 3;
-      uint packed = component == 0
+      uint packedIndex = component == 0
         ? packedIndices.x
         : component == 1 ? packedIndices.y : component == 2 ? packedIndices.z : packedIndices.w;
-      i = int(packed);
+      i = int(packedIndex);
       int record = i * LIGHT_TEXELS;
       uvec4 rec0 = clusterTexel(record);
       lightPos = vec3(
@@ -6907,7 +7166,11 @@ void main() {
   }
   /* The diffuse pass leaves here, with skin's diffuse and the profile it is spread by. */
   if (modelDiffuseAlone()) {
-    outColor = vec4(modelDiffuseOut(diffuseAlone * ormOcclusion, fog), skinProfileCode());
+    /* The skin blur spreads it, and nothing between here and there grades it: heldLight.ts. */
+    outColor = vec4(
+      heldLight(modelDiffuseOut(diffuseAlone * ormOcclusion, fog), 65504.0),
+      skinProfileCode()
+    );
     return;
   }
 
@@ -6995,7 +7258,8 @@ void main() {
     /* Two short of the last level: a fully frosted pane still shows the large light and dark of what
        is behind it, where the chain's last level is one texel, the whole frame's average. */
     float levels = max(floor(log2(float(max(snapSize.x, snapSize.y)))) - 2.0, 0.0);
-    vec3 behind = textureLod(uRefractScene, bent, glassFrost * levels).rgb;
+    vec3 behind = heldLight(
+      textureLod(uRefractScene, bent, glassFrost * levels).rgb, 65504.0);
     /* Unsigned: a pane passes the same light seen from either side, and so does its Fresnel. */
     float cosView = max(abs(dot(refractN, refractV)), 0.05);
     float pathLength = uSeeThrough.y * vThickness / cosView;

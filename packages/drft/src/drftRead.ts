@@ -18,10 +18,14 @@
 import type { AnimationClip, DrftSkin } from './animationData.ts';
 import type { DrftNode } from './drftSkin.ts';
 import type { DrftMorph } from './drftSkin.ts';
-import { readClip, readMorph, readNodes, readSkin } from './drftSkin.ts';
+import { readClip, readMorph, readNodeProps, readNodes, readSkin, withProps } from './drftSkin.ts';
 import type { MeshData } from './meshData.ts';
 import { validateMeshData } from './meshData.ts';
 import {
+  FINISH_FOLLOWS,
+  FINISH_READS_COAT,
+  FINISH_READS_ROUGHNESS,
+  MATERIAL_ENTRY_BYTES,
   ATTR_EMISSIVE_COLOR,
   ATTR_GRAIN,
   ATTR_JOINTS,
@@ -57,6 +61,7 @@ import {
   fourCCName,
   CHUNK_ANIM,
   CHUNK_NODE,
+  CHUNK_PROP,
   CHUNK_INST,
   CHUNK_REGN,
   CHUNK_LVOL,
@@ -72,7 +77,13 @@ import {
   CHUNK_SUBS,
   CHUNK_COLL,
 } from './drftFormat.ts';
-import type { DrftChunk, DrftHead, DrftMaterial, DrftSplatBlock } from './drftFormat.ts';
+import type {
+  DrftChunk,
+  DrftFinish,
+  DrftHead,
+  DrftMaterial,
+  DrftSplatBlock,
+} from './drftFormat.ts';
 import { type DrftSubs, readSubs } from './drftSubs.ts';
 import { type DrftSdfv, type DrftSdfvEntry, readSdfv } from './sdfv.ts';
 import { type DtexEntry, readDtex } from './dtex.ts';
@@ -425,6 +436,7 @@ export function readDrft(buffer: ArrayBuffer): DrftAsset {
   let navigation: NavPolyMesh | null = null;
   let entities: EntsScene | null = null;
   let nodes: DrftNode[] = [];
+  let nodeProps: ReturnType<typeof readNodeProps> | null = null;
   const skins: DrftSkin[] = [];
   const clips: AnimationClip[] = [];
   const morphs: DrftMorph[] = [];
@@ -504,6 +516,8 @@ export function readDrft(buffer: ArrayBuffer): DrftAsset {
       navigation = readNavm(buffer, chunk.offset, chunk.byteLength);
     else if (chunk.code === CHUNK_ENTS) entities = readEnts(buffer, chunk.offset, chunk.byteLength);
     else if (chunk.code === CHUNK_NODE) nodes = readNodes(buffer, chunk.offset, chunk.byteLength);
+    else if (chunk.code === CHUNK_PROP)
+      nodeProps = readNodeProps(buffer, chunk.offset, chunk.byteLength);
     else if (chunk.code === CHUNK_INST) instanceChunk = chunk;
     /* Read once every mesh is counted, since a region names meshes that follow it. */
     else if (chunk.code === CHUNK_REGN) regionChunks.push(chunk);
@@ -555,7 +569,7 @@ export function readDrft(buffer: ArrayBuffer): DrftAsset {
     );
   }
   /*
-   * **All four map indices, not just the albedo.** The check existed for one of them because one
+   * **Every map index, not just the albedo.** The check existed for one of them because one
    * was all there was; a material naming texture 5 in a file carrying two is a corrupt file
    * whichever field names it, and the reason to catch it here rather than at the draw is the same
    * reason `drftTextures.ts` refuses an unknown name: an index that resolves to the wrong thing
@@ -567,6 +581,8 @@ export function readDrft(buffer: ArrayBuffer): DrftAsset {
       ['normal', material.normalMap],
       ['ORM', material.ormMap],
       ['emissive', material.emissiveMap],
+      ['coat', material.finish?.coatMap ?? -1],
+      ['sheen', material.finish?.sheenMap ?? -1],
     ] as const) {
       if (index >= textures.length) {
         throw new DrftError(
@@ -638,7 +654,7 @@ export function readDrft(buffer: ArrayBuffer): DrftAsset {
     meshes,
     lods,
     levels: discreteLevels,
-    nodes,
+    nodes: nodeProps === null ? nodes : withProps(nodes, nodeProps),
     instances,
     lights,
     skins,
@@ -769,6 +785,35 @@ export function readTexture(buffer: ArrayBuffer, chunk: DrftChunk): DrftTexture 
   };
 }
 
+/** A material's finish, past its glass, or null where the entry is there and says neither coat nor sheen. */
+function readFinish(view: DataView, entry: number): DrftFinish | null {
+  const at = entry + MATERIAL_ENTRY_BYTES;
+  const flags = view.getUint32(entry + 76, true);
+  const coat = view.getFloat32(at, true);
+  const sheen = [0, 1, 2].map((c) => view.getFloat32(at + 8 + c * 4, true)) as [
+    number,
+    number,
+    number,
+  ];
+  if (coat === 0 && sheen.every((c) => c === 0)) return null;
+  const reads = flags & (FINISH_READS_COAT | FINISH_READS_ROUGHNESS);
+  return {
+    coat,
+    coatRoughness: view.getFloat32(at + 4, true),
+    coatFollows: (flags & FINISH_FOLLOWS) !== 0,
+    coatMap: view.getInt32(at + 24, true),
+    coatMapReads:
+      reads === FINISH_READS_COAT
+        ? 'coat'
+        : reads === FINISH_READS_ROUGHNESS
+          ? 'roughness'
+          : 'both',
+    sheen,
+    sheenRoughness: view.getFloat32(at + 20, true),
+    sheenMap: view.getInt32(at + 28, true),
+  };
+}
+
 export function readMaterials(buffer: ArrayBuffer, chunk: DrftChunk): DrftMaterial[] {
   if (chunk.byteLength < 8) throw new DrftError('MATL is too short to hold its header');
   const view = new DataView(buffer, chunk.offset, chunk.byteLength);
@@ -868,6 +913,8 @@ export function readMaterials(buffer: ArrayBuffer, chunk: DrftChunk): DrftMateri
             view.getFloat32(at + 96, true),
           ]
         : [1, 1, 1],
+      /* Neither coat nor sheen, which is what every file before 1.25 meant. */
+      finish: has(100, 32) ? readFinish(view, at) : null,
     });
   }
   return out;

@@ -1,8 +1,9 @@
 import { compileProgram, uniformLocations } from './shader.ts';
 import { particleShaders, type ParticleMaterial } from './particleMaterial.ts';
-import { PARTICLE_BLADES, PARTICLE_INDICES, PARTICLE_VERTS } from './shaders/particle.ts';
+import { PARTICLE_GLSL } from './shaders/particles.ts';
+import { PARTICLE_BLADES, PARTICLE_INDICES, PARTICLE_VERTS } from './particleQuad.ts';
 import type { ParticleInstances } from './particlePool.ts';
-import { blendCovering, blendKeeping } from './sceneCoverage.ts';
+import { blendCovering, blendKeeping, endBlend } from './sceneCoverage.ts';
 import type { SurfaceTexture } from './surfaceTexture.ts';
 import { PARTICLE_SPRITE_UNIT } from './lightBudget.ts';
 import { createParticleSort, sortBackToFront, type ParticleSort } from './particleSort.ts';
@@ -201,7 +202,7 @@ export class ParticleBatch {
   constructor(gl: WebGL2RenderingContext, capacity: number, options: ParticleBatchOptions) {
     /* The vertex stage comes with the material now; it used to be a separate argument that
        every caller passed the same value for. */
-    const shaders = particleShaders(options.material);
+    const shaders = particleShaders(PARTICLE_GLSL, options.material);
     const shared = options.reuse;
     if (shared !== undefined && shared.material !== options.material) {
       throw new Error(
@@ -342,7 +343,7 @@ export class ParticleBatch {
 
     gl.enable(gl.CULL_FACE);
     gl.depthMask(true);
-    gl.disable(gl.BLEND);
+    endBlend(gl);
   }
 
   dispose(gl: WebGL2RenderingContext): void {

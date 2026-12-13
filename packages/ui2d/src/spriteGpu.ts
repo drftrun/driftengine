@@ -17,7 +17,9 @@ import type { SpriteBatch } from './spriteBatch.ts';
  * copy is the one that ends up disagreeing about the colour space.
  */
 import {
+  CANVAS_ALPHA_COVERS,
   SCENE_ALPHA_COVERS,
+  copyImageToTexture,
   generateMipChain,
   mipLevelCount,
   type MipPipelines,
@@ -195,6 +197,8 @@ export function spritePipelineFor(
   format: GPUTextureFormat,
   depthFormat: GPUTextureFormat,
   samples: number,
+  /** Whether it lands on a canvas over a page: see `PassContext.coversCanvas`. */
+  coversCanvas = false,
 ): GPURenderPipeline {
   let byDepth = sprites.pipelines.get(format);
   if (byDepth === undefined) {
@@ -206,7 +210,9 @@ export function spritePipelineFor(
     bySamples = new Map();
     byDepth.set(depthFormat, bySamples);
   }
-  const found = bySamples.get(samples);
+  /* A count is never negative, so its negative is the same attachments over a page. */
+  const key = coversCanvas ? -samples : samples;
+  const found = bySamples.get(key);
   if (found !== undefined) return found;
   const pipeline = device.createRenderPipeline({
     label: `${sprites.label}:${format}x${samples}`,
@@ -237,7 +243,7 @@ export function spritePipelineFor(
              surface by its alpha, so occlusion behind it does not darken it. */
           blend: {
             color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
-            alpha: SCENE_ALPHA_COVERS,
+            alpha: coversCanvas ? CANVAS_ALPHA_COVERS : SCENE_ALPHA_COVERS,
           },
         },
       ],
@@ -256,7 +262,7 @@ export function spritePipelineFor(
      */
     depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: 'always' },
   });
-  bySamples.set(samples, pipeline);
+  bySamples.set(key, pipeline);
   return pipeline;
 }
 
@@ -307,10 +313,11 @@ export function setGpuSpriteTexture(
    * a `flipY: true` here would be self-consistent and disagree with the other backend on exactly
    * the source type most callers use.
    */
-  device.queue.copyExternalImageToTexture(
+  copyImageToTexture(
+    device,
     { source: source as GPUCopyExternalImageSource, flipY: false },
     { texture },
-    [source.width, source.height],
+    { width: source.width, height: source.height },
   );
   /* After the copy, which is the only order that works: every level is rendered from the one above
      it, and level 0 has to hold the image before the chain can be built from it. */
@@ -370,7 +377,7 @@ export function updateGpuSpriteTexture(
   COPY_TARGET.texture = held.texture;
   COPY_SIZE.width = width;
   COPY_SIZE.height = height;
-  device.queue.copyExternalImageToTexture(COPY_SOURCE, COPY_TARGET, COPY_SIZE);
+  copyImageToTexture(device, COPY_SOURCE, COPY_TARGET, COPY_SIZE);
   /* Let go of the caller's canvas until the next copy, rather than holding it alive here. */
   COPY_SOURCE.source = EMPTY_SOURCE;
   generateMipChain(device, sprites.mipPipelines, held.texture, held.format, held.levels);

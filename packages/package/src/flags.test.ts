@@ -1,3 +1,5 @@
+import { parseIosOptions } from './mobile/iosProject.ts';
+import { NO_ANDROID_OPTIONS } from './mobile/androidManifest.ts';
 import { describe, expect, it } from 'vitest';
 
 import { WEBGPU_INTEROP_ELECTRON, planFlags } from './flags.ts';
@@ -13,7 +15,10 @@ const base: PackageManifest = {
   targets: ['linux-x64'],
   native: null,
   steam: { appId: null },
-  android: { permissions: [], cleartextTraffic: false, orientation: 'unspecified' },
+  android: NO_ANDROID_OPTIONS,
+  ios: parseIosOptions(undefined),
+  assets: { images: null },
+  background: '#000000',
   splash: { show: true, minMs: 1400 },
   publisher: 'example',
   icon: null,

@@ -20,8 +20,8 @@ a timeline you can scrub backwards, but nothing in the engine requires you to us
 
 ## What ships
 
-**Rendering.** A forward renderer with clustered lighting, cascaded sun shadows, point and spot
-lights with their own shadows, rectangular area lights, physically based materials, ambient
+**Rendering.** A forward renderer with clustered lighting, sun shadows focused around the player,
+point and spot lights with their own shadows, rectangular area lights, physically based materials, ambient
 occlusion, bloom, colour grading and motion blur. On WebGPU there is more: a GPU-driven path that
 culls instances and clusters on the device and draws them with one indirect call, DriftTR temporal
 reconstruction, which renders below output resolution and resolves back up, DriftRay traced indirect

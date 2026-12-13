@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The window's own colour, which is what the launcher opens on before the host has run a line.
+  `drift_background` is the manifest's, written by the packager through Gradle.
+-->
+<resources>
+  <style name="DriftHost" parent="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+    <item name="android:windowBackground">@color/drift_background</item>
+  </style>
+</resources>

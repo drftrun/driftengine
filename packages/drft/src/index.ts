@@ -152,7 +152,13 @@ export {
 export type { BcFormat } from './drftFormat.ts';
 export { bcChainLength, bcLevelBytes, readBcPayload, writeBcPayload } from './drftBc.ts';
 export type { BcImage } from './drftBc.ts';
-export type { DrftHead, DrftMaterial, DrftSplatBlock, DrftSplats } from './drftFormat.ts';
+export type {
+  DrftFinish,
+  DrftHead,
+  DrftMaterial,
+  DrftSplatBlock,
+  DrftSplats,
+} from './drftFormat.ts';
 /* The order a capture is written in, so a baker outside this package can lay one out the same
    way — it is the whole reason a capture streams into a recognisable place. */
 export { coarseFirstOrder } from './coarseFirst.ts';

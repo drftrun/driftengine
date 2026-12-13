@@ -43,10 +43,26 @@ npm run dev
 ```
 
 It never prompts, and it writes a Vite and TypeScript project with `AGENTS.md`, this skill in
-`.agents/skills/` and `.claude/skills/`, a test runner and a `look` script. In an existing project,
+`.agents/skills/` and `.claude/skills/`, a test runner, a `look` script and the configuration of the
+tools below. In an existing project,
 `npm install @driftengine/core @driftengine/script driftscript` and follow the installation page
-in [references/manual.md](references/manual.md); `npm create @driftengine@latest . -- --skill`
-adds this skill to it.
+in [references/manual.md](references/manual.md); `npm create @driftengine@latest . -- --skill --mcp`
+adds this skill and the tools to it.
+
+## Use the `driftengine` tools when you have them
+
+A project started this way brings a local MCP server, `@driftengine/mcp`. If its tools are in your
+list, prefer them to searching `node_modules` or the web: they answer for the installed version.
+
+- Before writing a call you are not sure of: `lookup_api` with the name. It gives the declaration, the
+  documentation and the import, and says so when the name does not exist.
+- For how to do something: `search_docs`, then `read_docs` for the section it names.
+- After changing a `.drs` file: `check_script`. The type checker does not read those files.
+- After changing what is drawn: `look`, and look at the pictures it returns. For anything past the
+  first seconds, `play` with the keys and waits that get there.
+- When asked about speed, or before and after a change made for speed: `measure`.
+
+Without them, everything below works from the command line.
 
 ## Check every change with `npm run check`
 
@@ -56,6 +72,10 @@ with `?backend=webgl2`, and writes `.driftengine/look/webgpu.png`, `webgl2.png` 
 
 - It **fails** on a console error or warning, on a canvas that is one flat colour, and when the
   backend asked for is not the one that drew. Each problem is a line in its output.
+- It **lists surfaces in one plane** (`surfaces:` lines): two meshes whose order rounding decides, which
+  flicker as the camera moves and which no still picture shows. Draw one on a higher `depthLayer`,
+  `drawMesh`'s third argument, or leave a gap; a pair that is meant goes in `allow` in
+  `scripts/look.mjs`. Name meshes with `createMesh(data, { label })` and the lines name them.
 - It **exits 2** when it cannot look: no browser (set `CHROME_PATH`), or no hardware GPU, which it
   refuses rather than trust a software rasteriser. `npm run look -- --headed` opens a real window,
   which reaches the GPU on machines where headless does not.
@@ -187,6 +207,7 @@ and its rules in DriftScript. Read it before building anything larger than the s
 
 ## Traps that look like engine bugs
 
+- **Stripes that flicker as the camera moves**: two surfaces in one plane. `npm run look` names them.
 - **A lamp that does not glow**: emissive is multiplied by the environment's `nightFactor`, so with
   `nightFactor: 0` nothing emits and bloom finds nothing.
 - **Bloom that does nothing**: it reads its threshold in scene units, so it needs `hdrScene: true`
@@ -213,8 +234,8 @@ and its rules in DriftScript. Read it before building anything larger than the s
 
 ## Seeing past the first seconds
 
-`look` photographs the game as it starts. To check what a player reaches by playing, drive the page
-with the instruments `look` is built from, which the engine ships in `@driftengine/core/scripts/`:
+`look` photographs the game as it starts. To check what a player reaches by playing, use the `play`
+tool. Without it, drive the page with the instruments `look` is built from, which the engine ships in `@driftengine/core/scripts/`:
 `browser.mjs`'s `launch` and `requireHardwareGpu` start a browser on the real GPU, `look.mjs`'s
 `gpuFlagsFor()` gives that system's flags and `lookUrl(url, backend)` the address, and `cdp.mjs`'s
 `connect(port)` and `client.page(url)` open the game. On a page, `page.call('Input.dispatchKeyEvent',

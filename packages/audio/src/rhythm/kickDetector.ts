@@ -1,5 +1,6 @@
 import { RHYTHM_BANDS } from './bands.ts';
 import { KickCore, MIN_INTERVAL_MS, PEAK_MAX_HZ, PEAK_MIN_HZ } from './kickCore.ts';
+import { LiveKicks } from './liveKicks.ts';
 
 /**
  * Live kick detection, for things that react in the moment.
@@ -9,13 +10,10 @@ import { KickCore, MIN_INTERVAL_MS, PEAK_MAX_HZ, PEAK_MIN_HZ } from './kickCore.
  * where being a few tens of milliseconds behind the transient is imperceptible
  * and re-analysing a whole track every frame would be absurd.
  *
- * Same bands, same whitening, same gates — so "a kick" means one thing in both
- * places. A replay whose cuts disagreed with the lights in its own footage
- * would be the most confusing possible bug.
- *
- * That is now shared code rather than a claim: `kickCore.ts` holds the decision and both files
- * call it. It was a claim until 2026-08-17, and the two had drifted apart in two ways while the
- * constants still looked identical — see that module's header for what they were.
+ * The two ask the same question of the same low end, with the same arithmetic (`lowEnd.ts`): did it stop
+ * being what came before it, and is what arrived a drum. A replay whose cuts disagreed with the lights in
+ * its own footage would be the most confusing possible bug. This one has 25 ms of the future to ask it
+ * with, so it is less often right, and each module says how often.
  *
  * Ported from a production music-analysis detector. Every buffer is allocated once;
  * `update` runs per frame and must not allocate.
@@ -39,6 +37,13 @@ export interface KickDetectorNodes {
   /** The tracking band-pass, whose centre follows the detected fundamental. */
   readonly bandpass: BiquadFilterNode;
   readonly context: BaseAudioContext;
+  /**
+   * What is playing, as samples: an analyser on the source, with nothing between, whose `fftSize` holds
+   * more than a frame of music. **Given it, the hits come from `LiveKicks`**, which knows a drum from the
+   * bass under it and hears one 25 ms after it is struck. Without it they come from how the bands of
+   * `wide` rise, 60 ms after, as they did before 4.15.0.
+   */
+  readonly heard?: AnalyserNode;
 }
 
 const PEAK_FOLLOW = 0.25;
@@ -69,8 +74,7 @@ export class KickDetector {
    * same narrow band, which is a detector with its safeguards switched off.
    *
    * `getFloatFrequencyData` is the same data in dB with no window and no clipping, and
-   * `band()` converts it back to linear amplitude, which is what `beatMap.ts` measures and what
-   * `kickCore.ts` is tuned against.
+   * `band()` converts it back to linear amplitude, which is what `kickCore.ts` is tuned against.
    *
    * Explicitly backed by an ArrayBuffer: the analyser methods refuse a view that might be over
    * shared memory, which is what a bare typed array widens to.
@@ -79,6 +83,11 @@ export class KickDetector {
   private readonly kickFreq: Float32Array<ArrayBuffer>;
   private readonly ranges: Record<string, readonly [number, number]>;
   private readonly kickBand: readonly [number, number];
+
+  private readonly samples: Float32Array<ArrayBuffer> | null;
+  private readonly live: LiveKicks | null;
+  /** The context's time at the end of what `live` has heard. */
+  private heardTo: number | null = null;
 
   private peakHz = 62;
   /** The shared decision, stepped once per frame. See `kickCore.ts`. */
@@ -113,6 +122,8 @@ export class KickDetector {
   constructor(private readonly nodes: KickDetectorNodes) {
     this.wideFreq = new Float32Array(nodes.wide.frequencyBinCount);
     this.kickFreq = new Float32Array(nodes.kick.frequencyBinCount);
+    this.samples = nodes.heard === undefined ? null : new Float32Array(nodes.heard.fftSize);
+    this.live = nodes.heard === undefined ? null : new LiveKicks(nodes.context.sampleRate);
 
     const nyquist = nodes.context.sampleRate / 2;
     const bin = (hz: number, length: number): number =>
@@ -155,13 +166,22 @@ export class KickDetector {
     this.trackPeak();
 
     /*
-     * The decision itself, shared with `beatMap.ts` — see `kickCore.ts`. It takes `dtSec`, which
-     * is what makes this detector behave the same whether a consumer calls it sixty times a
-     * second or a hundred and forty-four. It used to be a per-call lerp, so the same track was
-     * detected differently on different displays, and differently again from the offline
-     * analyser that the cuts of a replay are made against.
+     * How much of the low end the bass line does not explain (`kickCore.ts`), which is `level`, and the
+     * hits too where there are no samples to listen to. It takes `dtSec`, so it is the same whether a
+     * consumer calls it sixty times a second or a hundred and forty-four.
      */
     this.core.step(bands, dtSec, this.peakHz);
+
+    if (this.live !== null) {
+      this.pulse = kickPulseAfter(this.pulse, dtSec);
+      if (this.listen(this.live)) {
+        this.lastHitMs = nowMs - this.live.ago * 1000;
+        this.pulse = Math.max(this.pulse, 0.55 + 0.45 * this.live.strength);
+      }
+      this.energy = Math.min(1, (bands.sub + bands.punch) * 1.6);
+      this.level = Math.min(1, this.core.whitened);
+      return;
+    }
 
     const hit = this.core.rising && nowMs - this.lastHitMs > MIN_INTERVAL_MS;
     const onset = this.core.onset;
@@ -182,8 +202,31 @@ export class KickDetector {
   }
 
   /**
-   * The band's RMS amplitude, which is what `beatMap.ts` measures and what `kickCore.ts` is
-   * tuned against.
+   * Hand `live` what has played since it last heard, and say whether a kick was in it.
+   *
+   * An analyser gives the latest samples and not which are new, so the context's clock says how many are.
+   * More than it holds is a gap, a tab that was hidden or a context that slept, and what follows one did
+   * not follow what came before: it starts again from silence.
+   */
+  private listen(live: LiveKicks): boolean {
+    const { samples } = this;
+    const { heard, context } = this.nodes;
+    if (samples === null || heard === undefined) return false;
+    const now = context.currentTime;
+    const first = this.heardTo === null;
+    const fresh =
+      this.heardTo === null
+        ? samples.length
+        : Math.round((now - this.heardTo) * context.sampleRate);
+    this.heardTo = now;
+    if (fresh <= 0) return false;
+    if (first || fresh > samples.length) live.clear();
+    heard.getFloatTimeDomainData(samples);
+    return live.push(samples, Math.max(0, samples.length - fresh));
+  }
+
+  /**
+   * The band's RMS amplitude, which is what `kickCore.ts` is tuned against.
    *
    * **The sum of squares, not the mean of the magnitudes, and the difference is not cosmetic.**
    * `beatMap` runs a filter bank over the samples and takes the root mean square of what comes

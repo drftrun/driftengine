@@ -8,9 +8,12 @@
  */
 
 import type { DrftMaterial, DrftTextureSource } from '@driftengine/drft';
-import { CODEC_RAW } from '@driftengine/drft';
+import { BC_BLOCK_BYTES, CODEC_BC, CODEC_RAW, DrftError, writeBcPayload } from '@driftengine/drft';
+import type { BcFormat } from '@driftengine/drft';
 import type { AssetReference } from '../assetPath.ts';
+import { isKtx2 } from '../basis/index.ts';
 import { describeImage } from '../imageInfo.ts';
+import { readKtx2 } from '../ktx2.ts';
 
 /**
  * An image wrapped for embedding, identified by its own header, or a white texel where the header
@@ -18,6 +21,9 @@ import { describeImage } from '../imageInfo.ts';
  *
  * The bytes are identified rather than trusted: glTF's `mimeType` is optional and wrong often enough
  * that the image's own header is the only reliable answer.
+ *
+ * **A KTX2 is carried as blocks, with the mip chain it came with**, a Basis one as the desktop's: they go to
+ * the device as they are where it samples them, and a phone makes its own of them as it does of any other.
  */
 export function identifyTexture(
   name: string,
@@ -25,12 +31,25 @@ export function identifyTexture(
   warnings: string[],
 ): DrftTextureSource {
   try {
+    if (isKtx2(bytes)) return blocksOf(name, bytes);
     const info = describeImage(bytes);
     return { name, codec: info.codec, width: info.width, height: info.height, bytes };
   } catch (error) {
     warnings.push(`texture "${name}": ${error instanceof Error ? error.message : String(error)}`);
     return placeholderTexture(name);
   }
+}
+
+function blocksOf(name: string, bytes: Uint8Array): DrftTextureSource {
+  const { source, srgb } = readKtx2(bytes);
+  const { format, width, height, levels } = source;
+  if (!(format in BC_BLOCK_BYTES)) {
+    throw new DrftError(
+      `a KTX2 of ${format} blocks, which no desktop samples. Export it as Basis, or as an image.`,
+    );
+  }
+  const payload = writeBcPayload({ format: format as BcFormat, srgb, width, height, levels });
+  return { name, codec: CODEC_BC, width, height, bytes: payload };
 }
 
 /**
@@ -117,6 +136,8 @@ export function reachableTextures(
       material.normalMap,
       material.ormMap,
       material.emissiveMap,
+      material.finish?.coatMap ?? -1,
+      material.finish?.sheenMap ?? -1,
     ]) {
       if (index >= 0 && index < refs.length) reached.add(index);
     }
@@ -146,6 +167,15 @@ export function reachableTextures(
       normalMap: through(material.normalMap),
       ormMap: through(material.ormMap),
       emissiveMap: through(material.emissiveMap),
+      ...(material.finish === undefined || material.finish === null
+        ? {}
+        : {
+            finish: {
+              ...material.finish,
+              coatMap: through(material.finish.coatMap),
+              sheenMap: through(material.finish.sheenMap),
+            },
+          }),
     })),
     dropped,
   };

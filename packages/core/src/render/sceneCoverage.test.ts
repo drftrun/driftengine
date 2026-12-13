@@ -7,8 +7,18 @@
  * work into the scene is read here, so a pass added later with the premultiplied `over` alpha every
  * pass used to carry fails by name rather than darkening its translucency by the corners behind it.
  */
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
+import { Renderer } from './backend/webgl2/renderer.ts';
+import { PipelineCache } from './backend/webgpu/pipelineCache.ts';
+import { Mesh } from './mesh.ts';
+import { resolveRenderQuality } from './renderQuality.ts';
+import { recordingGl } from './rendererHarness.ts';
+import {
+  CANVAS_ALPHA_COVERS,
+  SCENE_ALPHA_COVERS,
+  SCENE_OPAQUE_OVER_PAGE,
+} from './sceneCoverage.ts';
 import { RUSH_FRAG } from './shaders/rush.ts';
 import { reconResolveWgsl } from './shaders/recon/resolve.wgsl.ts';
 import { TEMPORAL_RESOLVE_FRAG } from './shaders/temporalResolve.ts';
@@ -37,16 +47,21 @@ const ELSEWHERE_WEBGPU: Record<string, number> = {
    * multiplies by `1 - a`, which is the covering shape, so it is not counted here.
    */
   './backend/webgpu/flatPass.ts': 1,
-  /* Its own accumulation (the revealage as above), its resolve, and its blit: the exception. */
-  './backend/webgpu/gpuDrivenPass.ts': 3,
+  /*
+   * Its own accumulation (the revealage as above) and its resolve. Its blit is the exception and is
+   * not counted: it writes the share back to 1, and over a page covers as every other draw does.
+   */
+  './backend/webgpu/gpuDrivenPass.ts': 2,
   /* The reflection's own target, and the bloom pyramid. */
   './backend/webgpu/postPass.ts': 2,
   /* The glass tint maps a shadow lookup reads. */
   './backend/webgpu/glassTintPass.ts': 1,
+  /* An opaque draw over a page, which leaves none of it showing: no share of anything. */
+  './sceneCoverage.ts': 1,
 };
 const ELSEWHERE_WEBGL2: Record<string, number> = {
-  /* The three shares themselves. */
-  './sceneCoverage.ts': 3,
+  /* The three shares themselves, and the opaque write over a page. */
+  './sceneCoverage.ts': 4,
   /* The order-independent accumulation and revealage. */
   './oitPass.ts': 2,
   /* The bloom pyramid. */
@@ -99,7 +114,9 @@ test('AND ON WEBGL2 ONLY THE SHARES SET A BLEND, OUTSIDE THE TARGETS THAT ARE NO
 
 test('THE COMPOSITE DARKENS ONLY THE SURFACE SHARE OF A PIXEL', () => {
   const source = RUSH_FRAG.replace(/\s+/g, ' ');
-  expect(source).toContain('float share = clamp(sampled.a, 0.0, 1.0);');
+  expect(source).toContain('float through = clamp(sampled.a, 0.0, 1.0);');
+  /* Over a page the alpha is the page's share, so the surface's is whole: `transparentCanvas`. */
+  expect(source).toContain('float share = uOverPage != 0 ? 1.0 : through;');
   expect(source).toContain('textureLod(uAo, vUv + uAoOffset, 0.0).r, uAoStrength * share)');
 });
 
@@ -119,4 +136,80 @@ test('THE SHARE SURVIVES THE TEMPORAL RESOLVE AND THE RECONSTRUCTION', () => {
   expect(recon).toContain('let share = reconSceneShare(i32(id.x), y);');
   expect(recon).toContain('vec4<f32>(value, share)');
   expect(recon).not.toContain('vec4<f32>(value, 1.0)');
+});
+
+/*
+ * **Over a page an opaque draw writes none of it**, on either backend, wherever it falls among the
+ * blended ones, and what covers the canvas after the present adds to its cover instead. What each
+ * looks like is `scripts/transparent-check.mjs`'s question; that the state reaches the draw is this
+ * one's.
+ */
+test('OVER A PAGE AN OPAQUE DRAW HIDES IT, before a blended draw and after one', () => {
+  const blendAt = (transparentCanvas: boolean): string[] => {
+    const { gl, canvas, calls } = recordingGl({});
+    const renderer = new Renderer(canvas, resolveRenderQuality({ transparentCanvas }));
+    const mesh = new Mesh(gl, {
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+      colors: new Float32Array(9).fill(1),
+      emissive: new Float32Array(3),
+      indices: new Uint32Array([0, 1, 2]),
+    });
+    const model = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    const said: string[] = [];
+    let enabled = false;
+    let alpha = '';
+    let read = 0;
+    const note = (what: string): void => {
+      /* Reading the budget makes the draws held back for a run. See `drawRun.ts`. */
+      void renderer.frameBudget;
+      for (; read < calls.length; read++) {
+        const call = calls[read];
+        if (call?.name === 'enable' && call.args[0] === gl.BLEND) enabled = true;
+        if (call?.name === 'disable' && call.args[0] === gl.BLEND) enabled = false;
+        if (call?.name === 'blendFuncSeparate') alpha = call.args.slice(2).join('/');
+        if (call?.name === 'drawElements') said.push(`${what}: ${enabled ? alpha : 'off'}`);
+      }
+    };
+    renderer.beginFrame([0, 0, 0]);
+    note('');
+    renderer.drawMesh(mesh, model);
+    note('opaque');
+    renderer.drawTranslucentMesh(mesh, model, 0.5);
+    note('blended');
+    renderer.drawMesh(mesh, model);
+    note('opaque');
+    return said;
+  };
+  const { gl } = recordingGl({});
+  const hides = `${gl.ZERO}/${gl.ZERO}`;
+  const covers = `${gl.ZERO}/${gl.ONE_MINUS_SRC_ALPHA}`;
+  expect(blendAt(false)).toEqual(['opaque: off', `blended: ${covers}`, 'opaque: off']);
+  expect(blendAt(true)).toEqual([`opaque: ${hides}`, `blended: ${covers}`, `opaque: ${hides}`]);
+});
+
+test('AND ON WEBGPU THE CACHE SAYS IT, for the scene and for the canvas after it', () => {
+  const made: GPURenderPipelineDescriptor[] = [];
+  const device = {
+    createRenderPipeline: vi.fn((d: GPURenderPipelineDescriptor) => made.push(d)),
+  } as unknown as GPUDevice;
+  const cache = (over: 'no' | 'scene' | 'canvas'): PipelineCache =>
+    new PipelineCache(device, 'rgba8unorm', 1, true, false, over);
+  expect(cache('no').opaqueTarget.blend).toBeUndefined();
+  expect(cache('scene').opaqueTarget.blend).toBe(SCENE_OPAQUE_OVER_PAGE);
+  expect(cache('canvas').opaqueTarget.blend, 'the canvas is written whole').toBeUndefined();
+
+  const color: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one', operation: 'add' };
+  const covering = (): GPURenderPipelineDescriptor =>
+    ({
+      fragment: {
+        targets: [{ format: 'rgba8unorm', blend: { color, alpha: SCENE_ALPHA_COVERS } }],
+      },
+    }) as unknown as GPURenderPipelineDescriptor;
+  const alphaOf = (): GPUBlendComponent | undefined =>
+    [...(made.at(-1)?.fragment?.targets ?? [])][0]?.blend?.alpha;
+  cache('scene').get('a', covering);
+  expect(alphaOf()).toBe(SCENE_ALPHA_COVERS);
+  cache('canvas').get('a', covering);
+  expect(alphaOf()).toBe(CANVAS_ALPHA_COVERS);
 });

@@ -1,6 +1,6 @@
 /**
  * A material's shading model: how its surface answers light, when the standard model is not what
- * it is made of — brushed metal, hair, skin, an eye.
+ * it is made of — brushed metal, hair, skin, an eye — or is not all there is, under a coat or a sheen.
  *
  * **A frozen descriptor, made once by a factory, carrying a kind and that model's numbers.** The
  * standard model is `null`, exactly today's shader, and a scene that never names a model compiles
@@ -112,8 +112,46 @@ export interface LightmapModel {
   readonly region: LightmapRegion;
 }
 
+/**
+ * A finish: the standard surface under a clear coat, with a sheen on it, or both. Lacquer over car paint
+ * or wood, varnish, glazed ceramic; velvet, satin, the dust on a suede. After glTF's
+ * `KHR_materials_clearcoat` and `KHR_materials_sheen`.
+ */
+export interface FinishModel {
+  readonly kind: 'finish';
+  /** 0 to 1: how much of the surface the coat covers. 0 is none. */
+  readonly coat: number;
+  /** 0 to 1: how rough the coat is, whatever is beneath it. Lacquer is near 0. */
+  readonly coatRoughness: number;
+  /**
+   * Which way the coat faces. `'mesh'`: as the mesh does, so lacquer lies smooth over a weave or a flake
+   * the material's normal map draws beneath it. `'surface'`: as that normal map says, a coat that follows
+   * what it covers. `'map'`: as the model map's blue and alpha say, the coat's own.
+   */
+  readonly coatNormal: CoatNormal;
+  /** The colour of the light fibres return at the surface's edges, linear. Black is no sheen. */
+  readonly sheen: Vec3;
+  /** 0 to 1: how far the sheen reaches in from the edge. Satin is low, velvet and dust are high. */
+  readonly sheenRoughness: number;
+  /**
+   * What the material's `modelMap` holds. `'coat'`: red scales the coat and green its roughness, and blue
+   * and alpha are its normal's two components under `coatNormal: 'map'`, half being flat. `'sheen'`: the
+   * sheen's colour, as an image is painted, and alpha scaling its roughness. `'both'`: the coat's layer,
+   * then the sheen's. `'coat-amount'` and `'coat-roughness'` read one channel of a coat's layer and leave
+   * the other, for an image that means something else by it.
+   */
+  readonly map: FinishMap;
+}
+
+/** Which way a finish's coat faces: see `FinishModel.coatNormal`. */
+export type CoatNormal = 'mesh' | 'surface' | 'map';
+
+/** What a finish reads from its material's `modelMap`. */
+export type FinishMap = 'coat' | 'coat-amount' | 'coat-roughness' | 'sheen' | 'both';
+
 /** Every model a material can name, by its `kind`: see `SurfaceMaterial.model`. */
-export type SurfaceModel = AnisotropicModel | HairModel | SkinModel | EyeModel | LightmapModel;
+export type SurfaceModel =
+  AnisotropicModel | HairModel | SkinModel | EyeModel | LightmapModel | FinishModel;
 /** A model's name, which also picks its pipeline switch: `SURFACE_MODEL_SWITCH`. */
 export type SurfaceModelKind = SurfaceModel['kind'];
 
@@ -124,6 +162,7 @@ export const SURFACE_MODEL_KINDS: readonly SurfaceModelKind[] = [
   'skin',
   'eye',
   'lightmap',
+  'finish',
 ];
 
 /** The lit stage's switch for each kind. */
@@ -133,6 +172,7 @@ export const SURFACE_MODEL_SWITCH: Readonly<Record<SurfaceModelKind, string>> = 
   skin: 'MODEL_SKIN',
   eye: 'MODEL_EYE',
   lightmap: 'MODEL_LIGHTMAP',
+  finish: 'MODEL_FINISH',
 };
 
 /** Floats a material's model takes: `uModelParams[2]`. */
@@ -271,6 +311,56 @@ export function lightmapModel(options: { region?: LightmapRegion } = {}): Lightm
 }
 
 /**
+ * A finish over the standard surface: a coat, a sheen, or both, and neither unless asked for. A coat alone
+ * is `finishModel({ coat: 1 })`, and a sheen alone `finishModel({ sheen: [0.4, 0.1, 0.1] })`.
+ */
+export function finishModel(
+  options: {
+    coat?: number;
+    coatRoughness?: number;
+    coatNormal?: CoatNormal;
+    sheen?: Vec3;
+    sheenRoughness?: number;
+    map?: FinishMap;
+  } = {},
+): FinishModel {
+  const sheen = options.sheen ?? [0, 0, 0];
+  for (let c = 0; c < 3; c++) check('finishModel', 'sheen', sheen[c] as number, 0, 1);
+  const map = options.map ?? 'coat';
+  if (!(map in FINISH_MAP)) {
+    const known = Object.keys(FINISH_MAP).join(', ');
+    throw new Error(`finishModel: map must be one of ${known}, not ${String(map)}`);
+  }
+  const coatNormal = options.coatNormal ?? 'mesh';
+  if (!['mesh', 'surface', 'map'].includes(coatNormal)) {
+    throw new Error(
+      `finishModel: coatNormal must be 'mesh', 'surface' or 'map', not ${String(coatNormal)}`,
+    );
+  }
+  return Object.freeze({
+    kind: 'finish',
+    coatNormal,
+    coat: check('finishModel', 'coat', options.coat ?? 0, 0, 1),
+    coatRoughness: check('finishModel', 'coatRoughness', options.coatRoughness ?? 0.03, 0, 1),
+    sheen: Object.freeze([sheen[0], sheen[1], sheen[2]]) as unknown as Vec3,
+    sheenRoughness: check('finishModel', 'sheenRoughness', options.sheenRoughness ?? 0.5, 0, 1),
+    map,
+  });
+}
+
+/**
+ * What the shader is told a finish's map holds, in the lane that says one is bound: bits, 1 the coat's
+ * amount, 8 its roughness, 2 a sheen's layer, and 4 added where the coat's holds its normal.
+ */
+const FINISH_MAP: Readonly<Record<FinishMap, number>> = {
+  coat: 9,
+  'coat-amount': 1,
+  'coat-roughness': 8,
+  sheen: 2,
+  both: 11,
+};
+
+/**
  * A model's numbers into `out` — eight floats, `uModelParams[0]` then `[1]` — and whether a model
  * map is bound into the last. An eye's axis goes in with the descriptor's own until the draw turns
  * it: see `eyeAxisInWorld`. `physical` is `SurfaceMaterial.physicalSpecular`, in the lane the
@@ -282,6 +372,8 @@ export function lightmapModel(options: { region?: LightmapRegion } = {}): Lightm
  * - skin: the scatter colour, radius / `SKIN_MEAN_EXIT` · transmission, profile, −, map
  * - eye: iris radius, iris depth, ior, cornea roughness · the axis, map
  * - lightmap: the region's scale and bias · −, −, physical, map
+ * - finish: the sheen's colour and roughness · coat (below nothing where it faces as the surface does),
+ *   coat roughness, physical, what the map holds
  */
 export function packModel(
   model: SurfaceModel | null,
@@ -336,6 +428,17 @@ export function packModel(
       out[2] = model.region[2];
       out[3] = model.region[3];
       out[6] = highlight;
+      return;
+    case 'finish':
+      out[0] = model.sheen[0];
+      out[1] = model.sheen[1];
+      out[2] = model.sheen[2];
+      out[3] = model.sheenRoughness;
+      /* The one bit left to say it in. A coat of nothing faces no way at all. */
+      out[4] = model.coatNormal === 'surface' ? -model.coat : model.coat;
+      out[5] = model.coatRoughness;
+      out[6] = highlight;
+      if (mapped) out[7] = FINISH_MAP[model.map] + (model.coatNormal === 'map' ? 4 : 0);
       return;
   }
 }

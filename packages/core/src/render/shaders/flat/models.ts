@@ -2,7 +2,7 @@
  * The lit stage's shading models: how a material that is not the standard one answers light.
  *
  * **One switch a model, each a pipeline constant, and a branch only ever on the switch itself.**
- * `MODEL_ANISOTROPIC`, `MODEL_HAIR`, `MODEL_SKIN` and `MODEL_EYE` are off in every pipeline but the
+ * `MODEL_ANISOTROPIC`, `MODEL_HAIR`, `MODEL_SKIN`, `MODEL_EYE` and `MODEL_FINISH` are off in every pipeline but the
  * ones a material with that model asks for, so the device compiles every model out of the standard
  * pipelines and a scene that names none carries none — the arrangement `litSwitchesGlsl` has, for
  * its reason. Not one constant numbering the models: a comparison against an override is a
@@ -26,6 +26,9 @@ import { ANISOTROPIC_GLSL } from './anisotropic.ts';
 import { HAIR_GLSL } from './hair.ts';
 import { SKIN_GLSL } from './skin.ts';
 import { EYE_GLSL } from './eye.ts';
+import { FINISH_GLSL } from './finish.ts';
+import { SKIN_HALF_SWITCH } from './switches.ts';
+import type { SkinHalf } from './switches.ts';
 
 /** The switches, the numbers, the surface every model reads, and the standard answer it falls back on. */
 const MODELS_HEAD = /* glsl */ `
@@ -54,6 +57,8 @@ const bool MODEL_LIGHTMAP = false;  // wgsl:override
  * on for good, as \`litSwitchesGlsl\`'s are; declared last so every switch before it keeps its id.
  */
 const bool PHYSICAL_SPECULAR = PHYSICAL_SPECULAR_ON;  // wgsl:override
+/* The standard surface under a coat or a sheen (finish.ts). After them all, for the same reason. */
+const bool MODEL_FINISH = false;  // wgsl:override
 
 /*
  * A model's numbers, two vectors a material — the lit stage's uniform budget has no more room
@@ -69,6 +74,7 @@ bool modelOn() {
   if (MODEL_HAIR) return true;
   if (MODEL_SKIN) return true;
   if (MODEL_EYE) return true;
+  if (MODEL_FINISH) return true;
   return false;
 }
 
@@ -121,6 +127,8 @@ vec4 mMap;
  */
 vec3 mDiffuse;
 vec3 mSpecular;
+/* The part of \`mSpecular\` that lies over the surface rather than in it: a finish's. */
+vec3 mOver;
 
 /**
  * Normalised GGX — the distribution itself, not the engine's peak-normalised look — for the models
@@ -239,6 +247,7 @@ void modelSurface(vec3 n, vec3 albedo, float roughness, float metal, vec3 at) {
   if (MODEL_HAIR) hairSurface(at);
   if (MODEL_SKIN) skinSurface();
   if (MODEL_EYE) eyeSurface(at);
+  if (MODEL_FINISH) finishSurface(at);
 }
 
 /**
@@ -263,6 +272,10 @@ void modelLight(vec3 l, float sourceRadius, float dist) {
     eyeLight(l, sourceRadius, dist);
     return;
   }
+  if (MODEL_FINISH) {
+    finishLight(l, sourceRadius, dist);
+    return;
+  }
   standardLight(l, sourceRadius, dist);
 }
 
@@ -279,7 +292,55 @@ vec3 modelAmbient(vec3 ambient) {
   if (MODEL_SKIN) {
     if (SKIN_SCREEN) return vec3(0.0);
   }
+  if (MODEL_FINISH) return mAlbedo * ambient * fUnder;
   return mAlbedo * ambient;
+}
+
+/**
+ * The sun's highlight that the environment is then blended over, as it is over the standard one: all of
+ * it, but for what lies on top of the surface, which \`modelOver\` adds after.
+ */
+vec3 modelSunSpecular() {
+  if (MODEL_FINISH) return mSpecular - mOver;
+  return mSpecular;
+}
+
+/**
+ * What lies over the surface once the environment is in it, for the light from every side and the sun's:
+ * nothing but a finish's. Before the lamps, while \`mOver\` is the sun's.
+ */
+vec3 modelOver(vec3 ambient, vec3 sun) {
+  if (MODEL_FINISH) return finishOver(ambient, sun);
+  return vec3(0.0);
+}
+
+/** What the frame's own reflections replace: the surface's, or its coat's where there is one. */
+void modelReflected(inout vec3 probe, inout vec3 tint, inout float roughness) {
+  if (MODEL_FINISH) {
+    if (fRoomShare > 0.0) {
+      probe = fRoom * fRoomShare;
+      tint = vec3(fRoomShare);
+      roughness = fCoatRoughness;
+    }
+  }
+}
+
+/** Whether the standard surface is there beneath the model, to be lit as it always is. */
+bool modelOverStandard() {
+  if (MODEL_FINISH) return true;
+  return false;
+}
+
+/** How much of a light reaches the standard surface beneath the model. */
+float modelUnder() {
+  if (MODEL_FINISH) return fUnder;
+  return 1.0;
+}
+
+/** What lies over the surface returns of a rectangle of light, whose form factor here is \`form\`. */
+vec3 modelRectangle(vec3 centre, vec3 right, vec3 up, vec2 halfSize, float form) {
+  if (MODEL_FINISH) return finishRectangle(centre, right, up, halfSize, form);
+  return vec3(0.0);
 }
 
 /** Light arriving from every side at once — DriftLight's — as this surface returns it. */
@@ -288,6 +349,7 @@ vec3 modelIrradiance(vec3 irradiance) {
   if (MODEL_SKIN) {
     if (SKIN_SCREEN) return vec3(0.0);
   }
+  if (MODEL_FINISH) return (mAlbedo * ((1.0 - mMetal) * fUnder) + fSheenAround) * irradiance;
   return mAlbedo * irradiance * (1.0 - mMetal);
 }
 
@@ -298,7 +360,7 @@ vec3 modelReflectNormal(vec3 n) {
 }
 
 /**
- * The environment the reflection blends toward: black in skin's diffuse pass, so the blend dims
+ * The environment the reflection blends toward: what a finish lets past, black in skin's diffuse pass, so the blend dims
  * the light before it by the reflection's share — as the whole surface's does, and only that light,
  * the lamps arriving after it — and adds none of the reflection, which is the scene pass's half.
  */
@@ -306,6 +368,7 @@ vec3 modelEnvironment(vec3 environment) {
   if (MODEL_SKIN) {
     if (SKIN_DIFFUSE) return vec3(0.0);
   }
+  if (MODEL_FINISH) return environment * fUnder;
   return environment;
 }
 
@@ -386,25 +449,10 @@ export function modelsGlsl(physicalSpecular: boolean): string {
     HAIR_GLSL,
     SKIN_GLSL,
     EYE_GLSL,
+    FINISH_GLSL,
     MODELS_DISPATCH,
   ].join('\n');
 }
-
-/**
- * Which half of a skin a lit pipeline draws under `skinScattering: 'screen-space'`: the whole
- * surface (every other pipeline), the frame's half without its diffuse, the diffuse's light alone
- * into the blur's target, or the colour that light is multiplied by after the blur into a target
- * of its own — those last two depth-tested for equality against what the frame's half wrote and
- * writing none, since they are the same surface drawn again. See `skinBlur.ts`.
- */
-export type SkinHalf = 'whole' | 'scene' | 'diffuse' | 'albedo';
-
-/** The constant each half of a skin turns on. See `SkinHalf`. */
-export const SKIN_HALF_SWITCH = {
-  scene: 'SKIN_SCREEN',
-  diffuse: 'SKIN_DIFFUSE',
-  albedo: 'SKIN_ALBEDO',
-} as const;
 
 /** A skin lit stage with one half's switch on, WebGL2's way: see `SkinHalf`. */
 export function skinHalfBound(source: string, half: SkinHalf): string {

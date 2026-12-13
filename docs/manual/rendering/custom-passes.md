@@ -121,7 +121,10 @@ never draws whatever took its slot.
   blended over the world gives its alpha `SCENE_ALPHA_COVERS` (it hides what is behind by its
   alpha), `SCENE_ALPHA_TRANSMITS` (its alpha is what gets through) or `SCENE_ALPHA_KEEPS` (it adds
   light to the surface); on WebGL2, `blendCovering`, `blendTransmitting` or `blendKeeping` set the
-  same thing beside the colour factors. An opaque draw writes 1.
+  same thing beside the colour factors. An opaque draw writes 1. On a
+  [transparent canvas](../start/shipping-to-the-web.md) an opaque draw hides the page instead: give the
+  pipeline's target `blend: SCENE_OPAQUE_OVER_PAGE` where `device.overPage` is true, and on WebGL2
+  leave the blend state as you find it.
 - **It sizes its targets from the scene.** `renderer.sceneWidth` and `sceneHeight` are what the
   frame is drawn at, which is smaller than the canvas under reconstruction.
 

@@ -146,7 +146,7 @@ export async function startApp(
     fullscreen: manifest.window.mode === 'fullscreen',
     frame: manifest.window.mode !== 'borderless',
     show: false,
-    backgroundColor: '#000000',
+    backgroundColor: manifest.background,
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
       contextIsolation: true,

@@ -67,6 +67,8 @@ export function createGpuSurface(
   device: GPUDevice,
   /** The range the profile and the display allow (`chooseDisplayRange`); standard unless given. */
   wanted: DisplayRangeChoice = STANDARD_RANGE,
+  /** Whether the page shows through, so the browser blends the canvas over it. */
+  overPage = false,
 ): GpuSurface {
   const context = canvas.getContext('webgpu') as GPUCanvasContext | null;
   if (context === null) {
@@ -136,14 +138,14 @@ export function createGpuSurface(
     canvas.width = width;
     canvas.height = height;
     /*
-     * `opaque` rather than `premultiplied`: this engine draws a sky behind everything and
-     * has no use for a transparent canvas, and the opaque path is the one a compositor can
-     * take without a blend.
+     * `opaque` unless the page is to show through (`transparentCanvas`): it is the path a
+     * compositor can take without a blend.
      */
+    const alphaMode = overPage ? 'premultiplied' : 'opaque';
     context.configure(
       extended
-        ? { device, format, alphaMode: 'opaque', toneMapping: { mode: 'extended' } }
-        : { device, format, alphaMode: 'opaque' },
+        ? { device, format, alphaMode, toneMapping: { mode: 'extended' } }
+        : { device, format, alphaMode },
     );
   };
 

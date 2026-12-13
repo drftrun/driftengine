@@ -24,6 +24,8 @@ import {
   POINT_LIGHT_COS_INNER,
   POINT_LIGHT_COS_OUTER,
   createClusterTable,
+  createLightClusters,
+  refreshLightClusters,
   sliceOfViewDepth,
   LIGHT_FIXTURE_FLAG,
   clusteredMode,
@@ -801,3 +803,67 @@ describe('a rectangle in the froxel table', () => {
 
 const VIEW_IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 const TAN_60 = 0.5773502691896258;
+
+/**
+ * A renderer's table is brought up to date rather than built, so what it skips has to be what did not
+ * change, and what it sends has to hold all that did. See `refreshLightClusters`.
+ */
+describe('a froxel table kept between frames', () => {
+  const eye = (x: number): Float32Array =>
+    new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1]);
+  const lamps = (count: number): ClusterLightSet => ({
+    count,
+    positions: new Float32Array(
+      Array.from({ length: count }, (_, i) => [(i % 8) - 4, (i >> 3) - 2, -6 - i]).flat(),
+    ),
+    colors: new Float32Array(count * 3).fill(1),
+    radii: new Float32Array(count).fill(3),
+    sourceRadii: new Float32Array(count).fill(0.1),
+    weights: new Float32Array(count).fill(1),
+  });
+  const built = (lights: ClusterLightSet, view: Float32Array): Uint32Array => {
+    const table = createClusterTable();
+    buildLightClusters(lights, view, 0.1, 100, 0.6, 1.6, table, 0);
+    return table;
+  };
+
+  it('SENDS WHAT CHANGED AND NOTHING ELSE, and is the table a whole build makes', () => {
+    const held = createLightClusters();
+    /* What a texture holds after the rows it was sent, from zero as a new one is. */
+    const sent = createClusterTable();
+    const rows = (): number[] => [...held.recordRows, ...held.clusterRows];
+    const refresh = (lights: ClusterLightSet, view: Float32Array): void => {
+      refreshLightClusters(held, lights, view, 0.1, 100, 0.6, 1.6, 0);
+      for (const [first = 0, last = -1] of [held.recordRows, held.clusterRows]) {
+        const from = first * TABLE_WIDTH * 4;
+        const to = (last + 1) * TABLE_WIDTH * 4;
+        if (last >= first) sent.set(held.table.subarray(from, to), from);
+      }
+    };
+
+    const lights = lamps(24);
+    refresh(lights, eye(0));
+    expect(sent).toEqual(built(lights, eye(0)));
+
+    refresh(lights, eye(0));
+    expect(rows(), 'nothing moved').toEqual([0, -1, 0, -1]);
+
+    /* A flicker: one colour, so its record's row and no froxel's. */
+    lights.colors[0] = 0.5;
+    refresh(lights, eye(0));
+    expect(rows()).toEqual([0, 0, 0, -1]);
+    expect(sent).toEqual(built(lights, eye(0)));
+
+    refresh(lights, eye(3));
+    expect(held.clusterRows[1], 'the camera moved').toBeGreaterThanOrEqual(
+      held.clusterRows[0] as number,
+    );
+    expect(sent).toEqual(built(lights, eye(3)));
+
+    /* Fewer, nearer: the far slices it leaves are cleared and sent as well. */
+    const few = lamps(3);
+    refresh(few, eye(3));
+    const from = LIGHT_REGION_TEXELS * 4;
+    expect(sent.subarray(from)).toEqual(built(few, eye(3)).subarray(from));
+  });
+});

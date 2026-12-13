@@ -1,16 +1,17 @@
 ---
 title: Sky and atmosphere
-description: A procedural sky with sun, moon, stars and clouds, a celestial clock for a real latitude and date, and a palette that lights the hours.
+description: A sky of real air that lights the world under it, or one you paint; a sun, moon and stars placed by a celestial clock for a real latitude and date.
 packages: ['@driftengine/core']
 areas: ['environment']
 ---
 
 # Sky and atmosphere
 
-The sky is drawn, not loaded: a gradient with a sun disc, a sunset band that follows the sun's
-height, a moon with its phase, stars at night and clouds carried by the wind. Where the sun and moon
-stand comes from a celestial clock, and what the hours look like from a palette you write. The
-example runs a midsummer day at forty degrees north in ninety seconds; `?hour=19` starts it at dusk.
+The sky is drawn, not loaded: its colours, a sun, a moon with its phase, stars at night and clouds
+carried by the wind. Where the sun and moon stand comes from a celestial clock. What the hours look
+like comes from one of two places: the air, worked out as the Earth's is, or a palette you write. The
+example runs a midsummer day at forty degrees north in ninety seconds from the air; `?look=palette`
+runs the same day from a palette, and `?hour=19` starts either at dusk.
 
 <!-- run: sky -->
 
@@ -36,12 +37,101 @@ empty. Its `SkyColors` say:
 - `nightFactor`: how much of the night sky shows, which is the stars.
 - `cloudOffsetX` and `cloudOffsetZ`: how far the cloud layer has drifted, in metres. Accumulate the
   same wind the smoke and the grass answer to, so the biggest moving thing in the frame agrees with
-  the smallest.
+  the smallest. `clouds`, 0 to 1, is how much of that layer is drawn; 0 is a clear sky, or one with
+  [clouds that have a body](clouds.md).
+- `air`: draw the sky from [real air](#a-sky-of-real-air) instead of from `top`, `horizon`, `deep` and
+  `sunColor`.
 
-The sunset band is driven by the sun's elevation alone. It is strongest as the sun touches the
+Without `air`, the sunset band is driven by the sun's elevation alone. It is strongest as the sun touches the
 horizon and gone once the sun is well up or well down, so a sun pointing straight down, which is how
 a world says it has no sun, gives no sunset. The sun and moon fade out below the horizon. The sky is
 fogged by the same atmosphere as the world, so a distant hill and the horizon behind it agree.
+
+## A sky of real air
+
+```ts sample=sky/main.ts#air
+/** What the Earth's air does to light, for every height of the sun: a tenth of a second, once. */
+const MOON: Vec3 = [0.3, 0.32, 0.36];
+const moonlight: Vec3 = [0, 0, 0];
+const air: SkyAir = {
+  table: buildAirTable({ altitude: 120 }),
+  sunlight: [4, 4, 4],
+  moonlight,
+  starlight: [0.007, 0.009, 0.016],
+};
+const skylight = createSkylight();
+```
+
+A clear sky is blue, and a setting sun is not, for one reason: air scatters blue light far more than
+red. `buildAirTable` works that out once, for every height of the sun, from what the Earth's air is
+made of: molecules, haze and ozone, with light scattered any number of times and the ground's share of
+it. Nothing is worked out again as the sun moves. It costs about a tenth of a second on a desktop and
+several times that on a phone, so do it while the game loads, or in a worker with `airTableInWorker`
+from `@driftengine/core/skyWorkers`.
+
+The sunset, the pink band opposite it, the shadow of the Earth climbing after it and the blue of a
+moonlit night are not effects to switch on. They are what the arithmetic gives.
+
+```ts sample=sky/main.ts#real
+const full = moonIllumination(celestial.moonPhase);
+for (let c = 0; c < 3; c += 1) moonlight[c] = (MOON[c] as number) * full;
+resolveSkylight(air, celestial.sunDir, celestial.moonDir, skylight);
+
+/* Whichever body gives more light casts the shadows: the moon takes over once the sun has set. */
+const bySun = skylight.sunColor[1] >= skylight.moonColor[1];
+env.directionalDir = bySun ? celestial.sunDir : celestial.moonDir;
+env.directionalColor = bySun ? skylight.sunColor : skylight.moonColor;
+env.ambient = skylight.ambient;
+env.ambientGround = skylight.ambientGround;
+env.fogColor = skylight.fogColor;
+env.fogDensity = 0.0012;
+/* The haze glows toward the sun, at dusk as well, when it is no longer what lights the ground. */
+env.fogSunGlow = { color: skylight.fogGlow, exponent: 8, direction: celestial.sunDir };
+env.shadowStrength = 1;
+
+sky.air = air;
+sky.top = skylight.skyTop;
+sky.horizon = skylight.skyHorizon;
+sky.deep = skylight.skyDeep;
+
+/* An eye opens as the light goes, and not all the way: a night stays darker than a day. */
+const settled = Math.min(0.45 / Math.max(skylight.level, 1e-4) ** 0.75, 5);
+exposure = easeExposure(exposure, settled, time - shownAt, 1.5);
+/* Stars and the moon are as bright as the exposure makes them, which here is many times over. */
+sky.nightFactor = celestial.nightFactor / Math.max(exposure, 1);
+```
+
+`resolveSkylight(air, sunDir, moonDir, out)` is the light of the moment, and allocates nothing:
+
+- `sunColor` and `moonColor`, what is left of each when it reaches the ground. Black once it has set.
+- `ambient` and `ambientGround`, what the sky lays on a surface facing up, and the ground on one facing
+  down.
+- `skyTop`, `skyHorizon` and `skyDeep`, for `SkyColors`, which other things in a scene read too.
+- `fogColor` and `fogGlow`, what far things fade to, and how much brighter that is toward the sun.
+- `cloudSun` and `cloudMoon`, what reaches a cloud three kilometres up, where the sun sets later than it
+  does below.
+- `level`, how much light there is on level ground. Daylight is ten thousand times dusk, so let the
+  exposure follow it, as the example does.
+
+Give `sunlight`, `moonlight` and `starlight` in the units of `directionalColor` and `ambient`. Stars and
+the moon's disc are drawn by `nightFactor` and not by the air, so divide it by an exposure that rises
+at night or they burn out.
+
+`buildAirTable` takes what the air is like:
+
+| Option        | What it is                                                                   | Unless stated |
+| ------------- | ---------------------------------------------------------------------------- | ------------- |
+| `altitude`    | How far above the sea the sky is seen from, in metres                        | 200           |
+| `haze`        | Dust and moisture: 0 none, 1 a clear day, 4 a hazy one                       | 1             |
+| `hazeForward` | How much of what haze scatters goes on the way it was going: the sun's glare | 0.8           |
+| `ozone`       | 1 for the Earth's. Without it, dusk turns yellow overhead                    | 1             |
+| `scatter`     | How strongly clean air scatters red, green and blue, per kilometre           | the Earth's   |
+| `ground`      | What the ground gives back of the light on it, which lights the sky below    | 0.3 of each   |
+| `radius`      | The planet's, in kilometres                                                  | 6360          |
+
+A table is for one height above the sea: it is a sky from the ground or from a low flight, and not a
+planet seen from space. `skyRadiance(air, direction, sunDir, moonDir, out)` is the sky's colour in any
+one direction, for anything of yours that reflects it.
 
 ## The celestial clock
 
@@ -81,6 +171,8 @@ it out of anything the simulation decides; see [Determinism](../concepts/determi
 `moonIllumination(phase)` is the lit fraction of the moon, for scaling moonlight.
 
 ## A daylight palette
+
+For a day that should look as you want it and not as it would:
 
 ```ts sample=sky/main.ts#palette
 /** The day's light, keyed by how much day there is: night, the warm edge of dusk, and noon. */
@@ -140,14 +232,11 @@ choose. The example keys it by `dayFactor`; a courtyard might key it by the sun'
 degrees, or a game by the hour. `resolveDaylight(at, palette, out)` blends the two nearest keys,
 linearly for colours and in stops for exposure, and allocates nothing.
 
-```ts sample=sky/main.ts#frame
-const hour = hourAt(time);
-celestialStateAt(MIDSUMMER + hour * 3_600_000, NORTH, celestial, SITE);
+```ts sample=sky/main.ts#written
 resolveDaylight(celestial.dayFactor, palette, light);
 
 /* Whichever body is up lights the world; the sky draws both and hides what has set. */
-const body = celestial.dayFactor > 0.5 ? celestial.sunDir : celestial.moonDir;
-env.directionalDir = body;
+env.directionalDir = celestial.dayFactor > 0.5 ? celestial.sunDir : celestial.moonDir;
 const moonlight = moonIllumination(celestial.moonPhase);
 for (let c = 0; c < 3; c += 1)
   env.directionalColor[c] = light.sunColor[c] + light.moonColor[c] * moonlight;
@@ -157,25 +246,17 @@ env.fogColor = light.fogColor;
 env.fogDensity = light.fogDensity;
 env.shadowStrength = light.shadowStrength;
 env.emissiveGain = light.emissiveGain;
-env.nightFactor = celestial.nightFactor;
 
 sky.top = light.skyTop;
 sky.horizon = light.skyHorizon;
 sky.deep = light.skyDeep;
-sky.sunDir = celestial.sunDir;
-sky.moonDir = celestial.moonDir;
-sky.moonPhase = celestial.moonPhase;
 sky.nightFactor = celestial.nightFactor;
-sky.cloudOffsetX = time * 1.5;
-sky.cloudOffsetZ = time * 0.6;
-
 exposure = easeExposure(exposure, light.exposure, time - shownAt, 1.5);
-renderer.setOutputExposure(exposure);
-shownAt = time;
 ```
 
 Every frame the example asks the clock, resolves the palette, and copies the answer into the
 environment and the sky. Whichever body is up is the directional light, and its shadow follows it.
+Its parts have the names `resolveSkylight` gives its own, so a scene can change from one to the other.
 Lamps come on with `nightFactor`, on a steeper curve so they are off all afternoon.
 
 ## Exposure through the day

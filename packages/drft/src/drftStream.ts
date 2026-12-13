@@ -18,6 +18,7 @@ import {
   fourCCName,
   CHUNK_ANIM,
   CHUNK_NODE,
+  CHUNK_PROP,
   CHUNK_INST,
   CHUNK_REGN,
   CHUNK_LVOL,
@@ -39,7 +40,7 @@ import type { DrftTexture } from './drftRead.ts';
 import type { AnimationClip, DrftSkin } from './animationData.ts';
 import type { DrftNode } from './drftSkin.ts';
 import type { DrftMorph } from './drftSkin.ts';
-import { readClip, readMorph, readNodes, readSkin } from './drftSkin.ts';
+import { readClip, readMorph, readNodeProps, readNodes, readSkin, withProps } from './drftSkin.ts';
 import { readInstances } from './drftInstances.ts';
 import type { DrftInstanceGroup } from './drftInstances.ts';
 import { readLights } from './drftLights.ts';
@@ -248,6 +249,8 @@ export class DrftStream {
   private manifestSent = false;
   private versionMajor = 0;
   private versionMinor = 0;
+  /** What is written on the nodes, held until the nodes land. */
+  private nodeProps: ReturnType<typeof readNodeProps> | null = null;
   private ended = false;
 
   constructor(handlers: DrftStreamHandlers = {}) {
@@ -509,7 +512,10 @@ export class DrftStream {
          */
         this.handlers.onMorph?.(readMorph(this.buffer, chunk.offset, chunk.byteLength));
       } else if (chunk.code === CHUNK_NODE) {
-        this.handlers.onNodes?.(readNodes(this.buffer, chunk.offset, chunk.byteLength));
+        const nodes = readNodes(this.buffer, chunk.offset, chunk.byteLength);
+        this.handlers.onNodes?.(this.nodeProps === null ? nodes : withProps(nodes, this.nodeProps));
+      } else if (chunk.code === CHUNK_PROP) {
+        this.nodeProps = readNodeProps(this.buffer, chunk.offset, chunk.byteLength);
       } else if (chunk.code === CHUNK_INST) {
         const meshes = this.chunks.filter((c) => isMeshChunk(c.code)).length;
         this.handlers.onInstances?.(
