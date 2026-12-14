@@ -6,7 +6,7 @@ import { createEnvironment } from '../../environment.ts';
 import { resolveRenderQuality } from '../../renderQuality.ts';
 import { recordingGl } from '../../rendererHarness.ts';
 import type { SurfaceMaterial } from '../../surfaceTexture.ts';
-import { LeanPrograms } from './leanPrograms.ts';
+import { LEAN_AFTER_FRAMES, LeanPrograms } from './leanPrograms.ts';
 import { Renderer } from './renderer.ts';
 
 /** A context whose programs are compiled when the test says, or which cannot say, with `query` null. */
@@ -53,7 +53,7 @@ test('A LEAN PROGRAM IS NEVER WAITED FOR, and a first frame pays for none', () =
   const { state, frames, take } = compiling(QUERY);
   expect(take()).toBeNull();
   expect(state.linked, 'while the game starts').toBe(0);
-  frames(30);
+  frames(LEAN_AFTER_FRAMES);
   expect(take()).toBeNull();
   expect(state.linked).toBe(1);
   expect(take(), 'under way').toBeNull();
@@ -64,7 +64,7 @@ test('A LEAN PROGRAM IS NEVER WAITED FOR, and a first frame pays for none', () =
 
 test('a context that cannot say when it is ready is given frames to finish on its own', () => {
   const { state, frames, take } = compiling(null);
-  frames(30);
+  frames(LEAN_AFTER_FRAMES);
   take();
   frames(60);
   expect(take()).toBeNull();
@@ -76,7 +76,7 @@ test('a context that cannot say when it is ready is given frames to finish on it
 test('one a driver refuses is asked for once, and the whole program goes on drawing', () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const { leans, state, frames, take } = compiling(QUERY);
-  frames(30);
+  frames(LEAN_AFTER_FRAMES);
   take();
   state.done = true;
   state.links = false;
@@ -189,9 +189,56 @@ test('A FRAME OF BARE LAMPS IS DRAWN WITHOUT THE CODE FOR A SPOT OR A SHADOW, an
     renderer.bindMeshPass(camera, env);
     renderer.drawMesh(mesh, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]));
     renderer.endFrame();
-    return take.mock.calls.map(([key]) => key);
+    /* What the key ends in is what the mesh lacks: `absentVaryings.test.ts`. */
+    return take.mock.calls.map(([key]) => key.replace(/\|\d+$/, ''));
   };
   expect(keysOf(false, 0)).toEqual(['plain|plain|dark']);
   expect(keysOf(false, 1)).toEqual(['plain|plain|bare']);
   expect(keysOf(true, 1), 'a lamp with a map to cast into').toEqual(['plain|plain']);
+});
+
+/*
+ * One lean program draws every mesh that lacks what it was cut without, and each has a colour of its own:
+ * set once and left, a red wall after a white one is white.
+ */
+test('TWO MESHES OF ONE COLOUR EACH ARE EACH DRAWN IN THEIR OWN, through one lean program', () => {
+  const { canvas, calls } = recordingGl({
+    extensions: ['EXT_color_buffer_float', 'KHR_parallel_shader_compile'],
+    uniforms: ['vColor', 'vEmissive', 'uModel'],
+  });
+  const renderer = new Renderer(canvas, resolveRenderQuality({}));
+  const of = (red: number, glow: number) =>
+    renderer.createMesh({
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+      colors: new Float32Array([red, 0.5, 0.25, red, 0.5, 0.25, red, 0.5, 0.25]),
+      emissive: new Float32Array(3).fill(glow),
+      indices: new Uint32Array([0, 1, 2]),
+    });
+  const meshes = [of(1, 0), of(0.125, 2)];
+  const camera = new Camera();
+  camera.updateMatrices(16 / 9);
+  const env = createEnvironment();
+  const model = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  for (let frame = 0; frame < 40; frame++) {
+    calls.length = 0;
+    renderer.beginFrame([0, 0, 0]);
+    renderer.bindMeshPass(camera, env);
+    for (const mesh of meshes) renderer.drawMesh(mesh, model);
+    renderer.endFrame();
+  }
+  let color: number[] = [];
+  let glow = Number.NaN;
+  const drawn: [number[], number][] = [];
+  for (const { name, args } of calls) {
+    const at = (args[0] as { name?: string } | null)?.name;
+    if (name === 'uniform3fv' && at === 'vColor')
+      color = [...(args[1] as Float32Array)].slice(0, 3);
+    if (name === 'uniform1f' && at === 'vEmissive') glow = args[1] as number;
+    if (name === 'drawElements') drawn.push([color, glow]);
+  }
+  expect(drawn.filter(([, shared]) => !Number.isNaN(shared))).toEqual([
+    [[1, 0.5, 0.25], 0],
+    [[0.125, 0.5, 0.25], 2],
+  ]);
 });

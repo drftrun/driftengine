@@ -1152,6 +1152,10 @@ export const MAIN_GLSL = `void main() {
 
       // Point lights. Inverse-square-ish falloff clipped to a finite radius, so a
       // light can be culled without a visible seam.
+      uvec4 packedIndices = uvec4(0u);
+#if !POINT_SHADOWS
+      vec3 lampLit = vec3(0.0);
+#endif
       for (int slot = 0; slot < LIGHT_LOOP_MAX; slot++) {
         /*
          * **The two arms differ in where a light's numbers come from and in nothing else.**
@@ -1190,16 +1194,17 @@ export const MAIN_GLSL = `void main() {
         if (clusteredArm) {
         if (slot >= clusterLights) break;
         /*
-         * Four indices to a texel. Selected with compares rather than by indexing the vector,
-         * because a dynamic component index is legal in GLSL ES 3.00 and is one more thing for a
-         * translator to disagree about on the one path that has no fallback beneath it.
+         * Eight indices to a texel, two to a channel, read once for the eight. Selected with compares
+         * rather than by indexing the vector, because a dynamic component index is legal in GLSL ES
+         * 3.00 and is one more thing for a translator to disagree about on the one path that has no
+         * fallback beneath it.
          */
-        uvec4 packedIndices = clusterTexel(clusterBaseTexel + 1 + (slot >> 2));
-        int component = slot & 3;
-        uint packedIndex = component == 0
+        if ((slot & 7) == 0) packedIndices = clusterTexel(clusterBaseTexel + 1 + (slot >> 3));
+        int component = (slot & 7) >> 1;
+        uint pair = component == 0
           ? packedIndices.x
           : component == 1 ? packedIndices.y : component == 2 ? packedIndices.z : packedIndices.w;
-        i = int(packedIndex);
+        i = int((slot & 1) == 0 ? pair & 0xffffu : pair >> 16u);
         int record = i * LIGHT_TEXELS;
         uvec4 rec0 = clusterTexel(record);
         lightPos = vec3(
@@ -1659,7 +1664,7 @@ export const MAIN_GLSL = `void main() {
           (lightExponent > 0.0 || uLightFalloff == 1 ? falloff : falloff * falloff) *
           coneFalloff *
           photometric;
-        glassGlow += lightColor * backNdl * shape * lightWeight * shaded * lampGlass;
+        if (seesBehind) glassGlow += lightColor * backNdl * shape * lightWeight * shaded * lampGlass;
         if (ndl <= 0.0 && !modelledBehind) continue;
         /*
          * The cookie tints rather than scales, because a mask may be coloured — a stained window is
@@ -1675,8 +1680,10 @@ export const MAIN_GLSL = `void main() {
           modelLight(toLight / max(dist, 1e-4), lightSourceRadius, dist);
           vec3 lampModelLight = lightColor * shape * lightWeight;
           lampOpen += (mDiffuse + mSpecular) * lampModelLight;
+#if POINT_SHADOWS
           lampShadowed += (mDiffuse * modelShade(shaded) + mSpecular * shaded) * lampModelLight * lampGlass;
           lightShade = min(lightShade, mix(1.0, shaded, lightWeight));
+#endif
           continue;
         }
         /*
@@ -1709,9 +1716,13 @@ export const MAIN_GLSL = `void main() {
          * Held back from \`lit\` until the loop is over, so the shadow can be resolved across a
          * pair of pixels first. See the block below the loop; nothing else about this term moved.
          */
+#if POINT_SHADOWS
         vec3 lampDiffuse = albedo * lightColor * ndl * shape * lightWeight * (1.0 - metal);
         lampOpen += lampDiffuse;
         lampShadowed += lampDiffuse * shaded * lampGlass;
+#else
+        lampLit += lightColor * (ndl * shape * lightWeight);
+#endif
 
         /*
          * A lamp reflected in a polished surface, which point lights could not do at all.
@@ -1745,7 +1756,9 @@ export const MAIN_GLSL = `void main() {
           /* Held back with the diffuse half, and shadowed by the same term it always was. */
           vec3 lampHighlight = lightColor * lampLobe * lampSpec * shape * lightWeight;
           lampOpen += lampHighlight;
+#if POINT_SHADOWS
           lampShadowed += lampHighlight * shaded * lampGlass;
+#endif
         }
         /*
          * The most any light in range shadows this point, for the emissive term below —
@@ -1754,8 +1767,18 @@ export const MAIN_GLSL = `void main() {
          * shadow onto the marked line it is arriving over, which is precisely the surface
          * it was first watched happening on.
          */
+#if POINT_SHADOWS
         lightShade = min(lightShade, mix(1.0, shaded, lightWeight));
+#endif
       }
+#if !POINT_SHADOWS
+      /*
+       * **Where no lamp can cast there is one sum and not two**, and the surface's own colour goes into
+       * it once and not once a lamp.
+       */
+      lampOpen += lampLit * albedo * (1.0 - metal);
+      lampShadowed = lampOpen;
+#endif
 
       /*
        * **Rectangular area lights: an exact diffuse integral and an approximate specular.**

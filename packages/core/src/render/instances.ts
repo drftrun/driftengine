@@ -104,8 +104,13 @@ export function createMeshInstances(capacity: number): MeshInstances {
 }
 
 /**
- * Floats one instance occupies in the interleaved vertex buffer: sixteen of matrix, the bottom row
- * of which carries the texture cell, three of tint, and the opacity.
+ * Floats one instance occupies in the interleaved vertex buffer: the three rows an affine placement
+ * has, the texture cell, the tint and the opacity, in five attributes of four.
+ *
+ * **Rows, and the cell apart from them.** They were four columns with the cell in the bottom row, which
+ * is the same twenty numbers, and every vertex of every instance read all five. A placement is three
+ * rows, so a draw with no picture and no tint reads three: an attribute read for a vertex costs a phone
+ * 0.65 million GPU cycles a frame over a quarter of a million cubes. See `lean.ts`.
  *
  * **Twenty so the stride is 80 bytes rather than 76.** A vertex buffer's stride must be a multiple
  * of four on both backends, which 76 already is — the twentieth float was padding for the
@@ -126,6 +131,19 @@ export const LIGHTMAP_OPACITY_STEPS = 64;
 export const INSTANCE_STRIDE = INSTANCE_FLOATS * 4;
 
 /**
+ * Whether no instance of these has a colour or an opacity of its own, so that a draw of them may leave
+ * both unread. It stops at the first that has one, and reads a batch with none to its end.
+ */
+export function untinted(instances: MeshInstances): boolean {
+  const { tints, alphas, lightmapRegions } = instances;
+  if (lightmapRegions !== undefined) return false;
+  const count = Math.min(instances.count, instances.capacity);
+  for (let i = 0; i < count * 3; i += 1) if (tints[i] !== 1) return false;
+  for (let i = 0; alphas !== undefined && i < count; i += 1) if (alphas[i] !== 1) return false;
+  return true;
+}
+
+/**
  * Interleave `count` instances into `out`, matrix, tint and opacity, at `INSTANCE_FLOATS` apart.
  *
  * **Interleaved rather than two buffers** so a batch's upload is one `writeBuffer` and an
@@ -144,13 +162,12 @@ export function packInstances(instances: MeshInstances, out: Float32Array): void
   }
   for (let i = 0; i < count; i += 1) {
     const at = i * INSTANCE_FLOATS;
-    const m = i * 16;
-    for (let c = 0; c < 16; c += 1) out[at + c] = models[m + c] as number;
-    /* The texture cell in the bottom row an affine placement leaves free. See `uvRegions`. */
+    packRows(out, at, models, i * 16);
+    /* The texture cell. See `uvRegions`. */
     const cell = i * 4;
-    out[at + 3] = uvRegions?.[cell] ?? 1;
-    out[at + 7] = uvRegions?.[cell + 1] ?? 1;
-    out[at + 11] = uvRegions?.[cell + 2] ?? 0;
+    out[at + 12] = uvRegions?.[cell] ?? 1;
+    out[at + 13] = uvRegions?.[cell + 1] ?? 1;
+    out[at + 14] = uvRegions?.[cell + 2] ?? 0;
     out[at + 15] = uvRegions?.[cell + 3] ?? 0;
     if (lightmapRegions !== undefined) {
       /* The region in the tint's and the opacity's place. See `lightmapRegions`. */
@@ -169,6 +186,40 @@ export function packInstances(instances: MeshInstances, out: Float32Array): void
   }
 }
 
+/** The three rows an affine placement has, from a column-major matrix at `m`, into `out` at `at`. */
+export function packRows(
+  out: Float32Array,
+  at: number,
+  models: ArrayLike<number>,
+  m: number,
+): void {
+  out[at] = models[m] as number;
+  out[at + 1] = models[m + 4] as number;
+  out[at + 2] = models[m + 8] as number;
+  out[at + 3] = models[m + 12] as number;
+  out[at + 4] = models[m + 1] as number;
+  out[at + 5] = models[m + 5] as number;
+  out[at + 6] = models[m + 9] as number;
+  out[at + 7] = models[m + 13] as number;
+  out[at + 8] = models[m + 2] as number;
+  out[at + 9] = models[m + 6] as number;
+  out[at + 10] = models[m + 10] as number;
+  out[at + 11] = models[m + 14] as number;
+}
+
+/** The matrix those rows are of, column-major, its bottom row the one they leave unsaid. */
+export function unpackRows(out: Float32Array, packed: ArrayLike<number>, at: number): void {
+  for (let row = 0; row < 3; row += 1) {
+    for (let column = 0; column < 4; column += 1) {
+      out[column * 4 + row] = packed[at + row * 4 + column] as number;
+    }
+  }
+  out[3] = 0;
+  out[7] = 0;
+  out[11] = 0;
+  out[15] = 1;
+}
+
 /**
  * The same for a batch that gives only placements and tints, which is most of them, written out: a
  * hundred thousand that move are two million numbers a frame, and the loops and the tests around each
@@ -182,23 +233,11 @@ function packPlain(
 ): void {
   for (let i = 0; i < count; i += 1) {
     const at = i * INSTANCE_FLOATS;
-    const m = i * 16;
     const t = i * 3;
-    out[at] = models[m] as number;
-    out[at + 1] = models[m + 1] as number;
-    out[at + 2] = models[m + 2] as number;
-    out[at + 3] = 1;
-    out[at + 4] = models[m + 4] as number;
-    out[at + 5] = models[m + 5] as number;
-    out[at + 6] = models[m + 6] as number;
-    out[at + 7] = 1;
-    out[at + 8] = models[m + 8] as number;
-    out[at + 9] = models[m + 9] as number;
-    out[at + 10] = models[m + 10] as number;
-    out[at + 11] = 0;
-    out[at + 12] = models[m + 12] as number;
-    out[at + 13] = models[m + 13] as number;
-    out[at + 14] = models[m + 14] as number;
+    packRows(out, at, models, i * 16);
+    out[at + 12] = 1;
+    out[at + 13] = 1;
+    out[at + 14] = 0;
     out[at + 15] = 0;
     out[at + 16] = tints[t] as number;
     out[at + 17] = tints[t + 1] as number;

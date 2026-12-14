@@ -27,49 +27,46 @@ export const CLUSTER_Z = 24;
 export const CLUSTER_COUNT = CLUSTER_X * CLUSTER_Y * CLUSTER_Z;
 
 /**
- * Texels a cluster occupies: one for its count, nineteen holding four light indices each.
+ * Texels a cluster occupies: one for its count, sixty-three holding eight light indices each.
  *
  * **Fixed rather than packed, and that is what removes the atomics.** One invocation owns one
  * cluster and writes only its own run, so nothing is appended to a shared list, there is no
  * counter to increment atomically and no compaction pass. That is also what lets the GPU binner
  * write through a *write-only* storage texture, which is all core WGSL gives.
  */
-export const CLUSTER_TEXELS = 20;
+export const CLUSTER_TEXELS = 64;
+
+/** Light indices a texel holds: two to a channel, sixteen bits each. */
+export const INDICES_PER_TEXEL = 8;
 
 /**
- * How many lights one cluster can hold: nineteen index texels at four indices each, 76.
+ * How many lights one cluster can hold, 504.
  *
- * **Sixteen until a candlelit interior drew its froxels as rectangles.** The cap was pinned to
- * `MAX_POINT_LIGHTS` so the one light loop kept one bound. Then a courtyard of candles, lanterns
- * and braziers asked 461 of its 3,456 froxels for more than sixteen, and up to fifty. A full froxel
- * keeps its nearest and drops the rest, and its neighbour keeps a different set, so the step
- * between them drew as hard-edged, screen-aligned rectangles on every vault, on both backends.
+ * **Every cap so far was found by content that drew it.** Sixteen showed a candlelit interior its
+ * froxels as hard-edged rectangles, where each kept a different sixteen of the fifty that reached it;
+ * seventy-six held that room and drew the same rectangles on a floor under a thousand lamps. The index
+ * is sixteen bits now and eight go in a texel, so the table that holds six times as many is 3.9 MB,
+ * allocated only where `clusteredLights` is on.
  *
- * Seventy-six because it is the next cap the table's shape allows above what was measured: a run
- * must divide the 320-texel row, and the two regions must end on one. What it costs is the table,
- * 292 KB to 1.1 MB, and the loop's bound. The bound is the clustered arm's alone in effect: the
- * fixed arm still leaves at its own count and never passes `MAX_LIGHTS`, so a consumer that does
- * not cluster iterates what it did. What would make 76 wrong is content that asks more of one
- * froxel, and the answer then is the next cap rather than a softer overflow: any overflow rule
- * draws the cluster's edge.
- *
- * **It is not the old limit wearing a new hat.** Sixteen was a budget for the *whole scene*, chosen
- * by distance with a contention band because somebody always had to be last. This is a different
- * set in every froxel, out of `MAX_CLUSTERED_LIGHTS` in the scene.
+ * **A full cluster keeps the first it was given**, which are the ones worth most to the camera:
+ * `selectPointLights` hands them over in that order. It kept its own nearest until this was 504, which
+ * took a distance for every member of every full cluster and an array of them in the kernel. What would
+ * make it wrong is content with more than 504 lights in reach of one froxel, drawn from lists nobody
+ * sorted.
  */
-export const MAX_LIGHTS_PER_CLUSTER = (CLUSTER_TEXELS - 1) * 4;
+export const MAX_LIGHTS_PER_CLUSTER = (CLUSTER_TEXELS - 1) * INDICES_PER_TEXEL;
 
 /**
  * How many lights the clustered path carries at once.
  *
  * **This is the number that replaces `MAX_POINT_LIGHTS`**, and it is not bounded by the same
  * thing: the sixteen is a uniform-array size and an iteration of the widest shader's light loop,
- * while this is a row count in a texture nobody iterates in full. 320 lights is three rows.
+ * while this is a row count in a texture nobody iterates in full. 4,096 lights are 48 rows, 390 KB.
  *
- * 320 rather than 256 because the light region has to end on a row boundary — see `TABLE_WIDTH` —
- * and at three texels a light, 320 is the smallest count at or above 256 that does.
+ * It was 320 until a phone was found to have the time for four times that. The light region has to end
+ * on a row boundary, see `TABLE_WIDTH`, which 4,096 records of six texels do.
  */
-export const MAX_CLUSTERED_LIGHTS = 320;
+export const MAX_CLUSTERED_LIGHTS = 4_096;
 
 /**
  * Texels one light's record occupies: position and radius, then colour with the emitter size and
@@ -295,15 +292,17 @@ export const LIGHT_REGION_TEXELS = MAX_CLUSTERED_LIGHTS * LIGHT_TEXELS;
 /**
  * Texels across the table.
  *
- * **320, so that neither region straddles a row.** 320 divides by `CLUSTER_TEXELS`, so a cluster's
- * run of five is 64 clusters to a row and never wraps — a cluster split across two rows would need
- * the shader to carry the wrap, and getting that wrong reads as lights belonging to the froxel
- * next door. It divides `LIGHT_REGION_TEXELS` exactly too, so the cluster region starts at the
- * beginning of a row.
+ * **A power of two, so that finding a texel is a mask and a shift**: the shader does it two or three
+ * times a lamp, and at 320 it divided twice each time, which a phone's GPU has no instruction for.
+ *
+ * And one that `CLUSTER_TEXELS` divides, so a cluster's run never wraps: a cluster split across two
+ * rows would need the shader to carry the wrap, and getting that wrong reads as lights belonging to
+ * the froxel next door. A light's record may cross a row, since each of its texels is found by its own
+ * index, but their region ends on one, so the clusters begin at the start of a row.
  */
-export const TABLE_WIDTH = 320;
+export const TABLE_WIDTH = 512;
 
-/** Rows: five of light records and 216 of cluster runs. 1.1 MB of `RGBA32UI`, allocated once. */
+/** Rows: 48 of light records and 432 of cluster runs. 3.9 MB of `RGBA32UI`, allocated once. */
 export const TABLE_HEIGHT = (LIGHT_REGION_TEXELS + CLUSTER_COUNT * CLUSTER_TEXELS) / TABLE_WIDTH;
 
 /** The table, as the `Uint32Array` both a texture upload and a readback comparison want. */
@@ -335,6 +334,51 @@ export function sliceOfViewDepth(z: number, near: number, far: number): number {
   if (!(z > near)) return 0;
   const slice = Math.floor((Math.log(z / near) / Math.log(far / near)) * CLUSTER_Z);
   return slice < 0 ? 0 : slice > CLUSTER_Z - 1 ? CLUSTER_Z - 1 : slice;
+}
+
+/** The nearest the second slice may begin, as a share of how far the lights reach. */
+const FIRST_SLICE = 1 / 48;
+
+/**
+ * The depths the slices are cut between, into `out`: from where the first light begins to where the
+ * last one ends, and not from the camera's near plane to its far one.
+ *
+ * **Most of the slices held no light at all.** Cut exponentially from a tenth of a metre, half of them
+ * are spent before the first five metres and the ones a room stands in are a third as deep as they are
+ * far: fifteen metres, forty metres away. Every light in a slab that deep was tested by every pixel in
+ * it, fifty for the thirteen in reach. What comes nearer than the first slice, and what lies past the
+ * last, is put in them as ever; no light reaches either, but where `FIRST_SLICE` holds the start back so
+ * that a lamp in the hand does not take every slice for itself, and there the first slice begins at
+ * the near plane.
+ */
+export function clusterDepthRange(
+  lights: ClusterLightSet,
+  view: Float32Array,
+  near: number,
+  far: number,
+  out: Float32Array,
+): void {
+  const count = clusteredLightTotal(lights);
+  let first = far;
+  let last = near;
+  for (let light = 0; light < count; light++) {
+    const area = light >= lights.count;
+    const from = area ? (lights.areas?.positions ?? lights.positions) : lights.positions;
+    const at = (area ? areaSlot(lights, light) : light) * 3;
+    const radius = area ? areaReach(lights, light) : (lights.radii[light] ?? 0);
+    const depth = -(
+      (view[2] ?? 0) * (from[at] ?? 0) +
+      (view[6] ?? 0) * (from[at + 1] ?? 0) +
+      (view[10] ?? 0) * (from[at + 2] ?? 0) +
+      (view[14] ?? 0)
+    );
+    if (depth + radius <= near || depth - radius >= far) continue;
+    first = Math.min(first, depth - radius);
+    last = Math.max(last, depth + radius);
+  }
+  const end = last > near ? Math.min(last, far) : far;
+  out[0] = Math.max(first < end ? first : near, near, end * FIRST_SLICE);
+  out[1] = Math.max(end, (out[0] as number) * 1.01);
 }
 
 /** The view-space depth a slice begins at. */
@@ -525,9 +569,6 @@ const bounds = new Float32Array(6);
  */
 const sliceDepths = new Float64Array(CLUSTER_Z + 1);
 /** View-space light centres, kept for the overflow rule, which needs them after the fact. */
-const viewX = new Float32Array(MAX_CLUSTERED_LIGHTS);
-const viewY = new Float32Array(MAX_CLUSTERED_LIGHTS);
-const viewZ = new Float32Array(MAX_CLUSTERED_LIGHTS);
 
 /**
  * A float reinterpreted as the `uint` that carries its bits, and back.
@@ -757,12 +798,8 @@ export function clusteredLightTotal(lights: ClusterLightSet): number {
  * swap them, and the byte comparison would then fail on a scene where both binners were correct.
  * An integer key has no such freedom.
  *
- * **A float decides one thing only: which lights survive an overflow.** A full cluster meeting a
- * nearer light drops its farthest, and the survivors are re-sorted ascending before the next one
- * arrives, so the bytes stay deterministic even though the membership was chosen by a comparison
- * allowed to differ in its last bit. Keeping the first N encountered was the alternative and it
- * can drop the lamp a viewer is standing under in favour of 28 distant ones, which the fidelity
- * bar does not allow.
+ * **No float decides anything a byte shows.** A full cluster keeps the first it was given and the rest
+ * are not written: `MAX_LIGHTS_PER_CLUSTER` says what that costs and what would make it wrong.
  *
  * **Positions are stored in world space and binned in view space.** The lit pass computes
  * `uLightPos[i] - vWorldPos` and the clustered arm must reach the same arithmetic from a different
@@ -770,21 +807,18 @@ export function clusteredLightTotal(lights: ClusterLightSet): number {
  * zero-pixel gate between them would stop meaning anything.
  *
  * **Measured, because this runs on the main thread on WebGL2 and a cost nobody measured is a cost
- * nobody can defend.** On this machine, lights of radius 8 in a 0.1 to 500 frustum:
+ * nobody can defend.** On a desktop, lights over sixty metres of ground in a 0.1 to 500 frustum:
  *
- *     16 lights   0.411 ms a frame
- *     64 lights   1.037 ms a frame
- *    256 lights   2.589 ms a frame
+ *                radius 8   radius 2
+ *     16 lights   0.09 ms    0.06 ms
+ *    256 lights   0.54 ms    0.15 ms
+ *   1024 lights   1.83 ms    0.48 ms
+ *   4096 lights   7.28 ms    1.81 ms
  *
- * Sixteen is today's budget and is nearly free. **256 is 16% of a 60 fps frame**, which is
- * affordable and is not nothing — and it is the honest argument for the GPU binner rather than a
- * stopwatch on a shader. The floor is the per-frame clear of the cluster region; the slope is the
- * tile box, which grows with a light's screen area rather than with the light count, so a scene of
- * small lamps costs far less than this and one of vast overlapping radii costs more.
- *
- * **Re-measured after the tile box moved inside the slice loop**, which is what made the two
- * binners agree: 0.386, 0.895 and 2.001 ms before, so correctness cost between 6% and 29%. Worth
- * recording, because the earlier numbers were for a binner that dropped lights.
+ * Taken on 2026-12-14, the middle of 160 runs. **The slope is the tile box**, which grows with a light's
+ * screen area rather than with the light count, so a scene of small lamps costs a quarter of one of wide
+ * overlapping pools. A phone's main thread is several times slower, and that is the honest argument for
+ * the GPU binner rather than a stopwatch on a shader.
  *
  * `shadowSlots` is how many of the shadow uniform slots are live this frame, which is what
  * decides whether a light's record names one. See `LIGHT_TEXELS`.
@@ -800,12 +834,14 @@ export function buildLightClusters(
   aspect: number,
   table: Uint32Array,
   shadowSlots: number,
+  /** The near plane, where `near` is where the slices begin: `clusterDepthRange`. */
+  nearest = near,
 ): number {
   /*
    * The whole cluster region, not just the counts.
    *
    * **An index past the count is never read, so this looks like waste and is not.** The GPU binner
-   * writes a cluster's eight texels in one go — a write-only storage texture has no read-modify-
+   * writes a cluster's texels whole — a write-only storage texture has no read-modify-
    * write — so its unused slots are zero. If this left last frame's indices sitting there, the two
    * tables would differ in bytes neither shader can see, and the conformance script would have to
    * learn which differences to forgive. A `fill` is a memset and costs less than the loop it
@@ -813,7 +849,7 @@ export function buildLightClusters(
    */
   table.fill(0, LIGHT_REGION_TEXELS * 4);
   const count = writeLightRecords(lights, shadowSlots, table);
-  binLights(lights, view, near, far, tanHalfFovY, aspect, table, wholeTable);
+  binLights(lights, view, near, far, tanHalfFovY, aspect, table, wholeTable, nearest);
   return count;
 }
 
@@ -862,11 +898,13 @@ function binLights(
   aspect: number,
   table: Uint32Array,
   span: SliceSpan,
+  nearest: number,
 ): void {
   const count = clusteredLightTotal(lights);
   span[0] = CLUSTER_Z;
   span[1] = -1;
   for (let k = 0; k <= CLUSTER_Z; k++) sliceDepths[k] = sliceNearDepth(k, near, far);
+  sliceDepths[0] = Math.min(nearest, near);
 
   for (let light = 0; light < count; light++) {
     /* A rectangle past the lamps is placed by its centre and binned by its reach. */
@@ -883,9 +921,6 @@ function binLights(
     const vy = (view[1] ?? 0) * x + (view[5] ?? 0) * y + (view[9] ?? 0) * z + (view[13] ?? 0);
     const vz = (view[2] ?? 0) * x + (view[6] ?? 0) * y + (view[10] ?? 0) * z + (view[14] ?? 0);
     const depth = -vz;
-    viewX[light] = vx;
-    viewY[light] = vy;
-    viewZ[light] = depth;
 
     /* Entirely behind the camera, so no cluster can reach it. */
     if (depth + radius <= 0) continue;
@@ -1020,7 +1055,7 @@ function binLights(
               continue;
             }
           }
-          insert(table, i, j, i + row, light);
+          insert(table, i + row, light);
         }
       }
     }
@@ -1059,7 +1094,7 @@ export function createLightClusters(): LightClusters {
   return {
     table: createClusterTable(),
     records: new Uint32Array(LIGHT_REGION_TEXELS * 4),
-    seen: new Float64Array(21).fill(Number.NaN),
+    seen: new Float64Array(22).fill(Number.NaN),
     span: Int32Array.of(CLUSTER_Z, -1),
     recordRows: Int32Array.of(0, -1),
     clusterRows: Int32Array.of(0, -1),
@@ -1068,7 +1103,7 @@ export function createLightClusters(): LightClusters {
 }
 
 /** This frame's view and frustum, beside `LightClusters.seen`. */
-const viewNow = new Float64Array(21);
+const viewNow = new Float64Array(22);
 const SLICE_TEXELS = CLUSTER_X * CLUSTER_Y * CLUSTER_TEXELS;
 const CLUSTER_ROW = LIGHT_REGION_TEXELS / TABLE_WIDTH;
 
@@ -1091,6 +1126,7 @@ export function refreshLightClusters(
   tanHalfFovY: number,
   aspect: number,
   shadowSlots: number,
+  nearest = near,
 ): void {
   const { table, records, seen, span, recordRows, clusterRows } = held;
   const count = writeLightRecords(lights, shadowSlots, table);
@@ -1100,6 +1136,7 @@ export function refreshLightClusters(
   viewNow[18] = tanHalfFovY;
   viewNow[19] = aspect;
   viewNow[20] = count * (MAX_CLUSTERED_LIGHTS + 1) + lights.count;
+  viewNow[21] = nearest;
   let moved = false;
   for (let k = 0; k < viewNow.length; k++) {
     if (seen[k] === viewNow[k]) continue;
@@ -1132,7 +1169,7 @@ export function refreshLightClusters(
     const from = (LIGHT_REGION_TEXELS + firstBefore * SLICE_TEXELS) * 4;
     table.fill(0, from, (LIGHT_REGION_TEXELS + (lastBefore + 1) * SLICE_TEXELS) * 4);
   }
-  binLights(lights, view, near, far, tanHalfFovY, aspect, table, span);
+  binLights(lights, view, near, far, tanHalfFovY, aspect, table, span, nearest);
   const first = Math.min(firstBefore, span[0] as number);
   const final = Math.max(lastBefore, span[1] as number);
   if (final < first) return;
@@ -1219,111 +1256,20 @@ function tileOf(ndc: number, tiles: number): number {
 }
 
 /**
- * Each member's squared distance from its cluster's centre, slot for slot with the table, for the
- * frame being binned. Allocated on the first binning, so a consumer that never clusters pays nothing.
- *
- * **Measured rather than assumed rare.** The overflow rule used to recompute the cluster's box and
- * all sixteen members' distances on every insert into a full cluster, on the argument that full
- * clusters are rare. Three hundred candles within a few metres of the camera fill 2,152 of the
- * 3,456, and the binning spent 47 ms a frame there. Each distance is the same number whenever it is
- * computed, so it is computed once, at the insert that placed the member.
+ * Put a light into a cluster, where it has room. Lights arrive in increasing index, so appending one
+ * leaves the list sorted, and the run was zeroed before the first.
  */
-let memberDistance: Float64Array | null = null;
-/** A full cluster's farthest member, and the slot it is in. See `findFarthest`. */
-let farthest: Float64Array | null = null;
-let farthestSlot: Uint8Array | null = null;
-
-/**
- * Put a light into a cluster, applying the overflow rule. `i` and `j` are its tile in the slice being
- * binned, whose box the light was just tested against.
- *
- * Lights arrive in increasing index, so appending one leaves the list sorted.
- */
-function insert(table: Uint32Array, i: number, j: number, cluster: number, light: number): void {
+function insert(table: Uint32Array, cluster: number, light: number): void {
   const base = clusterBase(cluster);
   const count = table[base] as number;
-  if (count < MAX_LIGHTS_PER_CLUSTER) {
-    table[base + 4 + count] = light;
-    table[base] = count + 1;
-    if (count + 1 === MAX_LIGHTS_PER_CLUSTER) measureMembers(table, base, i, j, cluster);
-    return;
-  }
-
-  /* Full. Drop the farthest member if this one is nearer, measured from the cluster's own centre. */
-  boxOf(i, j);
-  const mine = fromCentre(light);
-  if (!(((farthest as Float64Array)[cluster] as number) > mine)) return;
-  const distances = memberDistance as Float64Array;
-  const at = cluster * MAX_LIGHTS_PER_CLUSTER;
-  /* Out of its slot, the rest moved down over it, and this one last, which is where its index puts it:
-     lights arrive in order, so the list stays sorted without being sorted. */
-  for (
-    let n = (farthestSlot as Uint8Array)[cluster] as number;
-    n < MAX_LIGHTS_PER_CLUSTER - 1;
-    n++
-  ) {
-    table[base + 4 + n] = table[base + 5 + n] as number;
-    distances[at + n] = distances[at + n + 1] as number;
-  }
-  table[base + 4 + MAX_LIGHTS_PER_CLUSTER - 1] = light;
-  distances[at + MAX_LIGHTS_PER_CLUSTER - 1] = mine;
-  findFarthest(distances, at, cluster);
+  if (count >= MAX_LIGHTS_PER_CLUSTER) return;
+  const at = base + 4 + (count >> 1);
+  table[at] = (table[at] as number) | (light << ((count & 1) * 16));
+  table[base] = count + 1;
 }
 
-/**
- * Note which member of a full cluster is farthest, the first of them where two are as far. Kept rather
- * than looked for at each insert: past the first few, most lights offered to a full cluster are farther
- * than all it holds, and one comparison says so.
- */
-function findFarthest(distances: Float64Array, at: number, cluster: number): void {
-  let worst = -1;
-  let slot = 0;
-  for (let n = 0; n < MAX_LIGHTS_PER_CLUSTER; n++) {
-    const d = distances[at + n] as number;
-    if (d > worst) {
-      worst = d;
-      slot = n;
-    }
-  }
-  (farthest as Float64Array)[cluster] = worst;
-  (farthestSlot as Uint8Array)[cluster] = slot;
-}
-
-/**
- * A cluster's members' distances, taken once when it fills. Only a full one ever reads them, and two
- * megabytes written an insert at a time were most of what an insert cost.
- */
-function measureMembers(
-  table: Uint32Array,
-  base: number,
-  i: number,
-  j: number,
-  cluster: number,
-): void {
-  const distances = (memberDistance ??= new Float64Array(CLUSTER_COUNT * MAX_LIGHTS_PER_CLUSTER));
-  const at = cluster * MAX_LIGHTS_PER_CLUSTER;
-  boxOf(i, j);
-  for (let n = 0; n < MAX_LIGHTS_PER_CLUSTER; n++) {
-    distances[at + n] = fromCentre(table[base + 4 + n] as number);
-  }
-  farthest ??= new Float64Array(CLUSTER_COUNT);
-  farthestSlot ??= new Uint8Array(CLUSTER_COUNT);
-  findFarthest(distances, at, cluster);
-}
-
-/** A light's squared distance from the middle of `bounds`. */
-function fromCentre(light: number): number {
-  return centreDistanceSq(
-    light,
-    ((bounds[0] as number) + (bounds[3] as number)) * 0.5,
-    ((bounds[1] as number) + (bounds[4] as number)) * 0.5,
-    ((bounds[2] as number) + (bounds[5] as number)) * 0.5,
-  );
-}
-
-function centreDistanceSq(light: number, cx: number, cy: number, cz: number): number {
-  const dx = (viewX[light] ?? 0) - cx;
-  const dy = (viewY[light] ?? 0) - cy;
-  const dz = (viewZ[light] ?? 0) - cz;
-  return dx * dx + dy * dy + dz * dz;
+/** The light in a cluster's `slot`, read out of the table as the shader reads it. */
+export function clusterLight(table: Uint32Array, cluster: number, slot: number): number {
+  const pair = table[clusterBase(cluster) + 4 + (slot >> 1)] as number;
+  return (pair >>> ((slot & 1) * 16)) & 0xffff;
 }

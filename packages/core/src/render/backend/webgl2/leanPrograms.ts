@@ -7,8 +7,8 @@
  * not. These are written when a draw takes one and only what is out of date, which `material` says.
  *
  * **Never waited for.** A context says when a program is ready with `KHR_parallel_shader_compile`; one
- * without that query is given `compileFrames` to finish on its own, as a gathered run's program is
- * (`RUN_COMPILE_FRAMES`), because asking any other way is the wait itself, in the middle of a frame.
+ * without that query is given `compileFrames` to finish on its own, because asking any other way is the
+ * wait itself, in the middle of a frame.
  */
 import { finishProgram, startProgram, type StartedProgram } from '../../shader.ts';
 import type { SurfaceMaterial } from '../../surfaceTexture.ts';
@@ -79,7 +79,14 @@ export class KeptMaterial {
 }
 
 /** How many frames are drawn before the first is compiled, so a first frame pays for none. */
-const AFTER_FRAMES = 30;
+export const LEAN_AFTER_FRAMES = 8;
+/**
+ * The frames one is given where a context cannot say it is ready: half a second. An Adreno 740, whose
+ * browser is one that cannot, compiles one in a tenth of that or two, and a game is drawn by the whole
+ * program until it has, so waiting longer is the game's first second spent slower than it need be. What
+ * would make it wrong is a device five times slower again, which would wait out the rest in one frame.
+ */
+export const LEAN_COMPILE_FRAMES = 30;
 
 export class LeanPrograms {
   private readonly landed = new Map<string, LeanProgram>();
@@ -110,7 +117,7 @@ export class LeanPrograms {
   take(key: string, sources: () => { vertex: string; fragment: string }): LeanProgram | null {
     const held = this.landed.get(key);
     if (held !== undefined) return held;
-    if (this.frame < AFTER_FRAMES || this.refused.has(key)) return null;
+    if (this.frame < LEAN_AFTER_FRAMES || this.refused.has(key)) return null;
     if (this.started === null) {
       const { vertex, fragment } = sources();
       const compiling = startProgram(this.gl, vertex, fragment, `flat.lean.${key}`);

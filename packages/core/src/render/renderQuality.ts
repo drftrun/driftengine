@@ -559,7 +559,7 @@ export interface RenderQuality {
    *
    * **What it gives up.** One texture unit on WebGL2, permanently, for the table. A per-frame
    * binning cost that is on the main thread on WebGL2 and on the GPU on WebGPU — measured in
-   * `clusteredLights.ts`, 0.411 ms a frame at sixteen lights and 2.6 ms at 256. And the froxel
+   * `clusteredLights.ts`, 0.09 ms a frame at sixteen lights and 0.54 ms at 256. And the froxel
    * bounds are the AABB of a truncated pyramid, so a light is occasionally shaded against a
    * fragment it only nearly reaches.
    *

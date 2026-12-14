@@ -383,7 +383,7 @@ test('a profile with shadows off compiles none of the shadow path', () => {
   }
 
   // And the shading it feeds is still there, unshadowed rather than unlit.
-  expect(bare).toContain('vec3 lampDiffuse = albedo * lightColor');
+  expect(bare).toContain('lampOpen += lampLit * albedo * (1.0 - metal);');
   expect(bare).toContain('float sunShade = 1.0;');
   /* The lamps' two sums survive a shadowless profile and are equal in it, so the ratio below
      them is one and the line that applies it is the line it replaced. What must not survive is
@@ -1212,8 +1212,8 @@ test('morph declares its uniforms after the ones every variant shares', () => {
 
 test('the instanced variant takes its placement and tint from attributes', () => {
   const source = flatVert({ skinned: false, morphed: false, instanced: true });
-  expect(source).toContain('layout(location = 11) in vec4 aInstanceModel0;');
-  expect(source).toContain('layout(location = 14) in vec4 aInstanceModel3;');
+  expect(source).toContain('layout(location = 11) in vec4 aInstanceRow0;');
+  expect(source).toContain('layout(location = 14) in vec4 aInstanceCell;');
   expect(source).toContain('layout(location = 15) in vec4 aInstanceTint;');
   /* Cut out rather than left declared: an unwritten uniform is zero, and a zero model matrix
      collapses every instance of the batch onto the origin. */
@@ -1225,7 +1225,7 @@ test('the uninstanced variant declares no instance attribute', () => {
   const source = flatVert({ skinned: false, morphed: false, instanced: false });
   expect(source).toContain('uniform mat4 uModel;');
   expect(source).toContain('uniform vec3 uTint;');
-  expect(source).not.toContain('aInstanceModel0');
+  expect(source).not.toContain('aInstanceRow0');
   expect(source).not.toContain('aInstanceTint');
 });
 
@@ -1252,8 +1252,8 @@ test('skinned and instanced together are refused', () => {
 });
 
 test('the instanced depth variant takes its placement from attributes', () => {
-  expect(DEPTH_INSTANCED_VERT).toContain('layout(location = 11) in vec4 aInstanceModel0;');
-  expect(DEPTH_INSTANCED_VERT).toContain('layout(location = 14) in vec4 aInstanceModel3;');
+  expect(DEPTH_INSTANCED_VERT).toContain('layout(location = 11) in vec4 aInstanceRow0;');
+  expect(DEPTH_INSTANCED_VERT).toContain('layout(location = 14) in vec4 aInstanceCell;');
   expect(DEPTH_INSTANCED_VERT).not.toContain('uniform mat4 uModel;');
   /* No tint at 15: this stage writes depth and nothing samples its colour. */
   expect(DEPTH_INSTANCED_VERT).not.toContain('aInstanceTint');
@@ -1261,18 +1261,18 @@ test('the instanced depth variant takes its placement from attributes', () => {
 
 test('the plain depth variant is untouched by the instanced one', () => {
   expect(DEPTH_VERT).toContain('uniform mat4 uModel;');
-  expect(DEPTH_VERT).not.toContain('aInstanceModel0');
+  expect(DEPTH_VERT).not.toContain('aInstanceRow0');
 });
 
 /*
  * The colour and depth stages must place a vertex identically, or a shadow parts from the body
  * casting it — the same claim the skinned pair already makes, now for the instanced pair.
  */
-test('colour and depth build the instance matrix from the same four columns', () => {
+test('colour and depth build the instance matrix from the same three rows', () => {
   const flat = flatVert({ skinned: false, morphed: false, instanced: true }).replace(/\s+/g, ' ');
   const depth = DEPTH_INSTANCED_VERT.replace(/\s+/g, ' ');
   const build =
-    'mat4 model = mat4(aInstanceModel0, aInstanceModel1, aInstanceModel2, aInstanceModel3);';
+    'mat4 model = mat4( aInstanceRow0.x, aInstanceRow1.x, aInstanceRow2.x, 0.0, aInstanceRow0.y, aInstanceRow1.y, aInstanceRow2.y, 0.0, aInstanceRow0.z, aInstanceRow1.z, aInstanceRow2.z, 0.0, aInstanceRow0.w, aInstanceRow1.w, aInstanceRow2.w, 1.0);';
   expect(flat).toContain(build);
   expect(depth).toContain(build);
 });
@@ -1280,7 +1280,7 @@ test('colour and depth build the instance matrix from the same four columns', ()
 /*
  * The per-vertex channel.
  *
- * Location 13 is the instanced variant's aInstanceModel2, so the attribute is compiled into the
+ * Location 13 is the instanced variant's aInstanceRow2, so the attribute is compiled into the
  * other four variants and out of that one. What makes the arrangement safe is that both varyings
  * are declared everywhere and the instanced path writes the neutral values, so the fragment stage
  * sees one shape whatever drew it and gains no permutation.
@@ -1302,7 +1302,7 @@ test('compiles neither into the instanced variant, which spends 13 on its transf
   const source = flatVert({ skinned: false, morphed: false, instanced: true });
   expect(source).not.toContain('aChannel');
   expect(source).not.toContain('uWindDirection');
-  expect(source).toContain('layout(location = 13) in vec4 aInstanceModel2;');
+  expect(source).toContain('layout(location = 13) in vec4 aInstanceRow2;');
 });
 
 /*
@@ -1346,10 +1346,10 @@ test('the skinned depth variant bends too, so a rigged canopy keeps its shadow',
   expect(DEPTH_SKINNED_VERT).toContain('channelBend(world.xyz, aChannel.x)');
 });
 
-/* The instanced depth variant spends 13 on aInstanceModel2, exactly as the colour pass does. */
+/* The instanced depth variant spends 13 on aInstanceRow2, exactly as the colour pass does. */
 test('the instanced depth variant carries no channel', () => {
   expect(DEPTH_INSTANCED_VERT).not.toContain('aChannel');
-  expect(DEPTH_INSTANCED_VERT).toContain('layout(location = 13) in vec4 aInstanceModel2;');
+  expect(DEPTH_INSTANCED_VERT).toContain('layout(location = 13) in vec4 aInstanceRow2;');
 });
 
 /*

@@ -49,8 +49,8 @@ describe('an instanced batch', () => {
 
     const was = new Float32Array((memory.get(previous) as Uint8Array).buffer);
     const now = new Float32Array((memory.get(batch.buffer) as Uint8Array).buffer);
-    expect([was[12], was[32]]).toEqual([1, 2]);
-    expect(now[12]).toBe(5);
+    expect([was[3], was[23]]).toEqual([1, 2]);
+    expect(now[3]).toBe(5);
     expect(batch.previousCount).toBe(2);
     expect(batch.liveCount).toBe(1);
   });

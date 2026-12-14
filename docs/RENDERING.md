@@ -512,9 +512,18 @@ every surface in it. None at all costs nothing, plain points with `pointShadows`
 and a falloff each, and **one spot, one panel or one lamp that can cast puts the code for all of them
 into every pixel of the frame**. Both programs are one source, cut (`shaders/flat/lean.ts`), so there
 is nothing to turn on and no picture to choose between. What it gives up is the second compile, which
-happens in the background after the first thirty frames, with the whole program drawing meanwhile.
+happens in the background from the ninth frame, with the whole program drawing until it is done.
 Measured on an Adreno 740, in GPU cycles a frame, 4.15.1 against 4.16.0: 256 plain lamps 17.8 million
 to 5.3 on WebGPU and 15.2 to 4.3 on WebGL2.
+
+**A vertex pays for what it reads and for what it hands on, and a field of copies is all vertices.**
+From 4.17.0 such a program hands over only what its mesh has, down to five things a vertex from
+sixteen, with a colour or a glow every vertex shares given once for the draw; and a batch whose
+copies have no tint and no texture cell of their own reads three attributes a copy, not five. One
+attribute read costs an Adreno 740 about 0.65 million cycles a frame over 262,144 cubes, and the
+whole of it took them from 7.0 million to 4.2 on WebGPU and from 8.9 to 3.25 on WebGL2. So **one
+tinted copy in a batch makes every copy of it read the tint**: put the tinted ones in a batch of
+their own where the batch is large.
 
 ## 4d. Instanced mesh draws, and the ring that was never a limit
 
@@ -605,7 +614,7 @@ scene, both backends.
 **The spec asked for a two-level clipmap, and the fine level could not be paid for.** At the
 reference city's street lamps — 26 to 40 m of reach, 40 to 60 m apart along every road — light fills
 nearly the whole street volume, so a 256 m window of 1 m bricks is about two million bricks at 1 KB
-each. The exact lights already are a per-pixel fine level: the frame shades up to 320 of them, found
+each. The exact lights already are a per-pixel fine level: the frame shades up to 4,096 of them, found
 through a grid. So the world is one **dense** volume baked offline at 4–8 m, read past the exact
 radius; a brick's index and shared faces buy nothing where light is nearly everywhere.
 

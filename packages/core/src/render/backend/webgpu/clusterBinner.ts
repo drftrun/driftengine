@@ -53,8 +53,10 @@ export interface ClusterBinnerFrame {
   lights: ClusterLightSet;
   /** Column-major, as gl-matrix builds it. */
   view: Float32Array;
+  /** Where the slices begin and end (`clusterDepthRange`), and the near plane before them. */
   near: number;
   far: number;
+  nearest: number;
   tanHalfFovY: number;
   aspect: number;
   /** How many shadow uniform slots are live. See `LIGHT_TEXELS` in `clusteredLights.ts`. */
@@ -77,6 +79,10 @@ export class ClusterBinner {
   private readonly paramsUints = new Uint32Array(this.paramsStaging);
   /* The records as bits, because one slot holds two halves that must not pass through a float. */
   private readonly lightStaging = new Uint32Array(MAX_CLUSTERED_LIGHTS * LIGHT_TEXELS * 4);
+  /** What the table was last filled from, which is what it holds until one of them differs. */
+  private readonly paramsHeld = new Uint32Array(PARAMS_BYTES / 4);
+  private readonly lightsHeld = new Uint32Array(MAX_CLUSTERED_LIGHTS * LIGHT_TEXELS * 4);
+  private filled = false;
 
   private frame: ClusterBinnerFrame | null = null;
 
@@ -191,6 +197,8 @@ export class ClusterBinner {
     this.paramsFloats[18] = frame.tanHalfFovY;
     this.paramsFloats[19] = frame.aspect;
     this.paramsUints[20] = count;
+    this.paramsFloats[21] = frame.nearest;
+    if (!this.changed(count * LIGHT_TEXELS * 4)) return;
 
     device.queue.writeBuffer(params, 0, this.paramsStaging);
     device.queue.writeBuffer(
@@ -207,10 +215,24 @@ export class ClusterBinner {
      * Enough invocations for every cluster. The first `count` of them also write a light record,
      * which they can because there are always far more clusters than lights.
      */
-    ctx.pass.dispatchWorkgroups(Math.ceil(CLUSTER_COUNT / WORKGROUP));
+    ctx.pass.dispatchWorkgroups(Math.ceil(Math.max(CLUSTER_COUNT, count) / WORKGROUP));
+  }
+
+  /** Whether the table has to be filled again: a camera and lamps that stand still are binned once. */
+  private changed(words: number): boolean {
+    const { paramsUints, paramsHeld, lightStaging, lightsHeld } = this;
+    let same = this.filled;
+    for (let i = 0; same && i < paramsHeld.length; i++) same = paramsHeld[i] === paramsUints[i];
+    for (let i = 0; same && i < words; i++) same = lightsHeld[i] === lightStaging[i];
+    if (same) return false;
+    paramsHeld.set(paramsUints);
+    for (let i = 0; i < words; i++) lightsHeld[i] = lightStaging[i] as number;
+    this.filled = true;
+    return true;
   }
 
   private release(): void {
+    this.filled = false;
     this.texture?.destroy();
     this.params?.destroy();
     this.lightBuffer?.destroy();

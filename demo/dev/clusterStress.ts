@@ -1,5 +1,5 @@
 /**
- * Clustered lighting under load: a million instanced boxes, up to 320 point lights crowded around
+ * Clustered lighting under load: a million instanced boxes, up to 4,096 point lights crowded around
  * what the camera sees, one 4096 directional shadow map, and nothing else.
  *
  * **The workload a performance report described, made reproducible.** It asked where the GPU time
@@ -7,7 +7,7 @@
  * page holds the scene still and reports the froxel occupancy the binner produces for it, so the
  * per-pass timings a harness takes have the numbers beside them that explain them.
  *
- *   ?lights=320    point lights, 0 to 320
+ *   ?lights=320    point lights, 0 to 4,096
  *   ?radius=8      every light's radius, in metres
  *   ?boxes=1000000 instanced boxes
  *   ?shadow=0      no directional shadow map
@@ -32,6 +32,7 @@ import {
   CLUSTER_X,
   CLUSTER_Y,
   CLUSTER_Z,
+  MAX_CLUSTERED_LIGHTS,
   MAX_LIGHTS_PER_CLUSTER,
   clusterViewBounds,
 } from '../../packages/core/src/render/clusteredLights';
@@ -43,7 +44,7 @@ const number = (key: string, fallback: number): number => {
   return asked.has(key) && Number.isFinite(value) ? value : fallback;
 };
 
-const LIGHTS = Math.max(0, Math.min(320, Math.round(number('lights', 320))));
+const LIGHTS = Math.max(0, Math.min(MAX_CLUSTERED_LIGHTS, Math.round(number('lights', 320))));
 const RADIUS = number('radius', 8);
 const BOXES = Math.max(1, Math.round(number('boxes', 1_000_000)));
 const SHADOW = asked.get('shadow') !== '0';

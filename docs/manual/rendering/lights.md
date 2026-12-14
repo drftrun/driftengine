@@ -439,20 +439,27 @@ export const crowded = createPointLightBuffer(MAX_CLUSTERED_LIGHTS);
 ```
 
 With the `clusteredLights` quality option on, the view is divided into froxels, each fragment shades
-only the lights in its own froxel, and the budget becomes 320 lights. A single froxel holds 76 of them,
-and lights past that are left out of it. Size the buffer to `MAX_CLUSTERED_LIGHTS`, as above.
+only the lights in its own froxel, and the budget becomes 4,096 lights. A single froxel holds 504 of
+them, the first in the buffer's order, and lights past that are left out of it: `selectPointLights`
+puts the ones worth most to the camera first. Size the buffer to the number of lights you want to
+pay for, up to `MAX_CLUSTERED_LIGHTS` as above.
 
-It costs one texture unit on WebGL2 and a binning pass every frame, on the main thread on WebGL2 and
-on the GPU on WebGPU: measured at 0.411 ms with sixteen lights and 2.6 ms with 256. Binning cost
-follows a light's area on screen, so a scene of a few enormous lights pays most and gains least, and
-the fixed path is the better choice there. Off by default.
+The froxels are cut where the lights are. The depth they divide runs from the nearest light's reach
+to the farthest one's, so lamps close together are told apart whatever the camera's far plane is.
+
+It costs one texture unit on WebGL2, a table of 3.9 MB, and a binning pass, on the main thread on
+WebGL2 and on the GPU on WebGPU. A frame in which no light and no camera moved skips it. On a
+desktop's main thread it was measured at 0.09 ms with sixteen lights of radius 8, 0.54 ms with 256
+and 3.5 ms with 2,048, and at 0.92 ms with 2,048 of radius 2. Binning cost follows a light's area on
+screen, so a scene of a few enormous lights pays most and gains least, and the fixed path is the
+better choice there. Off by default.
 
 Shading cost follows how many lights each froxel holds, which grows with how much the lights overlap
 on screen. At 3840 by 2160, 320 lights of radius 8 crowded around the view hold 13.5 lights in an
-occupied froxel on average and cost 7.4 ms of shading on a desktop GPU; at radius 12 the same lights
-cost 12.7 ms. A light with a cone, a profile, a cookie, a point shadow, channels or a falloff
-exponent of its own is read in six texels and a plain one in two, and a frame whose lights are all
-plain never reads the other four.
+occupied froxel on average and cost 6.9 ms of shading on a desktop GPU; at radius 12 the same lights
+cost 9.3 ms, and 4,096 of radius 4 cost 24.8 ms. A light with a cone, a profile, a cookie, a point
+shadow, channels or a falloff exponent of its own is read in six texels and a plain one in two, and
+a frame whose lights are all plain never reads the other four.
 
 A spot is binned by its cone, not only by the sphere its radius draws: a froxel the cone cannot
 reach takes nothing from it, so a narrow spot with a long reach costs the froxels it lights.

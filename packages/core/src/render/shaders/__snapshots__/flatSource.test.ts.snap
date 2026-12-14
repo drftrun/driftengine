@@ -2,22 +2,22 @@
 
 exports[`all sixteen fragment permutations are stable, by hash 1`] = `
 {
-  "directionalShadows": "76f0340d:312851",
-  "directionalShadows+environmentProbe": "ec93e8ad:339420",
-  "directionalShadows+environmentProbe+nightEmissive": "b3600d37:341906",
-  "directionalShadows+nightEmissive": "f27af071:315337",
-  "environmentProbe": "fddfbe99:315254",
-  "environmentProbe+nightEmissive": "da2a2b5d:317740",
-  "nightEmissive": "3917a537:291171",
-  "none": "98dbfb85:288685",
-  "pointShadows": "0ba8f5fd:328624",
-  "pointShadows+directionalShadows": "50ab8215:352790",
-  "pointShadows+directionalShadows+environmentProbe": "46f0dcf5:379359",
-  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "128e5a29:381845",
-  "pointShadows+directionalShadows+nightEmissive": "95f9e953:355276",
-  "pointShadows+environmentProbe": "a8765dd9:355193",
-  "pointShadows+environmentProbe+nightEmissive": "b6eaa9e7:357679",
-  "pointShadows+nightEmissive": "d0b7da31:331110",
+  "directionalShadows": "b9d25e73:312844",
+  "directionalShadows+environmentProbe": "a6c1d781:339413",
+  "directionalShadows+environmentProbe+nightEmissive": "fd009789:341899",
+  "directionalShadows+nightEmissive": "9fafcd5d:315330",
+  "environmentProbe": "48ac4987:315247",
+  "environmentProbe+nightEmissive": "8010e785:317733",
+  "nightEmissive": "987d9895:291164",
+  "none": "cf272a99:288678",
+  "pointShadows": "8f55fc0d:328773",
+  "pointShadows+directionalShadows": "50d28877:352939",
+  "pointShadows+directionalShadows+environmentProbe": "b87d2a5d:379508",
+  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "ac46e0ab:381994",
+  "pointShadows+directionalShadows+nightEmissive": "87aa666f:355425",
+  "pointShadows+environmentProbe": "eaad105b:355342",
+  "pointShadows+environmentProbe+nightEmissive": "cc220cff:357828",
+  "pointShadows+nightEmissive": "032039af:331259",
 }
 `;
 
@@ -834,12 +834,13 @@ uniform vec4 uHighlightMax;
 #define CLUSTER_X 16
 #define CLUSTER_Y 9
 #define CLUSTER_Z 24
-#define CLUSTER_TEXELS 20
-#define MAX_LIGHTS_PER_CLUSTER 76
+#define CLUSTER_TEXELS 64
+#define MAX_LIGHTS_PER_CLUSTER 504
 #define LIGHT_TEXELS 6
 #define LIGHT_FIXTURE_FLAG 32768u
-#define LIGHT_REGION_TEXELS 1920
-#define CLUSTER_TABLE_WIDTH 320
+#define LIGHT_REGION_TEXELS 24576
+#define CLUSTER_TABLE_WIDTH 512
+#define CLUSTER_TABLE_SHIFT 9
 uniform highp usampler2D uClusterTable;  // wgsl:share shadow
 /**
  * The view matrix, so a fragment can find its own froxel.
@@ -871,13 +872,13 @@ uniform int uClustered;
 /**
  * One texel of the table, addressed by its flat index.
  *
- * The width divides both regions exactly, which is why this is a mask and a shift rather than a
- * divide — see \`TABLE_WIDTH\` for the arithmetic that guarantees it.
+ * The width is a power of two, which is why this is a mask and a shift rather than a divide: see
+ * \`TABLE_WIDTH\`.
  */
 uvec4 clusterTexel(int texel) {
   return texelFetch(
     uClusterTable,
-    ivec2(texel % CLUSTER_TABLE_WIDTH, texel / CLUSTER_TABLE_WIDTH),
+    ivec2(texel & (CLUSTER_TABLE_WIDTH - 1), texel >> CLUSTER_TABLE_SHIFT),
     0);
 }
 
@@ -6261,6 +6262,7 @@ void main() {
 
       // Point lights. Inverse-square-ish falloff clipped to a finite radius, so a
       // light can be culled without a visible seam.
+      uvec4 packedIndices = uvec4(0u);
       for (int slot = 0; slot < LIGHT_LOOP_MAX; slot++) {
         /*
          * **The two arms differ in where a light's numbers come from and in nothing else.**
@@ -6299,16 +6301,17 @@ void main() {
         if (clusteredArm) {
         if (slot >= clusterLights) break;
         /*
-         * Four indices to a texel. Selected with compares rather than by indexing the vector,
-         * because a dynamic component index is legal in GLSL ES 3.00 and is one more thing for a
-         * translator to disagree about on the one path that has no fallback beneath it.
+         * Eight indices to a texel, two to a channel, read once for the eight. Selected with compares
+         * rather than by indexing the vector, because a dynamic component index is legal in GLSL ES
+         * 3.00 and is one more thing for a translator to disagree about on the one path that has no
+         * fallback beneath it.
          */
-        uvec4 packedIndices = clusterTexel(clusterBaseTexel + 1 + (slot >> 2));
-        int component = slot & 3;
-        uint packedIndex = component == 0
+        if ((slot & 7) == 0) packedIndices = clusterTexel(clusterBaseTexel + 1 + (slot >> 3));
+        int component = (slot & 7) >> 1;
+        uint pair = component == 0
           ? packedIndices.x
           : component == 1 ? packedIndices.y : component == 2 ? packedIndices.z : packedIndices.w;
-        i = int(packedIndex);
+        i = int((slot & 1) == 0 ? pair & 0xffffu : pair >> 16u);
         int record = i * LIGHT_TEXELS;
         uvec4 rec0 = clusterTexel(record);
         lightPos = vec3(
@@ -6763,7 +6766,7 @@ void main() {
           (lightExponent > 0.0 || uLightFalloff == 1 ? falloff : falloff * falloff) *
           coneFalloff *
           photometric;
-        glassGlow += lightColor * backNdl * shape * lightWeight * shaded * lampGlass;
+        if (seesBehind) glassGlow += lightColor * backNdl * shape * lightWeight * shaded * lampGlass;
         if (ndl <= 0.0 && !modelledBehind) continue;
         /*
          * The cookie tints rather than scales, because a mask may be coloured — a stained window is
@@ -7458,6 +7461,12 @@ uniform vec2 uUvScale;
  * picks a cell of a flipbook or an atlas through the material. See \`SurfaceMaterial.uOffset\`.
  */
 uniform vec2 uUvOffset;
+/**
+ * The colour and, in w, the glow every vertex of the mesh shares, where it shares them. Read by no line
+ * here: a lean WebGPU program takes them from this and not from a buffer that says the same for every
+ * vertex, which is an attribute apiece. WebGL2 hands such a value over once a draw as it is.
+ */
+uniform vec4 uShared;
 
 /*
  * **Placement and tint are declared last of the shared uniforms, and the position is the
@@ -7490,10 +7499,10 @@ uniform vec2 uUvOffset;
  * the w lanes of these four columns, which an affine matrix leaves unused, at the cost of
  * narrowing this to affine transforms and making a projective one silently wrong.
  */
-layout(location = 11) in vec4 aInstanceModel0;
-layout(location = 12) in vec4 aInstanceModel1;
-layout(location = 13) in vec4 aInstanceModel2;
-layout(location = 14) in vec4 aInstanceModel3;
+layout(location = 11) in vec4 aInstanceRow0;
+layout(location = 12) in vec4 aInstanceRow1;
+layout(location = 13) in vec4 aInstanceRow2;
+layout(location = 14) in vec4 aInstanceCell;
 /**
  * The instance's tint, and its opacity in w: \`MeshInstances.alphas\`, 1 where none was given — or,
  * in a lightmapped batch's pipeline, its region of the page (\`MeshInstances.lightmapRegions\`).
@@ -7572,16 +7581,12 @@ void main() {
   vec4 local = vec4(basePosition, 1.0);
   vec3 localNormal = aNormal;
   vec3 localTangent = aTangent.xyz;
-  mat4 model = mat4(aInstanceModel0, aInstanceModel1, aInstanceModel2, aInstanceModel3);
-  /*
-   * **The bottom row is the instance's texture cell** (\`MeshInstances.uvRegions\`), which an
-   * affine placement leaves free: read, and rebuilt as the \`[0, 0, 0, 1]\` it stands for.
-   */
-  vec4 instanceCell = vec4(model[0].w, model[1].w, model[2].w, model[3].w);
-  model[0].w = 0.0;
-  model[1].w = 0.0;
-  model[2].w = 0.0;
-  model[3].w = 1.0;
+  /* Three rows of an affine placement, and the texture cell beside them: \`INSTANCE_FLOATS\`. */
+  mat4 model = mat4(
+    aInstanceRow0.x, aInstanceRow1.x, aInstanceRow2.x, 0.0,
+    aInstanceRow0.y, aInstanceRow1.y, aInstanceRow2.y, 0.0,
+    aInstanceRow0.z, aInstanceRow1.z, aInstanceRow2.z, 0.0,
+    aInstanceRow0.w, aInstanceRow1.w, aInstanceRow2.w, 1.0);
   vec3 tint = aInstanceTint.rgb;
   if (LIGHTMAP_REGIONS) tint = vec3(1.0);
   vec4 world = model * local;
@@ -7608,7 +7613,7 @@ void main() {
   vEmissive = aEmissive;
   vSpecular = aSpecular;
   /* The instance's cell first, then the material's scale and offset. */
-  vUv = vec3((aUv.xy * instanceCell.xy + instanceCell.zw) * uUvScale + uUvOffset, aUv.z);
+  vUv = vec3((aUv.xy * aInstanceCell.xy + aInstanceCell.zw) * uUvScale + uUvOffset, aUv.z);
   vEmissiveColor = aEmissiveColor;
   vRoughness = aRoughness;
   vGrain = aGrain;
@@ -7687,6 +7692,12 @@ uniform vec2 uUvScale;
  * picks a cell of a flipbook or an atlas through the material. See \`SurfaceMaterial.uOffset\`.
  */
 uniform vec2 uUvOffset;
+/**
+ * The colour and, in w, the glow every vertex of the mesh shares, where it shares them. Read by no line
+ * here: a lean WebGPU program takes them from this and not from a buffer that says the same for every
+ * vertex, which is an attribute apiece. WebGL2 hands such a value over once a draw as it is.
+ */
+uniform vec4 uShared;
 
 /*
  * **Placement and tint are declared last of the shared uniforms, and the position is the
@@ -7719,7 +7730,7 @@ uniform vec3 uTint;
 
 /*
  * **The per-vertex channel lives in this branch and not above it.** Location 13 is
- * aInstanceModel2 in the instanced variant and one location cannot hold both, so an instanced
+ * aInstanceRow2 in the instanced variant and one location cannot hold both, so an instanced
  * draw compiles no channel at all -- and InstancedMesh refuses a mesh that carries one, so the
  * absence is a loud error at construction rather than leaves that quietly never move.
  *
@@ -7977,6 +7988,12 @@ uniform vec2 uUvScale;
  * picks a cell of a flipbook or an atlas through the material. See \`SurfaceMaterial.uOffset\`.
  */
 uniform vec2 uUvOffset;
+/**
+ * The colour and, in w, the glow every vertex of the mesh shares, where it shares them. Read by no line
+ * here: a lean WebGPU program takes them from this and not from a buffer that says the same for every
+ * vertex, which is an attribute apiece. WebGL2 hands such a value over once a draw as it is.
+ */
+uniform vec4 uShared;
 
 /*
  * **Placement and tint are declared last of the shared uniforms, and the position is the
@@ -8009,7 +8026,7 @@ uniform vec3 uTint;
 
 /*
  * **The per-vertex channel lives in this branch and not above it.** Location 13 is
- * aInstanceModel2 in the instanced variant and one location cannot hold both, so an instanced
+ * aInstanceRow2 in the instanced variant and one location cannot hold both, so an instanced
  * draw compiles no channel at all -- and InstancedMesh refuses a mesh that carries one, so the
  * absence is a loud error at construction rather than leaves that quietly never move.
  *
@@ -8282,6 +8299,12 @@ uniform vec2 uUvScale;
  * picks a cell of a flipbook or an atlas through the material. See \`SurfaceMaterial.uOffset\`.
  */
 uniform vec2 uUvOffset;
+/**
+ * The colour and, in w, the glow every vertex of the mesh shares, where it shares them. Read by no line
+ * here: a lean WebGPU program takes them from this and not from a buffer that says the same for every
+ * vertex, which is an attribute apiece. WebGL2 hands such a value over once a draw as it is.
+ */
+uniform vec4 uShared;
 
 /*
  * **Placement and tint are declared last of the shared uniforms, and the position is the
@@ -8314,7 +8337,7 @@ uniform vec3 uTint;
 
 /*
  * **The per-vertex channel lives in this branch and not above it.** Location 13 is
- * aInstanceModel2 in the instanced variant and one location cannot hold both, so an instanced
+ * aInstanceRow2 in the instanced variant and one location cannot hold both, so an instanced
  * draw compiles no channel at all -- and InstancedMesh refuses a mesh that carries one, so the
  * absence is a loud error at construction rather than leaves that quietly never move.
  *
@@ -8607,6 +8630,12 @@ uniform vec2 uUvScale;
  * picks a cell of a flipbook or an atlas through the material. See \`SurfaceMaterial.uOffset\`.
  */
 uniform vec2 uUvOffset;
+/**
+ * The colour and, in w, the glow every vertex of the mesh shares, where it shares them. Read by no line
+ * here: a lean WebGPU program takes them from this and not from a buffer that says the same for every
+ * vertex, which is an attribute apiece. WebGL2 hands such a value over once a draw as it is.
+ */
+uniform vec4 uShared;
 
 /*
  * **Placement and tint are declared last of the shared uniforms, and the position is the
@@ -8639,7 +8668,7 @@ uniform vec3 uTint;
 
 /*
  * **The per-vertex channel lives in this branch and not above it.** Location 13 is
- * aInstanceModel2 in the instanced variant and one location cannot hold both, so an instanced
+ * aInstanceRow2 in the instanced variant and one location cannot hold both, so an instanced
  * draw compiles no channel at all -- and InstancedMesh refuses a mesh that carries one, so the
  * absence is a loud error at construction rather than leaves that quietly never move.
  *

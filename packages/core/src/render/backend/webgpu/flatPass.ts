@@ -11,7 +11,12 @@ import {
 } from '../../shaders/flat/switches.ts';
 import { DEPTH_COMPARE, DEPTH_FORMAT, depthOffsetForLayer } from '../../depthConvention.ts';
 import { FLAT_BINDINGS, FLAT_FRAG, FLAT_VERT } from '../../shaders/generated/flat.wgsl.ts';
-import { absentLocations, withoutAbsent } from './absentAttributes.ts';
+import {
+  absentVaryings,
+  unreadOfInstance,
+  withoutVaryingsWgsl,
+} from '../../shaders/flat/absentVaryings.ts';
+import { absentLocations, sharedAttributes, withoutAbsent } from './absentAttributes.ts';
 import { vertexBufferLayouts } from './buffers.ts';
 import type { LitSwitch, PipelineCache } from './pipelineCache.ts';
 import type { ClothViews } from './clothTextures.ts';
@@ -999,6 +1004,8 @@ function oitTarget(oit: OitTarget): GPUColorTargetState | null {
   return null;
 }
 
+const NOTHING_UNREAD: ReadonlyMap<number, readonly number[]> = new Map();
+
 /** The descriptor both paths build, written once so the two can never diverge. */
 function flatDescriptor(
   cache: PipelineCache,
@@ -1053,11 +1060,25 @@ function flatDescriptor(
   const fragmentBindings = flatFragmentBindings(variant);
   const vertexOn = switchesOn(vertexBindings, vertexSwitches);
   const fragmentOn = switchesOn(fragmentBindings, switches);
-  const { code: vertexText, gone } = withoutAbsent(
-    FLAT_VERT.cut(vertexKey, vertexOn),
-    absentLocations(present, instanced),
+  const declared = FLAT_VERT.cut(vertexKey, vertexOn);
+  const missing = new Map<number, readonly number[] | string>(absentLocations(present, instanced));
+  if (lean?.plain === true) {
+    for (const [location, read] of sharedAttributes(declared, present)) missing.set(location, read);
+  }
+  const { code: vertexWhole, gone } = withoutAbsent(declared, missing);
+  const lacks =
+    lean?.plain === true
+      ? absentVaryings((name) => present[name] === true, instanced && !lean.untinted)
+      : 0;
+  const handed = withoutVaryingsWgsl(
+    { vertex: vertexWhole, fragment: FLAT_FRAG.cut(variant, fragmentOn) },
+    lacks,
   );
-  const fragmentText = FLAT_FRAG.cut(variant, fragmentOn);
+  const fragmentText = handed.fragment;
+  const { code: vertexText, gone: unread } = withoutAbsent(
+    handed.vertex,
+    instanced ? unreadOfInstance(lacks) : NOTHING_UNREAD,
+  );
   return {
     label: key,
     layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
@@ -1072,7 +1093,7 @@ function flatDescriptor(
         code: vertexText,
       }),
       entryPoint: 'main',
-      buffers: vertexBufferLayouts(present, instanced, gone),
+      buffers: vertexBufferLayouts(present, instanced, gone, unread),
       constants: constantsIn(vertexText, vertexBindings, vertexSwitches),
     },
     fragment: {

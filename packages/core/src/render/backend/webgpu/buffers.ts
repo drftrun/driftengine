@@ -1042,6 +1042,23 @@ function colorUpdate(
  * `present` says which optional attributes came from real data. An absent one gets a stride
  * of zero so every vertex reads the single element written for it.
  */
+const COLOR_SLOT = VERTEX_LAYOUT.findIndex(({ name }) => name === 'colors') * (CONSTANT_SLOT / 4);
+const GLOW_SLOT = VERTEX_LAYOUT.findIndex(({ name }) => name === 'emissive') * (CONSTANT_SLOT / 4);
+const sharedScratch = new Float32Array(4);
+
+/**
+ * The colour and the glow a mesh's vertices share, for `uShared`: what its constants buffer holds, which
+ * means something only where it shares them. One array, rewritten by the next call.
+ */
+export function sharedOf(mesh: { readonly constantValues: Float32Array }): Float32Array {
+  const { constantValues } = mesh;
+  sharedScratch[0] = constantValues[COLOR_SLOT] as number;
+  sharedScratch[1] = constantValues[COLOR_SLOT + 1] as number;
+  sharedScratch[2] = constantValues[COLOR_SLOT + 2] as number;
+  sharedScratch[3] = constantValues[GLOW_SLOT] as number;
+  return sharedScratch;
+}
+
 /**
  * The per-instance buffer's five attributes: four matrix columns and a tint.
  *
@@ -1082,6 +1099,8 @@ export function vertexBufferLayouts(
   instanced = false,
   /** Locations the stage was written without: `absentAttributes.ts`. Their slots in the buffer stay. */
   gone: ReadonlySet<number> | null = null,
+  /** What of an instance's record the stage does not read: `unreadOfInstance`. */
+  unread: ReadonlySet<number> | null = null,
 ): GPUVertexBufferLayout[] {
   const interleaved: GPUVertexAttribute[] = [];
   const constants: GPUVertexAttribute[] = [];
@@ -1181,7 +1200,10 @@ export function vertexBufferLayouts(
     layouts.push({
       arrayStride: INSTANCE_STRIDE,
       stepMode: 'instance',
-      attributes: INSTANCE_ATTRIBUTES,
+      attributes:
+        unread === null || unread.size === 0
+          ? INSTANCE_ATTRIBUTES
+          : INSTANCE_ATTRIBUTES.filter(({ shaderLocation }) => !unread.has(shaderLocation)),
     });
   }
   return layouts;

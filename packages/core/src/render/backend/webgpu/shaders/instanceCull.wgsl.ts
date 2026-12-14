@@ -40,10 +40,11 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let i = id.x;
   if (i >= params.count) { return; }
   let at = i * STRIDE;
-  let c0 = vec3<f32>(source[at], source[at + 1u], source[at + 2u]);
-  let c1 = vec3<f32>(source[at + 4u], source[at + 5u], source[at + 6u]);
-  let c2 = vec3<f32>(source[at + 8u], source[at + 9u], source[at + 10u]);
-  let t = vec3<f32>(source[at + 12u], source[at + 13u], source[at + 14u]);
+  /* The placement is stored by rows: \`INSTANCE_FLOATS\`. */
+  let c0 = vec3<f32>(source[at], source[at + 4u], source[at + 8u]);
+  let c1 = vec3<f32>(source[at + 1u], source[at + 5u], source[at + 9u]);
+  let c2 = vec3<f32>(source[at + 2u], source[at + 6u], source[at + 10u]);
+  let t = vec3<f32>(source[at + 3u], source[at + 7u], source[at + 11u]);
   let local = params.sphere;
   let centre = c0 * local.x + c1 * local.y + c2 * local.z + t;
   let scale = sqrt(max(dot(c0, c0), max(dot(c1, c1), dot(c2, c2))));

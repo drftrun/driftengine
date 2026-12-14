@@ -267,7 +267,7 @@ const LIT_ENVIRONMENT = {
 };
 
 const { cullInstances } = await import(`${ROOT}packages/core/src/render/instanceCull.ts`);
-const { createMeshInstances, INSTANCE_FLOATS } = await import(
+const { createMeshInstances, INSTANCE_FLOATS, packInstances } = await import(
   `${ROOT}packages/core/src/render/instances.ts`
 );
 const { frustumFromViewProjection } = await import(`${ROOT}packages/core/src/math/frustum.ts`);
@@ -357,11 +357,8 @@ try {
     const want = cullInstances(data, local, planes, kept);
 
     const source = new Float32Array(COUNT * INSTANCE_FLOATS);
-    for (let i = 0; i < COUNT; i += 1) {
-      source.set(data.models.subarray(i * 16, i * 16 + 16), i * INSTANCE_FLOATS);
-      source.set(data.tints.subarray(i * 3, i * 3 + 3), i * INSTANCE_FLOATS + 16);
-      source[i * INSTANCE_FLOATS + 19] = i;
-    }
+    packInstances(data, source);
+    for (let i = 0; i < COUNT; i += 1) source[i * INSTANCE_FLOATS + 19] = i;
     const countBits = new Float32Array(new Uint32Array([COUNT]).buffer)[0];
     const params = [...planes, local.centre[0], local.centre[1], local.centre[2], local.radius];
     params.push(countBits, 0, 0, 0);

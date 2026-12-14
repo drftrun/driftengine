@@ -102,6 +102,7 @@ import {
   TABLE_WIDTH,
   createLightClusters,
   refreshLightClusters,
+  clusterDepthRange,
   clusteredMode,
   frameLamps,
   createClusterLightSet,
@@ -453,8 +454,18 @@ import {
   type LeanDraw,
   type LitSwitch,
 } from '../../shaders/flat/switches.ts';
+import {
+  SHARED_COLOR,
+  SHARED_GLOW,
+  withoutVaryingsGlsl,
+} from '../../shaders/flat/absentVaryings.ts';
 import { leanBound } from '../../shaders/flat/lean.ts';
-import { KeptMaterial, LeanPrograms, type LeanProgram } from './leanPrograms.ts';
+import {
+  KeptMaterial,
+  LEAN_COMPILE_FRAMES,
+  LeanPrograms,
+  type LeanProgram,
+} from './leanPrograms.ts';
 import {
   poseBounds,
   validatePointSkin,
@@ -1992,7 +2003,11 @@ export class WebGL2Renderer implements RendererApi {
    * keeps of each, since a lean program is not in the list those setters write to. `leanPrograms.test.ts`
    * reads the setters and holds the list to them.
    */
-  private leanProgram(variant: 'plain' | 'instanced'): LeanProgram | null {
+  private leanProgram(
+    variant: 'plain' | 'instanced',
+    mesh: Mesh,
+    tinted: boolean,
+  ): LeanProgram | null {
     const plain =
       this.materialPlain &&
       !this.overlaid &&
@@ -2000,18 +2015,30 @@ export class WebGL2Renderer implements RendererApi {
       !this.reflectionPassActive &&
       this.ditherFade === 0 &&
       this.ditherOpacity === 0 &&
-      this.highlightGain === 0;
+      this.highlightGain === 0 &&
+      /* Maps on a mesh with no coordinates read the one point they are offset to, which a lean one drops. */
+      (!this.materialHasMaps || mesh.hasUvs);
     if (!plain) return null;
     const lean = leanDraw(true, this.frameLamps) as LeanDraw;
-    const held = this.leans.take(variant + leanKey(lean), () => ({
-      vertex: flatVert({ skinned: false, morphed: false, instanced: variant === 'instanced' }),
-      fragment: leanBound(this.flatFragSource, lean),
-    }));
+    const instanced = variant === 'instanced';
+    const lacks = mesh.lacks(instanced, tinted);
+    const held = this.leans.take(`${variant}${leanKey(lean)}|${lacks}`, () =>
+      withoutVaryingsGlsl(
+        {
+          vertex: flatVert({ skinned: false, morphed: false, instanced }),
+          fragment: leanBound(this.flatFragSource, lean),
+        },
+        lacks,
+      ),
+    );
     if (held === null) return null;
     const { gl } = this;
     gl.useProgram(held.program);
-    if (held.material === this.materials.changes) return held;
     const u = held.uniforms;
+    /* The mesh's own colour and glow, where its vertices share them: another mesh's may be in there. */
+    if ((lacks & SHARED_COLOR) !== 0) gl.uniform3fv(u['vColor'] ?? null, mesh.shared, 0, 3);
+    if ((lacks & SHARED_GLOW) !== 0) gl.uniform1f(u['vEmissive'] ?? null, mesh.shared[3] as number);
+    if (held.material === this.materials.changes) return held;
     if (held.material < 0 && this.lastPassCamera !== null && this.lastPassEnv !== null) {
       this.writeMeshPassState(u, this.lastPassCamera, this.lastPassEnv);
     }
@@ -2700,6 +2727,12 @@ export class WebGL2Renderer implements RendererApi {
   private readonly clusterLights = createClusterLightSet();
   /** near, far, tan(fovY/2), aspect — written per frame, uploaded as one vec4. */
   private readonly clusterFrustum = new Float32Array(4);
+  /** Where the slices begin and end for the pass at hand, and the mode and pass the table was filled for. */
+  private readonly clusterRange = new Float32Array(2);
+  private clusterMode: 1 | 2 = 1;
+  private clustersDue = true;
+  private clusterCamera: Camera | null = null;
+  private clusterEnv: Environment | null = null;
 
   /**
    * Bind the froxel table and the four numbers that address it.
@@ -2935,7 +2968,6 @@ export class WebGL2Renderer implements RendererApi {
     gl.activeTexture(gl.TEXTURE0 + CLUSTER_TABLE_TEXTURE_UNIT);
     gl.bindTexture(gl.TEXTURE_2D, this.clusterTexture);
     gl.uniform1i(u['uClusterTable'] ?? null, CLUSTER_TABLE_TEXTURE_UNIT);
-    gl.uniform1i(u['uClustered'] ?? null, on ? 1 : 0);
 
     /*
      * The frustum, read off the projection rather than taken as a parameter — **and with the view,
@@ -2956,21 +2988,39 @@ export class WebGL2Renderer implements RendererApi {
     this.clusterFrustum[1] = far;
     this.clusterFrustum[2] = tanHalfFovY;
     this.clusterFrustum[3] = aspect;
-    gl.uniform4fv(u['uClusterFrustum'] ?? null, this.clusterFrustum);
     gl.uniformMatrix4fv(u['uView'] ?? null, false, camera.view);
-    if (!on) return;
+    /* The table is one for every program a pass writes, so it is filled for the first of them. */
+    if (on && (this.clustersDue || this.clusterCamera !== camera || this.clusterEnv !== env)) {
+      this.fillClusters(camera, env);
+    }
+    if (on) this.clusterFrustum.set(this.clusterRange);
+    gl.uniform4fv(u['uClusterFrustum'] ?? null, this.clusterFrustum);
+    gl.uniform1i(u['uClustered'] ?? null, on ? this.clusterMode : 0);
+  }
+
+  /** The froxels' lists for a pass, and what is new in them sent. The table's texture is bound. */
+  private fillClusters(camera: Camera, env: Environment): void {
+    this.clustersDue = false;
+    this.clusterCamera = camera;
+    this.clusterEnv = env;
+    const near = this.clusterFrustum[0] as number;
+    const far = this.clusterFrustum[1] as number;
+    const tanHalfFovY = this.clusterFrustum[2] as number;
+    const aspect = this.clusterFrustum[3] as number;
+    const view = camera.view as Float32Array;
 
     this.clusters ??= createLightClusters();
     /* The rectangles past the fixed arm's go into the table. See `ClusterLightSet.areas`. */
     const lights = fillClusterLightSet(env, this.clusterLights, this.shadedAreaLights);
     /* A slot is read only under `POINT_SHADOWS`; see `lightHasFixture`. */
     const shadowSlots = this.quality.pointShadows ? this.lightBudget.maxLights : 0;
+    clusterDepthRange(lights, view, near, far, this.clusterRange);
     refreshLightClusters(
       this.clusters,
       lights,
-      camera.view as Float32Array,
-      near,
-      far,
+      view,
+      this.clusterRange[0] as number,
+      this.clusterRange[1] as number,
       tanHalfFovY,
       aspect,
       /*
@@ -2981,11 +3031,9 @@ export class WebGL2Renderer implements RendererApi {
        * guards the read as well, for a build that reaches it another way.
        */
       shadowSlots,
+      near,
     );
-    gl.uniform1i(
-      u['uClustered'] ?? null,
-      clusteredMode(lights, clusteredLightTotal(lights), shadowSlots),
-    );
+    this.clusterMode = clusteredMode(lights, clusteredLightTotal(lights), shadowSlots);
     this.uploadClusterRows(this.clusters, this.clusters.recordRows);
     this.uploadClusterRows(this.clusters, this.clusters.clusterRows);
   }
@@ -3328,7 +3376,7 @@ export class WebGL2Renderer implements RendererApi {
       readonly COMPLETION_STATUS_KHR: number;
     } | null;
     this.parallelCompile = this.quality.pipelineCompile === 'skip' ? this.completion : null;
-    this.leans = new LeanPrograms(gl, this.completion, RUN_COMPILE_FRAMES, (program, label) =>
+    this.leans = new LeanPrograms(gl, this.completion, LEAN_COMPILE_FRAMES, (program, label) =>
       uniformLocations(gl, program, label),
     );
     this.clipControl = gl.getExtension('EXT_clip_control') as ClipControlExtension | null;
@@ -5729,7 +5777,8 @@ export class WebGL2Renderer implements RendererApi {
         : this.modelProgram(clip === null ? 'instanced' : 'animated', modelKind);
     /* Its model's program still compiling, where draws skip a compile: left out until it lands. */
     if (modelKind !== null && modelled === null) return;
-    const lean = blend || clip !== null ? null : this.leanProgram('instanced');
+    const lean =
+      blend || clip !== null ? null : this.leanProgram('instanced', mesh, !batch.untinted);
     const program =
       lean?.program ??
       modelled?.program ??
@@ -9742,6 +9791,7 @@ export class WebGL2Renderer implements RendererApi {
   /** Bind the flat pass once per frame; then issue any number of drawMesh calls. */
   bindMeshPass(camera: Camera, env: Environment): void {
     this.releaseRun();
+    this.clustersDue = true;
     /* The pass's own material is reopened, so the next draw opens one. See `materialChanges.ts`. */
     this.materials.dirty();
     /* Rectangles past the fixed arm's are the froxel table's, and without it nobody shades them. */
@@ -10592,6 +10642,8 @@ export class WebGL2Renderer implements RendererApi {
     twoSided: false,
     coverage: false,
     keeps: false,
+    /** Whether any of its draws has a tint, so that an instanced one has to read them. */
+    tinted: false,
     packed: new Float32Array(RUN_HELD * INSTANCE_FLOATS),
   };
   private runBuffer: WebGLBuffer | null = null;
@@ -10621,7 +10673,9 @@ export class WebGL2Renderer implements RendererApi {
       run.twoSided = this.materialDoubleSided;
       run.coverage = this.cutoutResolveNow(this.currentMaterial, false) === 'coverage';
       run.keeps = this.reflectionKeeps();
+      run.tinted = false;
     }
+    run.tinted ||= tint !== null;
     run.count += 1;
     return true;
   }
@@ -10644,7 +10698,7 @@ export class WebGL2Renderer implements RendererApi {
     run.mesh = null;
     if (mesh === null || this.contextLost) return;
     const gathered = count >= RUN_WORTH && !mesh.hasChannel && this.runsGather(count);
-    const lean = this.leanProgram(gathered ? 'instanced' : 'plain');
+    const lean = this.leanProgram(gathered ? 'instanced' : 'plain', mesh, run.tinted);
     const u = lean?.uniforms ?? (gathered ? this.flatInstancedUniforms : this.flatUniforms);
     if (u === null) return;
     if (lean === null) {

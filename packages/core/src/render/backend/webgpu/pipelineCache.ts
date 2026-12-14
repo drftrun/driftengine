@@ -8,7 +8,7 @@ import { noLitSwitches, type LitSwitch } from '../../shaders/flat/switches.ts';
 export type { LitSwitch };
 
 /** How many frames a renderer draws before it starts compiling lean pipelines, and how many at a time. */
-export const LEANS_AFTER_FRAMES = 30;
+export const LEANS_AFTER_FRAMES = 8;
 const LEANS_AT_ONCE = 2;
 
 /**

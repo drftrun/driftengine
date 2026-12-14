@@ -33,6 +33,7 @@ import {
   TABLE_WIDTH,
   buildLightClusters,
   clusterBase,
+  clusterLight,
   clusterViewBounds,
   coneBoxGap,
   createClusterTable,
@@ -214,7 +215,7 @@ function borderline(lights: ClusterLightSet, cluster: number, light: number): bo
 function listOf(table: Uint32Array, cluster: number): number[] {
   const base = clusterBase(cluster);
   const count = Math.min(table[base] ?? 0, MAX_LIGHTS_PER_CLUSTER);
-  return Array.from({ length: count }, (_, n) => table[base + 4 + n] ?? 0);
+  return Array.from({ length: count }, (_, n) => clusterLight(table, cluster, n));
 }
 
 const MAP_MODE_READ = 0x0001;
@@ -249,6 +250,7 @@ async function main(): Promise<void> {
         view: VIEW,
         near: NEAR,
         far: FAR,
+        nearest: NEAR,
         tanHalfFovY: TAN_HALF_FOV,
         aspect: ASPECT,
         /* Every light gets a slot here, so the record's slot field is exercised across the set. */

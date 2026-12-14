@@ -46,10 +46,10 @@ uniform mat4 uLightViewProj;
  * The same exclusions apply and for the same reasons — skinning owns locations 11 and 12, and a
  * shadow must be deformed exactly as its caster is or it comes loose from the body casting it.
  */
-layout(location = 11) in vec4 aInstanceModel0;
-layout(location = 12) in vec4 aInstanceModel1;
-layout(location = 13) in vec4 aInstanceModel2;
-layout(location = 14) in vec4 aInstanceModel3;
+layout(location = 11) in vec4 aInstanceRow0;
+layout(location = 12) in vec4 aInstanceRow1;
+layout(location = 13) in vec4 aInstanceRow2;
+layout(location = 14) in vec4 aInstanceCell;
 #else
 uniform mat4 uModel;
 
@@ -118,13 +118,12 @@ void main() {
   local = vec4(boneAnimate(local.xyz, animatedNormal, animatedTangent), 1.0);
 #endif
 #if INSTANCED
-  mat4 model = mat4(aInstanceModel0, aInstanceModel1, aInstanceModel2, aInstanceModel3);
-  /* The bottom row is the instance's texture cell, rebuilt as the row it stands for: see flat. */
-  vec4 instanceCell = vec4(model[0].w, model[1].w, model[2].w, model[3].w);
-  model[0].w = 0.0;
-  model[1].w = 0.0;
-  model[2].w = 0.0;
-  model[3].w = 1.0;
+  /* Three rows of an affine placement, and the texture cell beside them: \`INSTANCE_FLOATS\`. */
+  mat4 model = mat4(
+    aInstanceRow0.x, aInstanceRow1.x, aInstanceRow2.x, 0.0,
+    aInstanceRow0.y, aInstanceRow1.y, aInstanceRow2.y, 0.0,
+    aInstanceRow0.z, aInstanceRow1.z, aInstanceRow2.z, 0.0,
+    aInstanceRow0.w, aInstanceRow1.w, aInstanceRow2.w, 1.0);
 #else
   mat4 model = uModel;
 #endif
@@ -151,7 +150,7 @@ void main() {
 #if CUTOUT
 #if INSTANCED
   /* A cutout instance's shadow is cut by its own cell, as its picture is. */
-  vUv = vec3((aUv.xy * instanceCell.xy + instanceCell.zw) * uUvScale + uUvOffset, aUv.z);
+  vUv = vec3((aUv.xy * aInstanceCell.xy + aInstanceCell.zw) * uUvScale + uUvOffset, aUv.z);
 #else
   vUv = vec3(aUv.xy * uUvScale + uUvOffset, aUv.z);
 #endif

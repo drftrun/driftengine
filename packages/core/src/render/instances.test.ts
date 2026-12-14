@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 
 import { cullInstances } from './instanceCull.ts';
-import { INSTANCE_FLOATS, createMeshInstances, packInstances } from './instances.ts';
+import { INSTANCE_FLOATS, createMeshInstances, packInstances, untinted } from './instances.ts';
 
 test('a batch allocates both arrays at capacity and starts empty', () => {
   const instances = createMeshInstances(4);
@@ -11,7 +11,7 @@ test('a batch allocates both arrays at capacity and starts empty', () => {
   expect(instances.count).toBe(0);
 });
 
-test('packing interleaves matrix then tint, one stride apart', () => {
+test('packing lays the placement by rows, then the cell, then the tint, one stride apart', () => {
   const instances = createMeshInstances(2);
   instances.models.set(
     Array.from({ length: 16 }, (_, i) => i),
@@ -28,9 +28,11 @@ test('packing interleaves matrix then tint, one stride apart', () => {
   const out = new Float32Array(2 * INSTANCE_FLOATS);
   packInstances(instances, out);
 
-  /* The matrix's top three rows, and in its bottom row the whole texture: see the test below. */
-  const placed = (base: number): number[] =>
-    Array.from({ length: 16 }, (_, i) => (i % 4 === 3 ? [1, 1, 0, 0][i >> 2] : base + i) as number);
+  /* The matrix's top three rows, its translation at the end of each, and then the whole texture. */
+  const placed = (base: number): number[] => [
+    ...[0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14].map((at) => base + at),
+    ...[1, 1, 0, 0],
+  ];
   expect(Array.from(out.subarray(0, 16))).toEqual(placed(0));
   expect(Array.from(out.subarray(16, 19))).toEqual([1, 2, 3]);
   expect(Array.from(out.subarray(INSTANCE_FLOATS, INSTANCE_FLOATS + 16))).toEqual(placed(100));
@@ -38,12 +40,10 @@ test('packing interleaves matrix then tint, one stride apart', () => {
 });
 
 /*
- * **An instance's texture cell rides the bottom row of its matrix**, which an affine placement
- * leaves at [0, 0, 0, 1] and every stage drawing an instance rebuilds as that: scale u, scale v,
- * offset u, offset v down the four columns' last floats. Absent, it is the whole texture. A culled
- * copy keeps each survivor's cell beside it.
+ * **An instance's texture cell is four numbers of its own**, scale u, scale v, offset u, offset v: a
+ * flipbook's frame or an atlas's picture, read beside the placement and by nothing that has no picture.
  */
-test('AN INSTANCE’S TEXTURE CELL RIDES ITS MATRIX’S BOTTOM ROW, AND A CULLED COPY KEEPS IT', () => {
+test('AN INSTANCE’S TEXTURE CELL LIES BESIDE ITS PLACEMENT, AND A CULLED COPY KEEPS IT', () => {
   const instances = { ...createMeshInstances(2), uvRegions: new Float32Array(8) };
   instances.models.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 6, 7, 1], 0);
   instances.models.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 8, 9, 10, 1], 16);
@@ -52,10 +52,10 @@ test('AN INSTANCE’S TEXTURE CELL RIDES ITS MATRIX’S BOTTOM ROW, AND A CULLED
   const out = new Float32Array(2 * INSTANCE_FLOATS);
   packInstances(instances, out);
   const row = (at: number): number[] =>
-    [out[at + 3], out[at + 7], out[at + 11], out[at + 15]].map(Number);
+    [out[at + 12], out[at + 13], out[at + 14], out[at + 15]].map(Number);
   expect(row(0)).toEqual([0.25, 0.5, 0.75, 0]);
   expect(row(INSTANCE_FLOATS)).toEqual([0.25, 0.5, 0, 0.5]);
-  expect([out[12], out[13], out[14]], 'the placement is untouched').toEqual([5, 6, 7]);
+  expect([out[3], out[7], out[11]], 'the placement is untouched').toEqual([5, 6, 7]);
 
   /* Behind a frustum that keeps only the second: its cell goes with it. */
   const kept = { ...createMeshInstances(2), uvRegions: new Float32Array(8) };
@@ -173,4 +173,19 @@ test('a culled batch keeps each survivor’s own opacity', () => {
   const kept = cullInstances(instances, local, frustum, out);
   expect(kept).toBe(1);
   expect(out.alphas?.[0]).toBeCloseTo(0.1);
+});
+
+test('A BATCH IS UNTINTED ONLY WHERE NO INSTANCE HAS A COLOUR OR AN OPACITY, its last one too', () => {
+  const instances = createMeshInstances(3);
+  instances.count = 2;
+  instances.tints.fill(1);
+  expect(untinted(instances)).toBe(true);
+  instances.tints[8] = 0.5;
+  expect(untinted(instances), 'one past the live ones is not drawn').toBe(true);
+  instances.tints[5] = 0.5;
+  expect(untinted(instances)).toBe(false);
+  instances.tints[5] = 1;
+  const alphas = new Float32Array([1, 0.5, 1]);
+  expect(untinted({ ...instances, alphas })).toBe(false);
+  expect(untinted({ ...instances, lightmapRegions: new Float32Array(12) })).toBe(false);
 });

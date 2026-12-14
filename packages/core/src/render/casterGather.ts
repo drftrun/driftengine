@@ -19,7 +19,7 @@
  */
 import type { CutoutCaster } from './cutoutCaster.ts';
 import { packRunInstance } from './drawRun.ts';
-import { INSTANCE_FLOATS } from './instances.ts';
+import { INSTANCE_FLOATS, unpackRows } from './instances.ts';
 
 /** Casters of one kind: one mesh, culled one way, cut out one way or not at all. */
 interface Kind<Mesh, Texture> {
@@ -136,13 +136,7 @@ export class CasterGather<Mesh extends object, Texture> {
 
   /** One caster's placement as the matrix it was offered as, into `out`; the caster after it. */
   modelOf(caster: number, out: Float32Array): number {
-    const read = caster * INSTANCE_FLOATS;
-    for (let k = 0; k < 16; k++) out[k] = this.packed[read + k] as number;
-    /* The row an instance carries its texture cell in. See `packRunInstance`. */
-    out[3] = 0;
-    out[7] = 0;
-    out[11] = 0;
-    out[15] = 1;
+    unpackRows(out, this.packed, caster * INSTANCE_FLOATS);
     return this.next[caster] as number;
   }
 

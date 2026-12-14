@@ -745,6 +745,7 @@ uniform vec4 uHighlightMax;
 #define LIGHT_FIXTURE_FLAG ${LIGHT_FIXTURE_FLAG}u
 #define LIGHT_REGION_TEXELS ${LIGHT_REGION_TEXELS}
 #define CLUSTER_TABLE_WIDTH ${TABLE_WIDTH}
+#define CLUSTER_TABLE_SHIFT ${Math.log2(TABLE_WIDTH)}
 uniform highp usampler2D uClusterTable;  // wgsl:share shadow
 /**
  * The view matrix, so a fragment can find its own froxel.
@@ -776,13 +777,13 @@ uniform int uClustered;
 /**
  * One texel of the table, addressed by its flat index.
  *
- * The width divides both regions exactly, which is why this is a mask and a shift rather than a
- * divide — see \`TABLE_WIDTH\` for the arithmetic that guarantees it.
+ * The width is a power of two, which is why this is a mask and a shift rather than a divide: see
+ * \`TABLE_WIDTH\`.
  */
 uvec4 clusterTexel(int texel) {
   return texelFetch(
     uClusterTable,
-    ivec2(texel % CLUSTER_TABLE_WIDTH, texel / CLUSTER_TABLE_WIDTH),
+    ivec2(texel & (CLUSTER_TABLE_WIDTH - 1), texel >> CLUSTER_TABLE_SHIFT),
     0);
 }
 

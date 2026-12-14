@@ -83,7 +83,7 @@ test('A PLACEMENT AN INSTANCE CANNOT CARRY IS REFUSED, and the rest hold past th
     const out = new Float32Array(1000 * INSTANCE_FLOATS);
     const next = casters.copy(first, 600, out, 0);
     casters.copy(next, 400, out, 600);
-    const placed = Array.from({ length: 1000 }, (_, i) => out[i * INSTANCE_FLOATS + 12]);
+    const placed = Array.from({ length: 1000 }, (_, i) => out[i * INSTANCE_FLOATS + 3]);
     expect(placed).toEqual(Array.from({ length: 1000 }, (_, i) => i));
   });
 });
@@ -100,7 +100,7 @@ test('EVERY KIND WORTH IT IS LAID END TO END, and each knows where its own begin
   const { instances, count } = casters.pack(8);
   expect(count, 'and not the two that are drawn on their own').toBe(600);
   const placed = (from: number, of: number) =>
-    Array.from({ length: of }, (_, i) => instances[(from + i) * INSTANCE_FLOATS + 12]);
+    Array.from({ length: of }, (_, i) => instances[(from + i) * INSTANCE_FLOATS + 3]);
   const starts: number[] = [];
   casters.drain(({ mesh, at: from, count: of }) => {
     if (of < 8) return;

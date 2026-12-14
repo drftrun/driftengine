@@ -91,6 +91,12 @@ uniform vec2 uUvScale;
  * picks a cell of a flipbook or an atlas through the material. See \`SurfaceMaterial.uOffset\`.
  */
 uniform vec2 uUvOffset;
+/**
+ * The colour and, in w, the glow every vertex of the mesh shares, where it shares them. Read by no line
+ * here: a lean WebGPU program takes them from this and not from a buffer that says the same for every
+ * vertex, which is an attribute apiece. WebGL2 hands such a value over once a draw as it is.
+ */
+uniform vec4 uShared;
 
 /*
  * **Placement and tint are declared last of the shared uniforms, and the position is the
@@ -124,10 +130,10 @@ uniform vec2 uUvOffset;
  * the w lanes of these four columns, which an affine matrix leaves unused, at the cost of
  * narrowing this to affine transforms and making a projective one silently wrong.
  */
-layout(location = 11) in vec4 aInstanceModel0;
-layout(location = 12) in vec4 aInstanceModel1;
-layout(location = 13) in vec4 aInstanceModel2;
-layout(location = 14) in vec4 aInstanceModel3;
+layout(location = 11) in vec4 aInstanceRow0;
+layout(location = 12) in vec4 aInstanceRow1;
+layout(location = 13) in vec4 aInstanceRow2;
+layout(location = 14) in vec4 aInstanceCell;
 /**
  * The instance's tint, and its opacity in w: \`MeshInstances.alphas\`, 1 where none was given — or,
  * in a lightmapped batch's pipeline, its region of the page (\`MeshInstances.lightmapRegions\`).
@@ -159,7 +165,7 @@ uniform vec3 uTint;
 
 /*
  * **The per-vertex channel lives in this branch and not above it.** Location 13 is
- * aInstanceModel2 in the instanced variant and one location cannot hold both, so an instanced
+ * aInstanceRow2 in the instanced variant and one location cannot hold both, so an instanced
  * draw compiles no channel at all -- and InstancedMesh refuses a mesh that carries one, so the
  * absence is a loud error at construction rather than leaves that quietly never move.
  *
@@ -270,16 +276,12 @@ void main() {
   local = vec4(boneAnimate(local.xyz, localNormal, localTangent), 1.0);
 #endif
 #if INSTANCED
-  mat4 model = mat4(aInstanceModel0, aInstanceModel1, aInstanceModel2, aInstanceModel3);
-  /*
-   * **The bottom row is the instance's texture cell** (\`MeshInstances.uvRegions\`), which an
-   * affine placement leaves free: read, and rebuilt as the \`[0, 0, 0, 1]\` it stands for.
-   */
-  vec4 instanceCell = vec4(model[0].w, model[1].w, model[2].w, model[3].w);
-  model[0].w = 0.0;
-  model[1].w = 0.0;
-  model[2].w = 0.0;
-  model[3].w = 1.0;
+  /* Three rows of an affine placement, and the texture cell beside them: \`INSTANCE_FLOATS\`. */
+  mat4 model = mat4(
+    aInstanceRow0.x, aInstanceRow1.x, aInstanceRow2.x, 0.0,
+    aInstanceRow0.y, aInstanceRow1.y, aInstanceRow2.y, 0.0,
+    aInstanceRow0.z, aInstanceRow1.z, aInstanceRow2.z, 0.0,
+    aInstanceRow0.w, aInstanceRow1.w, aInstanceRow2.w, 1.0);
   vec3 tint = aInstanceTint.rgb;
   if (LIGHTMAP_REGIONS) tint = vec3(1.0);
 #else
@@ -330,7 +332,7 @@ void main() {
   vSpecular = aSpecular;
 #if INSTANCED
   /* The instance's cell first, then the material's scale and offset. */
-  vUv = vec3((aUv.xy * instanceCell.xy + instanceCell.zw) * uUvScale + uUvOffset, aUv.z);
+  vUv = vec3((aUv.xy * aInstanceCell.xy + aInstanceCell.zw) * uUvScale + uUvOffset, aUv.z);
 #else
   vUv = vec3(aUv.xy * uUvScale + uUvOffset, aUv.z);
 #endif

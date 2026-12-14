@@ -93,28 +93,36 @@ export interface LeanDraw {
   readonly plain: boolean;
   /** The lamps and area lights it is lit by. */
   readonly lamps: FrameLamps;
+  /** Instances of it, and none with a colour or an opacity of its own. */
+  readonly untinted: boolean;
 }
 
 /** The lean draws there are, by `plain` and by the frame's lamps, and null for the whole one. */
-const LEAN_DRAWS: Readonly<Record<FrameLamps, readonly [LeanDraw | null, LeanDraw]>> = {
-  all: [null, { plain: true, lamps: 'all' }],
+const LEAN_DRAWS: Readonly<Record<FrameLamps, readonly [LeanDraw | null, LeanDraw, LeanDraw]>> = {
+  all: [null, plainUnder('all', false), plainUnder('all', true)],
   bare: [
-    { plain: false, lamps: 'bare' },
-    { plain: true, lamps: 'bare' },
+    { plain: false, lamps: 'bare', untinted: false },
+    plainUnder('bare', false),
+    plainUnder('bare', true),
   ],
   none: [
-    { plain: false, lamps: 'none' },
-    { plain: true, lamps: 'none' },
+    { plain: false, lamps: 'none', untinted: false },
+    plainUnder('none', false),
+    plainUnder('none', true),
   ],
 };
 
-export function leanDraw(plain: boolean, lamps: FrameLamps): LeanDraw | null {
-  return LEAN_DRAWS[lamps][plain ? 1 : 0];
+function plainUnder(lamps: FrameLamps, untinted: boolean): LeanDraw {
+  return { plain: true, lamps, untinted };
+}
+
+export function leanDraw(plain: boolean, lamps: FrameLamps, untinted = false): LeanDraw | null {
+  return LEAN_DRAWS[lamps][plain ? (untinted ? 2 : 1) : 0];
 }
 
 const LAMPS_KEY: Readonly<Record<FrameLamps, string>> = { all: '', bare: '|bare', none: '|dark' };
 
 /** What a lean draw adds to the key its program is kept under. */
 export function leanKey(lean: LeanDraw): string {
-  return `${lean.plain ? '|plain' : ''}${LAMPS_KEY[lean.lamps]}`;
+  return `${lean.plain ? '|plain' : ''}${lean.untinted ? '|untinted' : ''}${LAMPS_KEY[lean.lamps]}`;
 }

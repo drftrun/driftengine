@@ -91,7 +91,7 @@ export class InstancedMesh {
   constructor(gl: WebGL2RenderingContext, base: MeshData, capacity: number) {
     /*
      * **Refused rather than dropped.** The per-vertex channel sits at location 13, which this path
-     * spends on `aInstanceModel2` — eleven base attributes plus five per-instance is exactly the
+     * spends on `aInstanceRow2` — eleven base attributes plus five per-instance is exactly the
      * sixteen WebGL2 guarantees, so there is nothing left to put it in. Drawing the mesh anyway
      * would read the absent-attribute constant and produce a plausible picture: leaves that never
      * move, a cave face at full sun, a pane at full opacity, with nothing anywhere saying why.

@@ -4,6 +4,7 @@ import {
   CLUSTER_X,
   CLUSTER_Y,
   CLUSTER_Z,
+  INDICES_PER_TEXEL,
   LIGHT_REGION_TEXELS,
   LIGHT_TEXELS,
   MAX_LIGHTS_PER_CLUSTER,
@@ -27,9 +28,8 @@ import {
  *
  * **It must produce the same bytes as `buildLightClusters`.** Where the two could have differed
  * they were made to agree deliberately: lights are visited in increasing index so a cluster's list
- * is sorted without sorting, unused slots are written as zero on both sides, and the overflow rule
- * is the same eviction of the farthest from the cluster centre followed by the same ascending
- * sort. `scripts/cluster-check.mjs` is what holds that, and the 2026-08-17 rule about two
+ * is sorted without sorting, unused slots are written as zero on both sides, and a full cluster
+ * keeps the first it was given on both. `scripts/cluster-check.mjs` is what holds that, and the 2026-08-17 rule about two
  * implementations of one decision is why it exists at all.
  */
 export const CLUSTER_BIN_WGSL = `
@@ -39,16 +39,18 @@ const CLUSTER_Z: u32 = ${CLUSTER_Z}u;
 const CLUSTER_COUNT: u32 = ${CLUSTER_COUNT}u;
 const CLUSTER_TEXELS: u32 = ${CLUSTER_TEXELS}u;
 const MAX_LIGHTS_PER_CLUSTER: u32 = ${MAX_LIGHTS_PER_CLUSTER}u;
+const INDICES_PER_TEXEL: u32 = ${INDICES_PER_TEXEL}u;
 const LIGHT_TEXELS: u32 = ${LIGHT_TEXELS}u;
 const LIGHT_REGION_TEXELS: u32 = ${LIGHT_REGION_TEXELS}u;
 const TABLE_WIDTH: u32 = ${TABLE_WIDTH}u;
 
 struct Params {
   view: mat4x4<f32>,
-  /** near, far, tan(fovY/2), aspect. */
+  /** Where the slices begin and end, tan(fovY/2), aspect. */
   frustum: vec4<f32>,
   lightCount: u32,
-  pad0: u32,
+  /** The near plane, where the first slice begins: \`clusterDepthRange\`. */
+  nearest: f32,
   pad1: u32,
   pad2: u32,
 }
@@ -88,18 +90,6 @@ fn viewOf(light: u32) -> vec3<f32> {
   let world = bitcast<vec4<f32>>(lights[light * LIGHT_TEXELS]);
   let v = params.view * vec4<f32>(world.xyz, 1.0);
   return vec3<f32>(v.x, v.y, -v.z);
-}
-
-/**
- * Squared distance from a light's view-space centre to a point.
- *
- * **Squared, matching \`centreDistanceSq\` in \`clusteredLights.ts\` rather than taking a root.** The
- * ranking is identical either way, and a square root is one more operation for the two
- * implementations to round differently.
- */
-fn centreDistanceSq(light: u32, centre: vec3<f32>) -> f32 {
-  let d = viewOf(light) - centre;
-  return dot(d, d);
 }
 
 /**
@@ -147,7 +137,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
    * **Two jobs in one kernel, and it is deliberate.** The records have to reach the same texture
    * the clusters do, because the lit pass reads both through one texture unit; writing them from
    * the CPU instead would mean a partial texture upload racing a dispatch over the same resource.
-   * There are always more clusters than lights, so every record has an invocation.
+   * The dispatch is as many invocations as there are clusters or records, whichever is more.
    */
   if (id < params.lightCount) {
     let record = id * LIGHT_TEXELS;
@@ -165,7 +155,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let i = id - k * CLUSTER_X * CLUSTER_Y - j * CLUSTER_X;
 
   /* The AABB of the froxel's eight corners, exactly as \`clusterViewBounds\` derives it. */
-  let zNear = sliceNearDepth(f32(k));
+  let zNear = select(sliceNearDepth(f32(k)), min(params.nearest, params.frustum.x), k == 0u);
   let zFar = sliceNearDepth(f32(k + 1u));
   let xLo = -1.0 + 2.0 * f32(i) / f32(CLUSTER_X);
   let xHi = -1.0 + 2.0 * f32(i + 1u) / f32(CLUSTER_X);
@@ -186,15 +176,15 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     max(max(yLo * halfHNear, yLo * halfHFar), max(yHi * halfHNear, yHi * halfHFar)),
     zFar,
   );
-  let centre = (lo + hi) * 0.5;
 
-  var indices: array<u32, MAX_LIGHTS_PER_CLUSTER>;
-  for (var n: u32 = 0u; n < MAX_LIGHTS_PER_CLUSTER; n = n + 1u) {
-    indices[n] = 0u;
-  }
+  /*
+   * Increasing light index, which is what makes the list sorted without a sort, and eight of them to a
+   * texel written as it fills: an invocation keeps four words and not the whole list, which a phone
+   * gave its registers up for.
+   */
+  let base = LIGHT_REGION_TEXELS + id * CLUSTER_TEXELS;
+  var packed = vec4<u32>(0u);
   var count: u32 = 0u;
-
-  /* Increasing light index, which is what makes the list sorted without a sort. */
   for (var light: u32 = 0u; light < params.lightCount; light = light + 1u) {
     /* A rectangle carries its reach negated, which is how the lit pass tells it from a lamp. */
     let signedRadius = bitcast<f32>(lights[light * LIGHT_TEXELS].w);
@@ -209,55 +199,23 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (signedRadius >= 0.0 && outsideCone(light, v, lo, hi)) {
       continue;
     }
-
-    if (count < MAX_LIGHTS_PER_CLUSTER) {
-      indices[count] = light;
-      count = count + 1u;
-      continue;
+    if (count >= MAX_LIGHTS_PER_CLUSTER) {
+      break;
     }
-
-    /*
-     * Full. Drop the farthest from the cluster's centre if this one is nearer.
-     *
-     * **The only float comparison that decides anything here**, and the reason the *order* is an
-     * integer: a float rank cannot be relied on to agree between this and the JavaScript binner,
-     * so it is confined to membership, where the conformance script forgives a light sitting
-     * within epsilon of a boundary.
-     */
-    var worstSlot: i32 = -1;
-    var worst = centreDistanceSq(light, centre);
-    for (var n: u32 = 0u; n < MAX_LIGHTS_PER_CLUSTER; n = n + 1u) {
-      let d = centreDistanceSq(indices[n], centre);
-      if (d > worst) {
-        worst = d;
-        worstSlot = i32(n);
-      }
-    }
-    if (worstSlot < 0) {
-      continue;
-    }
-    indices[u32(worstSlot)] = light;
-
-    /* Insertion sort over at most 28 integers, so the bytes stay ascending after a replacement. */
-    for (var n: u32 = 1u; n < MAX_LIGHTS_PER_CLUSTER; n = n + 1u) {
-      let value = indices[n];
-      var m: i32 = i32(n) - 1;
-      while (m >= 0 && indices[u32(m)] > value) {
-        indices[u32(m) + 1u] = indices[u32(m)];
-        m = m - 1;
-      }
-      indices[u32(m + 1)] = value;
+    let slot = count % INDICES_PER_TEXEL;
+    packed[slot / 2u] = packed[slot / 2u] | (light << ((slot & 1u) * 16u));
+    count = count + 1u;
+    if (slot == INDICES_PER_TEXEL - 1u) {
+      textureStore(table, texelAt(base + (count / INDICES_PER_TEXEL)), packed);
+      packed = vec4<u32>(0u);
     }
   }
 
-  let base = LIGHT_REGION_TEXELS + id * CLUSTER_TEXELS;
   textureStore(table, texelAt(base), vec4<u32>(count, 0u, 0u, 0u));
-  for (var t: u32 = 0u; t < CLUSTER_TEXELS - 1u; t = t + 1u) {
-    textureStore(
-      table,
-      texelAt(base + 1u + t),
-      vec4<u32>(indices[t * 4u], indices[t * 4u + 1u], indices[t * 4u + 2u], indices[t * 4u + 3u]),
-    );
+  /* What is left of the last texel, and zero past it, so a run holds nothing of an older frame. */
+  for (var t: u32 = count / INDICES_PER_TEXEL + 1u; t < CLUSTER_TEXELS; t = t + 1u) {
+    textureStore(table, texelAt(base + t), packed);
+    packed = vec4<u32>(0u);
   }
 }
 `;

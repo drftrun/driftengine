@@ -359,7 +359,7 @@ export class MotionPass {
 
   /**
    * The instanced pipeline for one mesh stride: the mesh's positions, then this frame's and last
-   * frame's placements, one matrix an instance, as the scene's instanced stage reads them.
+   * frame's placements, three rows an instance, as the scene's instanced stage reads them.
    */
   private instancedPipelineFor(stride: number): GPURenderPipeline | null {
     const held = this.instancedPipelines.get(stride);
@@ -374,7 +374,6 @@ export class MotionPass {
         { shaderLocation: first, offset: 0, format: 'float32x4' },
         { shaderLocation: first + 1, offset: 16, format: 'float32x4' },
         { shaderLocation: first + 2, offset: 32, format: 'float32x4' },
-        { shaderLocation: first + 3, offset: 48, format: 'float32x4' },
       ],
     });
     const pipeline = this.device.createRenderPipeline({

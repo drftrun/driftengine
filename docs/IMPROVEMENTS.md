@@ -63,6 +63,10 @@ toggled by a click, an enum stepped, each one `setFieldCommand` under the overla
 a published package's dependencies, so a consumer sees them too. Lint, typecheck, the build and the
 suites print none.
 
+**This checkout prints four since 2026-12-14**, because the root's `overrides` put `tar`, `glob`,
+`node-gyp` and `@electron/asar` at the versions their published holes are fixed in. Overrides reach
+no consumer, so the seven below are still what one sees.
+
 - **Four through `@driftengine/package`**: `electron-builder` 26.15.3, the latest, pins
   `@electron/asar` 3.4.1 (`glob` 7, `inflight`), `@electron/get` 3 (`global-agent`, `boolean`) and
   `electron-winstaller` (`temp`, `rimraf` 2). They leave when it moves past them.

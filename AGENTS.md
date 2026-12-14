@@ -1449,14 +1449,19 @@ stems; the payload budget applies to audio too.
   - **Dependabot watches what this repository installs, and its pull requests are folded into a
     release rather than merged** (2026-11-03). Alerts were on and security updates were off, so 120
     alerts had piled up with nothing proposing a fix; `.github/dependabot.yml` says what is proposed
-    and why, and why a merge button is the wrong way in. **Two packages stay behind their fix**,
-    both looked at on 2026-12-13. `tar` below 8: 8 no longer answers the stream form
-    (`Tar.extract({ gzip: true, C })`) that both native bindings' install scripts call, and an
-    override to it fails their install **without a word**, because they are optional and npm drops an
-    optional package whose script fails. `glob` below 14: `@electron/asar` 3.4.1, which
-    electron-builder 26 pins, calls the module as a function. Both go when electron-builder 27 and
-    new bindings ship. `minimatch` is held at its fixed major by the root's `overrides`, which reach
-    this checkout and no consumer's. **After any change to the lockfile, look at
+    and why, and why a merge button is the wrong way in. **Every package is at its fix since
+    2026-12-14, and the root's `overrides` are what holds it there**: `tar` 8, `glob` 15, `node-gyp`
+    13, `@electron/asar` 4 and `minimatch` 11, none of which the tools that use them ask for yet. They
+    were each tried and not only installed: `glob` 15 under `@electron/asar` 3 makes `createPackage`
+    wait for ever, which only a universal macOS app would have found, so the two go together. The
+    native bindings pipe a release into `Tar.extract`, which `tar` 8 answers with a promise, so those
+    two are given `tools/tar-stream`, by a path from _their_ folder because npm resolves it from there.
+    **Overrides reach this checkout and no consumer's**: whoever installs the packager or the native
+    host still gets what electron-builder 26 and the bindings ask for, until electron-builder 27 and
+    the bindings' 1.0 ship. `scripts/installed.test.mjs` holds the lockfile to all of it. An entry
+    taken out of the lockfile by hand takes its package with it unless its parent goes too, and an
+    audit of what is missing finds nothing wrong with it.
+    **After any change to the lockfile, look at
     `node_modules/@kmamal`**: an empty folder there is the native host gone.
 
 ### A list of roots is a scope, and a scope nobody re-reads shrinks — hard rule (2026-09-20)

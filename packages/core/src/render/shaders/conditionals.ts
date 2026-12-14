@@ -1,5 +1,5 @@
 /**
- * `#if NAME` / `#else` / `#endif` resolved here rather than left to GLSL.
+ * `#if NAME` / `#if !NAME` / `#else` / `#endif` resolved here rather than left to GLSL.
  *
  * The driver's own preprocessor would reach the same compiled program, so this is not
  * about the result — it is about what the driver is handed at all. A `#define` still ships
@@ -9,8 +9,9 @@
  * absence into something a test can assert on a string rather than something only a GPU
  * could confirm.
  *
- * Deliberately not a preprocessor: one directive, names only, no expressions. Anything
- * more belongs in GLSL, which already has one.
+ * Deliberately not a preprocessor: one directive, a name or its opposite, no expressions, and a
+ * name nobody defined is an error rather than false, so a misspelled one cannot cut its lines in
+ * silence. Anything more belongs in GLSL, which already has one.
  *
  * It lived inside `flat.ts` until a second program needed permuting. Nothing about it was
  * ever specific to that shader, and the reason it moved is the reason it is worth stating:
@@ -31,11 +32,13 @@ export function resolveConditionals(
   for (const line of source.split('\n')) {
     const directive = line.trim();
     if (directive.startsWith('#if ')) {
-      const name = directive.slice(4).trim();
+      const condition = directive.slice(4).trim();
+      const opposite = condition.startsWith('!');
+      const name = opposite ? condition.slice(1).trim() : condition;
       if (!(name in defines)) {
         throw new Error(`${shaderName} shader: unknown condition ${name}`);
       }
-      stack.push({ keep: defines[name] === true });
+      stack.push({ keep: (defines[name] === true) !== opposite });
       continue;
     }
     if (directive === '#else') {

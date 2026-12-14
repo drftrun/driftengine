@@ -9,11 +9,14 @@ import {
   CLUSTER_Y,
   CLUSTER_Z,
   LIGHT_REGION_TEXELS,
+  MAX_CLUSTERED_LIGHTS,
   MAX_LIGHTS_PER_CLUSTER,
   TABLE_HEIGHT,
   TABLE_WIDTH,
   NO_SHADOW_SLOT,
   buildLightClusters,
+  clusterDepthRange,
+  clusterLight,
   clusterBase,
   clusteredLightTotal,
   LIGHT_RECORD,
@@ -46,41 +49,33 @@ describe("the cluster table's shape", () => {
   it('holds every cluster, and a cluster never straddles a row', () => {
     expect(CLUSTER_COUNT).toBe(CLUSTER_X * CLUSTER_Y * CLUSTER_Z);
     /*
-     * Twenty texels a cluster into a 320-texel row is 16 clusters a row, exactly. A straddle would
+     * Sixty-four texels a cluster into a 512-texel row is eight clusters a row, exactly. A straddle would
      * mean the shader's texel address had to carry the wrap, and getting that wrong reads as
      * lights belonging to the froxel next door.
      */
     expect(TABLE_WIDTH % CLUSTER_TEXELS).toBe(0);
+    expect(Math.log2(TABLE_WIDTH), 'found with a mask and a shift').toBe(9);
     expect(LIGHT_REGION_TEXELS % TABLE_WIDTH).toBe(0);
     expect(TABLE_HEIGHT * TABLE_WIDTH).toBe(LIGHT_REGION_TEXELS + CLUSTER_COUNT * CLUSTER_TEXELS);
   });
 
   it('gives each cluster one count texel and the rest to indices', () => {
-    expect((CLUSTER_TEXELS - 1) * 4).toBe(MAX_LIGHTS_PER_CLUSTER);
+    expect(MAX_LIGHTS_PER_CLUSTER).toBe(504);
+    expect((CLUSTER_TEXELS - 1) * 8, 'sixteen bits an index').toBe(MAX_LIGHTS_PER_CLUSTER);
+    expect(MAX_CLUSTERED_LIGHTS, 'and every light has an index of sixteen bits').toBeLessThan(
+      65_536,
+    );
   });
 
   it('allocates the table once, at the size the shape implies', () => {
     /*
-     * 320 x 222 texels of RGBA32UI: 284,160 uints, 1.1 MB.
-     *
-     * **222 since 4.8.7**: a sixth texel a light for its own falloff exponent, one row of 320, 5 KB
-     * of a table near 1.1 MB.
-     *
-     * **It was 59 rows until 2026-09-25, when a froxel's run went from five texels to twenty**:
-     * sixteen lights a froxel to seventy-six, because a candlelit interior asked up to fifty of one
-     * and the froxels that overflowed drew as rectangles. The froxel region went from 270 KB to
-     * 1.05 MB and the light region is unchanged at five rows.
-     *
-     * **It was 57 rows, then 58, and is 59 as of 2026-08-27** — each step is one more texel in a
-     * light's record, and 320 lights times one texel is 320 texels, which is exactly one row. The
-     * fourth carried the spot's cone; the fifth carries an asymmetric photometric profile's
-     * azimuth reference. The number is asserted rather than derived so that a layout change has to
-     * come here and say what it cost, and what it costs is **5 KB against a 270 KB froxel region,
-     * 1.7% of the table** — the reading to distrust is that a fifth texel of four is a quarter,
-     * which is a quarter of the smaller half.
+     * 512 x 480 texels of RGBA32UI: 983,040 uints, 3.9 MB, where `clusteredLights` is on. 48 rows are
+     * 4,096 lights of six texels, 390 KB, and 432 are 3,456 froxels of sixty-four. The number is
+     * asserted rather than derived so that a layout change has to come here and say what it cost: it
+     * was 1.1 MB for 320 lights and seventy-six a froxel.
      */
     expect(createClusterTable()).toHaveLength(TABLE_WIDTH * TABLE_HEIGHT * 4);
-    expect(TABLE_HEIGHT).toBe(222);
+    expect(TABLE_HEIGHT).toBe(480);
   });
 
   it('lays the last cluster inside the table rather than one texel past it', () => {
@@ -177,7 +172,7 @@ describe('binning lights into froxels', () => {
       const base = clusterBase(cluster);
       const count = table[base] ?? 0;
       if (count === 0) continue;
-      out.push([cluster, Array.from({ length: count }, (_, n) => table[base + 4 + n] ?? 0)]);
+      out.push([cluster, Array.from({ length: count }, (_, n) => clusterLight(table, cluster, n))]);
     }
     return out;
   }
@@ -314,77 +309,55 @@ describe('binning lights into froxels', () => {
     expect(here?.[1]).toEqual([0, 1, 2]);
   });
 
-  it('reports a count that never exceeds the cap, and keeps the list sorted through overflow', () => {
+  it('A FULL CLUSTER KEEPS THE FIRST IT WAS GIVEN, and its neighbour in the table is not written over', () => {
     const table = createClusterTable();
-    /*
-     * A hundred lights stacked in one froxel against a cap of 76. Spread across the tile's own
-     * height so they are genuinely at different distances from its centre, which is what the
-     * overflow rule ranks on.
-     */
+    /* Six hundred lights in one froxel of 504, every one of them wholly inside it. */
     const positions: number[] = [];
-    const radii: number[] = [];
-    for (let n = 0; n < 100; n++) {
-      positions.push(0.7698, -0.35 + (0.7 * n) / 99, -12);
-      radii.push(0.2);
-    }
-    bin(lightSet(positions, radii), table);
-
-    const here = occupied(table).find(([c]) => c === CLUSTER_8_4_8);
-    const held = here?.[1] ?? [];
-    expect(held).toHaveLength(MAX_LIGHTS_PER_CLUSTER);
-    /* Ascending, whatever the overflow did to the slots on the way. */
-    expect([...held].sort((a, b) => a - b)).toEqual(held);
-    /* And the survivors are a subset of what was offered, with no repeats. */
-    expect(new Set(held).size).toBe(held.length);
+    for (let n = 0; n < 600; n++) positions.push(0.7698, -0.35 + (0.7 * n) / 599, -12);
+    bin(lightSet(positions, new Array<number>(600).fill(0.2)), table);
+    const all = occupied(table);
+    const held = all.find(([c]) => c === CLUSTER_8_4_8)?.[1] ?? [];
+    expect(held).toEqual(Array.from({ length: 504 }, (_, n) => n));
+    expect(table[clusterBase(CLUSTER_8_4_8 + 1)], 'the next run begins empty').toBe(0);
   });
 
-  it('keeps the nearest when a cluster overflows', () => {
-    const table = createClusterTable();
-    /*
-     * The cluster's centre in y is zero. Seventy-six lights close to it and one far out at the
-     * edge, supplied first, so the far one is in the list before the cap is reached and must be
-     * the one evicted rather than the last arrival.
-     */
-    const positions: number[] = [0.7698, 0.74, -12];
-    const radii: number[] = [0.2];
-    for (let n = 0; n < 76; n++) {
-      positions.push(0.7698, -0.05 + (0.1 * n) / 75, -12);
-      radii.push(0.2);
+  it('A THOUSAND LAMPS OVER A FLOOR ARE ALL IN THE FROXELS THEY REACH, none dropped for want of room', () => {
+    /* A 60 m floor looked down on, a lamp every 1.9 m reaching 8: seventy-six a froxel drew it in squares. */
+    const positions: number[] = [];
+    for (let n = 0; n < 1024; n++) {
+      positions.push((n % 32) * 1.9 - 30, -10, -20 - Math.floor(n / 32) * 1.9);
     }
-    bin(lightSet(positions, radii), table);
-
-    const here = occupied(table).find(([c]) => c === CLUSTER_8_4_8);
-    expect(here?.[1], 'the light at the edge is the one dropped').not.toContain(0);
-    expect(here?.[1]).toHaveLength(MAX_LIGHTS_PER_CLUSTER);
+    const lights = lightSet(positions, new Array<number>(1024).fill(8));
+    const range = new Float32Array(2);
+    clusterDepthRange(lights, VIEW, NEAR, FAR, range);
+    const table = createClusterTable();
+    const [from, to] = [range[0] as number, range[1] as number];
+    buildLightClusters(lights, VIEW, from, to, TAN_HALF_FOV, ASPECT, table, 0, NEAR);
+    const longest = Math.max(...occupied(table).map(([, held]) => held.length));
+    expect(longest).toBeGreaterThan(76);
+    expect(longest, 'and room to spare').toBeLessThan(MAX_LIGHTS_PER_CLUSTER);
   });
 
-  it('A FULL CLUSTER ENDS HOLDING THE SEVENTY-SIX NEAREST ITS CENTRE, WHATEVER ORDER THEY ARRIVE IN', () => {
-    /*
-     * Ninety-six lights in the froxel's plane, all at one x and one depth, so their distance from
-     * the centre is their |y|: rank r stands 0.02 + 0.0075·r from it, alternately above and below,
-     * the farthest at 0.73 inside a tile 0.77 each side. Light n has rank 7n mod 96, which visits
-     * every rank once, so near and far arrive mixed and the rule has to evict repeatedly. The
-     * twenty evicted are the lights ranked 76 to 95, which is n = 55·r mod 96 since 7·55 ≡ 1:
-     *   r:  76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95
-     *   n:  52 11 66 25 80 39 94 53 12 67 26 81 40 95 54 13 68 27 82 41
-     */
+  it('THE SLICES ARE CUT WHERE THE LIGHTS ARE, and a fragment before the first still finds its own', () => {
+    const range = new Float32Array(2);
+    /* Lamps from 20 m to 60 m reaching 4: the slices begin at 16 and end at 64, not at 0.1 and 400. */
+    const far = lightSet([0, 0, -20, 0, 0, -60], [4, 4]);
+    clusterDepthRange(far, VIEW, 0.1, 400, range);
+    expect([...range]).toEqual([16, 64]);
+    /* None at all, or all of them behind: the camera's own range, which nothing divides by zero in. */
+    clusterDepthRange(lightSet([0, 0, 30], [4]), VIEW, 0.1, 400, range);
+    expect(range[1]).toBe(400);
+    expect(range[0]).toBeGreaterThan(0);
+    /* A lamp in the hand does not take the slices from the hall: the first begins a 48th of the way in. */
+    const held = lightSet([0, 0, -0.5, 0, 0, -44], [0.3, 4]);
+    clusterDepthRange(held, VIEW, 0.1, 400, range);
+    expect([...range]).toEqual([1, 48]);
     const table = createClusterTable();
-    const positions: number[] = [];
-    const radii: number[] = [];
-    for (let n = 0; n < 96; n++) {
-      const rank = (7 * n) % 96;
-      positions.push(0.7698, (rank % 2 === 0 ? 1 : -1) * (0.02 + 0.0075 * rank), -12);
-      radii.push(0.2);
-    }
-    bin(lightSet(positions, radii), table);
-    const here = occupied(table).find(([c]) => c === CLUSTER_8_4_8);
-    const evicted = [
-      11, 12, 13, 25, 26, 27, 39, 40, 41, 52, 53, 54, 66, 67, 68, 80, 81, 82, 94, 95,
-    ];
-    const held = here?.[1] ?? [];
-    expect(held).toHaveLength(76);
-    for (const n of evicted)
-      expect(held, `light ${n} is one of the twenty farthest`).not.toContain(n);
+    buildLightClusters(held, VIEW, 1, 48, TAN_HALF_FOV, ASPECT, table, 0, 0.1);
+    const middle = 8 + 4 * 16;
+    expect(occupied(table).find(([c]) => c === middle)?.[1], 'the hand, before slice one').toEqual([
+      0,
+    ]);
   });
 
   it('A FROXEL ASKED FOR FIFTY LIGHTS SHADES ALL FIFTY', () => {

@@ -1,7 +1,7 @@
 {
   "name": "@driftengine/workspace",
   "private": true,
-  "version": "4.16.0",
+  "version": "4.17.0",
   "license": "Apache-2.0",
   "type": "module",
   "workspaces": [
@@ -65,9 +65,9 @@
     "native:startup": "node demo/native/startup.mjs"
   },
   "devDependencies": {
-    "@driftengine/assets": "4.16.0",
-    "@driftengine/core": "4.16.0",
-    "@driftengine/drft": "4.16.0",
+    "@driftengine/assets": "4.17.0",
+    "@driftengine/core": "4.17.0",
+    "@driftengine/drft": "4.17.0",
     "@jsquash/jpeg": "1.6.0",
     "@types/node": "^26.2.0",
     "@webgpu/glslang": "^0.0.15",
@@ -81,7 +81,20 @@
   },
   "overrides": {
     "minimatch@^9.0.0": "^11.0.13",
-    "minimatch@^10.0.0": "^11.0.13"
+    "minimatch@^10.0.0": "^11.0.13",
+    "tar": "^8.1.8",
+    "glob": "^15.0.3",
+    "node-gyp": "^13.2.0",
+    "@kmamal/gpu": {
+      "tar": "file:../../../tools/tar-stream"
+    },
+    "@kmamal/sdl": {
+      "tar": "file:../../../tools/tar-stream"
+    },
+    "@electron/universal": {
+      "minimatch": "^11.0.13"
+    },
+    "@electron/asar": "^4.3.4"
   },
   "engines": {
     "node": ">=22.12.0"

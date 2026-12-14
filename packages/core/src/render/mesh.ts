@@ -2,8 +2,9 @@
 
 import type { ReadonlyMat4 } from 'gl-matrix';
 
-import { INSTANCE_FLOATS, INSTANCE_STRIDE } from './instances.ts';
+import { INSTANCE_FLOATS, INSTANCE_STRIDE, unpackRows } from './instances.ts';
 import { MorphTexture } from './backend/webgl2/morphTexture.ts';
+import { SHARED_COLOR, SHARED_GLOW, absentVaryings } from './shaders/flat/absentVaryings.ts';
 import { ABSENT_ATTRIBUTE } from './vertexDefaults.ts';
 import { UPLOAD_BYTES_PER_STEP } from './uploadStep.ts';
 import { compactIndices } from './indexWidth.ts';
@@ -180,6 +181,38 @@ export class Mesh {
    */
   private readonly constants: { readonly location: number; readonly value: readonly number[] }[] =
     [];
+  /** `lacks`, worked out once for each way it is asked, for as many constants as there were. */
+  private readonly lacking: [number, number, number] = [-1, -1, -1];
+  private lackingOf = -1;
+  /** The colour and the glow every vertex shares, where `lacks` says it does. */
+  readonly shared = new Float32Array(4);
+
+  /**
+   * What this mesh's vertices have nothing to say in, as `absentVaryings` counts it, and whether they share
+   * a colour and a glow. Another attribute every vertex shares is a constant here too, of its own value and
+   * not the absent one's, so it is not lacking. `tinted` is a draw with a colour of its own, or a batch
+   * with an instance that has one or an opacity.
+   */
+  lacks(instanced: boolean, tinted: boolean): number {
+    if (this.lackingOf !== this.constants.length) {
+      this.lackingOf = this.constants.length;
+      const has = (name: string): boolean => {
+        /* A layer rides in the coordinates' third lane. */
+        const absent = ABSENT_ATTRIBUTE[name === 'layers' ? 'uvs' : name];
+        return !this.constants.some(({ value }) => value === absent);
+      };
+      const color = this.constants.find(({ location }) => location === ATTR_COLOR)?.value;
+      const glow = this.constants.find(({ location }) => location === ATTR_EMISSIVE)?.value;
+      if (color !== undefined) this.shared.set(color, 0);
+      if (glow !== undefined) this.shared.set(glow, 3);
+      const glowing = glow === undefined ? 0 : SHARED_GLOW;
+      this.lacking[0] =
+        absentVaryings(has, false) | glowing | (color === undefined ? 0 : SHARED_COLOR);
+      this.lacking[1] = absentVaryings(has, false) | glowing;
+      this.lacking[2] = absentVaryings(has, true) | glowing;
+    }
+    return this.lacking[tinted ? (instanced ? 2 : 1) : 0] as number;
+  }
 
   /**
    * How big this mesh is, in its own space.
@@ -580,12 +613,7 @@ export class Mesh {
     let b = 1;
     for (let i = 0; i < count; i += 1) {
       const at = i * INSTANCE_FLOATS;
-      /* An affine placement's bottom row carries the instance's texture cell. See `packRunInstance`. */
-      for (let k = 0; k < 16; k += 1) placed[k] = packed[at + k] as number;
-      placed[3] = 0;
-      placed[7] = 0;
-      placed[11] = 0;
-      placed[15] = 1;
+      unpackRows(placed, packed, at);
       const runs =
         this.sections === null
           ? -1
@@ -611,7 +639,8 @@ export class Mesh {
 
   /**
    * A vertex array for one instanced batch: every attribute this mesh binds from a buffer, its index
-   * buffer, and the batch's instance columns — the model matrix at 11 to 14, the tint at 15.
+   * buffer, and what the batch says of each instance: its placement's rows at 11 to 13, its texture
+   * cell at 14, its tint at 15.
    *
    * **A batch owns its own array**, which is what lets a mesh have more than one batch: a prop drawn
    * once per region is one mesh and a batch per region. With one array a mesh had one batch, since a
@@ -641,7 +670,7 @@ export class Mesh {
     }
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer);
     gl.bindBuffer(gl.ARRAY_BUFFER, instances);
-    /* Four vec4 columns then a vec3 tint: a mat4 is not a vertex attribute in GLSL ES 300. */
+    /* A mat4 is not a vertex attribute in GLSL ES 300. See `INSTANCE_FLOATS` for the order. */
     for (let column = 0; column < 4; column += 1) {
       const location = 11 + column;
       gl.enableVertexAttribArray(location);

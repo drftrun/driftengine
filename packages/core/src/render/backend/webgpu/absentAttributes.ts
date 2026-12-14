@@ -12,6 +12,7 @@
  */
 import { ABSENT_ATTRIBUTE } from '../../vertexDefaults.ts';
 import { INSTANCE_LOCATIONS, VERTEX_LAYOUT } from './buffers.ts';
+import { packingIn } from './vertexFormats.ts';
 
 /** The optional attributes a mesh has none of, by location, where `instanced` ones are its batch's. */
 export function absentLocations(
@@ -28,10 +29,10 @@ export function absentLocations(
   return absent;
 }
 
-/** `code` with each of `absent` a constant, and the locations that became one. */
+/** `code` with each of `absent` a constant, or the expression it is given, and the locations that went. */
 export function withoutAbsent(
   code: string,
-  absent: ReadonlyMap<number, readonly number[]>,
+  absent: ReadonlyMap<number, readonly number[] | string>,
 ): { readonly code: string; readonly gone: ReadonlySet<number> } {
   const gone = new Set<number>();
   let text = code;
@@ -46,10 +47,27 @@ export function withoutAbsent(
     if (text.split(copied).length !== 2) continue;
     /* The last of the list leaves the comma before it. */
     text = text.replace(parameter, '').replace(', ) ->', ') ->');
-    text = text.replace(copied, ` = ${literal(type, value)};`);
+    const read = typeof value === 'string' ? value : literal(type, value);
+    text = text.replace(copied, ` = ${read};`);
     gone.add(location);
   }
   return { code: text, gone };
+}
+
+/**
+ * The colour and the glow of a mesh whose vertices all share them, read from `uShared`, by location.
+ * Nothing where the stage has no such block to read.
+ */
+export function sharedAttributes(
+  code: string,
+  present: Readonly<Record<string, boolean>>,
+): ReadonlyMap<number, string> {
+  const shared = new Map<number, string>();
+  const block = /(\w+)\.uUvScale\b/.exec(code)?.[1] ?? /(\w+)\.uHasTangents\b/.exec(code)?.[1];
+  if (block === undefined) return shared;
+  if (packingIn(present, 'colors') === 'constant') shared.set(2, `${block}.uShared.xyz`);
+  if (packingIn(present, 'emissive') === 'constant') shared.set(3, `${block}.uShared.w`);
+  return shared;
 }
 
 /** What a vertex reads where an attribute has fewer parts than it asks for: zero, and one for the last. */

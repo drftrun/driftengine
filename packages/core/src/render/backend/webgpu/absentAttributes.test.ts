@@ -2,8 +2,8 @@ import { expect, test } from 'vitest';
 
 import { DEFAULT_ROUGHNESS } from '../../vertexDefaults.ts';
 import { FLAT_VERT } from '../../shaders/generated/flat.wgsl.ts';
-import { absentLocations, withoutAbsent } from './absentAttributes.ts';
-import { vertexBufferLayouts } from './buffers.ts';
+import { absentLocations, sharedAttributes, withoutAbsent } from './absentAttributes.ts';
+import { sharedOf, vertexBufferLayouts } from './buffers.ts';
 
 /** What a vertex stage asks its buffers for, by location. */
 const asked = (code: string): number[] =>
@@ -59,4 +59,21 @@ test('an attribute written some other way is left as it was', () => {
   const { code, gone } = withoutAbsent(odd, absentLocations(PLAIN, false));
   expect(code).toBe(odd);
   expect(gone.size).toBe(0);
+});
+
+test('A COLOUR EVERY VERTEX SHARES IS HANDED OVER ONCE A DRAW, in every variant, and one that differs is not', () => {
+  const same = { ...PLAIN, 'colors~constant': true, 'emissive~constant': true };
+  for (const variant of ['none', 'instanced', 'animated+instanced', 'skinned', 'morphed']) {
+    const whole = FLAT_VERT.cut(variant, new Set());
+    const { code, gone } = withoutAbsent(whole, sharedAttributes(whole, same));
+    expect([...gone].sort(), variant).toEqual([2, 3]);
+    expect(code, variant).toMatch(/aColor_1 = \w+\.uShared\.xyz;/);
+    expect(code, variant).toMatch(/aEmissive_1 = \w+\.uShared\.w;/);
+    expect(sharedAttributes(whole, PLAIN).size, variant).toBe(0);
+  }
+});
+
+test('and it is the colour and the glow the mesh was made with', () => {
+  const constantValues = new Float32Array(16 * 4).map((_, i) => i);
+  expect([...sharedOf({ constantValues })]).toEqual([8, 9, 10, 12]);
 });

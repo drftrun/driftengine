@@ -1,5 +1,36 @@
 [
   {
+    "version": "4.17.0",
+    "date": "2026-12-14",
+    "entries": [
+      {
+        "kind": "changed",
+        "short": "With `clusteredLights` on, a frame shades up to 4,096 lamps where it shaded 320, and each costs a phone far less.",
+        "text": "The view is divided into cells and each pixel shades the lamps of its own. A cell holds 504 lamps now where it held 76, and the cells are cut where the lamps are, so lamps close together are told apart whatever the camera's far plane is. Finding a lamp takes a mask and a shift where it took two divisions, lamps that cast no shadow are summed in one go, and a frame in which no lamp and no camera moved sorts nothing. On a Galaxy S23 Ultra 2,048 lamps hold 60 frames a second on WebGPU where 288 did, and 1,280 on WebGL2 where 192 did, every one of them lit. The table is 3.9 MB and is allocated only with the option on. `MAX_CLUSTERED_LIGHTS` is 4,096, so a game that sizes its lamp buffer by it now shades up to that many: size the buffer to the number of lamps you want to pay for."
+      },
+      {
+        "kind": "fixed",
+        "short": "A floor under hundreds of lamps no longer shows hard-edged rectangles where too many lamps meet.",
+        "text": "A cell that more than 76 lamps reached left the rest out, and each cell left out different ones, so the cells themselves showed as rectangles of different brightness. A cell holds 504 now. With 320 lamps of radius 12 in view 4.16.0 left out 2,053 of 79,270 lamps over the cells, and this leaves out none, in 13.4 ms of a desktop GPU at 3840 by 2160 where it took 16.4. A cell past 504 keeps the first it was given, which `selectPointLights` orders by what they are worth to the camera."
+      },
+      {
+        "kind": "changed",
+        "short": "A large field of copies takes a phone less than two thirds of the work on WebGPU and less than half on WebGL2.",
+        "text": "A vertex handed sixteen things to the pixels after it whatever its mesh had, and a phone pays for each of them at every vertex. A plain surface hands over what its mesh has and no more, down to five, and a colour or a glow every vertex shares is given once for the draw. A copy is placed by three rows, and its texture cell and its tint are read only where a copy has one of its own. On a Galaxy S23 Ultra 262,144 copies take 4.2 million GPU cycles a frame on WebGPU where they took 7.0, and 3.25 million on WebGL2 where they took 8.9. At 60 frames a second the same phone draws about 800,000 copies on WebGPU where it drew 360,448, and 75,776 separate objects where it drew 63,488. The demos are the same to the bit on WebGPU."
+      },
+      {
+        "kind": "changed",
+        "short": "The faster programs a plain surface is drawn with are ready about a second sooner after a game starts.",
+        "text": "They are compiled in the background while the whole program draws, so nothing waits for them, and that began half a second into the game and was given a second to finish. It begins at the ninth frame now and is given half a second, so a game's first seconds on a phone run at the speed the rest of it does."
+      },
+      {
+        "kind": "changed",
+        "short": "`packInstances` writes a copy as three rows, its texture cell, then its tint and opacity, where it wrote four columns.",
+        "text": "The record is still `INSTANCE_FLOATS` floats, twenty of them, and `createInstanced` and `uploadInstanced` are called as before. Only code that reads the packed floats itself has to change, such as a shader of its own drawing from that buffer: floats 0 to 11 are the placement's three rows, each with its part of the position last, 12 to 15 are the texture cell, and 16 to 19 the tint and the opacity."
+      }
+    ]
+  },
+  {
     "version": "4.16.0",
     "date": "2026-12-13",
     "entries": [

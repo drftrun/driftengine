@@ -248,15 +248,9 @@ fn motionDynamicVert(
   return out;
 }
 
-/* An instance's placement with its bottom row, which carries its texture cell, rebuilt as the
-   [0, 0, 0, 1] an affine placement has: \`MeshInstances.uvRegions\`. */
-fn placementOf(c0: vec4<f32>, c1: vec4<f32>, c2: vec4<f32>, c3: vec4<f32>) -> mat4x4<f32> {
-  return mat4x4<f32>(
-    vec4<f32>(c0.xyz, 0.0),
-    vec4<f32>(c1.xyz, 0.0),
-    vec4<f32>(c2.xyz, 0.0),
-    vec4<f32>(c3.xyz, 1.0),
-  );
+/* An instance's placement, from the three rows its record holds: \`INSTANCE_FLOATS\`. */
+fn placementOf(r0: vec4<f32>, r1: vec4<f32>, r2: vec4<f32>) -> mat4x4<f32> {
+  return transpose(mat4x4<f32>(r0, r1, r2, vec4<f32>(0.0, 0.0, 0.0, 1.0)));
 }
 
 /*
@@ -270,14 +264,12 @@ fn motionInstancedVert(
   @location(2) m0: vec4<f32>,
   @location(3) m1: vec4<f32>,
   @location(4) m2: vec4<f32>,
-  @location(5) m3: vec4<f32>,
   @location(6) p0: vec4<f32>,
   @location(7) p1: vec4<f32>,
   @location(8) p2: vec4<f32>,
-  @location(9) p3: vec4<f32>,
 ) -> Varyings {
-  let world = placementOf(m0, m1, m2, m3) * vec4<f32>(position, 1.0);
-  let wasWorld = placementOf(p0, p1, p2, p3) * vec4<f32>(position, 1.0);
+  let world = placementOf(m0, m1, m2) * vec4<f32>(position, 1.0);
+  let wasWorld = placementOf(p0, p1, p2) * vec4<f32>(position, 1.0);
   var out: Varyings;
   out.clip = frame.raster * world;
   out.now = frame.viewProj * world;

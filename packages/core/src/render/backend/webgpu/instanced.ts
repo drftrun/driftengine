@@ -1,5 +1,5 @@
 import { instancesBox } from '../../instanceCull.ts';
-import { INSTANCE_FLOATS, INSTANCE_STRIDE, packInstances } from '../../instances.ts';
+import { INSTANCE_FLOATS, INSTANCE_STRIDE, packInstances, untinted } from '../../instances.ts';
 import { destroySlot } from './instanceCullPass.ts';
 import type { CullSlot } from './instanceCullPass.ts';
 import type { MeshInstances } from '../../instances.ts';
@@ -83,6 +83,8 @@ export class GpuInstancedBatch {
   /** How many slots the upload before the last one held, and how many the last one holds. */
   previousCount = 0;
   liveCount = 0;
+  /** Whether the last upload gave no instance a colour or an opacity of its own. */
+  untinted = false;
   /** The frame of the last upload. See `changeFrames.ts`. */
   changed = -1;
 
@@ -108,6 +110,7 @@ export class GpuInstancedBatch {
     this.liveCount = count;
     if (count === 0) return;
     packInstances(data, this.staging);
+    this.untinted = untinted(data);
     queue.writeBuffer(this.buffer, 0, this.staging, 0, count * INSTANCE_FLOATS);
     if (this.clocks !== null) {
       packInstanceClocks(data, this.clocks.staging);

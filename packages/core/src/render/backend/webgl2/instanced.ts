@@ -4,6 +4,7 @@ import {
   INSTANCE_STRIDE,
   createMeshInstances,
   packInstances,
+  untinted,
 } from '../../instances.ts';
 import type { MeshInstances } from '../../instances.ts';
 import type { Mesh } from '../../mesh.ts';
@@ -34,6 +35,8 @@ const RESTING_AFTER = 120;
 export class InstancedBatch {
   readonly mesh: Mesh;
   readonly capacity: number;
+  /** Whether the last upload gave no instance a colour or an opacity of its own. */
+  untinted = false;
   /** Whether the camera draw culls this batch. See `InstancedOptions.cull`. */
   readonly cull: boolean;
   /** The world box around every live instance, fitted at upload. See `instancesBox`. */
@@ -96,6 +99,7 @@ export class InstancedBatch {
     if (count === 0) return;
     packInstances(data, this.staging);
     this.culledSince = false;
+    this.untinted = untinted(data);
     this.live = count;
     if (frame !== this.lastUpload) {
       this.uploadsRunning = frame === this.lastUpload + 1 ? this.uploadsRunning + 1 : 0;

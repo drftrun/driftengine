@@ -39,7 +39,7 @@ test('capacity is respected rather than silently overflowing', () => {
 });
 
 /*
- * **The refusal, and why it is a throw.** Location 13 is this path's `aInstanceModel2`, so a
+ * **The refusal, and why it is a throw.** Location 13 is this path's `aInstanceRow2`, so a
  * channelled mesh drawn instanced would read the absent-attribute constant and draw a perfectly
  * plausible frame: leaves that never move, a cave face at full sun, a pane at full opacity. That
  * is the silent no-op the two-backends rule forbids, and it is exactly the kind of defect that

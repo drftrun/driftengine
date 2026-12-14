@@ -498,6 +498,7 @@ import {
   createGpuMesh,
   createGpuMeshIncremental,
   joinGpuMeshes,
+  sharedOf,
   type GpuMesh,
   type StagedRewrite,
 } from './buffers.ts';
@@ -730,6 +731,7 @@ import { boundsVisible } from '../../visibility.ts';
 import { createPassRegistry, drainRegistry, passAt, registerIn, unregisterIn } from '../../pass.ts';
 import { ClusterBinner } from './clusterBinner.ts';
 import {
+  clusterDepthRange,
   clusteredMode,
   frameLamps,
   createClusterLightSet,
@@ -2369,6 +2371,8 @@ export class WebGPURenderer implements RendererApi {
   private cutoutResolveStaged: CutoutResolve = 'hard';
   /** What `leanFor` reads that no uniform says: see where each is set. */
   private materialSwitched = false;
+  /** Whether the instances about to be drawn have no colour or opacity of their own. */
+  private instancesUntinted = false;
   private overlaid = false;
   private frameLamps: FrameLamps = 'all';
   private highlightGain = 0;
@@ -10071,6 +10075,8 @@ export class WebGPURenderer implements RendererApi {
     /** The one draw it became, or null while its draws are still separate. */
     command: null as DrawCommand | null,
     block: null as RunBlock | null,
+    /** Whether none of them has a tint. */
+    untinted: true,
     /** Where the recorder stood after its last draw: anything recorded since ends it. */
     taken: 0,
     nodes: 0,
@@ -10111,8 +10117,10 @@ export class WebGPURenderer implements RendererApi {
 
   /** One more of a gathered run is one more instance. False where the run is not one draw yet. */
   private joinRun(model: ArrayLike<number>, tint: Vec3 | null): boolean {
-    const { command, block } = this.run;
+    const { command, block, untinted } = this.run;
     if (command === null || block === null || block.used >= RUN_BLOCK) return false;
+    /* Drawn by a program that reads no tint: one with a tint is another run's first. */
+    if (untinted && tint !== null) return false;
     if (!packRunInstance(block.staging, block.used * INSTANCE_FLOATS, model, tint)) return false;
     block.used += 1;
     command.instances += 1;
@@ -10156,6 +10164,7 @@ export class WebGPURenderer implements RendererApi {
     if (at === 0) {
       run.mesh = mesh;
       run.command = null;
+      run.untinted = true;
       run.mark = mark;
       run.layer = depthLayer;
       run.material = this.materials.slot;
@@ -10167,6 +10176,7 @@ export class WebGPURenderer implements RendererApi {
       run.offsetU = this.uvOffset[0] as number;
       run.offsetV = this.uvOffset[1] as number;
     }
+    if (tint !== null && run.command === null) run.untinted = false;
     run.length = at + 1;
     if (run.length === RUN_WORTH) this.gatherRun(mesh, depthLayer);
     run.taken = this.commands.taken;
@@ -10183,6 +10193,7 @@ export class WebGPURenderer implements RendererApi {
   private gatherRun(mesh: GpuMesh, depthLayer: number): void {
     const layer = Math.min(Math.max(Math.round(depthLayer), 0), MAX_DEPTH_LAYER);
     const coverage = this.cutoutResolveStaged === 'coverage';
+    this.instancesUntinted = this.run.untinted;
     const pipeline = this.instancedPipeline(
       mesh,
       false,
@@ -10193,6 +10204,7 @@ export class WebGPURenderer implements RendererApi {
       layer,
       coverage,
     );
+    this.instancesUntinted = false;
     if (pipeline === null) return;
     const { run } = this;
     this.commands.taken -= RUN_WORTH;
@@ -10207,6 +10219,7 @@ export class WebGPURenderer implements RendererApi {
     this.perDraw.writeFloats(slot, FLAT_VERT_FIELDS.uUvScale.offset, this.uvScale);
     this.perDraw.writeFloats(slot, FLAT_VERT_FIELDS.uUvOffset.offset, this.uvOffset);
     this.perDraw.writeInt(slot, FLAT_VERT_FIELDS.uHasTangents.offset, mesh.hasTangents ? 1 : 0);
+    this.perDraw.writeFloats(slot, FLAT_VERT_FIELDS.uShared.offset, sharedOf(mesh));
 
     this.runInstances ??= new RunInstances(this.surface.device);
     const block = this.runInstances.open(RUN_WORTH);
@@ -10674,6 +10687,7 @@ export class WebGPURenderer implements RendererApi {
      * indistinguishable from a real frame. `buffers.ts` carries the fact beside the mesh instead.
      */
     this.perDraw.writeInt(slot, FLAT_VERT_FIELDS.uHasTangents.offset, mesh.hasTangents ? 1 : 0);
+    this.perDraw.writeFloats(slot, FLAT_VERT_FIELDS.uShared.offset, sharedOf(mesh));
 
     /*
      * The uniform is about the *number* and the pipeline is about the *pass*: a translucent draw
@@ -10932,7 +10946,7 @@ export class WebGPURenderer implements RendererApi {
     }
     /*
      * **And a channelled mesh cannot, for the same arithmetic one location along.** The per-vertex
-     * channel sits at 13, which an instanced pipeline spends on `aInstanceModel2`; the INSTANCED
+     * channel sits at 13, which an instanced pipeline spends on `aInstanceRow2`; the INSTANCED
      * shader variant declares no `aChannel` at all. `InstancedMesh` on the other backend has
      * refused this since the channel landed and this did not, which is the one-backend capability
      * the two-backends rule forbids — and worse than a missing error, because `vertexBufferLayouts`
@@ -11249,7 +11263,7 @@ export class WebGPURenderer implements RendererApi {
         animated,
       );
     }
-    const lean = into === null ? this.leanFor(base, blend) : null;
+    const lean = into === null ? this.leanFor(base, blend, this.instancesUntinted) : null;
     if (pipeline === null || lean === null) return pipeline;
     const thin = key + leanKey(lean);
     if (pipelines.wantsLean(thin)) {
@@ -11288,7 +11302,7 @@ export class WebGPURenderer implements RendererApi {
    * dial added to a surface tomorrow is missing here in one place. A mirror's draws are cut by its plane,
    * and what `createStaticDraws` records is replayed under frames with lamps in them: neither is lean.
    */
-  private leanFor(base: string, blend: boolean): LeanDraw | null {
+  private leanFor(base: string, blend: boolean, untinted = false): LeanDraw | null {
     if (this.staticRecording !== null) return null;
     const f = this.perFrameFloats;
     const at = (name: string): number => f[this.materialField(name)] as number;
@@ -11307,8 +11321,10 @@ export class WebGPURenderer implements RendererApi {
       second('uGlassTint', 3) === 0 &&
       at('uTextureRelief') === 0 &&
       (at('uRelief') === 0 || present?.['relief'] !== true) &&
+      /* Maps on a mesh with no coordinates read the one point they are offset to, which a lean one drops. */
+      (!this.materialHasMaps || present?.['uvs'] === true) &&
       this.highlightGain === 0;
-    return leanDraw(plain, this.frameLamps);
+    return leanDraw(plain, this.frameLamps, untinted);
   }
 
   /**
@@ -11390,6 +11406,7 @@ export class WebGPURenderer implements RendererApi {
     this.perDraw.writeFloats(slot, FLAT_VERT_FIELDS.uUvScale.offset, this.uvScale);
     this.perDraw.writeFloats(slot, FLAT_VERT_FIELDS.uUvOffset.offset, this.uvOffset);
     this.perDraw.writeInt(slot, FLAT_VERT_FIELDS.uHasTangents.offset, mesh.hasTangents ? 1 : 0);
+    this.perDraw.writeFloats(slot, FLAT_VERT_FIELDS.uShared.offset, sharedOf(mesh));
     /* The clip's speed and bone scale, read by the animated variant's own field. */
     const clip = batch.animation;
     if (animation !== null && clip !== null) {
@@ -11429,6 +11446,7 @@ export class WebGPURenderer implements RendererApi {
     const own =
       ownsMaterial({ opacity, lit, fog, toneMapped, refracting }, this.surfaceFog) || ditheredBlend;
     if (own) this.materials.dirty();
+    this.instancesUntinted = batch.untinted;
     /* Its pipeline, by the key a prepared batch compiled too: see `instancedPipeline`. */
     const pipeline = this.instancedPipeline(
       mesh,
@@ -11440,6 +11458,7 @@ export class WebGPURenderer implements RendererApi {
       layer,
       coverage,
     );
+    this.instancesUntinted = false;
     const { base, key, modelKind } = this.drawShape;
 
     /* A batch whose pipeline is still compiling is left out, as a mesh is. */
@@ -17212,6 +17231,8 @@ export class WebGPURenderer implements RendererApi {
   private blankTableView: GPUTextureView | null = null;
   /** near, far, tan(fovY/2), aspect. Written per frame into the fragment block. */
   private readonly clusterFrustum = new Float32Array(4);
+  /** Where the slices begin and end for the pass at hand. */
+  private readonly clusterRange = new Float32Array(2);
   /** Refilled per frame; holds references and allocates nothing. */
   private readonly clusterLights = createClusterLightSet();
 
@@ -17320,11 +17341,15 @@ export class WebGPURenderer implements RendererApi {
     /* A slot is read only under `POINT_SHADOWS`; see `lightHasFixture`. */
     const shadowSlots = this.quality.pointShadows ? MAX_POINT_LIGHTS : 0;
     i[at('uClustered')] = clusteredMode(set, clusteredLightTotal(set), shadowSlots);
+    clusterDepthRange(set, camera.view as Float32Array, near, far, this.clusterRange);
+    f[frustumAt] = this.clusterRange[0] as number;
+    f[frustumAt + 1] = this.clusterRange[1] as number;
     binner.setFrame({
       lights: set,
       view: camera.view as Float32Array,
-      near,
-      far,
+      near: this.clusterRange[0] as number,
+      far: this.clusterRange[1] as number,
+      nearest: near,
       tanHalfFovY,
       aspect,
       shadowSlots,

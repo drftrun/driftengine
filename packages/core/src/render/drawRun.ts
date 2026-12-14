@@ -17,7 +17,7 @@
  * so a scene of pairs is drawn as it always was and never builds the instanced pipeline it would not
  * earn; and a run whose instanced pipeline is still compiling is drawn separately until it lands.
  */
-import { INSTANCE_FLOATS } from './instances.ts';
+import { INSTANCE_FLOATS, packRows } from './instances.ts';
 
 /**
  * How many like draws in a row are gathered into one. Under it the second pipeline and the copy cost
@@ -53,21 +53,10 @@ export function packRunInstance(
   tint: ArrayLike<number> | null,
 ): boolean {
   if (model[3] !== 0 || model[7] !== 0 || model[11] !== 0 || model[15] !== 1) return false;
-  out[at] = model[0] as number;
-  out[at + 1] = model[1] as number;
-  out[at + 2] = model[2] as number;
-  out[at + 3] = 1;
-  out[at + 4] = model[4] as number;
-  out[at + 5] = model[5] as number;
-  out[at + 6] = model[6] as number;
-  out[at + 7] = 1;
-  out[at + 8] = model[8] as number;
-  out[at + 9] = model[9] as number;
-  out[at + 10] = model[10] as number;
-  out[at + 11] = 0;
-  out[at + 12] = model[12] as number;
-  out[at + 13] = model[13] as number;
-  out[at + 14] = model[14] as number;
+  packRows(out, at, model, 0);
+  out[at + 12] = 1;
+  out[at + 13] = 1;
+  out[at + 14] = 0;
   out[at + 15] = 0;
   out[at + 16] = tint === null ? 1 : (tint[0] as number);
   out[at + 17] = tint === null ? 1 : (tint[1] as number);
