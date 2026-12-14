@@ -103,6 +103,20 @@ const BROWSER_MODULES = [
    */
   ['editor/src/main.ts', 'mounts the canvas, drives the frame, binds the keyboard'],
   ['editor/src/host/browser/', 'the browser halves of `TextHost` and `A11yHost`'],
+  /*
+   * DriftEngine Studio is a page and not a canvas: its trees, fields and code editor are the document's,
+   * its projects are in the browser's database, and it delivers by downloading. The half of it a host
+   * without a page wants, the format, the edits, the checks and the run, is `@driftengine/game`, which
+   * this gate reads in full.
+   */
+  [
+    'editor/src/studio/',
+    'a web page that edits games; what is not the page is `@driftengine/game`',
+  ],
+
+  // A game as files on a page. Off one, `Play` runs it and `GameView` draws it, and both are scanned.
+  ['packages/game/src/player.ts', '`GamePlayer` is the page: its canvas, its events, its focus'],
+  ['packages/game/src/hud/', 'what is written over the game, in elements, so it can be read out'],
 
   // A clip in a browser: a video element decoded into a canvas, which a native host replaces.
   ['packages/capture/src/browserFrames.ts', "a video element and a canvas are the browser's clip"],

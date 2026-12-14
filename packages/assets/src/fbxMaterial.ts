@@ -203,14 +203,19 @@ function normaliseColor(color: [number, number, number]): [number, number, numbe
  * one as the other turns every solid surface in an export invisible, and an invisible model
  * reads as a failed load rather than as a material fault.
  *
+ * **A factor that says wholly transparent is not believed over `Opacity`.** Some writers put a one there for every
+ * material and mean "by its transparent colour", which is black: a bought character came in as a shadow with nobody
+ * casting it. Nobody makes a surface to be wholly unseen, so what that gives up is nothing anybody looks for.
+ *
  * Silence means opaque. Defaulting the other way would make every material in a file that
  * omits both vanish, which is most files.
  */
 function opacityOf(p: Map<string, unknown[]>): number {
   const clamp = (value: number): number => Math.min(1, Math.max(0, value));
-  if (p.has('TransparencyFactor')) return clamp(1 - numberAt(p.get('TransparencyFactor'), 0, 0));
-  if (p.has('Opacity')) return clamp(numberAt(p.get('Opacity'), 0, 1));
-  return 1;
+  const said = p.has('Opacity') ? clamp(numberAt(p.get('Opacity'), 0, 1)) : 1;
+  if (!p.has('TransparencyFactor')) return said;
+  const seen = clamp(1 - numberAt(p.get('TransparencyFactor'), 0, 0));
+  return seen === 0 ? said : seen;
 }
 
 function roughnessFromShininess(exponent: number): number {

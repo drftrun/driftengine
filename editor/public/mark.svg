@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!--
+    The tab icon. Copied from `packages/package/assets/mark-small.svg` in the engine repository,
+    which is where this mark is authored; nothing here is hand-edited.
+
+    **This site used to carry the game's mark instead** — the banked Way with its finish gate — in
+    this file, in `favicon.png` and in `apple-touch-icon.png`, all three byte-identical to
+    driftways.app's. The engine had its own mark the whole time and its own site was not wearing it.
+
+    The streak-less variant, deliberately: the mark's own note records that below about 24 pixels
+    the streaks merge into the cube, and a browser tab is 16 to 20. `apple-touch-icon.png` is the
+    full mark, because a home-screen icon is shown large enough for them to read as motion.
+  -->
+  <rect width="64" height="64" rx="12" fill="#0b0b0d" />
+  <polygon points="9.48,19.00 32.00,32.00 32.00,58.00 9.48,45.00" fill="#0f5b49" />
+  <polygon points="32.00,32.00 54.52,19.00 54.52,45.00 32.00,58.00" fill="#1c9b7c" />
+  <polygon points="32.00,6.00 54.52,19.00 32.00,32.00 9.48,19.00" fill="#35e0b0" />
+</svg>

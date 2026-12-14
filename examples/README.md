@@ -73,6 +73,7 @@ and the page keeps running with the new code.
 | [`interface/`](interface/)       | A pause menu and options over a running scene: laid out, themed, clipped, in DriftScript.        |
 | [`xr/`](xr/)                     | A headset across a room: its head, controllers and hand read each frame, a lamp on the trigger.  |
 | [`saves/`](saves/)               | A garden bed that saves to a server that can fail, loads across a change, and keeps preferences. |
+| [`game-files/`](game-files/)     | A game that is three files and no program: a scene, its rules and a script, handed to a player.  |
 | [`recording/`](recording/)       | A still, a clip recorded as it plays, and one rendered frame by frame with its score.            |
 | [`display/`](display/)           | A video settings screen drawn from what the host says it can do, and why where it cannot.        |
 | [`tools/`](tools/)               | An inspector, a console and a profiler over a running game, and edits that undo.                 |

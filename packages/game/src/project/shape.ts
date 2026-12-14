@@ -1,0 +1,281 @@
+/**
+ * Whether something is a project at all, before anybody trusts it to be one.
+ *
+ * `validate` says what is wrong with a game. This says what is not a game: it looks at data that came from outside,
+ * from an agent, an upload or a file edited by hand, and nothing past it has to ask whether `entities` is an object.
+ * Small things left out are filled in, because `{"components": {}}` is a thing with no name and not a mistake.
+ */
+import { createGame } from './create.ts';
+import type {
+  EntityData,
+  GameData,
+  MoveData,
+  MovesData,
+  ProjectData,
+  Rule,
+  SceneData,
+} from './types.ts';
+
+type Loose = Record<string, unknown>;
+
+const isObject = (value: unknown): value is Loose =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isTriple = (value: unknown): boolean =>
+  Array.isArray(value) &&
+  value.length === 3 &&
+  value.every((one) => typeof one === 'number' && Number.isFinite(one));
+
+/** More than this of anything is not a scene somebody made. */
+const MOST = {
+  scenes: 200,
+  prefabs: 1000,
+  timelines: 1000,
+  moves: 500,
+  scripts: 500,
+  assets: 2000,
+  entities: 5000,
+  rules: 2000,
+  keys: 5000,
+} as const;
+
+const ID = /^[A-Za-z0-9_][A-Za-z0-9_.~-]{0,79}$/;
+
+class Misshapen extends Error {}
+const refuse = (where: string, why: string): never => {
+  throw new Misshapen(`${where} ${why}.`);
+};
+
+function object(value: unknown, where: string): Loose {
+  return isObject(value) ? value : refuse(where, 'has to be an object');
+}
+
+function words(value: unknown, where: string, most = 200): string {
+  if (typeof value !== 'string') return refuse(where, 'has to be text');
+  return value.length <= most ? value : refuse(where, `is longer than ${most} letters`);
+}
+
+function data(value: unknown, where: string): Record<string, never> {
+  for (const [key, one] of Object.entries(object(value, where))) {
+    const plain = one === null || ['number', 'string', 'boolean'].includes(typeof one);
+    const row =
+      Array.isArray(one) &&
+      one.length <= MOST.keys &&
+      one.every((each) => typeof each === 'number' || isTriple(each));
+    if (!plain && !row)
+      refuse(`${where}.${key}`, 'has to be a number, text, true, false, or a list of numbers');
+    if (typeof one === 'number' && !Number.isFinite(one))
+      refuse(`${where}.${key}`, 'has to be a number that ends');
+    if (typeof one === 'string' && one.length > 20_000) refuse(`${where}.${key}`, 'is too long');
+  }
+  return value as Record<string, never>;
+}
+
+function step(value: unknown, where: string): void {
+  words(data(value, where)['type'], `${where}.type`);
+}
+
+function rules(value: unknown, where: string): Rule[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) return refuse(where, 'has to be a list');
+  if (value.length > MOST.rules) refuse(where, `has more than ${MOST.rules} rules`);
+  return value.map((one, i) => {
+    const at = `${where}.${i}`;
+    const rule = object(one, at);
+    step(rule['when'], `${at}.when`);
+    for (const part of ['if', 'do'] as const) {
+      const steps = rule[part] ?? [];
+      if (!Array.isArray(steps)) return refuse(`${at}.${part}`, 'has to be a list');
+      steps.forEach((each, k) => step(each, `${at}.${part}.${k}`));
+    }
+    return { ...rule, do: rule['do'] ?? [] } as unknown as Rule;
+  });
+}
+
+function entities(value: unknown, where: string): Record<string, EntityData> {
+  const all = object(value ?? {}, where);
+  const ids = Object.keys(all);
+  if (ids.length > MOST.entities) refuse(where, `has more than ${MOST.entities} things`);
+  return Object.fromEntries(
+    ids.map((id) => {
+      const at = `${where}.${id}`;
+      if (!ID.test(id))
+        refuse(at, 'has an id with something other than letters, numbers, - and _ in it');
+      const one = object(all[id], at);
+      for (const key of ['position', 'rotation', 'scale'] as const)
+        if (one[key] !== undefined && !isTriple(one[key]))
+          refuse(`${at}.${key}`, 'has to be three numbers, [x, y, z]');
+      if (one['parent'] !== undefined) words(one['parent'], `${at}.parent`);
+      const tags = one['tags'] ?? [];
+      if (!Array.isArray(tags) || tags.some((tag) => typeof tag !== 'string'))
+        refuse(`${at}.tags`, 'has to be a list of words');
+      for (const [type, held] of Object.entries(
+        object(one['components'] ?? {}, `${at}.components`),
+      ))
+        data(held, `${at}.components.${type}`);
+      const made = {
+        ...one,
+        name: one['name'] === undefined ? id : words(one['name'], `${at}.name`),
+      } as Loose;
+      if (one['rules'] !== undefined) made['rules'] = rules(one['rules'], `${at}.rules`);
+      return [id, made as unknown as EntityData];
+    }),
+  );
+}
+
+/** A parent of a parent that is itself has no top, and everything that walks up would walk for ever. */
+function circles(all: Readonly<Record<string, EntityData>>, where: string): void {
+  for (const id of Object.keys(all)) {
+    let up = all[id]?.parent;
+    for (let n = 0; up !== undefined; n += 1) {
+      if (up === id || n > 1000) refuse(`${where}.${id}`, 'hangs from itself');
+      up = all[up]?.parent;
+    }
+  }
+}
+
+function each<T>(
+  value: unknown,
+  where: string,
+  most: number,
+  make: (one: unknown, at: string, id: string) => T,
+): Record<string, T> {
+  const all = object(value ?? {}, where);
+  if (Object.keys(all).length > most) refuse(where, `has more than ${most}`);
+  return Object.fromEntries(
+    Object.entries(all).map(([id, one]) => [id, make(one, `${where}.${id}`, id)]),
+  );
+}
+
+function game(value: unknown): GameData {
+  const one = { ...createGame(), ...object(value, 'game') } as Loose;
+  for (const key of ['id', 'name', 'version', 'author', 'start']) words(one[key], `game.${key}`);
+  words(one['description'], 'game.description', 10_000);
+  for (const [name, held] of Object.entries(object(one['variables'], 'game.variables')))
+    if (!['number', 'string', 'boolean'].includes(typeof held))
+      refuse(`game.variables.${name}`, 'has to be a number, text, true or false');
+  if (!Array.isArray(one['saved']) || one['saved'].some((name) => typeof name !== 'string'))
+    refuse('game.saved', 'has to be a list of names');
+  for (const [name, held] of Object.entries(object(one['input'], 'game.input'))) {
+    const action = object(held, `game.input.${name}`);
+    if (action['kind'] !== 'button' && action['kind'] !== 'stick')
+      refuse(`game.input.${name}.kind`, 'has to be button or stick');
+    for (const key of ['keys', 'buttons', 'up', 'down', 'left', 'right'])
+      if (
+        action[key] !== undefined &&
+        (!Array.isArray(action[key]) ||
+          (action[key] as unknown[]).some((code) => typeof code !== 'string'))
+      )
+        refuse(`game.input.${name}.${key}`, 'has to be a list of names');
+  }
+  data(one['settings'], 'game.settings');
+  return one as unknown as GameData;
+}
+
+/** A project out of something that may be one, with what was left out filled in, or why it is not, in words. */
+export function shaped(
+  value: unknown,
+): { readonly project: ProjectData } | { readonly why: string } {
+  try {
+    const one = object(value, 'The project');
+    const project: ProjectData = {
+      game: game(one['game']),
+      scenes: each(one['scenes'], 'scenes', MOST.scenes, (held, at, id): SceneData => {
+        const scene = object(held, at);
+        const made = entities(scene['entities'], `${at}.entities`);
+        circles(made, `${at}.entities`);
+        return {
+          name: scene['name'] === undefined ? id : words(scene['name'], `${at}.name`),
+          world: data(scene['world'] ?? {}, `${at}.world`),
+          entities: made,
+          hud: each(scene['hud'], `${at}.hud`, 200, (item, where) => {
+            step(item, where);
+            return item as SceneData['hud'][string];
+          }),
+          rules: rules(scene['rules'], `${at}.rules`),
+        };
+      }),
+      prefabs: each(one['prefabs'], 'prefabs', MOST.prefabs, (held, at, id) => {
+        const prefab = object(held, at);
+        const made = entities(prefab['entities'], `${at}.entities`);
+        circles(made, `${at}.entities`);
+        const root =
+          prefab['root'] === undefined
+            ? (Object.keys(made)[0] ?? '')
+            : typeof prefab['root'] === 'string'
+              ? prefab['root']
+              : refuse(
+                  `${at}.root`,
+                  'has to be text: the id, under entities, of the thing the others hang from',
+                );
+        if (made[root] === undefined)
+          refuse(`${at}.root`, 'has to be the id of one of its entities');
+        return {
+          name: prefab['name'] === undefined ? id : words(prefab['name'], `${at}.name`),
+          root,
+          entities: made,
+        };
+      }),
+      timelines: each(one['timelines'], 'timelines', MOST.timelines, (held, at, id) => {
+        const line = object(held, at);
+        const { length } = line;
+        if (typeof length !== 'number' || !(length > 0) || length > 3600)
+          return refuse(`${at}.length`, 'has to be seconds, over 0');
+        const tracks = line['tracks'] ?? [];
+        if (!Array.isArray(tracks)) return refuse(`${at}.tracks`, 'has to be a list');
+        for (const [i, track] of tracks.entries()) {
+          const where = `${at}.tracks.${i}`;
+          const held = object(track, where);
+          words(held['target'], `${where}.target`);
+          words(held['property'], `${where}.property`);
+          if (!Array.isArray(held['keys']) || held['keys'].length > MOST.keys)
+            return refuse(`${where}.keys`, 'has to be a list');
+          held['keys'].forEach((key, k) => {
+            if (typeof object(key, `${where}.keys.${k}`)['at'] !== 'number')
+              refuse(`${where}.keys.${k}.at`, 'has to be seconds');
+          });
+        }
+        return {
+          ...line,
+          name: line['name'] === undefined ? id : words(line['name'], `${at}.name`),
+          length,
+          tracks,
+        } as ProjectData['timelines'][string];
+      }),
+      moves: each(one['moves'], 'moves', MOST.moves, (held, at, id): MovesData => {
+        const set = object(held, at);
+        return {
+          name: set['name'] === undefined ? id : words(set['name'], `${at}.name`),
+          moves: each(set['moves'], `${at}.moves`, 400, (one, where, key): MoveData => {
+            const move = object(one, where);
+            const next = move['next'] ?? [];
+            if (!Array.isArray(next) || next.length > 40)
+              return refuse(`${where}.next`, 'has to be a list');
+            return {
+              name: move['name'] === undefined ? key : words(move['name'], `${where}.name`),
+              data: data(move['data'] ?? {}, `${where}.data`),
+              ...(next.length === 0
+                ? {}
+                : { next: next.map((each, i) => data(each, `${where}.next.${i}`)) }),
+            };
+          }),
+        };
+      }),
+      scripts: each(one['scripts'], 'scripts', MOST.scripts, (held, at) =>
+        words(held, at, 200_000),
+      ),
+      assets: each(one['assets'], 'assets', MOST.assets, (held, at, path) => {
+        const asset = object(held, at);
+        if (!/^assets\/[^\\]+$/.test(path) || path.split('/').includes('..'))
+          refuse(at, 'has to be under assets/');
+        if (typeof asset['size'] !== 'number') refuse(`${at}.size`, 'has to be a number');
+        words(asset['kind'], `${at}.kind`);
+        return asset as unknown as ProjectData['assets'][string];
+      }),
+    };
+    if (Object.keys(project.scenes).length === 0) refuse('scenes', 'has to hold a scene');
+    return { project };
+  } catch (error) {
+    if (error instanceof Misshapen) return { why: error.message };
+    throw error;
+  }
+}

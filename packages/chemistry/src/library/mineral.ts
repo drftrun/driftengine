@@ -17,7 +17,9 @@ import type { SubstanceThermal } from '../substance/substance.ts';
 import type { SubstanceLibrary } from './library.ts';
 import { BOIL_WATER, COMMON_REACTIONS } from './common.ts';
 
+/** Limestone to quicklime and carbon dioxide, at the heat of a kiln. */
 export const CALCINE_LIMESTONE = 'calcine-limestone';
+/** Gypsum giving up its water as steam, which is how plasterboard holds back a fire. */
 export const DEHYDRATE_GYPSUM = 'dehydrate-gypsum';
 
 const REACTIONS: readonly Reaction[] = [
@@ -53,6 +55,7 @@ const REACTIONS: readonly Reaction[] = [
   },
 ];
 
+/** What does not burn: limestone, gypsum board, sand, clay, concrete and glass. */
 export const MINERAL: SubstanceLibrary = {
   id: 'mineral',
   species: [],

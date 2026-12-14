@@ -1,0 +1,300 @@
+/**
+ * The format, written out: what an agent, a person in a text editor and the manual read.
+ *
+ * Made from the tables and from nothing else, so a field that is added is described the day it lands and this can
+ * not say one thing while the game does another.
+ */
+import { PICTURE_GROUPS } from './pictureTable.ts';
+import { COMPONENTS } from './componentTable.ts';
+import type { Field, Kind } from './fields.ts';
+import { HUD } from './hudTable.ts';
+import { DOS, IFS, WHENS } from './rulesTable.ts';
+import { MOTIONS } from '../people/motions.ts';
+import { MOVE, NEXT } from './movesTable.ts';
+import { SETTINGS, WORLD } from './worldTable.ts';
+
+const KINDS: Readonly<Partial<Record<Field['kind'], string>>> = {
+  integer: 'whole number',
+  toggle: 'true or false',
+  color: '"#rrggbb"',
+  vector: '[x, y, z]',
+  points: '[[x, y, z], ...]',
+  longtext: 'text',
+  asset: 'path under assets/',
+  entity: 'entity id',
+  prefab: 'prefab id',
+  scene: 'scene id',
+  timeline: 'timeline id',
+  moves: 'moves id',
+  motion: 'motion or clip name',
+  action: 'input name',
+  variable: 'variable name',
+  tag: 'tag',
+  hud: 'id of an item in hud',
+  property: 'component.field or world.field',
+  any: 'number, text, true or false',
+};
+
+function fieldSaid(field: Field): string {
+  const kind =
+    field.kind === 'choice'
+      ? (field.options ?? []).map((one) => one.value).join('|')
+      : field.kind === 'asset'
+        ? `${field.asset ?? 'file'} under assets/`
+        : (KINDS[field.kind] ?? field.kind);
+  const range =
+    field.min !== undefined || field.max !== undefined
+      ? ` ${field.min ?? ''}..${field.max ?? ''}`
+      : '';
+  const when =
+    field.when === undefined
+      ? ''
+      : `; only when ${field.when.field} is ${field.when.is.join(' or ')}`;
+  return `\`${field.name}\` (${kind}${range}${field.unit === undefined ? '' : ` ${field.unit}`}, ${JSON.stringify(field.default)}${when}) ${field.help}`;
+}
+
+const kindSaid = (kind: Kind, brief: boolean): string =>
+  brief
+    ? `- \`${kind.type}\`: ${kind.help} ${kind.fields.map((one) => `${one.name}${one.kind === 'choice' ? `=${(one.options ?? []).map((option) => option.value).join('|')}` : `:${KINDS[one.kind] ?? one.kind}`}${one.default === null ? '' : `(${JSON.stringify(one.default)})`}`).join(', ')}`
+    : `### ${kind.type}\n\n${kind.help}\n\n${kind.fields.map((one) => `- ${fieldSaid(one)}`).join('\n')}`;
+
+/** How much of the guide to write. */
+export interface GuideOptions {
+  /** A line a kind instead of a line a field: enough to write by, and a quarter of the length. */
+  readonly brief?: boolean;
+}
+
+/** Settings for somebody who measures what they do. An agent that reads of them turns them. */
+const EXPERT = new Set(
+  PICTURE_GROUPS.filter((group) => group.expert === true).flatMap((group) =>
+    group.fields.map((one) => one.name),
+  ),
+);
+
+/** The whole format as Markdown. */
+export function formatGuide(options: GuideOptions = {}): string {
+  const brief = options.brief === true;
+  const all = (kinds: readonly Kind[]): string =>
+    kinds.map((kind) => kindSaid(kind, brief)).join(brief ? '\n' : '\n\n');
+  const fields = (kind: Kind): string =>
+    brief
+      ? kindSaid(kind, true).replace(/^- `[^`]*`: /, '')
+      : kind.fields.map((one) => `- ${fieldSaid(one)}`).join('\n');
+  return `# A DriftEngine game as files
+
+\`\`\`
+game.json             name, start scene, variables, saved, input, settings
+scenes/<id>.json      { name, world, entities, hud, rules }
+prefabs/<id>.json     { name, root, entities }: things made again and again
+timelines/<id>.json   { name, length, loop?, tracks }
+moves/<id>.json       { name, moves }: what fighters can do
+scripts/<name>.drs    DriftScript, for what rules cannot say
+assets/...            models (glb, fbx, obj), images, sounds, fonts
+\`\`\`
+
+Ids are a to z, 0 to 9 and "-". Every field left out has its default, so write only what differs.
+
+## An entity
+
+\`entities\` is an object by id. Each is:
+
+\`\`\`json
+{
+  "name": "Lamp",
+  "parent": "id of what it hangs from, left out at the top",
+  "position": [0, 2, 0], "rotation": [0, 90, 0], "scale": [1, 1, 1],
+  "hidden": false, "tags": ["lamp"],
+  "components": { "shape": { "kind": "sphere" }, "light": { "strength": 6 } },
+  "rules": [{ "when": { "type": "click" }, "do": [{ "type": "show", "who": "door", "how": "hide" }] }]
+}
+\`\`\`
+
+- Metres, y up, degrees. Rotation is applied about y, then x, then z.
+- A thing faces +z. **Cameras and spot lights look along -z**, so a spot pointing down has rotation [-90, 0, 0].
+- The place of a shape is its middle: a box 1 high stands on the ground at y 0.5. A model and a picture stand on their place.
+- Two faces in one plane flicker against each other: a door as high as its wall, a plate level with the floor. Keep a centimetre between them.
+- The player is whatever has the tag \`player\`. Walk it with \`character\` or drive it with \`vehicle\`, and follow it with a \`camera\`.
+- Somebody is \`person\` and a car is \`car\`: made here, with no files, and both stand on their place, so y is the ground. Give each their own look. \`person\` walks, runs and jumps by itself beside \`character\` or \`mind\`.
+- What somebody holds or wears is a thing with \`parent\` them and \`held\`: a hand, the head, the back, the belt. Its position is from there, so start from [0, 0, 0]. In a hand +y goes up from the thumb, as a blade does, and +z on from the arm, as a barrel does. \`arm\` ready holds it up in front and aim points it. A light and particles under it go with it. To the rules it is still where its holder stands.
+- \`pattern\` on a shape gives it bricks, planks, tiles and the rest in true size. Use it: a plain box is not a wall.
+- Solid things need \`body\`. A \`character\`, a \`mind\`, a \`vehicle\`, a \`fighter\`, a \`road\` and \`buildings\` are solid by themselves and need none.
+- \`body.kind\`: fixed does not move, loose falls and is pushed, moved is for what rules, motion and timelines move, zone is felt and not bumped into.
+
+## A prefab
+
+\`root\` is the id of one of its entities, as text. The others hang from it with \`parent\`:
+
+\`\`\`json
+{
+  "name": "Fly",
+  "root": "fly",
+  "entities": {
+    "fly": { "name": "Fly", "position": [0, 1, 0], "components": { "shape": { "kind": "sphere", "size": [0.3, 0.3, 0.3], "glow": 2 }, "pickup": { "adds": "score" } } },
+    "wing": { "name": "Wing", "parent": "fly", "position": [0.2, 0.1, 0], "components": { "shape": { "size": [0.3, 0.02, 0.15] } } }
+  }
+}
+\`\`\`
+
+The root keeps its own height: give it a y that makes it stand on y 0, and copies stand on the ground where they are made.
+Put one in a scene with \`"components": { "prefab": { "prefab": "fly" } }\`, or make them while playing with the \`make\` step or a \`spawner\`.
+Five of something in a scene is five entities with a place each, and needs no script.
+
+## A fight
+
+Two things with \`person\` (or a humanoid \`model\`) and \`fighter\`, one with \`match\`, and a \`versus\` camera:
+
+\`\`\`json
+{
+  "floor": { "name": "Floor", "position": [0, -0.5, 0], "components": { "shape": { "size": [18, 1, 18], "color": "#8a6a4a", "pattern": "planks" }, "body": {} } },
+  "ana": { "name": "Ana", "position": [-1.2, 0, 0], "rotation": [0, 90, 0], "tags": ["player"], "components": { "person": { "hair": "ponytail", "top": "vest" }, "fighter": {} } },
+  "kio": { "name": "Kio", "position": [1.2, 0, 0], "rotation": [0, -90, 0], "components": { "person": { "build": 0.6, "top": "none", "bottoms": "shorts" }, "fighter": { "control": "computer", "level": 2 } } },
+  "match": { "name": "Match", "components": { "match": { "arena": 7 } } },
+  "camera": { "name": "Camera", "position": [0, 1.2, 5.5], "components": { "camera": { "kind": "versus", "fov": 40 } } }
+}
+\`\`\`
+
+A match fills the variables health1, health2, wins1, wins2, name1, name2, combo1, combo2, round, clock and announce: show them with bars (\`"flip": true\` on the left one, \`"trail": true\` on both) and text. Hear it with the rule \`{ "when": { "type": "fight", "who": "ana", "what": "match" } }\`.
+Without a match, fighters of other teams fight whoever is nearest: with a \`follow\` camera that is a brawl through a level. A second player at the same keyboard is \`"control": "second"\`.
+A fighter with no \`moves\` has twenty good ones. Write \`moves/<id>.json\` only for a style of their own:
+
+\`\`\`json
+{
+  "name": "Heron",
+  "moves": {
+    "palm": { "name": "Palm", "data": { "input": "left punch", "motion": "jab", "startup": 10, "damage": 6 }, "next": [{ "move": "beak" }] },
+    "beak": { "name": "Beak", "data": { "input": "right punch", "motion": "uppercut", "startup": 15, "height": "mid", "does": "launch", "damage": 14, "onGuard": -12 } },
+    "wing": { "name": "Wing", "data": { "input": "down, down-forward, forward + right kick", "motion": "spinKick", "startup": 22, "damage": 30, "does": "down", "push": 1.2 } }
+  }
+}
+\`\`\`
+
+${fields(MOVE)}
+
+\`next\`, what it goes on into: ${NEXT.fields.map((one) => one.name).join(', ')}. Motions: ${Object.keys(MOTIONS).join(', ')}.
+Balance: a fast move (10 to 12) does little, a strong one is slow or far behind on guard, and everything has something that beats it.
+
+## A race
+
+A \`road\`, a \`race\`, a \`vehicle\` for the player and others with \`"control": "rival"\`. The race puts everybody on the grid, so where they stand does not matter:
+
+\`\`\`json
+{
+  "road": { "name": "Circuit", "position": [0, 0.3, 0], "components": { "road": { "points": [[0, 0, 0], [0, 0, 120], [60, 2, 170], [130, 3, 120], [110, 1, 30], [140, 0, -50], [50, 0, -70]], "loop": true, "width": 12, "start": true, "barriers": "rails", "lamps": 28 } } },
+  "street": { "name": "Street", "components": { "buildings": { "style": "city", "height": 30 } } },
+  "me": { "name": "Me", "position": [0, 0.2, -10], "tags": ["player"], "components": { "car": { "kind": "sports", "color": "#d8313f" }, "vehicle": { "speed": 55, "power": 1.4, "boost": 1, "shows": "speed" } } },
+  "rival": { "name": "Bex", "position": [4, 0.2, -10], "components": { "car": { "kind": "muscle" }, "vehicle": { "control": "rival", "skill": 0.7, "speed": 55, "power": 1.4 } } },
+  "race": { "name": "Race", "components": { "race": { "laps": 3 } } },
+  "camera": { "name": "Camera", "components": { "camera": { "kind": "follow", "behind": true, "distance": 6.5, "height": 2 } } }
+}
+\`\`\`
+
+Points are 40 to 120 metres apart and a bend needs three. It fills lap, laps, place, racers, time, lapTime, bestLap and announce. Hills under a road are made level by themselves, and nothing grows on it.
+
+## Components
+
+${all(COMPONENTS)}
+
+Names that start with a capital are components a script declares: \`"components": { "Door": { "speed": 2 } }\`.
+
+## World: \`scene.world\`
+
+${fields(WORLD)}
+
+## Screen: \`scene.hud\`, an object by id, each with a \`type\`
+
+${all(HUD)}
+
+Text holds \`{score}\` for a variable and \`{jump}\` for the key of an input.
+
+## Rules
+
+A rule is \`{ "when": step, "if": [steps], "do": [steps], "once": true }\`. A step is \`{ "type": ..., fields }\`. They are on an entity, or in \`scene.rules\` for the scene.
+Where a field names an entity it takes an id, \`"self"\`, \`"other"\` (the one that touched), or \`"#tag"\` for everything with a tag.
+
+### When
+
+${all(WHENS)}
+
+### If (every one has to hold)
+
+${all(IFS)}
+
+### Do (in order; wait holds the ones after it)
+
+${all(DOS)}
+
+## Timelines
+
+\`tracks\`: \`{ "target": "entity id, or empty for the scene", "property": "position | rotation | scale | hidden | component.field | world.field | sound | message | say", "keys": [{ "at": seconds, "value": ..., "ease": "linear|in|out|both|hold" }] }\`.
+Play one with the \`play\` step, or with the \`timeline\` component.
+
+## game.json
+
+\`variables\` is an object of what each starts at; \`saved\` lists the ones kept on the player's device. \`input\` is an object of actions by name:
+\`{ "kind": "button", "keys": ["Space"], "buttons": ["faceDown"], "touch": "button", "label": "Jump" }\` or
+\`{ "kind": "stick", "stick": "left", "up": ["KeyW"], "down": ["KeyS"], "left": ["KeyA"], "right": ["KeyD"], "touch": "stick" }\`.
+\`settings\`, each left out where it is the usual one. How it is drawn is chosen for the device, so set one of those only when asked to:
+
+${fields({ ...SETTINGS, fields: SETTINGS.fields.filter((one) => !EXPERT.has(one.name)) })}
+`;
+}
+
+const SCRIPT_GUIDE = `# DriftScript in a game
+
+Use rules first. Write a script for what they cannot say: arithmetic on many things, steering, patterns.
+
+\`\`\`
+import { seconds } from "drift/game"
+import { sin } from "std/math"
+
+component Place from host {
+    x: f32
+    y: f32
+    z: f32
+    turn: f32
+}
+
+// Put it on an entity: "components": { "Floater": { "height": 2 } }
+component Floater {
+    height: f32 = 1
+}
+
+system Floating {
+    reads Floater
+    writes Place
+    update {
+        for e in query<Floater, Place>() {
+            e.Place.y = 1 + math.sin(game.seconds()) * e.Floater.height
+        }
+    }
+}
+\`\`\`
+
+- A function is imported by name and called through its module: \`import { sin } from "std/math"\`, then \`math.sin(x)\`; \`import { pressed } from "drift/game"\`, then \`game.pressed("jump")\`.
+- \`component X from host\` reads what the game holds: Place (x, y, z, turn in degrees), Velocity (x, y, z), Walk (x, z, jump: a character with control none), Drive (throttle, brake, steer), Health (left).
+- A system says what it \`reads\` and \`writes\`, and runs 60 times a second, so a speed in metres a second is divided by 60.
+- Types: f32, i32, u32, bool, String, Entity, and \`Entity?\` read with \`if let one = game.find("door") { ... }\`.
+- \`let\` is fixed, \`var\` changes. No semicolons.
+`;
+
+/** A function a script can call, for the guide. */
+export interface ScriptFunction {
+  readonly module: string;
+  readonly name: string;
+  readonly signature: string;
+  readonly doc: string;
+}
+
+/** How scripts are written for a game, with every function one may call. */
+export function scriptGuide(functions: readonly ScriptFunction[]): string {
+  const modules = [...new Set(functions.map((one) => one.module))];
+  return `${SCRIPT_GUIDE}\n${modules
+    .map(
+      (module) =>
+        `## ${module}\n\n${functions
+          .filter((one) => one.module === module)
+          .map((one) => `- \`${one.name}${one.signature.replace(/^fn/, '')}\` ${one.doc}`)
+          .join('\n')}`,
+    )
+    .join('\n\n')}\n`;
+}

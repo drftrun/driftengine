@@ -22,6 +22,7 @@
  * every machine because the site names its meridian.
  */
 import {
+  bloomThresholdFor,
   celestialStateAt,
   createCelestialState,
   createDaylightPalette,
@@ -207,27 +208,9 @@ export class CitySky {
 
 /** The bloom threshold the night's signs and windows clear. */
 export const BLOOM_THRESHOLD = 1.2;
-/** How finely the threshold follows the light, in white levels: a step is a rewrite of the bloom. */
-const BLOOM_STEP = 0.1;
-
 /**
- * The bloom threshold for the light `env` is lit by: `BLOOM_THRESHOLD` times the most a white
- * surface facing the sun or moon takes from it and the sky, and never less than at night.
- *
- * **What an eye's exposure would do, which this frame has no auto-exposure to do.** A fixed
- * threshold chosen for the night's signs sat under the noon sun's white, 1.84: every pale street
- * and cream facade glowed by day, haloes the reference never draws, since it blooms only what
- * emits. Measured relative to the light, a lit surface never blooms, whatever its albedo, and
- * what still does by day is brighter than any lit white — a sun glint off glass or water.
- *
- * What it gives up: a sign lit by day — gated off with the city's night here anyway. What would
- * make it wrong is an emitter that must bloom at noon, which would need the threshold to know it.
- * Stepped by `BLOOM_STEP`, rounded up, so the day moves it a few times rather than every frame.
+ * The bloom threshold for the light `env` is lit by: above any lit white, and never less than at
+ * night. A fixed one chosen for the night's signs sat under the noon sun's white, 1.84, and every
+ * pale street and cream facade glowed by day, haloes the reference never draws.
  */
-export function bloomThreshold(env: Environment): number {
-  let white = 0;
-  for (let c = 0; c < 3; c++) {
-    white = Math.max(white, (env.directionalColor[c] as number) + (env.ambient[c] as number));
-  }
-  return BLOOM_THRESHOLD * Math.max(1, Math.ceil(white / BLOOM_STEP) * BLOOM_STEP);
-}
+export const bloomThreshold = (env: Environment): number => bloomThresholdFor(env, BLOOM_THRESHOLD);

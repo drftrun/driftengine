@@ -43,6 +43,7 @@ function stubMap(layer: number): PointShadowSource & { bake(): void } {
       baked = false;
       arrival = 0;
     },
+    outdate() {},
     bake() {
       baked = true;
     },

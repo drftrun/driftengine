@@ -20,6 +20,7 @@ import { STANDARD_AIR, STANDARD_FIELD_SPECIES, type AmbientState } from '../fiel
 import { ChemistryWorld } from '../transport/world.ts';
 import { type SubstanceLibrary, installLibrary } from '../library/library.ts';
 
+/** What `installChemistry` is given: the families a game uses, the air and its limits. */
 export interface ChemistryOptions {
   /** The families this game uses. Everything else is optional. */
   readonly libraries: readonly SubstanceLibrary[];
@@ -39,6 +40,7 @@ export interface MatchReport {
   readonly unmatched: readonly string[];
 }
 
+/** Everything `installChemistry` made, with the world that steps it. */
 export interface InstalledChemistry {
   readonly species: SpeciesRegistry;
   readonly reactions: ReactionRegistry;

@@ -17,30 +17,6 @@ import { shaderModule } from './shaderModules.ts';
  * blit that samples a **cube** rather than a 2D texture.
  */
 
-/** Where each face looks, in the order a cubemap's layers are indexed. */
-export const PROBE_FACES: readonly { readonly yaw: number; readonly pitch: number }[] = [
-  { yaw: Math.PI / 2, pitch: 0 },
-  { yaw: -Math.PI / 2, pitch: 0 },
-  { yaw: 0, pitch: Math.PI / 2 },
-  { yaw: 0, pitch: -Math.PI / 2 },
-  /*
-   * **`+Z` is yaw `PI`, not yaw 0, and these two were the wrong way round.**
-   *
-   * `Camera`'s convention is that yaw 0 looks toward **-Z** and positive yaw turns toward +X, so
-   * cubemap layer 4, which the hardware reads as +Z, has to be rendered from yaw `PI`. This table
-   * had layer 4 at yaw 0, which put the -Z view in the +Z slot and the +Z view in the -Z slot —
-   * and it contradicted `PROBE_FACE_BASIS` in this same file, which has always said layer 4 is
-   * `forward: [0, 0, 1]`. `reflectionProbe.ts`'s table on the other backend has always been right.
-   *
-   * **It survived because a reflection of a swapped pair still looks like a reflection.** What
-   * finally separated them was projecting both backends' cubes onto spherical harmonics with one
-   * shared basis: every coefficient agreed except the linear Z, which came back +0.005 on one and
-   * -0.003 on the other. A sign, on the one axis these two faces span.
-   */
-  { yaw: Math.PI, pitch: 0 },
-  { yaw: 0, pitch: 0 },
-];
-
 export const PROBE_FOV_DEG = 90;
 export const PROBE_NEAR_M = 0.1;
 export const PROBE_FAR_M = 200;

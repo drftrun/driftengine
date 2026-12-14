@@ -1,11 +1,41 @@
-# The DriftEngine editor
+# DriftEngine Studio
 
-A product built on the engine's public surface, deliberately not a package. It consumes
-`@driftengine/core`, `ui2d`, `tools`, `entities`, `network` and `texture` exactly as anybody else
-would; anything it needs a private hook for is a hole in the engine, and gets fixed in the engine.
+An editor for games made of files (`@driftengine/game`), in a browser tab. A product built on the engine's public
+surface, deliberately not a package: anything it needs a private hook for is a hole in the engine, and gets fixed in
+the engine.
 
 ```sh
-npm run editor     # http://localhost:5173
+npm run editor     # http://localhost:5173/studio.html
+```
+
+| Where                   | What                                                                                                 |
+| ----------------------- | ---------------------------------------------------------------------------------------------------- |
+| `src/studio/session.ts` | One open project: the document, its files, its scripts, undo, saving. Everything else listens to it  |
+| `src/studio/viewport/`  | The scene as `GameView` draws it, the handles, the marks, play in place                              |
+| `src/studio/panels/`    | The tree, the inspector, rules in words, the world, the screen, the timeline, files, the code editor |
+| `src/studio/agent/`     | The tools an agent has, the conversation, the providers, and the ideas to start from                 |
+| `src/studio/deliver/`   | A web build, a project for the packager, and what each store asks for                                |
+| `src/studio/store/`     | Projects in the browser, a folder on disk kept in step, ZIPs                                         |
+| `src/studio/templates/` | Seven games to start from, each one won by a test                                                    |
+| `player/`               | The page every delivered game runs on, built into `public/player/` by `scripts/player.mjs`           |
+| `scripts/pictures.mjs`  | The starter games' pictures, retaken on a real GPU when one changes                                  |
+
+It is the document's elements and no framework: a tree of a hundred things redraws in under a millisecond, and the
+frame is the game's. What a person, an agent in the tab, an agent over a link and a folder on disk do to a project is
+the same kind of change, so it is undone the same way.
+
+**Online it is the same code.** `studio.driftengine.dev` mounts `openStudio` with sign-in, publishing, cloud projects
+and the agent link put in through `StudioHost`; nothing in here knows there is a server.
+
+**What it gives up.** Editing is one person at a time. A folder can be followed only where a browser can open one,
+which today is Chrome and Edge. Terrain is made from numbers and not sculpted, and a model is placed and not modelled.
+
+---
+
+# The canvas editor
+
+```sh
+npm run editor     # http://localhost:5173/
 ```
 
 ## What it does today

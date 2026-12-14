@@ -179,10 +179,11 @@ uniform vec3 uAmbient;
  * directional source existed to make it. A lantern on a jetty threw nothing.
  *
  * Same slots, same weights and the surface shader's falloffs, a light's own exponent among
- * them, so a lamp reaches as far over water as over the ground beside it. **What it gives up**:
- * a spot's cone, which water does not read, so a spot lights the water around it as a lamp
- * would; and the smooth falloff's square, which the surface applies and this has never, so under
- * that falloff a lamp's pool on water is the wider of the two.
+ * them, so a lamp reaches as far over water as over the ground beside it, and a spot lights what is
+ * in its cone and nothing else: a lighthouse that turned lit the whole sea, all the way round, until
+ * this read it. **What it gives up**: the smooth falloff's square, which the surface applies and this
+ * has never, so under that falloff a lamp's pool on water is the wider of the two; and a fixture's
+ * profile and cookie, which shape a light on a wall and not here.
  */
 #define MAX_LIGHTS ${MAX_POINT_LIGHTS}
 uniform int uLightCount;
@@ -191,7 +192,8 @@ uniform vec3 uLightColor[MAX_LIGHTS];
 uniform float uLightRadius[MAX_LIGHTS];
 uniform float uLightWeight[MAX_LIGHTS];
 uniform int uLightFalloff;
-/* The surface shader's cone record, of which water reads z alone: a light's own falloff exponent. */
+/* Where each spot points, and the surface shader's cone record: the cosines of its inner and its outer angle, and in z a light's own falloff exponent. A lamp's pair is one every way round is inside of. */
+uniform vec3 uLightDir[MAX_LIGHTS];
 uniform vec4 uLightCone[MAX_LIGHTS];
 ${FOG_GLSL}
 uniform vec3 uCameraPos;
@@ -260,8 +262,9 @@ void main() {
     } else {
       falloff = clamp(1.0 - lightDist / max(uLightRadius[i], 1e-4), 0.0, 1.0);
     }
-    if (falloff <= 0.0) continue;
     vec3 lightDir = toLight / max(lightDist, 1e-4);
+    falloff *= smoothstep(uLightCone[i].y, uLightCone[i].x, dot(-lightDir, uLightDir[i]));
+    if (falloff <= 0.0) continue;
     float shaped = falloff * uLightWeight[i];
     incident += uLightColor[i] * max(dot(n, lightDir), 0.0) * shaped * 0.6;
     vec3 lampHalf = normalize(lightDir + view);
@@ -305,8 +308,16 @@ void main() {
   if (uReflectionEnabled != 0 && vReflectionClip.w > 0.0) {
     vec2 reflectionUv = vReflectionClip.xy / vReflectionClip.w * 0.5 + 0.5;
     reflectionUv += n.xz * mix(0.008, 0.022, fresnel);
-    vec2 border = min(reflectionUv, 1.0 - reflectionUv);
-    reflectionValid = smoothstep(0.0, 0.025, min(border.x, border.y));
+    /*
+     * **The mirror is as wide as the picture, so only a ripple leads out of it**, by two hundredths at
+     * the most, and the taps below are clamped to its last texel: a little of the edge drawn twice, in
+     * water that moves. This faded to the atmosphere colour over the last fortieth of the picture
+     * instead, which is another colour than the sky the mirror holds, so every sea had a pale band down
+     * both sides of the screen. What is further out than a ripple reaches still falls back, and that
+     * is a surface seen from outside the mirrored view.
+     */
+    vec2 outside = max(-reflectionUv, reflectionUv - 1.0);
+    reflectionValid = 1.0 - smoothstep(0.03, 0.08, max(outside.x, outside.y));
     // A planar target is optically sharp, which is correct for a mirror but
     // wrong for a moving water surface. Broaden it over a Poisson footprint
     // that grows gently with viewing distance; normal displacement above

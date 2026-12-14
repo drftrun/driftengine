@@ -494,7 +494,7 @@ export type { FilmicCurve } from './render/filmicCurve.ts';
  * How bloom answers past its threshold — a ramp in place of the subtraction, and a tint for each
  * of the pyramid's `BLOOM_LEVELS` octaves — the third argument of `setBloom`.
  */
-export { BLOOM_LEVELS } from './render/bloomChain.ts';
+export { BLOOM_LEVELS, bloomThresholdFor } from './render/bloomChain.ts';
 export type { BloomResponse } from './render/bloomChain.ts';
 export { probeDevice } from './render/backend/probe.ts';
 export type { ProbeVerdict } from './render/backend/probe.ts';

@@ -188,6 +188,9 @@ void main() {
   vec3 color = applyOutputTransform(cloud.rgb / max(cloud.a, 1e-4)) * cloud.a;
   outColor = vec4(color, cloud.a);
   /* Each sample of the frame decides whether it is in front: an edge before a cloud stays smooth. */
-  gl_FragDepth = clamp(uDepth.x + uDepth.y / max(first * dot(dir, ahead), 1e-3), 0.0, 1.0);
+  /* A hair in front of the farthest there is, at either end. A cloud past the camera's own far distance was clamped
+     onto the sky's depth exactly, and one of the two backends asks for nearer and not for as near: a game that saw
+     1,600 metres had no clouds there and a sky full of them on the other. */
+  gl_FragDepth = clamp(uDepth.x + uDepth.y / max(first * dot(dir, ahead), 1e-3), 1e-7, 1.0 - 1e-7);
 }
 `;

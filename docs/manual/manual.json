@@ -31,6 +31,12 @@
       ]
     },
     {
+      "id": "games",
+      "title": "Games as files",
+      "blurb": "A game without a program: a folder of scenes, components and rules, the player that runs it, everything it can say, and the studio that edits it in a browser tab.",
+      "pages": ["games-as-files", "people-fights-and-races", "components-and-rules", "the-studio"]
+    },
+    {
       "id": "scripting",
       "title": "DriftScript",
       "blurb": "The engine's scripting language and how a game uses it: what belongs in a script and what stays in TypeScript, setting it up, the patterns the examples use, every function a script can call, and testing and shipping it.",

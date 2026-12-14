@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+import { isGameOfFiles } from './gameFiles.ts';
 import { findProject } from './project.ts';
 import { serve, type ServerOptions } from './protocol.ts';
 import { toolsFor } from './tools.ts';
@@ -33,7 +34,10 @@ export function serverFor(start: string): ServerOptions {
     instructions:
       `${installed} ${apart}The manual (search_docs, read_docs) and the API (lookup_api) here are the installed version's; ` +
       'they are the reference for engine code, and a name lookup_api does not know does not exist. ' +
-      'look, play and measure run the real game on the real GPU and return pictures and numbers: they show whether a change to what is drawn worked, which a type checker and a test do not.',
+      'look, play and measure run the real game on the real GPU and return pictures and numbers: they show whether a change to what is drawn worked, which a type checker and a test do not.' +
+      (isGameOfFiles(project)
+        ? ' This game is files and has no program to write: its scenes, rules and scripts are described in AGENTS.md and in the manual under games. Call check_game after every change to them, and try_game to prove that it can still be won.'
+        : ''),
     tools: toolsFor(project),
   };
 }

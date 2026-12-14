@@ -2,6 +2,8 @@ import type { AnimationClip, Joint, JointTrack, TrackPath } from '@driftengine/d
 import { DrftError } from '@driftengine/drft';
 
 import type { GltfDocument } from './gltf.ts';
+import { carryAbove, readAbove } from './gltfAbove.ts';
+import type { Above } from './gltfAbove.ts';
 import { accessorFloats } from './gltfAccessor.ts';
 import { unpackGltf } from './gltfUnpack.ts';
 import { restoreDuration } from './gltfCarried.ts';
@@ -52,6 +54,7 @@ export function readGltfSkins(source: GltfDocument, packed: readonly Uint8Array[
   const skins: GltfSkin[] = [];
   /** Node index to sorted joint index, for every skin, so a channel can find its track. */
   const jointOfNode = new Map<number, number>();
+  let above: Above[] = [];
 
   for (const definition of definitions) {
     const order = sortParentsFirst(definition.joints, parentOf, doc);
@@ -70,11 +73,14 @@ export function readGltfSkins(source: GltfDocument, packed: readonly Uint8Array[
       remap[old] = order.indexOf(node);
     });
 
-    skins.push({ joints, inverseBind: readInverseBind(doc, buffers, definition, order), remap });
+    const inverseBind = readInverseBind(doc, buffers, definition, order);
+    skins.push({ joints, inverseBind, remap });
+    /* A joint's track is the last skin's that has it, as `jointOfNode` is, and so is what it hangs from. */
+    above = readAbove(doc, parentOf, order, inverseBind);
     order.forEach((node, at) => jointOfNode.set(node, at));
   }
 
-  return { skins, clips: readClips(doc, buffers, jointOfNode) };
+  return { skins, clips: readClips(doc, buffers, jointOfNode, above) };
 }
 
 /**
@@ -171,10 +177,23 @@ function trackPath(path: string | undefined): TrackPath | null {
   return null;
 }
 
+/**
+ * A spline's keys without the slopes written either side of each. What is lost is the curve between two keys, which is
+ * drawn straight: read as they stand, the slopes were taken for keys and the limb flew off.
+ */
+function keysOnly(output: Float32Array, count: number): Float32Array {
+  const width = output.length / (count * 3);
+  const keys = new Float32Array(count * width);
+  for (let i = 0; i < count; i += 1)
+    keys.set(output.subarray((i * 3 + 1) * width, (i * 3 + 2) * width), i * width);
+  return keys;
+}
+
 function readClips(
   doc: GltfDocument,
   buffers: readonly Uint8Array[],
   jointOfNode: ReadonlyMap<number, number>,
+  above: readonly Above[],
 ): AnimationClip[] {
   const clips: AnimationClip[] = [];
 
@@ -201,7 +220,9 @@ function readClips(
         );
       }
       const times = accessorFloats(doc, buffers, sampler.input, `animation ${index} input`);
-      const values = accessorFloats(doc, buffers, sampler.output, `animation ${index} output`);
+      const output = accessorFloats(doc, buffers, sampler.output, `animation ${index} output`);
+      const values =
+        sampler.interpolation === 'CUBICSPLINE' ? keysOnly(output, times.length) : output;
       duration = Math.max(duration, times[times.length - 1] ?? 0);
       tracks.push({ joint, path, times, values });
     }
@@ -210,7 +231,7 @@ function readClips(
     clips.push({
       name: animation.name ?? `animation ${index}`,
       durationSec: restoreDuration(animation.extras, duration, `animation ${index}`),
-      tracks,
+      tracks: carryAbove(tracks, above),
     });
   });
 

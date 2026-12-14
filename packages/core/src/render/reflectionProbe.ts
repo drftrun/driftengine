@@ -1,5 +1,6 @@
 /** A cubemap of the scene from one point, for surfaces that mirror the room they stand in. */
 
+import { PROBE_FACES } from './probeFaces.ts';
 import { setViewport } from './glViewport.ts';
 import type { Vec3 } from '../math/color.ts';
 import { Camera } from './camera.ts';
@@ -118,25 +119,6 @@ export function probeFaceRange(options: ProbeBakeOptions | undefined): [number, 
   const count = Math.max(Math.trunc(asked[1]), 1);
   return [first, Math.min(first + count, 6)];
 }
-
-/**
- * The six directions of a cubemap, as the yaw and pitch a `Camera` aims with.
- *
- * Written as camera angles rather than as look-at targets because that is what `Camera` takes,
- * and because the order is not free: it is the order WebGL numbers the faces, `+X, -X, +Y, -Y,
- * +Z, -Z`, and a face rendered into the wrong slot gives a reflection that is subtly rotated in
- * a way that reads as the whole probe being wrong rather than as one face being swapped.
- *
- * `yaw 0` looks toward -Z and positive yaw turns toward +X, which is this camera's convention.
- */
-const FACES: readonly { readonly yaw: number; readonly pitch: number }[] = [
-  { yaw: Math.PI / 2, pitch: 0 },
-  { yaw: -Math.PI / 2, pitch: 0 },
-  { yaw: 0, pitch: Math.PI / 2 },
-  { yaw: 0, pitch: -Math.PI / 2 },
-  { yaw: Math.PI, pitch: 0 },
-  { yaw: 0, pitch: 0 },
-];
 
 /**
  * A quarter turn of field of view, which is what makes six faces meet exactly.
@@ -464,7 +446,7 @@ export class ReflectionProbe {
     clearColor: Vec3,
     drawFace: (camera: Camera) => void,
     first = 0,
-    end = FACES.length,
+    end = PROBE_FACES.length,
   ): boolean {
     if (this.unusable) return false;
 
@@ -482,7 +464,7 @@ export class ReflectionProbe {
     setViewport(gl, 0, 0, this.size, this.size);
 
     for (let face = first; face < end; face++) {
-      const aim = FACES[face];
+      const aim = PROBE_FACES[face];
       if (aim === undefined) continue;
       gl.framebufferTexture2D(
         gl.FRAMEBUFFER,
@@ -516,7 +498,7 @@ export class ReflectionProbe {
     }
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    if (end < FACES.length) return true;
+    if (end < PROBE_FACES.length) return true;
     /* The blur the roughness reads. Once per bake, not once per frame. */
     gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.texture);
     gl.generateMipmap(gl.TEXTURE_CUBE_MAP);

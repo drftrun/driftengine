@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>DriftEngine Studio</title>
+    <link rel="icon" href="/mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./src/studio/style.css" />
+    <script>
+      try {
+        const kept = localStorage.getItem('studio:theme');
+        if (kept || matchMedia('(prefers-color-scheme: light)').matches)
+          document.documentElement.dataset.theme = kept || 'light';
+      } catch {}
+    </script>
+    <script type="module" src="./src/studio/main.ts"></script>
+  </head>
+  <body>
+    <div id="studio"></div>
+  </body>
+</html>

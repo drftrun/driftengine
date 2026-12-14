@@ -1,0 +1,405 @@
+/**
+ * How somebody stands, as the angles one would say aloud: the arm forward and a little out, the elbow bent, the knees soft.
+ *
+ * **A posture is a row of numbers**, so a motion is a few rows and what is between two of them is their mean. Nobody sets
+ * how high the hips are: the legs say. The shorter of the two stands on the ground and the other bends at the knee until
+ * it does too, but for one that is `Up`. `air` is how much of that is let go, for
+ * a jump, and `drop` is a height kept whatever the legs say, for somebody who lies on the ground.
+ *
+ * Degrees, the same for both sides: forward, out, and bent are never minus on the left because they are plus on the
+ * right. Turns to a side are plus to the left.
+ */
+import type { Pose } from '@driftengine/animation';
+import { ARM_OUT, JOINTS, LEG_OUT, PARENT, indexOf } from './rig.ts';
+import type { JointName, Rig } from './rig.ts';
+
+const FIELDS = [
+  /* The whole body: moved in metres of an ordinary person, and leant forward, turned left, tilted left. */
+  'x',
+  'y',
+  'z',
+  'lean',
+  'turn',
+  'tilt',
+  'spineLean',
+  'spineTurn',
+  'spineTilt',
+  'chestLean',
+  'chestTurn',
+  'chestTilt',
+  'neckLean',
+  'neckTurn',
+  'neckTilt',
+  'headLean',
+  'headTurn',
+  'headTilt',
+  /* Arms: forward, out, rolled in, elbow, wrist bent in, hand rolled in, fist from 0 to 1, shoulder up and forward. */
+  'lArm',
+  'lArmOut',
+  'lArmRoll',
+  'lElbow',
+  'lWrist',
+  'lHand',
+  'lFist',
+  'lShrug',
+  'lReach',
+  'rArm',
+  'rArmOut',
+  'rArmRoll',
+  'rElbow',
+  'rWrist',
+  'rHand',
+  'rFist',
+  'rShrug',
+  'rReach',
+  /* Legs: forward, out, toes out, knee, toes up, ball of the foot bent. */
+  'lLeg',
+  'lLegOut',
+  'lLegRoll',
+  'lKnee',
+  'lAnkle',
+  'lToe',
+  'rLeg',
+  'rLegOut',
+  'rLegRoll',
+  'rKnee',
+  'rAnkle',
+  'rToe',
+  /* From 0 to 1, how far a leg is off the ground on purpose. Any other foot is put on it. */
+  'lUp',
+  'rUp',
+  'air',
+  'drop',
+] as const;
+export type Field = (typeof FIELDS)[number];
+export type Posture = Readonly<Partial<Record<Field, number>>>;
+
+export const CHANNELS = FIELDS.length;
+const AT = Object.fromEntries(FIELDS.map((name, i) => [name, i])) as Readonly<
+  Record<Field, number>
+>;
+
+export type Row = Float32Array;
+
+/** A posture as a row, over another for what it does not say. */
+export function rowOf(posture: Posture, over?: Row): Row {
+  const row = new Float32Array(CHANNELS);
+  if (over !== undefined) row.set(over);
+  for (const [name, value] of Object.entries(posture)) row[AT[name as Field]] = value as number;
+  return row;
+}
+
+/** Postures over a row that was already sampled: an arm that holds something, whatever the legs do. */
+export function layOver(row: Row, postures: readonly Posture[]): void {
+  for (const posture of postures)
+    for (const name in posture) row[AT[name as Field]] = posture[name as Field] as number;
+}
+
+const MIRROR = FIELDS.map((name) =>
+  /^l[A-Z]/.test(name)
+    ? AT[`r${name.slice(1)}` as Field]
+    : /^r[A-Z]/.test(name)
+      ? AT[`l${name.slice(1)}` as Field]
+      : AT[name],
+);
+const FLIPPED = new Set<number>(
+  (
+    [
+      'x',
+      'turn',
+      'tilt',
+      'spineTurn',
+      'spineTilt',
+      'chestTurn',
+      'chestTilt',
+      'neckTurn',
+      'neckTilt',
+      'headTurn',
+      'headTilt',
+    ] as const
+  ).map((name) => AT[name]),
+);
+
+/** The same with left for right. */
+export function mirrored(row: Row, out: Row = new Float32Array(CHANNELS)): Row {
+  for (let i = 0; i < CHANNELS; i += 1)
+    out[i] = (row[MIRROR[i] as number] as number) * (FLIPPED.has(i) ? -1 : 1);
+  return out;
+}
+
+export function mix(a: Row, b: Row, t: number, out: Row): Row {
+  for (let i = 0; i < CHANNELS; i += 1)
+    out[i] = (a[i] as number) + ((b[i] as number) - (a[i] as number)) * t;
+  return out;
+}
+
+// ---------------------------------------------------------------- turns
+
+type Q = [number, number, number, number];
+const HALF = Math.PI / 360;
+
+const about = (axis: 0 | 1 | 2, degrees: number): Q => {
+  const q: Q = [0, 0, 0, Math.cos(degrees * HALF)];
+  q[axis] = Math.sin(degrees * HALF);
+  return q;
+};
+const times = (a: Q, b: Q): Q => [
+  a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+  a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+  a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+];
+const back = (q: Q): Q => [-q[0], -q[1], -q[2], q[3]];
+const chain = (...all: Q[]): Q => all.reduce(times);
+const bent = (lean: number, turn: number, tilt: number): Q =>
+  chain(about(1, turn), about(0, lean), about(2, -tilt));
+
+/** Where a point of a joint is once the body is posed, for finding the ground. */
+export interface Placed {
+  readonly pose: Pose;
+  /** Each joint in the body's own space after posing, three numbers a joint. */
+  readonly at: Float32Array;
+  /** Each joint's turn from how it was built, four numbers a joint. */
+  readonly turn: Float32Array;
+}
+
+export const createPlaced = (pose: Pose): Placed => ({
+  pose,
+  at: new Float32Array(JOINTS.length * 3),
+  turn: new Float32Array(JOINTS.length * 4),
+});
+
+const moved = (
+  q: ArrayLike<number>,
+  i: number,
+  x: number,
+  y: number,
+  z: number,
+): [number, number, number] => {
+  const [qx, qy, qz, qw] = [
+    q[i] as number,
+    q[i + 1] as number,
+    q[i + 2] as number,
+    q[i + 3] as number,
+  ];
+  const tx = 2 * (qy * z - qz * y);
+  const ty = 2 * (qz * x - qx * z);
+  const tz = 2 * (qx * y - qy * x);
+  return [
+    x + qw * tx + qy * tz - qz * ty,
+    y + qw * ty + qz * tx - qx * tz,
+    z + qw * tz + qx * ty - qy * tx,
+  ];
+};
+
+/** How far the ground has to stay from the middle of each part that can touch it, for a body as tall as one unit. */
+const THICK: readonly (readonly [JointName, number])[] = [
+  ['hips', 0.115],
+  ['spine', 0.11],
+  ['chest', 0.12],
+  ['head', 0.07],
+  ['leftLowerArm', 0.04],
+  ['rightLowerArm', 0.04],
+  ['leftHand', 0.03],
+  ['rightHand', 0.03],
+  ['leftLowerLeg', 0.05],
+  ['rightLowerLeg', 0.05],
+];
+
+/** The lowest point of a foot: the back of the heel, the ball or the tip of the toes. */
+function lowestOf(rig: Rig, { at, turn }: Placed, name: 'left' | 'right'): number {
+  const foot = indexOf(`${name}Foot`);
+  const toe = indexOf(`${name}Toe`);
+  const { sole, heel, ball, tip } = rig.foot;
+  return Math.min(
+    (at[foot * 3 + 1] as number) + moved(turn, foot * 4, 0, -sole, -heel)[1],
+    (at[foot * 3 + 1] as number) + moved(turn, foot * 4, 0, -sole, ball)[1],
+    (at[toe * 3 + 1] as number) + moved(turn, toe * 4, 0, -sole * 0.28, tip)[1],
+  );
+}
+
+type V = [number, number, number];
+const less = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot = (a: V, b: V): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const sized = (a: V, by: number): V => [a[0] * by, a[1] * by, a[2] * by];
+const plus = (a: V, b: V): V => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+/** The least turn that takes one way to another. */
+function between(a: V, b: V): Q {
+  const k = Math.sqrt(dot(a, a) * dot(b, b));
+  const q: Q = [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+    k + dot(a, b),
+  ];
+  const length = Math.hypot(...q) || 1;
+  return [q[0] / length, q[1] / length, q[2] / length, q[3] / length];
+}
+
+/** Bring a foot up by so much with the hip where it is, the knee going further the way it bends already. */
+function lift(rig: Rig, out: Placed, own: Q[], name: 'left' | 'right', by: number): void {
+  const { at, turn } = out;
+  const [hip, knee, foot, toe] = [
+    `${name}UpperLeg`,
+    `${name}LowerLeg`,
+    `${name}Foot`,
+    `${name}Toe`,
+  ].map((one) => indexOf(one as JointName)) as [number, number, number, number];
+  const p = (j: number): V => [
+    at[j * 3] as number,
+    at[j * 3 + 1] as number,
+    at[j * 3 + 2] as number,
+  ];
+  const q = (j: number): Q => [
+    turn[j * 4] as number,
+    turn[j * 4 + 1] as number,
+    turn[j * 4 + 2] as number,
+    turn[j * 4 + 3] as number,
+  ];
+  const [h, k, f] = [p(hip), p(knee), p(foot)];
+  const want: V = [f[0], f[1] + by, f[2]];
+  const thigh = less(k, h);
+  const shin = less(f, k);
+  const [a, b] = [Math.sqrt(dot(thigh, thigh)), Math.sqrt(dot(shin, shin))];
+  const line = less(want, h);
+  const far = Math.max(Math.abs(a - b) + 1e-4, Math.min(a + b - 1e-4, Math.sqrt(dot(line, line))));
+  const way = sized(line, 1 / (Math.sqrt(dot(line, line)) || 1));
+  /* Which way the knee points: the way it does now, or forward where the leg is straight. */
+  let pole = less(thigh, sized(way, dot(thigh, way)));
+  if (dot(pole, pole) < (a * 0.02) ** 2) {
+    const ahead = moved(turn, hip * 4, 0, 0, 1);
+    pole = less(ahead, sized(way, dot(ahead, way)));
+  }
+  pole = sized(pole, 1 / (Math.sqrt(dot(pole, pole)) || 1));
+  const along = (a * a + far * far - b * b) / (2 * far);
+  const aside = Math.sqrt(Math.max(0, a * a - along * along));
+  const bentAt = plus(h, plus(sized(way, along), sized(pole, aside)));
+  const end = plus(h, sized(way, far));
+  const hipTurn = times(between(thigh, less(bentAt, h)), q(hip));
+  const kneeTurn = times(between(shin, less(end, bentAt)), q(knee));
+  const footTurn = q(foot);
+  own[hip] = times(back(q(PARENT[hip] as number)), hipTurn);
+  own[knee] = times(back(hipTurn), kneeTurn);
+  own[foot] = times(back(kneeTurn), footTurn);
+  turn.set(hipTurn, hip * 4);
+  turn.set(kneeTurn, knee * 4);
+  at.set(bentAt, knee * 3);
+  at.set(end, foot * 3);
+  at.set(plus(end, less(p(toe), f)), toe * 3);
+}
+
+/**
+ * Pose a body by a row. Writes the joints' own turns and places into `out.pose`, for a `Skeleton`, and where each came
+ * to be into `out.at` and `out.turn`, for whatever has to be held in a hand.
+ */
+export function applyRow(rig: Rig, row: Row, out: Placed): void {
+  const v = (name: Field): number => row[AT[name]] as number;
+  const own: Q[] = JOINTS.map(() => [0, 0, 0, 1]);
+  const set = (name: JointName, q: Q): void => {
+    own[indexOf(name)] = q;
+  };
+  set('hips', bent(v('lean'), v('turn'), v('tilt')));
+  set('spine', bent(v('spineLean'), v('spineTurn'), v('spineTilt')));
+  set('chest', bent(v('chestLean'), v('chestTurn'), v('chestTilt')));
+  set('neck', bent(v('neckLean'), v('neckTurn'), v('neckTilt')));
+  set('head', bent(v('headLean'), v('headTurn'), v('headTilt')));
+  for (const [s, side, name] of [
+    [1, 'l', 'left'],
+    [-1, 'r', 'right'],
+  ] as const) {
+    const of = (what: string): number => v(`${side}${what}` as Field);
+    set(`${name}Shoulder`, chain(about(1, -s * of('Reach')), about(2, s * of('Shrug'))));
+    /* Built half raised: each turn is said from an arm that hangs, so the raising is taken off before and put back after. */
+    const arm = about(2, s * ARM_OUT);
+    const within = (q: Q): Q => chain(arm, q, back(arm));
+    set(
+      `${name}UpperArm`,
+      chain(
+        about(0, -of('Arm')),
+        about(2, s * of('ArmOut')),
+        about(1, -s * of('ArmRoll')),
+        back(arm),
+      ),
+    );
+    set(`${name}LowerArm`, within(about(0, -of('Elbow'))));
+    set(`${name}Hand`, within(chain(about(1, -s * of('Hand')), about(2, -s * of('Wrist')))));
+    set(`${name}Fingers`, within(about(2, -s * of('Fist') * 105)));
+    const leg = about(2, s * LEG_OUT);
+    const below = (q: Q): Q => chain(leg, q, back(leg));
+    set(
+      `${name}UpperLeg`,
+      chain(
+        about(0, -of('Leg')),
+        about(2, s * of('LegOut')),
+        about(1, s * of('LegRoll')),
+        back(leg),
+      ),
+    );
+    set(`${name}LowerLeg`, below(about(0, of('Knee'))));
+    set(`${name}Foot`, chain(leg, about(0, -of('Ankle'))));
+    set(`${name}Toe`, about(0, -of('Toe')));
+  }
+
+  const { pose, at, turn } = out;
+  const { unit } = rig;
+  const place = (root: readonly [number, number, number]): void => {
+    for (let j = 0; j < JOINTS.length; j += 1) {
+      const up = PARENT[j] as number;
+      const q = own[j] as Q;
+      if (up === -1) {
+        turn.set(q, j * 4);
+        at.set(root, j * 3);
+        continue;
+      }
+      const here = rig.at[j] as readonly number[];
+      const there = rig.at[up] as readonly number[];
+      const [dx, dy, dz] = [
+        (here[0] as number) - (there[0] as number),
+        (here[1] as number) - (there[1] as number),
+        (here[2] as number) - (there[2] as number),
+      ];
+      const [x, y, z] = moved(turn, up * 4, dx, dy, dz);
+      at[j * 3] = (at[up * 3] as number) + x;
+      at[j * 3 + 1] = (at[up * 3 + 1] as number) + y;
+      at[j * 3 + 2] = (at[up * 3 + 2] as number) + z;
+      turn.set(times([...turn.subarray(up * 4, up * 4 + 4)] as Q, q), j * 4);
+    }
+  };
+  const [hx, hy, hz] = rig.at[0] as readonly [number, number, number];
+  const root: [number, number, number] = [
+    hx + v('x') * unit,
+    hy + v('y') * unit,
+    hz + v('z') * unit,
+  ];
+  place(root);
+  const held = 1 - Math.max(0, Math.min(1, v('air')));
+  if (held > 0) {
+    const least = (['left', 'right'] as const).map((name) => lowestOf(rig, out, name));
+    const low = Math.min(...least);
+    const up = [v('lUp'), v('rUp')].map((one) => Math.max(0, Math.min(1, one)));
+    const stood = Math.max(...least.map((y, i) => low + (y - low) * (1 - (up[i] as number))));
+    root[1] += (v('drop') * unit - stood) * held;
+    place(root);
+    (['left', 'right'] as const).forEach((name, i) => {
+      const under = v('drop') * unit - ((least[i] as number) + (v('drop') * unit - stood) * held);
+      if (under > 1e-4 && held > 0.01) lift(rig, out, own, name, under * held);
+    });
+  }
+  /* Nothing of them is under the ground: whoever lies or falls rests on their back and not in it. */
+  let under = 0;
+  for (const [name, thick] of THICK)
+    under = Math.min(under, (out.at[indexOf(name) * 3 + 1] as number) - thick * unit);
+  if (under < 0) {
+    root[1] -= under;
+    place(root);
+  }
+  for (let j = 0; j < JOINTS.length; j += 1) {
+    pose.rotation.set(own[j] as Q, j * 4);
+    const up = PARENT[j] as number;
+    const here = rig.at[j] as readonly number[];
+    const there = up === -1 ? null : (rig.at[up] as readonly number[]);
+    for (let k = 0; k < 3; k += 1)
+      pose.translation[j * 3 + k] =
+        there === null ? (root[k] as number) : (here[k] as number) - (there[k] as number);
+  }
+}

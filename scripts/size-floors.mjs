@@ -2009,4 +2009,25 @@ export const FLOORS = {
   'chemistry-library-mineral': 12464,
   'chemistry-library-metal': 12379,
   'chemistry-library-biological': 12605,
+  /*
+   * **`@driftengine/game` as it first ships.** `game-only` is a game read, checked, edited and run with
+   * nothing drawn: 57% of its minified text is physics, which it runs on, and 41% is its own tables
+   * and rules. `core-and-game-player` is a whole page that plays one, and is mostly the renderer:
+   * 348 KB over `core-only`, of which the script compiler and the model readers are fetched only by a
+   * game that needs them, and are counted here because this gate builds one file.
+   *
+   * **Raised before the first release of it, from 83,651 and 1,080,802: people, fights and races.**
+   * The data half grew by 30.9 KB gzipped: a person's skeleton and some fifty motions, which a run
+   * with nothing drawn needs for how long each lasts, a fight decided from moves, and roads that are
+   * measured, levelled under and raced along. The page grew by 63.9 KB, those and what draws them:
+   * bodies, clothes, cars, streets and seventeen surfaces made from numbers. What it gives up is that
+   * a game with none of them carries them; the player is one program for every folder, so it cannot
+   * know before the folder is read. Workers of its own files would be the way to take them out.
+   *
+   * **And once more, by 5.1 KB, for every option the renderer has being a game's to set** (2026-12-14): sixty settings with
+   * the words an editor shows for them, which are data and compress like prose, and what turns them into options. The page
+   * grew by 21.5 KB with what draws them: lamps' shadows, panels, photographs of the surroundings, a picture as the sky.
+   */
+  'game-only': 119741,
+  'core-and-game-player': 1166763,
 };

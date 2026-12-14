@@ -51,7 +51,7 @@ function numbers(node: FbxNode | undefined): ArrayLike<number> | null {
  * the specification's examples show. Binary FBX — which is the only form this reader accepts —
  * writes `spine_01\0\x01Model`: the name first, then a null and a `\x01`, then the class. Knowing
  * only the ASCII form left every joint of a bought character named
- * `rp_nathan_animated_003_walking_spine_01\0\x01Model` and its take named `Take 001\0\x01AnimStack`.
+ * `walker_spine_01\0\x01Model` and its take named `Take 001\0\x01AnimStack`.
  *
  * Nothing fails on a name, which is why it survived: `Joint.name` is what **retargeting matches
  * on**, so a rig whose every joint carries a class suffix matches nothing, one subsystem away from
@@ -339,12 +339,14 @@ function eulerToQuaternion(x: number, y: number, z: number): [number, number, nu
   const cz = Math.cos(z * half);
   const sz = Math.sin(z * half);
   /* Rz * Ry * Rx, which is what `eEulerXYZ` composes to — the same product `compose` builds in
-     `fbx.ts`, and the same trap: written the other way round it turns a limb inside out. */
+     `fbx.ts`, and the same trap: written the other way round it turns a limb inside out. It was
+     written the other way round, with this comment over it, until a joint that turns about two axes
+     at once was held against its own bind matrix. */
   return [
-    sx * cy * cz + cx * sy * sz,
-    cx * sy * cz - sx * cy * sz,
-    cx * cy * sz + sx * sy * cz,
-    cx * cy * cz - sx * sy * sz,
+    sx * cy * cz - cx * sy * sz,
+    cx * sy * cz + sx * cy * sz,
+    cx * cy * sz - sx * sy * cz,
+    cx * cy * cz + sx * sy * sz,
   ];
 }
 
@@ -406,6 +408,90 @@ function rotationFrame(model: FbxNode | undefined): RotationFrame {
     postInverse: post === null ? [0, 0, 0, 1] : [-post[0], -post[1], -post[2], post[3]],
     composed: true,
   };
+}
+
+/** A joint's own place before any take moves it: where it is, how it is turned with its two fixed turns, and its size. */
+function restOf(model: FbxNode | undefined): number[] {
+  const read = {
+    'Lcl Translation': [0, 0, 0],
+    'Lcl Rotation': [0, 0, 0],
+    'Lcl Scaling': [1, 1, 1],
+  } as Record<string, number[]>;
+  for (const property of (model === undefined ? undefined : findChild(model, 'Properties70'))
+    ?.children ?? []) {
+    const name = property.properties[0];
+    const values = property.properties.slice(4, 7);
+    if (
+      typeof name === 'string' &&
+      Object.hasOwn(read, name) &&
+      values.every((one) => typeof one === 'number')
+    )
+      read[name] = values as number[];
+  }
+  const [rx, ry, rz] = read['Lcl Rotation'] as [number, number, number];
+  const { pre, postInverse } = rotationFrame(model);
+  const [x, y, z, w] = multiplyQuaternion(
+    multiplyQuaternion(pre, eulerToQuaternion(rx, ry, rz)),
+    postInverse,
+  );
+  const [sx, sy, sz] = read['Lcl Scaling'] as [number, number, number];
+  const [tx, ty, tz] = read['Lcl Translation'] as [number, number, number];
+  return [
+    (1 - 2 * (y * y + z * z)) * sx,
+    2 * (x * y + z * w) * sx,
+    2 * (x * z - y * w) * sx,
+    0,
+    2 * (x * y - z * w) * sy,
+    (1 - 2 * (x * x + z * z)) * sy,
+    2 * (y * z + x * w) * sy,
+    0,
+    2 * (x * z + y * w) * sz,
+    2 * (y * z - x * w) * sz,
+    (1 - 2 * (x * x + y * y)) * sz,
+    0,
+    tx,
+    ty,
+    tz,
+    1,
+  ];
+}
+
+/**
+ * The skeleton of a file that has no mesh, bound where its own nodes put it.
+ *
+ * The usual motion libraries hand a take over this way, "without skin": a hierarchy of limbs and its curves. There is no
+ * cluster to say how anything was bound, so the rest of the nodes is the bind, which for such a file is the stance its
+ * body was made in. Whatever the limbs hang from comes along as a joint, because it scales or stands up everything below.
+ */
+export function readBareSkeleton(objects: FbxObjects): FbxSkin | null {
+  const isModel = (id: number): boolean => objects.byId.get(id)?.name === 'Model';
+  const parentOf = (id: number): number | undefined =>
+    (objects.parentsOf.get(id) ?? []).find(isModel);
+  const order: number[] = [];
+  const placed = new Set<number>();
+  const place = (id: number, depth: number): void => {
+    if (placed.has(id) || depth > 512) return;
+    const parent = parentOf(id);
+    if (parent !== undefined) place(parent, depth + 1);
+    placed.add(id);
+    order.push(id);
+  };
+  for (const [id, node] of objects.byId)
+    if (node.name === 'Model' && ['LimbNode', 'Limb', 'Root'].includes(String(node.properties[2])))
+      place(id, 0);
+  if (order.length === 0) return null;
+  const at = new Map(order.map((id, i) => [id, i]));
+  const world: number[][] = [];
+  const inverseBind = new Float32Array(order.length * 16);
+  const joints = order.map((id, i): Joint => {
+    const parent = parentOf(id);
+    const up = parent === undefined ? -1 : (at.get(parent) as number);
+    const own = restOf(objects.byId.get(id));
+    world.push(up === -1 ? own : multiply(world[up] as number[], own));
+    inverseBind.set(invert(world[i] as number[]), i * 16);
+    return { parent: up, name: bareName(objects.byId.get(id)?.properties[1], `joint ${id}`) };
+  });
+  return { joints, inverseBind, influences: new Map(), modelOfJoint: order };
 }
 
 /** Which of the three transforms an `OP` property name drives, or null for one we do not animate. */

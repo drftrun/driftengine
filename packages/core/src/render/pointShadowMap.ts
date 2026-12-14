@@ -132,6 +132,11 @@ export class PointShadowMap {
     this.image.forget();
   }
 
+  /** The still world changed under this image: render it again, and sample it until then. */
+  outdate(): void {
+    this.image.outdate();
+  }
+
   constructor(
     array: () => PointShadowTarget | null,
     layer: number,

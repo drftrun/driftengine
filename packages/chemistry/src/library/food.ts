@@ -23,12 +23,19 @@ import type { SubstanceThermal } from '../substance/substance.ts';
 import type { SubstanceLibrary } from './library.ts';
 import { BOIL_WATER, COMMON_REACTIONS, MELT_ICE } from './common.ts';
 
+/** Fat melting. */
 export const MELT_FAT = 'melt-fat';
+/** Myosin in muscle losing its shape, which is meat going from raw to set. */
 export const DENATURE_MYOSIN = 'denature-myosin';
+/** Albumen losing its shape, which is an egg white going from clear to white. */
 export const DENATURE_ALBUMEN = 'denature-albumen';
+/** Collagen and water to gelatin, which is tough meat turning tender. */
 export const GELATINISE_COLLAGEN = 'gelatinise-collagen';
+/** Starch and water to glucose. */
 export const HYDROLYSE_STARCH = 'hydrolyse-starch';
+/** Browning, from glucose to char and steam. */
 export const BROWN_MAILLARD = 'brown-maillard';
+/** Sugar browning by itself, from sucrose to char and steam. */
 export const CARAMELISE = 'caramelise';
 
 /**
@@ -143,6 +150,7 @@ const REACTIONS: readonly Reaction[] = [
   },
 ];
 
+/** What is cooked: water, ice, butter, beef, potato, egg white and sugar. */
 export const FOOD: SubstanceLibrary = {
   id: 'food',
   species: [MOLTEN_FAT],

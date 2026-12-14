@@ -368,7 +368,7 @@ function multiply(a: readonly number[], b: readonly number[]): number[] {
 }
 
 /** A node's local matrix, from either the explicit matrix or its TRS. */
-function localMatrix(node: GltfNode): number[] {
+export function localMatrix(node: GltfNode): number[] {
   if (node.matrix !== undefined) return node.matrix.slice();
   const [tx, ty, tz] = node.translation ?? [0, 0, 0];
   const [qx, qy, qz, qw] = node.rotation ?? [0, 0, 0, 1];

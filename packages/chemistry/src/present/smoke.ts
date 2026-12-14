@@ -28,6 +28,7 @@ export interface SmokeTarget {
   readonly capacity: number;
 }
 
+/** When a cell of air is worth drawing as smoke, and how a particle of it looks. */
 export interface SmokeOptions {
   /** kg of soot plus aerosol in a cell below which nothing is drawn. */
   readonly threshold: number;

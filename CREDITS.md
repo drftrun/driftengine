@@ -208,3 +208,13 @@ in `node_modules`. Copying their notices into this file would create a second co
 approximation, Hammersley sequences, Karis's mobile approximations and the ACES transform matrices
 are methods and standard constants, not expression, and no implementation of any of them was copied
 into this tree. Each is named at the point it is used, which is where a reader needs it.
+
+## The studio's letters and what it is built with
+
+- **Archivo** by **Omnibus-Type** and **JetBrains Mono** by **JetBrains**, both under the **SIL Open Font License 1.1**.
+  Their files are in `editor/public/fonts/` with the licence of each beside them, and are the studio's own letters: a
+  game uses the fonts of whoever plays it unless its maker puts one in.
+- The studio's code editor is **CodeMirror** by **Marijn Haverbeke** and others (**MIT**), its icons are **Lucide**
+  (**ISC**), and its agent speaks to Claude through **Anthropic's SDK** (**Apache-2.0**). None of them is in this
+  tree. A build of the studio, and every game it delivers, carries the licences of what is in it as `LICENSES.txt`,
+  written by `editor/scripts/licences.mjs` from what the bundler took.

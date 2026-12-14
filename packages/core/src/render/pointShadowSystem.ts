@@ -409,6 +409,11 @@ export class PointShadowSystem<M extends PointShadowSource> {
     this.live.forgetEveryImage();
   }
 
+  /** The still world changed: every kept image is rendered again, and sampled until it has been. */
+  outdateEveryImage(): void {
+    for (const map of this.maps) map.outdate();
+  }
+
   dispose(): void {
     for (const map of this.maps) this.releaseMap(map);
     this.live.dispose();

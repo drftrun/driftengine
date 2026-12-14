@@ -18,11 +18,17 @@ import type { SubstanceThermal } from '../substance/substance.ts';
 import type { SubstanceLibrary } from './library.ts';
 import { COMMON_REACTIONS, GAS_REACTIONS } from './common.ts';
 
+/** Ethanol vapour burning. */
 export const BURN_ETHANOL = 'burn-ethanol';
+/** Petrol vapour burning, as octane. */
 export const BURN_PETROL = 'burn-petrol';
+/** Diesel vapour burning. */
 export const BURN_DIESEL = 'burn-diesel';
+/** Kerosene vapour burning. */
 export const BURN_KEROSENE = 'burn-kerosene';
+/** Propane burning. */
 export const BURN_PROPANE = 'burn-propane';
+/** Wax vapour burning, which is a candle's flame. */
 export const BURN_WAX = 'burn-wax';
 
 /** What an `AtmosphereField` is given where any of these fuels is in play. */

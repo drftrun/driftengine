@@ -326,7 +326,7 @@ the tree in April of this repository's life — and it named three documents tha
 the first thing an agent reads, so a wrong map here costs more than a wrong map anywhere else.
 
 ```
-packages/           Twenty-five engine packages, all on the engine's version line.
+packages/           Twenty-six engine packages, all on the engine's version line.
   core/             The runtime: loop, RNG, storage, input, geometry, cameras, renderer,
                     scene graph and culling. Barrel at src/index.ts, the public surface.
                     Re-exports @driftengine/physics wholesale.
@@ -356,6 +356,8 @@ packages/           Twenty-five engine packages, all on the engine's version lin
   native-host/      The engine on a native window: Node, Dawn and SDL, with the page a game
                     expects around its canvas. A host, like package/'s Electron shell, so
                     platform code is what it is; the packager loads it for the native target.
+  game/             A game as files and the player that runs them: the format's tables, edits with
+                    undo, the run with no page, and ./player, which draws.
   script/           Where the engine describes itself to DriftScript. The only place the
                     two are coupled, and the coupling crosses as data.
   create/           `npm create @driftengine`: a project, its AGENTS.md and the skill.
@@ -371,6 +373,8 @@ examples/           Small runnable programs, one capability each — `npm run ex
 demo/               Scenes that prove something about the engine — `npm run demo`.
   native/           The same scenes on the native host, and its pixel gate against Chrome —
                     `npm run native:scene -- <id>`, `npm run native:gate`.
+editor/             DriftEngine Studio: the editor for games made of files, its starter games and
+                    the page a delivered game runs on. `npm run editor`, then /studio.html.
 docs/               ARCHITECTURE.md, CAPABILITIES.md, ROADMAP.md, FORMAT.md, HANDBOOK.md,
                     RENDERING.md, IMPROVEMENTS.md, PORTING.md, SHIPPING.md — one job each,
                     listed with that job in docs/README.md. Plus corpus/.
@@ -445,6 +449,7 @@ served by `npm run examples`.
 | Sprites, sheets, tilemaps and a 2D camera                | `examples/sprites/`                                               |
 | Menus as a tree: layout, focus, clipping, themes         | `examples/interface/`                                             |
 | WebXR: probing, sessions, controllers and hands          | `examples/xr/`                                                    |
+| A game made of files: scenes, rules, a script, a player  | `examples/game-files/`                                            |
 | Saves, preferences, a remote store, worlds read back     | `examples/saves/`                                                 |
 | Lockstep, rollback, a lossy link, fingerprints           | `examples/netplay/`                                               |
 | Stills, recorded clips, rendered clips with a score      | `examples/recording/`                                             |
@@ -787,6 +792,11 @@ starts every new project on the previous release. Counted with the snippet above
 **And on 2026-12-13, by `@driftengine/mcp`: twenty-seven manifests, seventy ranges and the lockfile,
 ninety-eight places.** One manifest and one range, its peer on core. The projects `create` starts pin
 it as well, by the same version `create` hands out, so that is no place of its own.
+
+**And on 2026-12-14, by `@driftengine/game`: twenty-eight manifests, eighty-two ranges and the
+lockfile, a hundred and eleven places.** One manifest and _twelve_ ranges, the most any package has
+brought: nine peers of its own, because a game as files is built on most of the engine, two from the
+editor application, and a devDependency of `@driftengine/mcp`.
 
 **The commit that adds a package or a range is the commit that corrects this paragraph and raises the floors.**
 A package once moved to 0.7.1 with no changelog entry, leaving a consumer failing on its engine
@@ -1430,7 +1440,9 @@ stems; the payload budget applies to audio too.
   As of 2026-09-20: `gl-matrix`, `driftscript`, `mp4-muxer`, `@jsquash/jpeg` (Apache-2.0),
   `@jsquash/webp`, `@jsquash/png` and `@jsquash/resize` (Apache-2.0, the packager's alone),
   `ogg-opus-decoder`, `node-web-audio-api` (BSD-3-Clause), `@kmamal/gpu`, `@kmamal/sdl`,
-  `electron`, `electron-builder`, `esbuild` and `tsx`.
+  `electron`, `electron-builder`, `esbuild` and `tsx`. **And the studio's alone, since 2026-12-14**, in
+  `editor/package.json` and in no package: seven `@codemirror/*` and `@lezer/highlight`, `lucide` (ISC) and
+  `@anthropic-ai/sdk` (Apache-2.0).
   - **One copyleft package reaches the tree, transitively, and it must never be bundled.**
     `ogg-opus-decoder` depends on `codec-parser`, which is **LGPL-3.0-or-later** — the only
     copyleft package in the non-dev graph. `packages/package/src/nativeLicenses.ts` names every

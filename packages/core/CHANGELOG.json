@@ -1,5 +1,171 @@
 [
   {
+    "version": "4.18.0",
+    "date": "2026-12-14",
+    "entries": [
+      {
+        "kind": "added",
+        "short": "`@driftengine/game`: a game as a folder of JSON, DriftScript and assets, with no program to write.",
+        "text": "`@driftengine/game` is a new package. A game is `game.json`, scenes, prefabs, timelines, scripts and assets; a thing in a scene has components such as `shape`, `light`, `body`, `character`, `vehicle`, `pickup` and `terrain`, and what happens is written as rules: when this, if that, do those. `fromFiles` and `toFiles` read and write the folder, `GameDocument` edits it with undo, `shaped` refuses what is not a project, `validate` says what is wrong and where, and `formatGuide` writes the whole format out. It is 112 KB gzipped without anything that draws. The manual has a section on it and `examples/game-files/` is a whole game in three files."
+      },
+      {
+        "kind": "added",
+        "short": "`GamePlayer` in `@driftengine/game/player` plays such a folder on a page, on WebGPU and WebGL2.",
+        "text": "`GamePlayer.create({ canvas, project, assets })` makes the rest: the first screen, the picture, built-in sounds, keys, gamepads, touch buttons, saves and the screen at the end. Scripts compile in the page, by a compiler that loads only when a game has one that is not compiled yet, and models of any format the engine reads are converted as they load. It is apart from the rest of the package because it brings the renderer with it. The engine's mark is shown while it loads, wherever it is played, and the game's version stands at the foot of the first screen and of the pause menu."
+      },
+      {
+        "kind": "added",
+        "short": "`tryOut` plays a game with nothing drawn from inputs somebody wrote, and says whether it was won.",
+        "text": "`tryOut(project, { seconds, inputs })` runs the same 60 steps a second the page runs, as fast as the machine goes. An input says from when, for how long, and what: buttons held, a stick, a thing to walk to, a thing to click. The answer is words and values: won or lost and when, what each variable became, where the player was each second. The same inputs give the same run, so it works as a test that a game can be won."
+      },
+      {
+        "kind": "added",
+        "short": "`drift/game`: 37 functions with which a script reads and changes the game it is in.",
+        "text": "A script of a game made of files reaches its variables, its messages, its buttons and its things by name and by tag, changes any property a rule could, asks which version of the game it is in, and has where a thing stands and how fast it goes as components. The functions are deterministic, so a game with scripts runs the same every time as one without."
+      },
+      {
+        "kind": "added",
+        "short": "DriftEngine Studio, an editor for games made of files: `npm run editor`, then `/studio.html`.",
+        "text": "A viewport with handles, a tree, an inspector, rules shown as sentences, a timeline, a code editor for scripts and files, and ten games to start from, each won by a test. It works on a phone. A project lives in the browser, in a folder on disk kept in step both ways, or in a ZIP. An agent works in the tab with your own key or a model on your machine, through the same edits a hand makes. It delivers a web build that installs and plays offline, a project for `@driftengine/package`, and the pictures and words five stores ask for."
+      },
+      {
+        "kind": "added",
+        "short": "`@driftengine/mcp` checks and plays a game made of files: `check_game` and `try_game`.",
+        "text": "In a project with a `game.json` a coding agent gets two more tools. `check_game` reads every file and lists what is wrong and where, scripts included, and `try_game` plays a scene with inputs the agent writes and says what came of it. `check_script` is not offered there, because `check_game` compiles them all."
+      },
+      {
+        "kind": "added",
+        "short": "People made from numbers: one skeleton, some fifty motions, clothes and hair, and no file to load.",
+        "text": "`person` is a component of a game made of files: height, build, hair, clothes and their colours make a body of some thirty thousand vertices in a worker, skinned and dressed. It stands, walks, runs, jumps and falls by how it moves, and has motions for the rest, from waving to a spinning kick. Both feet are put on the ground whatever the legs do, so nobody floats or sinks."
+      },
+      {
+        "kind": "added",
+        "short": "A humanoid model from any tool does every motion a made person does, and clips play from one onto another.",
+        "text": "A `model` whose skeleton is a person's is understood by its joints' names and by how they hang from one another, whichever program made it, and then walks, sits and fights with no clips of its own. `clips` names another file whose motions are used, and it may be of anybody: a walk captured on one character plays on every other, with its travel over the ground taken out. A file that is a skeleton and its takes with no mesh, as the usual libraries give one, is read for that."
+      },
+      {
+        "kind": "added",
+        "short": "What somebody holds or wears goes with them: `held` puts a thing in a hand, on a head, a back or a belt.",
+        "text": "Give `held` to a thing under a person or a model with a skeleton and it is drawn where that hand or head is, through every motion and whoever made the body, with the light and the smoke that hang from it. In a hand its y goes up from the thumb, as a blade does, and its z on from the arm, as a barrel does. `arm` has them hold it up in front or point it while they walk and run. A joint of a model that is nobody can be named instead. To the rules it is still where its holder stands, because a run goes the same with nothing drawn."
+      },
+      {
+        "kind": "added",
+        "short": "Versus fights in games made of files: `fighter`, `match`, a side camera and moves as a file.",
+        "text": "A fighter faces the other one, walks, dashes, steps aside, crouches, leaps, guards by holding back and throws. What they can do is `moves/<id>.json`, each move a row: buttons, motion, frames, height, reach, damage, what it does on a hit and on a guard, and what it goes on into. Hits are decided from that row and the two bodies, so the same numbers fight the same whoever is drawn over them. A match has rounds, a clock and a count, a computer opponent has five levels, and two people can play at one keyboard."
+      },
+      {
+        "kind": "added",
+        "short": "Races in games made of files: roads through points, rivals that drive them, cars, streets and lamps.",
+        "text": "`road` is a line through points with a width, a lean into its bends, kerbs, pavements, barriers, painted lanes and street lamps. Hills under it are made level and nothing grows on it. `buildings` is a street along it whose windows are lit after dark, `car` is a car of eight kinds made from numbers, and `race` has the grid, the count, laps and places. A vehicle can be driven by a `rival`, has `boost`, and `assist` says how far it goes where it points."
+      },
+      {
+        "kind": "added",
+        "short": "Seventeen surfaces made from numbers: planks, bricks, cobbles, tiles, asphalt and more.",
+        "text": "`pattern` on a shape, on ground and on a road gives it colour, relief and roughness in its true size, drawn in a worker the first time it is asked for. Each is nearly white, so the colour of a wall stays the one that was picked."
+      },
+      {
+        "kind": "added",
+        "short": "The studio shows a fighter's moves on the fighter, and a road is pulled into shape by its points.",
+        "text": "Moves are a table with each one's frames drawn to scale; choosing one holds the fighter in the view at any of its frames with its reach drawn. The points of a road, a patrol or a platform's way are dragged over the ground, and the city along a road follows. A model that is dropped in says what it is and can take the place of somebody in the scene with one press."
+      },
+      {
+        "kind": "added",
+        "short": "The studio asks outside services for characters, models, pictures and sounds, with your own key.",
+        "text": "Meshy, fal, OpenRouter and ElevenLabs are asked by the page itself with a key that stays in the browser, and what they make lands in the project as a file. An agent can ask for one as well, and the person is asked first each time, because they pay for it. Nothing needs them."
+      },
+      {
+        "kind": "added",
+        "short": "`readModel` takes an `.fbx` that is a skeleton and its takes with no mesh, with `bareSkeletons`.",
+        "text": "Such a file is how motion libraries hand over a take without a character. It is still refused unless `bareSkeletons` is asked for, since somebody who meant to see a model is better told what it is. What comes back has a speck for a mesh, the skeleton bound where its nodes put it, and every take."
+      },
+      {
+        "kind": "added",
+        "short": "`bloomThresholdFor(env)`: the bloom threshold that sunlit paint and clouds stay under, for any light.",
+        "text": "A bloom threshold is in scene units and is read before the exposure, so 1 means \"brighter than white\" only under a light of about 1. Under a daylight of 5 a white wall is 5, and it, the clouds and every pale stone get the halo of a lamp. `bloomThresholdFor(env)` answers the threshold nothing lit gets over, from the sun and the sky in the environment, and 1.2 at night; pass it to `setBloom` whenever the light moves. `bloomThreshold` itself is unchanged, and its documentation now says when 1 is wrong."
+      },
+      {
+        "kind": "added",
+        "short": "A spot in a game made of files can be seen in the air: `beam` on a light, for a lighthouse or a stage.",
+        "text": "`beam` on a spot, from 0 to 1, is how much of its cone shows by itself, as dust or haze would show it. It is drawn with the engine's own light volumes, stops at walls, and is as bright in the picture at midnight as at noon. The Keeper, a new game to start from, is built around one."
+      },
+      {
+        "kind": "fixed",
+        "short": "FBX animations turn their joints in the right order, where a joint turns about more than one axis.",
+        "text": "The three turns of an FBX joint were multiplied the wrong way round, so any key or fixed turn about two axes at once pointed its bone somewhere else. One-axis turns were right, which is why it was not seen. Bake an `.fbx` with animation again to have it."
+      },
+      {
+        "kind": "fixed",
+        "short": "A glTF skeleton under a node that scales, turns or moves it plays its clips where its body is.",
+        "text": "The nodes above a skin's first joint were left out of its clips, so a character exported in centimetres under a scaled node became a hundred times as large and lay on its back as soon as it was animated. What is above is now in the tracks of the joint that hung from it. A file with nothing above its skeleton is read exactly as before. Bake such a file again to have it."
+      },
+      {
+        "kind": "fixed",
+        "short": "A spot lights the water inside its cone, and no longer all the water around it.",
+        "text": "Water read a spot as a bare lamp: it took its place, colour and reach, and never where it points, so a lighthouse that turned lit the whole sea all the way round. It reads the cone now, as every other surface does, on both backends. A scene with a spot near water has less light on that water than before, which is the light it should have had."
+      },
+      {
+        "kind": "fixed",
+        "short": "glTF animations with spline keys are read without the slopes between their keys.",
+        "text": "`CUBICSPLINE` samplers store a slope either side of each key, and those were read as keys. The keys are read and the path between two is drawn straight."
+      },
+      {
+        "kind": "fixed",
+        "short": "An FBX material that says it is wholly transparent is as opaque as it says it is elsewhere.",
+        "text": "Some writers put a `TransparencyFactor` of one on every material and mean nothing by it, and a character came in as a shadow with nobody casting it. `Opacity` is believed there, or full opacity where it is not given."
+      },
+      {
+        "kind": "fixed",
+        "short": "Water reflects the sky to the very edge of the picture.",
+        "text": "The mirror faded to the colour of the air over the last fortieth of the screen on each side, which showed as a pale band at both ends of any wide sea. A reflection is now kept to the edge and fades only past it, on both backends."
+      },
+      {
+        "kind": "fixed",
+        "short": "Clouds farther than the camera's far plane are drawn on WebGPU, as they were on WebGL2.",
+        "text": "A camera with a far plane nearer than the cloud layer lost its clouds on WebGPU only. The layer is drawn at the far end of the depth buffer on both backends now, whatever the camera's far plane is."
+      },
+      {
+        "kind": "changed",
+        "short": "The API reference covers what a package exports under a specifier of its own.",
+        "text": "`scripts/docs-api.mjs` read each package's barrel and nothing else, so `@driftengine/chemistry/library/*`, `@driftengine/chemistry/present`, `@driftengine/physics/workers` and the others were in no reference. They are there now, each name with the specifier it is imported by, and the chemistry library's reactions and families say what they are."
+      },
+      {
+        "kind": "fixed",
+        "short": "Reflections photographed by a probe are no longer mirrored: what is on the right is reflected on the right.",
+        "text": "Every side of every baked reflection probe was mirrored left to right in itself, on both backends: a lamp on the right of the wall ahead was reflected on its left, and light a room gives off reached surfaces from the wrong side of each wall. A room with a colour a wall or a symmetric one looked right, which is why it stood. `bakeReflectionProbe`, `bakeProbe` and `bakeProbeGrid` now match the same surroundings loaded with `setEnvironmentImage`, corner by corner, and a scene that bakes a probe will look different where its reflections were off centre. Nothing has to be changed to get it."
+      },
+      {
+        "kind": "fixed",
+        "short": "On WebGL2 the sky is in reflections, the right way up.",
+        "text": "`drawSky` drew nothing into a probe or a mirror on WebGL2 while culling was on, and upside down in the sides of a probe where it was drawn, so polished things outdoors reflected the clear colour. WebGPU was right."
+      },
+      {
+        "kind": "fixed",
+        "short": "On WebGL2 a pass from outside cannot leave the world drawn inside and out.",
+        "text": "Clouds switched culling off to fill their target and left it off, so every mesh of the frame was drawn with both its sides, at up to twice the cost. The renderer takes its own state back after any registered pass."
+      },
+      {
+        "kind": "fixed",
+        "short": "A picture of any size can be thrown by a spot: `setSpotCookies` scales it to its tile.",
+        "text": "The manual said any image would do, and one that was not 128 pixels square was cropped to its corner on WebGPU and refused on WebGL2. The manual also names the right axis now: `lightIesAxes` is the way the right side of the picture points."
+      },
+      {
+        "kind": "fixed",
+        "short": "The edge of a clear coat reflects what is behind it, without a line of light down the far side.",
+        "text": "Between the corners of the last triangles of a round shape the smoothed normal faces away from the eye, and a coat there mirrored what is on the other side of the object."
+      },
+      {
+        "kind": "added",
+        "short": "`renewPointShadows()` says that what stands still has changed, and the shadows lamps keep are drawn again.",
+        "text": "The shadows lamps throw of the still world are kept from frame to frame, and nothing but the lamp moving drew them again, so a door that opened for good or a wall that came down went on casting. They are drawn within the usual budget, and each is shown as it was until its new one is whole."
+      },
+      {
+        "kind": "added",
+        "short": "Every option of the renderer is a setting of a game made of files: antialiasing, shadows, reflections, lens and film.",
+        "text": "Settings, Picture has antialiasing by samples, over frames or rebuilt by DriftTR, shadow and reflection detail, tone curves, high dynamic range, limits for experts, and each is chosen for the device unless somebody says otherwise. A scene has warmth, grain, fringes, eye adaptation, haze that light shows in and a photograph as its sky; a camera has focus, motion blur and speed; a lamp can be a panel, throw a picture or follow an .ies file; a surface can be lacquered, cloth, brushed or glass, with normal, surface and glow maps. A test fails when the renderer has an option that is neither a setting nor left out for a stated reason."
+      }
+    ]
+  },
+  {
     "version": "4.17.0",
     "date": "2026-12-14",
     "entries": [

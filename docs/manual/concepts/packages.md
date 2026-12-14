@@ -59,6 +59,7 @@ time.
 | You want                                                       | Install                    |
 | -------------------------------------------------------------- | -------------------------- |
 | A renderer, a loop, input, cameras, collision and rigid bodies | `@driftengine/core`        |
+| A game as files: scenes, components, rules and a player        | `@driftengine/game`        |
 | Models from glTF, OBJ, FBX, USD, STL, 3MF or Blender           | `@driftengine/assets`      |
 | Music, sound effects, positional audio                         | `@driftengine/audio`       |
 | Skeletal animation, blending, IK                               | `@driftengine/animation`   |

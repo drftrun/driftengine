@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
+    />
+    <title>__NAME__</title>
+    <!--HEAD-->
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #0b0b0d;
+        color: #ececf0;
+        overflow: hidden;
+        font:
+          400 16px/1.5 system-ui,
+          sans-serif;
+        overscroll-behavior: none;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      #game {
+        position: fixed;
+        inset: 0;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        touch-action: none;
+        outline: none;
+      }
+      #loading {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 18px;
+        padding: 24px;
+        text-align: center;
+        background: #0b0b0d center / cover no-repeat;
+        transition: opacity 0.5s;
+      }
+      #loading h1 {
+        margin: 0;
+        font-size: clamp(28px, 6vw, 52px);
+        line-height: 1.05;
+        letter-spacing: -0.02em;
+        text-wrap: balance;
+        text-shadow: 0 2px 24px #000a;
+      }
+      #loading progress {
+        appearance: none;
+        width: min(260px, 60vw);
+        height: 4px;
+        border: 0;
+        border-radius: 2px;
+        overflow: hidden;
+        background: #ffffff2e;
+      }
+      #loading progress::-webkit-progress-bar {
+        background: #ffffff2e;
+      }
+      #loading progress::-webkit-progress-value {
+        background: var(--accent, #35e0b0);
+        transition: width 0.2s;
+      }
+      #loading progress::-moz-progress-bar {
+        background: var(--accent, #35e0b0);
+      }
+      #loading p {
+        margin: 0;
+        max-width: 46ch;
+        color: #c9c9d2;
+      }
+    </style>
+    <script type="module" src="./src/main.ts"></script>
+  </head>
+  <body>
+    <div id="game"><canvas tabindex="0"></canvas></div>
+    <div id="loading">
+      <h1>__NAME__</h1>
+      <progress max="1" value="0" aria-label="Loading"></progress>
+      <p role="status"></p>
+    </div>
+  </body>
+</html>

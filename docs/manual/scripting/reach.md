@@ -19,7 +19,7 @@ The page links each module to the chapters whose examples import it. The languag
 types, records and the rest, is at [script.driftengine.dev](https://script.driftengine.dev/docs).
 
 <!-- generated script-reach -->
-25 modules and 345 functions, written from `capabilities.json` by `npm run manual:sync`.
+26 modules and 382 functions, written from `capabilities.json` by `npm run manual:sync`.
 
 | Module | Functions | Deterministic | Bound from |
 |---|---|---|---|
@@ -35,6 +35,7 @@ types, records and the rest, is at [script.driftengine.dev](https://script.drift
 | [`drift/ecs`](#driftecs) | 17 | 11 | `services.entities` |
 | [`drift/editor`](#drifteditor) | 43 | 0 | arguments |
 | [`drift/events`](#driftevents) | 3 | 3 | arguments |
+| [`drift/game`](#driftgame) | 37 | 32 | `services.game` |
 | [`drift/input`](#driftinput) | 14 | 0 | arguments |
 | [`drift/navigation`](#driftnavigation) | 12 | 12 | `services.navigation` |
 | [`drift/network`](#driftnetwork) | 9 | 2 | arguments |
@@ -339,6 +340,50 @@ Bound always: what each function acts on arrives as an argument the host passes 
 | `push` | `fn(queue: Queue, id: String, priority: f32, holdFor: f32) -> void` | yes | Queue a message by identity. |
 | `current` | `fn(queue: Queue) -> String?` | yes | The id of the message showing now, if any. |
 | `clear` | `fn(queue: Queue) -> void` | yes | Drop everything queued. |
+
+### drift/game
+
+Bound when the host passes `services.game` to `bindModule`; without it, an import of this module is refused at bind with a sentence saying so. Effects: `audio.write`, `ecs.read`, `ecs.write`, `input.read`.
+
+| Function | Signature | Deterministic | What it does |
+|---|---|---|---|
+| `find` | `fn(id: String) -> Entity?` | yes | The thing with an id, the one its file calls it by. |
+| `first` | `fn(tag: String) -> Entity?` | yes | The first thing with a tag that can be seen. |
+| `count` | `fn(tag: String) -> i32` | yes | How many things there are with a tag. |
+| `has` | `fn(thing: Entity, tag: String) -> bool` | yes | Whether a thing has a tag. |
+| `addTag` | `fn(thing: Entity, tag: String) -> void` | yes | Put a tag on a thing. |
+| `dropTag` | `fn(thing: Entity, tag: String) -> void` | yes | Take a tag off a thing. |
+| `make` | `fn(prefab: String, x: f32, y: f32, z: f32) -> Entity?` | yes | Make a copy of a prefab, standing at a place the way it stands on its own grid. |
+| `remove` | `fn(thing: Entity) -> void` | yes | Take a thing out of the game at the end of this step, with what hangs from it. |
+| `show` | `fn(thing: Entity) -> void` | yes | Show a hidden thing, which is solid again as well. |
+| `hide` | `fn(thing: Entity) -> void` | yes | Hide a thing. |
+| `moveTo` | `fn(thing: Entity, x: f32, y: f32, z: f32) -> void` | yes | Put a thing somewhere at once, at rest. |
+| `push` | `fn(thing: Entity, x: f32, y: f32, z: f32) -> void` | yes | Add to the speed of a loose thing or a character, in metres a second. |
+| `hurt` | `fn(thing: Entity, amount: f32) -> void` | yes | Take health from a thing that has some. |
+| `touching` | `fn(thing: Entity, tag: String) -> bool` | yes | Whether a thing touches anything with a tag now. |
+| `setting` | `fn(thing: Entity, property: String) -> f32` | yes | A number a component holds, named as the editor names it: `light.strength`. |
+| `change` | `fn(thing: Entity, property: String, value: f32) -> void` | yes | Change a number a component holds: `game.change(lamp, "light.strength", 0)`. |
+| `number` | `fn(variable: String) -> f32` | yes | A variable of the game as a number. |
+| `setNumber` | `fn(variable: String, value: f32) -> void` | yes | Put a number in a variable of the game. |
+| `word` | `fn(variable: String) -> String` | yes | A variable of the game as words. |
+| `version` | `fn() -> String` | yes | The version of the game, as `1.4.0`. |
+| `setWord` | `fn(variable: String, value: String) -> void` | yes | Put words in a variable of the game. |
+| `send` | `fn(message: String) -> void` | yes | Send a message that rules and scripts can wait for. |
+| `heard` | `fn(message: String) -> bool` | yes | Whether a message was sent in the last step. |
+| `pressed` | `fn(action: String) -> bool` | no | Whether an input went down in this step. |
+| `held` | `fn(action: String) -> bool` | no | Whether an input is down. |
+| `stickX` | `fn(action: String) -> f32` | no | How far a stick is to the right, from -1 to 1. |
+| `stickY` | `fn(action: String) -> f32` | no | How far a stick is up, from -1 to 1. |
+| `chance` | `fn() -> f32` | yes | The next number from 0 to 1. |
+| `seconds` | `fn() -> f32` | yes | How long this scene has been played. |
+| `sound` | `fn(name: String, volume: f32) -> void` | no | Play a sound: a file under `assets/`, or a built-in one such as `coin`, `hit` or `win`. |
+| `burst` | `fn(kind: String, x: f32, y: f32, z: f32) -> void` | yes | A burst of particles at a place: `sparks`, `smoke`, `confetti`, `stars`. |
+| `say` | `fn(words: String, seconds: f32) -> void` | yes | Show words at the bottom of the screen. |
+| `shake` | `fn(strength: f32, seconds: f32) -> void` | yes | Shake the camera. |
+| `play` | `fn(timeline: String) -> void` | yes | Play a timeline from its start. |
+| `win` | `fn(words: String) -> void` | yes | End the game, won, with words on the screen. |
+| `lose` | `fn(words: String) -> void` | yes | End the game, lost, with words on the screen. |
+| `goTo` | `fn(scene: String) -> void` | yes | Go to another scene. |
 
 ### drift/input
 

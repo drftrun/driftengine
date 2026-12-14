@@ -1,0 +1,76 @@
+{
+  "name": "@driftengine/game",
+  "version": "4.18.0",
+  "description": "A game as files, and the player that runs them: scenes, components, rules, scripts and timelines",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "drift-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./player": {
+      "drift-source": "./src/playerEntry.ts",
+      "types": "./dist/playerEntry.d.ts",
+      "default": "./dist/playerEntry.js"
+    },
+    "./package.json": "./package.json",
+    "./*": "./*"
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.test.mjs",
+    "!src/**/__snapshots__",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "sideEffects": false,
+  "author": "Drift Technologies",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/drftrun/driftengine.git",
+    "directory": "packages/game"
+  },
+  "homepage": "https://github.com/drftrun/driftengine#readme",
+  "bugs": "https://github.com/drftrun/driftengine/issues",
+  "keywords": [
+    "driftengine",
+    "3d",
+    "typescript",
+    "game",
+    "no-code",
+    "scene",
+    "player",
+    "editor"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "prepack": "node ../../scripts/build.mjs @driftengine/game"
+  },
+  "peerDependencies": {
+    "@driftengine/animation": "4.18.0",
+    "@driftengine/assets": "4.18.0",
+    "@driftengine/audio": "4.18.0",
+    "@driftengine/core": "4.18.0",
+    "@driftengine/drft": "4.18.0",
+    "@driftengine/entities": "4.18.0",
+    "@driftengine/physics": "4.18.0",
+    "@driftengine/script": "4.18.0",
+    "@driftengine/terrain": "4.18.0",
+    "driftscript": "1.17.0"
+  },
+  "devDependencies": {
+    "gl-matrix": "^3.4.3"
+  }
+}

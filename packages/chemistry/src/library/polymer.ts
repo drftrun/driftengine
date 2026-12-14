@@ -103,6 +103,7 @@ const REACTIONS: readonly Reaction[] = [
 
 const CHAR = [OXIDISE_CHAR, OXIDISE_CHAR_RICH];
 
+/** Plastics, and what they give off: polyethylene, polypropylene, PVC, polystyrene, acrylic and foam. */
 export const POLYMER: SubstanceLibrary = {
   id: 'polymer',
   species: [],

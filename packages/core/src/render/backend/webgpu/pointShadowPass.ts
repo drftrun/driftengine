@@ -436,6 +436,11 @@ export class GpuPointShadowMap implements PointShadowSource {
     this.image.forget();
   }
 
+  /** The still world changed under this image: render it again, and sample it until then. */
+  outdate(): void {
+    this.image.outdate();
+  }
+
   /**
    * Render up to `maxFaces` of the six, resuming a bake already under way.
    *

@@ -1,0 +1,184 @@
+/**
+ * A game as data: what `game.json`, a scene, a prefab and a timeline hold.
+ *
+ * **Everything here is plain JSON a person can read and write**, because four things edit it: the
+ * editor, a person in their own editor, an agent, and a script. So a colour is `#ff8800`, a rotation is in
+ * degrees, and an entity is named by a word. What that gives up is size, and a scene is kilobytes.
+ *
+ * Nothing in these types knows what game it is. A component is numbers and references, and which numbers
+ * is the game's.
+ */
+
+/** A colour as `#rrggbb`, the way a person picks one. */
+export type HexColor = string;
+export type Triple = [number, number, number];
+export type FieldValue =
+  string | number | boolean | Triple | readonly number[] | readonly Triple[] | null;
+export type ComponentData = Record<string, FieldValue>;
+export type VariableValue = number | string | boolean;
+
+/** One thing in a scene. Its id is its key in `entities`, unique in the scene and never shown as a name. */
+export interface EntityData {
+  name: string;
+  /** The id of the entity this one hangs from. Absent at the top of the scene. */
+  parent?: string;
+  position?: Triple;
+  /** Degrees, applied about y, then x, then z, so `[0, 90, 0]` is a quarter turn on the spot. */
+  rotation?: Triple;
+  scale?: Triple;
+  /** Not drawn and not solid until a rule or a script shows it. */
+  hidden?: boolean;
+  /** The editor will not pick or move it. A player ignores this. */
+  locked?: boolean;
+  tags?: string[];
+  components?: Record<string, ComponentData>;
+  rules?: Rule[];
+}
+
+/** One thing a rule waits for, checks or does: its `type` from `rulesTable.ts`, and that type's fields. */
+export interface RuleStep {
+  type: string;
+  [field: string]: FieldValue;
+}
+
+/** When something happens, if everything holds, do these in order. */
+export interface Rule {
+  /** What the editor shows in place of the sentence the rule makes by itself. */
+  name?: string;
+  when: RuleStep;
+  if?: RuleStep[];
+  do: RuleStep[];
+  /** Stays in the file and does nothing. */
+  off?: boolean;
+  /** Runs the first time and never again in the scene. */
+  once?: boolean;
+}
+
+/** The sky, the sun, the air and the look of a scene. Fields in `worldTable.ts`. */
+export type WorldData = ComponentData;
+
+/** One thing drawn over the picture. Fields in `hudTable.ts`. */
+export interface HudItem {
+  type: string;
+  [field: string]: FieldValue;
+}
+
+export interface SceneData {
+  name: string;
+  world: WorldData;
+  entities: Record<string, EntityData>;
+  hud: Record<string, HudItem>;
+  /** Rules that belong to the scene and to no entity. */
+  rules: Rule[];
+}
+
+/** Entities kept to be made again and again. `root` is the one that takes the place it is made at. */
+export interface PrefabData {
+  name: string;
+  root: string;
+  entities: Record<string, EntityData>;
+}
+
+export type Ease = 'linear' | 'in' | 'out' | 'both' | 'hold';
+
+export interface TimelineKey {
+  /** Seconds from the start. */
+  at: number;
+  value: FieldValue;
+  /** How the value travels from this key to the next. */
+  ease?: Ease;
+}
+
+export interface TimelineTrack {
+  /** The entity this track drives, or empty for the scene itself. */
+  target: string;
+  /** `position`, `rotation`, `scale`, `hidden`, `<component>.<field>`, `world.<field>`, or an event: `sound`, `message`. */
+  property: string;
+  keys: TimelineKey[];
+}
+
+export interface TimelineData {
+  name: string;
+  /** Seconds. */
+  length: number;
+  loop?: boolean;
+  tracks: TimelineTrack[];
+}
+
+/** How a move goes on into another: fields in `movesTable.ts`. */
+export type MoveNext = ComponentData;
+
+/** One move of a fighter. Its fields are in `movesTable.ts`, beside its name and what it can go on into. */
+export interface MoveData {
+  name: string;
+  data?: ComponentData;
+  next?: MoveNext[];
+}
+
+/** What a fighter can do, by id. */
+export interface MovesData {
+  name: string;
+  moves: Record<string, MoveData>;
+}
+
+/** What a player does, by name, and the keys and buttons that do it. */
+export interface InputAction {
+  /** `button` is pressed or not; `stick` is two axes. */
+  kind: 'button' | 'stick';
+  keys?: string[];
+  buttons?: string[];
+  stick?: 'left' | 'right';
+  /** Which pad it is read from: 0, the first, where it is left out. A second player has 1. */
+  pad?: number;
+  up?: string[];
+  down?: string[];
+  left?: string[];
+  right?: string[];
+  /** What a touch screen shows for it. */
+  touch?: 'stick' | 'button' | 'none';
+  label?: string;
+}
+
+/** `game.json`. */
+export interface GameData {
+  /** The version of this format. `migrate.ts` brings an older one up. */
+  format: 1;
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  author: string;
+  /** The scene a player starts in. */
+  start: string;
+  /** Values every scene shares, and what each starts at. */
+  variables: Record<string, VariableValue>;
+  /** Variables written to the player's device and read back the next time. */
+  saved: string[];
+  input: Record<string, InputAction>;
+  settings: ComponentData;
+}
+
+/** What a file can be used for. `light` is a lamp maker's measurement of how a lamp shines. */
+export type AssetKind = 'model' | 'image' | 'sound' | 'font' | 'light';
+
+/** A file under `assets/`. The bytes live beside the document, never in it. */
+export interface AssetData {
+  kind: AssetKind | 'other';
+  size: number;
+  /** Who made it and under what terms, printed in the game's credits where it is not empty. */
+  credit?: string;
+}
+
+/** A whole project but for the bytes of its assets. Every edit the editor makes is made to this. */
+export interface ProjectData {
+  game: GameData;
+  scenes: Record<string, SceneData>;
+  prefabs: Record<string, PrefabData>;
+  timelines: Record<string, TimelineData>;
+  /** What fighters can do, by the id a `fighter` names. */
+  moves: Record<string, MovesData>;
+  /** DriftScript source by path, `scripts/door.drs`. */
+  scripts: Record<string, string>;
+  /** By path, `assets/coin.glb`. */
+  assets: Record<string, AssetData>;
+}

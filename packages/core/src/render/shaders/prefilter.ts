@@ -175,6 +175,11 @@ float ggxDistribution(float ndh, float roughness) {
   return a2 / max(PI * d * d, 1e-8);
 }
 
+/* The probe's cube holds the world mirrored left to right, and here it is turned back: \`probeFaces.ts\`. */
+vec3 photographed(vec3 dir, float lod) {
+  return textureLod(uPrefilterSource, vec3(-dir.x, dir.yz), lod).rgb;
+}
+
 void main() {
   vec3 n = octInsetDir(vUv, uPrefilterEdge);
 
@@ -187,7 +192,7 @@ void main() {
    */
   if (uPrefilterBox > 0.5 && uPrefilterIrradiance <= 0.5) {
     fragColor = vec4(
-      textureLod(uPrefilterSource, n, min(uPrefilterLevel, uPrefilterSourceMaxLod)).rgb,
+      photographed(n, min(uPrefilterLevel, uPrefilterSourceMaxLod)),
       1.0
     );
     return;
@@ -218,7 +223,7 @@ void main() {
         0.0,
         uPrefilterSourceMaxLod
       );
-      diffuse += textureLod(uPrefilterSource, l, lod).rgb;
+      diffuse += photographed(l, lod);
     }
     fragColor = vec4(diffuse / max(uPrefilterSamples, 1.0), 1.0);
     return;
@@ -230,7 +235,7 @@ void main() {
    * direction, and the sum is one sample's worth of noise where the answer is exactly the texel.
    */
   if (uPrefilterRoughness <= 0.0) {
-    fragColor = vec4(textureLod(uPrefilterSource, n, 0.0).rgb, 1.0);
+    fragColor = vec4(photographed(n, 0.0), 1.0);
     return;
   }
 
@@ -269,7 +274,7 @@ void main() {
      * in non-uniform control flow is what lets a driver flatten the loop and cost every arm.
      * The level is wanted here anyway, so the rule costs nothing at all.
      */
-    sum += textureLod(uPrefilterSource, l, lod).rgb * ndl;
+    sum += photographed(l, lod) * ndl;
     weight += ndl;
   }
 

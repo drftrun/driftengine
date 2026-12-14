@@ -16,9 +16,13 @@ import type { SubstanceThermal } from '../substance/substance.ts';
 import type { SubstanceLibrary } from './library.ts';
 import { COMMON_REACTIONS } from './common.ts';
 
+/** Iron and oxygen to rust. */
 export const RUST_IRON = 'rust-iron';
+/** Aluminium and oxygen to its oxide. */
 export const OXIDISE_ALUMINIUM = 'oxidise-aluminium';
+/** Copper and oxygen to its oxide. */
 export const OXIDISE_COPPER = 'oxidise-copper';
+/** Magnesium burning. */
 export const BURN_MAGNESIUM = 'burn-magnesium';
 
 const REACTIONS: readonly Reaction[] = [
@@ -89,6 +93,7 @@ const REACTIONS: readonly Reaction[] = [
   },
 ];
 
+/** Metals that corrode and one that burns: iron, steel, aluminium, copper and magnesium. */
 export const METAL: SubstanceLibrary = {
   id: 'metal',
   species: [],

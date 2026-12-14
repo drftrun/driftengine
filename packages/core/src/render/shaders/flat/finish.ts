@@ -85,6 +85,10 @@ void finishSurface(vec3 at) {
     fSheen *= paintedLight(sheen.rgb);
     fSheenRoughness *= sheen.a;
   }
+  /* A surface that is seen faces the eye. Between the corners of its last triangles the smoothed normal does not, and a
+     mirror there looks past what is behind it to the other side: a lamp on the right drew a light line down the left. */
+  float away = min(dot(fCoatNormal, mToEye), 0.0);
+  fCoatNormal = normalize(fCoatNormal - mToEye * away);
   float returned = sheenAlbedo(max(dot(mNormal, mToEye), 0.0), fSheenRoughness);
   fPastCoat = 1.0 - fCoat * coatFresnel(max(dot(fCoatNormal, mToEye), 0.0));
   fUnder = fPastCoat * (1.0 - max(fSheen.r, max(fSheen.g, fSheen.b)) * returned);

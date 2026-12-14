@@ -171,6 +171,7 @@ import {
 import { LOOK_FLOATS, asksLayerLooks, packLayerLooks } from '../../surfaceLayerLooks.ts';
 import { EMISSIVE_FLOW_FLOATS, packEmissiveFlow } from '../../emissiveFlow.ts';
 import { sourceSize } from '../../textureSource.ts';
+import { atTileSize } from '../../tileImage.ts';
 import {
   BASE_DECAL_FLOATS,
   BASE_DECAL_TILE,
@@ -2628,6 +2629,22 @@ export class WebGL2Renderer implements RendererApi {
     for (const definition of this.passes.definitions) {
       definition?.prepare?.(this.prepareContext);
     }
+    this.takeBack();
+  }
+
+  /**
+   * The state the world is drawn with, as it is for the life of the renderer, after somebody else has had the context.
+   *
+   * **Here rather than in each pass, because a pass that forgets is silent.** The clouds switched culling off to fill their
+   * target and left it so, and from then on every mesh of the frame was drawn inside and out: the right picture, at up to
+   * twice the cost, and a different one from WebGPU's wherever something was wound backwards. `SceneTarget.resolve` had done
+   * the same before them. What it gives up is three calls a frame that a careful pass had made already.
+   */
+  private takeBack(): void {
+    const { gl } = this;
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.enable(gl.CULL_FACE);
   }
 
   /**
@@ -2674,6 +2691,7 @@ export class WebGL2Renderer implements RendererApi {
     definition.draw(context as PassContext);
     /* A pass may draw with the renderer too, and what follows it binds another. */
     this.releaseRun();
+    this.takeBack();
     /* A pass puts back whether blending was on, and cannot know the function it was on with. */
     if (this.overPage) endBlend(this.gl);
   }
@@ -2754,8 +2772,8 @@ export class WebGL2Renderer implements RendererApi {
   /**
    * Upload the cookies a consumer loaded, and bind the atlas.
    *
-   * **One row of square tiles**, `COOKIE_TILE` a side, each image scaled into its tile by the
-   * driver. Called once per set rather than per frame, because a cookie is an asset: a fixture's
+   * **One row of square tiles**, `COOKIE_TILE` a side, each image scaled into its tile
+   * first (`tileImage.ts`). Called once per set rather than per frame, because a cookie is an asset: a fixture's
    * mask does not change while the game runs.
    *
    * Passing an empty list clears them and leaves the single white texel the atlas falls back to,
@@ -2769,7 +2787,7 @@ export class WebGL2Renderer implements RendererApi {
    */
   setSpotCookies(images: readonly TexImageSource[]): void {
     this.releaseRun();
-    this.cookieImages = images.slice();
+    this.cookieImages = images.map((image) => atTileSize(image, COOKIE_TILE));
     this.buildFixtureAtlas();
     /* The decals' band starts below the cookies, so their rows move with them. */
     if (this.baseDecalList.length > 0) this.setBaseDecals(this.baseDecalList);
@@ -7898,6 +7916,22 @@ export class WebGL2Renderer implements RendererApi {
   }
 
   /**
+   * What stands still has changed: a door that opened for good, a wall that came down, something put down in an editor.
+   *
+   * The shadows lamps and rectangles throw of the still world are kept from one frame to the next, and a light that stays
+   * where it is has no reason of its own to render them again. They are rendered within `pointShadowFacesPerFrame`, nearest
+   * lights first, and each is sampled as it was until its new one is whole.
+   *
+   * What it gives up is knowing which lights the change could reach: all of them are rendered again. Something that moves
+   * often belongs to the moving casters of `updatePointShadows` instead, where nothing is kept.
+   */
+  renewPointShadows(): void {
+    this.releaseRun();
+    this.pointShadows?.outdateEveryImage();
+    this.areaShadows?.outdateEveryImage();
+  }
+
+  /**
    * Size the point-shadow pool for a world's lights. Call at load.
    *
    * It used to bake a map for every light here and keep them all forever, which is
@@ -11620,7 +11654,7 @@ export class WebGL2Renderer implements RendererApi {
     }
     const array = this.probeArray;
     if (array === null) return false;
-    if (!probe.upload(this.gl, equirectToCubeFaces(image, probe.size))) return false;
+    if (!probe.upload(this.gl, equirectToCubeFaces(image, probe.size, true))) return false;
     this.probeAmbient = options?.irradiance ?? true;
     this.environmentPrefilter?.run(
       this.gl,
@@ -11677,7 +11711,7 @@ export class WebGL2Renderer implements RendererApi {
       );
       return false;
     }
-    if (!probe.upload(this.gl, equirectToCubeFaces(image, probe.size))) return false;
+    if (!probe.upload(this.gl, equirectToCubeFaces(image, probe.size, true))) return false;
     this.probeAmbient = options?.irradiance ?? true;
     this.environmentPrefilter?.run(
       this.gl,
@@ -12000,6 +12034,23 @@ export class WebGL2Renderer implements RendererApi {
     plumes.setWind(this.gl, index, x, z);
   }
 
+  private readonly skyInverse = new Float32Array(16);
+
+  /**
+   * The way from a pixel back into the world, for the target being drawn into.
+   *
+   * A probe's face and a capture are stored upside down (`cubeFaceProjection`), which turns the second row of the way
+   * there, and so the second column of the way back. Every mesh takes the way there and had it; the sky alone works
+   * backwards from the pixel, and drew its ground where its zenith belonged in the sides of every probe.
+   */
+  private skyView(camera: Camera): Float32Array {
+    const from = camera.invViewProjection as Float32Array;
+    if (!this.probePassActive && !this.capturePassActive) return from;
+    this.skyInverse.set(from);
+    for (let i = 4; i < 8; i++) this.skyInverse[i] = -(from[i] as number);
+    return this.skyInverse;
+  }
+
   /** Draw last: the sky only fills pixels the world left untouched. */
   drawSky(camera: Camera, sky: SkyColors, env: Environment): void {
     this.releaseRun();
@@ -12018,7 +12069,7 @@ export class WebGL2Renderer implements RendererApi {
       gl.uniform3fv(u['uSunColor'] ?? null, sky.sunColor);
       gl.uniform1f(u['uSunDiscExponent'] ?? null, angularDiscExponent(sky.sunAngularRadius));
     }
-    gl.uniformMatrix4fv(u['uInvViewProj'] ?? null, false, camera.invViewProjection);
+    gl.uniformMatrix4fv(u['uInvViewProj'] ?? null, false, this.skyView(camera));
     gl.uniform3fv(u['uCameraPos'] ?? null, camera.position);
     gl.uniform3fv(u['uSunDir'] ?? null, sky.sunDir);
     gl.uniform3fv(u['uMoonDir'] ?? null, sky.moonDir);
@@ -12038,11 +12089,17 @@ export class WebGL2Renderer implements RendererApi {
       this.quality.underwaterAtmosphere,
     );
 
+    /*
+     * One triangle over the whole picture has no back, and in a mirror or a probe's face, whose triangles are told to be
+     * wound the other way, it was taken for one: the sky was missing from every reflection, and the clear colour stood in.
+     */
+    gl.disable(gl.CULL_FACE);
     gl.bindVertexArray(this.skyVao);
     gl.depthMask(false);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.depthMask(true);
     gl.bindVertexArray(null);
+    gl.enable(gl.CULL_FACE);
   }
 
   /**

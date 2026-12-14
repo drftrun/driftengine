@@ -2888,3 +2888,116 @@ test('A RUN OF ONE MESH SETS ITS STATE ONCE, AND IS ONE DRAW ONCE ITS PROGRAM IS
   madeBy(renderer);
   expect(count(from, 'drawElementsInstanced')).toBe(2);
 });
+
+const CULL_FACE = 0x0b44;
+
+/** Whether culling was on at each draw of a recording, in the order they were made. */
+function cullingAtDraws(
+  calls: readonly { name: string; args: unknown[] }[],
+): { draw: string; culled: boolean }[] {
+  const out: { draw: string; culled: boolean }[] = [];
+  let culled = true;
+  for (const { name, args } of calls) {
+    if (args[0] === CULL_FACE && (name === 'enable' || name === 'disable'))
+      culled = name === 'enable';
+    if (name.startsWith('draw') && name !== 'drawBuffers') out.push({ draw: name, culled });
+  }
+  return out;
+}
+
+test('A PASS FROM OUTSIDE CANNOT LEAVE THE WORLD DRAWN INSIDE AND OUT: what it borrowed is taken back', () => {
+  const { canvas, calls } = recordingGl({});
+  const renderer = new Renderer(canvas, resolveRenderQuality({ screenEffects: false }));
+  const gl = (renderer as unknown as { gl: WebGL2RenderingContext }).gl;
+  const mesh = new Mesh(gl, GEOMETRY);
+  const careless = renderer.registerPass({
+    label: 'careless',
+    prepare: () => gl.disable(CULL_FACE),
+    draw: () => gl.disable(CULL_FACE),
+  });
+  const world = (): void => {
+    renderer.drawMesh(mesh, mat4.create() as Float32Array);
+  };
+  calls.length = 0;
+  renderer.beginFrame([0, 0, 0]);
+  renderer.bindMeshPass(new Camera(), createEnvironment());
+  world();
+  renderer.drawPass(careless);
+  renderer.bindMeshPass(new Camera(), createEnvironment());
+  world();
+  renderer.endFrame();
+  const drawn = cullingAtDraws(calls);
+  expect(drawn.length).toBeGreaterThanOrEqual(2);
+  expect(drawn.every((one) => one.culled)).toBe(true);
+});
+
+test('THE SKY IS DRAWN WHEREVER IT IS ASKED FOR: one triangle over a picture has no back to be culled', () => {
+  const { canvas, calls } = recordingGl({});
+  const renderer = new Renderer(canvas, resolveRenderQuality({ screenEffects: false }));
+  const sky = {
+    top: [0.2, 0.4, 0.8],
+    horizon: [0.6, 0.7, 0.9],
+    deep: [0.05, 0.05, 0.1],
+    sunDir: [0, 1, 0],
+    sunColor: [1, 1, 0.9],
+    sunAngularRadius: 0.005,
+    moonDir: [0, -1, 0],
+    moonColor: [0.5, 0.5, 0.6],
+    moonAngularRadius: 0.005,
+    moonPhase: 0.5,
+    nightFactor: 0,
+    cloudOffsetX: 0,
+    cloudOffsetZ: 0,
+  } as never;
+  renderer.beginFrame([0, 0, 0]);
+  calls.length = 0;
+  renderer.drawSky(new Camera(), sky, createEnvironment());
+  /* In a mirror and in a probe's face front and back change places, so with culling on it would be thrown away there. */
+  expect(cullingAtDraws(calls)).toEqual([{ draw: 'drawArrays', culled: false }]);
+  expect(calls.filter((one) => one.args[0] === CULL_FACE).at(-1)?.name).toBe('enable');
+});
+
+test('THE SKY IN A PROBE IS THE RIGHT WAY UP: a pixel of a stored face looks where the meshes of that face were put', () => {
+  const { canvas, calls } = recordingGl({ uniforms: ['uInvViewProj', 'uViewProj'] });
+  const renderer = new Renderer(canvas, resolveRenderQuality({ reflectionProbeSize: 16 }));
+  const sky = {
+    top: [0, 0, 1],
+    horizon: [1, 1, 1],
+    deep: [0, 0, 0],
+    sunDir: [0, 1, 0],
+    sunColor: [1, 1, 1],
+    sunAngularRadius: 0.005,
+    moonDir: [0, -1, 0],
+    moonColor: [1, 1, 1],
+    moonAngularRadius: 0.005,
+    moonPhase: 0.5,
+    nightFactor: 0,
+    cloudOffsetX: 0,
+    cloudOffsetZ: 0,
+  } as never;
+  calls.length = 0;
+  renderer.bakeReflectionProbe([0, 1.6, 0], [0, 0, 0], (eye) => {
+    renderer.bindMeshPass(eye, createEnvironment());
+    renderer.drawSky(eye, sky, createEnvironment());
+  });
+  const sent = (name: string): Float32Array[] =>
+    calls
+      .filter(
+        (one) =>
+          one.name === 'uniformMatrix4fv' &&
+          (one.args[0] as { name?: string } | null)?.name === name,
+      )
+      .map((one) => one.args[2] as Float32Array);
+  const back = sent('uInvViewProj')[0];
+  if (back === undefined) throw new Error('The sky was told no way back.');
+  /* The first face looks along +X. Its highest stored row is its lowest pixel, so the top of the picture looks down. */
+  const at = (y: number): number => {
+    const [wy, w] = [1, 3].map(
+      (row) =>
+        (back[4 + row] as number) * y + (back[8 + row] as number) + (back[12 + row] as number),
+    ) as [number, number];
+    return wy / w - 1.6;
+  };
+  expect(at(1)).toBeLessThan(0);
+  expect(at(-1)).toBeGreaterThan(0);
+});

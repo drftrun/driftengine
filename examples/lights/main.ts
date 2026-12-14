@@ -250,7 +250,7 @@ function build(renderer: RendererApi): SceneHooks {
     env.activeLightWorldIndices = chosen.sourceIndex;
     for (let slot = 0; slot < chosen.count; slot += 1) {
       const spot = chosen.sourceIndex[slot] === SPOT;
-      /* The cookie's tile, and which way is up in it: a cookie with no axis is not projected. */
+      /* The cookie's tile, and which way its right is: a cookie with no axis is not projected. */
       env.lightCookies[slot] = spot ? 0 : -1;
       env.lightIesAxes[slot * 3] = spot ? 1 : 0;
     }

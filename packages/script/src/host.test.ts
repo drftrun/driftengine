@@ -45,6 +45,7 @@ const implementations = engineImplementations({
     return { graph, search: new NavSearch(graph) };
   })(),
   behavior: { context: () => undefined },
+  game: {} as never,
   /* Outside a session, which is the ordinary state and the one every capability has an answer for. */
   xr: {
     support: null,
@@ -248,7 +249,11 @@ describe('every binding, as a set', () => {
    */
   it('binds only modules the language specifies', async () => {
     const { SPECIFIED_MODULES } = await import('driftscript/compiler');
+    /* `drift/game` is a game made of files reaching the run it is in, a surface of `@driftengine/game`
+       and not of the language. The day the language specifies it this line fails, and goes. */
+    expect(SPECIFIED_MODULES).not.toContain('drift/game');
     for (const module of ENGINE_MODULES) {
+      if (module === 'drift/game') continue;
       expect(
         SPECIFIED_MODULES,
         `${module} is bound but the language specifies no such surface`,

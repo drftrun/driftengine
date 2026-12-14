@@ -414,3 +414,28 @@ test("the core README's quickstart is the starter example", () => {
     .trim();
   assert.equal(rule[1].trim(), spin);
 });
+
+/**
+ * The tables of a game's parts are read by this script in Node, by the editor, and by whoever writes a checker. Node reads
+ * TypeScript by taking the types out, and the engine's own source has more in it than types, so a table that reaches it can
+ * be read by a bundler alone, and this file stops before its first test.
+ */
+test("THE TABLES OF A GAME'S PARTS ARE DATA: none of them reaches the engine itself", () => {
+  const seen = new Set();
+  const reached = [];
+  const walk = (file) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    for (const [line, from] of readFileSync(file, 'utf8').matchAll(
+      /^(?:import|export)\b[^;]*?from '([^']+)'/gm,
+    )) {
+      if (/^(?:import|export) type\b/.test(line)) continue;
+      if (from.startsWith('.')) walk(path.resolve(path.dirname(file), from));
+      else reached.push(`${path.relative(ROOT, file)} imports ${from}`);
+    }
+  };
+  for (const name of ['componentTable', 'hudTable', 'rulesTable', 'worldTable', 'movesTable'])
+    walk(path.join(ROOT, `packages/game/src/project/${name}.ts`));
+  assert.deepEqual(reached, []);
+  assert.ok(seen.size > 5);
+});

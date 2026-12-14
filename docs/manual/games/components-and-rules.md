@@ -1,0 +1,819 @@
+---
+title: Components and rules
+description: Every component a thing can have, everything a rule can wait for, ask and do, what can be on the screen, and the fields of a world and of the game.
+packages: ['@driftengine/game']
+---
+
+# Components and rules
+
+Everything a [game made of files](games-as-files.md) can say. The tables are written from the ones the
+player itself reads, so they are the whole of it at this version. `formatGuide()` answers the same
+as Markdown, for a program or an agent that is about to write a game.
+
+A field that is left out has the value under "Starts as". A component that needs another says so.
+
+## Components
+
+In `components` of a thing, by type.
+
+<!-- generated game-components -->
+### Shape (`shape`)
+
+A simple solid with a colour or a picture on it.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `kind` | `box`, `sphere`, `cylinder`, `capsule`, `cone`, `ramp`, `stairs`, `ring`, `plane` | `"box"` | Which solid. |
+| `size` | `[x, y, z]`, from 0.001 (m) | `[1,1,1]` | Width, height and depth in metres. |
+| `color` | `#rrggbb` | `"#b8bcc4"` | The colour of the surface, or the tint of its picture. |
+| `pattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows` | `"none"` | What it is made of: joints, grain and relief under its own colour. A picture goes over it. |
+| `texture` | a path under `assets/` | nothing | A picture laid over the surface. |
+| `tiling` | number, 0.01 to 20 | `1` | How many times a picture repeats across a metre. For a pattern 1 is its true size, and 2 half of it. |
+| `roughness` | number, 0.02 to 1 | `0.8` | 0 is a mirror, 1 is chalk. |
+| `metalness` | number, 0 to 1 | `0` | 0 is paint, wood or cloth, and 1 is bare metal. |
+| `finish` | `plain`, `lacquer`, `cloth`, `brushed`, `glass` | `"plain"` | Lacquer is a clear coat over the colour, as on a car. Cloth is bright at its edges, brushed metal stretches its shine, and glass bends what is behind it. |
+| `coat` | number, 0 to 1 | `0.8` | Of the lacquer, the sheen or the brushing. |
+| `sheen` | `#rrggbb` | `"#ffffff"` | The colour along the edges. |
+| `brushing` | number, -90 to 90 (°) | `0` | Turns the direction of the brushing. |
+| `frost` | number, 0 to 1 | `0` | How milky the glass is. |
+| `bumps` | a path under `assets/` | nothing | A normal map: light and shade of a relief that is not there. |
+| `relief` | number, 0 to 4 | `1` | How deep its bumps or the grain of its pattern look. |
+| `surfaceMap` | a path under `assets/` | nothing | Shade in red, roughness in green and metal in blue, as model programs save them. |
+| `glowMap` | a path under `assets/` | nothing | Where it gives off light, and in what colour, times its Glow. |
+| `glow` | number, 0 to 10 | `0` | Light the surface gives off by itself. It has a halo where that outshines what is lit around it: from about 1.2 at night, 3 indoors and 6 in the sun. |
+| `opacity` | number, 0 to 1 | `1` | Below 1 it can be seen through. |
+| `shadow` | true or false | `true` | Whether it stands in the way of light. |
+
+### 3D model (`model`)
+
+A model file: glTF, GLB, FBX, OBJ, STL, USDZ, 3MF or .drft.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `file` | a path under `assets/` | nothing | The model to show. |
+| `height` | number, 0 to 1000 (m) | `0` | How tall to make it, in metres. 0 keeps the size it was made at. |
+| `turn` | number, -180 to 180 (°) | `0` | Turn the model on the spot where it was made facing another way. |
+| `tint` | `#rrggbb` | `"#ffffff"` | Multiplied into its colours. White leaves them alone. |
+| `animation` | motion | nothing | The clip to play, or one of the motions a person has. Empty picks idle, walk, run and jump as it moves. |
+| `clips` | a path under `assets/` | nothing | Another file whose clips it uses where it has none of its own: any person’s, from any tool. |
+| `speed` | number, 0 to 5 | `1` | How fast the clip plays. |
+| `shadow` | true or false | `true` | Whether it stands in the way of light. |
+
+### Person (`person`)
+
+Somebody, made from numbers: a body, what they wear, and how they move. Stands on their place, as a model does.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `height` | number, 0.4 to 6 (m) | `1.75` | In metres. |
+| `build` | number, 0 to 1 | `0.35` | 0 is thin and 1 is heavy. |
+| `muscle` | number, 0 to 1 | `0.4` | 0 is soft and 1 is an athlete. |
+| `figure` | number, 0 to 1 | `0.2` | 0 is straight, 1 has a waist, hips and a bust. |
+| `shoulders` | number, 0.7 to 1.5 | `1` | How broad. |
+| `legs` | number, 0.75 to 1.3 | `1` | How long for the body. |
+| `arms` | number, 0.75 to 1.4 | `1` | How long for the body. |
+| `head` | number, 0.8 to 2.6 | `1.12` | How large for the body. 1 is life, 2 is a toy. |
+| `skin` | `#rrggbb` | `"#c98d66"` | Its colour. Not only one a person has. |
+| `eyes` | `#rrggbb` | `"#4a6f8a"` | Their colour. |
+| `hair` | `none`, `buzz`, `short`, `swept`, `curly`, `long`, `ponytail`, `bun`, `crest` | `"short"` | How it is worn. |
+| `hairColor` | `#rrggbb` | `"#2b1d14"` | Of the hair, the brows and the beard. |
+| `beard` | true or false | `false` | A short one. |
+| `top` | `none`, `vest`, `tshirt`, `shirt`, `jacket`, `coat`, `plates` | `"tshirt"` | What is worn above the waist. |
+| `topColor` | `#rrggbb` | `"#3f6ea8"` | Of the cloth. |
+| `bottoms` | `trousers`, `loose`, `shorts`, `skirt`, `none` | `"trousers"` | What is worn below it. |
+| `bottomsColor` | `#rrggbb` | `"#2d3340"` | Of the cloth. |
+| `shoes` | `trainers`, `boots`, `none` | `"trainers"` | What is on the feet. |
+| `shoesColor` | `#rrggbb` | `"#e8e6e0"` | Of the upper. |
+| `hands` | `bare`, `gloves`, `mitts` | `"bare"` | What is on them. |
+| `handsColor` | `#rrggbb` | `"#2b2b30"` | Of the gloves. |
+| `headwear` | `none`, `cap`, `hat`, `helmet`, `band` | `"none"` | Worn over the hair. |
+| `headwearColor` | `#rrggbb` | `"#8d2f2f"` | Of what is on the head. |
+| `accent` | `#rrggbb` | `"#d9b44a"` | The belt, what is under a jacket, and the plates of armour. |
+| `clips` | a path under `assets/` | nothing | A file whose clips are used before the ones every person has: anybody’s, from any tool. A clip is found by its name, such as idle, run or jab. |
+| `motion` | motion | nothing | What they do, or a clip of the file their motions come from. By itself is standing, walking, running and jumping as they move. |
+| `speed` | number, 0 to 4 | `1` | How fast the motion goes. |
+| `shadow` | true or false | `true` | Whether they stand in the way of light. |
+
+### Car (`car`)
+
+A car, made from numbers. Stands on its place. With vehicle beside it it drives, and without it is parked.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `kind` | `hatch`, `saloon`, `coupe`, `sports`, `muscle`, `offroad`, `pickup`, `van` | `"coupe"` | What sort of car. |
+| `color` | `#rrggbb` | `"#c8323a"` | Its colour. |
+| `accent` | `#rrggbb` | `"#f2efe6"` | Of its stripes and its wing. |
+| `stripes` | true or false | `false` | Over the bonnet, the roof and the boot. |
+| `spoiler` | true or false | `false` | At the back. |
+| `glass` | `#rrggbb` | `"#0c1218"` | The tint of its windows. |
+| `size` | number, 0.05 to 10 | `1` | 1 is life, and 0.1 a toy. |
+| `lamps` | true or false | `true` | They light the road after dark. The nearest cars are chosen. |
+| `shadow` | true or false | `true` | Whether it stands in the way of light. |
+
+### Picture (`picture`)
+
+A flat picture standing in the world, still or a strip of frames.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `file` | a path under `assets/` | nothing | The picture to show. |
+| `height` | number, 0.01 to 200 (m) | `1` | In metres. The width follows the picture. |
+| `faces` | true or false | `true` | Turns on its upright axis so it is always seen from the front. |
+| `columns` | whole number, 1 to 64 | `1` | Frames across, where the picture is a sheet. |
+| `rows` | whole number, 1 to 64 | `1` | Frames down. |
+| `first` | whole number, from 0 | `0` | Counted from 0, left to right and then down. |
+| `frames` | whole number, from 1 | `1` | How many frames to play from the first. |
+| `rate` | number, 0 to 60 | `12` | How fast they play. |
+| `glow` | number, 0 to 10 | `0` | Light it gives off by itself, so that it shows in the dark. |
+
+### Label (`label`)
+
+Words over a place in the world, such as a name or a hint.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `text` | text | `"Hello"` | What it says. {score} is replaced by a variable. |
+| `size` | number, 6 to 120 (pt) | `18` | In points. |
+| `color` | `#rrggbb` | `"#ffffff"` | The colour of the words. |
+| `range` | number, 1 to 1000 (m) | `25` | Hidden when the camera is farther than this. |
+
+### Particles (`particles`)
+
+Fire, smoke, sparks and everything else made of many small things.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `kind` | `fire`, `smoke`, `sparks`, `dust`, `magic`, `bubbles`, `leaves`, `confetti`, `splash`, `stars` | `"sparks"` | Which look to start from. |
+| `color` | `#rrggbb` | `"#ffffff"` | Multiplied into the colours of the kind. White leaves them alone. |
+| `amount` | number, 0 to 5 | `1` | How many, against the usual for the kind. |
+| `size` | number, 0.1 to 10 | `1` | How large, against the usual for the kind. |
+| `spread` | number, 0 to 50 (m) | `0.3` | How wide an area they come from. |
+| `running` | true or false | `true` | Off waits for a rule or a burst. |
+
+### Light (`light`)
+
+A lamp: it lights in every direction, or in a cone along its forward arrow.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `kind` | `point`, `spot`, `panel` | `"point"` | A lamp lights all round, a spot lights a cone, and a panel is a window or a screen that lights what is before it. |
+| `color` | `#rrggbb` | `"#ffd9a0"` | The colour of the light. |
+| `strength` | number, 0 to 100 | `4` | How bright it is. |
+| `range` | number, 0.1 to 200 (m) | `10` | Where its light ends. |
+| `width` | number, 0.05 to 60 (m) | `1.5` | Of the panel. |
+| `tall` | number, 0.05 to 60 (m) | `1` | Of the panel. |
+| `both` | true or false | `false` | Lights behind it as well. |
+| `throws` | a path under `assets/` | nothing | A picture the spot throws on what it lights: the bars of a window, leaves, a sign. |
+| `profile` | a path under `assets/` | nothing | An .ies file from a lamp maker: how strong the real lamp is in every direction. |
+| `angle` | number, 1 to 170 (°) | `45` | How wide the cone is. |
+| `softness` | number, 0 to 1 | `0.4` | How gently the cone ends. |
+| `beam` | number, 0 to 1 | `0` | How much of the cone shows by itself: a lighthouse, a stage, a torch in the dust. |
+| `shadow` | true or false | `false` | Costs more. The nearest few that cast are chosen. |
+| `bulb` | number, 0.01 to 3 (m) | `0.08` | A larger one has softer shadows. |
+| `shadowFrom` | number, 0.01 to 10 (m) | `0.1` | Nothing nearer than this stands in its way: the lamp itself, its glass, its shade. |
+| `flicker` | number, 0 to 1 | `0` | A flame is about 0.3. |
+| `night` | true or false | `false` | Off by day, and on as it gets dark. |
+
+### Sound (`sound`)
+
+A sound that comes from a place, or from everywhere.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `file` | a path under `assets/` | nothing | The sound to play. Empty plays the built-in one below. |
+| `built` | `wind`, `water`, `fire`, `hum`, `birds`, `rain`, `coin`, `jump`, `hit`, `boom`, `click`, `win`, `lose`, `laser`, `step` | `"wind"` | A sound the engine makes by itself, with no file. |
+| `volume` | number, 0 to 1 | `0.6` | 0 is silent. |
+| `loop` | true or false | `true` | Starts again when it ends. |
+| `playing` | true or false | `true` | Plays from the start. Off waits for a rule. |
+| `range` | number, 0 to 1000 (m) | `20` | Fades to nothing at this distance. 0 is heard everywhere. |
+
+### Solid body (`body`)
+
+Makes it solid, or makes it fall and roll.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `kind` | `fixed`, `loose`, `moved`, `zone` | `"fixed"` | How it takes part. A zone only says who is inside. |
+| `shape` | `auto`, `box`, `ball`, `capsule`, `mesh` | `"auto"` | What it collides as. Exactly its mesh is for things that stay still. |
+| `size` | `[x, y, z]`, from 0.001 (m) | `[1,1,1]` | Width, height and depth. |
+| `mass` | number, 0.01 to 100000 (kg) | `10` | How hard it is to push. |
+| `friction` | number, 0 to 2 | `0.6` | 0 slides like ice. |
+| `bounce` | number, 0 to 1 | `0` | 1 comes back as fast as it arrived. |
+
+### Character (`character`)
+
+Walks, climbs steps and jumps. A player moves it, or something else does.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `control` | `player`, `none` | `"player"` | Who decides where it goes. |
+| `moves` | `camera`, `world`, `side`, `turn` | `"camera"` | What the stick means. |
+| `stick` | a button by name | `"move"` | The input that moves it. |
+| `jump` | a button by name | `"jump"` | The input that makes it jump. |
+| `speed` | number, 0 to 60 (m/s) | `6` | On flat ground. |
+| `jumpHeight` | number, 0 to 50 (m) | `1.5` | 0 cannot jump. |
+| `airJumps` | whole number, 0 to 10 | `0` | 1 is a double jump. |
+| `gravity` | number, 0 to 5 | `1` | Against the scene's own. Higher falls faster. |
+| `height` | number, 0.2 to 20 (m) | `1.8` | Of the capsule it collides as. |
+| `radius` | number, 0.05 to 10 (m) | `0.35` | Half of it, from the middle out. |
+| `push` | number, 0 to 50 | `2` | How hard it shoves loose things. |
+| `turns` | true or false | `true` | Turns toward the way it is walking. |
+
+### Held (`held`)
+
+In somebody’s hand, on their head, their back or their belt. Give it to a thing under a person or a model with a skeleton. Its own place is measured from there, and in a hand its y goes up from the thumb, as a blade does, and its z on from the arm, as a barrel does.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `at` | `right-hand`, `left-hand`, `head`, `back`, `belt`, `joint` | `"right-hand"` | What it goes with. |
+| `joint` | text | nothing | The joint’s name in the model’s own file, for a model that is nobody. |
+| `arm` | `free`, `ready`, `aim` | `"free"` | How they hold it while they stand, walk and run. |
+
+### Fighter (`fighter`)
+
+Somebody who fights: faces the other one, walks, steps, crouches, guards by holding back, and has moves. Needs a person or a model on the same thing.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `control` | `player`, `second`, `computer`, `nobody` | `"player"` | The inputs are move, left-punch, right-punch, left-kick and right-kick. A second player has the same with -2 after them. |
+| `level` | whole number, 1 to 5 | `2` | 1 lets anybody win and 5 hardly anybody. |
+| `moves` | moves | nothing | What they can do. Empty is an all-round set of twenty. |
+| `health` | number, 1 to 100000 | `100` | What blows take from. |
+| `power` | number, 0 to 20 | `1` | What their blows are multiplied by. |
+| `speed` | number, 0 to 4 | `1` | How fast they walk. |
+| `team` | text | nothing | Two of one team leave each other alone. Empty is on nobody’s side. |
+| `shows` | a variable by name | nothing | A variable for a bar to follow. A match fills health1 and health2 by itself. |
+
+### Match (`match`)
+
+Rounds between two fighters: a count, a clock, the fall, and who wins. Fills the variables health1, health2, wins1, wins2, name1, name2, combo1, combo2, round, clock and announce, for bars and words to show.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `first` | a thing by id | nothing | Who is on the left. Empty is the player. |
+| `second` | a thing by id | nothing | Who is on the right. Empty is the other fighter. |
+| `rounds` | whole number, 1 to 20 | `2` | As many as decide it. |
+| `time` | number, 0 to 999 (s) | `60` | For a round. 0 has no end. |
+| `opening` | number, 0 to 30 (s) | `2.2` | Before anybody may move. |
+| `arena` | number, 0 to 500 (m) | `8` | How far from here anybody can get. 0 is as far as they like. |
+| `atEnd` | `over`, `again`, `rules` | `"over"` | What happens when somebody has enough rounds. |
+| `wordRound` | text | `"Round {n}"` | Written to announce. {n} is the round. |
+| `wordFight` | text | `"Fight!"` | As the round starts. |
+| `wordFall` | text | `"K.O."` | When somebody has no health left. |
+| `wordTime` | text | `"Time"` | When the clock runs out. |
+| `wordPerfect` | text | `"Perfect"` | When the winner lost no health. |
+| `wordWins` | text | `"{name} wins"` | {name} is the winner’s. |
+| `wordDraw` | text | `"Draw"` | Both fell, or the same health. |
+| `wordHits` | text | `"{n} hits"` | Written to combo1 and combo2. |
+
+### Vehicle (`vehicle`)
+
+A car: four wheels on springs under a body.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `control` | `player`, `second`, `rival`, `none` | `"player"` | Who drives. A second player’s inputs are the same with -2 after them. |
+| `stick` | a button by name | `"move"` | Up and down for the pedals, left and right for the wheel. |
+| `brake` | a button by name | `"jump"` | The input that brakes hard. |
+| `size` | `[x, y, z]`, from 0.2 (m) | `[1.8,0.8,4]` | Width, height and length of the body. Beside `car`, the car’s own. |
+| `mass` | number, 50 to 50000 (kg) | `1200` | A small car is about 1200. |
+| `speed` | number, 1 to 150 (m/s) | `35` | Where the engine stops pulling. |
+| `power` | number, 0.1 to 10 | `1` | How hard it pulls, against an ordinary car. |
+| `grip` | number, 0.1 to 3 | `1` | Below 1 the tail slides. |
+| `steer` | number, 5 to 60 (°) | `32` | How far the front wheels turn. |
+| `assist` | number, 0 to 1 | `0.6` | 0 leaves it to the tyres. 1 goes where it points and slides only when the handbrake says so. |
+| `boost` | number, 0 to 4 | `0` | A push for a few seconds that fills again, sooner while it slides. 0 has none. |
+| `boosts` | a button by name | `"fire"` | The input that uses it. |
+| `skill` | number, 0 to 1 | `0.6` | How much of its tyres a rival uses, and how late it brakes. |
+| `shows` | a variable by name | nothing | A variable for the screen, in kilometres an hour. |
+| `boostShows` | a variable by name | nothing | A variable for a bar, from 0 to 100. |
+| `wheels` | `#rrggbb` | `"#20242c"` | The colour of the tyres it draws.  |
+
+### Race (`race`)
+
+A race along a road for every vehicle that is driven: the grid, the count, laps and places. Fills the variables lap, laps, place, racers, time, lapTime, bestLap and announce, for words to show.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `road` | a thing by id | nothing | Which one. Empty is the nearest. |
+| `laps` | whole number, 1 to 100 | `3` | On a road that comes back round. Any other is driven once, from end to end. |
+| `count` | number, 0 to 30 (s) | `3` | Before anybody may go. |
+| `starts` | `last`, `first` | `"last"` | Where on the grid. |
+| `catchUp` | number, 0 to 1 | `0.4` | Rivals go a little harder behind the player and a little easier in front. 0 is honest. |
+| `atEnd` | `over`, `rules` | `"over"` | What happens once the player is over the line. |
+| `wins` | whole number, 1 to 100 | `1` | The last place that counts as winning. |
+| `wordGo` | text | `"Go!"` | Written to announce. |
+| `wordLast` | text | `"Last lap"` | As it begins. |
+| `wordBack` | text | `"Back to the road"` | After a moment away from it. |
+| `wordEnd` | text | `"You came {place}"` | {place} is 1st, 2nd and so on. |
+
+### Motion (`motion`)
+
+Moves by itself: turns, bobs, sways or goes along a path.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `kind` | `spin`, `bob`, `sway`, `path` | `"spin"` | How it moves. |
+| `axis` | `[x, y, z]` | `[0,1,0]` | The axis it turns or goes along. |
+| `speed` | number, -10000 to 10000 | `90` | Degrees a second for turning, metres a second along a path, and rounds a minute for the others. |
+| `amount` | number, 0 to 360 | `0.25` | Metres up and down, or degrees each way. |
+| `points` | a list of `[x, y, z]` | `[[0,0,0],[0,0,5]]` | Where it goes, from where it was placed. |
+| `ends` | `back`, `around`, `stop` | `"back"` | What it does at the last point. |
+| `wait` | number, 0 to 600 (s) | `0` | At each point. |
+| `running` | true or false | `true` | Off waits for a rule. |
+
+### Mind (`mind`)
+
+Decides where it goes: wanders, follows, runs away or keeps watch. Walks like a character.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `kind` | `wander`, `chase`, `flee`, `patrol` | `"chase"` | What it wants. |
+| `target` | a tag | `"player"` | The tag of who it follows or fears. |
+| `sight` | number, 0 to 1000 (m) | `12` | How far it notices. |
+| `walls` | true or false | `true` | It must have a clear line to who it sees. |
+| `keep` | number, 0 to 100 (m) | `1.2` | How close it comes. |
+| `speed` | number, 0 to 60 (m/s) | `3` | How fast it walks. |
+| `area` | number, 0 to 1000 (m) | `8` | Of where it was placed. |
+| `points` | a list of `[x, y, z]` | `[[0,0,0],[6,0,0]]` | The places it walks to in turn, from where it was placed. |
+| `running` | true or false | `true` | Off waits for a rule. |
+
+### Health (`health`)
+
+A number that falls when it is hurt, and what happens when it runs out.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `amount` | number, 0.1 to 1000000 | `3` | What it starts with. |
+| `hurtBy` | a tag | `"danger"` | Touching anything with this tag takes health away. |
+| `damage` | number, 0 to 1000000 | `1` | How much a touch takes. |
+| `safe` | number, 0 to 60 (s) | `1` | After being hurt, before it can be again. |
+| `atZero` | `destroy`, `respawn`, `lose`, `nothing` | `"destroy"` | What happens when none is left. |
+| `shown` | a variable by name | nothing | A variable kept equal to it, for the screen. |
+
+### Pickup (`pickup`)
+
+Taken by whoever touches it, and adds to a variable.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `by` | a tag | `"player"` | The tag of who can take it. |
+| `adds` | a variable by name | `"score"` | The variable it changes. |
+| `amount` | number | `1` | How much it adds. Below 0 takes away. |
+| `sound` | `none`, `coin`, `jump`, `win`, `click`, `hit` | `"coin"` | What is heard when it is taken. |
+| `back` | number, 0 to 3600 (s) | `0` | After this long. 0 never does. |
+| `reach` | number, 0.05 to 50 (m) | `0.9` | How near is near enough. |
+
+### Spawner (`spawner`)
+
+Makes copies of a prefab, one after another.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `prefab` | a prefab by id | nothing | What to make. |
+| `every` | number, 0.02 to 3600 (s) | `2` | Seconds from one to the next. |
+| `first` | number, 0 to 3600 (s) | `0` | How long before the first. |
+| `alive` | whole number, 0 to 500 | `5` | It waits while this many are left. 0 never waits. |
+| `total` | whole number, 0 to 100000 | `0` | It stops after this many. 0 never stops. |
+| `area` | `[x, y, z]`, from 0 (m) | `[0,0,0]` | They appear anywhere inside this box around it. |
+| `running` | true or false | `true` | Off waits for a rule. |
+
+### Launcher (`launcher`)
+
+Throws a prefab: a ball, an arrow, a bullet.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `prefab` | a prefab by id | nothing | What to throw. Empty throws a small glowing ball. |
+| `control` | `player`, `near`, `none` | `"player"` | What sets it off. |
+| `action` | a button by name | `"fire"` | The input that fires it. |
+| `target` | a tag | `"player"` | The tag of who it fires at. |
+| `range` | number, 0 to 1000 (m) | `15` | How near is near. |
+| `aim` | `forward`, `camera` | `"forward"` | Which way it goes. |
+| `speed` | number, 0 to 500 (m/s) | `20` | How fast it leaves. |
+| `every` | number, 0.02 to 60 (s) | `0.25` | Between one and the next. |
+| `from` | `[x, y, z]` (m) | `[0,0.5,0.8]` | Where it leaves, from the middle: right, up and forward. |
+| `life` | number, 0.05 to 600 (s) | `4` | Before it disappears by itself. |
+| `uses` | a variable by name | nothing | A variable that falls by one each time, and at 0 nothing is thrown. |
+| `sound` | `none`, `laser`, `click`, `hit`, `boom` | `"laser"` | What is heard. |
+
+### Prefab (`prefab`)
+
+A copy of a prefab. Other components here go over the ones it came with.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `prefab` | a prefab by id | nothing | Which one it is a copy of. |
+
+### Lifetime (`life`)
+
+Disappears by itself after a while, or when it touches something.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `seconds` | number, 0 to 100000 (s) | `5` | 0 waits for ever. |
+| `touch` | true or false | `false` | Gone at the first thing it hits. |
+
+### Camera (`camera`)
+
+What the player sees through.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `kind` | `still`, `follow`, `orbit`, `first`, `side`, `top`, `versus` | `"follow"` | How it is held. |
+| `target` | a thing by id | nothing | Who it follows. Empty is the first thing tagged player. |
+| `distance` | number, 0 to 500 (m) | `8` | How far back. |
+| `height` | number, -100 to 500 (m) | `4` | How far up. In first person, how high the eyes are. |
+| `closest` | number, 0.5 to 100 (m) | `3.1` | How near it comes to two who stand together. It goes back as they part. |
+| `eyes` | number, 0 to 50 (m) | `1.2` | How high it looks from. |
+| `fov` | number, 10 to 130 (°) | `60` | A wider one shows more and looks faster. |
+| `smooth` | number, 0.1 to 60 | `6` | How closely it keeps up. Higher is tighter. |
+| `behind` | true or false | `false` | Stays behind it as it turns, as for a car. Off keeps looking the way the camera was placed. |
+| `walls` | true or false | `true` | Comes closer where something is in the way. |
+| `priority` | whole number, -100 to 100 | `0` | The highest one that is shown is the one used. |
+| `focus` | `all`, `target`, `distance` | `"all"` | Depth of field: what is nearer or farther than this is blurred, as through a portrait lens. |
+| `focusAt` | number, 0.1 to 1000 (m) | `10` | What is sharp. |
+| `focusDepth` | number, 0.05 to 500 (m) | `4` | How deep the sharp part is. |
+| `focusBlur` | number, 0 to 1 | `0.5` | How soft the rest is. |
+| `motionBlur` | number, 0 to 1 | `0` | How far the picture smears as the camera moves. |
+| `rush` | number, 0 to 1 | `0` | The edges of the picture streak as what it looks at goes fast. |
+
+### Water (`water`)
+
+A lake or a sea with waves. Its height is the surface.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `size` | number, 0 to 20000 (m) | `60` | How wide it is. 0 goes on for ever. |
+| `deep` | `#rrggbb` | `"#0f3b44"` | Where it is deep. |
+| `shallow` | `#rrggbb` | `"#3f8f88"` | Near the surface. |
+| `waves` | number, 0 to 3 (m) | `0.25` | How high they are. |
+| `swim` | true or false | `true` | Loose things float, and a character is slowed and held up. |
+
+### Ground (`terrain`)
+
+Hills to walk on, made from a number.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `size` | number, 10 to 2000 (m) | `120` | How wide it is. |
+| `height` | number, 0 to 300 (m) | `8` | From the lowest to the highest. |
+| `hills` | number, 4 to 500 (m) | `35` | From one hill to the next. |
+| `flat` | number, 0 to 500 (m) | `12` | Level this far from the middle, for a place to start. |
+| `seed` | whole number, 0 to 999999 | `1` | Another number makes other hills. |
+| `low` | `#rrggbb` | `"#5d7f45"` | Of the valleys. |
+| `high` | `#rrggbb` | `"#8d8a78"` | Of the tops. |
+| `steep` | `#rrggbb` | `"#6f675c"` | Where it is too steep to grow. |
+| `pattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows` | `"grass"` | What it looks like from near. |
+
+### Road (`road`)
+
+A road through points. The ground under it is made level, it leans into its bends, and nothing grows on it. Races are run along it.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `points` | a list of `[x, y, z]` | `[[0,0,0],[0,0,60],[14,1,96],[52,3,102],[74,3,74],[60,2,44],[72,1,12],[66,0,-30],[30,0,-44],[6,0,-30]]` | Places it goes through, from where it stands. A dozen make a circuit. |
+| `loop` | true or false | `false` | The last place is joined to the first. |
+| `width` | number, 1 to 80 (m) | `9` | Of what is driven on. A lane is about 3.5. |
+| `bank` | number, 0 to 2 | `0.4` | How far it leans into a bend. 0 is flat, and 1 is a race track. |
+| `marks` | `none`, `dashes`, `middle`, `lanes` | `"dashes"` | What is painted on it. |
+| `start` | true or false | `false` | Squares across its beginning. |
+| `edge` | `none`, `kerbs`, `pavement` | `"kerbs"` | What its edges are. |
+| `kerbColor` | `#rrggbb` | `"#c8343a"` | Beside the white. |
+| `barriers` | `none`, `rails`, `walls` | `"none"` | What keeps a car on it. |
+| `lamps` | number, 0 to 500 (m) | `0` | Metres from one to the next, lit at night. 0 has none. |
+| `lampColor` | `#rrggbb` | `"#ffc98a"` | Of their light. |
+| `grip` | number, 0 to 3 | `1` | Below 1 it is wet, and below 0.4 it is ice. |
+| `color` | `#rrggbb` | `"#4a4b50"` | Of its surface. |
+| `pattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows` | `"asphalt"` | What it is made of. |
+
+### Street (`buildings`)
+
+Buildings along a road, both sides of it, with windows that are lit at night. Solid.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `road` | a thing by id | nothing | Which one. Empty is the nearest. |
+| `style` | `city`, `town`, `works` | `"city"` | How large they are and how close together. |
+| `height` | number, 3 to 400 (m) | `24` | Of an ordinary one. They differ. |
+| `back` | number, 0 to 200 (m) | `1` | From the pavement, or the edge of the road, to their fronts. |
+| `rows` | whole number, 1 to 5 | `2` | One behind another, each taller than the last. |
+| `lit` | number, 0 to 5 | `1` | How bright they are after dark. |
+| `seed` | whole number, 0 to 999999 | `1` | Another number makes another street. |
+
+### Scatter (`scatter`)
+
+Many copies strewn over the ground: grass, trees, stones.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `kind` | `grass`, `trees`, `pines`, `stones`, `flowers` | `"grass"` | What to strew. |
+| `count` | whole number, 1 to 100000 | `2000` | Grass takes thousands, trees take dozens. |
+| `area` | number, 1 to 2000 (m) | `40` | How wide the area is, around it. |
+| `clear` | number, 0 to 1000 (m) | `0` | Nothing grows this near the middle. |
+| `size` | number, 0.1 to 20 | `1` | Against the usual for the kind. |
+| `color` | `#rrggbb` | `"#ffffff"` | Multiplied into its colours. White leaves them alone. |
+| `solid` | true or false | `true` | Trees and stones stop who walks into them. |
+| `seed` | whole number, 0 to 999999 | `1` | Another number strews them another way. |
+
+### Timeline player (`timeline`)
+
+Plays a timeline: a door, a cutscene, a lift.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `timeline` | a timeline by id | nothing | Which one. |
+| `playing` | true or false | `true` | Off waits for a rule. |
+<!-- end generated -->
+
+## Rules
+
+A rule is `{ "when": {...}, "if": [...], "do": [...], "once": false }`. Each part has a `type` and
+the fields of that type. Where a field names a thing, `self` is the thing the rule belongs to and
+`other` is whoever set it off.
+
+### When
+
+<!-- generated game-when -->
+| Type | What it is | Fields |
+|---|---|---|
+| `start` | The scene starts. Once, before the first step. | none |
+| `touch` | Something touches it. The moment two things meet. | `who`, `by` |
+| `leave` | Something leaves it. The moment they part. | `who`, `by` |
+| `press` | A button is pressed. A key, a pad button or a button on the screen. | `action` |
+| `near` | A button is pressed near it. For doors, people and switches. | `who`, `action`, `by`, `reach`, `hint` |
+| `click` | It is clicked or tapped. With the mouse, or a finger. | `who` |
+| `every` | Every few seconds. Again and again. | `seconds` |
+| `after` | After a while. Once, counted from the start of the scene. | `seconds` |
+| `variable` | A variable reaches a value. The moment it becomes true. | `variable`, `is`, `value` |
+| `none` | None are left. The moment the last thing with a tag is gone. | `tag` |
+| `hurt` | It is hurt. Each time its health falls. | `who` |
+| `fight` | Something in a fight. A blow, a guard, a fall, a round: heard from a fighter. | `who`, `what` |
+| `race` | Something in a race. Heard from whoever is in it. | `who`, `what` |
+| `gone` | It is gone. When it is destroyed, taken or runs out of health. | `who` |
+| `message` | A message is sent. From a rule, a button on the screen, a timeline or a script. | `message` |
+| `ended` | A timeline ends. When it reaches its last moment. | `timeline` |
+<!-- end generated -->
+
+### If
+
+Every one has to be true. `"not": true` on one turns it round.
+
+<!-- generated game-if -->
+| Type | What it is | Fields |
+|---|---|---|
+| `variable` | A variable. Compares a variable with a value. | `variable`, `is`, `value` |
+| `count` | How many there are. Counts the things with a tag. | `tag`, `is`, `value` |
+| `distance` | How far apart. Measures between two things. | `a`, `b`, `metres` |
+| `held` | A button is held. True while it is down. | `action` |
+| `shown` | It is there. Not gone and not hidden. | `who` |
+| `chance` | By chance. The same for everybody who plays the same way. | `percent` |
+| `hour` | The time of day. With a real sky. From 20 to 6 is the night. | `from`, `to` |
+<!-- end generated -->
+
+### Do
+
+In order, each once the one before it is done.
+
+<!-- generated game-do -->
+| Type | What it is | Fields |
+|---|---|---|
+| `set` | Set a variable. Puts a value in a variable. | `variable`, `value` |
+| `add` | Add to a variable. Below 0 takes away. | `variable`, `amount` |
+| `destroy` | Remove it. It is gone for good, and everything that hangs from it. | `who` |
+| `make` | Make a copy. Makes a prefab somewhere. | `prefab`, `at`, `offset` |
+| `move` | Put it somewhere. At once, with no travelling. | `who`, `to`, `place` |
+| `home` | Make this where it comes back to. A checkpoint: after a fall, or when its health runs out, it starts from here. | `who`, `at` |
+| `glide` | Move it smoothly. For doors and lifts. | `who`, `by`, `seconds` |
+| `push` | Push it. Loose things and characters. | `who`, `speed` |
+| `show` | Show or hide it. A hidden thing is not solid either. | `who`, `how` |
+| `change` | Change a setting. Any setting of any component, such as light.strength or motion.running. | `who`, `property`, `value` |
+| `tag` | Change a tag. Tags decide who a rule is about. | `who`, `tag`, `how` |
+| `damage` | Hurt or heal it. Below 0 heals. | `who`, `amount` |
+| `sound` | Play a sound. Once, from where the rule is. | `file`, `built`, `volume` |
+| `burst` | Burst of particles. A puff, sparks or confetti, once. | `kind`, `at`, `amount` |
+| `play` | Play a timeline. A cutscene, a door or a lift. | `timeline`, `how` |
+| `camera` | Change the camera. Until another one is chosen. | `camera` |
+| `shake` | Shake the camera. For a hit or an explosion. | `strength`, `seconds` |
+| `slow` | Slow time down. For a moment worth seeing: a last blow, a near miss. | `speed`, `seconds` |
+| `world` | Change the world. The hour, the haze, the weather, the brightness. | `property`, `value`, `seconds` |
+| `say` | Say something. Words at the bottom of the screen, as in a story. | `text`, `who`, `seconds` |
+| `screen` | Show or hide on the screen. Words, bars, buttons and pictures. | `item`, `how` |
+| `wait` | Wait. What follows it happens later. | `seconds` |
+| `send` | Send a message. Every rule and script waiting for it hears it. | `message` |
+| `scene` | Go to a scene. Variables are kept. | `scene`, `reset` |
+| `win` | Win. Stops the game and says so. | `text`, `next` |
+| `lose` | Lose. Stops the game and says so. | `text` |
+| `save` | Save. Keeps the saved variables on the player's device. | none |
+<!-- end generated -->
+
+## On the screen
+
+In `hud` of a scene, by a name of your own.
+
+<!-- generated game-screen -->
+### Words (`text`)
+
+A line or a paragraph. {score} is replaced by a variable.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `text` | text | `"Score {score}"` | What it says. |
+| `size` | number, 6 to 300 (pt) | `24` | In points. |
+| `color` | `#rrggbb` | `"#ffffff"` | Of the words. |
+| `face` | `plain`, `round`, `narrow`, `typed`, `book` | `"plain"` | The kind of letters. |
+| `bold` | true or false | `true` | Thicker letters. |
+| `panel` | true or false | `false` | A dark plate behind it. |
+| `at` | `top-left`, `top`, `top-right`, `left`, `middle`, `right`, `bottom-left`, `bottom`, `bottom-right` | `"top-left"` | The part of the screen it is held to. |
+| `x` | whole number, -4000 to 4000 (px) | `24` | From that edge. |
+| `y` | whole number, -4000 to 4000 (px) | `24` | From that edge. |
+| `shown` | true or false | `true` | Off waits for a rule to show it. |
+
+### Bar (`bar`)
+
+A bar as long as a variable, such as health.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `value` | a variable by name | `"health"` | The variable it follows. |
+| `most` | number, from 0.0001 | `3` | The value that fills it. |
+| `width` | whole number, 10 to 2000 (px) | `220` | Of the whole bar. |
+| `height` | whole number, 2 to 200 (px) | `16` | Of the bar. |
+| `color` | `#rrggbb` | `"#e5484d"` | Of the full part. |
+| `label` | text | nothing | Words beside it. |
+| `flip` | true or false | `false` | It empties towards the right, as the one of whoever stands there. |
+| `trail` | true or false | `false` | What was just lost stays white for a moment. |
+| `at` | `top-left`, `top`, `top-right`, `left`, `middle`, `right`, `bottom-left`, `bottom`, `bottom-right` | `"top-left"` | The part of the screen it is held to. |
+| `x` | whole number, -4000 to 4000 (px) | `24` | From that edge. |
+| `y` | whole number, -4000 to 4000 (px) | `24` | From that edge. |
+| `shown` | true or false | `true` | Off waits for a rule to show it. |
+
+### Counter (`counter`)
+
+A picture or a sign, and a number beside it.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `value` | a variable by name | `"score"` | The variable it follows. |
+| `icon` | a path under `assets/` | nothing | Drawn beside the number. |
+| `sign` | text | `"★"` | Drawn where there is no picture. |
+| `size` | number, 6 to 300 (pt) | `28` | In points. |
+| `color` | `#rrggbb` | `"#ffffff"` | Of the number. |
+| `at` | `top-left`, `top`, `top-right`, `left`, `middle`, `right`, `bottom-left`, `bottom`, `bottom-right` | `"top-right"` | The part of the screen it is held to. |
+| `x` | whole number, -4000 to 4000 (px) | `24` | From that edge. |
+| `y` | whole number, -4000 to 4000 (px) | `24` | From that edge. |
+| `shown` | true or false | `true` | Off waits for a rule to show it. |
+
+### Button (`button`)
+
+Something to press, with a mouse or a finger.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `text` | text | `"Play"` | What it says. |
+| `message` | text | `"play"` | The message a rule can wait for. |
+| `action` | a button by name | nothing | Or an input it stands for, such as jump. |
+| `size` | number, 6 to 200 (pt) | `20` | In points. |
+| `color` | `#rrggbb` | `"#f5a524"` | Of the button. |
+| `at` | `top-left`, `top`, `top-right`, `left`, `middle`, `right`, `bottom-left`, `bottom`, `bottom-right` | `"bottom"` | The part of the screen it is held to. |
+| `x` | whole number, -4000 to 4000 (px) | `24` | From that edge. |
+| `y` | whole number, -4000 to 4000 (px) | `24` | From that edge. |
+| `shown` | true or false | `true` | Off waits for a rule to show it. |
+
+### Picture (`picture`)
+
+A picture held to the screen.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `file` | a path under `assets/` | nothing | What to show. |
+| `width` | whole number, 1 to 4000 (px) | `160` | On the screen. The height follows. |
+| `opacity` | number, 0 to 1 | `1` | Below 1 it can be seen through. |
+| `at` | `top-left`, `top`, `top-right`, `left`, `middle`, `right`, `bottom-left`, `bottom`, `bottom-right` | `"middle"` | The part of the screen it is held to. |
+| `x` | whole number, -4000 to 4000 (px) | `24` | From that edge. |
+| `y` | whole number, -4000 to 4000 (px) | `24` | From that edge. |
+| `shown` | true or false | `true` | Off waits for a rule to show it. |
+
+### Crosshair (`cross`)
+
+A mark in the middle, for aiming.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `kind` | `dot`, `cross`, `ring` | `"dot"` | What it looks like. |
+| `size` | whole number, 2 to 200 (px) | `8` | Across. |
+| `color` | `#rrggbb` | `"#ffffff"` | Of the mark. |
+| `shown` | true or false | `true` | Off waits for a rule to show it. |
+<!-- end generated -->
+
+## The world
+
+In `world` of a scene.
+
+<!-- generated game-world -->
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `sky` | `day`, `plain`, `picture` | `"day"` | A real sky lights the scene by the hour. Plain colours stay as they are. |
+| `hour` | number, 0 to 24 | `15` | The time of day, from 0 to 24. |
+| `dayLength` | number, 0 to 86400 (s) | `0` | Seconds for the sun to go round. 0 stops the clock. |
+| `north` | number, -180 to 180 (°) | `0` | Turns the path of the sun. |
+| `clouds` | number, 0 to 1 | `0.35` | How much of the sky they cover. |
+| `skyPicture` | a path under `assets/` | nothing | The whole sky in one picture, twice as wide as it is high. An .hdr file lights the scene as well as it was. |
+| `skyStrength` | number, 0.05 to 10 | `1` | Of the picture, and of the light it gives. |
+| `skySun` | true or false | `true` | The sun shines from where the picture is brightest. |
+| `top` | `#rrggbb` | `"#5b8fd9"` | The colour straight up. |
+| `horizon` | `#rrggbb` | `"#c5d8ee"` | The colour far away, and of the haze. |
+| `sun` | number, 0 to 5 | `1` | How strong the sun and the moon are. |
+| `sunAt` | `[x, y, z]` | `[0.4,0.8,0.45]` | The direction the light comes from. |
+| `sunColor` | `#rrggbb` | `"#fff1dc"` | The colour of the light. |
+| `ambient` | number, 0 to 5 | `1` | How bright the shade is. |
+| `shadows` | number, 5 to 400 (m) | `45` | How far from the camera the sun casts shadows. Less is sharper. |
+| `fog` | number, 0 to 1 | `0.15` | How soon the distance fades. |
+| `weather` | `clear`, `rain`, `storm`, `snow` | `"clear"` | What falls from the sky. |
+| `thickness` | number, 0 to 1 | `0` | Haze that the sun and the lamps are seen in: beams through a window, a glow round a lantern. |
+| `thicknessGlow` | number, -0.9 to 0.9 | `0.6` | 0 glows alike all round, and near 1 only where you look into the light. |
+| `wind` | number, 0 to 3 | `0.4` | How hard it blows through grass, smoke and waves. |
+| `exposure` | number, 0.1 to 5 | `1` | Of the whole picture. |
+| `bloom` | number, 0 to 2 | `0.25` | How far bright things spill over. |
+| `glowFrom` | number, 0.1 to 6 | `1` | How bright a thing has to be before it spills over: 1 is brighter than white paint in this light, less takes in paint as well. |
+| `vignette` | number, 0 to 1 | `0.15` | How dark the edges are. |
+| `saturation` | number, 0 to 2 | `1` | 0 is black and white. |
+| `contrast` | number, 0.5 to 1.8 | `1` | How far the light and the dark are apart. |
+| `warmth` | number, -1 to 1 | `0` | Blue below 0, amber above. |
+| `tint` | number, -1 to 1 | `0` | Green below 0, pink above. |
+| `adapt` | number, 0 to 1 | `0` | A dark place opens up after a moment, and a bright one dims. |
+| `evenness` | number, 0 to 1 | `0` | Lifts what is in the shade and holds what is in the sun, each where it is. About 0.5 is a photograph. |
+| `grain` | number, 0 to 1 | `0` | The speckle of film. |
+| `fringe` | number, 0 to 1 | `0` | Edges part into colours toward the corners, as through a cheap lens. |
+| `gravity` | number, 0 to 100 | `18` | How fast things fall. The Earth's is 9.8, and games are usually quicker. |
+| `floor` | number, -10000 to 10000 (m) | `-30` | Whatever falls under this height is gone, and a player starts again. |
+| `music` | a path under `assets/` | nothing | A sound played again and again while the scene lasts. |
+| `musicVolume` | number, 0 to 1 | `0.5` | 0 is silent. |
+| `ground` | true or false | `false` | A plain floor at height 0 that nothing falls through. |
+| `groundColor` | `#rrggbb` | `"#6f8f5a"` | Of the endless floor. |
+| `groundPattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows` | `"none"` | What it is made of. |
+<!-- end generated -->
+
+## The game
+
+In `settings` of `game.json`.
+
+<!-- generated game-settings -->
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `quality` | `auto`, `low`, `medium`, `high` | `"auto"` | How much work a frame is. Chosen for the device is right for almost every game. |
+| `screen` | `any`, `landscape`, `portrait` | `"any"` | Which way a phone is held. |
+| `pointer` | true or false | `false` | Keeps the mouse in the game, for looking around. Escape gives it back. |
+| `pause` | true or false | `true` | Escape stops the game and shows a menu. |
+| `touch` | true or false | `true` | Draws a stick and buttons where there is no keyboard. |
+| `accent` | `#rrggbb` | `"#f5a524"` | The colour of the menus and the bars. |
+| `icon` | a path under `assets/` | nothing | A square picture for the installed app and the stores. |
+| `cover` | a path under `assets/` | nothing | The picture that stands for the game. |
+| `antialiasing` | `auto`, `none`, `samples`, `temporal`, `rebuilt` | `"auto"` | How stairs along an edge are smoothed. Samples are the cleanest on a still edge, frames the calmest on fine detail that moves. DriftTR is the fastest at a high resolution; it needs WebGPU, and is Over several frames without. |
+| `rebuiltFrom` | number, 1.3 to 2 (×) | `1.5` | Each way. 1.5 draws less than half of the pixels, and 2 a quarter of them. |
+| `density` | `auto`, `0.75x`, `1x`, `1.5x`, `2x`, `3x` | `"auto"` | How fine the picture is on a screen with small pixels. One is the fastest, two is as sharp as most screens show. |
+| `pixels` | `auto`, `1M`, `2M`, `4M`, `8M`, `all` | `"auto"` | A large window is drawn at this many and shown larger, so its size does not decide how fast the game is. |
+| `wideRange` | true or false | `false` | Lights brighter than white, on a display that has them. Needs WebGPU. Other displays show it as they always did. |
+| `tone` | `aces`, `agx`, `neutral`, `shoulder`, `filmic`, `srgb` | `"aces"` | How light brighter than the screen can show becomes a colour it can. |
+| `slope` | number, 0.2 to 1.5 | `0.88` | How steep the middle is: the contrast. |
+| `toe` | number, 0 to 1 | `0.55` | How soon the shadows give way. Higher is darker. |
+| `shoulder` | number, 0 to 1 | `0.26` | How soon the highlights are rolled off. |
+| `blackClip` | number, 0 to 0.2 | `0` | How much of the dark is cut to black. |
+| `whiteClip` | number, 0 to 0.2 | `0.04` | How much of the light is cut to white. |
+| `sunShadows` | `auto`, `off`, `low`, `medium`, `high`, `finest` | `"auto"` | How finely the shadows of the sun and the moon are drawn. |
+| `lampShadows` | `auto`, `off`, `low`, `medium`, `high` | `"auto"` | For lamps whose own Casts shadows is on. |
+| `shadowEdge` | `auto`, `quick`, `soft`, `softest` | `"auto"` | How many times the edge of a shadow is looked at to soften it. |
+| `glassShadows` | `auto`, `off`, `half`, `full` | `"auto"` | Whether light through glass takes its colour. |
+| `occlusion` | `auto`, `off`, `light`, `medium`, `strong` | `"auto"` | Ambient occlusion: the dark where things meet, which makes them stand on the ground. |
+| `occlusionReach` | number, 0.02 to 5 (m) | `0.5` | How large a gap is darkened. |
+| `screenReflections` | `auto`, `off`, `on`, `fine` | `"auto"` | Wet streets and polished floors show what stands on them. Edges are then smoothed over several frames, since it cannot be had with samples. |
+| `surroundings` | `auto`, `off`, `low`, `medium`, `high` | `"auto"` | What metal and polish show of the sky and of what is around: photographed once, when a scene starts. |
+| `surroundingsBlur` | true or false | `true` | A brushed surface shows its surroundings as softly as it would. Takes longer when a scene starts. |
+| `waterMirror` | `auto`, `off`, `half`, `full` | `"auto"` | Draws the scene a second time, upside down. |
+| `bounced` | `auto`, `off`, `baked`, `on` | `"auto"` | A red wall reddens the floor beside it. Traced, it follows a door that opens and a lamp that moves, and needs WebGPU and a strong graphics card; elsewhere it is done once. |
+| `glassInGlass` | true or false | `false` | Draws see-through things right whatever stands before what, where they cross each other. Costs more. |
+| `waterDetail` | `auto`, `low`, `medium`, `high` | `"auto"` | How finely the surface of water is cut. |
+| `underwater` | true or false | `true` | Colours what is far when the camera is under water. |
+| `hazeDetail` | `auto`, `off`, `low`, `medium`, `high` | `"auto"` | How finely the haze that light shows in is drawn, in a scene that has some. |
+| `beamDetail` | `auto`, `low`, `medium`, `high` | `"auto"` | How finely the beam of a spot is drawn. |
+| `everywhere` | true or false | `false` | A phone or a tablet keeps what is chosen for it, except where you turned something off. On, it gets every choice above as well. |
+| `spare` | true or false | `true` | Known weak ones get less than was asked for, so the game runs. |
+| `effects` | true or false | `true` | Off draws straight to the screen: no bloom, no corners, no grade, no reflections. For the weakest devices. |
+| `manyLamps` | `auto`, `off`, `on` | `"auto"` | Beyond some sixteen lamps near each other, all of them light. |
+| `lampFade` | `smooth`, `physical` | `"smooth"` | As light does is far brighter near the lamp. |
+| `lampsAtOnce` | whole number, 1 to 16 | `16` | The most that light one thing at a time. |
+| `panelsAtOnce` | whole number, 1 to 4 | `4` | The most light panels that light one thing at a time. |
+| `sunShadowLength` | number, 1 to 10000 (m) | `1000` | A shadow of the sun fades out over this length. |
+| `lowSun` | number, 1 to 200 (m) | `60` | How many metres of shadow a metre of height may throw before it fades away. |
+| `shadowLayers` | `1`, `2` | `"2"` | Two keep the shadow of a post apart from the shadow of the roof over it. |
+| `lampDrift` | number, 0 to 1 (m) | `0.001` | How far a lamp moves before the shadows of what stands still are drawn again. |
+| `lampShadowPace` | whole number, 1 to 48 | `2` | How many of the six sides of a lamp are drawn a frame when it comes near. |
+| `moverShadowPace` | whole number, 1 to 48 | `12` | The same, for the shadows of what moves. |
+| `smokeDetail` | `1`, `2`, `3` | `"3"` | How much detail is in them. |
+| `skin` | `plain`, `deep` | `"plain"` | For models whose skin says it is skin. |
+| `hidden` | `off`, `low`, `medium`, `high` | `"off"` | Worth it in a town or a house with many rooms. |
+| `outside` | true or false | `false` | Worth it with thousands of separate things. A thing the wind bends far may vanish at the edge. |
+| `firstUse` | `wait`, `skip` | `"wait"` | A new look is prepared the first time it is seen. Waiting holds the picture still for a moment. |
+| `drawsAtOnce` | whole number, 256 to 65536 | `4096` | Past this, some are not drawn. |
+| `looksAtOnce` | whole number, 128 to 8192 | `1024` | How many times a frame may change surface. Past this, some are not drawn. |
+<!-- end generated -->

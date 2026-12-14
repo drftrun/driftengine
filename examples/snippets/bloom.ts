@@ -3,7 +3,8 @@
  *
  * A snippet, typechecked with the examples and quoted by the manual's post-processing chapter.
  */
-import type { RendererApi } from '@driftengine/core';
+import { bloomThresholdFor } from '@driftengine/core';
+import type { Environment, RendererApi } from '@driftengine/core';
 
 // #region response
 /**
@@ -19,5 +20,12 @@ export function stageBloom(renderer: RendererApi, exposure: number): void {
       0.06, 0.06, 0.06,
     ],
   });
+}
+// #endregion
+
+// #region daylight
+/** Call it before `beginFrame`, wherever the sun moves or a day is brighter than 1. */
+export function bloomByDay(renderer: RendererApi, env: Environment): void {
+  renderer.setBloom(1, bloomThresholdFor(env));
 }
 // #endregion

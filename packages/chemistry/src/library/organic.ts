@@ -37,9 +37,13 @@ import {
   OXIDISE_CHAR_RICH,
 } from './common.ts';
 
+/** Tar vapour burning. */
 export const BURN_TAR = 'burn-tar';
+/** Tar vapour turning to soot. */
 export const SOOT_TAR = 'soot-tar';
+/** Tar vapour cooling into the droplets that are white smoke. */
 export const CONDENSE_TAR = 'condense-tar';
+/** Those droplets going back to vapour. */
 export const EVAPORATE_TAR = 'evaporate-tar';
 
 /**
@@ -353,6 +357,7 @@ const WOOD_REACTIONS: readonly string[] = [
  */
 const CELLULOSIC_IGNITION = { pilotedSurfaceK: 623, autoSurfaceK: 773, criticalMassFlux: 0.0035 };
 
+/** What grows and burns: oak, pine, paper, cotton, leather and straw. */
 export const ORGANIC: SubstanceLibrary = {
   id: 'organic',
   species: [ACTIVE_CELLULOSE, TAR, CONDENSED_TAR],

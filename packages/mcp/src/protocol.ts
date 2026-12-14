@@ -35,6 +35,8 @@ export interface Schema {
   readonly properties?: Readonly<Record<string, Schema>>;
   readonly required?: readonly string[];
   readonly items?: Schema;
+  /** What a field not named under `properties` holds, for an object whose keys are the caller's. */
+  readonly additionalProperties?: Schema;
   readonly enum?: readonly string[];
   readonly minimum?: number;
   readonly maximum?: number;
@@ -241,7 +243,7 @@ export function refusalOf(value: unknown, schema: Schema, at: string): string | 
     if (value[name] === undefined) return `${at}.${name} is missing`;
   }
   for (const [name, field] of Object.entries(value)) {
-    const known = schema.properties?.[name];
+    const known = schema.properties?.[name] ?? schema.additionalProperties;
     if (known === undefined) {
       const names = Object.keys(schema.properties ?? {}).join(', ');
       return `${at}.${name} is not a field here. There is: ${names}`;

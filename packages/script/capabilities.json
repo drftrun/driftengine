@@ -4299,6 +4299,757 @@
       "implementation": "drift/events.clear"
     },
     {
+      "module": "drift/game",
+      "name": "find",
+      "signature": "fn(id: String) -> Entity?",
+      "params": [
+        {
+          "name": "id",
+          "type": "String"
+        }
+      ],
+      "returns": "Entity?",
+      "effects": [
+        "ecs.read"
+      ],
+      "deterministic": true,
+      "doc": "The thing with an id, the one its file calls it by. Absent where there is none, or it has gone.",
+      "implementation": "drift/game.find"
+    },
+    {
+      "module": "drift/game",
+      "name": "first",
+      "signature": "fn(tag: String) -> Entity?",
+      "params": [
+        {
+          "name": "tag",
+          "type": "String"
+        }
+      ],
+      "returns": "Entity?",
+      "effects": [
+        "ecs.read"
+      ],
+      "deterministic": true,
+      "doc": "The first thing with a tag that can be seen. `game.first(\"player\")` is the player.",
+      "implementation": "drift/game.first"
+    },
+    {
+      "module": "drift/game",
+      "name": "count",
+      "signature": "fn(tag: String) -> i32",
+      "params": [
+        {
+          "name": "tag",
+          "type": "String"
+        }
+      ],
+      "returns": "i32",
+      "effects": [
+        "ecs.read"
+      ],
+      "deterministic": true,
+      "doc": "How many things there are with a tag.",
+      "implementation": "drift/game.count"
+    },
+    {
+      "module": "drift/game",
+      "name": "has",
+      "signature": "fn(thing: Entity, tag: String) -> bool",
+      "params": [
+        {
+          "name": "thing",
+          "type": "Entity"
+        },
+        {
+          "name": "tag",
+          "type": "String"
+        }
+      ],
+      "returns": "bool",
+      "effects": [
+        "ecs.read"
+      ],
+      "deterministic": true,
+      "doc": "Whether a thing has a tag.",
+      "implementation": "drift/game.has"
+    },
+    {
+      "module": "drift/game",
+      "name": "addTag",
+      "signature": "fn(thing: Entity, tag: String) -> void",
+      "params": [
+        {
+          "name": "thing",
+          "type": "Entity"
+        },
+        {
+          "name": "tag",
+          "type": "String"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "Put a tag on a thing.",
+      "implementation": "drift/game.addTag"
+    },
+    {
+      "module": "drift/game",
+      "name": "dropTag",
+      "signature": "fn(thing: Entity, tag: String) -> void",
+      "params": [
+        {
+          "name": "thing",
+          "type": "Entity"
+        },
+        {
+          "name": "tag",
+          "type": "String"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "Take a tag off a thing.",
+      "implementation": "drift/game.dropTag"
+    },
+    {
+      "module": "drift/game",
+      "name": "make",
+      "signature": "fn(prefab: String, x: f32, y: f32, z: f32) -> Entity?",
+      "params": [
+        {
+          "name": "prefab",
+          "type": "String"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        }
+      ],
+      "returns": "Entity?",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "Make a copy of a prefab, standing at a place the way it stands on its own grid. Absent where there is no prefab of that name.",
+      "implementation": "drift/game.make"
+    },
+    {
+      "module": "drift/game",
+      "name": "remove",
+      "signature": "fn(thing: Entity) -> void",
+      "params": [
+        {
+          "name": "thing",
+          "type": "Entity"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "Take a thing out of the game at the end of this step, with what hangs from it.",
+      "implementation": "drift/game.remove"
+    },
+    {
+      "module": "drift/game",
+      "name": "show",
+      "signature": "fn(thing: Entity) -> void",
+      "params": [
+        {
+          "name": "thing",
+          "type": "Entity"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "Show a hidden thing, which is solid again as well.",
+      "implementation": "drift/game.show"
+    },
+    {
+      "module": "drift/game",
+      "name": "hide",
+      "signature": "fn(thing: Entity) -> void",
+      "params": [
+        {
+          "name": "thing",
+          "type": "Entity"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "Hide a thing. A hidden thing is not solid.",
+      "implementation": "drift/game.hide"
+    },
+    {
+      "module": "drift/game",
+      "name": "moveTo",
+      "signature": "fn(thing: Entity, x: f32, y: f32, z: f32) -> void",
+      "params": [
+        {
+          "name": "thing",
+          "type": "Entity"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "Put a thing somewhere at once, at rest.",
+      "implementation": "drift/game.moveTo"
+    },
+    {
+      "module": "drift/game",
+      "name": "push",
+      "signature": "fn(thing: Entity, x: f32, y: f32, z: f32) -> void",
+      "params": [
+        {
+          "name": "thing",
+          "type": "Entity"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "Add to the speed of a loose thing or a character, in metres a second.",
+      "implementation": "drift/game.push"
+    },
+    {
+      "module": "drift/game",
+      "name": "hurt",
+      "signature": "fn(thing: Entity, amount: f32) -> void",
+      "params": [
+        {
+          "name": "thing",
+          "type": "Entity"
+        },
+        {
+          "name": "amount",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "Take health from a thing that has some. Below zero heals it.",
+      "implementation": "drift/game.hurt"
+    },
+    {
+      "module": "drift/game",
+      "name": "touching",
+      "signature": "fn(thing: Entity, tag: String) -> bool",
+      "params": [
+        {
+          "name": "thing",
+          "type": "Entity"
+        },
+        {
+          "name": "tag",
+          "type": "String"
+        }
+      ],
+      "returns": "bool",
+      "effects": [
+        "ecs.read"
+      ],
+      "deterministic": true,
+      "doc": "Whether a thing touches anything with a tag now. An empty tag is anything at all.",
+      "implementation": "drift/game.touching"
+    },
+    {
+      "module": "drift/game",
+      "name": "setting",
+      "signature": "fn(thing: Entity, property: String) -> f32",
+      "params": [
+        {
+          "name": "thing",
+          "type": "Entity"
+        },
+        {
+          "name": "property",
+          "type": "String"
+        }
+      ],
+      "returns": "f32",
+      "effects": [
+        "ecs.read"
+      ],
+      "deterministic": true,
+      "doc": "A number a component holds, named as the editor names it: `light.strength`.",
+      "implementation": "drift/game.setting"
+    },
+    {
+      "module": "drift/game",
+      "name": "change",
+      "signature": "fn(thing: Entity, property: String, value: f32) -> void",
+      "params": [
+        {
+          "name": "thing",
+          "type": "Entity"
+        },
+        {
+          "name": "property",
+          "type": "String"
+        },
+        {
+          "name": "value",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "Change a number a component holds: `game.change(lamp, \"light.strength\", 0)`.",
+      "implementation": "drift/game.change"
+    },
+    {
+      "module": "drift/game",
+      "name": "number",
+      "signature": "fn(variable: String) -> f32",
+      "params": [
+        {
+          "name": "variable",
+          "type": "String"
+        }
+      ],
+      "returns": "f32",
+      "effects": [
+        "ecs.read"
+      ],
+      "deterministic": true,
+      "doc": "A variable of the game as a number. One that does not exist is 0.",
+      "implementation": "drift/game.number"
+    },
+    {
+      "module": "drift/game",
+      "name": "setNumber",
+      "signature": "fn(variable: String, value: f32) -> void",
+      "params": [
+        {
+          "name": "variable",
+          "type": "String"
+        },
+        {
+          "name": "value",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "Put a number in a variable of the game.",
+      "implementation": "drift/game.setNumber"
+    },
+    {
+      "module": "drift/game",
+      "name": "word",
+      "signature": "fn(variable: String) -> String",
+      "params": [
+        {
+          "name": "variable",
+          "type": "String"
+        }
+      ],
+      "returns": "String",
+      "effects": [
+        "ecs.read"
+      ],
+      "deterministic": true,
+      "doc": "A variable of the game as words.",
+      "implementation": "drift/game.word"
+    },
+    {
+      "module": "drift/game",
+      "name": "version",
+      "signature": "fn() -> String",
+      "params": [],
+      "returns": "String",
+      "effects": [
+        "ecs.read"
+      ],
+      "deterministic": true,
+      "doc": "The version of the game, as `1.4.0`. A time or a score kept under another version was made in another game.",
+      "implementation": "drift/game.version"
+    },
+    {
+      "module": "drift/game",
+      "name": "setWord",
+      "signature": "fn(variable: String, value: String) -> void",
+      "params": [
+        {
+          "name": "variable",
+          "type": "String"
+        },
+        {
+          "name": "value",
+          "type": "String"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "Put words in a variable of the game.",
+      "implementation": "drift/game.setWord"
+    },
+    {
+      "module": "drift/game",
+      "name": "send",
+      "signature": "fn(message: String) -> void",
+      "params": [
+        {
+          "name": "message",
+          "type": "String"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "Send a message that rules and scripts can wait for.",
+      "implementation": "drift/game.send"
+    },
+    {
+      "module": "drift/game",
+      "name": "heard",
+      "signature": "fn(message: String) -> bool",
+      "params": [
+        {
+          "name": "message",
+          "type": "String"
+        }
+      ],
+      "returns": "bool",
+      "effects": [
+        "ecs.read"
+      ],
+      "deterministic": true,
+      "doc": "Whether a message was sent in the last step.",
+      "implementation": "drift/game.heard"
+    },
+    {
+      "module": "drift/game",
+      "name": "pressed",
+      "signature": "fn(action: String) -> bool",
+      "params": [
+        {
+          "name": "action",
+          "type": "String"
+        }
+      ],
+      "returns": "bool",
+      "effects": [
+        "input.read"
+      ],
+      "deterministic": false,
+      "doc": "Whether an input went down in this step.",
+      "implementation": "drift/game.pressed"
+    },
+    {
+      "module": "drift/game",
+      "name": "held",
+      "signature": "fn(action: String) -> bool",
+      "params": [
+        {
+          "name": "action",
+          "type": "String"
+        }
+      ],
+      "returns": "bool",
+      "effects": [
+        "input.read"
+      ],
+      "deterministic": false,
+      "doc": "Whether an input is down.",
+      "implementation": "drift/game.held"
+    },
+    {
+      "module": "drift/game",
+      "name": "stickX",
+      "signature": "fn(action: String) -> f32",
+      "params": [
+        {
+          "name": "action",
+          "type": "String"
+        }
+      ],
+      "returns": "f32",
+      "effects": [
+        "input.read"
+      ],
+      "deterministic": false,
+      "doc": "How far a stick is to the right, from -1 to 1.",
+      "implementation": "drift/game.stickX"
+    },
+    {
+      "module": "drift/game",
+      "name": "stickY",
+      "signature": "fn(action: String) -> f32",
+      "params": [
+        {
+          "name": "action",
+          "type": "String"
+        }
+      ],
+      "returns": "f32",
+      "effects": [
+        "input.read"
+      ],
+      "deterministic": false,
+      "doc": "How far a stick is up, from -1 to 1.",
+      "implementation": "drift/game.stickY"
+    },
+    {
+      "module": "drift/game",
+      "name": "chance",
+      "signature": "fn() -> f32",
+      "params": [],
+      "returns": "f32",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "The next number from 0 to 1. A game played again from the same seed rolls the same ones.",
+      "implementation": "drift/game.chance"
+    },
+    {
+      "module": "drift/game",
+      "name": "seconds",
+      "signature": "fn() -> f32",
+      "params": [],
+      "returns": "f32",
+      "effects": [
+        "ecs.read"
+      ],
+      "deterministic": true,
+      "doc": "How long this scene has been played.",
+      "implementation": "drift/game.seconds"
+    },
+    {
+      "module": "drift/game",
+      "name": "sound",
+      "signature": "fn(name: String, volume: f32) -> void",
+      "params": [
+        {
+          "name": "name",
+          "type": "String"
+        },
+        {
+          "name": "volume",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "audio.write"
+      ],
+      "deterministic": false,
+      "doc": "Play a sound: a file under `assets/`, or a built-in one such as `coin`, `hit` or `win`.",
+      "implementation": "drift/game.sound"
+    },
+    {
+      "module": "drift/game",
+      "name": "burst",
+      "signature": "fn(kind: String, x: f32, y: f32, z: f32) -> void",
+      "params": [
+        {
+          "name": "kind",
+          "type": "String"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "A burst of particles at a place: `sparks`, `smoke`, `confetti`, `stars`.",
+      "implementation": "drift/game.burst"
+    },
+    {
+      "module": "drift/game",
+      "name": "say",
+      "signature": "fn(words: String, seconds: f32) -> void",
+      "params": [
+        {
+          "name": "words",
+          "type": "String"
+        },
+        {
+          "name": "seconds",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "Show words at the bottom of the screen. Zero seconds waits for a press.",
+      "implementation": "drift/game.say"
+    },
+    {
+      "module": "drift/game",
+      "name": "shake",
+      "signature": "fn(strength: f32, seconds: f32) -> void",
+      "params": [
+        {
+          "name": "strength",
+          "type": "f32"
+        },
+        {
+          "name": "seconds",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "Shake the camera.",
+      "implementation": "drift/game.shake"
+    },
+    {
+      "module": "drift/game",
+      "name": "play",
+      "signature": "fn(timeline: String) -> void",
+      "params": [
+        {
+          "name": "timeline",
+          "type": "String"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "Play a timeline from its start.",
+      "implementation": "drift/game.play"
+    },
+    {
+      "module": "drift/game",
+      "name": "win",
+      "signature": "fn(words: String) -> void",
+      "params": [
+        {
+          "name": "words",
+          "type": "String"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "End the game, won, with words on the screen.",
+      "implementation": "drift/game.win"
+    },
+    {
+      "module": "drift/game",
+      "name": "lose",
+      "signature": "fn(words: String) -> void",
+      "params": [
+        {
+          "name": "words",
+          "type": "String"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "End the game, lost, with words on the screen.",
+      "implementation": "drift/game.lose"
+    },
+    {
+      "module": "drift/game",
+      "name": "goTo",
+      "signature": "fn(scene: String) -> void",
+      "params": [
+        {
+          "name": "scene",
+          "type": "String"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "Go to another scene. An empty name starts this one again.",
+      "implementation": "drift/game.goTo"
+    },
+    {
       "module": "drift/input",
       "name": "down",
       "signature": "fn(actions: Actions, action: String) -> bool",
@@ -8228,6 +8979,7 @@
       "drift/ecs",
       "drift/editor",
       "drift/events",
+      "drift/game",
       "drift/network",
       "drift/rollback",
       "drift/input",

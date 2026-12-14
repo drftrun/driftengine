@@ -301,6 +301,26 @@ export function symbolMentions(body) {
 }
 
 /**
+ * The files a consumer's import of a package can reach: its barrel, and each specifier its `exports`
+ * names beside it, such as `@driftengine/game/player`.
+ *
+ * Read from the manifest, so an entry added there is documented and checked by being there.
+ *
+ * @returns {{ specifier: string, file: string }[]}
+ */
+export function entriesOf(root, pkg) {
+  const dir = path.join(root, 'packages', pkg);
+  const manifest = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'));
+  return Object.entries(manifest.exports ?? {})
+    .filter(([, to]) => typeof to === 'object' && typeof to['drift-source'] === 'string')
+    .map(([at, to]) => ({
+      specifier: at === '.' ? manifest.name : `${manifest.name}${at.slice(1)}`,
+      file: path.join(dir, to['drift-source']),
+    }))
+    .filter(({ file }) => existsSync(file));
+}
+
+/**
  * Every name a consumer can import, and the packages that export it.
  *
  * Read from the barrels' text, the same way `docs.test.mjs` reads them to check a printed import,
@@ -315,7 +335,9 @@ export function barrelNames(root) {
   for (const pkg of readdirSync(packagesDir)) {
     const barrel = path.join(packagesDir, pkg, 'src', 'index.ts');
     if (!existsSync(barrel)) continue;
-    const text = readFileSync(barrel, 'utf8');
+    const text = entriesOf(root, pkg)
+      .map(({ file }) => readFileSync(file, 'utf8'))
+      .join('\n');
     const names = new Set();
     for (const block of text.matchAll(/export\s+(?:type\s+)?\{([^}]*)\}/g)) {
       for (const part of block[1].split(',')) {

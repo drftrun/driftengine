@@ -32,7 +32,7 @@ import type { UpAxis } from './orient.ts';
 import { FALLBACK_MATERIAL, readMaterials } from './fbxMaterial.ts';
 import type { DrftMaterial } from '@driftengine/drft';
 import type { AssetReference } from './assetPath.ts';
-import { bareName, indexObjects, readClips, readSkin } from './fbxRig.ts';
+import { bareName, indexObjects, readClips, readBareSkeleton, readSkin } from './fbxRig.ts';
 import { writeInfluences } from './influences.ts';
 import type { AnimationClip, DrftSkin } from '@driftengine/drft';
 
@@ -519,6 +519,8 @@ function compose(
 export function fbxToMeshes(
   buffer: ArrayBuffer,
   inflate: Inflate,
+  /** Take a file that is a skeleton and its takes with no mesh, which is otherwise refused. */
+  bare = false,
 ): {
   meshes: MeshData[];
   warnings: string[];
@@ -882,6 +884,34 @@ export function fbxToMeshes(
     }
   }
 
+  if (meshes.length === 0 && bare && seenGeometries === 0) {
+    const skin = readBareSkeleton(objects);
+    if (skin !== null) {
+      skin.modelOfJoint.forEach((model, joint) => jointOfModel.set(model, joint));
+      return {
+        /* A speck on the first joint: a container holds a mesh, and nobody sees a tenth of a millimetre. */
+        meshes: [
+          {
+            positions: new Float32Array([0, 0, 0, 1e-4, 0, 0, 0, 1e-4, 0]),
+            normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+            colors: new Float32Array(9).fill(1),
+            emissive: new Float32Array(3),
+            joints: new Float32Array(12),
+            weights: Float32Array.from({ length: 12 }, (_, i) => (i % 4 === 0 ? 1 : 0)),
+            indices: new Uint32Array([0, 1, 2]),
+          },
+        ],
+        warnings,
+        version,
+        declaredUp,
+        materials: [FALLBACK_MATERIAL],
+        textures: [],
+        skins: [{ joints: skin.joints, inverseBind: skin.inverseBind }],
+        clips: readClips(objects, jointOfModel, warnings),
+        unitScale,
+      };
+    }
+  }
   if (meshes.length === 0) {
     /*
      * **The refusal says what it found, because "no geometry" is three different faults.**

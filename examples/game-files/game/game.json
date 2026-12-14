@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "id": "three-lamps",
+  "name": "Three lamps",
+  "version": "1.0.0",
+  "description": "Light the three lamps before the night is over.",
+  "start": "main",
+  "variables": { "lit": 0 },
+  "settings": { "accent": "#ffb765" }
+}

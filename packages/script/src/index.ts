@@ -28,6 +28,9 @@ export {
   chemistryImplementation,
 } from './bindings/chemistry.ts';
 
+export type { GameServices } from './bindings/game.ts';
+export { GAME_CAPABILITIES, GAME_MODULE, gameImplementation } from './bindings/game.ts';
+
 export type { ComponentRegistry, RegisteredModule } from './entityHost.ts';
 export { assertHostShapes, registerEntityModule } from './entityHost.ts';
 

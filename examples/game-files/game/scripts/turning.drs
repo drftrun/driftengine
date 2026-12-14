@@ -1,0 +1,17 @@
+import { change, number } from "drift/game"
+
+// Something that turns, and turns faster with every lamp that is lit.
+component Turning {
+    // Degrees a second, with none of them lit.
+    speed: f32 = 30
+}
+
+system Turn {
+    reads Turning
+    update {
+        for e in query<Turning>() {
+            let lit = game.number("lit")
+            game.change(e, "motion.speed", e.Turning.speed * (1.0 + lit))
+        }
+    }
+}

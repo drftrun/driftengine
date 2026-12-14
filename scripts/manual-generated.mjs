@@ -14,6 +14,10 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 
+import { COMPONENTS } from '../packages/game/src/project/componentTable.ts';
+import { HUD } from '../packages/game/src/project/hudTable.ts';
+import { DOS, IFS, WHENS } from '../packages/game/src/project/rulesTable.ts';
+import { SETTINGS, WORLD } from '../packages/game/src/project/worldTable.ts';
 import { parseFrontmatter } from './manual.mjs';
 
 const OPEN = /^<!-- generated ([a-z0-9-]+) -->$/;
@@ -203,4 +207,81 @@ function scriptReach(root) {
   return out.join('\n');
 }
 
-export const GENERATORS = { 'script-reach': scriptReach };
+/* What a field may hold, in a reader's words. */
+const HOLDS = {
+  integer: 'whole number',
+  toggle: 'true or false',
+  color: '`#rrggbb`',
+  vector: '`[x, y, z]`',
+  points: 'a list of `[x, y, z]`',
+  longtext: 'text',
+  asset: 'a path under `assets/`',
+  entity: 'a thing by id',
+  prefab: 'a prefab by id',
+  scene: 'a scene by id',
+  timeline: 'a timeline by id',
+  action: 'a button by name',
+  variable: 'a variable by name',
+  tag: 'a tag',
+  hud: 'something on the screen, by id',
+  property: '`component.field`',
+  any: 'a number, text, true or false',
+};
+
+function holds(field) {
+  if (field.kind === 'choice') return field.options.map((one) => `\`${one.value}\``).join(', ');
+  const range =
+    field.min === undefined
+      ? field.max === undefined
+        ? ''
+        : `, up to ${field.max}`
+      : field.max === undefined
+        ? `, from ${field.min}`
+        : `, ${field.min} to ${field.max}`;
+  return `${HOLDS[field.kind] ?? field.kind}${range}${field.unit === undefined ? '' : ` (${field.unit})`}`;
+}
+
+const fieldTable = (fields) => [
+  '| Field | Holds | Starts as | What it does |',
+  '|---|---|---|---|',
+  ...fields.map(
+    (field) =>
+      `| \`${field.name}\` | ${cell(holds(field))} | ${field.default === null || field.default === '' ? 'nothing' : `\`${cell(JSON.stringify(field.default))}\``} | ${cell(field.help)} |`,
+  ),
+];
+
+/** The kinds of one table, each under a heading with its fields. */
+const kindTables = (kinds, title) =>
+  kinds
+    .flatMap((kind) => [
+      `### ${title(kind)}`,
+      '',
+      kind.help,
+      '',
+      ...(kind.fields.length === 0 ? ['It has no fields.'] : fieldTable(kind.fields)),
+      '',
+    ])
+    .join('\n')
+    .trimEnd();
+
+/** The steps of a rule are short, and one table holds them all. */
+const stepTable = (steps) =>
+  [
+    '| Type | What it is | Fields |',
+    '|---|---|---|',
+    ...steps.map(
+      (step) =>
+        `| \`${step.type}\` | ${cell(`${step.label}. ${step.help}`)} | ${step.fields.map((field) => `\`${field.name}\``).join(', ') || 'none'} |`,
+    ),
+  ].join('\n');
+
+export const GENERATORS = {
+  'script-reach': scriptReach,
+  'game-components': () => kindTables(COMPONENTS, (kind) => `${kind.label} (\`${kind.type}\`)`),
+  'game-when': () => stepTable(WHENS),
+  'game-if': () => stepTable(IFS),
+  'game-do': () => stepTable(DOS),
+  'game-screen': () => kindTables(HUD, (kind) => `${kind.label} (\`${kind.type}\`)`),
+  'game-world': () => fieldTable(WORLD.fields).join('\n'),
+  'game-settings': () => fieldTable(SETTINGS.fields).join('\n'),
+};

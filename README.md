@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/@driftengine/core"><img alt="npm" src="https://img.shields.io/npm/v/@driftengine/core?logo=npm&label=%40driftengine%2Fcore"></a>
   <a href="https://www.npmjs.com/package/@driftengine/core"><img alt="Downloads" src="https://img.shields.io/npm/dm/@driftengine/core?label=downloads"></a>
-  <a href="https://www.npmjs.com/org/driftengine"><img alt="Packages" src="https://img.shields.io/badge/packages-25-blue"></a>
+  <a href="https://www.npmjs.com/org/driftengine"><img alt="Packages" src="https://img.shields.io/badge/packages-26-blue"></a>
   <a href="packages/core/README.md"><img alt="Core size" src="https://img.shields.io/badge/core%20gzipped-704.0%20KB-blue"></a>
   <a href="LICENSE"><img alt="Licence" src="https://img.shields.io/npm/l/@driftengine/core?label=licence"></a>
   <a href="https://github.com/drftrun/driftengine/actions/workflows/test.yml"><img alt="Tests" src="https://github.com/drftrun/driftengine/actions/workflows/test.yml/badge.svg"></a>
@@ -115,13 +115,15 @@ These three are procedural and ship with the repository: `npm run demo` opens th
 - **Gaussian splats** drawn among meshes, **DriftTexture** materials decoded on the device, and
   **DriftCapture**, which turns a video clip into a walkable surface with colliders on the player's
   own machine.
+- **DriftEngine Studio**, an editor for games made of files: scenes, rules in words, timelines, scripts and an
+  agent in a browser tab, and a game that is delivered to the web, a desktop or a store.
 - **Tooling**: an editor with undo, play-in-editor and a scrubber that runs the simulation
   backwards; in-game inspector, console and profiler panels; and a visual gate that photographs
   scenes over the DevTools protocol on the hardware GPU.
 
 ## Packages
 
-**Twenty-five packages, and a consumer takes only what it uses:**
+**Twenty-six packages, and a consumer takes only what it uses:**
 
 | Package                                                      | What it is                                                                                                             | Gzipped               |
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- | --------------------- |
@@ -144,6 +146,7 @@ These three are procedural and ship with the repository: `npm run demo` opens th
 | [`@driftengine/ai`](packages/ai/README.md)                   | Provider-neutral agent sessions, typed tools and budgets, with a loop that never waits on a provider                   | **1.7 KB**            |
 | [`@driftengine/xr`](packages/xr/README.md)                   | WebXR sessions, eye views and projections, controllers and hand joints                                                 | **10.6 KB**           |
 | [`@driftengine/editor`](packages/editor/README.md)           | The model of a scene editor: a tree, a schema-driven inspector and play-in-editor. No renderer                         | **10.4 KB**           |
+| [`@driftengine/game`](packages/game/README.md)               | A game as files: scenes, components, rules and timelines, editing with undo, and the player that runs them             | **116.9 KB**          |
 | [`@driftengine/tools`](packages/tools/README.md)             | The inspector, console, profiler and network panel a shipped game can carry, over an undo stack                        | **5.6 KB**            |
 | [`@driftengine/media`](packages/media/README.md)             | Clip encoding and frame delivery. Carries `mp4-muxer` so core does not                                                 | **11.3 KB**           |
 | [`@driftengine/package`](packages/package/README.md)         | Turns a built game into an installable Linux, Windows, macOS, Android or iOS application                               | **a build tool**      |

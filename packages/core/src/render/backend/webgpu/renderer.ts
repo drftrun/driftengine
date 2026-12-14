@@ -254,6 +254,7 @@ import {
   type BaseDecal,
 } from '../../baseDecals.ts';
 import { sourceSize } from '../../textureSource.ts';
+import { atTileSize } from '../../tileImage.ts';
 import {
   IRIDESCENT_FLOATS,
   iridescentRefusal,
@@ -418,13 +419,13 @@ import {
   probeLevels,
   probeMipPipeline,
   probePrefilterPipeline,
-  PROBE_FACES,
   PROBE_FACE_BASIS,
   PROBE_FAR_M,
   PROBE_FOV_DEG,
   PROBE_MIP_UNIFORM_SIZE,
   PROBE_NEAR_M,
 } from './probePass.ts';
+import { PROBE_FACES } from '../../probeFaces.ts';
 import { CAUSTICS_CELL_M, CAUSTICS_MAX_DROP_M } from '../../causticsRenderer.ts';
 import type { CausticSheet } from '../../causticsRenderer.ts';
 import { buildSheets } from '../../surfaceSheet.ts';
@@ -5242,6 +5243,7 @@ export class WebGPURenderer implements RendererApi {
     scatterInto(f, WATER_FRAG_FIELDS['uLightRadius'], lights.radii, 1);
     scatterInto(f, WATER_FRAG_FIELDS['uLightSourceRadius'], lights.sourceRadii, 1);
     scatterInto(f, WATER_FRAG_FIELDS['uLightWeight'], lights.weights, 1);
+    scatterInto(f, WATER_FRAG_FIELDS['uLightDir'], lights.directions, 3);
     scatterInto(f, WATER_FRAG_FIELDS['uLightCone'], lights.conesAndFalloffs, 4);
 
     const medium = resolveAtmosphere(
@@ -12527,6 +12529,21 @@ export class WebGPURenderer implements RendererApi {
   /** The corrected copy the vertex stage is handed. See `SHADOW_CLIP_CORRECTION`. */
   private readonly correctedFaceViewProj = new Float32Array(16);
 
+  /**
+   * What stands still has changed: a door that opened for good, a wall that came down, something put down in an editor.
+   *
+   * The shadows lamps and rectangles throw of the still world are kept from one frame to the next, and a light that stays
+   * where it is has no reason of its own to render them again. They are rendered within `pointShadowFacesPerFrame`, nearest
+   * lights first, and each is sampled as it was until its new one is whole.
+   *
+   * What it gives up is knowing which lights the change could reach: all of them are rendered again. Something that moves
+   * often belongs to the moving casters of `updatePointShadows` instead, where nothing is kept.
+   */
+  renewPointShadows(): void {
+    this.pointShadows?.outdateEveryImage();
+    this.areaShadows?.outdateEveryImage();
+  }
+
   /** Size the pool once the world reports its light count. Nothing is baked here. */
   prepareStaticPointShadows(
     lights: readonly ShadowLight[],
@@ -18840,7 +18857,7 @@ export class WebGPURenderer implements RendererApi {
     image: { readonly width: number; readonly height: number; readonly data: Float32Array },
   ): void {
     const { device } = this.surface;
-    const faces = equirectToCubeFaces(image, this.probeSize);
+    const faces = equirectToCubeFaces(image, this.probeSize, true);
     const format = this.pipelines.format;
     for (let face = 0; face < faces.length; face++) {
       const pixels = faces[face];
@@ -18892,7 +18909,7 @@ export class WebGPURenderer implements RendererApi {
    */
   setSpotCookies(images: readonly TexImageSource[]): void {
     if (this.surface.lost) return;
-    this.cookieImages = images.slice();
+    this.cookieImages = images.map((image) => atTileSize(image, COOKIE_TILE));
     this.forgetFixtureAtlas();
     this.rebuildFlatBindGroup();
     /* The decals' band starts below the cookies, so their rows move with them. */

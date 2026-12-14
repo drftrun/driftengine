@@ -194,7 +194,13 @@ test('every engine manifest carries the workspace version', () => {
    * **Raised to 27 on 2026-12-13 by `@driftengine/mcp`, in the commit that created it**, counted with
    * the snippet first: one manifest, and one range, its peer on core.
    */
-  assert.ok(engine.length >= 27, `only ${engine.length} engine manifests found`);
+  /*
+   * **Raised to 28 on 2026-12-14 by `@driftengine/game`, in the commit that created it**, counted with
+   * the snippet first: one manifest, and twelve ranges. Nine are its own peers, for it is built on
+   * most of the engine; two are the editor application's, on it and on `@driftengine/script`; and one
+   * is a devDependency of `@driftengine/mcp`, whose test plays a game made of files.
+   */
+  assert.ok(engine.length >= 28, `only ${engine.length} engine manifests found`);
 });
 
 test('every engine range pins the workspace version, and the language pin agrees with itself', () => {
@@ -298,7 +304,8 @@ test('every engine range pins the workspace version, and the language pin agrees
    * two directions is the only kind this paragraph has ever been able to trust.
    */
   /* **Raised to 70 on 2026-12-13 by `@driftengine/mcp`**: its peer on core, at the commit that made it. */
-  assert.ok(engineRanges >= 70, `only ${engineRanges} engine ranges found`);
+  /* **Raised to 82 on 2026-12-14 by `@driftengine/game`**, as the manifests' note above divides them. */
+  assert.ok(engineRanges >= 82, `only ${engineRanges} engine ranges found`);
 
   /*
    * The language pins, which are now pins on a published package.

@@ -15,6 +15,7 @@ Generated from the packages' own manifests.
 - `@driftengine/drft`: The .drft container: a streaming format for baked 3D scenes.
 - `@driftengine/editor`: The model of a scene editor: a tree of what exists, an inspector over what is selected, and play-in-editor.
 - `@driftengine/entities`: Entities with generational identity, component storage, systems and scenes.
+- `@driftengine/game`: A game as files, and the player that runs them: scenes, components, rules, scripts and timelines.
 - `@driftengine/mcp`: A local MCP server for a coding agent working on a DriftEngine game: the manual and the API of the installed version, and the game itself to look at, play and measure.
 - `@driftengine/media`: Clip encoding and frame delivery for recording what the engine draws.
 - `@driftengine/native-host`: The engine on a native window and a native WebGPU device, with no browser between them.

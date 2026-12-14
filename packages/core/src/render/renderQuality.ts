@@ -866,9 +866,12 @@ export interface RenderQuality {
   /**
    * How bright a pixel has to be before it blooms, in scene units.
    *
-   * 1.0 means "brighter than white", which is the useful place to start with a tone curve and
-   * an exposure: everything a surface reflects sits below it and only sources of light climb
-   * past. Lower it to bloom bright paint as well as lamps.
+   * 1.0 means "brighter than white" under a light of 1, which is the useful place to start:
+   * everything a surface reflects sits below it and only sources of light climb past. Lower it to
+   * bloom bright paint as well as lamps. **Under a brighter light it does not mean that**: a white
+   * wall in a sun of 5 is 5, and a threshold of 1 gives it, the clouds and every pale stone the halo
+   * of a lamp. It is read before the exposure, which cannot put that right. For such a scene pass
+   * `setBloom` the threshold `bloomThresholdFor(env)` answers, each frame the light moves.
    *
    * **Subtracted rather than cut**, so there is no second knee knob and no visible edge where
    * a gradient crosses the threshold: a pixel just over it contributes almost nothing and one

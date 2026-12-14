@@ -3,6 +3,7 @@ import { expect, test } from 'vitest';
 
 import {
   FACE_COUNT,
+  PointShadowImage,
   pointShadowFaceRotation,
   pointShadowFaceViewProj,
 } from './pointShadowImage.ts';
@@ -76,4 +77,31 @@ test('the face rotation and the face frustum agree on every face', () => {
     }
     expect(checked, `face ${face} had probes to check`).toBeGreaterThan(10);
   }
+});
+
+test('A LIGHT THAT STANDS STILL RENDERS AGAIN WHEN THE WORLD AROUND IT CHANGES, and is sampled as it was until it has', () => {
+  const image = new PointShadowImage();
+  const out = { first: 0, last: 0, x: 0, y: 0, z: 0, range: 0, near: 0, sourceRadius: 0 };
+  const bake = (faces: number): void => {
+    const plan = image.planBake(1, 2, 3, 10, 0.1, 0.05, faces, out);
+    image.completeBake(plan.last, plan.x, plan.y, plan.z, plan.range, plan.near, plan.sourceRadius);
+  };
+  const matches = (): boolean => image.matchesSource(1, 2, 3, 10, 0.1, 0.05);
+  bake(FACE_COUNT);
+  image.advance(10);
+  expect([matches(), image.hasBaked, image.presence]).toEqual([true, true, 1]);
+
+  image.outdate();
+  expect([matches(), image.hasBaked, image.presence]).toEqual([false, true, 1]);
+  bake(FACE_COUNT);
+  expect(matches()).toBe(true);
+
+  /* Told half way round: the faces already drawn are of the old world, so one whole bake more is owed. */
+  image.outdate();
+  bake(2);
+  image.outdate();
+  bake(FACE_COUNT);
+  expect(matches()).toBe(false);
+  bake(FACE_COUNT);
+  expect(matches()).toBe(true);
 });

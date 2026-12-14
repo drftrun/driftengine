@@ -33,6 +33,15 @@ How the engine thinks: its packages, its two backends, the scene graph, determin
 - `concepts/quality.md`: **Render quality.** The quality profile a renderer is built with, what each group of options does and costs, the defaults that surprise people, and the dials that move per frame.
 - `concepts/the-frame.md`: **The frame.** What happens between beginFrame and endFrame, in what order a game issues its work, where custom passes and compute fit, and how the GPU-driven path differs.
 
+## Games as files
+
+A game without a program: a folder of scenes, components and rules, the player that runs it, everything it can say, and the studio that edits it in a browser tab.
+
+- `games/games-as-files.md`: **Games as files.** A folder of JSON, DriftScript and assets that is a whole game, the player that runs it on a page, and the run with no page that proves it can be won.
+- `games/people-fights-and-races.md`: **People, fights and races.** Characters and cars made from numbers, how any character from outside does the same motions, and what makes a versus fighter or a street race out of files.
+- `games/components-and-rules.md`: **Components and rules.** Every component a thing can have, everything a rule can wait for, ask and do, what can be on the screen, and the fields of a world and of the game.
+- `games/the-studio.md`: **The studio.** "DriftEngine Studio: an editor for games made of files, in a browser tab, with an agent, a code editor, play in place, and what each store asks for."
+
 ## DriftScript
 
 The engine's scripting language and how a game uses it: what belongs in a script and what stays in TypeScript, setting it up, the patterns the examples use, every function a script can call, and testing and shipping it.

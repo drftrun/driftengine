@@ -266,6 +266,7 @@ export class PointShadowImage {
   ): boolean {
     if (
       !this.baked ||
+      this.outdated ||
       this.far !== range ||
       this.near !== near ||
       this.sourceRadius !== sourceRadius
@@ -319,6 +320,22 @@ export class PointShadowImage {
     this.arrival = 0;
   }
 
+  /** Whether the still world has changed since the bake this image came from began. */
+  private outdated = false;
+
+  /**
+   * The world changed and the light did not: render the image again, and sample it until then.
+   *
+   * Not `forget`, which is for a map that changes hands: there the picture is somebody else's and has to go at once. Here
+   * it is this light's own and wrong in one place, so taking it away would blink every lamp in the room for a door.
+   *
+   * A bake under way when this is called has already rendered some faces of the old world. It is let finish, and the image
+   * is stale again the moment it has.
+   */
+  outdate(): void {
+    this.outdated = true;
+  }
+
   /**
    * Which faces to render now, and what to render them for.
    *
@@ -359,6 +376,7 @@ export class PointShadowImage {
     out: FaceRange,
   ): FaceRange {
     if (this.pendingFace <= 0) {
+      this.outdated = false;
       this.pendingX = x;
       this.pendingY = y;
       this.pendingZ = z;
@@ -432,6 +450,8 @@ export interface PointShadowSource {
   readonly presence: number;
   advance(dt: number): void;
   forget(): void;
+  /** The still world changed under this image. See `PointShadowImage.outdate`. */
+  outdate(): void;
 }
 
 /**

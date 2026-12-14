@@ -1,0 +1,420 @@
+/** Everything in the scene, as a tree: pick, rename, hang one from another, and put in order. */
+import {
+  branchOf,
+  duplicateEntities,
+  makePrefab,
+  removeEntities,
+  reparent,
+  setEntity,
+  touches,
+} from '@driftengine/game';
+import type { EntityData } from '@driftengine/game';
+import type { Session } from '../session.ts';
+import { fill, h, soon } from '../ui/dom.ts';
+import { icon } from '../ui/icons.ts';
+import { openMenu, tell } from '../ui/popover.ts';
+import type { MenuEntry } from '../ui/popover.ts';
+import { faceOf } from './kinds.ts';
+
+export interface TreeCalls {
+  readonly add: (from: Element) => void;
+  readonly focus: (ids: readonly string[]) => void;
+  readonly scenes: (from: Element) => void;
+}
+
+export interface SceneTree {
+  readonly element: HTMLElement;
+  rename(id: string): void;
+  menuFor(ids: readonly string[]): MenuEntry[];
+}
+
+const DRAG = 'application/x-drift-entities';
+
+export function sceneTree(session: Session, calls: TreeCalls): SceneTree {
+  const list = h('div', {
+    class: 'tree',
+    role: 'tree',
+    tabindex: 0,
+    attrs: { 'aria-label': 'Things in the scene', 'aria-multiselectable': 'true' },
+  });
+  const title = h('button', {
+    class: 'scene-pick',
+    title: 'Choose, make and rename scenes',
+    on: { click: () => calls.scenes(title) },
+  });
+  const find = h('input', {
+    class: 'find',
+    attrs: { type: 'search', placeholder: 'Find', 'aria-label': 'Find a thing' },
+    on: { input: () => draw() },
+  });
+  const closed = new Set<string>();
+  let shown: string[] = [];
+  let anchor: string | null = null;
+  let renaming: string | null = null;
+
+  const menuFor = (ids: readonly string[]): MenuEntry[] => {
+    const one = ids.length === 1 ? session.entities[ids[0] as string] : undefined;
+    const [id] = ids;
+    return [
+      { label: 'Look at it', icon: 'search', keys: 'F', act: () => calls.focus(ids) },
+      ...(one === undefined || id === undefined
+        ? []
+        : [
+            {
+              label: 'Rename',
+              icon: 'text',
+              keys: 'F2',
+              act: () => rename(id),
+            } satisfies MenuEntry,
+          ]),
+      {
+        label: 'Duplicate',
+        icon: 'copy',
+        keys: 'Ctrl D',
+        act: () => {
+          const made = duplicateEntities(session.project, session.place, ids);
+          session.change(made);
+          session.select(made.ids);
+        },
+      },
+      ...(one === undefined ||
+      id === undefined ||
+      session.place[0] !== 'scenes' ||
+      one.components?.['prefab'] !== undefined
+        ? []
+        : [
+            {
+              label: 'Make a prefab of it',
+              icon: 'boxes',
+              hint: 'To make copies of, by hand or in play',
+              act: () => {
+                const made = makePrefab(session.project, session.place[1], id);
+                if (typeof made === 'string') tell(made, 'bad');
+                else {
+                  session.change(made);
+                  tell(`${one.name} is a prefab now. Find it under Files.`, 'good');
+                }
+              },
+            } satisfies MenuEntry,
+          ]),
+      ...(one?.components?.['prefab'] === undefined
+        ? []
+        : [
+            {
+              label: 'Open the prefab',
+              icon: 'boxes',
+              act: () => session.open(['prefabs', String(one.components?.['prefab']?.['prefab'])]),
+            } satisfies MenuEntry,
+          ]),
+      ...(one?.parent === undefined || id === undefined
+        ? []
+        : [
+            {
+              label: 'Take it out of its group',
+              icon: 'up',
+              act: () => move([id], null),
+            } satisfies MenuEntry,
+          ]),
+      'line',
+      ...(one === undefined || id === undefined
+        ? []
+        : [
+            {
+              label: one.hidden === true ? 'Show from the start' : 'Hide until a rule shows it',
+              icon: one.hidden === true ? 'eye' : 'eyeOff',
+              act: () =>
+                session.change(
+                  setEntity(
+                    session.place,
+                    id,
+                    'hidden',
+                    one.hidden === true ? undefined : true,
+                    one.hidden === true ? `Show ${one.name}` : `Hide ${one.name}`,
+                  ),
+                ),
+            } satisfies MenuEntry,
+            {
+              label: one.locked === true ? 'Unlock' : 'Lock',
+              icon: one.locked === true ? 'unlock' : 'lock',
+              hint: 'A locked thing is not picked in the view',
+              act: () =>
+                session.change(
+                  setEntity(
+                    session.place,
+                    id,
+                    'locked',
+                    one.locked === true ? undefined : true,
+                    one.locked === true ? `Unlock ${one.name}` : `Lock ${one.name}`,
+                  ),
+                ),
+            } satisfies MenuEntry,
+          ]),
+      {
+        label: 'Delete',
+        icon: 'delete',
+        keys: 'Del',
+        danger: true,
+        act: () => session.change(removeEntities(session.project, session.place, ids)),
+      },
+    ];
+  };
+
+  const move = (ids: readonly string[], parent: string | null, before?: string): void => {
+    for (const id of ids) {
+      const change = reparent(session.project, session.place, id, parent, before);
+      if (typeof change === 'string') tell(change, 'bad');
+      else session.change(change);
+    }
+  };
+
+  const rename = (id: string): void => {
+    renaming = id;
+    draw();
+    const input = list.querySelector<HTMLInputElement>('input.rename');
+    input?.focus();
+    input?.select();
+  };
+
+  const choose = (id: string, event: MouseEvent | KeyboardEvent): void => {
+    if (event.shiftKey && anchor !== null) {
+      const [a, b] = [shown.indexOf(anchor), shown.indexOf(id)].sort((x, y) => x - y) as [
+        number,
+        number,
+      ];
+      session.select(shown.slice(Math.max(0, a), b + 1));
+      return;
+    }
+    anchor = id;
+    session.select([id], event.ctrlKey || event.metaKey);
+  };
+
+  const rowOf = (id: string, one: EntityData, depth: number, children: number): HTMLElement => {
+    const on = session.selection.includes(id);
+    const open = !closed.has(id);
+    const row: HTMLElement = h(
+      'div',
+      {
+        class: `tree-row${on ? ' is-on' : ''}${one.hidden === true ? ' is-hidden' : ''}`,
+        role: 'treeitem',
+        style: `--depth:${depth}`,
+        data: { id },
+        attrs: {
+          draggable: 'true',
+          'aria-selected': String(on),
+          'aria-level': depth + 1,
+          'aria-expanded': children > 0 ? String(open) : undefined,
+        },
+        on: {
+          click: (event) => choose(id, event),
+          dblclick: () => calls.focus([id]),
+          contextmenu: (event) => {
+            event.preventDefault();
+            if (!session.selection.includes(id)) session.select([id]);
+            openMenu({ x: event.clientX, y: event.clientY }, menuFor(session.selection));
+          },
+          dragstart: (event) => {
+            if (!session.selection.includes(id)) session.select([id]);
+            event.dataTransfer?.setData(DRAG, JSON.stringify(session.selection));
+          },
+          dragover: (event) => {
+            if (event.dataTransfer?.types.includes(DRAG) !== true) return;
+            event.preventDefault();
+            const box = row.getBoundingClientRect();
+            const top = event.clientY < box.top + box.height * 0.3;
+            row.classList.toggle('drop-before', top);
+            row.classList.toggle('drop-in', !top);
+          },
+          dragleave: () => row.classList.remove('drop-before', 'drop-in'),
+          drop: (event) => {
+            const said = event.dataTransfer?.getData(DRAG);
+            const before = row.classList.contains('drop-before');
+            row.classList.remove('drop-before', 'drop-in');
+            if (said === undefined || said === '') return;
+            event.preventDefault();
+            event.stopPropagation();
+            const ids = JSON.parse(said) as string[];
+            move(
+              ids.filter((other) => other !== id),
+              before ? (one.parent ?? null) : id,
+              before ? id : undefined,
+            );
+          },
+        },
+      },
+      h(
+        'button',
+        {
+          class: `twist${children === 0 ? ' is-none' : ''}${open ? ' is-open' : ''}`,
+          tabindex: -1,
+          attrs: { 'aria-hidden': 'true' },
+          on: {
+            click: (event) => {
+              event.stopPropagation();
+              if (open) closed.add(id);
+              else closed.delete(id);
+              draw();
+            },
+          },
+        },
+        children === 0 ? null : icon('right', 13),
+      ),
+      icon(faceOf(one), 15),
+      renaming === id ? renameField(id, one) : h('span', { class: 'tree-name' }, one.name),
+      (one.rules?.length ?? 0) > 0
+        ? h('span', { class: 'tree-mark', title: `${one.rules?.length} rules` }, icon('rules', 12))
+        : null,
+      one.locked === true
+        ? h('span', { class: 'tree-mark', title: 'Locked' }, icon('lock', 12))
+        : null,
+      one.hidden === true
+        ? h(
+            'span',
+            { class: 'tree-mark', title: 'Hidden until a rule shows it' },
+            icon('eyeOff', 12),
+          )
+        : null,
+    );
+    return row;
+  };
+
+  const renameField = (id: string, one: EntityData): HTMLElement => {
+    const input = h('input', {
+      class: 'rename',
+      attrs: { value: one.name, 'aria-label': 'Name', maxlength: 60 },
+    });
+    const done = (keep: boolean): void => {
+      if (renaming !== id) return;
+      renaming = null;
+      const name = input.value.trim();
+      if (keep && name !== '' && name !== one.name)
+        session.change(setEntity(session.place, id, 'name', name, `Rename ${one.name}`));
+      draw();
+      list.focus();
+    };
+    input.addEventListener('blur', () => done(true));
+    input.addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      if (event.key === 'Enter') done(true);
+      if (event.key === 'Escape') done(false);
+    });
+    input.addEventListener('click', (event) => event.stopPropagation());
+    return input;
+  };
+
+  const draw = (): void => {
+    const { entities, place, project } = session;
+    const prefab = place[0] === 'prefabs';
+    fill(
+      title,
+      icon(prefab ? 'boxes' : 'layers', 15),
+      h('span', null, project[place[0]][place[1]]?.name ?? 'Gone'),
+      prefab ? h('small', null, 'prefab') : null,
+      icon('down', 14),
+    );
+    const asked = find.value.trim().toLowerCase();
+    const below = new Map<string, string[]>();
+    for (const [id, one] of Object.entries(entities)) {
+      const up = one.parent !== undefined && entities[one.parent] !== undefined ? one.parent : '';
+      below.set(up, [...(below.get(up) ?? []), id]);
+    }
+    const rows: HTMLElement[] = [];
+    shown = [];
+    const walk = (up: string, depth: number): void => {
+      for (const id of below.get(up) ?? []) {
+        const one = entities[id] as EntityData;
+        const found =
+          asked === '' ||
+          one.name.toLowerCase().includes(asked) ||
+          (one.tags ?? []).some((tag) => tag.includes(asked)) ||
+          Object.keys(one.components ?? {}).some((type) => type.includes(asked));
+        if (found) {
+          rows.push(rowOf(id, one, asked === '' ? depth : 0, below.get(id)?.length ?? 0));
+          shown.push(id);
+        }
+        if (asked !== '' || !closed.has(id)) walk(id, depth + 1);
+      }
+    };
+    walk('', 0);
+    const at = list.scrollTop;
+    fill(
+      list,
+      rows.length > 0
+        ? rows
+        : h(
+            'div',
+            { class: 'blank' },
+            asked === ''
+              ? [
+                  h('p', null, 'This scene is empty.'),
+                  h(
+                    'button',
+                    {
+                      class: 'button',
+                      on: { click: (event) => calls.add(event.currentTarget as Element) },
+                    },
+                    icon('add', 14),
+                    'Add something',
+                  ),
+                ]
+              : h('p', null, `Nothing is called “${find.value.trim()}”.`),
+          ),
+    );
+    list.scrollTop = at;
+  };
+  const redraw = soon(draw, list);
+
+  list.addEventListener('keydown', (event) => {
+    const [now] = session.selection.slice(-1);
+    const at = now === undefined ? -1 : shown.indexOf(now);
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const next =
+        shown[Math.max(0, Math.min(shown.length - 1, at + (event.key === 'ArrowDown' ? 1 : -1)))];
+      if (next !== undefined) choose(next, event);
+    } else if (event.key === 'ArrowLeft' && now !== undefined) {
+      if (!closed.has(now) && branchOf(session.entities, now).length > 1) closed.add(now);
+      else if (session.entities[now]?.parent !== undefined)
+        session.select([session.entities[now]?.parent as string]);
+      draw();
+    } else if (event.key === 'ArrowRight' && now !== undefined) {
+      closed.delete(now);
+      draw();
+    } else if (event.key === 'F2' && now !== undefined) rename(now);
+    else if (event.key === 'Enter' && now !== undefined) calls.focus([now]);
+  });
+  list.addEventListener(
+    'dragover',
+    (event) => event.dataTransfer?.types.includes(DRAG) === true && event.preventDefault(),
+  );
+  list.addEventListener('drop', (event) => {
+    const said = event.dataTransfer?.getData(DRAG);
+    if (said !== undefined && said !== '') move(JSON.parse(said) as string[], null);
+  });
+
+  session.on(
+    'change',
+    (paths) =>
+      (touches(paths, ...session.place) || touches(paths, 'scenes') || touches(paths, 'prefabs')) &&
+      redraw(),
+  );
+  session.on('select', redraw);
+  session.on('place', redraw);
+  draw();
+
+  const add = h(
+    'button',
+    { class: 'tool', title: 'Add something to the scene', on: { click: () => calls.add(add) } },
+    icon('add'),
+  );
+  return {
+    element: h(
+      'section',
+      { class: 'panel scene-panel', attrs: { 'aria-label': 'Scene' } },
+      h('header', { class: 'panel-head' }, title, add),
+      find,
+      list,
+    ),
+    rename,
+    menuFor,
+  };
+}

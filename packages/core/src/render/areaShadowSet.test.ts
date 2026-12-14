@@ -76,6 +76,10 @@ class FakeMap implements AreaShadowMap {
     this.hasBaked = false;
   }
 
+  outdate(): void {
+    this.matches = false;
+  }
+
   /** What a renderer's callback does, compressed: render the faces and publish the parameters. */
   bake(range: number, near: number, faces: number): number {
     this.bakes.push([range, near, faces]);

@@ -2,22 +2,22 @@
 
 exports[`all sixteen fragment permutations are stable, by hash 1`] = `
 {
-  "directionalShadows": "b9d25e73:312844",
-  "directionalShadows+environmentProbe": "a6c1d781:339413",
-  "directionalShadows+environmentProbe+nightEmissive": "fd009789:341899",
-  "directionalShadows+nightEmissive": "9fafcd5d:315330",
-  "environmentProbe": "48ac4987:315247",
-  "environmentProbe+nightEmissive": "8010e785:317733",
-  "nightEmissive": "987d9895:291164",
-  "none": "cf272a99:288678",
-  "pointShadows": "8f55fc0d:328773",
-  "pointShadows+directionalShadows": "50d28877:352939",
-  "pointShadows+directionalShadows+environmentProbe": "b87d2a5d:379508",
-  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "ac46e0ab:381994",
-  "pointShadows+directionalShadows+nightEmissive": "87aa666f:355425",
-  "pointShadows+environmentProbe": "eaad105b:355342",
-  "pointShadows+environmentProbe+nightEmissive": "cc220cff:357828",
-  "pointShadows+nightEmissive": "032039af:331259",
+  "directionalShadows": "2079b4d2:313194",
+  "directionalShadows+environmentProbe": "f80f4d2a:339763",
+  "directionalShadows+environmentProbe+nightEmissive": "7163725a:342249",
+  "directionalShadows+nightEmissive": "3b211f64:315680",
+  "environmentProbe": "9bb9c980:315597",
+  "environmentProbe+nightEmissive": "2c054702:318083",
+  "nightEmissive": "43641cf0:291514",
+  "none": "f7b7cd98:289028",
+  "pointShadows": "09fdd19a:329123",
+  "pointShadows+directionalShadows": "d8234fe4:353289",
+  "pointShadows+directionalShadows+environmentProbe": "20bda3dc:379858",
+  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "652d1bba:382344",
+  "pointShadows+directionalShadows+nightEmissive": "27441c6c:355775",
+  "pointShadows+environmentProbe": "52c51692:355692",
+  "pointShadows+environmentProbe+nightEmissive": "90fe95aa:358178",
+  "pointShadows+nightEmissive": "aa1ac640:331609",
 }
 `;
 
@@ -3925,6 +3925,10 @@ void finishSurface(vec3 at) {
     fSheen *= paintedLight(sheen.rgb);
     fSheenRoughness *= sheen.a;
   }
+  /* A surface that is seen faces the eye. Between the corners of its last triangles the smoothed normal does not, and a
+     mirror there looks past what is behind it to the other side: a lamp on the right drew a light line down the left. */
+  float away = min(dot(fCoatNormal, mToEye), 0.0);
+  fCoatNormal = normalize(fCoatNormal - mToEye * away);
   float returned = sheenAlbedo(max(dot(mNormal, mToEye), 0.0), fSheenRoughness);
   fPastCoat = 1.0 - fCoat * coatFresnel(max(dot(fCoatNormal, mToEye), 0.0));
   fUnder = fPastCoat * (1.0 - max(fSheen.r, max(fSheen.g, fSheen.b)) * returned);

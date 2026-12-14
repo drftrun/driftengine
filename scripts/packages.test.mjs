@@ -332,6 +332,7 @@ const COLUMN = {
   entities: { fixture: 'entities-only' },
   network: { fixture: 'network-only' },
   editor: { fixture: 'editor-only' },
+  game: { fixture: 'game-only' },
   chemistry: { fixture: 'chemistry-only' },
   ai: { fixture: 'ai-only' },
   media: { fixture: 'media-only' },

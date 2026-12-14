@@ -61,7 +61,12 @@ export interface EquirectSource {
  * make it wrong** is a source small enough that the cube is upsampling it — at that point the faces
  * carry interpolation rather than image, and the honest answer is a smaller cube.
  */
-export function equirectToCubeFaces(source: EquirectSource, size: number): Float32Array[] {
+export function equirectToCubeFaces(
+  source: EquirectSource,
+  size: number,
+  /** The world mirrored left to right, as a probe keeps it. See `probeFaces.ts`. */
+  mirrored = false,
+): Float32Array[] {
   if (size <= 0) throw new Error(`equirectToCubeFaces: a ${size}-texel face is not buildable`);
   if (source.width <= 0 || source.height <= 0) {
     throw new Error(
@@ -88,7 +93,7 @@ export function equirectToCubeFaces(source: EquirectSource, size: number): Float
         const inverse = 1 / Math.sqrt(dx * dx + dy * dy + dz * dz);
         sampleEquirect(
           source,
-          dx * inverse,
+          (mirrored ? -dx : dx) * inverse,
           dy * inverse,
           dz * inverse,
           pixels,

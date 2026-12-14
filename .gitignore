@@ -51,7 +51,10 @@ demo/dev/.vite/
 # instead; both guards no-op when the file is absent, which is the right answer for a contributor
 # who has no private nouns to leak.
 scripts/private-nouns.local.json
-editor/public/
+editor/public/capture
 
 # Blender keeps the previous save beside a file it overwrites.
 *.blend1
+
+# The page every delivered game runs on, built by editor/scripts/player.mjs from the engine itself.
+editor/public/player/

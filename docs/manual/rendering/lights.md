@@ -122,7 +122,7 @@ function chooseLights(focusX: number, focusZ: number): void {
   env.activeLightWorldIndices = chosen.sourceIndex;
   for (let slot = 0; slot < chosen.count; slot += 1) {
     const spot = chosen.sourceIndex[slot] === SPOT;
-    /* The cookie's tile, and which way is up in it: a cookie with no axis is not projected. */
+    /* The cookie's tile, and which way its right is: a cookie with no axis is not projected. */
     env.lightCookies[slot] = spot ? 0 : -1;
     env.lightIesAxes[slot * 3] = spot ? 1 : 0;
   }
@@ -251,7 +251,7 @@ as tiles of one atlas, and a light uses a tile by setting its slot of `lightCook
 environment. The engine ships no cookie images; any image or canvas of your own will do.
 
 A cookie fills the spot's outer cone, so one image works in a narrow spot and a wide one. It is
-oriented by the light's slot in `lightIesAxes`, the direction that is up in the image, and **a
+oriented by the light's slot in `lightIesAxes`, the direction its right side points to, and **a
 cookie on a light with no axis is not projected at all**. The example sets both in the loop that
 copies the selection into the environment.
 

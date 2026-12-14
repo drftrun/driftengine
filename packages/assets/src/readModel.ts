@@ -115,6 +115,11 @@ export interface ModelSource {
    * supplies is kept either way.
    */
   readonly deriveTangents?: boolean;
+  /**
+   * Take an `.fbx` that is a skeleton and its takes with no mesh, for playing them on somebody else. Off by default: for a
+   * file that was meant to be seen, the refusal says what it is instead. What comes back has a speck for a mesh.
+   */
+  readonly bareSkeletons?: boolean;
 }
 
 /** What a reader found, before anything is oriented, welded or written. */
@@ -422,7 +427,7 @@ async function dispatch(source: ModelSource): Promise<ModelImport> {
 
   if (ext === '.fbx') {
     if (source.inflate === undefined) throw needed('.fbx', 'inflate');
-    const result = fbxToMeshes(buffer, source.inflate);
+    const result = fbxToMeshes(buffer, source.inflate, source.bareSkeletons === true);
     return {
       meshes: result.meshes,
       warnings: [

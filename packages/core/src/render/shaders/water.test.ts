@@ -47,3 +47,14 @@ test('a lamp fades the same way over water as over the ground beside it', () => 
     'falloff = window * window / max(lightDist * lightDist, 0.01);',
   );
 });
+
+test('A SPOT LIGHTS THE WATER IN ITS CONE AND NONE OF THE REST', () => {
+  /*
+   * Read the same way as on a wall. Without it a lighthouse that turns lights the whole sea all the
+   * time, from a lamp whose beam is ten degrees wide.
+   */
+  expect(WATER_FRAG).toContain('uniform vec3 uLightDir[MAX_LIGHTS];');
+  expect(WATER_FRAG).toContain(
+    'falloff *= smoothstep(uLightCone[i].y, uLightCone[i].x, dot(-lightDir, uLightDir[i]));',
+  );
+});

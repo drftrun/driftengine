@@ -231,7 +231,7 @@ new Renderer(canvas, {
   ambientOcclusionRadius: 0.35, // metres. the scale of the gaps that matter
   hdrScene: true, // keep the range to the composite. default off
   bloom: 0.35, // how far a bright thing spreads. default 0. wants hdrScene
-  bloomThreshold: 1, // scene units. 1 is "brighter than white"
+  bloomThreshold: 1, // scene units. 1 is "brighter than white" under a light of 1
 });
 ```
 
@@ -249,6 +249,10 @@ about: the focus distance starts at zero metres, which is behind the camera, so 
 full blur. Set the plane in the same place you set the camera.
 
 `bloom` without `hdrScene` finds nothing at a threshold of 1 and warns once saying so.
+
+**If sunlit paint or clouds glow, the threshold is under the light.** It is compared with the scene's
+own units, before exposure, so in a daylight of 5 a white wall is 5. `setBloom(1, bloomThresholdFor(env))`
+whenever the light moves keeps everything lit under it, and leaves the halo to what shines by itself.
 
 ### Many lights: DriftLight
 

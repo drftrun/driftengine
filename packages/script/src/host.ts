@@ -169,6 +169,12 @@ import {
   type ChemistryServices,
   chemistryImplementation,
 } from './bindings/chemistry.ts';
+import {
+  GAME_CAPABILITIES,
+  GAME_MODULE,
+  type GameServices,
+  gameImplementation,
+} from './bindings/game.ts';
 import { registerStd, stdImplementations } from 'driftscript/std';
 
 /**
@@ -189,6 +195,7 @@ export const ENGINE_MODULES: readonly string[] = [
   ECS_MODULE,
   EDITOR_MODULE,
   EVENTS_MODULE,
+  GAME_MODULE,
   NETWORK_MODULE,
   ROLLBACK_MODULE,
   INPUT_MODULE,
@@ -251,6 +258,7 @@ export function engineRegistry(): CapabilityRegistry {
     ...ROLLBACK_CAPABILITIES,
     ...QUERY_CAPABILITIES,
     ...EVENTS_CAPABILITIES,
+    ...GAME_CAPABILITIES,
     ...INPUT_CAPABILITIES,
     ...NAVIGATION_CAPABILITIES,
     ...PERSISTENCE_CAPABILITIES,
@@ -341,6 +349,13 @@ export interface HostServices extends CoreServices {
    * exactly like one that is standing about because it has nothing to do.
    */
   readonly behavior?: BehaviorServices;
+  /**
+   * The game a script is part of: its variables, its messages, and the things in it by name.
+   *
+   * Absent means `drift/game` calls fail at the call naming the namespace. `@driftengine/game` supplies it; a
+   * program that keeps its own score supplies its own.
+   */
+  readonly game?: GameServices;
 }
 
 /**
@@ -420,6 +435,8 @@ export function engineImplementations(services: HostServices): Record<string, un
   if (services.navigation !== undefined) {
     map[NAVIGATION_MODULE] = navigationImplementation(services.navigation);
   }
+
+  if (services.game !== undefined) map[GAME_MODULE] = gameImplementation(services.game);
 
   /* And `drift/behavior` needs to know what a tick is handed, which is the consumer's world. */
   if (services.behavior !== undefined) {

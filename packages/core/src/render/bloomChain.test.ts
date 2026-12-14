@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BLOOM_LEVELS,
   BLOOM_RESPONSE_FLOATS,
+  bloomThresholdFor,
   defaultBloomResponse,
   resolveBloomResponse,
 } from './bloomChain.ts';
@@ -43,5 +44,29 @@ describe('the bloom response', () => {
     resolveBloomResponse({ ramp: 3, tints: [0, 0, 0] }, out);
     resolveBloomResponse(null, out);
     expect(Array.from(out)).toEqual(Array.from(defaultBloomResponse()));
+  });
+});
+
+describe('a threshold for the light there is', () => {
+  const light = (sun: number[], sky: number[]) => ({ directionalColor: sun, ambient: sky });
+
+  it('NOTHING THAT IS LIT GETS OVER IT, AT ANY HOUR: a white wall that faces the sun stays under', () => {
+    /* The late sun a valley was lit by when its clouds and a car's pale stripe shone like lamps. */
+    for (const env of [
+      light([5, 3.99, 2.78], [0.23, 0.41, 0.83]),
+      light([1.8, 1.58, 1.29], [0.42, 0.44, 0.45]),
+      light([0.2, 0.2, 4], [0, 0, 1]),
+    ]) {
+      const white = Math.max(
+        ...[0, 1, 2].map((c) => (env.directionalColor[c] ?? 0) + (env.ambient[c] ?? 0)),
+      );
+      expect(bloomThresholdFor(env)).toBeGreaterThan(white);
+      expect(bloomThresholdFor(env)).toBeLessThan(white * 1.2 + 0.2);
+    }
+  });
+
+  it('is what was asked for under a light of 1 or less, so that a night keeps its lamps', () => {
+    expect(bloomThresholdFor(light([0.03, 0.04, 0.06], [0.04, 0.06, 0.1]))).toBe(1.2);
+    expect(bloomThresholdFor(light([0.5, 0.5, 0.5], [0.5, 0.5, 0.5]), 1.5)).toBe(1.5);
   });
 });

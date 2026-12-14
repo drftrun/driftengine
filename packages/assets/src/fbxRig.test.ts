@@ -511,7 +511,7 @@ describe('a file this reader finds nothing in', () => {
  *
  * The ASCII form of the container writes `Model::spine_01` and the binary form writes
  * `spine_01\0\x01Model`, and this reader only knew the first. Every joint on a bought character
- * therefore came back named `rp_nathan_animated_003_walking_spine_01\0\x01Model`, and the take was
+ * therefore came back named `walker_spine_01\0\x01Model`, and the take was
  * `Take 001\0\x01AnimStack`. Nothing fails on a name: `Joint.name` is what **retargeting matches
  * on**, so a rig whose every joint carries a class suffix matches nothing and the failure appears
  * one subsystem away from its cause. Found on real bytes, which is what real bytes are for.
@@ -740,5 +740,144 @@ describe('the units a file declares', () => {
    */
   it('falls back to the unit the container defines when a file states none', () => {
     expect(read(withFactor(null)).unitScale).toBeCloseTo(0.01, 9);
+  });
+});
+
+/** A take "without skin", as the usual motion libraries hand one over: limbs, and curves on them, and nothing to see. */
+describe('a file that is a skeleton and its takes', () => {
+  const limbs = (): ArrayBuffer =>
+    writeFbx([
+      node('FBXHeaderExtension', [], [node('FBXVersion', [I(7400)])]),
+      node(
+        'Objects',
+        [],
+        [
+          node(
+            'Model',
+            [L(10), S('Model::Armature'), S('Null')],
+            [node('Properties70', [], [p('Lcl Scaling', 'Lcl Scaling', D(2), D(2), D(2))])],
+          ),
+          node(
+            'Model',
+            [L(11), S('Model::Hips'), S('LimbNode')],
+            [
+              node(
+                'Properties70',
+                [],
+                [
+                  p('Lcl Translation', 'Lcl Translation', D(0), D(50), D(0)),
+                  p('PreRotation', 'PreRotation', D(0), D(0), D(90)),
+                ],
+              ),
+            ],
+          ),
+          node(
+            'Model',
+            [L(12), S('Model::Spine'), S('LimbNode')],
+            [
+              node(
+                'Properties70',
+                [],
+                [p('Lcl Translation', 'Lcl Translation', D(10), D(0), D(0))],
+              ),
+            ],
+          ),
+        ],
+      ),
+      node('Connections', [], [connect(11, 10), connect(12, 11)]),
+    ]);
+
+  it('is refused unless it is asked for, and then has its joints where its nodes are', async () => {
+    const bytes = new Uint8Array(limbs());
+    const inflate = (data: Uint8Array): Uint8Array => data;
+    await expect(readModel({ name: 'take.fbx', bytes, inflate })).rejects.toThrow(/animation-only/);
+    const { skins, meshes } = await readModel({
+      name: 'take.fbx',
+      bytes,
+      inflate,
+      bareSkeletons: true,
+    });
+    expect(meshes[0]?.indices.length).toBe(3);
+    expect(skins?.[0]?.joints).toEqual([
+      { name: 'Armature', parent: -1 },
+      { name: 'Hips', parent: 0 },
+      { name: 'Spine', parent: 1 },
+    ]);
+    /* Twice fifty up; and the spine ten along the hips' own x, which its fixed turn points up: twice ten more. */
+    const bind = skins?.[0]?.inverseBind ?? new Float32Array();
+    const apply = (joint: number, [x, y, z]: readonly [number, number, number]): number[] =>
+      [0, 1, 2].map((r) => {
+        const at = (c: number): number => bind[joint * 16 + c * 4 + r] as number;
+        return at(0) * x + at(1) * y + at(2) * z + at(3);
+      });
+    for (const one of [apply(1, [0, 100, 0]), apply(2, [0, 120, 0])])
+      for (const part of one) expect(part).toBeCloseTo(0, 4);
+  });
+
+  /*
+   * **The order three turns are taken in**, which one axis cannot tell: x first, then y, then z. Minus ninety about x and
+   * then ninety about z takes a bone's own +x to straight up and its +y to straight back, which is the hip of every
+   * character one large vendor sells. Taken the other way round the bone points at the floor behind it.
+   */
+  it('turns a joint about x and then about z, and not the other way round', async () => {
+    const bytes = new Uint8Array(
+      writeFbx([
+        node('FBXHeaderExtension', [], [node('FBXVersion', [I(7400)])]),
+        node(
+          'Objects',
+          [],
+          [
+            node(
+              'Model',
+              [L(11), S('Model::Hips'), S('LimbNode')],
+              [node('Properties70', [], [p('PreRotation', 'PreRotation', D(-90), D(0), D(90))])],
+            ),
+            node('AnimationStack', [L(500), S('AnimStack::Take'), S('')], []),
+            node('AnimationLayer', [L(501), S('AnimLayer::Base'), S('')], []),
+            node(
+              'AnimationCurveNode',
+              [L(502), S('AnimCurveNode::R'), S('')],
+              [
+                node(
+                  'Properties70',
+                  [],
+                  [p('d|X', 'Number', D(0)), p('d|Y', 'Number', D(0)), p('d|Z', 'Number', D(0))],
+                ),
+              ],
+            ),
+            node(
+              'AnimationCurve',
+              [L(503), S('AnimCurve::'), S('')],
+              [node('KeyTime', [longs([0])]), node('KeyValueFloat', [doubles([0])])],
+            ),
+          ],
+        ),
+        node(
+          'Connections',
+          [],
+          [
+            connect(501, 500),
+            connect(502, 501),
+            connect(502, 11, 'Lcl Rotation'),
+            connect(503, 502, 'd|X'),
+          ],
+        ),
+      ]),
+    );
+    const { clips } = await readModel({
+      name: 'hip.fbx',
+      bytes,
+      inflate: (data) => data,
+      bareSkeletons: true,
+    });
+    const [x, y, z, w] = [
+      ...(clips?.[0]?.tracks.find((one) => one.path === 'rotation')?.values ?? []),
+    ] as [number, number, number, number];
+    const own = [
+      [1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)],
+      [2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)],
+    ];
+    for (const [i, value] of [0, 1, 0].entries()) expect(own[0]?.[i]).toBeCloseTo(value, 6);
+    for (const [i, value] of [0, 0, -1].entries()) expect(own[1]?.[i]).toBeCloseTo(value, 6);
   });
 });

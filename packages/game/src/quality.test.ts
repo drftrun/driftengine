@@ -1,0 +1,115 @@
+import { DEFAULT_RENDER_QUALITY, resolveRenderQuality } from '@driftengine/core';
+import type { RenderQualityOptions } from '@driftengine/core';
+import { describe, expect, it } from 'vitest';
+import { createProject } from './project/create.ts';
+import { PICTURE_FIELDS } from './project/pictureTable.ts';
+import type { Field } from './project/fields.ts';
+import type { FieldValue } from './project/types.ts';
+import { EVERYTHING, LEFT_OUT, contentsOf, qualityFor } from './quality.ts';
+
+/** What a maker could set a field to instead of what it is. */
+const others = (one: Field): readonly FieldValue[] =>
+  one.kind === 'choice'
+    ? (one.options ?? []).map((each) => each.value).filter((value) => value !== one.default)
+    : one.kind === 'toggle'
+      ? [one.default !== true]
+      : [one.min ?? 0, one.max ?? 1].filter((value) => value !== one.default);
+
+/** Some settings say something only beside another: the numbers of a curve, where the tone is that curve. */
+const beside = (one: Field): Record<string, FieldValue> =>
+  one.when === undefined ? {} : { [one.when.field]: one.when.is[0] ?? null };
+
+const asked = (settings: Record<string, FieldValue>, grade: 'low' | 'medium' | 'high' = 'high') =>
+  qualityFor(grade, EVERYTHING, settings);
+
+describe('the picture a maker chooses', () => {
+  it('EVERY OPTION OF THE RENDERER IS A SETTING OR IS LEFT OUT FOR A REASON, so one the engine gains is noticed', () => {
+    const reached = new Set(Object.keys(asked({ pixels: '4M' })));
+    const all = Object.keys(DEFAULT_RENDER_QUALITY) as (keyof RenderQualityOptions)[];
+    expect(all.filter((name) => !reached.has(name) && LEFT_OUT[name] === undefined)).toEqual([]);
+    /* And nothing is excused that is offered, or that is no option any more. */
+    expect(
+      Object.keys(LEFT_OUT).filter((name) => reached.has(name) || !all.includes(name as never)),
+    ).toEqual([]);
+    for (const why of Object.values(LEFT_OUT)) expect(why.length).toBeGreaterThan(30);
+  });
+
+  it('EVERY SETTING DOES SOMETHING: for each there is another value that asks the renderer for something else', () => {
+    /* These are told to the renderer every frame and not when it is made. */
+    const told = new Set(['slope', 'toe', 'shoulder', 'blackClip', 'whiteClip']);
+    for (const one of PICTURE_FIELDS) {
+      if (told.has(one.name) || one.name === 'everywhere') continue;
+      const before = resolveRenderQuality(asked(beside(one)));
+      const changes = others(one).map((value) =>
+        JSON.stringify(resolveRenderQuality(asked({ ...beside(one), [one.name]: value }))),
+      );
+      expect([one.name, changes.some((after) => after !== JSON.stringify(before))]).toEqual([
+        one.name,
+        true,
+      ]);
+    }
+  });
+
+  it('whatever is chosen is something the renderer takes', () => {
+    for (const grade of ['low', 'medium', 'high'] as const)
+      for (const one of PICTURE_FIELDS)
+        for (const value of others(one))
+          expect(() =>
+            resolveRenderQuality(asked({ ...beside(one), [one.name]: value }, grade)),
+          ).not.toThrow();
+  });
+
+  it('a phone is spared what was chosen at a desk, keeps what was turned off, and gets all of it where that is asked', () => {
+    const desk = {
+      screenReflections: 'on',
+      antialiasing: 'samples',
+      sunShadows: 'finest',
+      occlusion: 'strong',
+    };
+    const phone = asked(desk, 'medium');
+    expect([
+      phone.screenSpaceReflections,
+      phone.sceneSamples,
+      phone.directionalShadowMapSize,
+      phone.ambientOcclusion,
+    ]).toEqual([false, 1, 1536, 0]);
+    expect(asked({ sunShadows: 'off' }, 'medium').directionalShadows).toBe(false);
+    const every = asked({ ...desk, everywhere: true }, 'medium');
+    expect([
+      every.screenSpaceReflections,
+      every.directionalShadowMapSize,
+      every.ambientOcclusion,
+    ]).toEqual([true, 4096, 0.8]);
+  });
+
+  it('reflections of the picture are had with edges smoothed over frames, which the renderer needs', () => {
+    const made = asked({ screenReflections: 'on', antialiasing: 'samples' });
+    expect([made.sceneSamples, made.temporalAa]).toEqual([1, true]);
+    expect(asked({ screenReflections: 'on', antialiasing: 'none' }).temporalAa).toBe(false);
+  });
+
+  it('a renderer is made ready for what a scene has in it, or what a rule gives it later', () => {
+    const project = createProject('Lens');
+    expect(contentsOf(project)).toMatchObject({ blur: false, focus: false, haze: false });
+    const scene = project.scenes['main'];
+    if (scene === undefined) throw new Error('A new game has a scene.');
+    scene.world = { ...scene.world, thickness: 0.2 };
+    scene.rules = [
+      { when: { type: 'start' }, do: [{ type: 'set', property: 'camera.motionBlur', value: 0.5 }] },
+    ];
+    expect(contentsOf(project)).toMatchObject({ blur: true, focus: false, haze: true });
+    expect(qualityFor('high', contentsOf(project)).globalMediumSteps).toBe(24);
+    expect(qualityFor('high', { ...EVERYTHING, haze: false }).globalMediumSteps).toBe(0);
+  });
+
+  it('the choices of a setting are shown in the order they were written, and none is a whole number, which would jump it', () => {
+    for (const one of PICTURE_FIELDS) {
+      const values = (one.options ?? []).map((each) => each.value);
+      const jumps = values.filter((value) => /^\d+$/.test(value));
+      expect([one.name, jumps.length === 0 || jumps.length === values.length]).toEqual([
+        one.name,
+        true,
+      ]);
+    }
+  });
+});

@@ -58,6 +58,38 @@ export function bloomThresholdOf(threshold: number): number {
   return Number.isFinite(threshold) ? Math.max(threshold, 1e-3) : 1e-3;
 }
 
+/** How finely `bloomThresholdFor` follows the light, in scene units: a step is a rewrite of the bloom. */
+const BLOOM_STEP = 0.1;
+
+/**
+ * The bloom threshold that nothing lit gets over, for the light `env` has: `above` times the most a
+ * white surface facing the sun or the moon takes from it and from the sky, and never less than
+ * `above` itself, which is what a night's lamps are chosen against.
+ *
+ * **For `setBloom`, wherever the light is brighter than 1.** A threshold is in scene units and read
+ * before the exposure, so one fixed at 1 means "brighter than white" only under a light of 1. Under
+ * a sun of 5 it lies at a fifth of white, and pale paint, cloud and stone are all given the halo of
+ * a lamp. Against the light, a lit surface never blooms whatever its colour, and what still does is
+ * brighter than anything lit: a lamp, or the sun in a window.
+ *
+ * What it gives up is the lamp nobody can see burning at noon: an emissive surface has to outshine
+ * the sun to have a halo under it, so one that must is made as much brighter as this is higher. Point
+ * lights are not counted, and white held against a strong one blooms. In steps of a tenth, rounded
+ * up, so a day that moves the light every frame moves this now and then. Allocates nothing.
+ */
+export function bloomThresholdFor(
+  env: {
+    readonly directionalColor: ArrayLike<number>;
+    readonly ambient: ArrayLike<number>;
+  },
+  above = 1.2,
+): number {
+  let white = 0;
+  for (let c = 0; c < 3; c += 1)
+    white = Math.max(white, (env.directionalColor[c] as number) + (env.ambient[c] as number));
+  return above * Math.max(1, Math.ceil(white / BLOOM_STEP) * BLOOM_STEP);
+}
+
 export function bloomProfileWarning(quality: {
   readonly bloom: number;
   readonly screenEffects: boolean;

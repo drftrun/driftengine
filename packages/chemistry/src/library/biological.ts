@@ -23,9 +23,15 @@ import type { SubstanceThermal } from '../substance/substance.ts';
 import type { SubstanceLibrary } from './library.ts';
 import { BOIL_WATER, COMMON_REACTIONS } from './common.ts';
 
+/**
+ * Decay with air at ordinary warmth, by what lives in a young heap: glucose and oxygen to carbon dioxide and water.
+ */
 export const DECAY_MESOPHILIC = 'decay-mesophilic';
+/** The same decay by what lives in a heap that has heated itself, hotter and faster. */
 export const DECAY_THERMOPHILIC = 'decay-thermophilic';
+/** Decay with no air: glucose to methane and carbon dioxide. */
 export const DECAY_ANAEROBIC = 'decay-anaerobic';
+/** Fermentation: glucose to ethanol and carbon dioxide. */
 export const FERMENT = 'ferment';
 
 /**
@@ -128,6 +134,7 @@ const REACTIONS: readonly Reaction[] = [
 
 const DECAY = [DECAY_MESOPHILIC, DECAY_THERMOPHILIC, DECAY_ANAEROBIC];
 
+/** What rots and ferments: compost, hay, flesh and must. */
 export const BIOLOGICAL: SubstanceLibrary = {
   id: 'biological',
   species: [],

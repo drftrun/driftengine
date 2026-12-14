@@ -68,9 +68,20 @@ The lamp is emissive, and emissive light is switched by the environment's `night
 lamp emits nothing and bloom finds nothing above the threshold, which is easy to mistake for bloom
 not working; the example's dusk environment sets it to 1.
 
-`setBloom(scale, threshold)` moves both per frame. A threshold compared before exposure means a
-different on-screen brightness at every exposure, so a scene whose exposure moves through a day
-passes the threshold it wants on screen divided by the exposure.
+`setBloom(scale, threshold)` moves both per frame. The threshold is compared with the scene's own
+light, before exposure, so 1 is "brighter than white" only where the light is about 1. Under a
+daylight of 5 a white wall is 5, and with a threshold of 1 it, the clouds and every pale stone get
+the halo of a lamp. If paint or clouds glow by day, this is why.
+
+`bloomThresholdFor(env)` answers the threshold nothing lit gets over, for the light the environment
+has, and 1.2 at night. Pass it whenever the light moves:
+
+```ts sample=snippets/bloom.ts#daylight
+/** Call it before `beginFrame`, wherever the sun moves or a day is brighter than 1. */
+export function bloomByDay(renderer: RendererApi, env: Environment): void {
+  renderer.setBloom(1, bloomThresholdFor(env));
+}
+```
 
 ### How bloom answers
 

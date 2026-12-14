@@ -150,6 +150,7 @@ export interface AreaShadowMap {
   ): boolean;
   advance(dt: number): void;
   forget(): void;
+  outdate(): void;
 }
 
 /** The one thing this set cannot do itself: put faces of a world into a layer. */
@@ -214,6 +215,11 @@ export class AreaShadowSet<M extends AreaShadowMap> {
   forgetEveryImage(): void {
     for (const map of this.statics) map?.forget();
     for (const map of this.lives) map?.forget();
+  }
+
+  /** The still world changed: every kept image is rendered again, and sampled until it has been. */
+  outdateEveryImage(): void {
+    for (const map of this.statics) map?.outdate();
   }
 
   /** Give the layers back. */

@@ -58,6 +58,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describeDeclarations } from './docs-api-detail.mjs';
+import { entriesOf } from './manual.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -370,6 +371,20 @@ export function buildApi({ root = ROOT } = {}) {
       }
       barrels.push(`packages/${pkg}/src/index.ts`);
 
+      /*
+       * What a package exports under a specifier of its own, `@driftengine/game/player` say. Each
+       * carries the specifier, because the one a reader would guess is the package's and is wrong.
+       */
+      const beside = new Map();
+      for (const entry of entriesOf(root, pkg)) {
+        const declared = `${path.relative(root, entry.file).replaceAll('\\', '/').replace(/\.ts$/, '')}.d.ts`;
+        const at = files.find((file) => relative(file) === declared);
+        if (at === undefined || at === index) continue;
+        const text = readFileSync(at, 'utf8');
+        for (const name of [...barrelExports(text), ...parseDeclarations(text).keys()])
+          if (!wanted.has(name)) beside.set(name, entry.specifier);
+      }
+
       let found = 0;
       for (const file of files) {
         if (file === index) continue;
@@ -382,9 +397,13 @@ export function buildApi({ root = ROOT } = {}) {
         const source = readFileSync(file, 'utf8');
         const details = describeDeclarations(source);
         for (const [name, symbol] of parseDeclarations(source)) {
-          if (!wanted.has(name)) continue;
+          const specifier = beside.get(name);
+          if (!wanted.has(name) && specifier === undefined) continue;
           if (!byArea.has(area)) byArea.set(area, new Map());
-          byArea.get(area).set(name, withDetail(symbol, details.get(name)));
+          const described = withDetail(symbol, details.get(name));
+          byArea
+            .get(area)
+            .set(name, specifier === undefined ? described : { ...described, specifier });
           found++;
         }
       }

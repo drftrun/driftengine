@@ -1,6 +1,7 @@
 import { Api, heldAs, shown, type Declaration } from './api.ts';
 import { Docs } from './docs.ts';
 import { Game, photograph } from './game.ts';
+import { gameFileTools } from './gameFiles.ts';
 import { MEASURE, MEASURE_FLAGS, measure } from './measure.ts';
 import { describeModel } from './models.ts';
 import { releaseNotes } from './notes.ts';
@@ -10,7 +11,7 @@ import type { Schema, Tool, ToolResult } from './protocol.ts';
 import { checkScripts } from './scripts.ts';
 
 /**
- * What an agent can ask, as tools: four that read, and four that run the game.
+ * What an agent can ask, as tools: four that read, four that run the game, and two more where the game is files.
  *
  * Each description says what comes back and which other tool to ask instead, because that is all a model
  * has to choose by. None writes to the project.
@@ -51,8 +52,9 @@ export function toolsFor(project: Project): Tool[] {
   const manual = (): Docs => (docs ??= new Docs());
   const exports = (): Api => (api ??= new Api(project.enginePackages()));
   const game = new Game(project);
+  const files = gameFileTools(project);
 
-  return [
+  const tools: Tool[] = [
     {
       name: 'search_docs',
       title: 'Search the DriftEngine manual',
@@ -406,7 +408,10 @@ export function toolsFor(project: Project): Tool[] {
         });
       },
     },
+    ...files,
   ];
+  /* A game made of files has no bundler compiling its scripts, and `check_game` compiles them all. */
+  return files.length === 0 ? tools : tools.filter(({ name }) => name !== 'check_script');
 }
 
 /** Over this many characters a page is offered by section: an agent asked for an answer, not a book. */
