@@ -34,8 +34,6 @@ export interface ProjectOptions {
   /** The npm name, also used for the page title and DriftScript's manifest. */
   readonly name: string;
   readonly template: string;
-  /** The engine version every `@driftengine/*` dependency is pinned to, with a caret. */
-  readonly engineVersion: string;
 }
 
 /** The placeholder the templates carry wherever the project's name goes. */
@@ -99,7 +97,11 @@ export function packageName(directory: string): string {
   return name === '' ? PLACEHOLDER : name.slice(0, 214);
 }
 
-/** The project's `package.json`, with every engine package on the version this package shipped with. */
+/**
+ * The project's `package.json`, each engine package at its own version as it was when this package was made, with a caret.
+ * Not this package's own version for all of them: a release moves only what changed, so core may be 4.20.0 while create
+ * is 4.21.0, and a project asking for core ^4.21.0 would ask the registry for nothing.
+ */
 export function manifest(
   options: ProjectOptions,
   info: TemplateInfo,
@@ -109,11 +111,10 @@ export function manifest(
   for (const name of info.dependencies) {
     /* The language is pinned exactly and to the engine's own pin: two versions of the compiler in one
        tree describe the engine's capabilities differently, and every script is then refused. */
-    if (name === 'driftscript') dependencies[name] = versionOf(versions, 'driftscript');
-    else dependencies[name] = `^${options.engineVersion}`;
+    dependencies[name] = versionOf(versions, name);
   }
   const devDependencies: Record<string, string> = {
-    '@driftengine/mcp': `^${options.engineVersion}`,
+    '@driftengine/mcp': versionOf(versions, '@driftengine/mcp'),
     '@types/node': versionOf(versions, '@types/node'),
     typescript: versionOf(versions, 'typescript'),
     vite: versionOf(versions, 'vite'),

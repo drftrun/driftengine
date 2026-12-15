@@ -1,7 +1,8 @@
 # The packages
 
-Every package is published to npm under `@driftengine/` and moves on one version line, so a
-project installs the same version of each. `@driftengine/core` is the one every game needs.
+Every package is published to npm under `@driftengine/`. A release publishes only the packages that
+changed, so they need not carry the same version: ask for each with a caret (`^4.20.0`) and npm
+installs the newest that fits. `@driftengine/core` is the one every game needs.
 Generated from the packages' own manifests.
 
 - `@driftengine/ai`: Provider-neutral intelligence sessions, typed tools and context, and an agent loop that does not wait.

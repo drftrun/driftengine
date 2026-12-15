@@ -27,9 +27,9 @@
   ],
   "sideEffects": false,
   "peerDependencies": {
-    "@driftengine/core": "4.20.0",
-    "@driftengine/entities": "4.20.0",
-    "@driftengine/ui2d": "4.20.0"
+    "@driftengine/core": "^4.20.0",
+    "@driftengine/entities": "^4.20.0",
+    "@driftengine/ui2d": "^4.20.0"
   },
   "author": "Drift Technologies",
   "repository": {

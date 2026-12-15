@@ -30,7 +30,7 @@
     "mp4-muxer": "5.2.2"
   },
   "peerDependencies": {
-    "@driftengine/core": "4.20.0"
+    "@driftengine/core": "^4.20.0"
   },
   "author": "Drift Technologies",
   "repository": {

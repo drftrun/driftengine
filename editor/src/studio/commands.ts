@@ -238,7 +238,9 @@ export function openPalette(commands: readonly Command[]): void {
           one.keys === undefined ? null : h('kbd', null, keysSaid(one.keys)),
         ),
       ),
-      shown.length === 0 ? h('p', { class: 'empty is-lead' }, 'Nothing is called that.') : null,
+      shown.length === 0
+        ? h('p', { class: 'empty is-lead' }, `Nothing is called “${field.value.trim()}”.`)
+        : null,
     );
     list.querySelector('.is-at')?.scrollIntoView({ block: 'nearest' });
   };

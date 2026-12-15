@@ -31,4 +31,31 @@ describe('a boat, drawn', () => {
     expect(dry.sizes[1]).toBeCloseTo(0.669, 3);
     expect(dry.sizes[0]).toBeCloseTo(2.45, 3);
   });
+
+  it('KEEPS NO WATER OUT WHERE IT IS UNDER IT: a boat sunk below its gunwale is full, and the sea is whole over it', () => {
+    const project = createProject('Sunk');
+    const main = project.scenes['main'] as SceneData;
+    main.entities = {
+      sea: { name: 'Sea', components: { water: { size: 0, waves: 0, swim: false } } },
+      /* Its keel 0.9 under the water and its gunwale, 0.6 over the keel, 0.3 under: under the water whole. */
+      sunk: {
+        name: 'Sunk',
+        position: [0, -0.9, 0],
+        components: { boat: { length: 5, beam: 1.8, depth: 0.6, floats: false } },
+      },
+      /* Its gunwale a hand over the water: still afloat, so still dry inside. */
+      low: {
+        name: 'Low',
+        position: [8, -0.5, 0],
+        components: { boat: { length: 5, beam: 1.8, depth: 0.6, floats: false } },
+      },
+    };
+    const play = new Play({ project, scene: 'main' });
+    play.step(NO_INPUT);
+    const boats = new Boats({ createMesh: () => ({}) } as unknown as RendererApi);
+    boats.update(play, 1);
+    const dry = boats.dry(play, 0, 0, createDryHulls());
+    expect(dry.count).toBe(1);
+    expect(dry.places[0]).toBeCloseTo(8, 3);
+  });
 });

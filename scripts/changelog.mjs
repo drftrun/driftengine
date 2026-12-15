@@ -68,6 +68,14 @@ function readReleases(path) {
 
 function render(release) {
   const lines = [`## ${TITLE} ${release.version} — ${release.date}`];
+  /* Since 4.20.1 a release publishes only the packages that changed (scripts/release.mjs), and says which. */
+  if (Array.isArray(release.packages))
+    lines.push(
+      '',
+      release.packages.length === 0
+        ? 'No package is published at this release: every one is unchanged at its last.'
+        : `Published: ${release.packages.map((name) => `\`${name}\``).join(', ')}. Every other package is unchanged at its last release.`,
+    );
   for (const [kind, heading] of KINDS) {
     const entries = release.entries.filter((entry) => entry.kind === kind);
     if (entries.length === 0) continue;

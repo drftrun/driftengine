@@ -91,7 +91,9 @@ export function openMenu(
     );
     fill(
       list,
-      shown.length === 0 ? h('p', { class: 'empty' }, 'Nothing is called that.') : null,
+      shown.length === 0
+        ? h('p', { class: 'empty' }, `Nothing is called “${asked.trim()}”.`)
+        : null,
       shown.map((one) => {
         if (one === 'line') return h('hr', null);
         if ('heading' in one) return h('div', { class: 'menu-heading' }, one.heading);

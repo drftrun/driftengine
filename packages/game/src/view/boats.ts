@@ -125,8 +125,9 @@ export class Boats {
        */
       const sea = surfaceAt(play, at[12] as number, at[14] as number);
       const draft = sea === null ? 0 : sea.y - keelAtRest(thing);
-      if (draft <= 0) continue;
-      const rise = Math.min(1, draft / depth);
+      /* Only a hull the water's surface crosses keeps it out: one ashore is out of it, one sunk past its gunwale is full. */
+      if (draft <= 0 || draft >= depth) continue;
+      const rise = draft / depth;
       const waterline = Math.sqrt(1 - (1 - rise) * (1 - rise));
       const fx = at[8] as number;
       const fz = at[10] as number;

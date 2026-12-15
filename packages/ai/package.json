@@ -27,8 +27,8 @@
   ],
   "sideEffects": false,
   "dependencies": {
-    "@driftengine/core": "4.20.0",
-    "@driftengine/entities": "4.20.0"
+    "@driftengine/core": "^4.20.0",
+    "@driftengine/entities": "^4.20.0"
   },
   "author": "Drift Technologies",
   "repository": {

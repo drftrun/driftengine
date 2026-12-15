@@ -53,6 +53,6 @@
     "prepack": "node ../../scripts/build.mjs @driftengine/nav"
   },
   "dependencies": {
-    "@driftengine/core": "4.20.0"
+    "@driftengine/core": "^4.20.0"
   }
 }

@@ -49,7 +49,7 @@
     "drift-package": "bin/drift-package.mjs"
   },
   "peerDependencies": {
-    "@driftengine/core": "4.20.0",
+    "@driftengine/core": "^4.20.0",
     "steamworks.js": ">=0.4.0"
   },
   "dependencies": {

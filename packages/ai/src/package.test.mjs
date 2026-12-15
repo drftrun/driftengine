@@ -42,15 +42,16 @@ test('the package declares core and entities, and no other engine package', () =
   assert.deepEqual(Object.keys(deps).sort(), ['@driftengine/core', '@driftengine/entities']);
 });
 
-test('the package pins every engine dependency exactly rather than ranging it', () => {
+test('the package asks for every engine dependency with a caret, which one core in a build meets', () => {
   /*
-   * An engine release is twenty-four places, and a range in one of them means a
-   * consumer resolving two different cores in one build. The workspace version
-   * gate asserts this across every manifest; this catches it in the package being
-   * added, where the mistake is easiest to make and cheapest to fix.
+   * **This asked for an exact pin until 4.20.1**, when a release began to publish only what changed
+   * (`scripts/release.mjs`). An exact pin then makes the duplicate it was written against: core moved to
+   * a release this package was not in would leave it pinned to the old one, and a consumer with two
+   * cores in one build. A caret on one major is met by the one core npm installs for every package.
+   * The workspace version gate asserts this across every manifest; this catches it in the package.
    */
   const deps = manifest(HERE).dependencies ?? {};
   for (const [name, range] of Object.entries(deps)) {
-    assert.match(range, /^\d+\.\d+\.\d+$/, `${name} is ranged rather than pinned`);
+    assert.match(range, /^\^\d+\.\d+\.\d+$/, `${name} is asked for at ${range}, not with a caret`);
   }
 });

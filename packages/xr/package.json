@@ -30,7 +30,7 @@
     "gl-matrix": "^3.4.3"
   },
   "peerDependencies": {
-    "@driftengine/core": "4.20.0"
+    "@driftengine/core": "^4.20.0"
   },
   "author": "Drift Technologies",
   "repository": {

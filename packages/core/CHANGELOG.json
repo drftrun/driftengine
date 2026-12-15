@@ -1,5 +1,30 @@
 [
   {
+    "version": "4.20.1",
+    "date": "2026-12-15",
+    "packages": [
+      "@driftengine/create",
+      "@driftengine/game"
+    ],
+    "entries": [
+      {
+        "kind": "changed",
+        "short": "Releases now publish only the packages that changed, and engine packages ask for each other with a caret.",
+        "text": "A release publishes only the packages whose files changed since their own release, and says which: `scripts/release.mjs` works out the set, with what has to go with it, and writes it. A package carries the number of the last release that changed it, so this one publishes `@driftengine/game` and `@driftengine/create` while every other package stays at 4.20.0. Engine packages ask for each other with a caret, so one left alone keeps working with its neighbours' newer releases, and `npm create @driftengine` starts a project on each package's own version. CI runs only the tests a push's changes can reach through their imports, and the whole suite where a change could reach a test another way."
+      },
+      {
+        "kind": "fixed",
+        "short": "A sunk boat no longer cuts a hole in the water above it.",
+        "text": "A boat sunk past its gunwale keeps no water out of itself, so the sea is whole over it, whether it is seen from above or from under the water. Only a hull the water's surface crosses, its keel under and its gunwale over, is dry inside."
+      },
+      {
+        "kind": "fixed",
+        "short": "In the Studio, a search that finds nothing says what it searched for, and its clear button no longer glares.",
+        "text": "In the Studio, a menu's search that finds nothing says what it looked for, set off from the field, and the search's clear button is drawn in the interface's own grey rather than the browser's white."
+      }
+    ]
+  },
+  {
     "version": "4.20.0",
     "date": "2026-12-15",
     "entries": [

@@ -71,8 +71,22 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      # **Only the tests a push can reach** (the maintainer, 2026-12-15): a change to the game cannot break core's tests,
+      # since core imports nothing of the game. `scripts/affected.mjs` compares the push with the commit before it, or a
+      # pull request with its base, and answers `changed` where every file changed is a module only imports reach; then
+      # `vitest run --changed` runs the tests that import them, from the module graph. Anything a test can reach another
+      # way (a manifest, the lockfile, a config, a workflow, a fixture) runs the whole suite, as a manual run does.
+      - name: What this push can reach
+        id: scope
+        run: node scripts/affected.mjs "${{ github.event.pull_request.base.sha || github.event.before }}" >> "$GITHUB_OUTPUT"
+
       - name: Test
-        run: npm test
+        run: |
+          if [ "${{ steps.scope.outputs.run }}" = changed ]; then
+            npx vitest run --changed "${{ steps.scope.outputs.base }}" --passWithNoTests
+          else
+            npm test
+          fi
 
       # The `.mjs` tools are plain Node and have their own suites, which vitest does not run.
       # This glob covers the documentation guards, the package-boundary guard and the size

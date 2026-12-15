@@ -12,11 +12,12 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { main, parseArgs } from './cli.ts';
-import { packageName } from './scaffold.ts';
+import { manifest, packageName } from './scaffold.ts';
 
-const ENGINE = JSON.parse(
-  readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
-).version;
+/* What a new project asks for each engine package: that package's own version, as create carries it. */
+const VERSIONS = JSON.parse(
+  readFileSync(new URL('../templates/versions.json', import.meta.url), 'utf8'),
+);
 
 function run(args, cwd) {
   const out = [];
@@ -61,11 +62,11 @@ test('A NEW PROJECT IS A RUNNABLE GAME, ITS AGENT INSTRUCTIONS AND THE SKILL IN 
 
   const manifest = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'));
   assert.equal(manifest.name, 'space-rocks');
-  assert.equal(manifest.dependencies['@driftengine/core'], `^${ENGINE}`);
-  assert.equal(manifest.dependencies['@driftengine/script'], `^${ENGINE}`);
+  assert.equal(manifest.dependencies['@driftengine/core'], VERSIONS['@driftengine/core']);
+  assert.equal(manifest.dependencies['@driftengine/script'], VERSIONS['@driftengine/script']);
   /* The language exactly, never a range: two compilers in one tree refuse every script. */
   assert.match(manifest.dependencies.driftscript, /^\d+\.\d+\.\d+$/);
-  assert.equal(manifest.devDependencies['@driftengine/mcp'], `^${ENGINE}`);
+  assert.equal(manifest.devDependencies['@driftengine/mcp'], VERSIONS['@driftengine/mcp']);
   assert.equal(manifest.scripts.check, 'npm run typecheck && npm test && npm run look');
 
   /* The placeholder is gone everywhere the name goes. */
@@ -79,7 +80,7 @@ test('the first-game template brings the audio package its program imports', () 
   const cwd = scratch();
   assert.equal(run(['game', '--template', 'first-game'], cwd).code, 0);
   const manifest = JSON.parse(readFileSync(path.join(cwd, 'game', 'package.json'), 'utf8'));
-  assert.equal(manifest.dependencies['@driftengine/audio'], `^${ENGINE}`);
+  assert.equal(manifest.dependencies['@driftengine/audio'], VERSIONS['@driftengine/audio']);
   assert.ok(existsSync(path.join(cwd, 'game', 'src', 'round.test.ts')));
 });
 
@@ -148,7 +149,9 @@ test('--mcp ADDS THE SERVER TO WHAT EACH AGENT ALREADY HAS, AND TWICE IS THE SAM
   assert.match(read('.codex/config.toml'), /^model = "x"\n\n\[mcp_servers\.driftengine\]\n/);
   assert.equal(read('package.json'), '{"name":"existing"}');
   assert.ok(!existsSync(path.join(cwd, '.claude')), 'the skill was not asked for');
-  assert.match(result.out, new RegExp(`npm install --save-dev @driftengine/mcp@${ENGINE}`));
+  assert.ok(
+    result.out.includes(`npm install --save-dev @driftengine/mcp@${VERSIONS['@driftengine/mcp']}`),
+  );
 
   const once = ['.mcp.json', '.cursor/mcp.json', '.codex/config.toml'].map(read);
   assert.equal(run(['--mcp', '--skill'], cwd).code, 0);
@@ -197,4 +200,27 @@ test('--help lists every template and exits 0', () => {
   assert.equal(result.code, 0);
   assert.match(result.out, /starter\s+A lit cube/);
   assert.match(result.out, /first-game\s+A complete 3D game/);
+});
+
+test('A NEW PROJECT ASKS FOR EACH ENGINE PACKAGE AT ITS OWN VERSION, which a release that left it alone did not move', () => {
+  /* Create released at 4.21.0 with core left at 4.20.0: asking for core ^4.21.0 would ask the registry for nothing. */
+  const versions = {
+    driftscript: '1.17.0',
+    '@driftengine/core': '^4.20.0',
+    '@driftengine/mcp': '^4.21.0',
+    '@types/node': '^26.2.0',
+    typescript: '^7.0.2',
+    vite: '^8.3.5',
+    vitest: '^5.0.3',
+  };
+  const made = JSON.parse(
+    manifest(
+      { name: 'boats', template: 'starter' },
+      { name: 'starter', description: '', dependencies: ['@driftengine/core', 'driftscript'] },
+      versions,
+    ),
+  );
+  assert.equal(made.dependencies['@driftengine/core'], '^4.20.0');
+  assert.equal(made.devDependencies['@driftengine/mcp'], '^4.21.0');
+  assert.equal(made.dependencies.driftscript, '1.17.0');
 });

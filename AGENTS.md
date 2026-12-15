@@ -655,9 +655,41 @@ a changelog entry, because shipping it a fragment at a time would have announced
 imports without materials and a format not yet frozen. It went out as one release in **0.12.0**, so
 anything added to it now is an ordinary change and follows the rule above.
 
-### A version bump is eighty-four places, not two — hard rule (2026-08-08, widened 2026-09-20)
+### Only what changed is released — hard rule (2026-12-15)
 
-**Never bump one without the others.** A release moves `version` in **twenty-four manifests** —
+**A release publishes the packages whose files changed since their own release, and nothing else.** Until 4.20.0 every
+release moved every package, twenty-six of them to publish for a one-line fix in one. The maintainer asked for this
+instead, and it holds from 4.20.1:
+
+- **One release number, and the packages that carry it.** The engine's number is the workspace's version, the tag
+  `v<version>` and the changelog's heading, as before. A package carries the number of the last release that changed
+  it, so `core` can stay at 4.20.0 while `game` is 4.20.1; "DriftEngine 4.20.1" is the set released then, and the
+  changelog's release says which in `packages`.
+- **Internal ranges are carets** (`^4.20.0`), so a package left alone keeps working with its neighbours' newer releases.
+  A released package's ranges rise to the versions it was built and tested against.
+- **`node scripts/release.mjs --changed`** says what changed since its release (tests aside: they are not published);
+  **`node scripts/release.mjs <version>`** writes the release: versions, ranges, create's templates, the lockfile and
+  the changelog's list, and prints the `npm publish -w …` that publishes exactly that set. The packager and the native
+  host go together, and create goes with any release, as it hands every package's version to new projects. The private
+  workspaces, this repository and the Studio, always carry the release's number.
+- **`scripts/version.test.mjs` checks what still has to hold**: each package carries a version that has been a release
+  and none newer; every internal range is a caret this tree meets; the newest release names exactly the packages
+  carrying its number.
+
+**What it costs: a minor must not break what an unreleased package uses of it.** Nothing here can see that from the
+manifests; the clean room, which installs the packed set together, is where such a break shows, and it is run before
+every release as before. A major moves every range and is made by hand.
+
+**The Studio is deployed only from a commit on `main`**, as it is on GitHub, never from a side branch: a fix the Studio
+needs goes on `main` first, and the next release is the version and the changelog on top of it.
+
+### A version bump was eighty-four places, not two — superseded in part (2026-08-08, widened 2026-09-20)
+
+**Since 4.20.1 a release moves only what changed (the section above), so "never bump one without the others" no longer
+holds.** What follows is kept for what still does: the places a version lives, the counting snippet, the ranges a
+local build never resolves, and the lockfile.
+
+**Never bump one without the others** (until 4.20.0). A release moved `version` in **twenty-four manifests** —
 the workspace root and each of the twenty-three engine packages — the **fifty-nine internal
 `@driftengine/*` ranges** that pin them to each other, and **`package-lock.json`**, and writes
 `CHANGELOG.json` in the same commit.

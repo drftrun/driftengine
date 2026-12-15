@@ -90,16 +90,41 @@ const RANGE_FIELDS = [
  */
 const LANGUAGE = 'driftscript';
 
-test('every engine manifest carries the workspace version', () => {
+/*
+ * **Only what changed is released, since 4.20.1 (the maintainer, 2026-12-15).** Every package carried the workspace's
+ * version until then, and every release published all of them. Now a package carries the number of the last release that
+ * changed it (`scripts/release.mjs`), so what holds is weaker and still checkable: the private workspaces, this
+ * repository and the Studio, carry the release's own number; every package carries one that has been a release, and none
+ * newer than this one.
+ */
+const RELEASES = new Set(read('packages/core/CHANGELOG.json').map((release) => release.version));
+const newer = (a, b) => {
+  const [x, y] = [a, b].map((v) => v.split('.').map(Number));
+  for (let i = 0; i < 3; i += 1) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+};
+
+test("every engine manifest carries a release's number: the private ones this one's, each package the last that changed it", () => {
   const root = read('package.json').version;
   assert.match(root, /^\d+\.\d+\.\d+$/, 'the root version is not a release version');
 
   const engine = manifests().map((path) => [path, read(path)]);
   for (const [path, manifest] of engine) {
-    assert.equal(
-      manifest.version,
-      root,
-      `${path} is ${manifest.version} where the workspace is ${root}`,
+    if (manifest.private === true) {
+      assert.equal(
+        manifest.version,
+        root,
+        `${path} is private and ${manifest.version}, where the release is ${root}`,
+      );
+      continue;
+    }
+    assert.ok(
+      RELEASES.has(manifest.version),
+      `${path} is ${manifest.version}, which no release in the changelog is`,
+    );
+    assert.ok(
+      !newer(manifest.version, root),
+      `${path} is ${manifest.version}, past the release ${root}`,
     );
   }
 
@@ -203,8 +228,15 @@ test('every engine manifest carries the workspace version', () => {
   assert.ok(engine.length >= 28, `only ${engine.length} engine manifests found`);
 });
 
-test('every engine range pins the workspace version, and the language pin agrees with itself', () => {
-  const version = read('package.json').version;
+/*
+ * **A caret, since 4.20.1, and one the package it names satisfies here.** Exact pins made every release move every
+ * package, since a package pinned to its neighbour's old number refuses the new one; a caret lets one left alone keep
+ * working with a neighbour's newer release. What still has to hold is what made the exact pin's failure so quiet: every
+ * range is met by the version of that package in this tree, or npm goes to the registry for one and, finding none, says
+ * 404 about something that reads as infrastructure.
+ */
+test('every engine range is a caret that the package it names meets here, and the language pin agrees with itself', () => {
+  const versions = new Map(manifests().map((path) => [read(path).name, read(path).version]));
 
   let engineRanges = 0;
   const languagePins = [];
@@ -215,11 +247,20 @@ test('every engine range pins the workspace version, and the language pin agrees
       for (const [name, range] of Object.entries(manifest[field] ?? {})) {
         if (name.startsWith('@driftengine/')) {
           engineRanges++;
-          assert.equal(
-            range,
-            version,
-            `${path} ${field} pins ${name} at ${range} where the workspace is ${version}. ` +
-              'npm resolves that from the registry, which has none of these.',
+          const floor = /^\^(\d+\.\d+\.\d+)$/.exec(range)?.[1];
+          assert.ok(
+            floor !== undefined,
+            `${path} ${field} names ${name} at ${range}, not a caret on a release`,
+          );
+          const here = versions.get(name);
+          assert.ok(
+            here !== undefined,
+            `${path} ${field} names ${name}, which is no workspace here`,
+          );
+          assert.ok(
+            here.split('.')[0] === floor.split('.')[0] && !newer(floor, here),
+            `${path} ${field} asks for ${name} ${range} and this tree has ${here}: ` +
+              'npm resolves that from the registry, which may have none.',
           );
           continue;
         }
@@ -351,7 +392,7 @@ test('every engine range pins the workspace version, and the language pin agrees
    */
   assert.notEqual(
     pinned,
-    version,
+    read('package.json').version,
     `\`${LANGUAGE}\` is pinned at the workspace version. It is a published dependency on its own ` +
       'release line; an engine release does not move it.',
   );
@@ -363,6 +404,32 @@ test('every engine range pins the workspace version, and the language pin agrees
     installed,
     pinned,
     `${LANGUAGE} is pinned at ${pinned} and installed at ${installed}. Run \`npm install\`.`,
+  );
+});
+
+/*
+ * **A release since 4.20.1 says what it published.** The changelog's head names, in `packages`, the packages that carry
+ * its number, which are the ones `npm publish` is to be given; the notes print the list. Before 4.20.1 every release
+ * published every package, and says nothing.
+ */
+test('the newest release names exactly the packages that carry its number', () => {
+  const root = read('package.json').version;
+  const head = read('packages/core/CHANGELOG.json')[0];
+  if (!newer(root, '4.20.0')) return;
+  assert.equal(head.version, root, 'the changelog has no release for this version');
+  assert.ok(
+    Array.isArray(head.packages),
+    `${root} does not say which packages it published (packages)`,
+  );
+  const carrying = manifests()
+    .map((path) => read(path))
+    .filter((manifest) => manifest.private !== true && manifest.version === root)
+    .map((manifest) => manifest.name)
+    .sort();
+  assert.deepEqual(
+    [...head.packages].sort(),
+    carrying,
+    `${root} names packages other than the ones carrying its number`,
   );
 });
 
@@ -400,7 +467,8 @@ test('the lockfile moved with the manifests', () => {
    */
   /* Every workspace is on the engine's line now, so the expected version is the same for all of
      them. This used to build a map because two lines meant two answers. */
-  const expected = new Map(manifests().map((path) => [path, version]));
+  /* Each workspace at its own version since 4.20.1, which a release moves only where something changed. */
+  const expected = new Map(manifests().map((path) => [path, read(path).version]));
 
   for (const path of manifests()) {
     if (path === 'package.json') continue;

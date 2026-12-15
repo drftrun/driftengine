@@ -193,8 +193,9 @@ function packagesReference(root) {
   const lines = [
     '# The packages',
     '',
-    'Every package is published to npm under `@driftengine/` and moves on one version line, so a',
-    'project installs the same version of each. `@driftengine/core` is the one every game needs.',
+    'Every package is published to npm under `@driftengine/`. A release publishes only the packages that',
+    `changed, so they need not carry the same version: ask for each with a caret (\`^${JSON.parse(read(root, 'packages/core/package.json')).version}\`) and npm`,
+    'installs the newest that fits. `@driftengine/core` is the one every game needs.',
     "Generated from the packages' own manifests.",
     '',
   ];
@@ -299,7 +300,21 @@ function versions(root) {
   const manifest = (relative) => JSON.parse(read(root, relative));
   const workspace = manifest('package.json');
   const script = manifest('packages/script/package.json');
+  /* Each engine package at its own version: a release moves only what changed (scripts/release.mjs). */
+  const engine = {};
+  for (const entry of readdirSync(path.join(root, 'packages'), { withFileTypes: true }).sort(
+    (a, b) => a.name.localeCompare(b.name),
+  )) {
+    if (
+      !entry.isDirectory() ||
+      !existsSync(path.join(root, 'packages', entry.name, 'package.json'))
+    )
+      continue;
+    const one = manifest(`packages/${entry.name}/package.json`);
+    if (one.private !== true) engine[one.name] = `^${one.version}`;
+  }
   return {
+    ...engine,
     driftscript: script.dependencies.driftscript,
     vite: `^${manifest('node_modules/vite/package.json').version}`,
     vitest: PROJECT_VITEST,

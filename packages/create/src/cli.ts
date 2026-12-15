@@ -70,6 +70,14 @@ function version(): string {
   return manifest.version;
 }
 
+/** One engine package's version as this package carries it for new projects: its own, which a release may not have moved. */
+function versionOfPackage(name: string): string {
+  const versions = JSON.parse(
+    readFileSync(path.join(PACKAGE_ROOT, 'templates', 'versions.json'), 'utf8'),
+  ) as Record<string, string>;
+  return (versions[name] ?? `^${version()}`).replace(/^\^/, '');
+}
+
 function usage(): string {
   const list = templates(PACKAGE_ROOT)
     .map((t) => `  ${t.name.padEnd(12)} ${t.description}`)
@@ -128,9 +136,9 @@ export function main(
         out('Told the coding agents of this project about @driftengine/mcp, in:');
         for (const file of servers) out(`  ${path.join(dir, file.path)}`);
         out(`
-Install it, at the version of your @driftengine/core, and restart the agent:
+Install it, and restart the agent:
 
-  npm install --save-dev @driftengine/mcp@${version()}`);
+  npm install --save-dev @driftengine/mcp@^${versionOfPackage('@driftengine/mcp')}`);
       }
       return 0;
     }
@@ -143,10 +151,7 @@ Install it, at the version of your @driftengine/core, and restart the agent:
       return 1;
     }
     const name = packageName(dir);
-    writePlan(
-      dir,
-      planProject(PACKAGE_ROOT, { name, template: parsed.template, engineVersion: version() }),
-    );
+    writePlan(dir, planProject(PACKAGE_ROOT, { name, template: parsed.template }));
     const relative = path.relative(cwd, dir) || '.';
     out(`Created ${name} from the ${parsed.template} template, on DriftEngine ${version()}.
 
