@@ -5,7 +5,7 @@ import type { Project } from './project.ts';
 import type { Schema, Tool, ToolResult } from './protocol.ts';
 
 /**
- * A game made of files, as DriftEngine Studio makes them: read whole for what is wrong, and played without a picture.
+ * A game made of files, as the DriftEngine editor makes them: read whole for what is wrong, and played without a picture.
  *
  * **By the package the game runs on and not by this one**, so what is checked here is what the player will do. The two
  * tools are there only where there is a `game.json`: a list of tools is in every conversation, and for any other project

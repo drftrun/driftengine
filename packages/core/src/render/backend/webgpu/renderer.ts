@@ -5960,7 +5960,7 @@ export class WebGPURenderer implements RendererApi {
   /**
    * Draw a pool of arcs.
    *
-   * The per-frame streams are expanded by `expandBoltSegments` and written whole: three writes
+   * The per-frame streams are expanded by `expandBoltSegments` and written whole: four writes
    * of the live prefix rather than one per segment, into staging allocated with the batch.
    */
   drawBolts(
@@ -5976,7 +5976,14 @@ export class WebGPURenderer implements RendererApi {
     minWidthPerMetre = 0.004,
   ): void {
     if (!this.canDraw() || data.count === 0) return;
-    const count = expandBoltSegments(data, batch.capacity, batch.from, batch.to, batch.arc);
+    const count = expandBoltSegments(
+      data,
+      batch.capacity,
+      batch.from,
+      batch.to,
+      batch.arc,
+      batch.beside,
+    );
     if (count === 0) return;
     const verts = count * 4;
 
@@ -6000,6 +6007,7 @@ export class WebGPURenderer implements RendererApi {
     queue.writeBuffer(batch.fromBuffer, 0, batch.from, 0, verts * 3);
     queue.writeBuffer(batch.toBuffer, 0, batch.to, 0, verts * 3);
     queue.writeBuffer(batch.arcBuffer, 0, batch.arc, 0, verts * 4);
+    queue.writeBuffer(batch.besideBuffer, 0, batch.beside, 0, verts * 4);
 
     const v = this.boltVertFloats;
     const atV = (name: string): number => (BOLT_VERT_FIELDS[name]?.offset ?? -4) / 4;
@@ -6043,7 +6051,8 @@ export class WebGPURenderer implements RendererApi {
       boltCommand.vertexBuffers[1] = batch.toBuffer;
       boltCommand.vertexBuffers[2] = batch.corners;
       boltCommand.vertexBuffers[3] = batch.arcBuffer;
-      boltCommand.vertexCount = 4;
+      boltCommand.vertexBuffers[4] = batch.besideBuffer;
+      boltCommand.vertexCount = 5;
       boltCommand.indexBuffer = batch.indices;
       boltCommand.indexed = true;
       boltCommand.count = count * 6;
@@ -6056,6 +6065,7 @@ export class WebGPURenderer implements RendererApi {
       pass.setVertexBuffer(1, batch.toBuffer);
       pass.setVertexBuffer(2, batch.corners);
       pass.setVertexBuffer(3, batch.arcBuffer);
+      pass.setVertexBuffer(4, batch.besideBuffer);
       pass.setIndexBuffer(batch.indices, 'uint32');
       pass.drawIndexed(count * 6);
     }

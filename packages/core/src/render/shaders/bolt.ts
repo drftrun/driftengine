@@ -22,8 +22,10 @@ layout(location = 0) in vec3 aFrom;
 layout(location = 1) in vec3 aTo;
 /** Along the segment (0 or 1), and which side of it (-1 or +1). */
 layout(location = 2) in vec2 aCorner;
-/** Where this segment sits along its arc, the arc's envelope, its seed, its gain. */
+/** Where this vertex sits along its arc, the arc's envelope, its seed, its gain. */
 layout(location = 3) in vec4 aArc;
+/** The far point of the segment joined at this end, and 1 in w when there is one (segmentQuads.ts). */
+layout(location = 4) in vec4 aBeside;
 
 uniform mat4 uViewProj;
 uniform vec3 uCameraPos;
@@ -38,24 +40,29 @@ out float vSeed;
 out float vGain;
 out vec3 vWorldPos;
 
+/*
+ * Across a segment running along 'run' and across the line of sight. Degenerate exactly when the
+ * segment points at the viewer, where any perpendicular is as good as another — and where the
+ * segment covers almost no screen anyway. One function for a segment and its neighbour, so the two
+ * corners of a joint come out of the same arithmetic.
+ */
+vec3 acrossOf(vec3 run, vec3 view) {
+  float len = length(run);
+  vec3 dir = len > 1e-6 ? run / len : vec3(0.0, 1.0, 0.0);
+  vec3 across = cross(dir, view);
+  float span = length(across);
+  return span > 1e-4 ? across / span : normalize(cross(dir, vec3(0.0, 1.0, 0.0)) + vec3(1e-3));
+}
+
 void main() {
-  vec3 mid = mix(aFrom, aTo, aCorner.x);
-  vec3 dir = aTo - aFrom;
-  float len = length(dir);
-  dir = len > 1e-6 ? dir / len : vec3(0.0, 1.0, 0.0);
+  /* Chosen rather than mixed, so a joint's point is bit for bit the same from either segment. */
+  vec3 mid = aCorner.x < 0.5 ? aFrom : aTo;
 
   vec3 view = mid - uCameraPos;
   float dist = length(view);
   view = dist > 1e-6 ? view / dist : vec3(0.0, 0.0, 1.0);
 
-  /*
-   * Across the segment and across the line of sight. Degenerate exactly when the
-   * segment points at the viewer, where any perpendicular is as good as another —
-   * and where the segment covers almost no screen anyway.
-   */
-  vec3 across = cross(dir, view);
-  float span = length(across);
-  across = span > 1e-4 ? across / span : normalize(cross(dir, vec3(0.0, 1.0, 0.0)) + vec3(1e-3));
+  vec3 across = acrossOf(aTo - aFrom, view);
 
   /*
    * A floor on the world-space width that grows with distance, so a filament
@@ -64,7 +71,22 @@ void main() {
    * others — and a strobing artefact reads as a bug, not as lightning.
    */
   float halfWidth = max(uWidth, dist * uMinWidthPerMetre);
-  vec3 world = mid + across * aCorner.y * halfWidth;
+  vec3 offset = across * halfWidth;
+
+  /*
+   * At a joint both segments put this corner on the mitre: the sum of the two across directions,
+   * as long as the width over the cosine of half the bend. Each quad standing alone left a wedge
+   * of the glow out on the outside of every kink and doubled it on the inside. The neighbour runs
+   * the same way as this segment: from it into the joint at a start, out of the joint at an end.
+   * What it gives up: at a bend past about 120 degrees the mitre would spike, so it stops at twice
+   * the width, which leaves a small notch where a real arc would not turn so hard anyway.
+   */
+  if (aBeside.w > 0.5) {
+    vec3 other = acrossOf(aCorner.x < 0.5 ? mid - aBeside.xyz : aBeside.xyz - mid, view);
+    vec3 sum = across + other;
+    offset = sum * (2.0 * halfWidth / max(dot(sum, sum), 1.0));
+  }
+  vec3 world = mid + offset * aCorner.y;
 
   vSide = aCorner.y;
   vAlong = aArc.x;

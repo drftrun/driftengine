@@ -92,6 +92,7 @@ export {
   worldPosition,
 } from './edit/operations.ts';
 export type { Added, Part, Place } from './edit/operations.ts';
+export { groupEntities, ungroupEntities } from './edit/groups.ts';
 
 export { Play, STEP } from './runtime/play.ts';
 export type { PlayOptions } from './runtime/play.ts';

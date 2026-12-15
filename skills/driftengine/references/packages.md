@@ -1,7 +1,7 @@
 # The packages
 
 Every package is published to npm under `@driftengine/`. A release publishes only the packages that
-changed, so they need not carry the same version: ask for each with a caret (`^4.20.0`) and npm
+changed, so they need not carry the same version: ask for each with a caret (`^4.21.0`) and npm
 installs the newest that fits. `@driftengine/core` is the one every game needs.
 Generated from the packages' own manifests.
 
@@ -14,7 +14,7 @@ Generated from the packages' own manifests.
 - `@driftengine/core`: The runtime of DriftEngine, a WebGPU game engine with a WebGL2 fallback: renderer, loop, input, cameras, scene graph and physics.
 - `@driftengine/create`: Starts a DriftEngine game: a Vite and TypeScript project, its instructions for a coding agent, and the engine's skill.
 - `@driftengine/drft`: The .drft container: a streaming format for baked 3D scenes.
-- `@driftengine/editor`: The model of a scene editor: a tree of what exists, an inspector over what is selected, and play-in-editor.
+- `@driftengine/editor`: The DriftEngine editor on your own computer: `npx driftengine-editor <folder>` opens it in any browser on a folder of games. And the model of a scene editor beside it: a tree, an inspector, play-in-editor.
 - `@driftengine/entities`: Entities with generational identity, component storage, systems and scenes.
 - `@driftengine/game`: A game as files, and the player that runs them: scenes, components, rules, scripts and timelines.
 - `@driftengine/mcp`: A local MCP server for a coding agent working on a DriftEngine game: the manual and the API of the installed version, and the game itself to look at, play and measure.

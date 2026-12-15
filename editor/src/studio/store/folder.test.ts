@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createProject, toFiles } from '@driftengine/game';
 import type { ProjectData, SceneData } from '@driftengine/game';
 
-import { FolderLink } from './folder.ts';
+import { FolderLink, handleAccess } from './folder.ts';
 
 /** A folder as a browser hands one over, kept in a map. */
 class Disk {
@@ -84,7 +84,7 @@ const scene = (path = 'scenes/main.json') => JSON.parse(disk.files.get(path)?.te
 beforeEach(async () => {
   disk = new Disk();
   mine = createProject('Shared');
-  link = new FolderLink(disk.handle());
+  link = new FolderLink(handleAccess(disk.handle()));
   await link.write(mine, new Map());
 });
 

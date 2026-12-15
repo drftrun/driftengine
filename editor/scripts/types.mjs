@@ -46,11 +46,12 @@ try {
         rootDir: `${root}packages`,
       },
       include: packages.map((name) => `${root}packages/${name}/src`),
-      /* The server of rooms is Node's, and no page can import it. */
+      /* The server of rooms and the editor's own server are Node's, and no page can import them. */
       exclude: [
         `${root}**/*.test.ts`,
         `${root}packages/game/src/roomsEntry.ts`,
         `${root}packages/game/src/online/relayServer.ts`,
+        `${root}packages/editor/src/serve/**`,
       ],
     }),
   );

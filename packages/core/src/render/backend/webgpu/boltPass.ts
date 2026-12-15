@@ -15,7 +15,7 @@ import { shaderModule } from './shaderModules.ts';
  *
  * **The only pass here whose vertex buffers change every frame.** Plumes, scatter, water and the
  * flock upload once and animate in the shader; an arc's endpoints are the simulation's output
- * and arrive per frame, so three of the four streams are written on each draw. The staging
+ * and arrive per frame, so four of the five streams are written on each draw. The staging
  * arrays are allocated with the batch, which is what keeps the frame loop allocation-free.
  */
 
@@ -38,12 +38,15 @@ export interface GpuBolts {
   readonly toBuffer: GPUBuffer;
   readonly corners: GPUBuffer;
   readonly arcBuffer: GPUBuffer;
+  /** Where each joint's neighbouring segment goes, so the quads meet (`segmentQuads.ts`). */
+  readonly besideBuffer: GPUBuffer;
   readonly indices: GPUBuffer;
   readonly capacity: number;
   /** Staging, expanded from the pool's per-segment arrays to per-vertex ones. */
   readonly from: Float32Array;
   readonly to: Float32Array;
   readonly arc: Float32Array;
+  readonly beside: Float32Array;
   dispose(): void;
 }
 
@@ -61,6 +64,7 @@ export function createGpuBolts(device: GPUDevice, capacity: number, label: strin
   const fromBuffer = dynamic(verts * 3, 'from');
   const toBuffer = dynamic(verts * 3, 'to');
   const arcBuffer = dynamic(verts * 4, 'arc');
+  const besideBuffer = dynamic(verts * 4, 'beside');
 
   const corners = device.createBuffer({
     label: `${label}.corners`,
@@ -81,22 +85,25 @@ export function createGpuBolts(device: GPUDevice, capacity: number, label: strin
     toBuffer,
     corners,
     arcBuffer,
+    besideBuffer,
     indices,
     capacity,
     from: new Float32Array(verts * 3),
     to: new Float32Array(verts * 3),
     arc: new Float32Array(verts * 4),
+    beside: new Float32Array(verts * 4),
     dispose(): void {
       fromBuffer.destroy();
       toBuffer.destroy();
       corners.destroy();
       arcBuffer.destroy();
+      besideBuffer.destroy();
       indices.destroy();
     },
   };
 }
 
-/** `aFrom`, `aTo`, `aCorner`, `aArc` — one buffer each, at the locations `bolt.ts` declares. */
+/** `aFrom`, `aTo`, `aCorner`, `aArc`, `aBeside` — one buffer each, at the locations `bolt.ts` declares. */
 export function boltVertexLayouts(): GPUVertexBufferLayout[] {
   return [
     {
@@ -114,6 +121,10 @@ export function boltVertexLayouts(): GPUVertexBufferLayout[] {
     {
       arrayStride: 16,
       attributes: [{ shaderLocation: 3, offset: 0, format: 'float32x4' as GPUVertexFormat }],
+    },
+    {
+      arrayStride: 16,
+      attributes: [{ shaderLocation: 4, offset: 0, format: 'float32x4' as GPUVertexFormat }],
     },
   ];
 }

@@ -131,7 +131,7 @@ jobs:
 const agents = (name: string, guide: string, scripts: string): string => `# ${name}
 
 A game made of files: JSON scenes, DriftScript where a rule is not enough, TypeScript in \`code/\` for what neither can do, and
-assets. One player, \`@driftengine/game\`, runs them. The same folder opens in DriftEngine Studio.
+assets. One player, \`@driftengine/game\`, runs them. The same folder opens in the DriftEngine editor: \`npx driftengine-editor .\` here, or Open a folder in DriftEngine Studio.
 
 \`\`\`sh
 npm install          # once

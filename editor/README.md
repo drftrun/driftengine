@@ -1,12 +1,20 @@
-# DriftEngine Studio
+# The DriftEngine editor
 
-An editor for games made of files (`@driftengine/game`), in a browser tab. A product built on the engine's public
-surface, deliberately not a package: anything it needs a private hook for is a hole in the engine, and gets fixed in
-the engine.
+An editor for games made of files (`@driftengine/game`), in a browser tab. Built on the engine's public surface:
+anything it needs a private hook for is a hole in the engine, and gets fixed in the engine.
 
 ```sh
-npm run editor     # http://localhost:5173/studio.html
+npm run editor                    # http://localhost:5173/studio.html, from this checkout's source
+npx driftengine-editor my-game    # the same editor, built, from @driftengine/editor, working in a folder
 ```
+
+**It ships with the engine.** `scripts/app.mjs` builds these pages into `@driftengine/editor`'s `app/`, and the
+package's command serves them on localhost with one folder of games, kept in step both ways in any browser
+(`src/studio/store/served.ts`, and the server in `packages/editor/src/serve/`).
+
+**DriftEngine Studio is the product on driftengine.dev that mounts it**, through `StudioHost`: its name, its first
+page's showcase of games playing themselves, sign-in, cloud projects, publishing and the agent link. Those live in
+that repository, and nothing in here knows there is a server.
 
 | Where                   | What                                                                                                 |
 | ----------------------- | ---------------------------------------------------------------------------------------------------- |
@@ -24,11 +32,9 @@ It is the document's elements and no framework: a tree of a hundred things redra
 frame is the game's. What a person, an agent in the tab, an agent over a link and a folder on disk do to a project is
 the same kind of change, so it is undone the same way.
 
-**Online it is the same code.** `studio.driftengine.dev` mounts `openStudio` with sign-in, publishing, cloud projects
-and the agent link put in through `StudioHost`; nothing in here knows there is a server.
-
-**What it gives up.** Editing is one person at a time. A folder can be followed only where a browser can open one,
-which today is Chrome and Edge. Terrain is made from numbers and not sculpted, and a model is placed and not modelled.
+**What it gives up.** Editing is one person at a time. A browser opens a folder of its own only in Chrome and Edge;
+elsewhere a folder is followed through the editor's own command. Terrain is made from numbers and not sculpted, and a
+model is placed and not modelled.
 
 ---
 

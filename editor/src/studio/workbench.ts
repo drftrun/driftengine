@@ -20,10 +20,11 @@ import {
   copyBranches,
   createProject,
   duplicateEntities,
+  groupEntities,
   idFrom,
   removeEntities,
-  reparent,
   setField,
+  ungroupEntities,
   mainOf,
 } from '@driftengine/game';
 import { onlineOf } from '@driftengine/game';
@@ -190,6 +191,8 @@ export class Workbench {
       scenes: (from) => openMenu(under(from), this.sceneEntries()),
       sceneEntries: () => this.sceneEntries(),
       clipboard: () => this.entries('Cut', 'Copy', 'Paste'),
+      group: () => this.group(),
+      ungroup: () => this.ungroup(),
     });
     this.side = makeTabs('Details', [
       {
@@ -1709,31 +1712,10 @@ export class Workbench {
   /** Take apart what is picked of the groups: what hung in them stands by itself, where it stood. */
   private ungroup(): void {
     const { session } = this;
-    const { entities, place } = session;
-    const groups = session.selection.filter(
-      (id) =>
-        Object.keys(entities[id]?.components ?? {}).length === 0 &&
-        Object.values(entities).some((one) => one.parent === id),
-    );
-    if (groups.length === 0) return tell('Pick a group to take apart.');
-    const freed: string[] = [];
-    for (const group of groups) {
-      const up = entities[group]?.parent ?? null;
-      for (const [id, one] of Object.entries(session.entities)) {
-        if (one.parent !== group) continue;
-        const change = reparent(session.project, place, id, up);
-        if (typeof change === 'string') return tell(change, 'bad');
-        session.change({ ...change, label: 'Ungroup', merge: `ungroup/${groups.join()}` });
-        freed.push(id);
-      }
-      session.change({
-        ...removeEntities(session.project, place, [group]),
-        label: 'Ungroup',
-        merge: `ungroup/${groups.join()}`,
-      });
-    }
-    session.doc.seal();
-    session.select(freed);
+    const done = ungroupEntities(session.project, session.place, session.selection);
+    if (done.ids.length === 0) return tell('Pick a group to take apart.');
+    session.change(done);
+    session.select(done.ids);
   }
 
   private paste(): void {
@@ -1753,32 +1735,11 @@ export class Workbench {
   private group(): void {
     const { session } = this;
     if (session.selection.length === 0) return;
-    const roots = session.selection.filter((id) => session.entities[id] !== undefined);
-    const places = roots.map((id) => session.entities[id]?.position ?? [0, 0, 0]);
-    const middle = [0, 1, 2].map(
-      (i) =>
-        Math.round((places.reduce((sum, at) => sum + (at[i] as number), 0) / places.length) * 100) /
-        100,
-    ) as Triple;
-    if (roots.some((id) => session.entities[id]?.parent !== undefined))
-      return tell('Only things at the top of the scene can be grouped together.', 'bad');
-    const made = addEntity(session.project, session.place, { name: 'Group', position: middle });
-    session.change({
-      label: 'Group',
-      edits: [
-        ...made.edits,
-        ...roots.flatMap((id, i) => [
-          { set: [...session.place, 'entities', id, 'parent'], to: made.id },
-          {
-            set: [...session.place, 'entities', id, 'position'],
-            to: (places[i] as Triple).map(
-              (one, k) => Math.round((one - (middle[k] as number)) * 1e4) / 1e4,
-            ),
-          },
-        ]),
-      ],
-    });
+    const made = groupEntities(session.project, session.place, session.selection);
+    if (typeof made === 'string') return tell(made, 'bad');
+    session.change(made);
     session.select([made.id]);
+    this.tree.fold([made.id]);
   }
 
   commands(): Command[] {

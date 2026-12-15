@@ -18,6 +18,7 @@ import {
   setField,
   worldPosition,
 } from './operations.ts';
+import { groupEntities, ungroupEntities } from './groups.ts';
 
 const MAIN = ['scenes', 'main'] as const;
 
@@ -154,6 +155,83 @@ describe('operations', () => {
       'b',
     );
     expect(at.map((one) => Math.round(one * 1e6) / 1e6)).toEqual([14, 2, 0]);
+  });
+
+  /* An island with three pines and a rock between them, all hanging from it. */
+  function island(): ProjectData {
+    const project = createProject('Test');
+    const scene = project.scenes['main'];
+    if (scene === undefined) throw new Error('no scene');
+    scene.entities = {
+      island: { name: 'Island', position: [10, 0, 0] },
+      'pine-1': { name: 'Pine', parent: 'island', position: [2, 0, 0] },
+      rock: { name: 'Rock', parent: 'island', position: [0, 0, 5] },
+      'pine-2': { name: 'Pine', parent: 'island', position: [4, 0, 2] },
+      'pine-3': { name: 'Pine', parent: 'island', position: [6, 0, 4] },
+    };
+    return project;
+  }
+  const round = (at: readonly number[]): number[] => at.map((one) => Math.round(one * 1e6) / 1e6);
+
+  it('GROUPING MOVES NOTHING, and the group is named for what it holds and stands where they did', () => {
+    const project = island();
+    const pines = ['pine-1', 'pine-2', 'pine-3'];
+    const made = groupEntities(project, MAIN, pines);
+    if (typeof made === 'string') throw new Error(made);
+    const entities = applyEdits(project, made.edits).project.scenes['main']?.entities ?? {};
+    /* In the middle of the three, hanging where they hung, and first where the first of them was. */
+    expect(entities[made.id]).toEqual({ name: 'Pine', parent: 'island', position: [4, 0, 2] });
+    expect(Object.keys(entities)).toEqual([
+      'island',
+      made.id,
+      'pine-1',
+      'rock',
+      'pine-2',
+      'pine-3',
+    ]);
+    for (const id of pines) expect(entities[id]?.parent).toBe(made.id);
+    expect(entities['rock']?.parent).toBe('island');
+    expect(round(worldPosition(entities, 'pine-1'))).toEqual([12, 0, 0]);
+    expect(round(worldPosition(entities, 'pine-2'))).toEqual([14, 0, 2]);
+    expect(round(worldPosition(entities, 'pine-3'))).toEqual([16, 0, 4]);
+    /* Things with different names make a plain group. */
+    const mixed = groupEntities(project, MAIN, ['pine-1', 'rock']);
+    expect(typeof mixed === 'string' ? mixed : mixed.label).toBe('Group 2 things');
+  });
+
+  it('will not group things that hang from different places, and takes a child along with its parent', () => {
+    const project = island();
+    const scene = project.scenes['main'];
+    if (scene === undefined) throw new Error('no scene');
+    scene.entities['boat'] = { name: 'Boat', position: [0, 0, 0] };
+    expect(groupEntities(project, MAIN, ['boat', 'pine-1'])).toMatch(/different places/);
+    /* A pine asked for with its own island is in the group already, through the island. */
+    const both = groupEntities(project, MAIN, ['island', 'pine-1']);
+    expect(typeof both === 'string' ? both : both.label).toBe('Group Island');
+  });
+
+  it('UNGROUPING MOVES NOTHING, even out of a group that is turned and scaled', () => {
+    const project = createProject('Test');
+    const scene = project.scenes['main'];
+    if (scene === undefined) throw new Error('no scene');
+    scene.entities = {
+      group: { name: 'Group', position: [5, 1, 0], rotation: [0, 90, 0], scale: [2, 2, 2] },
+      post: { name: 'Post', parent: 'group', position: [1, 0, 0], rotation: [0, 0, 30] },
+      lamp: { name: 'Lamp', parent: 'post', position: [0, 1, 0] },
+    };
+    const lampBefore = round(worldPosition(scene.entities, 'lamp'));
+    const done = ungroupEntities(project, MAIN, ['group']);
+    const entities = applyEdits(project, done.edits).project.scenes['main']?.entities ?? {};
+    expect(done.ids).toEqual(['post']);
+    expect(entities['group']).toBeUndefined();
+    /* Twice a metre along x, turned a quarter to the left: two metres towards -z. */
+    expect(entities['post']?.parent).toBeUndefined();
+    expect(round(entities['post']?.position ?? [])).toEqual([5, 1, -2]);
+    expect(round(entities['post']?.rotation ?? [])).toEqual([0, 90, 30]);
+    expect(entities['post']?.scale).toEqual([2, 2, 2]);
+    /* What hangs from it comes along untouched, and stands where it stood. */
+    expect(entities['lamp']).toEqual(scene.entities['lamp']);
+    expect(round(worldPosition(entities, 'lamp'))).toEqual(lampBefore);
   });
 });
 

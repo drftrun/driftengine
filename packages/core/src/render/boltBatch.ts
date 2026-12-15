@@ -24,10 +24,12 @@ export class BoltBatch {
   private readonly fromBuffer: WebGLBuffer;
   private readonly toBuffer: WebGLBuffer;
   private readonly arcBuffer: WebGLBuffer;
+  private readonly besideBuffer: WebGLBuffer;
   /** Scratch, expanded from the pool's per-segment arrays to per-vertex ones. */
   private readonly from: Float32Array;
   private readonly to: Float32Array;
   private readonly arc: Float32Array;
+  private readonly beside: Float32Array;
   private readonly capacity: number;
 
   constructor(gl: WebGL2RenderingContext, capacity: number, label: string) {
@@ -39,6 +41,7 @@ export class BoltBatch {
     this.from = new Float32Array(verts * 3);
     this.to = new Float32Array(verts * 3);
     this.arc = new Float32Array(verts * 4);
+    this.beside = new Float32Array(verts * 4);
 
     /*
      * The corner layout and the index list are the only static data: which end of
@@ -55,6 +58,7 @@ export class BoltBatch {
     this.toBuffer = this.dynamic(gl, 1, verts * 3, 3, label);
     this.staticAttr(gl, 2, corners, 2, label);
     this.arcBuffer = this.dynamic(gl, 3, verts * 4, 4, label);
+    this.besideBuffer = this.dynamic(gl, 4, verts * 4, 4, label);
 
     const indexBuffer = gl.createBuffer();
     if (indexBuffer === null) throw new Error(`${label}: createBuffer failed`);
@@ -72,7 +76,14 @@ export class BoltBatch {
    * needs exactly the same four vertices.
    */
   upload(gl: WebGL2RenderingContext, data: BoltSegments): number {
-    const count = expandBoltSegments(data, this.capacity, this.from, this.to, this.arc);
+    const count = expandBoltSegments(
+      data,
+      this.capacity,
+      this.from,
+      this.to,
+      this.arc,
+      this.beside,
+    );
     if (count === 0) return 0;
     const verts = count * 4;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.fromBuffer);
@@ -81,6 +92,8 @@ export class BoltBatch {
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.to, 0, verts * 3);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.arcBuffer);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.arc, 0, verts * 4);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.besideBuffer);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.beside, 0, verts * 4);
     return count;
   }
 

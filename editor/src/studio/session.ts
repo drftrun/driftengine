@@ -43,8 +43,8 @@ import { applyText } from './code/text.ts';
 import { NO_CODE, componentsUsed, runCode } from './code/now.ts';
 import { ShaderMaker } from './shading/make.ts';
 import type { CodeNow } from './code/now.ts';
-import { FolderLink } from './store/folder.ts';
-import type { FolderRead } from './store/folder.ts';
+import { FolderLink, handleAccess } from './store/folder.ts';
+import type { FolderAccess, FolderRead } from './store/folder.ts';
 
 export interface SessionEvents {
   change: readonly EditPath[];
@@ -675,10 +675,14 @@ export class Session {
     }
   }
 
-  /** Keep the project in step with a folder from now on. */
-  async link(folder: FileSystemDirectoryHandle, mine: boolean): Promise<void> {
+  /**
+   * Keep the project in step with a folder from now on. A folder this browser opened is kept with the project, to be
+   * followed again next time; one the editor's command serves is the command's, and is linked again when it starts.
+   */
+  async link(folder: FileSystemDirectoryHandle | FolderAccess, mine: boolean): Promise<void> {
     this.folder?.stop();
-    const link = new FolderLink(folder);
+    const served = 'files' in folder;
+    const link = new FolderLink(served ? folder : handleAccess(folder));
     const take = async (read: FolderRead): Promise<void> => {
       for (const one of read.problems)
         this.log({ level: 'error', text: `${one.path} ${one.message}`, thing: null });
@@ -691,7 +695,7 @@ export class Session {
       else await take(read);
     }
     this.folder = link;
-    this.stored.folder = folder;
+    if (!served) this.stored.folder = folder;
     await this.save();
     link.watch(
       () => this.project,

@@ -5,7 +5,7 @@ import { forgetProgram, knownPrograms, rememberProgram } from './custom/bench.ts
 import type { KnownProgram } from './custom/bench.ts';
 import { programIn } from './custom/files.ts';
 import type { Library, StoredProject } from './store/library.ts';
-import { FolderLink, canOpenFolders, mayUse, pickFolder } from './store/folder.ts';
+import { FolderLink, canOpenFolders, handleAccess, mayUse, pickFolder } from './store/folder.ts';
 import { readZip } from './store/zip.ts';
 import { EMPTIES } from './templates/empties.ts';
 import { TEMPLATES } from './templates/index.ts';
@@ -125,7 +125,7 @@ export class Projects {
   async openFolder(): Promise<void> {
     const folder = await pickFolder();
     if (folder === null) return;
-    const link = new FolderLink(folder);
+    const link = new FolderLink(handleAccess(folder));
     if (!(await link.hasGame())) {
       const program = await programIn(folder);
       if (program !== null) return this.openProgram(folder, program.packages);

@@ -1,6 +1,7 @@
 {
   "extends": "../../tsconfig.build.json",
-  "compilerOptions": { "rootDir": "src", "outDir": "dist" },
+  /* Node's types too, for the editor's own command in src/serve/, which runs in Node; the barrel is a page's and imports none of it. */
+  "compilerOptions": { "rootDir": "src", "outDir": "dist", "types": ["node"] },
   "include": ["src"],
   "exclude": ["src/**/*.test.ts"]
 }

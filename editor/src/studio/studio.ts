@@ -22,7 +22,9 @@ import { keepPromptsOn } from './agent/ideas.ts';
 import type { PromptShelf } from './agent/ideas.ts';
 import { ProgramBench } from './custom/bench.ts';
 import type { KnownProgram } from './custom/bench.ts';
-import { mayUse } from './store/folder.ts';
+import { FolderLink, mayUse } from './store/folder.ts';
+import type { FolderAccess } from './store/folder.ts';
+import type { HeroMaker } from './opening.ts';
 import { listenForMenus } from './ui/context.ts';
 import type { Child } from './ui/dom.ts';
 import { fill, h } from './ui/dom.ts';
@@ -33,6 +35,15 @@ import type { Tab } from './ui/tabs.ts';
 import { Workbench } from './workbench.ts';
 
 export interface StudioHost {
+  /** What the editor is called on its pages. `DriftEngine Editor` unless a host names it otherwise. */
+  readonly brand?: string;
+  /** The top of the first page, in place of the editor's own. */
+  readonly hero?: HeroMaker;
+  /**
+   * The folder the editor's own command was started on (`driftengine-editor <folder>`): the game in it opens at once,
+   * and one begun with nothing in the folder is kept there.
+   */
+  readonly folder?: FolderAccess;
   /** For the end of the bar, with the open project or on the first page. */
   readonly bar?: (session: Session | null) => Child;
   readonly commands?: (session: Session) => readonly Command[];
@@ -112,6 +123,13 @@ function wasPressed(said: string, trusted: readonly string[]): boolean {
   return document.referrer !== '' && trusted.includes(new URL(document.referrer).origin);
 }
 
+/** Whether a project is the one a served folder keeps: the folder's own game, or any project while it has none. */
+async function foldersOwn(folder: FolderAccess, stored: StoredProject): Promise<boolean> {
+  const link = new FolderLink(folder);
+  if (!(await link.hasGame())) return true;
+  return (await link.read()).project.game.id === stored.data.game.id;
+}
+
 /** What a game is called before anybody named it: the first words of what was asked for. */
 function nameFrom(words: string): string {
   const first =
@@ -125,6 +143,7 @@ function nameFrom(words: string): string {
 }
 
 export async function openStudio(root: HTMLElement, host: StudioHost = {}): Promise<Studio> {
+  const brand = host.brand ?? 'DriftEngine Editor';
   let said = saidIn(location);
   /* Another page's link for who wants no game of ours to begin with. */
   const opened = new URLSearchParams(location.hash.slice(1));
@@ -164,7 +183,7 @@ export async function openStudio(root: HTMLElement, host: StudioHost = {}): Prom
     turn += 1;
     await leave();
     if (location.hash !== '') history.pushState(null, '', location.pathname + location.search);
-    document.title = 'DriftEngine Studio';
+    document.title = brand;
     home = new Home(library, {
       open: (project, folder) => void open(project, folder),
       program: (known, packages) => void openProgram(known, packages),
@@ -175,6 +194,8 @@ export async function openStudio(root: HTMLElement, host: StudioHost = {}): Prom
       begun: (id) => host.noted?.('start', id),
       ideas: (choose) => void openIdeas(library, choose),
       ...(said === undefined ? {} : { said }),
+      brand,
+      ...(host.hero === undefined ? {} : { hero: host.hero }),
       bar: host.bar?.(null) ?? null,
       shelf: host.shelf?.(library, (project) => void open(project)) ?? null,
     });
@@ -198,7 +219,7 @@ export async function openStudio(root: HTMLElement, host: StudioHost = {}): Prom
     await leave();
     fill(root, waitingFor(`Opening ${stored.name}`));
     if (asked() !== stored.id) history.pushState(null, '', `#project=${stored.id}`);
-    document.title = `${stored.name} - DriftEngine Studio`;
+    document.title = `${stored.name} - ${brand}`;
     const session = new Session(library, stored, await library.assets(stored.id));
     const hands: ToolHost = {
       session,
@@ -281,6 +302,11 @@ export async function openStudio(root: HTMLElement, host: StudioHost = {}): Prom
       made.side.show('agent');
       agent.ask(words);
     }
+    /* Started on a folder: its own game is kept in it, and so is one begun while it had none. Never another project. */
+    if (host.folder !== undefined && (await foldersOwn(host.folder, stored))) {
+      await session.link(host.folder, !(await new FolderLink(host.folder).hasGame()));
+      return;
+    }
     /* Asking again needs a press in most browsers, so a folder it was in step with waits for one. */
     const wanted = folder ?? stored.folder ?? null;
     if (wanted === null) return;
@@ -298,7 +324,7 @@ export async function openStudio(root: HTMLElement, host: StudioHost = {}): Prom
     const mine = (turn += 1);
     await leave();
     fill(root, waitingFor(`Reading ${known.name}`));
-    document.title = `${known.name} - DriftEngine Studio`;
+    document.title = `${known.name} - ${brand}`;
     try {
       const made = await ProgramBench.open(library, known, packages, {
         home: () => allProjects(known.id),
@@ -342,6 +368,18 @@ export async function openStudio(root: HTMLElement, host: StudioHost = {}): Prom
 
   const arrive = async (): Promise<void> => {
     const id = asked();
+    /* Started on a folder with a game in it: that game, as the project kept for it here or as a new one. */
+    if (id === null && host.folder !== undefined) {
+      const link = new FolderLink(host.folder);
+      if (await link.hasGame()) {
+        const read = await link.read();
+        const known = (await library.list()).find(
+          (one) => one.data.game.id === read.project.game.id,
+        );
+        await open(known ?? (await library.create(read.project, read.assets)));
+        return;
+      }
+    }
     const project = id === null ? null : await library.get(id);
     if (project === null) await showHome();
     else if (bench?.session.stored.id !== id) await open(project);

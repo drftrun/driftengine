@@ -65,3 +65,4 @@ editor/public/code/
 
 # Python leaves its compiled files beside a script it ran, with the path of whoever ran it.
 __pycache__/
+packages/editor/app/

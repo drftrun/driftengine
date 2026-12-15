@@ -1,8 +1,9 @@
 /**
- * A project kept in step with a real folder, so that the studio and somebody's own editor work on the same files.
+ * A project kept in step with a real folder, so that the editor and somebody's own text editor work on the same files.
  *
  * The newer side wins, file by file: what is here was last read here or written here, so a file that is neither is one
- * somebody else changed. Where a browser cannot open a folder, a ZIP does the same by hand.
+ * somebody else changed. Where a browser cannot open a folder, a ZIP does the same by hand, and the editor's own command
+ * (`driftengine-editor <folder>`) serves one to any browser (`served.ts`).
  */
 import { fromFiles, shaped, toFiles } from '@driftengine/game';
 import type { FileProblem, ProjectData } from '@driftengine/game';
@@ -45,6 +46,43 @@ export async function mayUse(folder: FileSystemDirectoryHandle, ask: boolean): P
 const OURS =
   /^(game\.json|(scenes|prefabs|timelines|moves|materials|animations)\/[^/]+\.json|scripts\/.+\.drs|shaders\/[^/]+\.glsl|code\/.+|assets\/.+)$/;
 const SKIP = new Set(['node_modules', '.git', 'dist', 'src', 'public', '.github', 'store']);
+
+/** Whether a path in a folder is part of a game: not under what a program keeps beside one, nor hidden. */
+export const isGameFile = (path: string): boolean =>
+  OURS.test(path) &&
+  path
+    .split('/')
+    .slice(0, -1)
+    .every((part) => !SKIP.has(part) && !part.startsWith('.'));
+
+/**
+ * What the link needs of a folder: the files of a game in it, and writing one and taking one away. A browser's own
+ * folder is one (`handleAccess`); a folder the editor's command serves is another (`servedAccess`).
+ */
+export interface FolderAccess {
+  /** What the person calls it. */
+  readonly name: string;
+  /** Every file of a game in it, by its path from the folder. */
+  files(): Promise<Map<string, File>>;
+  /** Write one, making the folders on its way, and answer its stamp. */
+  put(path: string, content: Blob | string): Promise<string>;
+  /** Take one away. One already gone is what was asked. */
+  drop(path: string): Promise<void>;
+}
+
+/** A folder this browser opened. */
+export function handleAccess(folder: FileSystemDirectoryHandle): FolderAccess {
+  return {
+    name: folder.name,
+    files: async () => {
+      const files = new Map<string, File>();
+      await walk(folder, '', files);
+      return files;
+    },
+    put: (path, content) => write(folder, path, content),
+    drop: (path) => drop(folder, path),
+  };
+}
 
 async function walk(
   folder: FileSystemDirectoryHandle,
@@ -106,7 +144,7 @@ type Found = Map<string, { readonly file: File; readonly seen: Seen }>;
 
 const sameAs = (one: Seen, other: Seen): boolean =>
   one.text === null ? one.stamp === other.stamp : one.text === other.text;
-const stampOf = (file: File): string => `${file.size} ${file.lastModified}`;
+export const stampOf = (file: File): string => `${file.size} ${file.lastModified}`;
 const isText = (path: string): boolean =>
   !path.startsWith('assets/') || path === 'assets/credits.json';
 
@@ -134,7 +172,7 @@ export class FolderLink {
   private timer: ReturnType<typeof setInterval> | undefined;
   private busy = false;
 
-  constructor(readonly folder: FileSystemDirectoryHandle) {}
+  constructor(readonly folder: FolderAccess) {}
 
   /** The folder as a project. `mine` is what is open here, for what the folder has nothing newer of. */
   async read(mine: ProjectData | null = null): Promise<FolderRead> {
@@ -142,8 +180,7 @@ export class FolderLink {
   }
 
   private async look(): Promise<Found> {
-    const files = new Map<string, File>();
-    await walk(this.folder, '', files);
+    const files = await this.folder.files();
     const all = new Map<string, { readonly file: File; readonly seen: Seen }>();
     for (const [path, file] of files)
       all.set(path, {
@@ -233,12 +270,7 @@ export class FolderLink {
 
   /** Whether the folder has a game in it already. */
   async hasGame(): Promise<boolean> {
-    try {
-      await this.folder.getFileHandle('game.json');
-      return true;
-    } catch {
-      return false;
-    }
+    return (await this.folder.files()).has('game.json');
   }
 
   /**
@@ -260,17 +292,17 @@ export class FolderLink {
           left.push(path);
           continue;
         }
-        this.theirs.set(path, { text, stamp: await write(this.folder, path, text) });
+        this.theirs.set(path, { text, stamp: await this.folder.put(path, text) });
         this.ours.set(path, text);
       }
       for (const [path, blob] of assets) {
         if (this.ours.has(path) && !replaced.has(path)) continue;
-        this.theirs.set(path, { text: null, stamp: await write(this.folder, path, blob) });
+        this.theirs.set(path, { text: null, stamp: await this.folder.put(path, blob) });
         this.ours.set(path, '');
       }
       for (const path of [...this.ours.keys()]) {
         if (files.has(path) || assets.has(path) || this.broken.has(path)) continue;
-        await drop(this.folder, path);
+        await this.folder.drop(path);
         this.theirs.delete(path);
         this.ours.delete(path);
       }
@@ -318,8 +350,7 @@ export class FolderLink {
   }
 
   private async differs(): Promise<boolean> {
-    const files = new Map<string, File>();
-    await walk(this.folder, '', files);
+    const files = await this.folder.files();
     for (const [path, file] of files) {
       const held = this.theirs.get(path);
       const stamp = stampOf(file);

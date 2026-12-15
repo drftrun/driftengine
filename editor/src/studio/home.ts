@@ -5,7 +5,8 @@ import { Projects } from './projects.ts';
 import type { ProjectCalls } from './projects.ts';
 import type { Library } from './store/library.ts';
 import { canOpenFolders } from './store/folder.ts';
-import { Hero } from './stage/hero.ts';
+import { plainHero } from './opening.ts';
+import type { HeroMaker, HeroView } from './opening.ts';
 import { TEMPLATES } from './templates/index.ts';
 import { h } from './ui/dom.ts';
 import type { Child } from './ui/dom.ts';
@@ -24,28 +25,35 @@ export interface HomeCalls extends ProjectCalls {
   readonly ideas: (choose: (words: string) => void) => void;
   /** A sentence that came along from another page. */
   readonly said?: string;
+  /** What the editor is called here: its own name, or the host's. */
+  readonly brand: string;
+  /** The top of the page in place of the editor's own, from a host. */
+  readonly hero?: HeroMaker;
+}
+
+/** A name as the bar shows it: all but its last word plain, and the last lit. */
+function named(brand: string): HTMLElement {
+  const at = brand.lastIndexOf(' ');
+  return at < 0
+    ? h('b', null, h('span', { class: 'lit-word' }, brand))
+    : h('b', null, `${brand.slice(0, at)} `, h('span', { class: 'lit-word' }, brand.slice(at + 1)));
 }
 
 export class Home {
   readonly element: HTMLElement;
   private readonly projects: Projects;
-  private readonly hero: Hero;
+  private readonly hero: HeroView;
 
   constructor(
     library: Library,
     private readonly calls: HomeCalls,
   ) {
     this.projects = new Projects(library, calls);
-    this.hero = new Hero({
+    this.hero = (calls.hero ?? plainHero)({
       bar: h(
         'header',
         { class: 'home-bar' },
-        h(
-          'a',
-          { class: 'home-mark', attrs: { href: './' } },
-          mark(24),
-          h('b', null, 'DriftEngine ', h('span', { class: 'lit-word' }, 'Studio')),
-        ),
+        h('a', { class: 'home-mark', attrs: { href: './' } }, mark(24), named(calls.brand)),
         h(
           'div',
           null,
@@ -92,7 +100,7 @@ export class Home {
 
   /** Begin with one of the ways to begin empty, by its name, or offer all of them where it names none. */
   offerEmpty(which = ''): void {
-    this.projects.offerEmpty(which, this.element.querySelector('.hero-empty'));
+    this.projects.offerEmpty(which, this.element.querySelector('.begin-empty'));
   }
 
   commands(): Command[] {

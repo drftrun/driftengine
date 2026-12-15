@@ -126,6 +126,7 @@ Ids are a to z, 0 to 9 and "-". Every field left out has its default, so write o
 - The player is whatever has the tag \`player\`. Walk it with \`character\` or drive it with \`vehicle\`, and follow it with a \`camera\`.
 - Somebody is \`person\` and a car is \`car\`: made here, with no files, and both stand on their place, so y is the ground. Give each their own look. \`person\` walks, runs and jumps by itself beside \`character\` or \`mind\`.
 - What somebody holds or wears is a thing with \`parent\` them and \`held\`: a hand, the head, the back, the belt. Its position is from there, so start from [0, 0, 0]. In a hand +y goes up from the thumb, as a blade does, and +z on from the arm, as a barrel does. \`arm\` ready holds it up in front and aim points it. A light and particles under it go with it. To the rules it is still where its holder stands.
+- Many of one kind, such as trees, rocks or posts, hang from one thing with no components named for them ("Pines"), so the scene's list stays short. Its place is where theirs start from: put it at [0, 0, 0] and theirs stay as they were.
 - \`pattern\` on a shape gives it bricks, planks, tiles and the rest in true size. Use it: a plain box is not a wall.
 - Solid things need \`body\`. A \`character\`, a \`mind\`, a \`vehicle\`, a \`fighter\`, a \`road\` and \`buildings\` are solid by themselves and need none.
 - \`body.kind\`: fixed does not move, loose falls and is pushed, moved is for what rules, motion and timelines move, zone is felt and not bumped into.

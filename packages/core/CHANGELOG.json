@@ -1,5 +1,58 @@
 [
   {
+    "version": "4.21.0",
+    "date": "2026-12-15",
+    "packages": [
+      "@driftengine/ai",
+      "@driftengine/animation",
+      "@driftengine/assets",
+      "@driftengine/capture",
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/mcp",
+      "@driftengine/media",
+      "@driftengine/native-host",
+      "@driftengine/nav",
+      "@driftengine/package",
+      "@driftengine/script",
+      "@driftengine/splats",
+      "@driftengine/terrain",
+      "@driftengine/texture",
+      "@driftengine/tools",
+      "@driftengine/ui2d",
+      "@driftengine/xr"
+    ],
+    "entries": [
+      {
+        "kind": "added",
+        "short": "The DriftEngine editor ships with the engine: `npx driftengine-editor <folder>` runs it on your computer, in any browser, on a folder of games.",
+        "text": "The editor for games made of files ships inside `@driftengine/editor`: `npx driftengine-editor my-game` serves it on localhost for any browser and works in that folder, opening the game in it or keeping the one begun there, in step both ways with Git and a text editor. It is the whole editor, the agent, play in place and delivery included, without what only a server gives: an account, projects kept online and publishing. It answers only this computer, writes only with a token made for each run, and reaches nothing outside its folder. In the engine it is DriftEngine Editor, opening on a calm first page of its own; DriftEngine Studio on driftengine.dev is the same editor with its own name, its showcase and accounts. The package's model of a scene editor is unchanged."
+      },
+      {
+        "kind": "added",
+        "short": "In the editor, three or more things alike side by side fold into one row with their number, and Group is on the scene tree's right-click.",
+        "text": "In the editor's scene tree, three or more things alike side by side are one row with their number: a click picks them all and its arrow opens them, so twenty pines are a line rather than a page, and the files are untouched. Group them (Ctrl+G, and now on the tree's right-click) names the group for what it holds, puts it where the first of them was, works under a parent and starts folded. `groupEntities` and `ungroupEntities` in `@driftengine/game` are the same edits for a game's own tools, and the agent's guide says to hang repeats from one thing."
+      },
+      {
+        "kind": "fixed",
+        "short": "Ungroup leaves things where they stood, even out of a group that is turned or scaled.",
+        "text": "Taking a group apart in the editor folds the group's place, turn and scale into each thing it held, so nothing moves. It used to keep their numbers as they were, which shifted every one of them by the group's own position, and a group made by Group always had one."
+      },
+      {
+        "kind": "fixed",
+        "short": "Lightning bends without a notch at each kink, and its taper no longer steps along the bolt.",
+        "text": "A bolt's segments were drawn as separate strips, so every kink left a wedge of its glow out on the outside of the bend and doubled it on the inside, and the taper stepped from segment to segment. A segment that starts where the last one ended now shares that joint, both strips meeting on one mitre, and the taper runs smoothly along the bolt, on both backends."
+      },
+      {
+        "kind": "fixed",
+        "short": "The agent's conversation keeps to its newest line after it shows a picture.",
+        "text": "The Agent tab followed the conversation only while it was close to the bottom when a line was added, and a picture arrives after its line and grows the list by most of a screen, so from the first picture on the agent's newest words were out of sight. It keeps to the newest line until the person scrolls away, and again once they scroll back."
+      }
+    ]
+  },
+  {
     "version": "4.20.1",
     "date": "2026-12-15",
     "packages": [

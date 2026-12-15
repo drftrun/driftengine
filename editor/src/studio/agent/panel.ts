@@ -528,8 +528,22 @@ export function agentPanel(library: Library, calls: AgentCalls): AgentPanel {
   };
 
   const near = (): boolean => list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+  /*
+   * Whether the list keeps to its newest line: until the person scrolls away from it, and again once they scroll back.
+   * Read when they scroll rather than when a line is added, because a picture arrives after its line and grows the list
+   * by most of a screen: measured then, the list looked left behind, and from the first picture on it stopped following.
+   */
+  let following = true;
+  list.addEventListener('scroll', () => (following = near()), { passive: true });
+  list.addEventListener(
+    'load',
+    () => {
+      if (following) list.scrollTop = list.scrollHeight;
+    },
+    true,
+  );
   const add = (item: Item): HTMLElement => {
-    const stay = near();
+    const stay = following;
     items.push(item);
     const element = show(item);
     list.querySelector('.talk-empty')?.remove();
@@ -735,7 +749,7 @@ export function agentPanel(library: Library, calls: AgentCalls): AgentPanel {
         : work,
       {
         text: (more) => {
-          const stay = near();
+          const stay = following;
           if (speaking === null) {
             const item = { kind: 'agent' as const, text: '' };
             speaking = { item, element: add(item) };

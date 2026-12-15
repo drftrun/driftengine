@@ -30,7 +30,7 @@
  *   node scripts/cleanroom.mjs --look    and photograph each started project on both backends
  *   node scripts/cleanroom.mjs --keep    leave the room behind for inspection
  */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -157,8 +157,22 @@ const PAGES = new Set(
     .split('\n')
     .map((file) => file.replace(/^docs\//, '')),
 );
+/*
+ * `@driftengine/editor` carries the editor's pages, which `editor/scripts/app.mjs` builds into `app/` at every pack: a
+ * page bundle, the player and the code editor's declarations, made from tracked source and emptied each time, and the
+ * starters' pictures, the fonts and the mark, copied from tracked files, each of which must still be there.
+ */
+const APP_BUILT = /^app\/(?:(?:assets|player|player-code|code)\/.+|studio\.html|LICENSES\.txt)$/;
+const APP_COPIED = /^app\/((?:templates|fonts)\/.+|mark\.svg)$/;
+const PUBLIC = new Set(
+  execFileSync('git', ['ls-files', '--', 'editor/public'], { cwd: ROOT, encoding: 'utf8' })
+    .split('\n')
+    .map((file) => file.replace(/^editor\/public\//, '')),
+);
 const builtFromSource = (dir, file) => {
   if (dir === 'mcp' && file.startsWith('content/')) return PAGES.has(file.slice('content/'.length));
+  if (dir === 'editor' && file.startsWith('app/'))
+    return APP_BUILT.test(file) || PUBLIC.has(APP_COPIED.exec(file)?.[1] ?? '');
   if (!file.startsWith('dist/')) return false;
   const copied = path.join(ROOT, 'packages', dir, 'src', file.slice('dist/'.length));
   if (copiedAsItIs(copied) && existsSync(copied)) return true;
@@ -232,12 +246,56 @@ for (const p of manifests) {
   }
 }
 
+/* The editor's command, from its tarball: it serves its page and the folder it was started on. */
+failed += await checkEditorCommand(path.join(modules, 'editor'), room);
+
 const importFailures = failed;
 if (importFailures === 0) {
   failed += await checkStarters({ room, modules, look: process.argv.includes('--look') });
 }
 
 if (!KEEP) rmSync(room, { recursive: true, force: true });
+
+async function checkEditorCommand(dir, at) {
+  process.stdout.write(`  ${'driftengine-editor'.padEnd(34)}`);
+  const child = spawn(
+    process.execPath,
+    [path.join(dir, 'bin', 'driftengine-editor.mjs'), path.join(at, 'a-game'), '--port', '0'],
+    { cwd: at },
+  );
+  try {
+    const url = await new Promise((resolve, reject) => {
+      let said = '';
+      const timer = setTimeout(
+        () => reject(new Error(`no address in ten seconds: ${said}`)),
+        10_000,
+      );
+      child.stdout.on('data', (part) => {
+        said += part;
+        const found = /http:\/\/localhost:\d+\//.exec(said);
+        if (found !== null) {
+          clearTimeout(timer);
+          resolve(found[0]);
+        }
+      });
+      child.on('exit', (code) => reject(new Error(`it ended with ${code}: ${said}`)));
+    });
+    const page = await fetch(url);
+    const hello = await (await fetch(`${url}local/hello`)).json();
+    if (!page.ok || !(page.headers.get('content-type') ?? '').includes('text/html'))
+      throw new Error(`its page answered ${page.status}`);
+    if (hello.name !== 'a-game')
+      throw new Error(`it did not say its folder: ${JSON.stringify(hello)}`);
+    console.log('ok');
+    return 0;
+  } catch (error) {
+    console.log('FAILED');
+    console.log(`      ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  } finally {
+    child.kill();
+  }
+}
 console.log(
   importFailures === 0
     ? `\n${checked} entry points import under plain node`

@@ -1486,6 +1486,16 @@ option {
 .tree-mark .icon {
   color: var(--faint);
 }
+.tree-row.is-part .tree-name,
+.tree-row.is-part > .icon {
+  color: var(--accent);
+}
+.tree-run .count {
+  background: transparent;
+  color: var(--dim);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 .twist {
   display: grid;
   place-items: center;
@@ -3047,88 +3057,35 @@ button.link {
   max-width: 60ch;
   text-wrap: pretty;
 }
-/* The first page opens on a game. Whatever the theme, its words are over that picture, so their colours are its own. */
-.hero {
-  --ink: #f5f5f7;
-  --dim: #d3d4dc;
-  --faint: #b4b5c1;
-  --surface: #0c0d11d9;
-  --raised: #1a1c22;
-  --edge: #ffffff3d;
-  --rule: #ffffff24;
-  --hover: #262932;
-  --accent: #35e0b0;
-  --fill: #35e0b0;
-  --on-fill: #06231b;
-  color-scheme: dark;
-  position: relative;
-  display: grid;
-  grid-template-rows: auto 1fr;
-  min-height: min(860px, 88vh);
-  color: var(--ink);
-  background: #0a0b0f;
-  overflow: hidden;
-  isolation: isolate;
+/* The editor's own first page: its words on the page, in the theme somebody chose. A host may put its own in its place. */
+.begin {
+  border-bottom: 1px solid var(--rule);
 }
-.hero-scene,
-.hero-scene > * {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-.hero-scene {
-  z-index: -1;
-}
-.hero-scene > img {
-  object-fit: cover;
-  opacity: 0;
-  transition: opacity 0.9s ease;
-}
-.hero-scene > img.is-shown {
-  opacity: 1;
-}
-.hero-live {
-  opacity: 0;
-}
-/* The engine's own picture fades by itself, scene by scene, and over nothing. */
-.hero.is-live .hero-scene > img {
-  opacity: 0;
-}
-/* Dark where the words are, and nowhere else. */
-.hero-scene::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(to top, #0a0b0f 0%, #0a0b0fd1 22%, #0a0b0f00 62%),
-    linear-gradient(to right, #0a0b0fa6 0%, #0a0b0f00 46%),
-    linear-gradient(to bottom, #0a0b0f99 0%, #0a0b0f00 110px);
-}
-.hero .home-bar {
+.begin .home-bar {
   height: 64px;
 }
-.hero-words {
-  align-self: end;
-  display: grid;
+.begin-words {
   width: 100%;
   max-width: 1440px;
   margin: 0 auto;
-  padding: 120px clamp(16px, 4vw, 56px) clamp(18px, 3vh, 30px);
+  padding: clamp(36px, 7vh, 88px) clamp(16px, 4vw, 56px) clamp(24px, 4vh, 40px);
 }
-.hero h1 {
-  font-size: clamp(46px, 7.4vw, 100px);
+.begin h1 {
+  font-size: clamp(40px, 5.6vw, 76px);
   font-weight: 800;
   font-stretch: 118%;
   letter-spacing: -0.035em;
-  line-height: 0.92;
-  margin-left: -0.045em;
+  line-height: 0.95;
+  margin-left: -0.04em;
   text-wrap: balance;
 }
-.hero .lead {
-  margin-top: clamp(12px, 1.6vw, 20px);
-  max-width: 58ch;
-  font-size: clamp(15px, 1.15vw, 18px);
+.begin .lead {
+  margin-top: clamp(10px, 1.4vw, 16px);
+}
+.begin-more {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 14px;
 }
 .prompt {
   display: grid;
@@ -3162,7 +3119,7 @@ button.link {
   caret-color: var(--accent);
 }
 .prompt-field::placeholder {
-  color: #e2e3ea;
+  color: var(--faint);
   opacity: 1;
 }
 .prompt-row {
@@ -3179,68 +3136,7 @@ button.link {
   padding-inline: 22px;
   font-size: 15px;
 }
-.hero .by-ai {
-  margin-top: 6px;
-  color: var(--dim);
-  font-size: 13px;
-}
-.hero-now {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 14px;
-  color: var(--dim);
-  font-size: 13px;
-}
-.hero-now b {
-  color: var(--ink);
-  font-weight: 620;
-}
-.hero-hold,
-.hero-open {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-height: 30px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  cursor: pointer;
-}
-.hero-hold {
-  width: 30px;
-  background: #ffffff1f;
-}
-.hero-open {
-  padding: 0 8px;
-  color: var(--accent);
-  font-weight: 620;
-}
-.hero-empty {
-  margin-left: auto;
-}
-.hero-hold:hover,
-.hero-open:hover {
-  background: #ffffff33;
-}
 @media (max-width: 760px) {
-  /* The picture has the top to itself, and what is to be read stands under it and not on it. */
-  .hero {
-    --film: min(48svh, 400px);
-    min-height: 0;
-  }
-  .hero-scene {
-    bottom: auto;
-    height: var(--film);
-  }
-  .hero-scene::after {
-    background:
-      linear-gradient(to top, #0a0b0f 3%, #0a0b0fb8 24%, #0a0b0f00 60%),
-      linear-gradient(to bottom, #0a0b0f99 0%, #0a0b0f00 90px);
-  }
   .prompt {
     grid-template-columns: 1fr;
   }
@@ -3248,29 +3144,9 @@ button.link {
     justify-content: space-between;
     padding-top: 0;
   }
-  .hero-now {
-    flex-wrap: wrap;
-  }
-  .hero-empty {
+  .begin-more .begin-empty {
     width: 100%;
     justify-content: center;
-  }
-  /* Its name stands where the picture has gone dark. The bar over it is 64 high. */
-  .hero-words {
-    padding-top: calc(var(--film) - 64px - 58px);
-  }
-  /* What a game is about stands right of the middle in its picture, and a tall page shows a slice of it. */
-  .hero-scene > img {
-    object-position: 74% 50%;
-  }
-  /* As high as the longest of the sentences, so nothing moves while one is typed. */
-  .prompt-field {
-    min-height: calc(4.05em + 28px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .hero-scene > img {
-    transition: none;
   }
 }
 .section-head {

@@ -180,6 +180,19 @@ for (const entry of selected) {
     emitModules(path.join(dir, 'src'), path.join(dir, 'dist'), shaderText);
     stampBanner(entry.dir);
     if (entry.dir === 'mcp') writeMcpContent(ROOT);
+    /*
+     * The editor's pages, which its command serves, when the editor is the package asked for, as its prepack asks:
+     * a build of every package, or of one that only needs the editor's model, does not spend a minute on pages only
+     * the editor's tarball carries. See `editor/scripts/app.mjs`.
+     */
+    if (
+      entry.dir === 'editor' &&
+      wanted.some((w) => (w.startsWith(SCOPE) ? w : SCOPE + w) === entry.name)
+    )
+      execFileSync(process.execPath, [path.join(ROOT, 'editor', 'scripts', 'app.mjs')], {
+        cwd: ROOT,
+        stdio: 'pipe',
+      });
     console.log('ok');
   } catch (error) {
     failed++;

@@ -1,7 +1,7 @@
 ---
 title: What the studio is
 description: DriftEngine Studio is an editor for whole 3D games in a browser tab: what is where in its window, where your work is kept, and what it needs.
-covers: ['DriftEngine Studio']
+covers: ['DriftEngine Editor']
 ---
 
 # What the studio is
@@ -49,8 +49,22 @@ Because it is in the browser, clearing the browser's data clears it too. Keep a 
 ## What it needs
 
 A desktop browser with WebGPU or WebGL2, which today's Chrome, Edge, Safari and Firefox have. A folder on
-your disk can be opened in Chrome and Edge. The studio itself costs nothing. An agent or a service that
+your disk can be opened in Chrome and Edge, and in any browser through the editor on your own computer
+(below). The studio itself costs nothing. An agent or a service that
 makes models is paid for where you have an account with it, or runs on your own machine.
+
+## On your own computer
+
+The editor in the studio comes with the engine, and runs on your computer with nothing of ours in between:
+
+```sh
+npx driftengine-editor my-game
+```
+
+Open the address it prints, in any browser. It works in the folder you name: a game in it opens at once,
+and with none, the one you begin is kept there, in step both ways with your own editor as **Work in a
+folder** is. It is the same editor without an account: no projects kept online and no publishing on the
+hub, while a web page, a desktop app or a project is delivered as it is here.
 
 ## Where to go from here
 
