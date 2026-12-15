@@ -129,6 +129,36 @@ A car, made from numbers. Stands on its place. With vehicle beside it it drives,
 | `lamps` | true or false | `true` | They light the road after dark. The nearest cars are chosen. |
 | `shadow` | true or false | `true` | Whether it stands in the way of light. |
 
+### Boat (`boat`)
+
+A boat, made from numbers: a hull of planks on ribs, its gunwale, seats and floor. Its place is the middle of its keel. It rides the waves of the water under it, and with character it is rowed, and stops where its hull would meet something.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `length` | number, 2 to 40 (m) | `4` | From stern to bow. |
+| `beam` | number, 0.8 to 12 (m) | `1.5` | Across, at its widest. |
+| `depth` | number, 0.3 to 6 (m) | `0.7` | From the keel to the gunwale, amidships. |
+| `color` | `#rrggbb` | `"#2f4a5c"` | Its planks, outside. |
+| `trim` | `#rrggbb` | `"#e6e0d4"` | The rail round its top, and the stem. |
+| `inside` | `#rrggbb` | `"#8a6a48"` | Its planks inside, the ribs, the seats and the floor. |
+| `seats` | number, 0 to 8 | `1` | Across it, spread evenly over its middle seven tenths, a little over half its depth up. An odd number has one amidships. |
+| `rowlocks` | true or false | `false` | On the gunwale 30 cm forward of the middle seat, for oars to rest in. |
+| `cabin` | true or false | `false` | A cabin over its stern half, with windows. |
+| `mast` | `none`, `whole`, `broken` | `"none"` | A third of the way back from the bow. |
+| `floats` | true or false | `true` | Rises, falls and tilts with the waves of the water it is on. Off sits on the level. |
+| `sits` | number, 0.05 to 0.9 | `0.35` | How much of its depth is under the water when it is rowed: it floats at that, and runs aground where the water is shallower than its keel. |
+| `drift` | number, 0 to 100 (m) | `3` | How far the wind and the waves may carry it from where it was put, when nobody rows it: 0 keeps it moored there. |
+| `shadow` | true or false | `true` | Whether it stands in the way of light. |
+
+### Floats (`float`)
+
+Floats in the water it stands in, as a boat does: rises and falls with the waves, tilts with them and goes round with the water under it. Left to itself it drifts with the wind, no further than its drift. A loose body floats by its own physics and does not need this.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `drift` | number, 0 to 100 (m) | `0` | How far the wind and the waves may carry it from where it was put: 0 keeps it moored there, going round with the water. |
+| `leans` | number, 0 to 1 | `1` | How far it leans with the slope of the water under it: 1 lies along it, as a plank or a barrel does; near 0 stays upright, as a post or a person in a lifebuoy does, heavy below. |
+
 ### Picture (`picture`)
 
 A flat picture standing in the world, still or a strip of frames.
@@ -312,6 +342,8 @@ Holds it to another thing, or to where it is: a door on its hinge, a lamp on a c
 | `lowest` | number, -180 to 180 | `0` | How far it turns or runs one way: degrees for a hinge, metres for a slider. Both 0 is no end. |
 | `highest` | number, -180 to 180 | `0` | And the other way. |
 | `length` | number, 0 to 100 (m) | `0` | How far a rope lets it go. 0 is as far as it starts. |
+| `thickness` | number, 0 to 0.5 (m) | `0.03` | How thick the rope is drawn, from what holds it to the point it holds. 0 draws none. |
+| `color` | `#rrggbb` | `"#6b5236"` | Of the rope. |
 | `motor` | number, -720 to 720 | `0` | Turns a hinge by itself, degrees a second. 0 is none. |
 | `strength` | number, 0 to 10000 | `200` | How hard its motor pushes. |
 | `breaks` | number, 0 to 100000 | `0` | How hard a pull breaks it. 0 never. |
@@ -649,6 +681,9 @@ A lake or a sea with waves. Its height is the surface.
 | `caustics` | number, 0 to 4 | `0` | The bright web sunlight makes through its waves, on the floor under it. 0 is none. |
 | `floor` | number, 0.1 to 30 (m) | `2` | How far under the surface the floor it lights is. |
 | `waves` | number, 0 to 3 (m) | `0.25` | How high they are. |
+| `chop` | number, 0 to 3 | `1` | How rough its surface is, against what its wind makes: 0 a mirror whatever the wind, 1 as the wind makes it, 2 a sea in a gale. |
+| `clarity` | number, 0 to 1 | `0.25` | How far into it is seen, looking straight down: 0 a sea that hides its floor, 1 clear as glass. |
+| `mirror` | number, 0 to 1 | `0` | How much it mirrors at every angle: 0 as water does, more at a low angle than looking down; 1 a mirror, for a still pool. |
 | `swim` | true or false | `true` | Loose things float, and a character is slowed and held up. |
 | `sound` | sound | `"none"` | Goes on: waves, a stream, rain on a lake. |
 | `splashSound` | sound | `"splash"` | As somebody or something falls into it. |

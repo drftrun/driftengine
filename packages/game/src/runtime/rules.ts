@@ -103,6 +103,9 @@ export function filledWords(play: Play, words: string, seat: Seat | null = play.
     if (value !== undefined) return String(value);
     const input = play.inputs[name];
     if (input === undefined) return name === 'version' ? play.project.game.version : '0';
+    /* Somebody playing by touch has no keys: a control is named as the screen shows it. */
+    if (play.touch && input.touch === 'button') return input.label ?? name;
+    if (play.touch && input.touch === 'stick') return 'the stick';
     const said = (keys: readonly string[] | undefined): string => keyName(keys?.[0]);
     if (input.kind === 'button') return said(input.keys) || name;
     const ways = [input.up, input.left, input.down, input.right]

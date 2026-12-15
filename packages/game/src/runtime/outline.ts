@@ -15,6 +15,7 @@ import {
 import type { ConvexShape, Heightfield } from '@driftengine/physics';
 import { roadOf } from '../road/roads.ts';
 import { roadSolid } from '../road/surface.ts';
+import { boatSize } from './boatShape.ts';
 import { carBox, wheelOf } from './carShape.ts';
 import type { Thing } from './thing.ts';
 
@@ -191,6 +192,11 @@ export function outlineOf(thing: Thing, sources: OutlineSources, still: boolean)
       placed: true,
       still: true,
     };
+  }
+
+  if (thing.components.has('boat')) {
+    const [length, beam, depth] = boatSize(thing);
+    return box((beam / 2) * 0.95, depth / 2, (length / 2) * 0.97, [0, depth / 2, 0]);
   }
 
   if (thing.components.has('car')) {

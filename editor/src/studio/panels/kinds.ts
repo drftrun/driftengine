@@ -131,6 +131,12 @@ export const MAKERS: readonly { readonly group: string; readonly items: readonly
         entity: () => ({ name: 'Car', tags: ['player'], components: { car: {}, vehicle: {} } }),
       },
       {
+        label: 'Boat',
+        icon: 'boat',
+        hint: 'Rides the waves; give it a character to row it',
+        entity: () => ({ name: 'Boat', components: { boat: { seats: 2, rowlocks: true } } }),
+      },
+      {
         label: 'Rival car',
         icon: 'car',
         hint: 'Drives the nearest road by itself',
@@ -628,6 +634,8 @@ export const COMPONENT_ICONS: Readonly<Record<string, IconName>> = {
   fighter: 'zap',
   match: 'flag',
   vehicle: 'car',
+  boat: 'boat',
+  float: 'water',
   car: 'car',
   race: 'flag',
   road: 'motion',

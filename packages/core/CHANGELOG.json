@@ -1,5 +1,46 @@
 [
   {
+    "version": "4.20.0",
+    "date": "2026-12-15",
+    "entries": [
+      {
+        "kind": "added",
+        "short": "Boats made from numbers: a clinker hull that rides the waves under it, is rowed, stops at whatever it meets and runs aground where the water is too shallow.",
+        "text": "`@driftengine/game` has boats: a hull of planks on ribs with its gunwale, floor, seats, rowlocks, a wheelhouse and a mast whole or broken, all from its length, breadth and depth. A boat rides the waves drawn under it, rising, falling and tilting by the very crests the picture shows. One that is rowed floats on the water itself at the part of its depth it sits in, so a game needs no floor under its sea; it stops where its hull would meet anything, floating things included, tested where the swell has each third of it; and it runs aground where the water under it is shallower than its keel, going nowhere until a wave lifts it."
+      },
+      {
+        "kind": "added",
+        "short": "Anything can float: it rides the swell, leans as far as it is let, drifts with the wind within a reach, rests on ground a trough uncovers and never drifts into another hull.",
+        "text": "The Floats component floats anything in the water it stands in, as a boat floats: carried round the orbit of the water under it, averaged over its length as a real hull is, rising and falling, and leaning with the slope as far as its Leans allows, so a person in a lifebuoy hangs upright. Left to itself it is set to leeward by the wind and turned by the waves, no further than its Drift, stopping against another hull and fended off it. Where a trough uncovers the bottom, it rests on it. A loose body floats on the waves by its own physics, dragged as the water goes. `waterParticleAt` gives where the water at a place has been carried and how fast it goes."
+      },
+      {
+        "kind": "added",
+        "short": "Water answers what moves in it: hulls throw bow waves and wakes, a boat turned on the spot stirs it, oars leave puddles, and a boat is dry inside.",
+        "text": "Water is marked by what moves through it: a field of ripples kept ahead of the eye (`RippleField`), run as a wave equation and drawn by the water on both backends with its foam. Every point of a waterline pushes the water by how fast it moves into it, as thin-ship theory has a wake, so a hull under way piles water at its bow and leaves a hollow at its stern, a hull turned on the spot sweeps it at both ends, and a crate shoved, a buoy bobbing or a body dropped in mark it too; something carried by the swell does not. Oar blades stir it and leave a puddle where they come out. Water is not drawn inside a hull floating in it (`DryHulls`), as far as its waterline."
+      },
+      {
+        "kind": "changed",
+        "short": "Seas have fine waves from a wind-wave spectrum, with no shimmer or repeating tiles far off, and water gains chop, clarity and mirror to tune.",
+        "text": "A sea's fine waves are made the way a film's ocean is, from a wind-wave spectrum: an FFT of the Phillips spectrum into a square of slopes that tiles, read through its mips at two scales that never line up, filtered anisotropically, with the variance of its slopes widening the highlights far off (LEAN mapping), so the distance is a sheen and not crawling sparkle. The ripple field is mipmapped and filtered the same way. A water body takes `chop`, how rough its surface is against what its wind makes; Water in a game has Chop, Clarity and Mirror beside its colours and waves."
+      },
+      {
+        "kind": "added",
+        "short": "Ropes are drawn, hanging as slack as they are, and a rope tied to another thing runs from that thing, slack up to its length.",
+        "text": "A rope joint is drawn as a cord from what holds a thing to the point of it the rope holds, sagging as a rope of its slack would, with a thickness and a colour. A rope tied to another thing runs from that thing's middle to this one and is slack up to its length, rather than thrown out to it."
+      },
+      {
+        "kind": "fixed",
+        "short": "Lamp-lit haze no longer speckles, round shapes are lit smoothly instead of in strips, and rain no longer flashes white bars across the view.",
+        "text": "A haze lit by lamps is smooth: each lamp's light is integrated over a stretch of the ray, exactly for an inverse square, and only its shadow maps are read at the dithered point, where the noise of a sampled lamp had covered the frame. Cylinders and cones in a game are lit round, every point of a side facing out from the axis, where thirty-six flat sides had been shaded in strips. Rain is drawn from four metres out, where a nearer streak crossed a fifth of the frame as a white bar."
+      },
+      {
+        "kind": "fixed",
+        "short": "Touch players read the controls they have, seated people rest their hands apart, stones are no longer pale, and the agent's look waits for the whole picture.",
+        "text": "A game's words name a control as a touch screen draws it to somebody who plays by touch, rather than a key they do not have. Someone sitting rests a hand on each thigh, where their hands met in the lap. Strewn stones are the dark of rock, where they were the brightest thing on a beach at night. A prefab may name a thing of the scenes it is made in. The agent's look waits for what the view makes later before the picture. The rowing starter rows only while its boat moves."
+      }
+    ]
+  },
+  {
     "version": "4.19.0",
     "date": "2026-12-15",
     "entries": [

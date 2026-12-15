@@ -1,6 +1,6 @@
 # Capabilities — what this engine does, what it does not, and what holds that true
 
-**True against engine 4.19.0**, container format 1.26, 1078 test files and 9282 tests passing.
+**True against engine 4.20.0**, container format 1.26, 1089 test files and 9333 tests passing.
 
 The single map. Anything else claiming to list what is missing is either older than this file or
 is a plan for closing one of its rows. Established by reading the tree rather than the release
@@ -1194,7 +1194,7 @@ for the arithmetic on both backends. The gate is a WebGL2 debt.
 **The frame-graph deferral has come due.** §2.5 quoted `renderer.ts` at 3,574 lines and deferred
 the decision about a pass graph to whatever the WebGPU work concluded about that file. What it
 concluded was a second hand-ordered renderer. `renderer.ts` is now **12226 lines** and
-`webgpu/renderer.ts` is **20,116**, for 32,342 lines of pass order held by hand across two files.
+`webgpu/renderer.ts` is **20,275**, for 32,501 lines of pass order held by hand across two files.
 The WebGPU figure is rising rather than falling because every verb now carries both paths: the
 recording the graph replays and the direct calls `?graph=0` still uses. Both exist until the
 switch stops being reversible, which is an open decision in the design rather than an oversight.

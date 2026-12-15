@@ -350,6 +350,7 @@ export class GamePlayer {
     return new Play({
       ...about,
       project: this.project,
+      touch: this.touches(),
       model: (path) => this.view.models.facts(path),
       scripts:
         !along || host === null
@@ -372,16 +373,21 @@ export class GamePlayer {
     this.view.lens.cut();
     this.dropTouch?.();
     this.dropTouch = null;
-    const touches =
-      this.options.touch ??
-      (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
-    if (touches && this.project.game.settings['touch'] !== false)
+    if (this.touches())
       this.dropTouch = touchPad(
         this.overlay.touchRoot,
         inputsUsed(this.project),
         this.controls.touch,
         this.looks(),
       );
+  }
+
+  /** Whether this game is played by touch here: a screen a finger works, and a game that has not said no to it. */
+  private touches(): boolean {
+    const coarse =
+      this.options.touch ??
+      (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
+    return coarse && this.project.game.settings['touch'] !== false;
   }
 
   private goTo(scene: string | null, reset: boolean): void {

@@ -6,6 +6,8 @@ import {
   writeInstance,
 } from '@driftengine/core';
 import type {
+  RippleField,
+  DryHulls,
   Camera,
   CausticsHandle,
   Environment,
@@ -298,7 +300,9 @@ export class Nature {
     body.level = thing.y;
     linearColor(thing.text('water', 'deep'), body.deepColor as [number, number, number]);
     linearColor(thing.text('water', 'shallow'), body.shallowColor as [number, number, number]);
-    body.density = 0.75;
+    body.density = 1 - thing.number('water', 'clarity');
+    body.mirror = thing.number('water', 'mirror');
+    body.chop = thing.number('water', 'chop');
     body.waveScale = thing.number('water', 'waves');
     body.bounds = size > 0 ? { centreX: thing.x, centreZ: thing.z, halfM: size / 2 } : undefined;
     return known;
@@ -366,20 +370,17 @@ export class Nature {
     seconds: number,
     windX: number,
     windZ: number,
+    dry: DryHulls | undefined = undefined,
+    ripples: RippleField | undefined = undefined,
   ): void {
     for (const thing of play.having('water')) {
       if (!thing.shown) continue;
+      const lake = this.lakeOf(thing);
+      lake.body.dry = dry;
+      lake.body.ripples = ripples;
       this.lightFloor(thing, camera, env, seconds, windX, windZ);
       this.water ??= this.renderer.createWater();
-      this.renderer.drawWater(
-        this.water,
-        camera,
-        seconds,
-        this.lakeOf(thing).body,
-        env,
-        windX,
-        windZ,
-      );
+      this.renderer.drawWater(this.water, camera, seconds, lake.body, env, windX, windZ);
     }
   }
 

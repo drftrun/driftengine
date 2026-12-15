@@ -60,6 +60,7 @@ import type { Scope } from './thing.ts';
 import { Timelines } from './timeline.ts';
 import { stepTouches } from './touch.ts';
 import { carOf, stepVehicles } from './vehicle.ts';
+import { stepRiding } from './afloat.ts';
 import { stepWater } from './water.ts';
 
 /** How long a step of the run is, in seconds. */
@@ -80,6 +81,8 @@ export interface PlayOptions {
   /** The number of whoever sits at this computer. Null where nobody does. */
   readonly me?: number | null;
   readonly role?: Role;
+  /** Whether the one playing here plays with their fingers on the screen, where words name a control as it is drawn. */
+  readonly touch?: boolean;
 }
 
 const NOTHING: readonly Thing[] = [];
@@ -121,6 +124,8 @@ export class Play {
   /** How it is played by several, or null for a game for one. */
   readonly online: Online | null;
   readonly role: Role;
+  /** Plays by touch: see `PlayOptions.touch`. */
+  readonly touch: boolean;
   /** Everybody who plays, by their numbers. Empty in a game for one. */
   readonly seats: Seat[] = [];
   /** Who sits at this computer. */
@@ -160,6 +165,7 @@ export class Play {
     const scene = options.project.scenes[options.scene];
     if (scene === undefined) throw new Error(`there is no scene called ${options.scene}`);
     this.role = options.role ?? 'alone';
+    this.touch = options.touch === true;
     this.online = onlineOf(options.project.game);
     /* Two fighters who face each other are both in the file. Of anybody else who plays there is a copy for each. */
     const faced = Object.values(scene.entities).some(
@@ -885,6 +891,7 @@ export class Play {
     stepWater(this, STEP);
     this.solids.world.step(STEP);
     this.solids.read(this.things);
+    stepRiding(this);
     stepLimp(this);
     this.updateNodes();
 

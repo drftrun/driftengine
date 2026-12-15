@@ -26,7 +26,7 @@ test('water is lit by the lamps around it, not only by the sky', () => {
     'incident += uLightColor[i] * max(dot(n, lightDir), 0.0)',
   );
   expect(WATER_FRAG, 'and the glitter, which is the point').toContain(
-    'highlight += uLightColor[i] * pow(max(dot(n, lampHalf), 0.0), 220.0)',
+    'highlight += uLightColor[i] * pow(max(dot(n, lampHalf), 0.0), shine)',
   );
   /*
    * Weighted by presence like every other consumer of these slots. Without it a lamp

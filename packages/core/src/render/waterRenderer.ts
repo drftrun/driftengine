@@ -1,3 +1,7 @@
+import type { DryHulls } from './dryHulls.ts';
+import { OCEAN_DETAIL_TILE, makeOceanDetail } from './oceanDetail.ts';
+import { RIPPLE_STEEPEST } from './ripples.ts';
+import type { RippleField } from './ripples.ts';
 import type { FrameView } from './frameView.ts';
 import type { Vec3 } from '../math/color.ts';
 import { compileProgram, uniformLocations } from './shader.ts';
@@ -68,6 +72,11 @@ export interface WaterBody {
    */
   waveScale?: number;
   /**
+   * How rough its surface is against what the wind makes of it: the fine waves of `oceanDetail.ts` are scaled by it. 0 is a
+   * mirror whatever the wind, 1 is the wind's own sea, and more a sea in a gale. Absent is 1.
+   */
+  chop?: number;
+  /**
    * How worked-up this body is on its own, 0 to 1, ignoring the wind entirely.
    *
    * For water the weather cannot reach: a cistern, a flooded corridor, a tank. Zero is
@@ -100,6 +109,16 @@ export interface WaterBody {
    * the problem, which is the day `bounds` grows a polyline and a width.
    */
   bounds?: WaterBounds;
+  /**
+   * Hulls floating in it, whose insides its surface is not drawn in: see `dryHulls.ts`. Written in place each frame by
+   * whoever draws the boats. Absent or empty, nothing is left out.
+   */
+  dry?: DryHulls;
+  /**
+   * What things crossing it have done to it: rings, wakes and foam (`ripples.ts`). Written by whoever moves things through
+   * the water, read as a texture where its revision says it changed. Absent, the surface is the waves' alone.
+   */
+  ripples?: RippleField;
 }
 
 /**
@@ -146,6 +165,14 @@ export type WaterSettings = WaterBody;
 export class WaterRenderer {
   private readonly program: WebGLProgram;
   private readonly uniforms: Record<string, WebGLUniformLocation>;
+  /** The ripples' texture, made the first time a body brings some, and the revision last written to it. */
+  private ripples: {
+    readonly texture: WebGLTexture;
+    readonly cells: number;
+    revision: number;
+  } | null = null;
+  /** The sea's fine waves, made the first time water is drawn. */
+  private detail: WebGLTexture | null = null;
   private readonly vao: WebGLVertexArrayObject;
   /** A unit sheet, scaled per draw: every bounded body shares this one mesh. */
   private readonly patchVao: WebGLVertexArrayObject;
@@ -307,6 +334,12 @@ export class WaterRenderer {
     gl.uniform2fv(u['uWindDir'] ?? null, w.windDir);
     gl.uniform1f(u['uWaveGain'] ?? null, w.waveGain);
     gl.uniform1f(u['uFoamGain'] ?? null, w.foamGain);
+    const dry = settings.dry;
+    gl.uniform1i(u['uDryCount'] ?? null, dry?.count ?? 0);
+    if (dry !== undefined && dry.count > 0) {
+      gl.uniform4fv(u['uDryPlace'] ?? null, dry.places);
+      gl.uniform4fv(u['uDrySize'] ?? null, dry.sizes);
+    }
     gl.uniform1f(u['uWaterLevel'] ?? null, settings.level);
     gl.uniform3fv(u['uDeepColor'] ?? null, settings.deepColor);
     gl.uniform3fv(u['uShallowColor'] ?? null, settings.shallowColor);
@@ -329,6 +362,34 @@ export class WaterRenderer {
       reflectionReady && reflection !== null ? 1 / reflection.textureHeight : 1,
     );
     gl.uniform1i(u['uReflectionFilterTaps'] ?? null, this.reflectionFilterTaps);
+    /* The sea's fine waves, turned to the wind, and their clock: the sea is rough in the wind whether or not it has ripples. */
+    this.bindDetail(gl);
+    gl.uniform1i(u['uDetail'] ?? null, 2);
+    gl.uniform4f(
+      u['uDetailWind'] ?? null,
+      w.windDir[0] ?? 1,
+      w.windDir[1] ?? 0,
+      OCEAN_DETAIL_TILE,
+      settings.chop ?? 1,
+    );
+    gl.uniform1f(u['uRippleClock'] ?? null, timeSeconds % 1000);
+    gl.activeTexture(gl.TEXTURE0);
+    /* The ripples on unit 1, uploaded where they changed; off where a body brings none. */
+    const ripples = settings.ripples;
+    if (ripples !== undefined && ripples.revision > 0) {
+      this.uploadRipples(gl, ripples);
+      gl.uniform1i(u['uRipples'] ?? null, 1);
+      gl.uniform4f(
+        u['uRippleArea'] ?? null,
+        ripples.originX,
+        ripples.originZ,
+        ripples.size,
+        RIPPLE_STEEPEST,
+      );
+      gl.activeTexture(gl.TEXTURE0);
+    } else {
+      gl.uniform4f(u['uRippleArea'] ?? null, 0, 0, 1, 0);
+    }
 
     gl.enable(gl.BLEND);
     blendCovering(gl, gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -349,10 +410,88 @@ export class WaterRenderer {
     gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
+  /** The ripples' texels and their mips into their texture on unit 1, which is left bound there for the draw. */
+  private uploadRipples(gl: WebGL2RenderingContext, field: RippleField): void {
+    gl.activeTexture(gl.TEXTURE1);
+    if (this.ripples === null || this.ripples.cells !== field.cells) {
+      if (this.ripples !== null) gl.deleteTexture(this.ripples.texture);
+      const texture = gl.createTexture();
+      if (texture === null) throw new Error('waterRenderer: could not make the ripples texture');
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      field.levels.forEach((level, mip) => {
+        const side = Math.max(1, field.cells >> mip);
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          mip,
+          gl.RGBA8,
+          side,
+          side,
+          0,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          level,
+        );
+      });
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      this.ripples = { texture, cells: field.cells, revision: field.revision };
+      return;
+    }
+    gl.bindTexture(gl.TEXTURE_2D, this.ripples.texture);
+    if (this.ripples.revision === field.revision) return;
+    this.ripples.revision = field.revision;
+    field.levels.forEach((level, mip) => {
+      const side = Math.max(1, field.cells >> mip);
+      gl.texSubImage2D(gl.TEXTURE_2D, mip, 0, 0, side, side, gl.RGBA, gl.UNSIGNED_BYTE, level);
+    });
+  }
+
+  /**
+   * The sea's fine waves on unit 2, made the first time and kept: their whole mip chain, filtered anisotropically where the
+   * device can, so a grazing sea stays a texture and does not alias.
+   */
+  private bindDetail(gl: WebGL2RenderingContext): void {
+    gl.activeTexture(gl.TEXTURE2);
+    if (this.detail === null) {
+      const made = makeOceanDetail();
+      const texture = gl.createTexture();
+      if (texture === null) throw new Error('waterRenderer: could not make the fine waves texture');
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      made.levels.forEach((level, mip) => {
+        const side = Math.max(1, made.size >> mip);
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          mip,
+          gl.RGBA8,
+          side,
+          side,
+          0,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          level,
+        );
+      });
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      const anisotropic = gl.getExtension('EXT_texture_filter_anisotropic');
+      if (anisotropic !== null)
+        gl.texParameterf(gl.TEXTURE_2D, anisotropic.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+      this.detail = texture;
+    } else gl.bindTexture(gl.TEXTURE_2D, this.detail);
+  }
+
   dispose(gl: WebGL2RenderingContext): void {
     for (const buffer of this.buffers) gl.deleteBuffer(buffer);
     gl.deleteVertexArray(this.vao);
     gl.deleteVertexArray(this.patchVao);
     gl.deleteProgram(this.program);
+    if (this.ripples !== null) gl.deleteTexture(this.ripples.texture);
+    this.ripples = null;
+    if (this.detail !== null) gl.deleteTexture(this.detail);
+    this.detail = null;
   }
 }

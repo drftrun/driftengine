@@ -2052,7 +2052,11 @@ export const FLOORS = {
    * is not in it because a game fetches it only when it has something to burn. In the page, what draws them: a captured
    * place's splats and their sorter, a world's regions at the detail their distance earns, cloth, birds, marks, lightning
    * and the light on a lake's floor.
+   *
+   * **Raised again from 157,234 by 5.2 KB** (2026-12-15), the run alone: boats, their hulls and the hull test, a sea that
+   * carries what floats and grounds it where a trough uncovers the bottom, what drifts and what it must not drift into, and
+   * the water a rowed boat stands on. The page moved by less than its allowance, so its floor stays.
    */
-  'game-only': 157234,
+  'game-only': 162445,
   'core-and-game-player': 1312175,
 };

@@ -1,3 +1,4 @@
+import { DRY_HULLS_GLSL } from '../dryHulls.ts';
 import { MAX_POINT_LIGHTS } from '../lightBudget.ts';
 import { MAX_WATER_REFLECTION_FILTER_TAPS } from '../renderQuality.ts';
 import { GERSTNER_GLSL } from './gerstner.ts';
@@ -216,8 +217,82 @@ const float REFLECTION_FILTER_WEIGHT[${MAX_WATER_REFLECTION_FILTER_TAPS}] = floa
 
 out vec4 outColor;
 
+${DRY_HULLS_GLSL}
+/* What things crossing the water do to it (ripples.ts): two slopes in rg, foam in b, over a square of the world. */
+uniform sampler2D uRipples;
+/* The square's corner in x and z, its width, and how steep a full texel reads: 0 where there are none. */
+uniform vec4 uRippleArea;
+/* Seconds, for the chop on disturbed water and the lace of foam to move. */
+uniform float uRippleClock;
+
+/* The sea's fine waves (oceanDetail.ts): two slopes and the mean of the slope squared, through a mip chain. */
+uniform sampler2D uDetail;
+/* The wind's way as a unit x and z, the square of sea the detail covers in metres, and how rough the body asks it to be. */
+uniform vec4 uDetailWind;
+
+/*
+ * The sea's fine waves at a place, read through their mips with the gradients the place has on screen: the mean slope of all
+ * the water a pixel covers in xy, and how much the slope varies inside the pixel in z, for the highlights (LEAN mapping).
+ * Turned to the wind, and read at two scales that never line up, drifting their own ways, so the square neither repeats to
+ * the eye nor stands still. The pattern it gives back is a slope of each, which foam is laced by.
+ */
+vec3 detailAt(vec2 p, vec2 dx, vec2 dy, float t, out vec2 pattern) {
+  vec2 w = uDetailWind.xy;
+  mat2 toWind = mat2(w.x, -w.y, w.y, w.x);
+  float tile = uDetailWind.z;
+  vec2 q = toWind * p;
+  vec2 qx = toWind * dx;
+  vec2 qy = toWind * dy;
+  vec4 a = textureGrad(uDetail, (q + vec2(t * 0.31, t * 0.07)) / tile, qx / tile, qy / tile);
+  mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
+  float wide = tile * 2.71;
+  vec2 r = turn * q;
+  vec4 b = textureGrad(uDetail, (r + vec2(-t * 0.12, t * 0.23)) / wide, (turn * qx) / wide, (turn * qy) / wide);
+  vec2 sa = a.rg * 2.0 - 1.0;
+  vec2 sb = transpose(turn) * (b.rg * 2.0 - 1.0);
+  float va = max(a.b * 2.0 - dot(a.rg * 2.0 - 1.0, a.rg * 2.0 - 1.0), 0.0);
+  float vb = max(b.b * 2.0 - dot(b.rg * 2.0 - 1.0, b.rg * 2.0 - 1.0), 0.0);
+  pattern = vec2(sa.x, sb.y);
+  return vec3(transpose(toWind) * (sa + 0.7 * sb), va + 0.49 * vb);
+}
+
 void main() {
+  /* How far a pixel's corners are apart on the water, taken before anything branches: what the textures are filtered by. */
+  vec2 dpx = dFdx(vWorldPos.xz);
+  vec2 dpy = dFdy(vWorldPos.xz);
+  /* Inside a hull floating in it the water is not drawn: a boat is dry inside, and its floor is below the sea outside. */
+  if (insideDryHull(vWorldPos.xz)) discard;
   vec3 n = normalize(vNormal);
+  /*
+   * How rough the water is here: rough everywhere the wind is up, as a sea in wind and rain is, and rougher where
+   * something has disturbed it. A highlight on rough water is wider and dimmer, and a light's reflection a broken path.
+   */
+  float rough = (0.08 + 0.45 * clamp(uFoamGain, 0.0, 1.0)) * uDetailWind.w;
+  /* The ripples tilt the face the waves gave it, and say where the water is churned to foam. */
+  float churned = 0.0;
+  float foamed = 0.0;
+  if (uRippleArea.w > 0.0) {
+    vec2 rippleUv = (vWorldPos.xz - uRippleArea.xy) / uRippleArea.z;
+    if (rippleUv.x > 0.0 && rippleUv.y > 0.0 && rippleUv.x < 1.0 && rippleUv.y < 1.0) {
+      vec4 ripple = textureGrad(uRipples, rippleUv, dpx / uRippleArea.z, dpy / uRippleArea.z);
+      vec2 slope = (ripple.rg * 2.0 - 1.0) * uRippleArea.w;
+      /* Disturbed water is rough as well as tilted: a chop where it moves, which breaks a light into glints. */
+      rough += ripple.a * 0.8;
+      n = normalize(n - vec3(slope.x, 0.0, slope.y));
+      foamed = ripple.b;
+    }
+  }
+  /* The chop, fading out into the distance where it would only alias. */
+  /* The fine waves, as rough as the water is; far off their mips have them a sheen, and their variance says how wide. */
+  float strength = min(rough, 1.5) * 0.9;
+  vec2 pattern;
+  vec3 detail = detailAt(vWorldPos.xz, dpx, dpy, uRippleClock, pattern);
+  n = normalize(n - vec3(detail.x, 0.0, detail.y) * strength);
+  float spread = detail.z * strength * strength;
+  /* Foam laced by the fine waves themselves, so it is filtered as they are: a little is flecks, a lot is lace. */
+  float lace = clamp(0.5 + 0.9 * pattern.x + 0.6 * pattern.y, 0.0, 1.0);
+  churned = smoothstep(1.0 - foamed, 1.12 - foamed, lace) * step(0.002, foamed);
+  rough = clamp(rough, 0.0, 1.0);
   vec3 view = normalize(uCameraPos - vWorldPos);
 
   // Fresnel: water is nearly a mirror at grazing angles and clear straight down.
@@ -235,7 +310,14 @@ void main() {
   // Specular glitter along the crests — the strongest single cue that a surface
   // is water rather than a coloured plane.
   vec3 halfVec = normalize(uDirectionalDir + view);
-  float spec = pow(max(dot(n, halfVec), 0.0), 220.0);
+  /*
+   * How sharp a highlight is: sharper on calm water, and never sharper than the slopes inside the pixel allow (the
+   * variance as a Beckmann roughness, in the Blinn exponent it equals). Kept to the same energy as it widens, so a far
+   * rough sea is a dim sheen and not a speckle.
+   */
+  float shine = min(mix(220.0, 70.0, rough), 2.0 / max(2.0 * spread, 1e-4) - 2.0);
+  float energy = (max(shine, 2.0) + 2.0) / 222.0;
+  float spec = pow(max(dot(n, halfVec), 0.0), shine) * energy;
   vec3 highlight = uDirectionalColor * spec * 1.6;
 
   /*
@@ -268,15 +350,19 @@ void main() {
     float shaped = falloff * uLightWeight[i];
     incident += uLightColor[i] * max(dot(n, lightDir), 0.0) * shaped * 0.6;
     vec3 lampHalf = normalize(lightDir + view);
-    highlight += uLightColor[i] * pow(max(dot(n, lampHalf), 0.0), 220.0) * shaped * 1.6;
+    highlight += uLightColor[i] * pow(max(dot(n, lampHalf), 0.0), shine) * energy * shaped * 1.6;
   }
 
   col *= incident;
   col += highlight;
 
   // Foam where crests peak — and only when the wind is actually breaking them.
-  float foam = smoothstep(0.55, 0.85, vCrest) * uFoamGain;
-  col = mix(col, vec3(0.92, 0.96, 1.0), foam * 0.5);
+  float foam = max(smoothstep(0.55, 0.85, vCrest) * uFoamGain, churned * 0.95);
+  /*
+   * Lit as what lights the water lights it, no brighter than it was by day: foam drawn white whatever the light was a
+   * white mark on a night sea.
+   */
+  col = mix(col, vec3(0.92, 0.96, 1.0) * clamp(incident, 0.0, 1.0), foam * 0.5);
 
   float dist = distance(vWorldPos, uCameraPos);
   float fog = mediumFog(dist, vWorldPos.y);

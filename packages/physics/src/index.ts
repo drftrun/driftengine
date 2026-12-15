@@ -94,6 +94,7 @@ export type {
   ControllerOptions,
   ControllerState,
   GroundProbe,
+  GroundProbeHit,
 } from './controller.ts';
 export { AIRBORNE, CharacterController, GROUNDED, SLIDING } from './controller.ts';
 export type { PoseTarget, Ragdoll, RagdollOptions } from './ragdoll.ts';

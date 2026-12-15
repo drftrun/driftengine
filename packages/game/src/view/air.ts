@@ -32,6 +32,7 @@ import type {
 } from '@driftengine/core';
 import { airTableInWorker, cloudNoiseInWorker } from '@driftengine/core/skyWorkers';
 import { RADIANS, linearColor } from '../runtime/math.ts';
+import { WIND_BEARING, windSpeed } from '../runtime/sea.ts';
 import type { Play } from '../runtime/play.ts';
 import { lastStrike, strikePlace } from './lightning.ts';
 import type { ReadSky } from './panorama.ts';
@@ -67,8 +68,9 @@ export class Air {
   night = 0;
   readonly wind = createWindField();
   private readonly profile: WindProfile = {
-    directionX: 1,
-    directionZ: 0.35,
+    /* The sea is built by this bearing too, with no wander in it: `boats.ts`. */
+    directionX: WIND_BEARING[0],
+    directionZ: WIND_BEARING[1],
     baseSpeed: 2,
     gustSpeed: 1,
     directionWander: 0.3,
@@ -173,7 +175,7 @@ export class Air {
     const weather = String(w['weather']);
     const wet = weather === 'rain' ? 0.7 : weather === 'storm' ? 1 : 0;
     const gloom = weather === 'storm' ? 0.75 : weather === 'clear' ? 0 : 0.45;
-    const gust = Number(w['wind']) * 5 * (weather === 'storm' ? 2 : 1);
+    const gust = windSpeed(w);
     this.profile.baseSpeed = gust;
     this.profile.gustSpeed = gust * 0.45;
     advanceWindField(this.wind, this.profile, seconds, frameDt, 1);
@@ -377,6 +379,12 @@ export class Air {
           heightM: 14,
           speedMps: snow ? 1.6 : 15,
           streakSec: snow ? 0.02 : 0.035,
+          /*
+           * A rain streak is half a metre of fall: within a few metres of the eye it crosses a fifth of the frame as a
+           * white bar, where any lens focused on the game would have blurred it away. Rain is drawn from 4 m out; it
+           * gives up the drops closest to the eye, which a view wanting rain on its lens would have to draw itself.
+           */
+          clearM: snow ? 1 : 4,
         });
         this.drops = this.renderer.createLines(this.rain.segments.capacity, 'weather');
       }

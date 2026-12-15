@@ -26,3 +26,29 @@ it('what each player is said to have has to be a variable, and somebody has to b
     one.tags = [];
   expect(validate(project).map((one) => one.severity)).toEqual(['error']);
 });
+
+it('A PREFAB MAY NAME A THING OF A SCENE IT IS MADE IN, and not one that is in no scene and not in it', () => {
+  const project = createProject('Tow');
+  const scene = project.game.start;
+  const main = project.scenes[scene];
+  if (main === undefined) throw new Error('no start scene');
+  main.entities['post'] = { name: 'Post', components: { shape: {}, body: {} } };
+  const towed = (to: string): void => {
+    project.prefabs['boat'] = {
+      name: 'Boat',
+      root: 'boat',
+      entities: {
+        boat: {
+          name: 'Boat',
+          components: { shape: {}, body: { kind: 'loose' }, joint: { kind: 'rope', to } },
+        },
+      },
+    };
+  };
+  towed('post');
+  expect(validate(project)).toEqual([]);
+  towed('mooring');
+  expect(validate(project).map((one) => one.message)).toEqual([
+    'This names something called “mooring”, which is not in the project.',
+  ]);
+});

@@ -32,24 +32,60 @@ function stretched(mesh: MeshData, sx: number, sy: number, sz: number): MeshData
   return mesh;
 }
 
-function cone(builder: MeshBuilder, hx: number, hy: number, hz: number): void {
-  const sides = 28;
-  const at = (i: number, y: number, r: number): Vec3 => [
-    Math.cos((i / sides) * Math.PI * 2) * hx * r,
-    y,
-    Math.sin((i / sides) * Math.PI * 2) * hz * r,
-  ];
-  for (let i = 0; i < sides; i += 1) {
-    /* Two thin quads a side instead of a triangle to the tip, whose one normal would light the tip flat. */
-    builder.addQuad(
-      at(i, -hy, 1),
-      at(i, hy, 0.001),
-      at(i + 1, hy, 0.001),
-      at(i + 1, -hy, 1),
-      WHITE,
-    );
-    triangle(builder, [0, -hy, 0], at(i, -hy, 1), at(i + 1, -hy, 1), WHITE);
+/**
+ * A round shape's side turned about its upright axis, `bottom` and `top` its radii as parts of `radius`, with flat ends
+ * where it has them. **Lit round:** every point of the side faces out from the axis as the side does there, so a tower is
+ * shaded as a curve and not in strips of flat sides; only its outline is the 48 sides it is built of.
+ */
+function lathe(radius: number, hy: number, bottom: number, top: number): MeshData {
+  const sides = 48;
+  const rim = sides + 1;
+  const ends = [bottom > 0.01 ? -1 : 0, top > 0.01 ? 1 : 0].filter((end) => end !== 0);
+  const count = rim * 2 + ends.length * (rim + 1);
+  const positions = new Float32Array(count * 3);
+  const normals = new Float32Array(count * 3);
+  const uvs = new Float32Array(count * 2);
+  const indices: number[] = [];
+  /* Out from the axis, and up by how much the side narrows as it rises. */
+  const lean = ((bottom - top) * radius) / (2 * hy);
+  const length = Math.hypot(1, lean);
+  for (let i = 0; i <= sides; i += 1) {
+    const a = (i / sides) * Math.PI * 2;
+    const [c, s] = [Math.cos(a), Math.sin(a)];
+    for (let row = 0; row < 2; row += 1) {
+      const [r, y] = row === 0 ? [bottom, -hy] : [top, hy];
+      const n = i * 2 + row;
+      positions.set([c * r * radius, y, s * r * radius], n * 3);
+      normals.set([c / length, lean / length, s / length], n * 3);
+      uvs.set([a * radius, y + hy], n * 2);
+    }
+    if (i < sides) indices.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 2, i * 2 + 1, i * 2 + 3);
   }
+  let at = rim * 2;
+  for (const end of ends) {
+    const r = (end < 0 ? bottom : top) * radius;
+    const middle = at;
+    positions.set([0, end * hy, 0], middle * 3);
+    normals.set([0, end, 0], middle * 3);
+    uvs.set([0, 0], middle * 2);
+    for (let i = 0; i <= sides; i += 1) {
+      const a = (i / sides) * Math.PI * 2;
+      const n = middle + 1 + i;
+      positions.set([Math.cos(a) * r, end * hy, Math.sin(a) * r], n * 3);
+      normals.set([0, end, 0], n * 3);
+      uvs.set([Math.cos(a) * r, Math.sin(a) * r], n * 2);
+      if (i < sides) indices.push(...(end > 0 ? [middle, n + 1, n] : [middle, n, n + 1]));
+    }
+    at += rim + 1;
+  }
+  return {
+    positions,
+    normals,
+    uvs,
+    colors: new Float32Array(count * 3).fill(1),
+    emissive: new Float32Array(count),
+    indices: new Uint32Array(indices),
+  };
 }
 
 function ramp(builder: MeshBuilder, hx: number, hy: number, hz: number): void {
@@ -126,8 +162,7 @@ export function shapeMesh(kind: string, size: readonly [number, number, number])
       builder.addSphere([0, 0, 0], 1, WHITE, 0, 36, 18);
       return stretched(builder.build({ planarUvs: true }), hx, hy, hz);
     case 'cylinder':
-      builder.addCylinder([0, 0, 0], round, hy, 'y', WHITE, 0, 36);
-      return stretched(builder.build({ planarUvs: true }), hx / round, 1, hz / round);
+      return stretched(lathe(round, hy, 1, 1), hx / round, 1, hz / round);
     case 'capsule': {
       /* Shorter than it is wide, it is a ball pressed flat: a capsule has no smaller. */
       const straight = Math.max(0.0005, hy - round);
@@ -140,8 +175,7 @@ export function shapeMesh(kind: string, size: readonly [number, number, number])
       );
     }
     case 'cone':
-      cone(builder, hx, hy, hz);
-      break;
+      return stretched(lathe(round, hy, 1, 0.001), hx / round, 1, hz / round);
     case 'ramp':
       ramp(builder, hx, hy, hz);
       break;
@@ -225,10 +259,14 @@ export function growthMesh(kind: string): MeshData {
       }
     }
   } else if (kind === 'stones') {
+    /*
+     * Rock is dark: a fifth or less of the light on it comes back, a little warm, and wet it is darker still. At three tenths a
+     * stone was the brightest thing on a beach at night, pale against the ground it lay on.
+     */
     builder.addBlob(
       [0, 0.12, 0],
       (u, v) => 0.5 * lump(3)(u, v) * (1 - 0.25 * Math.abs(v - 0.5)),
-      [0.3, 0.29, 0.27],
+      [0.14, 0.13, 0.12],
       0,
       9,
       6,

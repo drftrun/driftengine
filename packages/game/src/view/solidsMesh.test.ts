@@ -73,3 +73,41 @@ it('A SHAPE THAT GLOWS HAS LIGHT IN ITS MESH, AND ONE THAT DOES NOT HAS NONE', (
     expect(Math.max(...(shapeMesh(kind, [1, 2, 1]).emissive as Float32Array))).toBe(0);
   }
 });
+
+describe('a round shape', () => {
+  /* Its side, where a vertex is off the axis and not on a flat end: the way it faces, against the way out from the axis. */
+  const worstSide = (mesh: MeshData, slope: (y: number) => number): number => {
+    let worst = 0;
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      const [x, y, z] = [
+        mesh.positions[i] as number,
+        mesh.positions[i + 1] as number,
+        mesh.positions[i + 2] as number,
+      ];
+      const [nx, ny, nz] = [
+        mesh.normals[i] as number,
+        mesh.normals[i + 1] as number,
+        mesh.normals[i + 2] as number,
+      ];
+      const out = Math.hypot(x, z);
+      if (out < 1e-3 || Math.abs(Math.abs(ny) - 1) < 1e-3) continue;
+      /* Out from the axis at its own angle, leaning up by the side's slope there. */
+      const lean = slope(y);
+      const length = Math.hypot(1, lean);
+      worst = Math.max(
+        worst,
+        Math.hypot(nx - x / out / length, ny - lean / length, nz - z / out / length),
+      );
+    }
+    return worst;
+  };
+
+  it("IS LIT ROUND, NOT IN STRIPS: every point of a cylinder's side faces straight out from its axis", () => {
+    expect(worstSide(shapeMesh('cylinder', [2, 3, 2]), () => 0)).toBeLessThan(1e-4);
+  });
+
+  it('A CONE IS LIT ROUND TOO: every point of its side faces out and up by its slope', () => {
+    /* Two wide and two high: the side rises two over one, so it faces out one and up a half. */
+    expect(worstSide(shapeMesh('cone', [2, 2, 2]), () => 0.5)).toBeLessThan(1e-3);
+  });
+});

@@ -1159,6 +1159,25 @@ export { advanceWindField, createWindField } from './render/windField.ts';
 export type { WindField } from './render/windField.ts';
 export { seaStateForAgitation, seaStateForWind } from './render/seaState.ts';
 export type { SeaState } from './render/seaState.ts';
+export {
+  GERSTNER_TOWARDS_WIND,
+  GERSTNER_WAVES,
+  createWavePoint,
+  waterParticleAt,
+  wavePointAt,
+} from './render/waveField.ts';
+export type { WavePoint } from './render/waveField.ts';
+export {
+  DRY_HULLS_GLSL,
+  HULL_BOW,
+  HULL_STERN,
+  HULL_WIDEST,
+  MAX_DRY_HULLS,
+  createDryHulls,
+  hullBreadth,
+} from './render/dryHulls.ts';
+export type { DryHulls } from './render/dryHulls.ts';
+export { RIPPLE_STEEPEST, RippleField } from './render/ripples.ts';
 export { InstancedMesh, createInstanceData, writeInstance } from './render/instancedMesh.ts';
 /*
  * The instanced *mesh* surface, which is not the scatter above it: a scatter owns its own base

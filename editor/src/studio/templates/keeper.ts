@@ -182,8 +182,9 @@ export function keeper(): ProjectData {
                 shoesColor: '#2a2f36',
                 headwear: 'cap',
                 headwearColor: '#23405a',
-                motion: 'row',
               },
+              /* Rows only while the boat moves, and sits with the oars still when it stops. */
+              animator: { stand: 'sit', walk: 'row', run: 'row', bySpeed: true },
             },
             { tags: ['player'], rotation: [0, 180, 0] },
           ),

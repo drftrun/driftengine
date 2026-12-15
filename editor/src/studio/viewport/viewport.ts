@@ -34,6 +34,7 @@ import type { EditPath, EntityData, GameCode, ModelFacts, Thing, Triple } from '
 import type { LookAt } from '../agent/tools.ts';
 import type { MoveShown } from '../panels/moves.ts';
 import type { Session } from '../session.ts';
+import { readyToDraw } from './ready.ts';
 import { fill, h } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { writing } from '../commands.ts';
@@ -397,12 +398,7 @@ export class Viewport {
     });
     if (before !== undefined) {
       /* The old picture is drawn until the new one has everything to draw, so nothing is seen to go and come back. */
-      await Promise.all([
-        view.prepareProject(this.session.project),
-        view.prepare(
-          [...modelsIn(this.session.project)].filter((path) => this.session.assets.has(path)),
-        ),
-      ]);
+      await readyToDraw(view, this.session.project, (path) => this.session.assets.has(path));
       const old = this.renderer;
       this.canvas.replaceWith(canvas);
       this.canvas = canvas;
@@ -1358,6 +1354,10 @@ export class Viewport {
    */
   async look(view: LookAt): Promise<Blob | null> {
     const { session } = this;
+    /* One view for the whole picture, whatever happens to this.view meanwhile. */
+    const seen = this.view;
+    /* The picture is drawn in one go, so what the view makes later (people, patterns, models) is waited for first. */
+    await readyToDraw(seen, session.project, (path) => session.assets.has(path));
     const [compiled, { game }] = await Promise.all([session.compile(), session.compileCode()]);
     const scripts = hostFor({
       scripts: await linkScripts(compiled.scripts),
@@ -1367,11 +1367,11 @@ export class Viewport {
     const play = new Play({
       project: session.project,
       scene: view.scene ?? session.project.game.start,
-      model: (path) => this.view.models.facts(path),
+      model: (path) => seen.models.facts(path),
       scripts,
     });
     const { helpers } = this;
-    const { onTop, overlay, camera } = this.view;
+    const { onTop, overlay, camera } = seen;
     try {
       const steps = Math.round((view.seconds ?? 1) * 60);
       /* Nothing is drawn while it runs ahead, and the last of it is, so that fire burns and an eye has settled. */
@@ -1382,27 +1382,41 @@ export class Viewport {
         play.takeCues();
       }
       this.helpers = false;
-      this.view.onTop = null;
-      this.view.overlay = null;
-      this.view.lens.cut();
+      seen.onTop = null;
+      seen.overlay = null;
+      seen.lens.cut();
       if (game?.view !== undefined) this.letDraw(game, false);
       const copy = new OffscreenCanvas(960, 540);
       const context = copy.getContext('2d');
+      const place = (): void => {
+        if (view.at === undefined) return;
+        const to = view.towards ?? [0, 1, 0];
+        for (let k = 0; k < 3; k += 1) camera.position[k] = view.at[k] as number;
+        camera.fovYDeg = 60;
+        camera.near = 0.05;
+        camera.far = 4000;
+        camera.roll = 0;
+        camera.lookAt(to[0] as number, to[1] as number, to[2] as number);
+      };
+      /*
+       * On WebGPU a pipeline met for the first time is compiled beside the picture, and a draw that needs it is left out
+       * until it lands (the view is made with pipelineCompile 'skip'). A live view draws again a frame later; a picture
+       * taken in one go does not, and missed everything new to this view: a game just loaded came out as an empty sea under
+       * its sky. So a frame is drawn, which asks for what it lacks, and the compiles are waited for, a few times over for
+       * what a first frame only reaches (shadows, what is seen through), before the frames that make the picture.
+       */
+      for (let round = 0; round < 3; round += 1) {
+        place();
+        seen.draw(play, 1, 0, view.at === undefined);
+        await seen.renderer.ready();
+      }
       for (let i = 0; i < drawn; i += 1) {
         if (steps > 0 && play.over === null) {
           play.step(NO_INPUT);
           play.takeCues();
         }
-        if (view.at !== undefined) {
-          const to = view.towards ?? [0, 1, 0];
-          for (let k = 0; k < 3; k += 1) camera.position[k] = view.at[k] as number;
-          camera.fovYDeg = 60;
-          camera.near = 0.05;
-          camera.far = 4000;
-          camera.roll = 0;
-          camera.lookAt(to[0] as number, to[1] as number, to[2] as number);
-        }
-        this.view.draw(play, 1, 1 / 10, view.at === undefined);
+        place();
+        seen.draw(play, 1, 1 / 10, view.at === undefined);
       }
       const { width: w, height: t } = this.canvas;
       const scale = Math.max(960 / w, 540 / t);
@@ -1416,9 +1430,9 @@ export class Viewport {
       return await copy.convertToBlob({ type: 'image/jpeg', quality: 0.82 });
     } finally {
       this.helpers = helpers;
-      this.view.onTop = onTop;
-      this.view.overlay = overlay;
-      this.view.lens.cut();
+      seen.onTop = onTop;
+      seen.overlay = overlay;
+      seen.lens.cut();
       if (game?.view !== undefined) this.letDraw(this.drawsFor, true);
       play.dispose();
     }

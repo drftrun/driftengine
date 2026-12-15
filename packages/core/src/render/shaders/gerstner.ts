@@ -7,7 +7,8 @@
  * once it has, no tuning on either side brings them back — the player never
  * consciously notices why the shot looks fake, they just do not believe it.
  * Sharing this table and this phase makes the two agree by construction instead
- * of by review.
+ * of by review. The table itself is `waveField.ts`'s, where what floats asks the
+ * same sum off the device, so a boat and the crest under it cannot disagree either.
  *
  * `gain` scales *steepness*: how built-up the sea is for the wind blowing (see
  * `seaState.ts`). It changes the shape of the water, not its size — so a calm day
@@ -18,18 +19,20 @@
  * and a backtick inside one ends it. It has cost this project two debugging
  * sessions in `flat.ts` already.
  */
+import { GERSTNER_TOWARDS_WIND, GERSTNER_WAVES } from '../waveField.ts';
+
+/** A number as GLSL writes a float: always with a point, and no shorter than it is. */
+const float = (n: number): string => n.toFixed(Math.max(1, String(n).split('.')[1]?.length ?? 0));
+
 export const GERSTNER_GLSL = `
-const int GERSTNER_COUNT = 4;
+const int GERSTNER_COUNT = ${GERSTNER_WAVES.length};
 /*
  * direction.xy, steepness, wavelength. Amplitude is steepness/k, so these sum to
  * roughly a 1m swell — enough to read as a living surface, low enough that crests
  * never wash over an island whose deck sits ~1.8m above sea level.
  */
-const vec4 GERSTNER_WAVES[4] = vec4[4](
-  vec4( 1.0,  0.0,  0.115, 34.0),
-  vec4( 0.6,  0.8,  0.100, 18.0),
-  vec4(-0.7,  0.7,  0.080,  9.0),
-  vec4( 0.2, -0.98, 0.060,  5.0)
+const vec4 GERSTNER_WAVES[${GERSTNER_WAVES.length}] = vec4[${GERSTNER_WAVES.length}](
+${GERSTNER_WAVES.map((wave) => `  vec4(${wave.map(float).join(', ')})`).join(',\n')}
 );
 
 /*
@@ -38,7 +41,7 @@ const vec4 GERSTNER_WAVES[4] = vec4[4](
  * which reads as a material rather than as water.
  */
 vec2 gerstnerDirection(int i, vec2 windDir) {
-  return normalize(mix(normalize(GERSTNER_WAVES[i].xy), windDir, 0.62));
+  return normalize(mix(normalize(GERSTNER_WAVES[i].xy), windDir, ${float(GERSTNER_TOWARDS_WIND)}));
 }
 
 float gerstnerWavenumber(int i) {

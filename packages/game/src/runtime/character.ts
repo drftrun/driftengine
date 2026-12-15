@@ -7,11 +7,14 @@
 import { BODY_KINEMATIC, CharacterController, GROUNDED, capsuleShape } from '@driftengine/physics';
 import { exactCos, exactSin } from '@driftengine/core';
 import { viewYaw } from './aim.ts';
+import { aground, blockedBy, hullClear, waterToRowOn } from './boats.ts';
+import { surfaceAt } from './water.ts';
 import { angleTo, headingFrom, headingOf, quaternionFrom } from './math.ts';
 import type { Outline } from './outline.ts';
 import { outlineOf } from './outline.ts';
 import { noise } from './noises.ts';
 import type { Play } from './play.ts';
+import { STEP } from './play.ts';
 import { CHARACTER, SOLID } from './solids.ts';
 import type { Thing } from './thing.ts';
 
@@ -32,7 +35,7 @@ export interface Walker {
   grounded: boolean;
   /** Whether it has taken a step yet. Before the first nobody knows what it stands on, and it has not fallen. */
   stepped: boolean;
-  /** Where its feet are below its place: half its height, unless it is drawn from a model, which stands on its place. */
+  /** Where its feet are below its place: half its height, unless it is drawn from a model or is a boat, which stand on their place. */
   readonly feet: number;
   made: string;
 }
@@ -83,6 +86,8 @@ function makeController(
     stepHeight: Math.min(0.5, height * 0.28),
     pushStrength: has ? thing.number('character', 'push') : 1,
     filter: { mask: SOLID | CHARACTER, ignore: thing.body >= 0 ? thing.body : undefined },
+    /* A boat that is rowed is held up by the water, at its keel's depth; ground higher than that is where it runs aground. */
+    ...(thing.components.has('boat') ? { ground: waterToRowOn(play, thing) } : {}),
   });
 }
 
@@ -105,7 +110,10 @@ function sizeOf(play: Play, thing: Thing): { height: number; radius: number } {
 export function walkerOf(play: Play, thing: Thing): Walker {
   return thing.remember('walker', () => {
     const { height, radius } = sizeOf(play, thing);
-    const standing = ['model', 'picture', 'person'].some((type) => thing.components.has(type));
+    /* A boat stands on its place too: its place is the middle of its keel, which is its bottom. */
+    const standing = ['model', 'picture', 'person', 'boat'].some((type) =>
+      thing.components.has(type),
+    );
     const outline: Outline = {
       shape: capsuleShape(radius, Math.max(0.01, height / 2 - radius)),
       volume: 1,
@@ -210,11 +218,13 @@ function walk(play: Play, thing: Thing, walker: Walker, dt: number): void {
   }
 
   const rising = controller.velY > 1;
+  const [fromX, fromZ] = [controller.x, controller.z];
   controller.move(play.solids.world, dt, {
     moveX: wish.x * controller.maxSpeed,
     moveZ: wish.z * controller.maxSpeed,
     jump: wish.jump,
   });
+  if (thing.components.has('boat')) keepHullClear(play, thing, walker, fromX, fromZ);
   walker.grounded = controller.state === GROUNDED;
   walker.stepped = true;
   walker.speed = Math.sqrt(controller.velX * controller.velX + controller.velZ * controller.velZ);
@@ -241,6 +251,95 @@ function walk(play: Play, thing: Thing, walker: Walker, dt: number): void {
     thing.node.markMoved();
   }
 }
+
+/**
+ * A boat that is rowed goes nowhere its hull would meet something solid. Of the move and the turn it was asked for, it keeps
+ * both if it can, else the turn alone, else the move alone, so that one lying against something can always turn away from
+ * it; else neither. One that starts in something is let out of it. See `boats.ts`.
+ */
+function keepHullClear(
+  play: Play,
+  thing: Thing,
+  walker: Walker,
+  fromX: number,
+  fromZ: number,
+): void {
+  const { controller } = walker;
+  const feet = controller.y - controller.halfHeight - controller.radius + walker.feet;
+  const before = (thing.memory.get('heading') as number | undefined) ?? walker.heading;
+  /*
+   * Over water its keel is no higher than the water: whoever rows it could walk up a gentle shore, and the hull, tested
+   * where their feet are, would rise with it and never meet the land it was being rowed onto. And it is tested where the
+   * swell has it, a third at a time, as everything afloat it might meet is: on level water a trough carried what it met
+   * under it.
+   */
+  /*
+   * And it goes nowhere further aground than it is: where the water under its keel, as the waves have it, is shallower than
+   * it sits in. Aground under its middle it goes nowhere at all, until the water comes back under it.
+   */
+  const grounded = aground(play, thing, fromX, fromZ, before);
+  if (aground(play, thing, fromX, fromZ, before, true) > 0) {
+    controller.x = fromX;
+    controller.z = fromZ;
+    controller.velX = 0;
+    controller.velZ = 0;
+    walker.speed = 0;
+    walker.heading = before;
+    thing.memory.set('heading', before);
+    return;
+  }
+  const clear = (x: number, z: number, heading: number): boolean => {
+    const sea = surfaceAt(play, x, z);
+    return (
+      hullClear(play, thing, x, sea === null ? feet : Math.min(feet, sea.y), z, heading, true) &&
+      aground(play, thing, x, z, heading) <= Math.max(0, grounded) + 1e-4
+    );
+  };
+  if (clear(controller.x, controller.z, walker.heading)) {
+    thing.memory.set('heading', walker.heading);
+    return;
+  }
+  /*
+   * Already against something, as a swell can put it: it may go away from what it is against, and turn where it is, and not
+   * go further into it. Letting a hull that starts in something go anywhere let it row straight through a swimmer the swell
+   * had lifted against its bow.
+   */
+  if (!clear(fromX, fromZ, before)) {
+    blockedBy(play, against);
+    const away =
+      (controller.x - fromX) * (fromX - (against[0] as number)) +
+        (controller.z - fromZ) * (fromZ - (against[1] as number)) >
+      0;
+    if (!away) {
+      /* And bumped off it, as two things afloat that the water has put together are: back the way it came, slowly. */
+      const ox = fromX - (against[0] as number);
+      const oz = fromZ - (against[1] as number);
+      const far = Math.sqrt(ox * ox + oz * oz) || 1;
+      controller.x = fromX + (ox / far) * FENDED * STEP;
+      controller.z = fromZ + (oz / far) * FENDED * STEP;
+      controller.velX = 0;
+      controller.velZ = 0;
+      walker.speed = 0;
+    }
+    thing.memory.set('heading', walker.heading);
+    return;
+  }
+  const turns = clear(fromX, fromZ, walker.heading);
+  if (turns || !clear(controller.x, controller.z, before)) {
+    controller.x = fromX;
+    controller.z = fromZ;
+    controller.velX = 0;
+    controller.velZ = 0;
+    walker.speed = 0;
+  }
+  if (!turns) walker.heading = before;
+  thing.memory.set('heading', walker.heading);
+}
+
+/** Where what a rowed hull is already against is. */
+const against = new Float64Array(2);
+/** How fast a rowed hull is bumped off what it is against, metres a second. */
+const FENDED = 0.8;
 
 export function stepCharacters(play: Play, dt: number): void {
   for (const thing of play.having('character')) {

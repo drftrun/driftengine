@@ -373,6 +373,37 @@ describe('play', () => {
     ).toBeLessThan(0.3);
   });
 
+  it('A CRATE IN A ROUGH SEA IS CARRIED ROUND BY ITS WAVES, rising and swaying with the water, and goes nowhere on the whole', () => {
+    const project = game(
+      {
+        lake: { name: 'Sea', position: [0, 2, 0], components: { water: { size: 200, waves: 1 } } },
+        crate: {
+          name: 'Crate',
+          position: [5, 2, 5],
+          components: { shape: {}, body: { kind: 'loose', mass: 300 } },
+        },
+      },
+      { world: { wind: 1.4 } as SceneData['world'] },
+    );
+    const play = new Play({ project, scene: 'main' });
+    run(play, 3);
+    const seen: [number, number, number][] = [];
+    for (let i = 0; i < 12 * 60; i += 1) {
+      run(play, 1 / 60);
+      seen.push(at(play, 'crate'));
+    }
+    const range = (axis: 0 | 1 | 2): number =>
+      Math.max(...seen.map((p) => p[axis])) - Math.min(...seen.map((p) => p[axis]));
+    expect(range(1)).toBeGreaterThan(0.2);
+    expect(Math.max(range(0), range(2))).toBeGreaterThan(0.2);
+    /* Round and back, as the water goes: twelve seconds later it is near where it began. */
+    const [first, last] = [
+      seen[0] as [number, number, number],
+      seen[seen.length - 1] as [number, number, number],
+    ];
+    expect(Math.hypot(last[0] - first[0], last[2] - first[2])).toBeLessThan(2.5);
+  });
+
   it('things float in a lake', () => {
     const project = game({
       lake: { name: 'Lake', position: [0, 2, 0], components: { water: { size: 100 } } },
@@ -513,6 +544,13 @@ it('THE SAME SEED AND THE SAME INPUTS ARE THE SAME GAME, to the last bit', () =>
     return play.things.flatMap((one) => [...one.node.worldMatrix]);
   };
   expect(once()).toEqual(once());
+});
+
+it('WORDS NAME THE CONTROL THE SCREEN SHOWS to somebody who plays by touch, and keys to anybody else', () => {
+  const touched = new Play({ project: game(), scene: 'main', touch: true });
+  expect(filledWords(touched, 'Walk with {move} and jump with {jump}.')).toBe(
+    'Walk with the stick and jump with Jump.',
+  );
 });
 
 it('words name the keys of an input, a stick by all four of them', () => {

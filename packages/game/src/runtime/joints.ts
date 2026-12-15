@@ -57,6 +57,11 @@ export function stepJoints(play: Play): void {
   }
 }
 
+/** Where a thing's joint is in the world's joints, or -1 while it has not been made. */
+export function madeJoint(thing: Thing): number {
+  return (thing.memory.get('joint') as Made | undefined)?.index ?? -1;
+}
+
 /** Forget a thing's joint, so that it is made again when its body is: the world broke the one it had with the body. */
 export function unjoin(thing: Thing): void {
   thing.memory.delete('joint');
@@ -84,7 +89,16 @@ function join(play: Play, world: PhysicsWorld, thing: Thing): number {
       ? target.body
       : play.solids.anchor(px, hung ? py + Math.max(0.1, length || 1) : py, pz);
   const bodyB = thing.body;
-  const anchorA = local(world, bodyA, px, hung ? py + Math.max(0.1, length || 1) : py, pz);
+  /*
+   * A rope tied to another thing runs from that thing's middle to this one's point, as long as they are apart. Every other
+   * joint is one point the two share. A rope once took the shared point too: it began at no length, and being held at its
+   * length it threw the thing that far from where it lay, through the ground, wherever the push happened to go.
+   */
+  const [qx, qy, qz] =
+    type === JOINT_DISTANCE && !hung && target !== undefined
+      ? [target.x, target.y, target.z]
+      : [px, hung ? py + Math.max(0.1, length || 1) : py, pz];
+  const anchorA = local(world, bodyA, qx, qy, qz);
   const anchorB = local(world, bodyB, px, py, pz);
   const along = AXES[thing.text('joint', 'axis')] ?? AXES['y'];
   const [wx, wy, wz] = along as readonly [number, number, number];
@@ -116,8 +130,9 @@ function join(play: Play, world: PhysicsWorld, thing: Thing): number {
     axisX: axis[0],
     axisY: axis[1],
     axisZ: axis[2],
+    /* A rope is slack up to its length and holds there: a range, not a rod of one length. */
     ...(type === JOINT_DISTANCE
-      ? { length: length > 0 ? length : distance(world, bodyA, anchorA, bodyB, anchorB) }
+      ? { lower: 0, upper: length > 0 ? length : distance(world, bodyA, anchorA, bodyB, anchorB) }
       : {}),
     ...(limited && (type === JOINT_REVOLUTE || type === JOINT_PRISMATIC)
       ? { lower: limit(Math.min(from, to)), upper: limit(Math.max(from, to)) }

@@ -9,7 +9,7 @@ import { prepareBurning } from '../runtime/burning.ts';
 import { Captures } from './captures.ts';
 import { Cloths } from './cloth.ts';
 import { Marks } from './marks.ts';
-import { Camera, computeLightMatrix } from '@driftengine/core';
+import { Camera, computeLightMatrix, createDryHulls } from '@driftengine/core';
 import type { RendererApi, ShadowCasterSink, ShadowCasters } from '@driftengine/core';
 import { activeCamera, cameraTarget } from '../runtime/aim.ts';
 import { PATTERNS } from '../project/patternNames.ts';
@@ -20,8 +20,10 @@ import type { CodeReport } from '../code/host.ts';
 import type { ProjectData } from '../project/types.ts';
 import { placeNamed } from '../people/grips.ts';
 import type { Cue } from '../runtime/cues.ts';
+import { STEP } from '../runtime/play.ts';
 import type { Play } from '../runtime/play.ts';
 import type { Thing } from '../runtime/thing.ts';
+import { seaWind } from '../runtime/sea.ts';
 import { Air } from './air.ts';
 import { Held, endOfHeld } from './held.ts';
 import type { Holder } from './held.ts';
@@ -41,8 +43,11 @@ import type { Casting } from './still.ts';
 import { Models } from './models.ts';
 import { Beams } from './beams.ts';
 import { Bounce } from './bounce.ts';
+import { Boats } from './boats.ts';
+import { Wakes } from './wakes.ts';
 import { Cars } from './cars.ts';
 import { Nature } from './nature.ts';
+import { Ropes } from './ropes.ts';
 import { Roads } from './roads.ts';
 import { Streets } from './streets.ts';
 import { Pictures } from './pictures.ts';
@@ -68,6 +73,9 @@ export type Overlay = (renderer: RendererApi, camera: Camera) => void;
 
 /** How far round the camera the finer of the sun's two maps reaches, in metres, and the steps it grows by. */
 const NEAR_SHADOW = 9;
+
+/** The sea's wind for this frame, written in place. */
+const sea: [number, number] = [0, 0];
 
 /** What draws a run: the meshes, the lights, the sky and the water, brought up to date once a frame. */
 export class GameView {
@@ -102,7 +110,13 @@ export class GameView {
   private readonly fixtures: Fixtures;
   private readonly nature: Nature;
   private readonly beams: Beams;
+  private readonly ropes: Ropes;
   private readonly cars: Cars;
+  private readonly boats: Boats;
+  /** What moved through the water this frame, as ripples it draws. */
+  private readonly wakes = new Wakes();
+  /** The hulls the water keeps dry inside this frame. */
+  private readonly dry = createDryHulls();
   private readonly roads: Roads;
   private readonly streets: Streets;
   private readonly pictures: Pictures;
@@ -151,7 +165,9 @@ export class GameView {
     this.nature = new Nature(renderer, this.images);
     this.roads = new Roads(renderer, this.images);
     this.cars = new Cars(renderer);
+    this.boats = new Boats(renderer);
     this.beams = new Beams(renderer);
+    this.ropes = new Ropes(renderer);
     this.streets = new Streets(renderer, this.images);
     this.pictures = new Pictures(renderer, this.images);
     this.sparks = new Sparks(renderer);
@@ -262,6 +278,7 @@ export class GameView {
     this.models.update(play, alpha);
     this.wheels.update(play, alpha);
     this.cars.update(play, alpha);
+    this.boats.update(play, alpha);
     if (play !== this.last || play.census !== this.census) {
       this.last = play;
       this.census = play.census;
@@ -292,7 +309,6 @@ export class GameView {
 
     const { env } = air;
     renderer.beginFrame(air.horizon);
-    const [windX, windZ] = [air.wind.velocityX, air.wind.velocityZ];
     this.alpha = alpha;
     this.marks.lay(play, camera);
     const level = this.nature.mirror(play);
@@ -311,10 +327,27 @@ export class GameView {
     this.captures.draw(play, camera, renderer.sceneWidth, renderer.sceneHeight);
     /* A sky of the game's own is the whole of it, clouds and all. */
     if (!this.shading.hasSky) air.drawClouds();
-    this.nature.drawWater(play, camera, env, seconds, windX, windZ);
+    /*
+     * The sea from the run's clock and its wind with no gust in it, which is what a boat rides (`boats.ts`): drawn between
+     * the last two steps, as everything on it is.
+     */
+    seaWind(play.world, sea);
+    this.boats.dry(play, camera.position[0] ?? 0, camera.position[2] ?? 0, this.dry);
+    this.wakes.update(play, camera, frameDt);
+    this.nature.drawWater(
+      play,
+      camera,
+      env,
+      (play.tick - 1 + alpha) * STEP,
+      sea[0],
+      sea[1],
+      this.dry,
+      this.wakes.field.revision > 0 ? this.wakes.field : undefined,
+    );
     renderer.bindMeshPass(camera, env);
     this.shapes.drawBlended();
     this.models.draw(play, true);
+    this.ropes.draw(play, camera, env, alpha);
     this.beams.draw(play, camera, env, alpha, air.brightness);
     this.sparks.draw(camera, env, seconds);
     this.own?.call('blended', camera);
@@ -369,6 +402,7 @@ export class GameView {
       this.people.draw(play);
       this.wheels.draw();
       this.cars.draw();
+      this.boats.draw();
     } else this.models.draw(play, false, casting);
     this.roads.draw(play);
     this.streets.draw(play, air.night);
@@ -403,6 +437,7 @@ export class GameView {
       this.cloths.cast(sink);
       this.wheels.cast(sink);
       this.cars.cast(sink);
+      this.boats.cast(sink);
       this.own?.call('cast', sink);
     }
     if (casting === 'roaming') return;
@@ -509,7 +544,9 @@ export class GameView {
     this.nature.dispose();
     this.roads.dispose();
     this.cars.dispose();
+    this.boats.dispose();
     this.beams.dispose();
+    this.ropes.dispose();
     this.streets.dispose();
     this.pictures.dispose();
     this.sparks.dispose();

@@ -5,7 +5,7 @@ A game as files, and the player that runs them.
 A folder holds the whole game: `game.json`, scenes, prefabs, timelines, DriftScript and assets. There is nothing to
 build. An editor, a coding agent and a person in a text editor all work on the same files, and the player opens them.
 
-**128,080 bytes gzipped** for reading, checking, editing and running a game with nothing drawn, measured by
+**162,445 bytes gzipped** for reading, checking, editing and running a game with nothing drawn, measured by
 `scripts/size-gate.test.mjs` against `scripts/fixtures/size/game-only.ts`. `@driftengine/game/player` is what draws,
 and is apart because it brings the renderer with it. The compiler for scripts and the readers for model files load
 only where a game has a script that is not compiled yet, or a model that was not baked.

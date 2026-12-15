@@ -234,15 +234,28 @@ float lampMapReach(vec4 map, vec4 at, vec3 p) {
 }
 
 /**
- * Every lamp's light the medium scatters toward the eye at a point, its phase included: shaped as
- * the lit stage shapes it, by its own falloff or the frame's and by its cone, and cut by both its
- * maps.
+ * Every lamp's light the medium scatters toward the eye along one stretch of the ray, as the mean
+ * over that stretch, its phase included: shaped as the lit stage shapes it, by its own falloff or
+ * the frame's and by its cone, and cut by both its maps.
+ *
+ * **The light is integrated over the stretch and only the maps are read at the dithered point.**
+ * Both used to be read at one point jittered along the stretch, which is right for a map, whose
+ * edge is the one thing in the integrand that is not smooth, and wrong for the light: an inverse
+ * square near a bright lamp changes many times over across a stretch several metres long, so the
+ * jitter landed on screen as grain all round every lamp in a haze. Read at the stretch's middle
+ * instead, the same steepness arrives as rings. So for the frame's own falloff the mean of one
+ * over the distance squared is taken exactly, as the difference of two arctangents over the
+ * lamp's distance from the line; the window, the cone and the phase vary slowly and are read at
+ * the middle. A lamp with a falloff of its own is read at the middle too, as its curve has no
+ * pole to be steep about. What would make this wrong is a stretch long enough for the cone to
+ * change across it, which is a far stretch and a narrow spot, where the grain was too faint to see.
  */
-vec3 lampsAt(vec3 p, vec3 dir) {
+vec3 lampsAlong(vec3 start, vec3 dir, float segment, vec3 shadowAt) {
+  vec3 mid = start + dir * (0.5 * segment);
   vec3 sum = vec3(0.0);
   for (int i = 0; i < ${MAX_MEDIUM_LAMPS}; i++) {
     if (i >= uLampCount) break;
-    vec3 toLamp = uLampPosition[i].xyz - p;
+    vec3 toLamp = uLampPosition[i].xyz - mid;
     float dist = length(toLamp);
     float radius = max(uLampPosition[i].w, 1e-4);
     float exponent = uLampColor[i].w;
@@ -252,7 +265,12 @@ vec3 lampsAt(vec3 p, vec3 dir) {
       falloff = pow(clamp(1.0 - reach * reach, 0.0, 1.0), exponent);
     } else if (uLampFalloff == 1) {
       float window = clamp(1.0 - pow(dist / radius, 4.0), 0.0, 1.0);
-      falloff = window * window / max(dist * dist, 0.01);
+      /* Where along the stretch the lamp is nearest, from its middle, and how near it comes. */
+      float along = dot(toLamp, dir);
+      float h = sqrt(max(dist * dist - along * along, 0.01));
+      float halfway = 0.5 * segment;
+      float mean = (atan((halfway - along) / h) - atan((-halfway - along) / h)) / (h * max(segment, 1e-4));
+      falloff = window * window * mean;
     } else {
       falloff = clamp(1.0 - dist / radius, 0.0, 1.0);
       falloff *= falloff;
@@ -261,8 +279,8 @@ vec3 lampsAt(vec3 p, vec3 dir) {
     vec3 l = toLamp / max(dist, 1e-4);
     float cone = smoothstep(uLampCone[i].y, uLampCone[i].x, dot(-l, uLampAim[i].xyz));
     if (cone <= 0.0) continue;
-    float reach = min(lampMapReach(uLampShadow[i], uLampShadowAt[i], p),
-      lampMapReach(uLampLive[i], uLampLiveAt[i], p));
+    float reach = min(lampMapReach(uLampShadow[i], uLampShadowAt[i], shadowAt),
+      lampMapReach(uLampLive[i], uLampLiveAt[i], shadowAt));
     sum += uLampColor[i].rgb * (falloff * cone * reach * phase(dot(dir, l), uAnisotropy));
   }
   return sum;
@@ -376,8 +394,9 @@ void main() {
     if (uSunShadow > 0.0) lit = sunReach(at);
 
     vec3 light = sunLit * lit + skyLit;
-    /* The lamps at the same dithered point the sun's map is read at, so both cut by one edge. */
-    if (uLampCount > 0) light += uAlbedo * lampsAt(at, dir);
+    /* The lamps over the whole stretch, their maps at the dithered point the sun's is read at. */
+    if (uLampCount > 0)
+      light += uAlbedo * lampsAlong(uCameraPos + dir * (travelled - 0.5 * segment), dir, segment, at);
     inscatter += transmittance * scattered * light;
     transmittance *= segmentTransmittance;
   }

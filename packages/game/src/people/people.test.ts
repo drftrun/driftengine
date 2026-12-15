@@ -21,6 +21,37 @@ const posed = (row: Float32Array, body: Rig = rig) => {
 };
 
 describe('a posture', () => {
+  it('SITS WITH A HAND ON EACH THIGH, its fingers forward, and never one into the other', () => {
+    const row = new Float32Array(CHANNELS);
+    let [wrists, fingers] = [Infinity, Infinity];
+    for (let t = 0; t < 4; t += 0.25) {
+      const { of } = posed(sampleMotion(MOTIONS.sit, t, row));
+      /* A hand goes on past its wrist the way its forearm points, about twelve centimetres to the ends of its fingers. */
+      const tip = (elbow: number[], wrist: number[]): number[] => {
+        const d = [0, 1, 2].map((k) => (wrist[k] as number) - (elbow[k] as number));
+        const length = Math.hypot(d[0] as number, d[1] as number, d[2] as number);
+        return [0, 1, 2].map((k) => (wrist[k] as number) + ((d[k] as number) / length) * 0.12);
+      };
+      const [left, right] = [of('leftHand'), of('rightHand')];
+      const [l, r] = [tip(of('leftLowerArm'), left), tip(of('rightLowerArm'), right)];
+      wrists = Math.min(
+        wrists,
+        Math.hypot(left[0] - right[0], left[1] - right[1], left[2] - right[2]),
+      );
+      fingers = Math.min(
+        fingers,
+        Math.hypot(
+          (l[0] as number) - (r[0] as number),
+          (l[1] as number) - (r[1] as number),
+          (l[2] as number) - (r[2] as number),
+        ),
+      );
+    }
+    /* On two thighs a hip's width apart, about a quarter of a metre, at the wrists and at the fingers alike. */
+    expect(wrists).toBeGreaterThan(0.24);
+    expect(fingers).toBeGreaterThan(0.24);
+  });
+
   it('HANGS THE ARMS DOWN WHEN NOTHING IS SAID, though they were built half raised', () => {
     const { of } = posed(rowOf({}));
     const [shoulder, wrist] = [of('leftUpperArm'), of('leftHand')];

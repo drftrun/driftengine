@@ -385,10 +385,14 @@ export const MOTIONS = {
     { chestLean: 10 },
     { chestLean: 14 },
   ),
+  /* On a seat, a hand on each thigh, the forearms forward and apart: turned in, the hands met in the lap. */
   sit: sway(
     4,
     rowOf(
-      { ...both({ Leg: 88, Knee: 88, LegOut: 8, Arm: 24, Elbow: 62, ArmRoll: 24 }), spineLean: 6 },
+      {
+        ...both({ Leg: 88, Knee: 88, LegOut: 8, Arm: 24, Elbow: 62, ArmRoll: 4, ArmOut: 6 }),
+        spineLean: 6,
+      },
       STAND,
     ),
     { chestLean: -3 },

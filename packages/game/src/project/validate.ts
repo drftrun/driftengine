@@ -502,7 +502,11 @@ export function validate(
           : top === 'prefabs'
             ? project.prefabs[id]?.entities
             : undefined;
-      if (here !== undefined && here[value] === undefined) missing('something called');
+      /* A copy of a prefab finds a name among its own things first, then among the scene's it is made in. */
+      const inAScene =
+        top === 'prefabs' &&
+        Object.values(project.scenes).some((one) => one.entities[value] !== undefined);
+      if (here !== undefined && here[value] === undefined && !inAScene) missing('something called');
     }
   }
   return problems;

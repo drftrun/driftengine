@@ -19,6 +19,45 @@ const run = (play: Play, seconds: number): void => {
 };
 
 describe('a joint', () => {
+  /* A rope tied to another thing runs from that thing to this one, and keeps them no further apart than its length. */
+  const tied = (z: number): ProjectData =>
+    game({
+      post: {
+        name: 'Post',
+        position: [0, 0.5, 0],
+        components: { shape: { size: [0.4, 1, 0.4] }, body: {} },
+      },
+      crate: {
+        name: 'Crate',
+        position: [0, 0.3, z],
+        components: {
+          shape: { size: [0.6, 0.6, 0.6] },
+          body: { kind: 'loose', mass: 50 },
+          joint: { kind: 'rope', to: 'post', length: 3.5 },
+        },
+      },
+    });
+  const apart = (play: Play): number => {
+    const [post, crate] = [play.find('post'), play.find('crate')];
+    return Math.hypot((crate?.x ?? 0) - (post?.x ?? 0), (crate?.z ?? 0) - (post?.z ?? 0));
+  };
+
+  it('LETS A CRATE ON A ROPE TO A POST LIE SLACK WHERE IT IS, on the ground', () => {
+    const play = new Play({ project: tied(-3), scene: 'main' });
+    run(play, 2);
+    /* Lying 3 m from the post on a 3.5 m rope: nothing pulls, so it stays on the ground where it was. */
+    expect(play.find('crate')?.y).toBeGreaterThan(0.2);
+    expect(apart(play)).toBeCloseTo(3, 1);
+  });
+
+  it('HOLDS A CRATE NO FURTHER FROM THE POST THAN THE ROPE IS LONG', () => {
+    const play = new Play({ project: tied(-5), scene: 'main' });
+    run(play, 3);
+    /* Laid 5 m out on a 3.5 m rope: drawn in to the rope's length and held there, on the ground. */
+    expect(apart(play)).toBeLessThan(3.6);
+    expect(play.find('crate')?.y).toBeGreaterThan(0.2);
+  });
+
   it('HOLDS A CRATE ON A ROPE FROM NOTHING, where it would have fallen to the ground', () => {
     const crate = (joint: boolean): EntityData => ({
       name: 'Crate',

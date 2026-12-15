@@ -779,6 +779,9 @@ import type { DenseLightVolume } from '../../driftLight/denseField.ts';
 import { WorldLightField } from '../../driftLight/worldLightField.ts';
 import type { WorldLightFieldOptions } from '../../driftLight/worldLightField.ts';
 import { createDriftLightUniforms, resolveDriftLight } from '../../driftLight/uniforms.ts';
+import { OCEAN_DETAIL_TILE, makeOceanDetail } from '../../oceanDetail.ts';
+import { RIPPLE_STEEPEST } from '../../ripples.ts';
+import type { RippleField } from '../../ripples.ts';
 
 /**
  * How many draws one frame is prepared for before anything grows: `drawsPerFrame`'s default, and
@@ -2613,6 +2616,20 @@ export class WebGPURenderer implements RendererApi {
    */
   private readonly wantsReflection: boolean;
   private reflection: GpuReflection | null = null;
+  /** The ripples' texture, made the first time a body of water brings some, and the revision last written to it. */
+  /** The sea's fine waves: `oceanDetail.ts`. */
+  private detail: {
+    readonly texture: GPUTexture;
+    readonly view: GPUTextureView;
+    readonly sampler: GPUSampler;
+  } | null = null;
+  private ripples: {
+    readonly texture: GPUTexture;
+    readonly view: GPUTextureView;
+    readonly sampler: GPUSampler;
+    readonly cells: number;
+    revision: number;
+  } | null = null;
   /** Refilled on resize rather than allocated; see `reflectionTargetSize`. */
   private readonly reflectionSize: ReflectionSize = { width: 0, height: 0 };
   /**
@@ -5146,6 +5163,113 @@ export class WebGPURenderer implements RendererApi {
    * `uReflectionEnabled` is zero, which is the shader's own "no reflection" path and exactly
    * what `renderer.ts` binds for a world with reflections switched off.
    */
+
+  /**
+   * The ripples' texels into their texture: made the first time, or made again at another size, and then the water's bind
+   * group made again with it; written whenever the field's revision moved. Once a frame, before any water is drawn, so every
+   * body in the frame reads the same field.
+   */
+  private uploadRipples(field: RippleField): void {
+    const { device } = this.surface;
+    if (this.ripples === null || this.ripples.cells !== field.cells) {
+      this.ripples?.texture.destroy();
+      const texture = device.createTexture({
+        label: 'water.ripples',
+        size: [field.cells, field.cells],
+        mipLevelCount: field.levels.length,
+        format: 'rgba8unorm',
+        /* TEXTURE_BINDING | COPY_DST, as numbers the way this file writes every usage. */
+        usage: 0x4 | 0x2,
+      });
+      const sampler = device.createSampler({
+        label: 'water.ripples.sampler',
+        magFilter: 'linear',
+        minFilter: 'linear',
+        mipmapFilter: 'linear',
+        addressModeU: 'clamp-to-edge',
+        addressModeV: 'clamp-to-edge',
+      });
+      this.ripples = {
+        texture,
+        view: texture.createView(),
+        sampler,
+        cells: field.cells,
+        revision: -1,
+      };
+      this.waterBindGroup = createWaterBindGroup(
+        device,
+        this.waterLayout,
+        this.waterVerts.buffer,
+        this.waterFrags.buffer,
+        this.reflection?.view ?? this.blankView,
+        this.reflection?.sampler ?? this.blankSampler,
+        this.ripples.view,
+        this.ripples.sampler,
+        this.detail?.view ?? this.blankView,
+        this.detail?.sampler ?? this.blankSampler,
+      );
+    }
+    if (this.ripples.revision === field.revision) return;
+    this.ripples.revision = field.revision;
+    field.levels.forEach((level, mipLevel) => {
+      const side = Math.max(1, field.cells >> mipLevel);
+      device.queue.writeTexture(
+        { texture: (this.ripples as { texture: GPUTexture }).texture, mipLevel },
+        level,
+        { bytesPerRow: side * 4 },
+        { width: side, height: side },
+      );
+    });
+  }
+
+  /**
+   * The sea's fine waves, made the first time any water is drawn and kept: a square of slopes from a wind-wave spectrum with
+   * its whole mip chain, read with anisotropic filtering so it stays a texture at a grazing angle and does not alias.
+   */
+  private ensureDetail(): void {
+    if (this.detail !== null) return;
+    const { device } = this.surface;
+    const made = makeOceanDetail();
+    const texture = device.createTexture({
+      label: 'water.detail',
+      size: [made.size, made.size],
+      mipLevelCount: made.levels.length,
+      format: 'rgba8unorm',
+      /* TEXTURE_BINDING | COPY_DST. */
+      usage: 0x4 | 0x2,
+    });
+    made.levels.forEach((level, mipLevel) => {
+      const side = Math.max(1, made.size >> mipLevel);
+      device.queue.writeTexture(
+        { texture, mipLevel },
+        level,
+        { bytesPerRow: side * 4 },
+        { width: side, height: side },
+      );
+    });
+    const sampler = device.createSampler({
+      label: 'water.detail.sampler',
+      magFilter: 'linear',
+      minFilter: 'linear',
+      mipmapFilter: 'linear',
+      addressModeU: 'repeat',
+      addressModeV: 'repeat',
+      maxAnisotropy: 8,
+    });
+    this.detail = { texture, view: texture.createView(), sampler };
+    this.waterBindGroup = createWaterBindGroup(
+      device,
+      this.waterLayout,
+      this.waterVerts.buffer,
+      this.waterFrags.buffer,
+      this.reflection?.view ?? this.blankView,
+      this.reflection?.sampler ?? this.blankSampler,
+      this.ripples?.view ?? this.blankView,
+      this.ripples?.sampler ?? this.blankSampler,
+      this.detail.view,
+      this.detail.sampler,
+    );
+  }
   drawWater(
     water: GpuWater,
     camera: Camera,
@@ -5232,6 +5356,29 @@ export class WebGPURenderer implements RendererApi {
     v[atV('uWaterLevel')] = look.level;
     f.set(w.half, atF('uGridHalf'));
     f[atF('uFoamGain')] = w.foamGain;
+    /* The sea's fine waves, turned to the wind, and their clock: the sea is rough in the wind whether or not it has ripples. */
+    this.ensureDetail();
+    f[atF('uDetailWind')] = w.windDir[0] as number;
+    f[atF('uDetailWind') + 1] = w.windDir[1] as number;
+    f[atF('uDetailWind') + 2] = OCEAN_DETAIL_TILE;
+    f[atF('uDetailWind') + 3] = settings.chop ?? 1;
+    f[atF('uRippleClock')] = timeSeconds % 1000;
+    /* The ripples, uploaded where they changed: their square of the world, and how steep a texel reads. */
+    const ripples = settings.ripples;
+    if (ripples !== undefined && ripples.revision > 0) {
+      this.uploadRipples(ripples);
+      f[atF('uRippleArea')] = ripples.originX;
+      f[atF('uRippleArea') + 1] = ripples.originZ;
+      f[atF('uRippleArea') + 2] = ripples.size;
+      f[atF('uRippleArea') + 3] = RIPPLE_STEEPEST;
+    } else f[atF('uRippleArea') + 3] = 0;
+    /* The hulls kept dry: a count, and two arrays of vec4 laid one after another as the shader reads them. */
+    const dry = settings.dry;
+    i[atF('uDryCount')] = dry?.count ?? 0;
+    if (dry !== undefined && dry.count > 0) {
+      f.set(dry.places, atF('uDryPlace'));
+      f.set(dry.sizes, atF('uDrySize'));
+    }
     f[atF('uNadirOpacity')] = look.nadirOpacity;
     f[atF('uVisibility')] = look.visibility;
     f[atF('uMirror')] = look.mirror;
@@ -7838,6 +7985,10 @@ export class WebGPURenderer implements RendererApi {
       this.waterLayout,
       this.waterVerts.buffer,
       this.waterFrags.buffer,
+      blankView,
+      blankSampler,
+      blankView,
+      blankSampler,
       blankView,
       blankSampler,
     );
@@ -20010,6 +20161,10 @@ export class WebGPURenderer implements RendererApi {
       this.waterFrags.buffer,
       reflection.view,
       reflection.sampler,
+      this.ripples?.view ?? this.blankView,
+      this.ripples?.sampler ?? this.blankSampler,
+      this.detail?.view ?? this.blankView,
+      this.detail?.sampler ?? this.blankSampler,
     );
     /* The film samples the same mirror, so it is rebound on the same event. */
     this.filmBindGroup = createFilmBindGroup(
@@ -20062,6 +20217,10 @@ export class WebGPURenderer implements RendererApi {
    * the 2026-08-13 rule asks for — one decision, bound twice.
    */
   dispose(): void {
+    this.detail?.texture.destroy();
+    this.detail = null;
+    this.ripples?.texture.destroy();
+    this.ripples = null;
     this.runInstances?.dispose();
     this.casterInstances?.dispose();
     this.skinScatter?.dispose();

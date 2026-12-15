@@ -28,6 +28,10 @@ export const WATER_FRAG_SIZE = WATER_BINDINGS.WATER_FRAG.uniformSize;
 const VERT_BINDING = WATER_BINDINGS.WATER_VERT.uniforms;
 const FRAG_BINDING = WATER_BINDINGS.WATER_FRAG.uniforms;
 const REFLECTION = WATER_BINDINGS.WATER_FRAG.textures.uReflectionMap;
+/** What things crossing the water do to it: `ripples.ts`. A blank where nothing has been given. */
+const RIPPLES = WATER_BINDINGS.WATER_FRAG.textures.uRipples;
+/** The sea's fine waves: `oceanDetail.ts`. A blank until the first water is drawn. */
+const DETAIL = WATER_BINDINGS.WATER_FRAG.textures.uDetail;
 
 const VISIBILITY_VERTEX = 0x1;
 const VISIBILITY_FRAGMENT = 0x2;
@@ -136,6 +140,10 @@ export function createWaterBindGroupLayout(device: GPUDevice): GPUBindGroupLayou
       },
       { binding: REFLECTION.texture, visibility: VISIBILITY_FRAGMENT, texture: {} },
       { binding: REFLECTION.sampler, visibility: VISIBILITY_FRAGMENT, sampler: {} },
+      { binding: RIPPLES.texture, visibility: VISIBILITY_FRAGMENT, texture: {} },
+      { binding: RIPPLES.sampler, visibility: VISIBILITY_FRAGMENT, sampler: {} },
+      { binding: DETAIL.texture, visibility: VISIBILITY_FRAGMENT, texture: {} },
+      { binding: DETAIL.sampler, visibility: VISIBILITY_FRAGMENT, sampler: {} },
     ],
   });
 }
@@ -155,6 +163,10 @@ export function createWaterBindGroup(
   perFrame: GPUBuffer,
   reflection: GPUTextureView,
   sampler: GPUSampler,
+  ripples: GPUTextureView,
+  ripplesSampler: GPUSampler,
+  detail: GPUTextureView,
+  detailSampler: GPUSampler,
 ): GPUBindGroup {
   return device.createBindGroup({
     label: 'water.bindGroup',
@@ -164,6 +176,10 @@ export function createWaterBindGroup(
       { binding: FRAG_BINDING, resource: { buffer: perFrame, size: WATER_FRAG_SIZE } },
       { binding: REFLECTION.texture, resource: reflection },
       { binding: REFLECTION.sampler, resource: sampler },
+      { binding: RIPPLES.texture, resource: ripples },
+      { binding: RIPPLES.sampler, resource: ripplesSampler },
+      { binding: DETAIL.texture, resource: detail },
+      { binding: DETAIL.sampler, resource: detailSampler },
     ],
   });
 }
