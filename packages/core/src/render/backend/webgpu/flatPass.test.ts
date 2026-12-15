@@ -191,7 +191,7 @@ test('every variant that can bend declares the wind, and the instanced one decla
  * module lacks fails validation and drops the frame, the permutations without shadows included,
  * which read the glass switch nowhere. The models and halves are generated off, the lit features on.
  */
-test('EVERY LIT VARIANT DECLARES THE TWENTY-EIGHT SWITCHES ITS PIPELINES SET', () => {
+test('EVERY LIT VARIANT DECLARES THE TWENTY-NINE SWITCHES ITS PIPELINES SET', () => {
   const variants = Object.entries(FLAT_FRAG_WGSL);
   expect(variants.length).toBe(16);
   const switches = [
@@ -229,33 +229,36 @@ test('EVERY LIT VARIANT DECLARES THE TWENTY-EIGHT SWITCHES ITS PIPELINES SET', (
     expect(wgsl, `${variant}: MODEL_FINISH`).toMatch(
       /@id\(15\) override MODEL_FINISH: bool = false;/,
     );
+    expect(wgsl, `${variant}: MODEL_CUSTOM`).toMatch(
+      /@id\(16\) override MODEL_CUSTOM: bool = false;/,
+    );
     expect(wgsl, `${variant}: SURFACE_OVERLAY`).toMatch(
-      /@id\(16\) override SURFACE_OVERLAY: bool = true;/,
+      /@id\(17\) override SURFACE_OVERLAY: bool = true;/,
     );
     expect(wgsl, `${variant}: REFLECTION_SURFACE`).toMatch(
-      /@id\(17\) override REFLECTION_SURFACE: bool = false;/,
+      /@id\(18\) override REFLECTION_SURFACE: bool = false;/,
     );
     expect(wgsl, `${variant}: REFLECTION_MAPS`).toMatch(
-      /@id\(18\) override REFLECTION_MAPS: bool = true;/,
+      /@id\(19\) override REFLECTION_MAPS: bool = true;/,
     );
-    expect(wgsl, `${variant}: WORLD_UVS`).toMatch(/@id\(19\) override WORLD_UVS: bool = true;/);
-    expect(wgsl, `${variant}: LAYERED`).toMatch(/@id\(20\) override LAYERED: bool = true;/);
-    expect(wgsl, `${variant}: LAYER_LOOKS`).toMatch(/@id\(21\) override LAYER_LOOKS: bool = true;/);
+    expect(wgsl, `${variant}: WORLD_UVS`).toMatch(/@id\(20\) override WORLD_UVS: bool = true;/);
+    expect(wgsl, `${variant}: LAYERED`).toMatch(/@id\(21\) override LAYERED: bool = true;/);
+    expect(wgsl, `${variant}: LAYER_LOOKS`).toMatch(/@id\(22\) override LAYER_LOOKS: bool = true;/);
     expect(wgsl, `${variant}: SURFACE_DETAIL`).toMatch(
-      /@id\(22\) override SURFACE_DETAIL: bool = true;/,
+      /@id\(23\) override SURFACE_DETAIL: bool = true;/,
     );
     expect(wgsl, `${variant}: EMISSIVE_FLOW`).toMatch(
-      /@id\(23\) override EMISSIVE_FLOW: bool = true;/,
+      /@id\(24\) override EMISSIVE_FLOW: bool = true;/,
     );
     expect(wgsl, `${variant}: IRIDESCENT_OVERLAY`).toMatch(
-      /@id\(24\) override IRIDESCENT_OVERLAY: bool = true;/,
+      /@id\(25\) override IRIDESCENT_OVERLAY: bool = true;/,
     );
-    expect(wgsl, `${variant}: BASE_DECALS`).toMatch(/@id\(25\) override BASE_DECALS: bool = true;/);
+    expect(wgsl, `${variant}: BASE_DECALS`).toMatch(/@id\(26\) override BASE_DECALS: bool = true;/);
     expect(wgsl, `${variant}: SURFACE_EXTRAS`).toMatch(
-      /@id\(26\) override SURFACE_EXTRAS: bool = true;/,
+      /@id\(27\) override SURFACE_EXTRAS: bool = true;/,
     );
-    expect(wgsl, `${variant}: LAMPS`).toMatch(/@id\(27\) override LAMPS: bool = true;/);
-    expect(wgsl, `${variant}: LAMP_KINDS`).toMatch(/@id\(28\) override LAMP_KINDS: bool = true;/);
+    expect(wgsl, `${variant}: LAMPS`).toMatch(/@id\(28\) override LAMPS: bool = true;/);
+    expect(wgsl, `${variant}: LAMP_KINDS`).toMatch(/@id\(29\) override LAMP_KINDS: bool = true;/);
     const bindings = (FLAT_BINDINGS.flatFrag as Record<string, { overrides?: unknown }>)[variant];
     expect(bindings?.overrides, variant).toEqual({
       GLASS_SHADOWS: 0,
@@ -274,19 +277,20 @@ test('EVERY LIT VARIANT DECLARES THE TWENTY-EIGHT SWITCHES ITS PIPELINES SET', (
       MODEL_LIGHTMAP: 13,
       PHYSICAL_SPECULAR: 14,
       MODEL_FINISH: 15,
-      SURFACE_OVERLAY: 16,
-      REFLECTION_SURFACE: 17,
-      REFLECTION_MAPS: 18,
-      WORLD_UVS: 19,
-      LAYERED: 20,
-      LAYER_LOOKS: 21,
-      SURFACE_DETAIL: 22,
-      EMISSIVE_FLOW: 23,
-      IRIDESCENT_OVERLAY: 24,
-      BASE_DECALS: 25,
-      SURFACE_EXTRAS: 26,
-      LAMPS: 27,
-      LAMP_KINDS: 28,
+      MODEL_CUSTOM: 16,
+      SURFACE_OVERLAY: 17,
+      REFLECTION_SURFACE: 18,
+      REFLECTION_MAPS: 19,
+      WORLD_UVS: 20,
+      LAYERED: 21,
+      LAYER_LOOKS: 22,
+      SURFACE_DETAIL: 23,
+      EMISSIVE_FLOW: 24,
+      IRIDESCENT_OVERLAY: 25,
+      BASE_DECALS: 26,
+      SURFACE_EXTRAS: 27,
+      LAMPS: 28,
+      LAMP_KINDS: 29,
     });
   }
 });

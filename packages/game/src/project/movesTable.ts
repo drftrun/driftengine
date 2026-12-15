@@ -6,7 +6,8 @@
  * bodies and not by where a fist is drawn, so the same numbers fight the same whoever is drawn over them. What that
  * gives up is that a fist that is seen to miss by a hand's breadth may hit; the editor draws the reach for that reason.
  */
-import { choice, integer, motion, number, text, toggle } from './fields.ts';
+import { choice, integer, motion, noise, number, text, toggle } from './fields.ts';
+import { EFFECTS } from './soundNames.ts';
 import type { Kind } from './fields.ts';
 
 const FRAMES = { min: 0, max: 600, unit: '1/60 s' } as const;
@@ -109,6 +110,15 @@ export const MOVE: Kind = {
       step: 0.1,
       unit: 'm',
     }),
+    noise('sound', 'Where it lands', '', 'Empty is the sound of whoever does it.'),
+    choice(
+      'effect',
+      'Where it lands',
+      { '': 'As whoever does it', ...EFFECTS },
+      '',
+      'What is seen there.',
+      { fold: 'Effects' },
+    ),
   ],
 };
 

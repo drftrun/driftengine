@@ -5,6 +5,7 @@ import { exactCos, exactSin } from '@driftengine/core';
 import { drive } from '../road/rival.ts';
 import { carBox, wheelOf } from './carShape.ts';
 import type { Outline } from './outline.ts';
+import { burst, noise } from './noises.ts';
 import type { Play } from './play.ts';
 import type { Thing } from './thing.ts';
 
@@ -112,7 +113,9 @@ function feel(
   for (let k = 0; k < 4; k += 1) down += car.vehicle.grounded[k] ?? 0;
 
   const strength = thing.number('vehicle', 'boost');
+  const before = car.boosting;
   car.boosting = wantsBoost && strength > 0 && car.boost > 0 && down > 0 && car.speed > 1;
+  if (car.boosting && !before) noise(play, thing, 'vehicle', 'boostSound', 0.5);
   if (car.boosting) {
     car.boost = Math.max(0, car.boost - dt / 2.6);
     const most = thing.number('vehicle', 'speed') * (1 + 0.28 * strength);
@@ -151,11 +154,23 @@ function feel(
   b.velZ[i] = vz + fx * lost + fz * back;
 }
 
+/** The wheels go round as fast as the car goes, whoever says how fast that is. */
+function roll(car: Car, dt: number): void {
+  for (let k = 0; k < 4; k += 1)
+    car.roll[k] = ((car.roll[k] as number) + (car.speed * dt) / car.radius) % (Math.PI * 2);
+}
+
 export function stepVehicles(play: Play, dt: number): void {
   const b = play.solids.world.bodies;
   for (const thing of play.having('vehicle')) {
     if (!thing.shown) continue;
     const car = carOf(play, thing);
+    if (!play.moves(thing)) {
+      roll(car, dt);
+      continue;
+    }
+    const seat = play.seatOf(thing);
+    const input = seat?.input ?? play.input;
     const i = thing.body;
     const q = thing.node.rotation;
     const [x, y, z, w] = [q[0] as number, q[1] as number, q[2] as number, q[3] as number];
@@ -166,7 +181,7 @@ export function stepVehicles(play: Play, dt: number): void {
       (b.velZ[i] as number) * forward[2];
 
     const control = thing.text('vehicle', 'control');
-    const end = control === 'second' ? '-2' : '';
+    const end = control === 'second' && seat === null ? '-2' : '';
     let handbrake = false;
     let wantsBoost = false;
     if (control === 'rival') {
@@ -174,8 +189,8 @@ export function stepVehicles(play: Play, dt: number): void {
       wantsBoost =
         car.pedals.throttle > 0.8 && Math.abs(car.pedals.steer) < 0.15 && car.boost > 0.55;
     } else if (control === 'player' || control === 'second') {
-      const [right, up] = play.input.sticks[`${thing.text('vehicle', 'stick')}${end}`] ?? [0, 0];
-      wantsBoost = play.input.held.has(`${thing.text('vehicle', 'boosts')}${end}`);
+      const [right, up] = input.sticks[`${thing.text('vehicle', 'stick')}${end}`] ?? [0, 0];
+      wantsBoost = input.held.has(`${thing.text('vehicle', 'boosts')}${end}`);
       const top = Math.max(1, thing.number('vehicle', 'speed'));
       const going = car.speed / top;
       /* The engine fades to nothing at the top speed, and reverse is a third of it. */
@@ -183,7 +198,7 @@ export function stepVehicles(play: Play, dt: number): void {
       const against = (up < 0 && car.speed > 1) || (up > 0 && car.speed < -1);
       car.pedals.throttle = against ? 0 : pull;
       car.pedals.brake = against ? Math.abs(up) : up === 0 ? 0.06 : 0;
-      handbrake = play.input.held.has(`${thing.text('vehicle', 'brake')}${end}`);
+      handbrake = input.held.has(`${thing.text('vehicle', 'brake')}${end}`);
       if (handbrake) car.pedals.brake = thing.number('vehicle', 'assist') > 0 ? 0.35 : 1;
       /* A wheel turned all the way at speed is a spin, so it turns less the faster it goes. */
       const wanted = -right / (1 + Math.abs(going) * 1.8);
@@ -196,8 +211,7 @@ export function stepVehicles(play: Play, dt: number): void {
     play.solids.world.wakeIsland(i);
     car.vehicle.update(play.solids.world, dt, car.pedals);
     feel(play, thing, car, forward, dt, handbrake, wantsBoost && !car.held);
-    for (let k = 0; k < 4; k += 1)
-      car.roll[k] = ((car.roll[k] as number) + (car.speed * dt) / car.radius) % (Math.PI * 2);
+    roll(car, dt);
 
     if (play.tick % 4 === 0 && (car.slide > 0.22 || car.boosting)) {
       const rear = car.wheels[2];
@@ -208,15 +222,11 @@ export function stepVehicles(play: Play, dt: number): void {
         (m[13] as number) + (car.boosting ? 0.3 : 0.05),
         (m[14] as number) + (m[10] as number) * behind,
       ] as const;
-      play.cue({
-        kind: 'burst',
-        look: car.boosting ? 'fire' : 'dust',
-        amount: car.boosting ? 0.12 : 0.1 + car.slide * 0.2,
-        at: spot,
-      });
+      if (car.boosting) burst(play, thing, 'vehicle', 'boostEffect', 0.12, spot);
+      else burst(play, thing, 'vehicle', 'slideEffect', 0.1 + car.slide * 0.2, spot);
     }
-    play.setVariable(thing.text('vehicle', 'shows'), Math.round(Math.abs(car.speed) * 3.6));
-    play.setVariable(thing.text('vehicle', 'boostShows'), Math.round(car.boost * 100));
+    play.setVariable(thing.text('vehicle', 'shows'), Math.round(Math.abs(car.speed) * 3.6), seat);
+    play.setVariable(thing.text('vehicle', 'boostShows'), Math.round(car.boost * 100), seat);
 
     /* Upside down and stopped: a player has no way out of that, so it is set back on its wheels. */
     const upright = 1 - 2 * (x * x + z * z);

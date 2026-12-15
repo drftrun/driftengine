@@ -21,6 +21,7 @@ export interface GameModule {
   ): {
     readonly project: {
       readonly scripts: Readonly<Record<string, string>>;
+      readonly code?: Readonly<Record<string, string>>;
       readonly scenes: object;
     };
     readonly problems: readonly { readonly path: string; readonly message: string }[];
@@ -50,10 +51,64 @@ export interface GameModule {
     linked: readonly never[],
     report: (path: string, message: string) => void,
   ) => never;
+  /** These three came with a game's own code, and a game on an older engine has none. */
+  useOwnKinds?(kinds: readonly never[]): void;
+  mainOf?(files: Readonly<Record<string, string>>): string | null;
+  hostFor?(running: {
+    readonly scripts: readonly never[];
+    readonly code: OwnCode | null;
+    readonly say: (text: string) => void;
+  }): never;
   tryOut(project: never, options: object): { readonly text: string };
 }
 
-const FOLDERS = ['scenes', 'prefabs', 'timelines', 'moves', 'scripts', 'assets'];
+/** What `code/main.ts` exports, of which only this is looked into. */
+interface OwnCode {
+  readonly components?: readonly never[];
+}
+
+interface Vite {
+  createServer(options: object): Promise<{
+    ssrLoadModule(path: string): Promise<{ readonly default?: OwnCode }>;
+    close(): Promise<void>;
+  }>;
+}
+
+/** Run a game's own code far enough to hold what it exports, through the bundler that builds it. */
+export type CodeLoader = (path: string) => Promise<OwnCode>;
+
+const withVite =
+  (project: Project): CodeLoader =>
+  async (file) => {
+    const vite = await project.load<Vite>('vite', 'running the code of the game');
+    const server = await vite.createServer({
+      root: project.root,
+      server: { middlewareMode: true, hmr: false, watch: null },
+      appType: 'custom',
+      logLevel: 'silent',
+    });
+    try {
+      const made = (await server.ssrLoadModule(`/${file}`)).default;
+      if (typeof made !== 'object' || made === null)
+        throw new Error('it has to export defineCode({ … }) by default');
+      return made;
+    } finally {
+      await server.close();
+    }
+  };
+
+const FOLDERS = [
+  'scenes',
+  'prefabs',
+  'timelines',
+  'moves',
+  'materials',
+  'animations',
+  'scripts',
+  'code',
+  'shaders',
+  'assets',
+];
 
 function filesUnder(root: string, folder: string): string[] {
   const full = path.join(root, folder);
@@ -63,7 +118,7 @@ function filesUnder(root: string, folder: string): string[] {
   );
 }
 
-async function readGame(root: string, game: GameModule) {
+async function readGame(root: string, game: GameModule, run: CodeLoader) {
   const files = ['game.json', ...FOLDERS.flatMap((folder) => filesUnder(root, folder))];
   const read = game.fromFiles(
     files,
@@ -72,7 +127,18 @@ async function readGame(root: string, game: GameModule) {
   );
   const made = game.shaped(read.project);
   const compiled = await game.compileScripts(read.project.scripts);
+  const main = game.mainOf?.(read.project.code ?? {}) ?? null;
+  let code: OwnCode | null = null;
+  const broken: string[] = [];
+  if (main !== null)
+    try {
+      code = await run(main);
+    } catch (error) {
+      broken.push(`error: ${main} ${error instanceof Error ? error.message : String(error)}`);
+    }
+  game.useOwnKinds?.(code?.components ?? []);
   const said = [
+    ...broken,
     ...read.problems.map((one) => `error: ${one.path} ${one.message}`),
     ...compiled.diagnostics.map(
       (one) => `${one.severity}: ${one.path}:${one.line}:${one.column} ${one.message}`,
@@ -83,7 +149,7 @@ async function readGame(root: string, game: GameModule) {
           .validate(made.project, new Set(compiled.components.map((one) => one.name)))
           .map((one) => `${one.severity}: ${one.path.join('/')} ${one.message}`)),
   ];
-  return { project: 'why' in made ? null : made.project, compiled, said };
+  return { project: 'why' in made ? null : made.project, compiled, code, said };
 }
 
 const answer = (text: string, isError = false): ToolResult => ({
@@ -137,6 +203,7 @@ export function gameFileTools(
   project: Project,
   load = (): Promise<GameModule> =>
     project.load<GameModule>('@driftengine/game', 'reading a game made of files'),
+  run: CodeLoader = withVite(project),
 ): Tool[] {
   if (!isGameOfFiles(project)) return [];
   return [
@@ -144,11 +211,11 @@ export function gameFileTools(
       name: 'check_game',
       title: 'Check the files of the game',
       description:
-        'Read game.json, the scenes, prefabs, timelines and scripts of this project, and list everything wrong with them and where: a field that does not exist, a thing a rule names that is not there, a script that does not compile. Call it after every change to those files. It draws nothing: use try_game to play it and look to see it.',
+        'Read game.json, the scenes, prefabs, timelines, scripts and code of this project, and list everything wrong with them and where: a field that does not exist, a thing a rule names that is not there, a script that does not compile, code that does not start. Call it after every change to those files. It draws nothing: use try_game to play it and look to see it.',
       inputSchema: { type: 'object', properties: {} },
       annotations: READS,
       run: async () => {
-        const { said } = await readGame(project.root, await load());
+        const { said } = await readGame(project.root, await load(), run);
         const bad = said.some((one) => one.startsWith('error'));
         return answer(
           said.length === 0
@@ -180,7 +247,7 @@ export function gameFileTools(
       annotations: READS,
       run: async ({ scene, seconds, inputs, watch }) => {
         const game = await load();
-        const { project: made, compiled, said } = await readGame(project.root, game);
+        const { project: made, compiled, code, said } = await readGame(project.root, game, run);
         if (made === null) return answer(said.join('\n'), true);
         if (
           scene !== undefined &&
@@ -188,13 +255,15 @@ export function gameFileTools(
         )
           return answer(`there is no scene called ${String(scene)}`, true);
         const stopped = new Set<string>();
+        const linked = await game.linkScripts(compiled.scripts);
         const scripts =
-          compiled.scripts.length === 0
+          game.hostFor?.({ scripts: linked, code, say: (text) => stopped.add(text) }) ??
+          (linked.length === 0
             ? null
-            : new game.DriftScripts(await game.linkScripts(compiled.scripts), (file, message) =>
+            : new game.DriftScripts(linked, (file, message) =>
                 stopped.add(`${file} ${message}`.trim()),
-              );
-        const run = game.tryOut(made, {
+              ));
+        const played = game.tryOut(made, {
           ...(scene === undefined ? {} : { scene: String(scene) }),
           seconds: Math.max(0.1, Math.min(180, Number(seconds) || 10)),
           inputs: Array.isArray(inputs) ? inputs.map(placed) : [],
@@ -202,9 +271,7 @@ export function gameFileTools(
           scripts,
         });
         return answer(
-          [run.text, ...[...stopped].slice(0, 10).map((one) => `A script stopped: ${one}`)].join(
-            '\n',
-          ),
+          [played.text, ...[...stopped].slice(0, 10).map((one) => `It stopped: ${one}`)].join('\n'),
         );
       },
     },

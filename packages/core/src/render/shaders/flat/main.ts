@@ -427,6 +427,19 @@ export const MAIN_GLSL = `void main() {
      * there is one, asked once: every site below is a branch on these two, which a pipeline with no
      * model folds away, and each extra call was a copy of its plumbing in all sixteen permutations.
      */
+    /* A surface made by code answers here: over whatever maps and relief made, and before decals and any light. */
+    vec3 customGlow = vec3(0.0);
+    if (MODEL_CUSTOM) {
+      customSurface(
+        albedo, surfaceRoughness, metal, n, coverage, customGlow,
+        vWorldPos, surfaceAt.xy, normalize(uCameraPos - vWorldPos), uModelParams[0],
+        vec4(uModelParams[1].xy, abs(uModelParams[1].z) - 1.0, uModelParams[1].w)
+      );
+      surfaceRoughness = clamp(surfaceRoughness, 0.0, 1.0);
+      metal = clamp(metal, 0.0, 1.0);
+      coverage = clamp(coverage, 0.0, 1.0);
+      n = normalize(n);
+    }
     bool modelled = modelOn();
     bool modelledBehind = modelSeesBehind();
     if (modelled) modelSurface(n, albedo, surfaceRoughness, metal, surfaceAt);
@@ -2100,6 +2113,8 @@ export const MAIN_GLSL = `void main() {
     /* And a draw's overlay: its rim, its dissolve's band and the colour laid over. Not gated on the
        night, as emission is: a glow the surface wears rather than light it gives off. overlay.ts. */
     if (SURFACE_OVERLAY) lit += overlayGlow(surfaceAt.xy, n);
+    /* And the light a surface made by code gives off, which is that code's to say, by night and by day. */
+    if (MODEL_CUSTOM) lit += customGlow;
 
 #if NIGHT_EMISSIVE
     /*

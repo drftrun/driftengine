@@ -68,7 +68,16 @@ export function rally(): ProjectData {
     {
       valley: {
         name: 'The valley',
-        world: { hour: 17.6, clouds: 0.4, fog: 0.16, shadows: 60, bloom: 0.3, wind: 0.5 },
+        world: {
+          music: 'arcade',
+          musicVolume: 0.22,
+          hour: 17.6,
+          clouds: 0.4,
+          fog: 0.16,
+          shadows: 60,
+          bloom: 0.3,
+          wind: 0.5,
+        },
         entities: {
           land: thing('Valley', [40, 0, 0], {
             terrain: {

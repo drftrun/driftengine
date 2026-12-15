@@ -53,8 +53,8 @@ export class Still {
   private last: Play | null = null;
 
   /**
-   * Whether what stands still is not what it was a frame ago: something came, went, was hidden, set out, or was cut
-   * another way. `read` is how many models have been read, since one that arrives stands where nothing did.
+   * Whether what stands still is not what it was a frame ago: something came, went, was hidden, set out, was put somewhere
+   * else at once, or was cut another way. `read` is how many models have been read, since one that arrives stands where nothing did.
    */
   changed(play: Play, read: number): boolean {
     let sum = read * 7919;
@@ -64,7 +64,7 @@ export class Still {
         if (noticed(thing) || roams(thing)) continue;
         /* A colour that changes casts no other shadow. What is drawn from its numbers may be another shape altogether. */
         const look = kind === 'shape' || kind === 'model' ? 0 : thing.look;
-        sum = (Math.imul(sum, 31) + thing.serial * 13 + look) | 0;
+        sum = (Math.imul(sum, 31) + thing.serial * 13 + look + thing.node.worldRevision * 7) | 0;
       }
     const same = sum === this.known && play === this.last;
     this.known = sum;

@@ -87,7 +87,11 @@ export function createProject(name = 'My game'): ProjectData {
     prefabs: {},
     timelines: {},
     moves: {},
+    materials: {},
+    animations: {},
     scripts: {},
+    code: {},
+    shaders: {},
     assets: {},
   };
 }
@@ -126,4 +130,28 @@ export function branchOf(entities: Readonly<Record<string, EntityData>>, root: s
     }
   }
   return found;
+}
+
+/** The parts of a project that are a list each, by id or by path. */
+const PARTS = [
+  'scenes',
+  'prefabs',
+  'timelines',
+  'moves',
+  'materials',
+  'animations',
+  'scripts',
+  'code',
+  'shaders',
+  'assets',
+] as const;
+
+/**
+ * A project with every part it can have, as an empty one where it has none: a game published or kept before a part existed
+ * is played by a player that has it. Answers the same object where nothing is missing.
+ */
+export function completeProject(project: ProjectData): ProjectData {
+  const missing = PARTS.filter((part) => project[part] === undefined || project[part] === null);
+  if (missing.length === 0) return project;
+  return { ...project, ...Object.fromEntries(missing.map((part) => [part, {}])) };
 }

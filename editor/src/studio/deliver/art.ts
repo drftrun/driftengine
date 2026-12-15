@@ -1,4 +1,5 @@
 /** Pictures of a game at the sizes others ask for: icons, covers and the images a store wants. */
+import { viewable } from '../ui/preview.ts';
 import type { Session } from '../session.ts';
 
 export interface ArtOptions {
@@ -32,7 +33,9 @@ async function bitmapOf(blob: Blob): Promise<ImageBitmap | null> {
 async function named(session: Session, setting: 'icon' | 'cover'): Promise<ImageBitmap | null> {
   const path = session.project.game.settings[setting];
   const blob = typeof path === 'string' ? session.assets.get(path) : undefined;
-  return blob === undefined ? null : bitmapOf(blob);
+  return blob === undefined || typeof path !== 'string'
+    ? null
+    : bitmapOf(await viewable(path, blob, 2560).catch(() => blob));
 }
 
 function cover(

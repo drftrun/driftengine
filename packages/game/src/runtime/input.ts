@@ -18,6 +18,20 @@ export interface InputFrame {
   readonly said: readonly string[];
 }
 
+/** What several people do, as one: for a rule that waits for a button and does not mind whose. */
+export function allOf(seats: readonly { readonly input: InputFrame }[]): InputFrame {
+  const all = seats.map((one) => one.input);
+  const first = all[0] ?? NO_INPUT;
+  return {
+    sticks: first.sticks,
+    held: new Set(all.flatMap((one) => [...one.held])),
+    pressed: new Set(all.flatMap((one) => [...one.pressed])),
+    look: first.look,
+    clicked: all.flatMap((one) => one.clicked),
+    said: all.flatMap((one) => one.said),
+  };
+}
+
 /** Nobody is touching anything. */
 export const NO_INPUT: InputFrame = {
   sticks: {},

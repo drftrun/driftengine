@@ -1,6 +1,9 @@
 /** Minds: where somebody who is not the player wants to go, said as a wish their character carries out. */
+import { wayTo } from './paths.ts';
+import { planOf } from './plan.ts';
 import { exactCos, exactSin } from '@driftengine/core';
 import { walkerOf } from './character.ts';
+import { noise } from './noises.ts';
 import type { Play } from './play.ts';
 import { SOLID } from './solids.ts';
 import type { Thing } from './thing.ts';
@@ -48,6 +51,9 @@ function wander(play: Play, thing: Thing, thought: Thought): void {
   thought.wait = 0.4 + play.chance() * 1.8;
 }
 
+/** Where a mind walks to this step, written in place. */
+const WAY: [number, number] = [0, 0];
+
 export function stepMinds(play: Play, dt: number): void {
   for (const thing of play.having('mind')) {
     if (!thing.shown) continue;
@@ -65,13 +71,28 @@ export function stepMinds(play: Play, dt: number): void {
       stuck: 0,
       noticed: 0,
     }));
-    const kind = thing.text('mind', 'kind');
+    let kind = thing.text('mind', 'kind');
     let keep = 0.3;
     let slow = 1;
+    /* Whom it sees, where its plan needed to know before the step did. */
+    let looked: Thing | undefined | null = null;
+
+    if (kind === 'plan') {
+      looked = notice(play, thing, thing.number('mind', 'sight'));
+      const doing = planOf(play, thing, looked);
+      if (doing === null || doing === 'stand') continue;
+      if (doing === 'home') {
+        thought.x = thing.home[0] as number;
+        thought.z = thing.home[2] as number;
+        slow = 0.5;
+      }
+      kind = doing;
+    }
 
     if (kind === 'chase' || kind === 'flee') {
-      const seen = notice(play, thing, thing.number('mind', 'sight'));
+      const seen = looked === null ? notice(play, thing, thing.number('mind', 'sight')) : looked;
       if (seen !== undefined) {
+        if (thought.noticed <= 0) noise(play, thing, 'mind', 'seesSound', 0.5);
         thought.noticed = 1.5;
         if (kind === 'chase') {
           thought.x = seen.x;
@@ -111,8 +132,17 @@ export function stepMinds(play: Play, dt: number): void {
       }
       continue;
     }
-    wish.x = (dx / far) * slow;
-    wish.z = (dz / far) * slow;
+    /* Towards the next corner of the way round what is in the way, where it finds its way; straight at it where not. */
+    let wx = dx;
+    let wz = dz;
+    if (thing.on('mind', 'findsWay')) {
+      wayTo(play, thing, thought.x, thought.z, dt, WAY);
+      wx = WAY[0] - thing.x;
+      wz = WAY[1] - thing.z;
+    }
+    const along = Math.hypot(wx, wz) || 1;
+    wish.x = (wx / along) * slow;
+    wish.z = (wz / along) * slow;
     /* Walking and getting nowhere: something is in the way. Hop it, and if that fails, want something else. */
     thought.stuck =
       walker.speed < 0.25 * walker.controller.maxSpeed * slow ? thought.stuck + dt : 0;

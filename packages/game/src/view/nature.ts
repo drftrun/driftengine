@@ -7,6 +7,7 @@ import {
 } from '@driftengine/core';
 import type {
   Camera,
+  CausticsHandle,
   Environment,
   InstanceData,
   InstancedHandle,
@@ -27,7 +28,7 @@ import type { Play } from '../runtime/play.ts';
 import { standings } from '../runtime/scatter.ts';
 import type { Thing } from '../runtime/thing.ts';
 import type { Images } from './images.ts';
-import { wear } from './shapes.ts';
+import { wear } from './dressed.ts';
 import { worldly } from './placing.ts';
 import { bladeMesh, growthMesh } from './solidsMesh.ts';
 
@@ -121,6 +122,9 @@ interface Grown {
 
 interface Lake {
   readonly body: WaterBody;
+  /** The light its waves throw on the floor under it, and what it was made for: made again when that changes. */
+  caustics: CausticsHandle | null;
+  floorKey: string;
 }
 
 export class Nature {
@@ -282,7 +286,11 @@ export class Nature {
   private lakeOf(thing: Thing): Lake {
     let known = this.lakes.get(thing.id);
     if (known === undefined) {
-      known = { body: { level: 0, deepColor: [0, 0, 0], shallowColor: [0, 0, 0] } };
+      known = {
+        body: { level: 0, deepColor: [0, 0, 0], shallowColor: [0, 0, 0] },
+        caustics: null,
+        floorKey: '',
+      };
       this.lakes.set(thing.id, known);
     }
     const { body } = known;
@@ -361,6 +369,7 @@ export class Nature {
   ): void {
     for (const thing of play.having('water')) {
       if (!thing.shown) continue;
+      this.lightFloor(thing, camera, env, seconds, windX, windZ);
       this.water ??= this.renderer.createWater();
       this.renderer.drawWater(
         this.water,
@@ -374,8 +383,66 @@ export class Nature {
     }
   }
 
+  /**
+   * The web of light a lake's waves throw on the floor under it: a sheet as wide as the lake, as far under the surface as its
+   * floor is said to be. Drawn before the water, which is seen over it. A lake that goes on for ever lights a hundred metres
+   * round where it stands. What it gives up is the floor's shape: the sheet is flat, so a floor that slopes is lit where a
+   * flat one would be, and the depth is the person's to set.
+   */
+  private lightFloor(
+    thing: Thing,
+    camera: Camera,
+    env: Environment,
+    seconds: number,
+    windX: number,
+    windZ: number,
+  ): void {
+    const lake = this.lakeOf(thing);
+    const strength = thing.number('water', 'caustics');
+    const half = (thing.number('water', 'size') || 200) / 2;
+    /* Two centimetres over the floor, as the engine's own example hangs its sheet off a deck: on it, the two fight for
+       the same depth and each backend settles it its own way. */
+    const y = thing.y - thing.number('water', 'floor') + 0.02;
+    const key = strength > 0 ? `${thing.x}|${thing.z}|${half}|${y}` : '';
+    if (key !== lake.floorKey) {
+      if (lake.caustics !== null) this.renderer.disposeCaustics(lake.caustics);
+      lake.caustics =
+        key === ''
+          ? null
+          : this.renderer.createCaustics([
+              {
+                spans: [
+                  {
+                    x0: thing.x - half,
+                    z0: thing.z - half,
+                    x1: thing.x + half,
+                    z1: thing.z - half,
+                    y,
+                  },
+                  {
+                    x0: thing.x - half,
+                    z0: thing.z + half,
+                    x1: thing.x + half,
+                    z1: thing.z + half,
+                    y,
+                  },
+                ],
+                waterY: thing.y,
+              },
+            ]);
+      lake.floorKey = key;
+    }
+    if (lake.caustics !== null)
+      this.renderer.drawCaustics(lake.caustics, camera, seconds, env, windX, windZ, strength);
+  }
+
   /** Let go of what belongs to things that are no longer in the scene. */
   sweep(play: Play): void {
+    for (const [id, lake] of this.lakes) {
+      if (play.find(id) !== undefined) continue;
+      if (lake.caustics !== null) this.renderer.disposeCaustics(lake.caustics);
+      this.lakes.delete(id);
+    }
     for (const [id, land] of this.lands) {
       if (play.find(id) !== undefined) continue;
       this.renderer.disposeMesh(land.mesh);
@@ -392,6 +459,9 @@ export class Nature {
     for (const land of this.lands.values()) this.renderer.disposeMesh(land.mesh);
     for (const grown of this.growths.values()) this.release(grown);
     if (this.water !== null) this.renderer.disposeWater(this.water);
+    for (const lake of this.lakes.values())
+      if (lake.caustics !== null) this.renderer.disposeCaustics(lake.caustics);
+    this.lakes.clear();
     this.lands.clear();
     this.growths.clear();
   }

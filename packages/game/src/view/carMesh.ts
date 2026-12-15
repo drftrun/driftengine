@@ -289,6 +289,7 @@ export function carMeshes(look: CarLook): CarMeshes {
   for (const z of wheels)
     for (let k = -6; k <= 6; k += 1)
       cuts.add(Math.max(-0.99, Math.min(0.99, (z + arch * Math.sin((k / 6) * (Math.PI / 2))) / L)));
+  if (shape.bed === true) cuts.add(shape.cabin[0] - 0.02);
   const stations = [...cuts]
     .sort((a, b) => a - b)
     .filter((t, i, all) => i === 0 || t - (all[i - 1] as number) > 0.004);
@@ -347,7 +348,10 @@ export function carMeshes(look: CarLook): CarMeshes {
     if (inBed) {
       const floor = deck(t) * 0.62;
       const [p, q] = [a[6] as V, b[6] as V];
-      body.both([p, [p[0], floor, p[2]], [q[0], floor, q[2]], q], PLASTIC, 0.85);
+      const side: V[] = [p, [p[0], floor, p[2]], [q[0], floor, q[2]], q];
+      body.both(side, PLASTIC, 0.85);
+      /* And its other face, which is what is seen past a wheel, up into the arch. */
+      body.both([...side].reverse(), DARK, 1);
       body.both(
         [
           [p[0], floor, p[2]],
@@ -365,15 +369,15 @@ export function carMeshes(look: CarLook): CarMeshes {
       [-0.95, 1],
       [shape.cabin[0] - 0.02, -1],
     ] as const) {
-      const w = W * plan(t) * 0.91;
-      const [z, floor, top] = [t * L, deck(t) * 0.62, deck(t) - 0.008];
-      const wall: V[] = [
-        [-w, floor, z],
-        [w, floor, z],
-        [w, top, z],
-        [-w, top, z],
-      ];
-      body.face(sign > 0 ? wall : wall.reverse(), PLASTIC, 0.85);
+      const [z, floor] = [t * L, deck(t) * 0.62];
+      /* Up to the line of the deck as that goes over it, which is higher in the middle than at the sides. */
+      const [edge, crown, ridge] = slice(t).slice(6) as [V, V, V];
+      const line = [ridge, crown, edge].map(([x, y]): V => [x, y, z]);
+      for (let k = 0; k < 2; k += 1) {
+        const [p, q] = [line[k] as V, line[k + 1] as V];
+        const wall: V[] = [[p[0], floor, z], [q[0], floor, z], q, p];
+        body.both(sign > 0 ? wall : wall.reverse(), PLASTIC, 0.85);
+      }
     }
   }
   /* Both ends are closed across, from the floor up. */
@@ -521,7 +525,22 @@ export function carMeshes(look: CarLook): CarMeshes {
   }
   /* The dark of the wells, seen past the wheels. */
   for (const z of wheels) {
-    const top = Math.min(wheel * 2, deck(z / L) - 0.06, deck((z + arch) / L) - 0.06);
+    const bedded = shape.bed === true && z / L < shape.cabin[0];
+    const floor = deck(z / L) * 0.62;
+    const top = bedded
+      ? floor - 0.01
+      : Math.min(wheel * 2, deck(z / L) - 0.06, deck((z + arch) / L) - 0.06);
+    /* In a bed a wheel stands up through the floor, under a cover on each side. */
+    if (bedded)
+      for (const side of [1, -1]) {
+        const high = wheel + arch + 0.02 - floor;
+        body.box(
+          [side * W * 0.73, floor + high / 2, z],
+          [W * 0.165, high / 2, arch * 1.02],
+          PLASTIC,
+          0.85,
+        );
+      }
     body.box([0, (top + clear) / 2, z], [W * 0.62, (top - clear) / 2, arch * 0.9], DARK, 1);
   }
   return { body: body.build(), glass: glass.build(), lights: lights.build() };
@@ -541,10 +560,10 @@ export function wheelMesh(): MeshData {
   for (let i = 0; i < sides; i += 1) {
     skin.face(
       [
-        at(i, 1, -half * 0.8),
-        at(i + 1, 1, -half * 0.8),
-        at(i + 1, 1, half * 0.8),
         at(i, 1, half * 0.8),
+        at(i + 1, 1, half * 0.8),
+        at(i + 1, 1, -half * 0.8),
+        at(i, 1, -half * 0.8),
       ],
       [1, 1, 1],
       0.95,
@@ -564,7 +583,7 @@ export function wheelMesh(): MeshData {
           at(i + 1, r1, s * x1),
           at(i, r1, s * x1),
         ];
-        skin.face(s > 0 ? quad : quad.reverse(), color, rough);
+        skin.face(s > 0 ? quad.reverse() : quad, color, rough);
       };
       ring(1, half * 0.8, 0.94, half, [0.9, 0.9, 0.9], 0.95);
       ring(0.94, half, 0.72, half, [0.8, 0.8, 0.8], 0.9);
@@ -573,6 +592,22 @@ export function wheelMesh(): MeshData {
       ring(0.62, half * 0.4, 0, half * 0.36, [0.5, 0.5, 0.5], 0.7);
     }
   }
+  /* What the spokes meet in. */
+  for (const s of [1, -1])
+    for (let i = 0; i < 12; i += 1) {
+      const on = (n: number, r: number, x: number): V => [
+        s * x,
+        Math.sin((n / 12) * Math.PI * 2) * r,
+        Math.cos((n / 12) * Math.PI * 2) * r,
+      ];
+      const hub = (r0: number, x0: number, r1: number, x1: number, color: V): void => {
+        const quad = [on(i, r0, x0), on(i + 1, r0, x0), on(i + 1, r1, x1), on(i, r1, x1)];
+        skin.face(s > 0 ? quad.reverse() : quad, color, 0.35);
+      };
+      hub(0.155, half * 0.38, 0.15, half * 0.76, rim);
+      hub(0.15, half * 0.76, 0.07, half * 0.84, rim);
+      hub(0.07, half * 0.84, 0, half * 0.84, [3, 3, 3.2]);
+    }
   for (const s of [1, -1])
     for (let k = 0; k < 5; k += 1) {
       const turn = (k / 5) * Math.PI * 2;
@@ -596,7 +631,7 @@ export function wheelMesh(): MeshData {
           p(0.69, side * 0.05, half * 0.5),
           p(0.08, side * 0.09, half * 0.4),
         ];
-        skin.face(side * s > 0 ? edge.reverse() : edge, [3, 3, 3.2], 0.4);
+        skin.face(side * s > 0 ? edge : edge.reverse(), [3, 3, 3.2], 0.4);
       }
     }
   return skin.build();

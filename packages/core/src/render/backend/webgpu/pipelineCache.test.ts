@@ -205,6 +205,15 @@ describe('lean pipelines', () => {
     expect(cache.lean('a|plain')).toEqual({ lean: true });
   });
 
+  it('ARE NEVER STARTED WHERE THE PROFILE WANTS NONE', () => {
+    const { cache, landings } = leanCache();
+    cache.compilesLeans = false;
+    for (let frame = 0; frame < LEANS_AFTER_FRAMES; frame++) cache.countFrame();
+    expect(cache.wantsLean('a|plain')).toBe(false);
+    cache.compileLean('a|plain', described);
+    expect(landings).toHaveLength(0);
+  });
+
   it('ARE DROPPED WHEN A FEATURE IS TURNED ON, one still compiling with them', async () => {
     const { cache, landings } = leanCache();
     for (let frame = 0; frame < LEANS_AFTER_FRAMES; frame++) cache.countFrame();

@@ -6,7 +6,8 @@ import type { Child } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import type { IconName } from '../ui/icons.ts';
 import { openDialog, tell } from '../ui/popover.ts';
-import { saveFile, sizeSaid } from '../panels/files.ts';
+import { saveFile } from '../panels/fileMenus.ts';
+import { sizeSaid } from '../panels/files.ts';
 import { iconOf, keyArt, picture } from './art.ts';
 import { buildProject } from './project.ts';
 import { STORES } from './stores.ts';
@@ -20,6 +21,8 @@ export interface DeliverCalls {
   readonly problems: () => void;
   /** Put it on the hub. Absent where there is none. */
   readonly publish?: (() => void) | undefined;
+  /** Something was handed over, by the part of this window it is in: `web`, `project`, a store. */
+  readonly made?: (part: string) => void;
 }
 
 const link = (href: string, label: string): HTMLElement =>
@@ -49,6 +52,7 @@ export function openDeliver(session: Session, calls: DeliverCalls): void {
       make((words) => (said.textContent = `${words}…`))
         .then(({ blob, name, done }) => {
           saveFile(blob, name);
+          calls.made?.(part);
           said.textContent = done;
         })
         .catch((error: unknown) => {
@@ -95,7 +99,7 @@ export function openDeliver(session: Session, calls: DeliverCalls): void {
     h(
       'p',
       { class: 'lead' },
-      'One folder that runs in any browser, on any host. It is yours: no mark on it, no account, nothing of it reaches us.',
+      'One folder that runs in any browser, on any host. It is yours: there is no account in it, and nothing of it reaches us.',
     ),
     webButton(true),
     h('h3', null, 'Put it online'),

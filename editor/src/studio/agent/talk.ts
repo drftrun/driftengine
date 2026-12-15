@@ -356,6 +356,9 @@ export class ChatTalk implements Talk {
     const { model, key, base = 'https://api.openai.com/v1', careful } = this.settings;
     const openai = base.startsWith('https://api.openai.com');
     const router = base.startsWith('https://openrouter.ai');
+    /* A model on this computer is told when to stop: a small one can fall into saying one thing over and over, and was
+       measured writing twenty-seven thousand tokens for five minutes before anything gave up. */
+    const onThisComputer = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(base);
     const answer = await fetch(`${base}/chat/completions`, {
       method: 'POST',
       signal,
@@ -376,6 +379,7 @@ export class ChatTalk implements Talk {
             parameters: tool.inputSchema,
           },
         })),
+        ...(onThisComputer ? { max_tokens: 8192 } : {}),
         ...(openai ? { reasoning_effort: careful ? 'high' : 'medium' } : {}),
         ...(router ? { reasoning: { effort: careful ? 'high' : 'medium' } } : {}),
       }),

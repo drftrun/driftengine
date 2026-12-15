@@ -70,6 +70,15 @@ export { parseStl } from './stl.ts';
  */
 export { readRadianceHdr } from './radianceHdr.ts';
 /**
+ * Pictures no browser decodes: `readTga`, `readExr` (none, RLE, ZIPS and ZIP), and `decodeOtherPicture` for those and DDS and
+ * KTX2 at once, as eight-bit RGBA from the top row. `rawTexture` carries such pixels in a model.
+ */
+export { looksLikeTga, readTga } from './tga.ts';
+export type { RgbaImage } from './tga.ts';
+export { halfToFloat, looksLikeExr, readExr } from './exr.ts';
+export type { FloatImage } from './exr.ts';
+export { colourOf, decodeOtherPicture, otherPictureKind } from './otherPictures.ts';
+/**
  * The material bake, exported for the GPU-driven pipeline's rig: it encodes a material to the
  * decode programs that pipeline samples on the device.
  */
@@ -229,6 +238,7 @@ export {
   describeDropped,
   embedCarried,
   identifyTexture,
+  rawTexture,
   placeholderTexture,
   reachableTextures,
 } from './bake/textures.ts';

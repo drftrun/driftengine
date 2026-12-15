@@ -11,7 +11,14 @@
 
 import type { AnimationClip, DrftSkin } from './animationData.ts';
 import type { DrftNode } from './drftSkin.ts';
-import { buildClip, buildMorph, buildNodeProps, buildNodes, buildSkin } from './drftSkin.ts';
+import {
+  buildClip,
+  buildMorph,
+  buildMorphNames,
+  buildNodeProps,
+  buildNodes,
+  buildSkin,
+} from './drftSkin.ts';
 import type { MeshData } from './meshData.ts';
 import { validateMeshData } from './meshData.ts';
 import {
@@ -58,6 +65,7 @@ import {
   CHUNK_NGRF,
   CHUNK_SDFV,
   CHUNK_SUBS,
+  CHUNK_MNAM,
   CHUNK_TEXS,
   FINISH_FOLLOWS,
   FINISH_READS_COAT,
@@ -891,6 +899,12 @@ export function writeDrft(source: DrftSource): ArrayBuffer {
           deltas: mesh.morphTargets,
         }),
       });
+      if (mesh.morphNames !== undefined && mesh.morphNames.length > 0)
+        chunks.push({
+          code: CHUNK_MNAM,
+          flags: 0,
+          bytes: buildMorphNames({ mesh: ordinal, names: mesh.morphNames }),
+        });
     }
     if (source.quantise === true) {
       validateMeshData(mesh);

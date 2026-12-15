@@ -4,8 +4,9 @@
  * Nothing in it belongs to the studio. `npm install`, `npm run dev` and any editor are enough, and the folder opens in
  * the studio again as it is.
  */
-import { formatGuide, scriptGuide, toFiles } from '@driftengine/game';
+import { codeGuide, formatGuide, scriptGuide, toFiles } from '@driftengine/game';
 import type { Session } from '../session.ts';
+import { declaredIn } from '../code/library.ts';
 import { languageFacts } from '../panels/language.ts';
 import { iconOf, keyArt } from './art.ts';
 import { creditsOf, playerFile } from './web.ts';
@@ -24,14 +25,17 @@ export function appId(session: Session): string {
 }
 
 const MAIN = `/**
- * Opens the game in this folder. Its scenes, rules, prefabs and scripts are the JSON and DriftScript files beside this.
+ * Opens the game in this folder. Its scenes, rules, prefabs and scripts are the JSON and DriftScript files beside this, and
+ * its own code, where it has any, starts in code/main.ts.
  */
 import { defaultStore } from '@driftengine/core';
 import { fromFiles } from '@driftengine/game';
-import { GamePlayer } from '@driftengine/game/player';
+import { openGame, roomsFor, thisPage } from '@driftengine/game/player';
+import type { GameCode } from '@driftengine/game';
 
+const codes = import.meta.glob<GameCode>(['/code/main.ts', '/code/main.js'], { import: 'default', eager: true });
 const texts = import.meta.glob<string>(
-  ['/game.json', '/scenes/*.json', '/prefabs/*.json', '/timelines/*.json', '/moves/*.json', '/scripts/**/*.drs', '/assets/credits.json'],
+  ['/game.json', '/scenes/*.json', '/prefabs/*.json', '/timelines/*.json', '/moves/*.json', '/materials/*.json', '/animations/*.json', '/scripts/**/*.drs', '/shaders/*.glsl', '/assets/credits.json'],
   { query: '?raw', import: 'default', eager: true },
 );
 const assets = import.meta.glob<string>(['/assets/**/*', '!/assets/credits.json'], {
@@ -48,12 +52,14 @@ for (const one of problems) console.error(\`\${one.path} \${one.message}\`);
 const canvas = document.querySelector('canvas');
 if (canvas === null) throw new Error('The page has no canvas.');
 
-await GamePlayer.create({
+await openGame({
   canvas,
   project,
+  code: Object.values(codes)[0] ?? null,
   store: defaultStore(),
   /* ?go=1 skips the first screen, for a test or an agent that wants to see the game itself. */
   immediate: new URLSearchParams(location.search).get('go') === '1',
+  rooms: roomsFor(project, thisPage()),
   assets: {
     read: async (path) => {
       const url = assets[\`/\${path}\`];
@@ -64,9 +70,22 @@ await GamePlayer.create({
 });
 `;
 
-const VITE = `import { defineConfig } from 'vite';
+const VITE = `import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { defineConfig } from 'vite';
+
+/** A library that was added in the studio is in code/lib/, as it was tried there. Any other comes from node_modules. */
+const libraries = {
+  name: 'libraries-of-the-game',
+  enforce: 'pre' as const,
+  resolveId(name: string): string | null {
+    const own = resolve('code/lib', name, 'index.js');
+    return /^[@\\w]/.test(name) && existsSync(own) ? own : null;
+  },
+};
 
 export default defineConfig({
+  plugins: [libraries],
   base: './',
   build: { target: 'es2022', chunkSizeWarningLimit: 2600 },
   worker: { format: 'es' },
@@ -111,8 +130,8 @@ jobs:
 
 const agents = (name: string, guide: string, scripts: string): string => `# ${name}
 
-A game made of files: JSON scenes with no code in them, DriftScript where a rule is not enough, and assets. One player,
-\`@driftengine/game\`, runs them. The same folder opens in DriftEngine Studio.
+A game made of files: JSON scenes, DriftScript where a rule is not enough, TypeScript in \`code/\` for what neither can do, and
+assets. One player, \`@driftengine/game\`, runs them. The same folder opens in DriftEngine Studio.
 
 \`\`\`sh
 npm install          # once
@@ -123,27 +142,50 @@ npm run build        # a web build in dist/
 npm run package      # an application for this computer, in out/
 \`\`\`
 
-- Change the game in \`scenes/\`, \`prefabs/\`, \`timelines/\`, \`moves/\`, \`scripts/\` and \`game.json\`. \`src/main.ts\` only opens it.
+- Change the game in \`scenes/\`, \`prefabs/\`, \`timelines/\`, \`moves/\`, \`materials/\`, \`animations/\`, \`scripts/\`, \`shaders/\`, \`code/\` and \`game.json\`. \`src/main.ts\` only opens it.
 - Run \`npm run check\` after every change. It names the file, the thing and what is wrong.
 - The \`driftengine\` MCP server in \`.mcp.json\` gives an agent the same check as \`check_game\`, plays the game without a
   picture as \`try_game\` to prove that it can be won, and answers with photographs of it as \`look\`.
   \`?go=1\` after the address skips the first screen.
 
 ${guide}
+${codeGuide()}
 ${scripts}`;
 
 const CHECK = `// Reads every file of the game and says what is wrong, without drawing anything.
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { compileScripts, fromFiles, validate } from '@driftengine/game';
+import { createServer } from 'vite';
+import { compileScripts, fromFiles, kindsOfShaders, useOwnKinds, validate } from '@driftengine/game';
 
 const walk = (folder) =>
   existsSync(folder)
     ? readdirSync(folder, { withFileTypes: true }).flatMap((one) => (one.isDirectory() ? walk(\`\${folder}/\${one.name}\`) : [\`\${folder}/\${one.name}\`]))
     : [];
-const paths = ['game.json', ...['scenes', 'prefabs', 'timelines', 'moves', 'scripts', 'assets'].flatMap(walk)];
+const paths = ['game.json', ...['scenes', 'prefabs', 'timelines', 'moves', 'materials', 'animations', 'scripts', 'code', 'shaders', 'assets'].flatMap(walk)];
 const { project, problems } = fromFiles(paths, (path) => readFileSync(path, 'utf8'), (path) => statSync(path).size);
 const compiled = await compileScripts(project.scripts);
+
+/* The game's own code is run as far as what it says of itself, since its components are known by nothing else. */
+const wrong = [];
+const shaders = kindsOfShaders(project.shaders);
+useOwnKinds(shaders);
+const main = ['code/main.ts', 'code/main.js'].find((path) => existsSync(path));
+if (main !== undefined) {
+  const typed = spawnSync(process.execPath, ['node_modules/typescript/bin/tsc', '--noEmit', '-p', '.'], { encoding: 'utf8' });
+  wrong.push(...(typed.stdout ?? '').split('\\n').filter((line) => line.includes('error TS')).map((line) => \`error   \${line}\`));
+  const server = await createServer({ server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom', logLevel: 'error' });
+  try {
+    useOwnKinds([...((await server.ssrLoadModule(\`/\${main}\`)).default?.components ?? []), ...shaders]);
+  } catch (error) {
+    wrong.push(\`error   \${main} \${error instanceof Error ? error.message : error}\`);
+  } finally {
+    await server.close();
+  }
+}
+
 const found = [
+  ...wrong,
   ...problems.map((one) => \`error   \${one.path} \${one.message}\`),
   ...compiled.diagnostics.map((one) => \`\${one.severity.padEnd(7)} \${one.path}:\${one.line}:\${one.column} \${one.message}\`),
   ...validate(project, new Set(compiled.components.map((one) => one.name))).map((one) => \`\${one.severity.padEnd(7)} \${one.path.join('.')} \${one.message}\`),
@@ -259,8 +301,10 @@ export async function buildProject(
   files.set('vite.config.ts', VITE);
   files.set(
     'tsconfig.json',
-    `${JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'bundler', strict: true, skipLibCheck: true, types: ['vite/client'], noEmit: true }, include: ['src'] }, null, 2)}\n`,
+    `${JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'bundler', strict: true, skipLibCheck: true, allowImportingTsExtensions: true, resolveJsonModule: true, paths: { '*': ['./code/lib/*/index.d.ts'] }, types: ['vite/client'], noEmit: true }, include: ['src', 'code'] }, null, 2)}\n`,
   );
+  const declared = declaredIn(project.code);
+  if (declared !== '') files.set('src/libraries.d.ts', declared);
   files.set('tools/check.mjs', CHECK);
   files.set('tools/look.mjs', LOOK);
   files.set('.gitignore', 'node_modules/\ndist/\nout/\n.driftengine/\n');

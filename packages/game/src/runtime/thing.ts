@@ -36,6 +36,8 @@ export class Thing {
     /** The same for a mesh built in the world's own metres. */
     world?: Float32Array;
   } | null = null;
+  /** Whose it is: the number of a seat, or -1 for what is nobody's. */
+  seat = -1;
   hidden: boolean;
   gone = false;
   /** Its body in the physics, or -1. `Solids` keeps it right as bodies come and go. */
@@ -52,6 +54,8 @@ export class Thing {
     readonly source: Readonly<EntityData>,
     /** The things made together with it, where it came out of a prefab. */
     readonly scope: Scope | null,
+    /** Its id in the file it was made from, which every copy of it has. */
+    readonly key: string = id,
   ) {
     this.tags = new Set(source.tags);
     this.hidden = source.hidden === true;

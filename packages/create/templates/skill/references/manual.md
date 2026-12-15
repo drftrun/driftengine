@@ -21,6 +21,24 @@ Read in order. It ends with a complete game.
 - `start/a-2d-game.md`: **A 2D game.** A complete breakout game drawn in the XY plane by the same 3D renderer, with a camera that makes it read as flat and one mesh tinted per brick.
 - `start/shipping-to-the-web.md`: **Shipping to the web.** Build a DriftEngine game into static files, host it anywhere, test it on a phone, and know what a web build carries and why.
 
+## DriftEngine Studio
+
+The editor, in a browser tab: your first game from nothing, scenes, rules, people, light, code, an agent that builds with you, and where a game can go from there.
+
+- `studio/overview.md`: **What the studio is.** DriftEngine Studio is an editor for whole 3D games in a browser tab: what is where in its window, where your work is kept, and what it needs.
+- `studio/first-game.md`: **Your first game in the studio.** Make a small 3D game in DriftEngine Studio from nothing: a player, five coins, a rule that wins it and a counter on the screen, in ten minutes.
+- `studio/scene.md`: **Building a scene.** How to move about, place things, use components, prefabs, roads and terrain in DriftEngine Studio, and how to keep a large scene in order.
+- `studio/rules-and-timelines.md`: **Rules and timelines.** Say what happens in a game without code: rules that read as sentences, variables, messages, and timelines for doors, cameras, lights and cut scenes.
+- `studio/people-and-models.md`: **People, models and fights.** Put people in a game with DriftEngine Studio, bring in models and motions made elsewhere, give one the other's moves, and edit a fighter's frames.
+- `studio/light-and-picture.md`: **Light and picture.** Set the hour, the weather, haze, lamps, surfaces and lenses in DriftEngine Studio, and choose what the renderer does on a desktop and on a phone.
+- `studio/sounds.md`: **Sounds, music and effects.** Give every step, shot, splash, engine and fire in a DriftEngine Studio game its own sound and effect, and every scene its music.
+- `studio/online.md`: **Play with others.** Make a multiplayer game in DriftEngine Studio: rooms joined by a link or a code, scores for each player, and a way to try it as two on one computer.
+- `studio/code.md`: **Scripts and code.** Write DriftScript and TypeScript in DriftEngine Studio with the whole engine's names known, and keep a project in a folder of your own, in step both ways.
+- `studio/agent.md`: **With an agent.** Have an agent build in DriftEngine Studio: the one in the panel with your own key, one that runs on your computer, or the Claude, ChatGPT or Codex you have.
+- `studio/your-own-project.md`: **Open a project of your own.** Open any DriftEngine project from its folder in the studio: its code, its running game, its light and camera in hand, and an agent on the same files.
+- `studio/publishing.md`: **Deliver and publish.** Take a game out of DriftEngine Studio: a web page, a desktop or Android app, a kit for each store, or a page of its own where others play it and vote.
+- `studio/shortcuts.md`: **Shortcuts.** Every key of DriftEngine Studio in one table: playing, editing, the tools in the view, looking from a side, and how to find a command by its name.
+
 ## Concepts
 
 How the engine thinks: its packages, its two backends, the scene graph, determinism, coordinates, quality and the shape of a frame.
@@ -35,12 +53,13 @@ How the engine thinks: its packages, its two backends, the scene graph, determin
 
 ## Games as files
 
-A game without a program: a folder of scenes, components and rules, the player that runs it, everything it can say, and the studio that edits it in a browser tab.
+A game without a program: a folder of scenes, components and rules, the player that runs it, everything it can say, and code of its own. DriftEngine Studio edits it.
 
 - `games/games-as-files.md`: **Games as files.** A folder of JSON, DriftScript and assets that is a whole game, the player that runs it on a page, and the run with no page that proves it can be won.
 - `games/people-fights-and-races.md`: **People, fights and races.** Characters and cars made from numbers, how any character from outside does the same motions, and what makes a versus fighter or a street race out of files.
+- `games/code-of-its-own.md`: **A game's own code.** TypeScript inside a game made of files, with the whole engine. Components, drawing, screens of your own, libraries from npm, or the whole page.
+- `games/shaders.md`: **Shaders in a game of files.** A few lines of GLSL decide what a surface is made of, what lies over the screen or what the sky is, with settings the editor shows, on WebGPU and WebGL2.
 - `games/components-and-rules.md`: **Components and rules.** Every component a thing can have, everything a rule can wait for, ask and do, what can be on the screen, and the fields of a world and of the game.
-- `games/the-studio.md`: **The studio.** "DriftEngine Studio: an editor for games made of files, in a browser tab, with an agent, a code editor, play in place, and what each store asks for."
 
 ## DriftScript
 

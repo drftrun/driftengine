@@ -4,7 +4,8 @@
  * It is an equirectangular picture, twice as wide as it is high. An `.hdr` file holds how bright things really were, so
  * the sun in it lights; any other picture holds what a screen can show, and is taken for a bright day's worth of that.
  */
-import { readRadianceHdr } from '@driftengine/assets';
+import { readExr, readRadianceHdr } from '@driftengine/assets';
+import { decodable } from './images.ts';
 import type {
   Camera,
   MeshData,
@@ -14,6 +15,8 @@ import type {
   SurfaceTextureHandle,
   Vec3,
 } from '@driftengine/core';
+import { fileOf } from './doing.ts';
+import type { During } from './doing.ts';
 import type { AssetSource } from './images.ts';
 
 export interface SkyPicture {
@@ -80,7 +83,14 @@ function dome(): MeshData {
 
 async function readSky(path: string, blob: Blob): Promise<SkyPicture> {
   if (/\.hdr$/i.test(path)) return readRadianceHdr(new Uint8Array(await blob.arrayBuffer()));
-  const bitmap = await createImageBitmap(blob);
+  if (/\.exr$/i.test(path)) {
+    /* Light kept as light, as an .hdr's is: red, green and blue of each texel, without its alpha. */
+    const { width, height, data } = await readExr(new Uint8Array(await blob.arrayBuffer()));
+    const rgb = new Float32Array(width * height * 3);
+    for (let i = 0, j = 0; i < data.length; i += 4, j += 3) rgb.set(data.subarray(i, i + 3), j);
+    return { width, height, data: rgb };
+  }
+  const bitmap = await createImageBitmap(await decodable(path, blob));
   const width = Math.min(bitmap.width, WIDEST);
   const height = Math.max(1, Math.round((bitmap.height * width) / bitmap.width));
   const canvas = new OffscreenCanvas(width, height);
@@ -177,6 +187,7 @@ export class Panorama {
     private readonly renderer: RendererApi,
     private readonly source: AssetSource,
     private readonly report: (message: string) => void,
+    private readonly during: During = (_, work) => work,
   ) {}
 
   /** Have this picture, or none. It is seen when it has been read. */
@@ -185,13 +196,13 @@ export class Panorama {
     if (asked === this.asked) return;
     this.asked = asked;
     this.sky = null;
-    if (asked !== '') void this.load(asked);
+    if (asked !== '') void this.during(`Reading ${fileOf(asked)}`, this.load(asked));
   }
 
   /** The file has other contents now. */
   renew(path: string): void {
     if (path !== this.asked) return;
-    void this.load(path);
+    void this.during(`Reading ${fileOf(path)}`, this.load(path));
   }
 
   private async load(path: string): Promise<void> {

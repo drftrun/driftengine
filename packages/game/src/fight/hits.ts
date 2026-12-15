@@ -1,4 +1,5 @@
 /** Whether a move meets somebody, what they were doing about it, and what becomes of both. */
+import { burst, noise, sounds } from '../runtime/noises.ts';
 import type { Play } from '../runtime/play.ts';
 import { exactCos, exactSin } from '@driftengine/core';
 import { BODY, enter, gapOf, show, stand } from './fighter.ts';
@@ -76,6 +77,14 @@ export function lands(fighter: Fighter): Blow | null {
     : null;
 }
 
+/** The picture feels a blow as hard as whoever threw it makes it. */
+function jolt(play: Play, by: Fighter, strength: number, seconds: number): void {
+  const hard = by.thing.number('fighter', 'shake');
+  if (hard <= 0) return;
+  play.camera.shake = strength * hard;
+  play.camera.shakeLeft = seconds;
+}
+
 /** What becomes of both: a hit, a guard or a hold, with all that follows from it. */
 export function deal(play: Play, { fighter, foe, move, left }: Blow): void {
   const tall = foe.thing.number('person', 'height') || 1.75;
@@ -106,8 +115,8 @@ export function deal(play: Play, { fighter, foe, move, left }: Blow): void {
     show(foe, foe.crouched ? 'lowShield' : 'shield', 0.03);
     shovedBy(foe, s, c, move.push * 0.55);
     fighter.stop = foe.stop = 4;
-    play.cue({ kind: 'sound', file: null, built: 'guard', volume: 0.45, at });
-    play.cue({ kind: 'burst', look: 'sparks', amount: 0.35, at });
+    noise(play, foe.thing, 'fighter', 'guardSound', 0.45, at);
+    burst(play, foe.thing, 'fighter', 'guardEffect', 0.35, at);
     tell('guards', foe, fighter);
     return;
   }
@@ -128,16 +137,15 @@ export function deal(play: Play, { fighter, foe, move, left }: Blow): void {
   foe.taken += damage;
   const heavy = move.damage >= 18 || counter;
   fighter.stop = foe.stop = heavy ? 9 : 6;
-  play.cue({
-    kind: 'sound',
-    file: null,
-    built: heavy ? 'slam' : 'punch',
-    volume: heavy ? 0.5 : 0.6,
-    at,
-  });
-  play.cue({ kind: 'burst', look: 'sparks', amount: heavy ? 1.4 : 0.8, at });
-  play.camera.shake = heavy ? 0.45 : 0.22;
-  play.camera.shakeLeft = heavy ? 0.22 : 0.12;
+  /* A move may have a sound of its own, and otherwise it is that of whoever hits. */
+  const loud = fighter.thing.number('fighter', 'loud') * (heavy ? 0.5 : 0.6);
+  if (move.sound !== '') sounds(play, move.sound, loud, at);
+  else
+    noise(play, fighter.thing, 'fighter', heavy ? 'heavySound' : 'hitSound', heavy ? 0.5 : 0.6, at);
+  if (move.effect === '') burst(play, fighter.thing, 'fighter', 'hitEffect', heavy ? 1.4 : 0.8, at);
+  else if (move.effect !== 'none')
+    play.cue({ kind: 'burst', look: move.effect, amount: heavy ? 1.4 : 0.8, at });
+  jolt(play, fighter, heavy ? 0.45 : 0.22, heavy ? 0.22 : 0.12);
   tell('hit', foe, fighter);
   tell('hits', fighter, foe);
   if (counter) tell('counter', fighter, foe);
@@ -203,7 +211,7 @@ function hold(play: Play, fighter: Fighter, foe: Fighter): void {
   show(foe, 'flung', 0.08);
   foe.breaks = false;
   foe.presses.clear();
-  play.cue({ kind: 'sound', file: null, built: 'swing', volume: 0.4, at: play.place(foe.thing) });
+  noise(play, fighter.thing, 'fighter', 'swingSound', 0.4, play.place(foe.thing));
 }
 
 /** A hold as it goes on: broken by whoever is held if they answer at once, and otherwise to its end. */
@@ -227,7 +235,7 @@ export function stepHold(play: Play, fighter: Fighter): void {
       show(one, 'stagger', 0.05);
       shovedBy(one, -exactSin(one.heading), -exactCos(one.heading), 0.5);
     }
-    play.cue({ kind: 'sound', file: null, built: 'guard', volume: 0.6, at: play.place(foe.thing) });
+    noise(play, foe.thing, 'fighter', 'guardSound', 0.6);
     play.rules.emit({ type: 'fight', what: 'escapes', who: foe.thing, by: fighter.thing });
     return;
   }
@@ -236,15 +244,10 @@ export function stepHold(play: Play, fighter: Fighter): void {
     const damage = move.damage * fighter.thing.number('fighter', 'power');
     foe.health = Math.max(0, foe.health - damage);
     foe.taken += damage;
-    play.cue({ kind: 'sound', file: null, built: 'slam', volume: 0.7, at: play.place(foe.thing) });
-    play.cue({
-      kind: 'burst',
-      look: 'dust',
-      amount: 1.2,
-      at: [foe.thing.x, foe.floor + 0.1, foe.thing.z],
-    });
-    play.camera.shake = 0.5;
-    play.camera.shakeLeft = 0.25;
+    noise(play, fighter.thing, 'fighter', 'heavySound', 0.7, play.place(foe.thing));
+    const under = [foe.thing.x, foe.floor + 0.1, foe.thing.z] as const;
+    burst(play, foe.thing, 'fighter', 'fallEffect', 1.2, under);
+    jolt(play, fighter, 0.5, 0.25);
     play.rules.emit({ type: 'fight', what: 'hit', who: foe.thing, by: fighter.thing });
   }
   if (fighter.since >= HOLD) {

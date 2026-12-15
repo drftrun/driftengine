@@ -2,7 +2,11 @@
 import type { AnimationClip } from '@driftengine/animation';
 import { MOTIONS } from '../people/motions.ts';
 import type { Motion, MotionName } from '../people/motions.ts';
+import { viewPitch } from '../runtime/aim.ts';
+import { facesLook } from '../runtime/character.ts';
 import type { Walker } from '../runtime/character.ts';
+import { angleTo, headingFrom, headingOf } from '../runtime/math.ts';
+import type { Play } from '../runtime/play.ts';
 import type { Thing } from '../runtime/thing.ts';
 
 /** What the game says somebody is doing, kept on the thing under `acting`. Without it they stand, walk and run by themselves. */
@@ -48,6 +52,43 @@ export function seenDoing(
   return walker.speed < 2.6 * tall
     ? { motion: MOTIONS.walk, rate: walker.speed / (1.42 * tall) }
     : { motion: MOTIONS.run, rate: walker.speed / (4.3 * tall) };
+}
+
+/** How far somebody who aims has their legs turned from where they look, to the left, and how far up they look, in degrees. */
+export interface Aiming {
+  aside: number;
+  up: number;
+  /** -1 where they walk backwards. */
+  way: number;
+}
+
+/** No further than this do hips turn from a chest. */
+const HIPS = 62;
+
+/**
+ * Somebody who faces where they look walks any way at all under that, and it is seen in their legs. Null for everybody else.
+ * Which way they go is read from where they were a step ago, so it is the same for somebody at another computer.
+ */
+export function aimingOf(play: Play, thing: Thing, aiming: Aiming, dt: number): boolean {
+  if (!facesLook(thing)) return false;
+  const walker = thing.memory.get('walker') as Walker | undefined;
+  const now = thing.drawn;
+  const [dx, dz] = [
+    (now[12] as number) - (thing.before[12] as number),
+    (now[14] as number) - (thing.before[14] as number),
+  ];
+  let aside = 0;
+  if (walker !== undefined && walker.speed > 0.4 && dx * dx + dz * dz > 1e-6) {
+    aside = (angleTo(headingFrom(thing.node.rotation), headingOf(dx, dz)) * 180) / Math.PI;
+    aiming.way = Math.abs(aside) > (aiming.way < 0 ? 88 : 104) ? -1 : 1;
+    if (aiming.way < 0) aside -= Math.sign(aside) * 180;
+    aside = Math.max(-HIPS, Math.min(HIPS, aside));
+  }
+  const up = ((play.seatOf(thing)?.pitch ?? viewPitch(play)) * 180) / Math.PI;
+  const rate = 1 - Math.exp(-dt * 12);
+  aiming.aside += (aside - aiming.aside) * rate;
+  aiming.up += (up - aiming.up) * (1 - Math.exp(-dt * 25));
+  return true;
 }
 
 /** What a clip is likely to be called that stands for one of our motions. */

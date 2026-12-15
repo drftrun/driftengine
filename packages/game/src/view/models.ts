@@ -4,13 +4,17 @@
  * **A model stands on its place.** Its feet are at the thing's own height and its middle over it, wherever the file
  * put its origin, because a person who drops a tree on a hill means the tree to stand on the hill.
  */
+import { chooseRegions, drawRegions, worldOf } from './regions.ts';
+import type { World } from './regions.ts';
 import { Skeleton, blendPoses, createPose, sampleClip } from '@driftengine/animation';
 import type { AnimationClip, Pose } from '@driftengine/animation';
 import { DrftLoader, extensionOf, readerFor, writePartMaterial } from '@driftengine/assets';
 import type { DrftPart } from '@driftengine/assets';
 import { createMeshInstances } from '@driftengine/core';
 import type {
+  Camera,
   InstancedHandle,
+  MeshHandle,
   MeshInstances,
   RendererApi,
   ShadowCasterSink,
@@ -20,7 +24,25 @@ import type {
 import { MOTIONS, motionNamed, sampleMotion } from '../people/motions.ts';
 import { gripOfJoint, gripsOfHuman, placeNamed } from '../people/grips.ts';
 import type { Grip, Grips } from '../people/grips.ts';
-import { CHANNELS, applyRow, createPlaced, layOver, mirrored } from '../people/posture.ts';
+import {
+  CHANNELS,
+  applyRow,
+  applyTurns,
+  createPlaced,
+  layOver,
+  mirrored,
+} from '../people/posture.ts';
+import {
+  handMadeFor,
+  momentIn,
+  morphAt,
+  morphsSaid,
+  noTurns,
+  poseBones,
+  turnsAt,
+} from '../people/handMade.ts';
+import { animated, stateNamed } from './animator.ts';
+import type { Q } from '../people/handMade.ts';
 import type { Placed, Row } from '../people/posture.ts';
 import {
   poseHuman,
@@ -38,7 +60,14 @@ import { modelFit } from '../runtime/outline.ts';
 import type { ModelFacts } from '../runtime/outline.ts';
 import type { Play } from '../runtime/play.ts';
 import type { Thing } from '../runtime/thing.ts';
-import type { AssetSource } from './images.ts';
+import { fileOf } from './doing.ts';
+import type { During } from './doing.ts';
+import type { AssetSource, Images } from './images.ts';
+import { materialOf, partsOf } from '../project/surfaceTable.ts';
+import type { AnimationData, ProjectData } from '../project/types.ts';
+import { Dressed } from './dressed.ts';
+import type { Shading } from './shading.ts';
+import { bare, namesOf } from './dressable.ts';
 import { actingOf, clipCalled, free, nameOf, seenDoing } from './acting.ts';
 import { armsOf } from './held.ts';
 import type { Holder } from './held.ts';
@@ -62,7 +91,17 @@ interface Loaded {
   readonly path: string;
   readonly loader: DrftLoader;
   facts: ModelFacts | null;
-  readonly batches: Map<DrftPart, PartBatch>;
+  /** By what its things wear: two copies of one model in two colours are two sets of draws. */
+  readonly batches: Map<string, Map<DrftPart, PartBatch>>;
+  /** What each part is called, in the order of `loader.parts`, no two of them the same. */
+  names: readonly string[];
+  /** The same parts with nothing on them, for those that wear a material: see `dressable.ts`. Null until one does. */
+  bare: DrftLoader | null;
+  /** What its things wear, as one draws with it, by what their field says. */
+  readonly worn: Map<string, readonly (Dressed | null)[]>;
+  /** Those of its batches that are one thing's with a shader on it, by what the batch is kept under. */
+  readonly shaded: Map<string, Thing>;
+  wornOf: unknown;
   readonly clips: readonly AnimationClip[];
   failed: string | null;
   triangles: number;
@@ -95,6 +134,15 @@ interface Rig {
   readonly placed: Placed | null;
   readonly row: Row;
   readonly flipped: Row;
+  /** How it was bound, and its joints' names, for an animation made by hand for its bones. */
+  readonly rest: Pose;
+  readonly names: readonly string[];
+  /** A person's turns and move as an animation made by hand for a person has them, where its skeleton is a person's. */
+  readonly turns: Q[];
+  readonly move: [number, number, number];
+  /** The animation made by hand it plays, and how far into it, for its morph targets as it is drawn. */
+  madeNow: AnimationData | null;
+  madeAt: number;
 }
 
 const place = new Float32Array(16);
@@ -121,6 +169,8 @@ export interface AboutModel {
   readonly visible: boolean;
   readonly triangles: number;
   readonly parts: number;
+  /** What each part is called, for giving it another material by. */
+  readonly names: readonly string[];
   readonly pictures: number;
   /** Metres high as its numbers stand. */
   readonly tall: number;
@@ -131,6 +181,16 @@ export interface AboutModel {
   /** How far round it faces from the way everything here does, in degrees. */
   readonly faces: number;
 }
+
+/**
+ * The skeleton of a model with shapes and no bones of its own: one joint where it stands. It is what draws such a model one
+ * thing at a time, with each thing's weights, as a skeleton's model is drawn; batched, every copy would take one's. Its shadow
+ * is cast in its shape at rest, because the shadow pass reads no weights.
+ */
+const SHAPED_SKIN = {
+  joints: [{ parent: -1, name: 'root' }],
+  inverseBind: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+};
 
 export class Models {
   private readonly loaded = new Map<string, Loaded>();
@@ -144,11 +204,128 @@ export class Models {
     private readonly report: (message: string) => void,
     /** Every file of the project beside a model, for the formats that keep their pictures outside themselves. */
     private readonly siblings: (path: string) => readonly string[] = () => [],
+    /** Where the pictures of a material come from. */
+    private readonly images: Images | null = null,
+    private readonly during: During = (_, work) => work,
+    /** The shaders of the game, which any of them may wear. */
+    private readonly shading: Shading | null = null,
   ) {}
+
+  /** How much of a night it is, from 0 to 1, for windows that come on with it. */
+  night = 0;
+  /** The models something of which is dressed. */
+  private readonly dressed = new Set<string>();
+
+  /** Told before anything is read which models are dressed, so that none is seen undressed first. */
+  expect(project: ProjectData): void {
+    const all = [...Object.values(project.scenes), ...Object.values(project.prefabs)];
+    for (const { entities } of all)
+      for (const one of Object.values(entities)) {
+        const model = one.components?.['model'];
+        const file = model?.['file'];
+        if (typeof file === 'string' && partsOf(model?.['wears']).size > 0) this.dressed.add(file);
+      }
+  }
 
   /** The clips of a model by name, for the editor's list. */
   clipsOf(path: string): readonly string[] {
     return this.loaded.get(path)?.clips.map((one) => one.name) ?? [];
+  }
+
+  /**
+   * The animations made by hand that a file can do, as clips of its own joints, thirty keys a second: those made for people
+   * where its skeleton is a person's, and those made for its own bones. What a file is downloaded with.
+   */
+  clipsMade(project: ProjectData, path: string): AnimationClip[] {
+    const one = this.loaded.get(path);
+    const skin = one?.loader.skins[0];
+    if (one === undefined || skin === undefined) return [];
+    const human = one.human !== null && 'rig' in one.human ? one.human : null;
+    const names = skin.joints.map((joint) => joint.name);
+    const rest = restOf(skin.joints, skin.inverseBind);
+    const pose = createPose(skin.joints.length);
+    const placed = createPlaced(createPose(JOINTS.length));
+    const turns = noTurns(JOINTS.length);
+    const move: [number, number, number] = [0, 0, 0];
+    const made: AnimationClip[] = [];
+    for (const data of Object.values(project.animations)) {
+      const person = data.skeleton === 'person';
+      if (person ? human === null : data.skeleton !== path) continue;
+      const count = Math.max(1, Math.round(data.length * 30));
+      const times = new Float32Array(count + 1);
+      const rotations = skin.joints.map(() => new Float32Array((count + 1) * 4));
+      const places = skin.joints.map(() => new Float32Array((count + 1) * 3));
+      for (let i = 0; i <= count; i += 1) {
+        const t = (i / count) * data.length;
+        times[i] = t;
+        if (person && human !== null) {
+          for (const turn of turns) turn.splice(0, 4, 0, 0, 0, 1);
+          move.fill(0);
+          turnsAt(data, t, JOINTS, turns, move);
+          applyTurns(human.rig, turns, move, placed);
+          pose.translation.set(rest.translation);
+          pose.rotation.set(rest.rotation);
+          pose.scale.set(rest.scale);
+          poseHuman(human, placed, pose);
+        } else poseBones(data, t, names, rest, pose);
+        skin.joints.forEach((_, j) => {
+          (rotations[j] as Float32Array).set(pose.rotation.subarray(j * 4, j * 4 + 4), i * 4);
+          (places[j] as Float32Array).set(pose.translation.subarray(j * 3, j * 3 + 3), i * 3);
+        });
+      }
+      made.push({
+        name: data.name,
+        durationSec: data.length,
+        tracks: skin.joints.flatMap((joint, j) => [
+          { joint: j, path: 'rotation' as const, times, values: rotations[j] as Float32Array },
+          ...(joint.parent === -1
+            ? [{ joint: j, path: 'translation' as const, times, values: places[j] as Float32Array }]
+            : []),
+        ]),
+      });
+    }
+    return made;
+  }
+
+  /**
+   * Set the weights of a morphed part as this thing has them: its `morphs` field, and the keys of the animation it plays
+   * over that. Answers whether it set any, so that they are taken away again after the part.
+   */
+  private morphed(thing: Thing, rig: Rig, part: DrftPart): boolean {
+    const morph = part.morph;
+    if (morph === undefined) return false;
+    const said = morphsSaid(thing.text('model', 'morphs'));
+    const keyed = rig.madeNow?.morphs;
+    if (said.size === 0 && keyed === undefined) return false;
+    const all = thing.remember('morphs', () => new Map<DrftPart, Float32Array>());
+    let weights = all.get(part);
+    if (weights === undefined) {
+      weights = new Float32Array(morph.count);
+      all.set(part, weights);
+    }
+    morph.names.forEach((name, k) => {
+      const keys = keyed?.[name];
+      (weights as Float32Array)[k] =
+        keys !== undefined && keys.length > 0 ? morphAt(keys, rig.madeAt) : (said.get(name) ?? 0);
+    });
+    this.renderer.setMorphWeights(weights);
+    return true;
+  }
+
+  /** What each morphed part of a file is: its targets' names, for an editor that keys them. */
+  morphNamesOf(path: string): readonly string[] {
+    const one = this.loaded.get(path);
+    if (one === undefined) return [];
+    return [
+      ...new Set(
+        one.loader.parts.flatMap((part) => part.morph?.names ?? []).filter((name) => name !== ''),
+      ),
+    ];
+  }
+
+  /** A clip of a file by its name, as it was read: for an editor that makes it into an animation of its own. */
+  clipOf(path: string, name: string): AnimationClip | null {
+    return this.loaded.get(path)?.clips.find((one) => one.name === name) ?? null;
   }
 
   facts(path: string): ModelFacts | undefined {
@@ -161,7 +338,7 @@ export class Models {
     /* Whoever asks while it is being read waits for the same reading. */
     const known = this.reading.get(path);
     if (known !== undefined) return known;
-    const reading = this.read(path);
+    const reading = this.during(`Reading ${fileOf(path)}`, this.read(path));
     this.reading.set(path, reading);
     return reading;
   }
@@ -172,8 +349,14 @@ export class Models {
     this.reading.delete(path);
     this.loaded.delete(path);
     if (one === undefined) return;
-    for (const batch of one.batches.values()) this.renderer.disposeInstanced(batch.handle);
+    this.release(one);
+  }
+
+  private release(one: Loaded): void {
+    for (const worn of one.batches.values())
+      for (const batch of worn.values()) this.renderer.disposeInstanced(batch.handle);
     one.loader.dispose();
+    one.bare?.dispose();
   }
 
   private async read(path: string): Promise<void> {
@@ -184,6 +367,8 @@ export class Models {
       uploadsPerFrame: 64,
       revealSec: 0,
       outline: false,
+      /* Each surface its file has a name for can be given another material by it. */
+      named: true,
       transform: (mesh) => {
         positions.push(mesh.positions);
         indices.push(mesh.indices);
@@ -195,6 +380,11 @@ export class Models {
       loader,
       facts: null,
       batches: new Map(),
+      names: [],
+      bare: null,
+      worn: new Map(),
+      shaded: new Map(),
+      wornOf: null,
       clips,
       failed: null,
       triangles: 0,
@@ -206,19 +396,11 @@ export class Models {
     this.loaded.set(path, one);
     try {
       const drft = await this.container(path);
-      const done = loader.consume(new Response(drft), { fit: 'none' });
-      let failed: unknown = null;
-      done.catch((error: unknown) => {
-        failed = error;
-      });
-      for (let turns = 0; loader.progress.phase !== 'ready' && turns < 20_000; turns += 1) {
-        loader.update(1 / 60);
-        if (failed !== null) throw failed instanceof Error ? failed : new Error(String(failed));
-        if (loader.progress.phase === 'failed' || loader.progress.phase === 'absent')
-          throw new Error(loader.progress.message);
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      }
+      const again = this.dressed.has(path) ? drft.slice(0) : null;
+      await arrive(loader, drft);
+      if (again !== null) one.bare = await this.strip(again);
       clips.push(...loader.clips);
+      one.names = namesOf(loader.parts);
       one.triangles = indices.reduce((sum, each) => sum + each.length / 3, 0);
       const said = loader.modelBounds;
       one.facts = {
@@ -239,6 +421,39 @@ export class Models {
     } catch (error) {
       one.failed = error instanceof Error ? error.message : String(error);
       this.report(`${path} cannot be shown: ${one.failed}`);
+    }
+  }
+
+  /** The same file with nothing on its meshes. */
+  private async strip(drft: ArrayBuffer): Promise<DrftLoader> {
+    const loader = new DrftLoader(this.renderer, {
+      uploadsPerFrame: 64,
+      revealSec: 0,
+      outline: false,
+      named: true,
+      pictures: false,
+      transform: (mesh) => bare(mesh),
+    });
+    await arrive(loader, drft);
+    return loader;
+  }
+
+  /** Something of it is dressed that was not as it was read: by a rule, or by somebody in an editor a moment ago. */
+  private async undress(one: Loaded): Promise<void> {
+    if (this.dressed.has(one.path)) return;
+    this.dressed.add(one.path);
+    const made = await this.strip(await this.container(one.path));
+    if (this.loaded.get(one.path) !== one) {
+      made.dispose();
+      return;
+    }
+    one.bare = made;
+    one.worn.clear();
+    /* What was drawn meanwhile was drawn with its own meshes. */
+    for (const [wears, batches] of one.batches) {
+      if (wears === '') continue;
+      for (const batch of batches.values()) this.renderer.disposeInstanced(batch.handle);
+      one.batches.delete(wears);
     }
   }
 
@@ -282,7 +497,9 @@ export class Models {
   }
 
   private rigOf(thing: Thing, one: Loaded): Rig | null {
-    const skin = one.loader.skins[0];
+    const skin =
+      one.loader.skins[0] ??
+      (one.loader.parts.some((part) => part.morph !== undefined) ? SHAPED_SKIN : undefined);
     if (skin === undefined) return null;
     return thing.remember(`rig|${one.path}`, () => ({
       skeleton: new Skeleton(skin.joints, skin.inverseBind),
@@ -300,6 +517,12 @@ export class Models {
         one.human !== null && 'rig' in one.human ? createPlaced(createPose(JOINTS.length)) : null,
       row: new Float32Array(CHANNELS),
       flipped: new Float32Array(CHANNELS),
+      rest: restOf(skin.joints, skin.inverseBind),
+      names: skin.joints.map((joint) => joint.name),
+      turns: noTurns(JOINTS.length),
+      move: [0, 0, 0],
+      madeNow: null,
+      madeAt: 0,
     }));
   }
 
@@ -323,6 +546,7 @@ export class Models {
       visible: Math.max(x1 - x0, y1 - y0, z1 - z0) > 0.001,
       triangles: one.triangles,
       parts: loader.parts.length,
+      names: one.names,
       pictures: pictures.size,
       tall: y1 - y0,
       joints: loader.skins[0]?.joints.length ?? 0,
@@ -378,7 +602,15 @@ export class Models {
    * Pose a model for this frame. Its own clip for what it is doing comes first, then one out of the file it borrows from,
    * and then the motion every person has, where its skeleton is a person's.
    */
-  private animate(thing: Thing, one: Loaded, rig: Rig, dt: number): void {
+  private animate(play: Play, thing: Thing, one: Loaded, rig: Rig, dt: number): void {
+    /* Held as it was bound, for an editor that paints its skin: what is drawn is then where its points are in its file. */
+    if (thing.memory.get('atRest') === true) {
+      rig.madeNow = null;
+      rig.step.fill(0);
+      rig.was.fill(0);
+      rig.skeleton.applyPose(rig.rest);
+      return;
+    }
     const acting = actingOf(thing);
     const asked = thing.text('model', 'animation');
     const human = one.human !== null && 'rig' in one.human ? one.human : null;
@@ -389,23 +621,39 @@ export class Models {
             modelFit(one.facts as ModelFacts, thing.number('model', 'height')).scale) /
           1.75;
     const seen = acting === undefined ? seenDoing(thing, tall) : { motion: acting.motion, rate: 0 };
+    /* What it is seen doing, as its animator says that is done, where it was asked for nothing itself. */
+    const state = acting === undefined && asked === '' ? nameOf(seen.motion) : '';
+    const chosen = stateNamed(thing, state);
     const name =
       acting === undefined
         ? asked === ''
-          ? nameOf(seen.motion)
+          ? chosen !== ''
+            ? chosen
+            : nameOf(seen.motion)
           : asked
         : acting.clip !== undefined && acting.clip !== ''
           ? acting.clip
           : nameOf(acting.motion);
+    /* One made by hand comes first: for a person, where this is one, or for the bones of this very file. */
+    const handMade = handMadeFor(play.project, name, (data) =>
+      data.skeleton === 'person' ? human !== null : data.skeleton === one.path,
+    );
     const own = clipCalled(one.clips, name);
     const lent =
       own === null && human !== null ? this.borrowed(thing.text('model', 'clips'), name) : null;
-    const motion = acting?.motion ?? (asked === '' ? seen.motion : motionNamed(asked));
+    const motion =
+      acting?.motion ?? (asked === '' ? (motionNamed(chosen) ?? seen.motion) : motionNamed(asked));
     /* A model that moves in some way of its own and was asked for nothing shows its first clip, as it always has. */
     const clip =
       own ?? lent?.clip ?? (human === null || motion === undefined ? (one.clips[0] ?? null) : null);
-    const playing = clip ?? (human === null ? null : (motion ?? MOTIONS.stand));
-    if (playing === null) return;
+    const playing = handMade ?? clip ?? (human === null ? null : (motion ?? MOTIONS.stand));
+    if (playing === null) {
+      /* Nothing to play: it stands as it was bound. A palette nothing was posed into is every vertex at one point, and a
+         rigged prop with no clips was drawn as nothing at all. */
+      rig.madeNow = null;
+      rig.skeleton.applyPose(rig.rest);
+      return;
+    }
     if (playing !== rig.playing || (acting !== undefined && acting.serial !== rig.serial)) {
       for (const key of ['translation', 'rotation', 'scale'] as const)
         rig.from[key].set(rig.now[key]);
@@ -421,9 +669,21 @@ export class Models {
       rig.time = 0;
     }
     const speed = thing.number('model', 'speed');
-    rig.time += dt * speed * (clip === null ? seen.rate || 1 : 1);
+    rig.time += dt * speed * (clip === null && handMade === null ? seen.rate || 1 : 1);
     rig.blend = Math.min(1, rig.blend + dt / rig.fade);
-    if (clip !== null) {
+    rig.madeNow = handMade;
+    if (handMade !== null) {
+      rig.step.fill(0);
+      const seconds = acting?.seconds ?? rig.time;
+      rig.madeAt = momentIn(handMade, seconds);
+      if (handMade.skeleton === 'person' && human !== null) {
+        for (const turn of rig.turns) turn.splice(0, 4, 0, 0, 0, 1);
+        rig.move.fill(0);
+        turnsAt(handMade, seconds, JOINTS, rig.turns, rig.move);
+        applyTurns(human.rig, rig.turns, rig.move, rig.placed as Placed);
+        poseHuman(human, rig.placed as Placed, rig.pose);
+      } else poseBones(handMade, seconds, rig.names, rig.rest, rig.pose);
+    } else if (clip !== null) {
       const length = clip.durationSec;
       const part = acting === undefined ? 0 : acting.seconds / acting.motion.seconds;
       const at =
@@ -459,6 +719,26 @@ export class Models {
       if (acting === undefined && free(wanted)) layOver(row, armsOf(thing));
       applyRow((human as Human).rig, row, rig.placed as Placed);
       poseHuman(human as Human, rig.placed as Placed, rig.pose);
+    }
+    /* An animator with something to mix poses a person's skeleton again: walking into running, an upper body over the legs. */
+    if (acting === undefined && human !== null && state !== '') {
+      const long = handMade?.length ?? (motion ?? MOTIONS.stand).seconds;
+      const pace = seen.rate * (state === 'walk' ? 1.42 : state === 'run' ? 4.3 : 0) * tall;
+      if (
+        animated(
+          play,
+          thing,
+          human.rig,
+          state,
+          name,
+          (((rig.time % long) + long) % long) / long,
+          pace,
+          tall,
+          rig.time,
+          rig.placed as Placed,
+        )
+      )
+        poseHuman(human, rig.placed as Placed, rig.pose);
     }
     if (rig.blend < 1)
       blendPoses(rig.from, rig.pose, rig.blend * rig.blend * (3 - 2 * rig.blend), rig.now);
@@ -508,7 +788,7 @@ export class Models {
       if (one === undefined || one.facts === null || !thing.shown) continue;
       const rig = this.rigOf(thing, one);
       if (rig === null) continue;
-      this.animate(thing, one, rig, dt);
+      this.animate(play, thing, one, rig, dt);
       this.stand(thing, one, one.facts, rig, alpha);
     }
   }
@@ -530,6 +810,17 @@ export class Models {
         (at[4 + k] as number) * step[1] +
         (at[8 + k] as number) * step[2];
     thing.memory.set('modelAt', at);
+  }
+
+  /**
+   * Where a thing's model is in the world: the matrix that carries a point of its file, as it was read, to where it is drawn.
+   * Null until the file is read. For an editor that marks places on it.
+   */
+  placeOf(thing: Thing): Float32Array | null {
+    const one = this.loaded.get(thing.text('model', 'file'));
+    return one === undefined || one.facts === null
+      ? null
+      : this.placed(thing, one.facts, 1).slice();
   }
 
   /** A place on a model that was posed this frame, or a joint of it by its name, for what hangs there. */
@@ -560,7 +851,7 @@ export class Models {
 
   /** Ready every model for this frame that has no skeleton, after what is held is where it is held. */
   update(play: Play, alpha: number): void {
-    const groups = new Map<Loaded, Thing[]>();
+    const groups = new Map<Loaded, Map<string, Thing[]>>();
     for (const thing of play.having('model')) {
       const path = thing.text('model', 'file');
       const one = this.loaded.get(path);
@@ -570,38 +861,99 @@ export class Models {
         if (thing.carried !== null) this.stand(thing, one, one.facts, rig, alpha);
         continue;
       }
-      const group = groups.get(one);
-      if (group === undefined) groups.set(one, [thing]);
+      /* What wears a shader of the game's has settings of its own, and is a batch of its own. */
+      const wears =
+        thing.text('model', 'wears') +
+        (this.shading === null || this.shading.on(thing) === null ? '' : `\0${thing.id}`);
+      let worn = groups.get(one);
+      if (worn === undefined) groups.set(one, (worn = new Map()));
+      const group = worn.get(wears);
+      if (group === undefined) worn.set(wears, [thing]);
       else group.push(thing);
     }
     for (const one of this.loaded.values()) {
-      const things = groups.get(one) ?? [];
-      one.roaming = things.some(roams);
-      for (const part of one.loader.parts) this.fill(one, part, things, alpha);
+      const worn = groups.get(one);
+      one.roaming = false;
+      for (const [wears, things] of worn ?? []) {
+        one.roaming ||= things.some(roams);
+        this.dress(play, one, wears);
+        if (wears.includes('\0')) one.shaded.set(wears, things[0] as Thing);
+        one.loader.parts.forEach((part, i) => this.fill(one, wears, part, i, things, alpha));
+      }
+      for (const [wears, batches] of one.batches)
+        if (worn?.has(wears) !== true) for (const batch of batches.values()) batch.data.count = 0;
     }
   }
 
-  private fill(one: Loaded, part: DrftPart, things: readonly Thing[], alpha: number): void {
+  /** The materials a model's parts wear in place of their own, in the order of its parts. */
+  private dress(play: Play, one: Loaded, wears: string): readonly (Dressed | null)[] {
+    if (one.wornOf !== play.project.materials) {
+      one.wornOf = play.project.materials;
+      one.worn.clear();
+    }
+    const known = one.worn.get(wears);
+    if (known !== undefined) return known;
+    const { images } = this;
+    const said = images === null ? new Map<string, string>() : partsOf(wears.split('\0')[0]);
+    const made = one.loader.parts.map((part, i) => {
+      const surface = materialOf(play.project, said.get(one.names[i] as string));
+      if (surface === null || images === null) return null;
+      if (one.bare === null) {
+        void this.undress(one);
+        return null;
+      }
+      return new Dressed(images, surface, { doubleSided: part.doubleSided, litMesh: true });
+    });
+    one.worn.set(wears, made);
+    return made;
+  }
+
+  /** The colour a part is drawn in: its material's where it wears one, times what its thing is tinted. */
+  private tinted(over: Dressed | null, thing: Thing): void {
+    linearColor(thing.text('model', 'tint'), tint);
+    if (over === null) return;
+    for (let c = 0; c < 3; c += 1) tint[c] = (tint[c] as number) * (over.color[c] as number);
+  }
+
+  /** The mesh to draw a part with: its own, or the bare one where it wears something. */
+  private meshOf(one: Loaded, i: number, over: Dressed | null): MeshHandle {
+    const own = (one.loader.parts[i] as DrftPart).mesh;
+    return over === null ? own : (one.bare?.parts[i]?.mesh ?? own);
+  }
+
+  private fill(
+    one: Loaded,
+    wears: string,
+    part: DrftPart,
+    index: number,
+    things: readonly Thing[],
+    alpha: number,
+  ): void {
+    const over = one.worn.get(wears)?.[index] ?? null;
+    let batches = one.batches.get(wears);
+    if (batches === undefined) one.batches.set(wears, (batches = new Map()));
     const own = part.instances?.data;
     const each = own?.count ?? 1;
     const count = things.length * each;
-    let batch = one.batches.get(part);
+    let batch = batches.get(part);
     if (batch === undefined || batch.data.capacity < count) {
       if (count === 0) return;
       if (batch !== undefined) this.renderer.disposeInstanced(batch.handle);
       const data = createMeshInstances(Math.max(2, Math.ceil(count * 1.5)));
       batch = {
         data,
-        handle: this.renderer.createInstanced(part.mesh, data.capacity, { cull: true }),
+        handle: this.renderer.createInstanced(this.meshOf(one, index, over), data.capacity, {
+          cull: true,
+        }),
       };
-      one.batches.set(part, batch);
+      batches.set(part, batch);
     }
     const { data } = batch;
     data.count = count;
     if (count === 0) return;
     things.forEach((thing, i) => {
       const at = this.placed(thing, one.facts as ModelFacts, alpha);
-      linearColor(thing.text('model', 'tint'), tint);
+      this.tinted(over, thing);
       for (let k = 0; k < each; k += 1) {
         const n = i * each + k;
         if (own === undefined) data.models.set(at, n * 16);
@@ -616,26 +968,59 @@ export class Models {
   cast(play: Play, sink: ShadowCasterSink, casting: Casting = 'all'): void {
     for (const one of this.loaded.values()) {
       if (!wanted(casting, one.roaming)) continue;
-      for (const [part, batch] of one.batches) {
-        if (batch.data.count === 0 || (part.blend && part.glass === null)) continue;
-        sink.instanced?.(
-          batch.handle,
-          batch.data,
-          writePartMaterial(part, one.loader.textures, this.shadowMaterial),
-        );
-      }
+      for (const [wears, batches] of one.batches)
+        one.loader.parts.forEach((part, i) => {
+          const batch = batches.get(part);
+          const over = one.worn.get(wears)?.[i] ?? null;
+          if (batch === undefined || batch.data.count === 0) return;
+          if (over === null ? part.blend && part.glass === null : over.opacity < 0.5) return;
+          sink.instanced?.(batch.handle, batch.data, this.shadowOf(one, part, over));
+        });
     }
     if (casting === 'still') return;
     this.eachPosed(play, (thing, one, rig, at) => {
       if (!thing.on('model', 'shadow')) return;
-      for (const part of one.loader.parts)
+      const worn = this.dress(play, one, thing.text('model', 'wears'));
+      one.loader.parts.forEach((part, i) =>
         sink.skinnedMesh(
-          part.mesh,
+          this.meshOf(one, i, worn[i] ?? null),
           at,
           rig.skeleton.palette,
-          writePartMaterial(part, one.loader.textures, this.shadowMaterial),
-        );
+          this.shadowOf(one, part, worn[i] ?? null),
+        ),
+      );
     });
+  }
+
+  /** What a part is cut out by, for its shadow. One that wears another material is whole. */
+  private shadowOf(
+    one: Loaded,
+    part: DrftPart,
+    over: Dressed | null,
+  ): SurfaceMaterial<SurfaceTextureHandle> {
+    if (over === null) return writePartMaterial(part, one.loader.textures, this.shadowMaterial);
+    return over.now(this.night);
+  }
+
+  /** Ready the renderer for a part, in its own material or in another. Answers the glass it is, if it is. */
+  private use(
+    one: Loaded,
+    part: DrftPart,
+    over: Dressed | null,
+    thing: Thing | undefined,
+  ): DrftPart['glass'] {
+    const material =
+      over === null
+        ? writePartMaterial(part, one.loader.textures, this.material)
+        : over.now(this.night);
+    const worn = thing === undefined ? null : (this.shading?.on(thing) ?? null);
+    this.renderer.setMaterial(
+      worn === null || thing === undefined || this.shading === null
+        ? material
+        : this.shading.over(material, worn, thing),
+    );
+    this.renderer.setSurfaceReflectivity(over?.reflectivity ?? part.reflectivity);
+    return over === null ? part.glass : over.glass;
   }
 
   private eachPosed(
@@ -651,43 +1036,87 @@ export class Models {
     }
   }
 
+  /**
+   * Choose the level of every region of a world a thing shows, once a frame from the camera: see `regions.ts`. A world
+   * is placed as its thing stands when its regions first arrive.
+   */
+  chooseRegions(play: Play, eye: Camera, heightPx: number, dt: number): void {
+    for (const thing of play.having('model')) {
+      const one = this.loaded.get(thing.text('model', 'file'));
+      if (one === undefined || one.facts === null || !thing.shown) continue;
+      const known = (thing.memory.get('world') as World | undefined) ?? null;
+      const world = worldOf(one.loader, this.placed(thing, one.facts, 1), known);
+      if (world === null) continue;
+      if (known === null) thing.memory.set('world', world);
+      chooseRegions(world, one.loader, eye, heightPx, dt);
+    }
+  }
+
+  /** The regions of every world as chosen this frame. */
+  private drawWorlds(play: Play): void {
+    for (const thing of play.having('model')) {
+      const world = thing.memory.get('world') as World | undefined;
+      const one = this.loaded.get(thing.text('model', 'file'));
+      if (world === undefined || one === undefined || one.facts === null || !thing.shown) continue;
+      const at = this.placed(thing, one.facts, 1);
+      drawRegions(world, one.loader, this.renderer, (part) => {
+        this.use(one, part, null, thing);
+        this.renderer.drawMesh(part.mesh, at);
+      });
+    }
+  }
+
   draw(play: Play, blended: boolean, casting: Casting = 'all'): void {
-    const see = (part: DrftPart): boolean => part.blend || part.opacity < 1;
-    const options = { depthWrite: false } as const;
+    if (!blended && casting !== 'roaming') this.drawWorlds(play);
+    const see = (part: DrftPart, over: Dressed | null, thing: Thing | undefined): boolean =>
+      (over === null ? part.blend || part.opacity < 1 : over.clear) ||
+      (thing !== undefined && this.shading?.on(thing)?.shader.clear === true);
     for (const one of this.loaded.values()) {
       if (!wanted(casting, one.roaming)) continue;
-      for (const [part, batch] of one.batches) {
-        if (batch.data.count === 0 || see(part) !== blended) continue;
-        this.renderer.setMaterial(writePartMaterial(part, one.loader.textures, this.material));
-        this.renderer.setSurfaceReflectivity(part.reflectivity);
-        if (blended)
-          this.renderer.drawTranslucentInstanced(
-            batch.handle,
-            batch.data,
-            part.opacity,
-            part.glass === null ? options : { ...options, glass: part.glass },
-          );
-        else this.renderer.drawInstanced(batch.handle, batch.data);
-      }
+      for (const [wears, batches] of one.batches)
+        one.loader.parts.forEach((part, i) => {
+          const batch = batches.get(part);
+          const over = one.worn.get(wears)?.[i] ?? null;
+          const thing = one.shaded.get(wears);
+          if (batch === undefined || batch.data.count === 0 || see(part, over, thing) !== blended)
+            return;
+          const glass = this.use(one, part, over, thing);
+          if (!blended) this.renderer.drawInstanced(batch.handle, batch.data);
+          else
+            this.renderer.drawTranslucentInstanced(
+              batch.handle,
+              batch.data,
+              over?.opacity ?? part.opacity,
+              { depthWrite: false, ...(glass === null ? {} : { glass }) },
+            );
+        });
     }
     if (casting === 'still') return;
     this.eachPosed(play, (thing, one, rig, at) => {
-      linearColor(thing.text('model', 'tint'), tint);
+      const worn = this.dress(play, one, thing.text('model', 'wears'));
       this.renderer.setSkinPalette(rig.skeleton.palette);
-      for (const part of one.loader.parts) {
-        if (see(part) !== blended) continue;
-        this.renderer.setMaterial(writePartMaterial(part, one.loader.textures, this.material));
-        this.renderer.setSurfaceReflectivity(part.reflectivity);
-        if (blended) this.renderer.drawTranslucentMesh(part.mesh, at, part.opacity, options);
-        else
-          this.renderer.drawMesh(
-            part.mesh,
+      one.loader.parts.forEach((part, i) => {
+        const over = worn[i] ?? null;
+        if (see(part, over, thing) !== blended) return;
+        const glass = this.use(one, part, over, thing);
+        this.tinted(over, thing);
+        if (blended)
+          this.renderer.drawTranslucentMesh(
+            this.meshOf(one, i, over),
             at,
-            0,
-            tint,
-            moverOf(thing, one.loader.parts.indexOf(part)),
+            over?.opacity ?? part.opacity,
+            {
+              depthWrite: false,
+              tint,
+              ...(glass === null ? {} : { glass }),
+            },
           );
-      }
+        else {
+          const shaped = part.morph !== undefined && this.morphed(thing, rig, part);
+          this.renderer.drawMesh(this.meshOf(one, i, over), at, 0, tint, moverOf(thing, i));
+          if (shaped) this.renderer.setMorphWeights(null);
+        }
+      });
       this.renderer.setSkinPalette(null);
     });
     this.renderer.setMaterial(null);
@@ -695,12 +1124,25 @@ export class Models {
   }
 
   dispose(): void {
-    for (const one of this.loaded.values()) {
-      for (const batch of one.batches.values()) this.renderer.disposeInstanced(batch.handle);
-      one.loader.dispose();
-    }
+    for (const one of this.loaded.values()) this.release(one);
     this.loaded.clear();
     this.reading.clear();
+  }
+}
+
+/** Bring a container in, all of it, a little at a time. */
+async function arrive(loader: DrftLoader, drft: ArrayBuffer): Promise<void> {
+  const done = loader.consume(new Response(drft), { fit: 'none' });
+  let failed: unknown = null;
+  done.catch((error: unknown) => {
+    failed = error;
+  });
+  for (let turns = 0; loader.progress.phase !== 'ready' && turns < 20_000; turns += 1) {
+    loader.update(1 / 60);
+    if (failed !== null) throw failed instanceof Error ? failed : new Error(String(failed));
+    if (loader.progress.phase === 'failed' || loader.progress.phase === 'absent')
+      throw new Error(loader.progress.message);
+    await new Promise((resolve) => setTimeout(resolve, 0));
   }
 }
 

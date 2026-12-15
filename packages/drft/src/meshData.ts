@@ -235,6 +235,8 @@ export interface MeshData {
   morphTargets?: Float32Array;
   /** How many targets `morphTargets` holds. Absent means none, whatever the array says. */
   morphTargetCount?: number;
+  /** What each target is called, as its maker named it: `smile`, `blink`. Absent where the file said nothing. */
+  morphNames?: readonly string[];
   indices: Uint32Array;
 }
 

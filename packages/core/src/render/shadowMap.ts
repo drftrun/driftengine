@@ -37,10 +37,23 @@ export const SUN_GLASS_MOVING_LAYER = 4;
  */
 export const SUN_HAS_PEEL = 1;
 export const SUN_HAS_MOVERS = 2;
+/**
+ * The moving layer holds everything that casts near the camera, still or not, and inside its square it stands in the static
+ * layer's place: see `beginShadowPass(matrix, 'near')`.
+ */
+export const SUN_HAS_NEAR = 4;
 
-/** The bits for a frame whose peel, and whose moving layer, a pass has filled. */
-export function sunLayersRead(peelFilled: boolean, moversFilled: boolean): number {
-  return (peelFilled ? SUN_HAS_PEEL : 0) | (moversFilled ? SUN_HAS_MOVERS : 0);
+/** The bits for a frame whose peel, and whose moving layer, a pass has filled, and whether that one holds everything near. */
+export function sunLayersRead(
+  peelFilled: boolean,
+  moversFilled: boolean,
+  nearWhole = false,
+): number {
+  return (
+    (peelFilled ? SUN_HAS_PEEL : 0) |
+    (moversFilled ? SUN_HAS_MOVERS : 0) |
+    (moversFilled && nearWhole ? SUN_HAS_NEAR : 0)
+  );
 }
 
 /**
@@ -53,14 +66,22 @@ export function sunLayersRead(peelFilled: boolean, moversFilled: boolean): numbe
  */
 export const SUN_RING_TAPS = 6;
 
-/** The three passes a scene opens, by the names `beginShadowPass` takes. */
-export type SunShadowLayer = 'static' | 'static-peel' | 'dynamic';
+/**
+ * The passes a scene opens, by the names `beginShadowPass` takes.
+ *
+ * `near` is the moving layer drawn with everything that casts, still and moving, through a tight matrix of its own: the
+ * ground round the camera then has texels of a centimetre where one map over the whole scene has ten. Inside its square it is
+ * read in the static layer's place rather than beside it, and towards its border the two are mixed, so there is no line where
+ * one ends. A frame has `dynamic` or `near` and not both, since they are one layer. What it gives up is the second occluder the
+ * peel keeps, which is read outside that square only, and glass, whose tint comes from the static pass everywhere.
+ */
+export type SunShadowLayer = 'static' | 'static-peel' | 'dynamic' | 'near';
 
 /** The array layer a pass draws into. */
 export function sunLayerIndex(layer: SunShadowLayer): number {
   return layer === 'static'
     ? SUN_STATIC_LAYER
-    : layer === 'dynamic'
+    : layer === 'dynamic' || layer === 'near'
       ? SUN_DYNAMIC_LAYER
       : SUN_PEELED_LAYER;
 }

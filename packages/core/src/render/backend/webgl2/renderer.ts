@@ -245,7 +245,8 @@ import {
   packModel,
   skinProfileDistance,
 } from '../../surfaceModel.ts';
-import type { SurfaceModelKind } from '../../surfaceModel.ts';
+import { kindOfKey, modelKeyOf, surfaceCodeGlsl } from '../../surfaceCode.ts';
+import type { ModelKey, SurfaceCode } from '../../surfaceCode.ts';
 import { lightmapRegionsBound, modelBound, skinHalfBound } from '../../shaders/flat/models.ts';
 import {
   lightmapTexels,
@@ -1927,6 +1928,8 @@ export class WebGL2Renderer implements RendererApi {
    * read until the next, so only a world that never opened the layer is spared it. See `sunLayersRead`.
    */
   private moversFilled = false;
+  /** Whether that pass was drawn with everything near the camera: `SUN_HAS_NEAR`. */
+  private nearWhole = false;
   /**
    * Whether the depth pass this scatter draw interrupts wants back-face culling.
    *
@@ -1998,7 +2001,8 @@ export class WebGL2Renderer implements RendererApi {
 
   /**
    * The lean program for the draw at hand, told all it has missed, or null where the draw takes the whole
-   * one: it has a cutout, a fade, glass or a shading model, or its program has not landed.
+   * one: it has a cutout, a fade, glass or a shading model, its program has not landed, or the profile wants
+   * none (`RenderQuality.leanShaders`).
    *
    * **The dials below are every one a setter writes outside the material**, replayed from what this class
    * keeps of each, since a lean program is not in the list those setters write to. `leanPrograms.test.ts`
@@ -2010,6 +2014,7 @@ export class WebGL2Renderer implements RendererApi {
     tinted: boolean,
   ): LeanProgram | null {
     const plain =
+      this.quality.leanShaders &&
       this.materialPlain &&
       !this.overlaid &&
       !this.reliefed &&
@@ -4284,6 +4289,23 @@ export class WebGL2Renderer implements RendererApi {
     if (texture === this.overlayMaps) this.bindOverlayMaps(texture);
   }
 
+  releaseSurfaceCode(code: SurfaceCode): void {
+    this.releaseRun();
+    const of = (key: string): boolean => key.split('|')[1] === code.key;
+    for (const [key, started] of this.modelPending)
+      if (of(key)) {
+        if (!this.contextLost) this.gl.deleteProgram(started.program);
+        this.modelPending.delete(key);
+      }
+    for (const [key, made] of this.modelFlat) {
+      if (!of(key)) continue;
+      if (!this.contextLost) this.gl.deleteProgram(made.program);
+      this.modelFlat.delete(key);
+      const at = this.flatTargets.indexOf(made);
+      if (at >= 0) this.flatTargets.splice(at, 1);
+    }
+  }
+
   disposeSurfaceTexture(texture: SurfaceTexture): void {
     this.releaseRun();
     if (this.contextLost) return;
@@ -4328,7 +4350,7 @@ export class WebGL2Renderer implements RendererApi {
     this.releaseRun();
     if (this.contextLost) return;
     this.setMaterial(material);
-    const kind = material?.model?.kind ?? null;
+    const kind = modelKeyOf(material?.model);
     if (kind !== null) {
       const eight = mesh.isSkinnedEight;
       const morphs = mesh.morph !== null;
@@ -4357,7 +4379,7 @@ export class WebGL2Renderer implements RendererApi {
     const animated = batch.animation !== null;
     this.ensureInstancedProgram();
     if (animated) this.ensureAnimatedProgram();
-    const kind = material?.model?.kind ?? null;
+    const kind = modelKeyOf(material?.model);
     if (kind !== null) this.modelProgram(animated ? 'animated' : 'instanced', kind);
     this.setMaterial(null);
   }
@@ -4392,7 +4414,7 @@ export class WebGL2Renderer implements RendererApi {
    */
   private modelProgram(
     variant: string,
-    kind: SurfaceModelKind,
+    kind: ModelKey,
     /** Which half of a skin it draws under the screen-space blur. See `SkinHalf`. */
     half: SkinHalf = 'whole',
   ): { program: WebGLProgram; uniforms: Record<string, WebGLUniformLocation> } | null {
@@ -4402,7 +4424,7 @@ export class WebGL2Renderer implements RendererApi {
     const { gl } = this;
     const label = `flat.${variant}.${kind}.${half}`;
     const vertex = modelVertexOf(variant, kind);
-    const fragment = skinHalfBound(modelBound(this.flatFragSource, kind), half);
+    const fragment = this.modelFragment(kind, half);
     /*
      * **Where draws skip a compile, none until the driver says asking will not wait**: the program
      * is started at the first draw that wants it and that draw, and every one before it is ready,
@@ -4423,6 +4445,12 @@ export class WebGL2Renderer implements RendererApi {
       return this.adoptModel(key, finishProgram(gl, started), label);
     }
     return this.adoptModel(key, compileProgram(gl, vertex, fragment, label), label);
+  }
+
+  /** The fragment stage of a model's program: its switch on, and the caller's code in it where it is one of those. */
+  private modelFragment(kind: ModelKey, half: SkinHalf): string {
+    const bound = modelBound(this.flatFragSource, kindOfKey(kind));
+    return skinHalfBound(surfaceCodeGlsl(bound, kind), half);
   }
 
   /** A model program compiled: kept, written to by every material setter, and fed the pass. */
@@ -5788,7 +5816,7 @@ export class WebGL2Renderer implements RendererApi {
     this.ensureInstancedProgram();
     if (clip !== null) this.ensureAnimatedProgram();
     /* A material with a model takes that model's instanced program; see `modelProgram`. */
-    const modelKind = this.currentMaterial?.model?.kind ?? null;
+    const modelKind = modelKeyOf(this.currentMaterial?.model);
     const modelled =
       modelKind === null
         ? null
@@ -7241,10 +7269,7 @@ export class WebGL2Renderer implements RendererApi {
    * lost. The casters drawn after a false and its `endShadowPass` do nothing, so a caller may ignore
    * the answer; one that prepares its casters first can read it and not.
    */
-  beginShadowPass(
-    lightViewProj: ReadonlyMat4,
-    layer: 'static' | 'static-peel' | 'dynamic' = 'static',
-  ): boolean {
+  beginShadowPass(lightViewProj: ReadonlyMat4, layer: SunShadowLayer = 'static'): boolean {
     this.releaseRun();
     const sun = this.contextLost ? null : this.sunShadows;
     if (sun === null || (layer === 'static-peel' && sun.layers < 3)) {
@@ -7258,7 +7283,7 @@ export class WebGL2Renderer implements RendererApi {
     this.activeSunLayer = layer;
     this.glassCasters.clear();
     /* The moving layer is read through the matrix it is drawn with: see `movingLightFor`. */
-    if (layer === 'dynamic') {
+    if (layer === 'dynamic' || layer === 'near') {
       this.movingLightViewProj.set(lightViewProj as Float32Array);
       this.movingLightKnown = true;
     }
@@ -7647,10 +7672,13 @@ export class WebGL2Renderer implements RendererApi {
     const layer = this.activeSunLayer;
     if (!this.shadowPassActive || sun === null || layer === null) return;
     sun.end(this.gl);
-    if (layer === 'dynamic') this.moversFilled = true;
+    if (layer === 'dynamic' || layer === 'near') {
+      this.moversFilled = true;
+      this.nearWhole = layer === 'near';
+    }
     if (layer === 'static-peel') this.peelFilled = true;
     /* The peel keeps no glass: its layer is the second opaque occluder and nothing else. */
-    else this.flushSunGlass(layer === 'dynamic' ? 'dynamic' : 'static');
+    else if (layer !== 'near') this.flushSunGlass(layer === 'dynamic' ? 'dynamic' : 'static');
     /* Back to the frame's sense; see `beginShadowPass` for why it left it. */
     this.gl.depthFunc(glDepthFuncEqual(this.gl));
     this.gl.clearDepth(this.depthClear);
@@ -7811,12 +7839,12 @@ export class WebGL2Renderer implements RendererApi {
     for (const started of this.modelPending.values()) gl.deleteProgram(started.program);
     this.modelPending.clear();
     for (const [key, entry] of this.modelFlat) {
-      const [variant, kind, half] = key.split('|') as [string, SurfaceModelKind, SkinHalf];
+      const [variant, kind, half] = key.split('|') as [string, ModelKey, SkinHalf];
       const label = `flat.${variant}.${kind}.${half}`;
       const program = compileProgram(
         gl,
         modelVertexOf(variant, kind),
-        skinHalfBound(modelBound(this.flatFragSource, kind), half),
+        this.modelFragment(kind, half),
         label,
       );
       gl.deleteProgram(entry.program);
@@ -9690,7 +9718,7 @@ export class WebGL2Renderer implements RendererApi {
                `emptyTexture.ts` gives. It is black, which as a depth is an occluder at the light,
                so it is safe only because `sunShadow` is 0 whenever these maps do not exist. */
             sunShadows: this.sunShadows?.texture ?? this.emptyTexture2DArray,
-            sunLayers: sunLayersRead(this.peelFilled, this.moversFilled),
+            sunLayers: sunLayersRead(this.peelFilled, this.moversFilled, this.nearWhole),
             /* The lit stage's lamps and the shadows it resolved for them, this frame's. */
             lamps: resolveMediumLamps(
               this.mediumOptions,
@@ -10306,7 +10334,10 @@ export class WebGL2Renderer implements RendererApi {
     gl.uniformMatrix4fv(u['uMovingLightViewProj'] ?? null, false, moving);
     gl.uniform1f(u['uMovingShadowDepthSpan'] ?? null, orthographicDepthSpan(moving));
     gl.uniform1f(u['uShadowMaxDistance'] ?? null, this.quality.directionalShadowMaxDistance);
-    gl.uniform1i(u['uSunLayers'] ?? null, sunLayersRead(this.peelFilled, this.moversFilled));
+    gl.uniform1i(
+      u['uSunLayers'] ?? null,
+      sunLayersRead(this.peelFilled, this.moversFilled, this.nearWhole),
+    );
     gl.uniform1f(u['uShadowMaxSlope'] ?? null, this.quality.directionalShadowMaxSlope);
     gl.uniform1i(u['uShadowFilterTaps'] ?? null, this.quality.shadowFilterTaps);
     /* The near corner, and in its w the frame the cutout dither moves with. See `uHighlightMin`.
@@ -11142,7 +11173,7 @@ export class WebGL2Renderer implements RendererApi {
     let u = drawn.uniforms;
     let program = drawn.program;
     /* A material with a model takes that model's program for the same vertex variant. */
-    const modelKind = this.currentMaterial?.model?.kind ?? null;
+    const modelKind = modelKeyOf(this.currentMaterial?.model);
     if (modelKind !== null) {
       const modelled = this.modelProgram(drawn.name, modelKind, half);
       /* Still compiling, where draws skip a compile: left out until it lands. */
@@ -11313,7 +11344,7 @@ export class WebGL2Renderer implements RendererApi {
 
     const { gl } = this;
     /* A material with a model takes that model's plain program; see `modelProgram`. */
-    const modelKind = this.currentMaterial?.model?.kind ?? null;
+    const modelKind = modelKeyOf(this.currentMaterial?.model);
     const modelled = modelKind === null ? null : this.modelProgram('plain', modelKind);
     /* Still compiling, where draws skip a compile: left out until it lands. */
     if (modelKind !== null && modelled === null) return;
@@ -11865,7 +11896,10 @@ export class WebGL2Renderer implements RendererApi {
         gl.uniformMatrix4fv(u['uLightViewProj'] ?? null, false, env.lightViewProj);
         gl.uniformMatrix4fv(u['uMovingLightViewProj'] ?? null, false, this.movingLightFor(env));
         gl.uniform1f(u['uShadowMapSize'] ?? null, this.quality.directionalShadowMapSize);
-        gl.uniform1i(u['uSunLayers'] ?? null, sunLayersRead(this.peelFilled, this.moversFilled));
+        gl.uniform1i(
+          u['uSunLayers'] ?? null,
+          sunLayersRead(this.peelFilled, this.moversFilled, this.nearWhole),
+        );
 
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.sunShadows?.texture ?? this.emptyTexture2DArray);
@@ -12168,7 +12202,7 @@ const NO_MODEL_PARAMS = new Float32Array(MODEL_PARAM_FLOATS);
  * The vertex stage a model's program draws with: the variant's own, but for a lightmapped instanced
  * batch, whose tint lane is each instance's region of the page. See `lightmap.ts`.
  */
-function modelVertexOf(variant: string, kind: SurfaceModelKind): string {
+function modelVertexOf(variant: string, kind: ModelKey): string {
   const vertex = litVertexOf(variant);
   return kind === 'lightmap' && variant === 'instanced' ? lightmapRegionsBound(vertex) : vertex;
 }

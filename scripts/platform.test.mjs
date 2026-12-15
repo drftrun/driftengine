@@ -116,6 +116,7 @@ const BROWSER_MODULES = [
 
   // A game as files on a page. Off one, `Play` runs it and `GameView` draws it, and both are scanned.
   ['packages/game/src/player.ts', '`GamePlayer` is the page: its canvas, its events, its focus'],
+  ['packages/mcp/src/liveProbe.ts', 'sent to a page as its own source, and run nowhere else'],
   ['packages/game/src/hud/', 'what is written over the game, in elements, so it can be read out'],
 
   // A clip in a browser: a video element decoded into a canvas, which a native host replaces.

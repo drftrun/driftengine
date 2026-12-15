@@ -11,7 +11,7 @@ import { roadMeshes } from '../road/surface.ts';
 import type { Play } from '../runtime/play.ts';
 import type { Thing } from '../runtime/thing.ts';
 import type { Images } from './images.ts';
-import { wear } from './shapes.ts';
+import { wear } from './dressed.ts';
 import { worldly } from './placing.ts';
 
 interface Laid {

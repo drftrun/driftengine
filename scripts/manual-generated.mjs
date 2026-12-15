@@ -275,6 +275,33 @@ const stepTable = (steps) =>
     ),
   ].join('\n');
 
+/**
+ * The studio's keys, read from where they are given to it. Its commands are made by a running studio, so their names and keys
+ * are taken from the source as it is written: one command to a block, its name first.
+ */
+function studioShortcuts(root) {
+  const rows = [];
+  for (const [file, inside] of [
+    ['editor/src/studio/workbench.ts', 6],
+    ['editor/src/studio/studio.ts', 10],
+  ]) {
+    const source = readFileSync(path.join(root, file), 'utf8');
+    for (const block of source.split(new RegExp(`\\n {${inside}}\\{\\n`)).slice(1)) {
+      const name = /^\s*name: (?:'([^']+)'|([A-Z]+)),/.exec(block);
+      const own = block.split(new RegExp(`\\n {${inside}}\\},`))[0];
+      const keys = /\bkeys: '([^']+)'/.exec(own);
+      if (name === null || keys === null) continue;
+      const said = name[1] ?? new RegExp(`const ${name[2]} = '([^']+)'`).exec(source)?.[1];
+      if (said === undefined) throw new Error(`${file}: the command ${name[2]} has no name`);
+      const also = /\balso: '([^']+)'/.exec(own)?.[1];
+      const write = (one) => `\`${one.replace('Mod', 'Ctrl')}\``;
+      rows.push(`| ${said} | ${write(keys[1])}${also === undefined ? '' : ` or ${write(also)}`} |`);
+    }
+  }
+  if (rows.length < 20) throw new Error(`only ${rows.length} of the studio's keys were found`);
+  return ['| To | Press |', '| --- | --- |', ...rows].join('\n');
+}
+
 export const GENERATORS = {
   'script-reach': scriptReach,
   'game-components': () => kindTables(COMPONENTS, (kind) => `${kind.label} (\`${kind.type}\`)`),
@@ -284,4 +311,5 @@ export const GENERATORS = {
   'game-screen': () => kindTables(HUD, (kind) => `${kind.label} (\`${kind.type}\`)`),
   'game-world': () => fieldTable(WORLD.fields).join('\n'),
   'game-settings': () => fieldTable(SETTINGS.fields).join('\n'),
+  'studio-shortcuts': studioShortcuts,
 };

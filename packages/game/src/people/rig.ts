@@ -9,6 +9,7 @@
  */
 import type { Joint } from '@driftengine/drft';
 
+/** The bones every made person has, by name, each after the one it hangs from. */
 export const JOINTS = [
   'hips',
   'spine',
@@ -63,6 +64,7 @@ const PARENTS: Readonly<Record<JointName, JointName | null>> = {
 };
 
 export const indexOf = (name: JointName): number => JOINTS.indexOf(name);
+/** The place in `JOINTS` of the bone each hangs from, and -1 for the hips. */
 export const PARENT: readonly number[] = JOINTS.map((name) => {
   const up = PARENTS[name];
   return up === null ? -1 : JOINTS.indexOf(up);

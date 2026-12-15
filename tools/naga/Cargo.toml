@@ -1,0 +1,21 @@
+[package]
+name = "naga-wasm"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "naga's GLSL reader and WGSL writer in WebAssembly: a shader written in a game made for WebGPU in the browser"
+license = "MIT OR Apache-2.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+naga = { version = "=30.0.0", default-features = false, features = ["glsl-in", "wgsl-in", "wgsl-out"] }
+wasm-bindgen = "=0.2.129"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

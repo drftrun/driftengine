@@ -8,7 +8,7 @@
 import { fill, h } from '../ui/dom.ts';
 import type { Child } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
-import { TEMPLATES } from '../templates/index.ts';
+import { BY_AI, TEMPLATES } from '../templates/index.ts';
 import { SCENES } from './acts.ts';
 import type { Scene } from './acts.ts';
 import { BEFORE, PLAYS, typed, wordsAt } from './reel.ts';
@@ -22,6 +22,8 @@ export interface HeroCalls {
   readonly said?: string;
   /** Open the starter that is on show. */
   readonly open: (id: string) => void;
+  /** The ways to begin with no game in it, at the button that was pressed. */
+  readonly empty: (from: Element) => void;
 }
 
 const nameOf = (id: string): string => TEMPLATES.find((one) => one.id === id)?.name ?? id;
@@ -137,7 +139,18 @@ export class Hero {
             'Open it',
             icon('forward', 13),
           ),
+          h(
+            'button',
+            {
+              class: 'button hero-empty',
+              attrs: { 'aria-haspopup': 'menu' },
+              on: { click: (event) => this.calls.empty(event.currentTarget as Element) },
+            },
+            icon('add', 15),
+            'Start from an empty project',
+          ),
         ),
+        h('p', { class: 'by-ai' }, BY_AI),
       ),
     );
     /* A sentence somebody wrote on another page and came here with. It is put in the box, and they press. */

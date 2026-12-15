@@ -1,5 +1,6 @@
 /** Reading a `.drft` while it is still arriving, chunk by chunk. */
 
+import type { DrftMorphNames } from './drftSkin.ts';
 import type { MeshData } from './meshData.ts';
 import {
   CHUNK_ENTRY_BYTES,
@@ -33,6 +34,7 @@ import {
   isMeshChunk,
   CHUNK_SKIN,
   CHUNK_MORP,
+  CHUNK_MNAM,
 } from './drftFormat.ts';
 import type { DrftChunk, DrftHead, DrftMaterial, DrftSplatBlock } from './drftFormat.ts';
 import { readHead, readMaterials, readMesh, readSplatBlock, readTexture } from './drftRead.ts';
@@ -40,7 +42,15 @@ import type { DrftTexture } from './drftRead.ts';
 import type { AnimationClip, DrftSkin } from './animationData.ts';
 import type { DrftNode } from './drftSkin.ts';
 import type { DrftMorph } from './drftSkin.ts';
-import { readClip, readMorph, readNodeProps, readNodes, readSkin, withProps } from './drftSkin.ts';
+import {
+  readClip,
+  readMorph,
+  readMorphNames,
+  readNodeProps,
+  readNodes,
+  readSkin,
+  withProps,
+} from './drftSkin.ts';
 import { readInstances } from './drftInstances.ts';
 import type { DrftInstanceGroup } from './drftInstances.ts';
 import { readLights } from './drftLights.ts';
@@ -170,6 +180,8 @@ export interface DrftStreamHandlers {
   readonly onFields?: (fields: readonly DrftSdfvEntry[]) => void;
   /** One mesh's morph deltas, naming the mesh ordinal they belong to. */
   readonly onMorph?: (morph: DrftMorph) => void;
+  /** What one mesh's morph targets are called, where the file says. */
+  readonly onMorphNames?: (names: DrftMorphNames) => void;
   /** One skin, as its `SKIN` chunk lands. Several arrive for an asset with several. */
   readonly onSkin?: (skin: DrftSkin, ordinal: number) => void;
   /**
@@ -504,6 +516,8 @@ export class DrftStream {
            caller need not be. */
         this.splatBlockCount++;
         this.handlers.onSplats?.(readSplatBlock(this.buffer, chunk), chunk.index);
+      } else if (chunk.code === CHUNK_MNAM) {
+        this.handlers.onMorphNames?.(readMorphNames(this.buffer, chunk.offset, chunk.byteLength));
       } else if (chunk.code === CHUNK_MORP) {
         /*
          * Reported as its own event rather than folded into the mesh, because a `MORP` chunk can

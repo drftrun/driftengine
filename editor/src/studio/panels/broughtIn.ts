@@ -67,6 +67,8 @@ const TAKEN = ['body', 'character', 'mind', 'fighter', 'health'] as const;
 
 export interface BroughtCalls {
   readonly focus: (id: string) => void;
+  /** Give the model a skeleton, where it has none. */
+  readonly rig: (id: string, path: string) => void;
 }
 
 export function broughtIn(
@@ -230,6 +232,18 @@ export function broughtIn(
         : h(
             'div',
             { class: 'brought-uses' },
+            human === null
+              ? h(
+                  'button',
+                  {
+                    class: 'button is-small',
+                    title: 'A person’s skeleton laid in it, to move to its joints and bind',
+                    on: { click: () => (element.remove(), calls.rig(id, path)) },
+                  },
+                  icon('body', 13),
+                  'Give it a skeleton…',
+                )
+              : null,
             USES.filter((use) => !use.people || human === true).map((use) =>
               h(
                 'button',

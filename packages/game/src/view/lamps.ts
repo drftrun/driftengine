@@ -260,7 +260,7 @@ export class Lamps {
       source.y = (m[13] as number) + (m[9] as number) * ahead + (m[5] as number) * 0.66;
       source.z = (m[14] as number) + (m[10] as number) * ahead + (m[6] as number) * 0.66;
       /* Five pairs of them right behind whoever leads would turn the night into day: near the car, and faint. */
-      const own = thing.tags.has('player');
+      const own = thing === play.hero;
       const share = night * (own ? 1 : 0.16);
       source.r = 7 * share;
       source.g = 6.5 * share;

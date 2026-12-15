@@ -17,8 +17,16 @@
 
 import type { AnimationClip, DrftSkin } from './animationData.ts';
 import type { DrftNode } from './drftSkin.ts';
-import type { DrftMorph } from './drftSkin.ts';
-import { readClip, readMorph, readNodeProps, readNodes, readSkin, withProps } from './drftSkin.ts';
+import type { DrftMorph, DrftMorphNames } from './drftSkin.ts';
+import {
+  readClip,
+  readMorph,
+  readMorphNames,
+  readNodeProps,
+  readNodes,
+  readSkin,
+  withProps,
+} from './drftSkin.ts';
 import type { MeshData } from './meshData.ts';
 import { validateMeshData } from './meshData.ts';
 import {
@@ -75,6 +83,7 @@ import {
   CHUNK_NGRF,
   CHUNK_SDFV,
   CHUNK_SUBS,
+  CHUNK_MNAM,
   CHUNK_COLL,
 } from './drftFormat.ts';
 import type {
@@ -440,6 +449,7 @@ export function readDrft(buffer: ArrayBuffer): DrftAsset {
   const skins: DrftSkin[] = [];
   const clips: AnimationClip[] = [];
   const morphs: DrftMorph[] = [];
+  const morphNames: DrftMorphNames[] = [];
   let subs: DrftSubs | null = null;
   let fields: DrftSdfv | null = null;
   let nnet: DrftNnet | null = null;
@@ -528,6 +538,8 @@ export function readDrft(buffer: ArrayBuffer): DrftAsset {
       skins.push(readSkin(buffer, chunk.offset, chunk.byteLength));
     else if (chunk.code === CHUNK_ANIM)
       clips.push(readClip(buffer, chunk.offset, chunk.byteLength));
+    else if (chunk.code === CHUNK_MNAM)
+      morphNames.push(readMorphNames(buffer, chunk.offset, chunk.byteLength));
     else if (chunk.code === CHUNK_MORP)
       morphs.push(readMorph(buffer, chunk.offset, chunk.byteLength));
     else if (chunk.code === CHUNK_SUBS) subs = readSubs(buffer, chunk.offset, chunk.byteLength);
@@ -605,10 +617,12 @@ export function readDrft(buffer: ArrayBuffer): DrftAsset {
     if (mesh === undefined) {
       throw new DrftError(`MORP names mesh ${morph.mesh}, and this file has ${meshes.length}`);
     }
+    const named = morphNames.find((one) => one.mesh === morph.mesh);
     meshes[morph.mesh] = {
       ...mesh,
       morphTargets: morph.deltas,
       morphTargetCount: morph.targetCount,
+      ...(named === undefined ? {} : { morphNames: named.names }),
     };
   }
 

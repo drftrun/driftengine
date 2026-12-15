@@ -94,7 +94,7 @@ pass begins:
 - `'static-peel'`, the same casters again. A single depth map keeps only the first surface the sun
   meets; the peel keeps the second. Each caster's shadow fades with its own distance from what it
   falls on, so without the peel a tall caster far above would hide the shadow of a nearer one.
-- `'dynamic'`, for whatever moves.
+- `'dynamic'`, for whatever moves, or `'near'`, for everything round the camera: see below.
 
 ```ts sample=snippets/shadows.ts#layers
 /**
@@ -192,6 +192,41 @@ also follows a scene that starts using another feature. It is always true on Web
 `beginShadowPass` returns whether there is a layer to draw into: false for `'static-peel'` with one
 depth layer, and for all three with directional shadows off. What is drawn after a false does nothing,
 so check it only to save preparing the casters.
+
+### Sharp shadows round the camera
+
+One map over sixty metres has texels of six centimetres, which is a soft edge and no fingers. Draw that
+same layer as `'near'` instead of `'dynamic'`, with everything that casts and a small square round what is
+looked at, and the ground there is read from it alone:
+
+```ts sample=snippets/shadows.ts#near
+/**
+ * The ground round the camera from a second map of the same size: nine metres of it, with texels of
+ * a centimetre, drawn with everything that casts. Inside its square it is read in place of the wide
+ * one, and towards its border the two are mixed.
+ */
+export function sharpNearby(
+  renderer: RendererApi,
+  env: Environment,
+  everything: ShadowCasters,
+  before: readonly [number, number, number],
+): void {
+  if (!renderer.movingSunMatrix) return;
+  /* The depth of the wide map, because what casts here may stand a long way towards the sun. */
+  const depth = env.shadowDepthSpan / 2;
+  const [x, y, z] = before;
+  computeLightMatrix(env.directionalDir, x, y, z, 9, renderer.shadowMapSize, nearMatrix, depth);
+  renderer.beginShadowPass(nearMatrix, 'near');
+  renderer.drawShadowCasters(everything);
+  renderer.endShadowPass();
+}
+
+const nearMatrix = new Float32Array(16);
+```
+
+A frame has `'dynamic'` or `'near'` and not both, since they are one layer, and the cost is drawing the near
+casters a second time. Inside its square the peel is not read, and the colour that glass lends the light
+still comes from the static pass. Games made in the studio have it by themselves.
 
 ## Every kind of caster
 

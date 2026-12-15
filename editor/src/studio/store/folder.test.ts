@@ -159,6 +159,28 @@ describe('a folder with two people in it', () => {
     expect([...disk.files.keys()].sort()).toEqual([...toFiles(mine).keys()].sort());
   });
 
+  it('KEEPS EVERY KIND OF FILE A PROJECT IS MADE OF, there and back', async () => {
+    mine = {
+      ...mine,
+      prefabs: { coin: { name: 'Coin', root: 'a', entities: { a: { name: 'A' } } } },
+      timelines: { lift: { name: 'Lift', length: 2, tracks: [] } },
+      moves: { boxer: { name: 'Boxer', moves: {} } },
+      materials: { gold: { name: 'Gold', surface: { color: '#d4af37' } } },
+      scripts: { 'scripts/a.drs': '// a' },
+      code: { 'code/main.ts': 'export default {};', 'code/data/levels.json': '[]' },
+      shaders: { 'shaders/lava.glsl': 'void surface(inout Surface s) {}' },
+    };
+    await link.write(mine, new Map());
+    expect([...disk.files.keys()].sort()).toEqual([...toFiles(mine).keys()].sort());
+    disk.put('shaders/lava.glsl', 'void surface(inout Surface s) { s.alpha = 1.0; }');
+    const before = mine;
+    await look();
+    expect(mine).toEqual({
+      ...before,
+      shaders: { 'shaders/lava.glsl': 'void surface(inout Surface s) { s.alpha = 1.0; }' },
+    });
+  });
+
   it('TAKES A MODEL EXPORTED AGAIN UNDER THE SAME NAME, from the folder and from here', async () => {
     disk.put('assets/ship.glb', 'one');
     const bytes: string[] = [];

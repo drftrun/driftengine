@@ -11,6 +11,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import path from 'node:path';
 
@@ -140,12 +141,20 @@ function namesFuture(file) {
 
 /** Documents that exist and may be named from anywhere. */
 function knownDocuments() {
-  const names = new Set(
-    walk(path.join(ROOT, 'docs'), (f) => f.endsWith('.md')).map((f) => path.basename(f)),
-  );
+  /*
+   * Read from what git tracks, never from the disk: a document that exists is one a checkout has. Walking the
+   * folders found the licences a local native build leaves, ignored, under `demo/native/.startup/`, so a mention
+   * of `LICENSE.md` passed on the machine that built and failed in CI, on the release's own commit.
+   */
+  const tracked = execFileSync('git', ['ls-files', '--', '*.md'], { cwd: ROOT, encoding: 'utf8' })
+    .split('\n')
+    .filter((file) => file !== '');
+  const under = (dir) =>
+    tracked.filter((file) => file.startsWith(`${dir}/`)).map((file) => path.join(ROOT, file));
+  const names = new Set(under('docs').map((f) => path.basename(f)));
   // The repository root carries README, AGENTS and CONTRIBUTING; scanned rather
   // than listed so a new one does not have to be remembered here.
-  for (const entry of readdirSync(ROOT)) if (entry.endsWith('.md')) names.add(entry);
+  for (const file of tracked) if (!file.includes('/')) names.add(file);
   /*
    * Documentation a package owns, which is a category `driftscript` created.
    *
@@ -160,7 +169,7 @@ function knownDocuments() {
    * becomes nameable from anywhere; what would make it wrong is a package documenting the engine,
    * which the proper-noun guard and the capability map would both catch first.
    */
-  for (const f of walk(path.join(ROOT, 'packages'), (f) => f.endsWith('.md'))) {
+  for (const f of under('packages')) {
     names.add(path.basename(f));
   }
   /*
@@ -171,7 +180,7 @@ function knownDocuments() {
    * is the only place a reader of the workaround will look. Scanned rather than listed, for the
    * reason the root scan gives.
    */
-  for (const f of walk(path.join(ROOT, 'demo'), (f) => f.endsWith('.md'))) {
+  for (const f of under('demo')) {
     names.add(path.basename(f));
   }
   /*
@@ -184,6 +193,12 @@ function knownDocuments() {
     for (const entry of readdirSync(language)) if (entry.endsWith('.md')) names.add(entry);
   }
   names.add('CHANGELOG.json');
+  /*
+   * The licence of a package from npm, which the studio's library fetcher asks for by the names such a file goes by.
+   * Never a document of this repository, whose licence is `LICENSE`: the cost is that a mention of `LICENSE.md`
+   * meaning this repository's own would pass, and this is the one name for which that is so.
+   */
+  names.add('LICENSE.md');
   return names;
 }
 

@@ -7,9 +7,16 @@
  */
 export { GameView } from './view/gameView.ts';
 export type { Overlay, ViewOptions } from './view/gameView.ts';
+export { Doing } from './view/doing.ts';
+export type { During } from './view/doing.ts';
 export type { AssetSource } from './view/images.ts';
 export type { AboutModel } from './view/models.ts';
 export { GamePlayer, modelsIn, siblingsOf } from './player.ts';
+/* A model converted to the engine's own format as the player does, and given a person's skeleton where it has none. */
+export { convertModel, marksFor } from './view/convert.ts';
+export type { Mark } from './people/autoRig.ts';
+export { openGame } from './code/page.ts';
+export type { OpenedGame } from './code/page.ts';
 export type { GamePlayerOptions, LogLine } from './player.ts';
 export {
   EVERYTHING,
@@ -21,4 +28,9 @@ export {
   qualityFor,
 } from './quality.ts';
 export type { Contents, Grade } from './quality.ts';
-export { keyName } from './hud/overlay.ts';
+export { keyName } from './project/inputs.ts';
+export { RoomsHere } from './online/here.ts';
+export type { BadLine } from './online/here.ts';
+export { OUR_ROOMS, roomsFor, thisPage } from './online/rooms.ts';
+export type { PageAddress } from './online/rooms.ts';
+export { Sound } from './hud/sound.ts';

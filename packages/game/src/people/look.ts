@@ -72,3 +72,10 @@ export const ORDINARY: Look = {
   headwearColor: '#8d2f2f',
   accent: '#d9b44a',
 };
+
+/** A person's look from their component's settings: each that is not said, as it ordinarily is. */
+export function lookFrom(data: Readonly<Record<string, unknown>>): Look {
+  return Object.fromEntries(
+    Object.keys(ORDINARY).map((name) => [name, data[name] ?? ORDINARY[name as keyof Look]]),
+  ) as unknown as Look;
+}

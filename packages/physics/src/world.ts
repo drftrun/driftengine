@@ -409,6 +409,18 @@ export class PhysicsWorld implements IslandSolver {
    * quietly stop the newcomer colliding with whatever the departed was jointed to.
    */
   private followRemoval(index: number, moved: number): void {
+    /*
+     * A joint holds its bodies by index too. One on the body that left breaks with it, as a rope does when what it was
+     * tied to is gone; one on the body that moved follows it. Left as they were, they joined whatever came to sit in
+     * the gap: a lamp hung from the crate that took its hook's index.
+     */
+    const { joints } = this;
+    for (let j = 0; j < joints.count; j++) {
+      if (joints.bodyA[j] === index || joints.bodyB[j] === index) joints.broken[j] = 1;
+      if (moved < 0) continue;
+      if (joints.bodyA[j] === moved) joints.bodyA[j] = index;
+      if (joints.bodyB[j] === moved) joints.bodyB[j] = index;
+    }
     if (this.ignoredPairs.size === 0) return;
     const kept: number[] = [];
     for (const key of this.ignoredPairs) {

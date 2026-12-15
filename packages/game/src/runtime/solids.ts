@@ -12,6 +12,7 @@ import {
   BODY_STATIC,
   PhysicsWorld,
   createRayHit,
+  sphereShape,
 } from '@driftengine/physics';
 import type { ConvexShape, RayHit } from '@driftengine/physics';
 import { outlineOf } from './outline.ts';
@@ -22,9 +23,10 @@ import type { Thing } from './thing.ts';
 export const SOLID = 1;
 export const CHARACTER = 2;
 export const ZONE = 4;
-const SEEN = 256;
+export const SEEN = 256;
 
 const FOUND = new Int32Array(256);
+const ANCHOR = sphereShape(0.01);
 const offset = new Float64Array(3);
 const rotation = new Float32Array(4);
 
@@ -70,6 +72,8 @@ export class Solids {
   constructor(
     private readonly sources: OutlineSources,
     gravity: number,
+    /** Whether a thing is moved here. One that another computer moves is put where it is told, and falls for nobody. */
+    private readonly here: (thing: Thing) => boolean = () => true,
   ) {
     this.world = new PhysicsWorld({ substeps: 4, gravityY: -gravity });
   }
@@ -102,7 +106,9 @@ export class Solids {
     const found = outlineOf(thing, this.sources, asked === 'fixed' && !moves);
     if (found === null) return;
     if (asked === 'loose') {
-      this.put(thing, found, BODY_DYNAMIC, SOLID, SOLID | SEEN, thing.number('body', 'mass'));
+      const type = this.here(thing) ? BODY_DYNAMIC : BODY_KINEMATIC;
+      this.put(thing, found, type, SOLID, SOLID | SEEN, thing.number('body', 'mass'));
+      if (type === BODY_KINEMATIC && thing.node.parent !== null) this.loosen(thing);
     } else if (asked === 'zone') {
       this.put(thing, found, moves ? BODY_KINEMATIC : BODY_STATIC, ZONE, SEEN, 0);
     } else {
@@ -113,7 +119,10 @@ export class Solids {
   /** A body for a thing that moves itself, so that others can find it. */
   addFound(thing: Thing, outline: Outline, dynamicMass: number | null = null): void {
     if (dynamicMass === null) this.put(thing, outline, BODY_KINEMATIC, CHARACTER, SEEN, 0);
-    else this.put(thing, outline, BODY_DYNAMIC, SOLID, SOLID | SEEN, dynamicMass);
+    else {
+      const type = this.here(thing) ? BODY_DYNAMIC : BODY_KINEMATIC;
+      this.put(thing, outline, type, SOLID, SOLID | SEEN, dynamicMass);
+    }
   }
 
   private put(
@@ -171,13 +180,40 @@ export class Solids {
 
   remove(thing: Thing): void {
     this.outlines.delete(thing);
+    /* The world breaks a joint with its body; the thing's is made again with its next one. See `joints.ts`. */
+    thing.memory.delete('joint');
+    /* Bodies of its own that are not its body, as a ragdoll's: see `limp.ts`. */
+    const release = thing.memory.get('release') as (() => void) | undefined;
+    thing.memory.delete('release');
+    release?.();
     if (thing.body < 0) return;
     const index = thing.body;
     thing.body = -1;
+    this.removeBody(index);
+  }
+
+  /** Who follows a body that is nobody's own by its number, for when another's leaving moves it. */
+  private readonly trackers = new Map<number, (moved: number) => void>();
+
+  /** Be told where a body that is nobody's own goes when another's leaving moves it: a ragdoll's bones. */
+  track(body: number, moved: (index: number) => void): void {
+    this.trackers.set(body, moved);
+  }
+
+  /** Take a body out of the world, and tell whoever holds the number of the one moved into its place. */
+  removeBody(index: number): void {
+    this.trackers.delete(index);
     const moved = this.world.removeBody(index);
     const last = this.owners.pop();
-    if (moved >= 0) this.owners[index] = last;
-    if (moved >= 0 && last !== undefined) {
+    if (moved < 0) return;
+    this.owners[index] = last;
+    const tracker = this.trackers.get(moved);
+    if (tracker !== undefined) {
+      this.trackers.delete(moved);
+      this.trackers.set(index, tracker);
+      tracker(index);
+    }
+    if (last !== undefined) {
       last.body = index;
       /* A car's wheels hold the number of the body they carry. */
       (last.memory.get('rebind') as ((body: number) => void) | undefined)?.(index);
@@ -216,6 +252,21 @@ export class Solids {
       mask: SOLID | SEEN,
     });
     this.owners[body] = undefined;
+  }
+
+  /** A fixed point in the world that a joint can hold a thing to: a body nothing meets and nothing finds. */
+  anchor(x: number, y: number, z: number): number {
+    const body = this.world.addBody({
+      type: BODY_STATIC,
+      shape: ANCHOR,
+      x,
+      y,
+      z,
+      layer: 0,
+      mask: 0,
+    });
+    this.owners[body] = undefined;
+    return body;
   }
 
   /** Whether other things stop at it. */

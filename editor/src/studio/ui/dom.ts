@@ -52,6 +52,10 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return element;
 }
 
+/** Once what was just drawn has been seen, so that whoever waits is told so before the page is busy. */
+export const seen = (): Promise<void> =>
+  new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)));
+
 /** Fill an element again with other children. */
 export function fill(element: Element, ...children: Child[]): void {
   const fresh = document.createDocumentFragment();

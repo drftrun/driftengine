@@ -9,6 +9,7 @@ import { exactCos, exactSin } from '@driftengine/core';
 import { matchOf } from '../fight/match.ts';
 import { pairOf } from '../fight/pair.ts';
 import { angleTo, exactAtan2, headingFrom, headingOf } from './math.ts';
+import type { InputFrame } from './input.ts';
 import type { Play } from './play.ts';
 import type { Thing } from './thing.ts';
 
@@ -43,8 +44,14 @@ export function activeCamera(play: Play): Thing | undefined {
 /** Who a camera follows. */
 export function cameraTarget(play: Play, camera: Thing): Thing | undefined {
   const named = camera.text('camera', 'target');
-  if (named.startsWith('#')) return play.firstTagged(named.slice(1));
-  return (named === '' ? undefined : play.find(named, camera)) ?? play.firstTagged('player');
+  /* Everybody's own camera looks at themselves, by whichever of the player's names it was given. */
+  const { hero } = play;
+  if (named === '' || (play.mould !== null && named === play.mould.root)) return hero;
+  if (named.startsWith('#')) {
+    const tag = named.slice(1);
+    return hero?.tags.has(tag) === true ? hero : play.firstTagged(tag);
+  }
+  return play.find(named, camera) ?? hero;
 }
 
 /** The turn a camera is placed at: it looks along its own -z, and where that is straight down, along its own up. */
@@ -55,8 +62,19 @@ function ownYaw(camera: Thing): number {
   return exactAtan2(-(m[4] as number), -(m[6] as number));
 }
 
-/** Which way the view looks over the ground, in radians, 0 along -z and positive to the left. */
-export function viewYaw(play: Play): number {
+/** How far up the view of this computer looks, where it can be turned that way. */
+export function viewPitch(play: Play): number {
+  const kind = activeCamera(play)?.text('camera', 'kind');
+  return kind === 'orbit' || kind === 'first' ? play.camera.pitch : 0;
+}
+
+/**
+ * Which way a view looks over the ground, in radians, 0 along -z and positive to the left: that of whoever plays a thing,
+ * or the one at this computer.
+ */
+export function viewYaw(play: Play, thing: Thing | null = null): number {
+  const seat = play.seatOf(thing);
+  if (seat !== null) return seat.yaw;
   const camera = activeCamera(play);
   if (camera === undefined) return 0;
   switch (camera.text('camera', 'kind')) {
@@ -73,18 +91,18 @@ export function viewYaw(play: Play): number {
   }
 }
 
-export function stepCamera(play: Play, dt: number): void {
+export function stepCamera(play: Play, dt: number, input: InputFrame = play.input): void {
   const state = play.camera;
   const camera = activeCamera(play);
   if (state.shakeLeft > 0) state.shakeLeft = Math.max(0, state.shakeLeft - dt);
   if (camera === undefined) return;
   const kind = camera.text('camera', 'kind');
   if (kind === 'orbit' || kind === 'first') {
-    const [right, up] = play.input.sticks['look'] ?? [0, 0];
-    state.yaw -= play.input.look[0] + right * 2.6 * dt;
+    const [right, up] = input.sticks['look'] ?? [0, 0];
+    state.yaw -= input.look[0] + right * 2.6 * dt;
     state.pitch = Math.max(
       -MOST_PITCH,
-      Math.min(MOST_PITCH, state.pitch + play.input.look[1] + up * 1.9 * dt),
+      Math.min(MOST_PITCH, state.pitch + input.look[1] + up * 1.9 * dt),
     );
   } else if (kind === 'versus') aimVersus(play, camera, dt);
   else if (kind === 'follow' && camera.on('camera', 'behind')) {
@@ -136,6 +154,32 @@ function aimVersus(play: Play, camera: Thing, dt: number): void {
 }
 
 /** The way a view at a yaw and a pitch looks, into `out`. */
+/** How high over the middle of whoever it follows a camera that circles them looks. */
+const OVER = 0.6;
+
+/**
+ * Where a camera that circles somebody looks, and where it is seen from with nothing in the way, both from the middle of
+ * who it follows. The middle of the picture is the line from one through the other, and a shot goes where that line does.
+ */
+export function orbitFrom(
+  camera: Thing,
+  yaw: number,
+  pitch: number,
+  focus: [number, number, number],
+  eye: [number, number, number],
+): void {
+  const aside = camera.number('camera', 'aside');
+  const distance = camera.number('camera', 'distance');
+  lookFrom(yaw, pitch, eye);
+  const [x, z] = [exactCos(yaw) * aside, -exactSin(yaw) * aside];
+  focus[0] = x;
+  focus[1] = OVER;
+  focus[2] = z;
+  eye[0] = x - eye[0] * distance;
+  eye[1] = -eye[1] * distance + Math.min(camera.number('camera', 'height'), 1.4);
+  eye[2] = z - eye[2] * distance;
+}
+
 export function lookFrom(
   yaw: number,
   pitch: number,

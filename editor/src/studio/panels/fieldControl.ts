@@ -1,7 +1,20 @@
 /** The control for any field of any table, with the project's own names to choose from. */
-import type { AssetKind, Field, FieldValue, Triple } from '@driftengine/game';
-import { COMPONENTS, MOTIONS, WORLD, hudKind, inputsOf, motionNamed } from '@driftengine/game';
+import type { AssetKind, ComponentData, Field, FieldValue, Triple } from '@driftengine/game';
+import {
+  COMPONENTS,
+  MATERIAL,
+  MOTIONS,
+  SOUNDS,
+  TUNES,
+  WORLD,
+  hudKind,
+  inputsOf,
+  motionNamed,
+  ownKinds,
+} from '@driftengine/game';
+import { Sound } from '@driftengine/game/player';
 import type { Session } from '../session.ts';
+import { askMaterial, makeMaterial, partsField } from './materials.ts';
 import { h } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import {
@@ -15,8 +28,40 @@ import {
   vectorField,
 } from '../ui/controls.ts';
 import type { Setter } from '../ui/controls.ts';
-import { askName } from '../ui/popover.ts';
+import { askName, tell } from '../ui/popover.ts';
 import type { MenuEntry } from '../ui/popover.ts';
+
+let player: { readonly session: Session; readonly sound: Sound } | null = null;
+/** Play a sound as it is, for whoever chooses one. */
+function hear(session: Session, name: string): void {
+  if (player?.session !== session) {
+    player?.sound.dispose();
+    player = { session, sound: new Sound(session.source, (text) => tell(text, 'bad')) };
+  }
+  const { sound } = player;
+  sound.wake();
+  if (name === 'none') return;
+  const own = name.startsWith('assets/');
+  sound.once(own ? name : null, own ? '' : name, 0.7, null);
+}
+
+let piece = '';
+let over: ReturnType<typeof setTimeout> | undefined;
+/** Play a piece of music for as long as it takes to know it, or stop it when it is asked for again. */
+function hearPiece(session: Session, name: string, said: (playing: boolean) => void): void {
+  clearTimeout(over);
+  const on = piece !== name;
+  piece = on ? name : '';
+  if (on) hear(session, 'none');
+  player?.sound.piece(on ? name : null);
+  said(on);
+  if (!on) return;
+  over = setTimeout(() => {
+    piece = '';
+    player?.sound.piece(null);
+    said(false);
+  }, 20_000);
+}
 
 /** Every tag somebody uses, and the ones every game has. */
 /** `frontKick` as somebody would say it. */
@@ -72,14 +117,87 @@ const ASSET_NAMES = {
   sound: 'a sound',
   font: 'a font',
   light: 'a light profile',
+  capture: 'a captured place',
 } as const;
 
 export interface ControlContext {
   readonly session: Session;
   /** Choose a file from this computer for a field that wants one. */
   readonly importFile: (kind: AssetKind) => Promise<string | null>;
+  /** Keep what the view shows as a picture in the project, and say under what name. Absent where there is no view. */
+  readonly takePicture?: () => Promise<string | null>;
+  /** What the parts of a model are called, once it has been read. */
+  readonly partNames?: (file: string) => Promise<readonly string[]>;
+  /** Show a material where it can be changed. */
+  readonly openMaterial?: (id: string) => void;
   /** Whether `this` and `the one that touched it` can be said here. */
   readonly inRule?: boolean;
+}
+
+/** One of the project's materials, or a new one, and a way to where it is changed. */
+function materialField(
+  context: ControlContext,
+  worn: string | null,
+  label: string,
+  set: (id: string | null) => void,
+  /** The surface a new one begins as: the one that is there now. */
+  now: Readonly<ComponentData> = {},
+): HTMLElement {
+  const { session } = context;
+  const all = Object.entries(session.project.materials);
+  const make = async (surface: ComponentData): Promise<void> => {
+    const name = await askMaterial();
+    if (name === null) return;
+    const id = makeMaterial(session, name, surface);
+    set(id);
+    context.openMaterial?.(id);
+  };
+  const own = Object.fromEntries(
+    MATERIAL.fields.flatMap(({ name }) => {
+      const value = now[name];
+      return value === undefined ? [] : [[name, value] as const];
+    }),
+  );
+  const pick = pickField(
+    worn === null ? null : (session.project.materials[worn]?.name ?? `${worn}, which is gone`),
+    label,
+    'Its own',
+    () => [
+      { label: 'New material…', icon: 'add', act: () => void make({}) },
+      ...(Object.keys(own).length === 0
+        ? []
+        : [
+            {
+              label: 'New, from how it looks now…',
+              icon: 'palette',
+              act: () => void make(own),
+            } satisfies MenuEntry,
+          ]),
+      ...(all.length === 0 ? [] : (['line'] as const)),
+      ...all.map(([id, one]): MenuEntry => ({
+        label: one.name,
+        checked: id === worn,
+        act: () => set(id),
+      })),
+    ],
+    () => set(null),
+  );
+  return worn === null || context.openMaterial === undefined
+    ? pick
+    : h(
+        'span',
+        { class: 'sound-field' },
+        pick,
+        h(
+          'button',
+          {
+            class: 'tool',
+            title: 'Change this material',
+            on: { click: () => context.openMaterial?.(worn) },
+          },
+          icon('palette', 13),
+        ),
+      );
 }
 
 export function controlFor(
@@ -87,6 +205,8 @@ export function controlFor(
   value: FieldValue,
   context: ControlContext,
   set: Setter,
+  /** What else the same thing says, for a field that means something only beside another. */
+  beside: Readonly<ComponentData> = {},
 ): HTMLElement {
   const { session } = context;
   const { label } = field;
@@ -154,6 +274,16 @@ export function controlFor(
             act: () =>
               void context.importFile(kind).then((path) => path !== null && set(path, false)),
           },
+          ...(kind === 'image' && context.takePicture !== undefined
+            ? [
+                {
+                  label: 'What the view shows now',
+                  icon: 'camera',
+                  act: () =>
+                    void context.takePicture?.().then((path) => path !== null && set(path, false)),
+                } satisfies MenuEntry,
+              ]
+            : []),
           ...(files.length > 0 ? (['line'] as const) : []),
           ...files.map(([path]): MenuEntry => ({
             label: path.replace('assets/', ''),
@@ -163,6 +293,62 @@ export function controlFor(
         ],
         () => set(null, false),
       );
+    }
+    case 'music':
+    case 'sound': {
+      const tunes = field.kind === 'music';
+      const names: Readonly<Record<string, string>> = tunes ? TUNES : SOUNDS;
+      const files = Object.entries(session.project.assets).filter(
+        ([, one]) => one.kind === 'sound',
+      );
+      const said = (name: string): string =>
+        name === 'none'
+          ? 'None'
+          : name.startsWith('assets/')
+            ? name.replace('assets/', '')
+            : (names[name] ?? name);
+      const ear = h('button', {
+        class: 'tool',
+        disabled: word === '' || word === 'none',
+        on: { click: () => (tunes ? hearPiece(session, word, showEar) : hear(session, word)) },
+      });
+      const showEar = (playing: boolean): void => {
+        ear.title = `${playing ? 'Stop' : 'Hear'} ${label.toLowerCase()}`;
+        ear.replaceChildren(icon(playing ? 'stop' : 'play', 12));
+      };
+      showEar(tunes && piece !== '' && piece === word);
+      const pick = pickField(
+        word === '' ? null : said(word),
+        label,
+        tunes ? 'None' : 'As usual',
+        () => [
+          {
+            label: 'A file from this computer…',
+            icon: 'upload',
+            act: () =>
+              void context.importFile('sound').then((path) => path !== null && set(path, false)),
+          },
+          ...files.map(([path]): MenuEntry => ({
+            label: said(path),
+            icon: tunes ? 'music' : 'sound',
+            checked: path === word,
+            act: () => set(path, false),
+          })),
+          'line',
+          { label: 'None', checked: word === 'none', act: () => set('none', false) },
+          ...Object.keys(names).map((name): MenuEntry => ({
+            label: said(name),
+            checked: name === word,
+            act: () => {
+              set(name, false);
+              if (!tunes) hear(session, name);
+              else if (piece !== name) hearPiece(session, name, showEar);
+            },
+          })),
+        ],
+        () => set(null, false),
+      );
+      return h('span', { class: 'sound-field' }, pick, ear);
     }
     case 'entity': {
       const entries: (readonly [string, string])[] = [];
@@ -185,12 +371,31 @@ export function controlFor(
         Object.entries(session.project.scenes).map(([id, one]) => [id, one.name] as const),
         'This one again',
       );
-    case 'motion':
+    case 'motion': {
+      const made = session.project.animations;
       return pickField(
-        word === '' ? null : motionNamed(word) === undefined ? `${word}, a clip` : spaced(word),
+        word === ''
+          ? null
+          : made[word] !== undefined
+            ? (made[word]?.name ?? word)
+            : motionNamed(word) === undefined
+              ? `${word}, a clip`
+              : spaced(word),
         label,
         'By itself',
         () => [
+          ...(Object.keys(made).length === 0
+            ? []
+            : ([
+                { heading: 'Made here' },
+                ...Object.entries(made).map(([id, one]): MenuEntry => ({
+                  label: one.name,
+                  icon: 'body',
+                  checked: id === word,
+                  act: () => set(id, false),
+                })),
+                'line',
+              ] satisfies MenuEntry[])),
           ...Object.keys(MOTIONS).map((name): MenuEntry => ({
             label: spaced(name),
             checked: name === word,
@@ -207,6 +412,24 @@ export function controlFor(
           },
         ],
         () => set(null, false),
+      );
+    }
+    case 'material':
+      return materialField(
+        context,
+        word === '' ? null : word,
+        label,
+        (id) => set(id, false),
+        beside,
+      );
+    case 'parts':
+      return partsField(
+        session,
+        context,
+        field.names ?? (typeof beside['file'] === 'string' ? beside['file'] : ''),
+        word,
+        (said) => set(said, false),
+        (shown, part, choose) => materialField(context, shown, part, choose),
       );
     case 'moves':
       return choose(
@@ -250,7 +473,9 @@ export function controlFor(
         word,
         label,
         [
-          ...COMPONENTS.flatMap((kind) => kind.fields.map((one) => `${kind.type}.${one.name}`)),
+          ...[...COMPONENTS, ...ownKinds()].flatMap((kind) =>
+            kind.fields.map((one) => `${kind.type}.${one.name}`),
+          ),
           ...WORLD.fields.map((one) => `world.${one.name}`),
         ],
         'light.strength',

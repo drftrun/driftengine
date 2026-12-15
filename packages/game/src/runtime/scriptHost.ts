@@ -9,6 +9,7 @@ import { World, buildSchedule, defineComponent, runSchedule } from '@driftengine
 import type { ComponentType, Entity, Prefab, Schedule } from '@driftengine/entities';
 import { bindModule, registerEntityModule } from '@driftengine/script';
 import type { ComponentRegistry, GameServices } from '@driftengine/script';
+import { componentKind } from '../project/componentTable.ts';
 import { shove, walkerOf } from './character.ts';
 import type { Walker } from './character.ts';
 import type { LinkedScript } from './compile.ts';
@@ -117,6 +118,7 @@ export class DriftScripts implements ScriptHost {
     for (const [name, data] of thing.components) {
       if (!/^[A-Z]/.test(name)) continue;
       const type = this.registry.get(name);
+      if (type === undefined && componentKind(name) !== undefined) continue;
       if (type === undefined || !this.declared.has(name)) {
         this.report(
           '',
@@ -325,7 +327,7 @@ export class DriftScripts implements ScriptHost {
         on(one, (thing, play) => play.write(thing, property, value)),
       number: (variable) => game().number(variable),
       setNumber: (variable, value) => game().setVariable(variable, value),
-      word: (variable) => String(game().variables.get(variable) ?? ''),
+      word: (variable) => String(game().value(variable) ?? ''),
       setWord: (variable, value) => game().setVariable(variable, value),
       send: (message) => game().rules.emit({ type: 'message', message }),
       heard: (message) => this.heardNow.has(message),

@@ -93,6 +93,8 @@ export function steps(): ProjectData {
       sky: {
         name: 'The way up',
         world: {
+          music: 'arcade',
+          musicVolume: 0.24,
           hour: 18.6,
           clouds: 0.3,
           fog: 0.08,

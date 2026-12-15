@@ -291,5 +291,8 @@ export function timeFrames(): void {
   };
 }
 
-/** A function as the browser is given it: its own source, called. */
-export const inPage = (probe: () => void): string => `(${probe.toString()})();`;
+/** A function as the browser is given it: its own source, called with what can be written as JSON. */
+export const inPage = <G extends readonly unknown[]>(
+  probe: (...given: G) => void,
+  ...given: G
+): string => `(${probe.toString()})(${given.map((one) => JSON.stringify(one)).join(', ')});`;

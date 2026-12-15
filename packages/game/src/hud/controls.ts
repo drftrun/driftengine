@@ -7,6 +7,7 @@
 import { InputSource } from '@driftengine/core';
 import type { GamepadButton, MouseButton } from '@driftengine/core';
 import type { InputAction } from '../project/types.ts';
+import { NO_INPUT } from '../runtime/input.ts';
 import type { InputFrame } from '../runtime/input.ts';
 
 const MOUSE: Readonly<Record<string, MouseButton>> = {
@@ -34,6 +35,8 @@ export class Controls {
   private look: [number, number] = [0, 0];
   /** Whether turning the view needs the pointer held: true while the page has not been given it. */
   locks = false;
+  /** Not listening: another game on the page has the keys. */
+  deaf = false;
 
   constructor(
     target: HTMLElement,
@@ -88,6 +91,12 @@ export class Controls {
   /** Read the devices. Once a drawn frame. */
   poll(looks: boolean): void {
     this.source.poll();
+    if (this.deaf) {
+      this.source.consumeMouseDelta({ dx: 0, dy: 0 });
+      this.was.clear();
+      this.pressed.clear();
+      return;
+    }
     const delta = { dx: 0, dy: 0 };
     this.source.consumeMouseDelta(delta);
     if (looks && (this.source.hasPointerLock || (!this.locks && this.source.mouseDown('right')))) {
@@ -110,7 +119,21 @@ export class Controls {
   }
 
   /** The frame for the next step. What was pressed, said and clicked is given once. */
+  /**
+   * Rumble the pads that are there, for as long as it says: the deep motor and the fine one. A phone with no pad
+   * vibrates instead, where it can, which is all a phone's motor does.
+   */
+  rumble(seconds: number, strong: number, weak: number): void {
+    let any = false;
+    for (let i = 0; i < 4; i += 1)
+      any = (this.source.pad(i)?.rumble(seconds * 1000, strong, weak) ?? false) || any;
+    // platform: browser default — a phone's own motor, where the page may use it and no pad answered
+    if (!any && typeof navigator.vibrate === 'function')
+      navigator.vibrate(Math.round(seconds * 1000));
+  }
+
   take(): InputFrame {
+    if (this.deaf) return NO_INPUT;
     const sticks: Record<string, readonly [number, number]> = {};
     for (const [name, action] of Object.entries(this.actions)) {
       if (action.kind !== 'stick') continue;

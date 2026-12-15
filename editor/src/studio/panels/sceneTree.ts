@@ -10,21 +10,28 @@ import {
 } from '@driftengine/game';
 import type { EntityData } from '@driftengine/game';
 import type { Session } from '../session.ts';
+import { keysSaid } from '../commands.ts';
+import { giveMenu } from '../ui/context.ts';
 import { fill, h, soon } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
-import { openMenu, tell } from '../ui/popover.ts';
-import type { MenuEntry } from '../ui/popover.ts';
+import { tell } from '../ui/popover.ts';
+import type { MenuEntry, MenuItem } from '../ui/popover.ts';
 import { faceOf } from './kinds.ts';
 
 export interface TreeCalls {
   readonly add: (from: Element) => void;
   readonly focus: (ids: readonly string[]) => void;
   readonly scenes: (from: Element) => void;
+  readonly sceneEntries: () => MenuEntry[];
+  /** Cut, copy and paste, which are the workbench's since they go from one scene to another. */
+  readonly clipboard: () => MenuItem[];
 }
 
 export interface SceneTree {
   readonly element: HTMLElement;
   rename(id: string): void;
+  /** Go to the field that finds things by name. */
+  find(): void;
   menuFor(ids: readonly string[]): MenuEntry[];
 }
 
@@ -70,13 +77,14 @@ export function sceneTree(session: Session, calls: TreeCalls): SceneTree {
       {
         label: 'Duplicate',
         icon: 'copy',
-        keys: 'Ctrl D',
+        keys: keysSaid('Mod D'),
         act: () => {
           const made = duplicateEntities(session.project, session.place, ids);
           session.change(made);
           session.select(made.ids);
         },
       },
+      ...calls.clipboard(),
       ...(one === undefined ||
       id === undefined ||
       session.place[0] !== 'scenes' ||
@@ -92,7 +100,7 @@ export function sceneTree(session: Session, calls: TreeCalls): SceneTree {
                 if (typeof made === 'string') tell(made, 'bad');
                 else {
                   session.change(made);
-                  tell(`${one.name} is a prefab now. Find it under Files.`, 'good');
+                  tell(`${one.name} is a prefab now. Find it under Assets.`, 'good');
                 }
               },
             } satisfies MenuEntry,
@@ -207,11 +215,6 @@ export function sceneTree(session: Session, calls: TreeCalls): SceneTree {
         on: {
           click: (event) => choose(id, event),
           dblclick: () => calls.focus([id]),
-          contextmenu: (event) => {
-            event.preventDefault();
-            if (!session.selection.includes(id)) session.select([id]);
-            openMenu({ x: event.clientX, y: event.clientY }, menuFor(session.selection));
-          },
           dragstart: (event) => {
             if (!session.selection.includes(id)) session.select([id]);
             event.dataTransfer?.setData(DRAG, JSON.stringify(session.selection));
@@ -274,7 +277,10 @@ export function sceneTree(session: Session, calls: TreeCalls): SceneTree {
           )
         : null,
     );
-    return row;
+    return giveMenu(row, () => {
+      if (!session.selection.includes(id)) session.select([id]);
+      return menuFor(session.selection);
+    });
   };
 
   const renameField = (id: string, one: EntityData): HTMLElement => {
@@ -294,7 +300,10 @@ export function sceneTree(session: Session, calls: TreeCalls): SceneTree {
     input.addEventListener('blur', () => done(true));
     input.addEventListener('keydown', (event) => {
       event.stopPropagation();
-      if (event.key === 'Enter') done(true);
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        done(true);
+      }
       if (event.key === 'Escape') done(false);
     });
     input.addEventListener('click', (event) => event.stopPropagation());
@@ -406,6 +415,29 @@ export function sceneTree(session: Session, calls: TreeCalls): SceneTree {
     { class: 'tool', title: 'Add something to the scene', on: { click: () => calls.add(add) } },
     icon('add'),
   );
+  giveMenu(list, () => [
+    { label: 'Add something…', icon: 'add', keys: keysSaid('Shift A'), act: () => calls.add(add) },
+    ...calls.clipboard().filter((one) => one.label === 'Paste'),
+    'line',
+    {
+      label: 'Select everything',
+      icon: 'select',
+      keys: keysSaid('Mod A'),
+      disabled: shown.length === 0,
+      act: () => session.select(Object.keys(session.entities)),
+    },
+    {
+      label: 'Fold everything',
+      icon: 'up',
+      act: () => {
+        for (const { parent } of Object.values(session.entities))
+          if (parent !== undefined) closed.add(parent);
+        draw();
+      },
+    },
+    { label: 'Unfold everything', icon: 'down', act: () => (closed.clear(), draw()) },
+  ]);
+  giveMenu(title, () => calls.sceneEntries());
   return {
     element: h(
       'section',
@@ -415,6 +447,7 @@ export function sceneTree(session: Session, calls: TreeCalls): SceneTree {
       list,
     ),
     rename,
+    find: () => (find.focus(), find.select()),
     menuFor,
   };
 }

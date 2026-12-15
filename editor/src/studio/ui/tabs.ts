@@ -1,8 +1,10 @@
 /** A row of tabs over one body at a time, and the sashes between the parts of the window. */
 import { fill, h, letGo, holdOn } from './dom.ts';
 import type { Child } from './dom.ts';
+import { giveMenu } from './context.ts';
 import { icon } from './icons.ts';
 import type { IconName } from './icons.ts';
+import type { MenuEntry } from './popover.ts';
 
 export interface Tab {
   readonly id: string;
@@ -13,6 +15,8 @@ export interface Tab {
   readonly tools?: HTMLElement;
   readonly close?: () => void;
   readonly opened?: () => void;
+  /** More for its menu under the right button, over what every tab of its row has. */
+  readonly menu?: () => MenuEntry[];
 }
 
 export interface Tabs {
@@ -37,12 +41,45 @@ export function makeTabs(
   let tabs = first;
   let current = first[0]?.id ?? '';
   const counts = new Map<string, { readonly n: number; readonly bad: boolean }>();
+  /** What the right button offers on a tab: to close it and the others where they close, or to go to another. */
+  const menuFor = (tab: Tab): MenuEntry[] => {
+    const own = tab.menu?.() ?? [];
+    const closing = tabs.filter((one) => one.close !== undefined);
+    const others = closing.filter((one) => one.id !== tab.id);
+    if (closing.length === 0)
+      return [
+        ...own,
+        ...(own.length > 0 ? (['line'] as const) : []),
+        ...tabs.map((one): MenuEntry => ({
+          label: one.label,
+          checked: one.id === current,
+          act: () => show(one.id),
+        })),
+      ];
+    return [
+      ...own,
+      ...(own.length > 0 && tab.close !== undefined ? (['line'] as const) : []),
+      ...(tab.close === undefined
+        ? []
+        : [{ label: 'Close', icon: 'close', act: tab.close } satisfies MenuEntry]),
+      ...(others.length === 0
+        ? []
+        : [
+            {
+              label: tab.close === undefined ? 'Close the open files' : 'Close the others',
+              act: () => {
+                for (const one of others) one.close?.();
+              },
+            } satisfies MenuEntry,
+          ]),
+    ];
+  };
   const draw = (): void => {
     fill(
       row,
       tabs.map((tab) => {
         const count = counts.get(tab.id);
-        return h(
+        const button = h(
           'button',
           {
             class: 'tab',
@@ -56,7 +93,7 @@ export function makeTabs(
             },
           },
           tab.icon === undefined ? null : icon(tab.icon, 14),
-          tab.label,
+          h('span', null, tab.label),
           count === undefined || count.n === 0
             ? null
             : h(
@@ -77,6 +114,7 @@ export function makeTabs(
                 icon('close', 12),
               ),
         );
+        return giveMenu(button, () => menuFor(tab));
       }),
       tabs.find((tab) => tab.id === current)?.tools ?? null,
       more,
@@ -113,8 +151,11 @@ export function makeTabs(
     },
     show,
     set: (next) => {
+      const was = tabs.findIndex((tab) => tab.id === current);
       tabs = next;
-      if (!tabs.some((tab) => tab.id === current)) show(tabs[0]?.id ?? '');
+      /* One that was closed leaves the one before it in front. */
+      if (!tabs.some((tab) => tab.id === current))
+        show(tabs[Math.max(0, Math.min(was - 1, tabs.length - 1))]?.id ?? '');
       else draw();
     },
     count: (id, n, bad = false) => {

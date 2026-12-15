@@ -23,7 +23,7 @@ export const DRFT_VERSION_MAJOR = 1;
  * Additive revisions within a generation: new optional chunks, new attribute bits, new
  * enum values with a defined fallback. Never a changed meaning.
  */
-export const DRFT_VERSION_MINOR = 25;
+export const DRFT_VERSION_MINOR = 26;
 
 /** Bytes before the chunk table. */
 export const HEADER_BYTES = 32;
@@ -187,6 +187,15 @@ export const CHUNK_ANIM = fourCC('ANIM');
 export const CHUNK_MORP = fourCC('MORP');
 
 /**
+ * What a mesh's morph targets are called. Optional, one chunk a mesh that names them, added in 1.26.
+ *
+ * Apart from `MORP` rather than at the end of it, because a reader of 1.7 reads every float after `MORP`'s header as a
+ * delta and would take names for geometry; this one it skips by its length. Pairs by the mesh ordinal in its payload, as
+ * `MORP` does. See `buildMorphNames` for the layout.
+ */
+export const CHUNK_MNAM = fourCC('MNAM');
+
+/**
  * Which substance each material is made of. Optional, one chunk per file, added in 1.8.
  *
  * **`§16` of the chemistry design, and it exists so there is no code between an artist and a fire**:
@@ -334,6 +343,7 @@ export const KNOWN_CHUNKS: ReadonlySet<number> = new Set([
   CHUNK_SKIN,
   CHUNK_ANIM,
   CHUNK_MORP,
+  CHUNK_MNAM,
   CHUNK_SUBS,
   CHUNK_MSHL,
   CHUNK_DTEX,

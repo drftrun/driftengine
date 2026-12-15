@@ -13,10 +13,14 @@ import {
   asset,
   choice,
   color,
+  effect,
+  effectColor,
   entity,
   integer,
+  loudness,
   motion,
   moves,
+  noise,
   number,
   points,
   prefab,
@@ -28,122 +32,24 @@ import {
   vector,
   when,
   longtext,
+  material,
+  parts,
 } from './fields.ts';
 import type { Kind } from './fields.ts';
 import { ROAD_POINTS } from '../road/firstRoad.ts';
 import { CARS } from '../runtime/carShape.ts';
-import { PATTERNS } from './patternNames.ts';
+import { ZONES } from '../people/zones.ts';
+import { PATTERN_CHOICES, SURFACE } from './surfaceTable.ts';
 
 /** A component: what it is called, what it does, its fields, and what it needs beside it. */
 export interface ComponentKind extends Kind {
   /** Where the editor's Add menu puts it. */
-  readonly group: 'Look' | 'Physics' | 'Play' | 'Light and sound' | 'World';
+  readonly group: 'Look' | 'Physics' | 'Play' | 'Light and sound' | 'World' | 'Yours';
 }
 
 const SHARE = { min: 0, max: 1, step: 0.01 } as const;
-
-const PATTERN_CHOICES: Readonly<Record<string, string>> = { none: 'Plain', ...PATTERNS };
-const SURFACE = [
-  color('color', 'Colour', '#b8bcc4', 'The colour of the surface, or the tint of its picture.'),
-  choice(
-    'pattern',
-    'Pattern',
-    PATTERN_CHOICES,
-    'none',
-    'What it is made of: joints, grain and relief under its own colour. A picture goes over it.',
-  ),
-  asset('texture', 'Picture', null, 'A picture laid over the surface.', { asset: 'image' }),
-  number(
-    'tiling',
-    'Repeat',
-    1,
-    'How many times a picture repeats across a metre. For a pattern 1 is its true size, and 2 half of it.',
-    { min: 0.01, max: 20, step: 0.1 },
-  ),
-  number('roughness', 'Roughness', 0.8, '0 is a mirror, 1 is chalk.', {
-    min: 0.02,
-    max: 1,
-    step: 0.01,
-  }),
-  number('metalness', 'Metal', 0, '0 is paint, wood or cloth, and 1 is bare metal.', {
-    min: 0,
-    max: 1,
-    step: 0.01,
-  }),
-  choice(
-    'finish',
-    'Finish',
-    {
-      plain: 'As it is',
-      lacquer: 'Lacquered',
-      cloth: 'Cloth',
-      brushed: 'Brushed',
-      glass: 'Glass',
-    },
-    'plain',
-    'Lacquer is a clear coat over the colour, as on a car. Cloth is bright at its edges, brushed metal stretches its shine, and glass bends what is behind it.',
-  ),
-  number('coat', 'How much', 0.8, 'Of the lacquer, the sheen or the brushing.', {
-    min: 0,
-    max: 1,
-    step: 0.05,
-    ...when('finish', 'lacquer', 'cloth', 'brushed'),
-  }),
-  color('sheen', 'Sheen', '#ffffff', 'The colour along the edges.', when('finish', 'cloth')),
-  number('brushing', 'Brushed along', 0, 'Turns the direction of the brushing.', {
-    min: -90,
-    max: 90,
-    step: 5,
-    unit: '°',
-    ...when('finish', 'brushed'),
-  }),
-  number('frost', 'Frost', 0, 'How milky the glass is.', {
-    min: 0,
-    max: 1,
-    step: 0.05,
-    ...when('finish', 'glass'),
-  }),
-  asset('bumps', 'Bumps', null, 'A normal map: light and shade of a relief that is not there.', {
-    asset: 'image',
-  }),
-  number('relief', 'Relief', 1, 'How deep its bumps or the grain of its pattern look.', {
-    min: 0,
-    max: 4,
-    step: 0.1,
-  }),
-  asset(
-    'surfaceMap',
-    'Surface map',
-    null,
-    'Shade in red, roughness in green and metal in blue, as model programs save them.',
-    { asset: 'image' },
-  ),
-  asset(
-    'glowMap',
-    'Glow map',
-    null,
-    'Where it gives off light, and in what colour, times its Glow.',
-    {
-      asset: 'image',
-    },
-  ),
-  number(
-    'glow',
-    'Glow',
-    0,
-    'Light the surface gives off by itself. It has a halo where that outshines what is lit around it: from about 1.2 at night, 3 indoors and 6 in the sun.',
-    {
-      min: 0,
-      max: 10,
-      step: 0.1,
-    },
-  ),
-  number('opacity', 'Opacity', 1, 'Below 1 it can be seen through.', {
-    min: 0,
-    max: 1,
-    step: 0.01,
-  }),
-];
+/** A count of the steps of a fight, sixty to a second, as the moves count theirs. */
+const STEPS = { min: 0, max: 600, unit: '1/60 s' } as const;
 
 /** Every component a thing can have. The editor, the checks, the guide and the player all read this one table. */
 export const COMPONENTS: readonly ComponentKind[] = [
@@ -174,7 +80,13 @@ export const COMPONENTS: readonly ComponentKind[] = [
         min: 0.001,
         unit: 'm',
       }),
-      ...SURFACE,
+      material(
+        'material',
+        'Material',
+        null,
+        'One of the project’s own. With one, its surface is the material’s, and what it says itself waits until it is taken off.',
+      ),
+      ...SURFACE.map((one) => ({ ...one, without: 'material' })),
       toggle('shadow', 'Casts a shadow', true, 'Whether it stands in the way of light.'),
     ],
   },
@@ -200,6 +112,12 @@ export const COMPONENTS: readonly ComponentKind[] = [
         { min: -180, max: 180, step: 15, unit: '°' },
       ),
       color('tint', 'Tint', '#ffffff', 'Multiplied into its colours. White leaves them alone.'),
+      parts(
+        'wears',
+        'Materials',
+        null,
+        'Another material for a part of it. The others look as the file has them.',
+      ),
       motion(
         'animation',
         'Animation',
@@ -214,6 +132,12 @@ export const COMPONENTS: readonly ComponentKind[] = [
         { asset: 'model' },
       ),
       number('speed', 'Speed', 1, 'How fast the clip plays.', { min: 0, max: 5, step: 0.05 }),
+      text(
+        'morphs',
+        'Shapes',
+        '',
+        'Its morph targets by name and how far each goes, 0 to 1: smile=0.5, blink=1. An animation keying one plays over this.',
+      ),
       toggle('shadow', 'Casts a shadow', true, 'Whether it stands in the way of light.'),
     ],
   },
@@ -235,6 +159,13 @@ export const COMPONENTS: readonly ComponentKind[] = [
         max: 2.6,
         step: 0.01,
       }),
+      parts(
+        'wears',
+        'Materials',
+        null,
+        'A material for a part of them instead of its colour: a cloth, a print, scales.',
+        { names: Object.values(ZONES), fold: 'Materials' },
+      ),
       color('skin', 'Skin', '#c98d66', 'Its colour. Not only one a person has.'),
       color('eyes', 'Eyes', '#4a6f8a', 'Their colour.'),
       choice(
@@ -370,6 +301,36 @@ export const COMPONENTS: readonly ComponentKind[] = [
     ],
   },
   {
+    type: 'animator',
+    label: 'Animator',
+    group: 'Look',
+    help: 'What a person, or a model with a person’s skeleton, does in each state it is seen in, how one becomes the next, and what its upper body does over that. Its motion, where one is set, comes before all of it.',
+    fields: [
+      motion('stand', 'Standing', '', 'Empty is the engine’s own.'),
+      motion('walk', 'Walking', '', 'Empty is the engine’s own.'),
+      motion('run', 'Running', '', 'Empty is the engine’s own.'),
+      motion('jump', 'Jumping', '', 'Empty is the engine’s own.'),
+      motion('fall', 'Falling', '', 'Empty is the engine’s own.'),
+      toggle(
+        'bySpeed',
+        'Walking becomes running',
+        true,
+        'Little by little as it goes faster, and not all at once.',
+      ),
+      motion(
+        'upper',
+        'Its upper body',
+        '',
+        'Over the arms, chest and head, whatever the legs do: a wave while walking.',
+      ),
+      number('upperAmount', 'How much of it', 1, '0 is none of it.', {
+        min: 0,
+        max: 1,
+        step: 0.05,
+      }),
+    ],
+  },
+  {
     type: 'car',
     label: 'Car',
     group: 'Look',
@@ -496,6 +457,153 @@ export const COMPONENTS: readonly ComponentKind[] = [
         unit: 'm',
       }),
       toggle('running', 'Running', true, 'Off waits for a rule or a burst.'),
+      noise(
+        'sound',
+        'While it burns or blows',
+        'none',
+        'Goes on while it runs: a fire that crackles, a pipe that hisses.',
+      ),
+      loudness(),
+      number('soundRange', 'Heard from', 18, 'How far its sound carries. 0 is everywhere.', {
+        min: 0,
+        max: 2000,
+        unit: 'm',
+        fold: 'Sounds',
+      }),
+    ],
+  },
+  {
+    type: 'capture',
+    label: 'Captured place',
+    group: 'Look',
+    help: 'A place photographed into Gaussian splats, as a capture tool writes it: a room, a street, a statue. It shows the light it was taken in.',
+    fields: [
+      asset('file', 'File', null, 'The capture: a .splat, a .ply of splats, or a .sog.', {
+        asset: 'capture',
+      }),
+    ],
+  },
+  {
+    type: 'decal',
+    label: 'Mark',
+    group: 'Look',
+    help: 'A mark on whatever it points down at: a stain, a scorch, a poster, a painted sign. Turn it to mark a wall.',
+    fields: [
+      asset(
+        'picture',
+        'Picture',
+        null,
+        'What is laid on. Without one it is a soft patch of colour.',
+        {
+          asset: 'image',
+        },
+      ),
+      color(
+        'color',
+        'Colour',
+        '#2a2522',
+        'A patch without a picture: what it darkens or tints with.',
+      ),
+      vector(
+        'size',
+        'Size',
+        [1, 1, 0.5],
+        'Across, along, and how deep it reaches down into what it marks.',
+        {
+          min: 0.01,
+          step: 0.05,
+        },
+      ),
+      number('opacity', 'How strong', 1, '0 is not there at all.', { min: 0, max: 1, step: 0.01 }),
+      number('softness', 'Soft edge', 0.4, 'How much of a patch is its fading edge.', {
+        min: 0,
+        max: 1,
+        step: 0.05,
+      }),
+    ],
+  },
+  {
+    type: 'cloth',
+    label: 'Cloth',
+    group: 'Look',
+    help: 'Cloth it holds and the wind blows: a flag by its pole, a banner or a curtain by its top, a sheet by two corners. It hangs from where the thing is.',
+    fields: [
+      choice(
+        'kind',
+        'Kind',
+        { flag: 'Flag', banner: 'Banner', curtain: 'Curtain', sheet: 'Sheet' },
+        'flag',
+        'Held along its side, along its top, along its top and heavy, or by its two top corners.',
+      ),
+      number('width', 'Width', 1.5, 'How wide it is.', {
+        min: 0.1,
+        max: 30,
+        step: 0.05,
+        unit: 'm',
+      }),
+      number('height', 'Height', 1, 'How far it hangs.', {
+        min: 0.1,
+        max: 30,
+        step: 0.05,
+        unit: 'm',
+      }),
+      color('color', 'Colour', '#c8322b', 'What it is dyed.'),
+      number('catches', 'Catches the wind', 1, 'How much the wind moves it. 0 hangs still.', {
+        min: 0,
+        max: 4,
+        step: 0.05,
+      }),
+    ],
+  },
+  {
+    type: 'room',
+    label: 'Room that echoes',
+    group: 'Light and sound',
+    help: 'Sounds heard inside it echo: a cave, a church, a tiled hall. A box round where it stands.',
+    fields: [
+      vector('size', 'Size', [10, 4, 10], 'How wide, high and deep the echoing room is.', {
+        min: 0.5,
+        step: 0.5,
+      }),
+      number('echo', 'Echo', 0.5, 'How much of each sound comes back. Music is not echoed.', {
+        min: 0,
+        max: 1,
+        step: 0.05,
+      }),
+      number('length', 'Rings for', 1.8, 'How long the echo lasts.', {
+        min: 0.2,
+        max: 8,
+        step: 0.1,
+        unit: 's',
+      }),
+    ],
+  },
+  {
+    type: 'birds',
+    label: 'Birds',
+    group: 'Look',
+    help: 'A flock circling over it: gulls over a harbour, crows over a field, swifts over a town.',
+    fields: [
+      integer('count', 'How many', 24, 'Birds in the flock.', { min: 1, max: 200 }),
+      number('radius', 'Circle', 20, 'How wide they wheel round it.', {
+        min: 1,
+        max: 500,
+        unit: 'm',
+      }),
+      number('height', 'Height', 25, 'How high over it they fly.', { min: 0, max: 400, unit: 'm' }),
+      number('speed', 'Speed', 9, 'How fast they fly round.', {
+        min: 0,
+        max: 40,
+        step: 0.5,
+        unit: 'm/s',
+      }),
+      number('size', 'Wingspan', 0.9, 'From one wingtip to the other.', {
+        min: 0.1,
+        max: 6,
+        step: 0.05,
+        unit: 'm',
+      }),
+      color('color', 'Colour', '#24252b', 'Seen against the sky, most birds are dark.'),
     ],
   },
   {
@@ -584,6 +692,19 @@ export const COMPONENTS: readonly ComponentKind[] = [
       ),
       number('flicker', 'Flicker', 0, 'A flame is about 0.3.', { min: 0, max: 1, step: 0.05 }),
       toggle('night', 'Only at night', false, 'Off by day, and on as it gets dark.'),
+      noise(
+        'sound',
+        'While it is on',
+        'none',
+        'Goes on: the buzz of a tube, the hiss of a gas lamp.',
+      ),
+      loudness(),
+      number('soundRange', 'Heard from', 10, 'How far its sound carries. 0 is everywhere.', {
+        min: 0,
+        max: 2000,
+        unit: 'm',
+        fold: 'Sounds',
+      }),
     ],
   },
   {
@@ -629,6 +750,11 @@ export const COMPONENTS: readonly ComponentKind[] = [
         'Fades to nothing at this distance. 0 is heard everywhere.',
         { min: 0, max: 1000, unit: 'm' },
       ),
+      number('pitch', 'Pitch', 1, '2 is an octave up and twice as fast.', {
+        min: 0.1,
+        max: 4,
+        step: 0.05,
+      }),
     ],
   },
   {
@@ -679,6 +805,155 @@ export const COMPONENTS: readonly ComponentKind[] = [
         max: 1,
         step: 0.05,
       }),
+      noise(
+        'bumpSound',
+        'Bumps',
+        'none',
+        'As it lands or is run into, louder the harder.',
+        when('kind', 'loose'),
+      ),
+      loudness(),
+      effect(
+        'bumpEffect',
+        'Bumps',
+        'none',
+        'Where it is, as it lands hard.',
+        when('kind', 'loose'),
+      ),
+      effectColor(),
+    ],
+  },
+  {
+    type: 'matter',
+    label: 'Burns',
+    group: 'Physics',
+    help: 'What it is made of, by the chemistry of that stuff: laid in a fire it warms, catches when its stuff would, and burns while the fire keeps it hot. Says caught fire, went out and burnt away.',
+    fields: [
+      choice(
+        'substance',
+        'Made of',
+        {
+          oak: 'Oak',
+          pine: 'Pine',
+          straw: 'Straw',
+          paper: 'Paper',
+          cotton: 'Cotton',
+          leather: 'Leather',
+          petrol: 'Petrol',
+          ethanol: 'Spirit',
+        },
+        'oak',
+        'Each heats, catches and burns as that stuff does: straw at once, oak slowly and long.',
+      ),
+      number('mass', 'Weighs', 5, 'How much of it there is to burn.', {
+        min: 0.01,
+        max: 1000,
+        step: 0.1,
+        unit: 'kg',
+      }),
+      number(
+        'size',
+        'Size',
+        0.5,
+        'How big it is across, which is how much of it the air and the heat reach.',
+        {
+          min: 0.05,
+          max: 20,
+          step: 0.05,
+          unit: 'm',
+        },
+      ),
+      toggle(
+        'lit',
+        'Alight at the start',
+        false,
+        'It burns from the first moment, and lights what is beside it.',
+      ),
+      choice(
+        'burnt',
+        'When it has burnt',
+        { gone: 'It is gone', stays: 'It stays where it was' },
+        'gone',
+        'What is left once nothing of it is left to burn.',
+      ),
+      noise('catchSound', 'Catching', 'fire', 'As it catches.'),
+      loudness(),
+    ],
+  },
+  {
+    type: 'joint',
+    label: 'Joint',
+    group: 'Physics',
+    help: 'Holds it to another thing, or to where it is: a door on its hinge, a lamp on a cord, a plank of a bridge. It needs a body that falls.',
+    fields: [
+      choice(
+        'kind',
+        'Kind',
+        { hinge: 'Hinge', ball: 'Ball', rope: 'Rope', weld: 'Weld', slider: 'Slider' },
+        'hinge',
+        'A hinge turns about one line, a ball every way, a rope keeps no further than its length, a weld holds fast and a slider runs along a line.',
+      ),
+      entity(
+        'to',
+        'Held to',
+        null,
+        'What it is held to. Empty holds it to where it is in the world.',
+      ),
+      vector(
+        'at',
+        'Where',
+        [0, 0, 0],
+        'The point of it the joint is at, from its middle: the edge of a door.',
+        {
+          step: 0.05,
+        },
+      ),
+      choice(
+        'axis',
+        'Line',
+        { x: 'Across', y: 'Up', z: 'Ahead' },
+        'y',
+        'The line a hinge turns about or a slider runs along, as it is turned.',
+        when('kind', 'hinge', 'slider'),
+      ),
+      number(
+        'lowest',
+        'From',
+        0,
+        'How far it turns or runs one way: degrees for a hinge, metres for a slider. Both 0 is no end.',
+        {
+          min: -180,
+          max: 180,
+          ...when('kind', 'hinge', 'slider'),
+        },
+      ),
+      number('highest', 'To', 0, 'And the other way.', {
+        min: -180,
+        max: 180,
+        ...when('kind', 'hinge', 'slider'),
+      }),
+      number('length', 'Length', 0, 'How far a rope lets it go. 0 is as far as it starts.', {
+        min: 0,
+        max: 100,
+        step: 0.1,
+        unit: 'm',
+        ...when('kind', 'rope'),
+      }),
+      number('motor', 'Motor', 0, 'Turns a hinge by itself, degrees a second. 0 is none.', {
+        min: -720,
+        max: 720,
+        ...when('kind', 'hinge'),
+      }),
+      number('strength', 'Motor strength', 200, 'How hard its motor pushes.', {
+        min: 0,
+        max: 10000,
+        ...when('kind', 'hinge'),
+      }),
+      number('breaks', 'Breaks at', 0, 'How hard a pull breaks it. 0 never.', {
+        min: 0,
+        max: 100000,
+      }),
+      text('says', 'Says when it breaks', 'broken', 'A message rules can wait for.'),
     ],
   },
   {
@@ -741,7 +1016,22 @@ export const COMPONENTS: readonly ComponentKind[] = [
         unit: 'm',
       }),
       number('push', 'Pushes', 2, 'How hard it shoves loose things.', { min: 0, max: 50 }),
-      toggle('turns', 'Faces where it goes', true, 'Turns toward the way it is walking.'),
+      toggle('turns', 'Turns', true, 'Off keeps facing the way it was placed.'),
+      choice(
+        'faces',
+        'Faces',
+        { walk: 'The way it walks', look: 'Where the player looks' },
+        'walk',
+        'Somebody who aims faces where the camera looks, and walks sideways and back.',
+        when('turns', true),
+      ),
+      noise('jumpSound', 'Jumping', 'jump', 'As they leave the ground.'),
+      noise('landSound', 'Landing', 'none', 'As they come down, louder from higher.'),
+      noise('stepSound', 'Steps', 'none', 'Each time a foot comes down, walking and running.'),
+      loudness(),
+      effect('landEffect', 'Landing', 'none', 'Under their feet as they come down.'),
+      effect('stepEffect', 'Running', 'none', 'Under their feet as they run.'),
+      effectColor(),
     ],
   },
   {
@@ -782,6 +1072,20 @@ export const COMPONENTS: readonly ComponentKind[] = [
         'free',
         'How they hold it while they stand, walk and run.',
         when('at', 'right-hand', 'left-hand'),
+      ),
+      toggle(
+        'leans',
+        'Leans on something',
+        false,
+        'It goes from the hand through one place of whoever holds it, and turns about that: an oar in its rowlock, a pole on an edge. Its y then comes up from there to the hand.',
+        when('at', 'right-hand', 'left-hand'),
+      ),
+      vector(
+        'on',
+        'Leans at',
+        [0.6, 0.6, 0.4],
+        'Where that is, from the feet of whoever holds it: to their left, up, and ahead.',
+        { ...when('leans', true) },
       ),
     ],
   },
@@ -828,6 +1132,89 @@ export const COMPONENTS: readonly ComponentKind[] = [
         '',
         'A variable for a bar to follow. A match fills health1 and health2 by itself.',
       ),
+      noise('swingSound', 'Blows', 'swing', 'As one is thrown, whether or not it lands.'),
+      noise('hitSound', 'Blows that land', 'punch', 'On whoever is hit.'),
+      noise('heavySound', 'Heavy ones', 'slam', 'On whoever is hit hard, or thrown.'),
+      noise('guardSound', 'Guarding', 'guard', 'As they stop a blow.'),
+      noise('fallSound', 'Falling', 'thud', 'As they land on their back.'),
+      noise('jumpSound', 'Jumping', 'jump', 'As they leave the ground.'),
+      loudness(),
+      effect('hitEffect', 'A blow that lands', 'sparks', 'Where it lands.'),
+      effect('guardEffect', 'A blow that is stopped', 'sparks', 'Where it is stopped.'),
+      effect('fallEffect', 'Falling', 'dust', 'Under them.'),
+      effectColor(),
+      number('shake', 'Shakes the picture', 1, 'How hard their blows do. 0 leaves it still.', {
+        min: 0,
+        max: 4,
+        step: 0.1,
+        fold: 'Effects',
+      }),
+      number('walk', 'Walks in at', 1.9, 'Towards the other one, before Speed.', {
+        min: 0,
+        max: 20,
+        step: 0.05,
+        unit: 'm/s',
+        fold: 'How they move',
+      }),
+      number('back', 'Backs off at', 1.55, 'Away, and to the side.', {
+        min: 0,
+        max: 20,
+        step: 0.05,
+        unit: 'm/s',
+        fold: 'How they move',
+      }),
+      number('jump', 'Jumps up at', 5.4, 'How hard they leave the ground.', {
+        min: 0,
+        max: 40,
+        step: 0.1,
+        unit: 'm/s',
+        fold: 'How they move',
+      }),
+      number('weight', 'Falls at', 15, 'How fast they come down: 9.8 is the Earth.', {
+        min: 0.5,
+        max: 100,
+        step: 0.1,
+        unit: 'm/s²',
+        fold: 'How they move',
+      }),
+      integer('kept', 'A press waits', 9, 'For whoever cannot move yet, before it is forgotten.', {
+        ...STEPS,
+        fold: 'How presses are read',
+      }),
+      integer(
+        'strings',
+        'A string waits',
+        22,
+        'For the next press of a string, while a move is made.',
+        {
+          ...STEPS,
+          fold: 'How presses are read',
+        },
+      ),
+      integer(
+        'apart',
+        'Parts of a command',
+        14,
+        'How far apart two of them may be, as in down, then forward.',
+        {
+          ...STEPS,
+          fold: 'How presses are read',
+        },
+      ),
+      integer(
+        'together',
+        'Buttons at once',
+        4,
+        'How far apart two buttons may be and still be pressed together.',
+        {
+          ...STEPS,
+          fold: 'How presses are read',
+        },
+      ),
+      integer('tap', 'A tap', 7, 'A way held for no longer than this was tapped, not held.', {
+        ...STEPS,
+        fold: 'How presses are read',
+      }),
     ],
   },
   {
@@ -859,6 +1246,18 @@ export const COMPONENTS: readonly ComponentKind[] = [
         'over',
         'What happens when somebody has enough rounds.',
       ),
+      integer('fallen', 'After a fall', 130, 'Before who won is said.', {
+        ...STEPS,
+        fold: 'How long',
+      }),
+      integer('result', 'Who won', 170, 'Is said for this long before the next round.', {
+        ...STEPS,
+        fold: 'How long',
+      }),
+      integer('told', 'A combo', 70, 'Stays on the screen after it ends.', {
+        ...STEPS,
+        fold: 'How long',
+      }),
       text('wordRound', 'Says before', 'Round {n}', 'Written to announce. {n} is the round.'),
       text('wordFight', 'Says to begin', 'Fight!', 'As the round starts.'),
       text('wordFall', 'Says at a fall', 'K.O.', 'When somebody has no health left.'),
@@ -872,6 +1271,14 @@ export const COMPONENTS: readonly ComponentKind[] = [
       text('wordWins', 'Says who won', '{name} wins', '{name} is the winner’s.'),
       text('wordDraw', 'Says where nobody won', 'Draw', 'Both fell, or the same health.'),
       text('wordHits', 'Says of a string of blows', '{n} hits', 'Written to combo1 and combo2.'),
+      noise('bellSound', 'The bell', 'bell', 'As each round starts.'),
+      noise(
+        'endSound',
+        'The end of a round',
+        'none',
+        'When somebody has fallen, or the clock has run out.',
+      ),
+      loudness(),
     ],
   },
   {
@@ -965,6 +1372,14 @@ export const COMPONENTS: readonly ComponentKind[] = [
       variable('shows', 'Speed goes into', '', 'A variable for the screen, in kilometres an hour.'),
       variable('boostShows', 'Boost goes into', '', 'A variable for a bar, from 0 to 100.'),
       color('wheels', 'Wheels', '#20242c', 'The colour of the tyres it draws. ', {}),
+      noise('engineSound', 'Engine', 'engine', 'Goes on while it runs, higher as it goes faster.'),
+      noise('tyreSound', 'Tyres', 'skid', 'Goes on while it slides.'),
+      noise('boostSound', 'Boost', 'none', 'As the push begins.'),
+      noise('bumpSound', 'Bumps', 'hit', 'As it runs into something, louder the faster.'),
+      loudness(),
+      effect('slideEffect', 'Sliding', 'dust', 'Behind its wheels.'),
+      effect('boostEffect', 'Boost', 'fire', 'Behind it.'),
+      effectColor(),
     ],
   },
   {
@@ -1012,6 +1427,10 @@ export const COMPONENTS: readonly ComponentKind[] = [
       text('wordLast', 'Says on the last lap', 'Last lap', 'As it begins.'),
       text('wordBack', 'Says off the road', 'Back to the road', 'After a moment away from it.'),
       text('wordEnd', 'Says at the end', 'You came {place}', '{place} is 1st, 2nd and so on.'),
+      noise('countSound', 'The count', 'beep', 'At each number before the start.'),
+      noise('goSound', 'The start', 'go', 'As the cars are let go.'),
+      noise('lapSound', 'A lap', 'none', 'As the player begins another.'),
+      loudness(),
     ],
   },
   {
@@ -1073,6 +1492,14 @@ export const COMPONENTS: readonly ComponentKind[] = [
         ...when('kind', 'path'),
       }),
       toggle('running', 'Running', true, 'Off waits for a rule.'),
+      noise('sound', 'While it moves', 'none', 'Goes on: a lift, a fan, a gate on its rail.'),
+      loudness(),
+      number('soundRange', 'Heard from', 25, 'How far its sound carries. 0 is everywhere.', {
+        min: 0,
+        max: 2000,
+        unit: 'm',
+        fold: 'Sounds',
+      }),
     ],
   },
   {
@@ -1084,16 +1511,29 @@ export const COMPONENTS: readonly ComponentKind[] = [
       choice(
         'kind',
         'Does',
-        { wander: 'Wanders', chase: 'Follows', flee: 'Runs away', patrol: 'Walks a round' },
+        {
+          wander: 'Wanders',
+          chase: 'Follows',
+          flee: 'Runs away',
+          patrol: 'Walks a round',
+          plan: 'Follows a plan',
+        },
         'chase',
         'What it wants.',
+      ),
+      longtext(
+        'plan',
+        'Plan',
+        'flee when hurt\nchase when sees\npatrol',
+        'A line each, the first that holds is what it does: chase, flee, patrol, wander, home or stand, then perhaps when sees, hurt, near, far or night, joined by and, each perhaps with not.',
+        when('kind', 'plan'),
       ),
       tag(
         'target',
         'After',
         'player',
         'The tag of who it follows or fears.',
-        when('kind', 'chase', 'flee'),
+        when('kind', 'chase', 'flee', 'plan'),
       ),
       number('sight', 'Sees', 12, 'How far it notices.', {
         min: 0,
@@ -1107,6 +1547,12 @@ export const COMPONENTS: readonly ComponentKind[] = [
         true,
         'It must have a clear line to who it sees.',
         when('kind', 'chase', 'flee'),
+      ),
+      toggle(
+        'findsWay',
+        'Finds its way',
+        true,
+        'Walks round walls and through doors to where it wants to go, over solid ground. Off walks straight at it.',
       ),
       number('keep', 'Keeps away', 1.2, 'How close it comes.', {
         min: 0,
@@ -1138,6 +1584,9 @@ export const COMPONENTS: readonly ComponentKind[] = [
         when('kind', 'patrol'),
       ),
       toggle('running', 'Awake', true, 'Off waits for a rule.'),
+      noise('stepSound', 'Steps', 'none', 'Each time a foot comes down, walking and running.'),
+      noise('seesSound', 'Noticing', 'none', 'The moment it sees who it looks for.'),
+      loudness(),
     ],
   },
   {
@@ -1162,12 +1611,32 @@ export const COMPONENTS: readonly ComponentKind[] = [
           destroy: 'It is gone',
           respawn: 'It starts again where it was placed',
           lose: 'The game is lost',
+          falls: 'It falls down limp, as a body falls',
           nothing: 'Only rules hear of it',
         },
         'destroy',
         'What happens when none is left.',
       ),
       variable('shown', 'Shown as', '', 'A variable kept equal to it, for the screen.'),
+      noise('hurtSound', 'Hurt', 'hit', 'Each time some is taken away.'),
+      noise('healSound', 'Healed', 'none', 'When some is given back.'),
+      noise('goneSound', 'None left', 'none', 'When it runs out.'),
+      loudness(),
+      effect('hurtEffect', 'Hurt', 'none', 'Each time some is taken away.'),
+      effect('goneEffect', 'None left', 'smoke', 'When it runs out.'),
+      effectColor(),
+      number(
+        'shake',
+        'Shakes the picture',
+        0,
+        'How hard, for whoever plays them, as they are hurt.',
+        {
+          min: 0,
+          max: 4,
+          step: 0.1,
+          fold: 'Effects',
+        },
+      ),
     ],
   },
   {
@@ -1179,13 +1648,6 @@ export const COMPONENTS: readonly ComponentKind[] = [
       tag('by', 'Taken by', 'player', 'The tag of who can take it.'),
       variable('adds', 'Adds to', 'score', 'The variable it changes.'),
       number('amount', 'Amount', 1, 'How much it adds. Below 0 takes away.'),
-      choice(
-        'sound',
-        'Sound',
-        { none: 'None', coin: 'Coin', jump: 'Chirp', win: 'Fanfare', click: 'Click', hit: 'Thud' },
-        'coin',
-        'What is heard when it is taken.',
-      ),
       number('back', 'Comes back', 0, 'After this long. 0 never does.', {
         min: 0,
         max: 3600,
@@ -1197,6 +1659,11 @@ export const COMPONENTS: readonly ComponentKind[] = [
         step: 0.05,
         unit: 'm',
       }),
+      noise('sound', 'Taken', 'coin', 'What is heard when it is taken.'),
+      noise('backSound', 'Coming back', 'none', 'As it is there again.'),
+      loudness(),
+      effect('effect', 'Taken', 'stars', 'What is seen when it is taken.'),
+      effectColor(),
     ],
   },
   {
@@ -1231,6 +1698,10 @@ export const COMPONENTS: readonly ComponentKind[] = [
         unit: 'm',
       }),
       toggle('running', 'Running', true, 'Off waits for a rule.'),
+      noise('sound', 'Each one', 'none', 'As it is made.'),
+      loudness(),
+      effect('effect', 'Each one', 'none', 'Where it is made.'),
+      effectColor(),
     ],
   },
   {
@@ -1295,13 +1766,11 @@ export const COMPONENTS: readonly ComponentKind[] = [
         '',
         'A variable that falls by one each time, and at 0 nothing is thrown.',
       ),
-      choice(
-        'sound',
-        'Sound',
-        { none: 'None', laser: 'Laser', click: 'Click', hit: 'Thud', boom: 'Boom' },
-        'laser',
-        'What is heard.',
-      ),
+      noise('sound', 'Firing', 'laser', 'What is heard.'),
+      noise('emptySound', 'With none left', 'none', 'When it is fired and has nothing to throw.'),
+      loudness(),
+      effect('effect', 'Firing', 'none', 'Where it leaves: a flash, smoke.'),
+      effectColor(),
     ],
   },
   {
@@ -1324,6 +1793,10 @@ export const COMPONENTS: readonly ComponentKind[] = [
         unit: 's',
       }),
       toggle('touch', 'When it touches something', false, 'Gone at the first thing it hits.'),
+      noise('sound', 'Hitting something', 'none', 'As it hits.', when('touch', true)),
+      loudness(),
+      effect('effect', 'Hitting something', 'sparks', 'Where it hits.', when('touch', true)),
+      effectColor(),
     ],
   },
   {
@@ -1368,6 +1841,13 @@ export const COMPONENTS: readonly ComponentKind[] = [
         unit: 'm',
         ...when('kind', 'follow', 'side', 'first', 'orbit'),
       }),
+      number(
+        'aside',
+        'To the side',
+        0,
+        'Over the shoulder: how far to the right of who it follows, and the left is below 0.',
+        { min: -5, max: 5, step: 0.05, unit: 'm', ...when('kind', 'orbit') },
+      ),
       number(
         'closest',
         'Closest',
@@ -1471,6 +1951,19 @@ export const COMPONENTS: readonly ComponentKind[] = [
       }),
       color('deep', 'Deep colour', '#0f3b44', 'Where it is deep.'),
       color('shallow', 'Shallow colour', '#3f8f88', 'Near the surface.'),
+      number(
+        'caustics',
+        'Light on its floor',
+        0,
+        'The bright web sunlight makes through its waves, on the floor under it. 0 is none.',
+        { min: 0, max: 4, step: 0.05 },
+      ),
+      number('floor', 'Floor', 2, 'How far under the surface the floor it lights is.', {
+        min: 0.1,
+        max: 30,
+        step: 0.1,
+        unit: 'm',
+      }),
       number('waves', 'Waves', 0.25, 'How high they are.', {
         min: 0,
         max: 3,
@@ -1483,6 +1976,17 @@ export const COMPONENTS: readonly ComponentKind[] = [
         true,
         'Loose things float, and a character is slowed and held up.',
       ),
+      noise('sound', 'The water', 'none', 'Goes on: waves, a stream, rain on a lake.'),
+      noise('splashSound', 'Going in', 'splash', 'As somebody or something falls into it.'),
+      loudness(),
+      number('soundRange', 'Heard from', 40, 'How far its sound carries. 0 is everywhere.', {
+        min: 0,
+        max: 2000,
+        unit: 'm',
+        fold: 'Sounds',
+      }),
+      effect('splashEffect', 'Going in', 'splash', 'Where something falls into it.'),
+      effectColor(),
     ],
   },
   {
@@ -1665,6 +2169,14 @@ export const COMPONENTS: readonly ComponentKind[] = [
         min: 0,
         max: 999999,
       }),
+      noise('sound', 'Among it', 'none', 'Goes on: birds in the trees, crickets in the grass.'),
+      loudness(),
+      number('soundRange', 'Heard from', 60, 'How far its sound carries. 0 is everywhere.', {
+        min: 0,
+        max: 2000,
+        unit: 'm',
+        fold: 'Sounds',
+      }),
     ],
   },
   {
@@ -1680,11 +2192,28 @@ export const COMPONENTS: readonly ComponentKind[] = [
 ];
 
 const byType = new Map(COMPONENTS.map((one) => [one.type, one]));
+let own = new Map<string, ComponentKind>();
+
+/**
+ * The components the open game's own code declares, which from then on are looked up like ours: by the inspector, the
+ * checks, rules, timelines and the run. A name of ours stays ours.
+ *
+ * One set for a page, since a page has one game open. A server that checks several has to say whose before each.
+ */
+export function useOwnKinds(kinds: readonly ComponentKind[]): void {
+  own = new Map(kinds.filter((one) => !byType.has(one.type)).map((one) => [one.type, one]));
+}
+
+/** The ones that were said last. */
+export const ownKinds = (): readonly ComponentKind[] => [...own.values()];
 
 /** A component's row in the table, or undefined for one a script declares. */
 export function componentKind(type: string): ComponentKind | undefined {
-  return byType.get(type);
+  return byType.get(type) ?? own.get(type);
 }
+
+/** Whether a name is one of the engine's own components, which nothing of a game's can have. */
+export const isOurKind = (type: string): boolean => byType.has(type);
 
 /** Whether a component's name is one a script declares, which starts with a capital. */
 export function isScripted(type: string): boolean {

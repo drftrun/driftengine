@@ -4,7 +4,9 @@
  * Every path is relative and the page is at the top, so the same ZIP is taken by a store that hosts games in a page,
  * opened under any folder of a site, and wrapped by the engine's packager.
  */
+import { onlineOf } from '@driftengine/game';
 import type { Session } from '../session.ts';
+import { homeOf, librariesIn } from '../code/library.ts';
 import { iconOf, keyArt, picture } from './art.ts';
 
 export type Files = Map<string, Blob | string>;
@@ -14,6 +16,8 @@ interface PlayerFiles {
   readonly version: string;
   readonly build: string;
   readonly files: readonly string[];
+  /** What each part of the engine brings with it, where a game's code may ask for parts. */
+  readonly parts: Readonly<Record<string, readonly string[]>>;
 }
 
 const escaped = (text: string): string =>
@@ -22,8 +26,11 @@ const escaped = (text: string): string =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string,
   );
 
-async function playerFiles(): Promise<{ readonly list: PlayerFiles; readonly base: string }> {
-  const base = new URL('./player/', document.baseURI).href;
+/** The player a game needs: one for a game of files, and a larger one for a game that has code of its own. */
+async function playerFiles(
+  code = false,
+): Promise<{ readonly list: PlayerFiles; readonly base: string }> {
+  const base = new URL(code ? './player-code/' : './player/', document.baseURI).href;
   const answer = await fetch(`${base}files.json`);
   if (!answer.ok || !(answer.headers.get('content-type') ?? '').includes('json'))
     throw new Error('The studio was built without its player. Run node editor/scripts/player.mjs.');
@@ -44,6 +51,7 @@ export function creditsOf(session: Session): string {
   const credited = Object.entries(project.assets).filter(
     ([, one]) => one.credit !== undefined && one.credit !== '',
   );
+  const libraries = Object.entries(librariesIn(project.code));
   return [
     project.game.name,
     project.game.author === '' ? '' : `by ${project.game.author}`,
@@ -56,15 +64,31 @@ export function creditsOf(session: Session): string {
           '',
         ]
       : []),
+    ...(libraries.length > 0
+      ? [
+          'Its code uses:',
+          '',
+          ...libraries.map(
+            ([name, one]) =>
+              `${name} ${one.version}, ${one.license}${one.from === '' ? '' : `, ${one.from}`}`,
+          ),
+          '',
+        ]
+      : []),
     'Runs on DriftEngine, https://driftengine.dev',
     'Copyright 2026 Drift Technologies. Licensed under the Apache License, Version 2.0:',
     'https://www.apache.org/licenses/LICENSE-2.0',
     'That licence, and those of the other software in it, are in LICENSES.txt.',
     '',
+    /* Most of them ask that their own words go wherever they do. */
+    ...libraries.flatMap(([name]) => {
+      const text = project.code[homeOf(name).replace(/index\.js$/, 'LICENSE.txt')];
+      return text === undefined ? [] : [`---- ${name}`, '', text.trim(), ''];
+    }),
   ].join('\n');
 }
 
-const README = (name: string): string => `${name}
+const README = (name: string, online: boolean): string => `${name}
 
 To put it online, upload this folder as it is to any web host, or this ZIP to a store that takes HTML5 games.
 index.html is the page to open.
@@ -72,8 +96,15 @@ index.html is the page to open.
 To play it here, it has to be served: a browser refuses a game opened straight from a file. With Node installed, run
 this in the folder and open the address it prints:
 
-  npx serve
-
+  ${online ? 'node serve.mjs' : 'npx serve'}
+${
+  online
+    ? `
+That also keeps the rooms it is played in, for a server of your own. On any other host DriftEngine's rooms are used, which
+introduce the players to each other and then get out of the way.
+`
+    : ''
+}
 Once it has been opened from a real address it can be installed, and it then plays with no network.
 `;
 
@@ -88,11 +119,23 @@ export async function buildWeb(
   const files: Files = new Map();
 
   progress('Compiling the scripts');
-  const compiled = await session.compile();
+  const [compiled, own] = await Promise.all([session.compile(), session.compileCode()]);
+  const shaded = await session.shade();
+  const [unmade] = shaded.problems;
+  if (unmade !== undefined)
+    throw new Error(
+      `${unmade.path}:${unmade.line} ${unmade.message} A game is delivered once its shaders are right.`,
+    );
   const broken = compiled.diagnostics.filter((one) => one.severity === 'error');
   if (broken.length > 0)
     throw new Error(
       `${broken[0]?.path}:${broken[0]?.line} ${broken[0]?.message} A game is delivered once its scripts compile.`,
+    );
+
+  const [wrong] = own.problems;
+  if (session.hasCode && (own.bundle === null || wrong !== undefined))
+    throw new Error(
+      `${wrong?.path ?? 'code/main.ts'}:${wrong?.line ?? 1} ${wrong?.message ?? 'It could not be made.'} A game is delivered once its code runs.`,
     );
 
   progress('Taking pictures');
@@ -101,9 +144,13 @@ export async function buildWeb(
   files.set('cover.jpg', await picture(art, 1200, 630, { title: game.name, type: 'image/jpeg' }));
 
   progress('Packing the player');
-  const { list, base } = await playerFiles();
+  const { list, base } = await playerFiles(own.bundle !== null);
+  const needed = new Set([
+    ...list.files,
+    ...(own.bundle?.needs ?? []).flatMap((name) => list.parts[name] ?? []),
+  ]);
   const accent = String(game.settings['accent'] ?? '#35e0b0');
-  for (const path of list.files) {
+  for (const path of needed) {
     const answer = await fetch(base + path);
     if (!answer.ok) throw new Error(`The studio's player is missing ${path}.`);
     if (path !== 'index.html') {
@@ -128,7 +175,16 @@ export async function buildWeb(
   }
 
   progress('Packing the game');
-  files.set('game/game.json', JSON.stringify({ project, scripts: compiled.scripts }));
+  /* The code goes as the one module it was made into, and not beside it once more as it was written. */
+  files.set(
+    'game/game.json',
+    JSON.stringify({
+      project: { ...project, code: {} },
+      scripts: compiled.scripts,
+      shaders: shaded.shaders,
+      ...(own.bundle === null ? {} : { code: own.bundle }),
+    }),
+  );
   for (const path of Object.keys(project.assets)) {
     const blob = session.assets.get(path);
     if (blob !== undefined) files.set(`game/${path}`, blob);
@@ -165,7 +221,12 @@ export async function buildWeb(
     'sw.js',
     worker(`${game.id}-${game.version}-${list.build}-${Date.now().toString(36)}`, cached),
   );
-  files.set('README.txt', README(game.name));
+  const online = onlineOf(game) !== null;
+  if (online) {
+    const server = await fetch(`${base}serve.mjs`);
+    if (server.ok) files.set('serve.mjs', await server.blob());
+  }
+  files.set('README.txt', README(game.name, online));
   return files;
 }
 

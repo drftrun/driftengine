@@ -1,6 +1,7 @@
 /** The console, with the game's variables beside it while it runs, and the list of what is wrong. */
 import type { Problem, VariableValue } from '@driftengine/game';
 import type { Session } from '../session.ts';
+import { copyEntry, giveMenu } from '../ui/context.ts';
 import { fill, h, soon } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 
@@ -14,7 +15,7 @@ export function consolePanel(
   const add = (text: string, level: string, thing: string | null): void => {
     const near = lines.scrollHeight - lines.scrollTop - lines.clientHeight < 30;
     const name = thing === null ? null : (session.entities[thing]?.name ?? thing);
-    lines.append(
+    const line = giveMenu(
       h(
         'div',
         { class: `log-line is-${level}` },
@@ -33,7 +34,10 @@ export function consolePanel(
               name,
             ),
       ),
+      () => [copyEntry('Copy this line', () => text)],
+      true,
     );
+    lines.append(line);
     while (lines.childElementCount > 500) lines.firstElementChild?.remove();
     if (near) lines.scrollTop = lines.scrollHeight;
   };
@@ -53,6 +57,17 @@ export function consolePanel(
     if (line === null || session.logs.length === 1) drawAll();
     else add(line.text, line.level, line.thing);
   });
+
+  giveMenu(lines, () =>
+    session.logs.length === 0
+      ? []
+      : [
+          copyEntry('Copy everything', () =>
+            session.logs.map((one) => `${one.level}: ${one.text}`).join('\n'),
+          ),
+          { label: 'Clear', icon: 'delete', act: () => session.clearLog() },
+        ],
+  );
 
   const cells = new Map<string, HTMLInputElement>();
   const tick = (): void => {
@@ -118,7 +133,7 @@ export function goToProblem(
   openScript: (path: string, line?: number) => void,
 ): void {
   const [kind, id, part, thing] = problem.path as readonly (string | number | undefined)[];
-  if (kind === 'scripts' && typeof id === 'string') {
+  if ((kind === 'scripts' || kind === 'code') && typeof id === 'string') {
     openScript(id, typeof part === 'number' ? part : undefined);
     return;
   }
@@ -144,17 +159,37 @@ export function problemsPanel(
           )
         : null,
       session.problems.map((one) =>
-        h(
-          'button',
-          {
-            class: `log-line is-${one.severity}`,
-            on: { click: () => goToProblem(session, one, openScript) },
-          },
-          icon(one.severity === 'error' ? 'error' : 'warning', 13),
-          h('span', null, one.message),
+        giveMenu(
+          h(
+            'button',
+            {
+              class: `log-line is-${one.severity}`,
+              on: { click: () => goToProblem(session, one, openScript) },
+            },
+            icon(one.severity === 'error' ? 'error' : 'warning', 13),
+            h('span', null, one.message),
+          ),
+          () => [
+            {
+              label: 'Go to it',
+              icon: 'right',
+              act: () => goToProblem(session, one, openScript),
+            },
+            copyEntry('Copy it', () => one.message),
+          ],
+          true,
         ),
       ),
     );
+  giveMenu(list, () =>
+    session.problems.length < 2
+      ? []
+      : [
+          copyEntry('Copy all of them', () =>
+            session.problems.map((one) => `${one.severity}: ${one.message}`).join('\n'),
+          ),
+        ],
+  );
   session.on('problems', soon(draw, list));
   draw();
   return list;

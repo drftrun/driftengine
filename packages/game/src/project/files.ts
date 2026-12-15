@@ -5,10 +5,13 @@
  * two people who work on two scenes do not meet in one file. Parsing never throws: a file that cannot be read is
  * said by name and left out, because a project with one broken scene still opens and can be repaired.
  */
+import { isShader } from '../shading/read.ts';
 import { createGame, createScene } from './create.ts';
 import type {
   AssetData,
   GameData,
+  MaterialData,
+  AnimationData,
   MovesData,
   PrefabData,
   ProjectData,
@@ -24,10 +27,12 @@ export interface FileProblem {
 
 const KINDS: readonly (readonly [AssetData['kind'], RegExp])[] = [
   ['model', /\.(glb|gltf|drft|fbx|obj|stl|usdz|3mf|blend)$/i],
-  ['image', /\.(png|jpe?g|webp|gif|avif|svg|hdr)$/i],
+  ['image', /\.(png|jpe?g|webp|gif|avif|svg|hdr|exr|tga|dds|ktx2)$/i],
   ['sound', /\.(mp3|ogg|opus|wav|m4a|flac)$/i],
   ['font', /\.(ttf|otf|woff2?)$/i],
   ['light', /\.ies$/i],
+  /* A photographed place as Gaussian splats: what a capture tool writes. */
+  ['capture', /\.(splat|ply|sog)$/i],
 ];
 
 /** What a file is for, from its ending. */
@@ -54,12 +59,20 @@ export function toFiles(project: ProjectData): Map<string, string> {
   for (const [id, one] of Object.entries(project.timelines))
     files.set(`timelines/${id}.json`, json(one));
   for (const [id, one] of Object.entries(project.moves)) files.set(`moves/${id}.json`, json(one));
+  for (const [id, one] of Object.entries(project.materials))
+    files.set(`materials/${id}.json`, json(one));
+  for (const [id, one] of Object.entries(project.animations))
+    files.set(`animations/${id}.json`, json(one));
   for (const [path, source] of Object.entries(project.scripts)) files.set(path, source);
+  for (const [path, source] of Object.entries(project.code)) files.set(path, source);
+  for (const [path, source] of Object.entries(project.shaders)) files.set(path, source);
   if (Object.keys(credits).length > 0) files.set('assets/credits.json', json(credits));
   return files;
 }
 
 const ID = /^[a-z0-9][a-z0-9-]*$/;
+/** A file of the game's own code: a program, or words it imports. */
+export const CODE = /^code\/(?!.*(^|\/)\.)[\w./-]+\.(ts|js|json|wgsl|glsl|css|txt|md)$/;
 
 /** A project out of a folder's files. `text` answers a text file, and `size` how large any file is. */
 export function fromFiles(
@@ -74,7 +87,11 @@ export function fromFiles(
     prefabs: {},
     timelines: {},
     moves: {},
+    materials: {},
+    animations: {},
     scripts: {},
+    code: {},
+    shaders: {},
     assets: {},
   };
   let credits: Record<string, string> = {};
@@ -95,7 +112,7 @@ export function fromFiles(
 
   let found = false;
   for (const path of [...paths].sort()) {
-    const name = /^(scenes|prefabs|timelines|moves)\/(.+)\.json$/.exec(path);
+    const name = /^(scenes|prefabs|timelines|moves|materials|animations)\/(.+)\.json$/.exec(path);
     if (path === 'game.json') {
       const game = read<Partial<GameData>>(path);
       if (game !== undefined) {
@@ -107,7 +124,7 @@ export function fromFiles(
     } else if (name !== null) {
       const [, folder, id] = name as unknown as [
         string,
-        'scenes' | 'prefabs' | 'timelines' | 'moves',
+        'scenes' | 'prefabs' | 'timelines' | 'moves' | 'materials' | 'animations',
         string,
       ];
       if (!ID.test(id)) {
@@ -123,12 +140,30 @@ export function fromFiles(
       } else if (folder === 'moves') {
         const one = read<Partial<MovesData>>(path);
         if (one !== undefined) project.moves[id] = { name: one.name ?? id, moves: one.moves ?? {} };
+      } else if (folder === 'animations') {
+        const one = read<Partial<AnimationData>>(path);
+        if (one !== undefined)
+          project.animations[id] = {
+            ...one,
+            name: one.name ?? id,
+            length: typeof one.length === 'number' ? one.length : 1,
+            skeleton: one.skeleton ?? 'person',
+            bones: one.bones ?? {},
+          };
+      } else if (folder === 'materials') {
+        const one = read<Partial<MaterialData>>(path);
+        if (one !== undefined)
+          project.materials[id] = { name: one.name ?? id, surface: one.surface ?? {} };
       } else {
         const one = read<TimelineData>(path);
         if (one !== undefined) project.timelines[id] = { ...one, tracks: one.tracks ?? [] };
       }
     } else if (/^scripts\/.+\.drs$/.test(path)) {
       project.scripts[path] = text(path) ?? '';
+    } else if (CODE.test(path)) {
+      project.code[path] = text(path) ?? '';
+    } else if (isShader(path)) {
+      project.shaders[path] = text(path) ?? '';
     } else if (path.startsWith('assets/')) {
       project.assets[path] = { kind: assetKind(path), size: size(path) };
     }
@@ -139,6 +174,7 @@ export function fromFiles(
   }
   if (!found)
     problems.push({ path: 'game.json', message: 'is missing, so this folder is not a game' });
-  if (Object.keys(project.scenes).length === 0) project.scenes[project.game.start] = createScene();
+  if (Object.keys(project.scenes).length === 0 && project.game.custom !== true)
+    project.scenes[project.game.start] = createScene();
   return { project, problems };
 }

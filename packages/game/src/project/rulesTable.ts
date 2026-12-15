@@ -5,14 +5,18 @@
  * words and an agent reads the same words back. A field that names an entity takes its id, `self` for the one
  * the rule is on, `other` for the one that touched it, or `#tag` where `many` says so.
  */
+import { LOOKS } from './looks.ts';
 import {
   action,
   any,
   asset,
   choice,
+  color,
   entity,
   hudItem,
   longtext,
+  music,
+  noise,
   number,
   prefab,
   property,
@@ -25,6 +29,7 @@ import {
   vector,
   when,
 } from './fields.ts';
+import { SOUNDS } from './soundNames.ts';
 import type { Kind } from './fields.ts';
 
 /** A part of a rule: what it is called, how it is said, and its fields. */
@@ -42,25 +47,8 @@ const COMPARE = {
   '<=': 'is at most',
 };
 const WHO = { many: true } as const;
-const SOUNDS = {
-  coin: 'Coin',
-  jump: 'Jump',
-  hit: 'Hit',
-  boom: 'Explosion',
-  click: 'Click',
-  win: 'Win',
-  lose: 'Lose',
-  laser: 'Laser',
-  step: 'Step',
-  swing: 'Swing',
-  punch: 'Punch',
-  slam: 'Heavy blow',
-  guard: 'Guarded blow',
-  thud: 'Fall',
-  bell: 'Bell',
-  beep: 'Beep',
-  go: 'Start',
-};
+
+const LOOK_NAMES = Object.fromEntries(Object.entries(LOOKS).map(([id, look]) => [id, look.name]));
 
 /** Everything a rule can wait for. */
 export const WHENS: readonly StepKind[] = [
@@ -179,6 +167,30 @@ export const WHENS: readonly StepKind[] = [
     say: '{who} is hurt',
     help: 'Each time its health falls.',
     fields: [entity('who', 'Who', 'self', 'The thing with health.', WHO)],
+  },
+  {
+    type: 'beaten',
+    label: 'Its health runs out',
+    group: 'Scene',
+    say: '{who} has no health left',
+    help: 'Whatever it does then, go or come back. The other is who did it.',
+    fields: [entity('who', 'Who', 'self', 'The thing with health.', WHO)],
+  },
+  {
+    type: 'join',
+    label: 'Somebody joins',
+    group: 'Online',
+    say: 'somebody joins',
+    help: 'In a game played by several. The other is their player.',
+    fields: [],
+  },
+  {
+    type: 'quit',
+    label: 'Somebody leaves',
+    group: 'Online',
+    say: 'somebody leaves',
+    help: 'In a game played by several. The other is who was their player.',
+    fields: [],
   },
   {
     type: 'fight',
@@ -489,6 +501,28 @@ export const DOS: readonly StepKind[] = [
         when('file', null),
       ),
       number('volume', 'Volume', 0.7, '0 is silent.', { min: 0, max: 1, step: 0.05 }),
+      number('pitch', 'Pitch', 1, '2 is an octave up and twice as fast.', {
+        min: 0.1,
+        max: 4,
+        step: 0.05,
+      }),
+    ],
+  },
+  {
+    type: 'music',
+    label: 'Change the music',
+    group: 'Sound',
+    say: 'the music becomes {music}',
+    help: 'For the rest of the scene, or until it is changed again.',
+    fields: [
+      music('music', 'To', 'tense', 'None lets it fade away.'),
+      number('volume', 'Volume', 0.5, '0 is silent.', { min: 0, max: 1, step: 0.05 }),
+      number('seconds', 'Over', 1.5, 'How long one takes to become the other.', {
+        min: 0,
+        max: 30,
+        step: 0.1,
+        unit: 's',
+      }),
     ],
   },
   {
@@ -520,6 +554,7 @@ export const DOS: readonly StepKind[] = [
         max: 10,
         step: 0.1,
       }),
+      color('color', 'Colour', '#ffffff', 'White leaves it as it is.'),
     ],
   },
   {
@@ -559,6 +594,26 @@ export const DOS: readonly StepKind[] = [
     ],
   },
   {
+    type: 'rumble',
+    label: 'Rumble',
+    group: 'Scene',
+    say: 'rumble the controller',
+    help: 'The pad shakes in the hands of whoever plays, or the phone does: a hit, a landing, an engine.',
+    fields: [
+      number('strong', 'Deep', 0.8, 'The heavy motor, for a blow or a crash.', {
+        min: 0,
+        max: 1,
+        step: 0.05,
+      }),
+      number('weak', 'Fine', 0.4, 'The light motor, for a buzz or a hum.', {
+        min: 0,
+        max: 1,
+        step: 0.05,
+      }),
+      number('seconds', 'For', 0.25, 'How long.', { min: 0, max: 5, step: 0.05, unit: 's' }),
+    ],
+  },
+  {
     type: 'slow',
     label: 'Slow time down',
     group: 'Scene',
@@ -588,6 +643,17 @@ export const DOS: readonly StepKind[] = [
       property('property', 'Setting', 'world.hour', 'Which one.'),
       any('value', 'To', 20, 'The new value.'),
       number('seconds', 'In', 0, '0 is at once.', { min: 0, max: 3600, step: 0.5, unit: 's' }),
+    ],
+  },
+  {
+    type: 'look',
+    label: 'Change the look',
+    group: 'Scene',
+    say: 'the scene turns to {look} in {seconds} seconds',
+    help: 'The sky, the light, the air and the picture, all together.',
+    fields: [
+      choice('look', 'To', LOOK_NAMES, 'night', 'Which look.'),
+      number('seconds', 'In', 4, '0 is at once.', { min: 0, max: 3600, step: 0.5, unit: 's' }),
     ],
   },
   {
@@ -635,6 +701,14 @@ export const DOS: readonly StepKind[] = [
     fields: [text('message', 'Message', 'open', 'The word.')],
   },
   {
+    type: 'stages',
+    label: 'Let them choose a stage',
+    group: 'Game',
+    say: 'a stage is chosen',
+    help: 'The screen with every scene that can be chosen. Where several play, whoever runs the room chooses.',
+    fields: [],
+  },
+  {
     type: 'scene',
     label: 'Go to a scene',
     group: 'Game',
@@ -659,6 +733,7 @@ export const DOS: readonly StepKind[] = [
     fields: [
       text('text', 'Words', 'You win!', 'What the screen says.'),
       scene('next', 'Then', null, 'The scene that follows. Empty offers to play again.'),
+      noise('sound', 'Sound', 'win', 'As it is said.'),
     ],
   },
   {
@@ -667,7 +742,10 @@ export const DOS: readonly StepKind[] = [
     group: 'Game',
     say: 'the game is lost: “{text}”',
     help: 'Stops the game and says so.',
-    fields: [text('text', 'Words', 'Game over', 'What the screen says.')],
+    fields: [
+      text('text', 'Words', 'Game over', 'What the screen says.'),
+      noise('sound', 'Sound', 'lose', 'As it is said.'),
+    ],
   },
   {
     type: 'save',

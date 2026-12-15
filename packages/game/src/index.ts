@@ -11,7 +11,13 @@
  * that only reads a game wants neither.
  */
 export * from './project/types.ts';
-export { COMPONENTS, componentKind, isScripted } from './project/componentTable.ts';
+export {
+  COMPONENTS,
+  componentKind,
+  isScripted,
+  ownKinds,
+  useOwnKinds,
+} from './project/componentTable.ts';
 export type { ComponentKind } from './project/componentTable.ts';
 export { HUD, hudKind } from './project/hudTable.ts';
 export { DOS, IFS, WHENS, doKind, ifKind, whenKind } from './project/rulesTable.ts';
@@ -19,12 +25,20 @@ export type { StepKind } from './project/rulesTable.ts';
 export { PICTURE_FIELDS, PICTURE_GROUPS } from './project/pictureTable.ts';
 export type { PictureGroup } from './project/pictureTable.ts';
 export { SETTINGS, WORLD, WORLD_GROUPS } from './project/worldTable.ts';
+export { MATERIAL, materialOf, partsOf, sayParts } from './project/surfaceTable.ts';
 export type { WorldGroup } from './project/worldTable.ts';
 export { applies, defaultsOf, filled } from './project/fields.ts';
+export { EFFECTS, SOUNDS, TUNES, isMusic, isSound } from './project/soundNames.ts';
+export { LOOKS, LOOK_FIELDS, isLook, lookOf, worldOf } from './project/looks.ts';
+export type { Look, LookName } from './project/looks.ts';
+export { stagesIn } from './project/stages.ts';
+export type { StageChoice } from './project/stages.ts';
+export { burst, noise, sounds } from './runtime/noises.ts';
 export type { AssetKind } from './project/types.ts';
 export type { Field, FieldKind, FieldOption, Kind } from './project/fields.ts';
 export {
   branchOf,
+  completeProject,
   createGame,
   createProject,
   createScene,
@@ -33,7 +47,7 @@ export {
 } from './project/create.ts';
 export { assetKind, fromFiles, toFiles } from './project/files.ts';
 export type { FileProblem } from './project/files.ts';
-export { formatGuide, scriptGuide } from './project/guide.ts';
+export { formatGuide, outlineGuide, partGuide, scriptGuide } from './project/guide.ts';
 export type { GuideOptions, ScriptFunction } from './project/guide.ts';
 export { actionsUsed, mapReferences, referencesIn } from './project/references.ts';
 export type { Reference } from './project/references.ts';
@@ -50,6 +64,8 @@ export {
 } from './project/validate.ts';
 export type { Problem } from './project/validate.ts';
 export { MOVE, NEXT } from './project/movesTable.ts';
+export { MOST_PLAYERS, ONLINE, onlineOf } from './project/onlineTable.ts';
+export type { Online } from './project/onlineTable.ts';
 export { USUAL_INPUTS, inputsOf } from './project/inputs.ts';
 export { PATTERNS } from './project/patternNames.ts';
 export type { PatternName } from './project/patternNames.ts';
@@ -68,12 +84,14 @@ export {
   makePrefab,
   removeComponent,
   removeEntities,
+  renamePart,
+  renameShader,
   reparent,
   setEntity,
   setField,
   worldPosition,
 } from './edit/operations.ts';
-export type { Added, Place } from './edit/operations.ts';
+export type { Added, Part, Place } from './edit/operations.ts';
 
 export { Play, STEP } from './runtime/play.ts';
 export type { PlayOptions } from './runtime/play.ts';
@@ -91,6 +109,36 @@ export type {
   ScriptField,
 } from './runtime/compile.ts';
 export { DriftScripts, HOST_COMPONENTS } from './runtime/scriptHost.ts';
+export { component, field } from './code/component.ts';
+export type { OwnField } from './code/component.ts';
+export { defineCode } from './code/contract.ts';
+export { DRAWN_CODE, FIRST_CODE, PAGE_CODE, SCREEN_CODE, codeGuide } from './code/guide.ts';
+export type { GameCode, SceneCode, Stage, ViewCode } from './code/contract.ts';
+export { bundleCode, mainOf, resolveCode } from './code/bundle.ts';
+export {
+  askedOfWebgl2,
+  compileShader,
+  compileShaders,
+  kindsOfShaders,
+  shaderKinds,
+} from './shading/compile.ts';
+export type { CompiledShader, CompiledShaders, Translate } from './shading/compile.ts';
+export { isShader, readShader, typeOf as shaderType } from './shading/read.ts';
+export type { Setting, ShaderFile, ShaderKind, ShaderProblem } from './shading/read.ts';
+export { loadShaders, loadTranslator } from './shading/load.ts';
+export { SHADER_SAMPLES, shaderGuide } from './shading/guide.ts';
+export type { Bundled, CodeCompiler, CodeProblem, Translated } from './code/bundle.ts';
+export { gameCodeOf, loadCode } from './code/link.ts';
+export type { EngineModules } from './code/link.ts';
+export type { CodeBundle } from './code/made.ts';
+export { hostFor } from './code/hosts.ts';
+export type { Running } from './code/hosts.ts';
+export { OwnCode, together } from './code/host.ts';
+export type { CodeReport } from './code/host.ts';
+export { placeIn, placeOf, sayError } from './code/trace.ts';
+export type { CodePlace } from './code/trace.ts';
+export type { ScriptHost } from './runtime/scripts.ts';
+export type { GameEvent } from './runtime/rules.ts';
 export { towards, tryOut } from './runtime/tryOut.ts';
 export type { TryInput, TryOptions, TryResult } from './runtime/tryOut.ts';
 export { applyTo, valueAt } from './runtime/timeline.ts';
@@ -103,7 +151,29 @@ export type { RoadLine } from './road/line.ts';
 export type { Move } from './fight/fighter.ts';
 export { readCommand } from './fight/commands.ts';
 export { MOTIONS, motionNamed } from './people/motions.ts';
+/*
+ * Animations made by hand: read at a moment, a person posed by them, and a limb or a head moved by a drag, as an editor does.
+ */
+export {
+  animationOfClip,
+  animationOfMotion,
+  momentIn,
+  morphAt,
+  motionTurns,
+  noTurns,
+  turnsAt,
+} from './people/handMade.ts';
+export { applyTurns, createPlaced } from './people/posture.ts';
+export type { Placed } from './people/posture.ts';
+export { LIMBS, lookAt, mirroredTurns, reach } from './people/reach.ts';
+export { JOINTS, PARENT } from './people/rig.ts';
+export { checkAnimation } from './project/validate.ts';
 export { understand } from './people/retarget.ts';
 export type { Human } from './people/retarget.ts';
 export type { ModelFacts } from './runtime/outline.ts';
 export { compareVersions, isVersion, nextVersion } from './project/version.ts';
+
+export { Memento } from './runtime/memento.ts';
+export { PLAYER, seatFor } from './runtime/seats.ts';
+export type { Role, Seat } from './runtime/seats.ts';
+export { sumOf } from './online/instep.ts';

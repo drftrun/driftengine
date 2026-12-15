@@ -4,7 +4,13 @@
   "categories": {
     "correctness": "warn"
   },
-  "ignorePatterns": ["**/dist/**", "**/generated/**", "**/__snapshots__/**", ".vitest/**"],
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/generated/**",
+    "**/__snapshots__/**",
+    ".vitest/**",
+    "packages/game/src/shading/naga/**"
+  ],
   "rules": {
     "no-unused-vars": "warn",
     "typescript/no-explicit-any": "off",

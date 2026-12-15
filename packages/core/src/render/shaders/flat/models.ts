@@ -59,6 +59,8 @@ const bool MODEL_LIGHTMAP = false;  // wgsl:override
 const bool PHYSICAL_SPECULAR = PHYSICAL_SPECULAR_ON;  // wgsl:override
 /* The standard surface under a coat or a sheen (finish.ts). After them all, for the same reason. */
 const bool MODEL_FINISH = false;  // wgsl:override
+/* A surface that code of the caller's makes (surfaceCode.ts). After it, so its id is nobody else's. */
+const bool MODEL_CUSTOM = false;  // wgsl:override
 
 /*
  * A model's numbers, two vectors a material — the lit stage's uniform budget has no more room
@@ -208,6 +210,31 @@ void standardLight(vec3 l, float sourceRadius, float dist) {
 
 /** Where `main` asks: each model's answer, and the standard's where a model keeps it. */
 const MODELS_DISPATCH = /* glsl */ `
+/** A texel of the model's map, for a surface made by code. White where it has none. */
+vec4 customTexel(vec2 at) {
+  if (uModelParams[1].w > 0.0) return texture(uModelMap, vec3(at, 0.0));
+  return vec4(1.0);
+}
+vec4 customPicture(vec2 at) { return customTexel(at); }
+
+/**
+ * What a surface made by code answers, before any light. **Replaced whole, on both backends, by a call of the
+ * caller's** (surfaceCode.ts), so what stands here is drawn by nobody: it is here to say what is given, and it
+ * reads the map so that the function that does outlives the pruning of what nobody calls.
+ */
+void customSurface(
+  inout vec3 albedo, inout float roughness, inout float metal, inout vec3 normal, inout float alpha,
+  inout vec3 glow, vec3 position, vec2 uv, vec3 toEye, vec4 values, vec4 more
+) {
+  vec4 texel = customPicture(uv);
+  albedo *= texel.rgb * values.x;
+  roughness *= values.y;
+  metal *= values.z;
+  normal = normalize(normal + toEye * more.x);
+  alpha *= texel.a;
+  glow = position * more.z;
+}
+
 /**
  * Where the material's maps are read: the surface's own coordinate, but for an eye, whose iris is
  * seen through its cornea and moved by it (\`eyeRefraction.ts\`). Before any map is read, and on a

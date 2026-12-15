@@ -6,18 +6,24 @@
  */
 import { createProject } from '@driftengine/game';
 import { version } from '../../package.json';
+import { listenForKeys } from './commands.ts';
 import type { Command } from './commands.ts';
 import { openDeliver } from './deliver/panel.ts';
 import { openIdeas } from './agent/ideasWindow.ts';
 import { agentPanel } from './agent/panel.ts';
+import { workOnGame } from './agent/run.ts';
 import type { ToolHost } from './agent/tools.ts';
 import { Home } from './home.ts';
+import { openProjects } from './projects.ts';
 import { Session } from './session.ts';
 import { Library } from './store/library.ts';
 import type { StoredProject } from './store/library.ts';
 import { keepPromptsOn } from './agent/ideas.ts';
 import type { PromptShelf } from './agent/ideas.ts';
+import { ProgramBench } from './custom/bench.ts';
+import type { KnownProgram } from './custom/bench.ts';
 import { mayUse } from './store/folder.ts';
+import { listenForMenus } from './ui/context.ts';
 import type { Child } from './ui/dom.ts';
 import { fill, h } from './ui/dom.ts';
 import { serviceOf } from './making/services.ts';
@@ -42,6 +48,13 @@ export interface StudioHost {
   readonly prompts?: PromptShelf;
   /** Publish the open project. Absent where there is nowhere to publish to. */
   readonly publish?: (session: Session) => void;
+  /**
+   * Told that something was done, for whoever counts such things, and never what was written or made: `start` from a
+   * starter by its id, `ask` the agent for a game, `try` one, `deliver` one by the kind of thing it became.
+   */
+  /** Other addresses of ours, whose button is as good as the one here. */
+  readonly trusted?: readonly string[];
+  readonly noted?: (what: 'start' | 'ask' | 'try' | 'deliver', which?: string) => void;
 }
 
 export interface Studio {
@@ -52,6 +65,15 @@ export interface Studio {
 }
 
 /** The part of the page's address that says which project is open, so a reload opens it again. */
+/** A page with nothing on it yet, and what it is waiting for. */
+const waitingFor = (words: string): HTMLElement =>
+  h(
+    'div',
+    { class: 'opening', role: 'status' },
+    h('span', { class: 'busy' }),
+    h('span', null, words),
+  );
+
 const asked = (): string | null => /^#project=([0-9a-f-]{36})$/.exec(location.hash)?.[1] ?? null;
 
 /**
@@ -69,6 +91,27 @@ export function saidIn(address: {
   return undefined;
 }
 
+/** Where a page of ours leaves what somebody wrote as they press its button. */
+export const PRESSED = 'drift:pressed';
+
+/**
+ * Whether a sentence that came with the address was sent off by whoever is here, on a page of ours.
+ *
+ * Anybody can write a link that says a game, and building one spends somebody's own credit: what came from elsewhere is put
+ * in the box and waits for a press. A page of this address leaves the same words in the tab, which no link can do, and not
+ * even one in a comment here. One of another address of ours is known by where the browser says it comes from.
+ */
+function wasPressed(said: string, trusted: readonly string[]): boolean {
+  try {
+    const left = sessionStorage.getItem(PRESSED);
+    sessionStorage.removeItem(PRESSED);
+    if (left !== null && left.trim().slice(0, 600) === said) return true;
+  } catch {
+    /* A tab that may keep nothing waits for the press. */
+  }
+  return document.referrer !== '' && trusted.includes(new URL(document.referrer).origin);
+}
+
 /** What a game is called before anybody named it: the first words of what was asked for. */
 function nameFrom(words: string): string {
   const first =
@@ -83,19 +126,35 @@ function nameFrom(words: string): string {
 
 export async function openStudio(root: HTMLElement, host: StudioHost = {}): Promise<Studio> {
   let said = saidIn(location);
-  if (said !== undefined) history.replaceState(null, '', location.pathname);
+  /* Another page's link for who wants no game of ours to begin with. */
+  const opened = new URLSearchParams(location.hash.slice(1));
+  let empty = opened.get('empty') ?? new URLSearchParams(location.search).get('empty');
+  const starters = opened.has('starters');
+  /* Said and pressed on a page of ours: it is built, and not asked for a second time. */
+  const pressed = said !== undefined && wasPressed(said, host.trusted ?? []);
+  if (said !== undefined || empty !== null || starters)
+    history.replaceState(null, '', location.pathname);
   const library = await Library.open();
   if (host.prompts !== undefined) keepPromptsOn(host.prompts);
   let home: Home | null = null;
   let bench: Workbench | null = null;
+  let program: ProgramBench | null = null;
   let closing: (() => void) | undefined;
   let turn = 0;
+
+  listenForKeys(
+    () => bench?.commands() ?? program?.commands() ?? home?.commands() ?? [],
+    () => bench !== null && bench.session.playing !== 'stopped',
+  );
+  listenForMenus(() => bench?.anywhere() ?? program?.anywhere() ?? home?.anywhere() ?? []);
 
   const leave = async (): Promise<void> => {
     home?.dispose();
     home = null;
     const old = bench;
     bench = null;
+    program?.dispose();
+    program = null;
     closing?.();
     closing = undefined;
     await old?.close();
@@ -108,7 +167,12 @@ export async function openStudio(root: HTMLElement, host: StudioHost = {}): Prom
     document.title = 'DriftEngine Studio';
     home = new Home(library, {
       open: (project, folder) => void open(project, folder),
-      describe: (words) => void open(null, undefined, words),
+      program: (known, packages) => void openProgram(known, packages),
+      describe: (words) => {
+        host.noted?.('ask');
+        void open(null, undefined, words);
+      },
+      begun: (id) => host.noted?.('start', id),
       ideas: (choose) => void openIdeas(library, choose),
       ...(said === undefined ? {} : { said }),
       bar: host.bar?.(null) ?? null,
@@ -116,6 +180,9 @@ export async function openStudio(root: HTMLElement, host: StudioHost = {}): Prom
     });
     said = undefined;
     fill(root, home.element);
+    if (empty !== null) home.offerEmpty(empty);
+    else if (starters) home.element.querySelector('#start-from')?.scrollIntoView();
+    empty = null;
   };
 
   const open = async (
@@ -129,10 +196,7 @@ export async function openStudio(root: HTMLElement, host: StudioHost = {}): Prom
         ? await library.create(createProject(nameFrom(words ?? '')))
         : ((await library.get(project.id)) ?? project);
     await leave();
-    fill(
-      root,
-      h('div', { class: 'opening', role: 'status' }, h('span', null, `Opening ${stored.name}`)),
-    );
+    fill(root, waitingFor(`Opening ${stored.name}`));
     if (asked() !== stored.id) history.pushState(null, '', `#project=${stored.id}`);
     document.title = `${stored.name} - DriftEngine Studio`;
     const session = new Session(library, stored, await library.assets(stored.id));
@@ -145,7 +209,7 @@ export async function openStudio(root: HTMLElement, host: StudioHost = {}): Prom
         const who = (await made.shop.whoFor(wish.making)).find((one) => one.key !== null);
         if (who === undefined || who.key === null)
           throw new Error(
-            'The person has no account with a service that makes this. They can add one under Files, Add, Make with words. Go on without it, and tell them.',
+            'The person has no account with a service that makes this. They can add one under Assets, Add, Make with words. Go on without it, and tell them.',
           );
         const yes = await confirmFirst(
           `Have ${wish.making === 'music' ? 'music' : `a ${wish.making}`} made?`,
@@ -157,8 +221,8 @@ export async function openStudio(root: HTMLElement, host: StudioHost = {}): Prom
         return made.shop.ask(wish, who.id, who.key);
       },
     };
-    const agent = agentPanel(session, {
-      host: hands,
+    const agent = agentPanel(library, {
+      work: workOnGame(hands),
       connect: host.connect === undefined ? undefined : () => host.connect?.(hands),
     });
     const side: Tab[] = [{ id: 'agent', label: 'Agent', icon: 'agent', body: agent.element }];
@@ -172,6 +236,7 @@ export async function openStudio(root: HTMLElement, host: StudioHost = {}): Prom
             engine: version,
             shot: (width, height) => bench.viewport.picture(width, height, 'image/png'),
             problems: () => bench.bottom.show('problems'),
+            made: (kind) => host.noted?.('deliver', kind),
             publish: host.publish === undefined ? undefined : () => host.publish?.(session),
           });
         },
@@ -185,7 +250,7 @@ export async function openStudio(root: HTMLElement, host: StudioHost = {}): Prom
           { name: 'Who the agent is', icon: 'user', act: () => agent.openAccounts() },
           ...(host.commands?.(session) ?? []),
         ],
-        home: () => void showHome(),
+        home: () => allProjects(stored.id),
         entries: () => host.entries?.(session) ?? [],
         bar: host.bar?.(session) ?? null,
       },
@@ -194,6 +259,9 @@ export async function openStudio(root: HTMLElement, host: StudioHost = {}): Prom
     if (mine !== turn) return;
     bench = made;
     closing = host.opened?.(session, hands);
+    session.on('play', (state) => {
+      if (state === 'playing') host.noted?.('try');
+    });
     fill(root, made.element);
     try {
       await made.start();
@@ -225,6 +293,53 @@ export async function openStudio(root: HTMLElement, host: StudioHost = {}): Prom
       });
   };
 
+  /** A project that is a program of its own, in the folder it is in. */
+  const openProgram = async (known: KnownProgram, packages: readonly string[]): Promise<void> => {
+    const mine = (turn += 1);
+    await leave();
+    fill(root, waitingFor(`Reading ${known.name}`));
+    document.title = `${known.name} - DriftEngine Studio`;
+    try {
+      const made = await ProgramBench.open(library, known, packages, {
+        home: () => allProjects(known.id),
+        bar: null,
+      });
+      if (mine !== turn) return made.dispose();
+      program = made;
+      fill(root, made.element);
+    } catch (error) {
+      tell(error instanceof Error ? error.message : String(error), 'bad');
+      await showHome();
+    }
+  };
+  /** Every project in a window over this one, which goes on as it is until another is chosen. */
+  const allProjects = (current: string): void => {
+    const unless = async (act: () => void): Promise<void> => {
+      if (
+        program?.unsaved === true &&
+        !(await confirmFirst(
+          'Leave without saving?',
+          'Some of the open files have changes that are nowhere else.',
+          'Leave',
+        ))
+      )
+        return;
+      act();
+    };
+    openProjects(
+      library,
+      {
+        current,
+        open: (project, folder) =>
+          void unless(() => void (project.id === current ? undefined : open(project, folder))),
+        program: (known, packages) =>
+          void unless(() => void (known.id === current ? undefined : openProgram(known, packages))),
+        begun: (id) => host.noted?.('start', id),
+      },
+      host.shelf?.(library, (project) => void unless(() => void open(project))) ?? null,
+    );
+  };
+
   const arrive = async (): Promise<void> => {
     const id = asked();
     const project = id === null ? null : await library.get(id);
@@ -232,8 +347,17 @@ export async function openStudio(root: HTMLElement, host: StudioHost = {}): Prom
     else if (bench?.session.stored.id !== id) await open(project);
   };
   window.addEventListener('popstate', () => void arrive());
-  window.addEventListener('beforeunload', () => void bench?.session.save());
-  await arrive();
+  window.addEventListener('beforeunload', (event) => {
+    void bench?.session.save();
+    /* The one question that only a browser can ask, and only where something would be lost. */
+    if (program?.unsaved === true) event.preventDefault();
+  });
+  if (pressed && said !== undefined) {
+    const words = said;
+    said = undefined;
+    host.noted?.('ask');
+    await open(null, undefined, words);
+  } else await arrive();
   const studio: Studio = {
     get session() {
       return bench?.session ?? null;

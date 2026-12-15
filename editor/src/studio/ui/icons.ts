@@ -1,10 +1,14 @@
 /** Every icon of the studio, from one set and drawn at one weight. */
 import {
   AppWindow,
+  CircleDot,
+  Bird,
+  Paintbrush,
   ArrowDownToLine,
   ArrowRight,
   ArrowUp,
   Axis3d,
+  Blend,
   Bot,
   Box,
   Boxes,
@@ -18,8 +22,13 @@ import {
   Circle,
   CircleAlert,
   CircleCheck,
+  CircleQuestionMark,
   Clapperboard,
   ClipboardList,
+  ClipboardPaste,
+  KeyRound,
+  FlipHorizontal2,
+  LibraryBig,
   Clock,
   Code,
   Coins,
@@ -41,6 +50,7 @@ import {
   Globe,
   Grid3x3,
   Hammer,
+  Hand,
   Heart,
   House,
   Image,
@@ -55,6 +65,7 @@ import {
   MessageSquare,
   Minus,
   Monitor,
+  MonitorSmartphone,
   Moon,
   Mountain,
   MousePointer2,
@@ -76,6 +87,8 @@ import {
   Rotate3d,
   Save,
   Scale3d,
+  Scan,
+  Scissors,
   Search,
   Send,
   Settings,
@@ -98,6 +111,7 @@ import {
   Undo2,
   Upload,
   User,
+  Users,
   Volume2,
   VolumeX,
   Wand,
@@ -105,6 +119,8 @@ import {
   Workflow,
   X,
   Zap,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide';
 import type { IconNode } from 'lucide';
 
@@ -126,6 +142,7 @@ const ICONS = {
   code: Code,
   coins: Coins,
   copy: Copy,
+  cut: Scissors,
   cross: Crosshair,
   delete: Trash2,
   done: CircleCheck,
@@ -156,6 +173,13 @@ const ICONS = {
   minus: Minus,
   model: FileBox,
   monitor: Monitor,
+  bird: Bird,
+  record: CircleDot,
+  brush: Paintbrush,
+  keyframe: KeyRound,
+  mirror: FlipHorizontal2,
+  poses: LibraryBig,
+  screens: MonitorSmartphone,
   moon: Moon,
   more: Ellipsis,
   motion: Orbit,
@@ -163,6 +187,12 @@ const ICONS = {
   move: Move3d,
   music: Music,
   pan: Move,
+  hand: Hand,
+  help: CircleQuestionMark,
+  nearer: ZoomIn,
+  further: ZoomOut,
+  frame: Scan,
+  paste: ClipboardPaste,
   pause: Pause,
   phone: Smartphone,
   person: PersonStanding,
@@ -206,6 +236,7 @@ const ICONS = {
   up: ArrowUp,
   upload: Upload,
   user: User,
+  people: Users,
   wand: Wand,
   warning: TriangleAlert,
   error: CircleAlert,
@@ -215,6 +246,8 @@ const ICONS = {
   window: AppWindow,
   zap: Zap,
   palette: Palette,
+  /** Two things laid over one another: what a shader makes of a surface. */
+  shader: Blend,
 } as const;
 
 export type IconName = keyof typeof ICONS;
@@ -242,6 +275,29 @@ export function icon(name: IconName, size = 16): SVGSVGElement {
     for (const [key, value] of Object.entries(attributes))
       if (value !== undefined) part.setAttribute(key, String(value));
     svg.append(part);
+  }
+  return svg;
+}
+
+/** DriftEngine's mark: three faces of a cube, as `packages/package/assets/mark-small.svg` draws them. */
+export function mark(size = 20): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  for (const [name, value] of Object.entries({
+    viewBox: '8 4 48 56',
+    width: size,
+    height: size,
+    'aria-hidden': 'true',
+  }))
+    svg.setAttribute(name, String(value));
+  for (const [points, fill] of [
+    ['9.48,19 32,32 32,58 9.48,45', '#0f5b49'],
+    ['32,32 54.52,19 54.52,45 32,58', '#1c9b7c'],
+    ['32,6 54.52,19 32,32 9.48,19', '#35e0b0'],
+  ] as const) {
+    const face = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+    face.setAttribute('points', points);
+    face.setAttribute('fill', fill);
+    svg.append(face);
   }
   return svg;
 }

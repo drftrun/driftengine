@@ -6,15 +6,19 @@
  * screen reader and to a thumb, and a game in another alphabet needs no font file. It lives in a shadow root, where
  * nothing of the page it is put in can reach it.
  */
+import type { ScreenAsked } from '../code/contract.ts';
+import type { StageChoice } from '../project/stages.ts';
 import type { HudItem, ProjectData, SceneData } from '../project/types.ts';
 import { hudKind } from '../project/hudTable.ts';
-import { inputsOf } from '../project/inputs.ts';
+import { inputsOf, keyName } from '../project/inputs.ts';
 import { actionsUsed } from '../project/references.ts';
 import { filled } from '../project/fields.ts';
 import type { ComponentData } from '../project/types.ts';
 import { filledWords } from '../runtime/rules.ts';
 import type { Play } from '../runtime/play.ts';
 import { HUD_CSS } from './style.ts';
+import { SETTINGS } from '../project/worldTable.ts';
+import { wordsOf } from '../project/wordsTable.ts';
 
 type Place = (x: number, y: number, z: number) => readonly [number, number] | null;
 
@@ -28,6 +32,31 @@ export interface OverlayCalls {
   readonly mute: (muted: boolean) => void;
   /** Address of an asset for an `<img>`, or null while it loads. */
   readonly image: (path: string) => string | null;
+  /** Choose another stage. Absent where a game has none to choose between. */
+  readonly stages?: () => void;
+  /** The game's own code may draw a screen itself. Answers whether it did. */
+  readonly own?: (asked: ScreenAsked) => boolean;
+  /** And takes its own away again. */
+  readonly ownGone?: () => void;
+  /** Make a room, go into one, and go out of it. Absent where there are no rooms. */
+  readonly rooms?: {
+    readonly make: (name: string) => void;
+    readonly join: (name: string, code: string) => void;
+    readonly leave: () => void;
+    /** Copy the way into a room, for sending it to somebody. */
+    readonly copy: (code: string) => void;
+  };
+}
+
+/** Who is in a room, as its screen shows them. */
+export interface RoomShown {
+  readonly code: string;
+  readonly people: readonly { readonly id: number; readonly name: string; readonly me: boolean }[];
+  /** The one who begins, by name, or null where that is whoever looks. */
+  readonly host: string | null;
+  readonly most: number;
+  /** Whether there is a way to everybody yet. */
+  readonly ready: boolean;
 }
 
 interface Shown {
@@ -49,6 +78,13 @@ const make = <K extends keyof HTMLElementTagNameMap>(
 };
 
 /** Letters as large as they were asked to be, and no larger than the screen has room for: a title on a phone still fits. */
+/** `#rrggbb` at an opacity, as CSS. Anything else is black at it. */
+const seen = (color: unknown, opacity: number): string => {
+  const hex = typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) ? color : '#000000';
+  const alpha = Math.round(Math.max(0, Math.min(1, opacity)) * 255);
+  return `${hex}${alpha.toString(16).padStart(2, '0')}`;
+};
+
 const sized = (points: number): string =>
   points <= 28 ? `${points}px` : `min(${points}px, max(28px, ${(points / 8.4).toFixed(1)}cqw))`;
 
@@ -59,6 +95,7 @@ export class HudOverlay {
   private readonly labels: HTMLElement;
   private readonly hint: HTMLElement;
   private readonly talk: HTMLElement;
+  private readonly notices: HTMLElement;
   private readonly shade: HTMLElement;
   private readonly card: HTMLElement;
   private readonly edition: HTMLElement;
@@ -67,6 +104,12 @@ export class HudOverlay {
   private talkLeft = 0;
   private talkWaits = false;
   private muted = false;
+  /** Each word the game says by itself, as its settings have it. */
+  readonly word: ReturnType<typeof wordsOf>;
+  /** How its menus look, every setting filled in. */
+  private readonly look: ComponentData;
+  /** Fonts of the game's own by their file: the family once it is ready, and '' while it is read. */
+  private readonly families = new Map<string, string>();
 
   constructor(
     parent: HTMLElement,
@@ -85,6 +128,8 @@ export class HudOverlay {
     this.hint.setAttribute('role', 'status');
     this.talk = make('div', 'talk');
     this.talk.setAttribute('role', 'status');
+    this.notices = make('div', 'notices');
+    this.notices.setAttribute('role', 'status');
     this.shade = make('div', 'shade');
     this.card = make('div', 'card');
     this.card.setAttribute('role', 'dialog');
@@ -95,7 +140,35 @@ export class HudOverlay {
     this.talk.hidden = true;
     const accent = project.game.settings['accent'];
     if (typeof accent === 'string') this.host.style.setProperty('--accent', accent);
-    this.root.append(style, this.labels, this.layer, this.hint, this.talk, this.shade);
+    this.word = wordsOf(project.game.settings);
+    const look = (this.look = filled(SETTINGS, project.game.settings));
+    const set = (name: string, value: string): void => this.host.style.setProperty(name, value);
+    set('--menu-ink', typeof look['menuInk'] === 'string' ? look['menuInk'] : '#ffffff');
+    const dim = Number(look['menuDim']);
+    set('--shade-near', seen(look['menuShade'], dim * 0.66));
+    set('--shade-far', seen(look['menuShade'], Math.min(1, dim * 1.09)));
+    set('--touch-size', String(Number(look['touchSize']) || 1));
+    set('--touch-opacity', String(Number(look['touchOpacity']) || 0.9));
+    set('--logo-width', `${Number(look['logoWidth']) || 420}px`);
+    if (look['touchSide'] === 'right') this.layer.classList.add('stick-right');
+    this.shade.classList.add(`face-${String(look['menuFace'])}`);
+    const menuFont = look['menuFont'];
+    if (look['menuFace'] === 'own' && typeof menuFont === 'string')
+      this.useFont(menuFont, (family) => (this.shade.style.fontFamily = family));
+    const behind = look['menuPicture'];
+    if (typeof behind === 'string' && behind !== '')
+      this.whenRead(behind, (address) => set('--menu-picture', `url("${address}")`));
+    /* Asked for now, so that it is there by the time the first screen is. */
+    if (typeof look['logo'] === 'string') this.calls.image(look['logo']);
+    this.root.append(
+      style,
+      this.labels,
+      this.layer,
+      this.hint,
+      this.talk,
+      this.shade,
+      this.notices,
+    );
     parent.append(this.host);
   }
 
@@ -160,6 +233,11 @@ export class HudOverlay {
       element.append(track);
       element.setAttribute('role', 'meter');
       element.setAttribute('aria-label', text('label') || text('value'));
+    } else if (item.type === 'players') {
+      element.style.color = text('color');
+      if (item['panel'] === true) element.classList.add('panel');
+      if (text('title') !== '') element.append(make('b', '', text('title')));
+      element.append(make('ol', ''));
     } else if (item.type === 'picture') {
       const image = make('img', '');
       image.alt = '';
@@ -174,12 +252,49 @@ export class HudOverlay {
           make('span', 'count'),
         );
       } else {
-        element.classList.add(`face-${text('face')}`);
         if (item['bold'] === true) element.classList.add('bold');
         if (item['panel'] === true) element.classList.add('panel');
       }
     }
+    if (item.type !== 'picture' && item.type !== 'bar') this.faceOf(element, item);
     return element;
+  }
+
+  /** The letters a thing on the screen asked for: one of ours by a class, or a font of the game's own once it is read. */
+  private faceOf(element: HTMLElement, item: ComponentData): void {
+    const face = typeof item['face'] === 'string' ? item['face'] : 'plain';
+    element.classList.add(`face-${face}`);
+    if (face === 'own' && typeof item['font'] === 'string')
+      this.useFont(item['font'], (family) => (element.style.fontFamily = family));
+  }
+
+  /** A file of the game, once the player has read it. Asked again for a few seconds, and then left. */
+  private whenRead(path: string, then: (address: string) => void, tries = 100): void {
+    const address = this.calls.image(path);
+    if (address !== null) return then(address);
+    if (tries > 0) setTimeout(() => this.whenRead(path, then, tries - 1), 60);
+  }
+
+  /** A font of the game's own, as the letters of whatever asks for it once it is ready. One that cannot be read is left. */
+  private useFont(path: string, apply: (family: string) => void): void {
+    const known = this.families.get(path);
+    if (known !== undefined && known !== '') return apply(known);
+    this.whenRead(path, (address) => {
+      const now = this.families.get(path);
+      if (now !== undefined && now !== '') return apply(now);
+      const family = `game-font-${[...this.families.keys()].indexOf(path) + 1 || this.families.size + 1}`;
+      this.families.set(path, '');
+      const face = new FontFace(family, `url("${address}")`);
+      face.load().then(
+        (ready) => {
+          document.fonts.add(ready);
+          const stack = `"${family}", system-ui, sans-serif`;
+          this.families.set(path, stack);
+          apply(stack);
+        },
+        () => this.families.delete(path),
+      );
+    });
   }
 
   show(id: string, shown: boolean): void {
@@ -232,7 +347,10 @@ export class HudOverlay {
     } else if (item.type === 'bar') {
       const part = Math.max(
         0,
-        Math.min(1, play.number(String(item['value'])) / Math.max(1e-6, Number(item['most']))),
+        Math.min(
+          1,
+          play.number(String(item['value']), play.me) / Math.max(1e-6, Number(item['most'])),
+        ),
       );
       const said = part.toFixed(3);
       if (said !== one.said) {
@@ -251,6 +369,24 @@ export class HudOverlay {
       }
       const icon = element.querySelector('img');
       if (icon !== null && icon.src === '') icon.src = this.calls.image(String(item['icon'])) ?? '';
+    } else if (item.type === 'players') {
+      const value = (seat: Play['seats'][number]): number =>
+        play.number(String(item['value']), seat);
+      const side = item['least'] === true ? 1 : -1;
+      const seats = [...play.seats].sort((a, b) => (value(a) - value(b)) * side || a.id - b.id);
+      const said = seats.map((seat) => `${seat.id}|${seat.name}|${value(seat)}`).join('\n');
+      if (said === one.said) return;
+      one.said = said;
+      element.querySelector('ol')?.replaceChildren(
+        ...seats.map((seat) => {
+          const row = make('li', seat === play.me ? 'is-me' : '');
+          row.append(
+            make('span', '', seat.name || 'You'),
+            make('span', '', filledWords(play, `{${String(item['value'])}}`, seat)),
+          );
+          return row;
+        }),
+      );
     } else if (item.type === 'picture') {
       const image = element.querySelector('img');
       if (
@@ -290,6 +426,27 @@ export class HudOverlay {
       one.element.style.transform = `translate(-50%, -100%) translate(${at[0].toFixed(1)}px, ${at[1].toFixed(1)}px)`;
       one.element.hidden = false;
     }
+    if (play.online?.names === true && play.seats.length > 1)
+      for (const seat of play.seats) {
+        const { thing } = seat;
+        if (seat === play.me || thing === null || !thing.shown) continue;
+        const m = thing.drawn;
+        const half = play.solids.outline(thing);
+        const top = (half?.offset[1] ?? 0) + (half?.half[1] ?? 0.9) + 0.25;
+        const at = place(m[12] as number, (m[13] as number) + top, m[14] as number);
+        if (at === null) continue;
+        const key = `(seat ${seat.id})`;
+        seen.add(key);
+        let one = this.labelOf.get(key);
+        if (one === undefined) {
+          one = { element: make('div', 'label is-player'), said: '' };
+          this.labels.append(one.element);
+          this.labelOf.set(key, one);
+        }
+        if (one.said !== seat.name) one.element.textContent = one.said = seat.name;
+        one.element.style.transform = `translate(-50%, -100%) translate(${at[0].toFixed(1)}px, ${at[1].toFixed(1)}px)`;
+        one.element.hidden = false;
+      }
     for (const [id, one] of this.labelOf) {
       if (seen.has(id)) continue;
       if (play.find(id) === undefined) {
@@ -299,12 +456,25 @@ export class HudOverlay {
     }
   }
 
+  /** Whether a screen of the game's own is up in place of one of these. */
+  private theirs = false;
+
+  /** One of our screens, or the game's own of the same. `more` is what else that one is about. */
   private screen(
-    name: string,
+    name: ScreenAsked['screen'],
     title: string,
     note: string,
     buttons: readonly (readonly [string, () => void])[],
+    more: Partial<ScreenAsked> = {},
   ): void {
+    this.theirs =
+      this.calls.own?.({
+        screen: name,
+        title,
+        note,
+        choices: buttons.map(([label, act]) => ({ label, act })),
+        ...more,
+      }) === true;
     this.card.replaceChildren(make('h1', '', title));
     this.card.className = `card ${name}`;
     this.card.setAttribute('aria-label', title);
@@ -317,8 +487,9 @@ export class HudOverlay {
     }
     this.card.append(row);
     /* Where a game stands still: so that somebody can say which one they have, and a friend that they have the same. */
-    this.edition.textContent = `Version ${this.project.game.version}`;
-    this.shade.hidden = false;
+    this.edition.textContent = this.word('wordVersion', { version: this.project.game.version });
+    this.edition.hidden = this.edition.textContent === '';
+    this.shade.hidden = this.theirs;
     (row.firstElementChild as HTMLElement | null)?.focus({ preventScroll: true });
   }
 
@@ -338,7 +509,8 @@ export class HudOverlay {
         ([, one]) =>
           `${one.label}: ${one.kind === 'stick' ? [one.up?.[0], one.left?.[0], one.down?.[0], one.right?.[0]].map(keyName).join(' ') : keyName(one.keys?.[0])}`,
       );
-    this.screen('start', game.name, game.description, [['Play', this.calls.start]]);
+    this.screen('start', game.name, game.description, [[this.word('wordPlay'), this.calls.start]]);
+    this.logoOver();
     const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     if (!coarse && keys.length > 0) {
       const list = make('ul', 'keys');
@@ -347,12 +519,240 @@ export class HudOverlay {
     }
   }
 
-  showPause(): void {
-    this.screen('pause', 'Paused', '', [
-      ['Carry on', this.calls.resume],
-      ['Start again', this.calls.again],
+  /** The first screen of a game for several: alone, a room of one's own, or somebody else's by its code. */
+  showDoor(name: string, code: string | null, wrong = ''): void {
+    const { rooms } = this.calls;
+    if (rooms === undefined) return this.showStart();
+    const { game } = this.project;
+    const inviting = code !== null;
+    this.screen(
+      'door',
+      game.name,
+      inviting ? this.word('wordInvited') : game.description,
+      [[this.word('wordAlone'), this.calls.start]],
+      { rooms, code },
+    );
+    this.logoOver();
+    /* Ours has it among the rest, below. */
+    this.card.querySelector('.row')?.replaceChildren();
+    /* Not a form: a page that holds a game in a frame may let it send none, and then it is not even heard. */
+    const door = make('div', 'door');
+    const field = (label: string, className: string, value: string): HTMLInputElement => {
+      const input = make('input', className);
+      input.value = value;
+      input.autocomplete = 'off';
+      input.spellcheck = false;
+      const around = make('label', '', label);
+      around.append(input);
+      door.append(around);
+      return input;
+    };
+    const who = field(this.word('wordName'), '', name);
+    who.maxLength = 20;
+    const button = (label: string, act: () => void): HTMLButtonElement => {
+      const one = make('button', 'choice', label);
+      one.type = 'button';
+      one.addEventListener('click', act);
+      return one;
+    };
+    const typed = make('input', 'code');
+    typed.maxLength = 8;
+    typed.placeholder = 'ABCDE';
+    typed.setAttribute('aria-label', this.word('wordCode'));
+    typed.value = code ?? '';
+    const join = (): void => rooms.join(who.value, typed.value);
+    const row = make('div', 'join');
+    row.append(typed, button(this.word('wordJoin'), join));
+    const said = make('p', 'wrong', wrong);
+    said.setAttribute('role', 'alert');
+    if (inviting) {
+      const go = button(this.word('wordJoin'), join);
+      door.append(go, said, button(this.word('wordAlone'), this.calls.start));
+    } else
+      door.append(
+        button(this.word('wordMakeRoom'), () => rooms.make(who.value)),
+        row,
+        said,
+        button(this.word('wordAlone'), this.calls.start),
+      );
+    door.addEventListener('keydown', (event) => {
+      /* A key that is a letter here is one of the game's anywhere else. */
+      event.stopPropagation();
+      if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
+        event.preventDefault();
+        if (typed.value.trim() !== '') join();
+      }
+    });
+    this.card.append(door, make('p', 'small', this.word('wordRoomNote')));
+    who.focus({ preventScroll: true });
+  }
+
+  /** Every stage there is, as large as it can be told by, and a press on one goes there. */
+  showStages(
+    stages: readonly StageChoice[],
+    now: string | null,
+    choose: (id: string) => void,
+  ): void {
+    this.screen('stages', this.word('wordStages'), '', [], { stages, choose });
+    const grid = make('div', 'stage-grid');
+    const buttons = stages.map((one) => {
+      const button = make('button', 'stage');
+      button.type = 'button';
+      button.addEventListener('click', () => choose(one.id));
+      const picture = make('span', 'stage-picture');
+      const [sky, horizon, ground] = one.colors;
+      picture.style.background = `linear-gradient(to bottom, ${sky}, ${horizon} 62%, ${ground} 62.5%, ${ground})`;
+      if (one.picture !== null) this.pictureIn(picture, one.picture);
+      button.append(picture, make('b', '', one.name));
+      if (one.words !== '') button.append(make('small', '', one.words));
+      grid.append(button);
+      return button;
+    });
+    grid.addEventListener('keydown', (event) => {
+      const at = buttons.indexOf(event.target as HTMLButtonElement);
+      const across = Math.max(
+        1,
+        buttons.filter((one) => one.offsetTop === buttons[0]?.offsetTop).length,
+      );
+      const by = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: across, ArrowUp: -across }[event.key];
+      if (at < 0 || by === undefined) return;
+      event.preventDefault();
+      event.stopPropagation();
+      buttons[at + by]?.focus();
+    });
+    this.card.querySelector('.row')?.replaceWith(grid);
+    const first = stages.findIndex((one) => one.id === now);
+    buttons[Math.max(0, first)]?.focus({ preventScroll: true });
+  }
+
+  /** A picture that is there when it has been read, in a place that looks like something until then. */
+  private pictureIn(place: HTMLElement, path: string, tries = 100): void {
+    const address = this.calls.image(path);
+    if (address === null) {
+      if (tries > 0)
+        setTimeout(() => place.isConnected && this.pictureIn(place, path, tries - 1), 60);
+      return;
+    }
+    const image = make('img', '');
+    image.alt = '';
+    image.src = address;
+    place.append(image);
+  }
+
+  /** The button that goes back to the stages, where there are some. */
+  private toStages(): readonly (readonly [string, () => void])[] {
+    const { stages } = this.calls;
+    return stages === undefined ? [] : [[this.word('wordStages'), stages]];
+  }
+
+  showWaiting(text: string): void {
+    const { rooms } = this.calls;
+    this.screen(
+      'waiting',
+      text,
+      '',
+      rooms === undefined ? [] : [[this.word('wordLeave'), rooms.leave]],
+      {
+        ...(rooms === undefined ? {} : { rooms }),
+      },
+    );
+  }
+
+  /** The room before the game begins: its code, who is in it, and a button for whoever begins. */
+  showRoom(room: RoomShown): void {
+    const { rooms } = this.calls;
+    if (rooms === undefined) return;
+    const enough = room.people.length > 1;
+    this.screen(
+      'room',
+      this.project.game.name,
+      room.host === null
+        ? enough
+          ? room.ready
+            ? this.word('wordReady')
+            : this.word('wordReaching')
+          : this.word('wordSend')
+        : this.word('wordWaitHost', { name: room.host }),
       [
-        this.muted ? 'Sound on' : 'Sound off',
+        ...(room.host === null ? [[this.word('wordBegin'), this.calls.start] as const] : []),
+        [this.word('wordCopy'), () => rooms.copy(room.code)],
+        [this.word('wordLeave'), rooms.leave],
+      ],
+      { rooms, code: room.code, people: room.people },
+    );
+    const row = this.card.querySelector('.row');
+    const begin = row?.querySelector('button');
+    if (room.host === null && begin instanceof HTMLButtonElement) begin.disabled = !room.ready;
+    const people = make('ul', 'here');
+    for (const one of room.people) {
+      const item = make('li', one.me ? 'is-me' : '', one.name);
+      if (one.me) item.append(make('small', '', this.word('wordYou')));
+      people.append(item);
+    }
+    row?.before(make('p', 'room-code', room.code), people);
+    this.card.append(
+      make('p', 'small', this.word('wordHere', { n: room.people.length, most: room.most })),
+    );
+  }
+
+  /** The menu of a game that does not stop for one of them. */
+  showMenu(code: string, runs: boolean): void {
+    const { rooms } = this.calls;
+    if (rooms === undefined) return;
+    this.screen(
+      'menu',
+      this.word('wordGoesOn'),
+      this.word('wordRoom', { code }),
+      [
+        [this.word('wordCarryOn'), this.calls.resume],
+        ...(runs
+          ? [[this.word('wordStartAgain'), this.calls.again] as const, ...this.toStages()]
+          : []),
+        [this.word('wordCopy'), () => rooms.copy(code)],
+        [this.word('wordLeave'), rooms.leave],
+      ],
+      { rooms, code },
+    );
+  }
+
+  /** The end of a game for several. Whoever runs it begins the next, and the others wait for that. */
+  showOutcome(won: boolean, text: string, host: string | null, next: boolean): void {
+    const { rooms } = this.calls;
+    this.screen(
+      won ? 'won' : 'lost',
+      text,
+      host === null ? '' : this.word('wordWaitNext', { name: host }),
+      [
+        ...(host !== null
+          ? []
+          : next
+            ? ([
+                [this.word('wordGoOn'), this.calls.next],
+                [this.word('wordAgain'), this.calls.again],
+              ] as const)
+            : ([[this.word('wordPlayAgain'), this.calls.again]] as const)),
+        ...(host === null ? this.toStages() : []),
+        ...(rooms === undefined ? [] : [[this.word('wordLeave'), rooms.leave] as const]),
+      ],
+    );
+  }
+
+  /** A line at the top that goes by itself: who came, who went. */
+  notice(text: string): void {
+    const one = make('p', '', text);
+    one.addEventListener('animationend', () => one.remove());
+    setTimeout(() => one.remove(), 6000);
+    this.notices.append(one);
+    while (this.notices.children.length > 3) this.notices.firstElementChild?.remove();
+  }
+
+  showPause(): void {
+    this.screen('pause', this.word('wordPaused'), '', [
+      [this.word('wordCarryOn'), this.calls.resume],
+      [this.word('wordStartAgain'), this.calls.again],
+      ...this.toStages(),
+      [
+        this.word(this.muted ? 'wordSoundOn' : 'wordSoundOff'),
         () => {
           this.muted = !this.muted;
           this.calls.mute(this.muted);
@@ -369,45 +769,44 @@ export class HudOverlay {
       '',
       next
         ? [
-            ['Go on', this.calls.next],
-            ['Again', this.calls.again],
+            [this.word('wordGoOn'), this.calls.next],
+            [this.word('wordAgain'), this.calls.again],
+            ...this.toStages(),
           ]
-        : [['Play again', this.calls.again]],
+        : [[this.word('wordPlayAgain'), this.calls.again], ...this.toStages()],
     );
   }
 
   showTrouble(text: string): void {
-    this.screen('trouble', 'This game cannot start', text, []);
+    this.screen('trouble', this.word('wordTrouble'), text, []);
+  }
+
+  /** The game's logo over its name, once it is read: the name stays, for whoever cannot see the picture. */
+  private logoOver(): void {
+    const path = this.look['logo'];
+    const title = this.card.querySelector('h1');
+    if (typeof path !== 'string' || path === '' || title === null) return;
+    this.whenRead(path, (address) => {
+      if (!title.isConnected) return;
+      const image = make('img', 'logo');
+      image.alt = '';
+      image.addEventListener('load', () => title.classList.add('has-logo'), { once: true });
+      image.src = address;
+      title.append(image);
+    });
   }
 
   hideScreens(): void {
     this.shade.hidden = true;
+    if (this.theirs) this.calls.ownGone?.();
+    this.theirs = false;
   }
 
   get stopped(): boolean {
-    return !this.shade.hidden;
+    return this.theirs || !this.shade.hidden;
   }
 
   dispose(): void {
     this.host.remove();
   }
-}
-
-/** A key as it is written on a keyboard. */
-export function keyName(code: string | undefined): string {
-  if (code === undefined) return '';
-  const known: Record<string, string> = {
-    ArrowUp: '↑',
-    ArrowDown: '↓',
-    ArrowLeft: '←',
-    ArrowRight: '→',
-    Space: 'Space',
-    ShiftLeft: 'Shift',
-    Mouse0: 'Click',
-    Mouse1: 'Wheel',
-    Mouse2: 'Right click',
-    Enter: 'Enter',
-    Escape: 'Esc',
-  };
-  return known[code] ?? code.replace(/^(Key|Digit)/, '');
 }

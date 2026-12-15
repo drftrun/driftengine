@@ -4,13 +4,14 @@
 import type { Camera } from '@driftengine/core';
 import { matchOf } from '../fight/match.ts';
 import { pairOf } from '../fight/pair.ts';
-import { activeCamera, cameraTarget, lookFrom } from '../runtime/aim.ts';
+import { activeCamera, cameraTarget, lookFrom, orbitFrom } from '../runtime/aim.ts';
 import type { Play } from '../runtime/play.ts';
 import { SOLID } from '../runtime/solids.ts';
 import type { Thing } from '../runtime/thing.ts';
 import type { Car } from '../runtime/vehicle.ts';
 
 const look: [number, number, number] = [0, 0, -1];
+const over: [number, number, number] = [0, 0.6, 0];
 const follow = (from: number, to: number, rate: number, dt: number): number =>
   to + (from - to) * Math.exp(-rate * dt);
 
@@ -104,13 +105,11 @@ export class Lens {
     const [hx, hy, hz] = this.held as [number, number, number];
     const m = thing.node.worldMatrix;
     let [dx, dy, dz] = [0, 0, 0];
+    over[0] = over[2] = 0;
+    over[1] = 0.6;
     if (kind === 'orbit') {
-      lookFrom(play.camera.yaw, play.camera.pitch, look);
-      [dx, dy, dz] = [
-        -look[0] * distance,
-        -look[1] * distance + Math.min(height, 1.4),
-        -look[2] * distance,
-      ];
+      orbitFrom(thing, play.camera.yaw, play.camera.pitch, over, look);
+      [dx, dy, dz] = look;
     } else if (kind === 'side') [dx, dy, dz] = [0, height * 0.5, distance];
     else if (kind === 'top') [dx, dy, dz] = [0, distance, 0.02 + distance * 0.18];
     else {
@@ -119,7 +118,7 @@ export class Lens {
       [dx, dy, dz] = [Math.sin(yaw) * distance, height, Math.cos(yaw) * distance];
     }
     const wanted = [hx + dx, hy + dy, hz + dz] as const;
-    const focus = [hx, hy + 0.6, hz] as const;
+    const focus = [hx + over[0], hy + over[1], hz + over[2]] as const;
     let near = 1;
     if ((kind === 'follow' || kind === 'orbit') && thing.on('camera', 'walls')) {
       const hit = play.solids.along(focus, wanted, SOLID, target.body);

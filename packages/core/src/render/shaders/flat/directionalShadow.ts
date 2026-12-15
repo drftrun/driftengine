@@ -5,6 +5,7 @@ import {
   SUN_GLASS_MOVING_LAYER,
   SUN_GLASS_STATIC_LAYER,
   SUN_HAS_MOVERS,
+  SUN_HAS_NEAR,
   SUN_HAS_PEEL,
   SUN_PEELED_LAYER,
   SUN_RING_TAPS,
@@ -73,7 +74,7 @@ float movingSunCoarse(vec3 pm, float span) {
   return mix(1.0, directionalVisibilityAt(pm.z, pm.z - 1.0 / span, stored, span), inside);
 }
 
-float movingSunFiltered(vec3 pm, vec2 gradient, float span) {
+float movingSunFiltered(vec3 pm, vec2 gradient, float span, float tolerance) {
   float inside = sunMapFade(pm);
   if (inside <= 0.0) return 1.0;
   float texel = 1.35 / uShadowMapSize;
@@ -90,7 +91,7 @@ float movingSunFiltered(vec3 pm, vec2 gradient, float span) {
     float slopeOffset = clamp(dot(gradient, texelCentre - pm.xy), -slopeLimit, slopeLimit);
     float tapReceiverDepth = pm.z + slopeOffset;
     float stored = textureLod(uSunShadows, vec3(sampleUv, ${SUN_DYNAMIC_LAYER}.0), 0.0).r;
-    float tap = directionalVisibilityAt(tapReceiverDepth, tapReceiverDepth - 0.14 / span, stored, span);
+    float tap = directionalVisibilityAt(tapReceiverDepth, tapReceiverDepth - tolerance / span, stored, span);
     lit += tap;
     taken += 1.0;
     lowest = min(lowest, tap);
@@ -199,17 +200,23 @@ float shadowFactor(float directionalNdl) {
    */
   bool peel = (uSunLayers & ${SUN_HAS_PEEL}) != 0;
   bool movers = (uSunLayers & ${SUN_HAS_MOVERS}) != 0;
+  /* How much of the answer is the near map's, which holds everything round the camera: all of it well inside its
+     square, and none at its border, where it hands over to the static one. See SUN_HAS_NEAR. */
+  float near = 0.0;
+  if (MOVING_SUN) {
+    near = (uSunLayers & ${SUN_HAS_NEAR}) != 0 ? sunMapFade(pm) : 0.0;
+  }
   float coarseCompare = p.z - 1.0 / uShadowDepthSpan;
   float coarse =
     directionalVisibility(p.z, coarseCompare, textureLod(uSunShadows, vec3(p.xy, ${SUN_STATIC_LAYER}.0), 0.0).r);
+  if (peel) {
+    coarse *= directionalVisibility(p.z, coarseCompare, textureLod(uSunShadows, vec3(p.xy, ${SUN_PEELED_LAYER}.0), 0.0).r);
+  }
   if (MOVING_SUN) {
-    coarse *= movingSunCoarse(pm, movingSunSpan());
+    coarse = mix(coarse, 1.0, near) * movingSunCoarse(pm, movingSunSpan());
   } else if (movers) {
     coarse *=
       directionalVisibility(p.z, coarseCompare, textureLod(uSunShadows, vec3(p.xy, ${SUN_DYNAMIC_LAYER}.0), 0.0).r);
-  }
-  if (peel) {
-    coarse *= directionalVisibility(p.z, coarseCompare, textureLod(uSunShadows, vec3(p.xy, ${SUN_PEELED_LAYER}.0), 0.0).r);
   }
   float strength = uShadowStrength * edgeFade * lowElevationFade;
   if (receiverFade <= 0.0) return mix(1.0, coarse, strength);
@@ -249,7 +256,7 @@ float shadowFactor(float directionalNdl) {
   float lowest = 1.0;
   float highest = 0.0;
   for (int i = 0; i < ${MAX_SHADOW_FILTER_TAPS}; i++) {
-    if (i >= uShadowFilterTaps) break;
+    if (i >= uShadowFilterTaps || near >= 1.0) break;
     if (i == ${SUN_RING_TAPS} && highest - lowest < TAPS_AGREE) break;
     vec2 offset = DIRECTIONAL_PCF_OFFSETS[i] * texel;
     vec2 sampleUv = p.xy + offset;
@@ -304,13 +311,16 @@ float shadowFactor(float directionalNdl) {
   float tapCount = max(taken, 1.0);
   staticLit /= tapCount;
   peeledLit /= tapCount;
-  dynamicLit = MOVING_SUN ? movingSunFiltered(pm, movingGradient, movingSunSpan()) : dynamicLit / tapCount;
+  /* A map with texels of a centimetre may stand closer to what casts: fourteen of them is a gap under a foot. */
+  dynamicLit = MOVING_SUN
+    ? movingSunFiltered(pm, movingGradient, movingSunSpan(), near > 0.0 ? 0.045 : 0.14)
+    : dynamicLit / tapCount;
 
   // Independent layers preserve every recorded fact at an overlap: each
   // caster keeps its own distance fade, and their transmissions compose
   // monotonically. The peeled layer holds the second static occluder that a
   // conventional one-depth map would discard; movers remain independent too.
-  float lit = staticLit * peeledLit * dynamicLit;
+  float lit = mix(staticLit * peeledLit, 1.0, near) * dynamicLit;
 
   return mix(1.0, mix(coarse, lit, receiverFade), strength);
 }

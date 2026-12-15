@@ -70,6 +70,10 @@ export function fitToPixelBudget(
  * top would silently write a file that is not the size it claims and re-frame every shot
  * in it. Pass `dpr` already clamped; unlocked, the CSS box is scaled by it and then fitted
  * under `maxPixels`.
+ *
+ * **A box of nothing is one pixel.** A canvas in a hidden tab measures zero, and a target of
+ * zero by zero is one no driver allocates: WebGL2 read that refusal as "this driver cannot",
+ * and went without bloom, occlusion and refraction for the rest of the page.
  */
 export function drawingBufferSize(
   cssWidth: number,
@@ -85,5 +89,10 @@ export function drawingBufferSize(
     out.height = lockedHeight;
     return;
   }
-  fitToPixelBudget(Math.round(cssWidth * dpr), Math.round(cssHeight * dpr), maxPixels, out);
+  fitToPixelBudget(
+    Math.max(1, Math.round(cssWidth * dpr)),
+    Math.max(1, Math.round(cssHeight * dpr)),
+    maxPixels,
+    out,
+  );
 }

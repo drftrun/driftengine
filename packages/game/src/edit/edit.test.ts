@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createProject } from '../project/create.ts';
 import { fromFiles, toFiles } from '../project/files.ts';
-import { actionsUsed } from '../project/references.ts';
+import { actionsUsed, referencesIn } from '../project/references.ts';
 import { sayRule } from '../project/say.ts';
 import type { ProjectData, Rule } from '../project/types.ts';
 import { validate } from '../project/validate.ts';
@@ -12,6 +12,8 @@ import {
   duplicateEntities,
   makePrefab,
   removeEntities,
+  renamePart,
+  renameShader,
   reparent,
   setField,
   worldPosition,
@@ -262,5 +264,111 @@ describe('the files of a project', () => {
       },
     ];
     expect([...actionsUsed(project)].sort()).toEqual(['jump', 'move']);
+  });
+
+  it('A FILE THAT IS CALLED SOMETHING ELSE IS STILL THE ONE EVERYBODY MEANS', () => {
+    const project = createProject('Names');
+    const main = project.scenes['main'];
+    if (main === undefined) throw new Error('A new game has a scene.');
+    project.materials = { gold: { name: 'Gold', surface: { color: '#d4af37' } } };
+    project.prefabs = {
+      coin: {
+        name: 'Coin',
+        root: 'root',
+        entities: {
+          root: {
+            name: 'Coin',
+            components: {
+              shape: { material: 'gold' },
+              /* It makes others like itself. */
+              spawner: { prefab: 'coin' },
+              model: { wears: 'lid=gold;base=iron' },
+            },
+          },
+        },
+      },
+    };
+    main.entities['one'] = { name: 'One', components: { prefab: { prefab: 'coin' } } };
+    const apply = (made: ReturnType<typeof renamePart>): string => {
+      if (made === null) throw new Error('It is there.');
+      Object.assign(project, applyEdits(project, made.edits).project);
+      return made.id;
+    };
+    expect(apply(renamePart(project, 'prefabs', 'coin', 'Big coin'))).toBe('big-coin');
+    expect(Object.keys(project.prefabs)).toEqual(['big-coin']);
+    expect(project.scenes['main']?.entities['one']?.components?.['prefab']).toEqual({
+      prefab: 'big-coin',
+    });
+    expect(project.prefabs['big-coin']?.entities['root']?.components?.['spawner']).toEqual({
+      prefab: 'big-coin',
+    });
+    apply(renamePart(project, 'materials', 'gold', 'Old gold'));
+    const worn = project.prefabs['big-coin']?.entities['root']?.components;
+    expect(worn?.['shape']).toEqual({ material: 'old-gold' });
+    expect(worn?.['model']).toEqual({ wears: 'lid=old-gold;base=iron' });
+    /* The scene the game starts in is the one it started in. */
+    expect(apply(renamePart(project, 'scenes', 'main', 'Harbour'))).toBe('harbour');
+    expect(project.game.start).toBe('harbour');
+    expect(validate(project).filter((one) => one.message.includes('not there'))).toEqual([]);
+    /* And another name that makes the same file changes the name alone. */
+    expect(renamePart(project, 'scenes', 'harbour', 'HARBOUR')?.edits).toEqual([
+      { set: ['scenes', 'harbour', 'name'], to: 'HARBOUR' },
+    ]);
+  });
+
+  it('a sound of the project is found where a field can hold one of ours or a file', () => {
+    const project = createProject('Heard');
+    project.game.settings = { menuMusic: 'assets/tune.ogg', winMusic: 'fanfare' };
+    expect(referencesIn(project).filter((one) => one.kind === 'asset')).toEqual([
+      { kind: 'asset', value: 'assets/tune.ogg', path: ['game', 'settings', 'menuMusic'] },
+    ]);
+  });
+});
+
+describe('a shader called something else', () => {
+  const worn = (to: string): ProjectData => {
+    const project = createProject('Worn');
+    project.shaders = { 'shaders/force-field.glsl': 'void surface(inout Surface s) {}' };
+    const main = project.scenes['main'];
+    if (main === undefined) throw new Error('no scene');
+    main.entities['ball'] = {
+      name: 'Ball',
+      components: { forceField: { speed: 3 } },
+      rules: [
+        {
+          when: { type: 'start' },
+          do: [
+            { type: 'change', who: 'self', property: 'forceField.speed', value: 1 },
+            { type: 'change', who: 'self', property: 'forceFieldTwo.speed', value: 1 },
+          ],
+        },
+      ],
+    };
+    project.timelines['hit'] = {
+      name: 'Hit',
+      length: 1,
+      tracks: [{ target: 'ball', property: 'forceField.speed', keys: [] }],
+    };
+    return applyEdits(project, renameShader(project, 'shaders/force-field.glsl', to).edits).project;
+  };
+
+  it('IS FOLLOWED BY WHAT WEARS IT, and by each rule and timeline that names a setting of it', () => {
+    const after = worn('shaders/bubble.glsl');
+    expect(Object.keys(after.shaders)).toEqual(['shaders/bubble.glsl']);
+    const ball = after.scenes['main']?.entities['ball'];
+    expect(ball?.components).toEqual({ bubble: { speed: 3 } });
+    expect(ball?.rules?.[0]?.do.map((one) => one['property'])).toEqual([
+      'bubble.speed',
+      'forceFieldTwo.speed',
+    ]);
+    expect(after.timelines['hit']?.tracks[0]?.property).toBe('bubble.speed');
+  });
+
+  it('KEEPS WHAT WEARS IT where both names make the same component', () => {
+    const after = worn('shaders/forceField.glsl');
+    expect(Object.keys(after.shaders)).toEqual(['shaders/forceField.glsl']);
+    expect(after.scenes['main']?.entities['ball']?.components).toEqual({
+      forceField: { speed: 3 },
+    });
   });
 });

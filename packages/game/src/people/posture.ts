@@ -81,6 +81,23 @@ const AT = Object.fromEntries(FIELDS.map((name, i) => [name, i])) as Readonly<
 
 export type Row = Float32Array;
 
+/**
+ * The legs go one way and the chest looks another, as of somebody who walks aside or back while they aim: `aside` to the
+ * left and `up`, in degrees. An arm that points goes up with the eyes.
+ */
+export function aimRow(row: Row, aside: number, up: number): void {
+  const add = (name: Field, by: number): void => {
+    row[AT[name]] = (row[AT[name]] as number) + by;
+  };
+  add('turn', aside);
+  add('spineTurn', -aside * 0.5);
+  add('chestTurn', -aside * 0.5);
+  add('spineLean', -up * 0.14);
+  add('chestLean', -up * 0.18);
+  add('headLean', -up * 0.42);
+  add('rArm', up * 0.68);
+}
+
 /** A posture as a row, over another for what it does not say. */
 export function rowOf(posture: Posture, over?: Row): Row {
   const row = new Float32Array(CHANNELS);
@@ -163,6 +180,7 @@ export interface Placed {
   readonly turn: Float32Array;
 }
 
+/** A posture's places and turns, made once for a body and filled again each frame. */
 export const createPlaced = (pose: Pose): Placed => ({
   pose,
   at: new Float32Array(JOINTS.length * 3),
@@ -292,7 +310,8 @@ function lift(rig: Rig, out: Placed, own: Q[], name: 'left' | 'right', by: numbe
  * Pose a body by a row. Writes the joints' own turns and places into `out.pose`, for a `Skeleton`, and where each came
  * to be into `out.at` and `out.turn`, for whatever has to be held in a hand.
  */
-export function applyRow(rig: Rig, row: Row, out: Placed): void {
+/** Each joint's turn from how the body was built, as a posture says it. */
+export function turnsOfRow(row: Row): Q[] {
   const v = (name: Field): number => row[AT[name]] as number;
   const own: Q[] = JOINTS.map(() => [0, 0, 0, 1]);
   const set = (name: JointName, q: Q): void => {
@@ -340,31 +359,23 @@ export function applyRow(rig: Rig, row: Row, out: Placed): void {
     set(`${name}Toe`, about(0, -of('Toe')));
   }
 
-  const { pose, at, turn } = out;
+  return own;
+}
+
+/** How far a posture moves the root from where it rests, in metres of this body. */
+export function rootOfRow(rig: Rig, row: Row): [number, number, number] {
+  return [
+    (row[AT.x] as number) * rig.unit,
+    (row[AT.y] as number) * rig.unit,
+    (row[AT.z] as number) * rig.unit,
+  ];
+}
+
+export function applyRow(rig: Rig, row: Row, out: Placed): void {
+  const v = (name: Field): number => row[AT[name]] as number;
+  const own = turnsOfRow(row);
   const { unit } = rig;
-  const place = (root: readonly [number, number, number]): void => {
-    for (let j = 0; j < JOINTS.length; j += 1) {
-      const up = PARENT[j] as number;
-      const q = own[j] as Q;
-      if (up === -1) {
-        turn.set(q, j * 4);
-        at.set(root, j * 3);
-        continue;
-      }
-      const here = rig.at[j] as readonly number[];
-      const there = rig.at[up] as readonly number[];
-      const [dx, dy, dz] = [
-        (here[0] as number) - (there[0] as number),
-        (here[1] as number) - (there[1] as number),
-        (here[2] as number) - (there[2] as number),
-      ];
-      const [x, y, z] = moved(turn, up * 4, dx, dy, dz);
-      at[j * 3] = (at[up * 3] as number) + x;
-      at[j * 3 + 1] = (at[up * 3 + 1] as number) + y;
-      at[j * 3 + 2] = (at[up * 3 + 2] as number) + z;
-      turn.set(times([...turn.subarray(up * 4, up * 4 + 4)] as Q, q), j * 4);
-    }
-  };
+  const place = (root: readonly [number, number, number]): void => placeJoints(rig, own, root, out);
   const [hx, hy, hz] = rig.at[0] as readonly [number, number, number];
   const root: [number, number, number] = [
     hx + v('x') * unit,
@@ -385,13 +396,55 @@ export function applyRow(rig: Rig, row: Row, out: Placed): void {
       if (under > 1e-4 && held > 0.01) lift(rig, out, own, name, under * held);
     });
   }
-  /* Nothing of them is under the ground: whoever lies or falls rests on their back and not in it. */
+  restOnGround(rig, own, root, out);
+}
+
+/** Each joint where its turns put it, from the root: `at` and `turn` of `out`. */
+function placeJoints(
+  rig: Rig,
+  own: readonly Q[],
+  root: readonly [number, number, number],
+  out: Placed,
+): void {
+  const { at, turn } = out;
+  for (let j = 0; j < JOINTS.length; j += 1) {
+    const up = PARENT[j] as number;
+    const q = own[j] as Q;
+    if (up === -1) {
+      turn.set(q, j * 4);
+      at.set(root, j * 3);
+      continue;
+    }
+    const here = rig.at[j] as readonly number[];
+    const there = rig.at[up] as readonly number[];
+    const [dx, dy, dz] = [
+      (here[0] as number) - (there[0] as number),
+      (here[1] as number) - (there[1] as number),
+      (here[2] as number) - (there[2] as number),
+    ];
+    const [x, y, z] = moved(turn, up * 4, dx, dy, dz);
+    at[j * 3] = (at[up * 3] as number) + x;
+    at[j * 3 + 1] = (at[up * 3 + 1] as number) + y;
+    at[j * 3 + 2] = (at[up * 3 + 2] as number) + z;
+    turn.set(times([...turn.subarray(up * 4, up * 4 + 4)] as Q, q), j * 4);
+  }
+}
+
+/** Nothing of them under the ground, and the pose that says it: whoever lies or falls rests on their back and not in it. */
+function restOnGround(
+  rig: Rig,
+  own: readonly Q[],
+  root: [number, number, number],
+  out: Placed,
+): void {
+  const { unit } = rig;
+  const { pose } = out;
   let under = 0;
   for (const [name, thick] of THICK)
     under = Math.min(under, (out.at[indexOf(name) * 3 + 1] as number) - thick * unit);
   if (under < 0) {
     root[1] -= under;
-    place(root);
+    placeJoints(rig, own, root, out);
   }
   for (let j = 0; j < JOINTS.length; j += 1) {
     pose.rotation.set(own[j] as Q, j * 4);
@@ -402,4 +455,20 @@ export function applyRow(rig: Rig, row: Row, out: Placed): void {
       pose.translation[j * 3 + k] =
         there === null ? (root[k] as number) : (here[k] as number) - (there[k] as number);
   }
+}
+
+/**
+ * A person posed by turns given for each joint, from how the body was built, and the root moved by metres from where it
+ * rests: what an animation made by hand says, placed as a motion's posture is.
+ */
+export function applyTurns(
+  rig: Rig,
+  own: readonly Q[],
+  move: readonly [number, number, number],
+  out: Placed,
+): void {
+  const [hx, hy, hz] = rig.at[0] as readonly [number, number, number];
+  const root: [number, number, number] = [hx + move[0], hy + move[1], hz + move[2]];
+  placeJoints(rig, own, root, out);
+  restOnGround(rig, own, root, out);
 }

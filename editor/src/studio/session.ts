@@ -9,13 +9,23 @@ import {
   applyEdits,
   shaped,
   compileScripts,
+  componentKind,
   entitiesAt,
+  idFrom,
+  isScripted,
+  mainOf,
+  referencesIn,
   touches,
+  kindsOfShaders,
+  shaderKinds,
+  useOwnKinds,
   validate,
 } from '@driftengine/game';
 import { siblingsOf } from '@driftengine/game/player';
 import type {
+  CompiledShaders,
   Change,
+  CodeProblem,
   CompiledScripts,
   Edit,
   EditPath,
@@ -27,6 +37,12 @@ import type {
 } from '@driftengine/game';
 import type { AssetSource, LogLine } from '@driftengine/game/player';
 import type { Library, StoredProject } from './store/library.ts';
+import { compiler } from './code/compiler.ts';
+import type { CodeAsks } from './code/compiler.ts';
+import { applyText } from './code/text.ts';
+import { NO_CODE, componentsUsed, runCode } from './code/now.ts';
+import { ShaderMaker } from './shading/make.ts';
+import type { CodeNow } from './code/now.ts';
 import { FolderLink } from './store/folder.ts';
 import type { FolderRead } from './store/folder.ts';
 
@@ -36,6 +52,10 @@ export interface SessionEvents {
   /** Another scene or prefab is being worked on. */
   place: Place;
   scripts: CompiledScripts;
+  /** The game's own code was made again, or may run now, or something more is known to be wrong with it. */
+  code: CodeNow;
+  /** The game's shaders were made again. */
+  shaders: CompiledShaders;
   problems: readonly Problem[];
   assets: undefined;
   /** A file was put over another of the same name. */
@@ -45,6 +65,7 @@ export interface SessionEvents {
   play: 'playing' | 'paused' | 'stopped';
 }
 
+const NO_SHADERS: CompiledShaders = { shaders: [], problems: [] };
 const NO_SCRIPTS: CompiledScripts = { scripts: [], diagnostics: [], components: [] };
 
 export class Session {
@@ -55,6 +76,8 @@ export class Session {
   place: Place;
   selection: readonly string[] = [];
   scripts: CompiledScripts = NO_SCRIPTS;
+  code: CodeNow = NO_CODE;
+  shaders: CompiledShaders = NO_SHADERS;
   problems: readonly Problem[] = [];
   readonly logs: LogLine[] = [];
   folder: FolderLink | null = null;
@@ -72,6 +95,7 @@ export class Session {
     readonly library: Library,
     readonly stored: StoredProject,
     assets: Map<string, Blob>,
+    readonly coder: CodeAsks = compiler,
   ) {
     this.assets = assets;
     this.doc = new GameDocument(stored.data);
@@ -83,6 +107,9 @@ export class Session {
     ];
     this.doc.listen((paths) => this.changed(paths));
     this.compileSoon(0);
+    if (this.hasCode) this.codeSoon(0);
+    else this.tellKinds();
+    if (Object.keys(stored.data.shaders).length > 0) this.shadeSoon(0);
     this.checkSoon(0);
   }
 
@@ -118,8 +145,17 @@ export class Session {
 
   // ---------------------------------------------------------------- changes
 
+  /** Files somebody else may have written are being taken in. */
+  private taking = false;
+
   change(change: Change): boolean {
-    return this.doc.apply(this.recording === null ? change : this.recorded(change, this.recording));
+    const { hasCode } = this;
+    const done = this.doc.apply(
+      this.recording === null ? change : this.recorded(change, this.recording),
+    );
+    /* The first code of a project that had none was written here, so whoever did has nothing to be asked. */
+    if (done && !hasCode && this.hasCode && !this.taking) this.stored.trusted = true;
+    return done;
   }
 
   /** While a timeline records, what would change a thing in the file becomes a key of it at the playhead instead. */
@@ -189,6 +225,8 @@ export class Session {
     else if (kept.length !== this.selection.length) this.select(kept);
     this.emit('change', paths);
     if (touches(paths, 'scripts')) this.compileSoon(250);
+    if (touches(paths, 'code')) this.codeSoon(250);
+    if (touches(paths, 'shaders')) this.shadeSoon(250);
     this.checkSoon(300);
     this.saveSoon();
   }
@@ -217,12 +255,8 @@ export class Session {
 
   // ---------------------------------------------------------------- files
 
-  /** Put a file in the project, under a name nothing else has. Answers the name. */
-  async addAsset(
-    name: string,
-    blob: Blob,
-    kind: ProjectData['assets'][string]['kind'],
-  ): Promise<string> {
+  /** A name for a file that no other has, as near to the one asked for as a file can be called. */
+  private freePath(name: string, but?: string): string {
     const clean =
       name
         .normalize('NFC')
@@ -231,12 +265,23 @@ export class Session {
     const dot = clean.lastIndexOf('.');
     const [stem, ending] = dot > 0 ? [clean.slice(0, dot), clean.slice(dot)] : [clean, ''];
     let path = `assets/${clean}`;
-    for (let n = 2; this.project.assets[path] !== undefined; n += 1)
+    for (let n = 2; path !== but && this.project.assets[path] !== undefined; n += 1)
       path = `assets/${stem}-${n}${ending}`;
-    this.assets.set(path, blob);
+    return path;
+  }
+
+  /** Put a file in the project, under a name nothing else has. Answers the name. */
+  async addAsset(
+    name: string,
+    blob: Blob,
+    kind: ProjectData['assets'][string]['kind'],
+  ): Promise<string> {
+    const path = this.freePath(name);
+    /* Kept before it is in the project: where there is no room for it, the project is as it was. */
     await this.library.putAsset(this.stored.id, path, blob);
+    this.assets.set(path, blob);
     this.change({
-      label: `Add ${clean}`,
+      label: `Add ${path.replace('assets/', '')}`,
       edits: [{ set: ['assets', path], to: { kind, size: blob.size } }],
     });
     this.emit('assets', undefined);
@@ -250,6 +295,70 @@ export class Session {
       edits: [{ remove: ['assets', path] }],
     });
     this.emit('assets', undefined);
+  }
+
+  /** Call a file something else, everywhere it is named. Answers the name it was given. */
+  async renameAsset(path: string, name: string): Promise<string> {
+    const blob = this.assets.get(path);
+    const about = this.project.assets[path];
+    if (about === undefined) return path;
+    const next = this.freePath(name, path);
+    if (next === path) return path;
+    if (blob !== undefined) {
+      this.assets.set(next, blob);
+      await this.library.putAsset(this.stored.id, next, blob);
+    }
+    this.change({
+      label: `Rename ${path.replace('assets/', '')}`,
+      edits: [
+        { set: ['assets', next], to: about },
+        ...referencesIn(this.project)
+          .filter((one) => one.kind === 'asset' && one.value === path)
+          .map((one) => ({ set: one.path, to: next })),
+        { remove: ['assets', path] },
+      ],
+    });
+    this.emit('assets', undefined);
+    return next;
+  }
+
+  /** The same for a script, which things follow by what is in it and not by its name. */
+  renameScript(path: string, name: string): string {
+    const text = this.project.scripts[path];
+    if (text === undefined) return path;
+    const taken = Object.fromEntries(
+      Object.keys(this.project.scripts)
+        .filter((one) => one !== path)
+        .map((one) => [one.slice(8, -4), true]),
+    );
+    const next = `scripts/${idFrom(name, taken)}.drs`;
+    if (next === path) return path;
+    this.change({
+      label: `Rename ${path.replace('scripts/', '')}`,
+      edits: [{ set: ['scripts', next], to: text }, { remove: ['scripts', path] }],
+    });
+    return next;
+  }
+
+  /** The same for a file of the code, and the imports of it follow. */
+  async renameCode(path: string, to: string): Promise<string> {
+    const { code } = this.project;
+    const text = code[path];
+    if (text === undefined || to === path || code[to] !== undefined) return path;
+    await this.coder.update(code);
+    const edits = new Map<string, string>(Object.entries({ [to]: text }));
+    for (const { path: file, edits: made } of await this.coder.moved(path, to)) {
+      const at = file === path ? to : file;
+      edits.set(at, applyText(edits.get(at) ?? code[file] ?? '', made));
+    }
+    this.change({
+      label: `Rename ${path.replace('code/', '')}`,
+      edits: [
+        ...[...edits].map(([at, words]): Edit => ({ set: ['code', at], to: words })),
+        { remove: ['code', path] },
+      ],
+    });
+    return to;
   }
 
   private livingAssets(): Map<string, Blob> {
@@ -270,7 +379,12 @@ export class Session {
     for (const [path, blob] of assets) {
       await this.take(path, blob);
     }
-    this.adoptProject(made.project, label);
+    this.taking = true;
+    try {
+      this.adoptProject(made.project, label);
+    } finally {
+      this.taking = false;
+    }
     this.emit('assets', undefined);
   }
 
@@ -298,7 +412,11 @@ export class Session {
       'prefabs',
       'timelines',
       'moves',
+      'materials',
+      'animations',
       'scripts',
+      'code',
+      'shaders',
       'assets',
     ] as const) {
       const [from, to] = [this.project[part], data[part]] as unknown as [
@@ -319,6 +437,48 @@ export class Session {
 
   // ---------------------------------------------------------------- scripts and problems
 
+  /** What is there to be put on a thing beside our own: what the code makes, and each shader. */
+  private tellKinds(): void {
+    useOwnKinds([
+      ...(this.code.game?.components ?? []),
+      ...shaderKinds(this.shaders.shaders),
+      /* One that is not right yet keeps its name and its fields, so that nothing that wears it is a mistake meanwhile. */
+      ...kindsOfShaders(this.project.shaders).filter(
+        (one) => !this.shaders.shaders.some((each) => each.type === one.type),
+      ),
+    ]);
+  }
+
+  private readonly maker = new ShaderMaker();
+  private shading = 0;
+  private shaderWaits: ReturnType<typeof setTimeout> | undefined;
+
+  private shadeSoon(wait: number): void {
+    clearTimeout(this.shaderWaits);
+    this.shaderWaits = setTimeout(() => void this.shade(), wait);
+  }
+
+  /** Make the game's shaders again, those that changed. One that is wrong goes on as it last was right. */
+  async shade(): Promise<CompiledShaders> {
+    clearTimeout(this.shaderWaits);
+    const turn = (this.shading += 1);
+    try {
+      const made = await this.maker.make(this.project.shaders);
+      if (turn !== this.shading || this.closed) return this.shaders;
+      this.shaders = made;
+      this.tellKinds();
+      this.emit('shaders', made);
+      this.checkSoon(0);
+    } catch (error) {
+      this.log({
+        level: 'error',
+        text: `The shaders: ${error instanceof Error ? error.message : String(error)}`,
+        thing: null,
+      });
+    }
+    return this.shaders;
+  }
+
   private compileSoon(wait: number): void {
     clearTimeout(this.compiler);
     this.compiler = setTimeout(() => void this.compile(), wait);
@@ -334,6 +494,88 @@ export class Session {
     return made;
   }
 
+  // ---------------------------------------------------------------- the game's own code
+
+  get hasCode(): boolean {
+    return mainOf(this.project.code) !== null;
+  }
+
+  private coding = 0;
+  private coderWaits: ReturnType<typeof setTimeout> | undefined;
+  /** What is wrong with the code beyond its grammar, which takes longer to find. */
+  private kinds: readonly CodeProblem[] = [];
+
+  private codeSoon(wait: number): void {
+    clearTimeout(this.coderWaits);
+    this.coderWaits = setTimeout(() => void this.compileCode(), wait);
+  }
+
+  /** Let the game's code run in this browser, from now on and for this project. */
+  async trust(): Promise<void> {
+    this.stored.trusted = true;
+    this.saveSoon();
+    await this.compileCode();
+  }
+
+  /** Make the game's code again and run it. `all` waits until everything wrong with it is known. */
+  async compileCode(all = false): Promise<CodeNow> {
+    clearTimeout(this.coderWaits);
+    this.coding += 1;
+    const turn = this.coding;
+    const late = (): boolean => turn !== this.coding || this.closed;
+    if (!this.hasCode) {
+      if (this.code !== NO_CODE) this.setCode(NO_CODE, []);
+      return this.code;
+    }
+    try {
+      await this.coder.update(this.project.code);
+      const { bundle, problems } = await this.coder.bundle();
+      if (late()) return this.code;
+      let now: CodeNow;
+      if (bundle === null) now = { ...this.code, problems };
+      else if (this.stored.trusted !== true)
+        now = { bundle, game: null, problems: [], waiting: true };
+      else if (this.code.game !== null && bundle.code === this.code.bundle?.code)
+        now = { ...this.code, problems: [] };
+      else now = await runCode(bundle, this.code);
+      if (late()) return this.code;
+      this.setCode(now, problems.length > 0 ? [] : this.kinds);
+      const checked = this.coder.problems().then((found) => {
+        if (!late()) this.setCode(this.code, found);
+      });
+      if (all) await checked;
+      else void checked.catch(() => undefined);
+    } catch (error) {
+      if (!late())
+        this.log({
+          level: 'error',
+          text: error instanceof Error ? error.message : String(error),
+          thing: null,
+        });
+    }
+    return this.code;
+  }
+
+  private setCode(now: CodeNow, kinds: readonly CodeProblem[]): void {
+    const same = now === this.code;
+    this.code = now;
+    this.kinds = kinds;
+    if (!same) this.tellKinds();
+    this.emit('code', now);
+    this.checkSoon(0);
+  }
+
+  /** Everything wrong with the code, each once: a mistake of grammar is found by both that look. */
+  get codeProblems(): readonly CodeProblem[] {
+    const known = new Set(this.kinds.map((one) => `${one.path}:${one.line}:${one.code}`));
+    return [
+      ...this.code.problems.filter((one) => !known.has(`${one.path}:${one.line}:${one.code}`)),
+      ...this.kinds,
+    ];
+  }
+
+  // ---------------------------------------------------------------- what is wrong
+
   private checkSoon(wait: number): void {
     clearTimeout(this.checker);
     this.checker = setTimeout(() => this.checkNow(), wait);
@@ -347,7 +589,33 @@ export class Session {
       message: `${one.path.replace('scripts/', '')}:${one.line} ${one.message}`,
       path: ['scripts', one.path, one.line],
     }));
-    this.problems = [...written, ...validate(this.project, named)];
+    written.push(
+      ...this.codeProblems.map((one): Problem => ({
+        severity: one.severity,
+        message: `${one.path.replace('code/', '')}:${one.line} ${one.message}`,
+        path: ['code', one.path, one.line],
+      })),
+    );
+    written.push(
+      ...this.shaders.problems.map((one): Problem => ({
+        severity: 'error',
+        message: `${one.path.replace('shaders/', '')}:${one.line} ${one.message}${one.by === undefined ? '' : one.by === 'webgpu' ? ' (WebGPU)' : ' (WebGL2)'}`,
+        path: ['shaders', one.path, one.line],
+      })),
+    );
+    /* What its own code adds is known once that has run, and until then it is no mistake to use it. */
+    if (this.hasCode && this.code.game === null)
+      for (const type of componentsUsed(this.project))
+        if (componentKind(type) === undefined && !isScripted(type)) named.add(type);
+    /* What is wrong in a shader's words is found here by its line, and by the check as well. */
+    this.problems = [
+      ...written,
+      ...validate(this.project, named).filter(
+        (one) =>
+          one.path[0] !== 'shaders' ||
+          !this.shaders.problems.some((each) => each.path === one.path[1]),
+      ),
+    ];
     this.emit('problems', this.problems);
   }
 
@@ -376,7 +644,8 @@ export class Session {
     this.saver = setTimeout(() => void this.save(), 600);
   }
 
-  async save(): Promise<void> {
+  /** Write it where it is kept. Answers whether it was: what went wrong is in the console and at the top. */
+  async save(): Promise<boolean> {
     clearTimeout(this.saver);
     this.stored.data = this.project;
     this.stored.name = this.project.game.name;
@@ -393,6 +662,7 @@ export class Session {
           thing: null,
         });
       this.emit('saved', 'saved');
+      return true;
     } catch (error) {
       for (const path of replaced) this.replaced.add(path);
       this.emit('saved', 'failed');
@@ -401,6 +671,7 @@ export class Session {
         text: `The project could not be saved: ${error instanceof Error ? error.message : String(error)}`,
         thing: null,
       });
+      return false;
     }
   }
 

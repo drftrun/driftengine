@@ -10,8 +10,33 @@ import {
   toggle,
   variable,
   action,
+  when,
 } from './fields.ts';
 import type { Field, Kind } from './fields.ts';
+
+/** The kinds of letters there are without a file, and one that is a font of the game's own. */
+export const FACES = {
+  plain: 'Plain',
+  round: 'Round',
+  narrow: 'Narrow',
+  typed: 'Typewriter',
+  book: 'Book',
+  own: 'A font of its own',
+};
+
+/** The kind of letters, and the font file where it is the game's own. `name` is the field of the face. */
+export const letters = (
+  name = 'face',
+  font = 'font',
+  extra: { readonly fold?: string } = {},
+): Field[] => [
+  choice(name, 'Letters', FACES, 'plain', 'The kind of letters.', extra),
+  asset(font, 'Font', null, 'A font file of the game: TTF, OTF, WOFF or WOFF2.', {
+    asset: 'font',
+    ...extra,
+    ...when(name, 'own'),
+  }),
+];
 
 const PLACES = {
   'top-left': 'Top left',
@@ -42,13 +67,7 @@ export const HUD: readonly Kind[] = [
       longtext('text', 'Words', 'Score {score}', 'What it says.'),
       number('size', 'Size', 24, 'In points.', { min: 6, max: 300, unit: 'pt' }),
       color('color', 'Colour', '#ffffff', 'Of the words.'),
-      choice(
-        'face',
-        'Letters',
-        { plain: 'Plain', round: 'Round', narrow: 'Narrow', typed: 'Typewriter', book: 'Book' },
-        'plain',
-        'The kind of letters.',
-      ),
+      ...letters(),
       toggle('bold', 'Bold', true, 'Thicker letters.'),
       toggle('panel', 'On a panel', false, 'A dark plate behind it.'),
       ...placed('top-left'),
@@ -85,6 +104,7 @@ export const HUD: readonly Kind[] = [
       text('sign', 'Sign', '★', 'Drawn where there is no picture.'),
       number('size', 'Size', 28, 'In points.', { min: 6, max: 300, unit: 'pt' }),
       color('color', 'Colour', '#ffffff', 'Of the number.'),
+      ...letters(),
       ...placed('top-right'),
     ],
   },
@@ -98,6 +118,7 @@ export const HUD: readonly Kind[] = [
       action('action', 'Presses', '', 'Or an input it stands for, such as jump.'),
       number('size', 'Size', 20, 'In points.', { min: 6, max: 200, unit: 'pt' }),
       color('color', 'Colour', '#f5a524', 'Of the button.'),
+      ...letters(),
       ...placed('bottom'),
     ],
   },
@@ -118,6 +139,21 @@ export const HUD: readonly Kind[] = [
         step: 0.05,
       }),
       ...placed('middle'),
+    ],
+  },
+  {
+    type: 'players',
+    label: 'Players',
+    help: 'Who plays, with a variable beside each, for a game played online.',
+    fields: [
+      variable('value', 'Shows', 'score', 'The variable beside each name.'),
+      toggle('least', 'Least first', false, 'For a game won by the fewest, as in golf.'),
+      text('title', 'Title', '', 'Words over the list.'),
+      number('size', 'Size', 16, 'In points.', { min: 6, max: 200, unit: 'pt' }),
+      color('color', 'Colour', '#ffffff', 'Of the letters.'),
+      ...letters(),
+      toggle('panel', 'On a panel', true, 'A dark plate behind it.'),
+      ...placed('top-right'),
     ],
   },
   {

@@ -6,13 +6,16 @@
  * each other a message is a mistake everybody makes once.
  */
 import type { FieldValue, Rule, RuleStep, VariableValue } from '../project/types.ts';
+import { keyName } from '../project/inputs.ts';
 import { defaultsOf } from '../project/fields.ts';
 import { doKind, ifKind, whenKind } from '../project/rulesTable.ts';
 import { act } from './actions.ts';
 import type { Play } from './play.ts';
+import type { Seat } from './seats.ts';
 import type { Thing } from './thing.ts';
 import { touching, watch } from './touch.ts';
 
+/** Something that happened in a step, which rules wait for and a game's code can hear. */
 export interface GameEvent {
   readonly type: string;
   readonly who?: Thing;
@@ -29,6 +32,10 @@ export interface Context {
   readonly other: Thing | null;
 }
 
+/** Whose business it is: the player whose thing the rule is on, or the one who set it off. Null where it is everybody's. */
+export const seatIn = (play: Play, context: Context): Seat | null =>
+  play.seatOf(context.self) ?? play.seatOf(context.other);
+
 interface Standing {
   readonly rule: Rule;
   readonly owner: Thing | null;
@@ -38,6 +45,8 @@ interface Standing {
   wait: number;
   /** Whether it held a step ago, for a rule that waits for something to become true. */
   was: boolean;
+  /** The same for each player, by the number of their seat, where it is about a variable they each have. */
+  readonly wasOf: Set<number>;
 }
 
 interface Later {
@@ -86,16 +95,15 @@ export function compare(
 }
 
 /** `{score}` in words, replaced by the variable, with a long number cut where a person would cut it. */
-export function filledWords(play: Play, words: string): string {
+export function filledWords(play: Play, words: string, seat: Seat | null = play.me): string {
   return words.replace(/\{([\w-]+)\}/g, (_, name: string) => {
-    const value = play.variables.get(name);
+    const value = play.value(name, seat);
     if (typeof value === 'number')
       return Number.isInteger(value) ? String(value) : value.toFixed(1);
     if (value !== undefined) return String(value);
     const input = play.inputs[name];
     if (input === undefined) return name === 'version' ? play.project.game.version : '0';
-    const said = (keys: readonly string[] | undefined): string =>
-      (keys?.[0] ?? '').replace(/^(Key|Digit|Arrow)/, '');
+    const said = (keys: readonly string[] | undefined): string => keyName(keys?.[0]);
     if (input.kind === 'button') return said(input.keys) || name;
     const ways = [input.up, input.left, input.down, input.right]
       .map(said)
@@ -134,6 +142,7 @@ export class Rules {
         spent: false,
         wait: when.type === 'every' || when.type === 'after' ? Number(when['seconds']) : 0,
         was: false,
+        wasOf: new Set(),
       });
       if (when.type === 'touch' || when.type === 'leave') {
         for (const thing of this.who(when['who'], { self: owner, other: null }))
@@ -152,7 +161,8 @@ export class Rules {
   }
 
   emit(event: GameEvent): void {
-    this.events.push(event);
+    /* Somebody who plays along hears of what rules did, and has none that do it. */
+    if (this.play.role !== 'guest') this.events.push(event);
   }
 
   /** The things a field names: `self`, `other`, `#tag`, or an id. */
@@ -181,8 +191,12 @@ export class Rules {
       }
       case 'click':
       case 'hurt':
+      case 'beaten':
       case 'gone':
         return about();
+      case 'join':
+      case 'quit':
+        return true;
       case 'fight':
       case 'race':
         return when['what'] === event.what && about();
@@ -201,7 +215,8 @@ export class Rules {
     if (ref === 'other') return context.other === thing;
     if (typeof ref !== 'string') return false;
     if (ref.startsWith('#')) return thing.tags.has(ref.slice(1));
-    return thing.id === ref || this.play.find(ref, context.self) === thing;
+    if (thing.id === ref || (thing.seat >= 0 && thing.key === ref)) return true;
+    return this.play.find(ref, context.self) === thing;
   }
 
   /** Rules that wait for a time, a button or something to become true: looked at each step. */
@@ -221,9 +236,16 @@ export class Rules {
         if (when.type === 'after') one.wait = Number.POSITIVE_INFINITY;
         else one.wait += Math.max(dt, Number(when['seconds']));
         return null;
-      case 'press':
-        return play.input.pressed.has(String(when['action'])) ? null : undefined;
+      case 'press': {
+        const action = String(when['action']);
+        if (one.owner !== null && play.seatOf(one.owner) !== null)
+          return play.inputOf(one.owner).pressed.has(action) ? null : undefined;
+        if (play.seats.length === 0) return play.input.pressed.has(action) ? null : undefined;
+        const who = play.seats.find((seat) => seat.input.pressed.has(action));
+        return who === undefined ? undefined : who.thing;
+      }
       case 'variable':
+        if (play.each.has(String(when['variable']))) return this.reached(one);
         return becomes(
           compare(play.variables.get(String(when['variable'])), String(when['is']), when['value']),
         );
@@ -241,14 +263,38 @@ export class Rules {
               reach * reach
           )
             continue;
-          if (this.hint === '') this.hint = filledWords(play, String(when['hint'] ?? ''));
-          return play.input.pressed.has(String(when['action'])) ? other : undefined;
+          const seat = play.seatOf(other);
+          const hint = filledWords(play, String(when['hint'] ?? ''), seat);
+          if (seat === null || seat === play.me) {
+            if (this.hint === '') this.hint = hint;
+          } else if (seat.hint === '') seat.hint = hint;
+          if (play.inputOf(other).pressed.has(String(when['action']))) return other;
+          if (seat === null) return undefined;
         }
         return undefined;
       }
       default:
         return undefined;
     }
+  }
+
+  /** Whoever a variable that each player has reached its value for, this step: the player at whose computer it is said. */
+  private reached(one: Standing): Thing | null | undefined {
+    const { play } = this;
+    const { when, owner } = one;
+    const mine = play.seatOf(owner);
+    let who: Thing | null | undefined;
+    for (const seat of mine === null ? play.seats : [mine]) {
+      const value = play.value(String(when['variable']), seat);
+      if (!compare(value, String(when['is']), when['value'])) one.wasOf.delete(seat.id);
+      else if (!one.wasOf.has(seat.id)) {
+        /* One of them a step: the next is heard on the next. */
+        if (who !== undefined) continue;
+        one.wasOf.add(seat.id);
+        who = seat.thing;
+      }
+    }
+    return who;
   }
 
   private readonly seen = new Set<Standing>();
@@ -263,11 +309,17 @@ export class Rules {
   step(dt: number): void {
     const { play } = this;
     this.hint = '';
-    for (const id of play.input.clicked) {
-      const thing = play.find(id);
-      if (thing !== undefined) this.emit({ type: 'click', who: thing });
+    for (const seat of play.seats) seat.hint = '';
+    const all = play.seats.length === 0 ? [null] : play.seats;
+    for (const seat of all) {
+      const input = seat?.input ?? play.input;
+      const by = seat?.thing ?? undefined;
+      for (const id of input.clicked) {
+        const thing = play.find(id);
+        if (thing !== undefined) this.emit({ type: 'click', who: thing, by });
+      }
+      for (const message of input.said) this.emit({ type: 'message', message, by });
     }
-    for (const message of play.input.said) this.emit({ type: 'message', message });
 
     for (const one of [...this.standing]) {
       if (one.spent || one.owner?.gone === true || one.owner?.shown === false) continue;
@@ -338,7 +390,7 @@ export class Rules {
     switch (check.type) {
       case 'variable':
         return compare(
-          play.variables.get(String(whole['variable'])),
+          play.value(String(whole['variable']), seatIn(play, context)),
           String(whole['is']),
           whole['value'],
         );
@@ -357,7 +409,7 @@ export class Rules {
         );
       }
       case 'held':
-        return play.input.held.has(String(whole['action']));
+        return (seatIn(play, context)?.input ?? play.input).held.has(String(whole['action']));
       case 'shown':
         return this.who(whole['who'], context).some((one) => one.shown);
       case 'chance':
@@ -398,8 +450,14 @@ export class Rules {
       const at = one.to.map(
         (to, k) => (one.from[k] as number) + (to - (one.from[k] as number)) * eased,
       );
-      if (one.thing === null) this.play.setWorld(one.property, at[0] as number);
-      else if (one.property === 'position') {
+      if (one.thing === null) {
+        const value = at[0] as number;
+        /* Past midnight either way is an hour of the day again. */
+        this.play.setWorld(
+          one.property,
+          one.property === 'hour' ? ((value % 24) + 24) % 24 : value,
+        );
+      } else if (one.property === 'position') {
         one.thing.node.setPosition(at[0] as number, at[1] as number, at[2] as number);
         (
           one.thing.memory.get('moveTo') as ((x: number, y: number, z: number) => void) | undefined

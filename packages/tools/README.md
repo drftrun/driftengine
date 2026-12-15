@@ -132,3 +132,19 @@ The timeline scrubber. It belongs to the editor's play-in-editor session, which 
 the authored world to put back — a shipped game has no authored world to return to. The pieces
 underneath it (`@driftengine/network`'s `Snapshotter`, `RewindLoop` and input log) are available to
 a game directly.
+
+## Values to turn while the game runs
+
+```ts
+import { tunable } from '@driftengine/tools';
+
+const JUMP = tunable(
+  'Jump',
+  { height: 2.4, coyote: 0.1 },
+  { about: { height: { min: 0, max: 8, help: 'Metres' } } },
+);
+```
+
+`JUMP` is the object that was given, changed in place. DriftEngine Studio shows every group beside a game that is run for
+it with `npx @driftengine/mcp studio`, along with everything a frame is drawn with, which needs no naming. With `file`, a
+JSON file of the project, it can also write the new values back.

@@ -173,6 +173,12 @@ export function openDialog(
   );
   dialog.addEventListener('close', () => {
     dialog.remove();
+    /*
+     * The press of Enter that closed it is not over: what had the focus before it opened has it back, and a button there
+     * would take the rest of that press as a press of its own and open the same window again.
+     */
+    window.addEventListener('keypress', swallowEnter, true);
+    setTimeout(() => window.removeEventListener('keypress', swallowEnter, true), 0);
     options.closed?.();
   });
   dialog.addEventListener('pointerdown', (event) => {
@@ -234,6 +240,11 @@ export function chooseOne<T extends string>(
 }
 
 /** Ask for a name. Null where nothing was given. */
+/** The rest of a press of Enter, kept from whatever has the focus now. */
+const swallowEnter = (event: KeyboardEvent): void => {
+  if (event.key === 'Enter') event.preventDefault();
+};
+
 export function askName(
   title: string,
   label: string,
@@ -250,7 +261,11 @@ export function askName(
       answer = field.value.trim() === '' ? null : field.value.trim();
       open.close();
     };
-    field.addEventListener('keydown', (event) => event.key === 'Enter' && done());
+    field.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      event.preventDefault();
+      done();
+    });
     const open = openDialog(title, h('label', { class: 'stack' }, h('span', null, label), field), {
       closed: () => resolve(answer),
       actions: [

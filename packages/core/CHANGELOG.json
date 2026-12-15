@@ -1,5 +1,81 @@
 [
   {
+    "version": "4.19.0",
+    "date": "2026-12-15",
+    "entries": [
+      {
+        "kind": "added",
+        "short": "DriftEngine Studio: whole games made in a browser tab, from a scene tree, a view, an inspector, rules, timelines, code and an agent, played at once and delivered.",
+        "text": "DriftEngine Studio, the editor in `editor/`, makes whole games in a browser tab: a scene tree, a view with gizmos and a compass, an inspector for every component, rules, timelines, a dope sheet, files, a code editor with the compiler in the tab, a shader editor, and an agent that builds with the person, through a key of their own or a model on their own computer. A game is played at once, delivered as a web build, a project or a folder, and published to a hub. A project that is a program of its own opens too, with its files where they are and its game running inside."
+      },
+      {
+        "kind": "added",
+        "short": "`@driftengine/game`: a game's own code, libraries from npm, its own screens and servers, shaders of its own, and games played by several, in step or from one computer.",
+        "text": "A game made of files may now hold code of its own in `code/`: components the editor knows, steps, what is drawn, its own screens, libraries from npm and the servers it names, delivered with it. `shaders/` holds GLSL for a surface, a picture over the screen or a sky, with settings the editor shows, compiled for both backends. A game can be played by several: a seat and a copy of the player for each, one computer that runs it for the others over a bad line, or every computer in step going back where it guessed wrong, in rooms with screens of their own."
+      },
+      {
+        "kind": "added",
+        "short": "Games as files gain materials, music the engine writes, seventeen looks, menus with a logo, fonts and words of their own, touch buttons, and every sound as a field.",
+        "text": "Materials are surfaces with a name that shapes, the parts of a model and a person's clothes wear, with pictures of one's own. Music is seven tunes the engine makes, one piece becoming another, with an intro, the menu and the endings, and a rule that changes it. A scene has seventeen looks to begin from. A game's menus have a logo, letters from a font file of its own, their colours and the picture behind them, every word the player reads, and touch buttons sized and placed. Whatever is heard or seen to happen is a field of the thing it happens to."
+      },
+      {
+        "kind": "added",
+        "short": "Animations made by hand: posed bone by bone or reached for, keyed with eases, cut, mixed and mirrored, an animator for each state, a skeleton fitted to a model, its weights painted.",
+        "text": "`animations/` holds motions made by hand for every person and every model with a person's skeleton, or for one model's own bones: keys of turns and moves with eases, messages said as they pass, sampled by `turnsAt`. They begin from any motion or a model's clip, are cut and mixed, and are downloaded with their model as GLB or `.drft`. An `animator` says what a person does in each state, walking becoming running by speed, with an upper body over the legs. A model with no skeleton is given one from marks laid along its body, and its skin's weights can be painted. Morph targets are keyed by name."
+      },
+      {
+        "kind": "added",
+        "short": "Container format 1.26: `MNAM` keeps a mesh's morph target names from a glTF file, read whole and streamed, and `DrftPart.morph` says a loaded part's targets.",
+        "text": "Container format 1.26 adds `MNAM`, optional: one mesh's morph target names, apart from `MORP` so that a 1.7 reader does not take names for deltas. The glTF reader keeps `extras.targetNames` as `MeshData.morphNames`, the writer and both readers carry them, `DrftStream` has `onMorphNames`, and `DrftLoader` gives each morphed part `morph: { count, names }`. A file whose targets are unnamed is byte for byte what 1.25 wrote."
+      },
+      {
+        "kind": "added",
+        "short": "Pictures in TGA, DDS, EXR and KTX2 are read beside a model and on their own (`readTga`, `readExr`), and an EXR can be a sky's light.",
+        "text": "`@driftengine/assets` reads TGA (`readTga`) and EXR (`readExr`, uncompressed, RLE, ZIPS and ZIP, refusing others by name), and the baker's texture identification takes DDS, as block-compressed or raw texels, and TGA. In a game, a picture in any of these is shown on a thing, on a model and as a sky's light."
+      },
+      {
+        "kind": "added",
+        "short": "More of the engine reached from a game: joints, ragdolls, cloth, marks, captured places, birds, lightning with thunder, caustics, echoing rooms, rumble, burning and skin.",
+        "text": "Components and settings now reach joints (hinge, ball, rope, weld, slider, with ends, motors and breaking), a person falling limp as a ragdoll, cloth held by an edge or corners, marks laid as pictures or patches of colour, captured places in Gaussian splats, birds circling, a storm's lightning with its thunder, things the wind carries, light on a lake's floor, rooms that echo, rumble on pads and phones, things that burn by the engine's chemistry, and people's skin drawn with the skin model."
+      },
+      {
+        "kind": "added",
+        "short": "Minds in a game find their way over a walkable mesh made from the scene's solid ground, and can follow a plan read into the engine's behaviour tree.",
+        "text": "A mind walks round walls and through doors to whoever it chases or wherever it patrols, over a navigation mesh built once in the run from the scene's fixed solid bodies with `@driftengine/nav`. A mind that follows a plan reads lines such as `flee when hurt` and `chase when sees and not far` into a selector of guarded branches in the engine's behaviour tree, the first that holds being what it does."
+      },
+      {
+        "kind": "added",
+        "short": "A world baked into regions is drawn in a game at the detail its distance earns, each region at its coarsest level under a pixel and a half, crossfaded and paged in.",
+        "text": "A model baked as a world of regions is drawn in a game through `HlodSet`: each region at the coarsest of its levels whose error stays under a pixel and a half, chosen once a frame from the camera, crossfaded, with finer levels paged in as they are chosen and a coarser resident one standing in until they arrive."
+      },
+      {
+        "kind": "added",
+        "short": "The sun has a finer shadow map round the camera, standing in the wide one's place there, on both backends.",
+        "text": "The sun's shadow has a second, finer map round the camera, drawn on both backends and standing in the wide map's place where it reaches, so a person's shadow at their feet is sharp while the far one still covers the scene."
+      },
+      {
+        "kind": "added",
+        "short": "`driftengine-mcp studio` lets an agent in a terminal check, try, look into and change a running game from outside it.",
+        "text": "`@driftengine/mcp` gains `driftengine-mcp studio`: an agent in a terminal checks and tries a game with its code running, and looks into and changes a running game from outside it."
+      },
+      {
+        "kind": "fixed",
+        "short": "On WebGPU, a model with two or more morph targets was drawn with only its first weight right: the weights are now written one uniform element apart.",
+        "text": "The generated WGSL declares morph weights as `array<vec4<f32>, 8>` and reads `[t][0]`, while the WebGPU binder copied them packed, so the second weight landed in the first element's padding. Every model with more than one morph target was drawn with only its first weight where it belonged, on WebGPU only. They are now scattered one stride apart, as the point lights are."
+      },
+      {
+        "kind": "fixed",
+        "short": "`PhysicsWorld.removeBody` now breaks the joints of the body it removes and moves those of the body it moves, which held whatever came to sit in the gap.",
+        "text": "Removing a body moves the last body into its index, and joints hold bodies by index: a joint on the removed body went on holding whatever came to sit there, and one on the moved body held the wrong one. `removeBody` now breaks the first kind, as a rope does when what it was tied to is gone, and moves the second."
+      },
+      {
+        "kind": "fixed",
+        "short": "A game kept before shaders and animations existed is played as one with none of them instead of being refused at its start.",
+        "text": "`completeProject` fills the tables a project kept before a part of the format existed, so an older game opens and plays rather than failing with a missing table."
+      }
+    ]
+  },
+  {
     "version": "4.18.0",
     "date": "2026-12-14",
     "entries": [

@@ -168,11 +168,11 @@ test('A LEAN DRAW WEARS THE MATERIAL IT WAS SET, whatever its caller has made of
 });
 
 test('A FRAME OF BARE LAMPS IS DRAWN WITHOUT THE CODE FOR A SPOT OR A SHADOW, and only such a frame', () => {
-  const keysOf = (pointShadows: boolean, lamps: number): string[] => {
+  const keysOf = (pointShadows: boolean, lamps: number, leanShaders = true): string[] => {
     const { canvas } = recordingGl({
       extensions: ['EXT_color_buffer_float', 'KHR_parallel_shader_compile'],
     });
-    const renderer = new Renderer(canvas, resolveRenderQuality({ pointShadows }));
+    const renderer = new Renderer(canvas, resolveRenderQuality({ pointShadows, leanShaders }));
     const mesh = renderer.createMesh({
       positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
       normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
@@ -195,6 +195,7 @@ test('A FRAME OF BARE LAMPS IS DRAWN WITHOUT THE CODE FOR A SPOT OR A SHADOW, an
   expect(keysOf(false, 0)).toEqual(['plain|plain|dark']);
   expect(keysOf(false, 1)).toEqual(['plain|plain|bare']);
   expect(keysOf(true, 1), 'a lamp with a map to cast into').toEqual(['plain|plain']);
+  expect(keysOf(false, 0, false), 'and none is asked for where the profile wants none').toEqual([]);
 });
 
 /*

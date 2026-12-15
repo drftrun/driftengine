@@ -106,6 +106,28 @@ test('every page says what it is, in the shape the site renders', () => {
   assert.deepEqual(problems, []);
 });
 
+test('every picture a page shows is there, is said in words, and is shown', () => {
+  const problems = [];
+  const shown = new Set();
+  for (const page of present) {
+    for (const [, words, file] of page.body.matchAll(/!\[([^\]]*)\]\(([^)]+)\)/g)) {
+      const at = path.join(MANUAL_DIR, page.section, file);
+      shown.add(at);
+      if (!/^pictures\/[a-z0-9-]+\.webp$/.test(file))
+        problems.push(`${page.relative}: ${file} is not a .webp beside the page, under pictures/`);
+      else if (!existsSync(path.join(ROOT, at))) problems.push(`${page.relative}: no ${file}`);
+      if (words.length < 20) problems.push(`${page.relative}: ${file} does not say what is in it`);
+    }
+  }
+  for (const section of manual.sections) {
+    const dir = path.join(MANUAL_DIR, section.id, 'pictures');
+    if (!existsSync(path.join(ROOT, dir))) continue;
+    for (const file of readdirSync(path.join(ROOT, dir)))
+      if (!shown.has(path.join(dir, file))) problems.push(`${dir}/${file} is shown by no page`);
+  }
+  assert.deepEqual(problems, []);
+});
+
 test('every package a page names is a package', () => {
   const known = new Set(packageNames(ROOT));
   const problems = [];

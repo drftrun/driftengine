@@ -20,7 +20,7 @@ const EYES = 1.5;
 
 /** The middle of what is played in: where the player starts, or the middle of what stands still. */
 function middleOf(play: Play, standing: readonly Thing[]): [number, number, number] {
-  const player = play.tagged('player')[0];
+  const player = play.hero;
   if (player !== undefined) return [0, 1, 2].map((i) => player.home[i]) as [number, number, number];
   if (standing.length === 0) return [0, 0, 0];
   /* The middle one and not the mean: one hill far away does not move the scene. */

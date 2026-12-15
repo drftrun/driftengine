@@ -1,5 +1,5 @@
 /** Gather every star on an island, with a tower to climb at the end. */
-import type { EntityData, ProjectData, Triple } from '@driftengine/game';
+import type { ComponentData, EntityData, ProjectData, Triple } from '@driftengine/game';
 import { many, player, project, slab, thing, zone } from './kit.ts';
 
 const STONE = '#b9b1a2';
@@ -16,6 +16,81 @@ const star = (at: Triple): EntityData =>
     { tags: ['star'] },
   );
 
+const SHELL = { color: '#6a2340', roughness: 0.22, metalness: 0.35 } as const;
+const LEG = { color: '#1d1218', roughness: 0.5 } as const;
+
+/** A beetle: a shell in two halves, a head with horns and eyes, and six legs that show under it. */
+function beetle(id: string, at: Triple, speed: number): Record<string, EntityData> {
+  const part = (
+    name: string,
+    position: Triple,
+    shape: Readonly<Record<string, unknown>>,
+    rotation: Triple = [0, 0, 0],
+  ): EntityData =>
+    thing(name, position, { shape: shape as ComponentData }, { parent: id, rotation });
+  const sides = [1, -1] as const;
+  return {
+    [id]: thing(
+      'Beetle',
+      at,
+      {
+        shape: { kind: 'sphere', size: [0.96, 0.62, 1.24], ...LEG },
+        mind: { kind: 'chase', sight: 7, speed },
+      },
+      { tags: ['danger', 'beetle'] },
+    ),
+    ...Object.fromEntries(
+      sides.flatMap((side): [string, EntityData][] => {
+        const name = side === 1 ? 'left' : 'right';
+        return [
+          [
+            `${id}-wing-${name}`,
+            part(
+              'Wing case',
+              [0.215 * side, 0.1, -0.1],
+              { kind: 'sphere', size: [0.52, 0.66, 1.2], ...SHELL },
+              [0, -5 * side, 0],
+            ),
+          ],
+          [
+            `${id}-eye-${name}`,
+            part('Eye', [0.17 * side, 0.16, 0.82], {
+              kind: 'sphere',
+              size: [0.14, 0.14, 0.14],
+              color: '#ffd166',
+              glow: 0.7,
+              roughness: 0.2,
+            }),
+          ],
+          [
+            `${id}-horn-${name}`,
+            part(
+              'Horn',
+              [0.13 * side, 0.2, 1.0],
+              { kind: 'cone', size: [0.07, 0.4, 0.07], ...LEG },
+              [62, 24 * side, 0],
+            ),
+          ],
+          ...[0.36, 0, -0.36].map((z, k): [string, EntityData] => [
+            `${id}-leg-${name}-${k + 1}`,
+            part(
+              'Leg',
+              [0.56 * side, -0.2, z],
+              { kind: 'capsule', size: [0.08, 0.56, 0.08], ...LEG },
+              [z * 60, 0, 52 * side],
+            ),
+          ]),
+        ];
+      }),
+    ),
+    [`${id}-head`]: part('Head', [0, 0.02, 0.7], {
+      kind: 'sphere',
+      size: [0.5, 0.42, 0.42],
+      ...LEG,
+    }),
+  };
+}
+
 export function garden(): ProjectData {
   return project(
     {
@@ -27,7 +102,16 @@ export function garden(): ProjectData {
     {
       island: {
         name: 'The island',
-        world: { hour: 17.4, clouds: 0.45, fog: 0.14, bloom: 0.35, wind: 0.6, floor: -6 },
+        world: {
+          music: 'wonder',
+          musicVolume: 0.3,
+          hour: 17.4,
+          clouds: 0.45,
+          fog: 0.14,
+          bloom: 0.35,
+          wind: 0.6,
+          floor: -6,
+        },
         entities: {
           island: slab('Island', [0, 0, 0], [58, 3, 58], '#7fa05e', {
             kind: 'cylinder',
@@ -125,29 +209,13 @@ export function garden(): ProjectData {
             ],
             star,
           ),
-          ...many(
-            'beetle',
-            [
+          ...Object.assign(
+            {},
+            ...[
               [-12, 0.45, -1],
               [10, 0.45, -8],
               [6, 0.45, 12],
-            ],
-            (at, i) =>
-              thing(
-                'Beetle',
-                at,
-                {
-                  shape: {
-                    kind: 'sphere',
-                    size: [1, 0.8, 1.2],
-                    color: '#7a2f46',
-                    roughness: 0.3,
-                    metalness: 0.3,
-                  },
-                  mind: { kind: 'chase', sight: 7, speed: 2.6 + i * 0.2 },
-                },
-                { tags: ['danger', 'beetle'] },
-              ),
+            ].map((at, i) => beetle(`beetle-${i + 1}`, at as unknown as Triple, 2.6 + i * 0.2)),
           ),
           sign: zone(
             'Sign',

@@ -471,3 +471,53 @@ describe('joints and the rest of the world', () => {
     expect(Math.abs(world.bodies.posX[last] ?? 0)).toBeLessThan(0.6);
   });
 });
+
+describe('a joint whose body is taken away', () => {
+  /*
+   * Bodies are removed by moving the last into the gap, so every index past the removed one can change. A joint keeps
+   * the indices it was made with, and one left holding them joined whatever body came to sit there: the lamp on its
+   * cord was hung from the crate that took the hook's place.
+   */
+  it('IS BROKEN WITH IT, and one holding the body that moved follows it to its new index', () => {
+    const world = new PhysicsWorld({ gravityY: -9.81, allowSleep: false });
+    const hook = world.addBody({
+      type: BODY_STATIC,
+      shape: boxShape(0.2, 0.2, 0.2),
+      y: 5,
+      ...A_ONLY,
+    });
+    const crate = world.addBody({
+      type: BODY_DYNAMIC,
+      shape: boxShape(0.3, 0.3, 0.3),
+      x: 4,
+      y: 3,
+      ...B_ONLY,
+    });
+    const post = world.addBody({
+      type: BODY_STATIC,
+      shape: boxShape(0.2, 0.2, 0.2),
+      x: -4,
+      y: 5,
+      ...A_ONLY,
+    });
+    const lamp = world.addBody({
+      type: BODY_DYNAMIC,
+      shape: sphereShape(0.2),
+      x: -4,
+      y: 3,
+      ...B_ONLY,
+    });
+    const cord = world.addJoint({ type: JOINT_DISTANCE, bodyA: hook, bodyB: crate, length: 2 });
+    const chain = world.addJoint({ type: JOINT_DISTANCE, bodyA: post, bodyB: lamp, length: 2 });
+
+    /* The hook goes: the lamp, the last body, moves into its index. */
+    const moved = world.removeBody(hook);
+    expect(moved).toBe(lamp);
+    expect(world.joints.broken[cord], 'the cord went with its hook').toBe(1);
+    expect(world.joints.bodyB[chain], 'the chain holds the lamp where it is now').toBe(hook);
+    expect(world.joints.broken[chain]).toBe(0);
+    run(world, 240);
+    /* The lamp, now at index 0, still hangs two metres from its post. */
+    expect(dist(world, post, hook)).toBeCloseTo(2, 1);
+  });
+});

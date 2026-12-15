@@ -370,6 +370,8 @@ function arena({ name, foe, look, fighter, hour, world, next }: Fight): Partial<
   return {
     name,
     world: {
+      music: 'fight',
+      musicVolume: 0.26,
       hour,
       clouds: 0.45,
       fog: 0.25,
@@ -500,7 +502,7 @@ export function dusk(): ProjectData {
         look: OSO,
         fighter: { control: 'computer', level: 1, moves: 'brawler' },
         hour: 18.4,
-        world: {},
+        world: { stage: true, stageWords: 'Against Oso, who hits hard and slow' },
         next: 'second',
       }),
       second: arena({
@@ -509,7 +511,12 @@ export function dusk(): ProjectData {
         look: VALE,
         fighter: { control: 'computer', level: 3 },
         hour: 19.4,
-        world: { exposure: 1.3, ambient: 1.3 },
+        world: {
+          exposure: 1.3,
+          ambient: 1.3,
+          stage: true,
+          stageWords: 'Against Vale, who waits for a mistake',
+        },
         next: 'third',
       }),
       third: arena({
@@ -518,7 +525,13 @@ export function dusk(): ProjectData {
         look: ISKRA,
         fighter: { control: 'computer', level: 4, power: 1.1 },
         hour: 22.5,
-        world: { exposure: 1.8, ambient: 1.5, clouds: 0.2 },
+        world: {
+          exposure: 1.8,
+          ambient: 1.5,
+          clouds: 0.2,
+          stage: true,
+          stageWords: 'Against Iskra, the best there is',
+        },
         next: null,
       }),
     },

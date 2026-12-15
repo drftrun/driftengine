@@ -5,6 +5,7 @@
  * `announce`, so the screen over a fight is made of the same bars and words as any other. What is said is the maker's:
  * each word is a setting of the match.
  */
+import { noise } from '../runtime/noises.ts';
 import type { Play } from '../runtime/play.ts';
 import type { Thing } from '../runtime/thing.ts';
 import { headingOf } from '../runtime/math.ts';
@@ -26,10 +27,6 @@ export interface Match {
 }
 
 const RATE = 60;
-const FALLEN = 130;
-const RESULT = 170;
-/** How long what a string came to stays on the screen after it has ended. */
-const TOLD = 70;
 
 export const matchOf = (thing: Thing): Match =>
   thing.remember<Match>('match', () => ({
@@ -91,7 +88,7 @@ export function stepMatch(play: Play, thing: Thing): void {
       if (match.since >= opening) {
         match.stage = 'fight';
         match.since = 0;
-        play.cue({ kind: 'sound', file: null, built: 'bell', volume: 0.6, at: null });
+        noise(play, thing, 'match', 'bellSound', 0.6, null);
         for (const one of both) {
           enter(one, 'free');
           show(one, 'guard', 0.16);
@@ -112,6 +109,7 @@ export function stepMatch(play: Play, thing: Thing): void {
       match.winner = Math.abs(a - b) < 1e-6 ? null : a > b ? 0 : 1;
       match.stage = 'fallen';
       match.since = 0;
+      noise(play, thing, 'match', 'endSound', 0.6, null);
       if (fallen[0] || fallen[1]) play.slow(0.3, 0.9);
       break;
     }
@@ -133,7 +131,7 @@ export function stepMatch(play: Play, thing: Thing): void {
           enter(one, 'still');
           show(one, 'guard', 0.2);
         }
-      if (match.since < FALLEN) break;
+      if (match.since < thing.number('match', 'fallen')) break;
       if (winner === null) {
         match.wins[0] += 1;
         match.wins[1] += 1;
@@ -161,7 +159,7 @@ export function stepMatch(play: Play, thing: Thing): void {
         winner === null
           ? word('wordDraw')
           : word('wordWins', { name: (both[winner] as Fighter).thing.name });
-      if (match.since < RESULT) break;
+      if (match.since < thing.number('match', 'result')) break;
       const enough = Math.max(1, thing.number('match', 'rounds'));
       const [a, b] = match.wins;
       if (a < enough && b < enough) {
@@ -212,7 +210,7 @@ export function stepMatch(play: Play, thing: Thing): void {
     const hits = (both[1 - i] as Fighter).combo;
     if (hits >= 2) {
       match.combo[i] = hits;
-      match.shown[i] = TOLD;
+      match.shown[i] = thing.number('match', 'told');
     } else if ((match.shown[i] as number) > 0) match.shown[i] = (match.shown[i] as number) - 1;
     play.setVariable(
       `combo${n}`,

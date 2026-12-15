@@ -116,6 +116,33 @@ describe('the games people start from', () => {
     expect(run.won).toBe('The floor is quiet.');
   });
 
+  it('Dock Nine is won by fifteen guards, with a rifle that has to be loaded again', async () => {
+    const run = await start(template('harbour'));
+    run.step(120);
+    const { play } = run;
+    let empty = 0;
+    for (let i = 0; i < 400 && run.won === null; i += 1) {
+      const [me] = play.tagged('player');
+      const [guard] = play.tagged('guard');
+      if (me === undefined) break;
+      (me.components.get('health') as ComponentData)['hurtBy'] = '';
+      play.teleport(me, 0, 0.1, -20.5);
+      /* Down the yard, and a guard where the cross is: the camera is over the right shoulder. */
+      play.camera.yaw = Math.PI;
+      play.camera.pitch = 0;
+      if (guard !== undefined) play.teleport(guard, -0.62, 0.1, -14);
+      const left = play.number('rounds');
+      if (left === 0) empty += 1;
+      run.step(10, {
+        ...NO_INPUT,
+        held: new Set(left === 0 ? ['reload'] : ['fire']),
+        pressed: new Set(left === 0 ? ['reload'] : []),
+      });
+    }
+    expect(run.won).toBe('The yard is yours.');
+    expect(empty).toBeGreaterThan(0);
+  });
+
   it('Hill Rally is won through every gate in order, and not out of it', async () => {
     const project = template('rally');
     const run = await start(project);

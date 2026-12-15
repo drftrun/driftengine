@@ -1,9 +1,11 @@
 /** What a rule does, one function a step. Each field has its default filled in before it arrives here. */
+import { isLook, worldOf } from '../project/looks.ts';
+import type { LookName } from '../project/looks.ts';
 import type { RuleStep, Triple } from '../project/types.ts';
 import { shove } from './character.ts';
 import { damage } from './harm.ts';
 import type { Play } from './play.ts';
-import { filledWords } from './rules.ts';
+import { filledWords, seatIn } from './rules.ts';
 import type { Context } from './rules.ts';
 import type { Thing } from './thing.ts';
 
@@ -19,16 +21,24 @@ export function act(play: Play, step: RuleStep, context: Context): void {
   const word = (field: string): string =>
     typeof step[field] === 'string' ? (step[field] as string) : '';
   const count = (field: string): number => Number(step[field] ?? 0);
+  const seat = seatIn(play, context);
+  /* What is shown because of one player is shown to that player. */
+  const to = seat === null || play.seats.length < 2 ? {} : { to: seat.id };
+  const mine = seat === null || seat === play.me;
 
   switch (step.type) {
     case 'set': {
       const value = step['value'];
       if (typeof value === 'number' || typeof value === 'string' || typeof value === 'boolean')
-        play.setVariable(word('variable'), value);
+        play.setVariable(word('variable'), value, seat);
       return;
     }
     case 'add':
-      play.setVariable(word('variable'), play.number(word('variable')) + count('amount'));
+      play.setVariable(
+        word('variable'),
+        play.number(word('variable'), seat) + count('amount'),
+        seat,
+      );
       return;
     case 'destroy':
       for (const one of who('who')) play.destroy(one);
@@ -82,7 +92,7 @@ export function act(play: Play, step: RuleStep, context: Context): void {
       }
       return;
     case 'damage':
-      for (const one of who('who')) damage(play, one, count('amount'), true);
+      for (const one of who('who')) damage(play, one, count('amount'), true, context.other);
       return;
     case 'sound':
       play.cue({
@@ -90,6 +100,7 @@ export function act(play: Play, step: RuleStep, context: Context): void {
         file: typeof step['file'] === 'string' ? step['file'] : null,
         built: word('built'),
         volume: count('volume'),
+        pitch: count('pitch'),
         at: here(play, context),
       });
       return;
@@ -99,6 +110,7 @@ export function act(play: Play, step: RuleStep, context: Context): void {
           kind: 'burst',
           look: word('kind'),
           amount: count('amount'),
+          color: word('color'),
           at: play.place(one),
         });
       return;
@@ -106,12 +118,25 @@ export function act(play: Play, step: RuleStep, context: Context): void {
       play.timelines.start(word('timeline'), word('how'), context.self);
       return;
     case 'camera':
-      play.camera.chosen = who('camera')[0] ?? null;
+      if (mine) play.camera.chosen = who('camera')[0] ?? null;
+      if (!mine || seat === null)
+        play.cue({ kind: 'camera', camera: who('camera')[0]?.id ?? null, ...to });
       return;
     case 'shake':
-      play.camera.shake = count('strength');
-      play.camera.shakeLeft = count('seconds');
-      play.cue({ kind: 'shake', strength: count('strength'), seconds: count('seconds') });
+      if (mine) {
+        play.camera.shake = count('strength');
+        play.camera.shakeLeft = count('seconds');
+      }
+      play.cue({ kind: 'shake', strength: count('strength'), seconds: count('seconds'), ...to });
+      return;
+    case 'rumble':
+      play.cue({
+        kind: 'rumble',
+        strong: count('strong'),
+        weak: count('weak'),
+        seconds: count('seconds'),
+        ...to,
+      });
       return;
     case 'slow':
       play.slow(count('speed'), count('seconds'));
@@ -124,22 +149,38 @@ export function act(play: Play, step: RuleStep, context: Context): void {
       else play.setWorld(field, value);
       return;
     }
+    case 'look': {
+      const look = word('look');
+      if (isLook(look)) turnTo(play, look, count('seconds'));
+      return;
+    }
+    case 'stages':
+      play.cue({ kind: 'stages' });
+      return;
+    case 'music':
+      play.setWorld('musicIntro', 'none');
+      play.setWorld('musicFade', count('seconds'));
+      play.setWorld('musicVolume', count('volume'));
+      play.setWorld('music', word('music') === '' ? 'none' : word('music'));
+      return;
     case 'say':
       play.cue({
         kind: 'say',
-        text: filledWords(play, word('text')),
+        text: filledWords(play, word('text'), seat),
         who: word('who'),
         seconds: count('seconds'),
+        ...to,
       });
       return;
     case 'screen':
-      play.cue({ kind: 'screen', item: word('item'), shown: word('how') !== 'hide' });
+      play.cue({ kind: 'screen', item: word('item'), shown: word('how') !== 'hide', ...to });
       return;
     case 'send':
       play.rules.emit({
         type: 'message',
         message: word('message'),
         who: context.self ?? undefined,
+        by: (seat?.thing ?? context.other) || undefined,
       });
       return;
     case 'scene':
@@ -150,14 +191,33 @@ export function act(play: Play, step: RuleStep, context: Context): void {
       });
       return;
     case 'win':
-      play.end(true, filledWords(play, word('text')), word('next') === '' ? null : word('next'));
+      play.end(
+        true,
+        filledWords(play, word('text'), seat),
+        word('next') === '' ? null : word('next'),
+        seat,
+        word('sound'),
+      );
       return;
     case 'lose':
-      play.end(false, filledWords(play, word('text')), null);
+      play.end(false, filledWords(play, word('text'), seat), null, seat, word('sound'));
       return;
     case 'save':
-      play.cue({ kind: 'save' });
+      play.cue({ kind: 'save', ...to });
       return;
     default:
+  }
+}
+
+/** Every number goes there a little at a time, the hour by the shorter way round, and what is no number changes at once. */
+function turnTo(play: Play, look: LookName, seconds: number): void {
+  for (const [field, to] of Object.entries(worldOf(look))) {
+    const from = play.world[field];
+    if (seconds <= 0 || typeof to !== 'number' || typeof from !== 'number') {
+      play.setWorld(field, to);
+      continue;
+    }
+    const around = field === 'hour' ? Math.round((from - to) / 24) * 24 : 0;
+    play.rules.glide(null, field, [to + around], seconds);
   }
 }

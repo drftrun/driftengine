@@ -87,6 +87,16 @@ export interface DrftPartInstances {
 
 export interface DrftPart {
   readonly mesh: MeshHandle;
+  /**
+   * Its morph targets, where it has any: how many, and what each is called, `''` for one its file did not name. A morphed
+   * part is never merged with another, so these are its own; their weights go to `setMorphWeights` as it is drawn.
+   */
+  readonly morph?: { readonly count: number; readonly names: readonly string[] };
+  /**
+   * What its file calls its surface, or `''`. Parts that look alike are one draw and then have the name of the first:
+   * `DrftLoaderOptions.named` keeps every name a part of its own, for a consumer that dresses them by name.
+   */
+  readonly name: string;
   /** Which of the asset's images this surface wears, or -1 for none. */
   readonly albedo: number;
   /** Which image carries its occlusion, roughness and metallic, or -1 for none. */

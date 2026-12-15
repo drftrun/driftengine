@@ -65,3 +65,22 @@ export function inputsOf(project: ProjectData): Record<string, InputAction> {
   }
   return all;
 }
+
+/** A key as it is written on a keyboard, and a button of the mouse as somebody would say it. */
+export function keyName(code: string | undefined): string {
+  if (code === undefined) return '';
+  const known: Record<string, string> = {
+    ArrowUp: '↑',
+    ArrowDown: '↓',
+    ArrowLeft: '←',
+    ArrowRight: '→',
+    Space: 'Space',
+    ShiftLeft: 'Shift',
+    Mouse0: 'Click',
+    Mouse1: 'Wheel',
+    Mouse2: 'Right click',
+    Enter: 'Enter',
+    Escape: 'Esc',
+  };
+  return known[code] ?? code.replace(/^(Key|Digit)/, '');
+}

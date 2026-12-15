@@ -17,6 +17,26 @@
       ]
     },
     {
+      "id": "studio",
+      "title": "DriftEngine Studio",
+      "blurb": "The editor, in a browser tab: your first game from nothing, scenes, rules, people, light, code, an agent that builds with you, and where a game can go from there.",
+      "pages": [
+        "overview",
+        "first-game",
+        "scene",
+        "rules-and-timelines",
+        "people-and-models",
+        "light-and-picture",
+        "sounds",
+        "online",
+        "code",
+        "agent",
+        "your-own-project",
+        "publishing",
+        "shortcuts"
+      ]
+    },
+    {
       "id": "concepts",
       "title": "Concepts",
       "blurb": "How the engine thinks: its packages, its two backends, the scene graph, determinism, coordinates, quality and the shape of a frame.",
@@ -33,8 +53,14 @@
     {
       "id": "games",
       "title": "Games as files",
-      "blurb": "A game without a program: a folder of scenes, components and rules, the player that runs it, everything it can say, and the studio that edits it in a browser tab.",
-      "pages": ["games-as-files", "people-fights-and-races", "components-and-rules", "the-studio"]
+      "blurb": "A game without a program: a folder of scenes, components and rules, the player that runs it, everything it can say, and code of its own. DriftEngine Studio edits it.",
+      "pages": [
+        "games-as-files",
+        "people-fights-and-races",
+        "code-of-its-own",
+        "shaders",
+        "components-and-rules"
+      ]
     },
     {
       "id": "scripting",

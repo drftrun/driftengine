@@ -50,6 +50,40 @@ export function gripAt({ at, palette, grip }: Holder, out: Float32Array): Float3
   return out;
 }
 
+/**
+ * Turn a grip about the hand so that its up comes from a place of the holder's: the oar that goes through a rowlock. Its
+ * ahead stays as near to the holder's as that leaves it, so what is at the far end does not roll with the wrist.
+ */
+export function leanOn(frame: Float32Array, at: Float32Array, on: readonly number[]): void {
+  const [ox, oy, oz] = on as readonly [number, number, number];
+  const way = (r: number): number =>
+    (frame[12 + r] as number) -
+    ((at[r] as number) * ox +
+      (at[4 + r] as number) * oy +
+      (at[8 + r] as number) * oz +
+      (at[12 + r] as number));
+  const [x, y, z] = [way(0), way(1), way(2)];
+  const long = Math.hypot(x, y, z);
+  if (long < 1e-4) return;
+  const up = [x / long, y / long, z / long] as const;
+  const [ax, ay, az] = [at[8] as number, at[9] as number, at[10] as number];
+  const across = [
+    up[1] * az - up[2] * ay,
+    up[2] * ax - up[0] * az,
+    up[0] * ay - up[1] * ax,
+  ] as const;
+  const wide = Math.hypot(...across);
+  if (wide < 1e-4) return;
+  for (let r = 0; r < 3; r += 1) {
+    const [a, b] = [(r + 1) % 3, (r + 2) % 3];
+    frame[r] = (across[r] as number) / wide;
+    frame[4 + r] = up[r] as number;
+    frame[8 + r] =
+      ((across[a] as number) * (up[b] as number) - (across[b] as number) * (up[a] as number)) /
+      wide;
+  }
+}
+
 export class Held {
   private carried: Thing[] = [];
   private before: Thing[] = [];
@@ -63,6 +97,10 @@ export class Held {
       if (by === null) continue;
       const own = (thing.carried ??= { in: new Float32Array(16), at: new Float32Array(16) });
       gripAt(by, own.in);
+      if (thing.on('held', 'leans')) {
+        const on = thing.components.get('held')?.['on'];
+        if (Array.isArray(on)) leanOn(own.in, by.at, on as readonly number[]);
+      }
       this.hang(thing, own.in);
     }
     for (const thing of this.before) if (!this.carried.includes(thing)) thing.carried = null;
@@ -75,6 +113,27 @@ export class Held {
     this.carried.push(thing);
     for (const child of thing.children) this.hang(child, own.at);
   }
+}
+
+/**
+ * The far end of what somebody holds out, where it was last drawn: the end of a barrel, the tip of a wand. Null for who holds
+ * nothing that can be seen.
+ */
+export function endOfHeld(thing: Thing): [number, number, number] | null {
+  for (const child of thing.children) {
+    const at = child.carried?.at;
+    if (at === undefined || !child.shown || !child.components.has('held')) continue;
+    /* Things face their own +z, and a shape is as long as it says it is. */
+    const long = child.components.has('shape')
+      ? (child.triple('shape', 'size')[2] as number) / 2
+      : 0;
+    return [0, 1, 2].map((r) => (at[12 + r] as number) + (at[8 + r] as number) * long) as [
+      number,
+      number,
+      number,
+    ];
+  }
+  return null;
 }
 
 const NONE: readonly Posture[] = [];

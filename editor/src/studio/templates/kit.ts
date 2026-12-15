@@ -16,6 +16,8 @@ export interface Template {
   /** What it is, for somebody choosing. */
   readonly about: string;
   readonly genre: string;
+  /** The most who can play it together, for one that is made for several. */
+  readonly online?: number;
   readonly make: () => ProjectData;
 }
 
@@ -98,8 +100,12 @@ export function project(
     ),
     prefabs: {},
     moves: {},
+    materials: {},
+    animations: {},
     timelines: {},
     scripts: {},
+    code: {},
+    shaders: {},
     assets: {},
     ...rest,
   };

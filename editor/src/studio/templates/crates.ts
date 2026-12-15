@@ -65,6 +65,8 @@ export function crates(): ProjectData {
       room: {
         name: 'The weight room',
         world: {
+          music: 'calm',
+          musicVolume: 0.3,
           sky: 'plain',
           top: '#8aa0b8',
           horizon: '#d9d2c4',

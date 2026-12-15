@@ -4,7 +4,15 @@
  * Moving the playhead shows the scene at that moment. While Record is on, whatever is moved, turned or set in the
  * scene becomes a key at the playhead, so an animation is made by posing and not by typing.
  */
-import { COMPONENTS, WORLD, componentKind, idFrom, touches, valueAt } from '@driftengine/game';
+import {
+  COMPONENTS,
+  WORLD,
+  componentKind,
+  idFrom,
+  ownKinds,
+  touches,
+  valueAt,
+} from '@driftengine/game';
 import type {
   Ease,
   FieldValue,
@@ -14,6 +22,7 @@ import type {
   Triple,
 } from '@driftengine/game';
 import type { Session } from '../session.ts';
+import { giveMenu } from '../ui/context.ts';
 import { fill, h, soon } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { askName, openAt, openMenu, under } from '../ui/popover.ts';
@@ -220,8 +229,9 @@ export function timelinePanel(
         hint: 'Heard from where it is',
         act: () => addTrack(target, 'sound'),
       },
-      ...COMPONENTS.filter((kind) => one?.components?.[kind.type] !== undefined).flatMap(
-        (kind): MenuEntry[] => [
+      ...[...COMPONENTS, ...ownKinds()]
+        .filter((kind) => one?.components?.[kind.type] !== undefined)
+        .flatMap((kind): MenuEntry[] => [
           { heading: kind.label },
           ...kind.fields
             .filter((field) =>
@@ -231,8 +241,7 @@ export function timelinePanel(
               label: field.label,
               act: () => addTrack(target, `${kind.type}.${field.name}`),
             })),
-        ],
-      ),
+        ]),
     ];
   };
 
@@ -420,7 +429,8 @@ export function timelinePanel(
   };
 
   const draw = (): void => {
-    if (id !== null && session.project.timelines[id] === undefined) {
+    /* The one shown, or the first there is where it is gone or there was none when this was made. */
+    if (id === null || session.project.timelines[id] === undefined) {
       id = Object.keys(session.project.timelines)[0] ?? null;
       at = 0;
     }
@@ -462,6 +472,7 @@ export function timelinePanel(
       move(round((event.clientX - box.left) / scale));
     };
     ruler.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
       ruler.setPointerCapture(event.pointerId);
       scrub(event);
       ruler.addEventListener('pointermove', scrub);
@@ -469,6 +480,14 @@ export function timelinePanel(
         once: true,
       });
     });
+    const removeTrack = (t: number): MenuEntry[] => [
+      {
+        label: 'Remove this track',
+        icon: 'delete',
+        danger: true,
+        act: () => change('Remove a track', [{ remove: ['timelines', id as string, 'tracks', t] }]),
+      },
+    ];
     const lanes = one.tracks.map((track, t) => {
       const lane = h('div', {
         class: 'lane',
@@ -485,6 +504,18 @@ export function timelinePanel(
             ),
         },
       });
+      giveMenu(lane, (event) => {
+        const when = Math.min(
+          one.length,
+          Math.max(0, (event.clientX - lane.getBoundingClientRect().left) / scale),
+        );
+        return [
+          { label: 'Put a key here', icon: 'add', act: () => putKey(t, when) },
+          { label: 'Put a key at the playhead', icon: 'flag', act: () => putKey(t, at) },
+          'line',
+          ...removeTrack(t),
+        ];
+      });
       track.keys.forEach((key, k) => {
         const mark: HTMLButtonElement = h('button', {
           class: `key${picked?.track === t && picked.key === k ? ' is-on' : ''}`,
@@ -492,7 +523,26 @@ export function timelinePanel(
           title: `${propertySaid(track.property)} at ${key.at} s`,
           attrs: { 'aria-label': `Key at ${key.at} seconds` },
         });
+        giveMenu(mark, () => [
+          {
+            label: 'Change it…',
+            icon: 'settings',
+            act: () => ((picked = { track: t, key: k }), move(key.at), keyMenu(t, k, mark)),
+          },
+          { label: 'Go to it', icon: 'right', act: () => move(key.at) },
+          'line',
+          {
+            label: 'Delete the key',
+            icon: 'delete',
+            danger: true,
+            act: () =>
+              change('Delete a key', [
+                { remove: ['timelines', id as string, 'tracks', t, 'keys', k] },
+              ]),
+          },
+        ]);
         mark.addEventListener('pointerdown', (event) => {
+          if (event.button !== 0) return;
           event.stopPropagation();
           mark.setPointerCapture(event.pointerId);
           const from = event.clientX;
@@ -562,44 +612,51 @@ export function timelinePanel(
         { class: 'track-names' },
         h('div', { class: 'track-top' }, addFor),
         one.tracks.map((track, t) =>
-          h(
-            'div',
-            { class: 'track-name' },
+          giveMenu(
             h(
-              'span',
-              null,
+              'div',
+              { class: 'track-name' },
               h(
-                'b',
+                'span',
                 null,
-                track.target === ''
-                  ? 'Scene'
-                  : (session.entities[track.target]?.name ?? `${track.target} (gone)`),
+                h(
+                  'b',
+                  null,
+                  track.target === ''
+                    ? 'Scene'
+                    : (session.entities[track.target]?.name ?? `${track.target} (gone)`),
+                ),
+                ` ${propertySaid(track.property)}`,
               ),
-              ` ${propertySaid(track.property)}`,
-            ),
-            h(
-              'button',
-              {
-                class: 'tool',
-                title: 'Put a key at the playhead',
-                on: { click: () => putKey(t, at) },
-              },
-              icon('add', 13),
-            ),
-            h(
-              'button',
-              {
-                class: 'tool',
-                title: 'Remove this track',
-                on: {
-                  click: () =>
-                    change('Remove a track', [
-                      { remove: ['timelines', id as string, 'tracks', t] },
-                    ]),
+              h(
+                'button',
+                {
+                  class: 'tool',
+                  title: 'Put a key at the playhead',
+                  on: { click: () => putKey(t, at) },
                 },
-              },
-              icon('close', 13),
+                icon('add', 13),
+              ),
+              h(
+                'button',
+                {
+                  class: 'tool',
+                  title: 'Remove this track',
+                  on: {
+                    click: () =>
+                      change('Remove a track', [
+                        { remove: ['timelines', id as string, 'tracks', t] },
+                      ]),
+                  },
+                },
+                icon('close', 13),
+              ),
             ),
+            () => [
+              { label: 'Put a key at the playhead', icon: 'add', act: () => putKey(t, at) },
+              'line',
+              ...removeTrack(t),
+            ],
           ),
         ),
         one.tracks.length === 0

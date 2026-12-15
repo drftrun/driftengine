@@ -8,6 +8,7 @@ import type { ProbeBakeOptions } from '../reflectionProbe.ts';
 import type { Renderer, TranslucentMeshOptions } from './webgl2/renderer.ts';
 import type { InstancedOptions, MeshInstances } from '../instances.ts';
 import type { SurfaceMaterial } from '../surfaceTexture.ts';
+import type { SurfaceCode } from '../surfaceCode.ts';
 import type { SurfaceOverlay } from '../surfaceOverlay.ts';
 import type { CompressedTextureSource, SurfaceSource } from '../compressedSource.ts';
 import type { LightmapPage } from '../lightmap.ts';
@@ -514,6 +515,13 @@ export type RendererApi = Omit<
   ): void;
 
   disposeSurfaceTexture(texture: SurfaceTextureHandle): void;
+  /**
+   * Let go of every program compiled for a surface made by code (`surfaceCode`). For whoever writes one while it
+   * is looked at, where each pause leaves a program behind that nobody will draw with again: on WebGL2 each of
+   * them is told of every material, so a hundred old ones are a hundred times the work. Drawn again, it is
+   * compiled again.
+   */
+  releaseSurfaceCode(code: SurfaceCode): void;
 
   /**
    * Choose the texture the following `drawMesh` calls sample, or null for none.

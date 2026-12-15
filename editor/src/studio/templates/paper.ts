@@ -56,6 +56,8 @@ export function paper(): ProjectData {
       coast: {
         name: 'The coast',
         world: {
+          music: 'arcade',
+          musicVolume: 0.22,
           sky: 'plain',
           top: '#4aa8e0',
           horizon: '#b9e4f7',

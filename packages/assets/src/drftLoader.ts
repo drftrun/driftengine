@@ -159,6 +159,14 @@ export interface DrftLoaderOptions {
    * can have its paint decided here, per material, without the loader knowing what a car is.
    */
   readonly transform?: (mesh: MeshData, material: DrftMaterial | undefined) => MeshData;
+  /**
+   * Keep surfaces that have different names apart, so that each is a part with its own `name`.
+   *
+   * Without it two that look alike are merged whatever they are called, which is one draw fewer and the right thing for a
+   * model that is drawn as it comes. With it a tool can put another material on the door and not on the bonnet. What it
+   * costs is a draw for each name.
+   */
+  readonly named?: boolean;
   /** Per-material opacity, reflectivity and metalness overrides, for the same reason as `transform`. */
   readonly surface?: (material: DrftMaterial | undefined) => DrawSurfaceOverride | undefined;
   /**
@@ -223,6 +231,11 @@ export interface DrftLoaderOptions {
    * the file that name an image then draw untextured, which is the consumer's to answer.
    */
   readonly onImage?: (name: string, image: ImageBitmap | null) => void;
+  /**
+   * `false` leaves every image in the file where it is: nothing is decoded and nothing uploaded, and each surface is
+   * untextured. For a second copy of a model's shape whose surfaces come from somewhere else.
+   */
+  readonly pictures?: boolean;
   /**
    * Offered each mesh no region holds as it arrives, by its ordinal in the file; return true to
    * take it, and it is neither uploaded as a part nor merged. For a consumer that draws some of a
@@ -316,6 +329,7 @@ export class DrftLoader {
   private readonly groups = new Map<
     string,
     {
+      name: string;
       albedo: number;
       orm: number;
       normal: number;
@@ -334,6 +348,8 @@ export class DrftLoader {
       finishMap: number;
       /** The group's parts, placed, joined once when the group is built. See `concatMeshes`. */
       members: MeshData[];
+      /** A morphed mesh's targets, which its group keeps as its own. */
+      morph?: { readonly count: number; readonly names: readonly string[] };
       /** What each of them is drawn with until then, which is what the group is joined from. */
       meshes: MeshHandle[];
     }
@@ -404,6 +420,8 @@ export class DrftLoader {
    * names, and the mesh ordinal in its payload is what makes the pairing independent of order.
    */
   private readonly loadedMorphs: DrftMorph[] = [];
+  /** What each mesh's targets are called, by its ordinal, where the file said. */
+  private readonly loadedMorphNames = new Map<number, readonly string[]>();
   private textureSet: TextureSet<SurfaceTextureHandle> | null = null;
   private fit: { scale: number; x: number; y: number; z: number } | null = null;
   private bounds: readonly number[] = [];
@@ -527,7 +545,12 @@ export class DrftLoader {
     const withMorph =
       morph === undefined
         ? mesh
-        : { ...mesh, morphTargets: morph.deltas, morphTargetCount: morph.targetCount };
+        : {
+            ...mesh,
+            morphTargets: morph.deltas,
+            morphTargetCount: morph.targetCount,
+            morphNames: this.loadedMorphNames.get(ordinal) ?? mesh.morphNames ?? [],
+          };
     this.queue.push({
       mesh: withMorph,
       ordinal,
@@ -797,6 +820,9 @@ export class DrftLoader {
         onMorph: (morph) => {
           this.loadedMorphs.push(morph);
         },
+        onMorphNames: ({ mesh, names }) => {
+          this.loadedMorphNames.set(mesh, names);
+        },
         onNodes: (nodes) => {
           this.loadedNodes = nodes;
         },
@@ -925,6 +951,12 @@ export class DrftLoader {
            * visibly wrong, which a consumer's loading bar reported to a person as finished.
            */
           this.set({ phase: 'textures' });
+          if (this.options.pictures === false) {
+            this.images[ordinal] = null;
+            this.sharp[ordinal] = true;
+            this.imageQueue.push(ordinal);
+            return;
+          }
           if (texture.codec === CODEC_BC) {
             this.acceptBc(texture, ordinal);
             return;
@@ -1265,6 +1297,7 @@ export class DrftLoader {
     const previous = this.outlineMesh;
     const part: DrftPart = {
       mesh: uploaded,
+      name: '',
       albedo: -1,
       orm: -1,
       normal: -1,
@@ -1317,6 +1350,7 @@ export class DrftLoader {
      * was answering it with a copy of this code that went stale when `cutout` joined the key.
      */
     const g = resolveDrawGrouping(material, override);
+    const name = material?.name ?? '';
     const {
       albedo,
       orm,
@@ -1340,6 +1374,7 @@ export class DrftLoader {
       try {
         this.regionStore.arrived(ordinal, {
           mesh: this.renderer.createMesh(placed, labelled(material)),
+          name,
           albedo,
           orm,
           normal,
@@ -1370,6 +1405,7 @@ export class DrftLoader {
      */
     if (instances !== null) {
       return this.uploadInstanced(placed, instances, fit, {
+        name,
         albedo,
         orm,
         normal,
@@ -1393,11 +1429,13 @@ export class DrftLoader {
      * whatever geometry happened to follow it. Alone it is kept as it was uploaded: one left out of
      * every group instead was disposed with the rest at the merge, and a face vanished at `ready`.
      */
-    const merged = drawKeyOf(material, override);
+    const alike = drawKeyOf(material, override);
+    const merged = this.options.named === true ? `${alike}|${name}` : alike;
     const key = dressed.morphTargets === undefined ? merged : `${merged}|morph:${ordinal}`;
     let group = this.groups.get(key);
     if (group === undefined) {
       group = {
+        name,
         albedo,
         orm,
         normal,
@@ -1414,6 +1452,17 @@ export class DrftLoader {
         ...finishOf(g),
         members: [],
         meshes: [],
+        ...(dressed.morphTargetCount === undefined
+          ? {}
+          : {
+              morph: {
+                count: dressed.morphTargetCount,
+                names: Array.from(
+                  { length: dressed.morphTargetCount },
+                  (_, i) => dressed.morphNames?.[i] ?? '',
+                ),
+              },
+            }),
       };
       this.groups.set(key, group);
     }
@@ -1437,6 +1486,8 @@ export class DrftLoader {
       group.meshes.push(uploaded);
       const part: DrftPart = {
         mesh: uploaded,
+        ...(group.morph === undefined ? {} : { morph: group.morph }),
+        name,
         albedo,
         orm,
         normal,
@@ -1525,6 +1576,8 @@ export class DrftLoader {
     try {
       this.mergedParts.push({
         mesh: this.joined(group.members, group.meshes),
+        ...(group.morph === undefined ? {} : { morph: group.morph }),
+        name: group.name,
         albedo: group.albedo,
         orm: group.orm,
         normal: group.normal,

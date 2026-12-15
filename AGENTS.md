@@ -798,6 +798,27 @@ lockfile, a hundred and eleven places.** One manifest and _twelve_ ranges, the m
 brought: nine peers of its own, because a game as files is built on most of the engine, two from the
 editor application, and a devDependency of `@driftengine/mcp`.
 
+**And the same day by the studio's own code editor: twenty-eight manifests, ninety-three ranges and the
+lockfile, a hundred and twenty-two places.** No manifest and _eleven_ ranges, all in the editor
+application: a game's own code may import any package of the engine, so the application that runs it
+depends on every one that a browser can hold.
+
+**And the same day again, by games played by several: twenty-eight manifests, ninety-five ranges and the
+lockfile, a hundred and twenty-four places.** Two ranges and no manifest: `@driftengine/game`'s peer on
+`@driftengine/network`, and the editor application's on `@driftengine/mcp`, whose server it bundles.
+
+**And on 2026-12-15, by captured places in a game: twenty-eight manifests, ninety-six ranges and the lockfile, a
+hundred and twenty-five places.** One range and no manifest: `@driftengine/game`'s peer on `@driftengine/splats`, which
+draws a place photographed into Gaussian splats.
+
+**And the same day again, by minds that find their way: twenty-eight manifests, ninety-seven ranges and the lockfile,
+a hundred and twenty-six places.** One range: `@driftengine/game`'s peer on `@driftengine/nav`, which makes the ground a
+mind walks round walls over.
+
+**And once more, by things that burn: twenty-eight manifests, ninety-eight ranges and the lockfile, a hundred and
+twenty-seven places.** `@driftengine/game`'s peer on `@driftengine/chemistry`, which a game fetches only when it has
+something to burn.
+
 **The commit that adds a package or a range is the commit that corrects this paragraph and raises the floors.**
 A package once moved to 0.7.1 with no changelog entry, leaving a consumer failing on its engine
 half until somebody traced it back and wrote the entry after the fact, from the commit message,
@@ -1441,7 +1462,8 @@ stems; the payload budget applies to audio too.
   `@jsquash/webp`, `@jsquash/png` and `@jsquash/resize` (Apache-2.0, the packager's alone),
   `ogg-opus-decoder`, `node-web-audio-api` (BSD-3-Clause), `@kmamal/gpu`, `@kmamal/sdl`,
   `electron`, `electron-builder`, `esbuild` and `tsx`. **And the studio's alone, since 2026-12-14**, in
-  `editor/package.json` and in no package: seven `@codemirror/*` and `@lezer/highlight`, `lucide` (ISC) and
+  `editor/package.json` and in no package: eight `@codemirror/*` and `@lezer/highlight`, `lucide` (ISC),
+  `typescript` 6 (Apache-2.0, nested, since 7 has no library a page can run) and
   `@anthropic-ai/sdk` (Apache-2.0).
   - **One copyleft package reaches the tree, transitively, and it must never be bundled.**
     `ogg-opus-decoder` depends on `codec-parser`, which is **LGPL-3.0-or-later** — the only

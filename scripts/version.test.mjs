@@ -304,8 +304,11 @@ test('every engine range pins the workspace version, and the language pin agrees
    * two directions is the only kind this paragraph has ever been able to trust.
    */
   /* **Raised to 70 on 2026-12-13 by `@driftengine/mcp`**: its peer on core, at the commit that made it. */
-  /* **Raised to 82 on 2026-12-14 by `@driftengine/game`**, as the manifests' note above divides them. */
-  assert.ok(engineRanges >= 82, `only ${engineRanges} engine ranges found`);
+  /* **Raised to 93 on 2026-12-14 by the studio**, whose code editor can import every package a browser holds. */
+  /* **Raised to 96 on 2026-12-15 by a captured place in a game**: `@driftengine/game`'s peer on splats. */
+  /* **And to 97 the same day by minds that find their way**: its peer on nav. */
+  /* **And to 98 by things that burn**: its peer on chemistry, fetched only by a game with something to burn. */
+  assert.ok(engineRanges >= 98, `only ${engineRanges} engine ranges found`);
 
   /*
    * The language pins, which are now pins on a published package.

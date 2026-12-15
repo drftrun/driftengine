@@ -6,6 +6,7 @@
  * written to variables, and everything there is to say is a setting.
  */
 import { exactCos, exactSin } from '@driftengine/core';
+import { noise } from '../runtime/noises.ts';
 import type { Play } from '../runtime/play.ts';
 import type { Thing } from '../runtime/thing.ts';
 import { carOf } from '../runtime/vehicle.ts';
@@ -40,6 +41,8 @@ export interface Race {
   /** Steps since the start. */
   time: number;
   done: number;
+  /** Steps that those who are over the line have waited for the others. */
+  waits: number;
 }
 
 const RATE = 60;
@@ -91,10 +94,20 @@ function begin(play: Play, thing: Thing): Race | null {
   });
   play.camera.cut += 1;
   const me = racers.find((one) => one.thing.text('vehicle', 'control') === 'player') ?? racers[0];
-  return { stage: 'count', since: 0, line, me, racers, order: [...racers], time: 0, done: 0 };
+  return {
+    stage: 'count',
+    since: 0,
+    line,
+    me,
+    racers,
+    order: [...racers],
+    time: 0,
+    done: 0,
+    waits: 0,
+  };
 }
 
-const told = (steps: number): string => {
+const clock = (steps: number): string => {
   const hundredths = Math.floor((steps / RATE) * 100 + 1e-6);
   const [minutes, seconds, rest] = [
     Math.floor(hundredths / 6000),
@@ -129,12 +142,12 @@ export function stepRace(play: Play, thing: Thing): void {
     if (left > 0) {
       announce = String(left);
       if ((count - race.since) % RATE === RATE - 1 || race.since === 1)
-        play.cue({ kind: 'sound', file: null, built: 'beep', volume: 0.5, at: null });
+        noise(play, thing, 'race', 'countSound', 0.5, null);
     } else {
       race.stage = 'race';
       race.since = 0;
       for (const one of racers) carOf(play, one.thing).held = false;
-      play.cue({ kind: 'sound', file: null, built: 'go', volume: 0.6, at: null });
+      noise(play, thing, 'race', 'goSound', 0.6, null);
     }
   } else if (race.stage === 'race') {
     race.time += 1;
@@ -142,6 +155,7 @@ export function stepRace(play: Play, thing: Thing): void {
   }
 
   for (const one of racers) {
+    if (one.thing.gone) continue;
     const { on } = one;
     const was = on.along;
     followRoad(line, one.thing.x, one.thing.y, one.thing.z, on);
@@ -157,6 +171,7 @@ export function stepRace(play: Play, thing: Thing): void {
       one.lap = lap;
       one.since = 0;
       play.rules.emit({ type: 'race', what: 'lap', who: one.thing });
+      if (one === race.me) noise(play, thing, 'race', 'lapSound', 0.5, null);
     }
     if (one.gone >= whole * laps) {
       one.best = one.best === 0 ? one.since : Math.min(one.best, one.since);
@@ -190,34 +205,58 @@ export function stepRace(play: Play, thing: Thing): void {
         : b.gone - a.gone) || racers.indexOf(a) - racers.indexOf(b),
   );
 
-  const { me } = race;
-  if (me === undefined) return;
-  const place = order.indexOf(me) + 1;
-  if (race.stage === 'race' && me.finished > 0) {
-    race.stage = 'over';
-    race.since = 0;
-    /* Somebody else's hands on the wheel, so that it does not stop on the line with everybody behind it. */
-    if (isPerson(me.thing)) me.thing.data('vehicle')['control'] = 'rival';
+  if (race.me === undefined) return;
+  const people = racers.filter((one) => play.seatOf(one.thing) !== null && !one.thing.gone);
+  const told = people.length > 0 ? people : [race.me];
+  if (race.stage === 'race') {
+    for (const one of told) {
+      if (one.finished === 0) continue;
+      /* Somebody else's hands on the wheel, so that it does not stop on the line with everybody behind it. */
+      if (isPerson(one.thing)) one.thing.data('vehicle')['control'] = 'rival';
+      race.waits = Math.max(1, race.waits + (race.waits === 0 ? 0 : 1));
+    }
+    /* The last of them is waited for, and not for ever. */
+    if (told.every((one) => one.finished > 0) || race.waits > told.length * 45 * RATE) {
+      race.stage = 'over';
+      race.since = 0;
+    }
   }
-  if (race.stage === 'race' && me.off > 30) announce = word('wordBack');
-  if (race.stage === 'race' && me.lap === laps && laps > 1 && me.since < 110 && me.finished === 0)
-    announce = word('wordLast');
-  if (race.stage === 'over') {
-    announce = word('wordEnd', { place: ordinal(place) });
-    if (race.since === Math.round(3.2 * RATE) && thing.text('race', 'atEnd') === 'over')
-      play.end(
-        place <= Math.max(1, thing.number('race', 'wins')),
-        word('wordEnd', { place: ordinal(place) }),
-        null,
-      );
+  const wins = Math.max(1, thing.number('race', 'wins'));
+  for (const one of told) {
+    const seat = play.seatOf(one.thing);
+    const place = order.indexOf(one) + 1;
+    let own = announce;
+    if (race.stage === 'race' && one.off > 30) own = word('wordBack');
+    if (
+      race.stage === 'race' &&
+      one.lap === laps &&
+      laps > 1 &&
+      one.since < 110 &&
+      one.finished === 0
+    )
+      own = word('wordLast');
+    if (race.stage === 'over' || one.finished > 0) own = word('wordEnd', { place: ordinal(place) });
+    play.setVariable('lap', one.lap, seat);
+    play.setVariable('place', place, seat);
+    play.setVariable('time', clock(one.finished || race.time), seat);
+    play.setVariable('lapTime', clock(one.since), seat);
+    play.setVariable('bestLap', one.best === 0 ? '' : clock(one.best), seat);
+    play.setVariable('announce', own, seat);
   }
-
-  play.setVariable('lap', me.lap);
   play.setVariable('laps', laps);
-  play.setVariable('place', place);
   play.setVariable('racers', racers.length);
-  play.setVariable('time', told(me.finished || race.time));
-  play.setVariable('lapTime', told(me.since));
-  play.setVariable('bestLap', me.best === 0 ? '' : told(me.best));
-  play.setVariable('announce', announce);
+  if (
+    race.stage === 'over' &&
+    race.since === Math.round(3.2 * RATE) &&
+    thing.text('race', 'atEnd') === 'over'
+  ) {
+    const first = order.find((one) => told.includes(one)) ?? race.me;
+    const place = order.indexOf(first) + 1;
+    play.end(
+      place <= wins,
+      word('wordEnd', { place: ordinal(place) }),
+      null,
+      play.seatOf(first.thing),
+    );
+  }
 }

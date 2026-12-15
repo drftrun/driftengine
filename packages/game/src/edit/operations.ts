@@ -5,7 +5,8 @@
  * agent are the same copy. None of them touches a document: they answer a change, and who asked applies it.
  */
 import { branchOf, idFrom } from '../project/create.ts';
-import { mapReferences } from '../project/references.ts';
+import { mapReferences, referencesIn } from '../project/references.ts';
+import { partsOf, sayParts } from '../project/surfaceTable.ts';
 import type {
   ComponentData,
   EntityData,
@@ -16,7 +17,8 @@ import type {
   Triple,
 } from '../project/types.ts';
 import type { Change } from './document.ts';
-import type { Edit } from './edits.ts';
+import type { Edit, EditPath } from './edits.ts';
+import { typeOf } from '../shading/read.ts';
 
 /** Where entities live: a scene's own, or a prefab's. */
 export type Place = readonly ['scenes' | 'prefabs', string];
@@ -245,6 +247,113 @@ export function makePrefab(project: ProjectData, scene: string, id: string): Add
       { set: ['prefabs', made], to: prefab },
       ...branch.slice(1).map((key): Edit => ({ remove: ['scenes', scene, 'entities', key] })),
       { set: ['scenes', scene, 'entities', id], to: stands },
+    ],
+  };
+}
+
+/**
+ * Call a shader something else. What wears it has a component called after the file, so each of those is called anew as well,
+ * and whatever a rule, a timeline or another field says of it by name.
+ */
+export function renameShader(project: ProjectData, path: string, to: string): Change {
+  const [was, now] = [typeOf(path), typeOf(to)];
+  const edits: Edit[] = [
+    { set: ['shaders', to], to: project.shaders[path] ?? '' },
+    { remove: ['shaders', path] },
+  ];
+  const label = `Rename ${path.replace('shaders/', '')}`;
+  /* Two names of a file can make one name of a component, and then nothing else says anything new. */
+  if (was === now) return { label, edits };
+  const says = new RegExp(`^${was}(?=\\.|$)`);
+  const named = (value: unknown, at: EditPath): void => {
+    if (typeof value === 'string') {
+      if (value.startsWith(`${was}.`)) edits.push({ set: at, to: value.replace(says, now) });
+    } else if (typeof value === 'object' && value !== null)
+      for (const [key, held] of Object.entries(value))
+        named(held, [...at, Array.isArray(value) ? Number(key) : key]);
+  };
+  for (const part of ['scenes', 'prefabs'] as const)
+    for (const [id, one] of Object.entries<SceneData | PrefabData>(project[part])) {
+      for (const [key, entity] of Object.entries(one.entities)) {
+        const held = entity.components?.[was];
+        const at = [part, id, 'entities', key] as const;
+        if (held !== undefined)
+          edits.push(
+            { set: [...at, 'components', now], to: held },
+            { remove: [...at, 'components', was] },
+          );
+        named(entity.rules ?? [], [...at, 'rules']);
+      }
+      if ('rules' in one) named(one.rules, [part, id, 'rules']);
+    }
+  for (const [id, line] of Object.entries(project.timelines))
+    line.tracks.forEach((track, i) =>
+      named(track.property, ['timelines', id, 'tracks', i, 'property']),
+    );
+  return { label, edits };
+}
+
+/** The parts of a project that are a file each, and what a field that names one of them is. */
+const NAMED = {
+  scenes: 'scene',
+  prefabs: 'prefab',
+  timelines: 'timeline',
+  moves: 'moves',
+  materials: 'material',
+  animations: 'motion',
+} as const;
+
+/** One of those. */
+export type Part = keyof typeof NAMED;
+
+/**
+ * Call a scene, a prefab, a timeline, moves or a material something else, its file with it, and everywhere it is named. What
+ * is written in a script or in code is text, and is not looked into.
+ */
+export function renamePart(
+  project: ProjectData,
+  part: Part,
+  id: string,
+  name: string,
+): Added | null {
+  const held = project[part][id];
+  if (held === undefined) return null;
+  const others = Object.fromEntries(Object.entries(project[part]).filter(([one]) => one !== id));
+  const to = idFrom(name, others);
+  const label = `Rename ${held.name}`;
+  if (to === id) return { label, id, edits: [{ set: [part, id, 'name'], to: name }] };
+  const kind = NAMED[part];
+  const edits: Edit[] = [];
+  const seen = new Set<string>();
+  for (const one of referencesIn(project)) {
+    if (one.kind !== kind || one.value !== id) continue;
+    /* What is in the file itself is said again where the file will be. */
+    const path =
+      one.path[0] === part && one.path[1] === id ? [part, to, ...one.path.slice(2)] : one.path;
+    const key = path.join('/');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    let said: unknown = project;
+    for (const step of one.path) said = (said as Record<string | number, unknown>)[step];
+    const worn = said === id ? null : partsOf(said as FieldValue);
+    edits.push({
+      set: path,
+      to:
+        worn === null
+          ? to
+          : sayParts(new Map([...worn].map(([where, what]) => [where, what === id ? to : what]))),
+    });
+  }
+  return {
+    label,
+    id: to,
+    edits: [
+      { set: [part, to], to: { ...held, name } },
+      ...edits,
+      ...(part === 'scenes' && project.game.start === id
+        ? [{ set: ['game', 'start'], to } satisfies Edit]
+        : []),
+      { remove: [part, id] },
     ],
   };
 }

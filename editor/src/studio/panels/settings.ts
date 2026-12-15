@@ -1,5 +1,12 @@
 /** What is true of the whole game: its name, its variables, its inputs, how it looks for work. */
-import { PICTURE_FIELDS, PICTURE_GROUPS, SETTINGS, applies } from '@driftengine/game';
+import {
+  ONLINE,
+  PICTURE_FIELDS,
+  PICTURE_GROUPS,
+  SETTINGS,
+  applies,
+  onlineOf,
+} from '@driftengine/game';
 import { keyName } from '@driftengine/game/player';
 import type { Field, GameData, InputAction, VariableValue } from '@driftengine/game';
 import type { Session } from '../session.ts';
@@ -12,7 +19,7 @@ import { focusIn, rowsFor } from './inspector.ts';
 
 const NAME = /^[\p{L}][\p{L}\p{N}_-]{0,31}$/u;
 
-export type SettingsPart = 'game' | 'variables' | 'inputs' | 'playing' | 'picture';
+export type SettingsPart = 'game' | 'variables' | 'inputs' | 'playing' | 'online' | 'picture';
 
 const BUTTONS: readonly (readonly [string, string])[] = [
   ['faceDown', 'A or Cross'],
@@ -128,6 +135,57 @@ export function openSettings(
     ),
   ];
 
+  /** Each of these is written into an object that a game for one does not have. */
+  const setOnline = (name: string, value: unknown, live: boolean): void => {
+    const { online } = session.project.game;
+    const label = `Online: ${name}`;
+    if (online === undefined)
+      change(label, [{ set: ['game', 'online'], to: { [name]: value } as never }]);
+    else
+      change(
+        label,
+        [
+          value === undefined
+            ? { remove: ['game', 'online', name] }
+            : { set: ['game', 'online', name], to: value as never },
+        ],
+        `online/${name}`,
+      );
+    if (!live) session.doc.seal();
+  };
+  const onlinePart = (game: GameData): Node[] => {
+    const { each: _, ...data } = game.online ?? {};
+    const several = onlineOf(game) !== null;
+    return [
+      h(
+        'p',
+        { class: 'empty' },
+        several
+          ? 'Whoever has the tag player in a scene is who plays, and each person who comes gets one of their own. They come by a link or a code, and their computers talk straight to each other.'
+          : 'Let more than one play, and the game can be played in a room: by a link or a code, with nothing else to build.',
+      ),
+      h(
+        'div',
+        { class: 'rows' },
+        rowsFor(
+          ONLINE.fields.filter((field) => several || field.name === 'players'),
+          data,
+          context,
+          (name, value, live) => setOnline(name, value, live),
+        ),
+      ),
+      ...(several
+        ? [
+            h(
+              'p',
+              { class: 'empty' },
+              'A score that each of them has is chosen under Variables. Play as two, beside Play, tries it on this computer.',
+            ),
+          ]
+        : []),
+    ];
+  };
+
   let expert = false;
   const picturePart = (game: GameData): Node[] => [
     h(
@@ -151,6 +209,8 @@ export function openSettings(
   ];
 
   const variablesPart = (game: GameData): Node[] => {
+    const several = onlineOf(game) !== null;
+    const each = game.online?.each ?? [];
     const type = (value: VariableValue): string =>
       typeof value === 'number' ? 'number' : typeof value === 'boolean' ? 'switch' : 'words';
     const add = h('input', {
@@ -182,7 +242,9 @@ export function openSettings(
           h(
             'tr',
             null,
-            ['Name', 'Kind', 'Starts as', 'Saved', ''].map((one) => h('th', null, one)),
+            ['Name', 'Kind', 'Starts as', 'Saved', ...(several ? ['Each player’s'] : []), ''].map(
+              (one) => h('th', null, one),
+            ),
           ),
         ),
         h(
@@ -249,6 +311,19 @@ export function openSettings(
                   ]),
                 ),
               ),
+              several
+                ? h(
+                    'td',
+                    null,
+                    toggleField(each.includes(name), `Each player has a ${name}`, (on) =>
+                      setOnline(
+                        'each',
+                        on ? [...each, name] : each.filter((one) => one !== name),
+                        false,
+                      ),
+                    ),
+                  )
+                : null,
               h(
                 'td',
                 null,
@@ -518,12 +593,10 @@ export function openSettings(
     ['variables', 'Variables', 'braces', variablesPart],
     ['inputs', 'Inputs', 'keyboard', inputsPart],
     ['playing', 'Playing', 'gauge', playingPart],
+    ['online', 'Online', 'people', onlinePart],
     ['picture', 'Picture', 'palette', picturePart],
   ];
-  let frame: HTMLElement | null = null;
   const draw = (): void => {
-    /* What is changed here is the picture, so the picture is left in sight. */
-    frame?.classList.toggle('is-aside', part === 'picture');
     const keep = focusIn(body);
     const at = body.scrollTop;
     fill(
@@ -547,9 +620,10 @@ export function openSettings(
     nav.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   };
   const drop = session.on('change', soon(draw, body));
-  frame = openDialog('Game settings', h('div', { class: 'settings' }, nav, body), {
+  /* The scene around it keeps its light, since some of what is changed here is how that looks. */
+  openDialog('Game settings', h('div', { class: 'settings' }, nav, body), {
     wide: true,
     closed: drop,
-  }).element;
+  }).element.classList.add('is-clear');
   draw();
 }

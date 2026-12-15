@@ -54,10 +54,12 @@ export class EditScene {
 
   private build(): Play {
     const [kind, id] = this.place;
-    const project = kind === 'prefabs' ? studioFor(this.project, id) : this.project;
+    /* A custom game may have no scene at all, and the view is still there. */
+    const alone = kind === 'prefabs' || this.project.scenes[id] === undefined;
+    const project = alone ? studioFor(this.project, kind === 'prefabs' ? id : '') : this.project;
     const play = new Play({
       project,
-      scene: kind === 'prefabs' ? '(prefab)' : id,
+      scene: alone ? '(prefab)' : id,
       model: this.model,
     });
     play.settle();
@@ -75,6 +77,8 @@ export class EditScene {
   /** Bring it up to a change. Answers whether it could be done without building it again. */
   follow(project: ProjectData, paths: readonly EditPath[]): boolean {
     this.project = project;
+    if (paths.some((path) => path[0] === 'animations' || path[0] === 'materials'))
+      this.play.takeLooks(project);
     const [kind, id] = this.place;
     const here = paths.filter(
       (path) =>

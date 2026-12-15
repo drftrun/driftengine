@@ -25,8 +25,9 @@ A simple solid with a colour or a picture on it.
 |---|---|---|---|
 | `kind` | `box`, `sphere`, `cylinder`, `capsule`, `cone`, `ramp`, `stairs`, `ring`, `plane` | `"box"` | Which solid. |
 | `size` | `[x, y, z]`, from 0.001 (m) | `[1,1,1]` | Width, height and depth in metres. |
+| `material` | material | nothing | One of the project’s own. With one, its surface is the material’s, and what it says itself waits until it is taken off. |
 | `color` | `#rrggbb` | `"#b8bcc4"` | The colour of the surface, or the tint of its picture. |
-| `pattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows` | `"none"` | What it is made of: joints, grain and relief under its own colour. A picture goes over it. |
+| `pattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `corrugated`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows` | `"none"` | What it is made of: joints, grain and relief under its own colour. A picture goes over it. |
 | `texture` | a path under `assets/` | nothing | A picture laid over the surface. |
 | `tiling` | number, 0.01 to 20 | `1` | How many times a picture repeats across a metre. For a pattern 1 is its true size, and 2 half of it. |
 | `roughness` | number, 0.02 to 1 | `0.8` | 0 is a mirror, 1 is chalk. |
@@ -54,9 +55,11 @@ A model file: glTF, GLB, FBX, OBJ, STL, USDZ, 3MF or .drft.
 | `height` | number, 0 to 1000 (m) | `0` | How tall to make it, in metres. 0 keeps the size it was made at. |
 | `turn` | number, -180 to 180 (°) | `0` | Turn the model on the spot where it was made facing another way. |
 | `tint` | `#rrggbb` | `"#ffffff"` | Multiplied into its colours. White leaves them alone. |
+| `wears` | parts | nothing | Another material for a part of it. The others look as the file has them. |
 | `animation` | motion | nothing | The clip to play, or one of the motions a person has. Empty picks idle, walk, run and jump as it moves. |
 | `clips` | a path under `assets/` | nothing | Another file whose clips it uses where it has none of its own: any person’s, from any tool. |
 | `speed` | number, 0 to 5 | `1` | How fast the clip plays. |
+| `morphs` | text | nothing | Its morph targets by name and how far each goes, 0 to 1: smile=0.5, blink=1. An animation keying one plays over this. |
 | `shadow` | true or false | `true` | Whether it stands in the way of light. |
 
 ### Person (`person`)
@@ -73,6 +76,7 @@ Somebody, made from numbers: a body, what they wear, and how they move. Stands o
 | `legs` | number, 0.75 to 1.3 | `1` | How long for the body. |
 | `arms` | number, 0.75 to 1.4 | `1` | How long for the body. |
 | `head` | number, 0.8 to 2.6 | `1.12` | How large for the body. 1 is life, 2 is a toy. |
+| `wears` | parts | nothing | A material for a part of them instead of its colour: a cloth, a print, scales. |
 | `skin` | `#rrggbb` | `"#c98d66"` | Its colour. Not only one a person has. |
 | `eyes` | `#rrggbb` | `"#4a6f8a"` | Their colour. |
 | `hair` | `none`, `buzz`, `short`, `swept`, `curly`, `long`, `ponytail`, `bun`, `crest` | `"short"` | How it is worn. |
@@ -93,6 +97,21 @@ Somebody, made from numbers: a body, what they wear, and how they move. Stands o
 | `motion` | motion | nothing | What they do, or a clip of the file their motions come from. By itself is standing, walking, running and jumping as they move. |
 | `speed` | number, 0 to 4 | `1` | How fast the motion goes. |
 | `shadow` | true or false | `true` | Whether they stand in the way of light. |
+
+### Animator (`animator`)
+
+What a person, or a model with a person’s skeleton, does in each state it is seen in, how one becomes the next, and what its upper body does over that. Its motion, where one is set, comes before all of it.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `stand` | motion | nothing | Empty is the engine’s own. |
+| `walk` | motion | nothing | Empty is the engine’s own. |
+| `run` | motion | nothing | Empty is the engine’s own. |
+| `jump` | motion | nothing | Empty is the engine’s own. |
+| `fall` | motion | nothing | Empty is the engine’s own. |
+| `bySpeed` | true or false | `true` | Little by little as it goes faster, and not all at once. |
+| `upper` | motion | nothing | Over the arms, chest and head, whatever the legs do: a wave while walking. |
+| `upperAmount` | number, 0 to 1 | `1` | 0 is none of it. |
 
 ### Car (`car`)
 
@@ -149,6 +168,64 @@ Fire, smoke, sparks and everything else made of many small things.
 | `size` | number, 0.1 to 10 | `1` | How large, against the usual for the kind. |
 | `spread` | number, 0 to 50 (m) | `0.3` | How wide an area they come from. |
 | `running` | true or false | `true` | Off waits for a rule or a burst. |
+| `sound` | sound | `"none"` | Goes on while it runs: a fire that crackles, a pipe that hisses. |
+| `loud` | number, 0 to 3 | `1` | Of its sounds. 0 is silent. |
+| `soundRange` | number, 0 to 2000 (m) | `18` | How far its sound carries. 0 is everywhere. |
+
+### Captured place (`capture`)
+
+A place photographed into Gaussian splats, as a capture tool writes it: a room, a street, a statue. It shows the light it was taken in.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `file` | a path under `assets/` | nothing | The capture: a .splat, a .ply of splats, or a .sog. |
+
+### Mark (`decal`)
+
+A mark on whatever it points down at: a stain, a scorch, a poster, a painted sign. Turn it to mark a wall.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `picture` | a path under `assets/` | nothing | What is laid on. Without one it is a soft patch of colour. |
+| `color` | `#rrggbb` | `"#2a2522"` | A patch without a picture: what it darkens or tints with. |
+| `size` | `[x, y, z]`, from 0.01 | `[1,1,0.5]` | Across, along, and how deep it reaches down into what it marks. |
+| `opacity` | number, 0 to 1 | `1` | 0 is not there at all. |
+| `softness` | number, 0 to 1 | `0.4` | How much of a patch is its fading edge. |
+
+### Cloth (`cloth`)
+
+Cloth it holds and the wind blows: a flag by its pole, a banner or a curtain by its top, a sheet by two corners. It hangs from where the thing is.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `kind` | `flag`, `banner`, `curtain`, `sheet` | `"flag"` | Held along its side, along its top, along its top and heavy, or by its two top corners. |
+| `width` | number, 0.1 to 30 (m) | `1.5` | How wide it is. |
+| `height` | number, 0.1 to 30 (m) | `1` | How far it hangs. |
+| `color` | `#rrggbb` | `"#c8322b"` | What it is dyed. |
+| `catches` | number, 0 to 4 | `1` | How much the wind moves it. 0 hangs still. |
+
+### Room that echoes (`room`)
+
+Sounds heard inside it echo: a cave, a church, a tiled hall. A box round where it stands.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `size` | `[x, y, z]`, from 0.5 | `[10,4,10]` | How wide, high and deep the echoing room is. |
+| `echo` | number, 0 to 1 | `0.5` | How much of each sound comes back. Music is not echoed. |
+| `length` | number, 0.2 to 8 (s) | `1.8` | How long the echo lasts. |
+
+### Birds (`birds`)
+
+A flock circling over it: gulls over a harbour, crows over a field, swifts over a town.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `count` | whole number, 1 to 200 | `24` | Birds in the flock. |
+| `radius` | number, 1 to 500 (m) | `20` | How wide they wheel round it. |
+| `height` | number, 0 to 400 (m) | `25` | How high over it they fly. |
+| `speed` | number, 0 to 40 (m/s) | `9` | How fast they fly round. |
+| `size` | number, 0.1 to 6 (m) | `0.9` | From one wingtip to the other. |
+| `color` | `#rrggbb` | `"#24252b"` | Seen against the sky, most birds are dark. |
 
 ### Light (`light`)
 
@@ -173,6 +250,9 @@ A lamp: it lights in every direction, or in a cone along its forward arrow.
 | `shadowFrom` | number, 0.01 to 10 (m) | `0.1` | Nothing nearer than this stands in its way: the lamp itself, its glass, its shade. |
 | `flicker` | number, 0 to 1 | `0` | A flame is about 0.3. |
 | `night` | true or false | `false` | Off by day, and on as it gets dark. |
+| `sound` | sound | `"none"` | Goes on: the buzz of a tube, the hiss of a gas lamp. |
+| `loud` | number, 0 to 3 | `1` | Of its sounds. 0 is silent. |
+| `soundRange` | number, 0 to 2000 (m) | `10` | How far its sound carries. 0 is everywhere. |
 
 ### Sound (`sound`)
 
@@ -186,6 +266,7 @@ A sound that comes from a place, or from everywhere.
 | `loop` | true or false | `true` | Starts again when it ends. |
 | `playing` | true or false | `true` | Plays from the start. Off waits for a rule. |
 | `range` | number, 0 to 1000 (m) | `20` | Fades to nothing at this distance. 0 is heard everywhere. |
+| `pitch` | number, 0.1 to 4 | `1` | 2 is an octave up and twice as fast. |
 
 ### Solid body (`body`)
 
@@ -199,6 +280,42 @@ Makes it solid, or makes it fall and roll.
 | `mass` | number, 0.01 to 100000 (kg) | `10` | How hard it is to push. |
 | `friction` | number, 0 to 2 | `0.6` | 0 slides like ice. |
 | `bounce` | number, 0 to 1 | `0` | 1 comes back as fast as it arrived. |
+| `bumpSound` | sound | `"none"` | As it lands or is run into, louder the harder. |
+| `loud` | number, 0 to 3 | `1` | Of its sounds. 0 is silent. |
+| `bumpEffect` | `none`, `sparks`, `flash`, `smoke`, `dust`, `fire`, `splash`, `stars`, `magic`, `confetti`, `bubbles`, `leaves` | `"none"` | Where it is, as it lands hard. |
+| `effectColor` | `#rrggbb` | `"#ffffff"` | Of its effects. White leaves them as they are. |
+
+### Burns (`matter`)
+
+What it is made of, by the chemistry of that stuff: laid in a fire it warms, catches when its stuff would, and burns while the fire keeps it hot. Says caught fire, went out and burnt away.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `substance` | `oak`, `pine`, `straw`, `paper`, `cotton`, `leather`, `petrol`, `ethanol` | `"oak"` | Each heats, catches and burns as that stuff does: straw at once, oak slowly and long. |
+| `mass` | number, 0.01 to 1000 (kg) | `5` | How much of it there is to burn. |
+| `size` | number, 0.05 to 20 (m) | `0.5` | How big it is across, which is how much of it the air and the heat reach. |
+| `lit` | true or false | `false` | It burns from the first moment, and lights what is beside it. |
+| `burnt` | `gone`, `stays` | `"gone"` | What is left once nothing of it is left to burn. |
+| `catchSound` | sound | `"fire"` | As it catches. |
+| `loud` | number, 0 to 3 | `1` | Of its sounds. 0 is silent. |
+
+### Joint (`joint`)
+
+Holds it to another thing, or to where it is: a door on its hinge, a lamp on a cord, a plank of a bridge. It needs a body that falls.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `kind` | `hinge`, `ball`, `rope`, `weld`, `slider` | `"hinge"` | A hinge turns about one line, a ball every way, a rope keeps no further than its length, a weld holds fast and a slider runs along a line. |
+| `to` | a thing by id | nothing | What it is held to. Empty holds it to where it is in the world. |
+| `at` | `[x, y, z]` | `[0,0,0]` | The point of it the joint is at, from its middle: the edge of a door. |
+| `axis` | `x`, `y`, `z` | `"y"` | The line a hinge turns about or a slider runs along, as it is turned. |
+| `lowest` | number, -180 to 180 | `0` | How far it turns or runs one way: degrees for a hinge, metres for a slider. Both 0 is no end. |
+| `highest` | number, -180 to 180 | `0` | And the other way. |
+| `length` | number, 0 to 100 (m) | `0` | How far a rope lets it go. 0 is as far as it starts. |
+| `motor` | number, -720 to 720 | `0` | Turns a hinge by itself, degrees a second. 0 is none. |
+| `strength` | number, 0 to 10000 | `200` | How hard its motor pushes. |
+| `breaks` | number, 0 to 100000 | `0` | How hard a pull breaks it. 0 never. |
+| `says` | text | `"broken"` | A message rules can wait for. |
 
 ### Character (`character`)
 
@@ -217,7 +334,15 @@ Walks, climbs steps and jumps. A player moves it, or something else does.
 | `height` | number, 0.2 to 20 (m) | `1.8` | Of the capsule it collides as. |
 | `radius` | number, 0.05 to 10 (m) | `0.35` | Half of it, from the middle out. |
 | `push` | number, 0 to 50 | `2` | How hard it shoves loose things. |
-| `turns` | true or false | `true` | Turns toward the way it is walking. |
+| `turns` | true or false | `true` | Off keeps facing the way it was placed. |
+| `faces` | `walk`, `look` | `"walk"` | Somebody who aims faces where the camera looks, and walks sideways and back. |
+| `jumpSound` | sound | `"jump"` | As they leave the ground. |
+| `landSound` | sound | `"none"` | As they come down, louder from higher. |
+| `stepSound` | sound | `"none"` | Each time a foot comes down, walking and running. |
+| `loud` | number, 0 to 3 | `1` | Of its sounds. 0 is silent. |
+| `landEffect` | `none`, `sparks`, `flash`, `smoke`, `dust`, `fire`, `splash`, `stars`, `magic`, `confetti`, `bubbles`, `leaves` | `"none"` | Under their feet as they come down. |
+| `stepEffect` | `none`, `sparks`, `flash`, `smoke`, `dust`, `fire`, `splash`, `stars`, `magic`, `confetti`, `bubbles`, `leaves` | `"none"` | Under their feet as they run. |
+| `effectColor` | `#rrggbb` | `"#ffffff"` | Of its effects. White leaves them as they are. |
 
 ### Held (`held`)
 
@@ -228,6 +353,8 @@ In somebody’s hand, on their head, their back or their belt. Give it to a thin
 | `at` | `right-hand`, `left-hand`, `head`, `back`, `belt`, `joint` | `"right-hand"` | What it goes with. |
 | `joint` | text | nothing | The joint’s name in the model’s own file, for a model that is nobody. |
 | `arm` | `free`, `ready`, `aim` | `"free"` | How they hold it while they stand, walk and run. |
+| `leans` | true or false | `false` | It goes from the hand through one place of whoever holds it, and turns about that: an oar in its rowlock, a pole on an edge. Its y then comes up from there to the hand. |
+| `on` | `[x, y, z]` | `[0.6,0.6,0.4]` | Where that is, from the feet of whoever holds it: to their left, up, and ahead. |
 
 ### Fighter (`fighter`)
 
@@ -243,6 +370,27 @@ Somebody who fights: faces the other one, walks, steps, crouches, guards by hold
 | `speed` | number, 0 to 4 | `1` | How fast they walk. |
 | `team` | text | nothing | Two of one team leave each other alone. Empty is on nobody’s side. |
 | `shows` | a variable by name | nothing | A variable for a bar to follow. A match fills health1 and health2 by itself. |
+| `swingSound` | sound | `"swing"` | As one is thrown, whether or not it lands. |
+| `hitSound` | sound | `"punch"` | On whoever is hit. |
+| `heavySound` | sound | `"slam"` | On whoever is hit hard, or thrown. |
+| `guardSound` | sound | `"guard"` | As they stop a blow. |
+| `fallSound` | sound | `"thud"` | As they land on their back. |
+| `jumpSound` | sound | `"jump"` | As they leave the ground. |
+| `loud` | number, 0 to 3 | `1` | Of its sounds. 0 is silent. |
+| `hitEffect` | `none`, `sparks`, `flash`, `smoke`, `dust`, `fire`, `splash`, `stars`, `magic`, `confetti`, `bubbles`, `leaves` | `"sparks"` | Where it lands. |
+| `guardEffect` | `none`, `sparks`, `flash`, `smoke`, `dust`, `fire`, `splash`, `stars`, `magic`, `confetti`, `bubbles`, `leaves` | `"sparks"` | Where it is stopped. |
+| `fallEffect` | `none`, `sparks`, `flash`, `smoke`, `dust`, `fire`, `splash`, `stars`, `magic`, `confetti`, `bubbles`, `leaves` | `"dust"` | Under them. |
+| `effectColor` | `#rrggbb` | `"#ffffff"` | Of its effects. White leaves them as they are. |
+| `shake` | number, 0 to 4 | `1` | How hard their blows do. 0 leaves it still. |
+| `walk` | number, 0 to 20 (m/s) | `1.9` | Towards the other one, before Speed. |
+| `back` | number, 0 to 20 (m/s) | `1.55` | Away, and to the side. |
+| `jump` | number, 0 to 40 (m/s) | `5.4` | How hard they leave the ground. |
+| `weight` | number, 0.5 to 100 (m/s²) | `15` | How fast they come down: 9.8 is the Earth. |
+| `kept` | whole number, 0 to 600 (1/60 s) | `9` | For whoever cannot move yet, before it is forgotten. |
+| `strings` | whole number, 0 to 600 (1/60 s) | `22` | For the next press of a string, while a move is made. |
+| `apart` | whole number, 0 to 600 (1/60 s) | `14` | How far apart two of them may be, as in down, then forward. |
+| `together` | whole number, 0 to 600 (1/60 s) | `4` | How far apart two buttons may be and still be pressed together. |
+| `tap` | whole number, 0 to 600 (1/60 s) | `7` | A way held for no longer than this was tapped, not held. |
 
 ### Match (`match`)
 
@@ -257,6 +405,9 @@ Rounds between two fighters: a count, a clock, the fall, and who wins. Fills the
 | `opening` | number, 0 to 30 (s) | `2.2` | Before anybody may move. |
 | `arena` | number, 0 to 500 (m) | `8` | How far from here anybody can get. 0 is as far as they like. |
 | `atEnd` | `over`, `again`, `rules` | `"over"` | What happens when somebody has enough rounds. |
+| `fallen` | whole number, 0 to 600 (1/60 s) | `130` | Before who won is said. |
+| `result` | whole number, 0 to 600 (1/60 s) | `170` | Is said for this long before the next round. |
+| `told` | whole number, 0 to 600 (1/60 s) | `70` | Stays on the screen after it ends. |
 | `wordRound` | text | `"Round {n}"` | Written to announce. {n} is the round. |
 | `wordFight` | text | `"Fight!"` | As the round starts. |
 | `wordFall` | text | `"K.O."` | When somebody has no health left. |
@@ -265,6 +416,9 @@ Rounds between two fighters: a count, a clock, the fall, and who wins. Fills the
 | `wordWins` | text | `"{name} wins"` | {name} is the winner’s. |
 | `wordDraw` | text | `"Draw"` | Both fell, or the same health. |
 | `wordHits` | text | `"{n} hits"` | Written to combo1 and combo2. |
+| `bellSound` | sound | `"bell"` | As each round starts. |
+| `endSound` | sound | `"none"` | When somebody has fallen, or the clock has run out. |
+| `loud` | number, 0 to 3 | `1` | Of its sounds. 0 is silent. |
 
 ### Vehicle (`vehicle`)
 
@@ -288,6 +442,14 @@ A car: four wheels on springs under a body.
 | `shows` | a variable by name | nothing | A variable for the screen, in kilometres an hour. |
 | `boostShows` | a variable by name | nothing | A variable for a bar, from 0 to 100. |
 | `wheels` | `#rrggbb` | `"#20242c"` | The colour of the tyres it draws.  |
+| `engineSound` | sound | `"engine"` | Goes on while it runs, higher as it goes faster. |
+| `tyreSound` | sound | `"skid"` | Goes on while it slides. |
+| `boostSound` | sound | `"none"` | As the push begins. |
+| `bumpSound` | sound | `"hit"` | As it runs into something, louder the faster. |
+| `loud` | number, 0 to 3 | `1` | Of its sounds. 0 is silent. |
+| `slideEffect` | `none`, `sparks`, `flash`, `smoke`, `dust`, `fire`, `splash`, `stars`, `magic`, `confetti`, `bubbles`, `leaves` | `"dust"` | Behind its wheels. |
+| `boostEffect` | `none`, `sparks`, `flash`, `smoke`, `dust`, `fire`, `splash`, `stars`, `magic`, `confetti`, `bubbles`, `leaves` | `"fire"` | Behind it. |
+| `effectColor` | `#rrggbb` | `"#ffffff"` | Of its effects. White leaves them as they are. |
 
 ### Race (`race`)
 
@@ -306,6 +468,10 @@ A race along a road for every vehicle that is driven: the grid, the count, laps 
 | `wordLast` | text | `"Last lap"` | As it begins. |
 | `wordBack` | text | `"Back to the road"` | After a moment away from it. |
 | `wordEnd` | text | `"You came {place}"` | {place} is 1st, 2nd and so on. |
+| `countSound` | sound | `"beep"` | At each number before the start. |
+| `goSound` | sound | `"go"` | As the cars are let go. |
+| `lapSound` | sound | `"none"` | As the player begins another. |
+| `loud` | number, 0 to 3 | `1` | Of its sounds. 0 is silent. |
 
 ### Motion (`motion`)
 
@@ -321,6 +487,9 @@ Moves by itself: turns, bobs, sways or goes along a path.
 | `ends` | `back`, `around`, `stop` | `"back"` | What it does at the last point. |
 | `wait` | number, 0 to 600 (s) | `0` | At each point. |
 | `running` | true or false | `true` | Off waits for a rule. |
+| `sound` | sound | `"none"` | Goes on: a lift, a fan, a gate on its rail. |
+| `loud` | number, 0 to 3 | `1` | Of its sounds. 0 is silent. |
+| `soundRange` | number, 0 to 2000 (m) | `25` | How far its sound carries. 0 is everywhere. |
 
 ### Mind (`mind`)
 
@@ -328,15 +497,20 @@ Decides where it goes: wanders, follows, runs away or keeps watch. Walks like a 
 
 | Field | Holds | Starts as | What it does |
 |---|---|---|---|
-| `kind` | `wander`, `chase`, `flee`, `patrol` | `"chase"` | What it wants. |
+| `kind` | `wander`, `chase`, `flee`, `patrol`, `plan` | `"chase"` | What it wants. |
+| `plan` | text | `"flee when hurt\nchase when sees\npatrol"` | A line each, the first that holds is what it does: chase, flee, patrol, wander, home or stand, then perhaps when sees, hurt, near, far or night, joined by and, each perhaps with not. |
 | `target` | a tag | `"player"` | The tag of who it follows or fears. |
 | `sight` | number, 0 to 1000 (m) | `12` | How far it notices. |
 | `walls` | true or false | `true` | It must have a clear line to who it sees. |
+| `findsWay` | true or false | `true` | Walks round walls and through doors to where it wants to go, over solid ground. Off walks straight at it. |
 | `keep` | number, 0 to 100 (m) | `1.2` | How close it comes. |
 | `speed` | number, 0 to 60 (m/s) | `3` | How fast it walks. |
 | `area` | number, 0 to 1000 (m) | `8` | Of where it was placed. |
 | `points` | a list of `[x, y, z]` | `[[0,0,0],[6,0,0]]` | The places it walks to in turn, from where it was placed. |
 | `running` | true or false | `true` | Off waits for a rule. |
+| `stepSound` | sound | `"none"` | Each time a foot comes down, walking and running. |
+| `seesSound` | sound | `"none"` | The moment it sees who it looks for. |
+| `loud` | number, 0 to 3 | `1` | Of its sounds. 0 is silent. |
 
 ### Health (`health`)
 
@@ -348,8 +522,16 @@ A number that falls when it is hurt, and what happens when it runs out.
 | `hurtBy` | a tag | `"danger"` | Touching anything with this tag takes health away. |
 | `damage` | number, 0 to 1000000 | `1` | How much a touch takes. |
 | `safe` | number, 0 to 60 (s) | `1` | After being hurt, before it can be again. |
-| `atZero` | `destroy`, `respawn`, `lose`, `nothing` | `"destroy"` | What happens when none is left. |
+| `atZero` | `destroy`, `respawn`, `lose`, `falls`, `nothing` | `"destroy"` | What happens when none is left. |
 | `shown` | a variable by name | nothing | A variable kept equal to it, for the screen. |
+| `hurtSound` | sound | `"hit"` | Each time some is taken away. |
+| `healSound` | sound | `"none"` | When some is given back. |
+| `goneSound` | sound | `"none"` | When it runs out. |
+| `loud` | number, 0 to 3 | `1` | Of its sounds. 0 is silent. |
+| `hurtEffect` | `none`, `sparks`, `flash`, `smoke`, `dust`, `fire`, `splash`, `stars`, `magic`, `confetti`, `bubbles`, `leaves` | `"none"` | Each time some is taken away. |
+| `goneEffect` | `none`, `sparks`, `flash`, `smoke`, `dust`, `fire`, `splash`, `stars`, `magic`, `confetti`, `bubbles`, `leaves` | `"smoke"` | When it runs out. |
+| `effectColor` | `#rrggbb` | `"#ffffff"` | Of its effects. White leaves them as they are. |
+| `shake` | number, 0 to 4 | `0` | How hard, for whoever plays them, as they are hurt. |
 
 ### Pickup (`pickup`)
 
@@ -360,9 +542,13 @@ Taken by whoever touches it, and adds to a variable.
 | `by` | a tag | `"player"` | The tag of who can take it. |
 | `adds` | a variable by name | `"score"` | The variable it changes. |
 | `amount` | number | `1` | How much it adds. Below 0 takes away. |
-| `sound` | `none`, `coin`, `jump`, `win`, `click`, `hit` | `"coin"` | What is heard when it is taken. |
 | `back` | number, 0 to 3600 (s) | `0` | After this long. 0 never does. |
 | `reach` | number, 0.05 to 50 (m) | `0.9` | How near is near enough. |
+| `sound` | sound | `"coin"` | What is heard when it is taken. |
+| `backSound` | sound | `"none"` | As it is there again. |
+| `loud` | number, 0 to 3 | `1` | Of its sounds. 0 is silent. |
+| `effect` | `none`, `sparks`, `flash`, `smoke`, `dust`, `fire`, `splash`, `stars`, `magic`, `confetti`, `bubbles`, `leaves` | `"stars"` | What is seen when it is taken. |
+| `effectColor` | `#rrggbb` | `"#ffffff"` | Of its effects. White leaves them as they are. |
 
 ### Spawner (`spawner`)
 
@@ -377,6 +563,10 @@ Makes copies of a prefab, one after another.
 | `total` | whole number, 0 to 100000 | `0` | It stops after this many. 0 never stops. |
 | `area` | `[x, y, z]`, from 0 (m) | `[0,0,0]` | They appear anywhere inside this box around it. |
 | `running` | true or false | `true` | Off waits for a rule. |
+| `sound` | sound | `"none"` | As it is made. |
+| `loud` | number, 0 to 3 | `1` | Of its sounds. 0 is silent. |
+| `effect` | `none`, `sparks`, `flash`, `smoke`, `dust`, `fire`, `splash`, `stars`, `magic`, `confetti`, `bubbles`, `leaves` | `"none"` | Where it is made. |
+| `effectColor` | `#rrggbb` | `"#ffffff"` | Of its effects. White leaves them as they are. |
 
 ### Launcher (`launcher`)
 
@@ -395,7 +585,11 @@ Throws a prefab: a ball, an arrow, a bullet.
 | `from` | `[x, y, z]` (m) | `[0,0.5,0.8]` | Where it leaves, from the middle: right, up and forward. |
 | `life` | number, 0.05 to 600 (s) | `4` | Before it disappears by itself. |
 | `uses` | a variable by name | nothing | A variable that falls by one each time, and at 0 nothing is thrown. |
-| `sound` | `none`, `laser`, `click`, `hit`, `boom` | `"laser"` | What is heard. |
+| `sound` | sound | `"laser"` | What is heard. |
+| `emptySound` | sound | `"none"` | When it is fired and has nothing to throw. |
+| `loud` | number, 0 to 3 | `1` | Of its sounds. 0 is silent. |
+| `effect` | `none`, `sparks`, `flash`, `smoke`, `dust`, `fire`, `splash`, `stars`, `magic`, `confetti`, `bubbles`, `leaves` | `"none"` | Where it leaves: a flash, smoke. |
+| `effectColor` | `#rrggbb` | `"#ffffff"` | Of its effects. White leaves them as they are. |
 
 ### Prefab (`prefab`)
 
@@ -413,6 +607,10 @@ Disappears by itself after a while, or when it touches something.
 |---|---|---|---|
 | `seconds` | number, 0 to 100000 (s) | `5` | 0 waits for ever. |
 | `touch` | true or false | `false` | Gone at the first thing it hits. |
+| `sound` | sound | `"none"` | As it hits. |
+| `loud` | number, 0 to 3 | `1` | Of its sounds. 0 is silent. |
+| `effect` | `none`, `sparks`, `flash`, `smoke`, `dust`, `fire`, `splash`, `stars`, `magic`, `confetti`, `bubbles`, `leaves` | `"sparks"` | Where it hits. |
+| `effectColor` | `#rrggbb` | `"#ffffff"` | Of its effects. White leaves them as they are. |
 
 ### Camera (`camera`)
 
@@ -424,6 +622,7 @@ What the player sees through.
 | `target` | a thing by id | nothing | Who it follows. Empty is the first thing tagged player. |
 | `distance` | number, 0 to 500 (m) | `8` | How far back. |
 | `height` | number, -100 to 500 (m) | `4` | How far up. In first person, how high the eyes are. |
+| `aside` | number, -5 to 5 (m) | `0` | Over the shoulder: how far to the right of who it follows, and the left is below 0. |
 | `closest` | number, 0.5 to 100 (m) | `3.1` | How near it comes to two who stand together. It goes back as they part. |
 | `eyes` | number, 0 to 50 (m) | `1.2` | How high it looks from. |
 | `fov` | number, 10 to 130 (°) | `60` | A wider one shows more and looks faster. |
@@ -447,8 +646,16 @@ A lake or a sea with waves. Its height is the surface.
 | `size` | number, 0 to 20000 (m) | `60` | How wide it is. 0 goes on for ever. |
 | `deep` | `#rrggbb` | `"#0f3b44"` | Where it is deep. |
 | `shallow` | `#rrggbb` | `"#3f8f88"` | Near the surface. |
+| `caustics` | number, 0 to 4 | `0` | The bright web sunlight makes through its waves, on the floor under it. 0 is none. |
+| `floor` | number, 0.1 to 30 (m) | `2` | How far under the surface the floor it lights is. |
 | `waves` | number, 0 to 3 (m) | `0.25` | How high they are. |
 | `swim` | true or false | `true` | Loose things float, and a character is slowed and held up. |
+| `sound` | sound | `"none"` | Goes on: waves, a stream, rain on a lake. |
+| `splashSound` | sound | `"splash"` | As somebody or something falls into it. |
+| `loud` | number, 0 to 3 | `1` | Of its sounds. 0 is silent. |
+| `soundRange` | number, 0 to 2000 (m) | `40` | How far its sound carries. 0 is everywhere. |
+| `splashEffect` | `none`, `sparks`, `flash`, `smoke`, `dust`, `fire`, `splash`, `stars`, `magic`, `confetti`, `bubbles`, `leaves` | `"splash"` | Where something falls into it. |
+| `effectColor` | `#rrggbb` | `"#ffffff"` | Of its effects. White leaves them as they are. |
 
 ### Ground (`terrain`)
 
@@ -464,7 +671,7 @@ Hills to walk on, made from a number.
 | `low` | `#rrggbb` | `"#5d7f45"` | Of the valleys. |
 | `high` | `#rrggbb` | `"#8d8a78"` | Of the tops. |
 | `steep` | `#rrggbb` | `"#6f675c"` | Where it is too steep to grow. |
-| `pattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows` | `"grass"` | What it looks like from near. |
+| `pattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `corrugated`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows` | `"grass"` | What it looks like from near. |
 
 ### Road (`road`)
 
@@ -485,7 +692,7 @@ A road through points. The ground under it is made level, it leans into its bend
 | `lampColor` | `#rrggbb` | `"#ffc98a"` | Of their light. |
 | `grip` | number, 0 to 3 | `1` | Below 1 it is wet, and below 0.4 it is ice. |
 | `color` | `#rrggbb` | `"#4a4b50"` | Of its surface. |
-| `pattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows` | `"asphalt"` | What it is made of. |
+| `pattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `corrugated`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows` | `"asphalt"` | What it is made of. |
 
 ### Street (`buildings`)
 
@@ -515,6 +722,9 @@ Many copies strewn over the ground: grass, trees, stones.
 | `color` | `#rrggbb` | `"#ffffff"` | Multiplied into its colours. White leaves them alone. |
 | `solid` | true or false | `true` | Trees and stones stop who walks into them. |
 | `seed` | whole number, 0 to 999999 | `1` | Another number strews them another way. |
+| `sound` | sound | `"none"` | Goes on: birds in the trees, crickets in the grass. |
+| `loud` | number, 0 to 3 | `1` | Of its sounds. 0 is silent. |
+| `soundRange` | number, 0 to 2000 (m) | `60` | How far its sound carries. 0 is everywhere. |
 
 ### Timeline player (`timeline`)
 
@@ -548,6 +758,9 @@ the fields of that type. Where a field names a thing, `self` is the thing the ru
 | `variable` | A variable reaches a value. The moment it becomes true. | `variable`, `is`, `value` |
 | `none` | None are left. The moment the last thing with a tag is gone. | `tag` |
 | `hurt` | It is hurt. Each time its health falls. | `who` |
+| `beaten` | Its health runs out. Whatever it does then, go or come back. The other is who did it. | `who` |
+| `join` | Somebody joins. In a game played by several. The other is their player. | none |
+| `quit` | Somebody leaves. In a game played by several. The other is who was their player. | none |
 | `fight` | Something in a fight. A blow, a guard, a fall, a round: heard from a fighter. | `who`, `what` |
 | `race` | Something in a race. Heard from whoever is in it. | `who`, `what` |
 | `gone` | It is gone. When it is destroyed, taken or runs out of health. | `who` |
@@ -590,20 +803,24 @@ In order, each once the one before it is done.
 | `change` | Change a setting. Any setting of any component, such as light.strength or motion.running. | `who`, `property`, `value` |
 | `tag` | Change a tag. Tags decide who a rule is about. | `who`, `tag`, `how` |
 | `damage` | Hurt or heal it. Below 0 heals. | `who`, `amount` |
-| `sound` | Play a sound. Once, from where the rule is. | `file`, `built`, `volume` |
-| `burst` | Burst of particles. A puff, sparks or confetti, once. | `kind`, `at`, `amount` |
+| `sound` | Play a sound. Once, from where the rule is. | `file`, `built`, `volume`, `pitch` |
+| `music` | Change the music. For the rest of the scene, or until it is changed again. | `music`, `volume`, `seconds` |
+| `burst` | Burst of particles. A puff, sparks or confetti, once. | `kind`, `at`, `amount`, `color` |
 | `play` | Play a timeline. A cutscene, a door or a lift. | `timeline`, `how` |
 | `camera` | Change the camera. Until another one is chosen. | `camera` |
 | `shake` | Shake the camera. For a hit or an explosion. | `strength`, `seconds` |
+| `rumble` | Rumble. The pad shakes in the hands of whoever plays, or the phone does: a hit, a landing, an engine. | `strong`, `weak`, `seconds` |
 | `slow` | Slow time down. For a moment worth seeing: a last blow, a near miss. | `speed`, `seconds` |
 | `world` | Change the world. The hour, the haze, the weather, the brightness. | `property`, `value`, `seconds` |
+| `look` | Change the look. The sky, the light, the air and the picture, all together. | `look`, `seconds` |
 | `say` | Say something. Words at the bottom of the screen, as in a story. | `text`, `who`, `seconds` |
 | `screen` | Show or hide on the screen. Words, bars, buttons and pictures. | `item`, `how` |
 | `wait` | Wait. What follows it happens later. | `seconds` |
 | `send` | Send a message. Every rule and script waiting for it hears it. | `message` |
+| `stages` | Let them choose a stage. The screen with every scene that can be chosen. Where several play, whoever runs the room chooses. | none |
 | `scene` | Go to a scene. Variables are kept. | `scene`, `reset` |
-| `win` | Win. Stops the game and says so. | `text`, `next` |
-| `lose` | Lose. Stops the game and says so. | `text` |
+| `win` | Win. Stops the game and says so. | `text`, `next`, `sound` |
+| `lose` | Lose. Stops the game and says so. | `text`, `sound` |
 | `save` | Save. Keeps the saved variables on the player's device. | none |
 <!-- end generated -->
 
@@ -621,7 +838,8 @@ A line or a paragraph. {score} is replaced by a variable.
 | `text` | text | `"Score {score}"` | What it says. |
 | `size` | number, 6 to 300 (pt) | `24` | In points. |
 | `color` | `#rrggbb` | `"#ffffff"` | Of the words. |
-| `face` | `plain`, `round`, `narrow`, `typed`, `book` | `"plain"` | The kind of letters. |
+| `face` | `plain`, `round`, `narrow`, `typed`, `book`, `own` | `"plain"` | The kind of letters. |
+| `font` | a path under `assets/` | nothing | A font file of the game: TTF, OTF, WOFF or WOFF2. |
 | `bold` | true or false | `true` | Thicker letters. |
 | `panel` | true or false | `false` | A dark plate behind it. |
 | `at` | `top-left`, `top`, `top-right`, `left`, `middle`, `right`, `bottom-left`, `bottom`, `bottom-right` | `"top-left"` | The part of the screen it is held to. |
@@ -659,6 +877,8 @@ A picture or a sign, and a number beside it.
 | `sign` | text | `"★"` | Drawn where there is no picture. |
 | `size` | number, 6 to 300 (pt) | `28` | In points. |
 | `color` | `#rrggbb` | `"#ffffff"` | Of the number. |
+| `face` | `plain`, `round`, `narrow`, `typed`, `book`, `own` | `"plain"` | The kind of letters. |
+| `font` | a path under `assets/` | nothing | A font file of the game: TTF, OTF, WOFF or WOFF2. |
 | `at` | `top-left`, `top`, `top-right`, `left`, `middle`, `right`, `bottom-left`, `bottom`, `bottom-right` | `"top-right"` | The part of the screen it is held to. |
 | `x` | whole number, -4000 to 4000 (px) | `24` | From that edge. |
 | `y` | whole number, -4000 to 4000 (px) | `24` | From that edge. |
@@ -675,6 +895,8 @@ Something to press, with a mouse or a finger.
 | `action` | a button by name | nothing | Or an input it stands for, such as jump. |
 | `size` | number, 6 to 200 (pt) | `20` | In points. |
 | `color` | `#rrggbb` | `"#f5a524"` | Of the button. |
+| `face` | `plain`, `round`, `narrow`, `typed`, `book`, `own` | `"plain"` | The kind of letters. |
+| `font` | a path under `assets/` | nothing | A font file of the game: TTF, OTF, WOFF or WOFF2. |
 | `at` | `top-left`, `top`, `top-right`, `left`, `middle`, `right`, `bottom-left`, `bottom`, `bottom-right` | `"bottom"` | The part of the screen it is held to. |
 | `x` | whole number, -4000 to 4000 (px) | `24` | From that edge. |
 | `y` | whole number, -4000 to 4000 (px) | `24` | From that edge. |
@@ -690,6 +912,25 @@ A picture held to the screen.
 | `width` | whole number, 1 to 4000 (px) | `160` | On the screen. The height follows. |
 | `opacity` | number, 0 to 1 | `1` | Below 1 it can be seen through. |
 | `at` | `top-left`, `top`, `top-right`, `left`, `middle`, `right`, `bottom-left`, `bottom`, `bottom-right` | `"middle"` | The part of the screen it is held to. |
+| `x` | whole number, -4000 to 4000 (px) | `24` | From that edge. |
+| `y` | whole number, -4000 to 4000 (px) | `24` | From that edge. |
+| `shown` | true or false | `true` | Off waits for a rule to show it. |
+
+### Players (`players`)
+
+Who plays, with a variable beside each, for a game played online.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `value` | a variable by name | `"score"` | The variable beside each name. |
+| `least` | true or false | `false` | For a game won by the fewest, as in golf. |
+| `title` | text | nothing | Words over the list. |
+| `size` | number, 6 to 200 (pt) | `16` | In points. |
+| `color` | `#rrggbb` | `"#ffffff"` | Of the letters. |
+| `face` | `plain`, `round`, `narrow`, `typed`, `book`, `own` | `"plain"` | The kind of letters. |
+| `font` | a path under `assets/` | nothing | A font file of the game: TTF, OTF, WOFF or WOFF2. |
+| `panel` | true or false | `true` | A dark plate behind it. |
+| `at` | `top-left`, `top`, `top-right`, `left`, `middle`, `right`, `bottom-left`, `bottom`, `bottom-right` | `"top-right"` | The part of the screen it is held to. |
 | `x` | whole number, -4000 to 4000 (px) | `24` | From that edge. |
 | `y` | whole number, -4000 to 4000 (px) | `24` | From that edge. |
 | `shown` | true or false | `true` | Off waits for a rule to show it. |
@@ -732,7 +973,18 @@ In `world` of a scene.
 | `weather` | `clear`, `rain`, `storm`, `snow` | `"clear"` | What falls from the sky. |
 | `thickness` | number, 0 to 1 | `0` | Haze that the sun and the lamps are seen in: beams through a window, a glow round a lantern. |
 | `thicknessGlow` | number, -0.9 to 0.9 | `0.6` | 0 glows alike all round, and near 1 only where you look into the light. |
+| `lightning` | number, 0 to 30 | `4` | Strikes a minute, somewhere round whoever looks, each with its thunder. |
 | `wind` | number, 0 to 3 | `0.4` | How hard it blows through grass, smoke and waves. |
+| `carried` | `none`, `dust`, `sand`, `leaves`, `ash`, `snow` | `"none"` | What it blows past whoever looks, more of it the harder it blows. |
+| `weatherSound` | sound | `"rain"` | Goes on while it falls. |
+| `windSound` | sound | `"none"` | Goes on, louder the harder it blows. |
+| `thunderSound` | sound | `"thunder"` | Heard after each strike, as long after as it is far. |
+| `airVolume` | number, 0 to 1 | `0.4` | Of the weather and the wind. |
+| `music` | music | `"none"` | Goes round for as long as the scene lasts. |
+| `musicIntro` | music | `"none"` | Played once as the scene begins, and the music follows without a gap. |
+| `musicVolume` | number, 0 to 1 | `0.5` | 0 is silent. |
+| `musicFade` | number, 0 to 30 (s) | `1.5` | From the music before it and to the one after. The same music in the next scene goes on as it is. |
+| `musicLoops` | true or false | `true` | Off plays it once. |
 | `exposure` | number, 0.1 to 5 | `1` | Of the whole picture. |
 | `bloom` | number, 0 to 2 | `0.25` | How far bright things spill over. |
 | `glowFrom` | number, 0.1 to 6 | `1` | How bright a thing has to be before it spills over: 1 is brighter than white paint in this light, less takes in paint as well. |
@@ -745,13 +997,14 @@ In `world` of a scene.
 | `evenness` | number, 0 to 1 | `0` | Lifts what is in the shade and holds what is in the sun, each where it is. About 0.5 is a photograph. |
 | `grain` | number, 0 to 1 | `0` | The speckle of film. |
 | `fringe` | number, 0 to 1 | `0` | Edges part into colours toward the corners, as through a cheap lens. |
+| `stage` | true or false | `false` | Where two scenes or more can be, a screen asks which one before the game begins. |
+| `stagePicture` | a path under `assets/` | nothing | What stands for it on that screen. |
+| `stageWords` | text | nothing | Under its name. |
 | `gravity` | number, 0 to 100 | `18` | How fast things fall. The Earth's is 9.8, and games are usually quicker. |
 | `floor` | number, -10000 to 10000 (m) | `-30` | Whatever falls under this height is gone, and a player starts again. |
-| `music` | a path under `assets/` | nothing | A sound played again and again while the scene lasts. |
-| `musicVolume` | number, 0 to 1 | `0.5` | 0 is silent. |
 | `ground` | true or false | `false` | A plain floor at height 0 that nothing falls through. |
 | `groundColor` | `#rrggbb` | `"#6f8f5a"` | Of the endless floor. |
-| `groundPattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows` | `"none"` | What it is made of. |
+| `groundPattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `corrugated`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows` | `"none"` | What it is made of. |
 <!-- end generated -->
 
 ## The game
@@ -766,9 +1019,62 @@ In `settings` of `game.json`.
 | `pointer` | true or false | `false` | Keeps the mouse in the game, for looking around. Escape gives it back. |
 | `pause` | true or false | `true` | Escape stops the game and shows a menu. |
 | `touch` | true or false | `true` | Draws a stick and buttons where there is no keyboard. |
+| `touchSize` | number, 0.6 to 2 | `1` | 1 is as they are made, 2 twice as large. |
+| `touchOpacity` | number, 0.2 to 1 | `0.9` | Below 1 the game is seen through them. |
+| `touchSide` | `left`, `right` | `"left"` | The buttons go under the other one. |
 | `accent` | `#rrggbb` | `"#f5a524"` | The colour of the menus and the bars. |
+| `logo` | a path under `assets/` | nothing | Over the first screen in place of the name, which a screen reader still says. |
+| `logoWidth` | number, 40 to 1600 (px) | `420` | At most: a narrow screen makes it smaller. |
+| `menuFace` | `plain`, `round`, `narrow`, `typed`, `book`, `own` | `"plain"` | The kind of letters. |
+| `menuFont` | a path under `assets/` | nothing | A font file of the game: TTF, OTF, WOFF or WOFF2. |
+| `menuInk` | `#rrggbb` | `"#ffffff"` | The colour of what the menus say. |
+| `menuShade` | `#rrggbb` | `"#07090d"` | What the game is darkened towards behind a menu. |
+| `menuDim` | number, 0 to 1 | `0.8` | 0 leaves the game as it is behind a menu, 1 hides it. |
+| `menuPicture` | a path under `assets/` | nothing | Over the game and under the menus. |
 | `icon` | a path under `assets/` | nothing | A square picture for the installed app and the stores. |
 | `cover` | a path under `assets/` | nothing | The picture that stands for the game. |
+| `menuMusic` | music | `"none"` | Until the game begins. |
+| `winMusic` | music | `"none"` | None leaves the music of the scene. |
+| `loseMusic` | music | `"none"` | None leaves the music of the scene. |
+| `servers` | text | nothing | Addresses like https://scores.example, one after another. A game published on DriftEngine Studio reaches these and no others, and players see which. Only code of its own can reach any. |
+| `menuVolume` | number, 0 to 1 | `0.5` | 0 is silent. |
+| `wordPlay` | text | `"Play"` | The button of the first screen. |
+| `wordPaused` | text | `"Paused"` | Over the game while it is stopped. |
+| `wordCarryOn` | text | `"Carry on"` | Back into the game. |
+| `wordStartAgain` | text | `"Start again"` | From the start of the scene. |
+| `wordSoundOff` | text | `"Sound off"` | In the pause menu. |
+| `wordSoundOn` | text | `"Sound on"` | In the pause menu, once it is off. |
+| `wordGoOn` | text | `"Go on"` | To the next scene, when one is won. |
+| `wordAgain` | text | `"Again"` | Beside Go on. |
+| `wordPlayAgain` | text | `"Play again"` | When there is no next scene. |
+| `wordStages` | text | `"Choose a stage"` | The button, and the title over the stages. |
+| `wordVersion` | text | `"Version {version}"` | Under every menu. Empty says nothing. |
+| `wordTrouble` | text | `"This game cannot start"` | When something in it is missing. |
+| `wordBroken` | text | `"Something in it went wrong. The console says what."` | When it stops by itself. |
+| `wordAlone` | text | `"Play alone"` | For a game played by several. |
+| `wordInvited` | text | `"You are invited to a room."` | Whoever came by a link reads it. |
+| `wordName` | text | `"Your name"` | Over the box for it. |
+| `wordMakeRoom` | text | `"Make a room"` | For others to come into. |
+| `wordJoin` | text | `"Join"` | Into a room, by its code. |
+| `wordCode` | text | `"The code of a room"` | What the box for a code is called by a screen reader. |
+| `wordRoomNote` | text | `"In a room your computers talk straight to each other where they can, so each can see the others’ internet address."` | Under the room buttons. |
+| `wordMaking` | text | `"Making a room…"` | While one is made. |
+| `wordGoingIn` | text | `"Going in…"` | While one is joined. |
+| `wordBegin` | text | `"Begin"` | For whoever starts the game for everybody. |
+| `wordReady` | text | `"Begin when everybody is here."` | In a room, to whoever begins. |
+| `wordReaching` | text | `"Reaching everybody…"` | While the computers find each other. |
+| `wordSend` | text | `"Send somebody the link, or tell them the code."` | In a room with one person. |
+| `wordWaitHost` | text | `"Waiting for {name} to begin."` | To everybody else in a room. |
+| `wordWaitNext` | text | `"Waiting for {name} to go on."` | At the end, to everybody else. |
+| `wordCopy` | text | `"Copy the link"` | Of a room. |
+| `wordLeave` | text | `"Leave"` | A room. |
+| `wordYou` | text | `"you"` | Beside one’s own name in a room. |
+| `wordHere` | text | `"{n} of {most} here."` | Under who is in a room. |
+| `wordGoesOn` | text | `"The game goes on"` | The menu of a game that does not stop for it. |
+| `wordRoom` | text | `"Room {code}"` | Under that. |
+| `wordCame` | text | `"{name} is here"` | When somebody comes in. |
+| `wordWent` | text | `"{name} has left"` | When somebody goes. |
+| `wordWaiting` | text | `"Waiting for the others…"` | When the others are slow. |
 | `antialiasing` | `auto`, `none`, `samples`, `temporal`, `rebuilt` | `"auto"` | How stairs along an edge are smoothed. Samples are the cleanest on a still edge, frames the calmest on fine detail that moves. DriftTR is the fastest at a high resolution; it needs WebGPU, and is Over several frames without. |
 | `rebuiltFrom` | number, 1.3 to 2 (×) | `1.5` | Each way. 1.5 draws less than half of the pixels, and 2 a quarter of them. |
 | `density` | `auto`, `0.75x`, `1x`, `1.5x`, `2x`, `3x` | `"auto"` | How fine the picture is on a screen with small pixels. One is the fastest, two is as sharp as most screens show. |
@@ -814,6 +1120,7 @@ In `settings` of `game.json`.
 | `hidden` | `off`, `low`, `medium`, `high` | `"off"` | Worth it in a town or a house with many rooms. |
 | `outside` | true or false | `false` | Worth it with thousands of separate things. A thing the wind bends far may vanish at the edge. |
 | `firstUse` | `wait`, `skip` | `"wait"` | A new look is prepared the first time it is seen. Waiting holds the picture still for a moment. |
+| `trimmed` | true or false | `true` | Surfaces that need little are drawn with less, prepared while the game runs. A browser may stand still for a moment at each. |
 | `drawsAtOnce` | whole number, 256 to 65536 | `4096` | Past this, some are not drawn. |
 | `looksAtOnce` | whole number, 128 to 8192 | `1024` | How many times a frame may change surface. Past this, some are not drawn. |
 <!-- end generated -->

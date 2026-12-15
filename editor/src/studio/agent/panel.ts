@@ -1,5 +1,5 @@
 /** The agent beside the game: who it is, what was said, what it did, and a place to ask for more. */
-import type { Session } from '../session.ts';
+import type { Library } from '../store/library.ts';
 import { fill, h } from '../ui/dom.ts';
 import type { Child } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
@@ -18,9 +18,9 @@ import {
 } from './providers.ts';
 import type { Account, ModelInfo, Provider } from './providers.ts';
 import { carryOut } from './run.ts';
+import type { AgentWork } from './run.ts';
 import { TalkError } from './talk.ts';
 import type { Talk } from './talk.ts';
-import type { ToolHost } from './tools.ts';
 
 type Item =
   | { readonly kind: 'person'; readonly text: string; readonly pictures: readonly string[] }
@@ -71,6 +71,13 @@ const DOING: Readonly<Record<string, string>> = {
 };
 
 /** The little of Markdown that models write, as elements. Nothing of it is ever HTML. */
+/** Where Ollama, LM Studio and llama.cpp each listen when nobody says otherwise. */
+const LOCAL_PLACES = [
+  'http://localhost:11434/v1',
+  'http://localhost:1234/v1',
+  'http://localhost:8080/v1',
+] as const;
+
 export function written(text: string): Node[] {
   const spans = (line: string): Child[] => {
     const out: Child[] = [];
@@ -123,14 +130,14 @@ export interface AgentPanel {
 }
 
 export interface AgentCalls {
-  readonly host: ToolHost;
+  readonly work: AgentWork;
   /** Let an agent somewhere else reach this tab by a link. Absent where there is nothing to pass it through. */
   readonly connect?: () => void;
 }
 
-export function agentPanel(session: Session, calls: AgentCalls): AgentPanel {
-  const { library } = session;
-  const keptAs = `talk:${session.stored.id}`;
+export function agentPanel(library: Library, calls: AgentCalls): AgentPanel {
+  const { work } = calls;
+  const keptAs = `talk:${work.id}`;
   let account: Account | null = null;
   let models: readonly ModelInfo[] = [];
   let items: Item[] = [];
@@ -153,7 +160,7 @@ export function agentPanel(session: Session, calls: AgentCalls): AgentPanel {
     attrs: {
       rows: 3,
       'aria-label': 'Ask the agent',
-      placeholder: 'Make the coins worth more at night…',
+      placeholder: work.example,
     },
   });
   const attached = h('div', { class: 'talk-pictures', hidden: true });
@@ -346,10 +353,78 @@ export function agentPanel(session: Session, calls: AgentCalls): AgentPanel {
           input,
           h('button', { class: 'button', on: { click: use } }, 'Use'),
         ),
+        local
+          ? h(
+              'button',
+              {
+                class: 'button is-small',
+                title: 'Ollama, LM Studio and llama.cpp, where each listens by itself',
+                on: {
+                  click: () => void lookHere(provider, input, said).then((yes) => yes && done()),
+                },
+              },
+              'Look on this computer',
+            )
+          : null,
         said,
+        local ? howToRunOne() : null,
       );
     });
   };
+
+  /** The three places a model on this computer usually listens, asked in turn: the first that answers is used. */
+  const lookHere = async (
+    provider: Provider,
+    input: HTMLInputElement,
+    said: HTMLElement,
+  ): Promise<boolean> => {
+    said.classList.remove('is-bad');
+    said.textContent = 'Looking…';
+    for (const base of LOCAL_PLACES) {
+      const answered = await fetch(`${base}/models`, { signal: AbortSignal.timeout(1500) })
+        .then((answer) => answer.ok)
+        .catch(() => false);
+      if (!answered) continue;
+      input.value = base;
+      return tryAccount(provider, '', base, said);
+    }
+    said.classList.add('is-bad');
+    said.textContent =
+      'Nothing is listening here yet. Below is how to have one, and the page may have to be allowed to reach it.';
+    return false;
+  };
+
+  /** How to have a model on this computer, free, as was measured to work with the studio. */
+  const howToRunOne = (): HTMLElement =>
+    h(
+      'details',
+      { class: 'run-one' },
+      h('summary', null, 'How to have one, free'),
+      h(
+        'p',
+        null,
+        'Give it room to read: what the studio tells a model about the game is some five thousand tokens before anything is said, and a model given less room forgets the beginning without saying so. Set its context to 32,000 at least.',
+      ),
+      h('p', null, h('b', null, 'llama.cpp')),
+      h(
+        'pre',
+        { class: 'can-copy' },
+        'llama-server -hf unsloth/Qwen3.5-35B-A3B-GGUF:Q4_K_M --jinja -c 32768',
+      ),
+      h('p', null, h('b', null, 'LM Studio')),
+      h(
+        'p',
+        null,
+        'Download a Qwen model, load it with a context length of 32768, and start its server under Developer.',
+      ),
+      h('p', null, h('b', null, 'Ollama')),
+      h('pre', { class: 'can-copy' }, 'OLLAMA_CONTEXT_LENGTH=32768 ollama serve'),
+      h(
+        'p',
+        { class: 'empty' },
+        "Measured on the studio's own work: a model of four billion is quick and did one thing in six; one of thirty-five billion that runs three at a time did four in six, a minute or several each on a graphics card of sixteen gigabytes with memory beside it. Without such a card, a Gemini key has a free allowance, and OpenRouter has models that cost nothing.",
+      ),
+    );
 
   const own = (): Child => [
     h(
@@ -641,8 +716,7 @@ export function agentPanel(session: Session, calls: AgentCalls): AgentPanel {
     running = new AbortController();
     const mine = running;
     turn += 1;
-    calls.host.turn = `agent ${session.stored.id} ${turn}`;
-    session.doc.seal();
+    work.began(`agent ${work.id} ${turn}`);
     let speaking: {
       readonly item: { kind: 'agent'; text: string };
       readonly element: HTMLElement;
@@ -655,7 +729,10 @@ export function agentPanel(session: Session, calls: AgentCalls): AgentPanel {
     drawSend();
     carryOut(
       now,
-      calls.host,
+      /* A model on the person's own computer is told the format in outline, and asks for each part. */
+      account?.provider === 'local' && work.leanSystem !== undefined
+        ? { ...work, system: work.leanSystem }
+        : work,
       {
         text: (more) => {
           const stay = near();
@@ -721,7 +798,7 @@ export function agentPanel(session: Session, calls: AgentCalls): AgentPanel {
       )
       .finally(() => {
         if (running === mine) running = null;
-        session.doc.seal();
+        work.ended();
         keep();
         drawSend();
         const said = list.parentElement?.querySelector('.talk-tokens');

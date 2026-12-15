@@ -24,6 +24,8 @@ export function arena(): ProjectData {
       floor: {
         name: 'The factory floor',
         world: {
+          music: 'chase',
+          musicVolume: 0.22,
           sky: 'plain',
           top: '#5c6f9c',
           horizon: '#8b9bc4',
@@ -239,6 +241,7 @@ export function arena(): ProjectData {
                       { type: 'burst', kind: 'fire', amount: 2 },
                       { type: 'sound', built: 'boom', volume: 0.8 },
                       { type: 'shake', strength: 0.35, seconds: 0.4 },
+                      { type: 'rumble', strong: 0.9, weak: 0.5, seconds: 0.3 },
                     ],
                   },
                 ],

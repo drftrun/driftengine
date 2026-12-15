@@ -106,3 +106,11 @@ test('unlocked, the CSS box is scaled by DPR and then fitted under the budget', 
   expect(capped.width * capped.height).toBeLessThanOrEqual(8_000_000);
   expect(capped.width).toBeLessThan(5120);
 });
+
+test('A CANVAS THAT IS HIDDEN IS ONE PIXEL AND NEVER NONE, on either axis', () => {
+  const out: BufferSize = { width: 0, height: 0 };
+  drawingBufferSize(0, 0, 2, 0, 0, 0, out);
+  expect(out).toEqual({ width: 1, height: 1 });
+  drawingBufferSize(640, 0, 1, 0, 0, 12_000_000, out);
+  expect(out).toEqual({ width: 640, height: 1 });
+});

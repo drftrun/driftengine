@@ -1,5 +1,6 @@
+import { kindOfKey, surfaceCodeWgsl } from '../../surfaceCode.ts';
+import type { ModelKey } from '../../surfaceCode.ts';
 import { SURFACE_MODEL_SWITCH } from '../../surfaceModel.ts';
-import type { SurfaceModelKind } from '../../surfaceModel.ts';
 import {
   LAMP_KINDS,
   LAMPS,
@@ -375,7 +376,7 @@ export function flatFragmentScratch(variant: FlatVariant): FlatFragmentScratch {
 function flatFragmentConstants(
   variant: FlatVariant,
   cache: PipelineCache,
-  model: SurfaceModelKind | null,
+  model: ModelKey | null,
   skinPass: SkinHalf = 'whole',
   reflectionSurface = false,
   lean: LeanDraw | null = null,
@@ -384,7 +385,7 @@ function flatFragmentConstants(
   if (overrides?.['GLASS_SHADOWS'] === undefined) {
     throw new Error(`flatPass: variant "${variant}" has no glass switch`);
   }
-  const modelSwitch = model === null ? null : SURFACE_MODEL_SWITCH[model];
+  const modelSwitch = model === null ? null : SURFACE_MODEL_SWITCH[kindOfKey(model)];
   const constants: Record<string, number> = {};
   for (const [name, id] of Object.entries(overrides)) {
     /* A model's switch is the pipeline's own, set from its key rather than from the cache. */
@@ -868,7 +869,7 @@ export function flatPipeline(
   /** Whether its vertex stage places vertices by a cloth binding. See `clothBinding.ts`. */
   cloth = false,
   /** Which shading model its fragment stage shades by, null the standard. The key must carry it. */
-  model: SurfaceModelKind | null = null,
+  model: ModelKey | null = null,
   /** Which half of a skin it draws. The key must carry it: `|ss`, `|sd` or `|sa`. See `SkinHalf`. */
   skinPass: SkinHalf = 'whole',
   /**
@@ -939,7 +940,7 @@ export function flatPipelineAsync(
   /** Whether its vertex stage places vertices by a cloth binding. See `clothBinding.ts`. */
   cloth = false,
   /** Which shading model its fragment stage shades by. See `flatPipeline`. */
-  model: SurfaceModelKind | null = null,
+  model: ModelKey | null = null,
 ): Promise<GPURenderPipeline> {
   return cache.getAsync(
     key,
@@ -1040,7 +1041,7 @@ function flatDescriptor(
   skinEight = false,
   /** Whether its vertex stage places vertices by a cloth binding. See `clothBinding.ts`. */
   cloth = false,
-  model: SurfaceModelKind | null = null,
+  model: ModelKey | null = null,
   skinPass: SkinHalf = 'whole',
   reflectionSurface = false,
   /** An instanced pipeline that plays a bone animation. See `shaders/boneAnimation.ts`. */
@@ -1074,7 +1075,8 @@ function flatDescriptor(
     { vertex: vertexWhole, fragment: FLAT_FRAG.cut(variant, fragmentOn) },
     lacks,
   );
-  const fragmentText = handed.fragment;
+  /* And a surface the caller wrote, where the draw wears one: surfaceCode.ts. */
+  const fragmentText = surfaceCodeWgsl(handed.fragment, model);
   const { code: vertexText, gone: unread } = withoutAbsent(
     handed.vertex,
     instanced ? unreadOfInstance(lacks) : NOTHING_UNREAD,

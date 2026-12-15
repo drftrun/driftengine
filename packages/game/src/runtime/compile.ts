@@ -5,6 +5,7 @@
  * never throws, so a file with a mistake in it is a diagnostic beside the ones that compiled, and the game runs
  * without that file.
  */
+import { textUrl } from './textUrl.ts';
 import type { DriftModule } from 'driftscript';
 
 /** What the compiler said about a script, and where in it. */
@@ -172,16 +173,6 @@ function componentsOf(path: string, code: string): ScriptComponent[] {
       })),
     }));
 }
-
-const textUrl = (code: string): string => {
-  // platform: feature probe — Node makes such an address and then cannot import it
-  const page = typeof window !== 'undefined' && typeof URL.createObjectURL === 'function';
-  if (page) return URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
-  const bytes = new TextEncoder().encode(code);
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return `data:text/javascript;base64,${btoa(binary)}`;
-};
 
 /** A compiled script with its functions ready to be called. */
 export interface LinkedScript {

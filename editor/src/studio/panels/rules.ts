@@ -7,6 +7,7 @@
 import { DOS, IFS, WHENS, defaultsOf, doKind, ifKind, sayRule, whenKind } from '@driftengine/game';
 import type { Field, FieldValue, Rule, RuleStep, StepKind } from '@driftengine/game';
 import type { Session } from '../session.ts';
+import { giveMenu } from '../ui/context.ts';
 import { h } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { openMenu, under } from '../ui/popover.ts';
@@ -136,63 +137,52 @@ export function rulesOf(session: Session, context: ControlContext, list: RuleLis
     const path = [...list.path, i];
     const key = path.join('/');
     const open = opened.has(key);
+    const entries = (): MenuEntry[] => [
+      {
+        label: rule.off === true ? 'Turn it on' : 'Turn it off',
+        icon: rule.off === true ? 'play' : 'pause',
+        act: () =>
+          change('Change a rule', [
+            rule.off === true ? { remove: [...path, 'off'] } : { set: [...path, 'off'], to: true },
+          ]),
+      },
+      {
+        label: 'Only once',
+        checked: rule.once === true,
+        hint: 'The first time, and never again in the scene',
+        act: () =>
+          change('Change a rule', [
+            rule.once === true
+              ? { remove: [...path, 'once'] }
+              : { set: [...path, 'once'], to: true },
+          ]),
+      },
+      {
+        label: 'Duplicate',
+        icon: 'copy',
+        act: () =>
+          change('Duplicate a rule', [
+            { insert: [...list.path, i + 1], to: structuredClone(rule) },
+          ]),
+      },
+      {
+        label: 'Earlier',
+        icon: 'up',
+        disabled: i === 0,
+        act: () =>
+          change('Move a rule', [{ remove: path }, { insert: [...list.path, i - 1], to: rule }]),
+      },
+      'line',
+      {
+        label: 'Delete',
+        icon: 'delete',
+        danger: true,
+        act: () => change('Delete a rule', [{ remove: path }]),
+      },
+    ];
     const menu: HTMLButtonElement = h(
       'button',
-      {
-        class: 'tool',
-        title: 'More',
-        on: {
-          click: () =>
-            openMenu(under(menu), [
-              {
-                label: rule.off === true ? 'Turn it on' : 'Turn it off',
-                icon: rule.off === true ? 'play' : 'pause',
-                act: () =>
-                  change('Change a rule', [
-                    rule.off === true
-                      ? { remove: [...path, 'off'] }
-                      : { set: [...path, 'off'], to: true },
-                  ]),
-              },
-              {
-                label: 'Only once',
-                checked: rule.once === true,
-                hint: 'The first time, and never again in the scene',
-                act: () =>
-                  change('Change a rule', [
-                    rule.once === true
-                      ? { remove: [...path, 'once'] }
-                      : { set: [...path, 'once'], to: true },
-                  ]),
-              },
-              {
-                label: 'Duplicate',
-                icon: 'copy',
-                act: () =>
-                  change('Duplicate a rule', [
-                    { insert: [...list.path, i + 1], to: structuredClone(rule) },
-                  ]),
-              },
-              {
-                label: 'Earlier',
-                icon: 'up',
-                disabled: i === 0,
-                act: () =>
-                  change('Move a rule', [
-                    { remove: path },
-                    { insert: [...list.path, i - 1], to: rule },
-                  ]),
-              },
-              'line',
-              {
-                label: 'Delete',
-                icon: 'delete',
-                danger: true,
-                act: () => change('Delete a rule', [{ remove: path }]),
-              },
-            ]),
-        },
-      },
+      { class: 'tool', title: 'More', on: { click: () => openMenu(under(menu), entries()) } },
       icon('more', 14),
     );
     const addTo: HTMLButtonElement = h(
@@ -237,7 +227,7 @@ export function rulesOf(session: Session, context: ControlContext, list: RuleLis
       icon('add', 13),
       'Only if',
     );
-    return h(
+    const card = h(
       'div',
       { class: `rule${rule.off === true ? ' is-off' : ''}${open ? ' is-open' : ''}` },
       h(
@@ -308,6 +298,7 @@ export function rulesOf(session: Session, context: ControlContext, list: RuleLis
           )
         : null,
     );
+    return giveMenu(card, entries);
   };
 
   const add: HTMLButtonElement = h(

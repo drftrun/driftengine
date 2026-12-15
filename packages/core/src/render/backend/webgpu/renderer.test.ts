@@ -26,6 +26,7 @@ import {
   RUSH_FRAG_FIELDS,
 } from './postPass.ts';
 import { SCATTER_DEPTH_FIELDS } from './scatterPass.ts';
+import { flatVertexBindings } from './flatPass.ts';
 import { TEXT_VERT_FIELDS } from './textPass.ts';
 import { DEFAULT_TEXT_STYLE } from '../../textLayout.ts';
 import { BLOOM_LEVELS, bloomLevelSizes } from '../../bloomChain.ts';
@@ -3131,6 +3132,29 @@ describe('the webgpu renderer', () => {
   });
 
   /*
+   * **A near pass holds everything round the camera, and stands in the static map's place**, which is a bit the lit stage
+   * reads and the last pass to fill that layer decides. A dynamic pass after it is beside the static one again.
+   */
+  it('SAYS THAT THE MOVING LAYER HOLDS EVERYTHING NEAR ONLY WHERE A NEAR PASS FILLED IT', () => {
+    const matrix = mat4.create();
+    computeLightMatrix([0.4, 0.8, 0.45], 0, 0, 0, 9, 2048, matrix, 120);
+    const { surface, device } = stubSurface();
+    const quality = resolveRenderQuality({});
+    const renderer = new WebGPURenderer(surface, quality);
+    const { camera, env } = stubScene();
+    const bits = (layer: 'dynamic' | 'near'): number => {
+      expect(renderer.beginShadowPass(matrix, layer)).toBe(true);
+      renderer.endShadowPass();
+      renderer.bindMeshPass(camera, env);
+      const fields = flatFragmentScratch(variantFor(quality)).fields;
+      return new Int32Array(materialBlock(renderer, device))[
+        (fields['uSunLayers']?.offset ?? -4) / 4
+      ] as number;
+    };
+    expect([bits('dynamic'), bits('near'), bits('dynamic')]).toEqual([2, 6, 2]);
+  });
+
+  /*
    * **A refused shadow pass leaves no timer open.** `endShadowPass` returns before it closes the
    * bracket when there was no pass, so one opened ahead of the refusal stood over whatever the frame
    * drew next, and that pass's time was read as the shadows'.
@@ -3351,6 +3375,40 @@ describe('the webgpu renderer', () => {
     expect(floats[radius.offset / 4 + radius.stride / 4]).toBe(101);
     /* The padding between elements stays untouched rather than holding the next light. */
     expect(floats[pos.offset / 4 + 3]).toBe(0);
+  });
+
+  /*
+   * **A morph target's weight is one std140 element, sixteen bytes, like a light's radius.** The
+   * generated block declares the weights `array<vec4<f32>, 8>` and the shader reads `[t][0]`, so a
+   * packed copy put the second weight in the first element's padding: every model with two targets
+   * was drawn with the second at the first's place and the rest a stride off, on this backend only.
+   */
+  it('WRITES MORPH WEIGHTS ONE STRIDE APART, as the block declares them', () => {
+    const { surface, device } = stubSurface();
+    const renderer = new WebGPURenderer(surface, resolveRenderQuality({}));
+    const mesh = renderer.createMesh({
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]),
+      colors: new Float32Array(9).fill(1),
+      emissive: new Float32Array(3),
+      indices: new Uint32Array([0, 1, 2]),
+      morphTargetCount: 2,
+      morphTargets: new Float32Array(18).fill(0.1),
+    } as never);
+    const { camera, env } = stubScene();
+    renderer.bindMeshPass(camera, env);
+    renderer.beginFrame([0, 0, 0]);
+    renderer.setMorphWeights(new Float32Array([0.25, 0.75]));
+    renderer.drawMesh(mesh, mat4.create());
+    renderer.setMorphWeights(null);
+    renderer.endFrame();
+
+    const floats = new Float32Array(ringUpload(device, 'flat.vertRing'));
+    const weights = flatVertexBindings(false, true).fields['uMorphWeights'];
+    if (weights?.stride === undefined) throw new Error('no stride');
+    expect(floats[weights.offset / 4]).toBe(0.25);
+    expect(floats[(weights.offset + weights.stride) / 4]).toBe(0.75);
+    expect(floats[weights.offset / 4 + 1], 'and nothing in the first element’s padding').toBe(0);
   });
 
   /*

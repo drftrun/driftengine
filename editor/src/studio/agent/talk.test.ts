@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createProject } from '@driftengine/game';
 import { Session } from '../session.ts';
 import type { Library, StoredProject } from '../store/library.ts';
-import { SYSTEM, carryOut } from './run.ts';
+import { SYSTEM, carryOut, workOnGame } from './run.ts';
 import { ChatTalk, ClaudeTalk, TalkError } from './talk.ts';
 import type { Talk } from './talk.ts';
 import type { ToolHost } from './tools.ts';
@@ -75,7 +75,7 @@ async function play(
   const did: string[] = [];
   const ended = await carryOut(
     talk,
-    one,
+    workOnGame(one),
     {
       text: (more) => (heard += more),
       note: () => undefined,

@@ -9,6 +9,7 @@ import type { JointName, Point, Rig } from './rig.ts';
 import { Blend, distanceOf } from './field.ts';
 import type { Distance, Part } from './field.ts';
 import type { Look } from './look.ts';
+import type { Zone } from './zones.ts';
 
 export interface Layer {
   readonly field: Distance;
@@ -17,6 +18,8 @@ export interface Layer {
   readonly cell: number;
   readonly color: string | ((x: number, y: number, z: number) => string);
   readonly roughness: number;
+  /** What of somebody it is, for dressing that and nothing else. */
+  readonly zone: Zone;
   /** Carried whole by this joint, where it is not skin that bends. */
   readonly joint?: JointName;
   /** Cloth, which hides the skin under it. */
@@ -29,6 +32,8 @@ export interface Body {
   readonly focus: (x: number, y: number, z: number, r: number) => void;
   /** Everything that bends with a joint, which is where a vertex gets its weights from. */
   readonly parts: readonly Part[];
+  /** How high the body ends between the legs. */
+  readonly crotch: number;
   readonly layers: readonly Layer[];
 }
 
@@ -233,18 +238,19 @@ export function bodyOf(rig: Rig, look: Look): Body {
       egg(`${name}Hand`, along(wrist, 0.028), 0.0125, 0.031, 0.0235, 0.014, side),
       limb(
         `${name}Hand`,
-        along(wrist, 0.012, 0.018),
-        along(wrist, 0.034, 0.031),
+        along(wrist, 0.01, 0.017),
+        along(wrist, 0.029, 0.0285),
         0.0092,
         0.0078,
         0.012,
       ),
+      /* Along the first finger and not away from it: a fist closes over four fingers, and the thumb stays where it is. */
       limb(
         `${name}Hand`,
-        along(wrist, 0.034, 0.031),
-        along(wrist, 0.055, 0.036),
-        0.0076,
-        0.0066,
+        along(wrist, 0.029, 0.0285),
+        along(wrist, 0.0455, 0.0275),
+        0.0075,
+        0.0064,
         0.006,
       ),
       ...[-0.0178, -0.0062, 0.0055, 0.0168].map((z, i) =>
@@ -417,6 +423,15 @@ export function bodyOf(rig: Rig, look: Look): Body {
   const all = box([-reach, -0.01 * u, -deep], [reach, neck[1] + 0.03 * u, deep]);
   const CELL = 0.0118 * u;
   const layers: Layer[] = [];
+  /**
+   * Two thighs that stand close run into one, and a step would stretch what is between them from knee to knee. So from
+   * the crotch down there is a gap, as thin as the surface can still see, and each leg and its cloth is its own.
+   */
+  const crotch = hips[1] - 0.056 * u;
+  const parted = (x: number, y: number, seat = 0, wide = 0.0085): number =>
+    Math.min(wide * u, (crotch - seat - y) * 0.5) - Math.abs(x);
+  /* Where cloth hides the legs from above. Skin under it stops short of it, or the two would end in one plane. */
+  let clothed = Infinity;
 
   // skin
   layers.push(
@@ -424,6 +439,7 @@ export function bodyOf(rig: Rig, look: Look): Body {
       field: (x, y, z) =>
         Math.max(
           body(x, y, z),
+          y > clothed ? parted(x, y, -0.014 * u, 0.0165) : parted(x, y),
           sleeve(x, y, wristAt),
           y - collar - 0.03 * u,
           p('leftFoot')[1] - 0.012 * u - y,
@@ -431,6 +447,7 @@ export function bodyOf(rig: Rig, look: Look): Body {
       ...all,
       cell: CELL,
       color: look.skin,
+      zone: 'skin',
       roughness: 0.62,
       skin: true,
     },
@@ -443,6 +460,7 @@ export function bodyOf(rig: Rig, look: Look): Body {
           Math.hypot(Math.abs(x) - 0.031 * h, y - (c[1] - 0.02 * h), z - (c[2] + 0.04 * h)) / h;
         return blended(look.skin, '#c4503e', Math.max(0, 0.16 - cheek * 5));
       },
+      zone: 'skin',
       roughness: 0.55,
       skin: true,
     },
@@ -453,6 +471,7 @@ export function bodyOf(rig: Rig, look: Look): Body {
       ...box([-0.12 * u, -0.005 * u, -0.06 * u], [0.12 * u, 0.09 * u, 0.15 * u]),
       cell: 0.0062 * u,
       color: look.skin,
+      zone: 'skin',
       roughness: 0.62,
       skin: true,
     });
@@ -501,6 +520,7 @@ export function bodyOf(rig: Rig, look: Look): Body {
         ...around,
         cell: 0.006 * u,
         color: (x, y) => (alongArm(x, y) < armReach + 0.002 ? look.accent : look.handsColor),
+        zone: 'hands',
         roughness: 0.38,
         joint: `${name}Hand`,
         covers: true,
@@ -512,6 +532,7 @@ export function bodyOf(rig: Rig, look: Look): Body {
         ...around,
         cell: 0.0038 * u,
         color: look.handsColor,
+        zone: 'hands',
         roughness: 0.7,
       });
     else
@@ -520,6 +541,7 @@ export function bodyOf(rig: Rig, look: Look): Body {
         ...around,
         cell: 0.0037 * u,
         color: look.skin,
+        zone: 'skin',
         roughness: 0.6,
         skin: true,
       });
@@ -536,7 +558,9 @@ export function bodyOf(rig: Rig, look: Look): Body {
       look.bottoms === 'shorts'
         ? legAt('leftLowerLeg', 0.72)
         : ankleY + (look.shoes === 'boots' ? 0.078 : -0.004) * u;
+    clothed = cut + 0.012 * u;
     const loose = look.bottoms === 'loose' ? 0.016 : look.bottoms === 'shorts' ? 0.011 : 0.0055;
+    const seat = look.bottoms === 'loose' ? 0.022 * u : 0.004 * u;
     const cloth: Distance = (x, y, z) => {
       const low = Math.max(0, Math.min(1, (waist - y) / (0.2 * u)));
       const d = Math.min(
@@ -547,6 +571,7 @@ export function bodyOf(rig: Rig, look: Look): Body {
         Math.sin(y * (46 / u) + Math.abs(x) * (30 / u)) * Math.sin(z * (38 / u)) * 0.0011 * u * low;
       return Math.max(
         d - (0.0055 + (loose - 0.0055) * low) * u - fold,
+        parted(x, y, seat),
         y - waist,
         cut - y,
         Math.abs(x) - 0.155 * u,
@@ -557,6 +582,7 @@ export function bodyOf(rig: Rig, look: Look): Body {
       ...box([-0.17 * u, cut - 0.02 * u, -deep], [0.17 * u, waist + 0.02 * u, deep]),
       cell: CELL,
       color: look.bottomsColor,
+      zone: 'bottoms',
       roughness: 0.88,
       covers: true,
     });
@@ -585,6 +611,7 @@ export function bodyOf(rig: Rig, look: Look): Body {
       ...box([-0.2 * u, hem - 0.02 * u, -0.18 * u], [0.2 * u, top + 0.02 * u, 0.18 * u]),
       cell: CELL * 0.86,
       color: coat ? look.topColor : look.bottomsColor,
+      zone: coat ? 'top' : 'bottoms',
       roughness: 0.85,
     });
   }
@@ -609,6 +636,7 @@ export function bodyOf(rig: Rig, look: Look): Body {
       cell: 0.0062 * u,
       color: (_, y) =>
         y < 0.0115 * u ? (look.shoes === 'boots' ? '#1d1a18' : '#f1efe9') : look.shoesColor,
+      zone: 'shoes',
       roughness: look.shoes === 'boots' ? 0.5 : 0.7,
       covers: true,
     });
@@ -664,6 +692,7 @@ export function bodyOf(rig: Rig, look: Look): Body {
       ...box([-reach, hem - 0.02 * u, -deep], [reach, neck[1] + 0.03 * u, deep]),
       cell: CELL * 0.95,
       color: look.topColor,
+      zone: 'top',
       roughness: look.top === 'plates' ? 0.42 : 0.86,
       covers: true,
     });
@@ -681,6 +710,7 @@ export function bodyOf(rig: Rig, look: Look): Body {
         ...box([-0.08 * u, hem, -0.01 * u], [0.08 * u, neck[1] + 0.03 * u, deep]),
         cell: CELL * 0.95,
         color: look.accent,
+        zone: 'trim',
         roughness: 0.88,
         covers: true,
       });
@@ -695,6 +725,7 @@ export function bodyOf(rig: Rig, look: Look): Body {
         ...box([-0.12 * u, chest[1] - 0.03 * u, -deep], [0.12 * u, chest[1] + 0.14 * u, deep]),
         cell: CELL * 0.8,
         color: look.accent,
+        zone: 'trim',
         roughness: 0.3,
         covers: true,
       });
@@ -713,6 +744,7 @@ export function bodyOf(rig: Rig, look: Look): Body {
           ),
           cell: CELL * 0.7,
           color: look.accent,
+          zone: 'trim',
           roughness: 0.3,
           joint: `${name}UpperArm`,
         });
@@ -728,6 +760,7 @@ export function bodyOf(rig: Rig, look: Look): Body {
       ...box([-0.16 * u, at - 0.025 * u, -deep], [0.16 * u, at + 0.025 * u, deep]),
       cell: 0.0062 * u,
       color: (x, _, z) => (z > 0 && Math.abs(x) < 0.013 * u ? '#cfc7b4' : look.accent),
+      zone: 'trim',
       roughness: 0.6,
     });
   }
@@ -738,6 +771,7 @@ export function bodyOf(rig: Rig, look: Look): Body {
     ...box(on(-0.024, -0.05, 0.03), on(0.024, -0.026, 0.08)),
     cell: 0.0019 * h,
     color: blended(look.skin, '#93332f', 0.42 + g * 0.3),
+    zone: 'skin',
     roughness: 0.4,
     joint: 'head',
   });
@@ -782,6 +816,7 @@ export function bodyOf(rig: Rig, look: Look): Body {
       ...headBox,
       cell: 0.0048 * h,
       color: look.hairColor,
+      zone: 'hair',
       roughness: 0.58,
       joint: 'head',
       ...more,
@@ -876,7 +911,7 @@ export function bodyOf(rig: Rig, look: Look): Body {
           Math.min(dome(x, y, z), distanceOf(face.slice(0, 2), x, y, z)) - 0.0142 * h,
           Math.abs(y - top - 0.031 * h) - 0.0085 * h,
         ),
-      { color: look.headwearColor, roughness: 0.8 },
+      { color: look.headwearColor, roughness: 0.8, zone: 'headwear' },
     );
   if (worn) {
     const line = look.headwear === 'helmet' ? -0.012 : 0.024;
@@ -896,6 +931,7 @@ export function bodyOf(rig: Rig, look: Look): Body {
     hairLayer(crown, {
       ...box(on(-0.13, -0.04, -0.14), on(0.13, 0.12, 0.13)),
       color: look.headwearColor,
+      zone: 'headwear',
       roughness: look.headwear === 'helmet' ? 0.28 : 0.82,
     });
   }
@@ -903,6 +939,7 @@ export function bodyOf(rig: Rig, look: Look): Body {
     focus: (x, y, z, r) => {
       for (const one of blends) one.focus(x, y, z, r);
     },
+    crotch,
     parts: [...main, ...feet, ...hands.left, ...hands.right, throat, ...face],
     layers,
   };

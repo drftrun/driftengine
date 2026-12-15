@@ -55,6 +55,8 @@ export function lanterns(): ProjectData {
       path: {
         name: 'The path home',
         world: {
+          music: 'night',
+          musicVolume: 0.3,
           hour: 23.4,
           clouds: 0.25,
           fog: 0.42,

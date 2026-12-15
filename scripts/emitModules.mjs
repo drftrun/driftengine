@@ -64,7 +64,17 @@ export function rewriteModuleUrls(code) {
 }
 
 /**
- * Copy `src`'s hand-written modules into `dist`, and rename the module URLs in its emit.
+ * Whether `emitModules` copies a file of `src` into `dist` as it is: a hand-written module, its kinds, WebAssembly and
+ * a licence beside it, never a test. The clean room reads this to know which files of a tarball a build put there, so
+ * a kind of file copied here is one it accepts on the same day; when the two were apart, a translator's `.wasm` shipped
+ * by the build was refused by the check as a file nothing explained.
+ */
+export const copiedAsItIs = (file) =>
+  /\.(mjs|d\.mts|wasm)$|[\\/]LICENSE\.txt$/.test(file) && !file.endsWith('.test.mjs');
+
+/**
+ * Copy `src`'s hand-written modules into `dist`, with their kinds and the WebAssembly and the licences beside them, and
+ * rename the module URLs in its emit.
  *
  * `shaderText` is what takes the comments out of a module's shaders, for the modules that hold any: a
  * shader is a string, so `tsc` and every minifier after it keep its commentary, and it was a fifth of what
@@ -72,7 +82,7 @@ export function rewriteModuleUrls(code) {
  */
 export function emitModules(src, dist, shaderText = (code) => code) {
   for (const file of files(src)) {
-    if (!file.endsWith('.mjs') || file.endsWith('.test.mjs')) continue;
+    if (!copiedAsItIs(file)) continue;
     const target = path.join(dist, path.relative(src, file));
     mkdirSync(path.dirname(target), { recursive: true });
     copyFileSync(file, target);

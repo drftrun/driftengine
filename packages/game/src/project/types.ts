@@ -156,10 +156,31 @@ export interface GameData {
   saved: string[];
   input: Record<string, InputAction>;
   settings: ComponentData;
+  /** How it is played by several people. Left out, or with one player, it is a game for one. */
+  online?: OnlineData;
+  /**
+   * It is a program of its own: its code has `run`, which is given the page, and nothing else here is used unless that code
+   * reads it. An editor has its files to show and no scene.
+   */
+  custom?: boolean;
+}
+
+/** How a game is played over a network. What each field means is in `onlineTable.ts`. */
+export interface OnlineData {
+  players?: number;
+  way?: 'host' | 'together';
+  starts?: string;
+  late?: boolean;
+  names?: boolean;
+  colors?: boolean;
+  /** Where its rooms are kept, `wss://…`. Left out, they are ours. */
+  relay?: string;
+  /** Variables there is one of for each player, such as a score. */
+  each?: string[];
 }
 
 /** What a file can be used for. `light` is a lamp maker's measurement of how a lamp shines. */
-export type AssetKind = 'model' | 'image' | 'sound' | 'font' | 'light';
+export type AssetKind = 'model' | 'image' | 'sound' | 'font' | 'light' | 'capture';
 
 /** A file under `assets/`. The bytes live beside the document, never in it. */
 export interface AssetData {
@@ -167,6 +188,50 @@ export interface AssetData {
   size: number;
   /** Who made it and under what terms, printed in the game's credits where it is not empty. */
   credit?: string;
+}
+
+/** A surface with a name, for as many things as should look the same. */
+export interface MaterialData {
+  name: string;
+  /** What a shape says of its own surface: a colour, a pattern or pictures, how rough, how much a metal, how it glows. */
+  surface: ComponentData;
+}
+
+/** A key of a bone: a turn in degrees about y, then x, then z, from how it was built, or a move in metres from where it rests. */
+export interface BoneKey {
+  /** Seconds from the start. */
+  at: number;
+  value: Triple;
+  /** How the bone goes on from this key to the next. */
+  ease?: Ease;
+}
+
+/** One bone's keys: how it turns, and for the bone at the root, how it moves. */
+export interface BoneTrack {
+  turn?: BoneKey[];
+  move?: BoneKey[];
+}
+
+/**
+ * A motion made in the editor. One made for `person` is done by every person and by every model whose skeleton is a
+ * person's; one made for a model's file is done by that model, bone by bone.
+ */
+export interface AnimationData {
+  name: string;
+  /** Seconds. */
+  length: number;
+  /** Begins again at its end. */
+  loop?: boolean;
+  /** `person`, or the path of a model under `assets/`. */
+  skeleton: string;
+  /** Keys by the name of the bone. */
+  bones: Record<string, BoneTrack>;
+  /** Poses kept to be used again: turns by bone. */
+  poses?: Record<string, Record<string, Triple>>;
+  /** How far each of a model's morph targets goes, by its name: keys of 0 to 1. A face's smile, a blink. */
+  morphs?: Record<string, { at: number; value: number; ease?: Ease }[]>;
+  /** Messages said as it passes a moment, which rules wait for: a step, a blow. Kept in time by the run, not by what is drawn. */
+  events?: { at: number; message: string }[];
 }
 
 /** A whole project but for the bytes of its assets. Every edit the editor makes is made to this. */
@@ -177,8 +242,16 @@ export interface ProjectData {
   timelines: Record<string, TimelineData>;
   /** What fighters can do, by the id a `fighter` names. */
   moves: Record<string, MovesData>;
+  /** Surfaces that shapes and parts of models wear, by id. */
+  materials: Record<string, MaterialData>;
+  /** Motions made in the editor, by id, which a person's or a model's `animation` names. */
+  animations: Record<string, AnimationData>;
   /** DriftScript source by path, `scripts/door.drs`. */
   scripts: Record<string, string>;
+  /** The game's own code by path, `code/main.ts`: TypeScript, and what it imports as text, such as a shader. */
+  code: Record<string, string>;
+  /** The game's own shaders by path, `shaders/force-field.glsl`: each is a component, and says its settings itself. */
+  shaders: Record<string, string>;
   /** By path, `assets/coin.glb`. */
   assets: Record<string, AssetData>;
 }

@@ -4,101 +4,37 @@
  * A script is compiled a moment after it is typed, by the compiler that ships, and what it says is drawn under the
  * words it is about. A scene or the game itself opens as JSON; what is typed there is taken once it can be read.
  */
-import {
-  autocompletion,
-  closeBrackets,
-  closeBracketsKeymap,
-  completionKeymap,
-} from '@codemirror/autocomplete';
-import {
-  defaultKeymap,
-  history,
-  historyKeymap,
-  indentWithTab,
-  toggleComment,
-} from '@codemirror/commands';
-import {
-  HighlightStyle,
-  bracketMatching,
-  foldGutter,
-  foldKeymap,
-  indentOnInput,
-  indentUnit,
-  syntaxHighlighting,
-} from '@codemirror/language';
-import { lintGutter, setDiagnostics } from '@codemirror/lint';
+import { autocompletion } from '@codemirror/autocomplete';
+import { redo, redoDepth, selectAll, toggleComment, undo, undoDepth } from '@codemirror/commands';
+import { setDiagnostics } from '@codemirror/lint';
 import type { Diagnostic } from '@codemirror/lint';
-import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
+import { openSearchPanel } from '@codemirror/search';
 import { Compartment, EditorState } from '@codemirror/state';
-import {
-  EditorView,
-  drawSelection,
-  highlightActiveLine,
-  highlightActiveLineGutter,
-  hoverTooltip,
-  keymap,
-  lineNumbers,
-} from '@codemirror/view';
-import { tags } from '@lezer/highlight';
-import { fromFiles, toFiles } from '@driftengine/game';
+import { EditorView, hoverTooltip, keymap } from '@codemirror/view';
+import { fromFiles, isShader, toFiles } from '@driftengine/game';
 import type { Session } from '../session.ts';
+import { keysSaid } from '../commands.ts';
+import { copyEntry, pasteWords } from '../ui/context.ts';
+import { mark } from '../ui/icons.ts';
+import { isOurs } from './fileTree.ts';
 import { h } from '../ui/dom.ts';
-import { completions, driftScript, indentation, json, languageFacts } from './language.ts';
+import { askName, tell } from '../ui/popover.ts';
+import type { MenuEntry } from '../ui/popover.ts';
+import { applyText } from '../code/text.ts';
+import { become, writing } from '../code/base.ts';
+import { typeScript } from '../code/typescript.ts';
+import { glsl } from '../shading/glsl.ts';
+import { completions, driftScript, json, languageFacts } from './language.ts';
 import type { ProjectNames } from './language.ts';
 import { tagsIn } from './fieldControl.ts';
-
-const COLOURS = HighlightStyle.define([
-  { tag: tags.comment, color: 'var(--code-comment)', fontStyle: 'italic' },
-  { tag: tags.keyword, color: 'var(--code-keyword)' },
-  { tag: [tags.typeName, tags.className], color: 'var(--code-type)' },
-  { tag: tags.function(tags.variableName), color: 'var(--code-call)' },
-  { tag: tags.string, color: 'var(--code-string)' },
-  { tag: tags.number, color: 'var(--code-number)' },
-  { tag: tags.propertyName, color: 'var(--code-call)' },
-  { tag: tags.meta, color: 'var(--code-keyword)' },
-  { tag: [tags.operator, tags.punctuation], color: 'var(--dim)' },
-]);
-
-const THEME = EditorView.theme({
-  '&': { height: '100%', fontSize: '13px', backgroundColor: 'transparent', color: 'var(--ink)' },
-  '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.6' },
-  '.cm-gutters': { backgroundColor: 'transparent', color: 'var(--faint)', border: 'none' },
-  '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'var(--hover)' },
-  '&.cm-focused': { outline: 'none' },
-  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': {
-    backgroundColor: 'var(--selection) !important',
-  },
-  '.cm-cursor': { borderLeftColor: 'var(--accent)' },
-  '.cm-tooltip': {
-    backgroundColor: 'var(--raised)',
-    border: '1px solid var(--rule)',
-    borderRadius: '6px',
-    color: 'var(--ink)',
-    boxShadow: 'var(--lift)',
-  },
-  '.cm-tooltip-autocomplete ul li[aria-selected]': {
-    backgroundColor: 'var(--fill)',
-    color: 'var(--on-fill)',
-  },
-  '.cm-completionInfo': {
-    maxWidth: '360px',
-    whiteSpace: 'pre-wrap',
-    fontFamily: 'var(--sans)',
-    padding: '8px 10px',
-  },
-  '.cm-panels': {
-    backgroundColor: 'var(--surface)',
-    color: 'var(--ink)',
-    borderColor: 'var(--rule)',
-  },
-  '.cm-matchingBracket': { backgroundColor: 'var(--selection)', outline: 'none' },
-  '.cm-foldPlaceholder': { backgroundColor: 'var(--hover)', border: 'none', color: 'var(--dim)' },
-});
 
 export interface CodeEditor {
   readonly element: HTMLElement;
   readonly path: string;
-  goTo(line: number): void;
+  /** A line, counted from 1, or a place in letters. */
+  goTo(place: number | { readonly from: number }): void;
+  /** What the right button offers over the code. */
+  menu(): MenuEntry[];
   dispose(): void;
 }
 
@@ -117,18 +53,59 @@ function namesOf(session: Session): ProjectNames {
 }
 
 const textOf = (session: Session, path: string): string =>
-  session.project.scripts[path] ?? toFiles(session.project).get(path) ?? '';
+  session.project.scripts[path] ??
+  session.project.code[path] ??
+  session.project.shaders[path] ??
+  toFiles(session.project).get(path) ??
+  '';
 
-export function codeEditor(session: Session, path: string): CodeEditor {
+/** Whether the project still has that file. */
+export const isThere = (session: Session, path: string): boolean =>
+  path.startsWith('scripts/')
+    ? session.project.scripts[path] !== undefined
+    : path.startsWith('code/')
+      ? session.project.code[path] !== undefined
+      : path.startsWith('shaders/')
+        ? session.project.shaders[path] !== undefined
+        : toFiles(session.project).has(path);
+
+/** What an editor asks of the studio around it. */
+export interface CodeCalls {
+  /** Open a file of the project, at a place in it. */
+  readonly open: (path: string, at?: { readonly from: number }) => void;
+}
+
+export function codeEditor(session: Session, path: string, calls: CodeCalls): CodeEditor {
   const script = path.endsWith('.drs');
+  /* Both are kept as they are typed, where a scene is taken once it can be read. */
+  const shader = isShader(path);
+  const own = path.startsWith('code/') || shader;
+  const typed = own && !shader && /\.(ts|js)$/.test(path);
+  const part = script ? 'scripts' : shader ? 'shaders' : 'code';
   const language = new Compartment();
   const element = h('div', { class: 'code' });
   let mine = false;
   let waiting: ReturnType<typeof setTimeout> | undefined;
 
   const marks = (): Diagnostic[] => {
-    const length = view.state.doc.length;
-    return session.scripts.diagnostics
+    const { doc } = view.state;
+    const { length } = doc;
+    if (shader)
+      return session.shaders.problems
+        .filter((one) => one.path === path)
+        .map((one) => {
+          /* A compiler says which line and no more, so it is the words of that line. */
+          const line = doc.line(Math.max(1, Math.min(doc.lines, one.line)));
+          const from = line.from + (/^\s*/.exec(line.text)?.[0].length ?? 0);
+          return {
+            from: Math.min(from, line.to),
+            to: line.to,
+            severity: 'error',
+            message: one.message,
+            source: one.by === 'webgpu' ? 'WebGPU' : one.by === 'webgl2' ? 'WebGL2' : undefined,
+          };
+        });
+    return (script ? session.scripts.diagnostics : session.codeProblems)
       .filter((one) => one.path === path)
       .map((one) => ({
         from: Math.min(one.from, length),
@@ -141,14 +118,16 @@ export function codeEditor(session: Session, path: string): CodeEditor {
 
   /** Take what was typed, or say what is in the way. */
   const take = (): void => {
+    /* What is open of a file somebody deleted must not bring it back. */
+    if (!isThere(session, path)) return;
     const text = view.state.doc.toString();
-    if (script) {
-      if (text === session.project.scripts[path]) return;
+    if (script || own) {
+      if (text === session.project[part][path]) return;
       mine = true;
       session.change({
-        label: `Edit ${path.replace('scripts/', '')}`,
-        edits: [{ set: ['scripts', path], to: text }],
-        merge: `script/${path}`,
+        label: `Edit ${path.replace(/^(scripts|code|shaders)\//, '')}`,
+        edits: [{ set: [part, path], to: text }],
+        merge: `${part}/${path}`,
       });
       mine = false;
       return;
@@ -185,38 +164,31 @@ export function codeEditor(session: Session, path: string): CodeEditor {
     state: EditorState.create({
       doc: textOf(session, path),
       extensions: [
-        lineNumbers(),
-        foldGutter(),
-        lintGutter(),
-        highlightActiveLine(),
-        highlightActiveLineGutter(),
-        drawSelection(),
-        history(),
-        indentOnInput(),
-        indentation,
-        indentUnit.of(script ? '    ' : '  '),
-        bracketMatching(),
-        closeBrackets(),
-        highlightSelectionMatches(),
-        syntaxHighlighting(COLOURS),
-        THEME,
-        language.of(script ? [] : json),
-        keymap.of([
-          indentWithTab,
-          { key: 'Mod-/', run: toggleComment },
-          ...closeBracketsKeymap,
-          ...defaultKeymap,
-          ...searchKeymap,
-          ...historyKeymap,
-          ...foldKeymap,
-          ...completionKeymap,
-        ]),
+        ...writing(script ? '    ' : '  '),
+        language.of(shader ? glsl : script || (own && !path.endsWith('.json')) ? [] : json),
+        keymap.of(
+          typed
+            ? [
+                { key: 'F12', run: () => (void goToDefinition(), true) },
+                { key: 'F2', run: () => (void renameHere(), true) },
+                { key: 'Shift-Alt-f', run: () => (void tidy(), true) },
+              ]
+            : [],
+        ),
         EditorView.updateListener.of((update) => {
           if (!update.docChanged || mine) return;
           clearTimeout(waiting);
-          waiting = setTimeout(take, script ? 180 : 700);
+          waiting = setTimeout(take, script || own ? 180 : 700);
         }),
         EditorView.domEventHandlers({
+          mousedown: (event, editor) => {
+            if (!typed || !(event.ctrlKey || event.metaKey)) return false;
+            const at = editor.posAtCoords({ x: event.clientX, y: event.clientY });
+            if (at === null) return false;
+            event.preventDefault();
+            void goToDefinition(at);
+            return true;
+          },
           blur: () => {
             clearTimeout(waiting);
             take();
@@ -227,6 +199,62 @@ export function codeEditor(session: Session, path: string): CodeEditor {
       ],
     }),
   });
+
+  /** The compiler is told what is here now, with the other files as the project has them. */
+  const current = (): Promise<unknown> =>
+    session.coder.update({ ...session.project.code, [path]: view.state.doc.toString() });
+
+  const goToDefinition = async (at = view.state.selection.main.head): Promise<void> => {
+    await current();
+    const place = await session.coder.definition(path, at);
+    if (place === null)
+      tell('It is not made in this game’s own files. Rest on it to read about it.');
+    else calls.open(place.path, { from: place.from });
+  };
+
+  const renameHere = async (): Promise<void> => {
+    const at = view.state.selection.main.head;
+    await current();
+    const places = await session.coder.uses(path, at);
+    const [first] = places ?? [];
+    if (places === null || first === undefined) {
+      tell('Only a name this game’s own code made can be changed.');
+      return;
+    }
+    const was = textOf(session, first.path).slice(first.from, first.to);
+    const said = await askName('Rename it everywhere', 'Name', was, 'Rename');
+    if (said === null || said === was) return;
+    if (!/^[A-Za-z_$][\w$]*$/.test(said)) {
+      tell('A name is letters, digits and _, and begins with a letter.', 'bad');
+      return;
+    }
+    take();
+    const files = new Set(places.map((one) => one.path));
+    session.change({
+      label: `Rename ${was} to ${said}`,
+      edits: [...files].map((file) => ({
+        set: ['code', file],
+        to: applyText(
+          textOf(session, file),
+          places.filter((one) => one.path === file).map((one) => ({ ...one, insert: said })),
+        ),
+      })),
+    });
+  };
+
+  const tidy = async (): Promise<void> => {
+    await current();
+    const edits = await session.coder.format(path);
+    if (edits.length > 0)
+      view.dispatch({ changes: edits.map(({ from, to, insert }) => ({ from, to, insert })) });
+  };
+
+  if (typed) {
+    view.dispatch({
+      effects: language.reconfigure(typeScript({ path, coder: session.coder, current })),
+    });
+    view.dispatch(setDiagnostics(view.state, marks()));
+  }
 
   if (script)
     void languageFacts().then((known) => {
@@ -263,39 +291,132 @@ export function codeEditor(session: Session, path: string): CodeEditor {
 
   const drops = [
     session.on('scripts', () => script && view.dispatch(setDiagnostics(view.state, marks()))),
+    session.on('code', () => own && !shader && view.dispatch(setDiagnostics(view.state, marks()))),
+    session.on('shaders', () => shader && view.dispatch(setDiagnostics(view.state, marks()))),
     session.on('change', () => {
-      if (mine || (view.hasFocus && !script)) return;
+      if (mine || (view.hasFocus && !script && !own)) return;
       const text = textOf(session, path);
       const now = view.state.doc.toString();
       if (text === now) return;
       mine = true;
-      /* Change only the middle that differs, so the caret and the scroll stay where they are. */
-      let from = 0;
-      while (from < text.length && from < now.length && text[from] === now[from]) from += 1;
-      let end = 0;
-      while (
-        end < text.length - from &&
-        end < now.length - from &&
-        text[text.length - 1 - end] === now[now.length - 1 - end]
-      )
-        end += 1;
-      view.dispatch({
-        changes: { from, to: now.length - end, insert: text.slice(from, text.length - end) },
-      });
+      become(view, text);
       mine = false;
     }),
   ];
 
+  /* Read by many and written by hand by few: whoever opens one is told whose it is. */
+  if (isOurs(path))
+    element.prepend(
+      h(
+        'p',
+        { class: 'ours-said' },
+        mark(14),
+        h(
+          'span',
+          null,
+          'The studio keeps this file and writes it from what you do in the view. What you change here is taken as soon as it can be read.',
+        ),
+      ),
+    );
+
   return {
     element,
     path,
-    goTo: (line) => {
-      const at = view.state.doc.line(Math.max(1, Math.min(line, view.state.doc.lines)));
+    goTo: (place) => {
+      const { doc } = view.state;
+      const at =
+        typeof place === 'number'
+          ? doc.line(Math.max(1, Math.min(place, doc.lines))).from
+          : Math.min(place.from, doc.length);
       view.dispatch({
-        selection: { anchor: at.from },
-        effects: EditorView.scrollIntoView(at.from, { y: 'center' }),
+        selection: { anchor: at },
+        effects: EditorView.scrollIntoView(at, { y: 'center' }),
       });
       view.focus();
+    },
+    menu: () => {
+      const { from, to } = view.state.selection.main;
+      const write = (words: string): void => {
+        view.dispatch(view.state.replaceSelection(words));
+        view.focus();
+      };
+      const run = (command: (view: EditorView) => boolean) => (): void => {
+        view.focus();
+        command(view);
+      };
+      const chosen = view.state.sliceDoc(from, to);
+      const copied = copyEntry('Copy', () => chosen);
+      return [
+        {
+          label: 'Cut',
+          icon: 'cut',
+          keys: keysSaid('Mod X'),
+          disabled: from === to,
+          act: () => (copied.act(), write('')),
+        },
+        { ...copied, keys: keysSaid('Mod C'), disabled: from === to },
+        {
+          label: 'Paste',
+          icon: 'paste',
+          keys: keysSaid('Mod V'),
+          act: () => void pasteWords(write),
+        },
+        'line',
+        {
+          label: 'Undo',
+          icon: 'undo',
+          keys: keysSaid('Mod Z'),
+          disabled: undoDepth(view.state) === 0,
+          act: run(undo),
+        },
+        {
+          label: 'Redo',
+          icon: 'redo',
+          keys: keysSaid('Mod Shift Z'),
+          disabled: redoDepth(view.state) === 0,
+          act: run(redo),
+        },
+        'line',
+        {
+          label: 'Find and replace',
+          icon: 'search',
+          keys: keysSaid('Mod F'),
+          act: run(openSearchPanel),
+        },
+        ...(typed
+          ? ([
+              {
+                label: 'Go to where it is made',
+                icon: 'link',
+                keys: keysSaid('F12'),
+                act: () => void goToDefinition(),
+              },
+              {
+                label: 'Rename it everywhere…',
+                icon: 'text',
+                keys: keysSaid('F2'),
+                act: () => void renameHere(),
+              },
+              {
+                label: 'Tidy the file',
+                icon: 'code',
+                keys: keysSaid('Shift Alt F'),
+                act: () => void tidy(),
+              },
+            ] satisfies MenuEntry[])
+          : []),
+        ...(script || typed
+          ? [
+              {
+                label: 'Comment these lines',
+                icon: 'code',
+                keys: keysSaid('Mod /'),
+                act: run(toggleComment),
+              } satisfies MenuEntry,
+            ]
+          : []),
+        { label: 'Select all', icon: 'select', keys: keysSaid('Mod A'), act: run(selectAll) },
+      ];
     },
     dispose: () => {
       clearTimeout(waiting);

@@ -11,7 +11,7 @@ const block = (x: number, z: number, size: [number, number, number] = [1, 1, 1])
   }) as unknown as Thing;
 const played = (at: [number, number, number] | null): Play =>
   ({
-    tagged: () => (at === null ? [] : [{ home: new Float32Array(at) }]),
+    hero: at === null ? undefined : { home: new Float32Array(at) },
   }) as unknown as Play;
 
 it('A ROOM IS PHOTOGRAPHED FROM WITHIN IT, at the height of whoever plays, and never from more places than asked', () => {

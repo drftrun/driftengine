@@ -420,3 +420,48 @@ export function readMorph(buffer: ArrayBuffer, offset: number, byteLength: numbe
   for (let f = 0; f < floats; f++) deltas[f] = view.getFloat32(8 + f * 4, true);
   return { mesh, targetCount, deltas };
 }
+
+/** The names of one mesh's morph targets: the mesh's ordinal, how many, then each name as length-prefixed UTF-8. */
+export interface DrftMorphNames {
+  readonly mesh: number;
+  readonly names: readonly string[];
+}
+
+/** One mesh's morph target names as `MNAM`'s payload. */
+export function buildMorphNames({ mesh, names }: DrftMorphNames): Uint8Array {
+  const encoded = names.map((name) => new TextEncoder().encode(name));
+  const bytes = new Uint8Array(align(8 + encoded.reduce((sum, one) => sum + 2 + one.length, 0)));
+  const view = new DataView(bytes.buffer);
+  view.setUint32(0, mesh, true);
+  view.setUint32(4, names.length, true);
+  let at = 8;
+  for (const one of encoded) {
+    view.setUint16(at, one.length, true);
+    bytes.set(one, at + 2);
+    at += 2 + one.length;
+  }
+  return bytes;
+}
+
+/** `MNAM`'s payload read back: which mesh, and its targets' names. Refuses one that ends inside a name. */
+export function readMorphNames(
+  buffer: ArrayBuffer,
+  offset: number,
+  byteLength: number,
+): DrftMorphNames {
+  if (byteLength < 8) throw new DrftError('MNAM is too short to hold its header');
+  const view = new DataView(buffer, offset, byteLength);
+  const mesh = view.getUint32(0, true);
+  const count = view.getUint32(4, true);
+  const names: string[] = [];
+  let at = 8;
+  for (let i = 0; i < count; i += 1) {
+    if (at + 2 > byteLength) throw new DrftError(`MNAM of mesh ${mesh} ends inside its names`);
+    const length = view.getUint16(at, true);
+    if (at + 2 + length > byteLength)
+      throw new DrftError(`MNAM of mesh ${mesh} ends inside a name`);
+    names.push(new TextDecoder().decode(new Uint8Array(buffer, offset + at + 2, length)));
+    at += 2 + length;
+  }
+  return { mesh, names };
+}

@@ -10,7 +10,9 @@ import type { Field, Kind } from './fields.ts';
 import { HUD } from './hudTable.ts';
 import { DOS, IFS, WHENS } from './rulesTable.ts';
 import { MOTIONS } from '../people/motions.ts';
+import { JOINTS } from '../people/rig.ts';
 import { MOVE, NEXT } from './movesTable.ts';
+import { ONLINE } from './onlineTable.ts';
 import { SETTINGS, WORLD } from './worldTable.ts';
 
 const KINDS: Readonly<Partial<Record<Field['kind'], string>>> = {
@@ -21,12 +23,16 @@ const KINDS: Readonly<Partial<Record<Field['kind'], string>>> = {
   points: '[[x, y, z], ...]',
   longtext: 'text',
   asset: 'path under assets/',
+  sound: 'sound',
+  music: 'music',
   entity: 'entity id',
   prefab: 'prefab id',
   scene: 'scene id',
   timeline: 'timeline id',
   moves: 'moves id',
-  motion: 'motion or clip name',
+  material: 'material id',
+  parts: 'Part=material id;Part=material id',
+  motion: 'motion, animation id, or clip name',
   action: 'input name',
   variable: 'variable name',
   tag: 'tag',
@@ -88,8 +94,12 @@ scenes/<id>.json      { name, world, entities, hud, rules }
 prefabs/<id>.json     { name, root, entities }: things made again and again
 timelines/<id>.json   { name, length, loop?, tracks }
 moves/<id>.json       { name, moves }: what fighters can do
+materials/<id>.json   { name, surface }: a look that shapes and parts of models share
+animations/<id>.json  { name, length, loop?, skeleton, bones }: a motion made by hand
 scripts/<name>.drs    DriftScript, for what rules cannot say
-assets/...            models (glb, fbx, obj), images, sounds, fonts
+shaders/<name>.glsl   a shader of the game's own: what something is made of, a picture over the screen, or a sky
+code/main.ts          TypeScript with the whole engine, for what none of those can
+assets/...            models (drft, glb, gltf, fbx, obj, stl, usdz, 3mf), images, sounds, fonts
 \`\`\`
 
 Ids are a to z, 0 to 9 and "-". Every field left out has its default, so write only what differs.
@@ -228,6 +238,14 @@ ${all(DOS)}
 \`tracks\`: \`{ "target": "entity id, or empty for the scene", "property": "position | rotation | scale | hidden | component.field | world.field | sound | message | say", "keys": [{ "at": seconds, "value": ..., "ease": "linear|in|out|both|hold" }] }\`.
 Play one with the \`play\` step, or with the \`timeline\` component.
 
+## Animations
+
+A motion made by hand, which a person's \`motion\` or a model's \`animation\` names by its id. \`skeleton\` is \`person\` for every
+person and every model whose skeleton is a person's, or the path of one model. \`bones\` holds keys by bone:
+\`{ "turn": [{ "at": seconds, "value": [x, y, z], "ease": "linear|in|out|both|hold" }], "move": [...] }\`. A turn is degrees about y,
+then x, then z, from how the bone was built; a move is metres from where it rests, and only the root's is used. \`events\`: \`[{ "at": seconds, "message": "step" }]\` are messages said as it passes them, for rules, by whoever does it. A person's
+bones: ${JOINTS.join(', ')}.
+
 ## game.json
 
 \`variables\` is an object of what each starts at; \`saved\` lists the ones kept on the player's device. \`input\` is an object of actions by name:
@@ -236,6 +254,22 @@ Play one with the \`play\` step, or with the \`timeline\` component.
 \`settings\`, each left out where it is the usual one. How it is drawn is chosen for the device, so set one of those only when asked to:
 
 ${fields({ ...SETTINGS, fields: SETTINGS.fields.filter((one) => !EXPERT.has(one.name)) })}
+
+### online: several people in one game
+
+Set \`online.players\` above 1 and the game can be played in a room, by a link or a code. Nothing else has to be built: whoever has the tag \`player\` in the scene is who plays, and each of them gets a copy of it with everything that hangs from it, with their own keys, camera, health, shots and car.
+
+${fields(ONLINE)}
+- \`each\`: a list of variables there is one of for each player, such as \`["kills"]\`. Everything else is shared by all. What the player's own health, ammunition and speed are shown in is theirs already.
+
+How to think of it:
+
+- A rule that comes about because of one player is about that player: \`add\` gives them the point, \`say\` and \`screen\` are seen by them, and \`win\` is theirs, which the others lost.
+- Who beat whom: \`{ "when": { "type": "beaten", "who": "#player" }, "do": [{ "type": "add", "variable": "kills", "amount": 1 }] }\` in the scene gives the point to whoever did it, with \`"each": ["kills"]\`.
+- Give the player \`health\` with \`"atZero": "respawn"\`, and put things with the tag \`start\` where they begin and come back.
+- \`players\` on the screen lists who is there with a variable beside each. \`join\` and \`quit\` are events.
+- \`"way": "host"\` for nearly everything: people come and go as they like. \`"together"\` for fights, boards and turns, which then play from a guess and correct it (rollback), so a slow line is not felt.
+- A match ends: \`{ "when": { "type": "variable", "variable": "kills", "is": ">=", "value": 10 }, "do": [{ "type": "win", "text": "First to ten" }] }\`.
 `;
 }
 
@@ -297,4 +331,59 @@ export function scriptGuide(functions: readonly ScriptFunction[]): string {
           .join('\n')}`,
     )
     .join('\n\n')}\n`;
+}
+
+/**
+ * The format in outline, for a model with little room to read: the files, and each component, rule and screen item by its
+ * name and what it is for, without their fields, which `partGuide` gives one at a time. A tenth of the brief guide.
+ */
+export function outlineGuide(): string {
+  const full = formatGuide();
+  const head = full.slice(0, full.indexOf('## An entity'));
+  const line = (kind: Kind): string => `- \`${kind.type}\`: ${kind.help}`;
+  return `${head}## What there is
+
+Ask for any of these by name for its fields, and for "world", "entity", "prefab", "timelines", "animations" or "game".
+
+Components: ${COMPONENTS.map(line).join('\n')}
+
+Rules: a rule is \`{ "when": step, "if": [steps], "do": [steps] }\`, a step \`{ "type": ..., fields }\`, on an entity or in \`scene.rules\`.
+When: ${WHENS.map((one) => one.type).join(', ')}.
+If: ${IFS.map((one) => one.type).join(', ')}.
+Do: ${DOS.map((one) => one.type).join(', ')}.
+
+Screen items in \`scene.hud\`: ${HUD.map((one) => one.type).join(', ')}.
+`;
+}
+
+/** Where each part asked for by a word begins in the full guide. */
+const PARTS: Readonly<Record<string, string>> = {
+  world: '## World',
+  entity: '## An entity',
+  prefab: '## A prefab',
+  fight: '## A fight',
+  race: '## A race',
+  timelines: '## Timelines',
+  animations: '## Animations',
+  game: '## game.json',
+  rules: '## Rules',
+  screen: '## Screen',
+};
+
+/**
+ * One part of the format in full: a component, a rule's step or a screen item by its type, or a section by its word. Says
+ * what there is where nothing is called that.
+ */
+export function partGuide(name: string): string {
+  const full = formatGuide();
+  const said = name.trim();
+  const heading = PARTS[said.toLowerCase()];
+  if (heading !== undefined) {
+    const from = full.indexOf(heading);
+    const to = full.indexOf('\n## ', from + heading.length);
+    return full.slice(from, to < 0 ? undefined : to).trim();
+  }
+  const kind = [...COMPONENTS, ...WHENS, ...IFS, ...DOS, ...HUD].find((one) => one.type === said);
+  if (kind !== undefined) return kindSaid(kind, false);
+  return `Nothing is called ${said}. There are the components ${COMPONENTS.map((one) => one.type).join(', ')}; the rule steps ${[...WHENS, ...IFS, ...DOS].map((one) => one.type).join(', ')}; the screen items ${HUD.map((one) => one.type).join(', ')}; and ${Object.keys(PARTS).join(', ')}.`;
 }

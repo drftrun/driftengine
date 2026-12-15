@@ -2,6 +2,7 @@
 import { HUD, applies, hudKind, idFrom, touches } from '@driftengine/game';
 import type { HudItem } from '@driftengine/game';
 import type { Session } from '../session.ts';
+import { giveMenu } from '../ui/context.ts';
 import { fill, h, soon } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import type { IconName } from '../ui/icons.ts';
@@ -42,7 +43,12 @@ export function screenPanel(session: Session, context: ControlContext): HTMLElem
       items.map(([key, item]) => {
         const table = hudKind(item.type);
         const open = !folded.has(key);
-        return h(
+        const take = (): void =>
+          void session.change({
+            label: `Remove ${table?.label ?? key}`,
+            edits: [{ remove: ['scenes', id, 'hud', key] }],
+          });
+        const card = h(
           'section',
           { class: 'card', data: { component: `hud-${key}` } },
           h(
@@ -65,13 +71,7 @@ export function screenPanel(session: Session, context: ControlContext): HTMLElem
               {
                 class: 'tool',
                 title: 'Remove',
-                on: {
-                  click: () =>
-                    session.change({
-                      label: `Remove ${table?.label ?? key}`,
-                      edits: [{ remove: ['scenes', id, 'hud', key] }],
-                    }),
-                },
+                on: { click: take },
               },
               icon('close', 14),
             ),
@@ -100,6 +100,23 @@ export function screenPanel(session: Session, context: ControlContext): HTMLElem
               )
             : null,
         );
+        return giveMenu(card, () => [
+          {
+            label: 'Duplicate',
+            icon: 'copy',
+            act: () =>
+              void session.change({
+                label: `Duplicate ${table?.label ?? key}`,
+                edits: [
+                  {
+                    set: ['scenes', id, 'hud', idFrom(table?.label ?? key, scene.hud)],
+                    to: structuredClone(item),
+                  },
+                ],
+              }),
+          },
+          { label: 'Remove', icon: 'delete', danger: true, act: take },
+        ]);
       }),
       h(
         'div',

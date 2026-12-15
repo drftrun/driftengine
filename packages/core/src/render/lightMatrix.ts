@@ -14,6 +14,10 @@ import type { Vec3 } from '../math/color.ts';
  * fixed — it depends on the light direction alone, with every bit of focus
  * movement expressed through the snapped ortho bounds. Anchoring the eye to the
  * focus instead would shift light space underneath the snap and cancel it.
+ *
+ * `depth` is how far towards the light and away from it casters are taken in, three times the radius where it is left
+ * out. A map that stands in for a wider one near the camera wants the depth of that one: a tower a hundred metres off
+ * under a low sun casts on the ground at one's feet, and a map that stops short of it leaves that ground lit.
  */
 const ORIGIN: vec3 = [0, 0, 0];
 const scratchTarget = vec3.create();
@@ -33,6 +37,7 @@ export function computeLightMatrix(
   radius: number,
   shadowMapSize: number,
   out: mat4,
+  depth = radius * 3,
 ): number {
   const up = Math.abs(lightDir[1]) > 0.999 ? UP_FALLBACK : UP;
 
@@ -59,13 +64,13 @@ export function computeLightMatrix(
     cx + radius,
     cy - radius,
     cy + radius,
-    cz - radius * 3,
-    cz + radius * 3,
+    cz - depth,
+    cz + depth,
   );
   mat4.multiply(out, scratchProj, scratchView);
   // Orthographic depth is linear. The receiving shader uses this exact span
   // to express its residual depth tolerance in stable world-space metres.
-  return radius * 6;
+  return depth * 2;
 }
 
 /**

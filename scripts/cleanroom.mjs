@@ -43,7 +43,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { missingModules } from './emitModules.mjs';
+import { copiedAsItIs, missingModules } from './emitModules.mjs';
 import { checkStarters } from './starterRoom.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -160,6 +160,8 @@ const PAGES = new Set(
 const builtFromSource = (dir, file) => {
   if (dir === 'mcp' && file.startsWith('content/')) return PAGES.has(file.slice('content/'.length));
   if (!file.startsWith('dist/')) return false;
+  const copied = path.join(ROOT, 'packages', dir, 'src', file.slice('dist/'.length));
+  if (copiedAsItIs(copied) && existsSync(copied)) return true;
   const stem = file.slice('dist/'.length).replace(/(\.d)?\.(m?js|m?ts)$/, '');
   return SOURCE_EXTENSIONS.some((ext) =>
     existsSync(path.join(ROOT, 'packages', dir, 'src', stem + ext)),

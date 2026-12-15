@@ -58,3 +58,10 @@ editor/public/capture
 
 # The page every delivered game runs on, built by editor/scripts/player.mjs from the engine itself.
 editor/public/player/
+editor/public/player-code/
+
+# What the code editor knows about the engine, built by editor/scripts/types.mjs from its source.
+editor/public/code/
+
+# Python leaves its compiled files beside a script it ran, with the path of whoever ran it.
+__pycache__/

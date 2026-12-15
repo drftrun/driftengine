@@ -2,22 +2,22 @@
 
 exports[`all sixteen fragment permutations are stable, by hash 1`] = `
 {
-  "directionalShadows": "2079b4d2:313194",
-  "directionalShadows+environmentProbe": "f80f4d2a:339763",
-  "directionalShadows+environmentProbe+nightEmissive": "7163725a:342249",
-  "directionalShadows+nightEmissive": "3b211f64:315680",
-  "environmentProbe": "9bb9c980:315597",
-  "environmentProbe+nightEmissive": "2c054702:318083",
-  "nightEmissive": "43641cf0:291514",
-  "none": "f7b7cd98:289028",
-  "pointShadows": "09fdd19a:329123",
-  "pointShadows+directionalShadows": "d8234fe4:353289",
-  "pointShadows+directionalShadows+environmentProbe": "20bda3dc:379858",
-  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "652d1bba:382344",
-  "pointShadows+directionalShadows+nightEmissive": "27441c6c:355775",
-  "pointShadows+environmentProbe": "52c51692:355692",
-  "pointShadows+environmentProbe+nightEmissive": "90fe95aa:358178",
-  "pointShadows+nightEmissive": "aa1ac640:331609",
+  "directionalShadows": "059e84d1:315649",
+  "directionalShadows+environmentProbe": "085dc517:342218",
+  "directionalShadows+environmentProbe+nightEmissive": "64d213b5:344704",
+  "directionalShadows+nightEmissive": "e62a2e99:318135",
+  "environmentProbe": "0fb2b10a:317514",
+  "environmentProbe+nightEmissive": "7aa6742a:320000",
+  "nightEmissive": "c23ebdce:293431",
+  "none": "fda51424:290945",
+  "pointShadows": "864b2d60:331040",
+  "pointShadows+directionalShadows": "7df05f47:355744",
+  "pointShadows+directionalShadows+environmentProbe": "22e5582d:382313",
+  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "a4b9909d:384799",
+  "pointShadows+directionalShadows+nightEmissive": "13cb9f01:358230",
+  "pointShadows+environmentProbe": "855627ce:357609",
+  "pointShadows+environmentProbe+nightEmissive": "05842290:360095",
+  "pointShadows+nightEmissive": "5db9f0ac:333526",
 }
 `;
 
@@ -2407,7 +2407,7 @@ float movingSunCoarse(vec3 pm, float span) {
   return mix(1.0, directionalVisibilityAt(pm.z, pm.z - 1.0 / span, stored, span), inside);
 }
 
-float movingSunFiltered(vec3 pm, vec2 gradient, float span) {
+float movingSunFiltered(vec3 pm, vec2 gradient, float span, float tolerance) {
   float inside = sunMapFade(pm);
   if (inside <= 0.0) return 1.0;
   float texel = 1.35 / uShadowMapSize;
@@ -2424,7 +2424,7 @@ float movingSunFiltered(vec3 pm, vec2 gradient, float span) {
     float slopeOffset = clamp(dot(gradient, texelCentre - pm.xy), -slopeLimit, slopeLimit);
     float tapReceiverDepth = pm.z + slopeOffset;
     float stored = textureLod(uSunShadows, vec3(sampleUv, 1.0), 0.0).r;
-    float tap = directionalVisibilityAt(tapReceiverDepth, tapReceiverDepth - 0.14 / span, stored, span);
+    float tap = directionalVisibilityAt(tapReceiverDepth, tapReceiverDepth - tolerance / span, stored, span);
     lit += tap;
     taken += 1.0;
     lowest = min(lowest, tap);
@@ -2533,17 +2533,23 @@ float shadowFactor(float directionalNdl) {
    */
   bool peel = (uSunLayers & 1) != 0;
   bool movers = (uSunLayers & 2) != 0;
+  /* How much of the answer is the near map's, which holds everything round the camera: all of it well inside its
+     square, and none at its border, where it hands over to the static one. See SUN_HAS_NEAR. */
+  float near = 0.0;
+  if (MOVING_SUN) {
+    near = (uSunLayers & 4) != 0 ? sunMapFade(pm) : 0.0;
+  }
   float coarseCompare = p.z - 1.0 / uShadowDepthSpan;
   float coarse =
     directionalVisibility(p.z, coarseCompare, textureLod(uSunShadows, vec3(p.xy, 0.0), 0.0).r);
+  if (peel) {
+    coarse *= directionalVisibility(p.z, coarseCompare, textureLod(uSunShadows, vec3(p.xy, 2.0), 0.0).r);
+  }
   if (MOVING_SUN) {
-    coarse *= movingSunCoarse(pm, movingSunSpan());
+    coarse = mix(coarse, 1.0, near) * movingSunCoarse(pm, movingSunSpan());
   } else if (movers) {
     coarse *=
       directionalVisibility(p.z, coarseCompare, textureLod(uSunShadows, vec3(p.xy, 1.0), 0.0).r);
-  }
-  if (peel) {
-    coarse *= directionalVisibility(p.z, coarseCompare, textureLod(uSunShadows, vec3(p.xy, 2.0), 0.0).r);
   }
   float strength = uShadowStrength * edgeFade * lowElevationFade;
   if (receiverFade <= 0.0) return mix(1.0, coarse, strength);
@@ -2583,7 +2589,7 @@ float shadowFactor(float directionalNdl) {
   float lowest = 1.0;
   float highest = 0.0;
   for (int i = 0; i < 12; i++) {
-    if (i >= uShadowFilterTaps) break;
+    if (i >= uShadowFilterTaps || near >= 1.0) break;
     if (i == 6 && highest - lowest < TAPS_AGREE) break;
     vec2 offset = DIRECTIONAL_PCF_OFFSETS[i] * texel;
     vec2 sampleUv = p.xy + offset;
@@ -2638,13 +2644,16 @@ float shadowFactor(float directionalNdl) {
   float tapCount = max(taken, 1.0);
   staticLit /= tapCount;
   peeledLit /= tapCount;
-  dynamicLit = MOVING_SUN ? movingSunFiltered(pm, movingGradient, movingSunSpan()) : dynamicLit / tapCount;
+  /* A map with texels of a centimetre may stand closer to what casts: fourteen of them is a gap under a foot. */
+  dynamicLit = MOVING_SUN
+    ? movingSunFiltered(pm, movingGradient, movingSunSpan(), near > 0.0 ? 0.045 : 0.14)
+    : dynamicLit / tapCount;
 
   // Independent layers preserve every recorded fact at an overlap: each
   // caster keeps its own distance fade, and their transmissions compose
   // monotonically. The peeled layer holds the second static occluder that a
   // conventional one-depth map would discard; movers remain independent too.
-  float lit = staticLit * peeledLit * dynamicLit;
+  float lit = mix(staticLit * peeledLit, 1.0, near) * dynamicLit;
 
   return mix(1.0, mix(coarse, lit, receiverFade), strength);
 }
@@ -3359,6 +3368,8 @@ const bool MODEL_LIGHTMAP = false;  // wgsl:override
 const bool PHYSICAL_SPECULAR = true;  // wgsl:override
 /* The standard surface under a coat or a sheen (finish.ts). After them all, for the same reason. */
 const bool MODEL_FINISH = false;  // wgsl:override
+/* A surface that code of the caller's makes (surfaceCode.ts). After it, so its id is nobody else's. */
+const bool MODEL_CUSTOM = false;  // wgsl:override
 
 /*
  * A model's numbers, two vectors a material — the lit stage's uniform budget has no more room
@@ -4007,6 +4018,31 @@ vec3 finishOver(vec3 ambient, vec3 sun) {
   return fRoom * fRoomShare + fSheenAround * ambient + mOver * sun;
 }
 
+
+/** A texel of the model's map, for a surface made by code. White where it has none. */
+vec4 customTexel(vec2 at) {
+  if (uModelParams[1].w > 0.0) return texture(uModelMap, vec3(at, 0.0));
+  return vec4(1.0);
+}
+vec4 customPicture(vec2 at) { return customTexel(at); }
+
+/**
+ * What a surface made by code answers, before any light. **Replaced whole, on both backends, by a call of the
+ * caller's** (surfaceCode.ts), so what stands here is drawn by nobody: it is here to say what is given, and it
+ * reads the map so that the function that does outlives the pruning of what nobody calls.
+ */
+void customSurface(
+  inout vec3 albedo, inout float roughness, inout float metal, inout vec3 normal, inout float alpha,
+  inout vec3 glow, vec3 position, vec2 uv, vec3 toEye, vec4 values, vec4 more
+) {
+  vec4 texel = customPicture(uv);
+  albedo *= texel.rgb * values.x;
+  roughness *= values.y;
+  metal *= values.z;
+  normal = normalize(normal + toEye * more.x);
+  alpha *= texel.a;
+  glow = position * more.z;
+}
 
 /**
  * Where the material's maps are read: the surface's own coordinate, but for an eye, whose iris is
@@ -5554,6 +5590,19 @@ void main() {
      * there is one, asked once: every site below is a branch on these two, which a pipeline with no
      * model folds away, and each extra call was a copy of its plumbing in all sixteen permutations.
      */
+    /* A surface made by code answers here: over whatever maps and relief made, and before decals and any light. */
+    vec3 customGlow = vec3(0.0);
+    if (MODEL_CUSTOM) {
+      customSurface(
+        albedo, surfaceRoughness, metal, n, coverage, customGlow,
+        vWorldPos, surfaceAt.xy, normalize(uCameraPos - vWorldPos), uModelParams[0],
+        vec4(uModelParams[1].xy, abs(uModelParams[1].z) - 1.0, uModelParams[1].w)
+      );
+      surfaceRoughness = clamp(surfaceRoughness, 0.0, 1.0);
+      metal = clamp(metal, 0.0, 1.0);
+      coverage = clamp(coverage, 0.0, 1.0);
+      n = normalize(n);
+    }
     bool modelled = modelOn();
     bool modelledBehind = modelSeesBehind();
     if (modelled) modelSurface(n, albedo, surfaceRoughness, metal, surfaceAt);
@@ -7184,6 +7233,8 @@ void main() {
     /* And a draw's overlay: its rim, its dissolve's band and the colour laid over. Not gated on the
        night, as emission is: a glow the surface wears rather than light it gives off. overlay.ts. */
     if (SURFACE_OVERLAY) lit += overlayGlow(surfaceAt.xy, n);
+    /* And the light a surface made by code gives off, which is that code's to say, by night and by day. */
+    if (MODEL_CUSTOM) lit += customGlow;
 
     /*
      * And the same emission again, weighted by how far this surface faces away from the sun.

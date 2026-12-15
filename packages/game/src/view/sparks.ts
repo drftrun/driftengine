@@ -1,4 +1,5 @@
 /** Particles: what each kind looks like, the ones that run by themselves, and bursts. */
+import { burningOf } from '../runtime/burning.ts';
 import { ParticlePool, hashToUnit } from '@driftengine/core';
 import type {
   Camera,
@@ -25,6 +26,10 @@ interface Look {
   readonly out: number;
   /** A colour each instead of one for all. */
   readonly many?: boolean;
+  /** How fast they go the way of whatever sent them, in metres a second. */
+  readonly ahead?: number;
+  /** How far from the one place they begin. */
+  readonly wide?: number;
 }
 
 const LOOKS: Readonly<Record<string, Look>> = {
@@ -75,10 +80,10 @@ const LOOKS: Readonly<Record<string, Look>> = {
   sparks: {
     pool: {
       lifeSec: 0.7,
-      sizeStart: 0.055,
-      sizeEnd: 0.01,
-      colorStart: [4.5, 2.6, 0.9],
-      colorEnd: [1.6, 0.35, 0.06],
+      sizeStart: 0.042,
+      sizeEnd: 0.008,
+      colorStart: [2.4, 1.4, 0.5],
+      colorEnd: [1.2, 0.28, 0.05],
       gravity: 7,
       drag: 0.5,
       rise: 0,
@@ -89,6 +94,28 @@ const LOOKS: Readonly<Record<string, Look>> = {
     burst: 36,
     up: 3.4,
     out: 2.6,
+  },
+  /* Seen for a twentieth of a second at the end of a barrel, and small: it says where a shot came from. */
+  flash: {
+    pool: {
+      lifeSec: 0.06,
+      sizeStart: 0.03,
+      sizeEnd: 0.008,
+      /* Several begin at one point and add up, so each is little: a bright one would put a haze over whoever fires. */
+      colorStart: [1.5, 0.92, 0.36],
+      colorEnd: [0.7, 0.22, 0.04],
+      gravity: 0,
+      drag: 4,
+      rise: 0,
+    },
+    material: 'spark',
+    blend: 'additive',
+    rate: 60,
+    burst: 20,
+    up: 0.1,
+    out: 0.8,
+    ahead: 8,
+    wide: 0.012,
   },
   dust: {
     pool: {
@@ -148,6 +175,27 @@ const LOOKS: Readonly<Record<string, Look>> = {
     rate: 14,
     burst: 24,
     up: 0.6,
+    out: 0.4,
+  },
+  flakes: {
+    pool: {
+      lifeSec: 6,
+      sizeStart: 0.035,
+      sizeEnd: 0.03,
+      colorStart: [0.92, 0.94, 0.98],
+      colorEnd: [0.85, 0.88, 0.94],
+      gravity: 0.22,
+      drag: 1.4,
+      rise: 0,
+      alphaStart: 0.95,
+      alphaEnd: 0.5,
+      airFollow: 1,
+    },
+    material: 'mote',
+    blend: 'alpha',
+    rate: 30,
+    burst: 40,
+    up: 0.1,
     out: 0.4,
   },
   leaves: {
@@ -244,7 +292,23 @@ interface Pool {
 }
 
 const CAPACITY = 900;
+const STILL = [0, 0, 0] as const;
 const white: [number, number, number] = [1, 1, 1];
+
+/** What burns gives off, and how much of each against the usual for the look. */
+const BURNING: readonly (readonly [string, number])[] = [
+  ['fire', 1.6],
+  ['smoke', 0.6],
+];
+
+/** What a scene's wind can carry, as the look it is made with and its colour. */
+const CARRIED: Readonly<Record<string, { readonly kind: string; readonly color: string }>> = {
+  dust: { kind: 'dust', color: '#ffffff' },
+  sand: { kind: 'dust', color: '#ffe0a8' },
+  ash: { kind: 'dust', color: '#77736f' },
+  leaves: { kind: 'leaves', color: '#ffffff' },
+  snow: { kind: 'flakes', color: '#ffffff' },
+};
 
 export class Sparks {
   private readonly pools = new Map<string, Pool>();
@@ -292,19 +356,21 @@ export class Sparks {
     spread: number,
     force: number,
     size: number,
+    way: readonly [number, number, number] = STILL,
   ): void {
     const seed = (this.seed = (this.seed + 13) | 0);
     const a = hashToUnit(seed) * Math.PI * 2;
     const out = Math.sqrt(hashToUnit(seed + 1));
     const speed = one.look.out * force * (0.35 + hashToUnit(seed + 2) * 0.65);
     const up = one.look.up * force * (0.45 + hashToUnit(seed + 3) * 0.8);
+    const ahead = (one.look.ahead ?? 0) * force * (0.25 + hashToUnit(seed + 4) * 0.9);
     one.pool.emit(
       x + Math.cos(a) * out * spread,
       y,
       z + Math.sin(a) * out * spread,
-      Math.cos(a) * speed,
-      up,
-      Math.sin(a) * speed,
+      Math.cos(a) * speed + way[0] * ahead,
+      up + way[1] * ahead,
+      Math.sin(a) * speed + way[2] * ahead,
       seed,
       size,
     );
@@ -315,6 +381,7 @@ export class Sparks {
     at: readonly [number, number, number],
     amount: number,
     color = '#ffffff',
+    way: readonly [number, number, number] = STILL,
   ): void {
     const shades = LOOKS[kind]?.many === true ? CONFETTI.length : 1;
     const look = LOOKS[kind] ?? (LOOKS['sparks'] as Look);
@@ -326,11 +393,22 @@ export class Sparks {
           : (['#f5a524', '#e5484d', '#30a46c', '#3e63dd', '#d6409f', '#ffe629'][
               i % shades
             ] as string);
-      this.emit(this.poolFor(kind, shade), at[0], at[1], at[2], 0.15, 1, 1);
+      this.emit(this.poolFor(kind, shade), at[0], at[1], at[2], look.wide ?? 0.15, 1, 1, way);
     }
   }
 
-  update(play: Play, dt: number, windX: number, windZ: number): void {
+  /** What the scene's wind carries round whoever looks, still owed from the last frame. */
+  private carriedOwed = 0;
+
+  update(
+    play: Play,
+    dt: number,
+    windX: number,
+    windZ: number,
+    eye: ArrayLike<number> | null = null,
+  ): void {
+    this.carried(play, dt, windX, windZ, eye);
+    this.fires(play, dt);
     for (const thing of play.having('particles')) {
       if (!thing.shown || !thing.on('particles', 'running')) continue;
       const kind = thing.text('particles', 'kind');
@@ -358,6 +436,60 @@ export class Sparks {
         out[1] = 0;
         out[2] = windZ;
       });
+  }
+
+  /**
+   * What a scene's wind carries: dust, sand, leaves, ash or snow let go upwind of whoever looks and blown past them, more
+   * of it the harder it blows. Round the eye and not over the whole world, because nobody sees the rest of it.
+   */
+  private carried(
+    play: Play,
+    dt: number,
+    windX: number,
+    windZ: number,
+    eye: ArrayLike<number> | null,
+  ): void {
+    const what = CARRIED[String(play.world['carried'])];
+    const speed = Math.hypot(windX, windZ);
+    if (what === undefined || eye === null || speed < 0.2) return;
+    const one = this.poolFor(what.kind, what.color);
+    this.carriedOwed += one.look.rate * 4 * Math.min(3, speed / 4) * dt;
+    const [ux, uz] = [windX / speed, windZ / speed];
+    while (this.carriedOwed >= 1) {
+      this.carriedOwed -= 1;
+      const seed = (this.seed = (this.seed + 7) | 0);
+      /* Upwind by up to twelve metres and across by as much either side, so what is let go blows past. */
+      const back = 2 + hashToUnit(seed) * 12;
+      const side = (hashToUnit(seed + 1) - 0.5) * 24;
+      const x = (eye[0] as number) - ux * back - uz * side;
+      const z = (eye[2] as number) - uz * back + ux * side;
+      const y = (eye[1] as number) - 1.4 + hashToUnit(seed + 2) * 3;
+      this.emit(one, x, y, z, 0.5, 0.6, 1);
+    }
+  }
+
+  /** What each burning thing still owes of fire and of smoke since the last frame. */
+  private readonly burningOwed = BURNING.map(() => new WeakMap<Thing, number>());
+
+  /** Fire and smoke on whatever is alight, and smoke on what smoulders, as much as it is large. */
+  private fires(play: Play, dt: number): void {
+    for (const thing of play.having('matter')) {
+      const state = burningOf(thing);
+      if (state === undefined || !thing.shown || !(state.alight || state.smouldering)) continue;
+      const size = Math.max(0.1, thing.number('matter', 'size'));
+      for (const [k, [kind, much]] of BURNING.entries()) {
+        /* Glowing without flames gives smoke and no fire. */
+        if (!state.alight && kind === 'fire') continue;
+        const one = this.poolFor(kind, '#ffffff');
+        const owing = this.burningOwed[k] as WeakMap<Thing, number>;
+        let owed = (owing.get(thing) ?? 0) + one.look.rate * much * size * dt;
+        while (owed >= 1) {
+          owed -= 1;
+          this.emit(one, thing.x, thing.y + size * 0.3, thing.z, size * 0.4, Math.sqrt(size), size);
+        }
+        owing.set(thing, owed);
+      }
+    }
   }
 
   draw(camera: Camera, env: Environment, seconds: number): void {

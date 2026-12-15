@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import * as game from '@driftengine/game';
 import { gameFileTools } from './gameFiles.ts';
-import type { GameModule } from './gameFiles.ts';
+import type { CodeLoader, GameModule } from './gameFiles.ts';
 import { Project } from './project.ts';
 import { refusalOf } from './protocol.ts';
 import type { Tool } from './protocol.ts';
@@ -32,8 +32,13 @@ beforeAll(() => {
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
+let code: CodeLoader = () => Promise.reject(new Error('this game has no code'));
 const tools = (): Tool[] =>
-  gameFileTools(new Project(root), () => Promise.resolve(game as unknown as GameModule));
+  gameFileTools(
+    new Project(root),
+    () => Promise.resolve(game as unknown as GameModule),
+    (file) => code(file),
+  );
 /* Asked as a client asks, so that what the server would refuse is refused here. */
 const call = async (name: string, input: Record<string, unknown> = {}) => {
   const schema = tools().find((one) => one.name === name)?.inputSchema;
@@ -66,6 +71,37 @@ describe('a game made of files', () => {
     });
     expect(there.text).toContain('WON');
     expect((await call('try_game', { seconds: 1, scene: 'cellar' })).failed).toBe(true);
+  });
+
+  it('RUNS THE CODE IT HAS OF ITS OWN, and knows the components that makes', async () => {
+    const rises = game.component('rises', { fields: { speed: game.field.number(1) } });
+    write('code/main.ts', 'export default {};');
+    write(
+      'scenes/air.json',
+      '{ "entities": { "kite": { "name": "Kite", "components": { "rises": { "speed": 2 } } } } }',
+    );
+    code = (file) =>
+      Promise.resolve(
+        game.defineCode({
+          components: file === 'code/main.ts' ? [rises] : [],
+          scene: (play) => ({
+            step: (dt) => {
+              for (const one of play.having('rises'))
+                play.teleport(one, one.x, one.y + one.number('rises', 'speed') * dt, one.z);
+              if (play.tick === 30) throw new Error('the string broke');
+            },
+          }),
+        }) as never,
+      );
+    expect((await call('check_game')).failed).toBe(false);
+    const run = await call('try_game', { scene: 'air', seconds: 2, watch: ['kite'] });
+    expect(run.text).toContain('[0, 1, 0]');
+    expect(run.text).toContain('scene.step Error: the string broke');
+    code = () => Promise.reject(new Error('Unexpected token'));
+    const said = await call('check_game');
+    expect(said.failed).toBe(true);
+    expect(said.text).toContain('code/main.ts Unexpected token');
+    for (const file of ['code/main.ts', 'scenes/air.json']) rmSync(path.join(root, file));
   });
 
   it('SAYS WHAT IS WRONG IN WHICH FILE', async () => {

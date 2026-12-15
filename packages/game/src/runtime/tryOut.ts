@@ -5,6 +5,7 @@
  * project and the same inputs are the same run, step for step, so "it can be won" is something to prove and keep.
  */
 import type { ProjectData, VariableValue } from '../project/types.ts';
+import { onlineOf } from '../project/onlineTable.ts';
 import { viewYaw } from './aim.ts';
 import { NO_INPUT } from './input.ts';
 import type { InputFrame } from './input.ts';
@@ -12,6 +13,7 @@ import { angleTo, headingFrom, headingOf } from './math.ts';
 import type { ModelFacts } from './outline.ts';
 import { Play, STEP } from './play.ts';
 import type { ScriptHost } from './scripts.ts';
+import { seatFor } from './seats.ts';
 import type { Thing } from './thing.ts';
 
 /** Something the player does, from a moment and for a while. */
@@ -26,6 +28,8 @@ export interface TryInput {
   /** Walk or drive towards a thing, or a place, by the shortest line. */
   readonly go_to?: string | readonly number[];
   readonly click?: string;
+  /** Which player does it, where several are tried: 1 is the first. */
+  readonly who?: number;
 }
 
 /** What to play, for how long, and what the player does meanwhile. */
@@ -37,6 +41,8 @@ export interface TryOptions {
   readonly watch?: readonly string[];
   readonly scripts?: ScriptHost | null;
   readonly model?: (path: string) => ModelFacts | undefined;
+  /** How many play, in a game for several. One, where it is left out. */
+  readonly players?: number;
 }
 
 /** What came of it, as words to read and as values to test. */
@@ -94,6 +100,7 @@ function frameAt(
   at: number,
   before: ReadonlySet<string>,
   inputs: readonly TryInput[],
+  player: Thing | undefined = play.tagged('player')[0],
 ): InputFrame {
   const held = new Set<string>();
   const clicked: string[] = [];
@@ -106,7 +113,6 @@ function frameAt(
       sticks[name] = [Number(value[0] ?? 0), Number(value[1] ?? 0)];
     if (one.click !== undefined && at < one.at + STEP) clicked.push(one.click);
     if (one.go_to === undefined) continue;
-    const [player] = play.tagged('player');
     const target = typeof one.go_to === 'string' ? play.find(one.go_to) : undefined;
     const to =
       typeof one.go_to === 'string'
@@ -130,7 +136,20 @@ function frameAt(
 /** Play a scene as fast as it goes with inputs somebody wrote, and say what came of it. */
 export function tryOut(project: ProjectData, options: TryOptions): TryResult {
   const scene = options.scene ?? project.game.start;
-  const play = new Play({ project, scene, scripts: options.scripts ?? null, model: options.model });
+  const people = Math.max(1, Math.min(16, Math.trunc(options.players ?? 1)));
+  const play = new Play({
+    project,
+    scene,
+    scripts: options.scripts ?? null,
+    model: options.model,
+    ...(people > 1 && onlineOf(project.game) !== null
+      ? {
+          seats: Array.from({ length: people }, (_, n) => seatFor(n + 1, `Player ${n + 1}`)),
+          role: 'together' as const,
+        }
+      : {}),
+  });
+  const heldBy = new Map<number, ReadonlySet<string>>();
   const events: string[] = [];
   let dropped = 0;
   const tell = (text: string): void => {
@@ -141,6 +160,7 @@ export function tryOut(project: ProjectData, options: TryOptions): TryResult {
   let clock = 0;
   const names = new Map(play.things.map((thing) => [thing.id, thing.name]));
   const was = new Map(play.variables);
+  const ownWas = new Map(play.seats.map((seat) => [seat.id, new Map(seat.own)]));
   const unknown = new Set<string>();
   const known = (one: string): void => {
     if (play.find(one) === undefined) unknown.add(one);
@@ -167,7 +187,18 @@ export function tryOut(project: ProjectData, options: TryOptions): TryResult {
           `${Math.round(clock)} s ${player === undefined ? 'no player' : placeSaid(player)}${watched.length > 0 ? `, ${watched.join(', ')}` : ''}`,
         );
       }
-      const frame = frameAt(play, clock, held, options.inputs ?? []);
+      const all = options.inputs ?? [];
+      for (const seat of play.seats.slice(1)) {
+        const theirs = all.filter((one) => one.who === seat.id);
+        const own = seat.thing ?? undefined;
+        seat.input = frameAt(play, clock, heldBy.get(seat.id) ?? new Set(), theirs, own);
+        seat.yaw = viewYaw(play);
+        heldBy.set(seat.id, seat.input.held);
+      }
+      const [seat] = play.seats;
+      if (seat !== undefined) seat.yaw = viewYaw(play);
+      const first = all.filter((one) => (one.who ?? 1) === 1);
+      const frame = frameAt(play, clock, held, first, seat?.thing ?? undefined);
       held = frame.held;
       play.step(frame);
       for (const cue of play.takeCues()) {
@@ -182,6 +213,14 @@ export function tryOut(project: ProjectData, options: TryOptions): TryResult {
         tell(`${name} ${String(before ?? 'nothing')} → ${String(value)}`);
         was.set(name, value);
       }
+      if (play.seats.length > 1)
+        for (const seat of play.seats)
+          for (const [name, value] of seat.own) {
+            const before = ownWas.get(seat.id)?.get(name);
+            if (before === value) continue;
+            tell(`${seat.name}: ${name} ${String(before ?? 'nothing')} → ${String(value)}`);
+            ownWas.get(seat.id)?.set(name, value);
+          }
       const now = new Set(play.things.map((thing) => thing.id));
       for (const [id, name] of names) {
         if (now.has(id)) continue;
@@ -206,6 +245,12 @@ export function tryOut(project: ProjectData, options: TryOptions): TryResult {
         : `Went on to scene ${left} after ${seconds} s.`
       : `${end.won ? 'WON' : 'LOST'} after ${seconds} s: “${end.text}”`;
   const variables = Object.fromEntries(play.variables);
+  const ownSaid =
+    play.seats.length < 2
+      ? ''
+      : play.seats
+          .map((seat) => `${seat.name} ${JSON.stringify(Object.fromEntries(seat.own))}`)
+          .join(', ');
   play.dispose();
   return {
     won: end === null ? null : end.won,
@@ -215,6 +260,7 @@ export function tryOut(project: ProjectData, options: TryOptions): TryResult {
     text: [
       result,
       `Variables at the end: ${JSON.stringify(variables)}.`,
+      ownSaid === '' ? '' : `Each player's own at the end: ${ownSaid}.`,
       unknown.size > 0 ? `There is nothing called ${[...unknown].join(', ')} in the scene.` : '',
       `The player, every second: ${path.join('; ')}.`,
       events.length > 0

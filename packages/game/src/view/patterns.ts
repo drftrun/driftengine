@@ -232,6 +232,24 @@ const RECIPES: Readonly<Record<PatternName, Recipe>> = {
       to.rough = between(1, 0.5 + worn * 0.36 + brushed * 0.1, on);
     },
   },
+  /* The side of a container, a shed or a fence: folds as deep as a finger is long, and rust that has run down out of them. */
+  corrugated: {
+    metres: [4.48, 2.8],
+    draw: (u, v, to) => {
+      const fold = Math.abs(part(u * 16) - 0.5);
+      const out = 1 - step(0.15, 0.28, fold);
+      const worn = layered(u, v, 9, 6, 5, 15);
+      const run = noise(u, v, 70, 2, 16) * 0.6 + noise(u, v, 190, 3, 17) * 0.4;
+      const rust = step(0.7, 0.9, worn * 0.66 + run * 0.5) * 0.7;
+      to.h = out * 0.034 + worn * 0.0006;
+      const tone = (0.78 + worn * 0.2) * between(0.82, 1, out) * between(1, 0.94, run);
+      to.r = tone * between(1, 0.96, rust);
+      to.g = tone * between(1, 0.66, rust);
+      to.b = tone * between(1, 0.5, rust);
+      to.rough = between(0.62 + worn * 0.26, 1, rust);
+      to.metal = 1 - rust;
+    },
+  },
   grass: {
     metres: [2.2, 2.2],
     draw: (u, v, to) => {

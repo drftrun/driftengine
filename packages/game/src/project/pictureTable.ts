@@ -375,6 +375,12 @@ export const PICTURE_GROUPS: readonly PictureGroup[] = [
         'wait',
         'A new look is prepared the first time it is seen. Waiting holds the picture still for a moment.',
       ),
+      toggle(
+        'trimmed',
+        'Lighter surfaces once it runs',
+        true,
+        'Surfaces that need little are drawn with less, prepared while the game runs. A browser may stand still for a moment at each.',
+      ),
       integer('drawsAtOnce', 'Things drawn a frame', 4096, 'Past this, some are not drawn.', {
         min: 256,
         max: 65536,

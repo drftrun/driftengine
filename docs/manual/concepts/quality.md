@@ -143,6 +143,11 @@ prepares the blended draws as well. Call them between frames. On WebGL2 only a s
 program compiles at a draw, and `'skip'` helps there only where the browser offers parallel shader
 compiling, which ANGLE on OpenGL does and ANGLE on Vulkan does not.
 
+Once a game is under way, surfaces that use little of the lit shader get one cut down to it, which
+draws the same picture for less of the GPU. Each is compiled a little after something new is first
+drawn, and a WebGL2 driver can hold the page for it. `leanShaders: false` does without them, for a view
+where things are added and removed all the time, as an editor's is.
+
 ## Three defaults that surprise people
 
 - **A lamp that won't glow.** Emissive light is switched by the environment's `nightFactor`; at 0,

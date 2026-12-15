@@ -19,9 +19,15 @@ function textOf(dir) {
   return name === undefined ? null : readFileSync(path.join(dir, name), 'utf8').trim();
 }
 
+/** What is in the tree and not in `node_modules`, by a word in the name of the file it is bundled as. */
+const HELD = [['naga', 'packages/game/src/shading/naga/LICENSE.txt']];
+
 export function collectLicences() {
   const dirs = new Set();
+  const held = new Set();
   const take = (bundle) => {
+    for (const name of Object.keys(bundle))
+      for (const [word, file] of HELD) if (name.includes(word)) held.add(file);
     for (const chunk of Object.values(bundle))
       for (const id of chunk.moduleIds ?? Object.keys(chunk.modules ?? {})) {
         const at = id.lastIndexOf('/node_modules/');
@@ -50,6 +56,7 @@ export function collectLicences() {
           if (text === null) this.warn(`${name} carries no licence text, only the name ${license}`);
           return `${name} ${version} (${license})\n\n${text ?? ''}`.trim();
         });
+      parts.push(...[...held].sort().map((file) => readFileSync(`${ROOT}${file}`, 'utf8').trim()));
       const engine = `DriftEngine (Apache-2.0)\n\n${readFileSync(`${ROOT}NOTICE`, 'utf8').trim()}\n\n${readFileSync(`${ROOT}LICENSE`, 'utf8').trim()}`;
       this.emitFile({
         type: 'asset',

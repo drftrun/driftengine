@@ -14,6 +14,7 @@ export { validateMeshData } from './meshData.ts';
 export type { AnimationClip, DrftSkin, Joint, JointTrack, TrackPath } from './animationData.ts';
 /* The hierarchy `NODE` carries, and the three chunk codecs that read and write a rig. */
 export type { DrftMorph, DrftNode } from './drftSkin.ts';
+export type { DrftMorphNames } from './drftSkin.ts';
 export type { DrftSubs, DrftSubstanceEntry } from './drftSubs.ts';
 export { buildSubs, readSubs } from './drftSubs.ts';
 export type { DrftSdfv, DrftSdfvEntry } from './sdfv.ts';
@@ -44,10 +45,12 @@ export type {
 export {
   buildClip,
   buildMorph,
+  buildMorphNames,
   buildNodes,
   buildSkin,
   readClip,
   readMorph,
+  readMorphNames,
   readNodes,
   readSkin,
 } from './drftSkin.ts';

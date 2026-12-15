@@ -5,6 +5,7 @@
  * is one of many while a pointer is still down (`live`) or the last of them.
  */
 import type { Field, FieldValue, Triple } from '@driftengine/game';
+import { giveMenu } from './context.ts';
 import { fill, h, holdOn, letGo } from './dom.ts';
 import { icon } from './icons.ts';
 import { openAt, openMenu, under } from './popover.ts';
@@ -414,7 +415,7 @@ export function row(
   changed = false,
   reset?: () => void,
 ): HTMLElement {
-  return h(
+  const made = h(
     'div',
     { class: `row${wide ? ' is-wide' : ''}${changed ? ' is-set' : ''}` },
     h(
@@ -431,4 +432,7 @@ export function row(
     ),
     control,
   );
+  if (!changed || reset === undefined) return made;
+  const usual = { label: `${field.label}: back to the usual`, icon: 'undo', act: reset } as const;
+  return giveMenu(made, () => [usual], true);
 }

@@ -8,3 +8,13 @@ export { Project, findProject } from './project.ts';
 export { McpServer, serve } from './protocol.ts';
 export type { CallContext, Content, Schema, ServerOptions, Tool, ToolResult } from './protocol.ts';
 export { toolsFor } from './tools.ts';
+export { ANNOUNCED } from './studio.ts';
+export type {
+  LiveAbout,
+  LiveAsk,
+  LiveDraw,
+  LiveEye,
+  LiveGroup,
+  LiveSaid,
+  LiveValue,
+} from './liveProtocol.ts';

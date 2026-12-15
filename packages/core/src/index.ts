@@ -538,7 +538,9 @@ export type { PointSkinData } from './render/pointSkin.ts';
  * its own, compiled the first time a draw asks.
  */
 export {
+  CUSTOM_VALUES,
   anisotropicModel,
+  customModel,
   eyeModel,
   finishModel,
   hairModel,
@@ -548,6 +550,7 @@ export {
 export type {
   AnisotropicModel,
   CoatNormal,
+  CustomModel,
   EyeModel,
   FinishMap,
   FinishModel,
@@ -557,6 +560,9 @@ export type {
   SurfaceModel,
   SurfaceModelKind,
 } from './render/surfaceModel.ts';
+/* And one the caller writes itself, in GLSL and WGSL, lit as every other surface is: `customModel`. */
+export { surfaceCode } from './render/surfaceCode.ts';
+export type { SurfaceCode } from './render/surfaceCode.ts';
 /*
  * What a draw lays over its surface beyond its material — a rim of light, a dissolve, wrinkle
  * normals by region — set per draw with `setSurfaceOverlay`, its images regions of one atlas.

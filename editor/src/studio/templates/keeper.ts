@@ -143,6 +143,8 @@ export function keeper(): ProjectData {
       sea: {
         name: 'The islands',
         world: {
+          music: 'night',
+          musicVolume: 0.32,
           hour: 20.15,
           clouds: 0.35,
           fog: 0.1,
@@ -191,24 +193,50 @@ export function keeper(): ProjectData {
           stern: board('Stern', [0, 0.27, -1.4], [1.22, 0.5, 0.06], [-10, 0, 0]),
           'bow-left': board('Bow', [0.34, 0.31, 1.78], [0.06, 0.56, 0.98], [0, -38, -10]),
           'bow-right': board('Bow', [-0.34, 0.31, 1.78], [0.06, 0.56, 0.98], [0, 38, 10]),
+          bench: board('Bench', [0, 0.4, 0.02], [1.16, 0.05, 0.3]),
+          /* Each oar is in a hand and goes through its rowlock: the hand moves, and the blade the other way. */
           ...Object.fromEntries(
-            (['left', 'right'] as const).map((side): [string, EntityData] => [
-              `oar-${side}`,
-              thing(
-                'Oar',
-                [side === 'left' ? 0.72 : -0.72, -0.5, 0],
-                {
-                  held: { at: `${side}-hand` },
-                  shape: {
-                    kind: 'cylinder',
-                    size: [0.05, 2.3, 0.05],
-                    color: '#c79a63',
-                    roughness: 0.8,
-                  },
-                },
-                { parent: 'player', rotation: [0, 0, side === 'left' ? 34 : -34] },
-              ),
-            ]),
+            ([1, -1] as const).flatMap((side): [string, EntityData][] => {
+              const name = side === 1 ? 'left' : 'right';
+              const lock: Triple = [0.69 * side, 0.6, 0.42];
+              return [
+                [
+                  `lock-${name}`,
+                  thing(
+                    'Rowlock',
+                    [lock[0], 0.56, lock[2]],
+                    { shape: { size: [0.07, 0.1, 0.09], color: '#3a3f46', metalness: 0.8 } },
+                    { parent: 'player' },
+                  ),
+                ],
+                [
+                  `oar-${name}`,
+                  thing(
+                    'Oar',
+                    [0, -1.02, 0],
+                    {
+                      held: { at: `${name}-hand`, leans: true, on: lock },
+                      shape: {
+                        kind: 'cylinder',
+                        size: [0.045, 2.2, 0.045],
+                        color: '#c79a63',
+                        roughness: 0.8,
+                      },
+                    },
+                    { parent: 'player' },
+                  ),
+                ],
+                [
+                  `blade-${name}`,
+                  thing(
+                    'Blade',
+                    [0, -1.2, 0],
+                    { shape: { size: [0.15, 0.5, 0.03], color: '#b4513a', roughness: 0.7 } },
+                    { parent: `oar-${name}` },
+                  ),
+                ],
+              ];
+            }),
           ),
           mast: board('Lamp post', [0, 0.75, 1.9], [0.05, 1.1, 0.05]),
           lantern: thing(

@@ -1093,7 +1093,7 @@ export function gltfToMeshes(
             substances.push({ material: materials.length, substance: built.substance });
           }
           const at = meshes.length;
-          meshes.push(built.mesh);
+          meshes.push(withTargetNames(built.mesh, mesh.extras));
           materials.push(built.material);
           ordinals.push(record?.ordinal);
           /*
@@ -1193,6 +1193,19 @@ function placeLight(
     innerConeRad: light.spot?.innerConeAngle ?? 0,
     outerConeRad: light.spot?.outerConeAngle ?? Math.PI / 4,
   };
+}
+
+/**
+ * A mesh's morph targets with the names its document gives them, in `extras.targetNames`, which is where Blender and the
+ * three.js exporter put them. Read as `unknown` and checked, as every `extras` is; as many as the mesh kept.
+ */
+function withTargetNames(mesh: MeshData, extras: Record<string, unknown> | undefined): MeshData {
+  const names = extras?.['targetNames'];
+  if (mesh.morphTargetCount === undefined || !Array.isArray(names)) return mesh;
+  const kept = names
+    .slice(0, mesh.morphTargetCount)
+    .map((one) => (typeof one === 'string' ? one : ''));
+  return kept.some((one) => one !== '') ? { ...mesh, morphNames: kept } : mesh;
 }
 
 function buildPrimitive(

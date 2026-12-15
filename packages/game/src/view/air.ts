@@ -5,6 +5,7 @@
  * arrives the scene is lit by the same plain colours a scene without one uses, so nothing waits for it.
  */
 import {
+  BoltPool,
   Clouds,
   RainField,
   advanceWindField,
@@ -19,6 +20,7 @@ import {
   resolveSkylight,
 } from '@driftengine/core';
 import type {
+  BoltHandle,
   Camera,
   Environment,
   LineHandle,
@@ -31,6 +33,7 @@ import type {
 import { airTableInWorker, cloudNoiseInWorker } from '@driftengine/core/skyWorkers';
 import { RADIANS, linearColor } from '../runtime/math.ts';
 import type { Play } from '../runtime/play.ts';
+import { lastStrike, strikePlace } from './lightning.ts';
 import type { ReadSky } from './panorama.ts';
 
 /** Midsummer at forty-five degrees north: a high sun, a long evening and a night that is a night. */
@@ -84,6 +87,13 @@ export class Air {
   private drops: LineHandle | null = null;
   private falling = '';
   private readonly tint: [number, number, number] = [1, 1, 1];
+  /** A storm's arcs, made the first time one strikes, and the last strike drawn. */
+  private bolts: BoltPool | null = null;
+  private boltBatch: BoltHandle | null = null;
+  private struck = -1;
+  /** How much of a strike's light is still on everything, 1 as it strikes. */
+  private flash = 0;
+  private seconds = 0;
 
   constructor(private readonly renderer: RendererApi) {
     this.env = createEnvironment({
@@ -213,12 +223,25 @@ export class Air {
         ambient,
       );
 
+    /* A strike lights everything at once, bluish, and is gone in a few tenths of a second. */
+    this.flash *= Math.exp(-frameDt * 6);
+    if (this.flash > 0.004)
+      for (let c = 0; c < 3; c += 1) {
+        env.ambient[c] = (env.ambient[c] as number) + this.flash * (c === 2 ? 1.6 : 1.3);
+        (env.ambientGround as Vec3)[c] =
+          ((env.ambientGround as Vec3)[c] as number) + this.flash * 0.8;
+      }
+    this.seconds = seconds;
+
     /* Haze is a person's 0 to 1. Squared, so the low half of the dial is where most scenes live. */
     const haze = Number(w['fog']);
     env.fogDensity = haze * haze * 0.05 + gloom * 0.004;
     /* As far as the picture is measured and brought to its middle by itself, the sky's own brightness is not made up for. */
     const left = 1 - Number(w['adapt']);
-    this.renderer.setOutputExposure(this.exposure ** left * Number(w['exposure']));
+    /* And the sky with it: a strike is seen in the whole of the picture, not only on what it lights. */
+    this.renderer.setOutputExposure(
+      this.exposure ** left * Number(w['exposure']) * (1 + this.flash * 0.7),
+    );
   }
 
   private fromAir(
@@ -359,6 +382,7 @@ export class Air {
       }
     }
     const p = camera.position;
+    this.lightning(play, p, frameDt, seconds);
     this.rain?.update(
       frameDt,
       p[0] as number,
@@ -378,7 +402,47 @@ export class Air {
     if (this.cover > 0) this.clouds?.draw();
   }
 
+  /**
+   * A storm's strikes, when the clock says one comes: an arc from high over somewhere round the eye down to the ground,
+   * and its light on everything. The thunder is `hud/sound.ts`'s, by the same clock.
+   */
+  private lightning(play: Play, eye: ArrayLike<number>, frameDt: number, seconds: number): void {
+    const often = play.world['weather'] === 'storm' ? Number(play.world['lightning']) : 0;
+    const n = lastStrike(seconds, often);
+    if (n > this.struck && often > 0) {
+      /* A clock that jumped, as a scene begun again, strikes once and not for every one it passed. */
+      this.struck = n;
+      this.bolts ??= new BoltPool({
+        capacity: 3,
+        nodes: 33,
+        lifeSec: 0.4,
+        jitter: 0.08,
+        restrikeHz: 16,
+      });
+      this.boltBatch ??= this.renderer.createBolts(this.bolts.segments.capacity, 'lightning');
+      const { bearing, distance } = strikePlace(n);
+      const x = (eye[0] as number) + Math.sin(bearing) * distance;
+      const z = (eye[2] as number) - Math.cos(bearing) * distance;
+      const lean = (strikePlace(n + 1000).distance - 80) * 0.25;
+      this.bolts.strike(x, 95, z, x + lean, 0, z + lean * 0.5, n);
+      this.flash = 1;
+    } else if (n < this.struck) this.struck = n;
+    this.bolts?.update(frameDt);
+  }
+
   drawWeather(camera: Camera): void {
+    if (this.bolts !== null && this.boltBatch !== null && this.bolts.segments.count > 0)
+      this.renderer.drawBolts(
+        this.boltBatch,
+        this.bolts.segments,
+        camera,
+        this.env,
+        this.seconds,
+        [1, 1, 1.3],
+        [0.45, 0.55, 1],
+        0.9,
+        3,
+      );
     if (this.rain === null || this.drops === null || this.rain.segments.count === 0) return;
     const snow = this.falling === 'snow';
     this.renderer.drawLines(
@@ -396,6 +460,7 @@ export class Air {
 
   dispose(): void {
     if (this.drops !== null) this.renderer.disposeLines(this.drops);
+    if (this.boltBatch !== null) this.renderer.disposeBolts(this.boltBatch);
     this.clouds?.dispose();
   }
 }

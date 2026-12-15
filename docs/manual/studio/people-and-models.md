@@ -1,0 +1,125 @@
+---
+title: People, models and fights
+description: Put people in a game with DriftEngine Studio, bring in models and motions made elsewhere, give one the other's moves, and edit a fighter's frames.
+---
+
+# People, models and fights
+
+## People you shape
+
+**Add, Somebody** puts a person in the scene, made by the engine: height, build, muscle, face, hair and
+clothes are sliders and colours under **Person**. They walk, run, jump, climb steps and look about with no
+clips to find. **Player** and **Enemy** in the same list are people who do something. An enemy's **Mind** finds
+its way: it walks round walls and through doors to whoever it chases or wherever it patrols, over the solid ground
+of the scene, and walks straight at them where there is none. A mind that **Follows a plan** reads its
+**Plan** a line at a time, the first that holds being what it does:
+
+```text
+flee when hurt
+chase when sees and not far
+patrol
+```
+
+It can chase, flee, patrol, wander, go home or stand, and wait on whether it sees somebody, is hurt, has them near or
+far, or it is night, joined by `and`, each perhaps with `not`. A plan it cannot follow is said under **Problems**.
+
+A blade, a torch, a blaster or a pack is further down the same list, under **For somebody to hold or
+wear**. Drop it on them in the list on the left and it goes into their hand.
+
+Their skin is drawn as skin: light goes into it, is reddened under it and comes out a little way off, so a
+face is soft where a painted one would be hard, and an ear with the sun behind it glows.
+
+Somebody whose **Health** says **It falls down limp** at nothing falls as a body falls when it runs out: pushed
+away from whoever felled them, onto whatever is under them, and lying where they land. Only what is solid
+holds them up, so a scene with nothing solid under its ground lets them fall through it.
+
+## Models you bring
+
+Drop a file anywhere on the page: `.drft`, GLB, glTF, FBX, OBJ, STL, USDZ or 3MF, with its pictures beside
+it. A card says how large it is, how many triangles it has, which clips are in it, and whether its
+skeleton is a person's. If it is, one press makes it the player, an enemy or a fighter, or puts it in the
+place of somebody already there, and it does every motion the engine's own people do.
+
+A file that holds only a motion, as the usual libraries give a take without its skin, is given to whoever
+should learn it.
+
+Its pictures may be PNG, JPEG or WebP, and also the TGA, DDS, EXR and KTX2 that shops and tools still
+write: the studio reads them itself, beside a model and as pictures of their own. An EXR is a sky that
+holds real light, as an HDR is, and colour wherever else it is used. EXR files saved with ZIP or no
+compression are read; save one with another compression again with ZIP.
+
+> [!NOTE]
+> A model is somebody's work. **Name, where it is from, and its licence**, in the menu of the file, is
+> printed in the credits of what you deliver.
+
+**Make with words**, beside the files, asks a service you have an account with for a character, a model, a
+picture, a sound or music. Your browser asks it directly with your own key, and it is paid for there.
+
+A large world baked into regions, each with coarser copies of itself, is drawn at the detail its distance earns:
+each region at the coarsest copy that differs from the finest by less than a pixel and a half, changed with a
+crossfade, and the finer copies fetched as they are needed.
+
+A place photographed into Gaussian splats, as a capture tool writes it, `.splat`, a `.ply` of splats or `.sog`,
+is brought in the same way and stands where it is put, as a **Captured place**. It is drawn among what is built,
+behind what stands in front of it, and shows the light it was taken in rather than the scene's.
+
+## Animations made here
+
+**Animation**, under the scene, makes a motion by hand. **New animation** begins one standing; it is made for
+people, so every person and every model whose skeleton is a person's can do it, or for the bones of the model
+that is picked, where its skeleton is no person's.
+
+- The bones are drawn over whoever does it, and a press on a dot picks one. Its turn is set by number beside
+  the keys; a hip moves as well as turns.
+- A hand, a foot or the head can be dragged where it should be: the arm or the leg reaches for it, its elbow or
+  knee bent the way it was, and the head looks at it.
+- Every change is a key where the playhead is. Move the playhead on the ruler, press a key to change how it goes
+  on to the next or to take it out, and press the play button to watch it.
+- **Key the whole pose**, **Mirror the pose**, **Copy** and **Paste** work on the moment at the playhead, and
+  **Keep the pose** puts one aside under a name for later.
+
+**New animation** can also begin from any of the engine's motions, or from a clip of a model whose skeleton is a
+person's, as keys to change: a clip made for one skeleton is then done by every person. The animation's menu cuts
+what is before or after the playhead, and mixes another animation into it by an amount, as a walk with a limp.
+**Say a message here** puts a message at the playhead, which rules wait for each time it is passed: a footstep, the
+moment a blow lands. It is kept in time by the game itself, so a game played again says it at the same moments.
+
+An **Animator** on a person, or on a model with a person's skeleton, says what is done in each state it is seen in,
+standing, walking, running, jumping and falling, with the engine's own motion where it says nothing. Walking becomes
+running little by little as it goes faster, and **Its upper body** is played over the arms, chest and head whatever
+the legs do, as a wave while walking. A model's file menu downloads it as GLB or `.drft` with every animation made
+here that it can do, for any other tool.
+
+A model of somebody with no skeleton is given one with **Give it a skeleton…**, on its card when it is brought in
+and under **Animation** when it is picked. A person's points are laid in it, along its arms whether they are out
+or down; drag each onto the joint it is, add a bone from any point for a tail, hair or what it holds, and press
+**Bind it**. The model is saved again with its skin bound to those bones, and does every motion people do. It
+stands upright facing forward to be fitted well.
+
+How much each bone moves each point of a model with a skeleton is painted with **Paint its weights…**, under
+**Animation** when it is picked. The model stands as it was bound, with its points in colour for the bone picked
+in the list or by a press on it: red where that bone moves a point all the way, blue where it does not move it at
+all. A brush gives the bone more, gives it less, or smooths each point toward the points around it, and every
+point's shares still add up to the whole. **Keep it** saves the model with its new weights; one brought as another
+format is saved as a `.drft`, which the thing then uses.
+
+A person's or a model's **Motion** then names it, under **Made here**, as it names the engine's own motions, and a
+rule can change it while the game is played.
+
+A model brought with shapes of its own, morph targets such as a face's smile and blink, keeps their names. Its
+**Shapes** field sets how far each goes, `smile=0.5, blink=1`, and the shapes of the picked model are listed under
+**Animation** beside the bones: a value set there is a key at the playhead, in a row of its own, so a face can
+smile as it speaks. A model with shapes needs no skeleton for it.
+
+## Fighters and their moves
+
+Two fighters and a match are a versus game: rounds, health, blocks and strings. **Moves**, at the bottom,
+has everything a fighter can do.
+
+![The moves of a fighter: their names, the buttons and their frames, with the uppercut open and shown on the fighter.](pictures/moves.webp)
+
+Pick one and it is shown on the fighter in the view, with its reach drawn. Drag along its frames to see
+any moment of it. Yellow is before it can hit, red is while it hits and blue is after, and the numbers
+under it are the ones the game uses. **Goes on into** is how one move becomes a string.
+
+[People, fights and races](../games/people-fights-and-races.md) has the rest, cars and races among it.

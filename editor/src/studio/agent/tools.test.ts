@@ -159,4 +159,22 @@ describe('what an agent can do', () => {
     expect(pathFrom('/scenes/main/rules/2/do/0/')).toEqual(['scenes', 'main', 'rules', 2, 'do', 0]);
     expect(pathFrom('game.json/variables/score')).toEqual(['game', 'variables', 'score']);
   });
+
+  it('writes every kind of file a project has', async () => {
+    const one = host();
+    const answer = await callTool(one, 'write', {
+      why: 'One of each',
+      files: [
+        { path: 'materials/gold.json', content: '{ "name": "Gold", "color": "#d4af37" }' },
+        {
+          path: 'prefabs/coin.json',
+          content: '{ "name": "Coin", "root": "a", "entities": { "a": {} } }',
+        },
+        { path: 'code/main.ts', content: 'export default {};' },
+      ],
+    });
+    expect(answer.failed, answer.text).not.toBe(true);
+    expect(one.session.project.materials['gold']?.name).toBe('Gold');
+    expect(one.session.project.code['code/main.ts']).toBe('export default {};');
+  });
 });

@@ -271,6 +271,18 @@ export interface RenderQuality {
    */
   readonly pipelineCompile: PipelineCompile;
   /**
+   * Whether surfaces that need little of the lit shader get one cut down to it, compiled once a game is
+   * under way. **On by default**: it draws the same picture for less of the GPU, which is what a phone has
+   * least of.
+   *
+   * **What it costs is a compile for each, a little after something new is first drawn.** It is asked for
+   * off the main thread, and a WebGL2 driver may still finish it at its first draw: ANGLE on OpenGL held
+   * the page 250 to 400 ms for each, four of them for a car with a lamp beside it. So `false` is for a
+   * view where things come and go all the time and nothing may hold the page, such as an editor's. What
+   * would make that wrong is a phone, where the whole shader is drawn for good.
+   */
+  readonly leanShaders: boolean;
+  /**
    * How light that scatters beneath skin is drawn, for a material whose model is `skinModel`.
    *
    * **`'pre-integrated'`, the default**: the lit stage's fit alone — a terminator softened and
@@ -1069,6 +1081,7 @@ export const DEFAULT_RENDER_QUALITY: Readonly<RenderQuality> = Object.freeze({
   directionalShadowDepthLayers: 2,
   glassShadows: 'full',
   pipelineCompile: 'wait',
+  leanShaders: true,
   skinScattering: 'pre-integrated',
   directionalShadowMaxDistance: 1000,
   directionalShadowMaxSlope: 60,
@@ -1238,6 +1251,7 @@ export function resolveRenderQuality(options: RenderQualityOptions = {}): Readon
       options.directionalShadowDepthLayers ?? DEFAULT_RENDER_QUALITY.directionalShadowDepthLayers,
     glassShadows: options.glassShadows ?? DEFAULT_RENDER_QUALITY.glassShadows,
     pipelineCompile: options.pipelineCompile ?? DEFAULT_RENDER_QUALITY.pipelineCompile,
+    leanShaders: options.leanShaders ?? DEFAULT_RENDER_QUALITY.leanShaders,
     skinScattering: options.skinScattering ?? DEFAULT_RENDER_QUALITY.skinScattering,
     directionalShadowMaxDistance:
       options.directionalShadowMaxDistance ?? DEFAULT_RENDER_QUALITY.directionalShadowMaxDistance,

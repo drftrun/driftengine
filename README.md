@@ -146,7 +146,7 @@ These three are procedural and ship with the repository: `npm run demo` opens th
 | [`@driftengine/ai`](packages/ai/README.md)                   | Provider-neutral agent sessions, typed tools and budgets, with a loop that never waits on a provider                   | **1.7 KB**            |
 | [`@driftengine/xr`](packages/xr/README.md)                   | WebXR sessions, eye views and projections, controllers and hand joints                                                 | **10.6 KB**           |
 | [`@driftengine/editor`](packages/editor/README.md)           | The model of a scene editor: a tree, a schema-driven inspector and play-in-editor. No renderer                         | **10.4 KB**           |
-| [`@driftengine/game`](packages/game/README.md)               | A game as files: scenes, components, rules and timelines, editing with undo, and the player that runs them             | **116.9 KB**          |
+| [`@driftengine/game`](packages/game/README.md)               | A game as files: scenes, components, rules and timelines, editing with undo, and the player that runs them             | **153.5 KB**          |
 | [`@driftengine/tools`](packages/tools/README.md)             | The inspector, console, profiler and network panel a shipped game can carry, over an undo stack                        | **5.6 KB**            |
 | [`@driftengine/media`](packages/media/README.md)             | Clip encoding and frame delivery. Carries `mp4-muxer` so core does not                                                 | **11.3 KB**           |
 | [`@driftengine/package`](packages/package/README.md)         | Turns a built game into an installable Linux, Windows, macOS, Android or iOS application                               | **a build tool**      |

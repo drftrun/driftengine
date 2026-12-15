@@ -10,6 +10,7 @@ import { viewYaw } from './aim.ts';
 import { angleTo, headingFrom, headingOf, quaternionFrom } from './math.ts';
 import type { Outline } from './outline.ts';
 import { outlineOf } from './outline.ts';
+import { noise } from './noises.ts';
 import type { Play } from './play.ts';
 import { CHARACTER, SOLID } from './solids.ts';
 import type { Thing } from './thing.ts';
@@ -136,9 +137,18 @@ export function walkerOf(play: Play, thing: Thing): Walker {
   });
 }
 
+const walks = (thing: Thing): boolean => thing.components.has('character');
+
+/** Whether somebody faces where their player looks, whichever way they walk. */
+export const facesLook = (thing: Thing): boolean =>
+  thing.components.has('character') &&
+  thing.text('character', 'control') === 'player' &&
+  thing.text('character', 'faces') === 'look';
+
 /** What the player asks of a character that is theirs. */
 function readPlayer(play: Play, thing: Thing, walker: Walker, dt: number): void {
-  const [right, up] = play.input.sticks[thing.text('character', 'stick')] ?? [0, 0];
+  const input = play.inputOf(thing);
+  const [right, up] = input.sticks[thing.text('character', 'stick')] ?? [0, 0];
   const { wish } = walker;
   switch (thing.text('character', 'moves')) {
     case 'world':
@@ -155,7 +165,7 @@ function readPlayer(play: Play, thing: Thing, walker: Walker, dt: number): void 
       wish.z = exactCos(walker.heading) * up;
       break;
     default: {
-      const yaw = viewYaw(play);
+      const yaw = viewYaw(play, thing);
       const s = exactSin(yaw);
       const c = exactCos(yaw);
       wish.x = right * c - up * s;
@@ -168,8 +178,8 @@ function readPlayer(play: Play, thing: Thing, walker: Walker, dt: number): void 
     wish.z /= length;
   }
   wish.jump =
-    play.input.held.has(thing.text('character', 'jump')) ||
-    play.input.pressed.has(thing.text('character', 'jump'));
+    input.held.has(thing.text('character', 'jump')) ||
+    input.pressed.has(thing.text('character', 'jump'));
 }
 
 function walk(play: Play, thing: Thing, walker: Walker, dt: number): void {
@@ -196,10 +206,10 @@ function walk(play: Play, thing: Thing, walker: Walker, dt: number): void {
   else if (fresh && walker.airJumps > 0 && controller.jumpSpeed > 0) {
     walker.airJumps -= 1;
     controller.velY = controller.jumpSpeed;
-    play.cue({ kind: 'sound', file: null, built: 'jump', volume: 0.35, at: play.place(thing) });
+    if (walks(thing)) noise(play, thing, 'character', 'jumpSound', 0.35);
   }
 
-  const wasGrounded = controller.state === GROUNDED;
+  const rising = controller.velY > 1;
   controller.move(play.solids.world, dt, {
     moveX: wish.x * controller.maxSpeed,
     moveZ: wish.z * controller.maxSpeed,
@@ -208,15 +218,19 @@ function walk(play: Play, thing: Thing, walker: Walker, dt: number): void {
   walker.grounded = controller.state === GROUNDED;
   walker.stepped = true;
   walker.speed = Math.sqrt(controller.velX * controller.velX + controller.velZ * controller.velZ);
-  if (wasGrounded && !walker.grounded && controller.velY > 1 && fresh)
-    play.cue({ kind: 'sound', file: null, built: 'jump', volume: 0.35, at: play.place(thing) });
+  /* Pressed a moment before the ground was there it is still a jump, and that one lands and leaves in one step. */
+  if (!rising && controller.velY > 1 && !walker.grounded && wish.jump)
+    if (walks(thing)) noise(play, thing, 'character', 'jumpSound', 0.35);
 
-  const turns = thing.components.has('character') ? thing.on('character', 'turns') : true;
+  const turns = walks(thing) ? thing.on('character', 'turns') : true;
+  const looks = turns && facesLook(thing);
   const tank =
     thing.components.has('character') &&
     thing.text('character', 'moves') === 'turn' &&
     thing.text('character', 'control') === 'player';
-  if (turns && !tank && wish.x * wish.x + wish.z * wish.z > 0.01) {
+  /* A view looks along -z and a thing faces +z: half a turn apart. */
+  if (looks) walker.heading = viewYaw(play, thing) + Math.PI;
+  else if (turns && !tank && wish.x * wish.x + wish.z * wish.z > 0.01) {
     walker.heading += angleTo(walker.heading, headingOf(wish.x, wish.z)) * Math.min(1, dt * 14);
   }
   const y = controller.y - controller.halfHeight - controller.radius + walker.feet;
@@ -232,12 +246,14 @@ export function stepCharacters(play: Play, dt: number): void {
   for (const thing of play.having('character')) {
     if (!thing.shown) continue;
     const walker = walkerOf(play, thing);
+    if (!play.moves(thing)) continue;
     if (thing.text('character', 'control') === 'player') readPlayer(play, thing, walker, dt);
     walk(play, thing, walker, dt);
   }
   for (const thing of play.having('mind')) {
     if (!thing.shown || thing.components.has('character')) continue;
-    walk(play, thing, walkerOf(play, thing), dt);
+    const walker = walkerOf(play, thing);
+    if (play.moves(thing)) walk(play, thing, walker, dt);
   }
 }
 
@@ -252,6 +268,7 @@ export function carryWalkers(play: Play, dt: number): void {
     const ground = walker?.controller.groundBody ?? -1;
     if (
       walker === undefined ||
+      !play.moves(thing) ||
       ground < 0 ||
       walker.controller.state !== GROUNDED ||
       b.type[ground] !== BODY_KINEMATIC
@@ -279,6 +296,10 @@ export function carryWalkers(play: Play, dt: number): void {
 
 /** Push a character or a loose thing: added to the way it goes. */
 export function shove(play: Play, thing: Thing, x: number, y: number, z: number): void {
+  if (play.role === 'host' && !play.moves(thing) && !thing.memory.has('thrower')) {
+    play.order?.(thing, 'shove', x, y, z);
+    return;
+  }
   const walker = thing.memory.get('walker') as Walker | undefined;
   if (walker !== undefined) {
     walker.controller.velX += x;

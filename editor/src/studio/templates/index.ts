@@ -4,6 +4,7 @@ import { arena } from './arena.ts';
 import { crates } from './crates.ts';
 import { dusk } from './dusk.ts';
 import { garden } from './garden.ts';
+import { harbour } from './harbour.ts';
 import type { Template } from './kit.ts';
 import { keeper } from './keeper.ts';
 import { lanterns } from './lanterns.ts';
@@ -13,6 +14,10 @@ import { rally } from './rally.ts';
 import { steps } from './steps.ts';
 
 export type { Template } from './kit.ts';
+
+/** Said where one of these plays behind the first page, so nobody takes it, or the rest of them, for what a person made. */
+export const BY_AI =
+  'The games in the background and the ones by DriftEngine were made entirely by AI, with no human in the loop, and may contain errors.';
 
 export const TEMPLATES: readonly Template[] = [
   {
@@ -35,6 +40,14 @@ export const TEMPLATES: readonly Template[] = [
     genre: 'Arena shooter',
     about: 'Seen from above, with waves, a health bar and a saved best',
     make: arena,
+  },
+  {
+    id: 'harbour',
+    name: 'Dock Nine',
+    genre: 'Shooter',
+    online: 8,
+    about: 'Over the shoulder in a container yard, alone against guards or with seven others',
+    make: harbour,
   },
   {
     id: 'rally',

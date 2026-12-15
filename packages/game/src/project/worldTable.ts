@@ -3,9 +3,22 @@
  * shown the way a component is.
  */
 import { PATTERNS } from './patternNames.ts';
-import { asset, choice, color, number, toggle, vector, when } from './fields.ts';
+import {
+  asset,
+  choice,
+  color,
+  music,
+  noise,
+  number,
+  text,
+  toggle,
+  vector,
+  when,
+} from './fields.ts';
 import type { Field, Kind } from './fields.ts';
 import { PICTURE_FIELDS } from './pictureTable.ts';
+import { letters } from './hudTable.ts';
+import { WORD_FIELDS } from './wordsTable.ts';
 
 /** Some of the fields of a world, under one heading. */
 export interface WorldGroup {
@@ -138,11 +151,67 @@ export const WORLD_GROUPS: readonly WorldGroup[] = [
         '0 glows alike all round, and near 1 only where you look into the light.',
         { min: -0.9, max: 0.9, step: 0.05 },
       ),
+      number(
+        'lightning',
+        'Lightning',
+        4,
+        'Strikes a minute, somewhere round whoever looks, each with its thunder.',
+        { min: 0, max: 30, step: 1, ...when('weather', 'storm') },
+      ),
       number('wind', 'Wind', 0.4, 'How hard it blows through grass, smoke and waves.', {
         min: 0,
         max: 3,
         step: 0.05,
       }),
+      choice(
+        'carried',
+        'The wind carries',
+        { none: 'Nothing', dust: 'Dust', sand: 'Sand', leaves: 'Leaves', ash: 'Ash', snow: 'Snow' },
+        'none',
+        'What it blows past whoever looks, more of it the harder it blows.',
+      ),
+      noise(
+        'weatherSound',
+        'The weather',
+        'rain',
+        'Goes on while it falls.',
+        when('weather', 'rain', 'storm', 'snow'),
+      ),
+      noise('windSound', 'The wind', 'none', 'Goes on, louder the harder it blows.'),
+      noise(
+        'thunderSound',
+        'Thunder',
+        'thunder',
+        'Heard after each strike, as long after as it is far.',
+        when('weather', 'storm'),
+      ),
+      number('airVolume', 'Loudness', 0.4, 'Of the weather and the wind.', {
+        min: 0,
+        max: 1,
+        step: 0.05,
+        fold: 'Sounds',
+      }),
+    ],
+  },
+  {
+    label: 'Music',
+    fields: [
+      music('music', 'Music', 'none', 'Goes round for as long as the scene lasts.'),
+      music(
+        'musicIntro',
+        'Before it',
+        'none',
+        'Played once as the scene begins, and the music follows without a gap.',
+      ),
+      number('musicVolume', 'Volume', 0.5, '0 is silent.', { min: 0, max: 1, step: 0.01 }),
+      number(
+        'musicFade',
+        'Comes and goes over',
+        1.5,
+        'From the music before it and to the one after. The same music in the next scene goes on as it is.',
+        { min: 0, max: 30, step: 0.1, unit: 's' },
+      ),
+      toggle('musicLoops', 'Goes round', true, 'Off plays it once.'),
     ],
   },
   {
@@ -219,6 +288,22 @@ export const WORLD_GROUPS: readonly WorldGroup[] = [
     ],
   },
   {
+    label: 'Stage',
+    fields: [
+      toggle(
+        'stage',
+        'Can be chosen',
+        false,
+        'Where two scenes or more can be, a screen asks which one before the game begins.',
+      ),
+      asset('stagePicture', 'Picture', null, 'What stands for it on that screen.', {
+        asset: 'image',
+        ...when('stage', true),
+      }),
+      text('stageWords', 'A few words', '', 'Under its name.', when('stage', true)),
+    ],
+  },
+  {
     label: 'World',
     fields: [
       number(
@@ -235,10 +320,6 @@ export const WORLD_GROUPS: readonly WorldGroup[] = [
         'Whatever falls under this height is gone, and a player starts again.',
         { min: -10000, max: 10000, unit: 'm' },
       ),
-      asset('music', 'Music', null, 'A sound played again and again while the scene lasts.', {
-        asset: 'sound',
-      }),
-      number('musicVolume', 'Music volume', 0.5, '0 is silent.', { min: 0, max: 1, step: 0.01 }),
       toggle(
         'ground',
         'Endless floor',
@@ -305,11 +386,85 @@ export const SETTINGS: Kind = {
       true,
       'Draws a stick and buttons where there is no keyboard.',
     ),
+    number('touchSize', 'Their size', 1, '1 is as they are made, 2 twice as large.', {
+      min: 0.6,
+      max: 2,
+      step: 0.05,
+      ...when('touch', true),
+    }),
+    number('touchOpacity', 'How much they show', 0.9, 'Below 1 the game is seen through them.', {
+      min: 0.2,
+      max: 1,
+      step: 0.05,
+      ...when('touch', true),
+    }),
+    choice(
+      'touchSide',
+      'The stick',
+      { left: 'Under the left thumb', right: 'Under the right thumb' },
+      'left',
+      'The buttons go under the other one.',
+      when('touch', true),
+    ),
     color('accent', 'Accent', '#f5a524', 'The colour of the menus and the bars.'),
+    asset(
+      'logo',
+      'Logo',
+      null,
+      'Over the first screen in place of the name, which a screen reader still says.',
+      {
+        asset: 'image',
+        fold: 'Menus',
+      },
+    ),
+    number('logoWidth', 'Width of the logo', 420, 'At most: a narrow screen makes it smaller.', {
+      min: 40,
+      max: 1600,
+      unit: 'px',
+      fold: 'Menus',
+    }),
+    ...letters('menuFace', 'menuFont', { fold: 'Menus' }),
+    color('menuInk', 'Their words', '#ffffff', 'The colour of what the menus say.', {
+      fold: 'Menus',
+    }),
+    color(
+      'menuShade',
+      'Behind them',
+      '#07090d',
+      'What the game is darkened towards behind a menu.',
+      {
+        fold: 'Menus',
+      },
+    ),
+    number('menuDim', 'How dark', 0.8, '0 leaves the game as it is behind a menu, 1 hides it.', {
+      min: 0,
+      max: 1,
+      step: 0.01,
+      fold: 'Menus',
+    }),
+    asset('menuPicture', 'A picture behind them', null, 'Over the game and under the menus.', {
+      asset: 'image',
+      fold: 'Menus',
+    }),
     asset('icon', 'Icon', null, 'A square picture for the installed app and the stores.', {
       asset: 'image',
     }),
     asset('cover', 'Cover', null, 'The picture that stands for the game.', { asset: 'image' }),
+    music('menuMusic', 'Music of the first screen', 'none', 'Until the game begins.'),
+    music('winMusic', 'Music when it is won', 'none', 'None leaves the music of the scene.'),
+    music('loseMusic', 'Music when it is lost', 'none', 'None leaves the music of the scene.'),
+    text(
+      'servers',
+      'Servers its code talks to',
+      '',
+      'Addresses like https://scores.example, one after another. A game published on DriftEngine Studio reaches these and no others, and players see which. Only code of its own can reach any.',
+    ),
+    number('menuVolume', 'Volume of these three', 0.5, '0 is silent.', {
+      min: 0,
+      max: 1,
+      step: 0.01,
+    }),
+    ...WORD_FIELDS,
     ...PICTURE_FIELDS,
   ],
 };

@@ -55,6 +55,8 @@ export function watch(play: Play, thing: Thing): void {
   play.watched.add(thing);
 }
 
+const NOBODY: ReadonlySet<Thing> = new Set();
+
 export function stepTouches(play: Play): void {
   for (const thing of play.watched) {
     const held = touching(thing);
@@ -68,11 +70,21 @@ export function stepTouches(play: Play): void {
     play.solids.overlapping(thing, probe.shape, probe.middle, SOLID | CHARACTER | ZONE, held.now);
     const thrower = thing.memory.get('thrower') as Thing | undefined;
     if (thrower !== undefined) held.now.delete(thrower);
+    /* What somebody threw at another computer hits what it hit there: that is heard from them, and not looked for here. */
+    if (thrower !== undefined && !play.moves(thing)) held.now.clear();
+    for (const other of play.claimed.get(thing) ?? NOBODY) held.now.add(other);
     for (const other of held.now) {
       if (other.gone || other.memory.get('thrower') === thing) held.now.delete(other);
+      else if (
+        other.memory.has('thrower') &&
+        !play.moves(other) &&
+        play.claimed.get(thing)?.has(other) !== true
+      )
+        held.now.delete(other);
       else if (!held.was.has(other)) play.rules.emit({ type: 'touch', who: thing, by: other });
     }
     for (const other of held.was)
       if (!held.now.has(other)) play.rules.emit({ type: 'leave', who: thing, by: other });
   }
+  play.claimed.clear();
 }

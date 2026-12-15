@@ -143,3 +143,6 @@ export type {
   ToolsOverlayOptions,
 } from './overlay.ts';
 export { PANEL_TITLE_HEIGHT, bindPanel, createToolsOverlay, paintOverlay } from './overlay.ts';
+
+export type { Tunable, TunableAbout, TunableOptions } from './tunable.ts';
+export { tunable, untunable } from './tunable.ts';

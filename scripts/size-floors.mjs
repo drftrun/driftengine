@@ -2027,7 +2027,32 @@ export const FLOORS = {
    * **And once more, by 5.1 KB, for every option the renderer has being a game's to set** (2026-12-14): sixty settings with
    * the words an editor shows for them, which are data and compress like prose, and what turns them into options. The page
    * grew by 21.5 KB with what draws them: lamps' shadows, panels, photographs of the surroundings, a picture as the sky.
+   *
+   * **Raised from 119,741, for games played by several**, at 2026-12-14: a seat for each player, one computer that runs a game
+   * for the others, a game in step that goes back over what it guessed wrong, and the rooms they meet in. 8.3 KB, in a bundle
+   * that a page fetches once; and for a field that says what is heard and seen of each thing that happens.
+   *
+   * **The page once more, from 1,166,763** (2026-12-14): the finer map of the sun's shadows near the camera, in both shader
+   * languages, seven pieces of music written as numbers, seventeen looks of a whole scene, and the screen that asks for a stage.
+   *
+   * **Raised from 128,080 by 4.7 KB, for a game's own shaders** (2026-12-15): reading a shader's file and its settings, writing
+   * it into the program each backend draws with, three samples that teach it, and what puts a picture over the screen or a
+   * sky. The translator to WGSL is 789 KB of WebAssembly that is not in it: it is fetched by a page that has a shader to
+   * make, and a delivered game carries its shaders made.
+   *
+   * **Raised from 132,755 by 10.8 KB and the page from 1,202,848 by 48.1 KB** (2026-12-15): the words, faces and touch of a
+   * game's menus; animations made by hand, sampled and mixed, a hand or a foot reached for, an animator's states and a
+   * skeleton fitted to a model; joints and a body that falls limp, which take the engine's joints and ragdolls into a run;
+   * and in the page what draws them: lightning and its thunder, cloth, birds, marks, light on a lake's floor, a model's
+   * shapes and a person's skin as skin, with pictures read as TGA, DDS and EXR.
+   *
+   * **Raised again the same day, from 143,588 by 13.6 KB and the page from 1,250,974 by 61.2 KB**: the rest of the engine
+   * reached from a game. In a run, the navigation mesh a mind finds its way over, built from the scene's solid ground,
+   * which is most of it; a mind's plan as a behaviour tree; joints, a body that falls limp, and what burns, whose chemistry
+   * is not in it because a game fetches it only when it has something to burn. In the page, what draws them: a captured
+   * place's splats and their sorter, a world's regions at the detail their distance earns, cloth, birds, marks, lightning
+   * and the light on a lake's floor.
    */
-  'game-only': 119741,
-  'core-and-game-player': 1166763,
+  'game-only': 157234,
+  'core-and-game-player': 1312175,
 };

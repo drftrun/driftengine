@@ -1,0 +1,105 @@
+---
+title: Light and picture
+description: Set the hour, the weather, haze, lamps, surfaces and lenses in DriftEngine Studio, and choose what the renderer does on a desktop and on a phone.
+---
+
+# Light and picture
+
+What is seen is said in three places: the scene, the camera and the game.
+
+## The scene: World
+
+![The World panel: presets along the top, then the sky, the light, the air and the look.](pictures/world.webp)
+
+Start with a look at the top. There are seventeen, from **Dawn** and **Golden hour** to **City at night**,
+**Storm**, **Mist**, **Black and white**, **Toy box** and **In space**. One press sets the sky, the light, the
+air and the picture together, and takes away whatever the look before it left. Then
+change what you like:
+
+- **Sky.** A real one with an hour, which can go round while the game is played, a plain colour, or a
+  photograph of a place, which lights the scene as well.
+- **Air.** Haze, rain, snow, wind, and haze thick enough that light shows in it. A storm has lightning, as
+  often as you say, lighting the whole picture for a moment and followed by its thunder as long after as it
+  is far. **The wind carries** dust, sand, leaves, ash or snow past whoever looks, more the harder it
+  blows.
+- **Look.** Brightness, bloom, contrast, warmth, grain, and eyes that take a moment to get used to the
+  dark.
+
+**Birds**, under **Add**, is a flock circling over where it stands, as many as you like, as wide, high and
+fast as you say. A **Flag** or a **Curtain** is cloth the thing holds by its side, its top or two
+corners, hanging from where it stands and blown by the same wind as everything else.
+
+Something that **Burns** is made of oak, pine, straw, paper, cotton, leather, petrol or spirit, and burns by the
+chemistry of that stuff: laid in a **Fire**, it warms, catches when its stuff would and burns while the fire keeps
+it hot, then says **burnt away** and is gone or stays. **On embers** gives it a fire of its own from the start.
+**Firewood**, under **Add**, is a log of it. It is fetched only by a game that has something to burn.
+
+A **Mark** lays a stain, a scorch, a poster or a painted sign on whatever is under it, and on a wall when it is
+turned to face one. With a picture it is laid into the colour of what it lands on, the eight nearest whoever looks
+at a time; without one it is a soft patch of its colour, as many as you like. Water has **Light on its floor**: the bright web that sunlight makes through waves, on a floor
+as far under the surface as its **Floor** says.
+
+## Materials
+
+A material is a surface with a name: a colour, a pattern or pictures of your own, and how rough, how much a
+metal, how clear or how bright it is. **Materials**, at the bottom, has all of them. Change one and
+everything that wears it changes.
+
+![The Materials tab, with a printed shirt, scales and denim, and somebody who wears them.](pictures/materials.webp)
+
+- **A shape** wears one whole: pick it under **Material**. **New, from how it looks now** makes one of the
+  surface it has.
+- **A 3D model** wears one on each of its parts. They are listed under **Materials** by the names its file
+  gives them, and a part with none looks as it was made.
+- **A person** wears one on their skin, hair, top, bottoms, shoes, gloves or headwear. A picture lies with
+  its middle on the middle of the chest, so a print is where a print goes. **Repeat** makes it smaller.
+
+A material takes four kinds of picture: its colours, **Bumps** (a normal map), a **Surface map** with shade,
+roughness and metal in one, and a **Glow map**. They are the ones model programs save.
+
+## The lamps
+
+**Add, Lamp** is light that goes every way and **Spotlight** is pointed. Either can be made a **Panel**,
+under its **Kind**, which is as large as a window and has the soft shadows of one. Lamps have shadows, a colour and a reach. One can throw a picture,
+such as the shape of a window, or shine as the `.ies` file of a real lamp says.
+
+> [!TIP]
+> Something that glows does not light what is around it. Put a lamp inside it, or turn on
+> **Bounced light** in the settings below.
+
+## The surfaces
+
+Under **Shape**: a colour, a pattern or a picture, how rough and how metal it is, and a **Finish**, for
+lacquer, cloth, brushed metal and glass. A model's normal, surface and glow maps are used when it comes
+with them, and can be given to a shape too.
+
+## The camera
+
+On the camera itself: how wide it sees, what is in focus, motion blur, and streaks at speed. Its **Kind**
+says whether it follows, looks from the eyes, turns with the mouse, or stands still.
+
+## The game: Game settings, Picture
+
+![The Picture settings over the scene they change.](pictures/picture-settings.webp)
+
+Everything the renderer can be asked for, with the picture in sight while you change it: antialiasing, how
+fine shadows are, reflections of what is in the picture and in water, light that bounces, the tone curve,
+and displays with a high dynamic range.
+
+Each is **Chosen for the device** unless you say otherwise. A phone keeps what is right for it even then,
+except for what you turned off, so a game made on a large screen still runs in a hand.
+[Quality](../concepts/quality.md) says what each costs.
+
+## The menus: Game settings, Playing
+
+The first screen, the pause menu and the screens of winning and losing are the game's own as well.
+
+- **Menus** has a logo that stands in for the name on the first screen, the letters, the colour of the
+  words, what the game is darkened towards behind a menu and how far, and a picture to put behind them.
+- **Letters** can be one of five kinds, or **A font of its own**: a TTF, OTF or WOFF file among the
+  game's files. Words, counters, buttons and lists on the screen have the same choice, each on its own.
+- **Words of the menus** holds every word the game says by itself, from **Play** to **Waiting for the
+  others**, so a game can speak another language or in its own voice. `{name}` and the like are filled in
+  where they are said. A word left empty says nothing: empty **Version**, and the version is not shown.
+- **Buttons on a touch screen** have a size, how much of the game shows through them, and which thumb
+  has the stick. The buttons go under the other one.

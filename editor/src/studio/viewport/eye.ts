@@ -1,9 +1,10 @@
 /**
  * The camera a person works with: round something, along, and free flight.
  *
- * The right button looks around and WASD flies while it is down; the middle button, or Alt and the left, goes round
- * what is looked at; with Shift it slides; the wheel comes nearer. Two fingers on a trackpad slide, and pinching
- * comes nearer. The same hands that know any other 3D editor know this one.
+ * The left button goes round what is looked at where it does not press on anything, and slides with the space bar held;
+ * the right button looks around and WASD flies while it is down; the middle button goes round, and with Shift it
+ * slides; the wheel comes nearer. Two fingers on a trackpad slide, and pinching comes nearer. The same hands that know
+ * any other 3D editor know this one, and somebody with one button and no wheel has all of it too.
  */
 import type { Camera } from '@driftengine/core';
 
@@ -25,6 +26,13 @@ export class Eye {
     readonly d1: number;
     t: number;
   } | null = null;
+  private swing: {
+    readonly yaw: number;
+    readonly by: number;
+    readonly pitch: number;
+    readonly to: number;
+    t: number;
+  } | null = null;
 
   get forward(): [number, number, number] {
     const c = Math.cos(this.pitch);
@@ -42,6 +50,7 @@ export class Eye {
 
   /** Turn the head: the place stays and what is looked at swings round it. */
   look(dx: number, dy: number): void {
+    this.stopAll();
     const at = this.position;
     this.yaw += dx * 0.0032;
     this.pitch = Math.max(-PI / 2 + 0.01, Math.min(PI / 2 - 0.01, this.pitch - dy * 0.0032));
@@ -51,12 +60,14 @@ export class Eye {
   }
 
   orbit(dx: number, dy: number): void {
+    this.swing = null;
     this.yaw += dx * 0.0058;
     this.pitch = Math.max(-PI / 2 + 0.01, Math.min(PI / 2 - 0.01, this.pitch - dy * 0.0058));
   }
 
   /** Slide across the picture by this many pixels of a picture so high. */
   slide(dx: number, dy: number, height: number): void {
+    this.glide = null;
     const per = (2 * this.distance * Math.tan((this.fov * PI) / 360)) / Math.max(1, height);
     const [c, s] = [Math.cos(this.yaw), Math.sin(this.yaw)];
     const [sp, cp] = [Math.sin(this.pitch), Math.cos(this.pitch)];
@@ -66,6 +77,7 @@ export class Eye {
   }
 
   zoom(by: number): void {
+    this.glide = null;
     this.distance = Math.max(0.3, Math.min(4000, this.distance * Math.exp(by * 0.0012)));
   }
 
@@ -82,12 +94,27 @@ export class Eye {
 
   /** Look at the same thing from a side: 0, 0 is from the front of the world. */
   face(yaw: number, pitch: number): void {
+    this.swing = null;
     this.yaw = yaw;
     this.pitch = pitch;
   }
 
+  /** Go round to that side, the short way about. */
+  swingTo(yaw: number, pitch: number): void {
+    const apart = (yaw - this.yaw) % (2 * PI);
+    const by = apart > PI ? apart - 2 * PI : apart < -PI ? apart + 2 * PI : apart;
+    this.swing = { yaw: this.yaw, by, pitch: this.pitch, to: pitch, t: 0 };
+  }
+
+  /** A hand on the view ends whatever it was on its way to. */
+  private stopAll(): void {
+    this.glide = null;
+    this.swing = null;
+  }
+
   /** Stand where a camera stands, turned as it is, in the file's degrees. */
   standAt(at: readonly [number, number, number], degrees: readonly [number, number, number]): void {
+    this.stopAll();
     this.pitch = (degrees[0] * PI) / 180;
     this.yaw = (-degrees[1] * PI) / 180;
     this.distance = 6;
@@ -107,7 +134,14 @@ export class Eye {
   }
 
   update(dt: number): void {
-    const { glide } = this;
+    const { glide, swing } = this;
+    if (swing !== null) {
+      swing.t = Math.min(1, swing.t + dt * 4);
+      const t = 1 - (1 - swing.t) ** 3;
+      this.yaw = swing.yaw + swing.by * t;
+      this.pitch = swing.pitch + (swing.to - swing.pitch) * t;
+      if (swing.t >= 1) this.swing = null;
+    }
     if (glide !== null) {
       glide.t = Math.min(1, glide.t + dt * 4.5);
       const t = 1 - (1 - glide.t) ** 3;

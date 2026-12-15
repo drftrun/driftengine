@@ -57,11 +57,13 @@ const down = new Set<FightButton>();
 
 /** What a player's hands say, turned towards the other one. */
 function read(play: Play, fighter: Fighter, second: boolean): void {
-  const { input } = play;
-  const end = second ? '-2' : '';
+  const seat = play.seatOf(fighter.thing);
+  const input = seat?.input ?? play.input;
+  /* Two at one keyboard press the same buttons under two names. Somebody at a computer of their own has the first. */
+  const end = second && seat === null ? '-2' : '';
   const [x, y] = input.sticks[`move${end}`] ?? [0, 0];
-  const yaw = viewYaw(play);
   const { foe, thing } = fighter;
+  const yaw = viewYaw(play, thing);
   const kind = activeCamera(play)?.text('camera', 'kind');
   const across = kind === 'versus' || kind === 'side';
   const [rightX, rightZ] = [exactCos(yaw), -exactSin(yaw)];

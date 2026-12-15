@@ -5,22 +5,31 @@
  * game half made is how every game is made. This is the list beside it: `error` is a thing that will not do what
  * it says, `warning` is one that probably does not.
  */
-import { COMPONENTS, componentKind, isScripted } from './componentTable.ts';
+import { readPlan } from './plans.ts';
+import { readShader } from '../shading/read.ts';
+import { isOurKind, COMPONENTS, componentKind, isScripted } from './componentTable.ts';
 import { readCommand } from '../fight/commands.ts';
 import { motionNamed } from '../people/motions.ts';
+import { JOINTS } from '../people/rig.ts';
 import { hudKind } from './hudTable.ts';
 import { MOVE, NEXT } from './movesTable.ts';
+import { ONLINE, onlineOf } from './onlineTable.ts';
 import { isVersion } from './version.ts';
 import { sharedPlanes } from './planes.ts';
 import { referencesIn } from './references.ts';
 import { doKind, ifKind, whenKind } from './rulesTable.ts';
+import { SOUNDS, TUNES, isMusic, isSound } from './soundNames.ts';
+import { MATERIAL } from './surfaceTable.ts';
 import { SETTINGS, WORLD } from './worldTable.ts';
 import type { Field, Kind } from './fields.ts';
+import { MOST_SERVERS, serversOf } from './servers.ts';
+import { mainOf } from '../code/bundle.ts';
 import type {
   ComponentData,
   EntityData,
   FieldValue,
   MovesData,
+  AnimationData,
   ProjectData,
   Rule,
   RuleStep,
@@ -58,6 +67,14 @@ export function refusal(one: Field, value: FieldValue | undefined): string | nul
     }
     case 'toggle':
       return typeof value === 'boolean' ? null : `${one.label} has to be true or false`;
+    case 'sound':
+      return typeof value === 'string' && (value === '' || isSound(value))
+        ? null
+        : `${one.label} has to be a sound: ${Object.keys(SOUNDS).join(', ')}, none, or a file under assets/`;
+    case 'music':
+      return value === null || (typeof value === 'string' && isMusic(value))
+        ? null
+        : `${one.label} has to be music: ${Object.keys(TUNES).join(', ')}, none, or a file under assets/`;
     case 'choice':
       return one.options?.some((option) => option.value === value)
         ? null
@@ -129,7 +146,7 @@ export function checkRule(rule: Rule, path: Path): Problem[] {
   return problems;
 }
 
-/** `scripted` is the names of the components the project's scripts declare. */
+/** `scripted` is the names of the components the project's scripts declare, and any other there is no table for. */
 export function checkEntity(
   entity: EntityData,
   path: Path,
@@ -141,13 +158,14 @@ export function checkEntity(
     const at = [...path, 'components', type];
     const kind = componentKind(type);
     if (kind !== undefined) problems.push(...checkData(kind, data, at));
+    else if (scripted.has(type)) continue;
     else if (!isScripted(type))
       problems.push({
         severity: 'error',
         message: `There is no component called ${type}. There are ${COMPONENTS.map((one) => one.type).join(', ')}.`,
         path: at,
       });
-    else if (!scripted.has(type))
+    else
       problems.push({
         severity: 'error',
         message: `No script declares a component called ${type}.`,
@@ -172,6 +190,16 @@ export function checkEntity(
         severity: 'error',
         message: `${entity.name} is a fighter and a ${other}. A fighter walks, leaps and is solid by itself.`,
         path: [...path, 'components', other],
+      });
+  }
+  const mind = components['mind'];
+  if (mind?.['kind'] === 'plan') {
+    const read = readPlan(typeof mind['plan'] === 'string' ? mind['plan'] : '');
+    if (typeof read === 'string')
+      problems.push({
+        severity: 'error',
+        message: `${entity.name}'s plan cannot be followed. ${read}`,
+        path: [...path, 'components', 'mind', 'plan'],
       });
   }
   const moving = ['character', 'vehicle', 'mind'].filter((type) => components[type] !== undefined);
@@ -262,18 +290,112 @@ export function checkMoves(set: MovesData, path: Path): Problem[] {
 
 const SELF = new Set(['self', 'other']);
 
+/** What a browser calls the keys of a keyboard and the buttons of a mouse. */
+const KEY =
+  /^(Key[A-Z]|Digit\d|Mouse[0-4]|Arrow(Up|Down|Left|Right)|F([1-9]|1\d|2[0-4])|Numpad(\d|Add|Subtract|Multiply|Divide|Decimal|Enter|Equal|Comma)|(Shift|Control|Alt|Meta)(Left|Right)|Space|Enter|Tab|Escape|Backspace|Delete|Insert|Home|End|Page(Up|Down)|CapsLock|ContextMenu|Pause|ScrollLock|PrintScreen|NumLock|Minus|Equal|Bracket(Left|Right)|Semicolon|Quote|Backquote|Backslash|Comma|Period|Slash|Intl\w+)$/;
+
+/** Inputs that wait for a key no keyboard has, which is a word that was guessed. */
+function keyProblems(project: ProjectData): Problem[] {
+  return Object.entries(project.game.input).flatMap(([id, one]) =>
+    (['keys', 'up', 'down', 'left', 'right'] as const).flatMap((list) =>
+      ((one as unknown as Readonly<Record<string, readonly string[] | undefined>>)[list] ?? [])
+        .filter((key) => !KEY.test(key))
+        .map((key): Problem => ({
+          severity: 'error',
+          message: `${one.label ?? id} waits for “${key}”, which is no key. A letter is KeyF, the space bar is Space, and the left button of the mouse is Mouse0.`,
+          path: ['game', 'input', id, list],
+        })),
+    ),
+  );
+}
+
+/** What keeps a game for several from being played by several. */
+function onlineProblems(project: ProjectData): Problem[] {
+  const { game } = project;
+  if (game.online === undefined) return [];
+  const { each, ...rest } = game.online;
+  const problems = checkData(ONLINE, rest as ComponentData, ['game', 'online']);
+  const online = onlineOf(game);
+  if (online === null) return problems;
+  const scenes = Object.entries(project.scenes);
+  const first = project.scenes[game.start];
+  const people = Object.values(first?.entities ?? {}).some(
+    (one) => one.tags?.includes('player') === true || one.components?.['fighter'] !== undefined,
+  );
+  if (first !== undefined && !people)
+    problems.push({
+      severity: 'error',
+      message: `${online.players} can play this, and nobody in “${first.name}” has the tag player. Whoever has it is who each of them is.`,
+      path: ['scenes', game.start],
+    });
+  for (const name of each ?? [])
+    if (game.variables[name] === undefined)
+      problems.push({
+        severity: 'warning',
+        message: `Each player has ${name}, and no variable is called that.`,
+        path: ['game', 'online', 'each'],
+      });
+  for (const [id, scene] of scenes)
+    for (const [key, one] of Object.entries(scene.entities))
+      if (
+        online.way === 'host' &&
+        one.tags?.includes('player') === true &&
+        one.components?.['health']?.['atZero'] === 'lose'
+      )
+        problems.push({
+          severity: 'warning',
+          message: `${one.name} loses the game for everybody when their health runs out. With several, let them come back where they started.`,
+          path: ['scenes', id, 'entities', key, 'components', 'health', 'atZero'],
+        });
+  return problems;
+}
+
 /** Everything wrong with a project that can be seen without playing it. */
 export function validate(
   project: ProjectData,
   scripted: ReadonlySet<string> = new Set(),
 ): Problem[] {
   const problems: Problem[] = [...checkData(SETTINGS, project.game.settings, ['game', 'settings'])];
+  problems.push(...keyProblems(project), ...onlineProblems(project));
+  for (const one of serversOf(project.game.settings).wrong)
+    problems.push({
+      severity: 'error',
+      message: `${one} is not a server the game can talk to. Write each whole, like https://scores.example, and ${MOST_SERVERS} at most.`,
+      path: ['game', 'settings', 'servers'],
+    });
   if (!isVersion(project.game.version))
     problems.push({
       severity: 'error',
       message: `The game’s version is “${project.game.version}”. A version is three numbers, like 1.2.0.`,
       path: ['game', 'version'],
     });
+  for (const [path, text] of Object.entries(project.shaders)) {
+    const read = readShader(path, text);
+    if ('kind' in read) {
+      if (isOurKind(read.type))
+        problems.push({
+          severity: 'error',
+          message: `${path} would be the component ${read.type}, and that is one of ours. Call the file something else.`,
+          path: ['shaders', path],
+        });
+    } else
+      for (const one of read)
+        problems.push({
+          severity: 'error',
+          message: `${path}:${one.line} ${one.message}`,
+          path: ['shaders', path],
+        });
+  }
+  if (project.game.custom === true) {
+    /* Its scenes are data for its code, and what is in them is that code's to judge. */
+    if (mainOf(project.code) === null)
+      problems.push({
+        severity: 'error',
+        message: 'This is a custom game, and code/main.ts, which it runs from, is not there.',
+        path: ['code'],
+      });
+    return problems;
+  }
   if (project.scenes[project.game.start] === undefined)
     problems.push({
       severity: 'error',
@@ -347,6 +469,10 @@ export function validate(
 
   for (const [id, one] of Object.entries(project.moves))
     problems.push(...checkMoves(one, ['moves', id]));
+  for (const [id, one] of Object.entries(project.materials))
+    problems.push(...checkData(MATERIAL, one.surface, ['materials', id, 'surface']));
+  for (const [id, one] of Object.entries(project.animations))
+    problems.push(...checkAnimation(project, one, ['animations', id]));
 
   for (const { kind, value, path } of referencesIn(project)) {
     const missing = (what: string): number =>
@@ -359,6 +485,7 @@ export function validate(
     if (kind === 'scene' && project.scenes[value] === undefined) missing('the scene');
     if (kind === 'timeline' && project.timelines[value] === undefined) missing('the timeline');
     if (kind === 'moves' && project.moves[value] === undefined) missing('the moves');
+    if (kind === 'material' && project.materials[value] === undefined) missing('the material');
     if (kind === 'asset' && project.assets[value] === undefined) missing('the file');
     if (kind === 'action' && project.game.input[value] === undefined) missing('the input');
     if (kind === 'variable' && project.game.variables[value] === undefined)
@@ -377,6 +504,46 @@ export function validate(
             : undefined;
       if (here !== undefined && here[value] === undefined) missing('something called');
     }
+  }
+  return problems;
+}
+
+const BONES_OF_A_PERSON: ReadonlySet<string> = new Set(JOINTS);
+
+/** What an animation names that its skeleton has not, and keys that fall outside it. */
+export function checkAnimation(
+  project: ProjectData,
+  one: AnimationData,
+  path: readonly (string | number)[],
+): Problem[] {
+  const problems: Problem[] = [];
+  const person = one.skeleton === 'person';
+  if (
+    !person &&
+    project.assets[one.skeleton]?.kind !== 'model' &&
+    project.assets[one.skeleton] !== undefined
+  )
+    problems.push({
+      severity: 'error',
+      message: `${one.skeleton} is not a model.`,
+      path: [...path, 'skeleton'],
+    });
+  for (const [bone, track] of Object.entries(one.bones)) {
+    if (person && !BONES_OF_A_PERSON.has(bone))
+      problems.push({
+        severity: 'warning',
+        message: `A person has no bone called ${bone}, so its keys do nothing.`,
+        path: [...path, 'bones', bone],
+      });
+    for (const side of ['turn', 'move'] as const)
+      (track[side] ?? []).forEach((key, k) => {
+        if (key.at < 0 || key.at > one.length + 1e-6)
+          problems.push({
+            severity: 'warning',
+            message: `A key of ${bone} at ${key.at} s is outside the ${one.length} s it lasts.`,
+            path: [...path, 'bones', bone, side, k, 'at'],
+          });
+      });
   }
   return problems;
 }

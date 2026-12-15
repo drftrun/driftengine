@@ -106,6 +106,8 @@ export function neon(): ProjectData {
       city: {
         name: 'The city',
         world: {
+          music: 'chase',
+          musicVolume: 0.26,
           hour: 23,
           clouds: 0.5,
           fog: 0.22,

@@ -20,6 +20,7 @@
 import type { Vec3 } from '../math/color.ts';
 import { lightmapRegionOf } from './lightmap.ts';
 import type { LightmapRegion } from './lightmap.ts';
+import type { SurfaceCode } from './surfaceCode.ts';
 
 /** Strands of brushed metal, satin or hair-like fibre: a highlight stretched across them. */
 export interface AnisotropicModel {
@@ -149,9 +150,22 @@ export type CoatNormal = 'mesh' | 'surface' | 'map';
 /** What a finish reads from its material's `modelMap`. */
 export type FinishMap = 'coat' | 'coat-amount' | 'coat-roughness' | 'sheen' | 'both';
 
+/**
+ * A surface that code of the caller's makes: see `surfaceCode.ts`. The standard model lights what it answers.
+ *
+ * **Its numbers move**: `values` is the caller's own array, read each time a material with this model is set, so
+ * a setting can change every frame and compile nothing.
+ */
+export interface CustomModel {
+  readonly kind: 'custom';
+  readonly code: SurfaceCode;
+  /** Six numbers that mean what the code says, then its time in seconds. */
+  readonly values: Float32Array;
+}
+
 /** Every model a material can name, by its `kind`: see `SurfaceMaterial.model`. */
 export type SurfaceModel =
-  AnisotropicModel | HairModel | SkinModel | EyeModel | LightmapModel | FinishModel;
+  AnisotropicModel | HairModel | SkinModel | EyeModel | LightmapModel | FinishModel | CustomModel;
 /** A model's name, which also picks its pipeline switch: `SURFACE_MODEL_SWITCH`. */
 export type SurfaceModelKind = SurfaceModel['kind'];
 
@@ -163,6 +177,7 @@ export const SURFACE_MODEL_KINDS: readonly SurfaceModelKind[] = [
   'eye',
   'lightmap',
   'finish',
+  'custom',
 ];
 
 /** The lit stage's switch for each kind. */
@@ -173,6 +188,7 @@ export const SURFACE_MODEL_SWITCH: Readonly<Record<SurfaceModelKind, string>> = 
   eye: 'MODEL_EYE',
   lightmap: 'MODEL_LIGHTMAP',
   finish: 'MODEL_FINISH',
+  custom: 'MODEL_CUSTOM',
 };
 
 /** Floats a material's model takes: `uModelParams[2]`. */
@@ -348,6 +364,18 @@ export function finishModel(
   });
 }
 
+/** Numbers a surface of the caller's own can be given, beside its time. */
+export const CUSTOM_VALUES = 6;
+
+/** A surface made by code. `values` may be shorter than it can be: what is not said is 0. */
+export function customModel(code: SurfaceCode, values: readonly number[] = []): CustomModel {
+  if (values.length > CUSTOM_VALUES)
+    throw new Error(`customModel: ${CUSTOM_VALUES} values at most, not ${values.length}`);
+  const held = new Float32Array(CUSTOM_VALUES + 1);
+  values.forEach((value, i) => (held[i] = value));
+  return Object.freeze({ kind: 'custom', code, values: held });
+}
+
 /**
  * What the shader is told a finish's map holds, in the lane that says one is bound: bits, 1 the coat's
  * amount, 8 its roughness, 2 a sheen's layer, and 4 added where the coat's holds its normal.
@@ -372,6 +400,7 @@ const FINISH_MAP: Readonly<Record<FinishMap, number>> = {
  * - skin: the scatter colour, radius / `SKIN_MEAN_EXIT` · transmission, profile, −, map
  * - eye: iris radius, iris depth, ior, cornea roughness · the axis, map
  * - lightmap: the region's scale and bias · −, −, physical, map
+ * - custom: six values · its time, one more than it is and negative where the highlight is the look's, map
  * - finish: the sheen's colour and roughness · coat (below nothing where it faces as the surface does),
  *   coat roughness, physical, what the map holds
  */
@@ -396,6 +425,11 @@ export function packModel(
       /* The lift, which the map's alpha scales texel by texel; 0, and a missing field, is none. */
       out[3] = model.lift ?? 0;
       out[6] = highlight;
+      return;
+    case 'custom':
+      for (let i = 0; i < CUSTOM_VALUES; i += 1) out[i] = model.values[i] ?? 0;
+      /* One lane for two things: how long it has been, and whose highlight it has. */
+      out[6] = (Math.max(0, model.values[CUSTOM_VALUES] ?? 0) + 1) * (physical ? 1 : -1);
       return;
     case 'hair':
       out[0] = model.shift;

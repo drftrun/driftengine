@@ -25,6 +25,13 @@ and **Sébastien Hillaire** uses in _A Scalable and Production Ready Sky and Atm
 Technique_ (2020), whose way of counting light scattered more than twice is used too. The code is this
 repository's, and no file of theirs is here.
 
+## naga, in a game's own shaders
+
+`@driftengine/game` carries **naga** 30 by **the gfx-rs developers**, built to WebAssembly from
+`tools/naga` by `scripts/naga.mjs`, under **MIT** (it is offered under MIT or Apache 2.0). It turns a
+shader that somebody wrote in a game into WGSL in their browser, and it is fetched by nobody who has
+written none. Its licence is beside it, in `packages/game/src/shading/naga/`.
+
 ## The voxel sandbox demo
 
 `demo/voxelSandbox/` is a port of the **Voxel Sandbox** demo from

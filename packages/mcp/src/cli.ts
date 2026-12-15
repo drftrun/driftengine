@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { isGameOfFiles } from './gameFiles.ts';
 import { findProject } from './project.ts';
 import { serve, type ServerOptions } from './protocol.ts';
+import { runForStudio } from './studio.ts';
 import { toolsFor } from './tools.ts';
 
 const version = (): string =>
@@ -45,11 +46,15 @@ export function serverFor(start: string): ServerOptions {
 const USAGE = `driftengine-mcp: a local MCP server for a coding agent working on a DriftEngine game.
 
   driftengine-mcp [--project <directory>]
+  driftengine-mcp studio [--project <directory>] [--port <number>]
 
 It speaks the Model Context Protocol on standard input and output, so it is named in an agent's
 configuration rather than run by hand. Without --project it serves the game in CLAUDE_PROJECT_DIR, or
 in the directory it is started in. "npm create @driftengine@latest . -- --mcp" writes the
-configuration for Claude Code, Codex, Cursor and VS Code.`;
+configuration for Claude Code, Codex, Cursor and VS Code.
+
+"studio" is for a person: it runs the game's own development server so that DriftEngine Studio, in a
+browser tab, can show the game, look into it and change it while it runs. Nothing is written to the project.`;
 
 export async function main(args: readonly string[]): Promise<void> {
   if (args.includes('--help') || args.includes('-h')) {
@@ -58,6 +63,26 @@ export async function main(args: readonly string[]): Promise<void> {
   }
   const at = args.indexOf('--project');
   const start = (at === -1 ? process.env.CLAUDE_PROJECT_DIR : args[at + 1]) ?? process.cwd();
+
+  if (args.includes('studio')) {
+    let stop: () => Promise<void>;
+    try {
+      const asked = args.indexOf('--port');
+      stop = await runForStudio(
+        findProject(start),
+        (line) => console.log(`  ${line}`),
+        asked === -1 ? undefined : Number(args[asked + 1]),
+      );
+    } catch (error) {
+      /* For a person, who is told what to install and not where in here it was found out. */
+      console.error(`  ${error instanceof Error ? error.message : String(error)}`);
+      process.exitCode = 1;
+      return;
+    }
+    for (const signal of ['SIGINT', 'SIGTERM'] as const)
+      process.once(signal, () => void stop().finally(() => process.exit(0)));
+    return;
+  }
 
   /*
    * **Standard output is the protocol and nothing else may be written to it.** The project's own Vite

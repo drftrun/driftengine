@@ -256,6 +256,33 @@ describe('walking', () => {
     expect(leap.a.thing.y).toBeCloseTo(0, 6);
     expect(leap.a.state).toBe('free');
   });
+
+  it('GOES AS ITS OWN NUMBERS SAY: twice the walk is twice the ground, and a heavier one comes down sooner', () => {
+    const walked = (data: ComponentData): number => {
+      const run = alone(data, { control: 'nobody' }, 4);
+      const from = run.a.thing.x;
+      run.hold(1, 0, 30);
+      return run.a.thing.x - from;
+    };
+    expect(walked({ walk: 3.8 }) / walked({})).toBeCloseTo(2, 2);
+    const aloft = (data: ComponentData): number => {
+      const run = alone(data).hold(0, 1, 14);
+      let steps = 0;
+      while (run.a.state === 'jump' && steps < 200) {
+        run.step();
+        steps += 1;
+      }
+      return steps + 14;
+    };
+    /* Up at 5.4 and down at 15 is 0.72 s in the air, 43 steps; at 60 it is a quarter of that. */
+    const [usual, heavy] = [aloft({}), aloft({ weight: 60 })];
+    expect(heavy).toBeLessThan(usual * 0.4);
+  });
+
+  it('A TAP IS AS LONG AS THE FIGHTER SAYS: four steps up is a step round, or a leap where a tap is two', () => {
+    expect(alone().hold(0, 1, 4).a.state).not.toBe('jump');
+    expect(alone({ tap: 2 }).hold(0, 1, 4).a.state).toBe('jump');
+  });
 });
 
 describe('a match', () => {

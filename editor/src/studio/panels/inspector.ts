@@ -4,6 +4,7 @@ import {
   addComponent,
   applies,
   componentKind,
+  ownKinds,
   removeComponent,
   setEntity,
   setField,
@@ -17,7 +18,9 @@ import type {
   ScriptComponent,
   Triple,
 } from '@driftengine/game';
+import { codeOf } from '../code/now.ts';
 import type { Session } from '../session.ts';
+import { giveMenu } from '../ui/context.ts';
 import { fill, h, soon } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { openMenu, under } from '../ui/popover.ts';
@@ -35,7 +38,7 @@ import type { ControlContext } from './fieldControl.ts';
 import { COMPONENT_ICONS, faceOf } from './kinds.ts';
 import { rulesOf } from './rules.ts';
 
-const WIDE = new Set<Field['kind']>(['longtext', 'points', 'vector']);
+const WIDE = new Set<Field['kind']>(['longtext', 'points', 'vector', 'parts']);
 
 /** A component's fields as rows. Those at their usual value are quiet, and one that was changed can be put back. */
 export function rowsFor(
@@ -44,20 +47,60 @@ export function rowsFor(
   context: ControlContext,
   set: (name: string, value: FieldValue | undefined, live: boolean) => void,
 ): HTMLElement[] {
-  return fields.map((field) => {
+  const out: HTMLElement[] = [];
+  const folds = new Map<string, { readonly element: HTMLElement; readonly rows: HTMLElement }>();
+  const one = (field: Field): HTMLElement => {
     const held = data[field.name];
     const changed = held !== undefined && JSON.stringify(held) !== JSON.stringify(field.default);
     return row(
       field,
-      controlFor(field, held ?? field.default, context, (value, live) =>
-        set(field.name, value, live),
+      controlFor(
+        field,
+        held ?? field.default,
+        context,
+        (value, live) => set(field.name, value, live),
+        data,
       ),
       WIDE.has(field.kind),
       changed,
       () => set(field.name, undefined, false),
     );
-  });
+  };
+  for (const field of fields) {
+    if (field.fold === undefined) {
+      out.push(one(field));
+      continue;
+    }
+    /* What is usually right as it is, under one line that opens, and open for everybody once it was opened for one. */
+    let fold = folds.get(field.fold);
+    if (fold === undefined) {
+      const name = field.fold;
+      const rows = h('div', { class: 'rows' });
+      const altered = fields.filter(
+        (each) =>
+          each.fold === name && data[each.name] !== undefined && data[each.name] !== each.default,
+      ).length;
+      const element = h(
+        'details',
+        { class: 'more-fields' },
+        h('summary', null, name, altered === 0 ? null : h('small', null, `${altered} changed`)),
+        rows,
+      );
+      element.open = opened.has(name);
+      element.addEventListener('toggle', () =>
+        element.open ? opened.add(name) : opened.delete(name),
+      );
+      fold = { element, rows };
+      folds.set(name, fold);
+      out.push(element);
+    }
+    fold.rows.append(one(field));
+  }
+  return out;
 }
+
+/** Which of the headings that open are open. */
+const opened = new Set<string>();
 
 export function inspector(
   session: Session,
@@ -89,31 +132,25 @@ export function inspector(
     remove?: () => void,
   ): HTMLElement => {
     const open = !folded.has(name);
+    const entries = (): MenuEntry[] => [
+      ...more,
+      ...(remove === undefined
+        ? []
+        : [
+            {
+              label: `Remove ${label.toLowerCase()}`,
+              icon: 'delete',
+              danger: true,
+              act: remove,
+            } satisfies MenuEntry,
+          ]),
+    ];
     const menu: HTMLButtonElement = h(
       'button',
-      {
-        class: 'tool',
-        title: 'More',
-        on: {
-          click: () =>
-            openMenu(under(menu), [
-              ...more,
-              ...(remove === undefined
-                ? []
-                : [
-                    {
-                      label: `Remove ${label.toLowerCase()}`,
-                      icon: 'delete',
-                      danger: true,
-                      act: remove,
-                    } satisfies MenuEntry,
-                  ]),
-            ]),
-        },
-      },
+      { class: 'tool', title: 'More', on: { click: () => openMenu(under(menu), entries()) } },
       icon('more', 14),
     );
-    return h(
+    const card = h(
       'section',
       { class: 'card', data: { component: name, entity: id } },
       h(
@@ -147,6 +184,7 @@ export function inspector(
           )
         : null,
     );
+    return giveMenu(card, entries);
   };
 
   const scriptRows = (made: ScriptComponent, data: Readonly<ComponentData>): HTMLElement[] =>
@@ -188,16 +226,16 @@ export function inspector(
   const addMenu = (id: string, one: EntityData): MenuEntry[] => {
     const entries: MenuEntry[] = [];
     const has = (type: string): boolean => one.components?.[type] !== undefined;
-    for (const group of ['Look', 'Physics', 'Play', 'Light and sound', 'World'] as const) {
-      const kinds = COMPONENTS.filter(
+    for (const group of ['Yours', 'Look', 'Physics', 'Play', 'Light and sound', 'World'] as const) {
+      const kinds = [...ownKinds(), ...COMPONENTS].filter(
         (kind) => kind.group === group && kind.type !== 'prefab' && !has(kind.type),
       );
       if (kinds.length === 0) continue;
       entries.push(
-        { heading: group },
+        { heading: group === 'Yours' ? 'This game’s own' : group },
         ...kinds.map((kind): MenuEntry => ({
           label: kind.label,
-          icon: COMPONENT_ICONS[kind.type] ?? 'plain',
+          icon: COMPONENT_ICONS[kind.type] ?? (group === 'Yours' ? 'braces' : 'plain'),
           hint: kind.help,
           act: () => setAll((other) => addComponent(session.place, other, kind.type)),
         })),
@@ -367,7 +405,7 @@ export function inspector(
             id,
             type,
             kind.label,
-            COMPONENT_ICONS[type] ?? 'plain',
+            COMPONENT_ICONS[type] ?? (kind.group === 'Yours' ? 'braces' : 'plain'),
             kind.help,
             rowsFor(fields, data, context, (name, value, live) => {
               setAll((other) =>
@@ -390,6 +428,19 @@ export function inspector(
               if (!live) session.doc.seal();
             }),
             [
+              ...(kind.group === 'Yours'
+                ? [
+                    {
+                      label: 'Open its code',
+                      icon: 'braces',
+                      act: () =>
+                        openScript(
+                          session.shaders.shaders.find((one) => one.type === type)?.path ??
+                            codeOf(session.project, type),
+                        ),
+                    } satisfies MenuEntry,
+                  ]
+                : []),
               {
                 label: 'Back to the usual',
                 icon: 'undo',
@@ -416,8 +467,16 @@ export function inspector(
             type,
             type,
             'warning',
-            'No script declares this.',
-            [h('p', { class: 'empty is-bad' }, `No script declares a component called ${type}.`)],
+            'Nothing here makes it.',
+            [
+              h(
+                'p',
+                { class: 'empty is-bad' },
+                session.hasCode && session.code.game === null
+                  ? 'It is made by this game’s own code, which is not running here.'
+                  : `No script and no code makes a component called ${type}.`,
+              ),
+            ],
             [],
             remove,
           );
@@ -453,6 +512,7 @@ export function inspector(
   session.on('select', draw);
   session.on('place', draw);
   session.on('scripts', redraw);
+  session.on('code', redraw);
   session.on('change', (paths) => {
     /* A drag in the view moves a thing sixty times a second, and a panel that answers each is a panel that lags. */
     if (

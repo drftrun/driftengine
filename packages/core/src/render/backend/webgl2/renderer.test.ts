@@ -1550,6 +1550,24 @@ test('READS THE MOVING LAYER THROUGH THE MATRIX ITS PASS WAS DRAWN WITH, AND ITS
   }
 });
 
+/** As on the other backend: the last pass to fill the layer says whether it stands in the static map's place. */
+test('SAYS THAT THE MOVING LAYER HOLDS EVERYTHING NEAR ONLY WHERE A NEAR PASS FILLED IT', () => {
+  const matrix = mat4.create();
+  computeLightMatrix([0.4, 0.8, 0.45], 0, 0, 0, 9, 2048, matrix, 120);
+  const { canvas, calls } = recordingGl({ uniforms: ['uSunLayers'] });
+  const renderer = new Renderer(canvas, resolveRenderQuality({}));
+  const bits = (layer: 'dynamic' | 'near'): unknown => {
+    expect(renderer.beginShadowPass(matrix, layer)).toBe(true);
+    renderer.endShadowPass();
+    renderer.beginFrame([0, 0, 0]);
+    renderer.bindMeshPass(new Camera(), createEnvironment());
+    return calls
+      .filter((c) => (c.args[0] as { name?: string } | null)?.name === 'uSunLayers')
+      .at(-1)?.args[1];
+  };
+  expect([bits('dynamic'), bits('near'), bits('dynamic')]).toEqual([2, 6, 2]);
+});
+
 /**
  * **A shadow pass says whether it opened**, so a caller on either backend may skip what it cannot
  * draw, and a device without room for the moving layer's own matrix says so before one is chosen.

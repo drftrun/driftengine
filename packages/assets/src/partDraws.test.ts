@@ -15,6 +15,7 @@ import type { DrftPart } from './loadProgress.ts';
 function part(name: string, over: Partial<DrftPart> = {}): DrftPart {
   return {
     mesh: { name } as unknown as MeshHandle,
+    name,
     albedo: -1,
     orm: -1,
     normal: -1,

@@ -5,10 +5,16 @@
  * from an agent, an upload or a file edited by hand, and nothing past it has to ask whether `entities` is an object.
  * Small things left out are filled in, because `{"components": {}}` is a thing with no name and not a mistake.
  */
+import { isShader } from '../shading/read.ts';
 import { createGame } from './create.ts';
+import { CODE } from './files.ts';
 import type {
   EntityData,
   GameData,
+  MaterialData,
+  AnimationData,
+  BoneKey,
+  Triple,
   MoveData,
   MovesData,
   ProjectData,
@@ -25,17 +31,25 @@ const isTriple = (value: unknown): boolean =>
   value.length === 3 &&
   value.every((one) => typeof one === 'number' && Number.isFinite(one));
 
-/** More than this of anything is not a scene somebody made. */
+/**
+ * More than this of anything is a mistake or an attack, and not a game. Far over what a large one has: how much a computer
+ * can carry is its owner's to find out, and a place that keeps games for others has limits of its own in bytes.
+ */
 const MOST = {
-  scenes: 200,
-  prefabs: 1000,
-  timelines: 1000,
-  moves: 500,
-  scripts: 500,
-  assets: 2000,
-  entities: 5000,
-  rules: 2000,
-  keys: 5000,
+  scenes: 5000,
+  prefabs: 20_000,
+  timelines: 20_000,
+  moves: 5000,
+  materials: 20_000,
+  animations: 20_000,
+  bones: 1000,
+  scripts: 5000,
+  code: 5000,
+  shaders: 1000,
+  assets: 50_000,
+  entities: 200_000,
+  rules: 50_000,
+  keys: 100_000,
 } as const;
 
 const ID = /^[A-Za-z0-9_][A-Za-z0-9_.~-]{0,79}$/;
@@ -68,6 +82,116 @@ function data(value: unknown, where: string): Record<string, never> {
     if (typeof one === 'string' && one.length > 20_000) refuse(`${where}.${key}`, 'is too long');
   }
   return value as Record<string, never>;
+}
+
+const EASES = new Set(['linear', 'in', 'out', 'both', 'hold']);
+
+/** A finite number. */
+function finite(value: unknown, where: string): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : refuse(where, 'has to be a number that ends');
+}
+
+/** The keys of one bone's turn or move: a time, three numbers, and how it goes on. */
+function boneKeys(value: unknown, where: string): BoneKey[] {
+  if (!Array.isArray(value)) return refuse(where, 'has to be a list');
+  if (value.length > MOST.keys) refuse(where, `has more than ${MOST.keys} keys`);
+  return value.map((one, i) => {
+    const at = `${where}.${i}`;
+    const key = object(one, at);
+    if (!isTriple(key['value'])) refuse(`${at}.value`, 'has to be three numbers');
+    if (key['ease'] !== undefined && !EASES.has(String(key['ease'])))
+      refuse(`${at}.ease`, 'has to be linear, in, out, both or hold');
+    return {
+      at: finite(key['at'], `${at}.at`),
+      value: key['value'] as Triple,
+      ...(key['ease'] === undefined ? {} : { ease: key['ease'] as BoneKey['ease'] }),
+    } as BoneKey;
+  });
+}
+
+function animation(held: unknown, at: string, id: string): AnimationData {
+  const made = object(held, at);
+  const bones = object(made['bones'] ?? {}, `${at}.bones`);
+  if (Object.keys(bones).length > MOST.bones) refuse(`${at}.bones`, `has more than ${MOST.bones}`);
+  const events = made['events'];
+  if (events !== undefined && !Array.isArray(events)) refuse(`${at}.events`, 'has to be a list');
+  const morphs = object(made['morphs'] ?? {}, `${at}.morphs`);
+  const poses = object(made['poses'] ?? {}, `${at}.poses`);
+  return {
+    name: made['name'] === undefined ? id : words(made['name'], `${at}.name`),
+    length: Math.max(0.01, finite(made['length'] ?? 1, `${at}.length`)),
+    ...(made['loop'] === undefined ? {} : { loop: made['loop'] === true }),
+    skeleton: words(made['skeleton'] ?? 'person', `${at}.skeleton`, 400),
+    bones: Object.fromEntries(
+      Object.entries(bones).map(([bone, track]) => {
+        const where = `${at}.bones.${bone}`;
+        const both = object(track, where);
+        return [
+          words(bone, where),
+          {
+            ...(both['turn'] === undefined
+              ? {}
+              : { turn: boneKeys(both['turn'], `${where}.turn`) }),
+            ...(both['move'] === undefined
+              ? {}
+              : { move: boneKeys(both['move'], `${where}.move`) }),
+          },
+        ];
+      }),
+    ),
+    ...(Object.keys(morphs).length === 0
+      ? {}
+      : {
+          morphs: Object.fromEntries(
+            Object.entries(morphs).map(([name, keys]) => {
+              const where = `${at}.morphs.${name}`;
+              if (!Array.isArray(keys)) refuse(where, 'has to be a list');
+              return [
+                words(name, where),
+                (keys as unknown[]).map((one, i) => {
+                  const key = object(one, `${where}.${i}`);
+                  if (key['ease'] !== undefined && !EASES.has(String(key['ease'])))
+                    refuse(`${where}.${i}.ease`, 'has to be linear, in, out, both or hold');
+                  return {
+                    at: finite(key['at'], `${where}.${i}.at`),
+                    value: finite(key['value'], `${where}.${i}.value`),
+                    ...(key['ease'] === undefined ? {} : { ease: key['ease'] as BoneKey['ease'] }),
+                  };
+                }),
+              ];
+            }),
+          ),
+        }),
+    ...(events === undefined
+      ? {}
+      : {
+          events: (events as unknown[]).map((one, i) => {
+            const event = object(one, `${at}.events.${i}`);
+            return {
+              at: finite(event['at'], `${at}.events.${i}.at`),
+              message: words(event['message'], `${at}.events.${i}.message`),
+            };
+          }),
+        }),
+    ...(Object.keys(poses).length === 0
+      ? {}
+      : {
+          poses: Object.fromEntries(
+            Object.entries(poses).map(([name, turns]) => [
+              words(name, `${at}.poses`),
+              Object.fromEntries(
+                Object.entries(object(turns, `${at}.poses.${name}`)).map(([bone, turn]) => {
+                  if (!isTriple(turn))
+                    refuse(`${at}.poses.${name}.${bone}`, 'has to be three numbers');
+                  return [bone, turn as Triple];
+                }),
+              ),
+            ]),
+          ),
+        }),
+  };
 }
 
 function step(value: unknown, where: string): void {
@@ -168,6 +292,14 @@ function game(value: unknown): GameData {
         refuse(`game.input.${name}.${key}`, 'has to be a list of names');
   }
   data(one['settings'], 'game.settings');
+  if (one['custom'] !== undefined && typeof one['custom'] !== 'boolean')
+    refuse('game.custom', 'has to be true or false');
+  if (one['online'] !== undefined) {
+    const { each: own, ...rest } = object(one['online'], 'game.online');
+    data(rest, 'game.online');
+    if (own !== undefined && (!Array.isArray(own) || own.some((name) => typeof name !== 'string')))
+      refuse('game.online.each', 'has to be a list of names');
+  }
   return one as unknown as GameData;
 }
 
@@ -260,9 +392,31 @@ export function shaped(
           }),
         };
       }),
+      materials: each(
+        one['materials'],
+        'materials',
+        MOST.materials,
+        (held, at, id): MaterialData => {
+          const made = object(held, at);
+          return {
+            name: made['name'] === undefined ? id : words(made['name'], `${at}.name`),
+            surface: data(made['surface'] ?? {}, `${at}.surface`),
+          };
+        },
+      ),
+      animations: each(one['animations'], 'animations', MOST.animations, animation),
       scripts: each(one['scripts'], 'scripts', MOST.scripts, (held, at) =>
         words(held, at, 200_000),
       ),
+      code: each(one['code'], 'code', MOST.code, (held, at, path) => {
+        if (!CODE.test(path) || path.split('/').includes('..'))
+          refuse(at, 'has to be a .ts, .js, .json, .wgsl, .glsl, .css or .txt under code/');
+        return words(held, at, 5_000_000);
+      }),
+      shaders: each(one['shaders'], 'shaders', MOST.shaders, (held, at, path) => {
+        if (!isShader(path)) refuse(at, 'has to be a .glsl right under shaders/');
+        return words(held, at, 100_000);
+      }),
       assets: each(one['assets'], 'assets', MOST.assets, (held, at, path) => {
         const asset = object(held, at);
         if (!/^assets\/[^\\]+$/.test(path) || path.split('/').includes('..'))
@@ -272,7 +426,8 @@ export function shaped(
         return asset as unknown as ProjectData['assets'][string];
       }),
     };
-    if (Object.keys(project.scenes).length === 0) refuse('scenes', 'has to hold a scene');
+    if (Object.keys(project.scenes).length === 0 && project.game.custom !== true)
+      refuse('scenes', 'has to hold a scene');
     return { project };
   } catch (error) {
     if (error instanceof Misshapen) return { why: error.message };

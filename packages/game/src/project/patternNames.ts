@@ -9,6 +9,7 @@ export const PATTERNS = {
   plaster: 'Plaster',
   asphalt: 'Asphalt',
   plates: 'Metal plates',
+  corrugated: 'Corrugated metal',
   grass: 'Grass',
   dirt: 'Dirt',
   sand: 'Sand',

@@ -114,6 +114,9 @@ export class PipelineCache {
    */
   skipsCompiling = false;
 
+  /** `RenderQuality.leanShaders`: with it off no lean pipeline is ever started, and the whole one draws. */
+  compilesLeans = true;
+
   constructor(
     device: GPUDevice,
     format: GPUTextureFormat,
@@ -282,6 +285,7 @@ export class PipelineCache {
   /** Whether `compileLean` would start this one now, asked first so a draw builds no description. */
   wantsLean(key: string): boolean {
     return (
+      this.compilesLeans &&
       this.framesBeforeLeans === 0 &&
       this.leansCompiling.size < LEANS_AT_ONCE &&
       !this.leansCompiling.has(key) &&
@@ -358,6 +362,18 @@ export class PipelineCache {
       this.version += 1;
     });
     return this.litRebuild;
+  }
+
+  /** Drop every pipeline whose key has this in it, one that is still compiling when it lands. */
+  forget(part: string): void {
+    for (const held of [this.pipelines, this.leans, this.litDescribers, this.failed])
+      for (const key of [...held.keys()]) if (key.includes(part)) held.delete(key);
+    for (const [key, build] of this.compiling)
+      if (key.includes(part))
+        build.then(
+          () => this.pipelines.delete(key),
+          () => undefined,
+        );
   }
 
   /**

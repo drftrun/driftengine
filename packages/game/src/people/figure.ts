@@ -6,14 +6,21 @@ import { distanceTo, surfaceOf } from './field.ts';
 import { JOINTS, indexOf, makeRig } from './rig.ts';
 import type { Rig } from './rig.ts';
 import type { Look } from './look.ts';
+import type { ZoneRun } from './zones.ts';
 
 export interface Figure {
   readonly rig: Rig;
   readonly mesh: MeshData;
+  /** Which of its triangles are skin, which are shirt: see `zones.ts`. */
+  readonly zones: readonly ZoneRun[];
 }
 
-export function figureOf(look: Look): Figure {
-  const rig = makeRig({
+const LEFT_LEG = [indexOf('leftUpperLeg'), indexOf('leftLowerLeg'), indexOf('leftFoot')];
+const RIGHT_LEG = [indexOf('rightUpperLeg'), indexOf('rightLowerLeg'), indexOf('rightFoot')];
+
+/** The joints of somebody who looks so: what their figure is built on, and what a body that falls limp is built from. */
+export function rigOfLook(look: Look): Rig {
+  return makeRig({
     height: look.height,
     shoulders: look.shoulders * (1.04 - look.figure * 0.1),
     hips: 0.94 + look.figure * 0.16,
@@ -21,6 +28,10 @@ export function figureOf(look: Look): Figure {
     arms: look.arms,
     head: look.head,
   });
+}
+
+export function figureOf(look: Look): Figure {
+  const rig = rigOfLook(look);
   const body = bodyOf(rig, look);
   const { unit } = rig;
   const positions: number[] = [];
@@ -30,6 +41,7 @@ export function figureOf(look: Look): Figure {
   const joints: number[] = [];
   const weights: number[] = [];
   const indices: number[] = [];
+  const zones: ZoneRun[] = [];
   const cloth = body.layers.filter((layer) => layer.covers === true);
   const near = new Float32Array(JOINTS.length);
   const paint: [number, number, number] = [0, 0, 0];
@@ -41,6 +53,13 @@ export function figureOf(look: Look): Figure {
       const d = distanceTo(part, x, y, z);
       if (d < (near[part.joint] as number)) near[part.joint] = d;
     }
+    /* What is on one leg's side of the middle is that leg's, or the inside of a thigh follows the other one half the
+       way. Where the two meet, under the body, it is still both of theirs. */
+    const under = Math.max(0, Math.min(1, (body.crotch - y) / (0.03 * unit)));
+    const aside = Math.max(0, Math.min(1, Math.abs(x) / (0.012 * unit)));
+    if (under * aside > 0)
+      for (const j of x > 0 ? RIGHT_LEG : LEFT_LEG)
+        near[j] = (near[j] as number) + 0.12 * unit * under * aside;
     const order = [...near.keys()]
       .sort((a, b) => (near[a] as number) - (near[b] as number))
       .slice(0, 4);
@@ -59,6 +78,7 @@ export function figureOf(look: Look): Figure {
     const first = positions.length / 3;
     const count = made.positions.length / 3;
     const hidden = new Uint8Array(count);
+    const from = indices.length;
     for (let i = 0; i < count; i += 1) {
       const x = made.positions[i * 3] as number;
       const y = made.positions[i * 3 + 1] as number;
@@ -87,9 +107,11 @@ export function figureOf(look: Look): Figure {
       if (hidden[a] === 1 && hidden[b] === 1 && hidden[c] === 1) continue;
       indices.push(first + a, first + b, first + c);
     }
+    zones.push({ zone: layer.zone, from, count: indices.length - from });
   }
 
   const eyes = eyesOf(rig);
+  const seeing = indices.length;
   const [across, round] = [10, 14];
   const ring: readonly (readonly [number, string])[] = [
     [0.27, '#0c0c10'],
@@ -129,8 +151,10 @@ export function figureOf(look: Look): Figure {
       }
   }
 
+  zones.push({ zone: 'eyes', from: seeing, count: indices.length - seeing });
   return {
     rig,
+    zones,
     mesh: {
       positions: new Float32Array(positions),
       normals: new Float32Array(normals),

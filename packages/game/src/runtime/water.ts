@@ -3,6 +3,21 @@ import type { Play } from './play.ts';
 import type { Walker } from './character.ts';
 import type { Thing } from './thing.ts';
 
+/** The water over a place, whether or not anything swims in it, and how high it stands. Null where there is none. */
+export function surfaceAt(
+  play: Play,
+  x: number,
+  z: number,
+): { readonly lake: Thing; readonly y: number } | null {
+  for (const lake of play.having('water')) {
+    if (!lake.shown) continue;
+    const half = lake.number('water', 'size') / 2;
+    if (half === 0 || (Math.abs(x - lake.x) <= half && Math.abs(z - lake.z) <= half))
+      return { lake, y: lake.y };
+  }
+  return null;
+}
+
 /** The height of the water over a place, or null where there is none. */
 export function waterAt(play: Play, x: number, z: number): number | null {
   for (const lake of play.having('water')) {

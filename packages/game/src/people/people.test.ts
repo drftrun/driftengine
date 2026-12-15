@@ -95,7 +95,81 @@ describe('the motions', () => {
   });
 });
 
+describe('a fight', () => {
+  /** What each of them hits with. */
+  const BLOWS = {
+    jab: 'leftHand',
+    cross: 'rightHand',
+    hook: 'leftHand',
+    uppercut: 'rightHand',
+    body: 'rightHand',
+    hammer: 'rightHand',
+    elbow: 'rightLowerArm',
+    lowKick: 'rightFoot',
+    frontKick: 'rightFoot',
+    roundKick: 'rightFoot',
+    sideKick: 'leftFoot',
+    spinKick: 'rightFoot',
+    sweep: 'rightFoot',
+    knee: 'rightLowerLeg',
+    flyingKick: 'leftFoot',
+  } as const satisfies Partial<Record<keyof typeof MOTIONS, JointName>>;
+
+  it('EVERY BLOW LANDS IN FRONT OF WHOEVER THROWS IT, though they stand side on and turn as they hit', () => {
+    const row = new Float32Array(CHANNELS);
+    for (const [name, end] of Object.entries(BLOWS) as [keyof typeof BLOWS, JointName][]) {
+      const { of } = posed(sampleMotion(MOTIONS[name], MOTIONS[name].hit, row));
+      const [x, , z] = of(end).map((one, k) => one - (of('hips')[k] as number)) as [
+        number,
+        number,
+        number,
+      ];
+      expect(z, `${name} goes out`).toBeGreaterThan(0.35);
+      expect(Math.abs(x), `${name} goes straight`).toBeLessThan(0.2);
+    }
+  });
+
+  it('both hands are up by the chin while they wait, and neither of them is still', () => {
+    const row = new Float32Array(CHANNELS);
+    const heights = [0, 0.25, 0.5, 0.75].map((part) => {
+      const { of } = posed(sampleMotion(MOTIONS.guard, part * MOTIONS.guard.seconds, row));
+      for (const hand of ['leftHand', 'rightHand'] as const) {
+        expect(of(hand)[1], hand).toBeGreaterThan(of('chest')[1] + 0.1);
+        expect(of(hand)[2], hand).toBeGreaterThan(of('head')[2]);
+      }
+      return [of('leftHand')[1], of('rightHand')[1]];
+    });
+    for (const side of [0, 1])
+      expect(
+        Math.max(...heights.map((one) => one[side] as number)) -
+          Math.min(...heights.map((one) => one[side] as number)),
+      ).toBeGreaterThan(0.03);
+  });
+});
+
 describe('a body', () => {
+  it('EACH LEG HAS CLOTH OF ITS OWN: nothing below the crotch follows both', () => {
+    for (const bottoms of ['trousers', 'loose', 'shorts'] as const) {
+      const { mesh, rig: made } = figureOf({ ...ORDINARY, bottoms });
+      const hip = made.at[indexOf('leftUpperLeg')]?.[1] as number;
+      const [joints, weights] = [mesh.joints as Float32Array, mesh.weights as Float32Array];
+      const of = (i: number, name: RegExp): number =>
+        [0, 1, 2, 3].reduce(
+          (sum, k) =>
+            name.test(JOINTS[joints[i * 4 + k] as number] as string)
+              ? sum + (weights[i * 4 + k] as number)
+              : sum,
+          0,
+        );
+      let torn = 0;
+      for (let i = 0; i < mesh.positions.length / 3; i += 1) {
+        if ((mesh.positions[i * 3 + 1] as number) > hip - 0.15 * made.unit) continue;
+        if (Math.min(of(i, /^left.*(Leg|Foot)/), of(i, /^right.*(Leg|Foot)/)) > 0.05) torn += 1;
+      }
+      expect(torn, bottoms).toBe(0);
+    }
+  });
+
   it('IS AS TALL AS IT WAS ASKED TO BE, STANDS ON THE GROUND, AND EVERY POINT OF IT IS CARRIED WHOLE', () => {
     for (const height of [1.1, 1.75, 2.2]) {
       const { mesh } = figureOf({ ...ORDINARY, height, hair: 'none' });

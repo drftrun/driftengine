@@ -2,7 +2,8 @@
 import type { InputAction } from '../project/types.ts';
 import type { TouchState } from './controls.ts';
 
-const REACH = 50;
+/** How far the nub goes from the middle, as a part of the stick's width: 50 of 132 as it is drawn. */
+const REACH = 50 / 132;
 
 export function touchPad(
   root: HTMLElement,
@@ -40,17 +41,20 @@ export function touchPad(
       base.className = 'stick';
       const nub = document.createElement('i');
       base.append(nub);
+      /* As large as the game asked for it to be, and so is how far it goes. */
+      let reach = 50;
       const set = (x: number, y: number): void => {
         const length = Math.hypot(x, y);
-        const cut = length > REACH ? REACH / length : 1;
+        const cut = length > reach ? reach / length : 1;
         nub.style.transform = `translate(${x * cut}px, ${y * cut}px)`;
-        state.sticks[name] = [(x * cut) / REACH, -(y * cut) / REACH];
+        state.sticks[name] = [(x * cut) / reach, -(y * cut) / reach];
       };
       const follow = (event: PointerEvent): void => {
         const box = base.getBoundingClientRect();
         set(event.clientX - box.left - box.width / 2, event.clientY - box.top - box.height / 2);
       };
       base.addEventListener('pointerdown', (event) => {
+        reach = base.offsetWidth * REACH || 50;
         base.setPointerCapture(event.pointerId);
         follow(event);
       });

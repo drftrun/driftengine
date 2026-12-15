@@ -5,6 +5,7 @@
  * knows which strings those are**: an entity called `player` and the tag `player` are the same letters, and a
  * copy that renamed both would leave an enemy chasing nobody.
  */
+import { MATERIAL, partsOf, sayParts } from './surfaceTable.ts';
 import { componentKind } from './componentTable.ts';
 import { hudKind } from './hudTable.ts';
 import { doKind, ifKind, whenKind } from './rulesTable.ts';
@@ -27,6 +28,8 @@ const NAMING = new Set<FieldKind>([
   'scene',
   'timeline',
   'moves',
+  'material',
+  'motion',
   'asset',
   'variable',
   'action',
@@ -40,8 +43,17 @@ export type Mapper = (value: string, kind: FieldKind) => string;
 function mapData(kind: Kind | undefined, data: Record<string, FieldValue>, map: Mapper): void {
   for (const one of kind?.fields ?? []) {
     const value = data[one.name];
-    if (typeof value === 'string' && value !== '' && NAMING.has(one.kind))
-      data[one.name] = map(value, one.kind);
+    if (typeof value !== 'string' || value === '') continue;
+    if (NAMING.has(one.kind)) data[one.name] = map(value, one.kind);
+    /* A sound of the engine's own is no file, and one of the project's is. */ else if (
+      (one.kind === 'sound' || one.kind === 'music') &&
+      value.startsWith('assets/')
+    )
+      data[one.name] = map(value, 'asset');
+    else if (one.kind === 'parts')
+      data[one.name] = sayParts(
+        new Map([...partsOf(value)].map(([part, id]) => [part, map(id, 'material')])),
+      );
   }
 }
 
@@ -143,6 +155,16 @@ function readData(
     const value = data[one.name];
     if (typeof value === 'string' && value !== '' && NAMING.has(one.kind))
       out.push({ kind: one.kind, value, path: [...path, one.name] });
+    /* A sound is one of the engine's own by its name, or a file. */
+    if (
+      (one.kind === 'sound' || one.kind === 'music') &&
+      typeof value === 'string' &&
+      value.startsWith('assets/')
+    )
+      out.push({ kind: 'asset', value, path: [...path, one.name] });
+    if (one.kind === 'parts')
+      for (const id of new Set(partsOf(value).values()))
+        out.push({ kind: 'material', value: id, path: [...path, one.name] });
   }
 }
 
@@ -189,6 +211,11 @@ export function referencesIn(project: ProjectData): Reference[] {
   for (const [id, scene] of Object.entries(project.scenes)) readScene(scene, ['scenes', id], out);
   for (const [id, one] of Object.entries(project.prefabs))
     readEntities(one.entities, ['prefabs', id, 'entities'], out);
+  for (const [id, one] of Object.entries(project.materials))
+    readData(MATERIAL, one.surface, ['materials', id, 'surface'], out);
+  for (const [id, one] of Object.entries(project.animations))
+    if (one.skeleton.startsWith('assets/'))
+      out.push({ kind: 'asset', value: one.skeleton, path: ['animations', id, 'skeleton'] });
   for (const [id, line] of Object.entries(project.timelines)) {
     line.tracks.forEach((track, i) => {
       if (track.target !== '')

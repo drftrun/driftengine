@@ -11,12 +11,13 @@ import { MOVE, NEXT } from '../project/movesTable.ts';
 import { filled } from '../project/fields.ts';
 import type { ComponentData, MovesData } from '../project/types.ts';
 import { angleTo, headingFrom, headingOf, quaternionFrom } from '../runtime/math.ts';
+import { burst, noise } from '../runtime/noises.ts';
 import type { Play } from '../runtime/play.ts';
 import { SOLID } from '../runtime/solids.ts';
 import type { Thing } from '../runtime/thing.ts';
 import { exactCos, exactSin } from '@driftengine/core';
 import { BASIC_MOVES } from './basic.ts';
-import { Presses, TAP, readCommand } from './commands.ts';
+import { Presses, readCommand } from './commands.ts';
 import type { Command } from './commands.ts';
 
 export interface Next {
@@ -48,6 +49,9 @@ export interface Move {
   readonly push: number;
   readonly step: number;
   readonly rise: number;
+  /** Its own, or empty for that of whoever does it. */
+  readonly sound: string;
+  readonly effect: string;
   readonly next: readonly Next[];
 }
 
@@ -122,8 +126,6 @@ export interface Fighter {
 }
 
 export const BODY = 0.31;
-const STANCE_WALK = 1.9;
-const STANCE_BACK = 1.55;
 
 /** The moves of a set by its id, ready to be used: rows filled in, buttons read, motions found. An empty id is the all-round set. */
 export function movesOf(play: Play, id: string): ReadonlyMap<string, Move> {
@@ -155,6 +157,8 @@ export function movesOf(play: Play, id: string): ReadonlyMap<string, Move> {
       push: n('push'),
       step: n('step'),
       rise: n('rise'),
+      sound: String(row['sound'] ?? ''),
+      effect: String(row['effect'] ?? ''),
       next: (one.next ?? []).map((each) => {
         const next = filled(NEXT, each as ComponentData);
         const own = readCommand(String(next['input']));
@@ -275,22 +279,13 @@ export function begin(play: Play, fighter: Fighter, move: Move): void {
   fighter.crouched = move.from === 'crouching' && move.height !== 'mid';
   fighter.answered = 0;
   fighter.wants = null;
-  if (move.rise > 0 && fighter.y === 0) fighter.vy = Math.sqrt(2 * GRAVITY * move.rise);
+  if (move.rise > 0 && fighter.y === 0)
+    fighter.vy = Math.sqrt(2 * fighter.thing.number('fighter', 'weight') * move.rise);
   show(fighter, move.motion, 0.07, move.mirrored, move.clip);
-  play.cue({
-    kind: 'sound',
-    file: null,
-    built: 'swing',
-    volume: 0.28,
-    at: play.place(fighter.thing),
-  });
+  noise(play, fighter.thing, 'fighter', 'swingSound', 0.28);
   play.rules.emit({ type: 'message', message: `move:${move.id}`, who: fighter.thing });
 }
 
-/** How long a press waits inside a string: most of a move, since that is when it is made. */
-const STRING = 22;
-
-export const GRAVITY = 15;
 const FREE: ReadonlySet<State> = new Set(['free', 'crouch', 'dash', 'aside']);
 export const isFree = (fighter: Fighter): boolean => FREE.has(fighter.state);
 
@@ -345,7 +340,11 @@ function followed(fighter: Fighter): Move | null {
     const command = next.command ?? into.command;
     if (
       command !== null &&
-      fighter.presses.match(command, Math.min(fighter.answered, since), STRING) >= 0
+      fighter.presses.match(
+        command,
+        Math.min(fighter.answered, since),
+        fighter.thing.number('fighter', 'strings'),
+      ) >= 0
     )
       return into;
   }
@@ -429,8 +428,14 @@ export function stepFighter(play: Play, fighter: Fighter, dt: number): void {
   }
   fighter.since += 1;
   fighter.answered += 1;
-  const { forward, rise } = fighter;
-  const walk = fighter.thing.number('fighter', 'speed');
+  const { forward, rise, thing, presses } = fighter;
+  const walk = thing.number('fighter', 'speed');
+  const weight = thing.number('fighter', 'weight');
+  /* Read each step, so that a rule or a timeline that changes one is felt at once. */
+  presses.kept = thing.number('fighter', 'kept');
+  presses.apart = thing.number('fighter', 'apart');
+  presses.buttonsApart = thing.number('fighter', 'together');
+  presses.tap = thing.number('fighter', 'tap');
   const now = acting(fighter);
 
   switch (fighter.state) {
@@ -472,20 +477,18 @@ export function stepFighter(play: Play, fighter: Fighter, dt: number): void {
         show(fighter, 'aside', 0.05);
         break;
       }
-      if (rise > 0 && fighter.state === 'free' && (!fighter.taps || presses.heldFor(1) > TAP)) {
+      if (
+        rise > 0 &&
+        fighter.state === 'free' &&
+        (!fighter.taps || presses.heldFor(1) > presses.tap)
+      ) {
         enter(fighter, 'jump');
-        fighter.vy = 5.4;
+        fighter.vy = thing.number('fighter', 'jump');
         if (fighter.foe === null)
           [fighter.vx, fighter.vz] = [fighter.roamX * 2.6, fighter.roamZ * 2.6];
         else go(fighter, forward * 2.2);
         show(fighter, 'jump', 0.05);
-        play.cue({
-          kind: 'sound',
-          file: null,
-          built: 'jump',
-          volume: 0.3,
-          at: play.place(fighter.thing),
-        });
+        noise(play, fighter.thing, 'fighter', 'jumpSound', 0.3);
         break;
       }
       if (fighter.foe === null && rise >= 0) {
@@ -500,9 +503,10 @@ export function stepFighter(play: Play, fighter: Fighter, dt: number): void {
         keep(fighter, 'low');
       } else {
         const braced = forward < 0 && threatened(fighter);
+        const back = thing.number('fighter', 'back') * walk;
         const ahead =
-          forward > 0 ? STANCE_WALK * walk : forward < 0 && !braced ? -STANCE_BACK * walk : 0;
-        go(fighter, ahead, fighter.aside * STANCE_BACK * walk);
+          forward > 0 ? thing.number('fighter', 'walk') * walk : forward < 0 && !braced ? -back : 0;
+        go(fighter, ahead, fighter.aside * back);
         keep(
           fighter,
           forward > 0
@@ -544,7 +548,7 @@ export function stepFighter(play: Play, fighter: Fighter, dt: number): void {
       break;
     }
     case 'jump': {
-      fighter.vy -= GRAVITY * dt;
+      fighter.vy -= weight * dt;
       if (now !== undefined) now.seconds += dt;
       const move = fighter.since > 4 ? chosen(fighter) : null;
       if (move !== null) {
@@ -562,7 +566,7 @@ export function stepFighter(play: Play, fighter: Fighter, dt: number): void {
       const going = move.startup + move.active;
       const travel = fighter.since <= going ? (move.step / going / dt) * 1 : 0;
       if (fighter.y === 0 || move.step > 0) go(fighter, travel);
-      if (fighter.y > 0 || fighter.vy > 0) fighter.vy -= GRAVITY * dt;
+      if (fighter.y > 0 || fighter.vy > 0) fighter.vy -= weight * dt;
       if (now !== undefined) now.seconds = momentOf(move, fighter.since);
       const into = fighter.state === 'move' ? followed(fighter) : null;
       if (into !== null) begin(play, fighter, into);
@@ -586,7 +590,7 @@ export function stepFighter(play: Play, fighter: Fighter, dt: number): void {
       break;
     }
     case 'up': {
-      fighter.vy -= GRAVITY * 0.65 * dt;
+      fighter.vy -= weight * 0.65 * dt;
       if (now !== undefined) now.seconds = Math.min(now.motion.seconds, now.seconds + dt);
       break;
     }
@@ -652,21 +656,15 @@ function land(play: Play, fighter: Fighter): void {
   if (fighter.state === 'up') {
     enter(fighter, 'down', fighter.health > 0 ? 46 : 0);
     show(fighter, 'lie', 0.08);
-    play.cue({
-      kind: 'sound',
-      file: null,
-      built: 'thud',
-      volume: 0.6,
-      at: play.place(fighter.thing),
-    });
-    play.cue({
-      kind: 'burst',
-      look: 'dust',
-      amount: 0.8,
-      at: [fighter.thing.x, fighter.floor + 0.05, fighter.thing.z],
-    });
-    play.camera.shake = Math.max(play.camera.shakeLeft > 0 ? play.camera.shake : 0, 0.25);
-    play.camera.shakeLeft = Math.max(play.camera.shakeLeft, 0.16);
+    noise(play, fighter.thing, 'fighter', 'fallSound', 0.6);
+    const under = [fighter.thing.x, fighter.floor + 0.05, fighter.thing.z] as const;
+    burst(play, fighter.thing, 'fighter', 'fallEffect', 0.8, under);
+    const hard = fighter.thing.number('fighter', 'shake');
+    if (hard > 0) {
+      const { camera } = play;
+      camera.shake = Math.max(camera.shakeLeft > 0 ? camera.shake : 0, 0.25 * hard);
+      camera.shakeLeft = Math.max(camera.shakeLeft, 0.16);
+    }
   } else if (fighter.state === 'jump') {
     enter(fighter, 'free');
     show(fighter, 'guard', 0.12);

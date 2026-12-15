@@ -217,7 +217,9 @@ import {
   packModel,
   skinProfileDistance,
 } from '../../surfaceModel.ts';
-import type { SurfaceModel, SurfaceModelKind } from '../../surfaceModel.ts';
+import type { SurfaceModel } from '../../surfaceModel.ts';
+import { modelKeyOf } from '../../surfaceCode.ts';
+import type { ModelKey, SurfaceCode } from '../../surfaceCode.ts';
 import {
   OVERLAY_FLOATS,
   overlayLays,
@@ -492,6 +494,7 @@ import {
   SUN_PEELED_LAYER,
   SUN_STATIC_LAYER,
   sunLayersRead,
+  type SunShadowLayer,
 } from '../../shadowMap.ts';
 import type { SceneCasterMaterial, ShadowCasterSink, ShadowCasters } from '../../shadowCasters.ts';
 import {
@@ -1438,7 +1441,7 @@ interface ParticleLayout {
 }
 
 /** Which directional shadow map a pass is filling, matching `renderer.ts`. */
-type ShadowLayer = 'static' | 'static-peel' | 'dynamic';
+type ShadowLayer = SunShadowLayer;
 
 /** The tint a draw gets when it asks for none, matching the WebGL2 path's reset-to-white. */
 const WHITE = new Float32Array([1, 1, 1]);
@@ -3382,6 +3385,10 @@ export class WebGPURenderer implements RendererApi {
        below. */
     this.retiredTextures.push(replaced);
     this.forgetBindingsOf(texture);
+  }
+
+  releaseSurfaceCode(code: SurfaceCode): void {
+    for (const cache of this.pipelineCaches()) cache.forget(`|m:${code.key}`);
   }
 
   disposeSurfaceTexture(texture: GpuSurfaceTexture): void {
@@ -5482,7 +5489,7 @@ export class WebGPURenderer implements RendererApi {
       ring.writeInt(
         fragmentSlot,
         at('uSunLayers'),
-        sunLayersRead(this.peelFilled, this.moversFilled),
+        sunLayersRead(this.peelFilled, this.moversFilled, this.nearWhole),
       );
     }
 
@@ -6250,6 +6257,9 @@ export class WebGPURenderer implements RendererApi {
   private drawingGlassDepth = false;
   /** Whether the open sun pass is the movers' layer, whose glass goes to the moving glass layer. */
   private shadowLayerIsDynamic = false;
+  /** Whether the open pass holds everything near the camera, and whether the last one to fill that layer did. */
+  private shadowLayerIsNear = false;
+  private nearWhole = false;
   /** The glass tints' sampler: filtering, and between levels, for frost's coarser reads. */
   private readonly tintSampler: GPUSampler;
   /** The light a tint pass is drawn for: xyz a direction (w 0) or a position (w 1). */
@@ -7321,6 +7331,7 @@ export class WebGPURenderer implements RendererApi {
         : [this.pipelines, this.overlayPipelines];
     /* A lit draw first needed inside a frame waits for its compile or is left out while it runs. */
     this.skipCompiling(quality.pipelineCompile === 'skip');
+    for (const cache of this.pipelineCaches()) cache.compilesLeans = quality.leanShaders;
     this.variant = flatVariant({
       directionalShadows: quality.directionalShadows,
       /* No `bakeReflectionProbe` here; see the field. */
@@ -9759,7 +9770,7 @@ export class WebGPURenderer implements RendererApi {
       f[at('uShadowMaxDistance')] = this.quality.directionalShadowMaxDistance;
       f[at('uShadowMaxSlope')] = this.quality.directionalShadowMaxSlope;
       /* Sampled only where a pass filled it — see `peelFilled` for why existing is not enough. */
-      i[at('uSunLayers')] = sunLayersRead(this.peelFilled, this.moversFilled);
+      i[at('uSunLayers')] = sunLayersRead(this.peelFilled, this.moversFilled, this.nearWhole);
     }
 
     /*
@@ -10452,7 +10463,7 @@ export class WebGPURenderer implements RendererApi {
     adds: false,
     coverage: false,
     splits: false,
-    modelKind: null as SurfaceModelKind | null,
+    modelKind: null as ModelKey | null,
   };
 
   /**
@@ -10469,7 +10480,7 @@ export class WebGPURenderer implements RendererApi {
     eight: boolean,
     clothed: boolean,
   ): WebGPURenderer['drawShape'] {
-    const modelKind = this.materialModel?.kind ?? null;
+    const modelKind = modelKeyOf(this.materialModel);
     const base = (mesh as GpuMesh & { key?: string }).key ?? 'flat:s0:u0';
     const keyed =
       `${base}${morphed ? '|morph' : ''}${skinned ? (eight ? '|skin8' : '|skin') : ''}` +
@@ -10746,7 +10757,7 @@ export class WebGPURenderer implements RendererApi {
       ownsMaterial({ opacity, lit, fog, toneMapped, refracting }, this.surfaceFog) || ditheredBlend;
     if (own) this.materials.dirty();
     /* An eye's axis is the draw's, written into the open material. See `eyeAxisInWorld`. */
-    const modelKind = this.materialModel?.kind ?? null;
+    const modelKind = modelKeyOf(this.materialModel);
     if (modelKind === 'eye') this.writeEyeAxis(model, this.skinPaletteSlot >= 0 && mesh.isSkinned);
     /*
      * A rigged mesh takes the skinned vertex variant, an unrigged one the plain variant, and the
@@ -10770,7 +10781,8 @@ export class WebGPURenderer implements RendererApi {
      */
     if (morphed && mesh.morph !== null && this.morphWeights !== null) {
       const fields = flatVertexBindings(skinned, true).fields;
-      this.perDraw.writeFloats(slot, fields.uMorphWeights.offset, this.morphWeights);
+      /* One std140 element a weight: the block declares `array<vec4<f32>, 8>` and reads `[t][0]`. */
+      scatterIntoRing(this.perDraw, slot, fields.uMorphWeights, this.morphWeights, 1);
       this.perDraw.writeInt(slot, fields.uMorphTargetCount.offset, mesh.morph.targetCount);
       this.perDraw.writeInt(slot, fields.uMorphTextureWidth.offset, mesh.morph.width);
     }
@@ -11218,7 +11230,7 @@ export class WebGPURenderer implements RendererApi {
     into: PipelineCache | null = null,
   ): GPURenderPipeline | null {
     /* A batch shades by its material's model too; an eye's axis is a placement's, not a batch's. */
-    const modelKind = this.materialModel?.kind ?? null;
+    const modelKind = modelKeyOf(this.materialModel);
     const base = (mesh as GpuMesh & { key?: string }).key ?? 'flat:s0:u0';
     /* `|inst` in the key, for the reason every other suffix is there: an instanced pipeline binds
        a third vertex buffer and a different vertex module, and sharing a cache entry with the
@@ -11727,7 +11739,7 @@ export class WebGPURenderer implements RendererApi {
   beginShadowPass(lightViewProj: ReadonlyMat4, layer: ShadowLayer = 'static'): boolean {
     if (this.surface.lost) return false;
     const peel = layer === 'static-peel';
-    const dynamic = layer === 'dynamic';
+    const dynamic = layer === 'dynamic' || layer === 'near';
     /* No peel map means the profile asked for one depth layer, as it does on the other side;
        no dynamic map means directional shadows are off entirely. */
     const view = peel ? this.peelView : dynamic ? this.dynamicView : this.shadowView;
@@ -11750,6 +11762,7 @@ export class WebGPURenderer implements RendererApi {
     mat4.multiply(this.correctedLightViewProj, SHADOW_CLIP_CORRECTION, lightViewProj);
     this.shadowLayerIsPeel = peel;
     this.shadowLayerIsDynamic = dynamic;
+    this.shadowLayerIsNear = layer === 'near';
     this.glassCasters.clear();
     /*
      * A frame's peel is only as good as the pass that fills it, and the static layer is the one
@@ -12460,8 +12473,9 @@ export class WebGPURenderer implements RendererApi {
   endShadowPass(): void {
     if (this.surface.lost || this.shadowPass === null || this.shadowEncoder === null) return;
     this.shadowPass.end();
-    /* The peel keeps no glass: its layer is the second opaque occluder and nothing else. */
-    if (!this.shadowLayerIsPeel) {
+    /* The peel keeps no glass: its layer is the second opaque occluder and nothing else. Nor does the near one, whose
+       panes are in the static pass already and would tint the light twice. */
+    if (!this.shadowLayerIsPeel && !this.shadowLayerIsNear) {
       this.flushSunGlass(this.shadowEncoder, this.shadowLayerIsDynamic ? 'dynamic' : 'static');
     }
     this.shadowDraws.flush();
@@ -12473,7 +12487,10 @@ export class WebGPURenderer implements RendererApi {
     this.retiredSunTexture = null;
     /* The map now holds a rendered peel rather than whatever it was created with. */
     if (this.shadowLayerIsPeel) this.peelFilled = true;
-    if (this.shadowLayerIsDynamic) this.moversFilled = true;
+    if (this.shadowLayerIsDynamic) {
+      this.moversFilled = true;
+      this.nearWhole = this.shadowLayerIsNear;
+    }
     this.shadowLayerIsPeel = false;
     this.shadowPass = null;
     this.shadowEncoder = null;
@@ -15019,6 +15036,7 @@ export class WebGPURenderer implements RendererApi {
     ints[at('uSunLayers')] = sunLayersRead(
       this.peelView !== null && this.peelFilled,
       this.moversFilled,
+      this.nearWhole,
     );
     /* The lit stage's lamps and the shadows it resolved for them, this frame's. */
     const lamps = resolveMediumLamps(
@@ -15527,7 +15545,7 @@ export class WebGPURenderer implements RendererApi {
     layer: number,
     eight: boolean,
     clothed: boolean,
-    modelKind: SurfaceModelKind | null,
+    modelKind: ModelKey | null,
     slot: number,
     material: number,
     instanceBuffer: GPUBuffer | null,
@@ -16593,8 +16611,7 @@ export class WebGPURenderer implements RendererApi {
       this.maxDrawingBufferPixels,
       this.budgeted,
     );
-    const width = Math.max(1, this.budgeted.width);
-    const height = Math.max(1, this.budgeted.height);
+    const { width, height } = this.budgeted;
     this.surface.configure(width, height);
     /*
      * **The same split `beginFrame` makes, and it has to be made twice.** This path resized the

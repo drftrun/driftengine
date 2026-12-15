@@ -435,6 +435,59 @@ which of eight scatter distances the blur uses, and the last material to name a 
 skin drawn after something blended in the same frame, or in an instanced batch, is drawn
 pre-integrated.
 
+### A model of your own
+
+Where none of those is what a surface is, `customModel` takes a surface you write: one function that says
+colour, roughness, metalness, normal, opacity and glow for a point, before any light reaches it. The lit
+shader calls it, so shadows, lamps, the environment, decals and fog work on it as on any other material.
+
+```ts sample=snippets/custom-surface.ts#rust
+const RUST = surfaceCode({
+  glsl: `
+void surfaceCode(
+  inout vec3 albedo, inout float roughness, inout float metal, inout vec3 normal, inout float alpha,
+  inout vec3 glow, vec3 position, vec2 uv, vec3 toEye, vec4 values, vec4 more
+) {
+  float bands = 0.5 + 0.5 * sin(position.x * 9.0) * sin(position.y * 7.0) * sin(position.z * 8.0);
+  float rust = smoothstep(1.0 - values.x, 1.1 - values.x, bands);
+  albedo = mix(albedo, vec3(0.35, 0.11, 0.03), rust);
+  roughness = mix(roughness, 0.95, rust);
+  metal *= 1.0 - rust;
+}`,
+  wgsl: `
+fn surfaceCode(
+  albedo: ptr<function, vec3f>, roughness: ptr<function, f32>, metal: ptr<function, f32>,
+  normal: ptr<function, vec3f>, alpha: ptr<function, f32>, glow: ptr<function, vec3f>,
+  position: vec3f, uv: vec2f, toEye: vec3f, values: vec4f, more: vec4f
+) {
+  let bands = 0.5 + 0.5 * sin(position.x * 9.0) * sin(position.y * 7.0) * sin(position.z * 8.0);
+  let rust = smoothstep(1.0 - values.x, 1.1 - values.x, bands);
+  *albedo = mix(*albedo, vec3f(0.35, 0.11, 0.03), rust);
+  *roughness = mix(*roughness, 0.95, rust);
+  *metal *= 1.0 - rust;
+}`,
+});
+
+export function rusting(renderer: RendererApi): (howFar: number) => void {
+  const model = customModel(RUST, [0.2]);
+  const steel = { roughnessScale: 0.3, metallicScale: 1, model };
+  return (howFar) => {
+    model.values[0] = howFar;
+    renderer.setMaterial(steel);
+  };
+}
+```
+
+Both languages are yours to write, because the engine translates its own shaders when it is built and not
+in a player's browser. `values` holds six numbers of yours and the time, and is read each time the
+material is set, so a setting that moves every frame compiles nothing. Other names at the top of either
+text land among the lit shader's own: begin each with something nobody else would.
+
+A surface that leaves out points with `discard` still casts the shadow of the whole, and the shape stays
+the mesh's. Each code is a program of its own, compiled the first time something is drawn with it, and
+`releaseSurfaceCode` lets go of one that will not be drawn again. In a [game made of
+files](../games/shaders.md) it is one text, in GLSL, and the other is made from it.
+
 ## Baked lightmaps
 
 A stage built in another tool often carries its static light baked: the light bounced off its

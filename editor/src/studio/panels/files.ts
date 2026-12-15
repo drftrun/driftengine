@@ -1,11 +1,27 @@
 /** What the project is made of besides its scenes: pictures, models, sounds, prefabs and scripts. */
-import { assetKind, idFrom, referencesIn, touches } from '@driftengine/game';
-import type { AssetData, EntityData, ProjectData } from '@driftengine/game';
+import { showsAsItIs, viewable } from '../ui/preview.ts';
+import {
+  DRAWN_CODE,
+  FIRST_CODE,
+  PAGE_CODE,
+  SCREEN_CODE,
+  assetKind,
+  idFrom,
+  mainOf,
+  touches,
+} from '@driftengine/game';
+import type { AssetData } from '@driftengine/game';
 import type { Session } from '../session.ts';
+import { LIB, homeOf, librariesIn } from '../code/library.ts';
+import { fileMenu, libraryMenu, listenTo, partMenu, putAsset } from './fileMenus.ts';
+import type { FileCalls } from './fileMenus.ts';
+import { newShader } from '../shading/new.ts';
+import { openLibraries } from './libraries.ts';
+import { giveMenu } from '../ui/context.ts';
 import { fill, h, soon } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import type { IconName } from '../ui/icons.ts';
-import { askName, confirmFirst, openMenu, tell, under } from '../ui/popover.ts';
+import { askName, openDialog, openMenu, tell, under } from '../ui/popover.ts';
 import type { MenuEntry } from '../ui/popover.ts';
 
 export const FILE_DRAG = 'application/x-drift-file';
@@ -16,30 +32,23 @@ const FACES: Readonly<Record<AssetData['kind'], IconName>> = {
   sound: 'music',
   font: 'text',
   light: 'light',
+  capture: 'mountain',
   other: 'file',
 };
-
-/** Past this a file is refused: a game a browser has to fetch is not one that holds films. */
-const MOST = 100 * 1024 * 1024;
 
 export const sizeSaid = (bytes: number): string =>
   bytes < 1024
     ? `${bytes} B`
     : bytes < 1024 * 1024
       ? `${(bytes / 1024).toFixed(0)} KB`
-      : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+      : bytes < 1024 ** 3
+        ? `${(bytes / 1024 / 1024).toFixed(1)} MB`
+        : `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 
 /** Bring files in. Answers the names they were given. */
 export async function bringIn(session: Session, files: Iterable<File>): Promise<string[]> {
   const paths: string[] = [];
   for (const file of files) {
-    if (file.size > MOST) {
-      tell(
-        `${file.name} is over 100 MB, which is more than a page can ask somebody to wait for.`,
-        'bad',
-      );
-      continue;
-    }
     if (file.name.endsWith('.drs')) {
       const path = `scripts/${file.name}`;
       session.change({
@@ -49,8 +58,20 @@ export async function bringIn(session: Session, files: Iterable<File>): Promise<
       paths.push(path);
       continue;
     }
+    if (CODE_FILE.test(file.name)) {
+      const path = `code/${file.name.replace(/[^\w.-]+/g, '-')}`;
+      const text = await file.text();
+      session.change({ label: `Add ${file.name}`, edits: [{ set: ['code', path], to: text }] });
+      paths.push(path);
+      continue;
+    }
     const kind = assetKind(file.name);
-    paths.push(await session.addAsset(file.name, file, kind));
+    try {
+      paths.push(await session.addAsset(file.name, file, kind));
+    } catch (error) {
+      tell(error instanceof Error ? error.message : String(error), 'bad');
+      break;
+    }
   }
   if (paths.length > 0)
     tell(
@@ -63,11 +84,13 @@ export async function bringIn(session: Session, files: Iterable<File>): Promise<
 }
 
 const ACCEPT: Readonly<Record<string, string>> = {
-  model: '.glb,.gltf,.fbx,.obj,.drft,.bin,.mtl,.png,.jpg,.jpeg,.webp',
-  image: '.png,.jpg,.jpeg,.webp,.gif,.avif,.svg,.hdr',
+  model:
+    '.drft,.glb,.gltf,.fbx,.obj,.stl,.usdz,.3mf,.bin,.mtl,.png,.jpg,.jpeg,.webp,.tga,.dds,.ktx2',
+  image: '.png,.jpg,.jpeg,.webp,.gif,.avif,.svg,.hdr,.exr,.tga,.dds,.ktx2',
   sound: '.mp3,.ogg,.opus,.wav,.m4a,.flac',
   font: '.woff2,.woff,.ttf,.otf',
   light: '.ies',
+  capture: '.splat,.ply,.sog',
   any: '',
 };
 
@@ -83,11 +106,109 @@ export function chooseFiles(kind: keyof typeof ACCEPT | string, many = true): Pr
   });
 }
 
-/** How many places in the project name this. */
-const usesOf = (project: ProjectData, name: string): number =>
-  referencesIn(project).filter(
-    (one) => one.value === name && (one.kind === 'asset' || one.kind === 'prefab'),
-  ).length;
+const CODE_FILE = /\.(ts|js|wgsl|glsl)$/i;
+
+/** What a first file can be. Each runs as it is, and is there to be changed. */
+const STARTS = [
+  {
+    label: 'A component',
+    about:
+      'Something things can do that nothing here does. It comes into the Add list with its fields.',
+    icon: 'boxes',
+    code: FIRST_CODE,
+  },
+  {
+    label: 'Something to draw',
+    about: 'A mesh made from numbers, with its shadow, and words on the screen.',
+    icon: 'model',
+    code: DRAWN_CODE,
+  },
+  {
+    label: 'Your own screens',
+    about: 'The first screen, the pause, the end: drawn by you in place of ours.',
+    icon: 'monitor',
+    code: SCREEN_CODE,
+  },
+  {
+    label: 'The whole page',
+    about: 'An empty canvas and nothing else of ours. The game is the program you write.',
+    icon: 'braces',
+    code: PAGE_CODE,
+  },
+] as const satisfies readonly Start[];
+
+interface Start {
+  readonly label: string;
+  readonly about: string;
+  readonly icon: IconName;
+  readonly code: string;
+}
+
+/** Ask what to begin with. Null where nothing was. */
+const chooseStart = (starts: readonly Start[]): Promise<string | null> =>
+  new Promise((resolve) => {
+    let answer: string | null = null;
+    const open = openDialog(
+      'Code of its own',
+      [
+        h(
+          'p',
+          null,
+          'TypeScript with the whole engine in its hands. Pick what to begin with: all four can be in one file later.',
+        ),
+        h(
+          'div',
+          { class: 'starts' },
+          starts.map((one) =>
+            h(
+              'button',
+              { class: 'start', on: { click: () => ((answer = one.code), open.close()) } },
+              icon(one.icon, 20),
+              h('span', null, h('b', null, one.label), h('small', null, one.about)),
+            ),
+          ),
+        ),
+      ],
+      { closed: () => resolve(answer) },
+    );
+  });
+
+/** A file of code that runs as it is: the first one, or one beside it that the others can import. Answers its path. */
+export async function newCode(session: Session): Promise<string | null> {
+  const { code } = session.project;
+  if (!session.hasCode) {
+    const start = await chooseStart(STARTS);
+    if (start === null) return null;
+    session.change({
+      label: 'Add code of its own',
+      edits: [{ set: ['code', 'code/main.ts'], to: start }],
+    });
+    return 'code/main.ts';
+  }
+  const said = await askName('New file of code', 'Name', 'enemies.ts');
+  if (said === null) return null;
+  const path = `code/${said
+    .trim()
+    .replace(/^code\//, '')
+    .replace(/[^\w./-]+/g, '-')}`;
+  const whole = /\.(ts|js|json|wgsl|glsl|css|txt|md)$/.test(path) ? path : `${path}.ts`;
+  if (code[whole] !== undefined) return whole;
+  const name = whole.slice(whole.lastIndexOf('/') + 1).replace(/\.ts$/, '');
+  session.change({
+    label: `Add ${whole}`,
+    edits: [
+      {
+        set: ['code', whole],
+        to: whole.endsWith('.ts')
+          ? `/** What is in here is used with: import { … } from './${name}'; */\nexport {};\n`
+          : whole.endsWith('.json')
+            ? '{}\n'
+            : '',
+      },
+    ],
+  });
+  return whole;
+}
 
 const NEW_SCRIPT = (name: string): string => `import { pressed, sound } from "drift/game"
 
@@ -143,14 +264,11 @@ export async function newScript(session: Session): Promise<string | null> {
 export interface FilesPanel {
   readonly element: HTMLElement;
   readonly tools: HTMLElement;
+  /** Everything that can be added to the project. */
+  readonly entries: () => MenuEntry[];
 }
 
-export function filesPanel(
-  session: Session,
-  openScript: (path: string) => void,
-  put: (entity: EntityData) => void,
-  make: () => void,
-): FilesPanel {
+export function filesPanel(session: Session, calls: FileCalls, make: () => void): FilesPanel {
   const grid = h('div', { class: 'files', role: 'list' });
   const pictures = new Map<string, { readonly blob: Blob; readonly url: string }>();
   const find = h('input', {
@@ -164,8 +282,21 @@ export function filesPanel(
     const blob = session.assets.get(path);
     if (blob === undefined) return null;
     const known = pictures.get(path);
-    if (known?.blob === blob) return known.url;
-    if (known !== undefined) URL.revokeObjectURL(known.url);
+    if (known?.blob === blob) return known.url === '' ? null : known.url;
+    if (known !== undefined && known.url !== '') URL.revokeObjectURL(known.url);
+    if (!showsAsItIs(path)) {
+      /* Made once, while the tile shows what kind it is, and shown when it is ready. */
+      pictures.set(path, { blob, url: '' });
+      void viewable(path, blob, 256).then(
+        (made) => {
+          if (pictures.get(path)?.blob !== blob) return;
+          pictures.set(path, { blob, url: URL.createObjectURL(made) });
+          draw();
+        },
+        () => undefined,
+      );
+      return null;
+    }
     const url = URL.createObjectURL(
       path.endsWith('.svg') ? new Blob([blob], { type: 'image/svg+xml' }) : blob,
     );
@@ -181,8 +312,8 @@ export function filesPanel(
     act: () => void,
     menu: () => MenuEntry[],
     drag: string | null,
-  ): HTMLElement =>
-    h(
+  ): HTMLElement => {
+    const made = h(
       'button',
       {
         class: 'file',
@@ -191,9 +322,18 @@ export function filesPanel(
         attrs: { draggable: drag === null ? undefined : 'true' },
         on: {
           click: act,
-          contextmenu: (event) => {
+          /* The file that has the focus is what its keys are about, and not what is selected in the scene. */
+          keydown: (event) => {
+            const wanted =
+              event.key === 'F2'
+                ? 'Rename…'
+                : event.key === 'Delete' || event.key === 'Backspace'
+                  ? 'Delete'
+                  : null;
+            if (wanted === null) return;
             event.preventDefault();
-            openMenu({ x: event.clientX, y: event.clientY }, menu());
+            for (const one of menu())
+              if (one !== 'line' && 'label' in one && one.label === wanted) one.act();
           },
           dragstart: (event) => {
             if (drag !== null) event.dataTransfer?.setData(FILE_DRAG, drag);
@@ -205,6 +345,8 @@ export function filesPanel(
       h('span', { class: 'file-name' }, name),
       h('small', null, small),
     );
+    return giveMenu(made, menu);
+  };
 
   const assetTile = (path: string, asset: AssetData): HTMLElement => {
     const name = path.replace('assets/', '');
@@ -213,75 +355,13 @@ export function filesPanel(
       url === null
         ? icon(FACES[asset.kind], 26)
         : h('img', { attrs: { src: url, alt: '', loading: 'lazy' } });
-    const add = (): void => {
-      const label = name.replace(/\.[^.]+$/, '');
-      if (asset.kind === 'model')
-        put({ name: label, components: { model: { file: path }, body: { shape: 'mesh' } } });
-      else if (asset.kind === 'image')
-        put({ name: label, components: { picture: { file: path } } });
-      else if (asset.kind === 'sound') put({ name: label, components: { sound: { file: path } } });
-      else tell('This kind of file is used by others and not put in a scene by itself.');
-    };
-    const listen = (): void => {
-      const sound = new Audio(pictureOf(path) ?? '');
-      void sound.play().catch(() => tell(`This browser cannot play ${name}.`, 'bad'));
-      setTimeout(() => sound.pause(), 12_000);
-    };
     return tile(
       path,
       name,
       sizeSaid(asset.size),
       face,
-      asset.kind === 'sound' ? listen : add,
-      () => [
-        ...(['model', 'image', 'sound'].includes(asset.kind)
-          ? [{ label: 'Put it in the scene', icon: 'add', act: add } satisfies MenuEntry]
-          : []),
-        ...(asset.kind === 'sound'
-          ? [{ label: 'Listen', icon: 'play', act: listen } satisfies MenuEntry]
-          : []),
-        {
-          label: 'Who made it…',
-          icon: 'user',
-          hint: asset.credit === undefined || asset.credit === '' ? 'Not said yet' : asset.credit,
-          act: () =>
-            void askName(
-              'Who made it',
-              'Name, where it is from, and its licence',
-              asset.credit ?? '',
-              'Keep',
-            ).then(
-              (credit) =>
-                credit !== null &&
-                session.change({
-                  label: `Credit ${name}`,
-                  edits: [{ set: ['assets', path, 'credit'], to: credit }],
-                }),
-            ),
-        },
-        {
-          label: 'Save a copy',
-          icon: 'download',
-          act: () => saveFile(session.assets.get(path), name),
-        },
-        'line',
-        {
-          label: 'Delete',
-          icon: 'delete',
-          danger: true,
-          act: () => {
-            const uses = usesOf(session.project, path);
-            const go = (): void => session.removeAsset(path);
-            if (uses === 0) go();
-            else
-              void confirmFirst(
-                `Delete ${name}?`,
-                `It is used in ${uses === 1 ? 'one place' : `${uses} places`}, which will show nothing in its stead.`,
-                'Delete',
-              ).then((yes) => yes && go());
-          },
-        },
-      ],
+      () => (asset.kind === 'sound' ? listenTo(session, path) : putAsset(session, path, calls)),
+      () => fileMenu(session, path, calls),
       path,
     );
   };
@@ -302,48 +382,7 @@ export function filesPanel(
           'prefab',
           icon('boxes', 26),
           open,
-          () => [
-            {
-              label: 'Put one in the scene',
-              icon: 'add',
-              act: () => put({ name: prefab.name, components: { prefab: { prefab: id } } }),
-            },
-            { label: 'Open it', icon: 'boxes', act: open },
-            {
-              label: 'Rename…',
-              icon: 'text',
-              act: () =>
-                void askName('Rename the prefab', 'Name', prefab.name, 'Rename').then(
-                  (name) =>
-                    name !== null &&
-                    session.change({
-                      label: `Rename ${prefab.name}`,
-                      edits: [{ set: ['prefabs', id, 'name'], to: name }],
-                    }),
-                ),
-            },
-            'line',
-            {
-              label: 'Delete',
-              icon: 'delete',
-              danger: true,
-              act: () => {
-                const uses = usesOf(project, id);
-                const go = (): void =>
-                  void session.change({
-                    label: `Delete ${prefab.name}`,
-                    edits: [{ remove: ['prefabs', id] }],
-                  });
-                if (uses === 0) go();
-                else
-                  void confirmFirst(
-                    `Delete ${prefab.name}?`,
-                    `There are copies of it in ${uses === 1 ? 'one place' : `${uses} places`}, and they will be empty.`,
-                    'Delete',
-                  ).then((yes) => yes && go());
-              },
-            },
-          ],
+          () => partMenu(session, 'prefabs', id, calls),
           `prefab:${id}`,
         ),
       );
@@ -360,18 +399,59 @@ export function filesPanel(
           name,
           wrong > 0 ? `${wrong} ${wrong === 1 ? 'mistake' : 'mistakes'}` : 'script',
           icon('script', 26),
-          () => openScript(path),
-          () => [
-            { label: 'Open', icon: 'script', act: () => openScript(path) },
-            'line',
-            {
-              label: 'Delete',
-              icon: 'delete',
-              danger: true,
-              act: () =>
-                session.change({ label: `Delete ${name}`, edits: [{ remove: ['scripts', path] }] }),
-            },
-          ],
+          () => calls.text(path),
+          () => fileMenu(session, path, calls),
+          null,
+        ),
+      );
+    }
+    for (const [name, one] of Object.entries(librariesIn(project.code)))
+      if (fits(name, 'script'))
+        tiles.push(
+          tile(
+            homeOf(name),
+            name,
+            `library, ${one.version}`,
+            icon('boxes', 26),
+            () => void openLibraries(session),
+            () => libraryMenu(session, name),
+            null,
+          ),
+        );
+    for (const path of Object.keys(project.code).sort()) {
+      const name = path.replace('code/', '');
+      if (path.startsWith(LIB) || !fits(name, 'script')) continue;
+      const wrong = session.codeProblems.filter(
+        (one) => one.path === path && one.severity === 'error',
+      ).length;
+      tiles.push(
+        tile(
+          path,
+          name,
+          wrong > 0
+            ? `${wrong} ${wrong === 1 ? 'mistake' : 'mistakes'}`
+            : path === mainOf(project.code)
+              ? 'where the code starts'
+              : 'code',
+          icon('braces', 26),
+          () => calls.text(path),
+          () => fileMenu(session, path, calls),
+          null,
+        ),
+      );
+    }
+    for (const path of Object.keys(project.shaders).sort()) {
+      const name = path.replace('shaders/', '');
+      if (!fits(name, 'script')) continue;
+      const wrong = session.shaders.problems.filter((one) => one.path === path).length;
+      tiles.push(
+        tile(
+          path,
+          name,
+          wrong > 0 ? `${wrong} ${wrong === 1 ? 'mistake' : 'mistakes'}` : 'shader',
+          icon('shader', 26),
+          () => calls.text(path),
+          () => fileMenu(session, path, calls),
           null,
         ),
       );
@@ -393,7 +473,7 @@ export function filesPanel(
             h(
               'p',
               { class: 'empty' },
-              'Drop models (GLB, FBX, OBJ), pictures and sounds anywhere on the page.',
+              'Drop models (DRFT, GLB, glTF, FBX, OBJ, STL, USDZ, 3MF), pictures and sounds anywhere on the page.',
             ),
           ),
     );
@@ -404,59 +484,79 @@ export function filesPanel(
     {
       class: 'button is-small',
       on: {
-        click: () =>
-          openMenu(under(add), [
-            {
-              label: 'Files from this computer…',
-              icon: 'upload',
-              hint: 'Models, pictures, sounds, fonts',
-              act: () => void chooseFiles('any').then((files) => bringIn(session, files)),
-            },
-            {
-              label: 'Make with words…',
-              icon: 'sparkles',
-              hint: 'A character, a model, a picture, a sound',
-              act: make,
-            },
-            {
-              label: 'New script…',
-              icon: 'script',
-              act: () => void newScript(session).then((path) => path !== null && openScript(path)),
-            },
-            {
-              label: 'New prefab…',
-              icon: 'boxes',
-              act: () =>
-                void askName('New prefab', 'Name', 'Bullet').then((name) => {
-                  if (name === null) return;
-                  const id = idFrom(name, session.project.prefabs);
-                  session.change({
-                    label: `Add ${name}`,
-                    edits: [
-                      {
-                        set: ['prefabs', id],
-                        to: {
-                          name,
-                          root: 'root',
-                          entities: {
-                            root: {
-                              name,
-                              components: { shape: { kind: 'sphere', size: [0.3, 0.3, 0.3] } },
-                            },
-                          },
-                        },
-                      },
-                    ],
-                  });
-                  session.open(['prefabs', id]);
-                }),
-            },
-          ]),
+        click: () => openMenu(under(add), addEntries()),
       },
     },
     icon('add', 13),
     'Add',
   );
+  const addEntries = (): MenuEntry[] => [
+    {
+      label: 'Files from this computer…',
+      icon: 'upload',
+      hint: 'Models, pictures, sounds, fonts',
+      act: () => void chooseFiles('any').then((files) => bringIn(session, files)),
+    },
+    {
+      label: 'Make with words…',
+      icon: 'sparkles',
+      hint: 'A character, a model, a picture, a sound',
+      act: make,
+    },
+    {
+      label: 'New script…',
+      icon: 'script',
+      hint: 'DriftScript, for what rules cannot say',
+      act: () => void newScript(session).then((path) => path !== null && calls.text(path)),
+    },
+    {
+      label: 'New code…',
+      icon: 'braces',
+      hint: 'TypeScript, with the whole engine',
+      act: () => void newCode(session).then((path) => path !== null && calls.text(path)),
+    },
+    {
+      label: 'New shader…',
+      icon: 'shader',
+      hint: 'What something is made of, over the whole screen, or a sky',
+      act: () => void newShader(session).then((path) => path !== null && calls.text(path)),
+    },
+    {
+      label: 'Library from npm…',
+      icon: 'boxes',
+      hint: 'Anything a browser can run, for your code',
+      act: () => void openLibraries(session),
+    },
+    {
+      label: 'New prefab…',
+      icon: 'boxes',
+      act: () =>
+        void askName('New prefab', 'Name', 'Bullet').then((name) => {
+          if (name === null) return;
+          const id = idFrom(name, session.project.prefabs);
+          session.change({
+            label: `Add ${name}`,
+            edits: [
+              {
+                set: ['prefabs', id],
+                to: {
+                  name,
+                  root: 'root',
+                  entities: {
+                    root: {
+                      name,
+                      components: { shape: { kind: 'sphere', size: [0.3, 0.3, 0.3] } },
+                    },
+                  },
+                },
+              },
+            ],
+          });
+          session.open(['prefabs', id]);
+        }),
+    },
+  ];
+  giveMenu(grid, addEntries);
   const filter = h(
     'select',
     {
@@ -476,7 +576,7 @@ export function filesPanel(
         ['image', 'Pictures'],
         ['sound', 'Sounds'],
         ['prefab', 'Prefabs'],
-        ['script', 'Scripts'],
+        ['script', 'Scripts and code'],
       ] as const
     ).map(([value, label]) => h('option', { attrs: { value } }, label)),
   );
@@ -484,19 +584,22 @@ export function filesPanel(
   const redraw = soon(draw, grid);
   session.on('assets', redraw);
   session.on('scripts', redraw);
+  session.on('code', redraw);
+  session.on('shaders', redraw);
   session.on(
     'change',
     (paths) =>
-      (touches(paths, 'assets') || touches(paths, 'prefabs') || touches(paths, 'scripts')) &&
+      (touches(paths, 'assets') ||
+        touches(paths, 'prefabs') ||
+        touches(paths, 'scripts') ||
+        touches(paths, 'code') ||
+        touches(paths, 'shaders')) &&
       redraw(),
   );
   draw();
-  return { element: grid, tools: h('div', { class: 'tools' }, find, filter, add) };
-}
-
-export function saveFile(blob: Blob | undefined, name: string): void {
-  if (blob === undefined) return;
-  const url = URL.createObjectURL(blob);
-  h('a', { attrs: { href: url, download: name } }).click();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return {
+    element: grid,
+    tools: h('div', { class: 'tools' }, find, filter, add),
+    entries: addEntries,
+  };
 }

@@ -3,6 +3,7 @@
  *
  * The document is written whole at each save, since it is kilobytes, and an asset once, since it may be megabytes.
  */
+import { completeProject } from '@driftengine/game';
 import type { ProjectData } from '@driftengine/game';
 
 export interface StoredProject {
@@ -18,6 +19,8 @@ export interface StoredProject {
   texts?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   /** Pictures taken while it was played, newest last. */
   shots?: readonly Blob[];
+  /** Whether its own code may run here. Somebody said so, or wrote it here. */
+  trusted?: boolean;
   /** The game it is on the hub, once it has been there. */
   online?: { readonly id: string; readonly slug: string; readonly version?: string } | null;
   /** The copy of it on somebody's account: which one, and what it was when the two were last the same. */
@@ -62,7 +65,10 @@ export class Library {
     /* One kept before a part of the format existed has that part empty. */
     return found === undefined
       ? null
-      : { ...found, data: { ...found.data, moves: found.data.moves ?? {} } };
+      : {
+          ...found,
+          data: completeProject(found.data),
+        };
   }
 
   async save(project: StoredProject): Promise<void> {
@@ -72,6 +78,8 @@ export class Library {
   async create(
     data: ProjectData,
     assets: ReadonlyMap<string, Blob> = new Map(),
+    /** It is ours, or was made here: its code may run without anybody being asked. */
+    trusted = false,
   ): Promise<StoredProject> {
     const made: StoredProject = {
       id: crypto.randomUUID(),
@@ -79,6 +87,7 @@ export class Library {
       updated: Date.now(),
       data,
       cover: null,
+      trusted,
     };
     for (const [path, blob] of assets) await this.putAsset(made.id, path, blob);
     await this.save(made);
@@ -94,8 +103,26 @@ export class Library {
     return IDBKeyRange.bound([id, ''], [id, '￿']);
   }
 
+  private asked = false;
+
+  /**
+   * Keep a file. How much there is room for is the browser's to say, a good part of the disk, and it is asked to keep all
+   * of it for good: what is not promised may be thrown away when the disk is nearly full.
+   */
   async putAsset(id: string, path: string, blob: Blob): Promise<void> {
-    await request(this.store('assets', 'readwrite').put(blob, [id, path]));
+    if (!this.asked) {
+      this.asked = true;
+      void globalThis.navigator?.storage?.persist?.().catch(() => false);
+    }
+    try {
+      await request(this.store('assets', 'readwrite').put(blob, [id, path]));
+    } catch (error) {
+      if (!(error instanceof DOMException) || error.name !== 'QuotaExceededError') throw error;
+      throw new Error(
+        `There is no room left in this browser for ${path.replace('assets/', '')}. Free some of the disk, delete a project you no longer need, or work in a folder.`,
+        { cause: error },
+      );
+    }
   }
 
   async dropAsset(id: string, path: string): Promise<void> {
@@ -116,7 +143,7 @@ export class Library {
     if (from === null) return null;
     const data = structuredClone(from.data);
     data.game.name = name;
-    return this.create(data, await this.assets(id));
+    return this.create(data, await this.assets(id), from.trusted === true);
   }
 
   /** Small things the studio remembers: how its panels stand, which agent it talks to. */

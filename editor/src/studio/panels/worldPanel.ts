@@ -1,5 +1,15 @@
 /** The sky, the light, the air and the look of the scene, and the rules that belong to all of it. */
-import { WORLD, WORLD_GROUPS, applies, touches } from '@driftengine/game';
+import {
+  LOOKS,
+  WORLD,
+  WORLD_GROUPS,
+  applies,
+  defaultsOf,
+  lookOf,
+  touches,
+  worldOf,
+} from '@driftengine/game';
+import type { Edit, LookName } from '@driftengine/game';
 import type { Session } from '../session.ts';
 import { fill, h, soon } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
@@ -7,51 +17,20 @@ import type { ControlContext } from './fieldControl.ts';
 import { focusIn, rowsFor } from './inspector.ts';
 import { rulesOf } from './rules.ts';
 
-const LOOKS: readonly {
-  readonly label: string;
-  readonly world: Readonly<Record<string, string | number>>;
-}[] = [
-  {
-    label: 'Morning',
-    world: { sky: 'day', hour: 7.2, clouds: 0.3, fog: 0.3, weather: 'clear', exposure: 1 },
-  },
-  {
-    label: 'Noon',
-    world: { sky: 'day', hour: 12.5, clouds: 0.25, fog: 0.1, weather: 'clear', exposure: 1 },
-  },
-  {
-    label: 'Evening',
-    world: { sky: 'day', hour: 20, clouds: 0.45, fog: 0.25, weather: 'clear', exposure: 1.1 },
-  },
-  {
-    label: 'Night',
-    world: {
-      sky: 'day',
-      hour: 23.8,
-      clouds: 0.2,
-      fog: 0.2,
-      weather: 'clear',
-      exposure: 1.4,
-      bloom: 0.5,
-    },
-  },
-  {
-    label: 'Storm',
-    world: {
-      sky: 'day',
-      hour: 16,
-      clouds: 0.95,
-      fog: 0.4,
-      weather: 'storm',
-      wind: 1.6,
-      exposure: 1.1,
-    },
-  },
-  {
-    label: 'Snow',
-    world: { sky: 'day', hour: 11, clouds: 0.8, fog: 0.45, weather: 'snow', exposure: 1.05 },
-  },
-];
+/** A look in one step back: what it says is written down, and what it leaves as usual is taken out. */
+function wear(session: Session, scene: string, name: LookName): void {
+  const usual = defaultsOf(WORLD);
+  const held = session.project.scenes[scene]?.world ?? {};
+  const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+  session.change({
+    label: `Look: ${LOOKS[name].name}`,
+    edits: Object.entries(worldOf(name)).flatMap(([field, to]): Edit[] => {
+      const path = ['scenes', scene, 'world', field];
+      if (!same(to, usual[field])) return [{ set: path, to }];
+      return Object.hasOwn(held, field) ? [{ remove: path }] : [];
+    }),
+  });
+}
 
 export function worldPanel(session: Session, context: ControlContext): HTMLElement {
   const body = h('div', { class: 'inspector' });
@@ -71,6 +50,7 @@ export function worldPanel(session: Session, context: ControlContext): HTMLEleme
     const [, id] = session.place;
     const scene = session.project.scenes[id];
     if (scene === undefined) return;
+    const worn = lookOf(scene.world);
     const at = body.scrollTop;
     const keep = focusIn(body);
     fill(
@@ -78,25 +58,22 @@ export function worldPanel(session: Session, context: ControlContext): HTMLEleme
       h(
         'div',
         { class: 'looks', role: 'group', attrs: { 'aria-label': 'Looks to start from' } },
-        LOOKS.map((look) =>
-          h(
+        (Object.keys(LOOKS) as LookName[]).map((name) => {
+          const { name: said, colors } = LOOKS[name];
+          const [sky, horizon, ground] = colors;
+          const picture = h('i', null);
+          picture.style.background = `linear-gradient(to bottom, ${sky}, ${horizon} 64%, ${ground} 65%)`;
+          return h(
             'button',
             {
-              class: 'chip',
-              on: {
-                click: () =>
-                  session.change({
-                    label: `Look: ${look.label}`,
-                    edits: Object.entries(look.world).map(([name, to]) => ({
-                      set: ['scenes', id, 'world', name],
-                      to,
-                    })),
-                  }),
-              },
+              class: 'look',
+              attrs: { 'aria-pressed': String(worn === name) },
+              on: { click: () => wear(session, id, name) },
             },
-            look.label,
-          ),
-        ),
+            picture,
+            h('span', null, said),
+          );
+        }),
       ),
       WORLD_GROUPS.map((group) => {
         const fields = group.fields.filter((field) => applies(field, WORLD, scene.world));
@@ -116,6 +93,8 @@ export function worldPanel(session: Session, context: ControlContext): HTMLEleme
                     Light: 'light',
                     Air: 'water',
                     Look: 'palette',
+                    Music: 'music',
+                    Stage: 'flag',
                     World: 'globe',
                   } as const
                 )[group.label as 'Sky'] ?? 'globe',

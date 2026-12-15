@@ -38,6 +38,16 @@ The first six read. The last three run the project in Chrome or Edge, headless, 
 server started for that call, so what is looked at is what is on the disk. Keys and clicks are given
 to that page and never to the machine's own keyboard or pointer.
 
+## For a person: `driftengine-mcp studio`
+
+```sh
+npx @driftengine/mcp studio
+```
+
+Runs the project's own development server so that [DriftEngine Studio](https://studio.driftengine.dev), in a browser tab,
+can show the game, hold its time, take its camera and turn what it is drawn with. Nothing is written to the project, and a
+build never has it. `--port 5200` says where, and `--project <folder>` which.
+
 ## What it does not do
 
 - It writes nothing in the project, and reads no file outside it for being asked to.

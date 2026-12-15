@@ -205,8 +205,8 @@ export function roadMeshes(line: RoadLine, data: Readonly<ComponentData>): RoadM
     const k = i % count;
     for (const sign of [1, -1]) {
       if (edge === 'pavement') {
-        side(sign, i, half, half + 0.001, 0, 0.14, GREY);
-        side(sign, i, half + 0.001, half + PAVEMENT, 0.14, 0.14, GREY);
+        side(sign, i, half, half + 0.03, 0, 0.14, GREY);
+        side(sign, i, half + 0.03, half + PAVEMENT, 0.14, 0.14, GREY);
         side(sign, i, half + PAVEMENT, half + PAVEMENT + 0.3, 0.14, -0.6, GREY);
       } else {
         const bends = edge === 'kerbs' && Math.abs(bend[k] as number) > 0.008;

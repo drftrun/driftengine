@@ -225,6 +225,7 @@ export function qualityFor(
     drawsPerFrame: number('drawsAtOnce'),
     materialChangesPerFrame: number('looksAtOnce'),
     pipelineCompile: get('firstUse') === 'skip' ? 'skip' : 'wait',
+    leanShaders: get('trimmed') !== false,
     capabilityClamp: get('spare') !== false,
   };
 }

@@ -5,10 +5,15 @@
  * an agent can act on, and every change is one anybody could have made by hand: it has a name and can be taken back.
  */
 import {
-  DriftScripts,
+  codeGuide,
+  shaderGuide,
   formatGuide,
+  partGuide,
   fromFiles,
+  hostFor,
   linkScripts,
+  ownKinds,
+  sayError,
   scriptGuide,
   shaped,
   toFiles,
@@ -25,6 +30,8 @@ import type {
 } from '@driftengine/game';
 import type { Making, Wish } from '../making/services.ts';
 import type { Session } from '../session.ts';
+import { LIB, homeOf, librariesIn, withoutLibrary } from '../code/library.ts';
+import { addLibrary } from '../panels/libraries.ts';
 import { languageFacts } from '../panels/language.ts';
 import { TEMPLATES } from '../templates/index.ts';
 
@@ -88,13 +95,13 @@ export const TOOLS: readonly ToolSpec[] = [
   {
     name: 'read',
     description:
-      'Read files as they are on disk: game.json, scenes/<id>.json, prefabs/<id>.json, timelines/<id>.json, moves/<id>.json, scripts/<name>.drs. For one thing, scenes/<id>.json#<entity id>.',
+      'Read files as they are on disk: game.json, scenes/<id>.json, prefabs/<id>.json, timelines/<id>.json, animations/<id>.json, moves/<id>.json, animations/<id>.json, materials/<id>.json, scripts/<name>.drs, code/<name>.ts, shaders/<name>.glsl. For one thing, scenes/<id>.json#<entity id>.',
     inputSchema: object({ paths: { type: 'array', items: text } }, ['paths']),
   },
   {
     name: 'write',
     description:
-      'Write whole files, new or over old ones. Best for a new scene, prefab, timeline or script, and for game.json. Several at once is one change. A file can also be assets/<name>.svg, drawn by you, for a texture, an icon or a picture.',
+      'Write whole files, new or over old ones. Best for a new scene, prefab, timeline, script, shader or file of code, and for game.json. Several at once is one change. A file can also be assets/<name>.svg, drawn by you, for a texture, an icon or a picture.',
     inputSchema: object(
       {
         files: { type: 'array', items: object({ path: text, content: text }, ['path', 'content']) },
@@ -123,7 +130,8 @@ export const TOOLS: readonly ToolSpec[] = [
   },
   {
     name: 'delete_files',
-    description: 'Delete scenes, prefabs, timelines, moves, scripts or assets by path.',
+    description:
+      'Delete scenes, prefabs, timelines, moves, materials, animations, scripts, code or assets by path.',
     inputSchema: object({ paths: { type: 'array', items: text } }, ['paths']),
   },
   {
@@ -135,11 +143,15 @@ export const TOOLS: readonly ToolSpec[] = [
   {
     name: 'try_out',
     description:
-      'Play a scene without drawing it, faster than it happens, with inputs you choose, and read what happened: where the player went, what variables became, what was touched, said, won or lost. The same inputs give the same run. Use it to prove the game can be won and lost.',
+      'Play a scene without drawing it, faster than it happens, with inputs you choose, and read what happened: where the player went, what variables became, what was touched, said, won or lost. The same inputs give the same run. Use it to prove the game can be won and lost. With players, a game for several is played by as many, each input for whom it says.',
     inputSchema: object(
       {
         scene: text,
         seconds: { ...number, description: 'How long to play, up to 180' },
+        players: {
+          ...number,
+          description: 'How many play, where game.online lets several. 1 if left out',
+        },
         inputs: {
           type: 'array',
           description: 'What the player does, each from a moment for a while',
@@ -147,6 +159,7 @@ export const TOOLS: readonly ToolSpec[] = [
             {
               at: number,
               for: number,
+              who: { ...number, description: 'Which player does it: 1, the first, if left out' },
               hold: { type: 'array', items: text, description: 'Buttons held down, by name: jump' },
               stick: {
                 type: 'object',
@@ -190,8 +203,17 @@ export const TOOLS: readonly ToolSpec[] = [
   {
     name: 'guide',
     description:
-      'The manual: "format" is every component, rule and setting with its fields explained, "scripts" is DriftScript and every function a script may call.',
-    inputSchema: object({ topic: { type: 'string', enum: ['format', 'scripts'] } }, ['topic']),
+      'The manual: "format" is every component, rule and setting with its fields explained, "scripts" is DriftScript and every function a script may call, "code" is TypeScript in code/ with the whole engine, "shaders" is GLSL for what something is made of, over the screen, or a sky. Or one part of the format by its name, with part: a component, a rule step, a screen item, or world, entity, prefab, timelines, animations, game.',
+    inputSchema: object({
+      topic: { type: 'string', enum: ['format', 'scripts', 'code', 'shaders'] },
+      part: text,
+    }),
+  },
+  {
+    name: 'look_up',
+    description:
+      'The engine itself, for code/: the whole declaration of one thing by its exact name (PhysicsWorld, MeshBuilder), one member of it (RendererApi.registerPass), or what there is by a few words (navmesh path, cloth, sprite).',
+    inputSchema: object({ name: text }, ['name']),
   },
   {
     name: 'start_from',
@@ -231,16 +253,40 @@ export const TOOLS: readonly ToolSpec[] = [
     ),
   },
   {
+    name: 'add_library',
+    description:
+      'Put a package from npm in the game, for code/: physics of another kind, noise, networking, sound, anything a browser can run. It is fetched once and kept in the project, and then imported by its name. A part of one is asked for by its path: three/addons/controls/OrbitControls.js. The engine is there without any, so look there first. With remove, one is taken out again.',
+    inputSchema: object(
+      {
+        name: {
+          ...text,
+          description: 'As npm knows it, with a version or without: simplex-noise@4.0.3',
+        },
+        remove: { type: 'boolean' },
+      },
+      ['name'],
+    ),
+  },
+  {
     name: 'undo',
     description: 'Take back the last change.',
     inputSchema: object({}),
   },
 ];
 
+/** The code by its names, the libraries in it by theirs and not by each of their files. */
+function codeFiles(code: ProjectData['code']): string {
+  const own = Object.keys(code).filter((path) => !path.startsWith(LIB));
+  const libraries = Object.entries(librariesIn(code)).map(
+    ([name, one]) => `${name} ${one.version}`,
+  );
+  return `${own.join(', ')}${libraries.length === 0 ? '' : `, and the libraries ${libraries.join(', ')}`}`;
+}
+
 /** An edit's path as the document has it. `scenes/main.json` and `scenes/main` are the same place. */
 export function pathFrom(said: string): EditPath {
-  const script = /^(scripts\/.+\.drs|assets\/[^/]+)$/.exec(said);
-  if (script !== null) return [said.startsWith('scripts/') ? 'scripts' : 'assets', said];
+  const whole = /^(scripts\/.+\.drs|code\/.+|shaders\/.+\.glsl|assets\/[^/]+)$/.exec(said);
+  if (whole !== null) return [said.slice(0, said.indexOf('/')), said];
   return said
     .replace(/^\/+|\/+$/g, '')
     .replace(/^((?:scenes|prefabs|timelines|moves)\/[^/]+)\.json/, '$1')
@@ -271,6 +317,9 @@ export function describeProject(session: Session, only?: string): string {
   const scenes = Object.entries(project.scenes).filter(([id]) => only === undefined || id === only);
   return [
     `“${game.name}”${game.description === '' ? '' : `: ${game.description}`}`,
+    game.custom === true
+      ? 'This is a custom game: code/main.ts and its run are the whole of it. Scenes, rules and prefabs are files that nothing uses unless that code reads them, and the person sees files and the game and no editor. Work in code/ (guide "code"), and look at the game rather than trying it out.'
+      : '',
     `Starts in ${game.start}. The person is working on ${session.place.join('/')}${session.selection.length > 0 ? `, with ${session.selection.join(', ')} selected` : ''}.`,
     `Variables: ${JSON.stringify(game.variables)}. Saved: ${game.saved.join(', ') || 'none'}. Inputs: ${Object.keys(game.input).join(', ')}.`,
     Object.keys(project.prefabs).length > 0
@@ -281,6 +330,16 @@ export function describeProject(session: Session, only?: string): string {
       : '',
     Object.keys(project.scripts).length > 0
       ? `Scripts: ${Object.keys(project.scripts).join(', ')}, with components ${session.scripts.components.map((one) => one.name).join(', ') || 'none'}.`
+      : '',
+    Object.keys(project.shaders).length > 0
+      ? `Shaders: ${session.shaders.shaders.map((one) => `${one.path}, which is the component ${one.type} (${one.kind})`).join('; ')}.`
+      : '',
+    Object.keys(project.code).length > 0
+      ? `Code: ${codeFiles(project.code)}, with components ${
+          ownKinds()
+            .map((one) => `${one.type} (${one.fields.map((field) => field.name).join(', ')})`)
+            .join(', ') || 'none'
+        }.`
       : '',
     Object.keys(project.assets).length > 0
       ? `Assets: ${Object.entries(project.assets)
@@ -311,9 +370,10 @@ const list = (value: unknown, what: string): unknown[] => {
 };
 
 async function settled(host: ToolHost, done: string): Promise<string> {
-  await host.session.compile();
-  host.session.checkNow();
-  return `${done}\n${problemsSaid(host.session.problems)}`;
+  const { session } = host;
+  await Promise.all([session.compile(), session.compileCode(true), session.shade()]);
+  session.checkNow();
+  return `${done}\n${problemsSaid(session.problems)}`;
 }
 
 const SVG_MOST = 200_000;
@@ -336,14 +396,15 @@ async function write(host: ToolHost, args: Args): Promise<ToolResult> {
         throw new Error(`${path} may only draw: no scripts, no events and nothing fetched.`);
       pictures.push({ path, blob: new Blob([content], { type: 'image/svg+xml' }) });
     } else if (
-      /^(game\.json|(scenes|prefabs|timelines)\/[a-z0-9][a-z0-9-]*\.json|scripts\/[\w/-]+\.drs)$/.test(
+      /^(game\.json|(scenes|prefabs|timelines|moves|materials|animations)\/[a-z0-9][a-z0-9-]*\.json|scripts\/[\w/-]+\.drs|code\/[\w./-]+\.(ts|js|json|wgsl|glsl|css|txt)|shaders\/[a-z0-9][a-z0-9-]*\.glsl)$/.test(
         path,
-      )
+      ) &&
+      !path.includes('..')
     )
       texts.set(path, content);
     else
       throw new Error(
-        `${path} is not a file of a project. They are game.json, scenes/<id>.json, prefabs/<id>.json, timelines/<id>.json, moves/<id>.json, scripts/<name>.drs and assets/<name>.svg, with ids of a-z, 0-9 and -.`,
+        `${path} is not a file of a project. They are game.json, scenes/<id>.json, prefabs/<id>.json, timelines/<id>.json, moves/<id>.json, materials/<id>.json, scripts/<name>.drs, code/<name>.ts, shaders/<name>.glsl and assets/<name>.svg, with ids of a-z, 0-9 and -.`,
       );
     written.push(path);
   }
@@ -367,7 +428,7 @@ async function write(host: ToolHost, args: Args): Promise<ToolResult> {
   session.adoptProject(made.project, String(args['why'] ?? 'Write files'), host.turn);
   return {
     text: await settled(host, `Wrote ${written.join(', ')}.`),
-    said: `Wrote ${written.map((path) => path.replace(/^(scenes|prefabs|timelines|moves|scripts|assets)\//, '')).join(', ')}`,
+    said: `Wrote ${written.map((path) => path.replace(/^(scenes|prefabs|timelines|moves|materials|animations|scripts|code|shaders|assets)\//, '')).join(', ')}`,
   };
 }
 
@@ -382,7 +443,18 @@ async function edit(host: ToolHost, args: Args): Promise<ToolResult> {
       throw new Error(`Edit ${i + 1} needs one of set, remove or insert, as a path.`);
     const path = pathFrom(one[kind] as string);
     if (
-      !['game', 'scenes', 'prefabs', 'timelines', 'moves', 'scripts'].includes(String(path[0])) ||
+      ![
+        'game',
+        'scenes',
+        'prefabs',
+        'timelines',
+        'moves',
+        'materials',
+        'animations',
+        'scripts',
+        'code',
+        'shaders',
+      ].includes(String(path[0])) ||
       path.length < 2
     )
       throw new Error(`Edit ${i + 1}: ${String(one[kind])} is not a place in the project.`);
@@ -471,14 +543,16 @@ export async function callTool(host: ToolHost, name: string, input: unknown): Pr
         return { text: await settled(host, ''), said: 'Checked it' };
       case 'try_out': {
         const scene = sceneNamed(session, args['scene']);
-        const compiled = await session.compile();
+        const [compiled, code] = await Promise.all([session.compile(), session.compileCode()]);
         const stopped: string[] = [];
-        const scripts =
-          compiled.scripts.length === 0
-            ? null
-            : new DriftScripts(await linkScripts(compiled.scripts), (path, message) =>
-                stopped.push(`${path} ${message}`.trim()),
-              );
+        const scripts = hostFor({
+          scripts: await linkScripts(compiled.scripts),
+          code: code.game,
+          say: (text) => stopped.push(text),
+          explain: (error) => sayError(code.bundle, error),
+        });
+        if (session.hasCode && code.game === null)
+          stopped.push('The game’s own code did not run, so nothing it does was part of this.');
         const run = tryOut(session.project, {
           scene,
           scripts,
@@ -486,12 +560,13 @@ export async function callTool(host: ToolHost, name: string, input: unknown): Pr
           seconds: Math.max(0.1, Math.min(180, Number(args['seconds'] ?? 10))),
           inputs: (args['inputs'] ?? []) as TryInput[],
           watch: (args['watch'] ?? []) as string[],
+          ...(args['players'] === undefined ? {} : { players: Number(args['players']) }),
         });
         return {
           text:
             stopped.length === 0
               ? run.text
-              : `${run.text}\nThe scripts said: ${[...new Set(stopped)].slice(0, 10).join('. ')}`,
+              : `${run.text}\nThe scripts and the code said: ${[...new Set(stopped)].slice(0, 10).join('. ')}`,
           said: run.said,
         };
       }
@@ -515,7 +590,16 @@ export async function callTool(host: ToolHost, name: string, input: unknown): Pr
           said: 'Looked at it',
         };
       }
+      case 'look_up': {
+        const words = String(args['name'] ?? '');
+        await session.coder.update(session.project.code);
+        return { text: await session.coder.lookUp(words), said: `Looked up ${words}` };
+      }
       case 'guide': {
+        if (typeof args['part'] === 'string' && args['part'] !== '')
+          return { text: partGuide(args['part']), said: `Read about ${args['part']}` };
+        if (args['topic'] === 'shaders') return { text: shaderGuide(), said: 'Read about shaders' };
+        if (args['topic'] === 'code') return { text: codeGuide(), said: 'Read about code' };
         if (args['topic'] === 'scripts')
           return {
             text: scriptGuide((await languageFacts()).functions),
@@ -555,6 +639,27 @@ export async function callTool(host: ToolHost, name: string, input: unknown): Pr
         return {
           text: await settled(host, `${path} is in the project.`),
           said: `Had ${path.replace('assets/', '')} made`,
+        };
+      }
+      case 'add_library': {
+        const name = String(args['name'] ?? '');
+        if (args['remove'] === true) {
+          if (librariesIn(session.project.code)[name] === undefined)
+            throw new Error(`There is no library called ${name} in the game.`);
+          session.change({
+            label: `Take ${name} out`,
+            edits: withoutLibrary(session.project.code, name),
+            merge: host.turn,
+          });
+          return { text: await settled(host, `${name} is out.`), said: `Took ${name} out` };
+        }
+        const got = await addLibrary(session, name, undefined, host.turn);
+        return {
+          text: await settled(
+            host,
+            `${got.name} ${got.library.version} (${got.library.license}) is in the game: import … from '${got.name}'. look_up does not know it; its kinds are in ${homeOf(got.name).replace(/index\.js$/, 'index.d.ts')} where there are any.`,
+          ),
+          said: `Added ${got.name}`,
         };
       }
       case 'undo': {

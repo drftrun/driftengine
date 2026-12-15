@@ -1,0 +1,59 @@
+---
+title: Deliver and publish
+description: Take a game out of DriftEngine Studio: a web page, a desktop or Android app, a kit for each store, or a page of its own where others play it and vote.
+---
+
+# Deliver and publish
+
+**Deliver**, at the top right, has each place a game can go, with the steps in order.
+
+![The Deliver window: the web first, then a project, desktop and Android, and the stores.](pictures/deliver.webp)
+
+| What you get         | What it is for                                                                                                                                        |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A web build          | A folder that plays from any host, installs as an app and opens with no network                                                                       |
+| A project            | The game with its sources, a typecheck, a test and the [packager's](../systems/packaging.md) configuration, for Windows, macOS, Linux and Android     |
+| A store kit          | What itch.io, Steam, Google Play, the Microsoft Store and the App Store ask for: pictures in their sizes, words to start from, and the steps in order |
+| A page on the studio | The game where others can play it, vote and say what they think                                                                                       |
+
+It is your game. A download has no account in it and tells us nothing, and you can sell it.
+
+## Before you do
+
+- **Problems** is empty, or you know why it is not.
+- The name, what it is about and who made it are under **Game settings**. They are what the first screen
+  and every store show.
+- Play it once on a phone. Open the web build there, or the game's page.
+- While it plays, the camera beside **Play** keeps a picture of the moment, and the round button beside it
+  records a clip of it with its sound until it is pressed again; the clip is downloaded, for a store page or
+  to show somebody.
+
+## The version
+
+Three numbers such as `1.4.0`, under **Game settings**. A player reads it on the first screen and when the
+game is paused, so they can say which one a remark is about; emptying the word **Version** under **Game
+settings, Playing** hides it. When you publish again the studio offers the next one, and a number that
+people have played is never used for anything else.
+
+## A page on the studio
+
+**Publish**, at the top, puts it at `studio.driftengine.dev`, where others can play it in their
+browser, vote and say what they think. You need an account for that, with Google or with an email address
+that we send a code to. Whoever plays needs nothing.
+
+It asks first who can play it:
+
+| Who can play it  | What happens                                                                                                                                                             |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Everybody        | A person plays it before anybody else can, usually within a day or two, and then it is on the list                                                                       |
+| Only me, for now | A draft. It has a page that only you can open, on any computer or phone you are signed in on. Send it again as it changes, and publish it from that page when it is done |
+
+A game that is up can be made **private** under your name, **Your games**. Its page is gone for everybody
+else, with its votes and comments kept, and it comes back as it was when you make it public again.
+
+- The cover is a picture from the game, from your files, or of what is in the view right now.
+- Say what is new when you publish again. It is shown on the page.
+- A game there can be 60 MB, so that it loads for anybody. A web build has no such limit.
+- You can take it down again at any time.
+
+While a game loads it shows the mark of DriftEngine, in a download as on the studio.

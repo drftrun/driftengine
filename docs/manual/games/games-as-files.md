@@ -14,8 +14,9 @@ has components such as a shape, a light or a character, and what happens is writ
 this, if that, do those. DriftScript is there for what a rule cannot say. There is nothing to build,
 so an editor, a coding agent and a person in a text editor can all work on the same game at once.
 
-It suits a game whose parts are known kinds of thing. A game that needs a renderer option or a system
-of its own is better as a program, and can still use every other package here.
+It suits a game whose parts are known kinds of thing. Where a game needs a system, a shader or an
+interface of its own, [it can hold its own shaders](shaders.md) and [its own code](code-of-its-own.md) in TypeScript, with the whole
+engine to import.
 
 <!-- run: game-files -->
 
@@ -32,6 +33,7 @@ with each lamp lit. Walk up to a lamp and press the use button. Change a number 
 | `prefabs/<id>.json`   | Things that can be copied into a scene, by hand or by a rule                   |
 | `timelines/<id>.json` | Values over time, played by a rule or from the start                           |
 | `scripts/*.drs`       | DriftScript                                                                    |
+| `code/`               | TypeScript of the game's own, which starts in `code/main.ts`                   |
 | `assets/`             | Models, pictures and sounds, named by their path                               |
 
 Anything left out has its usual value, so a file says only what is different about this game. The

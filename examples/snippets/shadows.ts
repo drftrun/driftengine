@@ -104,3 +104,28 @@ export function tightMovers(
 
 const movingMatrix = new Float32Array(16);
 // #endregion
+
+// #region near
+/**
+ * The ground round the camera from a second map of the same size: nine metres of it, with texels of
+ * a centimetre, drawn with everything that casts. Inside its square it is read in place of the wide
+ * one, and towards its border the two are mixed.
+ */
+export function sharpNearby(
+  renderer: RendererApi,
+  env: Environment,
+  everything: ShadowCasters,
+  before: readonly [number, number, number],
+): void {
+  if (!renderer.movingSunMatrix) return;
+  /* The depth of the wide map, because what casts here may stand a long way towards the sun. */
+  const depth = env.shadowDepthSpan / 2;
+  const [x, y, z] = before;
+  computeLightMatrix(env.directionalDir, x, y, z, 9, renderer.shadowMapSize, nearMatrix, depth);
+  renderer.beginShadowPass(nearMatrix, 'near');
+  renderer.drawShadowCasters(everything);
+  renderer.endShadowPass();
+}
+
+const nearMatrix = new Float32Array(16);
+// #endregion

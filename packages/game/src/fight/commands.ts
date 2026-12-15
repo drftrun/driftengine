@@ -85,17 +85,19 @@ export interface Pressed {
   readonly fresh: ReadonlySet<FightButton>;
 }
 
-/** How long a press waits for a fighter who cannot move yet, how far apart two moments may be, and two buttons of one. */
-const KEPT = 9;
-const APART = 14;
-const TOGETHER = 4;
 const LONGEST = 64;
-/** A way held for no longer than this was tapped. */
-export const TAP = 7;
 
 /** The last second of what a player did, the newest last. */
 export class Presses {
   private readonly all: Pressed[] = [];
+  /** How long a press waits for a fighter who cannot move yet, in steps. A fighter's own, set each step. */
+  kept = 9;
+  /** How far apart two moments of a command may be. */
+  apart = 14;
+  /** How far apart two buttons of one moment may be. */
+  buttonsApart = 4;
+  /** A way held for no longer than this was tapped. */
+  tap = 7;
 
   push(one: Pressed): void {
     this.all.push(one);
@@ -110,7 +112,7 @@ export class Presses {
    * Whether a command was just given: how long ago its last button went down, or -1. One that was answered is not answered
    * again, which is what `since` is for.
    */
-  match({ moments }: Command, since = LONGEST, kept = KEPT): number {
+  match({ moments }: Command, since = LONGEST, kept = this.kept): number {
     const { all } = this;
     const last = moments.at(-1) as Moment;
     const newest = all.length - 1;
@@ -123,7 +125,7 @@ export class Presses {
       for (let m = moments.length - 2; m >= 0 && whole; m -= 1) {
         const wanted = moments[m] as Moment;
         let found = -1;
-        for (let k = at - 1; k >= Math.max(0, at - APART) && found < 0; k -= 1)
+        for (let k = at - 1; k >= Math.max(0, at - this.apart) && found < 0; k -= 1)
           if (this.together(wanted, k) && this.began(wanted, k)) found = k;
         whole = found >= 0;
         at = found;
@@ -138,7 +140,7 @@ export class Presses {
     const now = this.all[at] as Pressed;
     if (wanted.way && (now.forward !== wanted.forward || now.up !== wanted.up)) return false;
     return wanted.buttons.every((button) => {
-      for (let k = at; k >= Math.max(0, at - TOGETHER); k -= 1)
+      for (let k = at; k >= Math.max(0, at - this.buttonsApart); k -= 1)
         if ((this.all[k] as Pressed).fresh.has(button)) return true;
       return false;
     });
@@ -164,8 +166,8 @@ export class Presses {
     const newest = all.length - 1;
     if (newest < 1 || all[newest]?.up === up) return false;
     let n = 0;
-    while (n <= TAP && all[newest - 1 - n]?.up === up) n += 1;
-    return n > 0 && n <= TAP;
+    while (n <= this.tap && all[newest - 1 - n]?.up === up) n += 1;
+    return n > 0 && n <= this.tap;
   }
 
   /** The same way twice, let go of in between: a dash, or a step aside. */
@@ -177,7 +179,7 @@ export class Presses {
     const newest = all.length - 1;
     if (newest < 2 || !is(newest) || is(newest - 1)) return false;
     let loose = false;
-    for (let k = newest - 1; k >= Math.max(0, newest - APART); k -= 1) {
+    for (let k = newest - 1; k >= Math.max(0, newest - this.apart); k -= 1) {
       if (!is(k)) loose = (all[k]?.forward === 0 && all[k]?.up === 0) || loose;
       else return loose;
     }

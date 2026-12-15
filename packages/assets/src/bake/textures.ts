@@ -14,6 +14,10 @@ import type { AssetReference } from '../assetPath.ts';
 import { isKtx2 } from '../basis/index.ts';
 import { describeImage } from '../imageInfo.ts';
 import { readKtx2 } from '../ktx2.ts';
+import { ddsToRgba, isDds } from '../dds.ts';
+import { ddsBlocks } from '../ddsBlocks.ts';
+import { looksLikeTga, readTga } from '../tga.ts';
+import type { RgbaImage } from '../tga.ts';
 
 /**
  * An image wrapped for embedding, identified by its own header, or a white texel where the header
@@ -32,6 +36,8 @@ export function identifyTexture(
 ): DrftTextureSource {
   try {
     if (isKtx2(bytes)) return blocksOf(name, bytes);
+    if (isDds(bytes)) return ddsOf(name, bytes);
+    if (/\.tga$/i.test(name) && looksLikeTga(bytes)) return rawTexture(name, readTga(bytes));
     const info = describeImage(bytes);
     return { name, codec: info.codec, width: info.width, height: info.height, bytes };
   } catch (error) {
@@ -50,6 +56,37 @@ function blocksOf(name: string, bytes: Uint8Array): DrftTextureSource {
   }
   const payload = writeBcPayload({ format: format as BcFormat, srgb, width, height, levels });
   return { name, codec: CODEC_BC, width, height, bytes: payload };
+}
+
+/** A DDS as the blocks it holds, as the device samples them; one channel of BC4, or no blocks at all, as its pixels. */
+function ddsOf(name: string, bytes: Uint8Array): DrftTextureSource {
+  try {
+    const image = ddsBlocks(bytes);
+    if (image.format !== 'bc4') {
+      const { width, height } = image;
+      return { name, codec: CODEC_BC, width, height, bytes: writeBcPayload(image) };
+    }
+  } catch {
+    /* Not blocks this format keeps: decoded below. */
+  }
+  const { width, height, rgba } = ddsToRgba(bytes);
+  return rawTexture(name, {
+    width,
+    height,
+    data: new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.length),
+  });
+}
+
+/** Pixels already decoded, four bytes each from the top row, as a texture a model carries. */
+export function rawTexture(name: string, image: RgbaImage): DrftTextureSource {
+  const { width, height, data } = image;
+  return {
+    name,
+    codec: CODEC_RAW,
+    width,
+    height,
+    bytes: new Uint8Array(data.buffer, data.byteOffset, data.length),
+  };
 }
 
 /**

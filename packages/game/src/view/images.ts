@@ -1,7 +1,10 @@
 /** Pictures from the project's files, as textures, each made once and given back when nobody draws with it. */
+import { decodeOtherPicture, otherPictureKind } from '@driftengine/assets';
 import type { RendererApi, SurfaceTextureHandle } from '@driftengine/core';
 import { PATTERNS } from '../project/patternNames.ts';
 import type { PatternName } from '../project/patternNames.ts';
+import { fileOf } from './doing.ts';
+import type { During } from './doing.ts';
 import { patternOf } from './patterns.ts';
 import type { Pattern } from './patterns.ts';
 import { WorkPool } from './workPool.ts';
@@ -28,6 +31,17 @@ export interface PatternMaps {
   readonly metres: readonly [number, number];
 }
 
+/** A picture as the browser can decode it: as it is, or as pixels where it is a TGA, DDS, EXR or KTX2. */
+export async function decodable(path: string, blob: Blob): Promise<Blob | ImageData> {
+  const head = new Uint8Array(await blob.slice(0, 80).arrayBuffer());
+  if (otherPictureKind(path, head) === null) return blob;
+  const { width, height, data } = await decodeOtherPicture(
+    path,
+    new Uint8Array(await blob.arrayBuffer()),
+  );
+  return new ImageData(new Uint8ClampedArray(data), width, height);
+}
+
 export class Images {
   private readonly known = new Map<string, LoadedImage>();
   private readonly patterns = new Map<PatternName, PatternMaps>();
@@ -44,6 +58,7 @@ export class Images {
     private readonly renderer: RendererApi,
     private readonly source: AssetSource,
     private readonly report: (message: string) => void,
+    private readonly during: During = (_, work) => work,
   ) {}
 
   /** A surface made from numbers, or null until it has been drawn, or where there is none of that name. */
@@ -58,7 +73,10 @@ export class Images {
   drawn(name: PatternName): Promise<void> {
     const known = this.drawing.get(name);
     if (known !== undefined) return known;
-    const drawing = this.pool.make(name).then(({ size, color, normal, orm, light, metres }) => {
+    const drawing = this.during(
+      `Drawing ${PATTERNS[name].toLowerCase()}`,
+      this.pool.make(name),
+    ).then(({ size, color, normal, orm, light, metres }) => {
       if (this.disposed) return;
       const make = (
         data: Uint8ClampedArray<ArrayBuffer>,
@@ -99,7 +117,7 @@ export class Images {
     if (known !== undefined) return known;
     const made: LoadedImage = { texture: null, width: 1, height: 1, ready: false };
     this.known.set(key, made);
-    void this.load(path, flat, numbers, made);
+    void this.during(`Reading ${fileOf(path)}`, this.load(path, flat, numbers, made));
     return made;
   }
 
@@ -109,7 +127,8 @@ export class Images {
       for (const numbers of [false, true]) {
         const key = `${path}${flat ? '|flat' : ''}${numbers ? '|numbers' : ''}`;
         const known = this.known.get(key);
-        if (known !== undefined) void this.load(path, flat, numbers, known);
+        if (known !== undefined)
+          void this.during(`Reading ${fileOf(path)}`, this.load(path, flat, numbers, known));
       }
   }
 
@@ -122,7 +141,7 @@ export class Images {
     try {
       const blob = await this.source.read(path);
       if (blob === null) throw new Error('it is not in the project');
-      const bitmap = await createImageBitmap(blob, {
+      const bitmap = await createImageBitmap(await decodable(path, blob), {
         imageOrientation: 'flipY',
         premultiplyAlpha: 'none',
       });

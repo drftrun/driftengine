@@ -1,11 +1,13 @@
 /** The middle of the studio: the scene, drawn by the game's own view, and everything a pointer does to it. */
-import { createEnvironment, createRenderer } from '@driftengine/core';
+import { FrameRecorder, createEnvironment, createRenderer } from '@driftengine/core';
 import type { Camera, RendererApi, Vec3 } from '@driftengine/core';
 import {
-  DriftScripts,
+  MOTIONS,
   NO_INPUT,
   Play,
+  hostFor,
   linkScripts,
+  sayError,
   addEntity,
   momentOf,
   movesOf,
@@ -13,6 +15,7 @@ import {
   worldPosition,
 } from '@driftengine/game';
 import {
+  Doing,
   EVERYTHING,
   GamePlayer,
   GameView,
@@ -22,22 +25,30 @@ import {
   modelsIn,
   onBackend,
   qualityFor,
+  RoomsHere,
+  openGame,
 } from '@driftengine/game/player';
-import type { AboutModel } from '@driftengine/game/player';
-import type { EditPath, EntityData, ModelFacts, Thing, Triple } from '@driftengine/game';
+import type { AboutModel, OpenedGame } from '@driftengine/game/player';
+import { warm } from './warm.ts';
+import type { EditPath, EntityData, GameCode, ModelFacts, Thing, Triple } from '@driftengine/game';
 import type { LookAt } from '../agent/tools.ts';
 import type { MoveShown } from '../panels/moves.ts';
 import type { Session } from '../session.ts';
-import { h } from '../ui/dom.ts';
+import { fill, h } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
+import { writing } from '../commands.ts';
 import { liftOf } from '../panels/kinds.ts';
 import type { IconName } from '../ui/icons.ts';
 import { EditScene, entityOf } from './editScene.ts';
+import { compass } from './compass.ts';
 import { Eye } from './eye.ts';
 import { heldAlong } from './carried.ts';
 import { Handles } from './handles.ts';
 import { LinePen } from './lines.ts';
 import { PointMarks } from './points.ts';
+import { placeFrame } from './frames.ts';
+import { Bones } from './bones.ts';
+import type { Frame } from './frames.ts';
 
 /** A colour that comes out as it was said, whatever the scene's exposure does to the picture. */
 export const inked = (color: Vec3, brightness: number): Vec3 =>
@@ -50,6 +61,9 @@ const MARKS: readonly (readonly [string, IconName])[] = [
   ['camera', 'camera'],
   ['light', 'light'],
   ['particles', 'sparkles'],
+  ['birds', 'bird'],
+  ['decal', 'image'],
+  ['room', 'sound'],
   ['sound', 'sound'],
   ['spawner', 'boxes'],
   ['water', 'water'],
@@ -63,9 +77,21 @@ const MARKS: readonly (readonly [string, IconName])[] = [
 
 export interface ViewportCalls {
   readonly menu: (x: number, y: number, at: Triple) => void;
+  /** The view is moved another way now, so what says which is drawn again. */
+  readonly handed: () => void;
   /** Something was dropped from the files or the Add menu. */
   readonly dropped: (data: DataTransfer, at: Triple) => void;
 }
+
+/** Right, up and ahead, by the keys that go there. */
+const STEPS: Readonly<Record<string, Triple>> = {
+  ArrowLeft: [-1, 0, 0],
+  ArrowRight: [1, 0, 0],
+  ArrowUp: [0, 0, 1],
+  ArrowDown: [0, 0, -1],
+  PageUp: [0, 1, 0],
+  PageDown: [0, -1, 0],
+};
 
 const blankCanvas = (): HTMLCanvasElement =>
   h('canvas', {
@@ -74,17 +100,40 @@ const blankCanvas = (): HTMLCanvasElement =>
     attrs: { 'aria-label': 'The scene' },
   });
 
+/** What is in a canvas now, filling a picture of another shape. It is read before this answers, and packed after. */
+function fitted(
+  canvas: HTMLCanvasElement,
+  width: number,
+  height: number,
+  type: string,
+): Promise<Blob> {
+  const copy = new OffscreenCanvas(width, height);
+  const { width: w, height: t } = canvas;
+  const scale = Math.max(width / w, height / t);
+  copy
+    .getContext('2d')
+    ?.drawImage(canvas, (width - w * scale) / 2, (height - t * scale) / 2, w * scale, t * scale);
+  return copy.convertToBlob({ type, quality: 0.9 });
+}
+
 export class Viewport {
   readonly element: HTMLElement;
   /** What is drawn on now. A picture made another way is made on a canvas of its own, which then takes its place. */
   canvas: HTMLCanvasElement;
   readonly eye = new Eye();
+  readonly compass = compass(this.eye);
   handles!: Handles;
   view!: GameView;
   scene!: EditScene;
   player: GamePlayer | null = null;
+  /** A game whose code has the whole page, while it is tried. */
+  private own: OpenedGame | null = null;
   /** Whether the grid, the marks and the links are drawn over the scene. */
   helpers = true;
+  /** A drag slides the view and takes hold of nothing. */
+  hand = false;
+  /** The space bar is down, which is the same for as long as it is. */
+  private space = false;
   private renderer!: RendererApi;
   private readonly marks: HTMLElement;
   private readonly points: PointMarks;
@@ -134,11 +183,104 @@ export class Viewport {
         );
       },
     });
-    this.element = h('div', { class: 'stage' }, this.canvas, this.marks, this.points.element);
+    this.bones = new Bones({
+      project: (x, y, z) => this.view.project(x, y, z),
+      onPlane: (clientX, clientY, through) => {
+        this.ray({ clientX, clientY });
+        const [ox, oy, oz] = this.origin as unknown as Triple;
+        const [dx, dy, dz] = this.direction as unknown as Triple;
+        /* The plane faces whoever looks: its line is the one from the eye to the joint. */
+        const n = [through[0] - ox, through[1] - oy, through[2] - oz];
+        const across = dx * (n[0] as number) + dy * (n[1] as number) + dz * (n[2] as number);
+        if (Math.abs(across) < 1e-9) return null;
+        const t = ((n[0] as number) ** 2 + (n[1] as number) ** 2 + (n[2] as number) ** 2) / across;
+        return t <= 0 ? null : [ox + dx * t, oy + dy * t, oz + dz * t];
+      },
+    });
+    this.element = h(
+      'div',
+      { class: 'stage' },
+      this.canvas,
+      this.marks,
+      this.points.element,
+      this.bones.element,
+      this.working,
+    );
+  }
+
+  /** Bones over the view: a person's while an animation is made, a model's marks while it is given a skeleton. */
+  readonly bones: Bones;
+
+  /** Whom an animation is shown on, and at what moment of it, or nobody. */
+  private posing: {
+    readonly thing: string;
+    readonly animation: string;
+    readonly seconds: number;
+  } | null = null;
+
+  /** Show an animation on a thing at a moment of it, as it would be played; or let it be as the file has it. */
+  showPose(
+    pose: { readonly thing: string; readonly animation: string; readonly seconds: number } | null,
+  ): void {
+    const play = this.scene?.play;
+    if (play === undefined) return;
+    if (this.posing !== null && this.posing.thing !== pose?.thing)
+      play.find(this.posing.thing)?.memory.delete('acting');
+    this.posing = pose;
+    if (pose === null) return;
+    play.find(pose.thing)?.memory.set('acting', {
+      motion: MOTIONS.stand,
+      clip: pose.animation,
+      seconds: pose.seconds,
+      serial: 1,
+      blend: 0.001,
+    });
+  }
+
+  /** The shape or device the view is seen in, or null where it fills its room. */
+  private shape: Frame | null = null;
+
+  get seenAs(): Frame | null {
+    return this.shape;
+  }
+
+  /** See the game in a shape or on a device: a game played then draws a touch screen's buttons where it has one. */
+  set seenAs(frame: Frame | null) {
+    this.shape = frame;
+    this.fit();
+  }
+
+  /** Put the view in its frame, in the middle of its room, or let it fill the room again. */
+  private fit(): void {
+    const { element: stage, shape: shown } = this;
+    const room = stage.parentElement;
+    if (room === null) return;
+    room.classList.toggle('is-framed', shown !== null);
+    if (shown === null) {
+      for (const name of ['position', 'width', 'height', 'left', 'top', 'transform'])
+        stage.style.removeProperty(name);
+      delete room.dataset['frame'];
+    } else {
+      const at = placeFrame(shown, { width: room.clientWidth, height: room.clientHeight });
+      Object.assign(stage.style, {
+        position: 'absolute',
+        width: `${at.width}px`,
+        height: `${at.height}px`,
+        left: `${at.left}px`,
+        top: `${at.top}px`,
+        transform: at.scale === 1 ? '' : `scale(${at.scale})`,
+        transformOrigin: '0 0',
+      });
+      room.dataset['frame'] = shown.device
+        ? `${shown.label}, ${shown.width} × ${shown.height}`
+        : `${shown.label}, ${at.width} × ${at.height}`;
+    }
+    this.renderer?.resize();
   }
 
   async start(): Promise<string> {
     const backend = await this.make(this.canvas);
+    if (backend === 'webgl2') await this.warm();
     this.scene = new EditScene(this.session.project, this.session.place, (path) =>
       this.view.models.facts(path),
     );
@@ -155,9 +297,18 @@ export class Viewport {
       this.syncMarks();
       this.points.sync();
     });
-    new ResizeObserver(() => this.renderer.resize()).observe(this.element);
+    this.session.on('code', () => this.takeCode());
+    this.session.on('shaders', () => this.takeShaders());
+    this.takeCode();
+    /* Behind a script's tab it measures nothing, and it comes back the size it was. */
+    new ResizeObserver(() => this.element.clientWidth > 0 && this.renderer.resize()).observe(
+      this.element,
+    );
+    const room = this.element.parentElement;
+    if (room !== null) new ResizeObserver(() => this.shape !== null && this.fit()).observe(room);
     this.listen();
     this.listenForFiles();
+    this.listenForSpace();
     void this.loadModels();
     this.syncMarks();
     this.frameAll();
@@ -177,9 +328,59 @@ export class Viewport {
     return JSON.stringify([this.wanted(), bounces(gradeFor(project), project.game.settings)]);
   }
 
+  /** Everything that can be added, compiled before it is, with a bar over the view for as long as that takes. */
+  private warming = false;
+
+  private async warm(): Promise<void> {
+    this.warming = true;
+    const words = h('span', null, 'Getting everything ready');
+    const bar = h('progress', {
+      attrs: { max: 1, value: 0, 'aria-label': 'Getting everything ready' },
+    });
+    const what = h('small', null, '');
+    const cover = h('div', { class: 'warming', role: 'status' }, words, bar, what);
+    this.element.append(cover);
+    this.renderer.resize();
+    const began = performance.now();
+    /* The grid and the handles are drawn from a scene, and there is none yet. */
+    const { overlay, onTop } = this.view;
+    this.view.overlay = this.view.onTop = null;
+    try {
+      await warm(
+        this.view,
+        (part, next) => {
+          bar.value = part;
+          what.textContent = next === '' ? '' : `Now ${next}`;
+        },
+        () => !this.disposed,
+      );
+    } catch (error) {
+      /* Then each is compiled when it is first added, as it was. */
+      this.session.log({ level: 'info', text: String(error), thing: null });
+    }
+    this.warming = false;
+    this.view.overlay = overlay;
+    this.view.onTop = onTop;
+    this.view.lens.cut();
+    /* A bar that comes and goes in a blink is a flash: one that was quick is gone at once, and the other fades. */
+    if (performance.now() - began < 400) cover.remove();
+    else {
+      cover.classList.add('is-done');
+      setTimeout(() => cover.remove(), 260);
+    }
+  }
+
   /** A renderer on a canvas, and all that is drawn with it. */
   private async make(canvas: HTMLCanvasElement): Promise<string> {
-    const quality = this.wanted();
+    /*
+     * Nothing somebody does here may hold the page. What has to be compiled first comes a moment later, and no shader is
+     * cut down for what was just added: a driver finishes those where they are drawn, a third of a second for each.
+     */
+    const quality = {
+      ...this.wanted(),
+      pipelineCompile: 'skip' as const,
+      leanShaders: false,
+    };
     const { renderer, backend } = await createRenderer(
       canvas,
       (backend) => onBackend(quality, backend),
@@ -189,6 +390,7 @@ export class Viewport {
     const before = this.view as GameView | undefined;
     const { project } = this.session;
     const view = new GameView(renderer, this.session.source, {
+      during: this.doing.during,
       bounced: bounces(gradeFor(project), project.game.settings),
       report: (text) => this.session.log({ level: 'warning', text, thing: null }),
       siblings: this.session.siblings,
@@ -222,10 +424,75 @@ export class Viewport {
     }))
       this.pens[name as keyof typeof this.pens] = new LinePen(renderer, capacity, name);
     this.drawGrid();
+    this.drawsFor = null;
+    view.shading.use(this.session.shaders.shaders);
+    if (before !== undefined) this.takeCode();
     view.overlay = (_, camera) => this.drawUnder(camera);
     view.onTop = (_, camera) => this.drawOver(camera);
     return backend;
   }
+
+  /** The code that draws in this view now. */
+  private drawsFor: GameCode | null = null;
+
+  /** The game's own code as it runs now: what it draws is drawn here too, and what it adds to things is filled in. */
+  private takeCode(): void {
+    const { game } = this.session.code;
+    if (this.player !== null || this.disposed || game === this.drawsFor) return;
+    this.drawsFor = game;
+    this.letDraw(game, true);
+    this.scene.renew(this.session.project, this.session.place);
+    this.syncMarks();
+  }
+
+  /** The game's shaders as they are now, on whatever wears them. While it is played they change under it. */
+  private takeShaders(): void {
+    if (this.disposed) return;
+    this.view.shading.use(this.session.shaders.shaders);
+    if (this.player !== null) return;
+    this.scene.renew(this.session.project, this.session.place);
+  }
+
+  private letDraw(game: GameCode | null, editing: boolean): void {
+    /* While editing it has a page that nobody sees: an interface belongs to the game that is played. */
+    const page = h('div', { class: 'game-page', hidden: true });
+    const { canvas } = this;
+    const assets = this.session.source;
+    this.view.useCode(game, { canvas, page, assets, editing }, (part, error) =>
+      this.session.log({
+        level: 'error',
+        text: `${part} ${this.explain(error)}`,
+        thing: null,
+      }),
+    );
+  }
+
+  /** What is on its way, said at the foot of the view for as long as it takes. */
+  readonly doing = new Doing(() => this.sayDoing());
+  private readonly working = h('div', { class: 'working', role: 'status', hidden: true });
+  private sayingAfter: ReturnType<typeof setTimeout> | undefined;
+
+  private sayDoing(): void {
+    clearTimeout(this.sayingAfter);
+    const { said } = this.doing;
+    /* What is there in the blink of an eye needs no word, and one thing after another keeps the line where it is. */
+    this.sayingAfter = setTimeout(
+      () => {
+        const [first] = this.doing.said;
+        this.working.hidden = first === undefined;
+        if (first === undefined) return;
+        const more = this.doing.said.length - 1;
+        fill(
+          this.working,
+          h('span', { class: 'busy' }),
+          h('span', null, `${first}${more > 0 ? `, and ${more} more` : ''}`),
+        );
+      },
+      said.length === 0 ? 250 : this.working.hidden ? 120 : 0,
+    );
+  }
+
+  private readonly explain = (error: unknown): string => sayError(this.session.code.bundle, error);
 
   /** What the picture is made by now, and whether it is being made again. */
   private made = '';
@@ -241,7 +508,9 @@ export class Viewport {
       this.making = null;
       if (this.busy || this.player !== null || this.disposed) return;
       this.busy = true;
-      void this.make(blankCanvas())
+      void this.doing
+        .during('Making the picture another way', this.make(blankCanvas()))
+        .then((backend) => (backend === 'webgl2' ? this.warm() : undefined))
         .catch((error: unknown) =>
           this.session.log({
             level: 'error',
@@ -321,6 +590,7 @@ export class Viewport {
       this.syncMarks();
     if (this.moment !== null) this.showMoment(this.moment.timeline, this.moment.at);
     if (this.shown !== null) this.showMove(this.shown);
+    if (this.posing !== null) this.showPose(this.posing);
     this.points.sync();
     void this.loadModels();
     this.remake();
@@ -333,13 +603,21 @@ export class Viewport {
     this.frame = requestAnimationFrame(this.tick);
     const dt = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
     this.last = now;
-    if (this.player !== null || !this.element.isConnected || this.element.offsetParent === null)
+    if (
+      this.warming ||
+      this.player !== null ||
+      this.own !== null ||
+      !this.element.isConnected ||
+      this.element.offsetParent === null
+    )
       return;
     this.eye.update(dt);
     this.eye.apply(this.view.camera);
+    this.compass.draw();
     this.view.draw(this.scene.play, 1, dt, false);
     this.placeMarks();
     this.points.place(this.helpers);
+    this.bones.draw();
   };
 
   private drawGrid(): void {
@@ -383,7 +661,9 @@ export class Viewport {
     this.traceSelection();
     this.pen(this.pens.outline, camera, [0.06, 0.85, 0.5], 0.95, 0.0015);
     if (this.helpers) this.pen(this.pens.reach, camera, [1, 0.85, 0.45], 0.55, 0.0011);
-    if (this.handles.place(this.scene, camera)) this.handles.draw(camera, this.view.air.brightness);
+    /* While its bones are shown the thing itself is not moved, and its handles would hide them. */
+    if (this.bones.element.hidden && this.handles.place(this.scene, camera))
+      this.handles.draw(camera, this.view.air.brightness);
   }
 
   /** A box round each selected thing, and the reach of whatever reaches. */
@@ -734,6 +1014,8 @@ export class Viewport {
         this.eye.flying = true;
       } else if (event.button === 1 || (event.button === 0 && event.altKey))
         held = event.shiftKey ? 'slide' : 'orbit';
+      else if (this.space) held = 'slide';
+      else if (this.hand) held = 'press';
       else if (
         this.handles.tool !== 'select' &&
         this.handles.place(this.scene, this.view.camera) &&
@@ -769,12 +1051,18 @@ export class Viewport {
           );
         else if (held === null) {
           const onHandle =
+            !this.hand &&
             this.handles.tool !== 'select' &&
             this.session.selection.length > 0 &&
             this.handles.hover(this.origin, this.direction);
           this.hovered = onHandle ? null : (this.under()?.id ?? null);
-          canvas.style.cursor = onHandle ? 'grab' : this.hovered === null ? '' : 'pointer';
-        } else if (held === 'press' && moved > 6 && event.pointerType === 'touch') held = 'orbit';
+          canvas.style.cursor =
+            this.space || this.hand || onHandle ? 'grab' : this.hovered === null ? '' : 'pointer';
+        } else if (held === 'press' && moved > 6) {
+          /* A press that goes somewhere was never for what is under it: it moves the view. */
+          held = this.hand ? 'slide' : 'orbit';
+          canvas.style.cursor = 'grabbing';
+        }
       }
     });
     const up = (event: PointerEvent): void => {
@@ -792,6 +1080,7 @@ export class Viewport {
       } else if (held === 'look' && moved < 6 && button === 2)
         this.calls.menu(event.clientX, event.clientY, this.placeUnder(event));
       held = null;
+      canvas.style.cursor = this.space || this.hand ? 'grab' : '';
       this.eye.letGo();
     };
     canvas.addEventListener('pointerup', up);
@@ -829,9 +1118,82 @@ export class Viewport {
         this.eye.key(event.code, true);
         event.stopPropagation();
         event.preventDefault();
+        return;
       }
+      if (this.player !== null || event.ctrlKey || event.metaKey || event.altKey) return;
+      const way = STEPS[event.code];
+      if (way === undefined) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (this.session.selection.length > 0 && !this.hand) this.nudge(way, event.shiftKey);
+      else this.eye.slide(-way[0] * 40, (way[1] + way[2]) * 40, canvas.clientHeight);
     });
     canvas.addEventListener('keyup', (event) => this.eye.key(event.code, false));
+  }
+
+  /** The space bar, wherever the focus is but in words: held, a drag slides the view. */
+  private listenForSpace(): void {
+    const over = (): boolean => this.player === null && this.canvas.matches(':hover');
+    const set = (down: boolean): void => {
+      this.space = down;
+      this.canvas.style.cursor = down || this.hand ? 'grab' : '';
+    };
+    const down = (event: KeyboardEvent): void => {
+      if (event.code !== 'Space' || writing(event.target) || !(this.space || over())) return;
+      event.preventDefault();
+      if (!this.space) set(true);
+    };
+    const up = (event: KeyboardEvent): void => {
+      if (event.code !== 'Space' || !this.space) return;
+      event.preventDefault();
+      set(false);
+    };
+    const away = (): void => set(false);
+    window.addEventListener('keydown', down, true);
+    window.addEventListener('keyup', up, true);
+    window.addEventListener('blur', away);
+    this.stopSpace = () => {
+      window.removeEventListener('keydown', down, true);
+      window.removeEventListener('keyup', up, true);
+      window.removeEventListener('blur', away);
+    };
+  }
+
+  private stopSpace: () => void = () => undefined;
+
+  /** Move what is selected one step along the axis of the world nearest to that way in the picture. */
+  private nudge([right, up, ahead]: Triple, far: boolean): void {
+    const { session, handles, eye } = this;
+    const size = (handles.snap.on ? handles.snap.move : 0.1) * (far ? 5 : 1);
+    const turn = Math.round(eye.yaw / (Math.PI / 2)) * (Math.PI / 2);
+    const [c, s] = [Math.round(Math.cos(turn)), Math.round(Math.sin(turn))];
+    const by = [right * c + ahead * s, up, right * s - ahead * c];
+    const edits = session.selection.flatMap((id) => {
+      const one = session.entities[id];
+      if (one === undefined || one.locked === true) return [];
+      const at = one.position ?? [0, 0, 0];
+      return [
+        {
+          set: [...session.place, 'entities', id, 'position'],
+          to: at.map((was, i) => Math.round((was + (by[i] as number) * size) * 1e4) / 1e4),
+        },
+      ];
+    });
+    if (edits.length > 0)
+      session.change({ label: 'Move', edits, merge: `nudge/${session.selection.join()}` });
+  }
+
+  /** One way of moving the view or the other, for the buttons and the keys. */
+  setHand(on: boolean): void {
+    this.hand = on;
+    this.canvas.style.cursor = on ? 'grab' : '';
+    this.calls.handed();
+  }
+
+  /** Everything there is, from far enough to see it. */
+  seeAll(): void {
+    const ids = Object.keys(this.session.entities);
+    if (ids.length > 0) this.focusOn(ids);
   }
 
   private listenForFiles(): void {
@@ -930,7 +1292,35 @@ export class Viewport {
    * Larger than the view and it is drawn again at that size, a few frames long so that its edges are as smooth as they
    * are while nothing moves.
    */
+  /**
+   * Start a recording of what is played, at the size it is shown and sixty frames a second, with what the game plays
+   * heard in it. Answers how to stop it, which answers the clip, or why this browser cannot record, in words.
+   *
+   * The view as it is, and not the engine's paced frame of a fixed size: that one is handed each frame by the loop that
+   * draws it, and the player's loop is the game's. What it gives up is a clip of one shape whatever the window is.
+   */
+  record(): (() => Promise<Blob | null>) | string {
+    let recorder: FrameRecorder;
+    try {
+      recorder = new FrameRecorder({
+        fps: 60,
+        audio: this.player?.sound.capture() ?? null,
+        canvas: this.canvas,
+      });
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+    recorder.start();
+    return () => recorder.stop();
+  }
+
   async picture(width = 640, height = 360, type = 'image/jpeg'): Promise<Blob | null> {
+    const program = this.element.querySelector<HTMLCanvasElement>('.game-own canvas');
+    if (program !== null) {
+      /* A game that draws by itself is read as it has just drawn: what is in a canvas is gone again after the frame. */
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      return fitted(program, width, height, type);
+    }
     const { canvas, view, renderer } = this;
     const { helpers } = this;
     const { onTop } = view;
@@ -950,17 +1340,7 @@ export class Viewport {
       if (i > 0) await new Promise((resolve) => requestAnimationFrame(resolve));
       view.draw(this.player?.play ?? this.scene.play, 1, large ? 1 / 60 : 0, this.player !== null);
     }
-    const copy = new OffscreenCanvas(width, height);
-    const context = copy.getContext('2d');
-    const { width: w, height: t } = canvas;
-    const scale = Math.max(width / w, height / t);
-    context?.drawImage(
-      canvas,
-      (width - w * scale) / 2,
-      (height - t * scale) / 2,
-      w * scale,
-      t * scale,
-    );
+    const made = fitted(canvas, width, height, type);
     if (large) {
       canvas.style.width = '';
       canvas.style.height = '';
@@ -969,7 +1349,7 @@ export class Viewport {
     }
     this.helpers = helpers;
     view.onTop = onTop;
-    return copy.convertToBlob({ type, quality: 0.9 });
+    return made;
   }
 
   /**
@@ -978,11 +1358,12 @@ export class Viewport {
    */
   async look(view: LookAt): Promise<Blob | null> {
     const { session } = this;
-    const compiled = await session.compile();
-    const scripts =
-      compiled.scripts.length === 0
-        ? null
-        : new DriftScripts(await linkScripts(compiled.scripts), () => undefined);
+    const [compiled, { game }] = await Promise.all([session.compile(), session.compileCode()]);
+    const scripts = hostFor({
+      scripts: await linkScripts(compiled.scripts),
+      code: game,
+      say: () => undefined,
+    });
     const play = new Play({
       project: session.project,
       scene: view.scene ?? session.project.game.start,
@@ -1004,6 +1385,7 @@ export class Viewport {
       this.view.onTop = null;
       this.view.overlay = null;
       this.view.lens.cut();
+      if (game?.view !== undefined) this.letDraw(game, false);
       const copy = new OffscreenCanvas(960, 540);
       const context = copy.getContext('2d');
       for (let i = 0; i < drawn; i += 1) {
@@ -1037,25 +1419,140 @@ export class Viewport {
       this.view.onTop = onTop;
       this.view.overlay = overlay;
       this.view.lens.cut();
+      if (game?.view !== undefined) this.letDraw(this.drawsFor, true);
       play.dispose();
     }
   }
 
   // ---------------------------------------------------------------- play
 
-  async play(scene: string): Promise<void> {
-    if (this.player !== null) return;
+  /** The other of two, while a game for several is played as two here: on a canvas of its own, beside the first. */
+  second: GamePlayer | null = null;
+  private secondStage: HTMLElement | null = null;
+  readonly rooms = new RoomsHere();
+
+  /**
+   * Play as two on this computer, side by side, as two people would over a network: each has a game of their own, and they
+   * talk as they would from far away. The keys go to whichever of them was pressed last.
+   */
+  async playTwo(scene: string): Promise<void> {
+    if (this.player !== null || this.starting) return;
+    this.starting = true;
+    try {
+      await this.doing.during('Starting both games', this.beginTwo(scene));
+    } finally {
+      this.starting = false;
+    }
+  }
+
+  private async beginTwo(scene: string): Promise<void> {
     this.marks.hidden = true;
-    const compiled = await this.session.compile();
+    const [compiled, { game }] = await Promise.all([
+      this.session.compile(),
+      this.session.compileCode(),
+    ]);
     this.session.clearLog();
+    const canvas = blankCanvas();
+    canvas.setAttribute('aria-label', 'The second player');
+    this.secondStage = h('div', { class: 'stage-second' }, canvas);
+    this.element.append(this.secondStage);
+    this.element.classList.add('is-two');
+    this.renderer.resize();
+    const rooms = { relay: 'ws://here', link: (code: string) => code, direct: false } as const;
+    const common = {
+      project: this.session.project,
+      assets: this.session.source,
+      scripts: compiled.scripts,
+      shaders: this.session.shaders.shaders,
+      code: game,
+      explain: this.explain,
+      scene,
+      rooms: { ...rooms, socket: this.rooms.socket },
+    };
+    try {
+      this.player = await GamePlayer.create({
+        ...common,
+        canvas: this.canvas,
+        view: this.view,
+        log: (line) => this.session.log(line),
+      });
+      this.session.setPlaying('playing');
+      this.second = await GamePlayer.create({
+        ...common,
+        canvas,
+        log: (line) => this.session.log({ ...line, text: `Second player: ${line.text}` }),
+      });
+      const [first, other] = [this.player, this.second];
+      await first.meet('One', null);
+      const code = first.table?.room.code;
+      if (code === undefined) throw new Error('the room could not be made');
+      await other.meet('Two', code);
+      for (let i = 0; i < 200 && first.table?.ready === false; i += 1)
+        await new Promise((done) => setTimeout(done, 20));
+      first.begin();
+      const listen = (one: GamePlayer): void => {
+        for (const each of [first, other]) each.controls.deaf = each !== one;
+        this.element.dataset['hears'] = one === first ? 'first' : 'second';
+      };
+      this.canvas.addEventListener('pointerdown', () => listen(first));
+      canvas.addEventListener('pointerdown', () => listen(other));
+      listen(first);
+      this.canvas.focus();
+    } catch (error) {
+      this.session.log({
+        level: 'error',
+        text: `It could not be played as two: ${error instanceof Error ? error.message : String(error)}`,
+        thing: null,
+      });
+      this.stop();
+    }
+  }
+
+  /** Being started: asked for, and not yet seen. */
+  private starting = false;
+
+  async play(scene: string): Promise<void> {
+    if (this.player !== null || this.own !== null || this.starting) return;
+    this.starting = true;
+    try {
+      await this.doing.during('Starting the game', this.begin(scene));
+    } finally {
+      this.starting = false;
+    }
+  }
+
+  private async begin(scene: string): Promise<void> {
+    this.marks.hidden = true;
+    const [compiled, { game }] = await Promise.all([
+      this.session.compile(),
+      this.session.compileCode(),
+    ]);
+    this.session.clearLog();
+    if (game?.run !== undefined) {
+      this.own = await openGame({
+        canvas: this.canvas,
+        project: this.session.project,
+        assets: this.session.source,
+        shaders: this.session.shaders.shaders,
+        code: game,
+        explain: this.explain,
+        log: (line) => this.session.log(line),
+      });
+      this.session.setPlaying('playing');
+      return;
+    }
     this.player = await GamePlayer.create({
       canvas: this.canvas,
       project: this.session.project,
       assets: this.session.source,
       scripts: compiled.scripts,
+      shaders: this.session.shaders.shaders,
+      code: game,
+      explain: this.explain,
       scene,
       view: this.view,
       immediate: true,
+      ...(this.shape === null ? {} : { touch: this.shape.touch }),
       log: (line) => this.session.log(line),
     });
     this.canvas.focus();
@@ -1063,17 +1560,33 @@ export class Viewport {
   }
 
   pause(paused: boolean): void {
-    if (this.player === null) return;
-    this.player.setPaused(paused);
+    if (this.player === null && this.own === null) return;
+    (this.player ?? this.own)?.setPaused(paused);
     this.session.setPlaying(paused ? 'paused' : 'playing');
   }
 
   stop(): void {
+    if (this.own !== null) {
+      this.own.dispose();
+      this.own = null;
+      this.marks.hidden = false;
+      this.renderer.resize();
+      this.session.setPlaying('stopped');
+      return;
+    }
     if (this.player === null) return;
+    this.second?.dispose();
+    this.second = null;
+    this.secondStage?.remove();
+    this.secondStage = null;
+    this.element.classList.remove('is-two');
     this.player.dispose();
     this.player = null;
+    this.renderer.resize();
     this.marks.hidden = false;
     this.view.lens.cut();
+    this.drawsFor = null;
+    this.takeCode();
     this.session.setPlaying('stopped');
     this.remake();
   }
@@ -1104,6 +1617,7 @@ export class Viewport {
 
   dispose(): void {
     this.disposed = true;
+    this.stopSpace();
     cancelAnimationFrame(this.frame);
     this.stop();
     this.scene.dispose();
