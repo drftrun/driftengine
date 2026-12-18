@@ -145,8 +145,8 @@ and trusted there.
 
 ## The dev servers
 
-| Command            | What it serves                                                                                           |
-| ------------------ | -------------------------------------------------------------------------------------------------------- |
-| `npm run examples` | The examples this manual runs, every one at its own address; `?backend=webgl2` forces the other backend. |
-| `npm run demo`     | The engine's own scenes, the pages the visual gate photographs.                                          |
-| `npm run editor`   | The editor, from this checkout's source. Outside it, `npx driftengine-editor <folder>` is the same one.  |
+| Command            | What it serves                                                                                                  |
+| ------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `npm run examples` | The examples this manual runs, every one at its own address; `?backend=webgl2` forces the other backend.        |
+| `npm run demo`     | The engine's own scenes, the pages the visual gate photographs.                                                 |
+| `npm run editor`   | The editor, from this checkout's source. Outside it, `npx @driftengine/editor@latest <folder>` is the same one. |

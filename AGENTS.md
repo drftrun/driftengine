@@ -375,8 +375,9 @@ demo/               Scenes that prove something about the engine — `npm run de
                     `npm run native:scene -- <id>`, `npm run native:gate`.
 editor/             The DriftEngine editor for games made of files, its starter games and the page a
                     delivered game runs on. `npm run editor`, then /studio.html; shipped built inside
-                    @driftengine/editor as `npx driftengine-editor <folder>`. DriftEngine Studio is
-                    the product on driftengine.dev that mounts it, with its showcase and accounts.
+                    @driftengine/editor as `npx @driftengine/editor@latest <folder>`. DriftEngine
+                    Studio is the product on driftengine.dev that mounts it, with its showcase and
+                    accounts.
 docs/               ARCHITECTURE.md, CAPABILITIES.md, ROADMAP.md, FORMAT.md, HANDBOOK.md,
                     RENDERING.md, IMPROVEMENTS.md, PORTING.md, SHIPPING.md — one job each,
                     listed with that job in docs/README.md. Plus corpus/.

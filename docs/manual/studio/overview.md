@@ -58,7 +58,7 @@ makes models is paid for where you have an account with it, or runs on your own 
 The editor in the studio comes with the engine, and runs on your computer with nothing of ours in between:
 
 ```sh
-npx driftengine-editor my-game
+npx @driftengine/editor@latest my-game
 ```
 
 Open the address it prints, in any browser. It works in the folder you name: a game in it opens at once,

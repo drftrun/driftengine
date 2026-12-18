@@ -4,8 +4,8 @@ An editor for games made of files (`@driftengine/game`), in a browser tab. Built
 anything it needs a private hook for is a hole in the engine, and gets fixed in the engine.
 
 ```sh
-npm run editor                    # http://localhost:5173/studio.html, from this checkout's source
-npx driftengine-editor my-game    # the same editor, built, from @driftengine/editor, working in a folder
+npm run editor                            # http://localhost:5173/studio.html, from this checkout's source
+npx @driftengine/editor@latest my-game    # the same editor, built, from npm, working in a folder
 ```
 
 **It ships with the engine.** `scripts/app.mjs` builds these pages into `@driftengine/editor`'s `app/`, and the
