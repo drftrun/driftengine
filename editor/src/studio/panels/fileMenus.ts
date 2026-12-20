@@ -24,6 +24,8 @@ import { openLibraries } from './libraries.ts';
 export interface FileCalls {
   /** Open a file as the text it is. */
   readonly text: (path: string) => void;
+  /** Look at a file that was brought in: a picture, words to read, or what there is to say of it. */
+  readonly look: (path: string) => void;
   /** Work on a scene or a prefab in the view. */
   readonly place: (place: Place) => void;
   /** Put a thing in the scene. */
@@ -109,9 +111,9 @@ function assetMenu(session: Session, path: string, calls: FileCalls): MenuEntry[
     ...(['model', 'image', 'sound'].includes(asset.kind)
       ? [{ label: 'Put it in the scene', icon: 'add', act: add } satisfies MenuEntry]
       : []),
-    ...(asset.kind === 'sound'
-      ? [{ label: 'Listen', icon: 'play', act: listen } satisfies MenuEntry]
-      : []),
+    asset.kind === 'sound'
+      ? { label: 'Listen', icon: 'play', act: listen }
+      : { label: 'Open', icon: 'eye', act: () => calls.look(path) },
     {
       label: 'Rename…',
       icon: 'text',
@@ -527,4 +529,5 @@ export function openFile(session: Session, path: string, calls: FileCalls): void
   if (part !== undefined && id !== undefined) return openPart(part as Part, id, calls);
   if (!path.startsWith('assets/')) return calls.text(path);
   if (session.project.assets[path]?.kind === 'sound') listenTo(session, path);
+  else calls.look(path);
 }

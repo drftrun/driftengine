@@ -11,10 +11,21 @@ import { confirmFirst, tell } from '../ui/popover.ts';
 
 type Edit = Parameters<Session['change']>[0]['edits'][number];
 
-/** Whether the code says `run`. Read and not run, since code from somewhere else may not have been let run. */
+/**
+ * Whether there is something to play. Read and not run, since code from somewhere else may not have been let run: so what
+ * is looked for is the word `run`, or that the first file hands on what another file or a library made. What that one has in
+ * it is not followed, and where it has no run after all, playing it is what says so.
+ */
 export const hasRun = (project: ProjectData): boolean => {
   const main = mainOf(project.code);
-  return main !== null && /\brun\s*[:(]|\brun\s*,|\brun\s*}/.test(project.code[main] ?? '');
+  if (main === null) return false;
+  const text = project.code[main] ?? '';
+  if (/\brun\s*[:(]|\brun\s*,|\brun\s*}/.test(text)) return true;
+  if (/\bexport\s*\{[^}]*\bdefault\b[^}]*\}\s*from\b/.test(text)) return true;
+  const handed = /\bexport\s+default\s+([\w$]+)\s*(?:;|$)/m.exec(text)?.[1];
+  if (handed === undefined) return false;
+  const brought = [...text.matchAll(/\bimport\s+([^'"]+?)\s+from\s*['"]/g)];
+  return brought.some(([, names]) => names?.split(/[^\w$]+/).includes(handed) === true);
 };
 
 /** What changes in a project that becomes one. Its scenes stay as files, for its code to read or for somebody to delete. */
@@ -73,7 +84,10 @@ export async function makeProgram(session: Session, why: string): Promise<boolea
   if (!yes) return false;
   session.change({ label: 'Make it a custom game', edits: toProgram(session.project) });
   if (!hasRun(session.project))
-    tell('code/main.ts has no run yet. Until it has, there is nothing to play.', 'bad');
+    tell(
+      `${mainOf(session.project.code) ?? 'code/main.ts'} has no run yet. Until it has, there is nothing to play.`,
+      'bad',
+    );
   return true;
 }
 

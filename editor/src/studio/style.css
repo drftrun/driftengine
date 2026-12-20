@@ -3692,7 +3692,8 @@ button.link {
 .is-custom:not(.is-playing) .as-program {
   display: grid;
 }
-.is-custom .over {
+/* What lies over a scene is of no use there, but for the question whether its code may run. */
+.is-custom .over > :not(.code-ask) {
   display: none;
 }
 .as-program > div {
@@ -4257,6 +4258,19 @@ button.live-command:hover {
   max-width: 100%;
   max-height: 70vh;
   background: repeating-conic-gradient(var(--hover) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+}
+/* Words fill the place and are read down, where a picture stands in the middle of it. */
+.look-at:has(> .look-words) {
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  place-content: stretch;
+  justify-items: stretch;
+}
+.look-words {
+  margin: 0;
+  overflow: auto;
+  font: 13px / 1.6 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .look-font {
   font:

@@ -51,6 +51,7 @@ import type { ControlContext } from './panels/fieldControl.ts';
 import { broughtIn } from './panels/broughtIn.ts';
 import { FILE_DRAG, bringIn, chooseFiles, filesPanel, newCode, newScript } from './panels/files.ts';
 import { inspector } from './panels/inspector.ts';
+import { lookAt } from './panels/look.ts';
 import { MAKERS, faceOf } from './panels/kinds.ts';
 import type { Maker } from './panels/kinds.ts';
 import { consolePanel, problemsPanel } from './panels/lists.ts';
@@ -103,6 +104,8 @@ interface Kept {
 type Place = 'view' | 'things' | 'details' | 'agent' | 'files';
 
 /** Commands that menus ask for by name. */
+/** More letters than this is something a tool made, which nobody writes in and an editor takes seconds to lay out. */
+const MOST_WRITTEN = 1_000_000;
 const PLAY = 'Play or stop';
 const FIND = 'Find a command';
 const KEYS = 'Keys and what they do';
@@ -135,6 +138,8 @@ export class Workbench {
   readonly bottom: Tabs;
   private readonly middle: Tabs;
   private readonly codes = new Map<string, CodeEditor>();
+  /** What is only looked at, and how to let go of it. */
+  private readonly looks = new Map<string, () => void>();
   private readonly tree;
   private readonly context: ControlContext;
   private readonly files: FileTree;
@@ -210,6 +215,7 @@ export class Workbench {
     ]);
     const fileCalls: FileCalls = {
       text: (path) => this.openScript(path),
+      look: (path) => this.openLook(path),
       place: (place) => {
         session.open(place);
         this.middle.show('scene');
@@ -1055,7 +1061,7 @@ export class Workbench {
         { class: 'code-ask-ways' },
         h(
           'button',
-          { class: 'button is-main', on: { click: () => void session.trust() } },
+          { class: 'button is-main', on: { click: () => void this.letRun() } },
           'Run its code',
         ),
         h(
@@ -1503,7 +1509,41 @@ export class Workbench {
     else if (data.files.length > 0) void this.takeFiles([...data.files], at);
   }
 
+  /** A file that was brought in, or one that is more than anybody reads, in a tab of its own. */
+  private openLook(path: string): void {
+    if (!this.middle.tabs.some((tab) => tab.id === path)) {
+      const { session } = this;
+      const look = lookAt(path, () => {
+        const code = session.project.code[path];
+        return Promise.resolve(
+          session.assets.get(path) ?? (code === undefined ? null : new Blob([code])),
+        );
+      });
+      const replaced = session.on('replaced', (which) => which === path && void look.draw());
+      this.looks.set(path, () => {
+        replaced();
+        look.dispose();
+      });
+      this.middle.set([
+        ...this.middle.tabs,
+        {
+          id: path,
+          label: path.slice(path.lastIndexOf('/') + 1),
+          icon: 'eye',
+          body: look.element,
+          close: () => {
+            this.looks.get(path)?.();
+            this.looks.delete(path);
+            this.middle.set(this.middle.tabs.filter((tab) => tab.id !== path));
+          },
+        },
+      ]);
+    }
+    this.middle.show(path);
+  }
+
   openScript(path: string, line?: number | { readonly from: number }): void {
+    if ((this.session.project.code[path]?.length ?? 0) > MOST_WRITTEN) return this.openLook(path);
     let editor = this.codes.get(path);
     if (editor === undefined) {
       const words = codeEditor(this.session, path, {
@@ -1640,6 +1680,44 @@ export class Workbench {
 
   // ---------------------------------------------------------------- playing
 
+  /** Somebody pressed Play before saying whether the code may run: as how many, or null where nobody did. */
+  private playsThen: boolean | null = null;
+
+  private async letRun(): Promise<void> {
+    const two = this.playsThen;
+    this.playsThen = null;
+    await this.session.trust();
+    if (two !== null) await this.togglePlay(two);
+  }
+
+  /** Whether there is a program to run, which is all there is to play in a custom game. Says what is in the way where not. */
+  private async canRun(two: boolean): Promise<boolean> {
+    this.starts(true);
+    await seen();
+    const { waiting, game } = await this.session.compileCode().finally(() => this.starts(false));
+    if (waiting) {
+      this.playsThen = two;
+      this.askAboutCode();
+      this.asking.querySelector('button')?.focus();
+      return false;
+    }
+    if (game?.run !== undefined) return true;
+    const wrong = this.session.codeProblems.some((one) => one.severity === 'error');
+    tell(
+      wrong
+        ? 'Its code has something wrong with it, so there is nothing to play.'
+        : 'Its code has no run, which is what a custom game is played by.',
+      'bad',
+      wrong
+        ? { label: 'See', act: () => this.bottom.show('problems') }
+        : {
+            label: 'Open its code',
+            act: () => this.openScript(mainOf(this.session.project.code) ?? 'code/main.ts'),
+          },
+    );
+    return false;
+  }
+
   /** The button says that a game is starting, from the press until it is seen. */
   private starts: (starting: boolean) => void = () => undefined;
 
@@ -1653,12 +1731,14 @@ export class Workbench {
     this.timeline.leave();
     const scene = session.place[0] === 'scenes' ? session.place[1] : session.project.game.start;
     if (this.custom && !hasRun(session.project)) {
-      tell('code/main.ts has no run, which is what a custom game is played by.', 'bad', {
+      const main = mainOf(session.project.code) ?? 'code/main.ts';
+      tell(`${main} has no run, which is what a custom game is played by.`, 'bad', {
         label: 'Open its code',
-        act: () => this.openScript(mainOf(session.project.code) ?? 'code/main.ts'),
+        act: () => this.openScript(main),
       });
       return;
     }
+    if (this.custom && !(await this.canRun(two))) return;
     if (!this.custom && session.code.game?.run !== undefined)
       tell('Its code has run, which takes the whole page: that is what plays, and not this scene.');
     const wrong = session.problems.filter((one) => one.severity === 'error').length;
@@ -2251,7 +2331,7 @@ export class Workbench {
         h(
           'p',
           null,
-          'It is a program of its own, run from code/main.ts. Its files are on the left, and Play runs it here.',
+          `It is a program of its own, run from ${mainOf(session.project.code) ?? 'code/main.ts'}. Its files are on the left, and Play runs it here.`,
         ),
         h(
           'div',
@@ -2308,7 +2388,7 @@ export class Workbench {
 
   /** A file that is not in the project any more has no tab either, whoever took it out. */
   private closeGone(): void {
-    for (const path of [...this.codes.keys()])
+    for (const path of [...this.codes.keys(), ...this.looks.keys()])
       if (!isThere(this.session, path)) this.middle.tabs.find((tab) => tab.id === path)?.close?.();
   }
 
@@ -2331,6 +2411,7 @@ export class Workbench {
     const picture = await this.viewport.picture(480, 270).catch(() => null);
     if (picture !== null) this.session.stored.cover = picture;
     for (const code of this.codes.values()) code.dispose();
+    for (const letGo of this.looks.values()) letGo();
     this.shade?.dispose();
     for (const drop of this.drops) drop();
     this.viewport.dispose();

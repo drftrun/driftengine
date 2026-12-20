@@ -63,6 +63,8 @@ export interface SessionEvents {
   saved: 'saving' | 'saved' | 'failed';
   log: LogLine | null;
   play: 'playing' | 'paused' | 'stopped';
+  /** It may not be changed for now, or may be again. */
+  locked: boolean;
 }
 
 const NO_SHADERS: CompiledShaders = { shaders: [], problems: [] };
@@ -144,6 +146,20 @@ export class Session {
   }
 
   // ---------------------------------------------------------------- changes
+
+  private isLocked = false;
+  /**
+   * Whether it is only to be looked at. Whoever locks it is who refuses the changes, with their own words for why; this is
+   * for what would let somebody write something that is then not taken.
+   */
+  get locked(): boolean {
+    return this.isLocked;
+  }
+  set locked(locked: boolean) {
+    if (locked === this.isLocked) return;
+    this.isLocked = locked;
+    this.emit('locked', locked);
+  }
 
   /** Files somebody else may have written are being taken in. */
   private taking = false;

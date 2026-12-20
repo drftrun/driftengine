@@ -1,6 +1,9 @@
 import { applyEdits, createProject, fromFiles, shaped, toFiles, validate } from '@driftengine/game';
 import { describe, expect, it } from 'vitest';
 import { filesIn } from '../panels/fileTree.ts';
+import { openFile } from '../panels/fileMenus.ts';
+import type { FileCalls } from '../panels/fileMenus.ts';
+import type { Session } from '../session.ts';
 import { hasRun, toProgram, toScenes } from './asProgram.ts';
 
 const errors = (project: ReturnType<typeof createProject>): string[] =>
@@ -55,6 +58,29 @@ describe('a game that becomes a program of its own', () => {
     expect(hasRun(made)).toBe(false);
   });
 
+  it('IS THERE TO PLAY WHERE ITS FIRST FILE ONLY HANDS ON WHAT ANOTHER MADE, which cannot be seen from it', () => {
+    const says = (text: string): boolean => {
+      const project = createProject('Handed on');
+      project.code = { 'code/main.js': text };
+      return hasRun(project);
+    };
+    for (const text of [
+      "/** Somewhere else. */\nimport game from 'duel';\n\nexport default game;\n",
+      "import { game as it } from './game.ts';\nexport default it",
+      "export { default } from 'duel';",
+      "export { game as default } from './game.ts';",
+      'export default { run(page) {} };',
+    ])
+      expect([text, says(text)]).toEqual([text, true]);
+    for (const text of [
+      'export default {};',
+      'const game = {};\nexport default game;',
+      "import other from 'duel';\nconst game = {};\nexport default game;",
+      "import game from 'duel';",
+    ])
+      expect([text, says(text)]).toEqual([text, false]);
+  });
+
   it('every file the project is on disk is in the tree, a library as one', () => {
     const project = createProject('Files');
     project.prefabs = { coin: { name: 'Coin', root: 'a', entities: { a: { name: 'A' } } } };
@@ -72,5 +98,30 @@ describe('a game that becomes a program of its own', () => {
       expect.arrayContaining([...shown, 'code/lib/dice']),
     );
     expect(filesIn(project)).toHaveLength(shown.length + 1);
+    /* One that was put there by hand is in no list of libraries, and is a file like any other. */
+    project.code['code/lib/duel/index.js'] = '';
+    expect(filesIn(project).map((one) => one.path)).toContain('code/lib/duel/index.js');
+    expect(filesIn(project)).toHaveLength(shown.length + 2);
+  });
+
+  it('A PRESS ON A FILE OPENS IT, whatever it is: words to read, and a picture to look at', () => {
+    const project = createProject('Opened');
+    project.code = { 'code/main.ts': '' };
+    project.assets = {
+      'assets/LICENSE.md': { kind: 'other', size: 600 },
+      'assets/ui/portraits.webp': { kind: 'image', size: 9000 },
+    } as unknown as typeof project.assets;
+    const opened: string[] = [];
+    const calls = {
+      text: (path: string) => opened.push(`text ${path}`),
+      look: (path: string) => opened.push(`look ${path}`),
+    } as unknown as FileCalls;
+    for (const path of ['code/main.ts', 'assets/LICENSE.md', 'assets/ui/portraits.webp'])
+      openFile({ project } as unknown as Session, path, calls);
+    expect(opened).toEqual([
+      'text code/main.ts',
+      'look assets/LICENSE.md',
+      'look assets/ui/portraits.webp',
+    ]);
   });
 });

@@ -2,7 +2,7 @@
 import { mainOf, touches } from '@driftengine/game';
 import type { ProjectData } from '@driftengine/game';
 import type { Session } from '../session.ts';
-import { LIB, librariesIn } from '../code/library.ts';
+import { LIB, LIST, librariesIn } from '../code/library.ts';
 import { giveMenu } from '../ui/context.ts';
 import { fill, h, soon } from '../ui/dom.ts';
 import { icon, mark } from '../ui/icons.ts';
@@ -82,16 +82,19 @@ export function filesIn(project: ProjectData): Leaf[] {
         ...(one.name.toLowerCase() === id ? {} : { called: one.name }),
         ...(part === 'prefabs' ? { drag: `prefab:${id}` } : {}),
       });
+  /* A library is one thing however many files it is. One that was put there by hand is in no list, and is its files. */
+  const libraries = Object.entries(librariesIn(project.code));
+  const listed = libraries.map(([name]) => `${LIB}${name}/`);
   for (const path of [project.scripts, project.code, project.shaders].flatMap(
     Object.keys,
   ) as string[])
-    if (!path.startsWith(LIB))
+    if (!path.startsWith(LIB) || (path !== LIST && !listed.some((one) => path.startsWith(one))))
       leaves.push({
         path,
         name: path.slice(path.lastIndexOf('/') + 1),
         face: FACE[path.slice(0, path.indexOf('/'))] as IconName,
       });
-  for (const [name, one] of Object.entries(librariesIn(project.code)))
+  for (const [name, one] of libraries)
     leaves.push({ path: `${LIB}${name}`, name, face: 'boxes', called: one.version, library: name });
   for (const [path, one] of Object.entries(project.assets))
     leaves.push({

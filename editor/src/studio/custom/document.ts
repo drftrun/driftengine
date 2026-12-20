@@ -4,7 +4,6 @@
  * Words are kept when they are saved and not as they are typed, since a development server starts the game again at every
  * file that is written.
  */
-import { showsAsItIs, viewable } from '../ui/preview.ts';
 import { setDiagnostics } from '@codemirror/lint';
 import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
@@ -14,11 +13,11 @@ import type { CodeAsks } from '../code/compiler.ts';
 import { applyText } from '../code/text.ts';
 import { typeScript } from '../code/typescript.ts';
 import { copyEntry, pasteWords } from '../ui/context.ts';
-import { fill, h } from '../ui/dom.ts';
+import { h } from '../ui/dom.ts';
 import { askName, tell } from '../ui/popover.ts';
 import type { MenuEntry } from '../ui/popover.ts';
 import { driftScript, json, languageFacts } from '../panels/language.ts';
-import { sizeSaid } from '../panels/files.ts';
+import { lookAt } from '../panels/look.ts';
 import { WORDS } from './files.ts';
 import type { Files } from './files.ts';
 
@@ -65,45 +64,18 @@ export async function openDocument(path: string, around: Around): Promise<Docume
 
 /** A file that is no words: looked at, listened to, or only told of. */
 function shown(path: string, around: Around): Document {
-  const element = h('div', { class: 'look-at' });
-  let url = '';
-  const draw = async (): Promise<void> => {
-    const file = await around.files.file(path);
-    if (file === null)
-      return fill(element, h('p', { class: 'empty' }, 'It is not there any more.'));
-    URL.revokeObjectURL(url);
-    url = URL.createObjectURL(
-      showsAsItIs(path) ? file : await viewable(path, file, 4096).catch(() => file),
-    );
-    const about = h('p', { class: 'empty' }, `${path}, ${sizeSaid(file.size)}`);
-    if (/\.(png|jpe?g|webp|gif|avif|bmp|ico|tga|dds|exr|ktx2)$/i.test(path)) {
-      const image = h('img', { attrs: { src: url, alt: path } });
-      image.addEventListener('load', () => {
-        about.textContent = `${image.naturalWidth} × ${image.naturalHeight}, ${sizeSaid(file.size)}`;
-      });
-      fill(element, image, about);
-    } else if (/\.(mp3|ogg|opus|wav|m4a|flac)$/i.test(path))
-      fill(element, h('audio', { attrs: { src: url, controls: true } }), about);
-    else if (/\.(mp4|webm)$/i.test(path))
-      fill(element, h('video', { attrs: { src: url, controls: true } }), about);
-    else if (/\.(woff2?|ttf|otf)$/i.test(path)) {
-      const face = new FontFace('looked-at', `url(${url})`);
-      void face.load().then((made) => document.fonts.add(made));
-      fill(element, h('p', { class: 'look-font' }, 'Hamburgefonstiv 0123456789'), about);
-    } else fill(element, h('p', null, 'This is nothing a page can show.'), about);
-  };
-  void draw();
+  const look = lookAt(path, () => around.files.file(path));
   return {
     path,
-    element,
+    element: look.element,
     unsaved: false,
     text: null,
     save: () => Promise.resolve(),
-    follow: draw,
+    follow: look.draw,
     mark: () => undefined,
     goTo: () => undefined,
     menu: () => [],
-    dispose: () => URL.revokeObjectURL(url),
+    dispose: look.dispose,
   };
 }
 

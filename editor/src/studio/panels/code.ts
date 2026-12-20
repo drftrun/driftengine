@@ -67,7 +67,7 @@ export const isThere = (session: Session, path: string): boolean =>
       ? session.project.code[path] !== undefined
       : path.startsWith('shaders/')
         ? session.project.shaders[path] !== undefined
-        : toFiles(session.project).has(path);
+        : session.project.assets[path] !== undefined || toFiles(session.project).has(path);
 
 /** What an editor asks of the studio around it. */
 export interface CodeCalls {
@@ -83,6 +83,7 @@ export function codeEditor(session: Session, path: string, calls: CodeCalls): Co
   const typed = own && !shader && /\.(ts|js)$/.test(path);
   const part = script ? 'scripts' : shader ? 'shaders' : 'code';
   const language = new Compartment();
+  const still = new Compartment();
   const element = h('div', { class: 'code' });
   let mine = false;
   let waiting: ReturnType<typeof setTimeout> | undefined;
@@ -119,7 +120,7 @@ export function codeEditor(session: Session, path: string, calls: CodeCalls): Co
   /** Take what was typed, or say what is in the way. */
   const take = (): void => {
     /* What is open of a file somebody deleted must not bring it back. */
-    if (!isThere(session, path)) return;
+    if (!isThere(session, path) || session.locked) return;
     const text = view.state.doc.toString();
     if (script || own) {
       if (text === session.project[part][path]) return;
@@ -165,6 +166,7 @@ export function codeEditor(session: Session, path: string, calls: CodeCalls): Co
       doc: textOf(session, path),
       extensions: [
         ...writing(script ? '    ' : '  '),
+        still.of(EditorState.readOnly.of(session.locked)),
         language.of(shader ? glsl : script || (own && !path.endsWith('.json')) ? [] : json),
         keymap.of(
           typed
@@ -213,6 +215,7 @@ export function codeEditor(session: Session, path: string, calls: CodeCalls): Co
   };
 
   const renameHere = async (): Promise<void> => {
+    if (session.locked) return;
     const at = view.state.selection.main.head;
     await current();
     const places = await session.coder.uses(path, at);
@@ -243,6 +246,7 @@ export function codeEditor(session: Session, path: string, calls: CodeCalls): Co
   };
 
   const tidy = async (): Promise<void> => {
+    if (session.locked) return;
     await current();
     const edits = await session.coder.format(path);
     if (edits.length > 0)
@@ -290,6 +294,9 @@ export function codeEditor(session: Session, path: string, calls: CodeCalls): Co
     });
 
   const drops = [
+    session.on('locked', (locked) => {
+      view.dispatch({ effects: still.reconfigure(EditorState.readOnly.of(locked)) });
+    }),
     session.on('scripts', () => script && view.dispatch(setDiagnostics(view.state, marks()))),
     session.on('code', () => own && !shader && view.dispatch(setDiagnostics(view.state, marks()))),
     session.on('shaders', () => shader && view.dispatch(setDiagnostics(view.state, marks()))),
@@ -337,6 +344,7 @@ export function codeEditor(session: Session, path: string, calls: CodeCalls): Co
     menu: () => {
       const { from, to } = view.state.selection.main;
       const write = (words: string): void => {
+        if (session.locked) return;
         view.dispatch(view.state.replaceSelection(words));
         view.focus();
       };
@@ -351,7 +359,7 @@ export function codeEditor(session: Session, path: string, calls: CodeCalls): Co
           label: 'Cut',
           icon: 'cut',
           keys: keysSaid('Mod X'),
-          disabled: from === to,
+          disabled: from === to || session.locked,
           act: () => (copied.act(), write('')),
         },
         { ...copied, keys: keysSaid('Mod C'), disabled: from === to },
@@ -359,6 +367,7 @@ export function codeEditor(session: Session, path: string, calls: CodeCalls): Co
           label: 'Paste',
           icon: 'paste',
           keys: keysSaid('Mod V'),
+          disabled: session.locked,
           act: () => void pasteWords(write),
         },
         'line',
