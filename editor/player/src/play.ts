@@ -53,6 +53,18 @@ const tell = (message: Record<string, unknown>): void => {
   if (parent !== window) parent.postMessage({ driftgame: true, ...message }, '*');
 };
 
+/*
+ * **The engine's badge takes over the moment it is up**, and this plate goes from under it: it is the same plate, and
+ * showing it again once the badge leaves was a second start that went back to the first. It is hidden and not removed,
+ * because what goes wrong after that is still said on it.
+ */
+const badge = new MutationObserver(() => {
+  if (document.querySelector('[data-drift-splash]') === null) return;
+  badge.disconnect();
+  loading.hidden = true;
+});
+badge.observe(document.body, { childList: true });
+
 async function start(run: CodeRunner | null): Promise<void> {
   const answer = await fetch(`${base}game.json`);
   if (!answer.ok) throw new Error(`The game's files did not load (${answer.status}).`);
@@ -96,6 +108,7 @@ async function start(run: CodeRunner | null): Promise<void> {
   });
   (globalThis as { game?: unknown }).game = opened.player ?? opened;
   progress.value = 1;
+  badge.disconnect();
   loading.style.opacity = '0';
   setTimeout(() => loading.remove(), 520);
   canvas.focus();
@@ -105,6 +118,8 @@ async function start(run: CodeRunner | null): Promise<void> {
 /** Open the game beside this page. */
 export function play(run: CodeRunner | null): void {
   start(run).catch((error: unknown) => {
+    badge.disconnect();
+    loading.hidden = false;
     progress.hidden = true;
     words.textContent = `It could not start here. ${error instanceof Error ? error.message : String(error)}`;
     tell({ failed: String(error) });
