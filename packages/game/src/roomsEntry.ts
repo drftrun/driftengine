@@ -6,12 +6,12 @@
  * `keepRooms` adds rooms to a server that is there already, and `RelayRoom` is one room with no server in it, for
  * another kind of host.
  */
-export { RelayRoom, readCode, roomCode } from './online/relay.ts';
+export { RelayRoom, readCode, roomCode } from '@driftengine/network';
 export type {
   RelayHello,
   RelayMember,
   RelayRefusal,
   RelaySaid,
   RelaySocket,
-} from './online/relay.ts';
+} from '@driftengine/network';
 export { keepRooms, serveGame } from './online/relayServer.ts';

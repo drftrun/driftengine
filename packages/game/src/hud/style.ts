@@ -110,6 +110,22 @@ export const HUD_CSS = `
 .door .choice { width: 100%; }
 .door .join { display: flex; gap: 8px; }
 .door .join .choice { width: auto; min-width: 96px; padding-inline: 18px; background: #ffffff22; color: #fff; }
+/* A game in a frame on a page is seldom as tall as a screen: the buttons stand beside each other, and all of them can be seen. */
+@media (max-height: 700px) {
+  .card.door { width: min(34rem, 90vw); margin-top: 0; gap: 8px; }
+  .card .door { grid-template-columns: 1fr 1fr; width: 100%; margin-top: 8px; gap: 10px; }
+  .card .door > :is(label, .join, .wrong, .is-wide) { grid-column: 1 / -1; }
+  .card.door > :is(.note, .small) { margin-inline: 0; max-width: none; }
+  .card.door h1 { margin-bottom: 4px; }
+}
+@media (max-height: 400px) {
+  .card.door > .note { display: none; }
+  .card.door h1 { font-size: 22px; }
+  .card .door { gap: 7px; margin-top: 0; }
+  .card .door label { grid-template-columns: auto 1fr; align-items: center; }
+  .card .door input { padding: 6px 10px; font-size: 16px; }
+  .card .door .choice { padding-block: 8px; font-size: 15px; }
+}
 .wrong { margin: 0; color: #ff9d94; font-size: 15px; min-height: 1.35em; }
 .wrong:empty { display: none; }
 .room-code { margin: 14px 0 0; font-size: clamp(34px, 9cqw, 56px); font-weight: 800; letter-spacing: .22em; padding-left: .22em; line-height: 1.1; }

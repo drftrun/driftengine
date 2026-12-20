@@ -15,7 +15,7 @@ import { seatFor } from '../runtime/seats.ts';
 import type { Seat } from '../runtime/seats.ts';
 import type { Thing } from '../runtime/thing.ts';
 import { Reader, Writer } from './bytes.ts';
-import type { Line } from './line.ts';
+import type { Line } from '@driftengine/network';
 import { EVERY, HANDS, PLACES, handsOf, readHands } from './talk.ts';
 import type { FromGuest, FromHost, Hands } from './talk.ts';
 import { Teller, isFor } from './told.ts';

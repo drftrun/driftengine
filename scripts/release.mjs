@@ -36,6 +36,28 @@ const RANGE_FIELDS = [
 const INSTALLED = ['dependencies', 'peerDependencies', 'optionalDependencies'];
 const TOGETHER = [['@driftengine/package', '@driftengine/native-host']];
 const ALWAYS = '@driftengine/create';
+/**
+ * What a package is built from that is not in its own folder. Its files there did not change and what is published did: the
+ * editor is its application with every engine package in one bundle, and the agents' server holds the manual and the
+ * examples. Until 4.23.0 only a package's own folder was asked, and a player that had learnt something new would have
+ * stayed out of the editor until somebody touched the editor for another reason.
+ */
+const BUILT_FROM = {
+  '@driftengine/editor': { app: '@driftengine/editor-app' },
+  '@driftengine/mcp': { folders: ['docs/manual', 'examples'] },
+};
+
+/** The folders beside its own that a package's published files are made from. */
+export function builtFrom(name, workspaces) {
+  const { app, folders = [] } = BUILT_FROM[name] ?? {};
+  const one = workspaces.find((each) => each.manifest.name === app);
+  if (one === undefined) return folders;
+  const parts = workspaces.filter(
+    (each) =>
+      each.manifest.name !== name && each.manifest.name in (one.manifest.dependencies ?? {}),
+  );
+  return [one, ...parts].map((each) => `${path.dirname(each.path)}/src`).concat(folders);
+}
 
 const parse = (version) => {
   const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
@@ -152,8 +174,8 @@ export function readWorkspaces(root = ROOT) {
   return paths.map((relative) => ({ path: relative, manifest: read(relative) }));
 }
 
-/** The files of a published workspace changed since its own release, tests aside: they are not published. */
-function changedFiles(one) {
+/** What is published of a workspace that changed since its own release, tests aside: they are not published. */
+function changedFiles(one, workspaces) {
   const dir = path.dirname(one.path);
   const tag = `v${one.manifest.version}`;
   try {
@@ -164,7 +186,8 @@ function changedFiles(one) {
   } catch {
     return [`(no tag ${tag})`];
   }
-  const out = execFileSync('git', ['diff', '--name-only', tag, 'HEAD', '--', dir], {
+  const from = [dir, ...builtFrom(one.manifest.name, workspaces)];
+  const out = execFileSync('git', ['diff', '--name-only', tag, 'HEAD', '--', ...from], {
     cwd: ROOT,
     encoding: 'utf8',
   });
@@ -194,7 +217,7 @@ function main(args) {
   const changes = new Map(
     workspaces
       .filter((one) => one.manifest.private !== true)
-      .map((one) => [one.manifest.name, changedFiles(one)]),
+      .map((one) => [one.manifest.name, changedFiles(one, workspaces)]),
   );
   const changed = new Set(
     [...changes].filter(([, files]) => files.length > 0).map(([name]) => name),

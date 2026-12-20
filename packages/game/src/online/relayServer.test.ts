@@ -61,7 +61,7 @@ it('ONE COMMAND HANDS OUT A GAME AND KEEPS ITS ROOMS, with nothing installed', a
     const bo = await talk(`ws://${at}/room/my-game/abcde`);
     bo.socket.send(hello('Bo', false));
     expect(await bo.next()).toMatchObject({ t: 'you', id: 2, host: 1 });
-    expect(await ana.next()).toEqual({ t: 'in', id: 2, name: 'Bo' });
+    expect(await ana.next()).toEqual({ t: 'in', id: 2, name: 'Bo', seat: 1 });
     /* Large enough that its length is written in eight bytes, and it arrives in many pieces. */
     const large = new Uint8Array(90_000).fill(5);
     large[0] = 1;
@@ -72,6 +72,21 @@ it('ONE COMMAND HANDS OUT A GAME AND KEEPS ITS ROOMS, with nothing installed', a
     expect(await bo.next()).toEqual({ t: 'out', id: 1 });
     expect(await bo.next()).toEqual({ t: 'host', id: 2 });
     bo.socket.close();
+
+    /* And whoever looks for somebody to play with finds them here too. */
+    const look = JSON.stringify({ t: 'find', name: 'Cy', made: 'a', version: '1', kind: 'quick' });
+    const cy = await talk(`ws://${at}/find/my-game`);
+    cy.socket.send(look);
+    expect(await cy.next()).toMatchObject({ t: 'here', waiting: 1 });
+    expect(await (await fetch(`http://${at}/find/my-game`)).json()).toMatchObject({ waiting: 1 });
+    const di = await talk(`ws://${at}/find/my-game`);
+    di.socket.send(look);
+    for (const one of [cy, di]) {
+      let said = (await one.next()) as { t: string };
+      while (said.t === 'here') said = (await one.next()) as { t: string };
+      expect(said).toMatchObject({ t: 'match', others: [{ name: 'Cy' }] });
+      one.socket.close();
+    }
     await expect(talk(`ws://${at}/room/my-game/nonsense`)).rejects.toThrow();
   } finally {
     await server.close();

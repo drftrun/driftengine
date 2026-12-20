@@ -30,11 +30,20 @@ export interface GameEvent {
 export interface Context {
   readonly self: Thing | null;
   readonly other: Thing | null;
+  /** Whose doing it is, where that is not the one who set it off: who won a round, and not whom they won it against. */
+  readonly doer?: Thing | null;
 }
 
-/** Whose business it is: the player whose thing the rule is on, or the one who set it off. Null where it is everybody's. */
+/**
+ * Whose business it is: the player whose thing the rule is on, or whose doing it was, or the one who set it off. Null where it
+ * is everybody's.
+ */
 export const seatIn = (play: Play, context: Context): Seat | null =>
-  play.seatOf(context.self) ?? play.seatOf(context.other);
+  play.seatOf(context.self) ?? play.seatOf(context.doer) ?? play.seatOf(context.other);
+
+/** What happens in a fight and in a race is told of the one who does it. The other of the two is only there. */
+const doerOf = (event: GameEvent): Thing | null =>
+  event.type === 'fight' || event.type === 'race' ? (event.who ?? null) : null;
 
 interface Standing {
   readonly rule: Rule;
@@ -363,7 +372,7 @@ export class Rules {
         play.scriptsHear(event);
         for (const one of [...this.standing]) {
           if (!one.spent && this.hears(one, event))
-            this.begin(one, { self: one.owner, other: event.by ?? null });
+            this.begin(one, { self: one.owner, other: event.by ?? null, doer: doerOf(event) });
         }
       }
     }

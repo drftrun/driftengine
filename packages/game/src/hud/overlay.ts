@@ -6,6 +6,7 @@
  * screen reader and to a thumb, and a game in another alphabet needs no font file. It lives in a shadow root, where
  * nothing of the page it is put in can reach it.
  */
+import type { Crowd, MatchKind } from '@driftengine/network';
 import type { ScreenAsked } from '../code/contract.ts';
 import type { StageChoice } from '../project/stages.ts';
 import type { HudItem, ProjectData, SceneData } from '../project/types.ts';
@@ -45,6 +46,8 @@ export interface OverlayCalls {
     readonly leave: () => void;
     /** Copy the way into a room, for sending it to somebody. */
     readonly copy: (code: string) => void;
+    /** Find somebody to play with, for each kind of match this game has here. */
+    readonly find: Partial<Record<MatchKind, (name: string) => void>>;
   };
 }
 
@@ -601,13 +604,16 @@ export class HudOverlay {
     if (inviting) {
       const go = button(this.word('wordJoin'), join);
       door.append(go, said, button(this.word('wordAlone'), this.calls.start));
-    } else
-      door.append(
+    } else {
+      const ways = [
+        ...this.finding(rooms.find).map(([label, find]) => button(label, () => find(who.value))),
         button(this.word('wordMakeRoom'), () => rooms.make(who.value)),
-        row,
-        said,
         button(this.word('wordAlone'), this.calls.start),
-      );
+      ];
+      /* Two beside each other in a low frame, and one that is left over has the width of both. */
+      if (ways.length % 2 === 1) ways.at(-1)?.classList.add('is-wide');
+      door.append(...ways, row, said);
+    }
     door.addEventListener('keydown', (event) => {
       /* A key that is a letter here is one of the game's anywhere else. */
       event.stopPropagation();
@@ -618,6 +624,49 @@ export class HudOverlay {
     });
     this.card.append(door, make('p', 'small', this.word('wordRoomNote')));
     who.focus({ preventScroll: true });
+  }
+
+  /** The kinds of match there are here, as buttons. */
+  private finding(
+    find: NonNullable<OverlayCalls['rooms']>['find'],
+  ): (readonly [string, (name: string) => void])[] {
+    return (
+      [
+        [this.word('wordQuick'), find.quick],
+        [this.word('wordRanked'), find.ranked],
+      ] as const
+    ).flatMap(([label, act]) => (act === undefined ? [] : [[label, act] as const]));
+  }
+
+  /** While somebody is looked for. What it says of the crowd is changed in place, so that nothing pressed is lost. */
+  showLooking(crowd: Crowd | null, stop: () => void): void {
+    const said =
+      crowd === null
+        ? ''
+        : this.word('wordCrowd', { waiting: crowd.waiting, playing: crowd.playing });
+    const note = this.card.querySelector('.crowd');
+    if (note !== null && !this.theirs && !this.shade.hidden) {
+      note.textContent = said;
+      return;
+    }
+    this.screen('waiting', this.word('wordLooking'), '', [[this.word('wordStop'), stop]], {
+      ...(this.calls.rooms === undefined ? {} : { rooms: this.calls.rooms }),
+      ...(crowd === null ? {} : { crowd }),
+    });
+    const line = make('p', 'note crowd', said);
+    line.setAttribute('role', 'status');
+    this.card.querySelector('.row')?.before(line);
+  }
+
+  /** The end of a match with somebody who was found: what it did to a rank, and another. */
+  showMatch(won: boolean | null, text: string, note: string, another: () => void): void {
+    this.screen(won === true ? 'won' : 'lost', text, note, [
+      [this.word('wordAnother'), another],
+      ...(this.calls.rooms === undefined
+        ? []
+        : [[this.word('wordLeave'), this.calls.rooms.leave] as const]),
+    ]);
+    this.card.querySelector('.note')?.setAttribute('role', 'status');
   }
 
   /** Every stage there is, as large as it can be told by, and a press on one goes there. */
@@ -729,19 +778,19 @@ export class HudOverlay {
   }
 
   /** The menu of a game that does not stop for one of them. */
-  showMenu(code: string, runs: boolean): void {
+  showMenu(code: string, runs: boolean, counts = false): void {
     const { rooms } = this.calls;
     if (rooms === undefined) return;
     this.screen(
       'menu',
       this.word('wordGoesOn'),
-      this.word('wordRoom', { code }),
+      counts ? this.word('wordLeavesMatch') : this.word('wordRoom', { code }),
       [
         [this.word('wordCarryOn'), this.calls.resume],
-        ...(runs
+        ...(runs && !counts
           ? [[this.word('wordStartAgain'), this.calls.again] as const, ...this.toStages()]
           : []),
-        [this.word('wordCopy'), () => rooms.copy(code)],
+        ...(counts ? [] : [[this.word('wordCopy'), () => rooms.copy(code)] as const]),
         [this.word('wordLeave'), rooms.leave],
       ],
       { rooms, code },
@@ -749,7 +798,13 @@ export class HudOverlay {
   }
 
   /** The end of a game for several. Whoever runs it begins the next, and the others wait for that. */
-  showOutcome(won: boolean, text: string, host: string | null, next: boolean): void {
+  showOutcome(
+    won: boolean,
+    text: string,
+    host: string | null,
+    next: boolean,
+    another: (() => void) | null = null,
+  ): void {
     const { rooms } = this.calls;
     this.screen(
       won ? 'won' : 'lost',
@@ -765,6 +820,7 @@ export class HudOverlay {
               ] as const)
             : ([[this.word('wordPlayAgain'), this.calls.again]] as const)),
         ...(host === null ? this.toStages() : []),
+        ...(another === null ? [] : [[this.word('wordAnother'), another] as const]),
         ...(rooms === undefined ? [] : [[this.word('wordLeave'), rooms.leave] as const]),
       ],
     );

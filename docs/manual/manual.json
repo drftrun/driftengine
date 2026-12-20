@@ -153,8 +153,8 @@
     {
       "id": "systems",
       "title": "Systems",
-      "blurb": "What a game keeps, shares and ships: saves and preferences, networking and rollback, recorded clips, the window and the host, and packaged applications.",
-      "pages": ["saves", "networking", "recording", "display", "packaging"]
+      "blurb": "What a game keeps, shares and ships: saves and preferences, networking and rollback, rooms, matches and ranks, recorded clips, the window and the host, and packaged applications.",
+      "pages": ["saves", "networking", "playing-online", "recording", "display", "packaging"]
     },
     {
       "id": "tools",

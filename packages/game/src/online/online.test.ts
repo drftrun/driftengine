@@ -9,7 +9,7 @@ import type { InputFrame } from '../runtime/input.ts';
 import { Play } from '../runtime/play.ts';
 import { Guesting } from './guest.ts';
 import { Hosting } from './host.ts';
-import { lineOver } from './line.ts';
+import { lineOver } from '@driftengine/network';
 
 /** A field with two places to start, somebody with a gun, and whatever a test is about. */
 function field(things: Readonly<Record<string, EntityData>> = {}, rules: Rule[] = []): ProjectData {

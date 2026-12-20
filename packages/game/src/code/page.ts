@@ -6,7 +6,7 @@
  * It is still a game of the studio: it is tried, published and delivered as any other.
  */
 import { completeProject } from '../project/create.ts';
-import { GamePlayer } from '../player.ts';
+import { GamePlayer, placeOf } from '../player.ts';
 import type { GamePlayerOptions } from '../player.ts';
 import { sayError } from './trace.ts';
 import type { RunningPage } from './contract.ts';
@@ -53,7 +53,8 @@ export async function openGame(given: GamePlayerOptions): Promise<OpenedGame> {
   let gone = false;
   const failed = (error: unknown): void => log(`run ${explain(error)}`, 'error');
   try {
-    const made = await run({ canvas, page, project, assets, store: store ?? null, log });
+    const online = placeOf(options);
+    const made = await run({ canvas, page, project, assets, store: store ?? null, log, online });
     running = typeof made === 'function' ? { dispose: made } : (made ?? null);
     /* Stopped while it was still beginning. */
     if (gone) running?.dispose?.();

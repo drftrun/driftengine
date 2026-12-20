@@ -211,6 +211,14 @@ export interface OnlineData {
   relay?: string;
   /** Variables there is one of for each player, such as a score. */
   each?: string[];
+  /** Whether somebody can be found to play with. Left out, they can. */
+  quick?: boolean;
+  /** Whether matches count for a rank, for two who play in step. */
+  ranked?: boolean;
+  /** How many weeks a season of ranks is. 0 is one that does not end. */
+  weeks?: number;
+  /** Ratings that are not lost again once they were reached, as words: `1600 1800`. */
+  floors?: string;
 }
 
 /** What a file can be used for. `light` is a lamp maker's measurement of how a lamp shines. */

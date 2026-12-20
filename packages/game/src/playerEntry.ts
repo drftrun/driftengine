@@ -33,8 +33,8 @@ export {
 } from './quality.ts';
 export type { CloudCare, Contents, Grade } from './quality.ts';
 export { keyName } from './project/inputs.ts';
-export { RoomsHere } from './online/here.ts';
-export type { BadLine } from './online/here.ts';
+export { RoomsHere } from '@driftengine/network';
+export type { BadLine } from '@driftengine/network';
 export { OUR_ROOMS, roomsFor, thisPage } from './online/rooms.ts';
 export type { PageAddress } from './online/rooms.ts';
 export { Sound } from './hud/sound.ts';

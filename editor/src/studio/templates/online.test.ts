@@ -66,3 +66,41 @@ it('IN DOCK NINE WHOEVER SHOOTS ANOTHER HAS THE POINTS AND THE ROUNDS THAT ARE G
   expect(play.number('rounds', ana)).toBe(14);
   expect(Math.hypot(one.x + 0.62, one.z + 14)).toBeGreaterThan(5);
 });
+
+it('WHO WINS A FIGHT OR A RACE IS WHO WON IT, and not the one they won it against', () => {
+  const project = dusk();
+  project.game.online = { players: 2, way: 'together' };
+  project.game.variables['people'] = 2;
+  const ended = (type: 'fight' | 'race', what: string, winner: 0 | 1): unknown => {
+    const scene = project.scenes[project.game.start];
+    if (scene !== undefined && type === 'race')
+      scene.rules = ['player', 'foe'].map(
+        (who) =>
+          ({ when: { type, who, what }, do: [{ type: 'win', text: `${who} wins` }] }) as never,
+      );
+    const play = new Play({
+      project,
+      scene: project.game.start,
+      seats: [seatFor(1, 'Ana'), seatFor(2, 'Bo')],
+      me: 1,
+      role: 'together',
+    });
+    play.step(NO_INPUT);
+    const both = play.seats.map((one) => one.thing);
+    const [who, by] = [both[winner], both[1 - winner]];
+    if (!who || !by) throw new Error('two came');
+    play.rules.emit(type === 'fight' ? { type, what, who, by } : { type, what, who });
+    for (let i = 0; i < 3; i += 1) play.step(NO_INPUT);
+    const over = play.takeCues().find((cue) => cue.kind === 'over');
+    return over?.kind === 'over' ? [over.won, over.whose] : null;
+  };
+  for (const [type, what] of [
+    ['fight', 'match'],
+    ['race', 'finishes'],
+  ] as const)
+    expect([type, ended(type, what, 0), ended(type, what, 1)]).toEqual([
+      type,
+      [true, 1],
+      [true, 2],
+    ]);
+});

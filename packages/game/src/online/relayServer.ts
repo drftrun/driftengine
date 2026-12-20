@@ -10,8 +10,8 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { Duplex } from 'node:stream';
-import { RelayRoom, readCode } from './relay.ts';
-import type { RelaySocket } from './relay.ts';
+import { RoomsKept } from '@driftengine/network';
+import type { RelaySocket } from '@driftengine/network';
 
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const LONGEST = 2 * 1024 * 1024;
@@ -32,16 +32,17 @@ function frame(kind: number, data: Uint8Array): Buffer {
 /** Reads the frames a browser sends. What breaks the rules ends the connection. */
 function listen(
   socket: Duplex,
-  heard: { text(words: string): void; bytes(data: Uint8Array): void; gone(): void },
+  heard: { text(words: string): void; bytes(data: Uint8Array): void; gone(meant: boolean): void },
 ): RelaySocket {
   let held: Buffer = Buffer.alloc(0);
   let parts: Buffer[] = [];
   let kind = 0;
   let over = false;
-  const end = (): void => {
+  /* Said goodbye to, by either of them, or a line that only broke. */
+  const end = (meant: boolean): void => {
     if (over) return;
     over = true;
-    heard.gone();
+    heard.gone(meant);
     socket.end();
   };
   const read = (): void => {
@@ -58,7 +59,7 @@ function listen(
         length = held.readUInt32BE(2) > 0 ? Number.POSITIVE_INFINITY : held.readUInt32BE(6);
         at = 10;
       }
-      if ((b & 128) === 0 || length > LONGEST) return end();
+      if ((b & 128) === 0 || length > LONGEST) return end(true);
       if (held.length < at + 4 + length) return;
       const mask = held.subarray(at, at + 4);
       const data = Buffer.from(held.subarray(at + 4, at + 4 + length));
@@ -66,7 +67,7 @@ function listen(
         data[i] = (data[i] as number) ^ (mask[i % 4] as number);
       held = held.subarray(at + 4 + length);
       const op = a & 15;
-      if (op === CLOSE) return end();
+      if (op === CLOSE) return end(true);
       if (op === PING) {
         socket.write(frame(PONG, data));
         continue;
@@ -74,7 +75,7 @@ function listen(
       if (op === PONG) continue;
       if (op !== 0) kind = op;
       parts.push(data);
-      if (parts.reduce((sum, one) => sum + one.length, 0) > LONGEST) return end();
+      if (parts.reduce((sum, one) => sum + one.length, 0) > LONGEST) return end(true);
       if ((a & 128) === 0) continue;
       const whole = Buffer.concat(parts);
       parts = [];
@@ -86,8 +87,8 @@ function listen(
     held = held.length === 0 ? chunk : Buffer.concat([held, chunk]);
     read();
   });
-  socket.on('close', end);
-  socket.on('error', end);
+  socket.on('close', () => end(false));
+  socket.on('error', () => end(false));
   return {
     send(data) {
       if (over) return;
@@ -101,20 +102,22 @@ function listen(
       said.writeUInt16BE(code, 0);
       said.write(reason, 2);
       socket.write(frame(CLOSE, said));
-      end();
+      end(true);
     },
   };
 }
 
-/** Keep rooms on a server that is there already. They are at `/room/<game>/<code>`. Answers how many there are. */
+/**
+ * Keep rooms on a server that is there already. They are at `/room/<game>/<code>`, and whoever looks for somebody to play
+ * with is at `/find/<game>`. Answers how many rooms there are.
+ */
 export function keepRooms(server: Server): () => number {
-  const rooms = new Map<string, RelayRoom>();
+  const kept = new RoomsKept({ now: () => performance.now(), chance: () => Math.random() });
   server.on('upgrade', (request: IncomingMessage, socket: Duplex) => {
     const { pathname } = new URL(request.url ?? '/', 'http://here');
-    const [, game, typed] = /^\/room\/([\w-]{1,80})\/([\w-]{1,20})$/.exec(pathname) ?? [];
-    const code = typed === undefined ? null : readCode(typed);
+    const there = kept.at(pathname);
     const key = request.headers['sec-websocket-key'];
-    if (game === undefined || code === null || typeof key !== 'string') {
+    if (there === null || typeof key !== 'string') {
       socket.end('HTTP/1.1 404 Not Found\r\n\r\n');
       return;
     }
@@ -122,32 +125,32 @@ export function keepRooms(server: Server): () => number {
     socket.write(
       `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${answer}\r\n\r\n`,
     );
-    const name = `${game}/${code}`;
-    let room = rooms.get(name);
-    if (room === undefined) rooms.set(name, (room = new RelayRoom(() => performance.now())));
-    const here = room;
     let id = 0;
-    const clear = (): void => {
-      if (here.size === 0 && rooms.get(name) === here) rooms.delete(name);
-    };
     const end = listen(socket, {
       text(words) {
-        if (id > 0) here.text(id, words);
-        else {
-          id = here.enter(words, end)?.id ?? 0;
-          clear();
-        }
+        if (id > 0) there.text(id, words);
+        else id = there.enter(words, end);
       },
       bytes: (data) => {
-        if (id > 0) here.bytes(id, data);
+        if (id > 0) there.bytes(id, data);
       },
-      gone() {
-        if (id > 0) here.leave(id);
-        clear();
+      gone(meant) {
+        if (id > 0) there.leave(id, meant);
       },
     });
   });
-  return () => rooms.size;
+  /* How many look for a match and how many play, for a menu. Before whatever else the server answers. */
+  server.prependListener('request', (request: IncomingMessage, response: ServerResponse) => {
+    const crowd = kept.crowd(new URL(request.url ?? '/', 'http://here').pathname);
+    if (crowd === null || response.headersSent) return;
+    response.writeHead(200, {
+      'content-type': 'application/json',
+      'cache-control': 'no-store',
+      'access-control-allow-origin': '*',
+    });
+    response.end(JSON.stringify(crowd));
+  });
+  return () => kept.size;
 }
 
 const TYPES: Readonly<Record<string, string>> = {
@@ -175,6 +178,7 @@ export function serveGame(options: {
 }): Promise<{ readonly port: number; readonly close: () => Promise<void> }> {
   const root = path.resolve(options.folder);
   const server = createServer((request: IncomingMessage, response: ServerResponse) => {
+    if (response.headersSent) return;
     let asked: string;
     try {
       asked = decodeURIComponent(new URL(request.url ?? '/', 'http://here').pathname);

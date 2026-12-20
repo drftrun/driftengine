@@ -178,7 +178,8 @@ accident. The names are `start`, `door`, `waiting`, `room`, `stages`, `pause`, `
 ## The whole page
 
 With `run`, the game is a program. It is given a canvas nobody has asked for a context, an element over
-it, the files as data and a place to keep things. The player, the renderer and the screens are all left to
+it, the files as data and a place to keep things. Where `game.json` says that several can play, it
+is given `online` too, which is what [rooms and matches](../systems/playing-online.md) begin from. The player, the renderer and the screens are all left to
 you.
 
 ```ts sample=snippets/own-code.ts#page

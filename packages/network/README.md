@@ -1,10 +1,14 @@
 # @driftengine/network
 
-A transport seam, rewind and replay, and the two networking models built on them.
+A transport seam, rewind and replay, the two networking models built on them, and how people come to be
+in one game: rooms, matches and ranks.
 
 **Cost: 2.4 KB gzipped standalone.** Measured by `scripts/size-gate.test.mjs`, which fails if it
 drifts more than 3% — the number comes from the same floors that gate asserts, so a README quoting
 a stale one is a red suite rather than a thing somebody notices.
+
+That is the rewind core. With rooms, matches and a lockstep session on top it is 11.8 KB, which a game that
+brings its own server does not pay.
 
 **Standalone, and the raw figure is the claim.** 6,901 bytes raw against core's 2.79 MB: no
 renderer is in this package's module graph. `boundaries.test.mjs` already makes the argument about
@@ -14,17 +18,21 @@ what an authoritative host runs"_ — and this is the second package it applies 
 
 ## What is in it
 
-|                                     |                                                                                                                   |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `RewindLoop`                        | Rewind to a tick, replay to now. Both models sit on this one                                                      |
-| `InputLog`                          | Every participant's input, over a window that is explicit rather than a modulo                                    |
-| `Snapshotter`                       | The state seam. `worldSnapshotter`, `randomSnapshotter`, `combineSnapshotters`                                    |
-| `Transport`                         | The seam a caller supplies. `LoopbackTransport` with an impairment model, `WebSocketTransport`, `WebRtcTransport` |
-| `LockstepSession`                   | Peers exchange inputs; a wrong guess is unwound; a divergence halts and names its tick                            |
-| `AuthorityHost`, `PredictingClient` | One world is the truth; a client predicts its own player and corrects                                             |
-| `StateInterpolator`                 | Remote bodies drawn between two states the authority sent                                                         |
-| `Fingerprint`                       | A hash of state, so a desync has a tick number                                                                    |
-| `Sim`                               | Opt-in 48.16 fixed point, for a consumer who would rather not depend on an argument about IEEE 754                |
+|                                                |                                                                                                                   |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `RewindLoop`                                   | Rewind to a tick, replay to now. Both models sit on this one                                                      |
+| `InputLog`                                     | Every participant's input, over a window that is explicit rather than a modulo                                    |
+| `Snapshotter`                                  | The state seam. `worldSnapshotter`, `randomSnapshotter`, `combineSnapshotters`                                    |
+| `Transport`                                    | The seam a caller supplies. `LoopbackTransport` with an impairment model, `WebSocketTransport`, `WebRtcTransport` |
+| `LockstepSession`                              | Peers exchange inputs; a wrong guess is unwound; a divergence halts and names its tick                            |
+| `AuthorityHost`, `PredictingClient`            | One world is the truth; a client predicts its own player and corrects                                             |
+| `StateInterpolator`                            | Remote bodies drawn between two states the authority sent                                                         |
+| `Room`                                         | Meet by a code, play, watch. `transport()` is everybody in it, over the quickest way there is                     |
+| `findMatch`, `crowd`                           | Somebody who looks for a match too, and how many do                                                               |
+| `FoundMatch.report`, `board`, `standing`       | Matches that count, on DriftEngine Studio                                                                         |
+| `RelayRoom`, `Lobby`, `RoomsKept`, `RoomsHere` | The server halves with no server in them, and the same inside a page                                              |
+| `Fingerprint`                                  | A hash of state, so a desync has a tick number                                                                    |
+| `Sim`                                          | Opt-in 48.16 fixed point, for a consumer who would rather not depend on an argument about IEEE 754                |
 
 ## The one idea
 

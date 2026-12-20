@@ -45,6 +45,25 @@ Everybody sees the same world. Some values are each player's own:
 Who beat whom is a rule too. _When_ something tagged `player` is beaten, _do_ add 1 to `points`, gives the
 point to whoever did it. **Players** on the screen lists everybody with a variable beside their name.
 
+## Somebody to play with
+
+Whoever has nobody to send a link to presses **Quick match**. They wait, see how many are looking and how
+many play, and are in a game with somebody who was looking too. Every game for several has it. Turn it
+off under **Online** for a game that is meant for friends.
+
+## Matches that count
+
+**Ranked**, in the same settings, is for two players who play in step. Who wins goes up, who loses goes
+down, and the game's page has a board of everybody.
+
+- It counts on DriftEngine Studio, for people with an account. Each of them is asked once whether the
+  game may know their name.
+- The winner is whoever the **Win** action is about. In a fight that is the one who won it. One
+  that is about nobody is a draw.
+- Both computers have to say the same. Leaving before the end is a defeat.
+- It takes five matches to be on the board. **Weeks in a season** says when everybody begins again, half
+  of the way back to where they started. **Floors** are ratings that are not lost again until then.
+
 ## Two ways to keep a game together
 
 | Kept together by        | For                                     | What it means                                                                                                                  |

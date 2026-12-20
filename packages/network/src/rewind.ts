@@ -79,6 +79,9 @@ export interface Snapshotter<S> {
    * the thing that knows how to hash it.** A consumer with their own state writes one function and
    * both mechanisms work; two seams would mean writing it twice and keeping them in step.
    *
+   * **Sixteen hexadecimal digits in lower case**, which is what `Fingerprint.digest` answers and what
+   * fits a message. A `LockstepSession` halts on anything else, at the first one.
+   *
    * Optional: a session that never compares worlds needs none.
    */
   digest?(from: S): string;
@@ -307,6 +310,15 @@ export class RewindLoop<S> {
     const slot = tick % this.depth;
     this.snapshotter.save(this.slots[slot] as S);
     this.slotTick[slot] = tick;
+  }
+
+  /**
+   * The state as `tick` began, or null when that tick is not retained. It is the ring's own slot: read it at once, copy what
+   * is to be kept, and write nothing into it. Whether it is certain is another question: see `LockstepSession.certain`.
+   */
+  stateAt(tick: number): S | null {
+    const slot = this.slotFor(tick);
+    return slot < 0 ? null : (this.slots[slot] as S);
   }
 
   /**

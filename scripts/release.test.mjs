@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { onlyRangesMoved, planRelease } from './release.mjs';
+import { builtFrom, onlyRangesMoved, planRelease, readWorkspaces } from './release.mjs';
 
 /** A small engine: core, game on core, the packager and its host, create, and the private workspaces. */
 const engine = () => [
@@ -190,4 +190,19 @@ test('A MANIFEST WHOSE ENGINE RANGES OR VERSION ALONE MOVED IS NOT A CHANGE TO R
     }),
   );
   assert.ok(!onlyRangesMoved(before, { ...before, main: 'dist/other.js' }));
+});
+
+test('KNOWS WHAT A PACKAGE CARRIES FROM ELSEWHERE: the engine in the editor, and the manual in the server agents ask', () => {
+  const workspaces = readWorkspaces();
+  const editor = builtFrom('@driftengine/editor', workspaces);
+  for (const one of [
+    'editor/src',
+    'packages/game/src',
+    'packages/network/src',
+    'packages/core/src',
+  ])
+    assert.ok(editor.includes(one), `${one} is in the editor`);
+  assert.ok(!editor.includes('packages/editor/src'), 'its own folder is asked anyway');
+  assert.deepEqual(builtFrom('@driftengine/mcp', workspaces), ['docs/manual', 'examples']);
+  assert.deepEqual(builtFrom('@driftengine/core', workspaces), []);
 });

@@ -12,6 +12,10 @@
  * an authoritative host runs. A network package that reaches no renderer is one such a host can
  * run, and the test asserts it rather than this paragraph claiming it.
  *
+ * **Beside them is how people come to be in one session**: `Room`, where they meet by a code and
+ * which is a transport to all of them, and `findMatch`, which finds somebody who wants to play as
+ * well. Their server halves, `RelayRoom` and `Lobby`, are plain code for whichever server there is.
+ *
  * **Nothing here knows what an input is.** A payload is a fixed number of bytes a consumer encodes,
  * per `AGENTS.md`: an engine that knows a player presses a brake pedal has stopped being
  * game-agnostic, and this is the place most netcode gives that up.
@@ -93,3 +97,60 @@ export type { DecodedMessage } from './wire.ts';
 export { Fingerprint, fingerprintSnapshot } from './fingerprint.ts';
 export { combineSnapshotters, randomSnapshotter, worldSnapshotter } from './snapshotter.ts';
 export type { SavablePosition } from './snapshotter.ts';
+
+export { NotLetIn, Room, madeOf } from './rooms/room.ts';
+export type { Coming, MeetOptions, Person, RoomEvents } from './rooms/room.ts';
+export type { RoomTransport } from './rooms/roomTransport.ts';
+export { lineOver } from './rooms/line.ts';
+export type { Line } from './rooms/line.ts';
+export { RoomsHere } from './rooms/here.ts';
+export { RoomsKept } from './rooms/kept.ts';
+export type { KeptEnd } from './rooms/kept.ts';
+export type { BadLine } from './rooms/here.ts';
+
+export {
+  AWAY_FOR,
+  FOR_EVERYBODY,
+  FOR_PLAYERS,
+  FOR_WATCHERS,
+  RelayRoom,
+  readCode,
+  roomCode,
+} from './rooms/relay.ts';
+export type {
+  RelayBack,
+  RelayHello,
+  RelayMember,
+  RelayPerson,
+  RelayRefusal,
+  RelaySaid,
+  RelaySocket,
+} from './rooms/relay.ts';
+
+export { NoMatch, crowd, findMatch } from './match/find.ts';
+export type { FindOptions, FoundMatch } from './match/find.ts';
+export { Lobby, readSeek, tripBetween } from './match/lobby.ts';
+export type {
+  Crowd,
+  Known,
+  LobbyNews,
+  LobbyRefusal,
+  LobbySaid,
+  MadeMatch,
+  MatchKind,
+  Opponent,
+  Seek,
+  Seeker,
+} from './match/lobby.ts';
+export type { Fetching, OnlinePlace, PlayerPass } from './match/place.ts';
+export {
+  LONGEST_LOG,
+  board,
+  fromText,
+  packLog,
+  reportMatch,
+  standing,
+  toText,
+  unpackLog,
+} from './match/ranked.ts';
+export type { Board, Ranked, Result, Settled, Standing, ToJudge } from './match/ranked.ts';

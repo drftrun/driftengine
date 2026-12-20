@@ -1337,6 +1337,17 @@ In `settings` of `game.json`.
 | `wordJoin` | text | `"Join"` | Into a room, by its code. |
 | `wordCode` | text | `"The code of a room"` | What the box for a code is called by a screen reader. |
 | `wordRoomNote` | text | `"In a room your computers talk straight to each other where they can, so each can see the others’ internet address."` | Under the room buttons. |
+| `wordQuick` | text | `"Quick match"` | Finds somebody who looks for a game too. |
+| `wordRanked` | text | `"Ranked match"` | The same, for a place on the board. |
+| `wordLooking` | text | `"Looking for somebody to play with…"` | While nobody is found yet. |
+| `wordCrowd` | text | `"{waiting} looking, {playing} playing."` | Under that, with you among them. |
+| `wordStop` | text | `"Stop looking"` | Back to the first screen. |
+| `wordFound` | text | `"You play {name}."` | Just before a match begins. |
+| `wordLeavesMatch` | text | `"Leaving now loses this match."` | In the menu of a ranked one. |
+| `wordAnother` | text | `"Another match"` | After a match, with somebody new. |
+| `wordSettling` | text | `"Counting the match…"` | Right after a ranked one. |
+| `wordRating` | text | `"Your rating: {before} → {after}"` | Once it is counted. |
+| `wordChecking` | text | `"You two do not agree on who won, so others look at it. It counts once they have."` | After a ranked match, seldom. |
 | `wordMaking` | text | `"Making a room…"` | While one is made. |
 | `wordGoingIn` | text | `"Going in…"` | While one is joined. |
 | `wordBegin` | text | `"Begin"` | For whoever starts the game for everybody. |

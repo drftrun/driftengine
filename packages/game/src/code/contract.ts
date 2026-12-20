@@ -9,6 +9,7 @@
  * was not given, but this is a program. An editor asks before it runs somebody else's, and a page that hosts games of
  * strangers has to give each an origin of its own.
  */
+import type { OnlinePlace } from '@driftengine/network';
 import type { Camera, KeyValueStore, RendererApi, ShadowCasterSink } from '@driftengine/core';
 import type { StageChoice } from '../project/stages.ts';
 import type { ProjectData } from '../project/types.ts';
@@ -110,7 +111,14 @@ export interface ScreenAsked {
     readonly join: (name: string, code: string) => void;
     readonly leave: () => void;
     readonly copy: (code: string) => void;
+    /** Finding somebody to play with: one for each kind of match there is here. */
+    readonly find: {
+      readonly quick?: (name: string) => void;
+      readonly ranked?: (name: string) => void;
+    };
   };
+  /** How many look for a match and how many play, while somebody is looked for. */
+  readonly crowd?: { readonly waiting: number; readonly playing: number };
   /** The code of the room somebody was invited to, or is in. */
   readonly code?: string | null;
   readonly people?: readonly { readonly id: number; readonly name: string; readonly me: boolean }[];
@@ -129,6 +137,11 @@ export interface Page {
   readonly store: KeyValueStore | null;
   /** To the editor's console, or the browser's. */
   readonly log: (text: string, level?: 'info' | 'warning' | 'error') => void;
+  /**
+   * Where this game is played with others, or null for a game for one: what `Room`, `findMatch` and `board` of
+   * `@driftengine/network` are given. `code` is the room somebody was invited to, and `link` makes an invitation.
+   */
+  readonly online: OnlinePlace | null;
 }
 
 /** A program that is running: how to hold it, and how to end it. */

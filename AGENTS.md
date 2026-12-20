@@ -676,6 +676,10 @@ instead, and it holds from 4.20.1:
   the changelog's list, and prints the `npm publish -w …` that publishes exactly that set. The packager and the native
   host go together, and create goes with any release, as it hands every package's version to new projects. The private
   workspaces, this repository and the Studio, always carry the release's number.
+- **Two packages are built from more than their own folder** (2026-12-20): `@driftengine/editor` has every engine package in
+  one bundle, and `@driftengine/mcp` holds the manual and the examples. `BUILT_FROM` in `scripts/release.mjs` says so, and they
+  are released when any of that changed. A package that begins to carry something from elsewhere is added there, or what
+  it publishes stays behind with nothing to show it.
 - **`scripts/version.test.mjs` checks what still has to hold**: each package carries a version that has been a release
   and none newer; every internal range is a caret this tree meets; the newest release names exactly the packages
   carrying its number.

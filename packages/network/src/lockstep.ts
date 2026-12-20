@@ -52,7 +52,7 @@ export interface LockstepOptions<S> {
   readonly transport: Transport;
   readonly loop: RewindLoop<S>;
   readonly inputs: InputLog;
-  /** This peer's id, and the index its inputs occupy in the log. */
+  /** This peer's id, and the index its inputs occupy in the log. -1 for one that only watches. */
   readonly self: PeerId;
   readonly participants: number;
   /**
@@ -87,6 +87,36 @@ export interface LockstepOptions<S> {
    * watermark in `receive`. Choose this number for the link and the rewind depth for the game.
    */
   readonly redundancy?: number;
+  /**
+   * This peer has no input of its own: it plays what the participants did, as their inputs arrive.
+   *
+   * It never guesses, so it never rewinds, and `waits` holds it at every tick somebody's input is
+   * missing for. It publishes nothing and still compares, so a watcher whose world differs from the
+   * players' halts as a player would. One that comes after the beginning begins from what a player's
+   * `certain` says: it puts that state in place, moves the log with `inputs.retain(tick)`, and goes
+   * on from that tick.
+   */
+  readonly watching?: boolean;
+  /** The tick the participants began at, for a watcher. Zero, unless they began at another. */
+  readonly begins?: number;
+}
+
+/**
+ * How many digests are kept, of one's own and of each other's, to compare with one that arrives
+ * later or arrived before. **By count and not by the rewind window**: that is 130 ms at a depth of
+ * eight, and a digest from a peer further away than that found nothing to be compared with, which
+ * read as agreement. Sixty-four is eight seconds at the default of one every eight ticks.
+ */
+const DIGESTS_KEPT = 64;
+/** What `encodeFingerprint` can send, and what the other end reads back. */
+const DIGEST = /^[0-9a-f]{16}$/;
+/** Messages a watcher keeps while its own world is behind: some minutes of two participants. */
+const MOST_BEHIND = 65536;
+
+/** Set, and forget the oldest where there are more than `most`. */
+function keep<K>(into: Map<K, string>, key: K, value: string, most: number): void {
+  into.set(key, value);
+  if (into.size > most) into.delete(into.keys().next().value as K);
 }
 
 export interface Desync {
@@ -120,6 +150,14 @@ export class LockstepSession<S> {
 
   /** Digests we published, by tick, so a peer's claim has something to be compared against. */
   private readonly ourDigests = new Map<number, string>();
+  /** The same of the others, for a tick this peer has not confirmed yet. By tick and participant. */
+  private readonly theirDigests = new Map<number, string>();
+  private readonly watching: boolean;
+  private readonly begins: number;
+  /** What a watcher was sent for ticks its log has no room for yet, oldest first. */
+  private behind: { readonly from: PeerId; readonly message: Uint8Array }[] = [];
+  /** The last tick an input of this peer was published for, or -1. */
+  private submittedFor = -1;
 
   private statusValue: LockstepStatus = 'running';
   /** The tick of this session's first `submit`, or -1 before it. See `open`. */
@@ -148,6 +186,9 @@ export class LockstepSession<S> {
     this.fingerprintEvery = Math.max(1, Math.trunc(options.fingerprintEvery ?? 8));
     this.compareStates = options.compareStates ?? true;
     this.redundancy = Math.max(1, Math.trunc(options.redundancy ?? 4));
+    this.watching = options.watching ?? false;
+    this.begins = Math.max(0, Math.trunc(options.begins ?? 0));
+    if (this.watching) this.open(this.begins);
     this.recent = new Uint8Array(this.redundancy * this.inputs.inputBytes);
     this.outgoing = new Uint8Array(64 + this.redundancy * this.inputs.inputBytes);
   }
@@ -166,9 +207,60 @@ export class LockstepSession<S> {
     return this.desyncValue;
   }
 
-  /** The highest tick every participant's real input has arrived for. */
+  /**
+   * The highest tick every participant's real input had arrived for **when a tick last ran**.
+   *
+   * It moves with `advance` and not with `poll`, so a peer that holds still must not ask it whether
+   * to go on: nothing it waits for would ever change the answer, and two that did so would wait for
+   * each other for good. `waits` is that question, and `known` is the figure as it is now.
+   */
   get confirmed(): number {
     return this.confirmedValue;
+  }
+
+  /** The highest tick every participant's real input is here for, as of the last `poll`. */
+  get known(): number {
+    const { inputs } = this;
+    return Math.max(
+      this.appliedThrough,
+      inputs.confirmedThrough(inputs.windowEnd - 1),
+      /* Whatever the window has passed is settled: nothing can change it any more. */
+      inputs.windowStart - 1,
+    );
+  }
+
+  /**
+   * The newest state that is certain, and the tick it is the beginning of, or null before the first.
+   *
+   * It is what somebody who comes to watch begins from: they put it in place, move their log with `inputs.retain(tick)` and
+   * go on from that tick. The two are given together because they are easily put together wrongly: `known` may be ahead of
+   * what has run, and what has run since the last `poll` may still be a guess. The state is the ring's own, so copy it at once.
+   */
+  get certain(): { readonly tick: number; readonly state: S } | null {
+    const tick = Math.min(this.confirmedValue + 1, this.loop.tick);
+    const state = tick < 0 ? null : this.loop.stateAt(tick);
+    return state === null ? null : { tick, state };
+  }
+
+  /**
+   * Whether to hold still rather than run this tick. Ask after `poll` and before `submit`:
+   *
+   * ```ts
+   * session.poll();
+   * if (session.waits(tick)) return; // nothing is submitted for a tick that does not run
+   * session.submit(tick, hands);
+   * session.advance(dt, tick);
+   * ```
+   *
+   * A participant waits where running this tick would put one nobody has confirmed out of the
+   * rewind's reach. Going on there is what halts a session: the input arrives, and there is no
+   * world left to apply it to. So a line that stands still for a second is a second's wait, and
+   * not the end. A watcher waits for every tick that somebody's input is missing for.
+   */
+  waits(tick: number): boolean {
+    if (this.statusValue !== 'running') return true;
+    if (this.watching) return !this.inputs.isComplete(tick);
+    return this.known < tick - this.loop.depth;
   }
 
   /**
@@ -190,8 +282,11 @@ export class LockstepSession<S> {
    * prediction is supposed to prevent.
    */
   submit(tick: number, payload: Uint8Array): void {
-    if (this.statusValue !== 'running') return;
+    if (this.statusValue !== 'running' || this.watching) return;
     const at = tick + this.inputDelay;
+    /* The first word for a tick stands. The others may have played it already. */
+    if (at <= this.submittedFor) return;
+    this.submittedFor = at;
     if (this.openedAt < 0) this.open(tick);
 
     if (!this.inputs.holds(at)) {
@@ -275,7 +370,30 @@ export class LockstepSession<S> {
    */
   poll(): void {
     if (this.statusValue !== 'running') return;
-    this.transport.drain((from, message) => this.receive(from, message));
+    if (!this.watching) {
+      this.transport.drain((from, message) => this.receive(from, message));
+      return;
+    }
+    /*
+     * A watcher's world may be behind by more than its log holds: the page was hidden, or it came
+     * in the middle. What is for later is kept for later, where for a player it would be an input
+     * that cannot be applied.
+     */
+    this.transport.drain((from, message) => this.behind.push({ from, message: message.slice() }));
+    let done = 0;
+    while (done < this.behind.length && this.statusValue === 'running') {
+      const { from, message } = this.behind[done] as (typeof this.behind)[number];
+      if (!this.hasRoomFor(message)) break;
+      this.receive(from, message);
+      done += 1;
+    }
+    this.behind = this.behind.slice(done);
+    if (this.behind.length > MOST_BEHIND) this.halt('this watcher is too far behind the players');
+  }
+
+  private hasRoomFor(message: Uint8Array): boolean {
+    if (!decode(message, this.decoded) || this.decoded.kind !== MESSAGE_INPUT) return true;
+    return this.decoded.tick + this.decoded.count <= this.inputs.windowEnd;
   }
 
   /**
@@ -318,9 +436,23 @@ export class LockstepSession<S> {
 
     const digest = this.loop.digestOf(at);
     if (digest === null) return;
+    if (!DIGEST.test(digest)) {
+      this.halt(
+        `a digest is sixteen hexadecimal digits in lower case, and this snapshotter answered ` +
+          `"${digest}": it cannot be sent, so the worlds would never be compared`,
+      );
+      return;
+    }
 
-    this.ourDigests.set(at, digest);
-    this.forgetDigestsBefore(this.loop.earliest);
+    keep(this.ourDigests, at, digest, DIGESTS_KEPT);
+    for (let participant = 0; participant < this.participants; participant++) {
+      const key = at * this.participants + participant;
+      const theirs = this.theirDigests.get(key);
+      if (theirs === undefined) continue;
+      this.theirDigests.delete(key);
+      if (theirs !== digest) this.differ(at, participant, participant, digest, theirs);
+    }
+    if (this.watching) return;
     const length = encodeFingerprint(this.outgoing, this.self, at, digest);
     if (length > 0) this.transport.send(BROADCAST, this.outgoing.subarray(0, length));
   }
@@ -365,6 +497,8 @@ export class LockstepSession<S> {
          * an input this peer never had and can no longer apply really is fatal.
          */
         if (tick <= this.appliedThrough) continue;
+        /* For a watcher everything before its log is in the state it began from, or was played. */
+        if (this.watching && tick < this.inputs.windowStart) continue;
         if (this.loop.supply(participant, tick, payload)) continue;
         if (!this.inputs.holds(tick)) {
           this.halt(
@@ -378,29 +512,31 @@ export class LockstepSession<S> {
     }
 
     if (this.decoded.kind === MESSAGE_FINGERPRINT) {
-      const ours = this.ourDigests.get(this.decoded.tick);
-      /* A tick we never published a digest for, or have already forgotten. Not a disagreement. */
-      if (ours === undefined) return;
-      if (ours === this.decoded.digest) return;
-
-      this.desyncValue = {
-        tick: this.decoded.tick,
-        peer: from === BROADCAST ? this.decoded.participant : from,
-        ours,
-        theirs: this.decoded.digest,
-      };
-      this.halt(
-        `state diverged at tick ${this.decoded.tick}: this peer has ${ours}, peer ` +
-          `${this.decoded.participant} has ${this.decoded.digest}`,
-      );
+      const { tick, participant, digest } = this.decoded;
+      const ours = this.ourDigests.get(tick);
+      if (ours === undefined) {
+        /* Not confirmed here yet, so it is compared when it is. One that is too old is let go. */
+        if (tick > this.appliedThrough && participant < this.participants)
+          keep(this.theirDigests, tick * this.participants + participant, digest, DIGESTS_KEPT);
+        return;
+      }
+      if (ours !== digest)
+        this.differ(tick, participant, from === BROADCAST ? participant : from, ours, digest);
     }
   }
 
-  private forgetDigestsBefore(tick: number): void {
-    if (tick <= 0) return;
-    for (const at of this.ourDigests.keys()) {
-      if (at < tick) this.ourDigests.delete(at);
-    }
+  /** Two worlds from the same inputs: the end of the session, with the tick it was found at. */
+  private differ(
+    tick: number,
+    participant: number,
+    peer: PeerId,
+    ours: string,
+    theirs: string,
+  ): void {
+    this.desyncValue = { tick, peer, ours, theirs };
+    this.halt(
+      `state diverged at tick ${tick}: this peer has ${ours}, peer ${participant} has ${theirs}`,
+    );
   }
 
   /** The shared digest builder, for a consumer whose `digestAt` wants one without allocating. */

@@ -45,6 +45,31 @@ export const ONLINE: Kind = {
       true,
       'What each of them wears, or their car, has a colour of its own. The first keeps the one it was given.',
     ),
+    toggle(
+      'quick',
+      'Quick match',
+      true,
+      'Whoever has nobody to send a link to can look for somebody who is looking too.',
+    ),
+    toggle(
+      'ranked',
+      'Ranked',
+      false,
+      'For two who play in step: who wins goes up on a board of everybody. It counts on DriftEngine Studio, for those with an account.',
+    ),
+    integer(
+      'weeks',
+      'Weeks in a season',
+      12,
+      'After each, every rating goes half of the way back to the middle. 0 is one season without an end.',
+      { min: 0, max: 52 },
+    ),
+    text(
+      'floors',
+      'Floors',
+      '',
+      'Ratings that are never lost again once somebody reached them, such as 1600 1800 2000. Everybody begins at 1500.',
+    ),
     text(
       'relay',
       'Rooms are at',
@@ -64,6 +89,22 @@ export interface Online {
   readonly colors: boolean;
   /** Variables there is one of for each player. */
   readonly each: readonly string[];
+  readonly quick: boolean;
+  readonly ranked: boolean;
+  readonly weeks: number;
+  /** From the lowest up. */
+  readonly floors: readonly number[];
+}
+
+/** The floors somebody wrote, from the lowest up, and what was written there and is none. */
+export function floorsOf(written: unknown): { readonly all: number[]; readonly wrong: string[] } {
+  const words =
+    typeof written === 'string' ? written.split(/[\s,;]+/).filter((one) => one !== '') : [];
+  const good = (one: string): boolean => /^\d{3,4}$/.test(one);
+  return {
+    all: [...new Set(words.filter(good).map(Number))].sort((a, b) => a - b).slice(0, 20),
+    wrong: words.filter((one) => !good(one)),
+  };
 }
 
 /** What a game says about it, with the usual for whatever it leaves out, or null where it is for one. */
@@ -79,5 +120,9 @@ export function onlineOf(game: Pick<GameData, 'online'>): Online | null {
     names: asked.names !== false,
     colors: asked.colors !== false,
     each: asked.each ?? [],
+    quick: asked.quick !== false,
+    ranked: asked.ranked === true,
+    weeks: Math.max(0, Math.min(52, Math.trunc(Number(asked.weeks ?? 12)) || 0)),
+    floors: floorsOf(asked.floors).all,
   };
 }

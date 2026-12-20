@@ -319,6 +319,8 @@ How to think of it:
 - Give the player \`health\` with \`"atZero": "respawn"\`, and put things with the tag \`start\` where they begin and come back.
 - \`players\` on the screen lists who is there with a variable beside each. \`join\` and \`quit\` are events.
 - \`"way": "host"\` for nearly everything: people come and go as they like. \`"together"\` for fights, boards and turns, which then play from a guess and correct it (rollback), so a slow line is not felt.
+- Whoever has nobody to send a link to presses Quick match and gets somebody who is looking too. It is there by itself; \`"quick": false\` takes it away, as for a game that friends play over an evening.
+- \`"ranked": true\` with two players and \`"way": "together"\` adds matches that count: a rating, a board and seasons, on DriftEngine Studio. The winner is whoever the \`win\` is about, so a rule has to say it of one player; \`lose\` gives it to the other. One that is about nobody counts as a draw.
 - A match ends: \`{ "when": { "type": "variable", "variable": "kills", "is": ">=", "value": 10 }, "do": [{ "type": "win", "text": "First to ten" }] }\`.
 `;
 }

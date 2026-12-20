@@ -13,7 +13,7 @@ import type { Play } from '../runtime/play.ts';
 import type { Thing } from '../runtime/thing.ts';
 import { Reader, Writer } from './bytes.ts';
 import { Follower } from './follow.ts';
-import type { Line } from './line.ts';
+import type { Line } from '@driftengine/network';
 import { EVERY, HANDS, PLACES, handsOf, writeHands } from './talk.ts';
 import type { FromGuest, FromHost, Hands } from './talk.ts';
 import { Movers } from './tracks.ts';

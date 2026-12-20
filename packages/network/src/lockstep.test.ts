@@ -68,7 +68,7 @@ function makePeer(
           redundancy,
         });
 
-  return { world, entities, inputs, loop, session };
+  return { world, rng, entities, inputs, loop, session };
 }
 
 /** Participant 0 taps twice; participant 1 holds from tick 30. Neither is predictable by repeating. */
@@ -493,5 +493,299 @@ describe('a redundant copy after a silence', () => {
     session.poll();
     expect(session.status).toBe('halted');
     expect(session.reason).toMatch(/rewind window/);
+  });
+});
+
+/** Two peers on a line that can be cut, each doing what `waits` says before a tick. */
+function waitingPair(depth: number, waits = true) {
+  const net = new LoopbackNetwork();
+  let cut = false;
+  const ends = [0, 1].map((self) => {
+    const inner = net.open({ self, seed: self + 1, impairment: { latencyMs: 30 } });
+    const kept: Uint8Array[] = [];
+    const transport: Transport = {
+      state: 'open',
+      self,
+      send: (to, message) => {
+        /* A line that stands still loses nothing: it all arrives at once, later. */
+        if (cut) kept.push(message.slice());
+        else {
+          for (const one of kept.splice(0)) inner.send(to, one);
+          inner.send(to, message);
+        }
+      },
+      drain: (into) => inner.drain(into),
+      close: () => inner.close(),
+    };
+    const flush = (): void => {
+      for (const one of kept.splice(0)) inner.send(-1, one);
+    };
+    return { peer: makePeer(self, transport as never, 4, depth), flush, tick: 0 };
+  });
+  const frame = (): void => {
+    for (const one of ends) {
+      const { session } = one.peer;
+      session?.poll();
+      if (waits && session?.waits(one.tick) === true) continue;
+      session?.submit(one.tick, input(one.peer === ends[0]?.peer ? 0 : 1, one.tick));
+      session?.advance(FIXED_DT, one.tick);
+      one.tick += 1;
+    }
+    net.advance(1000 / 60);
+  };
+  return {
+    ends,
+    run(frames: number) {
+      for (let i = 0; i < frames; i++) frame();
+    },
+    set cut(on: boolean) {
+      cut = on;
+      if (!on) for (const one of ends) one.flush();
+    },
+  };
+}
+
+describe('a line that stands still', () => {
+  it('IS WAITED FOR AND NOT THE END: BOTH GO ON FROM THE SAME WORLD, and neither waits for good', () => {
+    const pair = waitingPair(8);
+    pair.run(40);
+    const before = pair.ends.map((one) => one.tick);
+    expect(before).toEqual([40, 40]);
+    pair.cut = true;
+    pair.run(120);
+    /* What was confirmed, and as far past it as can be taken back. */
+    for (const { tick } of pair.ends) expect(tick).toBeLessThanOrEqual(40 + 8 + 2);
+    pair.cut = false;
+    pair.run(60);
+    const [a, b] = pair.ends;
+    expect([a?.peer.session?.reason, b?.peer.session?.reason]).toEqual(['', '']);
+    expect(a?.tick).toBeGreaterThan(90);
+    const at = Math.min(a?.tick ?? 0, b?.tick ?? 0) - 6;
+    expect(a?.peer.loop.digestOf(at)).toBe(b?.peer.loop.digestOf(at));
+    expect(a?.peer.loop.digestOf(at)).toBe(runReference(at + 4).loop.digestOf(at));
+  });
+
+  it('ends it for a pair that does not ask', () => {
+    const pair = waitingPair(8, false);
+    pair.run(40);
+    pair.cut = true;
+    pair.run(120);
+    pair.cut = false;
+    pair.run(60);
+    expect(pair.ends.map((one) => one.peer.session?.status)).toEqual(['halted', 'halted']);
+  });
+
+  it('the first word for a tick stands, whoever says it twice', () => {
+    const net = new LoopbackNetwork();
+    const a = makePeer(0, net.open({ self: 0 }));
+    const b = makePeer(1, net.open({ self: 1 }));
+    a.session?.submit(0, new Uint8Array([1]));
+    a.session?.submit(0, new Uint8Array([0]));
+    net.advance(1);
+    b.session?.poll();
+    const out = new Uint8Array(1);
+    for (const one of [a, b]) {
+      one.inputs.into(0, INPUT_DELAY, out);
+      expect(out[0]).toBe(1);
+    }
+  });
+});
+
+describe('somebody who watches', () => {
+  const watcher = (net: LoopbackNetwork, depth = 24) => {
+    const peer = makePeer(0, null, undefined, depth);
+    const session = new LockstepSession({
+      transport: net.open({ self: 9 }),
+      loop: peer.loop,
+      inputs: peer.inputs,
+      self: -1,
+      participants: PARTICIPANTS,
+      inputDelay: INPUT_DELAY,
+      fingerprintEvery: 4,
+      watching: true,
+    });
+    return { ...peer, session, tick: 0 };
+  };
+  const play = (net: LoopbackNetwork, ticks: number, each: () => void): void => {
+    const peers = [0, 1].map((self) => makePeer(self, net.open({ self, seed: self + 1 })));
+    for (let tick = 0; tick < ticks; tick++) {
+      for (const [self, one] of peers.entries()) {
+        one.session?.poll();
+        one.session?.submit(tick, input(self, tick));
+        one.session?.advance(FIXED_DT, tick);
+      }
+      net.advance(1000 / 60);
+      each();
+    }
+  };
+
+  it('SEES THE SAME WORLD AS THE PLAYERS, with no guess, also after looking away for longer than its log is', () => {
+    const net = new LoopbackNetwork();
+    const one = watcher(net);
+    let frame = 0;
+    const look = (): void => {
+      frame += 1;
+      /* Two seconds away, and then three ticks a frame until it is with them again. */
+      if (frame > 20 && frame < 140) return;
+      one.session.poll();
+      for (let i = 0; i < 3 && !one.session.waits(one.tick); i++) {
+        one.session.advance(FIXED_DT, one.tick);
+        one.tick += 1;
+        one.session.poll();
+      }
+    };
+    play(net, 260, look);
+    for (let i = 0; i < 20; i++) look();
+    expect([one.session.status, one.session.reason]).toEqual(['running', '']);
+    expect(one.tick).toBeGreaterThan(255);
+    expect(one.loop.stats.replays).toBe(0);
+    expect(one.loop.digestOf(250)).toBe(runReference(255).loop.digestOf(250));
+  });
+
+  /* About when what the other presses changes, so that some of what has run was a wrong guess. */
+  it.each([31, 32, 33, 34, 35, 36, 37, 44, 60])(
+    'COMES IN THE MIDDLE WITH A STATE THAT IS CERTAIN, and sees the same world from there on (%i)',
+    (joins) => {
+      const net = new LoopbackNetwork();
+      const peers = [0, 1].map((self) =>
+        makePeer(self, net.open({ self, seed: self + 1, impairment: { latencyMs: 60 } })),
+      );
+      let late: ReturnType<typeof watcher> | null = null;
+      for (let tick = 0; tick < 200; tick++) {
+        for (const [self, one] of peers.entries()) {
+          one.session?.poll();
+          one.session?.submit(tick, input(self, tick));
+          one.session?.advance(FIXED_DT, tick);
+        }
+        net.advance(1000 / 60);
+        /* Asked between two ticks, with news in hand that nothing was made of yet. */
+        for (const one of peers) one.session?.poll();
+        if (tick === joins) {
+          const certain = peers[0]?.session?.certain;
+          const from = certain?.tick ?? 0;
+          expect(from).toBeGreaterThan(joins - 10);
+          expect(from).toBeLessThanOrEqual(joins);
+          late = watcher(net);
+          const state = certain?.state as unknown as [never, never];
+          worldSnapshotter(late.world).restore(state[0]);
+          randomSnapshotter(late.rng).restore(state[1]);
+          late.inputs.retain(from);
+          late.tick = from;
+          /* And what is in that state already, which a room cannot know it has. */
+          const bytes = new Uint8Array(32);
+          const old = net.open({ self: 7 });
+          old.send(9, bytes.slice(0, encodeInput(bytes, 1, from - 9, new Uint8Array(4), 1, 4)));
+          /* What was on the way before it came, as a room sends it again. */
+          for (let at = from; at <= tick + INPUT_DELAY; at++)
+            for (const self of [0, 1])
+              if (!late.inputs.isConfirmed(self, at))
+                late.inputs.set(
+                  self,
+                  at,
+                  at < INPUT_DELAY ? new Uint8Array(1) : input(self, at - INPUT_DELAY),
+                );
+        }
+        if (late === null) continue;
+        late.session.poll();
+        while (!late.session.waits(late.tick)) {
+          late.session.advance(FIXED_DT, late.tick);
+          late.tick += 1;
+        }
+      }
+      expect([late?.session.status, late?.session.reason]).toEqual(['running', '']);
+      expect(late?.tick).toBeGreaterThan(190);
+      expect(late?.loop.digestOf(185)).toBe(runReference(190).loop.digestOf(185));
+    },
+  );
+
+  it('a state is never said to be of a tick that has not run, however much is known already', () => {
+    const net = new LoopbackNetwork();
+    const peers = [0, 1].map((self) => makePeer(self, net.open({ self, seed: self + 1 })));
+    expect(peers[0]?.session?.certain).toBeNull();
+    for (let tick = 0; tick < 30; tick++) {
+      for (const [self, one] of peers.entries()) {
+        one.session?.poll();
+        one.session?.submit(tick, input(self, tick));
+        one.session?.advance(FIXED_DT, tick);
+      }
+      net.advance(1000 / 60);
+      for (const one of peers) one.session?.poll();
+    }
+    const [one] = peers;
+    expect(one?.session?.known).toBe(31);
+    expect(one?.session?.certain?.tick).toBe(29);
+    expect(one?.session?.certain?.state).toBe(one?.loop.stateAt(29));
+  });
+
+  it('is told when its world is not theirs', () => {
+    const net = new LoopbackNetwork();
+    const one = watcher(net);
+    const [first] = one.entities;
+    play(net, 60, () => {
+      one.session.poll();
+      if (one.session.waits(one.tick)) return;
+      if (one.tick === 20) one.world.write(first as number, Body, 'x', 99);
+      one.session.advance(FIXED_DT, one.tick);
+      one.tick += 1;
+    });
+    expect(one.session.status).toBe('halted');
+    /* Tick 20 began with it, and is one that is compared. */
+    expect(one.session.desync?.tick).toBe(20);
+  });
+});
+
+describe('comparing worlds', () => {
+  /** A pair whose second world is broken at a tick, on a line as long as is said. */
+  const broken = (latencyMs: number, digest?: (of: string) => string) => {
+    const net = new LoopbackNetwork();
+    const peers = [0, 1].map((self) => {
+      const inputs = new InputLog({ participants: 2, depth: 64, inputBytes: 1 });
+      const state = { x: 0 };
+      const hex = (x: number): string => (x >>> 0).toString(16).padStart(16, '0');
+      const loop = new RewindLoop<{ x: number }>({
+        step: (_, tick) => {
+          state.x += tick === 30 && self === 1 ? 2 : 1;
+        },
+        snapshotter: {
+          create: () => ({ x: 0 }),
+          save: (into) => void (into.x = state.x),
+          restore: (from) => void (state.x = from.x),
+          digest: (from) => (digest ?? ((one) => one))(hex(from.x)),
+        },
+        inputs,
+        fixedDt: FIXED_DT,
+        depth: 8,
+      });
+      const transport = net.open({ self, impairment: { latencyMs: self === 0 ? latencyMs : 0 } });
+      return new LockstepSession({
+        transport,
+        loop,
+        inputs,
+        self,
+        participants: 2,
+        inputDelay: 14,
+      });
+    });
+    for (let tick = 0; tick < 200; tick++) {
+      for (const one of peers) {
+        one.poll();
+        one.submit(tick, new Uint8Array(1));
+        one.advance(FIXED_DT, tick);
+      }
+      net.advance(1000 / 60);
+    }
+    return peers;
+  };
+
+  it('BOTH FIND IT, however far behind the other’s word is: what was said is kept, and what comes early too', () => {
+    for (const one of broken(200)) expect(one.desync?.tick).toBe(32);
+  });
+
+  it('A DIGEST THAT CANNOT BE SENT STOPS THE SESSION, and says what one is', () => {
+    for (const wrong of [(of: string) => of.slice(3), (of: string) => `zz${of.slice(2)}`]) {
+      const [one] = broken(0, wrong);
+      expect(one?.status).toBe('halted');
+      expect(one?.reason).toContain('sixteen hexadecimal digits');
+    }
   });
 });

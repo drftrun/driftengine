@@ -1810,6 +1810,12 @@ export const FLOORS = {
    */
   'network-only': 2412,
   /**
+   * **Everything somebody needs to play with others, 2026-12-20: 11,786 bytes**: a room that outlives its line, the two ways
+   * between players, the search for a match, the boards and a lockstep session to play in. `network-only` did not move by a
+   * byte for it, which is why this has a floor of its own: a game that brings its own server pays for none of it.
+   */
+  'network-rooms': 11786,
+  /**
    * **The scene editor, 2026-09-03: 10,523 bytes, which is 10.28 KB gzipped, standing alone.**
    *
    * A standalone fixture and not a `core-and-*` one, which is the measurement worth recording: the

@@ -12,7 +12,8 @@ import type { Role, Seat } from '../runtime/seats.ts';
 import { Guesting } from './guest.ts';
 import { Hosting } from './host.ts';
 import { InStep } from './instep.ts';
-import type { Person, Room } from './meet.ts';
+import type { Person, Room } from '@driftengine/network';
+import type { Member } from './instep.ts';
 
 /** Makes the run of a scene for this table. */
 export type MakePlay = (about: {
@@ -29,7 +30,7 @@ export interface TableEvents {
   /** Somebody else began a scene, or this one did: there is a run to show. */
   opened(play: Play): void;
   came(who: Person): void;
-  went(who: Person): void;
+  went(who: Member): void;
   /** It is over for this player, and why. */
   closed(why: string): void;
 }
@@ -89,7 +90,7 @@ export class Table {
     });
   }
 
-  private get me(): Person {
+  private get me(): Member {
     return { id: this.room.id, name: this.names.get(this.room.id) ?? '' };
   }
 
@@ -170,6 +171,11 @@ export class Table {
   /** Steps in a row that were waited for somebody, where everybody plays in step. */
   get waited(): number {
     return this.instep?.waited ?? 0;
+  }
+
+  /** What was played, as bytes that are the same for all of them, where they play in step. */
+  record(): ReturnType<InStep['record']> | null {
+    return this.instep?.record() ?? null;
   }
 
   leave(): void {

@@ -4,8 +4,9 @@
  * Two kinds of message go along it. What happened has to arrive, once and in order: a door opened, a shot was fired. Where
  * something is has to arrive at once or not at all, because the next one says it better.
  */
-import type { Transport } from '@driftengine/network';
+import type { Transport } from '../transport.ts';
 
+/** A line to somebody: what it carries for certain, and what it carries at once or not at all. */
 export interface Line {
   readonly open: boolean;
   /** Carried by a server that counts every message: half as many are sent along it. */

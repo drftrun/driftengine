@@ -20,7 +20,7 @@ import type { Play } from '../runtime/play.ts';
 import { seatFor } from '../runtime/seats.ts';
 import type { Seat } from '../runtime/seats.ts';
 import { Reader, Writer } from './bytes.ts';
-import type { Line } from './line.ts';
+import type { Line } from '@driftengine/network';
 import {
   BUNDLE,
   INPUTS,
@@ -36,6 +36,8 @@ import { isFor } from './told.ts';
 export interface Member {
   readonly id: number;
   readonly name: string;
+  /** Which of the players they are, where a room says so. */
+  readonly seat?: number;
 }
 
 /** What begins a game: everybody makes the same run of it. */
@@ -88,6 +90,8 @@ const KEPT = 600;
 const CHECKED = 60;
 /** Steps played from a guess before it waits after all: an eighth of a second, which hides a line of 250 ms there and back. */
 const MOST_GUESSED = 8;
+/** How much of a match is kept to play it again: eight minutes of two, or so. */
+const LONGEST_LOG = 512 * 1024;
 /** What is done once and cannot be taken back, so it waits until it is sure. */
 const FOR_GOOD = new Set(['over', 'scene', 'save']);
 
@@ -153,6 +157,9 @@ export class InStep {
   /** The ones of steps that were no guess. */
   private readonly surely = new Map<number, number>();
   private readonly out = new Writer();
+  /** Everybody's hands for every step there is, for whoever wants to play it again. */
+  private log: Uint8Array[] = [];
+  private logged = 0;
 
   /** `gathers` is whether this is the one who collects everybody's hands. The others have one line, to that one. */
   constructor(
@@ -200,6 +207,12 @@ export class InStep {
     this.bundles.clear();
     this.sums.clear();
     this.surely.clear();
+    /* What the run is made from comes first, so that the log alone is enough to play it again. */
+    const { scene, seed, who } = said;
+    /* Not what anybody is called: whoever plays it again has no use for that, and it may be kept for a while. */
+    const nameless = who.map(({ id, seat }) => ({ id, name: '', seat }));
+    this.log = [words.encode(JSON.stringify({ scene, seed, who: nameless }))];
+    this.logged = this.ended = 0;
     this.gone = [];
     for (const peer of this.peers.values()) {
       peer.hands.clear();
@@ -285,7 +298,11 @@ export class InStep {
       }
     }
     if (this.gathers) while (peer.hands.has(peer.got + 1)) peer.got += 1;
-    else while (this.bundles.has(this.bundled + 1)) this.bundled += 1;
+    else
+      while (this.bundles.has(this.bundled + 1)) {
+        this.bundled += 1;
+        this.keep(this.bundles.get(this.bundled) as Uint8Array);
+      }
   }
 
   /** Everybody's hands for the steps that are whole, as one message for each step. */
@@ -308,9 +325,76 @@ export class InStep {
       const gone = this.gone.splice(0);
       out.u8(gone.length);
       for (const id of gone) out.u8(id);
-      this.bundles.set(tick, out.done());
+      const whole = out.done();
+      this.bundles.set(tick, whole);
       this.bundled = tick;
+      this.keep(whole);
     }
+  }
+
+  private keep(bundle: Uint8Array): void {
+    this.logged += bundle.length + 2;
+    if (this.logged <= LONGEST_LOG) this.log.push(bundle);
+  }
+
+  /**
+   * What was played, to show somebody who was not there: the hands of every step until the end, the same bytes on every
+   * computer, and the world they ended in. A game that went on for longer than is kept has the second alone.
+   */
+  record(): { readonly log: Uint8Array; readonly digest: string } {
+    const { play } = this;
+    const digest = (play === null ? 0 : sumOf(play)).toString(16).padStart(16, '0');
+    if (this.logged > LONGEST_LOG) return { log: EMPTY, digest };
+    const steps = this.ended === 0 ? this.log : this.log.slice(0, this.ended + 1);
+    const log = new Uint8Array(steps.reduce((sum, one) => sum + one.length + 2, 0));
+    let at = 0;
+    for (const one of steps) {
+      log[at] = one.length >> 8;
+      log[at + 1] = one.length & 255;
+      log.set(one, at + 2);
+      at += one.length + 2;
+    }
+    return { log, digest };
+  }
+  /** The step it was over at, once that is sure. */
+  private ended = 0;
+
+  /**
+   * Play a match again from what `record` made of it, and answer who won: their seat, or null where nobody did. Throws where
+   * it cannot be played, or where it does not end. `rest` is waited for every few seconds of the match, so that whoever
+   * does this while they wait for a game of their own does not stand still.
+   */
+  static async again(
+    log: Uint8Array,
+    make: MakeTogether,
+    rest: () => Promise<void> = () => Promise.resolve(),
+  ): Promise<number | null> {
+    const parts: Uint8Array[] = [];
+    for (let at = 0; at + 2 <= log.length;) {
+      const length = ((log[at] as number) << 8) | (log[at + 1] as number);
+      parts.push(log.subarray(at + 2, at + 2 + length));
+      at += 2 + length;
+    }
+    const [first, ...steps] = parts;
+    const { scene, seed, who } = JSON.parse(read.decode(first)) as Omit<Begin, 'k' | 'time'>;
+    const run = new InStep(who[0] as Member, false, make, false);
+    run.start({ k: 'begin', time: 1, scene, seed, who });
+    const play = run.play as Play;
+    try {
+      for (const [i, step] of steps.entries()) {
+        run.put(play, run.open(step), NO_INPUT);
+        for (const cue of play.takeCues()) {
+          if (cue.kind !== 'over') continue;
+          if (cue.whose === undefined) return null;
+          const won = who.find((one) => (one.id === cue.whose) === cue.won);
+          return won?.seat ?? null;
+        }
+        if (i % 120 === 119) await rest();
+      }
+    } finally {
+      play.dispose();
+    }
+    throw new Error('this match does not end');
   }
 
   private send(peer: Peer): void {
@@ -438,6 +522,7 @@ export class InStep {
   /** What waited until it was sure. */
   private sure(): Cue[] {
     const out = this.late.filter((one) => one.tick <= this.bundled);
+    for (const { tick, cue } of out) if (cue.kind === 'over') this.ended = tick;
     this.late = this.late.filter((one) => one.tick > this.bundled);
     return out.map((one) => one.cue);
   }

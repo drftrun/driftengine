@@ -156,10 +156,11 @@ How a player reaches the game, and what they see: every input device through one
 
 ## Systems
 
-What a game keeps, shares and ships: saves and preferences, networking and rollback, recorded clips, the window and the host, and packaged applications.
+What a game keeps, shares and ships: saves and preferences, networking and rollback, rooms, matches and ranks, recorded clips, the window and the host, and packaged applications.
 
 - `systems/saves.md`: **Saves and preferences.** The store a game saves to, preferences checked field by field, saves to a server that answers later, and a world written out and read back across a change.
 - `systems/networking.md`: **Networking and rollback.** Two peers simulating one match over a lossy link, inputs as bytes, a rewind that replays a wrong guess, and an authority with clients that predict.
+- `systems/playing-online.md`: **Rooms, matches and ranks.** Rooms by a code, the quickest way between players, people who watch, quick matches, and ranked ones with ratings, boards and seasons.
 - `systems/recording.md`: **Recording and clips.** Saving a still, recording a clip as it plays with the mix underneath, and rendering one frame by frame with every frame stamped at its own instant.
 - `systems/display.md`: **Display and the host.** The window, the screen and the shell as capabilities a game asks about: window mode and size, orientation, focus and quitting, files, and the boot badge.
 - `systems/packaging.md`: **Packaging an application.** Turning a web build into a desktop, mobile or native application with drift-package, and the one host a game writes its settings and its exit against.

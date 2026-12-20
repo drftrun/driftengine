@@ -7,7 +7,7 @@ import { NO_INPUT } from '../runtime/input.ts';
 import type { InputFrame } from '../runtime/input.ts';
 import { Play } from '../runtime/play.ts';
 import { InStep, sumOf } from './instep.ts';
-import { lineOver } from './line.ts';
+import { lineOver } from '@driftengine/network';
 
 /** Crates to push about, and as many players as there are. */
 function yard(): ProjectData {

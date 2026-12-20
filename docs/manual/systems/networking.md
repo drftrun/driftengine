@@ -273,6 +273,10 @@ Three settings decide how it behaves on a bad link:
   a plausible match unrelated to the other's. An input that arrives for a tick older than the rewind
   can reach halts it too.
 
+**A line that stands still** need not end a match. `waits(tick)`, asked after `poll` and before
+`submit`, says when one more guess could not be taken back any more. Hold still until it says no, and
+both go on from the same world. This example does not ask, so that a link can be seen to fail.
+
 `status` is `running` or `halted`, and `reason` is the sentence the readout shows. Restarting is a
 new session, as `R` does here.
 
@@ -297,7 +301,9 @@ bad as asked: latency, jitter, loss, reordering and duplication, all drawn from 
 on the clock `advance(ms)` gives it, which the example moves by one fixed step a tick, so a setting
 plays the same match every time it is played the same way. Tests and examples run on it.
 
-Between machines a session takes a real transport. Both send binary frames and neither queues
+Between machines a session takes a real transport. [Rooms, matches and ranks](playing-online.md) has
+one that is ready: people meet by a code or find each other, and their room is the transport. The two
+here are for a server and a way of meeting that you have already. Both send binary frames and neither queues
 inputs while connecting, since an input addressed to a tick that has passed is no use to anyone. A
 **text** frame from a server that speaks text arrives as its UTF-8 bytes, which is exactly what the
 server wrote, and a frame that cannot be read at all is counted in `dropped` rather than lost in

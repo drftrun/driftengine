@@ -23,7 +23,7 @@ import {
   nodesOf,
 } from './screenTable.ts';
 import { MOVE, NEXT } from './movesTable.ts';
-import { ONLINE, onlineOf } from './onlineTable.ts';
+import { ONLINE, floorsOf, onlineOf } from './onlineTable.ts';
 import { isVersion } from './version.ts';
 import { sharedPlanes } from './planes.ts';
 import { referencesIn } from './references.ts';
@@ -424,6 +424,19 @@ function onlineProblems(project: ProjectData): Problem[] {
       severity: 'error',
       message: `${online.players} can play this, and nobody in “${first.name}” has the tag player. Whoever has it is who each of them is.`,
       path: ['scenes', game.start],
+    });
+  if (online.ranked && (online.way !== 'together' || online.players !== 2) && game.custom !== true)
+    problems.push({
+      severity: 'error',
+      message:
+        'A ranked match is between two who play in step: set the players to 2, and what keeps them together to every computer.',
+      path: ['game', 'online', 'ranked'],
+    });
+  for (const wrong of floorsOf(game.online.floors).wrong)
+    problems.push({
+      severity: 'error',
+      message: `${wrong} is no floor. Write ratings with spaces between, such as 1600 1800 2000.`,
+      path: ['game', 'online', 'floors'],
     });
   for (const name of each ?? [])
     if (game.variables[name] === undefined)

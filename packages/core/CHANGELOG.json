@@ -1,5 +1,59 @@
 [
   {
+    "version": "4.23.0",
+    "date": "2026-12-20",
+    "packages": [
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/mcp",
+      "@driftengine/network"
+    ],
+    "entries": [
+      {
+        "kind": "added",
+        "short": "Rooms for any game: people meet by a link or a code, and what they send finds the quickest way by itself. A server that restarts does not end a match.",
+        "text": "`Room` of `@driftengine/network` is people who play together: one makes a room, others come by a link or a five-letter code, and `room.transport()` is everybody in it for a `LockstepSession`. It works at once through the room and goes over to a direct line between two computers when there is one. Whoever loses the line without meaning to comes back within fifteen seconds as who they were, so a server that is restarted no longer ends the games that are being played. Until now this was inside games made of files. A game whose own code runs the page is handed the place to meet as `page.online`, and a game that has nothing to do with the Studio writes it in six lines."
+      },
+      {
+        "kind": "added",
+        "short": "Quick match: whoever has nobody to send a link to finds somebody who is looking too. Every game for several has it, with nothing to set.",
+        "text": "A game for several has **Quick match** on its first screen. It brings together two whose game is the same, who are about as good as each other and not too far apart, and gets less particular the longer they wait; it says how many are looking and how many play. `\"quick\": false` takes it away. For a game with its own code it is `findMatch`, which goes into the room by itself the moment there is somebody, and `crowd` for a menu. A game for more than two begins with those who are there after a quarter of a minute. A web build that is served with `serve.mjs` keeps its own."
+      },
+      {
+        "kind": "added",
+        "short": "Ranked matches on DriftEngine Studio: ratings, a board for the game and for each character, seasons, and floors that are not lost again.",
+        "text": "`\"ranked\": true` adds matches that count, for two who play in step, with an account on DriftEngine Studio. The rating is Glicko-2. A board shows who stands where in the game and with each thing people play as, seasons begin half of the way back to the middle, and floors are ratings nobody loses again until then. Both players say who won and it counts when they agree; whoever leaves early has lost; where they do not agree, two others who are waiting for a match play it again from its log without noticing. `findMatch`, `FoundMatch.report`, `board` and `standing` are the same for a game with its own code."
+      },
+      {
+        "kind": "added",
+        "short": "People can watch a match: they hear both players a tenth of a second late, send nothing, and whoever comes in the middle goes on from a state that is certain.",
+        "text": "A room can let people watch (`watchers`, `Room.watch`). What the players send reaches them through the room, so a player's upload is the same for one of them as for sixteen and nobody who watches sees a player's address, and the room refuses whatever they would send. A `LockstepSession` with `watching` plays what the players did and never guesses. `session.certain` is the newest state that no late input can change, with its tick, for somebody who comes when the match has begun."
+      },
+      {
+        "kind": "added",
+        "short": "A lockstep session can wait: `waits(tick)` says when one more guess could not be taken back, so a line that stands still for a second is a wait and not the end.",
+        "text": "A session guesses what has not arrived and corrects it, as far back as its rewind reaches. One tick further and the input that comes late cannot be applied, which halts the match. `session.waits(tick)`, asked after `poll` and before `submit`, says when to hold still. It asks what has arrived, and not `confirmed`, which only moves when a tick runs and on which two who waited would wait for each other for good. `session.known` is the same figure for a readout."
+      },
+      {
+        "kind": "fixed",
+        "short": "Who wins a fight or a race online is who won it. The game told the loser that they had won, where a rule said so of one player.",
+        "text": "A rule such as *when the fighter wins the match, the game is won* is about the player who did it. Online it was given to the other one, because in a fight the event names both and the engine took the one it was done to. So the winner read that they had lost. The same rule in a race was about nobody. Points that a rule adds for a blow, a guard or a round go to whoever did it as well now."
+      },
+      {
+        "kind": "fixed",
+        "short": "Two worlds are compared however far apart the players are, and a digest that cannot be sent stops the session instead of switching the comparison off.",
+        "text": "A lockstep session forgot its own digests with its rewind window, about 130 ms, and let go of those that arrived before it had one, so on a long line two worlds that differed were taken for the same. It keeps the last sixty-four of each now. A snapshotter whose digest was not sixteen hexadecimal digits had nothing compared at all, without a word; the session halts at the first one and says what a digest is. A tick that is submitted twice keeps what was said first, since the others may have played it already."
+      },
+      {
+        "kind": "fixed",
+        "short": "Whoever leaves a page has left the room. A browser may keep the page with its line open, and the others waited for somebody who was not there.",
+        "text": "Browsers keep a page somebody left for a while, in case they come back to it, and its connection can stay open. To everybody else in the room they were still there. A room and a search for a match end when the page goes. In the editor's *Play as two*, somebody who is refused a room now reads why."
+      }
+    ]
+  },
+  {
     "version": "4.22.0",
     "date": "2026-12-20",
     "packages": [

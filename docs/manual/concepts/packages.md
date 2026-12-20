@@ -66,7 +66,7 @@ time.
 | A person's movement made out of a few poses                    | `@driftengine/animator`    |
 | Sprites, tilemaps and an interface tree                        | `@driftengine/ui2d`        |
 | Entities, components and systems                               | `@driftengine/entities`    |
-| Multiplayer: lockstep, prediction, rollback                    | `@driftengine/network`     |
+| Multiplayer: rollback, prediction, rooms, quick matches        | `@driftengine/network`     |
 | Navigation meshes and pathfinding                              | `@driftengine/nav`         |
 | Heightfield terrain                                            | `@driftengine/terrain`     |
 | Gaussian splat captures                                        | `@driftengine/splats`      |

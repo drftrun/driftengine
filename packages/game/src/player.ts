@@ -20,9 +20,16 @@ import { Sound } from './hud/sound.ts';
 import { sounds } from './runtime/noises.ts';
 import { touchPad } from './hud/touchPad.ts';
 import type { Attached } from './interface/layer.ts';
-import { NotLetIn, Room, madeOf } from './online/meet.ts';
-import type { MeetOptions } from './online/meet.ts';
-import { readCode } from './online/relay.ts';
+import { NoMatch, NotLetIn, Room, findMatch, madeOf, readCode } from '@driftengine/network';
+import type {
+  FoundMatch,
+  MatchKind,
+  MeetOptions,
+  OnlinePlace,
+  PlayerPass,
+  Settled,
+} from '@driftengine/network';
+import { InStep } from './online/instep.ts';
 import { Table } from './online/table.ts';
 import type { MakePlay } from './online/table.ts';
 import { TALK } from './online/talk.ts';
@@ -105,9 +112,29 @@ export interface GamePlayerOptions {
     readonly direct?: boolean;
     /** Another way to the rooms than a `WebSocket`: `RoomsHere` is one inside the page. */
     readonly socket?: MeetOptions['socket'];
+    /** Whether they were invited to watch, which only a game with a page of its own can show. */
+    readonly watch?: boolean;
+    /** Who is playing, where somebody can say: `known` is whether there is anybody to ask. */
+    readonly known?: boolean;
+    readonly pass?: () => Promise<PlayerPass | null>;
   } | null;
   /** Called after every step, for whoever keeps a record of the run. */
   readonly stepped?: (play: Play, input: InputFrame) => void;
+}
+
+/** Where a game is played with others, for `findMatch` and the rest, or null where it is not. */
+export function placeOf({ rooms, project }: GamePlayerOptions): OnlinePlace | null {
+  if (rooms == null) return null;
+  return {
+    relay: rooms.relay,
+    game: project.game.id,
+    code: rooms.code ?? null,
+    watch: rooms.watch ?? false,
+    link: rooms.link,
+    pass: rooms.pass ?? (() => Promise.resolve(null)),
+    ...(rooms.direct === undefined ? {} : { direct: rooms.direct }),
+    ...(rooms.socket === undefined ? {} : { socket: rooms.socket }),
+  };
 }
 
 /** Every model the project's scenes and prefabs name. */
@@ -163,6 +190,14 @@ export class GamePlayer {
   private chosen: string | null = null;
   /** The room this is played in with others, or null for a game played alone. */
   table: Table | null = null;
+  /** The match this is, where whoever is in the room was found and not invited, and what came of it. */
+  private matched: {
+    readonly found: FoundMatch;
+    readonly name: string;
+    begun: boolean;
+    said: boolean;
+  } | null = null;
+  private looking: AbortController | null = null;
 
   private constructor(
     private readonly options: GamePlayerOptions,
@@ -208,6 +243,14 @@ export class GamePlayer {
               join: (name, code) => void this.meet(name, code),
               leave: () => this.leave(),
               copy: (code) => this.copy(code),
+              find: {
+                ...(this.online.quick
+                  ? { quick: (name: string) => void this.find('quick', name) }
+                  : {}),
+                ...(this.online.ranked && options.rooms.known === true
+                  ? { ranked: (name: string) => void this.find('ranked', name) }
+                  : {}),
+              },
             },
           }),
     });
@@ -483,6 +526,99 @@ export class GamePlayer {
     }
   }
 
+  /** Find somebody who looks for a game as well, and play with them. */
+  async find(kind: MatchKind, typed: string): Promise<void> {
+    const { online, project } = this;
+    const { store } = this.options;
+    const place = placeOf(this.options);
+    if (online === null || place === null || this.looking !== null) return;
+    const name = typed.trim().slice(0, 20);
+    if (name === '' && kind === 'quick') return this.showFirst('Say what the others may call you.');
+    if (name !== '') store?.write(NAME, name);
+    if (this.table !== null) this.leave();
+    const looking = (this.looking = new AbortController());
+    this.overlay.hideScreens();
+    this.overlay.showLooking(null, () => looking.abort());
+    this.sound.wake();
+    try {
+      const found = await findMatch(place, {
+        name,
+        made: madeOf(TALK, { ...project, assets: Object.keys(project.assets) }),
+        version: project.game.version,
+        kind,
+        most: online.players,
+        signal: looking.signal,
+        judge: (log) =>
+          InStep.again(
+            log,
+            (scene, seed, seats, me) => this.runOf({ scene, seed, seats, me, role: 'together' }),
+            () => new Promise((resolve) => setTimeout(resolve, 8)),
+          ),
+        heard: (crowd) => this.overlay.showLooking(crowd, () => looking.abort()),
+      });
+      this.matched = { found, name, begun: false, said: false };
+      this.sit(found.room, online);
+    } catch (error) {
+      const stopped = error instanceof NoMatch && error.why === 'stopped';
+      this.showFirst(stopped ? '' : error instanceof Error ? error.message : String(error));
+    } finally {
+      this.looking = null;
+    }
+  }
+
+  /** Two who were found begin by themselves, once there is a way between them. */
+  private beginMatch(table: Table): boolean {
+    const { matched } = this;
+    if (matched === null) return false;
+    const { others } = matched.found;
+    this.overlay.showWaiting(
+      this.overlay.word('wordFound', { name: others.map((one) => one.name).join(', ') }),
+    );
+    if (matched.begun || !table.runs || !table.ready || table.room.people.size <= others.length)
+      return true;
+    matched.begun = true;
+    this.seed += 1;
+    table.begin(this.first, this.seed);
+    return true;
+  }
+
+  /**
+   * How a match went, said to whoever counts it. `winner` is their number in the room, or null where nobody won. The other
+   * one says it as well, from their own computer, and it counts when the two say the same.
+   */
+  private async settle(winner: number | null, won: boolean | null, text: string): Promise<void> {
+    const { matched, table } = this;
+    if (matched === null || table === null || matched.said) return;
+    matched.said = true;
+    const { found, name } = matched;
+    const another = (): void => void this.find(found.kind, name);
+    let mine = won;
+    const show = (note: string): void => {
+      if (this.matched === matched) this.overlay.showMatch(mine, text, note, another);
+    };
+    show(this.overlay.word('wordSettling'));
+    const seat = winner === null ? null : (table.room.people.get(winner)?.seat ?? null);
+    const record = table.record() ?? { log: new Uint8Array(), digest: '' };
+    let settled: Settled;
+    try {
+      settled = await found.report({ winner: seat, ...record });
+    } catch (error) {
+      settled = { state: 'void', why: error instanceof Error ? error.message : String(error) };
+    }
+    /* Whose line it was that broke is for the service to say, and not for either of them. */
+    if (settled.state === 'counted') mine = settled.won;
+    show(
+      settled.state === 'counted'
+        ? this.overlay.word('wordRating', {
+            before: settled.before.rating,
+            after: settled.after.rating,
+          })
+        : settled.state === 'checking'
+          ? this.overlay.word('wordChecking')
+          : settled.why,
+    );
+  }
+
   private sit(room: Room, online: Online): void {
     this.play?.dispose();
     this.play = null;
@@ -491,16 +627,34 @@ export class GamePlayer {
       changed: () => this.showRoom(),
       opened: (play) => this.opened(play),
       came: (who) => this.overlay.notice(this.overlay.word('wordCame', { name: who.name })),
-      went: (who) => this.overlay.notice(this.overlay.word('wordWent', { name: who.name })),
-      closed: (why) => this.leave(why),
+      went: (who) => {
+        this.overlay.notice(this.overlay.word('wordWent', { name: who.name }));
+        this.forfeit();
+      },
+      /*
+       * The room is over for this player, and that is no defeat of the other one: whose line it was is for the service to
+       * say. Where the other has left before, how it went was said then, and is still being read.
+       */
+      closed: (why) => {
+        if (this.matched?.said !== true) this.leave(why);
+      },
     });
     this.showRoom();
+  }
+
+  /** Whoever was played with has gone. A ranked match is this player's then. */
+  private forfeit(): void {
+    const { matched, table } = this;
+    if (matched?.found.kind !== 'ranked' || table === null || matched.said) return;
+    if (this.controls.source.hasPointerLock) document.exitPointerLock();
+    const names = matched.found.others.map((one) => one.name).join(', ');
+    void this.settle(table.room.id, true, this.overlay.word('wordWent', { name: names }));
   }
 
   /** The room's own screen, while nothing is played in it. */
   private showRoom(): void {
     const { table, online } = this;
-    if (table === null || online === null || this.started) return;
+    if (table === null || online === null || this.started || this.beginMatch(table)) return;
     const people = table.room.list();
     this.overlay.showRoom({
       code: table.room.code,
@@ -532,6 +686,7 @@ export class GamePlayer {
     const { table } = this;
     if (table === null) return;
     this.table = null;
+    this.matched = null;
     table.leave();
     this.started = false;
     this.paused = false;
@@ -642,7 +797,11 @@ export class GamePlayer {
     if (table === null) this.sound.setPaused(paused);
     if (paused && table !== null) {
       if (this.controls.source.hasPointerLock) document.exitPointerLock();
-      this.overlay.showMenu(table.room.code, table.runs);
+      this.overlay.showMenu(
+        table.room.code,
+        table.runs,
+        this.matched?.found.kind === 'ranked' && !this.matched.said,
+      );
     } else if (paused) this.overlay.showPause();
     else {
       this.overlay.hideScreens();
@@ -944,8 +1103,16 @@ export class GamePlayer {
       who === undefined || who === play?.me || !cue.won
         ? cue.text
         : `${who.name} wins: ${cue.text}`;
-    const host = table.runs ? null : (table.room.people.get(table.room.host) ?? '');
-    this.overlay.showOutcome(won, text, host, cue.next !== null);
+    if (this.matched?.found.kind === 'ranked') {
+      const other = table.room.list().find((one) => one.id !== cue.whose);
+      const winner = cue.whose === undefined ? null : cue.won ? cue.whose : (other?.id ?? null);
+      void this.settle(winner, who === undefined ? null : won, text);
+      return;
+    }
+    const host = table.runs ? null : (table.room.people.get(table.room.host)?.name ?? '');
+    const { matched } = this;
+    const another = matched === null ? null : (): void => void this.find('quick', matched.name);
+    this.overlay.showOutcome(won, text, host, cue.next !== null, another);
   }
 
   private render(alpha: number, dt: number): void {
@@ -1017,6 +1184,7 @@ export class GamePlayer {
   }
 
   dispose(): void {
+    this.looking?.abort();
     this.stopLoop?.();
     this.view.replay.expect(0);
     this.table?.leave();
