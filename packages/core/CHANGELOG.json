@@ -1,5 +1,40 @@
 [
   {
+    "version": "4.23.1",
+    "date": "2026-12-20",
+    "packages": [
+      "@driftengine/create",
+      "@driftengine/editor"
+    ],
+    "entries": [
+      {
+        "kind": "fixed",
+        "short": "A game starts on one screen: the player's plate is the engine's badge's own, and it no longer comes back as 'Loading' once the badge has gone.",
+        "text": "The player a game made of files runs on showed its own loading plate, then the engine's badge over it, and then its plate again for as long as the game took to finish starting, so a start looked like three. Its plate is now the badge's plate, with the line where the badge's line is and room for the mark, so the mark arrives on the same screen; and it goes the moment the badge is up. A game that holds the badge until its first screen is ready (`holdSplash`) now starts on one plate from the first moment to its title."
+      },
+      {
+        "kind": "fixed",
+        "short": "The editor opens every file of a project: a picture, a licence or a list of sources in a tab of its own, and code a tool made as a copy to save.",
+        "text": "A press on a file that no panel works on opened nothing, so a game's licence, its list of sources and its pictures could not be looked at in the editor. They open in a tab, to read or look at, as they already did in a project kept in a folder. Code of more than a million letters, which a tool made and nobody reads, is offered as a copy rather than laid out, which took seconds."
+      },
+      {
+        "kind": "fixed",
+        "short": "A custom game whose first file only hands on what a library made plays in the editor, where it was said to have no run; such a library is in the tree.",
+        "text": "Play refused a custom game whose `code/main.js` only imports a game from a library and exports it, saying it had no run, because the editor looked for the word `run` in that file alone. Handing on what another file or a library exports is now taken as there being something to play, and playing it says otherwise if there is not. A library put into `code/lib/` by hand, with no entry in `libraries.json`, was left out of the file tree, and is in it now."
+      },
+      {
+        "kind": "fixed",
+        "short": "Play on a game whose code was not allowed to run yet asks for that, and then plays it; in a custom game the question was hidden behind it.",
+        "text": "A game with code from somewhere else asks whether that code may run. In a custom game the question sat under the panel that says it is one, so Play started an empty stage and nothing said why. The question is shown over it, Play asks it, and saying yes starts the game."
+      },
+      {
+        "kind": "fixed",
+        "short": "Code that a host has locked can be read and copied and no longer typed into.",
+        "text": "A host that lets nothing be changed, as the Studio does with a game opened to be looked at, refused every change, but the code view kept what was typed, so it looked as though it had been taken. The editor's session says when it is locked, and the code view is then read only: it can be selected, searched and copied."
+      }
+    ]
+  },
+  {
     "version": "4.23.0",
     "date": "2026-12-20",
     "packages": [
