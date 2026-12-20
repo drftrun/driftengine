@@ -1,29 +1,13 @@
 /** Somebody, made: a simple person out of nothing, a real one out of the person file they are handed. */
 import { figureOf } from './figure.ts';
 import type { Figure } from './figure.ts';
-import type { Look } from './look.ts';
-import type { PersonFile } from './real/file.ts';
-import type { Fineness } from './real/hair.ts';
+import { handed } from './wanted.ts';
+import type { Wanted } from './wanted.ts';
 
-/** Somebody to be made: how finely where they are a real one, and what real ones are made of (`personBytes`). */
-export interface Wanted {
-  readonly look: Look;
-  readonly fineness: Fineness;
-  readonly person?: Uint8Array<ArrayBuffer>;
-}
-
-/** Read once by each thread that makes anybody. */
-let file: PersonFile | null = null;
-
-export function makeFigure({ look, fineness, person }: Wanted): Figure | Promise<Figure> {
+/** On the thread that asks. What makes a real one is loaded with the first of them, which no worker can do: see `maker.ts`. */
+export function makeFigure(wanted: Wanted): Figure | Promise<Figure> {
+  const { look, fineness } = wanted;
   if (look.body !== 'real') return figureOf(look);
-  /* Said and not swapped for a simple one, which is a picture that looks meant. */
-  if (person === undefined)
-    throw new Error('makeFigure: a real person is made of `personBytes`, and was handed none');
-  return Promise.all([import('./real/file.ts'), import('./real/figure.ts')]).then(
-    ([{ readPerson }, { realFigureOf }]) => {
-      file ??= readPerson(person);
-      return realFigureOf(file, look, fineness);
-    },
-  );
+  const person = handed(wanted);
+  return import('./real/made.ts').then(({ madeReal }) => madeReal(look, fineness, person));
 }

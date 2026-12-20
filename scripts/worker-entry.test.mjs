@@ -24,7 +24,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -114,6 +114,46 @@ test('every worker entry compiles as an IIFE, which is what a bundler does to it
       );
     }
   }
+});
+
+/**
+ * And none of them loads code as it goes.
+ *
+ * **The check above cannot see this one.** esbuild folds `await import('./x.ts')` into an IIFE and Vite 7 refuses to: "UMD and
+ * IIFE output formats are not supported for code-splitting builds", with `worker.format` at its default. On 2026-12-20 the
+ * worker that makes people loaded a real person's code that way, and every gate here was green, this file's among them, on a
+ * release no page with `@driftengine/game` in it could be built with. It was found by building driftengine.dev, after the
+ * commit and before the tag. Code that only some of a worker's work needs goes in a worker of its own.
+ */
+test('no worker imports anything as it goes, which a consumer’s bundler has no way to split out of an IIFE', () => {
+  const out = path.join(ROOT, 'node_modules', '.cache', 'worker-chunks');
+  const found = [];
+  for (const entry of workerEntries()) {
+    rmSync(out, { recursive: true, force: true });
+    execFileSync(
+      ESBUILD,
+      [
+        entry,
+        '--bundle',
+        '--splitting',
+        '--minify-syntax',
+        '--format=esm',
+        '--platform=browser',
+        '--conditions=drift-source',
+        `--outdir=${out}`,
+        `--metafile=${out}.json`,
+      ],
+      { cwd: ROOT, stdio: 'pipe' },
+    );
+    /* What is left once nothing unused is, which is what a bundler splits: a barrel names far more than a worker keeps. */
+    for (const { imports } of Object.values(
+      JSON.parse(readFileSync(`${out}.json`, 'utf8')).outputs,
+    ))
+      for (const one of imports)
+        if (one.kind === 'dynamic-import')
+          found.push(`${path.relative(ROOT, entry)} loads ${path.basename(one.path)}`);
+  }
+  assert.deepEqual(found, []);
 });
 
 /**
