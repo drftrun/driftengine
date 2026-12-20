@@ -1,7 +1,13 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 import { cullInstances } from './instanceCull.ts';
-import { INSTANCE_FLOATS, createMeshInstances, packInstances, untinted } from './instances.ts';
+import {
+  INSTANCE_FLOATS,
+  createMeshInstances,
+  packInstances,
+  untinted,
+  warnUngiven,
+} from './instances.ts';
 
 test('a batch allocates both arrays at capacity and starts empty', () => {
   const instances = createMeshInstances(4);
@@ -188,4 +194,51 @@ test('A BATCH IS UNTINTED ONLY WHERE NO INSTANCE HAS A COLOUR OR AN OPACITY, its
   const alphas = new Float32Array([1, 0.5, 1]);
   expect(untinted({ ...instances, alphas })).toBe(false);
   expect(untinted({ ...instances, lightmapRegions: new Float32Array(12) })).toBe(false);
+});
+
+/*
+ * The one condition both backends ask, in every way a batch can come to a draw with nothing on the device. A pool that is
+ * uploaded once it has something in it is drawn from its first frame, so data with nothing in it is none and not a mistake.
+ */
+test('A BATCH SAYS IT WAS NEVER GIVEN ITS INSTANCES where its data has some, once, and says what to call', () => {
+  const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const said = (
+    given: boolean,
+    fill: (into: ReturnType<typeof createMeshInstances>) => void,
+  ): string[] => {
+    const batch = { given, capacity: 2 };
+    const data = createMeshInstances(2);
+    fill(data);
+    warned.mockClear();
+    warnUngiven(batch, data);
+    warnUngiven(batch, data);
+    return warned.mock.calls.map(([text]) => String(text));
+  };
+  const filled = said(false, (data) => {
+    data.models[0] = 1;
+    data.count = 1;
+  });
+  expect(filled).toHaveLength(1);
+  expect(filled[0]).toContain('uploadInstanced(batch, data)');
+  expect(filled[0]).not.toContain('data.count');
+
+  const uncounted = said(false, (data) => {
+    data.models[0] = 1;
+  });
+  expect(uncounted).toHaveLength(1);
+  expect(uncounted[0], 'and what else is missing').toContain('data.count');
+
+  expect(
+    said(false, () => {}),
+    'a pool with nothing in it yet',
+  ).toEqual([]);
+  expect(
+    said(true, () => {}),
+    'one that was given none',
+  ).toEqual([]);
+  const full = said(true, (data) => {
+    data.count = 1;
+  });
+  expect(full).toEqual([]);
+  warned.mockRestore();
 });

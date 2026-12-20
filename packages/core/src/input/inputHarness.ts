@@ -30,12 +30,31 @@ interface FakeButton {
   value: number;
 }
 
+/** One slot of the browser's list, and what is plugged into it. */
+interface FakePad {
+  id: string;
+  mapping: string;
+  connected: boolean;
+  buttons: FakeButton[];
+  axes: number[];
+}
+
+const released = (): FakeButton => ({ pressed: false, value: 0 });
+
 export function fakeBrowser(id = 'Xbox 360 Controller (XInput STANDARD GAMEPAD)') {
-  const buttons: FakeButton[] = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
-  const axes: number[] = [0, 0, 0, 0];
-  let connected = false;
-  let mapping = 'standard';
-  let padId = id;
+  /* Two slots, since the second player is the one a single pad cannot stand in for. */
+  const pads: FakePad[] = Array.from({ length: 2 }, () => ({
+    id,
+    mapping: 'standard',
+    connected: false,
+    buttons: Array.from({ length: 17 }, released),
+    axes: [0, 0, 0, 0],
+  }));
+  const at = (slot: number): FakePad => {
+    const pad = pads[slot];
+    if (pad === undefined) throw new Error(`this harness has no slot ${slot}`);
+    return pad;
+  };
 
   /**
    * A fresh array every call, and fresh button objects behind it — **because the real one does
@@ -54,15 +73,15 @@ export function fakeBrowser(id = 'Xbox 360 Controller (XInput STANDARD GAMEPAD)'
    * `hasActuator` is a switch rather than a fixture, because the capability under test is largely
    * the *refusal*: most pads on most browsers cannot rumble, and a settings screen has to know.
    */
-  const effects: { type: string; params: Record<string, number> }[] = [];
+  const effects: { slot: number; type: string; params: Record<string, number> }[] = [];
   let resets = 0;
   let hasActuator = true;
   let hasReset = true;
   let failEffect = false;
 
-  const actuator = {
+  const actuators = pads.map((_, slot) => ({
     playEffect: (type: string, params: Record<string, number>): Promise<string> => {
-      effects.push({ type, params: { ...params } });
+      effects.push({ slot, type, params: { ...params } });
       return failEffect
         ? Promise.reject(new Error('the pad went away'))
         : Promise.resolve('complete');
@@ -71,26 +90,27 @@ export function fakeBrowser(id = 'Xbox 360 Controller (XInput STANDARD GAMEPAD)'
       resets += 1;
       return Promise.resolve('complete');
     },
-  };
+  }));
 
   const getGamepads = (): (object | null)[] => {
     calls.getGamepads += 1;
-    if (!connected) return [null];
-    return [
-      {
-        id: padId,
-        index: 0,
-        mapping,
+    return pads.map((pad, slot) => {
+      if (!pad.connected) return null;
+      const actuator = actuators[slot];
+      return {
+        id: pad.id,
+        index: slot,
+        mapping: pad.mapping,
         connected: true,
-        buttons: buttons.map((b) => ({ pressed: b.pressed, value: b.value })),
-        axes: axes.slice(),
+        buttons: pad.buttons.map((b) => ({ pressed: b.pressed, value: b.value })),
+        axes: pad.axes.slice(),
         vibrationActuator: hasActuator
           ? hasReset
             ? actuator
-            : { playEffect: actuator.playEffect }
+            : { playEffect: actuator?.playEffect }
           : null,
-      },
-    ];
+      };
+    });
   };
 
   const frameCallbacks: ((time: number) => void)[] = [];
@@ -151,7 +171,12 @@ export function fakeBrowser(id = 'Xbox 360 Controller (XInput STANDARD GAMEPAD)'
   });
   install('cancelAnimationFrame', () => {});
 
-  const indexOfButton = (button: GamepadButton): number => BUTTON_INDEX[button];
+  const set = (slot: number, index: number, pressed: boolean): void => {
+    const button = at(slot).buttons[index];
+    if (button === undefined) throw new Error(`the pad in slot ${slot} has no button ${index}`);
+    button.pressed = pressed;
+    button.value = pressed ? 1 : 0;
+  };
 
   return {
     target,
@@ -180,30 +205,42 @@ export function fakeBrowser(id = 'Xbox 360 Controller (XInput STANDARD GAMEPAD)'
       hasReset = options.reset ?? true;
       failEffect = options.fail ?? false;
     },
-    connect(nextId = padId, nextMapping = 'standard'): void {
-      padId = nextId;
-      mapping = nextMapping;
-      connected = true;
+    connect(nextId = id, nextMapping = 'standard', slot = 0): void {
+      const pad = at(slot);
+      pad.id = nextId;
+      pad.mapping = nextMapping;
+      pad.connected = true;
     },
-    disconnect(): void {
-      connected = false;
+    /**
+     * Connect a pad the browser will not vouch for, with the buttons and axes its driver has.
+     * `axes` is where they rest, which for a trigger on an axis is -1.
+     */
+    connectRaw(rawId: string, buttons: number, axes: readonly number[], slot = 0): void {
+      const pad = at(slot);
+      pad.id = rawId;
+      pad.mapping = '';
+      pad.connected = true;
+      pad.buttons = Array.from({ length: buttons }, released);
+      pad.axes = [...axes];
     },
-    press(button: GamepadButton): void {
-      const at = buttons[indexOfButton(button)];
-      if (at !== undefined) {
-        at.pressed = true;
-        at.value = 1;
-      }
+    disconnect(slot = 0): void {
+      at(slot).connected = false;
     },
-    release(button: GamepadButton): void {
-      const at = buttons[indexOfButton(button)];
-      if (at !== undefined) {
-        at.pressed = false;
-        at.value = 0;
-      }
+    press(button: GamepadButton, slot = 0): void {
+      set(slot, BUTTON_INDEX[button], true);
     },
-    axis(axis: GamepadAxis, value: number): void {
-      axes[AXIS_INDEX[axis]] = value;
+    release(button: GamepadButton, slot = 0): void {
+      set(slot, BUTTON_INDEX[button], false);
+    },
+    axis(axis: GamepadAxis, value: number, slot = 0): void {
+      at(slot).axes[AXIS_INDEX[axis]] = value;
+    },
+    /** A button and an axis by the number the driver gave them. */
+    rawButton(index: number, pressed: boolean, slot = 0): void {
+      set(slot, index, pressed);
+    },
+    rawAxis(index: number, value: number, slot = 0): void {
+      at(slot).axes[index] = value;
     },
     /** Press a key, as the window would deliver it. `target` is nothing a game is typing into. */
     keyDown(code: string): void {

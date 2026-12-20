@@ -8,14 +8,15 @@
  * so a scene that has none compiles nothing of it, and each code is a program of its own.
  *
  * **Both texts are the caller's.** The engine's own shaders are written in GLSL and turned into WGSL when it
- * is built; a caller's are not there then, so it brings both, or makes one from the other as the game package
- * does. Each declares one function, `surfaceCode`, with exactly this signature, and may call `customPicture`:
+ * is built, and a caller's are not there then. `surfaceFromGlsl` makes the second from the first, for what
+ * surfaces are usually written with; the game package does it for a whole shader file. Each declares one function, `surfaceCode`, with exactly this signature, and may call `customPicture`:
  *
  * ```glsl
  * void surfaceCode(
  *   inout vec3 albedo, inout float roughness, inout float metal, inout vec3 normal, inout float alpha,
  *   inout vec3 glow, vec3 position, vec2 uv, vec3 toEye, vec4 values, vec4 more);
  * vec4 customPicture(vec2 uv);  // the material's `modelMap`, or white
+ * vec4 customPictureOf(int which, vec2 uv, float layer);  // any of `pictures`, 0 the one above, or white
  * ```
  * ```wgsl
  * fn surfaceCode(
@@ -23,6 +24,7 @@
  *   normal: ptr<function, vec3<f32>>, alpha: ptr<function, f32>, glow: ptr<function, vec3<f32>>,
  *   position: vec3<f32>, uv: vec2<f32>, toEye: vec3<f32>, values: vec4<f32>, more: vec4<f32>)
  * fn customPicture(uv: vec2<f32>) -> vec4<f32>
+ * fn customPictureOf(which: i32, uv: vec2<f32>, layer: f32) -> vec4<f32>
  * ```
  *
  * `values` is the first four of the model's numbers and `more.xy` the next two; `more.z` is its time, in
@@ -153,20 +155,26 @@ const isPointer = (type: string): boolean => type.startsWith('ptr<');
 export function surfaceCodeWgsl(written: string, key: ModelKey | null): string {
   if (key === null || kindOfKey(key) !== 'custom') return written;
   /* The lit stage has a function of that name already, which takes a pointer. The caller's takes a value. */
-  const text = written.replace(/\bcustomPicture\b/g, 'customPictureHeld');
+  const text = written.replace(/\bcustomPicture(Of)?\b/g, 'customPicture$1Held');
   const hook = functionIn(text, 'customSurface');
   const picture = functionIn(text, 'customTexel');
-  if (hook === null || picture === null)
+  const among = functionIn(text, 'customAmong');
+  if (hook === null || picture === null || among === null)
     throw new Error('surfaceCode: the lit stage has no place for a surface');
   const call = hook.given.map(({ name, type }, i) =>
     i < WRITTEN || !isPointer(type) ? name : `(*${name})`,
   );
   const reads = isPointer(picture.given[0]?.type ?? '') ? 'var at = uv;\n  return ' : 'return ';
   const how = isPointer(picture.given[0]?.type ?? '') ? '(&at)' : 'uv';
+  /* The same of any of them, each value in a variable of its own where the lit stage wants a pointer. */
+  const [number, place] = among.given.map(({ type }) => isPointer(type));
   return (
     `${text.slice(0, hook.from)}{\n  surfaceCode(${call.join(', ')});\n  return;\n}` +
     `${text.slice(hook.to)}\n` +
     `fn customPicture(uv: vec2<f32>) -> vec4<f32> {\n  ${reads}${picture.called}(${how});\n}\n` +
+    'fn customPictureOf(which: i32, uv: vec2<f32>, layer: f32) -> vec4<f32> {\n' +
+    '  var number = which;\n  var at = vec3<f32>(uv, layer);\n' +
+    `  return ${among.called}(${number ? '(&number)' : 'number'}, ${place ? '(&at)' : 'at'});\n}\n` +
     `${codeOf(key).wgsl}\n`
   );
 }

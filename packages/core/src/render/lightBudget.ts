@@ -740,47 +740,31 @@ export function resolvePointLights(
    * The other three had no guard at all, so the same mistake on them was the same error with a
    * different name. A short array now means a light that is unlit rather than a frame that is
    * invalid, which is the difference between a picture somebody can debug and a console flood.
+   *
+   * **Short of the lights it counts, and not of `MAX_POINT_LIGHTS`**, which is what this asked until
+   * 4.22. `Renderer.shadedLights` says eight on a part whose uniform grid holds eight, a game sizes
+   * its buffer by that, and every array of a buffer of eight was then replaced: each lamp black at
+   * the origin, on most phones, with a warning as the only sign. Neither backend needs the full
+   * length: `uniform*fv` writes the elements it is given and leaves the rest, `scatterInto` copies
+   * what there is, and no shader's loop reads past `uLightCount`.
    */
-  const positions =
-    lights.lightPositions.length >= MAX_POINT_LIGHTS * 3 ? lights.lightPositions : NO_POSITIONS;
-  const colors = lights.lightColors.length >= MAX_POINT_LIGHTS * 3 ? lights.lightColors : NO_COLORS;
-  const radii = lights.lightRadii.length >= MAX_POINT_LIGHTS ? lights.lightRadii : POINT_SOURCES;
-  const sourceRadii =
-    (lights.lightSourceRadii?.length ?? 0) >= MAX_POINT_LIGHTS
-      ? (lights.lightSourceRadii as Float32Array)
-      : POINT_SOURCES;
-  const weights =
-    lights.lightWeights.length >= MAX_POINT_LIGHTS ? lights.lightWeights : FULLY_PRESENT;
+  const held = Math.min(count, MAX_POINT_LIGHTS);
+  const positions = heldOr(lights.lightPositions, held * 3, NO_POSITIONS);
+  const colors = heldOr(lights.lightColors, held * 3, NO_COLORS);
+  const radii = heldOr(lights.lightRadii, held, POINT_SOURCES);
+  const sourceRadii = heldOr(lights.lightSourceRadii, held, POINT_SOURCES);
+  const weights = heldOr(lights.lightWeights, held, FULLY_PRESENT);
   /*
-   * Guarded on length exactly as the five above are, and for the reason that comment gives: a short
-   * array reaching a uniform declared `MAX_POINT_LIGHTS` wide is an `INVALID_VALUE` every frame and
-   * a uniform that keeps whatever it started with. For the cone that would be zeros, which is a
-   * cone admitting nothing — every light in the scene switched off, silently.
+   * Guarded on length exactly as the five above are, and for the reason that comment gives: an array
+   * the binder cannot use leaves a uniform that keeps whatever it started with. For the cone that
+   * would be zeros, which is a cone admitting nothing — every light in the scene switched off,
+   * silently — and for the reference axis a fixture whose pattern points somewhere nobody asked for.
    */
-  const directions =
-    (lights.lightDirections?.length ?? 0) >= MAX_POINT_LIGHTS * 3
-      ? (lights.lightDirections as Float32Array)
-      : NO_DIRECTIONS;
-  const coneCos =
-    (lights.lightConeCos?.length ?? 0) >= MAX_POINT_LIGHTS * 2
-      ? (lights.lightConeCos as Float32Array)
-      : OPEN_CONES;
-  const iesProfiles =
-    (lights.lightIesProfiles?.length ?? 0) >= MAX_POINT_LIGHTS
-      ? (lights.lightIesProfiles as Float32Array)
-      : NO_PROFILES;
-  /* Guarded on length like the five above, and for that comment's reason: a short array reaching a
-     uniform declared `MAX_POINT_LIGHTS` wide is an `INVALID_VALUE` every frame and a uniform that
-     keeps whatever it started with — which here would be a stale reference axis, and a fixture
-     whose pattern points somewhere nobody asked for. */
-  const iesAxes =
-    (lights.lightIesAxes?.length ?? 0) >= MAX_POINT_LIGHTS * 3
-      ? (lights.lightIesAxes as Float32Array)
-      : NO_IES_AXES;
-  const cookies =
-    (lights.lightCookies?.length ?? 0) >= MAX_POINT_LIGHTS
-      ? (lights.lightCookies as Float32Array)
-      : NO_COOKIES;
+  const directions = heldOr(lights.lightDirections, held * 3, NO_DIRECTIONS);
+  const coneCos = heldOr(lights.lightConeCos, held * 2, OPEN_CONES);
+  const iesProfiles = heldOr(lights.lightIesProfiles, held, NO_PROFILES);
+  const iesAxes = heldOr(lights.lightIesAxes, held * 3, NO_IES_AXES);
+  const cookies = heldOr(lights.lightCookies, held, NO_COOKIES);
   /*
    * Said once, because a consumer who has done this wants to know and does not want it every
    * frame. It is the diagnostic that was missing: the symptom is "the highlights look wrong",
@@ -792,10 +776,9 @@ export function resolvePointLights(
   ) {
     warnedShortArrays = true;
     console.warn(
-      `bindPointLights: lightCount is ${count} but at least one light array is shorter than ` +
-        `MAX_POINT_LIGHTS (${MAX_POINT_LIGHTS}). Those lights are being drawn unlit or as ` +
-        'points. Bind every array from the same PointLightBuffer: positions, colors, radii, ' +
-        'sourceRadii and weights.',
+      `bindPointLights: lightCount is ${count} but at least one light array holds fewer lights ` +
+        'than that. They are being drawn unlit or as points. Bind every array from the same ' +
+        'PointLightBuffer: positions, colors, radii, sourceRadii and weights.',
     );
   }
   out.positions = positions;
@@ -813,9 +796,22 @@ export function resolvePointLights(
   out.iesProfiles = iesProfiles;
   out.iesAxes = iesAxes;
   out.cookies = cookies;
-  packAxesAndChannels(iesAxes, lights.lightChannels, out.axesAndChannels);
-  packConesAndFalloffs(coneCos, lights.lightFalloffExponents, out.conesAndFalloffs);
+  packAxesAndChannels(iesAxes, heldOr(lights.lightChannels, held, undefined), out.axesAndChannels);
+  packConesAndFalloffs(
+    coneCos,
+    heldOr(lights.lightFalloffExponents, held, undefined),
+    out.conesAndFalloffs,
+  );
   return out;
+}
+
+/** The caller's array where it reaches `length`, and `otherwise` where it is absent or short. */
+function heldOr<T>(
+  array: Float32Array | undefined,
+  length: number,
+  otherwise: T,
+): Float32Array | T {
+  return array !== undefined && array.length >= length ? array : otherwise;
 }
 
 /** The cone and the falloff exponent, four a light, as `uLightCone` holds them. */
@@ -824,11 +820,10 @@ function packConesAndFalloffs(
   exponents: Float32Array | undefined,
   out: Float32Array,
 ): void {
-  const named = (exponents?.length ?? 0) >= MAX_POINT_LIGHTS ? exponents : undefined;
   for (let light = 0; light < MAX_POINT_LIGHTS; light++) {
     out[light * 4] = cones[light * 2] ?? POINT_LIGHT_COS_INNER;
     out[light * 4 + 1] = cones[light * 2 + 1] ?? POINT_LIGHT_COS_OUTER;
-    out[light * 4 + 2] = lightFalloffExponentOf(named?.[light]);
+    out[light * 4 + 2] = lightFalloffExponentOf(exponents?.[light]);
     out[light * 4 + 3] = 0;
   }
 }
@@ -839,11 +834,10 @@ function packAxesAndChannels(
   channels: Float32Array | undefined,
   out: Float32Array,
 ): void {
-  const named = (channels?.length ?? 0) >= MAX_POINT_LIGHTS ? channels : undefined;
   for (let light = 0; light < MAX_POINT_LIGHTS; light++) {
     out[light * 4] = axes[light * 3] ?? 0;
     out[light * 4 + 1] = axes[light * 3 + 1] ?? 0;
     out[light * 4 + 2] = axes[light * 3 + 2] ?? 0;
-    out[light * 4 + 3] = lightChannelsOf(named?.[light]);
+    out[light * 4 + 3] = lightChannelsOf(channels?.[light]);
   }
 }

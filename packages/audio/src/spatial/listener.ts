@@ -184,7 +184,7 @@ export class AudioListenerGraph {
    * and `setOrientation` are deprecated and step. Both are present in Chromium here, measured
    * 2026-08-24; **WebKit is the reason the second branch exists and it cannot be verified from this
    * machine.** Cost: on the legacy path a fast listener steps rather than glides, which is audible
-   * as a faint zipper on a hard turn. What would make this wrong is WebKit gaining the parameters,
+   * as a faint zipper on a hard turn, and a mix rendered offline has its ears where they were last. What would make this wrong is WebKit gaining the parameters,
    * at which point the branch is dead code and should be deleted rather than kept for symmetry.
    *
    * Values are assigned rather than ramped even on the modern path. A ramp per component per frame
@@ -205,17 +205,17 @@ export class AudioListenerGraph {
   ): void {
     const listener = this.mix.context.listener;
     if (listener === undefined || listener === null) return;
-    const modern = listener as unknown as Record<string, { value: number } | undefined>;
+    const modern = listener as unknown as Record<string, AudioParam | undefined>;
     if (modern.positionX !== undefined && modern.forwardX !== undefined) {
-      setValue(modern.positionX, x);
-      setValue(modern.positionY, y);
-      setValue(modern.positionZ, z);
-      setValue(modern.forwardX, fx);
-      setValue(modern.forwardY, fy);
-      setValue(modern.forwardZ, fz);
-      setValue(modern.upX, ux);
-      setValue(modern.upY, uy);
-      setValue(modern.upZ, uz);
+      this.put(modern.positionX, x);
+      this.put(modern.positionY, y);
+      this.put(modern.positionZ, z);
+      this.put(modern.forwardX, fx);
+      this.put(modern.forwardY, fy);
+      this.put(modern.forwardZ, fz);
+      this.put(modern.upX, ux);
+      this.put(modern.upY, uy);
+      this.put(modern.upZ, uz);
       return;
     }
     const legacy = listener as unknown as {
@@ -232,10 +232,10 @@ export class AudioListenerGraph {
     legacy.setPosition?.(x, y, z);
     legacy.setOrientation?.(fx, fy, fz, ux, uy, uz);
   }
-}
 
-function setValue(param: { value: number } | undefined, value: number): void {
-  if (param !== undefined) param.value = value;
+  private put(param: AudioParam | undefined, value: number): void {
+    if (param !== undefined) this.mix.put(param, value);
+  }
 }
 
 function clampSpeed(value: number): number {

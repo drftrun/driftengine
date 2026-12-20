@@ -1,5 +1,7 @@
 import type { MixBus } from '../mix/bus.ts';
 import { ProbeScheduler, occlusionCutoffHz, occlusionGainFor, smoothToward } from './occlusion.ts';
+import { SoundTimes, type SoundHandle } from '../soundHandle.ts';
+import { writePanner } from './panner.ts';
 import type { AudioListenerGraph } from './listener.ts';
 import { type ReverbZone, SourceZoneSend, busFeeds } from './zones.ts';
 
@@ -70,7 +72,7 @@ const DEFAULT_SPEED_OF_SOUND = 343;
 const DEFAULT_MAX_DOPPLER_CENTS = 200;
 const DEFAULT_OCCLUSION_RATE = 6;
 
-export class SpatialSource {
+export class SpatialSource implements SoundHandle {
   private readonly node: AudioBufferSourceNode;
   private readonly filter: BiquadFilterNode;
   private readonly gain: GainNode;
@@ -89,7 +91,7 @@ export class SpatialSource {
   private occlusionNow = 0;
   private cents = 0;
   private started = false;
-  private stopped = false;
+  private readonly times: SoundTimes;
   /**
    * The zones this source carries the tail of, from its own position.
    *
@@ -111,6 +113,7 @@ export class SpatialSource {
     this.node = context.createBufferSource();
     this.node.buffer = buffer;
     this.node.loop = options.loop === true;
+    this.times = new SoundTimes(() => mix.scheduleAt(), buffer, this.node.loop);
 
     this.filter = context.createBiquadFilter();
     this.filter.type = 'lowpass';
@@ -224,7 +227,7 @@ export class SpatialSource {
     this.posZ = z;
     this.placed = true;
 
-    this.writePosition(x, y, z);
+    writePanner(this.listener.console, this.panner, x, y, z);
 
     this.updateDoppler();
     this.updateOcclusion(dtSec);
@@ -253,20 +256,34 @@ export class SpatialSource {
     this.occlusionTarget = Number.isFinite(amount) ? Math.min(Math.max(amount, 0), 1) : 0;
   }
 
-  start(when = 0): void {
+  /** Now, or at a moment of the audio clock. Once: a source that is over is made again, as every node of its kind is. */
+  start(when = this.listener.console.scheduleAt()): void {
     if (this.started) return;
     this.started = true;
     this.node.start(when);
+    this.times.begin(Math.max(when, this.listener.console.context.currentTime));
   }
 
-  stop(): void {
-    if (!this.started || this.stopped) return;
-    this.stopped = true;
-    try {
-      this.node.stop();
-    } catch {
-      // Already ended. Nothing to undo about a node we were about to discard.
-    }
+  /** See `SoundHandle`. Told with doppler on, `over` and `loudness` are worked out as if the pitch had not moved. */
+  get startedAt(): number {
+    return this.times.startedAt;
+  }
+
+  get over(): boolean {
+    return this.times.over;
+  }
+
+  get loudness(): number {
+    return this.times.loudness;
+  }
+
+  /**
+   * It goes away over so many seconds, whatever wall it is behind, and takes the tail it sends to its zones with it.
+   * Before it is started there is nothing to stop.
+   */
+  stop(overSec = 0): void {
+    if (!this.started) return;
+    this.times.end(this.node, this.gain.gain, occlusionGainFor(this.occlusionNow), overSec);
   }
 
   /**
@@ -321,27 +338,6 @@ export class SpatialSource {
       // The graph was torn down under us; there is nothing left to disconnect from.
     }
     this.probes.forget(this.slot);
-  }
-
-  /**
-   * Where the panner thinks this source is, through whichever surface the browser has.
-   *
-   * The same pair as the listener's, for the same reason and with the same cost: the deprecated
-   * setter steps where the parameters can glide. Assigned rather than ramped on both paths, because
-   * this is written every frame and the interpolation that matters is the panner's own, between
-   * render blocks.
-   */
-  private writePosition(x: number, y: number, z: number): void {
-    const modern = this.panner as unknown as Record<string, { value: number } | undefined>;
-    if (modern.positionX !== undefined) {
-      modern.positionX.value = x;
-      if (modern.positionY !== undefined) modern.positionY.value = y;
-      if (modern.positionZ !== undefined) modern.positionZ.value = z;
-      return;
-    }
-    (
-      this.panner as unknown as { setPosition?: (x: number, y: number, z: number) => void }
-    ).setPosition?.(x, y, z);
   }
 
   /**
@@ -403,10 +399,10 @@ export class SpatialSource {
   private writeDetune(): void {
     const detune = (this.node as { detune?: AudioParam }).detune;
     if (detune !== undefined) {
-      detune.value = this.cents;
+      this.listener.console.put(detune, this.cents);
       return;
     }
-    this.node.playbackRate.value = 2 ** (this.cents / 1200);
+    this.listener.console.put(this.node.playbackRate, 2 ** (this.cents / 1200));
   }
 
   /**
@@ -437,8 +433,10 @@ export class SpatialSource {
     this.occlusionNow = next;
     // Assigned rather than ramped: this is already a smoothed value written every frame, and a ramp
     // per frame on top of it would schedule sixty events a second to reach a target that has moved.
-    this.filter.frequency.value = occlusionCutoffHz(next);
-    this.gain.gain.value = occlusionGainFor(next);
+    const mix = this.listener.console;
+    mix.put(this.filter.frequency, occlusionCutoffHz(next));
+    /* One that is going away has its level spoken for: a wall would bring it back. */
+    if (!this.times.going) mix.put(this.gain.gain, occlusionGainFor(next));
   }
 }
 

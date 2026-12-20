@@ -23,7 +23,7 @@ import {
 } from '../../temporalAa.ts';
 import type { FlickerRule } from '../../temporalAa.ts';
 import { OIT_MULTISAMPLE_REFUSAL } from '../../orderIndependent.ts';
-import { TranslucentQueue } from '../../translucentQueue.ts';
+import { TranslucentQueue, createTranslucentPose } from '../../translucentQueue.ts';
 import { DEPTH_CLEAR, MAX_DEPTH_LAYER, REVERSED_DEPTH } from '../../depthConvention.ts';
 import { RECONSTRUCTION_MULTISAMPLE_REFUSAL, reconRenderSize } from '../../recon/frameSizes.ts';
 import { jitterOffset as jitterOffsetFor, reconJitterPhases } from '../../recon/jitter.ts';
@@ -41,7 +41,7 @@ import { resolveGlass } from '../../glass.ts';
 import type { GlassOptions, ResolvedGlass } from '../../glass.ts';
 import { routesLate, tracksMotion } from '../../recon/lateRouting.ts';
 import { frameOfChange, keepsPrevious, pairedInstances } from '../../recon/changeFrames.ts';
-import { INSTANCE_FLOATS, INSTANCE_STRIDE } from '../../instances.ts';
+import { INSTANCE_FLOATS, INSTANCE_STRIDE, warnUngiven } from '../../instances.ts';
 import { RUN_WORTH, createRunLead, packRunInstance, runsShare } from '../../drawRun.ts';
 import { DEFAULT_DISOCCLUSION } from '../../recon/disocclusion.ts';
 import { DEFAULT_RECON_QUALITY } from '../../recon/resolve.ts';
@@ -104,6 +104,7 @@ import {
   waterAppearance,
   type ResolvedWater,
 } from '../../waterDraw.ts';
+import { createResolvedWaterEdge, resolveWaterEdge } from '../../waterEdge.ts';
 import type { WaterBody } from '../../waterRenderer.ts';
 import {
   createResolvedLightVolume,
@@ -249,6 +250,26 @@ import {
 } from '../../surfaceDetail.ts';
 import { LOOK_FLOATS, asksLayerLooks, packLayerLooks } from '../../surfaceLayerLooks.ts';
 import { EMISSIVE_FLOW_FLOATS, packEmissiveFlow } from '../../emissiveFlow.ts';
+import {
+  RELIEF_FLOATS,
+  WEAK_GPU_RELIEF_STEPS,
+  packSurfaceRelief,
+  reliefRefusalWarning,
+  reliefSlot,
+} from '../../surfaceRelief.ts';
+import type { ReliefRefusal, ReliefSlot, SurfaceRelief } from '../../surfaceRelief.ts';
+import {
+  MIRROR_FLOATS,
+  mirrorAcross,
+  mirrorClip,
+  mirrorResolution,
+  orientMirror,
+  packSurfaceMirror,
+  samePlane,
+} from '../../surfaceMirror.ts';
+import type { MirrorHandle, MirrorOptions, MirrorPlane } from '../../surfaceMirror.ts';
+import { boundMapsOf, isPicture, namesMap, noBoundMaps } from '../../surfacePictures.ts';
+import { GpuMirror } from './mirrorTarget.ts';
 import {
   BASE_DECAL_FLOATS,
   BASE_DECAL_TILE,
@@ -507,6 +528,7 @@ import {
   type StagedRewrite,
 } from './buffers.ts';
 import type { GpuSurface } from './device.ts';
+import { ACTIVE_MORPH_FLOATS, activeMorphs } from '../../skinPalette.ts';
 import { SkinPaletteRing } from './skinPaletteRing.ts';
 import {
   DEPTH_FORMAT,
@@ -587,6 +609,14 @@ import {
   waterPipeline,
   type GpuWater,
 } from './waterPass.ts';
+import {
+  WATER_WET_FIELDS,
+  WATER_WET_SIZE,
+  createWaterWetGroup,
+  createWaterWetLayout,
+  waterWetPipeline,
+  wetFromWater,
+} from './waterWetPass.ts';
 import {
   PLUME_FRAG_FIELDS,
   PLUME_FRAG_SIZE,
@@ -851,6 +881,9 @@ const SKY_COMMON_FIELDS: Readonly<
 
 /** The draw a preparation asks pipelines for: every option at its default. See `prepareMesh`. */
 const PREPARED_DRAW: TranslucentMeshOptions = {};
+/** The targets one draw leans toward, refilled per morphed draw. See `activeMorphs`. */
+const LEANING = new Float32Array(ACTIVE_MORPH_FLOATS);
+
 /** A preparation's morph states for a mesh with no targets, and for one with some. */
 const NOT_MORPHED: readonly boolean[] = [false];
 const MORPHED_OR_NOT: readonly boolean[] = [false, true];
@@ -2640,7 +2673,11 @@ export class WebGPURenderer implements RendererApi {
    * they are two pipelines as well. `TranslucentQueue` is what lets the set be submitted twice.
    */
   private readonly translucentQueue = new TranslucentQueue();
+  /** Filled at each draw the queue records, so recording allocates nothing. */
+  private readonly recordedPose = createTranslucentPose();
   private oitActive = false;
+  /** The material as it was last set, for a draw that is held back to the frame's end. */
+  private materialSet: SurfaceMaterial<GpuSurfaceTexture> | null = null;
   /** Said once for the whole renderer. See `refuseOitMultisampled`. */
   private oitMultisampleRefused = false;
   private oitReplaying = false;
@@ -2922,6 +2959,7 @@ export class WebGPURenderer implements RendererApi {
       this.plumeFrags,
       this.waterVerts,
       this.waterFrags,
+      this.waterWets,
       this.boltVerts,
       this.boltFrags,
       this.causticsVerts,
@@ -3054,8 +3092,9 @@ export class WebGPURenderer implements RendererApi {
     f[atF('uReflectionStrength')] = mirror === null ? 0 : strength;
     f.set(camera.position, atF('uCameraPos'));
     f[atF('uTime')] = timeSeconds;
-    i[atF('uClipEnabled')] = this.reflectionPassActive ? 1 : 0;
-    f.set(this.reflection?.clipPlane ?? NO_CLIP_PLANE, atF('uClipPlane'));
+    const clip = this.passClip();
+    i[atF('uClipEnabled')] = clip === null ? 0 : 1;
+    f.set(clip ?? NO_CLIP_PLANE, atF('uClipPlane'));
     f[atF('uSheen')] = sheen;
     i[atF('uOutputTransform')] = this.passGrade();
     f[atF('uOutputExposure')] = this.passGradeExposure();
@@ -3162,6 +3201,20 @@ export class WebGPURenderer implements RendererApi {
   private readonly detailFloats = new Float32Array(DETAIL_FLOATS);
   /** `uEmissiveFlow`, a material's glow moved and masked, packed by `packEmissiveFlow`. */
   private readonly flowFloats = new Float32Array(EMISSIVE_FLOW_FLOATS);
+  /** What the material binds in the four slots its pictures may take. See `surfacePictures.ts`. */
+  private readonly boundMaps = noBoundMaps<GpuSurfaceTexture>();
+  /** `uReliefMap`, a material's relief packed, and where its heights are read. */
+  private readonly reliefFloats = new Float32Array(RELIEF_FLOATS);
+  private reliefSlotNow: ReliefSlot = 'model';
+  private readonly warnedRelief = new Set<ReliefRefusal>();
+  /** `uMirror`, the mirror the open material shows, and whose picture it is; none at a pass's start. */
+  private readonly mirrorFloats = new Float32Array(MIRROR_FLOATS);
+  private mirrorHeld: GpuMirror | null = null;
+  private materialMirror: SurfaceMaterial<GpuSurfaceTexture>['mirror'] = null;
+  private warnedMirrorOverlay = false;
+  private readonly mirrors = new Set<GpuMirror>();
+  /** The mirror being drawn, whose plane clips the pass and whose viewer the medium is that of. */
+  private mirrorDrawn: GpuMirror | null = null;
   /** `uIridescence`, a material's iridescent overlay packed by `packIridescentOverlay`. */
   private readonly iridescentFloats = new Float32Array(IRIDESCENT_FLOATS);
   /** The refusals of an overlay already said, each once. */
@@ -3312,6 +3365,97 @@ export class WebGPURenderer implements RendererApi {
     const resolve = capture.layerView();
     if (target === undefined || resolve === null) return false;
     camera.updateMatrices(target.width / target.height);
+    this.drawInto(target, resolve, null, camera, clearColor, draw);
+    return true;
+  }
+
+  /** A mirror materials can show. See `RendererApi.createMirror` and `surfaceMirror.ts`. */
+  createMirror(options: MirrorOptions = {}): GpuMirror {
+    const asked = mirrorResolution(options.resolution);
+    const mirror = new GpuMirror(
+      this.surface.device,
+      this.pipelines,
+      this.pipelines.format,
+      /* A weak part has half of one at most, as it has of the water's. */
+      this.capabilityClamped ? Math.min(asked, 0.5) : asked,
+    );
+    this.mirrors.add(mirror);
+    return mirror;
+  }
+
+  /** Draw what a mirror shows. See `RendererApi.drawMirror`. */
+  drawMirror(
+    handle: MirrorHandle,
+    camera: Camera,
+    plane: MirrorPlane,
+    clearColor: Vec3,
+    draw: (camera: Camera) => void,
+  ): boolean {
+    const mirror = handle as GpuMirror;
+    if (this.surface.lost || mirror.disposed) return false;
+    if (this.capturePassActive || this.probePassActive || this.reflectionPassActive) return false;
+    this.mirrorWas.set(mirror.plane);
+    if (!orientMirror(plane, camera.position, mirror.plane)) return false;
+    const size = this.sceneSize();
+    const made = mirror.fit(size.width, size.height, this.retireTexture);
+    const { target, attachment, mips } = mirror;
+    if (target === null || attachment === null) return false;
+    /* A new picture is a new view, and a list recorded with the plane where it was holds that. */
+    if (made) this.forgetRefractTwins();
+    else if (this.staticMirrors && !samePlane(this.mirrorWas, mirror.plane)) {
+      this.flatGroupEpoch += 1;
+    }
+    mirrorAcross(camera, mirror.plane, mirror.camera);
+    mirrorClip(mirror.plane, mirror.clip);
+    this.mirrorDrawn = mirror;
+    this.reflectionAtmosphereY = camera.position[1] ?? 0;
+    this.gpuTimer.begin('reflection');
+    try {
+      this.drawInto(target, attachment, mips, mirror.camera, clearColor, draw);
+    } finally {
+      this.mirrorDrawn = null;
+      this.gpuTimer.end();
+      mirror.drawn = true;
+    }
+    return true;
+  }
+
+  /** Whether a static list has recorded a mirror, plane and all, so one that moves is recorded again. */
+  private staticMirrors = false;
+  /** `drawMirror`'s scratch: the plane a mirror was last drawn for. */
+  private readonly mirrorWas = new Float32Array(4);
+  private readonly retireTexture = (texture: GPUTexture): void => {
+    this.retiredTextures.push(texture);
+  };
+
+  disposeMirror(handle: MirrorHandle): void {
+    const mirror = handle as GpuMirror;
+    this.mirrors.delete(mirror);
+    if (this.mirrorHeld === mirror) {
+      this.mirrorHeld = null;
+      this.mirrorFloats.fill(0);
+      this.material((f) => f.set(this.mirrorFloats, this.materialField('uMirror')));
+    }
+    this.forgetRefractTwins();
+    mirror.dispose();
+  }
+
+  /** Drop every group that may hold a picture in the refraction's slot: see `overlayGroup`. */
+  private forgetRefractTwins(): void {
+    this.overlayGroups.clear();
+    this.skinnedGroups.length = 0;
+    this.flatGroupEpoch += 1;
+  }
+
+  /** The pass a capture and a mirror share: `draw` into `resolve`, and a mirror's chain after it. */
+  private drawInto(
+    target: GpuSceneCaptureTarget,
+    resolve: GPUTextureView,
+    mips: SnapshotMips | null,
+    camera: Camera,
+    clearColor: Vec3,
+    draw: (camera: Camera) => void,
+  ): void {
     const { device } = this.surface;
     const { depth, colorMsaa } = target.attachments(this.samples, this.pipelines.format);
 
@@ -3334,11 +3478,13 @@ export class WebGPURenderer implements RendererApi {
     this.capturePassActive = true;
     const heldGrade = this.perFrameInts[this.materialField('uOutputTransform')] ?? 0;
     const heldExposure = this.perFrameFloats[this.materialField('uOutputExposure')] ?? 1;
-    this.perFrameInts[this.materialField('uOutputTransform')] = 0;
+    this.perFrameInts[this.materialField('uOutputTransform')] = this.passGrade();
     this.perFrameFloats[this.materialField('uOutputExposure')] = 1;
     this.materials.dirty();
+    const clear = this.mirrorDrawn === null ? clearColor : this.clearOf(clearColor);
     const pass = encoder.beginRenderPass({
-      label: 'capture',
+      label: mips === null ? 'capture' : 'mirror',
+      timestampWrites: mips === null ? undefined : this.gpuTimer.writesFor(),
       colorAttachments: [
         {
           view: colorMsaa ?? resolve,
@@ -3349,7 +3495,7 @@ export class WebGPURenderer implements RendererApi {
             true,
             this.quality.discardResolvedAttachments,
           ),
-          clearValue: { r: clearColor[0], g: clearColor[1], b: clearColor[2], a: 1 },
+          clearValue: { r: clear[0], g: clear[1], b: clear[2], a: 1 },
         },
       ],
       depthStencilAttachment: {
@@ -3366,6 +3512,7 @@ export class WebGPURenderer implements RendererApi {
       if (this.quality.frameGraph) this.flushGraph();
     } finally {
       pass.end();
+      mips?.record(encoder);
       this.pass = null;
       this.flushRings();
       this.submit([encoder.finish()]);
@@ -3379,7 +3526,6 @@ export class WebGPURenderer implements RendererApi {
       this.reopenPass();
       this.capturePassActive = false;
     }
-    return true;
   }
 
   /**
@@ -3517,7 +3663,7 @@ export class WebGPURenderer implements RendererApi {
     validateClothBinding(data, mesh.vertexCount);
     const base = (mesh as GpuMesh & { key?: string }).key ?? 'flat:s0:u0';
     const present = this.meshPresent.get(base);
-    if (present !== undefined) {
+    if (present !== undefined && this.quality.prepareMeshes) {
       const skin = mesh.isSkinnedEight ? '|skin8' : '|skin';
       for (const morphed of mesh.morph !== null ? [false, true] : [false]) {
         for (const translucent of [false, true]) {
@@ -3637,6 +3783,7 @@ export class WebGPURenderer implements RendererApi {
 
   setMaterial(material: SurfaceMaterial<GpuSurfaceTexture> | null): void {
     if (this.surface.lost) return;
+    this.materialSet = material;
     const albedo = material?.albedo ?? null;
     this.uvScale[0] = material?.uScale ?? 1;
     this.uvScale[1] = material?.vScale ?? 1;
@@ -3644,16 +3791,20 @@ export class WebGPURenderer implements RendererApi {
     this.uvOffset[1] = material?.vOffset ?? 0;
     this.materialDoubleSided = material?.doubleSided === true;
     this.materialHasMaps = materialHasMaps(material);
-    const normal = (material?.normal ?? null) as GpuSurfaceTexture | null;
-    const orm = (material?.orm ?? null) as GpuSurfaceTexture | null;
-    const emissiveMap = (material?.emissive ?? null) as GpuSurfaceTexture | null;
-    const ownModelMap = (material?.modelMap ?? null) as GpuSurfaceTexture | null;
+    /* The maps, or a surface made by code's pictures in their places: surfacePictures.ts. */
+    const maps = boundMapsOf(material, this.boundMaps);
+    const { normal, orm, emissive: emissiveMap, model: ownModelMap } = maps;
     /* A layered material's mask, where it is a map, goes where a model's would: surfaceLayers.ts. */
     const layers = this.layersOf(material);
     const taken = ownModelMap ?? layerMaskMap(layers);
     /* And its detail's array, where nothing else is read there: surfaceDetail.ts. */
     const detail = this.detailOfMaterial(material, taken);
-    const modelMap = taken ?? detail?.maps ?? null;
+    const beside = taken ?? detail?.maps ?? null;
+    /* And its relief's heights, where nothing else is, or where that is the same: surfaceRelief.ts. */
+    const relief = this.reliefOfMaterial(material, normal, beside, layers !== null);
+    const modelMap = beside ?? (relief === null ? null : relief.heights);
+    this.materialMirror = material?.mirror ?? null;
+    this.resolveMirror();
     this.materialModel = material?.model ?? null;
     const reflectivity = material?.reflectivity;
     const environmentGain = material?.environmentGain;
@@ -3697,8 +3848,8 @@ export class WebGPURenderer implements RendererApi {
       i[flags + 3] = material?.doubleSided === true ? 1 : 0;
       /* 0 is no map, and gates the whole block in the shader. See `uNormalStrength`. */
       f[this.materialField('uNormalStrength')] =
-        normal === null ? 0 : (material?.normalStrength ?? 1);
-      i[flags + 1] = orm === null ? 0 : 1;
+        normal === null || isPicture(maps, 1) ? 0 : (material?.normalStrength ?? 1);
+      i[flags + 1] = namesMap(material?.orm) ? 1 : 0;
       /*
        * Component-aligned with the map — r occlusion, g roughness, b metallic — so this order is
        * the channel order rather than the field order of `SurfaceMaterial`. Written component by
@@ -3709,7 +3860,7 @@ export class WebGPURenderer implements RendererApi {
       f[scale] = material?.occlusionStrength ?? 1;
       f[scale + 1] = material?.roughnessScale ?? 1;
       f[scale + 2] = material?.metallicScale ?? 1;
-      i[flags + 2] = emissiveMap === null ? 0 : 1;
+      i[flags + 2] = namesMap(material?.emissive) ? 1 : 0;
       /*
        * One rather than zero on every component, because this multiplies rather than adds: an
        * unwritten float is zero, and zero here would switch off every glow the mesh's own vertex
@@ -3734,7 +3885,7 @@ export class WebGPURenderer implements RendererApi {
       /* The model's numbers and whether its map is bound. See `packModel`. */
       packModel(
         material?.model ?? null,
-        ownModelMap !== null,
+        maps.pictures,
         this.modelParams,
         material?.physicalSpecular === true,
       );
@@ -3762,12 +3913,21 @@ export class WebGPURenderer implements RendererApi {
       f.set(this.detailFloats, this.materialField('uDetail'));
       if (detail !== null) this.enableLit('SURFACE_DETAIL');
       f.set(this.modelParams, this.materialField('uModelParams'));
+      /* And its relief, the first time a material is looked into: relief.ts. */
+      const steps = this.quality.reliefSteps;
+      const looked = packSurfaceRelief(relief, this.reliefSlotNow, steps, this.reliefFloats);
+      if (looked) this.enableLit('SURFACE_RELIEF');
+      f.set(this.reliefFloats, this.materialField('uReliefMap'));
+      /* And the mirror it shows: planarMirror.ts. */
+      f.set(this.mirrorFloats, this.materialField('uMirror'));
       /* Whether it asks for any of `MATERIAL_SWITCHES` but the overlay, which is laid beside it. */
       this.materialSwitched =
         flows ||
         iridescent !== null ||
         layers !== null ||
         detail !== null ||
+        looked ||
+        (material?.mirror ?? null) !== null ||
         (this.projection[0] as number) > 0 ||
         (albedo?.effectsView ?? null) !== null;
     });
@@ -3917,7 +4077,76 @@ export class WebGPURenderer implements RendererApi {
     this.overlaid = overlayLays(overlay);
     if (this.overlaid) this.enableLit('SURFACE_OVERLAY');
     this.overlayMaps = (overlay?.maps ?? null) as GpuSurfaceTexture | null;
-    this.material((f) => f.set(this.overlayFloats, this.materialField('uOverlay')));
+    /* Its atlas is bound where a mirror is, so one takes the other's place: see `resolveMirror`. */
+    this.resolveMirror();
+    this.material((f) => {
+      f.set(this.overlayFloats, this.materialField('uOverlay'));
+      f.set(this.mirrorFloats, this.materialField('uMirror'));
+    });
+  }
+
+  /**
+   * The mirror the open material shows, into `uMirror`'s numbers and the refraction's slot, or none.
+   *
+   * **None in any picture but the frame's own**, and the switch is asked for either way, so a surface
+   * prepared or first drawn before its mirror is has its pipeline waiting. See the other backend's.
+   */
+  private resolveMirror(): void {
+    const asked = this.materialMirror ?? null;
+    const mirror = (asked?.of ?? null) as GpuMirror | null;
+    if (mirror !== null) this.enableLit('SURFACE_MIRROR');
+    let shows = mirror !== null && mirror.drawn && this.mirrorsShow();
+    if (shows && this.overlayMaps !== null) {
+      shows = false;
+      if (!this.warnedMirrorOverlay) {
+        this.warnedMirrorOverlay = true;
+        console.warn(
+          "WebGPU: a material's mirror is not shown: a surface overlay with images is laid on it, and " +
+            'they are read from the same place.',
+        );
+      }
+    }
+    const size = this.sceneSize();
+    const packed = packSurfaceMirror(
+      shows ? asked : null,
+      shows && mirror !== null ? mirror.plane : null,
+      size.width,
+      size.height,
+      true,
+      this.mirrorFloats,
+    );
+    this.mirrorHeld = packed ? mirror : null;
+  }
+
+  /** Whether this picture may show mirrors: the frame's own, and neither a probe's, a capture's nor one's. */
+  private mirrorsShow(): boolean {
+    return !this.probePassActive && !this.reflectionPassActive && !this.capturePassActive;
+  }
+
+  /**
+   * A material's relief, or null where it is refused: its slot holds another array, or it is laid on
+   * three planes. Each said once.
+   */
+  private reliefOfMaterial(
+    material: SurfaceMaterial<GpuSurfaceTexture> | null,
+    normal: GpuSurfaceTexture | null,
+    beside: GpuSurfaceTexture | null,
+    layered: boolean,
+  ): SurfaceRelief<GpuSurfaceTexture> | null {
+    const relief = material?.relief ?? null;
+    if (relief === null) return null;
+    /* Layers on three planes are laid on one, the ground's: see `layeredProjection`. */
+    const three = material?.projection?.kind === 'triplanar' && !layered;
+    const slot = reliefSlot(relief, normal, beside, three);
+    if (typeof slot === 'string') {
+      this.reliefSlotNow = slot;
+      return relief;
+    }
+    if (!this.warnedRelief.has(slot.refused)) {
+      this.warnedRelief.add(slot.refused);
+      console.warn(reliefRefusalWarning(slot.refused));
+    }
+    return null;
   }
 
   /** How reflective the surfaces drawn next are. Clamped, as `renderer.ts` clamps it. */
@@ -4710,6 +4939,8 @@ export class WebGPURenderer implements RendererApi {
    * draw. The decision is `passGrade.ts`'s, so both halves only gather the state it is taken from.
    */
   private passGrade(): number {
+    /* A mirror kept in bytes is written on the curve its view takes off again: mirrorTarget.ts. */
+    if (this.mirrorDrawn !== null && !this.mirrorDrawn.float) return 1;
     const storing = this.probePassActive || this.capturePassActive;
     const transform = this.quality.outputTransform;
     return passGradeCode(storing, this.framePresented, this.resolveGrades(), transform);
@@ -5078,8 +5309,9 @@ export class WebGPURenderer implements RendererApi {
     frags.writeFloat(fragmentSlot, atF('uTime'), timeSeconds);
     frags.writeInt(fragmentSlot, atF('uNoiseOctaves'), this.quality.plumeNoiseOctaves);
     /* The mirror's half-space, as the flat pass writes it; see `bindMeshPass`. */
-    frags.writeInt(fragmentSlot, atF('uClipEnabled'), this.reflectionPassActive ? 1 : 0);
-    frags.writeFloats(fragmentSlot, atF('uClipPlane'), this.reflection?.clipPlane ?? NO_CLIP_PLANE);
+    const clip = this.passClip();
+    frags.writeInt(fragmentSlot, atF('uClipEnabled'), clip === null ? 0 : 1);
+    frags.writeFloats(fragmentSlot, atF('uClipPlane'), clip ?? NO_CLIP_PLANE);
     const medium = resolveAtmosphere(
       env,
       this.atmosphereHeight(camera),
@@ -5196,18 +5428,7 @@ export class WebGPURenderer implements RendererApi {
         cells: field.cells,
         revision: -1,
       };
-      this.waterBindGroup = createWaterBindGroup(
-        device,
-        this.waterLayout,
-        this.waterVerts.buffer,
-        this.waterFrags.buffer,
-        this.reflection?.view ?? this.blankView,
-        this.reflection?.sampler ?? this.blankSampler,
-        this.ripples.view,
-        this.ripples.sampler,
-        this.detail?.view ?? this.blankView,
-        this.detail?.sampler ?? this.blankSampler,
-      );
+      this.rebindWater();
     }
     if (this.ripples.revision === field.revision) return;
     this.ripples.revision = field.revision;
@@ -5257,6 +5478,14 @@ export class WebGPURenderer implements RendererApi {
       maxAnisotropy: 8,
     });
     this.detail = { texture, view: texture.createView(), sampler };
+    this.rebindWater();
+  }
+  /** The water's group and that of what it wets, from whatever of their textures there is by now. */
+  private rebindWater(): void {
+    const { device } = this.surface;
+    const depth = this.resolvedDepthView ?? this.blankView;
+    const detail = this.detail?.view ?? this.blankView;
+    const detailSampler = this.detail?.sampler ?? this.blankSampler;
     this.waterBindGroup = createWaterBindGroup(
       device,
       this.waterLayout,
@@ -5266,10 +5495,59 @@ export class WebGPURenderer implements RendererApi {
       this.reflection?.sampler ?? this.blankSampler,
       this.ripples?.view ?? this.blankView,
       this.ripples?.sampler ?? this.blankSampler,
-      this.detail.view,
-      this.detail.sampler,
+      detail,
+      detailSampler,
+      depth,
+      this.waterDepthSampler,
+    );
+    this.waterWetGroup = createWaterWetGroup(
+      device,
+      this.waterWetLayout,
+      this.waterWets.buffer,
+      detail,
+      detailSampler,
+      depth,
+      this.waterDepthSampler,
     );
   }
+
+  /**
+   * The depth of the opaque world for this frame's water: one copy for every body, taken where the first one that will read
+   * it is drawn, so it is of the whole world whatever asked for one earlier. Water writes no depth here, so what asks after
+   * it is given the same. False where a frame has none to give, and then the water has no edge.
+   */
+  private takeWaterDepth(): boolean {
+    if (this.waterDepthTaken) return true;
+    if (this.probePassActive || this.framePresented || this.openPass() === null) return false;
+    this.volumeDepthTaken = false;
+    this.waterDepthTaken = this.takeVolumeDepth();
+    return this.waterDepthTaken;
+  }
+
+  /** What this body has wetted, over the world and under its own sheet: the blocks the sheet was just given, and one more. */
+  private drawWaterWet(reach: number): void {
+    const slot = this.waterWets.allocate();
+    if (slot === null) return;
+    wetFromWater(this.waterVertBlock, this.waterFragInts, this.waterWetInts);
+    this.waterWetFloats[(WATER_WET_FIELDS['uWetReach']?.offset ?? 0) / 4] = reach;
+    this.waterWets.writeBlock(slot, this.waterWetInts);
+    const pipeline = waterWetPipeline(this.pipelines, this.surface.device, this.waterWetLayout);
+    const command = this.recordDraw(DEPTH_SNAPSHOT, this.currentTarget());
+    if (command !== null) {
+      command.pipeline = pipeline;
+      command.bindGroup = this.waterWetGroup;
+      command.offsetA = slot;
+      command.offsetCount = 1;
+      command.count = 3;
+      return;
+    }
+    const pass = this.openPass();
+    if (pass === null) return;
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, this.waterWetGroup, [slot]);
+    pass.draw(3);
+  }
+
   drawWater(
     water: GpuWater,
     camera: Camera,
@@ -5348,6 +5626,23 @@ export class WebGPURenderer implements RendererApi {
     v.set(w.windDir, atV('uWindDir'));
     v[atV('uWaveGain')] = w.waveGain;
 
+    const edge = this.waterEdge;
+    const edged =
+      resolveWaterEdge(
+        settings,
+        this.quality.waterEdges,
+        w,
+        camera.position,
+        camera.viewProjection,
+        timeSeconds,
+        windX,
+        windZ,
+        REVERSED_DEPTH,
+        true,
+        edge,
+      ) && this.takeWaterDepth();
+    if (!edged) edge.edge[0] = 0;
+
     const look = waterAppearance(settings);
     const f = this.waterFragFloats;
     const i = this.waterFragInts;
@@ -5421,8 +5716,16 @@ export class WebGPURenderer implements RendererApi {
      * and `i32`s copied as floats would canonicalise a sentinel NaN, which is `UniformRing`'s
      * own warning. The rings are uploaded once for the whole frame in `endFrame`.
      */
+    f.set(edge.edge, atF('uEdge'));
+    if (edged) {
+      f.set(edge.depthToWorld, atF('uDepthToWorld'));
+      f.set(edge.worldToDepth, atF('uWorldToDepth'));
+      f[atF('uInvViewport')] = 1 / Math.max(1, this.depth?.width ?? 1);
+      f[atF('uInvViewport') + 1] = 1 / Math.max(1, this.depth?.height ?? 1);
+    }
     this.waterVerts.writeBlock(vertexSlot, this.waterVertBlock);
     this.waterFrags.writeBlock(fragmentSlot, this.waterFragInts);
+    if (edged) this.drawWaterWet(edge.reach);
 
     const mesh = w.bounded ? water.patch : water.sheet;
     const waterPipe = waterPipeline(this.pipelines, this.surface.device, this.waterLayout);
@@ -6271,7 +6574,17 @@ export class WebGPURenderer implements RendererApi {
    * Rebuilt whenever the reflection target is, because a bind group holds the *view* and a
    * resized target is a new texture. Not readonly for that reason alone.
    */
-  private waterBindGroup: GPUBindGroup;
+  private waterBindGroup!: GPUBindGroup;
+  /** What the water has wetted: its own block a body, made of the two above it. See `waterWetPass.ts`. */
+  private readonly waterWetLayout: GPUBindGroupLayout;
+  private readonly waterWets: UniformRing;
+  private readonly waterWetInts = new Int32Array(WATER_WET_SIZE / 4);
+  private readonly waterWetFloats = new Float32Array(this.waterWetInts.buffer);
+  private waterWetGroup!: GPUBindGroup;
+  private readonly waterDepthSampler: GPUSampler;
+  private readonly waterEdge = createResolvedWaterEdge();
+  /** Whether this frame's water has its copy of the depth. See `takeWaterDepth`. */
+  private waterDepthTaken = false;
   /** Refilled per draw rather than allocated; see `createResolvedWater`. */
   private readonly resolvedWater: ResolvedWater = createResolvedWater();
 
@@ -7266,22 +7579,25 @@ export class WebGPURenderer implements RendererApi {
   }
 
   /**
-   * **True from the first presented frame, which is weaker than what WebGL2 means by it.**
+   * Whether the device has finished the first frame, as on WebGL2, where it is a fence behind that frame's commands.
    *
-   * There it is a fence: `clientWaitSync` on the first frame's commands, so it turns true when
-   * the driver has actually finished the first frame's compiles and uploads, which is what a
-   * loading screen wants to wait for. The equivalent here is `onSubmittedWorkDone`, and wiring
-   * it is row 24's business alongside the timestamp queries.
-   *
-   * Reported as "a frame has been presented" until then. A consumer polling this gets a true
-   * that is early rather than one that never arrives, and early is the failure that shows a
-   * loading screen dismissed a little too soon rather than one that hangs forever.
+   * For whatever is covering the load: a frame handed over is not a frame drawn, and on a phone the first one's compiles can take a
+   * second after `endFrame` has returned. Never goes back to false. `whenSettled` waits for this and for the frames after it.
    */
   get firstFrameSettled(): boolean {
-    return this.presentedAnyFrame;
+    return this.firstFrameDone;
   }
 
+  private firstFrameDone = false;
   private presentedAnyFrame = false;
+
+  /** Ask the device to say when it has finished the first frame. One that is lost meanwhile has nothing more to wait for. */
+  private watchFirstFrame(): void {
+    const done = (): void => {
+      this.firstFrameDone = true;
+    };
+    this.surface.device.queue.onSubmittedWorkDone().then(done, done);
+  }
 
   /** Whether the loss below has already been said. Said once, never once per frame. */
   private reportedLost = false;
@@ -7337,6 +7653,7 @@ export class WebGPURenderer implements RendererApi {
           maxDevicePixelRatio: Math.min(quality.maxDevicePixelRatio, 1),
           waterReflectionScale: Math.min(quality.waterReflectionScale, 0.5),
           globalMediumSteps: Math.min(quality.globalMediumSteps, WEAK_GPU_MEDIUM_STEPS),
+          reliefSteps: Math.min(quality.reliefSteps, WEAK_GPU_RELIEF_STEPS),
         }
       : quality;
     quality = this.quality;
@@ -7488,7 +7805,12 @@ export class WebGPURenderer implements RendererApi {
         : [this.pipelines, this.overlayPipelines];
     /* A lit draw first needed inside a frame waits for its compile or is left out while it runs. */
     this.skipCompiling(quality.pipelineCompile === 'skip');
-    for (const cache of this.pipelineCaches()) cache.compilesLeans = quality.leanShaders;
+    for (const cache of this.pipelineCaches()) {
+      cache.compilesLeans = quality.leanShaders;
+      cache.rebuildsDrawn = !quality.prepareMeshes;
+      /* Said beforehand, so nothing is compiled without it first. See `RenderQuality.movingSun`. */
+      cache.litSwitches.MOVING_SUN = quality.movingSun && quality.directionalShadows;
+    }
     this.variant = flatVariant({
       directionalShadows: quality.directionalShadows,
       /* No `bakeReflectionProbe` here; see the field. */
@@ -7891,10 +8213,11 @@ export class WebGPURenderer implements RendererApi {
           addressModeU: 'clamp-to-edge',
           addressModeV: 'clamp-to-edge',
         });
-        /* Or a surface overlay's atlas, in the twin a draw wearing one binds: `overlayGroup`. */
-        const maps = this.overlayBinding ? this.overlayMaps : null;
-        if (maps !== null) {
-          return { view: maps.layerView() ?? blankView, sampler: this.refractSampler };
+        /* Or a surface overlay's atlas, or a material's mirror, in the twin a draw with one binds:
+           `overlayGroup`. */
+        if (this.overlayBinding) {
+          const held = this.overlayMaps?.layerView() ?? this.mirrorHeld?.view ?? null;
+          return { view: held ?? blankView, sampler: this.refractSampler };
         }
         return { view: this.refractSnapshotView ?? blankView, sampler: this.refractSampler };
       }
@@ -7982,6 +8305,16 @@ export class WebGPURenderer implements RendererApi {
       USAGE_UNIFORM_DST,
       'water.fragUniforms',
     );
+    this.waterWetLayout = createWaterWetLayout(device);
+    this.waterWets = new UniformRing(
+      device,
+      WATER_WET_SIZE,
+      MAX_WATER_BODIES_PER_FRAME,
+      USAGE_UNIFORM_DST,
+      'waterWet.uniforms',
+    );
+    /* A depth is compared and never averaged, and its format would refuse to be. */
+    this.waterDepthSampler = device.createSampler({ label: 'water.depth.sampler' });
     /*
      * The stand-in until the first `resize` allocates a reflection, and for the whole session
      * on a profile that has no use for one. `uReflectionEnabled` is what decides whether the
@@ -7990,18 +8323,7 @@ export class WebGPURenderer implements RendererApi {
     this.blankView = blankView;
     this.blankSampler = blankSampler;
 
-    this.waterBindGroup = createWaterBindGroup(
-      device,
-      this.waterLayout,
-      this.waterVerts.buffer,
-      this.waterFrags.buffer,
-      blankView,
-      blankSampler,
-      blankView,
-      blankSampler,
-      blankView,
-      blankSampler,
-    );
+    this.rebindWater();
     /*
      * The probe, when the profile asked for one. `renderer.ts` allocates on the same condition,
      * so a profile with `reflectionProbeSize` at 0 gets no cube and no variant on either side.
@@ -8674,7 +8996,15 @@ export class WebGPURenderer implements RendererApi {
    * `reflectionAtmosphereY` for exactly this and passes it to four binders.
    */
   private atmosphereHeight(camera: Camera): number {
-    return this.reflectionPassActive ? this.reflectionAtmosphereY : (camera.position[1] ?? 0);
+    return this.reflectionPassActive || this.mirrorDrawn !== null
+      ? this.reflectionAtmosphereY
+      : (camera.position[1] ?? 0);
+  }
+
+  /** The half of the world a mirror's pass may draw, water's or a material's, or null in every other. */
+  private passClip(): Float32Array | null {
+    if (this.reflectionPassActive) return this.reflection?.clipPlane ?? null;
+    return this.mirrorDrawn?.clip ?? null;
   }
 
   /**
@@ -8731,10 +9061,27 @@ export class WebGPURenderer implements RendererApi {
     }
   }
 
-  /** Which optional attributes a mesh supplied, recovered from its buffers for the depth pass. */
-  private presentOf(mesh: GpuMesh & { key?: string }): Record<string, boolean> {
-    const present: Record<string, boolean> = {};
+  /**
+   * Which optional attributes a mesh supplied, recovered from its buffers for the depth pass.
+   *
+   * Asked for every draw and the same for every mesh of one layout, so it is read from a key once and kept: reading it
+   * looks for two dozen words in a string, which was a fifteenth of a frame's script on a phone.
+   */
+  private presentOf(mesh: GpuMesh & { key?: string }): Readonly<Record<string, boolean>> {
     const key = mesh.key ?? '';
+    let present = this.presentByKey.get(key);
+    if (present === undefined) {
+      present = this.readPresent(key);
+      this.presentByKey.set(key, present);
+    }
+    return present;
+  }
+
+  /** There are as many of these as layouts of a mesh, which is a handful. */
+  private readonly presentByKey = new Map<string, Readonly<Record<string, boolean>>>();
+
+  private readPresent(key: string): Readonly<Record<string, boolean>> {
+    const present: Record<string, boolean> = {};
     for (const attribute of VERTEX_LAYOUT) {
       if (!attribute.optional) continue;
       present[String(attribute.name)] = key.includes(`:${String(attribute.name)}`);
@@ -8824,6 +9171,7 @@ export class WebGPURenderer implements RendererApi {
     this.reflectionPassActive = false;
     /* Last frame's snapshot is last frame's scene. See `volumeDepthTaken`. */
     this.volumeDepthTaken = false;
+    this.waterDepthTaken = false;
     /* Last frame's snapshot is last frame's scene. */
     this.refractSnapshotTaken = false;
     this.skinScattered = false;
@@ -8836,6 +9184,7 @@ export class WebGPURenderer implements RendererApi {
     this.plumeFrags.reset();
     this.waterVerts.reset();
     this.waterFrags.reset();
+    this.waterWets.reset();
     /* The four batched effects, which each hold a slot per batch as of 3.30.1. */
     this.boltVerts.reset();
     this.boltFrags.reset();
@@ -9092,6 +9441,8 @@ export class WebGPURenderer implements RendererApi {
      */
     /* Kept so a draw that arrives before the compile finishes can still build its own. */
     this.meshPresent.set(fullKey, present);
+    /* What draws it compiles it, once. See `RenderQuality.prepareMeshes`. */
+    if (!this.quality.prepareMeshes) return fullKey;
     /*
      * **Only the target this mesh is actually going to be drawn on.**
      *
@@ -9555,6 +9906,9 @@ export class WebGPURenderer implements RendererApi {
     f.fill(0, at('uEmissiveFlow'), at('uEmissiveFlow') + EMISSIVE_FLOW_FLOATS);
     /* Nor an iridescent overlay. */
     f.fill(0, at('uIridescence'), at('uIridescence') + IRIDESCENT_FLOATS);
+    /* Nor relief, nor a mirror. */
+    f.fill(0, at('uReliefMap'), at('uReliefMap') + RELIEF_FLOATS);
+    f.fill(0, at('uMirror'), at('uMirror') + MIRROR_FLOATS);
     /* The frame's decals as last laid, held across passes, and every surface receiving them. */
     f.set(this.baseDecalFloats, at('uBaseDecals'));
     f[at('uDecalReceiver')] = 0;
@@ -9601,10 +9955,7 @@ export class WebGPURenderer implements RendererApi {
      */
     /* The mirror's plane in a reflection pass and zero, which clips nothing, in every other: the lit
        stage has no flag beside the plane. See `uClipPlane` in `flat/preamble.ts`. */
-    f.set(
-      this.reflectionPassActive ? (this.reflection?.clipPlane ?? NO_CLIP_PLANE) : NO_CLIP_PLANE,
-      at('uClipPlane'),
-    );
+    f.set(this.passClip() ?? NO_CLIP_PLANE, at('uClipPlane'));
     resolveSurfaceScene(env, this.surfaceScene);
     f.set(this.surfaceScene, at('uSurfaceScene'));
 
@@ -10035,8 +10386,10 @@ export class WebGPURenderer implements RendererApi {
     this.emissiveMap = null;
     this.modelMap = null;
     this.bindGroup = this.blankAlbedoBindGroup;
-    /* Nor an overlay; its numbers are zeroed with the block's other defaults. */
+    /* Nor an overlay, nor a mirror; their numbers are zeroed with the block's other defaults. */
     this.overlayMaps = null;
+    this.mirrorHeld = null;
+    this.materialMirror = null;
     this.uvScale[0] = 1;
     this.uvScale[1] = 1;
     this.uvOffset[0] = 0;
@@ -10520,7 +10873,15 @@ export class WebGPURenderer implements RendererApi {
      * Everything is copied — see `TranslucentQueue`, and the scratch matrix that made it necessary.
      */
     if (this.oitActive && !this.oitReplaying && options.additive !== true) {
-      this.translucentQueue.record(mesh, model, opacity, options);
+      const { recordedPose: pose } = this;
+      const skinned = mesh.isSkinned && this.skinPaletteSlot >= 0;
+      pose.palette = skinned ? this.skinPaletteData : null;
+      pose.paletteSlot = skinned ? this.skinPaletteSlot : -1;
+      pose.weights = mesh.morph === null ? null : this.morphWeights;
+      pose.cloth = this.cloth;
+      pose.material = this.materialSet;
+      pose.reflectivity = this.passReflectivity;
+      this.translucentQueue.record(mesh, model, opacity, options, pose);
       return;
     }
 
@@ -10942,8 +11303,9 @@ export class WebGPURenderer implements RendererApi {
      */
     if (morphed && mesh.morph !== null && this.morphWeights !== null) {
       const fields = flatVertexBindings(skinned, true).fields;
-      /* One std140 element a weight: the block declares `array<vec4<f32>, 8>` and reads `[t][0]`. */
-      scatterIntoRing(this.perDraw, slot, fields.uMorphWeights, this.morphWeights, 1);
+      /* Two targets to a row of the block, each a weight and its number: see `activeMorphs`. */
+      activeMorphs(this.morphWeights, mesh.morph.targetCount, LEANING);
+      scatterIntoRing(this.perDraw, slot, fields.uMorphActive, LEANING, 4);
       this.perDraw.writeInt(slot, fields.uMorphTargetCount.offset, mesh.morph.targetCount);
       this.perDraw.writeInt(slot, fields.uMorphTextureWidth.offset, mesh.morph.width);
     }
@@ -11490,6 +11852,7 @@ export class WebGPURenderer implements RendererApi {
       !this.materialSwitched &&
       !this.overlaid &&
       !this.reflectionPassActive &&
+      this.mirrorDrawn === null &&
       at('uCutout') === 0 &&
       second('uWriteMode', 1) === 0 &&
       second('uWriteMode', 2) === 0 &&
@@ -11542,6 +11905,7 @@ export class WebGPURenderer implements RendererApi {
   ): void {
     if (!this.canDraw() || this.viewProj === null) return;
     warnRegionsWithoutPage(this.materialModel, data.lightmapRegions);
+    warnUngiven(batch, data);
     const mesh = batch.mesh;
     /* Nor a batch of a mesh with nothing in it: see `GpuMesh.indexCount`. */
     if (!mesh.complete || mesh.indexCount === 0) return;
@@ -12166,7 +12530,9 @@ export class WebGPURenderer implements RendererApi {
     const start = this.materialInts;
     const startHash = hashWords(start, start.length);
     const surfaceKept = this.reflectionSurfaceKeeps();
-    let recording = list.find(cache, start, startHash, this.cutoutResolveStaged, surfaceKept);
+    const mirrors = this.mirrorsShow();
+    const cutout = this.cutoutResolveStaged;
+    let recording = list.find(cache, start, startHash, cutout, surfaceKept, mirrors);
     if (
       recording !== null &&
       recording.cacheVersion === cache.version &&
@@ -12178,7 +12544,7 @@ export class WebGPURenderer implements RendererApi {
     }
     const unpin = this.unpinFor(list);
     if (recording === null) {
-      recording = list.open(cache, start, startHash, this.cutoutResolveStaged, surfaceKept, unpin);
+      recording = list.open(cache, start, startHash, cutout, surfaceKept, mirrors, unpin);
     } else {
       list.clear(recording, recording.storeEpoch === this.materialStore.epoch ? unpin : () => {});
     }
@@ -12694,7 +13060,10 @@ export class WebGPURenderer implements RendererApi {
    * Each flat group's twin with the atlas in the refraction slot, by the group and the atlas, built
    * on the first draw that wears it and dropped wherever `flatBindGroups` is.
    */
-  private readonly overlayGroups = new Map<GPUBindGroup, Map<GpuSurfaceTexture, GPUBindGroup>>();
+  private readonly overlayGroups = new Map<
+    GPUBindGroup,
+    Map<GpuSurfaceTexture | GpuMirror, GPUBindGroup>
+  >();
   /** True while a twin is built: what `flatTextures` hands the refraction slot then. */
   private overlayBinding = false;
   /** True between `bindSeeThrough` and `releaseSeeThrough`: that draw reads the copy, not the atlas. */
@@ -13172,18 +13541,19 @@ export class WebGPURenderer implements RendererApi {
   }
 
   /**
-   * The open material's flat group, or its twin with the surface overlay's atlas in the refraction
-   * slot where the draw wears one and does not refract. A twin is built from the live material,
+   * The open material's flat group, or its twin with the surface overlay's atlas, or the mirror the
+   * material shows, in the refraction slot where the draw has one and does not refract. A twin is built from the live material,
    * which `bindGroup` always is, and kept by the group and the atlas.
    *
    * **A draw that refracts, or is glass, keeps the frame's copy** and its overlay reads no image —
    * the shader asks the same of `uSeeThrough` (`overlayImagesBound`) — said once.
    */
   private overlayGroup(): GPUBindGroup {
-    const maps = this.overlayMaps;
+    const maps = this.overlayMaps ?? this.mirrorHeld;
     if (maps === null) return this.bindGroup;
+    if (this.staticRecording !== null && this.mirrorHeld !== null) this.staticMirrors = true;
     if (this.seeThroughBound) {
-      if (!this.warnedOverlayRefraction) {
+      if (this.overlayMaps !== null && !this.warnedOverlayRefraction) {
         this.warnedOverlayRefraction = true;
         console.warn(
           'WebGPU: a draw that refracts or is glass wears a surface overlay with maps. The frame ' +
@@ -15052,6 +15422,9 @@ export class WebGPURenderer implements RendererApi {
       { mode: 'reveal' as const, view: reveal, clear: [1, 1, 1, 1] as const },
     ];
 
+    /* Each draw wears the pose it was recorded in, and the caller's is put back after them all. */
+    const { skinPaletteSlot, skinPaletteData, morphWeights, cloth, materialSet } = this;
+    const { passReflectivity } = this;
     for (const buffer of buffers) {
       const pass = encoder.beginRenderPass({
         label: `post.oit.${buffer.mode}`,
@@ -15082,6 +15455,12 @@ export class WebGPURenderer implements RendererApi {
         options.refractTint = draw.refractTint as unknown as Vec3 | undefined;
         options.thicknessM = draw.thicknessM;
         options.glass = draw.glass ?? undefined;
+        this.skinPaletteSlot = draw.pose.paletteSlot;
+        this.skinPaletteData = draw.pose.palette;
+        this.morphWeights = draw.pose.weights;
+        this.cloth = draw.pose.cloth as typeof this.cloth;
+        this.setMaterial(draw.pose.material as SurfaceMaterial<GpuSurfaceTexture> | null);
+        this.setSurfaceReflectivity(draw.pose.reflectivity);
         this.drawTranslucentMesh(draw.mesh as GpuMesh, draw.model, draw.opacity, options);
       });
       this.oitReplaying = false;
@@ -15089,6 +15468,12 @@ export class WebGPURenderer implements RendererApi {
       this.oitEncoder = null;
       pass.end();
     }
+    this.skinPaletteSlot = skinPaletteSlot;
+    this.skinPaletteData = skinPaletteData;
+    this.morphWeights = morphWeights;
+    this.cloth = cloth;
+    this.setMaterial(materialSet);
+    this.setSurfaceReflectivity(passReflectivity);
 
     /*
      * **The rings are flushed again, and without this the passes above draw nothing.**
@@ -16736,9 +17121,11 @@ export class WebGPURenderer implements RendererApi {
      */
     this.gpuTimer.resolve(this.encoder);
     this.submit([this.encoder.finish()]);
+    this.gpuTimer.submitted();
     this.encoder = null;
     this.framePresented = true;
     /* Latched rather than assigned: `framePresented` goes back to false every `beginFrame`. */
+    if (!this.presentedAnyFrame) this.watchFirstFrame();
     this.presentedAnyFrame = true;
   }
 
@@ -19705,6 +20092,7 @@ export class WebGPURenderer implements RendererApi {
       usage: this.quality.reconstruction > 0 ? USAGE | 0x1 : USAGE,
     });
     this.resolvedDepthView = this.resolvedDepth.createView();
+    this.rebindWater();
     /*
      * **The occlusion estimate at the frame's own size, matching the other backend.**
      *
@@ -20164,18 +20552,7 @@ export class WebGPURenderer implements RendererApi {
       this.reflectionSize,
     );
     this.reflection = reflection;
-    this.waterBindGroup = createWaterBindGroup(
-      device,
-      this.waterLayout,
-      this.waterVerts.buffer,
-      this.waterFrags.buffer,
-      reflection.view,
-      reflection.sampler,
-      this.ripples?.view ?? this.blankView,
-      this.ripples?.sampler ?? this.blankSampler,
-      this.detail?.view ?? this.blankView,
-      this.detail?.sampler ?? this.blankSampler,
-    );
+    this.rebindWater();
     /* The film samples the same mirror, so it is rebound on the same event. */
     this.filmBindGroup = createFilmBindGroup(
       device,
@@ -20266,6 +20643,8 @@ export class WebGPURenderer implements RendererApi {
     this.encoder = null;
     this.skinPalettes.dispose();
     this.gpuTimer.dispose();
+    for (const mirror of this.mirrors) mirror.dispose();
+    this.mirrors.clear();
     this.reflection?.dispose();
     this.reflection = null;
     this.probeTargets?.dispose();

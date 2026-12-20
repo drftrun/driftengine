@@ -37,7 +37,12 @@ export type FieldKind =
   | 'parts'
   | 'motion'
   | 'action'
+  /** Something of the scene's `hud`, or one of the game's screens. */
   | 'hud'
+  /** One of the game's screens, by its id. */
+  | 'screen'
+  /** How large a part of a screen is along one way: a number, `fit` or `grow`. */
+  | 'size'
   | 'variable'
   | 'tag'
   /** A name of a component's field, `light.strength`. */
@@ -75,6 +80,8 @@ export interface Field {
   readonly without?: string;
   /** What its parts are called, where that is the same for all of them and no file has to be asked. */
   readonly names?: readonly string[];
+  /** Where nothing is said, it is what this field of the theme is. Its default is then null. */
+  readonly theme?: string;
 }
 
 /** A named kind of thing with fields: a component, a rule's step, a thing on the screen. */
@@ -158,6 +165,8 @@ export const tag = field('tag');
 export const property = field('property');
 export const any = field('any');
 export const hudItem = field('hud');
+export const screen = field('screen');
+export const size = field('size');
 
 /** A choice, written `{ value: 'Label' }` in the order it is offered. */
 export function choice(

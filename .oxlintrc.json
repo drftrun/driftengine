@@ -9,7 +9,8 @@
     "**/generated/**",
     "**/__snapshots__/**",
     ".vitest/**",
-    "packages/game/src/shading/naga/**"
+    "packages/game/src/shading/naga/**",
+    "packages/game/src/people/real/data.ts"
   ],
   "rules": {
     "no-unused-vars": "warn",

@@ -323,3 +323,88 @@ test('a rebind to a mouse button is saved and comes back', () => {
     browser.restore();
   }
 });
+
+/**
+ * One machine, two players. The map read the first pad and no other, so a second player could have
+ * keys in a map of their own and no buttons.
+ */
+test('A MAP READS THE PAD IT WAS GIVEN, AND THE FIRST WHEN GIVEN NONE', () => {
+  const { browser, input, actions } = harness();
+  const second = new ActionMap(input, DEFAULTS, { pad: 1 });
+  const out = { x: 0, y: 0 };
+  try {
+    browser.connect();
+    browser.connect(undefined, undefined, 1);
+    browser.press('faceDown', 1);
+    browser.axis('leftX', 1, 1);
+    input.poll();
+
+    expect([actions.down('jump'), second.down('jump')]).toEqual([false, true]);
+    expect([actions.pressed('jump'), second.pressed('jump')]).toEqual([false, true]);
+    expect([actions.consumePress('jump'), second.consumePress('jump')]).toEqual([false, true]);
+    actions.vector('move', out);
+    expect(out.x).toBe(0);
+    second.vector('move', out);
+    expect(out.x).toBe(1);
+
+    second.rumble(100, 1, 1);
+    actions.rumble(100, 1, 1);
+    expect(
+      browser.effects.map((effect) => effect.slot),
+      'each in its own hands',
+    ).toEqual([1, 0]);
+  } finally {
+    browser.restore();
+  }
+});
+
+/**
+ * One player and whichever pad they pick up. The sticks follow the rule a stick and the keys
+ * already follow, the larger and never the sum, and a rumble goes to the pad in hand rather than
+ * to one lying on the table.
+ */
+test('a map of any pad hears them all, and rumbles the one in use', () => {
+  const { browser, input } = harness();
+  const actions = new ActionMap(input, DEFAULTS, { pad: 'any' });
+  const out = { x: 0, y: 0 };
+  try {
+    expect(actions.canRumble, 'no pad at all').toBe(false);
+    expect(actions.rumble(100, 1, 1)).toBe(false);
+
+    browser.connect();
+    browser.connect(undefined, undefined, 1);
+    input.poll();
+    expect(input.lastPad?.index, 'neither used yet, so the first').toBe(0);
+
+    browser.press('faceDown', 1);
+    input.poll();
+    expect([actions.down('jump'), actions.pressed('jump')]).toEqual([true, true]);
+    expect(actions.consumePress('jump')).toBe(true);
+    expect(actions.consumePress('jump'), 'one press is one claim').toBe(false);
+    browser.release('faceDown', 1);
+    input.poll();
+
+    expect(input.lastPad?.index, 'the last one used, though it is at rest now').toBe(1);
+    expect([actions.canRumble, actions.rumble(100, 1, 1)]).toEqual([true, true]);
+    expect(browser.effects.map((effect) => effect.slot)).toEqual([1]);
+    actions.stopRumble();
+    expect(browser.resets, 'stopped on both: the effect may be on the pad just put down').toBe(2);
+
+    browser.press('faceRight');
+    browser.press('faceRight', 1);
+    input.poll();
+    expect(input.lastPad?.index, 'and it keeps that while both are held').toBe(1);
+
+    browser.axis('leftX', -1);
+    browser.axis('leftX', 0.5, 1);
+    input.poll();
+    actions.vector('move', out);
+    expect([out.x, actions.axis('move', 'x')], 'the stick pushed furthest').toEqual([-1, -1]);
+
+    browser.disconnect(1);
+    input.poll();
+    expect(input.lastPad?.index, 'a pad that is gone is nobody in particular').toBe(0);
+  } finally {
+    browser.restore();
+  }
+});

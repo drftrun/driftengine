@@ -212,6 +212,20 @@ export const WORLD_GROUPS: readonly WorldGroup[] = [
         { min: 0, max: 30, step: 0.1, unit: 's' },
       ),
       toggle('musicLoops', 'Goes round', true, 'Off plays it once.'),
+      number(
+        'musicFrom',
+        'Goes round from',
+        0,
+        'Where in the piece each round after the first begins, so that an opening is heard once.',
+        { min: 0, max: 3600, step: 0.01, unit: 's', ...when('musicLoops', true) },
+      ),
+      number('musicTo', 'And back at', 0, 'Where a round ends. 0 is the end of the piece.', {
+        min: 0,
+        max: 3600,
+        step: 0.01,
+        unit: 's',
+        ...when('musicLoops', true),
+      }),
     ],
   },
   {
@@ -405,6 +419,13 @@ export const SETTINGS: Kind = {
       'left',
       'The buttons go under the other one.',
       when('touch', true),
+    ),
+    choice(
+      'hud',
+      'What lies over it',
+      { page: 'Drawn by the page', engine: 'Drawn by the engine' },
+      'page',
+      'The score, the bars, hints and what is said. The page’s is as sharp as the device. The engine’s is part of the picture: in recordings, under a shader over the screen, and where there is no page.',
     ),
     color('accent', 'Accent', '#f5a524', 'The colour of the menus and the bars.'),
     asset(

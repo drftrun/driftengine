@@ -17,6 +17,7 @@ import { test } from 'node:test';
 
 import { compileToWgsl, hasNaga } from './wgsl/compile.mjs';
 import { stageOf } from './wgsl/stage.mjs';
+import { flatFrag } from '../packages/core/src/render/shaders/flat/index.ts';
 import {
   hoistDefines,
   hoistUniformBlock,
@@ -743,3 +744,83 @@ test('a camelCase permuted vertex shader is classified as one', () => {
   assert.equal(stageOf('flatFrag'), 'fragment');
   assert.equal(stageOf('SPLAT_FRAG'), 'fragment');
 });
+
+test(
+  'A VARYING READ INSIDE THE TRIANGLE IS READ SO ON BOTH SIDES OF THE GENERATED WGSL',
+  { skip: SKIP },
+  async () => {
+    /* naga drops the decoration without a word, and the two backends then answer an edge pixel differently. */
+    const vertex = await compileToWgsl(
+      [
+        '#version 300 es',
+        'layout(location = 0) in vec3 aPosition;',
+        'layout(location = 1) in float aRough;',
+        'out vec2 vAt;',
+        'centroid out float vRough;',
+        'void main() { vAt = aPosition.xy; vRough = aRough; gl_Position = vec4(aPosition, 1.0); }',
+      ].join('\n'),
+      'vertex',
+    );
+    assert.match(vertex.wgsl, /@location\(1\) @interpolate\(perspective, centroid\) \w+: f32/);
+    assert.match(
+      vertex.wgsl,
+      /@location\(1\) aRough: f32/,
+      'what a vertex is handed is no varying',
+    );
+    const fragment = await compileToWgsl(
+      [
+        '#version 300 es',
+        'precision highp float;',
+        'in vec2 vAt;',
+        'centroid in float vRough;',
+        'out vec4 o;',
+        'void main() { o = vec4(vAt, vRough, 1.0); }',
+      ].join('\n'),
+      'fragment',
+    );
+    assert.match(fragment.wgsl, /@location\(1\) @interpolate\(perspective, centroid\) vRough: f32/);
+    assert.match(fragment.wgsl, /@location\(0\) vAt: vec2<f32>/);
+  },
+);
+
+/*
+ * **What is generated has every switch on, and what WebGL2 is given has nearly every one off.** The text
+ * without a feature is another text, with stand-ins for what the rest of the stage calls, and nothing
+ * but a browser read it: a stand-in left out compiled here and drew no frame there. So the build with
+ * everything off is read by the same compiler, and each of those that leave something standing beside
+ * the others.
+ */
+test(
+  'THE LIT STAGE COMPILES WITH EVERY SWITCH OFF, as WebGL2 is first given it, and with one on alone',
+  { skip: SKIP },
+  async () => {
+    const off = Object.fromEntries(
+      [
+        'glassShadows',
+        'clusteredLights',
+        'lightFixtures',
+        'surfaceEffects',
+        'driftLight',
+        'physicalSpecular',
+        'surfaceOverlay',
+        'reflectionMaps',
+        'worldUvs',
+        'movingSun',
+        'layered',
+        'layerLooks',
+        'surfaceDetail',
+        'emissiveFlow',
+        'iridescentOverlay',
+        'baseDecals',
+        'surfaceRelief',
+        'surfaceMirror',
+      ].map((name) => [name, false]),
+    );
+    const base = { pointShadows: false, directionalShadows: false, environmentProbe: false };
+    for (const on of [{}, { surfaceRelief: true }, { surfaceMirror: true }, { layered: true }]) {
+      const source = flatFrag({ ...base, nightEmissive: false, ...off, ...on });
+      const { wgsl } = await compileToWgsl(source, 'fragment', 'lit-switches');
+      assert.match(wgsl, /fn main/);
+    }
+  },
+);

@@ -60,6 +60,12 @@ export type {
   CameraPathOptions,
   CameraPathSample,
 } from './cinematic/cameraPath.ts';
+/*
+ * The last seconds shown again from what was drawn: any numbers, by the moment they were on the screen.
+ * `poseLanes` in `@driftengine/animation` lays out a body's joints for it.
+ */
+export { Reel } from './cinematic/reel.ts';
+export type { ReelKind, ReelLane, ReelOptions, ReelTrack } from './cinematic/reel.ts';
 export { defineCinematic, validateCinematic } from './cinematic/script.ts';
 export type {
   CameraKeyframe,
@@ -179,6 +185,7 @@ export { apparentSize, lodForBounds } from './render/lod.ts';
 /* A transform hierarchy. Additive: nothing in the renderer knows a node exists. */
 export { SceneNode } from './scene/node.ts';
 export {
+  MAX_ACTIVE_MORPHS,
   MAX_JOINTS,
   MAX_MORPH_TARGETS,
   SKIN_PALETTE_TEXTURE_UNIT,
@@ -563,6 +570,7 @@ export type {
 /* And one the caller writes itself, in GLSL and WGSL, lit as every other surface is: `customModel`. */
 export { surfaceCode } from './render/surfaceCode.ts';
 export type { SurfaceCode } from './render/surfaceCode.ts';
+export { surfaceFromGlsl } from './render/surfaceFromGlsl.ts';
 /*
  * What a draw lays over its surface beyond its material — a rim of light, a dissolve, wrinkle
  * normals by region — set per draw with `setSurfaceOverlay`, its images regions of one atlas.
@@ -709,6 +717,7 @@ export type { ProbeBakeOptions } from './render/reflectionProbe.ts';
 export type {
   DirectionalShadowDepthLayers,
   GlassShadows,
+  WaterEdges,
   OutputTransform,
   PipelineCompile,
   RenderQuality,
@@ -726,6 +735,15 @@ export type { SurfaceProjection } from './render/surfaceProjection.ts';
 export type { SurfaceLayers } from './render/surfaceLayers.ts';
 export type { SurfaceDetail, SurfaceDetailRegion } from './render/surfaceDetail.ts';
 export { MAX_DETAIL_REGIONS } from './render/surfaceDetail.ts';
+export type { ReliefChannel, ReliefWater, SurfaceRelief } from './render/surfaceRelief.ts';
+export { MAX_RELIEF_STEPS } from './render/surfaceRelief.ts';
+export type {
+  MirrorHandle,
+  MirrorOptions,
+  MirrorPlane,
+  SurfaceMirror,
+} from './render/surfaceMirror.ts';
+export { MOST_PICTURES } from './render/surfacePictures.ts';
 export type { IridescentMaskMap, IridescentOverlay } from './render/iridescentOverlay.ts';
 export type { BaseDecal } from './render/baseDecals.ts';
 export { BASE_DECAL_TILE, MAX_BASE_DECALS } from './render/baseDecals.ts';
@@ -747,6 +765,10 @@ export type {
   CompressedTextureSource,
   SurfaceSource,
 } from './render/compressedSource.ts';
+export { DensityGovernor, SMOOTH_LIMITS } from './render/densityGovernor.ts';
+export type { SettleOptions } from './render/settled.ts';
+export { whenSettled } from './render/settled.ts';
+export type { DensityControl } from './render/densityGovernor.ts';
 export { DEFAULT_GOVERNOR_LIMITS, ResolutionGovernor } from './render/resolutionGovernor.ts';
 export type { GovernorLimits } from './render/resolutionGovernor.ts';
 export { isWeakGpuFamily } from './render/gpuCapability.ts';
@@ -818,6 +840,7 @@ export { ARCANE_FRAG } from './render/shaders/arcane.ts';
 export { SMOKE_FRAG } from './render/shaders/smoke.ts';
 export { WaterRenderer } from './render/waterRenderer.ts';
 export type { WaterBody, WaterBounds, WaterSettings } from './render/waterRenderer.ts';
+export type { WaterEdge } from './render/waterEdge.ts';
 export { MeshBuilder } from './geometry/meshBuilder.ts';
 export { concatMeshes, placeMesh } from './geometry/meshConcat.ts';
 export {
@@ -1058,7 +1081,13 @@ export { DEFAULT_DEADZONE } from './input/gamepadMapping.ts';
 export { MAX_RUMBLE_MS } from './input/rumble.ts';
 export type { GamepadAxis, GamepadButton } from './input/gamepadMapping.ts';
 export { ActionMap } from './input/actionMap.ts';
-export type { ActionDefinition, AnalogAction, Binding, DigitalAction } from './input/actionMap.ts';
+export type {
+  ActionDefinition,
+  ActionMapOptions,
+  AnalogAction,
+  Binding,
+  DigitalAction,
+} from './input/actionMap.ts';
 export { TouchControls } from './input/touchControls.ts';
 export type { TouchControlsOptions } from './input/touchControls.ts';
 

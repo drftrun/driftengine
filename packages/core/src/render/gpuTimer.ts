@@ -14,7 +14,7 @@
  * Sampled one frame in eight. Seven samples a second is ample for a distribution, and it
  * removes any argument about query overhead on drivers nobody here owns.
  */
-import type { FrameTimer } from './backend/timer.ts';
+import { FrameBrackets, warnNoTimings, type FrameTimer } from './backend/timer.ts';
 
 export const GPU_SLOTS = ['shadows', 'reflection', 'rest'] as const;
 
@@ -58,6 +58,10 @@ export class GpuTimer implements FrameTimer {
   private readonly inFlight: { queries: WebGLQuery[]; slots: GpuSlot[] }[] = [];
   private current: { queries: WebGLQuery[]; slots: GpuSlot[] } | null = null;
   private open = false;
+  private readonly brackets: FrameBrackets;
+  /** Whether the renderer's own frame is being drawn, and whether what is open is the `rest` of it. */
+  private within = false;
+  private resting = false;
   private frame = 0;
   private measuring = false;
   /** Whether `beginFrame` said yes for the frame being drawn. */
@@ -65,12 +69,16 @@ export class GpuTimer implements FrameTimer {
     return this.measuring;
   }
 
+  /** `asked` is `gpuTiming`: with it the renderer times its own frames, and says so where it cannot. */
   constructor(
     private readonly gl: WebGL2RenderingContext,
     sampleEvery = 8,
+    asked = false,
   ) {
     this.ext = gl.getExtension('EXT_disjoint_timer_query_webgl2') as TimerExtension | null;
     this.available = this.ext !== null;
+    this.brackets = new FrameBrackets(asked && this.available);
+    if (asked && !this.available) warnNoTimings('`EXT_disjoint_timer_query_webgl2`');
     this.sampleEvery = Math.max(1, Math.floor(sampleEvery));
   }
 
@@ -82,6 +90,13 @@ export class GpuTimer implements FrameTimer {
    */
   beginFrame(): boolean {
     if (this.ext === null) return false;
+    if (!this.brackets.takes()) {
+      this.shut();
+      for (const query of this.current?.queries ?? []) this.gl.deleteQuery(query);
+      this.current = null;
+      this.measuring = false;
+      return false;
+    }
     const measured = this.frame % this.sampleEvery === 0;
     this.frame++;
     this.measuring = measured && this.inFlight.length < POOL_DEPTH;
@@ -105,11 +120,43 @@ export class GpuTimer implements FrameTimer {
     this.measuring = false;
   }
 
+  /** The renderer's frame has begun: from here on what it draws is `rest`, where nobody else says what it is. */
+  drawing(): void {
+    if (!this.brackets.drawing(this)) return;
+    this.within = true;
+    this.rest();
+  }
+
+  /** And it has ended. */
+  drawn(): void {
+    this.within = false;
+    if (!this.brackets.drawn()) return;
+    this.shut();
+    this.endFrame();
+  }
+
   /**
    * Open a bracket. Never two at once — `TIME_ELAPSED_EXT` cannot nest, and the
-   * partition is what guarantees `end` runs before the next `begin`.
+   * partition is what guarantees `end` runs before the next `begin`. The renderer's own `rest`
+   * steps aside for another, and goes on after it.
    */
   begin(slot: GpuSlot): void {
+    if (this.brackets.drawing(this) && this.resting) this.shut();
+    this.start(slot);
+  }
+
+  end(): void {
+    this.shut();
+    if (this.within && this.brackets.drawing(this)) this.rest();
+  }
+
+  private rest(): void {
+    if (this.open) return;
+    this.start('rest');
+    this.resting = this.open;
+  }
+
+  private start(slot: GpuSlot): void {
     if (!this.measuring || this.ext === null || this.open) return;
     const query = this.gl.createQuery();
     if (query === null) return;
@@ -119,10 +166,11 @@ export class GpuTimer implements FrameTimer {
     this.open = true;
   }
 
-  end(): void {
+  private shut(): void {
     if (!this.measuring || this.ext === null || !this.open) return;
     this.gl.endQuery(this.ext.TIME_ELAPSED_EXT);
     this.open = false;
+    this.resting = false;
   }
 
   /**

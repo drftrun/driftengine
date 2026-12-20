@@ -49,6 +49,18 @@ export const FRAMES: readonly Frame[] = [
   device('desktop', 'Desktop, full HD', 1920, 1080, false),
 ];
 
+/** The sizes a game's screens are made for and looked at in: what the panel and the agent name, and the frame of each. */
+export type SeenAt = 'desk' | 'phone' | 'upright';
+const SEEN: Readonly<Record<SeenAt, string>> = {
+  desk: 'desktop',
+  phone: 'phone-side',
+  upright: 'phone',
+};
+export const frameOf = (size: SeenAt): Frame =>
+  FRAMES.find((one) => one.id === SEEN[size]) as Frame;
+export const sizeOf = (frame: Frame | null): SeenAt | null =>
+  (Object.keys(SEEN) as SeenAt[]).find((one) => SEEN[one] === frame?.id) ?? null;
+
 /** Where a frame stands in a room of a size, a margin from its edges: its size as laid out, its scale, and its corner. */
 export function placeFrame(
   frame: Frame,

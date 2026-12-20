@@ -31,7 +31,7 @@ import type { Inflate } from './fbx.ts';
 import { fbxToMeshes } from './fbx.ts';
 import { gltfToMeshes, readGlb } from './gltf.ts';
 import { readGltfSkins } from './gltfSkin.ts';
-import type { GltfDocument } from './gltf.ts';
+import { openGltf } from './gltfOpen.ts';
 import { parseMtl, parseObj } from './obj.ts';
 import { parseStl } from './stl.ts';
 import { parseUsda, usdzToMeshes } from './usd.ts';
@@ -302,27 +302,7 @@ async function dispatch(source: ModelSource): Promise<ModelImport> {
   }
 
   if (ext === '.gltf') {
-    const doc = JSON.parse(new TextDecoder().decode(bytes)) as GltfDocument;
-    const buffers: Uint8Array[] = [];
-    for (const entry of doc.buffers ?? []) {
-      /* The plain form of what is packed in another buffer, which is read there. */
-      const { EXT_meshopt_compression: ext, KHR_meshopt_compression: khr } = entry.extensions ?? {};
-      if (ext?.fallback === true || khr?.fallback === true) {
-        buffers.push(new Uint8Array(0));
-        continue;
-      }
-      if (entry.uri === undefined) throw new DrftError('gltf: a buffer with no uri needs a .glb');
-      if (entry.uri.startsWith('data:')) {
-        const comma = entry.uri.indexOf(',');
-        buffers.push(base64Bytes(entry.uri.slice(comma + 1)));
-        continue;
-      }
-      if (source.beside === undefined) throw needed('.gltf with external buffers', 'beside');
-      const found = await source.beside(decodeURIComponent(entry.uri));
-      if (found === null)
-        throw new DrftError(`gltf: the buffer "${entry.uri}" was not found beside the model`);
-      buffers.push(found);
-    }
+    const { doc, buffers } = await openGltf(source);
     return complete({ ...gltfToMeshes(doc, buffers, options), ...readGltfSkins(doc, buffers) });
   }
 
@@ -532,14 +512,6 @@ function complete(
   notes: string[] = [],
 ): ModelImport {
   return { ...result, notes };
-}
-
-/** Base64 without Node's Buffer, since this module runs in a browser too. */
-function base64Bytes(base64: string): Uint8Array {
-  const binary = atob(base64);
-  const out = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
-  return out;
 }
 
 /** The separate levels of detail a bundle ships beside its model, finest first. */

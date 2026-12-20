@@ -9,7 +9,8 @@
  * on the pad actually in the player's hands.
  *
  * A browser sets `mapping: 'standard'` only when it is confident the device matches this table.
- * Anything else is served by raw index and says so once — see `InputSource`'s pad view.
+ * Anything else is read by the order of the driver behind it where `gamepadLayouts.ts` knows one,
+ * and by these numbers where it does not, which is said once — see `InputSource`'s pad view.
  */
 
 export type GamepadButton =

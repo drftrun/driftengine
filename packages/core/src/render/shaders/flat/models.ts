@@ -210,12 +210,27 @@ void standardLight(vec3 l, float sourceRadius, float dist) {
 
 /** Where `main` asks: each model's answer, and the standard's where a model keeps it. */
 const MODELS_DISPATCH = /* glsl */ `
-/** A texel of the model's map, for a surface made by code. White where it has none. */
+/** Whether a surface made by code was given a picture: a bit each, in the lane that says a map is bound. */
+bool customHas(int which) { return ((int(uModelParams[1].w) >> which) & 1) != 0; }
+/** A texel of its first picture. White where it has none. */
 vec4 customTexel(vec2 at) {
-  if (uModelParams[1].w > 0.0) return texture(uModelMap, vec3(at, 0.0));
+  if (customHas(0)) return texture(uModelMap, vec3(at, 0.0));
   return vec4(1.0);
 }
 vec4 customPicture(vec2 at) { return customTexel(at); }
+/**
+ * A texel of any of them, at a layer: the first is the model's map, and the next three stand where the
+ * normal, ORM and emissive maps do, which such a surface answers for itself (\`SurfaceMaterial.pictures\`).
+ * \`which\` is a number the code writes or a uniform, never a pixel's own: each read takes a derivative.
+ */
+vec4 customAmong(int which, vec3 at) {
+  if (which == 0 && customHas(0)) return texture(uModelMap, at);
+  if (which == 1 && customHas(1)) return texture(uNormalMap, at);
+  if (which == 2 && customHas(2)) return texture(uOrmMap, at);
+  if (which == 3 && customHas(3)) return texture(uEmissiveMap, at);
+  return vec4(1.0);
+}
+vec4 customPictureOf(int which, vec2 at, float layer) { return customAmong(which, vec3(at, layer)); }
 
 /**
  * What a surface made by code answers, before any light. **Replaced whole, on both backends, by a call of the
@@ -226,7 +241,7 @@ void customSurface(
   inout vec3 albedo, inout float roughness, inout float metal, inout vec3 normal, inout float alpha,
   inout vec3 glow, vec3 position, vec2 uv, vec3 toEye, vec4 values, vec4 more
 ) {
-  vec4 texel = customPicture(uv);
+  vec4 texel = customPicture(uv) * customPictureOf(1, uv, more.y);
   albedo *= texel.rgb * values.x;
   roughness *= values.y;
   metal *= values.z;
@@ -269,7 +284,7 @@ void modelSurface(vec3 n, vec3 albedo, float roughness, float metal, vec3 at) {
   mRoughness = roughness;
   mMetal = metal;
   mMap = vec4(0.5, 0.5, 1.0, 1.0);
-  if (uModelParams[1].w > 0.0) mMap = texture(uModelMap, at);
+  if (uModelParams[1].w > 0.0) mMap = modelRead(at, vec2(1.0));
   if (MODEL_ANISOTROPIC) anisotropicSurface();
   if (MODEL_HAIR) hairSurface(at);
   if (MODEL_SKIN) skinSurface();

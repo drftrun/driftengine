@@ -45,8 +45,8 @@ function fresh(kind: StepKind, owner: string | null): RuleStep {
   return made;
 }
 
-export function rulesOf(session: Session, context: ControlContext, list: RuleList): HTMLElement {
-  const names = { entities: session.entities };
+/** What edits the steps of a rule, and the steps of whatever else is made of them. */
+function stepEditor(session: Session, context: ControlContext, owner: string | null) {
   const inRule: ControlContext = { ...context, inRule: true };
   const change = (
     label: string,
@@ -100,7 +100,7 @@ export function rulesOf(session: Session, context: ControlContext, list: RuleLis
             openMenu(
               under(pick),
               menuOf(kinds, (next) =>
-                change('Change a rule', [{ set: path, to: fresh(next, list.owner) }]),
+                change('Change a rule', [{ set: path, to: fresh(next, owner) }]),
               ),
               true,
             ),
@@ -132,6 +132,75 @@ export function rulesOf(session: Session, context: ControlContext, list: RuleLis
       rows.length === 0 ? null : h('div', { class: 'rows' }, rows),
     );
   };
+
+  return { change, stepCard };
+}
+
+/** A list of steps that belong to no rule, such as what comes of a press on a button: each a card, and one more. */
+export function stepsOf(
+  session: Session,
+  context: ControlContext,
+  about: {
+    /** `if` are asked and `do` are done. */
+    readonly part: 'if' | 'do';
+    readonly steps: readonly RuleStep[];
+    readonly path: readonly (string | number)[];
+    /** Which of them cannot be asked here. */
+    readonly but?: readonly string[];
+    readonly label: string;
+    readonly add: string;
+  },
+): HTMLElement {
+  const { change, stepCard } = stepEditor(session, context, null);
+  const { part, steps, path, label } = about;
+  const asks = part === 'if';
+  const kinds = (asks ? IFS : DOS).filter((kind) => about.but?.includes(kind.type) !== true);
+  const words = asks ? ['If', 'and'] : ['Do', 'then'];
+  const add: HTMLButtonElement = h(
+    'button',
+    {
+      class: 'button is-small',
+      on: {
+        click: () =>
+          openMenu(
+            under(add),
+            menuOf(kinds, (kind) =>
+              change(label, [
+                steps.length === 0
+                  ? { set: path, to: [fresh(kind, null)] }
+                  : { insert: [...path, steps.length], to: fresh(kind, null) },
+              ]),
+            ),
+            true,
+          ),
+      },
+    },
+    icon('add', 13),
+    about.add,
+  );
+  return h(
+    'div',
+    { class: 'rule-body is-bare' },
+    steps.map((step, k) =>
+      stepCard(
+        (k === 0 ? words[0] : words[1]) as string,
+        step,
+        kinds,
+        (asks ? ifKind : doKind)(step.type),
+        [...path, k],
+        () => change(label, [steps.length === 1 ? { remove: path } : { remove: [...path, k] }]),
+        k === 0 || asks
+          ? null
+          : () => change(label, [{ remove: [...path, k] }, { insert: [...path, k - 1], to: step }]),
+      ),
+    ),
+    h('div', { class: 'rule-add' }, add),
+  );
+}
+
+export function rulesOf(session: Session, context: ControlContext, list: RuleList): HTMLElement {
+  const names = { entities: session.entities };
+  const { change, stepCard } = stepEditor(session, context, list.owner);
 
   const ruleCard = (rule: Rule, i: number): HTMLElement => {
     const path = [...list.path, i];

@@ -17,6 +17,7 @@ import path from 'node:path';
 import { COMPONENTS } from '../packages/game/src/project/componentTable.ts';
 import { HUD } from '../packages/game/src/project/hudTable.ts';
 import { DOS, IFS, WHENS } from '../packages/game/src/project/rulesTable.ts';
+import { NODES, SCREEN, THEME } from '../packages/game/src/project/screenTable.ts';
 import { SETTINGS, WORLD } from '../packages/game/src/project/worldTable.ts';
 import { parseFrontmatter } from './manual.mjs';
 
@@ -223,7 +224,9 @@ const HOLDS = {
   action: 'a button by name',
   variable: 'a variable by name',
   tag: 'a tag',
-  hud: 'something on the screen, by id',
+  hud: 'something on the screen, or a screen, by id',
+  screen: 'a screen, by id',
+  size: 'a number of pixels, `fit` or `grow`',
   property: '`component.field`',
   any: 'a number, text, true or false',
 };
@@ -241,12 +244,20 @@ function holds(field) {
   return `${HOLDS[field.kind] ?? field.kind}${range}${field.unit === undefined ? '' : ` (${field.unit})`}`;
 }
 
+/** What a field is where nothing is said. One that the theme answers for is the theme's. */
+const starts = (field) => {
+  if (field.theme !== undefined) return `the theme’s \`${field.theme}\``;
+  return field.default === null || field.default === ''
+    ? 'nothing'
+    : `\`${cell(JSON.stringify(field.default))}\``;
+};
+
 const fieldTable = (fields) => [
   '| Field | Holds | Starts as | What it does |',
   '|---|---|---|---|',
   ...fields.map(
     (field) =>
-      `| \`${field.name}\` | ${cell(holds(field))} | ${field.default === null || field.default === '' ? 'nothing' : `\`${cell(JSON.stringify(field.default))}\``} | ${cell(field.help)} |`,
+      `| \`${field.name}\` | ${cell(holds(field))} | ${starts(field)} | ${cell(field.help)} |`,
   ),
 ];
 
@@ -309,6 +320,9 @@ export const GENERATORS = {
   'game-if': () => stepTable(IFS),
   'game-do': () => stepTable(DOS),
   'game-screen': () => kindTables(HUD, (kind) => `${kind.label} (\`${kind.type}\`)`),
+  'game-shows': () => fieldTable(SCREEN.fields).join('\n'),
+  'game-parts': () => kindTables(NODES, (kind) => `${kind.label} (\`${kind.type}\`)`),
+  'game-theme': () => fieldTable(THEME.fields).join('\n'),
   'game-world': () => fieldTable(WORLD.fields).join('\n'),
   'game-settings': () => fieldTable(SETTINGS.fields).join('\n'),
   'studio-shortcuts': studioShortcuts,

@@ -8,7 +8,7 @@ areas: ['animation']
 
 # Animation
 
-`@driftengine/animation` is skeletons, clips, poses and the graphs over them, for 6.1 KB gzipped on
+`@driftengine/animation` is skeletons, clips, poses and the graphs over them, for 11.6 KB gzipped on
 top of core. Everything in it is a function of a time you hand it, and nothing in it reads a clock,
 so an animated character replays exactly and a playhead can scrub it backwards. It never touches
 the GPU either: it produces a palette, sixteen floats a joint, and core's renderer skins a mesh by
@@ -360,6 +360,63 @@ without a pole the elbow would flip as the character turned; the example's point
 the shoulder. The solve is closed form, so its answer does not depend on an iteration count. Limits
 and twist are left to the game, which knows how far its knees may bend.
 
+## A body that is alive
+
+A clip says how a body moves and knows nothing of where it is played: the feet slide as the body turns, the arms stop dead with it,
+and the head looks past whoever stands there. Three classes put that right over any pose of a person, after everything else has
+posed it and before `applyPose`. Each is of use without the others.
+
+```ts sample=driftanimator/main.ts#parts
+/** Which joint is which part, by name, for what keeps a body alive. */
+const sideOf = (s: 'L' | 'R'): SideJoints => ({
+  upperArm: `upperArm.${s}`,
+  forearm: `forearm.${s}`,
+  hand: `hand.${s}`,
+  thigh: `thigh.${s}`,
+  shin: `shin.${s}`,
+  foot: `foot.${s}`,
+  toe: `toe.${s}`,
+});
+const PARTS: PersonJoints = { neck: 'neck', head: 'head', left: sideOf('L'), right: sideOf('R') };
+```
+
+```ts sample=driftanimator/main.ts#alive
+/* The body goes where the game has it, and the pose is put right over it: feet, then limbs, then the head. */
+const dt = time - drawn;
+drawn = time;
+for (const { pose, model, skeleton, feet, weight, head } of actors) {
+  turn(model, alive ? Math.sin(time * 1.6) * 0.9 : 0);
+  if (!alive) continue;
+  feet.step(pose, model, dt, STANDS);
+  weight.step(pose, model, dt, WEIGHS);
+  head.step(pose, model, dt, LOOKS);
+  skeleton.applyPose(pose);
+}
+```
+
+| Class        | What it does                                                                                                                   |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `SteadyFeet` | A foot that stands stays where it is while the body turns, shifts or is pushed over it. Left too far behind, it steps          |
+| `LimbWeight` | The head and the limbs go after the movement on springs: left behind as the body turns, and on past it as it stops             |
+| `AwakeHead`  | Small looks of its own, and a turn after whatever it is told to look at, as far as a neck goes. Not for somebody who lies down |
+
+They are made from the skeleton's joints, by name or by index, and `SteadyFeet` from the pose the skeleton was built standing in as
+well, with its soles at nought. Each `step` takes the pose, the body's world matrix and the seconds since the last one, and answers
+whether it changed the pose. Nothing is allocated, the same frames give the same pose to the last bit, and one that is asked for
+nothing leaves the pose as it was to the last bit. All three together are 10 microseconds a person on a desktop processor.
+
+- **Feet**: nobody marks the frames a foot stands on. It stands where its ball is as low as it was built and it does not go fast, so
+  this works on any clip. Say `on: false` in the air, lying down, sitting in something that moves, or for a movement that means to
+  slide. Where two movements are mixed, give `told`, the pose of the new one by itself, and `left`, how much of the old one is still
+  in it, and call `begin()` as it begins: the feet go over by their place and are not dragged there. On a lift or a ferry, give the
+  body's matrix from the lift and not from the world.
+- **Weight**: `amount` is 1 for anybody. `loose` is how far the body has let go of itself: 0 on its feet, 0.2 as it is hit, 0.7 in the
+  air. `firm` adds up the `LIMBS` that do just as they are told, as the arm that strikes or both hands on an oar.
+- `settle()` on each forgets where the body was. `SteadyFeet` does it by itself when the body is put somewhere else.
+
+**They belong to the picture.** What a pose decides in a simulation, as where a blow lands, is decided by the pose before them. In a
+game made of files every person has them, and their settings are under **Alive** on the person.
+
 ## State machines
 
 ```ts sample=snippets/animation.ts#machine
@@ -552,6 +609,55 @@ a spring with a `restOffsetM` from the link above, so the chain hangs. Each link
 one above it actually is, so a chain remembers longer than any link, and
 `springChainSettleSec(links)` is its lookback.
 
+## Showing it again
+
+```ts sample=animation/main.ts#replay
+/** The last three seconds, a picture a step: every joint, the place on the ground, and the heading. */
+const reel = new Reel({ pictures: 180 });
+const drawn = reel.track([
+  ...poseLanes(JOINTS.length),
+  { kind: 'value', count: 2 },
+  { kind: 'angle', count: 1 },
+]);
+const picture = new Float32Array(drawn.width);
+
+function keep(): void {
+  if (!reel.begin(step)) return;
+  const next = packPose(pose, picture);
+  picture[next] = standing.x;
+  picture[next + 1] = standing.z;
+  picture[next + 2] = standing.heading;
+  drawn.put(picture);
+}
+
+/** The step being shown again, or null while the figure goes by itself. */
+let moment: number | null = null;
+const past = createPose(JOINTS.length);
+
+/** Put the figure where it was at that moment, between the two pictures either side of it. */
+function showAgain(): void {
+  if (moment === null || !reel.seek(moment) || !drawn.read(picture)) return;
+  const next = unpackPose(picture, past);
+  stand(picture[next] ?? 0, picture[next + 1] ?? 0, picture[next + 2] ?? 0);
+  skeleton.applyPose(past);
+}
+```
+
+A replay out of `Reel` is what was on the screen, and not the game played a second time. Each step you
+write a picture, whatever numbers say how a thing was drawn, and any moment between two of them can be
+read back: forwards, backwards, or a hundredth of a step at a time. `poseLanes`, `packPose` and
+`unpackPose` lay out a skeleton's joints for it, and a lane of your own is one of four kinds. A `value`
+goes straight from one picture to the next, a `turn` is a quaternion and goes the shorter way round, an
+`angle` is radians and does the same, and a `step` is one or the other.
+
+The game stays where it is while the past is drawn, so it goes on without a jump, and a game that cannot
+be simulated twice alike can still be shown again. Leave out what is simulated on top, hair, cloth and
+dust: go on stepping it from the body as it is shown, and it hangs right in either direction and when the
+replay stops. `begin(at)` answers false when a picture comes sooner after the last than `apart`, which on
+a fast screen keeps one a step, and `cut(at)` forgets what came after a moment that time has gone back to.
+A track whose thing was not there in a picture reads false there. A body of a hundred joints is 4 KB a
+picture, so this is for seconds, and a race's worth is a log of inputs.
+
 ## Rigid animation
 
 ```ts sample=snippets/animation.ts#rigid
@@ -606,8 +712,15 @@ export function drawFace(
 A morph target is a shape a mesh can lean toward: a smile, a blink, a dent. A mesh carries its
 targets as `morphTargets`, position deltas interleaved by vertex, so target `t` of vertex `v` starts
 at `(v * morphTargetCount + t) * 3`, and `morphTargetCount` says how many, up to
-`MAX_MORPH_TARGETS`, eight. `setMorphWeights(weights)` chooses a weight a target for the following
+`MAX_MORPH_TARGETS`, sixty-four. `setMorphWeights(weights)` chooses a weight a target for the following
 draws. The deltas belong to the mesh and the weights to the draw, so two characters sharing a head
-wear different expressions from one copy of it. Targets move positions and leave normals alone,
-which costs some shading accuracy on a strongly morphed surface. glTF morph targets import into
-the same fields.
+wear different expressions from one copy of it.
+
+A face carries dozens of shapes and wears a few at a time, and that is what it costs: a target at
+weight 0 is never read. One draw leans toward up to `MAX_ACTIVE_MORPHS` of them, sixteen, and where more
+have a weight the sixteen leaning furthest are drawn. Having a shape costs memory, sixteen bytes a vertex
+on WebGPU and twelve on WebGL2, so a head of ten thousand vertices with fifty-two shapes takes about
+8 MB; make the part that changes shape a mesh of its own when the rest of the body is large.
+
+Targets move positions and leave normals alone, which costs some shading accuracy on a strongly morphed
+surface. glTF morph targets import into the same fields.

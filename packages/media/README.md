@@ -1,6 +1,7 @@
 # @driftengine/media
 
-Clip encoding and frame delivery. Carries the `mp4-muxer` dependency so core does not.
+Clip encoding and frame delivery, and the frames of a film: `FilmFrames` runs a game's own loop picture after picture at
+any rate, however long each one takes. Carries the `mp4-muxer` dependency so core does not.
 
 **Not size-gated, and this once claim it was.** There is no media fixture, so no floor moves when
 this package does. The encoder it carries — `mp4-muxer`, behind a dynamic import — is only fetched by

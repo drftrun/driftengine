@@ -52,11 +52,50 @@ describe('ripples', () => {
     expect(before).toBeGreaterThan(0.9);
   });
 
-  it('PACK A LEVEL FIELD AS A FACE STRAIGHT UP and no foam', () => {
+  it('A LEVEL FIELD IS A FACE STRAIGHT UP and no foam, from the first', () => {
     const field = new RippleField(16, 4);
-    field.follow(0, 0);
-    field.step(1 / 60);
     expect([...field.texels.subarray(0, 4)]).toEqual([128, 128, 0, 0]);
-    expect(field.revision).toBe(1);
+    expect([...(field.levels.at(-1) as Uint8Array)]).toEqual([128, 128, 0, 0]);
+  });
+
+  it('WATER NOTHING TOUCHES IS NOT WORKED OUT, so a scene with a still sea pays nothing for what could cross it', () => {
+    const field = new RippleField(64, 12);
+    field.follow(0, 0);
+    for (let i = 0; i < 10; i += 1) field.step(1 / 60);
+    expect([field.calm, field.revision]).toEqual([true, 0]);
+    field.push(0, 0, 0.3, 0.05);
+    field.step(1 / 60);
+    expect([field.calm, field.revision]).toEqual([false, 1]);
+  });
+
+  it('A RING THAT CAN NO LONGER BE SEEN IS OVER: the water is level in its texels, they stop changing, and it can be marked again', () => {
+    const field = new RippleField(64, 12);
+    field.follow(0, 0);
+    field.push(0, 0, 0.3, 0.05);
+    field.churn(1, 1, 0.5, 1);
+    for (let i = 0; i < 60 * 30 && !field.calm; i += 1) field.step(1 / 60);
+    expect(field.calm).toBe(true);
+    const level = [...field.texels].every((value, i) => value === (i % 4 < 2 ? 128 : 0));
+    expect([level, field.heightAt(0, 0), field.foamAt(1, 1)]).toEqual([true, 0, 0]);
+    const { revision } = field;
+    for (let i = 0; i < 10; i += 1) field.step(1 / 60);
+    expect(field.revision).toBe(revision);
+    field.churn(0, 0, 0.5, 1);
+    field.step(1 / 60);
+    expect([field.calm, field.revision]).toEqual([false, revision + 1]);
+  });
+
+  it('what is in it when it moves goes with it, whichever way, and what comes in is calm', () => {
+    const field = new RippleField(32, 8);
+    field.follow(0, 0);
+    field.churn(1, -1, 1, 1);
+    for (const [x, z] of [
+      [1, 0],
+      [1, 1],
+      [-1, -1.5],
+    ] as const) {
+      field.follow(x, z);
+      expect([field.foamAt(1, -1) > 0.8, field.foamAt(x + 3.6, z + 3.6)]).toEqual([true, 0]);
+    }
   });
 });

@@ -30,6 +30,8 @@ const ACROSS = {
   roughness: 1,
   joints: 4,
   weights: 4,
+  uvs: 2,
+  tangents: 4,
 } as const;
 
 /** One zone as a mesh of its own, with the corners it uses and no others. Null where the body has none of it. */

@@ -19,6 +19,10 @@
  * `cancelAndHoldAtTime`, a value set while events are pending — nothing is added, rather than a
  * guess.
  *
+ * **A `setTargetAtTime` that has got there has settled too**, found 2026-12-20: a gain that eased to
+ * 0.5 and was moved again half a second later rendered 8.4 in between. On a playback rate the render
+ * never came back, so a rendered mix whose speed was changed twice, four seconds apart, hung.
+ *
  * Remove this with the dependency's fix: `audioParams.test.ts` is Chrome's numbers and will say.
  */
 
@@ -30,6 +34,26 @@ interface Scheduled {
   /** Whether the value from `time` on is `value`, or still moving toward it. */
   readonly settled: boolean;
   readonly value: number;
+  /** Where one that moves began and its time constant, so what it has got to can be said. Absent where that is not known. */
+  readonly from?: number;
+  readonly constant?: number;
+}
+
+/**
+ * Whether a value that eases has got to its target, as the Rust engine sees it: within 1e-10 of it, or the same number to a
+ * 32-bit float, both measured. Said a little sooner than that, since a step of a ten-millionth cannot be heard and the
+ * burst of one that was missed can.
+ */
+const isThere = (value: number, target: number): boolean =>
+  Math.abs(value - target) < 1e-7 + 2e-7 * Math.abs(target);
+
+/** What a parameter holds at `time`, after `last`. NaN where the record cannot say. */
+function heldBy(last: Scheduled, time: number): number {
+  if (last.settled) return last.value;
+  if (last.from === undefined || !((last.constant ?? 0) > 0)) return Number.NaN;
+  return (
+    last.value + (last.from - last.value) * Math.exp((last.time - time) / (last.constant ?? 1))
+  );
 }
 
 type ParamMethods = {
@@ -115,22 +139,25 @@ export function correctAutomation(): void {
   };
   proto.setTargetAtTime = function (this: AudioParam, target, start, constant) {
     const record = recordOf(this);
+    let from = Number.NaN;
     if (record !== null) {
       let last: Scheduled | undefined;
       for (const event of record) if (event.time <= start) last = event;
       /* Nothing before it: what it holds is the value the parameter was simply given. */
-      const held =
-        last === undefined
-          ? (this as unknown as { value: number }).value
-          : last.settled
-            ? last.value
-            : null;
-      if (held !== null && Number.isFinite(held)) {
-        add(this, { time: start, settled: true, value: held });
-        original.setValueAtTime.call(this, held, start);
+      from =
+        last === undefined ? (this as unknown as { value: number }).value : heldBy(last, start);
+      const holds = last === undefined || last.settled || isThere(from, last.value);
+      if (holds && Number.isFinite(from)) {
+        add(this, { time: start, settled: true, value: from });
+        original.setValueAtTime.call(this, from, start);
       }
     }
-    add(this, { time: start, settled: false, value: target });
+    add(this, {
+      time: start,
+      settled: false,
+      value: target,
+      ...(Number.isFinite(from) ? { from, constant } : {}),
+    });
     return original.setTargetAtTime.call(this, target, start, constant);
   };
   if (value?.set !== undefined && value.get !== undefined) {

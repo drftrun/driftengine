@@ -107,7 +107,7 @@ test('a surface texture reaches every lighting term, not just the ambient one', 
  * one, which the lit stage's budget on a 256-row phone cannot spare.
  */
 test('a normal map with no z stored has it rebuilt from the two it has', () => {
-  const sample = source.indexOf('vec3 mapped = texture(uNormalMap, at).xyz * 2.0 - 1.0;');
+  const sample = source.indexOf('vec3 mapped = normalRead(at, vec2(1.0)).xyz * 2.0 - 1.0;');
   const rebuilt = source.indexOf(
     'mapped.z = mapped.z > 0.0 ? mapped.z : sqrt(max(0.0, 1.0 - dot(mapped.xy, mapped.xy)));',
   );
@@ -629,12 +629,12 @@ test('a perfect reflector is not asked to absorb', () => {
   });
 
   expect(source, 'the weight is the compensated energy').toContain(
-    'float integrated = clamp(envSpecularEnergy(f0, dfg) * max(uEnvironmentDials.y, metal), 0.0, 1.0);',
+    'float integrated = clamp(envSpecularEnergy(f0, dfg) * max(polish, metal), 0.0, 1.0);',
   );
   /* The exact expression it replaced. Named so that reintroducing it fails here rather than in a
      consumer's picture six weeks later, which is how it was found the first time. */
   expect(source, 'and never the bare single-scatter one').not.toContain(
-    'f0 * dfg.x + dfg.y) * max(uEnvironmentDials.y',
+    'f0 * dfg.x + dfg.y) * max(polish',
   );
   expect(source, 'the compensation is compiled in beside the fit').toContain(
     'float envSpecularEnergy(',
@@ -886,7 +886,8 @@ test('the ORM map is sampled under a uniform branch, before lighting is decided'
   expect(source).toContain('if (uMaterialFlags.y != 0) {');
   /* Read through ormTexel, which a layered or triplanar material reads otherwise: mapReads.ts. */
   expect(source).toContain('vec3 t = ormTexel(surfaceAt);');
-  expect(source).toContain('return texture(uOrmMap, at).rgb;');
+  expect(source).toContain('return ormRead(at, vec2(1.0)).rgb;');
+  expect(source).toContain('return texture(uOrmMap, at);');
   expect(source, 'not scaled twice — FLAT_VERT already scales aUv.xy by uUvScale').not.toContain(
     'vUv.xy * uUvScale',
   );
@@ -934,7 +935,8 @@ test('every metal term collapses to its dielectric form at metal 0', () => {
   expect(source).toContain('mix(0.04, 1.0, metal)');
   expect(source).toContain('mix(vec3(1.0), albedo, metal)');
   /* max(reflectivity, 0.0) is the reflectivity, because both renderers clamp it non-negative. */
-  expect(source).toContain('max(uEnvironmentDials.y, metal)');
+  expect(source).toContain('float polish = uEnvironmentDials.y;');
+  expect(source).toContain('max(polish, metal)');
   /* And the diffuse, whose ambient half cancels — see the spec's 3.1. */
   expect(source).toContain('albedo * (ambient + sunColor * direct * (1.0 - metal))');
 });
@@ -1193,7 +1195,7 @@ test('the unmorphed variants carry no morph code at all', () => {
     const source = flatVert({ skinned, morphed: false, instanced: false });
     expect(source).not.toContain('uMorphDeltas');
     expect(source).not.toContain('morphOffset');
-    expect(source).not.toContain('uMorphWeights');
+    expect(source).not.toContain('uMorphActive');
   }
 });
 
@@ -1206,7 +1208,7 @@ test('the unmorphed variants carry no morph code at all', () => {
 test('morph declares its uniforms after the ones every variant shares', () => {
   const morphed = flatVert({ skinned: false, morphed: true, instanced: false });
   expect(morphed.indexOf('uniform vec2 uUvScale;')).toBeLessThan(
-    morphed.indexOf('uniform float uMorphWeights'),
+    morphed.indexOf('uniform vec4 uMorphActive'),
   );
 });
 
@@ -1770,4 +1772,67 @@ test('THE TAPS THE SUN MAY STOP AT RING THE ONES IT SKIPS, for a shadow edge at 
     const missed = along.slice(SUN_RING_TAPS).filter((at) => at > ring);
     expect(missed.length, `an edge facing ${degrees} degrees`).toBeLessThanOrEqual(1);
   }
+});
+
+test('READS WHAT A SURFACE IS INSIDE THE TRIANGLE, where an edge pixel’s middle is not', () => {
+  /* A roughness that goes from skin to hair across a triangle is below nought beside it, and shines there like glass. */
+  for (const name of ['vColor', 'vSpecular', 'vRoughness']) {
+    expect(vertexSource).toMatch(new RegExp(`centroid out \\w+ ${name};`));
+    expect(full).toMatch(new RegExp(`centroid in \\w+ ${name};`));
+  }
+});
+
+/*
+ * **A shifted place is never asked for its own gradient.** Beside an edge in a relief two neighbours look
+ * into different grooves, and the jump between them read as a gradient picks a level as coarse as the
+ * jump: a dotted line along every edge of every stone. So each map has one read, and it takes the
+ * gradients from before the walk wherever there was one.
+ */
+test('EVERY MAP IS READ BY THE GRADIENTS IT HAD BEFORE A RELIEF MOVED IT, through one read each', () => {
+  for (const [read, map] of [
+    ['albedoRead', 'uAlbedo'],
+    ['ormRead', 'uOrmMap'],
+    ['normalRead', 'uNormalMap'],
+    ['emissiveRead', 'uEmissiveMap'],
+    ['modelRead', 'uModelMap'],
+  ] as const) {
+    const start = source.indexOf(`vec4 ${read}(vec3 at, vec2 times) {`);
+    expect(start, read).toBeGreaterThan(-1);
+    const body = source.slice(start, source.indexOf('\n}', start));
+    expect(body, read).toContain(
+      `if (SURFACE_RELIEF && relieved()) return textureGrad(${map}, at, rDx * times, rDy * times);`,
+    );
+  }
+  /* The walk itself, and a shadow's, read nothing by a level of the device's choosing. */
+  const walk = source.slice(
+    source.indexOf('float reliefDepth(vec2 at'),
+    source.indexOf('float reliefLampShade('),
+  );
+  expect(walk).not.toMatch(/\btexture\(/);
+  /* And the layers and the detail, which repeat those places, go through the same reads. */
+  const layers = source.slice(source.indexOf('vec3 layerAt('), source.indexOf('bool detailed()'));
+  expect(layers).not.toMatch(/\btexture\(/);
+  expect(source).toContain('vec2 along = uv - reliefShift();');
+});
+
+/*
+ * **A material with neither compiles neither**, by the text on WebGL2 and by the device on WebGPU: the
+ * vectors are not declared, and what calls them is a constant.
+ */
+test('A BUILD THAT LOOKS INTO NOTHING AND SHOWS NO MIRROR DECLARES NOTHING OF EITHER', () => {
+  const options = {
+    pointShadows: true,
+    directionalShadows: true,
+    environmentProbe: true,
+    nightEmissive: false,
+  };
+  const without = flatFrag({ ...options, surfaceRelief: false, surfaceMirror: false });
+  const within = flatFrag(options);
+  for (const name of ['uReliefMap', 'uMirror']) {
+    expect(within).toContain(`uniform vec4 ${name}[2];`);
+    expect(without).not.toContain(name);
+  }
+  expect(without).toContain('const bool SURFACE_RELIEF = false;');
+  expect(without).toContain('const bool SURFACE_MIRROR = false;');
+  expect(without).not.toContain('float reliefShade(');
 });

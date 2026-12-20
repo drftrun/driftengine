@@ -1,6 +1,6 @@
 ---
 title: Components and rules
-description: Every component a thing can have, everything a rule can wait for, ask and do, what can be on the screen, and the fields of a world and of the game.
+description: Every component, everything a rule can wait for, ask and do, the HUD, the parts of a screen and its theme, and the fields of a world and of the game.
 packages: ['@driftengine/game']
 ---
 
@@ -39,6 +39,10 @@ A simple solid with a colour or a picture on it.
 | `frost` | number, 0 to 1 | `0` | How milky the glass is. |
 | `bumps` | a path under `assets/` | nothing | A normal map: light and shade of a relief that is not there. |
 | `relief` | number, 0 to 4 | `1` | How deep its bumps or the grain of its pattern look. |
+| `heights` | a path under `assets/` | nothing | How high each place stands, for Depth: white is the surface and black the deepest. A pattern has heights of its own. |
+| `depth` | number, 0 to 0.15 (m) | `0` | How deep its heights go: the surface is looked into, and what stands up hides what is behind it. For joints, treads and gravel, and nothing anybody could trip over. |
+| `puddles` | number, 0 to 1 | `0` | How high water stands in that depth: 0 is dry, and 1 is level with the top. |
+| `mirror` | number, 0 to 1 | `0` | How much of what it reflects is the game itself, for a flat shape: a polished floor, a wet street, a looking glass. Low roughness is sharp, and metal shows the most. The scene is drawn once more for it. |
 | `surfaceMap` | a path under `assets/` | nothing | Shade in red, roughness in green and metal in blue, as model programs save them. |
 | `glowMap` | a path under `assets/` | nothing | Where it gives off light, and in what colour, times its Glow. |
 | `glow` | number, 0 to 10 | `0` | Light the surface gives off by itself. It has a halo where that outshines what is lit around it: from about 1.2 at night, 3 indoors and 6 in the sun. |
@@ -68,6 +72,8 @@ Somebody, made from numbers: a body, what they wear, and how they move. Stands o
 
 | Field | Holds | Starts as | What it does |
 |---|---|---|---|
+| `body` | `simple`, `real` | `"simple"` | Simple shapes are light and suit any style. A real body has a measured face, fingers, eyes that blink and strands of hair, for about four times the drawing: a few of them on a phone. |
+| `face` | number, 0 to 999 | `1` | Whose it is: each whole number is somebody else, and 0 is the average of everybody. |
 | `height` | number, 0.4 to 6 (m) | `1.75` | In metres. |
 | `build` | number, 0 to 1 | `0.35` | 0 is thin and 1 is heavy. |
 | `muscle` | number, 0 to 1 | `0.4` | 0 is soft and 1 is an athlete. |
@@ -81,6 +87,9 @@ Somebody, made from numbers: a body, what they wear, and how they move. Stands o
 | `eyes` | `#rrggbb` | `"#4a6f8a"` | Their colour. |
 | `hair` | `none`, `buzz`, `short`, `swept`, `curly`, `long`, `ponytail`, `bun`, `crest` | `"short"` | How it is worn. |
 | `hairColor` | `#rrggbb` | `"#2b1d14"` | Of the hair, the brows and the beard. |
+| `hairFullness` | number, 0.4 to 1.8 | `1` | How much hair there is. |
+| `hairLength` | number, 0.5 to 1.5 | `1` | For its cut: half as long, or half as long again. |
+| `hairTips` | number, 0 to 1 | `0.25` | How much lighter it is at its ends. |
 | `beard` | true or false | `false` | A short one. |
 | `top` | `none`, `vest`, `tshirt`, `shirt`, `jacket`, `coat`, `plates` | `"tshirt"` | What is worn above the waist. |
 | `topColor` | `#rrggbb` | `"#3f6ea8"` | Of the cloth. |
@@ -96,6 +105,10 @@ Somebody, made from numbers: a body, what they wear, and how they move. Stands o
 | `clips` | a path under `assets/` | nothing | A file whose clips are used before the ones every person has: anybody’s, from any tool. A clip is found by its name, such as idle, run or jab. |
 | `motion` | motion | nothing | What they do, or a clip of the file their motions come from. By itself is standing, walking, running and jumping as they move. |
 | `speed` | number, 0 to 4 | `1` | How fast the motion goes. |
+| `steady` | true or false | `true` | A foot that stands stays where it is while the rest of them turns or is pushed, and steps when it has to. Only drawn: nothing a rule can measure changes. |
+| `weight` | number, 0 to 2 | `1` | How far the head and the limbs are left behind as the body turns, and go on past it as it stops. 0 is none and 2 is somebody worn out. Only drawn. |
+| `awake` | number, 0 to 1.5 | `0.7` | How much the head does by itself, and how far it turns to whom it looks at. 0 is still. Only drawn. |
+| `watches` | a thing by id | nothing | What the head turns to. Empty is whoever they fight, or somebody near. |
 | `shadow` | true or false | `true` | Whether they stand in the way of light. |
 
 ### Animator (`animator`)
@@ -185,6 +198,18 @@ Words over a place in the world, such as a name or a hint.
 | `size` | number, 6 to 120 (pt) | `18` | In points. |
 | `color` | `#rrggbb` | `"#ffffff"` | The colour of the words. |
 | `range` | number, 1 to 1000 (m) | `25` | Hidden when the camera is farther than this. |
+
+### Display (`display`)
+
+One of the game’s screens standing in the world: a sign, a terminal to press, or a health bar over a head, as a thing of its own hung from whoever it is about.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `screen` | a screen, by id | nothing | Which one. It does not have to be up: here it always is. |
+| `width` | number, 0.02 to 500 (m) | `1.2` | In metres. The height follows what is on it. |
+| `faces` | true or false | `true` | Off, it looks the way the thing does. |
+| `range` | number, 0.5 to 5000 (m) | `30` | Hidden when the camera is farther than this. |
+| `reach` | number, 0 to 1000 (m) | `4` | How near whoever plays has to be to press what is on it. |
 
 ### Particles (`particles`)
 
@@ -684,6 +709,8 @@ A lake or a sea with waves. Its height is the surface.
 | `chop` | number, 0 to 3 | `1` | How rough its surface is, against what its wind makes: 0 a mirror whatever the wind, 1 as the wind makes it, 2 a sea in a gale. |
 | `clarity` | number, 0 to 1 | `0.25` | How far into it is seen, looking straight down: 0 a sea that hides its floor, 1 clear as glass. |
 | `mirror` | number, 0 to 1 | `0` | How much it mirrors at every angle: 0 as water does, more at a low angle than looking down; 1 a mirror, for a still pool. |
+| `edgeFoam` | number, 0 to 2 | `1` | Where its waves run onto things: 0 none, 1 as the waves make it, so hardly any in a still pond, 2 twice that. |
+| `wets` | number, 0 to 1 | `1` | How dark and shiny a wall, a hull or a shore is just above it: 0 leaves things dry. |
 | `swim` | true or false | `true` | Loose things float, and a character is slowed and held up. |
 | `sound` | sound | `"none"` | Goes on: waves, a stream, rain on a lake. |
 | `splashSound` | sound | `"splash"` | As somebody or something falls into it. |
@@ -838,7 +865,7 @@ In order, each once the one before it is done.
 | `change` | Change a setting. Any setting of any component, such as light.strength or motion.running. | `who`, `property`, `value` |
 | `tag` | Change a tag. Tags decide who a rule is about. | `who`, `tag`, `how` |
 | `damage` | Hurt or heal it. Below 0 heals. | `who`, `amount` |
-| `sound` | Play a sound. Once, from where the rule is. | `file`, `built`, `volume`, `pitch` |
+| `sound` | Play a sound. Once, from where the rule is. | `file`, `built`, `volume`, `pitch`, `alone` |
 | `music` | Change the music. For the rest of the scene, or until it is changed again. | `music`, `volume`, `seconds` |
 | `burst` | Burst of particles. A puff, sparks or confetti, once. | `kind`, `at`, `amount`, `color` |
 | `play` | Play a timeline. A cutscene, a door or a lift. | `timeline`, `how` |
@@ -846,10 +873,11 @@ In order, each once the one before it is done.
 | `shake` | Shake the camera. For a hit or an explosion. | `strength`, `seconds` |
 | `rumble` | Rumble. The pad shakes in the hands of whoever plays, or the phone does: a hit, a landing, an engine. | `strong`, `weak`, `seconds` |
 | `slow` | Slow time down. For a moment worth seeing: a last blow, a near miss. | `speed`, `seconds` |
+| `replay` | Show the last seconds again. A goal, a knockout, a near miss: what was on the screen, shown again. The game waits for it and goes on from where it was, and what follows it in the rule is seen after it. Any button skips it. Where several play nobody is made to wait, so it is not shown. | `seconds`, `speed`, `way`, `camera` |
 | `world` | Change the world. The hour, the haze, the weather, the brightness. | `property`, `value`, `seconds` |
 | `look` | Change the look. The sky, the light, the air and the picture, all together. | `look`, `seconds` |
 | `say` | Say something. Words at the bottom of the screen, as in a story. | `text`, `who`, `seconds` |
-| `screen` | Show or hide on the screen. Words, bars, buttons and pictures. | `item`, `how` |
+| `screen` | Show or hide on the screen. One of the game’s screens, or words, a bar, a button or a picture of this scene. | `item`, `how` |
 | `wait` | Wait. What follows it happens later. | `seconds` |
 | `send` | Send a message. Every rule and script waiting for it hears it. | `message` |
 | `stages` | Let them choose a stage. The screen with every scene that can be chosen. Where several play, whoever runs the room chooses. | none |
@@ -861,7 +889,8 @@ In order, each once the one before it is done.
 
 ## On the screen
 
-In `hud` of a scene, by a name of your own.
+In `hud` of a scene, by a name of your own: what is read at a glance. A page lays it over the picture, or the engine draws
+it into the picture where `hud` in the game's settings is `engine`.
 
 <!-- generated game-screen -->
 ### Words (`text`)
@@ -982,6 +1011,218 @@ A mark in the middle, for aiming.
 | `shown` | true or false | `true` | Off waits for a rule to show it. |
 <!-- end generated -->
 
+## Screens of its own
+
+In `screens/<id>.json`: a `name`, a `root` with everything on it, and how it is shown. A
+[screen](../studio/screens.md) is drawn by the engine, in the game's own picture.
+
+<!-- generated game-shows -->
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `holds` | true or false | `false` | The game waits while it is up, and the keys, the pointer and a controller are its own: a menu, a shop. Off, the game goes on under it: the score, the health. |
+| `back` | true or false | `true` | Or the button a controller goes back with. |
+| `shown` | true or false | `false` | When a scene begins. Off waits for a rule or a script to show it. |
+| `scene` | a scene by id | nothing | Left empty, in every scene. |
+| `scales` | `some`, `all`, `none` | `"some"` | Its sizes are for a screen of 1280 by 720. Whatever is said here, what would not fit is drawn smaller until it does. |
+| `under` | true or false | `true` | Where the game has a shader over the whole picture, it is part of what that shader changes. Off keeps it clean over it. |
+<!-- end generated -->
+
+### Parts
+
+Each has a `type`. A column, a row, a panel, a list and a button hold others in `children`. `if` is a list of
+what a rule can ask: a part that is pressed can be pressed only while it all holds, and any other is there
+only while it does. `do` is a list of what a rule can do, for a button, a switch and a slider.
+
+<!-- generated game-parts -->
+### Column (`column`)
+
+What is in it goes down, one under another.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `width` | a number of pixels, `fit` or `grow` | `"fit"` | A number of pixels, as wide as what is in it, or all there is. |
+| `height` | a number of pixels, `fit` or `grow` | `"fit"` | A number of pixels, as high as what is in it, or all there is. |
+| `gap` | number, 0 to 2000 (px) | the theme’s `gap` | From one to the next. |
+| `padding` | number, 0 to 2000 (px) | `0` | From its edge to what is in it. |
+| `align` | `start`, `center`, `end`, `stretch` | `"start"` | Where what is in it stands across the way they go: in a column, left and right. |
+| `justify` | `start`, `center`, `end`, `between` | `"start"` | Where what is in it stands along the way they go: in a column, up and down. |
+
+### Row (`row`)
+
+What is in it goes across, one beside another.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `width` | a number of pixels, `fit` or `grow` | `"fit"` | A number of pixels, as wide as what is in it, or all there is. |
+| `height` | a number of pixels, `fit` or `grow` | `"fit"` | A number of pixels, as high as what is in it, or all there is. |
+| `gap` | number, 0 to 2000 (px) | the theme’s `gap` | From one to the next. |
+| `padding` | number, 0 to 2000 (px) | `0` | From its edge to what is in it. |
+| `align` | `start`, `center`, `end`, `stretch` | `"center"` | Where what is in it stands across the way they go: in a column, left and right. |
+| `justify` | `start`, `center`, `end`, `between` | `"start"` | Where what is in it stands along the way they go: in a column, up and down. |
+
+### Panel (`panel`)
+
+A plate with things on it. One that grows both ways with a low opacity is the shade behind a menu.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `way` | `down`, `across` | `"down"` | Which way what is in it goes. |
+| `width` | a number of pixels, `fit` or `grow` | `"fit"` | A number of pixels, as wide as what is in it, or all there is. |
+| `height` | a number of pixels, `fit` or `grow` | `"fit"` | A number of pixels, as high as what is in it, or all there is. |
+| `gap` | number, 0 to 2000 (px) | the theme’s `gap` | From one to the next. |
+| `padding` | number, 0 to 2000 (px) | the theme’s `padding` | From its edge to what is in it. |
+| `align` | `start`, `center`, `end`, `stretch` | `"stretch"` | Where what is in it stands across the way they go: in a column, left and right. |
+| `justify` | `start`, `center`, `end`, `between` | `"start"` | Where what is in it stands along the way they go: in a column, up and down. |
+| `color` | `#rrggbb` | the theme’s `plate` | Of the plate. |
+| `opacity` | number, 0 to 1 | the theme’s `plateOpacity` | Below 1 what is behind it is seen. |
+| `radius` | number, 0 to 400 (px) | the theme’s `radius` | How round. |
+| `line` | `#rrggbb` | the theme’s `line` | Round it. |
+| `lineWidth` | number, 0 to 40 (px) | the theme’s `lineWidth` | 0 draws none. |
+| `lifted` | true or false | `true` | A soft shadow under it. |
+| `picture` | a path under `assets/` | nothing | Fills it, behind what is on it. |
+
+### Words (`text`)
+
+A line or a paragraph. {score} is a variable, {jump} the key of an input, and on a thing in the world {health.left} is what that thing has.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `text` | text | `"Words"` | What it says. |
+| `style` | `text`, `title`, `small` | `"text"` | Its size and its weight, from the theme. |
+| `size` | number, 6 to 400 (pt) | nothing | Left out, as large as its style is. |
+| `bold` | true or false | `false` | Thicker letters. A title is already. |
+| `color` | `#rrggbb` | the theme’s `ink` | Of the words. |
+| `align` | `left`, `middle`, `right` | `"left"` | Which side they keep to. What is read from the right starts at the right. |
+| `width` | a number of pixels, `fit` or `grow` | `"fit"` | A number or all there is, and it is broken into lines there. As wide as it is, it stays on one. |
+| `edge` | `auto`, `soft`, `none` | `"auto"` | A soft shadow, so that it can be read over the game. |
+
+### Picture (`picture`)
+
+A picture of the game. Say one side, and the other follows.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `file` | a path under `assets/` | nothing | What to show. |
+| `width` | a number of pixels, `fit` or `grow` | `160` | A number of pixels, as wide as what is in it, or all there is. |
+| `height` | a number of pixels, `fit` or `grow` | `"fit"` | A number of pixels, as high as what is in it, or all there is. |
+| `radius` | number, 0 to 2000 (px) | `0` | How round. |
+| `opacity` | number, 0 to 1 | `1` | Below 1 it can be seen through. |
+| `color` | `#rrggbb` | `"#ffffff"` | White leaves it as it is. |
+
+### Button (`button`)
+
+Something to press, and what comes of it. Words of its own, or whatever is in it.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `text` | text | `"Press"` | What it says. {score} is replaced by a variable. |
+| `look` | `main`, `plain`, `quiet` | `"plain"` | One main button on a screen says what to do next. |
+| `picture` | a path under `assets/` | nothing | Before the words. |
+| `color` | `#rrggbb` | nothing | Of the button. Left out, its look says. |
+| `width` | a number of pixels, `fit` or `grow` | `"fit"` | A number of pixels, as wide as what is in it, or all there is. |
+| `height` | a number of pixels, `fit` or `grow` | `"fit"` | A number of pixels, as high as what is in it, or all there is. |
+| `padding` | number, 0 to 400 (px) | `12` | From its edge to its words, and twice as much at the sides. |
+| `way` | `down`, `across` | `"across"` | Which way what is in it goes. |
+| `sound` | sound | `"click"` | As it is pressed, by whoever presses it. |
+| `otherwise` | `grey`, `hide` | `"grey"` | Where something it asks for does not hold. |
+
+### Bar (`bar`)
+
+As full as a variable, such as health. On a thing in the world health.left is what that thing has left, full at health.amount.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `value` | a variable by name | `"health"` | The variable it follows. |
+| `most` | a number, text, true or false | `3` | The value that fills it, or the variable that holds it. |
+| `width` | a number of pixels, `fit` or `grow` | `220` | A number of pixels, as wide as what is in it, or all there is. |
+| `height` | a number of pixels, `fit` or `grow` | `14` | A number of pixels, as high as what is in it, or all there is. |
+| `color` | `#rrggbb` | the theme’s `accent` | Of the full part. |
+| `back` | `#rrggbb` | the theme’s `button` | Of the empty part. |
+| `flip` | true or false | `false` | It empties towards the right. |
+| `trail` | true or false | `false` | What was just lost stays white for a moment. |
+
+### Switch (`toggle`)
+
+Turns a variable on and off: sound, hints, night.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `text` | text | `"Sound"` | Before the switch. |
+| `variable` | a variable by name | nothing | The variable it turns on and off. |
+| `width` | a number of pixels, `fit` or `grow` | `"fit"` | A number of pixels, as wide as what is in it, or all there is. |
+| `height` | a number of pixels, `fit` or `grow` | `"fit"` | A number of pixels, as high as what is in it, or all there is. |
+| `color` | `#rrggbb` | the theme’s `accent` | While it is on. |
+| `sound` | sound | `"click"` | As it is pressed, by whoever presses it. |
+| `otherwise` | `grey`, `hide` | `"grey"` | Where something it asks for does not hold. |
+
+### Slider (`slider`)
+
+Sets a variable between two numbers.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `variable` | a variable by name | nothing | The variable it sets. |
+| `from` | number | `0` | Its value at the left. |
+| `to` | number | `1` | Its value at the right. |
+| `step` | number, from 0 | `0.05` | What an arrow moves it by. 0 lets a pointer stop anywhere. |
+| `width` | a number of pixels, `fit` or `grow` | `220` | A number of pixels, as wide as what is in it, or all there is. |
+| `height` | a number of pixels, `fit` or `grow` | `24` | A number of pixels, as high as what is in it, or all there is. |
+| `color` | `#rrggbb` | the theme’s `accent` | Of the part that is set. |
+| `sound` | sound | `"none"` | As it is pressed, by whoever presses it. |
+| `otherwise` | `grey`, `hide` | `"grey"` | Where something it asks for does not hold. |
+
+### List (`list`)
+
+Keeps its size, and what does not fit in it is scrolled to: with a wheel, a finger, or by going through it with the keys.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `way` | `down`, `across` | `"down"` | Which way what is in it goes. |
+| `width` | a number of pixels, `fit` or `grow` | `"grow"` | A number of pixels, as wide as what is in it, or all there is. |
+| `height` | a number of pixels, `fit` or `grow` | `240` | A number of pixels, as high as what is in it, or all there is. |
+| `gap` | number, 0 to 2000 (px) | the theme’s `gap` | From one to the next. |
+| `padding` | number, 0 to 2000 (px) | `0` | From its edge to what is in it. |
+| `align` | `start`, `center`, `end`, `stretch` | `"stretch"` | Where what is in it stands across the way they go: in a column, left and right. |
+
+### Space (`spacer`)
+
+Nothing, as large as it is told: pushes what is round it apart.
+
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `size` | a number of pixels, `fit` or `grow` | `"grow"` | A number of pixels, or all that is left. |
+<!-- end generated -->
+
+### The theme
+
+In `theme` of `game.json` for every screen, and in `theme` of one screen for that one.
+
+<!-- generated game-theme -->
+| Field | Holds | Starts as | What it does |
+|---|---|---|---|
+| `ink` | `#rrggbb` | `"#ffffff"` | The colour of what is written. |
+| `accent` | `#rrggbb` | `"#f5a524"` | Main buttons, the full part of a bar, a switch that is on. |
+| `onAccent` | `#rrggbb` | `"#14110a"` | What is written on a main button. |
+| `plate` | `#rrggbb` | `"#10131a"` | Behind what is on a panel. |
+| `plateOpacity` | number, 0 to 1 | `0.94` | Below 1 the game is seen through them. |
+| `button` | `#rrggbb` | `"#2a2f3b"` | Those that are not the main one, and the empty part of a bar. |
+| `line` | `#rrggbb` | `"#3c4250"` | Round panels and buttons. |
+| `lineWidth` | number, 0 to 12 (px) | `1` | 0 draws none. |
+| `radius` | number, 0 to 200 (px) | `12` | How round. 0 is square. |
+| `gap` | number, 0 to 400 (px) | `10` | In a column or a row. |
+| `padding` | number, 0 to 400 (px) | `20` | From its edge to what is in it. |
+| `text` | number, 6 to 200 (pt) | `18` | How large they are. |
+| `title` | number, 6 to 300 (pt) | `38` | How large they are. |
+| `small` | number, 6 to 200 (pt) | `14` | How large they are. |
+| `face` | `plain`, `round`, `narrow`, `typed`, `book`, `own` | `"plain"` | The kind of letters. |
+| `font` | a path under `assets/` | nothing | A font file of the game: TTF, OTF, WOFF or WOFF2. |
+| `hovered` | number, -1 to 1 | `0.1` | How much lighter a button is. Below 0 is darker. |
+| `pressed` | number, -1 to 1 | `-0.16` | How much lighter a button is. Below 0 is darker. |
+| `focus` | `#rrggbb` | `"#ffffff"` | The line that says where a press will go. |
+| `focusWidth` | number, 0 to 12 (px) | `3` | 0 draws none, and then nobody with a controller knows where they are. |
+| `disabled` | number, 0 to 1 | `0.4` | How much of it is seen. |
+<!-- end generated -->
+
 ## The world
 
 In `world` of a scene.
@@ -1020,6 +1261,8 @@ In `world` of a scene.
 | `musicVolume` | number, 0 to 1 | `0.5` | 0 is silent. |
 | `musicFade` | number, 0 to 30 (s) | `1.5` | From the music before it and to the one after. The same music in the next scene goes on as it is. |
 | `musicLoops` | true or false | `true` | Off plays it once. |
+| `musicFrom` | number, 0 to 3600 (s) | `0` | Where in the piece each round after the first begins, so that an opening is heard once. |
+| `musicTo` | number, 0 to 3600 (s) | `0` | Where a round ends. 0 is the end of the piece. |
 | `exposure` | number, 0.1 to 5 | `1` | Of the whole picture. |
 | `bloom` | number, 0 to 2 | `0.25` | How far bright things spill over. |
 | `glowFrom` | number, 0.1 to 6 | `1` | How bright a thing has to be before it spills over: 1 is brighter than white paint in this light, less takes in paint as well. |
@@ -1057,6 +1300,7 @@ In `settings` of `game.json`.
 | `touchSize` | number, 0.6 to 2 | `1` | 1 is as they are made, 2 twice as large. |
 | `touchOpacity` | number, 0.2 to 1 | `0.9` | Below 1 the game is seen through them. |
 | `touchSide` | `left`, `right` | `"left"` | The buttons go under the other one. |
+| `hud` | `page`, `engine` | `"page"` | The score, the bars, hints and what is said. The page’s is as sharp as the device. The engine’s is part of the picture: in recordings, under a shader over the screen, and where there is no page. |
 | `accent` | `#rrggbb` | `"#f5a524"` | The colour of the menus and the bars. |
 | `logo` | a path under `assets/` | nothing | Over the first screen in place of the name, which a screen reader still says. |
 | `logoWidth` | number, 40 to 1600 (px) | `420` | At most: a narrow screen makes it smaller. |
@@ -1134,10 +1378,12 @@ In `settings` of `game.json`.
 | `bounced` | `auto`, `off`, `baked`, `on` | `"auto"` | A red wall reddens the floor beside it. Traced, it follows a door that opens and a lamp that moves, and needs WebGPU and a strong graphics card; elsewhere it is done once. |
 | `glassInGlass` | true or false | `false` | Draws see-through things right whatever stands before what, where they cross each other. Costs more. |
 | `waterDetail` | `auto`, `low`, `medium`, `high` | `"auto"` | How finely the surface of water is cut. |
+| `waterEdge` | `auto`, `off`, `quick`, `whole` | `"auto"` | Foam, film and wet where water meets things. Each Water says how much. |
 | `underwater` | true or false | `true` | Colours what is far when the camera is under water. |
+| `reliefDetail` | `auto`, `off`, `low`, `medium`, `high` | `"auto"` | How closely a surface with Depth is looked into. Fine has the shadows of lamps in it as well as the sun’s, and coarse has none. |
 | `hazeDetail` | `auto`, `off`, `low`, `medium`, `high` | `"auto"` | How finely the haze that light shows in is drawn, in a scene that has some. |
 | `beamDetail` | `auto`, `low`, `medium`, `high` | `"auto"` | How finely the beam of a spot is drawn. |
-| `everywhere` | true or false | `false` | A phone or a tablet keeps what is chosen for it, except where you turned something off. On, it gets every choice above as well. |
+| `everywhere` | true or false | `false` | A phone or a tablet keeps what is chosen for it, except where what you chose is lighter. On, it gets every choice above as it is, and draws clouds as a desk does. |
 | `spare` | true or false | `true` | Known weak ones get less than was asked for, so the game runs. |
 | `effects` | true or false | `true` | Off draws straight to the screen: no bloom, no corners, no grade, no reflections. For the weakest devices. |
 | `manyLamps` | `auto`, `off`, `on` | `"auto"` | Beyond some sixteen lamps near each other, all of them light. |

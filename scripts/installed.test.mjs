@@ -38,6 +38,25 @@ test('EVERY PACKAGE WITH A PUBLISHED HOLE IS PAST IT, and is there', () => {
   }
 });
 
+test('and so is every version of the ones whose fix is a patch, whichever major asks for it', () => {
+  /* The development server ran a stranger's code where it was open to the network (2026-12); the ranges of the other hang. */
+  const least = {
+    vite: { 8: [8, 3, 7] },
+    semver: { 5: [5, 7, 3], 7: [7, 8, 6] },
+  };
+  for (const [name, fixed] of Object.entries(least)) {
+    const versions = held(name);
+    assert.ok(versions.length > 0, `${name} is not in the lockfile, which its parents need`);
+    for (const version of versions) {
+      const from = fixed[major(version)];
+      if (from === undefined) continue;
+      const at = version.split('.').map(Number);
+      const k = at.findIndex((part, i) => part !== from[i]);
+      assert.ok(k < 0 || at[k] > from[k], `${name} ${version} is older than ${from.join('.')}`);
+    }
+  }
+});
+
 test('both native bindings are in the lockfile and unpack with the folder here', () => {
   for (const name of ['@kmamal/gpu', '@kmamal/sdl']) assert.equal(held(name).length, 1, name);
   assert.equal(packages['node_modules/tar']?.resolved, 'tools/tar-stream');

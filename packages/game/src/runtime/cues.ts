@@ -22,6 +22,8 @@ export type Cue =
       readonly volume: number;
       /** Against how it was made: 2 is an octave up and twice as fast. */
       readonly pitch?: number;
+      /** Whose voice it is, where they have one: it cuts off the last sound of the same. */
+      readonly voice?: string;
       readonly at: readonly [number, number, number] | null;
     }
   | {
@@ -42,6 +44,16 @@ export type Cue =
       readonly strong: number;
       readonly weak: number;
       readonly seconds: number;
+    } & ForOne)
+  /** The last seconds shown again. The run waits for it, and nothing in it is different afterwards. */
+  | ({
+      readonly kind: 'replay';
+      readonly seconds: number;
+      /** Against how fast it went: 0.5 takes twice as long. */
+      readonly speed: number;
+      readonly way: 'forwards' | 'backwards' | 'both';
+      /** Seen through a camera, by its id, or as it was seen. */
+      readonly camera: string | null;
     } & ForOne)
   | ({
       readonly kind: 'say';

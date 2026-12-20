@@ -34,6 +34,8 @@ export interface Worn {
   readonly shader: CompiledShader;
   readonly model: CustomModel;
   readonly material: Material;
+  /** The pictures its settings name, as many of them as are there by now. */
+  readonly pictures: (SurfaceTextureHandle | null)[];
 }
 
 interface Surface {
@@ -59,6 +61,8 @@ const UNSAID: Material = {
   metallicScale: undefined,
   reflectivity: undefined,
   emissiveScale: undefined,
+  relief: undefined,
+  mirror: undefined,
 };
 
 /** `#rrggbb` as one number, which is how a shader is given a colour. */
@@ -160,7 +164,15 @@ export class Shading {
       if (!thing.components.has(type)) continue;
       let worn = this.worn.get(thing);
       if (worn === undefined || worn.model.code !== code)
-        this.worn.set(thing, (worn = { shader, model: customModel(code), material: {} }));
+        this.worn.set(
+          thing,
+          (worn = {
+            shader,
+            model: customModel(code),
+            material: {},
+            pictures: [null, null, null, null],
+          }),
+        );
       return worn;
     }
     return null;
@@ -177,9 +189,16 @@ export class Shading {
     model.values[6] = this.seconds;
     const out = Object.assign(worn.material, UNSAID, material);
     out.model = model;
-    const picture = shader.settings.find((one) => one.type === 'picture');
-    const path = picture === undefined ? '' : thing.text(shader.type, picture.name);
-    out.modelMap = path === '' ? null : this.images.get(path).texture;
+    const { pictures } = worn;
+    pictures.fill(null);
+    for (const one of shader.settings) {
+      if (one.type !== 'picture') continue;
+      const path = thing.text(shader.type, one.name);
+      if (path !== '') pictures[one.at] = this.images.get(path).texture;
+    }
+    out.pictures = pictures;
+    /* Its first picture is read where the heights of a relief are. */
+    if (pictures[0] !== null) out.relief = undefined;
     return out;
   }
 
@@ -278,6 +297,11 @@ export class Shading {
     }
     sky.draw();
     return true;
+  }
+
+  /** Whether something is laid over the whole picture in this frame. */
+  get covers(): boolean {
+    return this.laid.length > 0;
   }
 
   /** What is laid over the picture, in the order the shaders are in. The last of the world to be drawn. */

@@ -152,6 +152,20 @@ export class MixConsole {
     return this.clock();
   }
 
+  /**
+   * Give a parameter the value it has this frame: a place, a pitch, what a wall lets through.
+   *
+   * **Heard live it is assigned**, because a ramp for each of them in every frame is thousands of events a second for
+   * values that are read every block as they are. **A mix that is being described has it scheduled**, because nothing of it
+   * has been heard yet and an assignment there is the value from the first sample on: whatever moved would be heard, all
+   * through the clip, from where it ended up. Both step once a frame, so a rendered clip sounds as the game did.
+   */
+  put(param: AudioParam, value: number): void {
+    const at = this.scheduleAt();
+    if (at > this.context.currentTime) param.setValueAtTime(value, at);
+    else param.value = value;
+  }
+
   /** See `MixConsoleOptions.random`. */
   random(): number {
     return this.randomSource();

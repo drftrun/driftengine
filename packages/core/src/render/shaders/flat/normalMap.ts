@@ -29,7 +29,7 @@ vec3 normalMapped(vec3 n, vec3 at, vec2 frameAt, int hasTangents) {
     mat3 layeredFrame = tangentFrame(under, vWorldPos, frameAt, vTangent, hasTangents);
     return normalize(mix(n, normalize(layeredFrame * layeredTexel()), uNormalStrength));
   }
-  vec3 mapped = texture(uNormalMap, at).xyz * 2.0 - 1.0;
+  vec3 mapped = normalRead(at, vec2(1.0)).xyz * 2.0 - 1.0;
   /*
    * z rebuilt where none is stored. A tangent-space normal points out of its surface, so a
    * stored z at or below zero is never a real one: it is a two-channel map, BC5, whose blue a

@@ -21,6 +21,13 @@ import { bindModule, engineRegistry, engineTarget } from '../host.ts';
 /** Just enough of the engine objects for a binding to call: a graph, its mix, and the sounds. */
 const fakeAudio = () => {
   const played: { gain: number; pan: number }[] = [];
+  /* Each sound that was played, as whoever holds it sees it. */
+  const held: {
+    over: boolean;
+    loudness: number;
+    stopped: number | null;
+    stop(sec?: number): void;
+  }[] = [];
   const buffers = new Map<string, object>();
   /* Every move the mix was asked for, by the bus or snapshot it named. */
   const moves: string[] = [];
@@ -31,11 +38,25 @@ const fakeAudio = () => {
   const buses = new Map([['music', bus('music')]]);
   return {
     played,
+    held,
     buffers,
     moves,
     graph: {
+      songSec: 12.5,
       play(_buffer: unknown, gain = 1, pan = 0) {
+        if (gain <= 0) return null;
         played.push({ gain, pan });
+        const one = {
+          over: false,
+          loudness: 0.75,
+          stopped: null as number | null,
+          stop(sec = 0) {
+            this.stopped = sec;
+            this.over = true;
+          },
+        };
+        held.push(one);
+        return one;
       },
       console: {
         find: (name: string) => buses.get(name),
@@ -211,6 +232,74 @@ describe('the audio binding', () => {
     /* The engine's own function, called directly, must give the same answer — which is the check
        that a binding dispatches rather than reimplements. */
     expect(script).toBeCloseTo(distanceGain(10, 40), 6);
+  });
+});
+
+describe('a sound a script holds on to', () => {
+  const SPEAKER =
+    'import { loudness, over, play, stop } from "drift/audio"\n' +
+    '\n' +
+    'data Speaker {\n' +
+    '    saying: Playing? = none\n' +
+    '    weight: f32 = 0\n' +
+    '}\n' +
+    '\n' +
+    'fn say(speaker: mut Speaker, line: Sound, weight: f32) {\n' +
+    '    if let was = speaker.saying {\n' +
+    '        if !audio.over(was) {\n' +
+    '            if weight <= speaker.weight {\n' +
+    '                return\n' +
+    '            }\n' +
+    '            audio.stop(was, 0.05s)\n' +
+    '        }\n' +
+    '    }\n' +
+    '    speaker.saying = audio.play(line, 1)\n' +
+    '    speaker.weight = weight\n' +
+    '}\n' +
+    '\n' +
+    'fn mouth(speaker: Speaker) -> f32 {\n' +
+    '    if let now = speaker.saying {\n' +
+    '        return audio.loudness(now)\n' +
+    '    }\n' +
+    '    return 0\n' +
+    '}\n';
+
+  it('SAYS ONE THING AT A TIME, what matters more cutting off what matters less, and moves a mouth', async () => {
+    const services = fakeAudio();
+    const { exports } = await run(SPEAKER, services);
+    const speaker = (exports.createSpeaker as () => object)();
+    const say = exports.say as (speaker: object, line: object, weight: number) => void;
+    const mouth = exports.mouth as (speaker: object) => number;
+    expect(mouth(speaker)).toBe(0);
+
+    say(speaker, {}, 1);
+    expect(mouth(speaker)).toBe(0.75);
+    say(speaker, {}, 1);
+    expect(services.held, 'the same again waits its turn, and is not said').toHaveLength(1);
+    say(speaker, {}, 2);
+    expect(services.held.map((one) => one.stopped)).toEqual([0.05, null]);
+
+    (services.held[1] as { over: boolean }).over = true;
+    say(speaker, {}, 1);
+    expect(services.held, 'and once it is over anything can be').toHaveLength(3);
+  });
+
+  it('holds nothing where nothing was played', async () => {
+    const services = fakeAudio();
+    const { exports } = await run(
+      'import { play } from "drift/audio"\n\nfn heard(line: Sound) -> bool {\n' +
+        '    if let now = audio.play(line, 0) {\n        return true\n    }\n    return false\n}\n',
+      services,
+    );
+    expect((exports.heard as (line: object) => boolean)({})).toBe(false);
+  });
+
+  it('asks where the song is', async () => {
+    const { exports } = await run(
+      'import { songTime } from "drift/audio"\n\nfn bar() -> f32 {\n    return audio.songTime()\n}\n',
+      fakeAudio(),
+    );
+    expect((exports.bar as () => number)()).toBe(12.5);
   });
 });
 

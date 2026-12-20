@@ -19,7 +19,7 @@ import type {
   GltfMeshoptView,
   GltfPrimitive,
 } from './gltf.ts';
-import { decodeMeshopt } from './meshopt.ts';
+import { decodeMeshopt } from '@driftengine/drft';
 
 interface Unpacked {
   readonly doc: GltfDocument;

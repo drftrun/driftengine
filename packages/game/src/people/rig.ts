@@ -108,6 +108,10 @@ export interface Rig {
 
 const RAD = Math.PI / 180;
 
+/** Somebody of ordinary build, whom animations are made on for everybody. */
+export const ordinaryRig = (): Rig =>
+  makeRig({ height: 1.75, shoulders: 1, hips: 1, legs: 1, arms: 1, head: 1 });
+
 export function makeRig(proportions: Proportions): Rig {
   const { height, shoulders, hips, legs, arms, head } = proportions;
   /* A larger head is taken out of nothing: the body under it keeps its share, and the whole is brought to height. */

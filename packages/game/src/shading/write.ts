@@ -186,10 +186,13 @@ export function surfaceText(file: ShaderFile): Written {
       HELPERS.trim(),
       declared(file),
       /* A surface is read at the level its size on the screen asks for, whatever was said. */
-      ...pictures.flatMap(({ name }) => [
-        `vec4 readOf_${name}(vec2 at) { return customPicture(at); }`,
-        `vec4 readLodOf_${name}(vec2 at, float level) { return customPicture(at); }`,
-      ]),
+      ...pictures.flatMap(({ name, at }) => {
+        const read = at === 0 ? 'customPicture(at)' : `customPictureOf(${at}, at, 0.0)`;
+        return [
+          `vec4 readOf_${name}(vec2 at) { return ${read}; }`,
+          `vec4 readLodOf_${name}(vec2 at, float level) { return ${read}; }`,
+        ];
+      }),
     ].join('\n'),
     reading(file),
     [
@@ -223,7 +226,9 @@ export function surfaceAlone(file: ShaderFile, target: 'webgl2' | 'webgpu'): Wri
     target === 'webgl2'
       ? '#version 300 es\nprecision highp float;\nprecision highp int;\nin vec3 vAt;\nout vec4 outColor;'
       : '#version 450\nlayout(location = 0) in vec3 vAt;\nlayout(location = 0) out vec4 outColor;';
-  const stub = 'vec4 customPicture(vec2 uv) { return vec4(uv, 0.0, 1.0); }';
+  const stub =
+    'vec4 customPicture(vec2 uv) { return vec4(uv, 0.0, 1.0); }\n' +
+    'vec4 customPictureOf(int which, vec2 uv, float layer) { return vec4(uv, layer, float(which)); }';
   return {
     text: `${head}\n${stub}\n${text}\n${[
       'void main() {',
@@ -237,7 +242,7 @@ export function surfaceAlone(file: ShaderFile, target: 'webgl2' | 'webgpu'): Wri
       '  outColor = vec4(a + n + g, r + m + o);',
       '}',
     ].join('\n')}\n`,
-    before: before + head.split('\n').length + 1,
+    before: before + head.split('\n').length + stub.split('\n').length,
   };
 }
 

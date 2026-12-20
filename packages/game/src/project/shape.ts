@@ -19,7 +19,10 @@ import type {
   MovesData,
   ProjectData,
   Rule,
+  RuleStep,
   SceneData,
+  ScreenData,
+  ScreenNode,
 } from './types.ts';
 
 type Loose = Record<string, unknown>;
@@ -40,6 +43,9 @@ const MOST = {
   prefabs: 20_000,
   timelines: 20_000,
   moves: 5000,
+  screens: 2000,
+  nodes: 5000,
+  deep: 40,
   materials: 20_000,
   animations: 20_000,
   bones: 1000,
@@ -123,6 +129,7 @@ function animation(held: unknown, at: string, id: string): AnimationData {
     name: made['name'] === undefined ? id : words(made['name'], `${at}.name`),
     length: Math.max(0.01, finite(made['length'] ?? 1, `${at}.length`)),
     ...(made['loop'] === undefined ? {} : { loop: made['loop'] === true }),
+    ...(made['lands'] === undefined ? {} : { lands: finite(made['lands'], `${at}.lands`) }),
     skeleton: words(made['skeleton'] ?? 'person', `${at}.skeleton`, 400),
     bones: Object.fromEntries(
       Object.entries(bones).map(([bone, track]) => {
@@ -196,6 +203,46 @@ function animation(held: unknown, at: string, id: string): AnimationData {
 
 function step(value: unknown, where: string): void {
   words(data(value, where)['type'], `${where}.type`);
+}
+
+function steps(value: unknown, where: string): RuleStep[] {
+  if (!Array.isArray(value)) return refuse(where, 'has to be a list');
+  if (value.length > MOST.rules) refuse(where, `has more than ${MOST.rules} steps`);
+  value.forEach((one, i) => step(one, `${where}.${i}`));
+  return value as RuleStep[];
+}
+
+/** A part of a screen and all that is in it. `left` is how many more there may be. */
+function screenNode(value: unknown, where: string, deep: number, left: { n: number }): ScreenNode {
+  const { children, if: checks, do: acts, ...rest } = object(value, where);
+  step(rest, where);
+  left.n -= 1;
+  if (left.n < 0) refuse(where, `is one of more than ${MOST.nodes} parts of one screen`);
+  if (deep > MOST.deep) refuse(where, `is more than ${MOST.deep} parts deep`);
+  if (children !== undefined && !Array.isArray(children))
+    refuse(`${where}.children`, 'has to be a list');
+  return {
+    ...rest,
+    ...(checks === undefined ? {} : { if: steps(checks, `${where}.if`) }),
+    ...(acts === undefined ? {} : { do: steps(acts, `${where}.do`) }),
+    ...(children === undefined
+      ? {}
+      : {
+          children: (children as unknown[]).map((one, i) =>
+            screenNode(one, `${where}.children.${i}`, deep + 1, left),
+          ),
+        }),
+  } as ScreenNode;
+}
+
+function screen(held: unknown, at: string, id: string): ScreenData {
+  const { name, theme, root, ...shows } = object(held, at);
+  return {
+    name: name === undefined ? id : words(name, `${at}.name`),
+    ...data(shows, at),
+    ...(theme === undefined ? {} : { theme: data(theme, `${at}.theme`) }),
+    root: screenNode(root ?? { type: 'column' }, `${at}.root`, 0, { n: MOST.nodes }),
+  };
 }
 
 function rules(value: unknown, where: string): Rule[] {
@@ -292,6 +339,7 @@ function game(value: unknown): GameData {
         refuse(`game.input.${name}.${key}`, 'has to be a list of names');
   }
   data(one['settings'], 'game.settings');
+  if (one['theme'] !== undefined) data(one['theme'], 'game.theme');
   if (one['custom'] !== undefined && typeof one['custom'] !== 'boolean')
     refuse('game.custom', 'has to be true or false');
   if (one['online'] !== undefined) {
@@ -392,6 +440,7 @@ export function shaped(
           }),
         };
       }),
+      screens: each(one['screens'], 'screens', MOST.screens, screen),
       materials: each(
         one['materials'],
         'materials',

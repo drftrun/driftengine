@@ -9,7 +9,7 @@ import { motionNamed, MOTIONS } from '../people/motions.ts';
 import type { Motion, MotionName } from '../people/motions.ts';
 import { MOVE, NEXT } from '../project/movesTable.ts';
 import { filled } from '../project/fields.ts';
-import type { ComponentData, MovesData } from '../project/types.ts';
+import type { AnimationData, ComponentData, MovesData } from '../project/types.ts';
 import { angleTo, headingFrom, headingOf, quaternionFrom } from '../runtime/math.ts';
 import { burst, noise } from '../runtime/noises.ts';
 import type { Play } from '../runtime/play.ts';
@@ -127,6 +127,16 @@ export interface Fighter {
 
 export const BODY = 0.31;
 
+/**
+ * What times a move shown with an animation of the game's own: how long that lasts, and when it lands. One that does not say is
+ * gone through evenly. A clip out of a model's file is not known here and is timed as a jab is.
+ */
+function timedAs(own: AnimationData | undefined, before: number, after: number): Motion {
+  if (own === undefined) return MOTIONS.jab;
+  const hit = own.lands ?? (own.length * before) / Math.max(1, before + after);
+  return { ...MOTIONS.jab, seconds: own.length, hit: Math.min(Math.max(hit, 0), own.length) };
+}
+
 /** The moves of a set by its id, ready to be used: rows filled in, buttons read, motions found. An empty id is the all-round set. */
 export function movesOf(play: Play, id: string): ReadonlyMap<string, Move> {
   const held: MovesData = (id === '' ? undefined : play.project.moves[id]) ?? BASIC_MOVES;
@@ -135,14 +145,18 @@ export function movesOf(play: Play, id: string): ReadonlyMap<string, Move> {
     const row = filled(MOVE, one.data);
     const n = (name: string): number => Number(row[name]);
     const read = readCommand(String(row['input']));
-    const motion = motionNamed(String(row['motion'])) ?? MOTIONS.jab;
+    /* The game's own animation before the engine's motion of the same name, as everywhere a motion is named. */
+    const named = String(row['motion']);
+    const own = play.project.animations[named];
+    const theirs = own === undefined ? motionNamed(named) : undefined;
+    const motion = theirs ?? timedAs(own, n('startup'), n('active') + n('recovery'));
     made.set(key, {
       id: key,
       name: one.name,
       command: 'why' in read ? null : read,
       from: String(row['from']),
       motion,
-      clip: motionNamed(String(row['motion'])) === undefined ? String(row['motion']) : '',
+      clip: theirs === undefined ? named : '',
       mirrored: row['mirrored'] === true,
       startup: n('startup'),
       active: n('active'),
@@ -223,24 +237,31 @@ interface Acting {
   clip: string;
   mirrored: boolean;
   seconds: number;
+  /** Where it was a step ago, for a picture between two of them. */
+  before: number;
+  /** How far into it they were when the blow that caused it let go of them. */
+  taken: number;
   serial: number;
   blend: number;
 }
 
-/** Show a motion from its start, coming out of the last one in so many seconds. */
+/** Show a motion from its start, or from so far into it, coming out of the last one in so many seconds. */
 export function show(
   fighter: Fighter,
   name: MotionName | Motion,
   blend = 0.09,
   mirrored = false,
   clip = '',
+  begins = 0,
 ): void {
   fighter.serial += 1;
   const acting: Acting = {
     motion: typeof name === 'string' ? MOTIONS[name] : name,
     clip,
     mirrored,
-    seconds: 0,
+    seconds: begins,
+    before: begins,
+    taken: begins,
     serial: fighter.serial,
     blend,
   };
@@ -420,10 +441,21 @@ function go(fighter: Fighter, forward: number, aside = 0): void {
   fighter.vz = c * forward - s * aside;
 }
 
+/** What somebody is in who was hit, and how fast what it does to them goes on while the blow holds them: seven tenths of its pace. */
+const HIT: ReadonlySet<State> = new Set(['stunned', 'guarding', 'up', 'down']);
+const TAKES = 0.7;
+
 /** One step of one fighter: what they ask for, what comes of it, and where it takes them. */
 export function stepFighter(play: Play, fighter: Fighter, dt: number): void {
+  const now = acting(fighter);
+  if (now !== undefined) now.before = now.seconds;
   if (fighter.stop > 0) {
     fighter.stop -= 1;
+    /* A blow takes hold of whoever it hits while it holds both of them still, or it would not be seen until it was over. */
+    if (now !== undefined && HIT.has(fighter.state)) {
+      now.seconds = Math.min(now.motion.seconds, now.seconds + dt * TAKES);
+      now.taken = now.seconds;
+    }
     return;
   }
   fighter.since += 1;
@@ -436,7 +468,6 @@ export function stepFighter(play: Play, fighter: Fighter, dt: number): void {
   presses.apart = thing.number('fighter', 'apart');
   presses.buttonsApart = thing.number('fighter', 'together');
   presses.tap = thing.number('fighter', 'tap');
-  const now = acting(fighter);
 
   switch (fighter.state) {
     case 'free':
@@ -581,7 +612,8 @@ export function stepFighter(play: Play, fighter: Fighter, dt: number): void {
       if (now !== undefined)
         now.seconds = Math.min(
           now.motion.seconds,
-          (fighter.since / Math.max(1, fighter.lasts)) * now.motion.seconds,
+          now.taken +
+            (fighter.since / Math.max(1, fighter.lasts)) * (now.motion.seconds - now.taken),
         );
       if (fighter.since >= fighter.lasts) {
         fighter.combo = 0;
@@ -671,11 +703,18 @@ function land(play: Play, fighter: Fighter): void {
   }
 }
 
+/** How much of what two bodies are in each other they are put apart by in a step: most of it in four or five. */
+const PARTS = 0.34;
+
 /** How far apart two bodies are, from middle to middle, over the ground. */
 export const gapOf = (a: Fighter, b: Fighter): number =>
   Math.hypot(a.thing.x - b.thing.x, a.thing.z - b.thing.z);
 
-/** Two who stand in the same place step out of each other, each by half. */
+/**
+ * Two who stand in the same place step out of each other, each by half. What they walked into each other in this step they are
+ * put back by at once, as by a wall; what they were in each other before it, as when one comes down on the other or gets up under
+ * them, goes over a few steps, or both would be somewhere else all of a sudden.
+ */
 export function partBodies(a: Fighter, b: Fighter): void {
   if (a.state === 'held' || b.state === 'held' || a.state === 'down' || b.state === 'down') return;
   if (Math.abs(a.y - b.y) > 1.2) return;
@@ -684,7 +723,13 @@ export function partBodies(a: Fighter, b: Fighter): void {
   if (gap >= least) return;
   const [nx, nz] =
     gap < 1e-4 ? [1, 0] : [(a.thing.x - b.thing.x) / gap, (a.thing.z - b.thing.z) / gap];
-  const by = (least - gap) / 2;
+  const [was, is] = [a.thing.before, b.thing.before];
+  const before = Math.hypot(
+    (was[12] as number) - (is[12] as number),
+    (was[14] as number) - (is[14] as number),
+  );
+  const walked = Math.max(0, Math.min(least, before) - gap);
+  const by = (walked + (least - gap - walked) * PARTS) / 2;
   for (const [one, way] of [
     [a, 1],
     [b, -1],

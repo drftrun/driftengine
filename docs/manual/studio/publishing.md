@@ -43,10 +43,10 @@ that we send a code to. Whoever plays needs nothing.
 
 It asks first who can play it:
 
-| Who can play it  | What happens                                                                                                                                                             |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Everybody        | A person plays it before anybody else can, usually within a day or two, and then it is on the list                                                                       |
-| Only me, for now | A draft. It has a page that only you can open, on any computer or phone you are signed in on. Send it again as it changes, and publish it from that page when it is done |
+| Who can play it  | What happens                                                                                                                                                                                                                         |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Everybody        | A person plays it before anybody else can, usually within a day or two, and then it is on the list                                                                                                                                   |
+| Only me, for now | A draft. It has a page only you can open, on any computer or phone you are signed in on; the people who run the Studio can see it too, but not change it. Send it again as it changes, and publish it from that page when it is done |
 
 A game that is up can be made **private** under your name, **Your games**. Its page is gone for everybody
 else, with its votes and comments kept, and it comes back as it was when you make it public again.

@@ -112,6 +112,7 @@ import { readInstances } from './drftInstances.ts';
 import type { DrftInstanceGroup } from './drftInstances.ts';
 import { readLights } from './drftLights.ts';
 import type { DrftLight } from './drftLights.ts';
+import { isPacked, unpackChunk } from './drftPacked.ts';
 import { decodeQuantisedMesh } from './drftQuantised.ts';
 
 /** An embedded image, still compressed. Decoding is the consumer's, through `createImageBitmap`. */
@@ -465,9 +466,10 @@ export function readDrft(buffer: ArrayBuffer): DrftAsset {
   const skipped: string[] = [];
   let head: DrftHead | null = null;
 
+  const file = buffer;
   for (let i = 0; i < chunkCount; i++) {
     const entry = HEADER_BYTES + i * CHUNK_ENTRY_BYTES;
-    const chunk: DrftChunk = {
+    let chunk: DrftChunk = {
       code: view.getUint32(entry, true),
       offset: view.getUint32(entry + 4, true),
       byteLength: view.getUint32(entry + 8, true),
@@ -475,10 +477,10 @@ export function readDrft(buffer: ArrayBuffer): DrftAsset {
       index: view.getUint16(entry + 14, true),
     };
 
-    if (chunk.offset + chunk.byteLength > buffer.byteLength) {
+    if (chunk.offset + chunk.byteLength > file.byteLength) {
       throw new DrftError(
         `chunk ${i} (${fourCCName(chunk.code)}) spans ${chunk.offset}..` +
-          `${chunk.offset + chunk.byteLength} past the end of a ${buffer.byteLength} byte file`,
+          `${chunk.offset + chunk.byteLength} past the end of a ${file.byteLength} byte file`,
       );
     }
     if (chunk.offset % 4 !== 0) {
@@ -501,6 +503,9 @@ export function readDrft(buffer: ArrayBuffer): DrftAsset {
       continue;
     }
 
+    /* A packed chunk is read as the one it stands for, out of memory of its own. */
+    let buffer = file;
+    if (isPacked(chunk.code)) ({ buffer, chunk } = unpackChunk(file, chunk));
     if (chunk.code === CHUNK_HEAD) head = readHead(buffer, chunk);
     else if (chunk.code === CHUNK_MESH) meshes.push(readMesh(buffer, chunk));
     /* A mesh like any other, in the same ordinal sequence: see `drftQuantised.ts`. */

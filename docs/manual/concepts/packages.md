@@ -63,6 +63,7 @@ time.
 | Models from glTF, OBJ, FBX, USD, STL, 3MF or Blender           | `@driftengine/assets`      |
 | Music, sound effects, positional audio                         | `@driftengine/audio`       |
 | Skeletal animation, blending, IK                               | `@driftengine/animation`   |
+| A person's movement made out of a few poses                    | `@driftengine/animator`    |
 | Sprites, tilemaps and an interface tree                        | `@driftengine/ui2d`        |
 | Entities, components and systems                               | `@driftengine/entities`    |
 | Multiplayer: lockstep, prediction, rollback                    | `@driftengine/network`     |

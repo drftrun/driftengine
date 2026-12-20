@@ -225,7 +225,8 @@ test("every engine manifest carries a release's number: the private ones this on
    * most of the engine; two are the editor application's, on it and on `@driftengine/script`; and one
    * is a devDependency of `@driftengine/mcp`, whose test plays a game made of files.
    */
-  assert.ok(engine.length >= 28, `only ${engine.length} engine manifests found`);
+  /* **Raised to 29 on 2026-12-20 by `@driftengine/animator`**, which had landed under it, found by the snippet. */
+  assert.ok(engine.length >= 29, `only ${engine.length} engine manifests found`);
 });
 
 /*
@@ -349,7 +350,8 @@ test('every engine range is a caret that the package it names meets here, and th
   /* **Raised to 96 on 2026-12-15 by a captured place in a game**: `@driftengine/game`'s peer on splats. */
   /* **And to 97 the same day by minds that find their way**: its peer on nav. */
   /* **And to 98 by things that burn**: its peer on chemistry, fetched only by a game with something to burn. */
-  assert.ok(engineRanges >= 98, `only ${engineRanges} engine ranges found`);
+  /* **Raised to 100 on 2026-12-20 by a game's own screens**: its peer on ui2d, over one the animator had added before. */
+  assert.ok(engineRanges >= 100, `only ${engineRanges} engine ranges found`);
 
   /*
    * The language pins, which are now pins on a published package.

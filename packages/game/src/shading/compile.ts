@@ -63,7 +63,10 @@ export function compileShader(
     return {
       shader: {
         ...made,
-        wgsl: kind === 'surface' ? partOf(wgsl, 'surfaceCode', ['customPicture']) : wgsl,
+        wgsl:
+          kind === 'surface'
+            ? partOf(wgsl, 'surfaceCode', ['customPicture', 'customPictureOf'])
+            : wgsl,
       },
       problems: [],
     };

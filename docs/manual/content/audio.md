@@ -10,7 +10,7 @@ plain: ['AnalyserNode']
 
 `@driftengine/audio` is the engine's sound: a mix built as a tree of buses, sounds addressed by
 name, layered music with live kick detection, sounds placed in the world with rooms and walls
-between them, and synthesis, so a game is never silent while its files are missing. It is 6.1 KB
+between them, and synthesis, so a game is never silent while its files are missing. It is 10.4 KB
 gzipped on top of core, and a build that never places a sound in the world does not carry the
 panner.
 
@@ -144,13 +144,87 @@ it. Insert parameters are left out, because something per frame usually writes t
 after a snapshot was taken is untouched by its recall, which is why the example's wind has a bus
 made afterwards: the crypt's snapshot turns the yard down and leaves the weather to the script.
 
+`createLoop(buffer)` starts a looping bed through the effects, and `play(buffer, gain, pan)` plays a
+one-shot. `cutoffForSpeed` gives the master filter's cutoff for a speed, so the sound opens up as
+something goes faster.
+
+## Music in layers
+
 Music is a set of stems played in lockstep: `loadStem(index, buffer)`, `setStemGain` to bring layers
 in and out, `start`, `hold` and `release`, and `setPlaybackRate`, with the transport kept where the
 tape actually is. `restart(fromSec)` starts every stem again from a point in the track, locked
 together, for music held to a clock of the game's own, such as a frame counter that resumes after a
-skip; it returns how long until that point is heard. `createLoop(buffer)` starts a looping bed through the effects, and
-`play(buffer, gain, pan)` plays a one-shot. `cutoffForSpeed` gives the master filter's cutoff for a
-speed, so the sound opens up as something goes faster.
+skip; it returns how long until that point is heard.
+
+```ts sample=snippets/audio.ts#song
+/** A bar of four beats at 120 a minute, in seconds. */
+const BAR = (60 / 120) * 4;
+
+/** A song in layers: four bars played once, and then thirty-two that go round, whatever the files have after them. */
+export function startSong(graph: AudioGraph, layers: readonly AudioBuffer[]): void {
+  layers.forEach((layer, i) => graph.loadStem(i, layer));
+  graph.setStemLoop(4 * BAR, 36 * BAR);
+  graph.setStemGain(0, 1);
+  graph.start();
+}
+
+/** Which bar of it is heard now, for a light that changes with the music. */
+export function barOf(graph: AudioGraph): number {
+  return Math.floor(graph.songSec / BAR);
+}
+```
+
+`setStemLoop(startSec, endSec)` says where the song goes round. What comes before the first is played
+once, as a beginning, and nothing after the second is heard, which is also how to lose the margin an
+encoder leaves at the end of a file. There is one loop for all the stems, so every layer turns at the
+same sample. Give it before `start` or `restart`.
+
+`songSec` is where the song is now, in its own seconds: past the beginning, round the loop, at
+whatever speed it has been played, and where it stopped while it's held.
+
+## A sound that is playing
+
+`play` answers a `SoundHandle`, or null where nothing was played. Most sounds are fired and
+forgotten, and can be: the handle needs no disposing of. Keep it for a sound that something else cuts
+off, or that moves something.
+
+```ts sample=snippets/audio.ts#voice
+/**
+ * One mouth has one voice. A line that matters more cuts off the one being said, and any other is not said. How far the mouth is open is how loud the line is at that moment.
+ */
+export class Speaker {
+  private saying: SoundHandle | null = null;
+  private weight = 0;
+
+  constructor(private readonly graph: AudioGraph) {}
+
+  say(line: AudioBuffer, weight: number): void {
+    if (this.saying !== null && !this.saying.over) {
+      if (weight <= this.weight) return;
+      this.saying.stop(0.05);
+    }
+    this.saying = this.graph.play(line);
+    this.weight = weight;
+  }
+
+  /** From 0, shut, to 1. Read once a frame. */
+  get mouth(): number {
+    return (this.saying?.loudness ?? 0) ** 0.7;
+  }
+}
+```
+
+- `stop(overSec)` takes it away over so many seconds. With no argument it goes at once, which is
+  eight thousandths of a second, since less is a click.
+- `over` is whether nothing more will be heard of it.
+- `startedAt` is when it began, on the audio context's clock.
+- `loudness` is how loud it is now, from 0 to 1. 1 is its own loudest moment, so a line recorded quietly
+  opens a mouth as far as a loud one. It's read off the recording, which is worked through the first
+  time anybody asks. Call `loudnessAt(buffer, 0)` as you load it and the first frame of a voice
+  doesn't do that work.
+
+A source placed in the world answers the same four, so a voice through the mix and one across the
+room are handled alike. With `doppler` on, `over` and `loudness` go by the recording's own speed.
 
 ## Where a sound is
 
@@ -350,18 +424,22 @@ export async function renderClip(score: AudioBuffer, seconds: number): Promise<A
 }
 ```
 
+Sounds placed in the world, and the listener among them, are heard where they were at each instant.
+A whole game can be filmed this way: see [Recording and clips](../systems/recording.md#filming-a-game).
+
 `levels` starts the faders where a player had them, and `random` seeds the noise the reverbs are
 made of, so two renders agree sample for sample. `captureStream()` taps the live mix for a
 `MediaRecorder` instead, which aligns its tracks by when they arrive and so cannot be frame-exact.
 
 ## From DriftScript
 
-`drift/audio` gives a script nine capabilities. `sound(slot)` answers a `Sound?`, absent when the
+`drift/audio` gives a script fifteen capabilities. `sound(slot)` answers a `Sound?`, absent when the
 slot holds nothing, so a script cannot play silence and believe it played; `play` and `playPanned`
-play it. `distanceGain` and `stereoPan` are the cheap arithmetic, and deterministic, so a
+play it and answer a `Playing?`, which `stop`, `over` and `loudness` take. `distanceGain` and `stereoPan` are the cheap arithmetic, and deterministic, so a
 `@deterministic` function can use them. `duck`, `fade` and `recall` turn the mix by the names the
-host gave its buses and snapshots, and answer `false` when nothing has that name. `pulse` reads the
-host's kick detector, and is `0` without one. The courtyard's bell:
+host gave its buses and snapshots, and answer `false` when nothing has that name. `songTime` is
+where the music is. `pulse`, `kicks` and `kickStrength` read the host's kick detector, and are `0`
+without one. The courtyard's bell:
 
 ```drs sample=audio/courtyard.drs#toll
 // The bell strikes on its own clock and is heard the cheap way: louder the nearer you stand, and

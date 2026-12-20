@@ -87,7 +87,7 @@ export class AmbientLoop {
     if (this.stopped) return;
     this.stopped = true;
     try {
-      this.source.stop();
+      this.source.stop(this.scheduleAt());
     } catch {
       // Never started, or already stopped. Nothing to undo.
     }

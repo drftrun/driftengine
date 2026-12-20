@@ -68,7 +68,7 @@ import type { AnimationData, ProjectData } from '../project/types.ts';
 import { Dressed } from './dressed.ts';
 import type { Shading } from './shading.ts';
 import { bare, namesOf } from './dressable.ts';
-import { actingOf, clipCalled, free, nameOf, seenDoing } from './acting.ts';
+import { actingOf, clipCalled, free, momentOf, nameOf, seenDoing } from './acting.ts';
 import { armsOf } from './held.ts';
 import type { Holder } from './held.ts';
 import { between } from './placing.ts';
@@ -76,6 +76,7 @@ import { roams, wanted } from './still.ts';
 import type { Casting } from './still.ts';
 import type { ConvertReply } from './convert.ts';
 import { moverOf } from './movers.ts';
+import type { PastPose, Posed } from './replay.ts';
 
 /** Triangles past which a model collides as its box: a mesh that large is scenery somebody should cut up. */
 const MOST_SOLID_TRIANGLES = 150_000;
@@ -118,6 +119,9 @@ interface Loaded {
 
 interface Rig {
   readonly skeleton: Skeleton;
+  /** The pose it was drawn in last, which is one of those below, and where. */
+  shown: Pose;
+  at: Float32Array;
   readonly pose: Pose;
   readonly from: Pose;
   readonly now: Pose;
@@ -501,29 +505,34 @@ export class Models {
       one.loader.skins[0] ??
       (one.loader.parts.some((part) => part.morph !== undefined) ? SHAPED_SKIN : undefined);
     if (skin === undefined) return null;
-    return thing.remember(`rig|${one.path}`, () => ({
-      skeleton: new Skeleton(skin.joints, skin.inverseBind),
-      pose: restOf(skin.joints, skin.inverseBind),
-      from: createPose(skin.joints.length),
-      now: createPose(skin.joints.length),
-      playing: null,
-      serial: 0,
-      time: 0,
-      blend: 1,
-      fade: 0.14,
-      step: [0, 0, 0],
-      was: [0, 0, 0],
-      placed:
-        one.human !== null && 'rig' in one.human ? createPlaced(createPose(JOINTS.length)) : null,
-      row: new Float32Array(CHANNELS),
-      flipped: new Float32Array(CHANNELS),
-      rest: restOf(skin.joints, skin.inverseBind),
-      names: skin.joints.map((joint) => joint.name),
-      turns: noTurns(JOINTS.length),
-      move: [0, 0, 0],
-      madeNow: null,
-      madeAt: 0,
-    }));
+    return thing.remember(`rig|${one.path}`, () => {
+      const rest = restOf(skin.joints, skin.inverseBind);
+      return {
+        skeleton: new Skeleton(skin.joints, skin.inverseBind),
+        shown: rest,
+        at: new Float32Array(16),
+        pose: restOf(skin.joints, skin.inverseBind),
+        from: createPose(skin.joints.length),
+        now: createPose(skin.joints.length),
+        playing: null,
+        serial: 0,
+        time: 0,
+        blend: 1,
+        fade: 0.14,
+        step: [0, 0, 0],
+        was: [0, 0, 0],
+        placed:
+          one.human !== null && 'rig' in one.human ? createPlaced(createPose(JOINTS.length)) : null,
+        row: new Float32Array(CHANNELS),
+        flipped: new Float32Array(CHANNELS),
+        rest,
+        names: skin.joints.map((joint) => joint.name),
+        turns: noTurns(JOINTS.length),
+        move: [0, 0, 0],
+        madeNow: null,
+        madeAt: 0,
+      };
+    });
   }
 
   /** Whether a model's skeleton is a person's: what it is short of, or nothing, or null where it has no skeleton. */
@@ -602,16 +611,24 @@ export class Models {
    * Pose a model for this frame. Its own clip for what it is doing comes first, then one out of the file it borrows from,
    * and then the motion every person has, where its skeleton is a person's.
    */
-  private animate(play: Play, thing: Thing, one: Loaded, rig: Rig, dt: number): void {
+  private animate(
+    play: Play,
+    thing: Thing,
+    one: Loaded,
+    rig: Rig,
+    alpha: number,
+    dt: number,
+  ): void {
     /* Held as it was bound, for an editor that paints its skin: what is drawn is then where its points are in its file. */
     if (thing.memory.get('atRest') === true) {
       rig.madeNow = null;
       rig.step.fill(0);
       rig.was.fill(0);
-      rig.skeleton.applyPose(rig.rest);
+      rig.skeleton.applyPose((rig.shown = rig.rest));
       return;
     }
     const acting = actingOf(thing);
+    const moment = acting === undefined ? null : momentOf(acting, alpha);
     const asked = thing.text('model', 'animation');
     const human = one.human !== null && 'rig' in one.human ? one.human : null;
     const tall =
@@ -651,7 +668,7 @@ export class Models {
       /* Nothing to play: it stands as it was bound. A palette nothing was posed into is every vertex at one point, and a
          rigged prop with no clips was drawn as nothing at all. */
       rig.madeNow = null;
-      rig.skeleton.applyPose(rig.rest);
+      rig.skeleton.applyPose((rig.shown = rig.rest));
       return;
     }
     if (playing !== rig.playing || (acting !== undefined && acting.serial !== rig.serial)) {
@@ -674,7 +691,7 @@ export class Models {
     rig.madeNow = handMade;
     if (handMade !== null) {
       rig.step.fill(0);
-      const seconds = acting?.seconds ?? rig.time;
+      const seconds = moment ?? rig.time;
       rig.madeAt = momentIn(handMade, seconds);
       if (handMade.skeleton === 'person' && human !== null) {
         for (const turn of rig.turns) turn.splice(0, 4, 0, 0, 0, 1);
@@ -685,7 +702,7 @@ export class Models {
       } else poseBones(handMade, seconds, rig.names, rig.rest, rig.pose);
     } else if (clip !== null) {
       const length = clip.durationSec;
-      const part = acting === undefined ? 0 : acting.seconds / acting.motion.seconds;
+      const part = acting === undefined ? 0 : (moment ?? 0) / acting.motion.seconds;
       const at =
         length <= 0
           ? 0
@@ -712,8 +729,7 @@ export class Models {
     } else {
       rig.step.fill(0);
       const wanted = playing as typeof MOTIONS.stand;
-      const seconds =
-        acting?.seconds ?? (wanted.loop ? rig.time : rig.time % (wanted.seconds + 0.7));
+      const seconds = moment ?? (wanted.loop ? rig.time : rig.time % (wanted.seconds + 0.7));
       sampleMotion(wanted, seconds, rig.row);
       const row = acting?.mirrored === true ? mirrored(rig.row, rig.flipped) : rig.row;
       if (acting === undefined && free(wanted)) layOver(row, armsOf(thing));
@@ -745,7 +761,7 @@ export class Models {
     else
       for (const key of ['translation', 'rotation', 'scale'] as const)
         rig.now[key].set(rig.pose[key]);
-    rig.skeleton.applyPose(rig.now);
+    rig.skeleton.applyPose((rig.shown = rig.now));
   }
 
   /** A thing's model in the world: its feet on its place, at the height it was told to be, turned as it was told. */
@@ -781,6 +797,7 @@ export class Models {
 
   /** Pose everything that has a skeleton, and put each where it stands. First of all, because others hang from them. */
   pose(play: Play, alpha: number, dt: number): void {
+    this.shownAgain = false;
     for (const thing of play.having('model')) {
       const path = thing.text('model', 'file');
       const one = this.loaded.get(path);
@@ -788,7 +805,7 @@ export class Models {
       if (one === undefined || one.facts === null || !thing.shown) continue;
       const rig = this.rigOf(thing, one);
       if (rig === null) continue;
-      this.animate(play, thing, one, rig, dt);
+      this.animate(play, thing, one, rig, alpha, dt);
       this.stand(thing, one, one.facts, rig, alpha);
     }
   }
@@ -810,6 +827,31 @@ export class Models {
         (at[4 + k] as number) * step[1] +
         (at[8 + k] as number) * step[2];
     thing.memory.set('modelAt', at);
+    rig.at = at;
+    this.rigged.set(thing, rig);
+  }
+
+  /** The skeletons there are, by whose they are. */
+  private readonly rigged = new WeakMap<Thing, Rig>();
+  /** Posed out of a picture this frame, so that nothing is to be stood where it is now. */
+  private shownAgain = false;
+
+  /** A model with a skeleton as it was drawn last, for whoever keeps pictures of it. */
+  posed(thing: Thing): Posed | null {
+    return this.rigged.get(thing) ?? null;
+  }
+
+  /** Everything that has a skeleton as a picture of it has it, in place of as it is: see `People.again`. */
+  again(play: Play, past: PastPose): void {
+    this.shownAgain = true;
+    for (const thing of play.having('model')) {
+      const one = this.loaded.get(thing.text('model', 'file'));
+      if (one === undefined || one.facts === null || !thing.shown) continue;
+      const rig = this.rigOf(thing, one);
+      if (rig === null || !past(thing, rig.now, rig.at)) continue;
+      rig.skeleton.applyPose((rig.shown = rig.now));
+      thing.memory.set('modelAt', rig.at);
+    }
   }
 
   /**
@@ -858,7 +900,8 @@ export class Models {
       if (one === undefined || one.facts === null || !thing.shown) continue;
       const rig = this.rigOf(thing, one);
       if (rig !== null) {
-        if (thing.carried !== null) this.stand(thing, one, one.facts, rig, alpha);
+        if (thing.carried !== null && !this.shownAgain)
+          this.stand(thing, one, one.facts, rig, alpha);
         continue;
       }
       /* What wears a shader of the game's has settings of its own, and is a batch of its own. */
@@ -1100,6 +1143,8 @@ export class Models {
         if (see(part, over, thing) !== blended) return;
         const glass = this.use(one, part, over, thing);
         this.tinted(over, thing);
+        /* A pane or a fading head keeps its expression: what it is seen through changes nothing of its shape. */
+        const shaped = part.morph !== undefined && this.morphed(thing, rig, part);
         if (blended)
           this.renderer.drawTranslucentMesh(
             this.meshOf(one, i, over),
@@ -1111,11 +1156,8 @@ export class Models {
               ...(glass === null ? {} : { glass }),
             },
           );
-        else {
-          const shaped = part.morph !== undefined && this.morphed(thing, rig, part);
-          this.renderer.drawMesh(this.meshOf(one, i, over), at, 0, tint, moverOf(thing, i));
-          if (shaped) this.renderer.setMorphWeights(null);
-        }
+        else this.renderer.drawMesh(this.meshOf(one, i, over), at, 0, tint, moverOf(thing, i));
+        if (shaped) this.renderer.setMorphWeights(null);
       });
       this.renderer.setSkinPalette(null);
     });

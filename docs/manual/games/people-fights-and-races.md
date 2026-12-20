@@ -22,6 +22,10 @@ them something to do.
 { "person": { "height": 1.7, "hair": "ponytail", "top": "jacket", "topColor": "#1f8f7d" }, "character": {} }
 ```
 
+`"body": "real"` gives them a real body, a measured face that is the one of its number (`"face": 12`), fingers, and hair
+of strands (`hairFullness`, `hairLength`, `hairTips`). It is for a few people seen near, and costs about four times the
+drawing of a simple one.
+
 An entity with a person, a model or a car stands on its place: its `position` is the ground under it.
 
 ### A character from outside

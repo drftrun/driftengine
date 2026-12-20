@@ -48,10 +48,17 @@ precision highp float;
 precision highp int;
 
 in vec3 vNormal;
-in vec3 vColor;
+/*
+ * **What a surface is, is read inside the triangle and never beside it.** Under multisampling the pixel at an edge is shaded
+ * at its middle, which may lie outside the triangle, and a value that changes across it is then one that no point of it has:
+ * a head's outline read a roughness below nought where skin goes over into hair, shone like glass there, and the sun in it
+ * bloomed into a star. \`centroid\` reads them at a place the triangle covers. What it gives up is an even gradient in those
+ * pixels, so nothing a derivative is taken of is read so: not the normal, the place or the coordinates.
+ */
+centroid in vec3 vColor;
 in vec3 vWorldPos;
 in float vEmissive;
-in float vSpecular;
+centroid in float vSpecular;
 /*
  * The specular this fragment shades with: its vertices' own, or a layered material's layers'
  * blend of theirs, set once at the top of main. Every read of the specular reads this rather than
@@ -61,7 +68,7 @@ float surfaceSpecular;
 in vec4 vLightPos;
 in vec3 vUv;
 in vec3 vEmissiveColor;
-in float vRoughness;
+centroid in float vRoughness;
 /*
  * How far a bump may tilt the shading normal, and how much roughness that tilt is worth.
  *

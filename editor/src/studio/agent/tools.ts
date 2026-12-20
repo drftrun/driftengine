@@ -34,6 +34,10 @@ import { LIB, homeOf, librariesIn, withoutLibrary } from '../code/library.ts';
 import { addLibrary } from '../panels/libraries.ts';
 import { languageFacts } from '../panels/language.ts';
 import { TEMPLATES } from '../templates/index.ts';
+import type { SeenAt } from '../viewport/frames.ts';
+import type { MotionAsked, MotionMade } from '../animating/animator.ts';
+import { LIMBS_THAT_LAND } from '../animating/animator.ts';
+import { motionGuide } from '../animating/motionGuide.ts';
 
 export interface ToolSpec {
   readonly name: string;
@@ -60,6 +64,8 @@ export interface ToolHost {
   turn: string;
   /** Ask an outside service for a file, once the person has said it may be paid for. Answers its path. */
   readonly make?: (wish: Wish) => Promise<string>;
+  /** Work a movement out, off the page's thread where there is one to be off. */
+  readonly animate?: (asked: MotionAsked) => Promise<MotionMade>;
 }
 
 export interface LookAt {
@@ -68,6 +74,10 @@ export interface LookAt {
   readonly towards?: readonly [number, number, number];
   readonly seconds?: number;
   readonly scene?: string;
+  /** Show one of the game's screens over the scene, whether it would be up or not. */
+  readonly screen?: string;
+  /** The size it is seen at. A picture of the scene alone is cut to a wide one, and one of a screen is whole. */
+  readonly size?: SeenAt;
 }
 
 const text = { type: 'string' } as const;
@@ -95,7 +105,7 @@ export const TOOLS: readonly ToolSpec[] = [
   {
     name: 'read',
     description:
-      'Read files as they are on disk: game.json, scenes/<id>.json, prefabs/<id>.json, timelines/<id>.json, animations/<id>.json, moves/<id>.json, animations/<id>.json, materials/<id>.json, scripts/<name>.drs, code/<name>.ts, shaders/<name>.glsl. For one thing, scenes/<id>.json#<entity id>.',
+      'Read files as they are on disk: game.json, scenes/<id>.json, prefabs/<id>.json, timelines/<id>.json, animations/<id>.json, moves/<id>.json, screens/<id>.json, materials/<id>.json, scripts/<name>.drs, code/<name>.ts, shaders/<name>.glsl. For one thing, scenes/<id>.json#<entity id>.',
     inputSchema: object({ paths: { type: 'array', items: text } }, ['paths']),
   },
   {
@@ -131,7 +141,7 @@ export const TOOLS: readonly ToolSpec[] = [
   {
     name: 'delete_files',
     description:
-      'Delete scenes, prefabs, timelines, moves, materials, animations, scripts, code or assets by path.',
+      'Delete scenes, prefabs, timelines, moves, screens, materials, animations, scripts, code or assets by path.',
     inputSchema: object({ paths: { type: 'array', items: text } }, ['paths']),
   },
   {
@@ -161,6 +171,11 @@ export const TOOLS: readonly ToolSpec[] = [
               for: number,
               who: { ...number, description: 'Which player does it: 1, the first, if left out' },
               hold: { type: 'array', items: text, description: 'Buttons held down, by name: jump' },
+              press: {
+                ...text,
+                description:
+                  'Press what says this on one of the game’s screens that is up, such as Buy. What it answers is told',
+              },
               stick: {
                 type: 'object',
                 description:
@@ -188,7 +203,7 @@ export const TOOLS: readonly ToolSpec[] = [
   {
     name: 'look',
     description:
-      'See the game. From its own camera after some seconds of play, or from a place in the scene. Look after building something, and fix what is wrong in the picture: too dark, out of view, floating, plain.',
+      'See the game. From its own camera after some seconds of play, or from a place in the scene. Look after building something, and fix what is wrong in the picture: too dark, out of view, floating, plain. One of the game’s own screens is seen with screen, at a desk’s size and at a phone’s.',
     inputSchema: object({
       scene: text,
       seconds: {
@@ -198,14 +213,23 @@ export const TOOLS: readonly ToolSpec[] = [
       },
       from: { ...place, description: "Stand here instead of at the game's camera" },
       towards: { ...place, description: 'And look at this' },
+      screen: {
+        ...text,
+        description: 'Show this screen of the game, by its id, whether it would be up or not',
+      },
+      size: {
+        type: 'string',
+        enum: ['desk', 'phone', 'upright'],
+        description: 'A desk’s screen, a phone on its side, or a phone held upright',
+      },
     }),
   },
   {
     name: 'guide',
     description:
-      'The manual: "format" is every component, rule and setting with its fields explained, "scripts" is DriftScript and every function a script may call, "code" is TypeScript in code/ with the whole engine, "shaders" is GLSL for what something is made of, over the screen, or a sky. Or one part of the format by its name, with part: a component, a rule step, a screen item, or world, entity, prefab, timelines, animations, game.',
+      'The manual: "format" is every component, rule and setting with its fields explained, "motions" is how a movement is told in poses for make_motion, "scripts" is DriftScript and every function a script may call, "code" is TypeScript in code/ with the whole engine, "shaders" is GLSL for what something is made of, over the screen, or a sky. Or one part of the format by its name, with part: a component, a rule step, a screen item, or world, entity, prefab, screens, timelines, animations, game.',
     inputSchema: object({
-      topic: { type: 'string', enum: ['format', 'scripts', 'code', 'shaders'] },
+      topic: { type: 'string', enum: ['format', 'motions', 'scripts', 'code', 'shaders'] },
       part: text,
     }),
   },
@@ -228,6 +252,50 @@ export const TOOLS: readonly ToolSpec[] = [
         },
       },
       ['game'],
+    ),
+  },
+  {
+    name: 'make_motion',
+    description:
+      'Make a movement for people out of a few poses, done the way real people move, and keep it as an animation by this id: a blow, a kick, a gesture, sitting down, a dance, a walk of their own. Read guide "motions" before the first. It answers what a body could not do, to be put right and made again. The engine has its own motions for walking, running, jumping and plain fighting, so use this for what those are not.',
+    inputSchema: object(
+      {
+        id: { ...text, description: 'Its id, of a-z, 0-9 and -: one that is there is replaced' },
+        name: { ...text, description: 'What a person reads' },
+        poses: {
+          type: 'array',
+          description:
+            'Each { at: frame, sixty a second, pose: { hips, pelvis, chest, head, leftHand, rightHand, leftFoot, rightFoot } }',
+          items: object({ at: number, pose: { type: 'object' } }, ['at', 'pose']),
+        },
+        from: {
+          ...text,
+          description:
+            'Instead of poses: the id of an animation to do again the way somebody would',
+        },
+        loop: { type: 'boolean' },
+        lands: object(
+          {
+            limb: { type: 'string', enum: LIMBS_THAT_LAND },
+            at: number,
+            stamps: {
+              type: 'boolean',
+              description: 'A foot that comes down on its sole, and not a kick on a straight leg',
+            },
+          },
+          ['limb', 'at'],
+        ),
+        looks: { ...place, description: 'What they look at' },
+        natural: { ...number, description: '1 as real people did it, 0 the poses alone' },
+        falls: { type: 'boolean', description: 'It ends on the floor, so its feet may drag' },
+        struck: {
+          type: 'boolean',
+          description:
+            'It is done to them: a blow they take, a guard that is hit, being knocked down. It has hold of them at once',
+        },
+        carried: object({ ahead: number, over: number }, ['ahead', 'over']),
+      },
+      ['id'],
     ),
   },
   {
@@ -289,7 +357,10 @@ export function pathFrom(said: string): EditPath {
   if (whole !== null) return [said.slice(0, said.indexOf('/')), said];
   return said
     .replace(/^\/+|\/+$/g, '')
-    .replace(/^((?:scenes|prefabs|timelines|moves)\/[^/]+)\.json/, '$1')
+    .replace(
+      /^((?:scenes|prefabs|timelines|moves|screens|materials|animations)\/[^/]+)\.json/,
+      '$1',
+    )
     .replace(/^game\.json/, 'game')
     .replace('#', '/entities/')
     .split('/')
@@ -324,6 +395,14 @@ export function describeProject(session: Session, only?: string): string {
     `Variables: ${JSON.stringify(game.variables)}. Saved: ${game.saved.join(', ') || 'none'}. Inputs: ${Object.keys(game.input).join(', ')}.`,
     Object.keys(project.prefabs).length > 0
       ? `Prefabs: ${Object.keys(project.prefabs).join(', ')}.`
+      : '',
+    Object.keys(project.screens).length > 0
+      ? `Screens: ${Object.entries(project.screens)
+          .map(
+            ([id, one]) =>
+              `${id} “${one.name}”${one.holds === true ? ', which holds the game' : ''}`,
+          )
+          .join('; ')}.`
       : '',
     Object.keys(project.timelines).length > 0
       ? `Timelines: ${Object.keys(project.timelines).join(', ')}.`
@@ -396,7 +475,7 @@ async function write(host: ToolHost, args: Args): Promise<ToolResult> {
         throw new Error(`${path} may only draw: no scripts, no events and nothing fetched.`);
       pictures.push({ path, blob: new Blob([content], { type: 'image/svg+xml' }) });
     } else if (
-      /^(game\.json|(scenes|prefabs|timelines|moves|materials|animations)\/[a-z0-9][a-z0-9-]*\.json|scripts\/[\w/-]+\.drs|code\/[\w./-]+\.(ts|js|json|wgsl|glsl|css|txt)|shaders\/[a-z0-9][a-z0-9-]*\.glsl)$/.test(
+      /^(game\.json|(scenes|prefabs|timelines|moves|screens|materials|animations)\/[a-z0-9][a-z0-9-]*\.json|scripts\/[\w/-]+\.drs|code\/[\w./-]+\.(ts|js|json|wgsl|glsl|css|txt)|shaders\/[a-z0-9][a-z0-9-]*\.glsl)$/.test(
         path,
       ) &&
       !path.includes('..')
@@ -404,7 +483,7 @@ async function write(host: ToolHost, args: Args): Promise<ToolResult> {
       texts.set(path, content);
     else
       throw new Error(
-        `${path} is not a file of a project. They are game.json, scenes/<id>.json, prefabs/<id>.json, timelines/<id>.json, moves/<id>.json, materials/<id>.json, scripts/<name>.drs, code/<name>.ts, shaders/<name>.glsl and assets/<name>.svg, with ids of a-z, 0-9 and -.`,
+        `${path} is not a file of a project. They are game.json, scenes/<id>.json, prefabs/<id>.json, timelines/<id>.json, moves/<id>.json, screens/<id>.json, materials/<id>.json, scripts/<name>.drs, code/<name>.ts, shaders/<name>.glsl and assets/<name>.svg, with ids of a-z, 0-9 and -.`,
       );
     written.push(path);
   }
@@ -428,7 +507,7 @@ async function write(host: ToolHost, args: Args): Promise<ToolResult> {
   session.adoptProject(made.project, String(args['why'] ?? 'Write files'), host.turn);
   return {
     text: await settled(host, `Wrote ${written.join(', ')}.`),
-    said: `Wrote ${written.map((path) => path.replace(/^(scenes|prefabs|timelines|moves|materials|animations|scripts|code|shaders|assets)\//, '')).join(', ')}`,
+    said: `Wrote ${written.map((path) => path.replace(/^(scenes|prefabs|timelines|moves|screens|materials|animations|scripts|code|shaders|assets)\//, '')).join(', ')}`,
   };
 }
 
@@ -449,6 +528,7 @@ async function edit(host: ToolHost, args: Args): Promise<ToolResult> {
         'prefabs',
         'timelines',
         'moves',
+        'screens',
         'materials',
         'animations',
         'scripts',
@@ -469,6 +549,54 @@ async function edit(host: ToolHost, args: Args): Promise<ToolResult> {
   return {
     text: await settled(host, `Changed ${made.length} ${made.length === 1 ? 'place' : 'places'}.`),
     said: why,
+  };
+}
+
+async function motion(host: ToolHost, args: Args): Promise<ToolResult> {
+  const { session } = host;
+  if (host.animate === undefined)
+    return {
+      text: 'No movement can be worked out here. Use the engine’s own motions.',
+      failed: true,
+    };
+  const id = String(args['id'] ?? '');
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) throw new Error('id has to be of a-z, 0-9 and -.');
+  const { animations } = session.project;
+  const source = args['from'] === undefined ? null : String(args['from']);
+  const from = source === null ? undefined : animations[source];
+  if (source !== null && from === undefined)
+    throw new Error(
+      `There is no animation called ${source}. There are: ${Object.keys(animations).join(', ') || 'none'}.`,
+    );
+  if (from === undefined) list(args['poses'], 'poses');
+  const name = String(args['name'] ?? animations[id]?.name ?? id);
+  const { data, frames, findings, real } = await host.animate({
+    name,
+    poses: args['poses'] as MotionAsked['poses'],
+    from,
+    loop: args['loop'] as boolean | undefined,
+    lands: args['lands'] as MotionAsked['lands'],
+    looks: triple(args['looks']) as MotionAsked['looks'],
+    falls: args['falls'] as boolean | undefined,
+    struck: args['struck'] as boolean | undefined,
+    carried: args['carried'] as MotionAsked['carried'],
+    natural: typeof args['natural'] === 'number' ? args['natural'] : undefined,
+  });
+  session.change({
+    label: animations[id] === undefined ? `Make ${name}` : `Make ${name} again`,
+    edits: [{ set: ['animations', id], to: data }],
+    merge: host.turn,
+  });
+  const wrong =
+    findings.length === 0
+      ? 'A body can do all of it.'
+      : `What a body could not do:\n${findings.map((one) => `- ${one.says}`).join('\n')}`;
+  return {
+    text: await settled(
+      host,
+      `animations/${id}.json is made: ${frames} frames, ${data.length} seconds${data.loop === true ? ', round and round' : ''}, ${real ? 'done as recorded people did it' : 'the poses alone'}. ${wrong}`,
+    ),
+    said: `Made the movement ${name}`,
   };
 }
 
@@ -572,12 +700,19 @@ export async function callTool(host: ToolHost, name: string, input: unknown): Pr
       }
       case 'look': {
         const from = triple(args['from']);
+        const { screen, size } = args;
+        if (screen !== undefined && session.project.screens[String(screen)] === undefined)
+          throw new Error(
+            `There is no screen “${String(screen)}”. ${Object.keys(session.project.screens).length === 0 ? 'The game has none yet.' : `There are ${Object.keys(session.project.screens).join(', ')}.`}`,
+          );
         const picture = await host.look({
           from: from === undefined ? 'game' : 'place',
           at: from,
           towards: triple(args['towards']),
           seconds: Math.max(0, Math.min(120, Number(args['seconds'] ?? 1))),
           scene: sceneNamed(session, args['scene']),
+          ...(screen === undefined ? {} : { screen: String(screen) }),
+          ...(size === 'desk' || size === 'phone' || size === 'upright' ? { size } : {}),
         });
         if (picture === null)
           return {
@@ -598,6 +733,8 @@ export async function callTool(host: ToolHost, name: string, input: unknown): Pr
       case 'guide': {
         if (typeof args['part'] === 'string' && args['part'] !== '')
           return { text: partGuide(args['part']), said: `Read about ${args['part']}` };
+        if (args['topic'] === 'motions')
+          return { text: motionGuide(), said: 'Read about movements' };
         if (args['topic'] === 'shaders') return { text: shaderGuide(), said: 'Read about shaders' };
         if (args['topic'] === 'code') return { text: codeGuide(), said: 'Read about code' };
         if (args['topic'] === 'scripts')
@@ -619,6 +756,8 @@ export async function callTool(host: ToolHost, name: string, input: unknown): Pr
           said: `Started from ${template.name}`,
         };
       }
+      case 'make_motion':
+        return await motion(host, args);
       case 'make_asset': {
         if (host.make === undefined)
           return {

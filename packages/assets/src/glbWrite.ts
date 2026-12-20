@@ -158,21 +158,30 @@ export function exactJson(value: unknown): string {
 }
 
 /**
- * The finished `.glb`: the document as UTF-8 JSON padded with spaces, then the buffer padded with
- * zeroes, which are the two paddings the specification names.
+ * The finished `.glb`: the document with what `parts` holds named in it, and the bytes.
  */
 export function packGlb(document: Record<string, unknown>, parts: GlbParts): Uint8Array {
-  const json = new TextEncoder().encode(
-    exactJson({
+  return writeGlb(
+    {
       ...document,
       ...(parts.accessors.length === 0 ? {} : { accessors: parts.accessors }),
       ...(parts.bufferViews.length === 0 ? {} : { bufferViews: parts.bufferViews }),
       ...(parts.length === 0 ? {} : { buffers: [{ byteLength: parts.length }] }),
-    }),
+    },
+    parts.chunks,
   );
+}
+
+/**
+ * A document and the bytes of its first buffer as a `.glb`: UTF-8 JSON padded with spaces, then the
+ * buffer padded with zeroes, which are the two paddings the specification names. `chunks` follow one
+ * another, each already a multiple of four bytes long.
+ */
+export function writeGlb(doc: Record<string, unknown>, chunks: readonly Uint8Array[]): Uint8Array {
+  const json = new TextEncoder().encode(exactJson(doc));
   const jsonLength = (json.length + 3) & ~3;
-  const binaryChunk = parts.length === 0 ? 0 : 8 + parts.length;
-  const total = 12 + 8 + jsonLength + binaryChunk;
+  const length = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  const total = 12 + 8 + jsonLength + (length === 0 ? 0 : 8 + length);
   const out = new Uint8Array(total);
   const view = new DataView(out.buffer);
   view.setUint32(0, 0x46546c67, true);
@@ -182,12 +191,12 @@ export function packGlb(document: Record<string, unknown>, parts: GlbParts): Uin
   view.setUint32(16, 0x4e4f534a, true);
   out.set(json, 20);
   out.fill(0x20, 20 + json.length, 20 + jsonLength);
-  if (parts.length > 0) {
+  if (length > 0) {
     let at = 20 + jsonLength;
-    view.setUint32(at, parts.length, true);
+    view.setUint32(at, length, true);
     view.setUint32(at + 4, 0x004e4942, true);
     at += 8;
-    for (const chunk of parts.chunks) {
+    for (const chunk of chunks) {
       out.set(chunk, at);
       at += chunk.length;
     }

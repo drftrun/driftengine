@@ -300,7 +300,10 @@ if (sample !== null) recordGpuSample(timings, sample);
 
 `pushFrame(history, ms)` keeps the last frames' times, and the profiler shows their mean. The GPU
 rows come from the renderer's own timer, in three brackets: `shadows` and `reflection`, which the
-renderer opens itself, and `rest`, which the game opens around everything else it draws.
+renderer opens itself, and `rest`, everything else. With `gpuTiming: true` and `poll()` alone, the
+renderer times its own frames, and all that's neither shadow nor mirror is `rest`. Calling `beginFrame`,
+`begin('rest')`, `end` and `endFrame`, as the example does, says it for yourself, where a frame of yours
+is more or less than the renderer's.
 `gpuTimer.poll()` answers a sample a few frames after the frame it measured, since reading one
 sooner would stall the GPU it is measuring, and `recordGpuSample` writes it into
 `createGpuPassTimings()`.
@@ -308,7 +311,9 @@ sooner would stall the GPU it is measuring, and `recordGpuSample` writes it into
 Both backends time one frame in eight. WebGL2 needs the `EXT_disjoint_timer_query_webgl2`
 extension, which most mobile browsers lack. WebGPU needs the adapter's `timestamp-query` feature and
 `gpuTiming: true` in the quality settings, because timing attaches a timestamp block to every render
-pass in the frame, and the example sets it. Where a row has no measurement it shows `—`. A measured
+pass in the frame, and the example sets it. Where a device has neither, the console says so once. Chrome
+rounds each stamp on WebGPU, by steps of about 0.07 ms where this was measured, so add up many samples
+before you compare two short passes. Where a row has no measurement it shows `—`. A measured
 zero shows `0.00`, so a pass that was never timed cannot pass for a free one.
 
 ## Painting it

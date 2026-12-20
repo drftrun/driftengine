@@ -33,6 +33,7 @@ import type {
 import { airTableInWorker, cloudNoiseInWorker } from '@driftengine/core/skyWorkers';
 import { RADIANS, linearColor } from '../runtime/math.ts';
 import { WIND_BEARING, windSpeed } from '../runtime/sea.ts';
+import type { CloudCare } from '../quality.ts';
 import type { Play } from '../runtime/play.ts';
 import { lastStrike, strikePlace } from './lightning.ts';
 import type { ReadSky } from './panorama.ts';
@@ -326,15 +327,21 @@ export class Air {
     this.night = Math.max(0, 1 - level * 5);
   }
 
-  /** Clouds and whatever falls, which need the camera as this frame draws it. */
-  prepare(play: Play, camera: Camera, seconds: number, frameDt: number, detail: number): void {
+  /** Clouds and whatever falls, which need the camera as this frame draws it. `care` is the same for as long as this lives. */
+  prepare(
+    play: Play,
+    camera: Camera,
+    seconds: number,
+    frameDt: number,
+    care: CloudCare | null,
+  ): void {
     const w = play.world;
     const weather = String(w['weather']);
     const asked =
       w['sky'] === 'day' && this.air !== null
         ? Math.max(Number(w['clouds']), weather === 'clear' ? 0 : weather === 'storm' ? 0.95 : 0.8)
         : 0;
-    if (detail > 0 && asked > 0.01) {
+    if (care !== null && asked > 0.01) {
       /*
        * They are seen and do not shade the world: half the sky covered is half the ground dark, and a scene somebody lit
        * for noon went to dusk whenever one passed. Weather darkens the light itself instead, all of it and at once.
@@ -342,6 +349,7 @@ export class Air {
       this.clouds ??= new Clouds(this.renderer, {
         noise: cloudNoiseInWorker(),
         shadows: false,
+        ...care,
       });
       if (Math.abs(asked - this.cover) > 0.02) {
         this.cover = asked;
@@ -364,7 +372,7 @@ export class Air {
       this.cover = -1;
       this.clouds?.set({});
     }
-    this.sky.clouds = detail > 0 ? 0 : asked;
+    this.sky.clouds = care === null ? asked : 0;
 
     if (weather !== this.falling) {
       this.falling = weather;

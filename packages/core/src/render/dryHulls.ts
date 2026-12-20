@@ -76,4 +76,30 @@ bool insideDryHull(vec2 p) {
   }
   return false;
 }
+
+/*
+ * How a face at p, over the water or near it, has to do with the hulls: 0 with none of them, 1 for the outside of one or
+ * something just beside it, which rises and falls as the hull does, and 2 for what is dry: a hull's planks from within, its
+ * floor, and whatever is aboard. A hull widens as it rises, so its planks over the water are outside its outline at the water,
+ * and what tells their two sides apart is that the outside faces away from the hull's middle and is seen from out there:
+ * \`towards\` is the way to the eye.
+ */
+int besideDryHull(vec2 p, vec3 face, vec2 towards) {
+  if (insideDryHull(p)) return 2;
+  int by = 0;
+  for (int i = 0; i < MAX_DRY_HULLS; i++) {
+    if (i >= uDryCount) break;
+    vec2 d = p - uDryPlace[i].xy;
+    vec2 ahead = uDryPlace[i].zw;
+    vec2 size = uDrySize[i].xy;
+    vec2 over = vec2(dot(d, ahead), d.x * ahead.y - d.y * ahead.x) / size;
+    if (dot(over, over) > 2.6) continue;
+    vec2 outward = over / size;
+    float faces = dot(face.xz, ahead) * outward.x + (face.x * ahead.y - face.z * ahead.x) * outward.y;
+    float seen = dot(towards, ahead) * outward.x + (towards.x * ahead.y - towards.y * ahead.x) * outward.y;
+    if (face.y > 0.6 || faces < 0.15 * length(outward) || seen < 0.0) return 2;
+    by = 1;
+  }
+  return by;
+}
 `;

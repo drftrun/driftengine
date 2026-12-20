@@ -15,6 +15,7 @@ export interface Pattern {
   readonly metres: readonly [number, number];
   /** RGBA: the share of the surface's own colour. */
   readonly color: Uint8ClampedArray<ArrayBuffer>;
+  /** Which way each place faces, and in its alpha how high it stands, from the lowest there is to the highest. */
   readonly normal: Uint8ClampedArray<ArrayBuffer>;
   /** Occlusion, roughness and metalness, each a share of the surface's own. */
   readonly orm: Uint8ClampedArray<ArrayBuffer>;
@@ -407,6 +408,9 @@ export function patternOf(name: PatternName, size = 512): Pattern {
       }
     }
   const [dx, dy] = [(2 * metres[0]) / size, (2 * metres[1]) / size];
+  let [lowest, highest] = [Infinity, -Infinity];
+  for (const h of heights) [lowest, highest] = [Math.min(lowest, h), Math.max(highest, h)];
+  const range = highest - lowest;
   for (let y = 0; y < size; y += 1)
     for (let x = 0; x < size; x += 1) {
       const at = (ox: number, oy: number): number =>
@@ -420,7 +424,7 @@ export function patternOf(name: PatternName, size = 512): Pattern {
           (nx / length) * 127.5 + 127.5,
           (ny / length) * 127.5 + 127.5,
           (1 / length) * 127.5 + 127.5,
-          255,
+          range > 0 ? (((heights[y * size + x] as number) - lowest) / range) * 255 : 255,
         ],
         i,
       );

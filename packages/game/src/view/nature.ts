@@ -124,6 +124,8 @@ interface Grown {
 
 interface Lake {
   readonly body: WaterBody;
+  /** What it does where it meets things, as the lake's settings say it. */
+  readonly edge: { foam: number; wet: number };
   /** The light its waves throw on the floor under it, and what it was made for: made again when that changes. */
   caustics: CausticsHandle | null;
   floorKey: string;
@@ -290,18 +292,22 @@ export class Nature {
     if (known === undefined) {
       known = {
         body: { level: 0, deepColor: [0, 0, 0], shallowColor: [0, 0, 0] },
+        edge: { foam: 0, wet: 0 },
         caustics: null,
         floorKey: '',
       };
       this.lakes.set(thing.id, known);
     }
-    const { body } = known;
+    const { body, edge } = known;
     const size = thing.number('water', 'size');
     body.level = thing.y;
     linearColor(thing.text('water', 'deep'), body.deepColor as [number, number, number]);
     linearColor(thing.text('water', 'shallow'), body.shallowColor as [number, number, number]);
     body.density = 1 - thing.number('water', 'clarity');
     body.mirror = thing.number('water', 'mirror');
+    edge.foam = thing.number('water', 'edgeFoam');
+    edge.wet = thing.number('water', 'wets');
+    body.edge = edge;
     body.chop = thing.number('water', 'chop');
     body.waveScale = thing.number('water', 'waves');
     body.bounds = size > 0 ? { centreX: thing.x, centreZ: thing.z, halfM: size / 2 } : undefined;

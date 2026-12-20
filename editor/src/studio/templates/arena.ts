@@ -1,5 +1,12 @@
 /** Seen from above: robots come from four doors, and bolts answer them. */
-import type { EntityData, ProjectData, Triple } from '@driftengine/game';
+import type {
+  EntityData,
+  ProjectData,
+  Rule,
+  ScreenData,
+  ScreenNode,
+  Triple,
+} from '@driftengine/game';
 import { many, player, project, slab, thing } from './kit.ts';
 
 const WALL = '#76809c';
@@ -11,13 +18,161 @@ const door = (at: Triple, prefab: string, first: number, every: number): EntityD
     light: { color: '#ff5a50', strength: 3, range: 7 },
   });
 
+const words = (text: string, more: Partial<ScreenNode> = {}): ScreenNode => ({
+  type: 'text',
+  text,
+  ...more,
+});
+
+/** Something the bench fits once, for scrap: what it is and does, and its price until it is in place. */
+const part = (
+  name: string,
+  does: string,
+  cost: number,
+  had: string,
+  fits: NonNullable<Rule['do']>,
+): ScreenNode => ({
+  type: 'button',
+  width: 'grow',
+  sound: 'metal',
+  if: [
+    { type: 'variable', variable: had, is: '=', value: false },
+    { type: 'variable', variable: 'scrap', is: '>=', value: cost },
+  ],
+  do: [
+    { type: 'add', variable: 'scrap', amount: -cost },
+    { type: 'set', variable: had, value: true },
+    ...fits,
+  ],
+  children: [
+    {
+      type: 'column',
+      width: 'grow',
+      gap: 2,
+      children: [words(name, { bold: true }), words(does, { style: 'small', color: '#b3bdd6' })],
+    },
+    words(`${cost} scrap`, {
+      if: [{ type: 'variable', variable: had, is: '=', value: false }],
+    }),
+    words('Fitted', {
+      color: '#35e0b0',
+      if: [{ type: 'variable', variable: had, is: '=', value: true }],
+    }),
+  ],
+});
+
+/** Drawn by the engine: it holds the floor while somebody stands at the bench, and is worked by keys, a pad or a thumb. */
+const bench: ScreenData = {
+  name: 'The bench',
+  holds: true,
+  root: {
+    type: 'panel',
+    width: 'grow',
+    height: 'grow',
+    align: 'center',
+    justify: 'center',
+    color: '#0a0d16',
+    opacity: 0.55,
+    lineWidth: 0,
+    radius: 0,
+    lifted: false,
+    children: [
+      {
+        type: 'panel',
+        width: 440,
+        children: [
+          {
+            type: 'row',
+            width: 'grow',
+            justify: 'between',
+            children: [words('The bench', { style: 'title' }), words('{scrap} scrap')],
+          },
+          part('A quicker trigger', 'Half as many bolts again', 6, 'quick', [
+            { type: 'change', who: 'player', property: 'launcher.every', value: 0.1 },
+          ]),
+          part('Lighter boots', 'Faster than anything on the floor', 5, 'light', [
+            { type: 'change', who: 'player', property: 'character.speed', value: 9 },
+          ]),
+          {
+            type: 'button',
+            width: 'grow',
+            sound: 'metal',
+            if: [
+              { type: 'variable', variable: 'health', is: '<', value: 5 },
+              { type: 'variable', variable: 'scrap', is: '>=', value: 4 },
+            ],
+            do: [
+              { type: 'add', variable: 'scrap', amount: -4 },
+              { type: 'damage', who: 'player', amount: -2 },
+            ],
+            children: [
+              {
+                type: 'column',
+                width: 'grow',
+                gap: 6,
+                children: [
+                  words('Charge the battery', { bold: true }),
+                  {
+                    type: 'bar',
+                    value: 'health',
+                    most: 5,
+                    width: 160,
+                    height: 8,
+                    color: '#35e0b0',
+                  },
+                ],
+              },
+              words('4 scrap'),
+            ],
+          },
+          {
+            type: 'button',
+            look: 'main',
+            text: 'Back to work',
+            width: 'grow',
+            do: [{ type: 'screen', item: 'bench', how: 'hide' }],
+          },
+        ],
+      },
+    ],
+  },
+};
+
+/** Over the bench, on the floor itself. */
+const sign: ScreenData = {
+  name: 'Over the bench',
+  root: {
+    type: 'panel',
+    way: 'across',
+    align: 'center',
+    opacity: 1,
+    padding: 14,
+    gap: 12,
+    children: [words('Bench', { bold: true }), words('{scrap} scrap', { color: '#8ff0ff' })],
+  },
+};
+
+/** Over a robot that takes eight. */
+const strength: ScreenData = {
+  name: 'Over a heavy robot',
+  root: {
+    type: 'bar',
+    value: 'health.left',
+    most: 'health.amount',
+    width: 150,
+    height: 14,
+    color: '#ffb13e',
+    trail: true,
+  },
+};
+
 export function arena(): ProjectData {
   return project(
     {
       name: 'Night Shift',
       description:
         'The robots do not know the factory has closed. Last until you have switched off thirty.',
-      variables: { score: 0, health: 5, best: 0 },
+      variables: { score: 0, health: 5, best: 0, scrap: 0, quick: false, light: false },
       saved: ['best'],
     },
     {
@@ -116,6 +271,34 @@ export function arena(): ProjectData {
             }),
             parent: 'player',
           },
+          bench: {
+            ...slab('Bench', [5.2, 0.95, 0.4], [2.2, 0.16, 1.1], '#8a94ad', {
+              metalness: 0.5,
+              roughness: 0.4,
+            }),
+            rules: [
+              {
+                when: { type: 'near', reach: 2.4, hint: 'Use the bench with {use}' },
+                do: [{ type: 'screen', item: 'bench', how: 'show' }],
+              },
+            ],
+          },
+          'bench-foot': {
+            ...thing('Drawers', [0, -0.46, 0], {
+              shape: { size: [1.9, 0.76, 0.9], color: '#f5a524', roughness: 0.5 },
+            }),
+            parent: 'bench',
+          },
+          'bench-lamp': {
+            ...thing('Lamp strip', [0, 0.1, -0.42], {
+              shape: { size: [2, 0.05, 0.08], color: '#59d8ff', glow: 2.4, shadow: false },
+            }),
+            parent: 'bench',
+          },
+          'bench-sign': {
+            ...thing('Sign', [0, 0.9, -1.3], { display: { screen: 'sign', width: 2.6 } }),
+            parent: 'bench',
+          },
           camera: thing('Camera', [0, 17, 3], { camera: { kind: 'top', distance: 15, fov: 55 } }),
           'door-north': door([0, 0.05, -14], 'robot', 0.5, 2.6),
           'door-south': door([0, 0.05, 14], 'robot', 3, 3.2),
@@ -153,7 +336,13 @@ export function arena(): ProjectData {
         rules: [
           {
             when: { type: 'start' },
-            do: [{ type: 'say', text: 'Walk with {move}. Hold {fire}.', seconds: 4 }],
+            do: [
+              {
+                type: 'say',
+                text: 'Walk with {move}. Hold {fire}. The bench makes something of scrap.',
+                seconds: 5,
+              },
+            ],
           },
           {
             when: { type: 'variable', variable: 'score', is: '>=', value: 30 },
@@ -168,6 +357,7 @@ export function arena(): ProjectData {
       },
     },
     {
+      screens: { bench, sign, strength },
       prefabs: {
         bolt: {
           name: 'Bolt',
@@ -203,6 +393,7 @@ export function arena(): ProjectData {
                     when: { type: 'gone' },
                     do: [
                       { type: 'add', variable: 'score' },
+                      { type: 'add', variable: 'scrap' },
                       { type: 'burst', kind: 'sparks', amount: 1.5 },
                       { type: 'sound', built: 'boom', volume: 0.4 },
                       { type: 'shake', strength: 0.12, seconds: 0.2 },
@@ -238,6 +429,7 @@ export function arena(): ProjectData {
                     when: { type: 'gone' },
                     do: [
                       { type: 'add', variable: 'score', amount: 3 },
+                      { type: 'add', variable: 'scrap', amount: 3 },
                       { type: 'burst', kind: 'fire', amount: 2 },
                       { type: 'sound', built: 'boom', volume: 0.8 },
                       { type: 'shake', strength: 0.35, seconds: 0.4 },
@@ -251,6 +443,10 @@ export function arena(): ProjectData {
               ...thing('Eye', [0, 0.45, 0.72], {
                 shape: { size: [1, 0.2, 0.06], color: '#ffb13e', glow: 3, shadow: false },
               }),
+              parent: 'heavy',
+            },
+            strength: {
+              ...thing('Strength', [0, 1.3, 0], { display: { screen: 'strength', width: 1.6 } }),
               parent: 'heavy',
             },
           },

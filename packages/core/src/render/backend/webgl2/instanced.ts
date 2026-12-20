@@ -37,6 +37,8 @@ export class InstancedBatch {
   readonly capacity: number;
   /** Whether the last upload gave no instance a colour or an opacity of its own. */
   untinted = false;
+  /** Whether it was ever uploaded, be it with none. See `warnUngiven`. */
+  given = false;
   /** Whether the camera draw culls this batch. See `InstancedOptions.cull`. */
   readonly cull: boolean;
   /** The world box around every live instance, fitted at upload. See `instancesBox`. */
@@ -94,6 +96,7 @@ export class InstancedBatch {
 
   /** Pack and push the live instances, in `frame`. */
   upload(gl: WebGL2RenderingContext, data: MeshInstances, frame: number): void {
+    this.given = true;
     if (this.cull) instancesBox(data, this.mesh.bounds, this.box);
     const count = Math.min(data.count, this.capacity);
     if (count === 0) return;

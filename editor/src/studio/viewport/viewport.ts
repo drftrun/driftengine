@@ -21,6 +21,9 @@ import {
   GameView,
   bounces,
   contentsOf,
+  cloudsFor,
+  mirrorsFor,
+  finenessFor,
   gradeFor,
   modelsIn,
   onBackend,
@@ -47,8 +50,9 @@ import { heldAlong } from './carried.ts';
 import { Handles } from './handles.ts';
 import { LinePen } from './lines.ts';
 import { PointMarks } from './points.ts';
-import { placeFrame } from './frames.ts';
+import { frameOf, placeFrame } from './frames.ts';
 import { Bones } from './bones.ts';
+import { ScreenStage } from './screenStage.ts';
 import type { Frame } from './frames.ts';
 
 /** A colour that comes out as it was said, whatever the scene's exposure does to the picture. */
@@ -100,6 +104,13 @@ const blankCanvas = (): HTMLCanvasElement =>
     tabindex: 0,
     attrs: { 'aria-label': 'The scene' },
   });
+
+/**
+ * Wait for what is drawn over a finished frame, which an interface is: WebGPU sends that off once the call that drew it has
+ * returned, so a canvas read right after the draw has the picture without it. No longer than that, since a canvas is empty
+ * again after the page has shown it.
+ */
+const afterFrame = (): Promise<void> => Promise.resolve();
 
 /** What is in a canvas now, filling a picture of another shape. It is read before this answers, and packed after. */
 function fitted(
@@ -205,8 +216,28 @@ export class Viewport {
       this.marks,
       this.points.element,
       this.bones.element,
+      this.screens.element,
       this.working,
     );
+  }
+
+  /** One of the game's screens while it is worked on. */
+  readonly screens = new ScreenStage(() => (this.view as GameView | undefined)?.interface ?? null);
+
+  /** Work on one of the game's screens, with one of its parts picked, or on none of them. */
+  showScreen(id: string | null, picked: readonly number[] | null): void {
+    this.screens.show(id, picked);
+    if (id !== null) void this.view?.prepareInterface(this.session.project);
+  }
+
+  /** What of the game's interface is drawn while nothing is played: the screen that is worked on, and the signs in the scene. */
+  private face(): void {
+    const { interface: face } = this.view;
+    if (face === null) return;
+    const id = this.screens.showing;
+    const now = face.showing;
+    if (id === null) face.showing = 'none';
+    else if (typeof now === 'string' || now.only !== id) face.showing = { only: id };
   }
 
   /** Bones over the view: a person's while an animation is made, a model's marks while it is given a skeleton. */
@@ -326,7 +357,9 @@ export class Viewport {
 
   private asked(): string {
     const { project } = this.session;
-    return JSON.stringify([this.wanted(), bounces(gradeFor(project), project.game.settings)]);
+    const { settings } = project.game;
+    const grade = gradeFor(project);
+    return JSON.stringify([this.wanted(), bounces(grade, settings), cloudsFor(grade, settings)]);
   }
 
   /** Everything that can be added, compiled before it is, with a bar over the view for as long as that takes. */
@@ -393,6 +426,9 @@ export class Viewport {
     const view = new GameView(renderer, this.session.source, {
       during: this.doing.during,
       bounced: bounces(gradeFor(project), project.game.settings),
+      clouds: cloudsFor(gradeFor(project), project.game.settings),
+      mirrors: mirrorsFor(gradeFor(project), project.game.settings),
+      people: finenessFor(gradeFor(project)),
       report: (text) => this.session.log({ level: 'warning', text, thing: null }),
       siblings: this.session.siblings,
     });
@@ -422,6 +458,7 @@ export class Viewport {
     this.drawGrid();
     this.drawsFor = null;
     view.shading.use(this.session.shaders.shaders);
+    void view.prepareInterface(project);
     if (before !== undefined) this.takeCode();
     view.overlay = (_, camera) => this.drawUnder(camera);
     view.onTop = (_, camera) => this.drawOver(camera);
@@ -589,6 +626,7 @@ export class Viewport {
     if (this.posing !== null) this.showPose(this.posing);
     this.points.sync();
     void this.loadModels();
+    void this.view.prepareInterface(this.session.project);
     this.remake();
   }
 
@@ -610,7 +648,9 @@ export class Viewport {
     this.eye.update(dt);
     this.eye.apply(this.view.camera);
     this.compass.draw();
+    this.face();
     this.view.draw(this.scene.play, 1, dt, false);
+    this.screens.draw();
     this.placeMarks();
     this.points.place(this.helpers);
     this.bones.draw();
@@ -653,7 +693,7 @@ export class Viewport {
   }
 
   private drawOver(camera: Camera): void {
-    if (this.player !== null) return;
+    if (this.player !== null || this.screens.showing !== null) return;
     this.traceSelection();
     this.pen(this.pens.outline, camera, [0.06, 0.85, 0.5], 0.95, 0.0015);
     if (this.helpers) this.pen(this.pens.reach, camera, [1, 0.85, 0.45], 0.55, 0.0011);
@@ -866,7 +906,17 @@ export class Viewport {
       const shows =
         one.hidden !== true &&
         types.some((type) =>
-          ['shape', 'model', 'person', 'car', 'road', 'picture', 'prefab', 'label'].includes(type),
+          [
+            'shape',
+            'model',
+            'person',
+            'car',
+            'road',
+            'picture',
+            'prefab',
+            'label',
+            'display',
+          ].includes(type),
         ) &&
         play.find(id) !== undefined;
       const mark =
@@ -906,8 +956,9 @@ export class Viewport {
   }
 
   private placeMarks(): void {
-    this.marks.hidden = !this.helpers;
-    if (!this.helpers) return;
+    const { hidden } = this.screens.element;
+    this.marks.hidden = !this.helpers || !hidden;
+    if (this.marks.hidden) return;
     for (const [id, element] of this.markOf) {
       const thing = this.scene.play.find(id);
       const m = thing?.drawn;
@@ -1336,6 +1387,7 @@ export class Viewport {
       if (i > 0) await new Promise((resolve) => requestAnimationFrame(resolve));
       view.draw(this.player?.play ?? this.scene.play, 1, large ? 1 / 60 : 0, this.player !== null);
     }
+    await afterFrame();
     const made = fitted(canvas, width, height, type);
     if (large) {
       canvas.style.width = '';
@@ -1371,6 +1423,8 @@ export class Viewport {
       scripts,
     });
     const { helpers } = this;
+    /* The frame the view was in, where this picture is made in another. */
+    let before: Frame | null | undefined;
     const { onTop, overlay, camera } = seen;
     try {
       const steps = Math.round((view.seconds ?? 1) * 60);
@@ -1389,6 +1443,9 @@ export class Viewport {
       const copy = new OffscreenCanvas(960, 540);
       const context = copy.getContext('2d');
       const place = (): void => {
+        /* The view goes on drawing its scene between these, and with none of the game's screens. */
+        if (seen.interface !== null)
+          seen.interface.showing = view.screen === undefined ? 'up' : { only: view.screen };
         if (view.at === undefined) return;
         const to = view.towards ?? [0, 1, 0];
         for (let k = 0; k < 3; k += 1) camera.position[k] = view.at[k] as number;
@@ -1408,7 +1465,19 @@ export class Viewport {
       for (let round = 0; round < 3; round += 1) {
         place();
         seen.draw(play, 1, 0, view.at === undefined);
-        await seen.renderer.ready();
+        await Promise.all([seen.renderer.ready(), seen.interface?.files.ready()]);
+      }
+      /*
+       * A screen is laid out by the size it is seen at, and one that is cut at its edges is not seen. So a picture with any is
+       * of a whole desk or a whole phone, made at that size, in one go: the view is its own size again before it is shown.
+       */
+      const size = view.size ?? (seen.interface === null ? undefined : 'desk');
+      if (size !== undefined) {
+        before = this.seenAs;
+        this.seenAs = frameOf(size);
+        const { width, height } = frameOf(size);
+        const most = Math.min(1280 / width, 900 / height);
+        [copy.width, copy.height] = [Math.round(width * most), Math.round(height * most)];
       }
       for (let i = 0; i < drawn; i += 1) {
         if (steps > 0 && play.over === null) {
@@ -1418,18 +1487,20 @@ export class Viewport {
         place();
         seen.draw(play, 1, 1 / 10, view.at === undefined);
       }
+      await afterFrame();
       const { width: w, height: t } = this.canvas;
-      const scale = Math.max(960 / w, 540 / t);
+      const scale = Math.max(copy.width / w, copy.height / t);
       context?.drawImage(
         this.canvas,
-        (960 - w * scale) / 2,
-        (540 - t * scale) / 2,
+        (copy.width - w * scale) / 2,
+        (copy.height - t * scale) / 2,
         w * scale,
         t * scale,
       );
       return await copy.convertToBlob({ type: 'image/jpeg', quality: 0.82 });
     } finally {
       this.helpers = helpers;
+      if (before !== undefined) this.seenAs = before;
       seen.onTop = onTop;
       seen.overlay = overlay;
       seen.lens.cut();
@@ -1537,6 +1608,7 @@ export class Viewport {
 
   private async begin(scene: string): Promise<void> {
     this.marks.hidden = true;
+    this.screens.element.hidden = true;
     const [compiled, { game }] = await Promise.all([
       this.session.compile(),
       this.session.compileCode(),
@@ -1598,6 +1670,7 @@ export class Viewport {
     this.player = null;
     this.renderer.resize();
     this.marks.hidden = false;
+    this.screens.element.hidden = this.screens.showing === null;
     this.view.lens.cut();
     this.drawsFor = null;
     this.takeCode();

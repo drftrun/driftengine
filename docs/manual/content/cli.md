@@ -8,9 +8,9 @@ covers: ['Tooling']
 
 The engine's tools run from a checkout of its repository, in Node, and none of them ships inside a
 package a game installs. They are what produces the files a game loads, a baked `.drft` or a font
-atlas, and what checks a change to the engine did what it says. The one exception is
-`drift-package`, the packager, which is published as a command of its own with
-`@driftengine/package`.
+atlas, and what checks a change to the engine did what it says. Two are commands a game installs:
+`driftengine-pack`, which makes a model file small, with `@driftengine/assets`, and `drift-package`,
+the packager, with `@driftengine/package`.
 
 ## The baker
 
@@ -32,32 +32,63 @@ into one mesh and writes them as one mesh drawn many times, quantises the geomet
 pictures the model names, and builds the coarse outline a loader draws while the rest arrives. Every
 step it took and every warning is printed.
 
-| Option                        | What it does                                                                                                                                                                    |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-o file`                     | Where to write the container.                                                                                                                                                   |
-| `--from ext`                  | Take this format from a folder, `obj` or `fbx` for example, instead of the best-supported one.                                                                                  |
-| `--up axis`                   | Which way is up in the source, one of `+x`, `-x`, `+y`, `-y`, `+z`, `-z`, over what the file declares. It is never guessed; the baker warns when a model sits below its origin. |
-| `--lod cells`                 | The outline's grid resolution, 40 cells by default.                                                                                                                             |
-| `--no-lod`                    | Write no outline, for a model where the printed triangle count comes out absurd.                                                                                                |
-| `--no-levels`                 | Skip the separate level-of-detail files a bundle ships beside its model, each otherwise baked whole with its own pictures.                                                      |
-| `--max-texture px`            | Halve every picture until its longer side fits in `px`.                                                                                                                         |
-| `--texture-codec jpeg`        | Re-encode opaque PNGs as JPEG, normal maps excepted. `jpeg-all` takes the normal maps too.                                                                                      |
-| `--normals-directx`           | The normal maps point green down, as DirectX tools write them; turn each over on the way in.                                                                                    |
-| `--decode-dds`                | Decode each DDS to a PNG rather than keep its BC blocks and mip chain, for a reader older than container 1.24.                                                                  |
-| `--blend-as-cutout`           | Bake every blended material as a cutout at 0.5. Foliage is often exported blended; each conversion is printed so a pane of glass is caught.                                     |
-| `--simplify m`                | Reduce every mesh to the triangles its shape needs, the surface moving no more than `m` metres.                                                                                 |
-| `--sdf m`                     | Write a signed distance field over the static geometry at `m` metres a voxel, for [traced light](../rendering/driftray.md).                                                     |
-| `--no-instances`              | Write merged copies as they came, without finding the repeats.                                                                                                                  |
-| `--no-quantise`               | Write full-precision geometry. Quantised geometry is about a third of the size, within stated bounds.                                                                           |
-| `--collider none`             | The default: write no collision shape, since a bake should not invent one.                                                                                                      |
-| `--collider box`              | One box around the model.                                                                                                                                                       |
-| `--collider hull` or `hull:N` | Convex hulls decomposed from the model, 16 at most or `N`, up to 32, for [rigid bodies](../simulation/rigid-bodies.md).                                                         |
-| `--direct`                    | Read a `.blend` with the engine's own reader, whatever it has to approximate.                                                                                                   |
-| `--via-blender`               | Export a `.blend` through an installed Blender, found on the path or named by the `BLENDER` environment variable.                                                               |
+| Option                        | What it does                                                                                                                                                                                                                               |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `-o file`                     | Where to write the container.                                                                                                                                                                                                              |
+| `--from ext`                  | Take this format from a folder, `obj` or `fbx` for example, instead of the best-supported one.                                                                                                                                             |
+| `--up axis`                   | Which way is up in the source, one of `+x`, `-x`, `+y`, `-y`, `+z`, `-z`, over what the file declares. It is never guessed; the baker warns when a model sits below its origin.                                                            |
+| `--lod cells`                 | The outline's grid resolution, 40 cells by default.                                                                                                                                                                                        |
+| `--no-lod`                    | Write no outline, for a model where the printed triangle count comes out absurd.                                                                                                                                                           |
+| `--no-levels`                 | Skip the separate level-of-detail files a bundle ships beside its model, each otherwise baked whole with its own pictures.                                                                                                                 |
+| `--max-texture px`            | Halve every picture until its longer side fits in `px`.                                                                                                                                                                                    |
+| `--texture-codec jpeg`        | Re-encode opaque PNGs as JPEG, normal maps excepted. `jpeg-all` takes the normal maps too.                                                                                                                                                 |
+| `--normals-directx`           | The normal maps point green down, as DirectX tools write them; turn each over on the way in.                                                                                                                                               |
+| `--decode-dds`                | Decode each DDS to a PNG rather than keep its BC blocks and mip chain, for a reader older than container 1.24.                                                                                                                             |
+| `--blend-as-cutout`           | Bake every blended material as a cutout at 0.5. Foliage is often exported blended; each conversion is printed so a pane of glass is caught.                                                                                                |
+| `--simplify m`                | Reduce every mesh to the triangles its shape needs, the surface moving no more than `m` metres.                                                                                                                                            |
+| `--sdf m`                     | Write a signed distance field over the static geometry at `m` metres a voxel, for [traced light](../rendering/driftray.md).                                                                                                                |
+| `--no-instances`              | Write merged copies as they came, without finding the repeats.                                                                                                                                                                             |
+| `--no-quantise`               | Write full-precision geometry. Quantised geometry is about a third of the size, within stated bounds.                                                                                                                                      |
+| `--pack`                      | Pack the geometry, shapes and clips, and put triangles in an order a device draws with less work. About a third of the bytes, read back to the bit, for a container that is downloaded. A reader before container 1.27 refuses it by name. |
+| `--collider none`             | The default: write no collision shape, since a bake should not invent one.                                                                                                                                                                 |
+| `--collider box`              | One box around the model.                                                                                                                                                                                                                  |
+| `--collider hull` or `hull:N` | Convex hulls decomposed from the model, 16 at most or `N`, up to 32, for [rigid bodies](../simulation/rigid-bodies.md).                                                                                                                    |
+| `--direct`                    | Read a `.blend` with the engine's own reader, whatever it has to approximate.                                                                                                                                                              |
+| `--via-blender`               | Export a `.blend` through an installed Blender, found on the path or named by the `BLENDER` environment variable.                                                                                                                          |
 
 A `.blend` is read directly first. When it holds something only Blender can evaluate, a rig, a
 constraint or a modifier, the baker hands it to Blender's own glTF exporter, and says which route it
 took and why. Without Blender installed, the direct read stands and the approximations are listed.
+
+## Packing a model file
+
+```sh
+npx driftengine-pack person.glb -o public/person.glb
+npx driftengine-pack models/*.glb -o public/models/
+```
+
+`driftengine-pack` takes a `.glb` or a `.gltf` and writes a `.glb` that says the same in a fifth of the
+bytes or less, for a game that loads the file with `readModel` rather than baking it. Nothing in the game
+changes but the file. It rounds every number to a step no picture shows, joins the corners that became
+one vertex, puts triangles in an order a device draws with less work, and packs what is left with
+`EXT_meshopt_compression`, which `readModel` has always read and most other tools read too. It prints the
+sizes and the most that anything moved. From a checkout of the engine it is `npm run pack:model -- `.
+
+| Option                 | What it does                                                                                                               |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `-o file` or `folder/` | Where to write it. Several models want a folder. Without it, `name.packed.glb` where you are.                              |
+| `--position-error n`   | The furthest a point may move, in the model's units. By default a 131,072nd of its size, 0.015 mm on a person.             |
+| `--uv-error n`         | The furthest a texture coordinate may move, 0.000015 by default.                                                           |
+| `--normal-bits n`      | Bits in each half of a normal, 8 to 16. 12 by default, which turns none by more than 0.061°.                               |
+| `--tangent-bits n`     | The same for tangents.                                                                                                     |
+| `--max-texture px`     | Halve every picture until its longer side fits. A JPEG or a WebP needs `@jsquash/jpeg` or `@jsquash/webp` in your project. |
+| `--keep-unread`        | Keep what the engine's reader never looks at: the normals of shape keys, and texture coordinates no picture is placed by.  |
+| `--keep-order`         | Leave triangles in the order they came. Those of a blended material are always left, since there the order is the picture. |
+| `--exact`              | Only pack the streams, every number kept to the bit, for about half the size rather than a fifth.                          |
+
+A packed file takes longer to open, 170 ms rather than 110 for a character of 300,000 vertices on a
+desktop, and far less time to arrive: 5 MB rather than 25. `packModel` is the same step as a function,
+and takes a `picture` hook for a host that can make pictures smaller itself.
 
 ## The way back out
 

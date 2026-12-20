@@ -7,10 +7,11 @@
 import { saveFile } from './panels/fileMenus.ts';
 import { storedPng } from './deliver/png.ts';
 import { animationOfClip } from '@driftengine/game';
+import { askMotion } from './animating/animatorClient.ts';
 import { startPainting } from './animating/painting.ts';
 import { startRigging } from './animating/rigging.ts';
 import { animationPanel } from './panels/animation.ts';
-import { FRAMES } from './viewport/frames.ts';
+import { FRAMES, frameOf, sizeOf } from './viewport/frames.ts';
 import type { Frame } from './viewport/frames.ts';
 import {
   isShader,
@@ -59,6 +60,7 @@ import { openSettings } from './panels/settings.ts';
 import { Workshop, openMaking } from './making/window.ts';
 import { materialsPanel } from './panels/materials.ts';
 import { movesPanel } from './panels/moves.ts';
+import { screensPanel } from './panels/screens.ts';
 import { timelinePanel } from './panels/timeline.ts';
 import { worldPanel } from './panels/worldPanel.ts';
 import { entryOf, keysSaid, menuOf, openPalette } from './commands.ts';
@@ -143,6 +145,7 @@ export class Workbench {
   private readonly timeline;
   private readonly materials;
   private readonly moves;
+  private readonly screens;
   private readonly animation;
   readonly shop: Workshop;
   private readonly middleElement: HTMLElement;
@@ -217,12 +220,14 @@ export class Workbench {
           {
             timelines: 'timeline',
             moves: 'moves',
+            screens: 'screens',
             materials: 'materials',
             animations: 'animation',
           }[part],
         );
         if (part === 'materials') this.materials.choose(id);
         if (part === 'animations') this.animation.choose(id);
+        if (part === 'screens') this.screens.choose(id);
       },
       custom: (why) => void makeProgram(session, why),
       export: (path, as) => void this.exportModel(path, as),
@@ -248,6 +253,15 @@ export class Workbench {
     this.shop = new Workshop(session, (path) => this.putFile(path));
     this.materials = materialsPanel(session, context);
     this.moves = movesPanel(session, context, { show: (shown) => this.viewport.showMove(shown) });
+    this.screens = screensPanel(session, context, {
+      show: (id, picked) => this.viewport.showScreen(id, picked),
+      seeAt: (size) => {
+        this.viewport.seenAs = size === null ? null : frameOf(size);
+        this.redrawTools();
+      },
+      seenAt: () => sizeOf(this.viewport.seenAs),
+    });
+    this.viewport.screens.calls = { pick: (at) => this.screens.pick(at) };
     this.animation = animationPanel(session, {
       show: (pose) => this.viewport.showPose(pose),
       bones: (picked, calls) => {
@@ -276,6 +290,7 @@ export class Workbench {
           })
           .flatMap(([path]) => models.clipsOf(path).map((clip) => ({ path, clip })));
       },
+      animate: askMotion,
       fromClip: (path, clip, name) => {
         const { models } = this.viewport.view;
         const human = models.humanOf(path);
@@ -328,6 +343,13 @@ export class Workbench {
           tools: this.moves.tools,
         },
         {
+          id: 'screens',
+          label: 'Screens',
+          icon: 'monitor',
+          body: this.screens.element,
+          tools: this.screens.tools,
+        },
+        {
           id: 'animation',
           label: 'Animation',
           icon: 'body',
@@ -354,6 +376,8 @@ export class Workbench {
         if (id !== 'timeline') this.timeline.leave();
         this.moves.leave();
         if (id !== 'moves') this.moves.leave();
+        if (id === 'screens') this.screens.enter();
+        else this.screens.leave();
         if (id === 'animation') this.animation.enter();
         else this.animation.leave();
         if (id === 'console') this.bottom.count('console', 0);
@@ -1134,6 +1158,7 @@ export class Workbench {
       ...Object.keys(project.prefabs).map((id) => `prefabs/${id}.json`),
       ...Object.keys(project.timelines).map((id) => `timelines/${id}.json`),
       ...Object.keys(project.moves).map((id) => `moves/${id}.json`),
+      ...Object.keys(project.screens).map((id) => `screens/${id}.json`),
       ...Object.keys(project.materials).map((id) => `materials/${id}.json`),
     ];
     openMenu(
@@ -1317,6 +1342,16 @@ export class Workbench {
               })),
             ]
           : []),
+        {
+          label: 'Menu or screen…',
+          icon: 'monitor',
+          hint: 'Drawn by the engine: a menu, a shop, what lies over the game, a sign in it',
+          act: () => {
+            this.setLow(false);
+            this.bottom.show('screens');
+            this.screens.create();
+          },
+        },
         { heading: 'Files' },
         {
           label: 'Model, picture or sound…',
@@ -2019,6 +2054,12 @@ export class Workbench {
         icon: 'zap',
         menu: 'view',
         act: () => this.bottom.show('moves'),
+      },
+      {
+        name: 'Menus and screens',
+        icon: 'monitor',
+        menu: 'view',
+        act: () => this.bottom.show('screens'),
       },
       { name: 'Console', icon: 'terminal', menu: 'view', act: () => this.bottom.show('console') },
       { name: 'Problems', icon: 'warning', menu: 'view', act: () => this.bottom.show('problems') },

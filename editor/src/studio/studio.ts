@@ -13,6 +13,7 @@ import { openIdeas } from './agent/ideasWindow.ts';
 import { agentPanel } from './agent/panel.ts';
 import { workOnGame } from './agent/run.ts';
 import type { ToolHost } from './agent/tools.ts';
+import { askMotion } from './animating/animatorClient.ts';
 import { Home } from './home.ts';
 import { openProjects } from './projects.ts';
 import { Session } from './session.ts';
@@ -226,6 +227,7 @@ export async function openStudio(root: HTMLElement, host: StudioHost = {}): Prom
       turn: '',
       look: (view) => made.viewport.look(view),
       facts: (path) => made.viewport.view.models.facts(path),
+      animate: askMotion,
       make: async (wish) => {
         const who = (await made.shop.whoFor(wish.making)).find((one) => one.key !== null);
         if (who === undefined || who.key === null)

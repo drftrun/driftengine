@@ -2,8 +2,11 @@
  * The way round what is in the way: a mind that finds its way walks to the next corner of a path over the ground it can
  * stand on, rather than straight at what it wants and into the wall between.
  *
- * The ground is made once, the first time a mind asks, from the scene's fixed solid bodies round where the minds that ask
- * live, voxelised for somebody of ordinary size: a metre and eighty tall, forty centimetres across, stepping up forty-five.
+ * The ground is made once, before the first step of a run that has such a mind in it or a spawner that makes one, from the
+ * scene's fixed solid bodies round where those minds live: it takes a phone a third of a second, which is nothing while a
+ * scene opens and a frozen game when a guard first sees somebody. Where a rule or a script makes the first of them, nobody
+ * knows beforehand where, and it is made when that one asks. It is voxelised for somebody of ordinary size: a metre and
+ * eighty tall, forty centimetres across, stepping up forty-five.
  * Made in the run, so it is the same on every computer and in a game played again. What it gives up is change: a wall a
  * rule moves later, or one made after the start, is not in it, and a mind meets it as it met every wall before.
  */
@@ -16,6 +19,10 @@ import {
 } from '@driftengine/nav';
 import { BODY_STATIC } from '@driftengine/physics';
 import type { ConvexShape, PhysicsWorld } from '@driftengine/physics';
+import { componentKind } from '../project/componentTable.ts';
+import { filled } from '../project/fields.ts';
+import type { Kind } from '../project/fields.ts';
+import type { ProjectData } from '../project/types.ts';
 import type { Play } from './play.ts';
 import { SOLID } from './solids.ts';
 import type { Thing } from './thing.ts';
@@ -84,6 +91,17 @@ export function wayTo(
   }
 }
 
+/**
+ * Make the ground of a run now, where it has a mind that finds its way. A run does this at its first step by itself; whoever
+ * opens one does it sooner, while something is in front of the picture, and the run goes the same.
+ */
+export function prepareWays(play: Play): void {
+  if (homesOf(play).length > 0) groundOf(play);
+}
+
+/** Whether the ground of a run has been made. */
+export const groundKnown = (play: Play): boolean => grounds.has(play);
+
 function groundOf(play: Play): NavMeshQuery | null {
   const known = grounds.get(play);
   if (known !== undefined) return known;
@@ -92,15 +110,45 @@ function groundOf(play: Play): NavMeshQuery | null {
   return made;
 }
 
+/** A place minds that find their way live about: its middle, and how far it goes to either side. */
+type Home = readonly [x: number, z: number, wide: number, deep: number];
+
+/** Where the minds of a run that find their way are, and where those its spawners make will be. */
+function homesOf(play: Play): Home[] {
+  const homes = play
+    .having('mind')
+    .filter((one) => one.on('mind', 'findsWay'))
+    .map((one): Home => [one.x, one.z, 0, 0]);
+  for (const one of play.having('spawner')) {
+    if (!findsWayIn(play.project, one.text('spawner', 'prefab'))) continue;
+    const [wide, , deep] = one.triple('spawner', 'area');
+    homes.push([one.x, one.z, Math.abs(wide) / 2, Math.abs(deep) / 2]);
+  }
+  return homes;
+}
+
+/** Whether a prefab, or one inside it, has a mind that finds its way. */
+function findsWayIn(project: ProjectData, prefab: string, seen = new Set<string>()): boolean {
+  if (seen.has(prefab)) return false;
+  seen.add(prefab);
+  return Object.values(project.prefabs[prefab]?.entities ?? {}).some(({ components = {} }) => {
+    const mind = components['mind'];
+    if (mind !== undefined && filled(componentKind('mind') as Kind, mind)['findsWay'] === true)
+      return true;
+    const inner = components['prefab']?.['prefab'];
+    return typeof inner === 'string' && findsWayIn(project, inner, seen);
+  });
+}
+
 function build(play: Play): NavMeshQuery | null {
-  const homes = play.having('mind').filter((one) => one.on('mind', 'findsWay'));
+  const homes = homesOf(play);
   if (homes.length === 0) return null;
   let [x0, z0, x1, z1] = [Infinity, Infinity, -Infinity, -Infinity];
-  for (const one of homes) {
-    x0 = Math.min(x0, one.x - REACH);
-    z0 = Math.min(z0, one.z - REACH);
-    x1 = Math.max(x1, one.x + REACH);
-    z1 = Math.max(z1, one.z + REACH);
+  for (const [x, z, wide, deep] of homes) {
+    x0 = Math.min(x0, x - wide - REACH);
+    z0 = Math.min(z0, z - deep - REACH);
+    x1 = Math.max(x1, x + wide + REACH);
+    z1 = Math.max(z1, z + deep + REACH);
   }
   const positions: number[] = [];
   const indices: number[] = [];

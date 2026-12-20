@@ -40,6 +40,7 @@ import {
   DrftError,
   align,
 } from './drftFormat.ts';
+import type { Section } from './drftPacked.ts';
 import type { MeshData } from './meshData.ts';
 
 const RAW = 0;
@@ -256,6 +257,42 @@ function choose(values: Float32Array, vertices: number, width: number, kind: str
     return width === 4 ? OCTAHEDRAL_SIGNED : OCTAHEDRAL;
   }
   return RANGE16;
+}
+
+/**
+ * Where each of a payload's arrays is and what its elements are, for `drftPacked.ts`: the layout `decodeQuantisedMesh`
+ * reads, walked without reading it. Three numbers of two bytes are six, which no packed element is, so those go two
+ * vertices an element, and one number goes two.
+ */
+export function quantisedSections(bytes: Uint8Array): Section[] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const vertices = view.getUint32(0, true);
+  const indexCount = view.getUint32(4, true);
+  const attributes = view.getUint32(8, true);
+  const narrow = (view.getUint32(12, true) & INDICES_16) !== 0;
+  const out: Section[] = [{ length: 16 }];
+  let at = 16;
+  const take = (length: number, stride?: number): void => {
+    out.push(stride === undefined ? { length } : { length, as: 'vertices', stride });
+    at += length;
+  };
+  for (const { bit, width } of ORDER) {
+    if (bit !== 0 && (attributes & bit) === 0) continue;
+    const encoding = view.getUint8(at);
+    take(4);
+    if (encoding === CONSTANT) take(width * 4);
+    else if (encoding === RAW) take(vertices * width * 4, width * 4);
+    else if (encoding === RANGE16) {
+      take(width * 8);
+      take(align(vertices * width * 2), width % 2 === 0 ? width * 2 : width * 4);
+    } else {
+      take(vertices * 4, 4);
+      if (encoding === OCTAHEDRAL_SIGNED) take(align(vertices), 4);
+    }
+  }
+  const stride = narrow ? 2 : 4;
+  out.push({ length: indexCount * stride, as: 'triangles', stride });
+  return out;
 }
 
 const SNORM = 32767;

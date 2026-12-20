@@ -28,6 +28,7 @@ export class SnapshotMips {
     device: GPUDevice,
     pipelines: MipPipelines,
     texture: GPUTexture,
+    /** What the levels are read and written as: the texture's own, or its sRGB twin. */
     format: GPUTextureFormat,
     /** One layer of an array texture, where the chain is a layer's rather than the texture's. */
     layer: number | null = null,
@@ -45,7 +46,9 @@ export class SnapshotMips {
       minFilter: 'linear',
     });
     const at =
-      layer === null ? {} : { dimension: '2d' as const, baseArrayLayer: layer, arrayLayerCount: 1 };
+      layer === null
+        ? { format }
+        : { format, dimension: '2d' as const, baseArrayLayer: layer, arrayLayerCount: 1 };
     for (let level = 1; level < texture.mipLevelCount; level++) {
       const source = texture.createView({ ...at, baseMipLevel: level - 1, mipLevelCount: 1 });
       const holds = held && level === 1;

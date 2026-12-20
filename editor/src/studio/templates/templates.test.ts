@@ -116,6 +116,25 @@ describe('the games people start from', () => {
     expect(run.won).toBe('The floor is quiet.');
   });
 
+  it('Night Shift has a bench that fits what scrap pays for, once, and holds the floor meanwhile', () => {
+    const project = template('arena');
+    project.game.variables['scrap'] = 8;
+    const run = tryOut(project, {
+      seconds: 8,
+      watch: ['door-north'],
+      inputs: [
+        { at: 0, for: 1.2, go_to: 'bench' },
+        { at: 1.4, for: 0.1, hold: ['use'] },
+        { at: 2, press: 'A quicker trigger' },
+        { at: 2.5, press: 'Lighter boots' },
+        { at: 3, press: 'Back to work' },
+      ],
+    });
+    expect(run.text).toContain('scrap 8 → 2');
+    expect(run.text).toContain('quick false → true');
+    expect(run.text).not.toContain('light false → true');
+  });
+
   it('Dock Nine is won by fifteen guards, with a rifle that has to be loaded again', async () => {
     const run = await start(template('harbour'));
     run.step(120);

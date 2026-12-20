@@ -77,8 +77,14 @@ export class EditScene {
   /** Bring it up to a change. Answers whether it could be done without building it again. */
   follow(project: ProjectData, paths: readonly EditPath[]): boolean {
     this.project = project;
-    if (paths.some((path) => path[0] === 'animations' || path[0] === 'materials'))
+    if (
+      paths.some((path) => ['animations', 'materials', 'screens', 'game'].includes(String(path[0])))
+    )
       this.play.takeLooks(project);
+    /* What a screen shows is what the game starts with, and there is no run to have changed it. */
+    if (paths.some((path) => path[0] === 'game'))
+      for (const [name, value] of Object.entries(project.game.variables))
+        this.play.variables.set(name, value);
     const [kind, id] = this.place;
     const here = paths.filter(
       (path) =>

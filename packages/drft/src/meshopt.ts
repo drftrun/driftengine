@@ -3,13 +3,13 @@
  * in a glTF: a buffer view's bytes back to what they were.
  *
  * **Written here rather than taken as WebAssembly**, so a model opens with nothing to host, to allow in a
- * page's security policy or to wait for. What that gives up is speed, about an eighth of the compiled one's:
- * it is spent once a load, and a bake spends it for good.
+ * page's security policy or to wait for. What that gives up is speed, a sixth of the compiled one's at
+ * worst: a character of 300,000 vertices is 60 ms of it, once a load, and a bake spends it for good.
  *
  * Three codecs, each a stream of small differences, and four filters over what the first of them gives.
  * The bit layouts are the extension's own; `meshopt.test.ts` holds them to streams its encoder wrote.
  */
-import { DrftError } from '@driftengine/drft';
+import { DrftError } from './drftFormat.ts';
 
 /** What a compressed view holds, by the extension's names: vertices, triangles, or any other indices. */
 export type MeshoptMode = 'ATTRIBUTES' | 'TRIANGLES' | 'INDICES';
@@ -57,9 +57,8 @@ const unfold = (value: number): number => (value >>> 1) ^ -(value & 1);
 const BLOCK_BYTES = 8192;
 const BLOCK_MOST = 256;
 const GROUP = 16;
-/** Bits a difference takes in a group, by the two bits that head it: version 0's, then version 1's two. */
+/** Bits a difference takes in a group of version 1, by the two bits that head it, for each of its two ways. */
 const WIDTHS = [
-  [0, 2, 4, 8],
   [0, 1, 2, 4],
   [1, 2, 4, 8],
 ] as const;
@@ -79,23 +78,31 @@ function attributes(source: Uint8Array, count: number, stride: number, out: Uint
   const most = Math.min(Math.trunc(BLOCK_BYTES / stride) & ~(GROUP - 1), BLOCK_MOST);
   const deltas = new Uint8Array(most * stride);
   let at = 1;
+  if (version === 0) {
+    for (let first = 0; first < count; first += most) {
+      const held = Math.min(count - first, most);
+      for (let byte = 0; byte < stride; byte++) {
+        at = column(source, at, tail, last, byte, out, first * stride + byte, stride, held);
+      }
+    }
+    return;
+  }
   for (let first = 0; first < count; first += most) {
     const held = Math.min(count - first, most);
     const groups = Math.ceil(held / GROUP);
     const control = at;
-    if (version === 1) at += stride / 4;
+    at += stride / 4;
     deltas.fill(0);
     for (let byte = 0; byte < stride; byte++) {
       const base = byte * most;
-      const how =
-        version === 0 ? 0 : ((source[control + (byte >> 2)] as number) >> ((byte & 3) * 2)) & 3;
-      if (version === 1 && how === 2) continue;
-      if (version === 1 && how === 3) {
+      const how = ((source[control + (byte >> 2)] as number) >> ((byte & 3) * 2)) & 3;
+      if (how === 2) continue;
+      if (how === 3) {
         deltas.set(source.subarray(at, at + held), base);
         at += held;
         continue;
       }
-      const widths = WIDTHS[version === 0 ? 0 : how + 1] as readonly number[];
+      const widths = WIDTHS[how] as readonly number[];
       const heads = at;
       at += Math.ceil(groups / 4);
       for (let group = 0; group < groups; group++) {
@@ -105,7 +112,7 @@ function attributes(source: Uint8Array, count: number, stride: number, out: Uint
       }
     }
     for (let k = 0; k < stride; k += 4) {
-      const channel = channels === null ? 0 : (channels[k >> 2] as number);
+      const channel = (channels as Uint8Array)[k >> 2] as number;
       const into = first * stride + k;
       if ((channel & 3) === 0) bytesOn(last, deltas, k, most, out, into, stride, held);
       else if ((channel & 3) === 1) shortsOn(last, deltas, k, most, out, into, stride, held);
@@ -114,6 +121,69 @@ function attributes(source: Uint8Array, count: number, stride: number, out: Uint
       } else refuse('a channel differenced in a way it does not name');
     }
   }
+}
+
+/**
+ * One byte of every vertex in a block, version 0's way, straight into its place: each a difference from the
+ * vertex before. Where the stream stands after it.
+ *
+ * Read and summed in one pass over the stream, where the later version needs its differences gathered
+ * first. A byte that never changes is most of a file of floats that share a power, so sixteen of nothing
+ * cost sixteen writes, and none at all where what would be written is the zero that is there.
+ */
+function column(
+  source: Uint8Array,
+  from: number,
+  tail: number,
+  last: Uint8Array,
+  byte: number,
+  out: Uint8Array,
+  into: number,
+  stride: number,
+  held: number,
+): number {
+  const groups = Math.ceil(held / GROUP);
+  let at = from + Math.ceil(groups / 4);
+  let now = last[byte] as number;
+  let to = into;
+  for (let group = 0; group < groups; group++) {
+    const way = ((source[from + (group >> 2)] as number) >> ((group & 3) * 2)) & 3;
+    const many = Math.min(held - group * GROUP, GROUP);
+    const end = to + many * stride;
+    if (way === 0) {
+      if (now === 0) to = end;
+      else for (; to < end; to += stride) out[to] = now;
+      continue;
+    }
+    if (way === 3) {
+      for (let i = at; to < end; i++, to += stride) {
+        const delta = source[i] as number;
+        now = (now + ((delta >>> 1) ^ -(delta & 1))) & 255;
+        out[to] = now;
+      }
+      at += GROUP;
+    } else {
+      const bits = way * 2;
+      const whole = (1 << bits) - 1;
+      let packed = at;
+      at += GROUP / (8 / bits);
+      /* Past the sixteen a block holds fewer of, so that what would not fit is counted all the same. */
+      for (let i = 0; i < GROUP; packed++) {
+        const eight = source[packed] as number;
+        for (let shift = 8 - bits; shift >= 0; shift -= bits, i++) {
+          let delta = (eight >> shift) & whole;
+          if (delta === whole) delta = source[at++] as number;
+          if (to >= end) continue;
+          now = (now + ((delta >>> 1) ^ -(delta & 1))) & 255;
+          out[to] = now;
+          to += stride;
+        }
+      }
+    }
+  }
+  if (at > tail) refuse('the vertices run past their end');
+  last[byte] = now;
+  return at;
 }
 
 /** Sixteen differences of `bits` each into `deltas`, and where the stream stands after them. */
@@ -257,62 +327,66 @@ function triangles(source: Uint8Array, out: Uint32Array): void {
   const codes = 1;
   const numbers = new Numbers(source, codes + out.length / 3);
   const table = source.length - 16;
+  /* The last sixteen edges, two vertices each, and the last sixteen vertices, round and round. */
   const edges = new Uint32Array(32);
-  const vertices = new Uint32Array(16);
+  const recent = new Uint32Array(16);
   let edgeAt = 0;
-  let vertexAt = 0;
+  let recentAt = 0;
   let next = 0;
   let last = 0;
-  const pushEdge = (a: number, b: number): void => {
-    edges[edgeAt * 2] = a;
-    edges[edgeAt * 2 + 1] = b;
-    edgeAt = (edgeAt + 1) & 15;
-  };
-  const pushVertex = (v: number): number => {
-    vertices[vertexAt] = v;
-    vertexAt = (vertexAt + 1) & 15;
-    return v;
-  };
-  const recent = (back: number): number => vertices[(vertexAt - 1 - back) & 15] as number;
-  const written = (): number => (last = (last + unfold(numbers.next())) >>> 0);
 
   for (let i = 0; i < out.length; i += 3) {
     const code = source[codes + i / 3] as number;
-    const edge = code >> 4;
     const third = code & 15;
     let a: number;
     let b: number;
     let c: number;
-    if (edge < 15) {
-      const at = ((edgeAt - 1 - edge) & 15) * 2;
+    if (code < 0xf0) {
+      const at = ((edgeAt - 1 - (code >> 4)) & 15) * 2;
       a = edges[at] as number;
       b = edges[at + 1] as number;
-      if (third === 0) c = pushVertex(next++);
-      else if (third < 13) c = recent(third);
-      else if (third === 15) c = pushVertex(written());
-      else c = pushVertex((last = (last + (third === 13 ? -1 : 1)) >>> 0));
-      pushEdge(c, b);
-      pushEdge(a, c);
+      if (third !== 0 && third < 13) c = recent[(recentAt - 1 - third) & 15] as number;
+      else {
+        if (third === 0) c = next++;
+        else if (third === 15) c = last = (last + unfold(numbers.next())) >>> 0;
+        else c = last = (last + (third === 13 ? -1 : 1)) >>> 0;
+        recent[recentAt] = c;
+        recentAt = (recentAt + 1) & 15;
+      }
     } else {
-      const aux = third < 14 ? (source[table + third] as number) : (source[numbers.at++] as number);
-      if (third >= 14 && aux === 0) next = 0;
+      const written = third >= 14;
+      const aux = written ? (source[numbers.at++] as number) : (source[table + third] as number);
+      if (written && aux === 0) next = 0;
       const second = aux >> 4;
       const last3 = aux & 15;
-      a = third === 15 ? written() : next++;
+      a = third === 15 ? (last = (last + unfold(numbers.next())) >>> 0) : next++;
       /* 15 is a number written out only where the pair is written out too, and an old vertex otherwise. */
-      const of = (which: number): number => {
-        if (which === 0) return next++;
-        return which === 15 && third >= 14 ? written() : recent(which - 1);
-      };
-      b = of(second);
-      c = of(last3);
-      pushVertex(a);
-      if (second === 0 || (second === 15 && third >= 14)) pushVertex(b);
-      if (last3 === 0 || (last3 === 15 && third >= 14)) pushVertex(c);
-      pushEdge(b, a);
-      pushEdge(c, b);
-      pushEdge(a, c);
+      if (second === 0) b = next++;
+      else if (second === 15 && written) b = last = (last + unfold(numbers.next())) >>> 0;
+      else b = recent[(recentAt - second) & 15] as number;
+      if (last3 === 0) c = next++;
+      else if (last3 === 15 && written) c = last = (last + unfold(numbers.next())) >>> 0;
+      else c = recent[(recentAt - last3) & 15] as number;
+      recent[recentAt] = a;
+      recentAt = (recentAt + 1) & 15;
+      if (second === 0 || (second === 15 && written)) {
+        recent[recentAt] = b;
+        recentAt = (recentAt + 1) & 15;
+      }
+      if (last3 === 0 || (last3 === 15 && written)) {
+        recent[recentAt] = c;
+        recentAt = (recentAt + 1) & 15;
+      }
+      edges[edgeAt * 2] = b;
+      edges[edgeAt * 2 + 1] = a;
+      edgeAt = (edgeAt + 1) & 15;
     }
+    edges[edgeAt * 2] = c;
+    edges[edgeAt * 2 + 1] = b;
+    edgeAt = (edgeAt + 1) & 15;
+    edges[edgeAt * 2] = a;
+    edges[edgeAt * 2 + 1] = c;
+    edgeAt = (edgeAt + 1) & 15;
     out[i] = a;
     out[i + 1] = b;
     out[i + 2] = c;
@@ -348,15 +422,25 @@ function unfilter(filter: MeshoptFilter, out: Uint8Array, count: number, stride:
     const words = new Int32Array(buffer);
     const floats = new Float32Array(buffer);
     /* Twenty-four signed bits of number and eight of power: a float that shares its power packs well. */
-    for (let i = 0; i < (count * stride) / 4; i++) {
+    const many = (count * stride) / 4;
+    for (let i = 0; i < many; i++) {
       const word = words[i] as number;
-      floats[i] = ((word << 8) >> 8) * 2 ** (word >> 24);
+      floats[i] = ((word << 8) >> 8) * (POWERS[word >>> 24] as number);
     }
   } else if (filter === 'COLOR') {
     if (stride !== 4 && stride !== 8) refuse(`colours of ${stride} bytes`);
     colours(stride === 4 ? new Uint8Array(buffer) : new Uint16Array(buffer), stride === 4 ? 8 : 16);
   } else refuse(`a filter it does not name, ${String(filter)}`);
 }
+
+/**
+ * Two to each power a signed byte holds, by the byte. Looked up, since raising two to a power for every
+ * number was two thirds of opening a file packed this way.
+ */
+const POWERS = /* @__PURE__ */ Float64Array.from(
+  { length: 256 },
+  (_, byte) => 2 ** ((byte << 24) >> 24),
+);
 
 /** Two components of a unit vector folded onto a square, and the third component's scale. */
 function octahedral(v: Int8Array | Int16Array, most: number): void {
@@ -365,13 +449,15 @@ function octahedral(v: Int8Array | Int16Array, most: number): void {
     let x = (v[i] as number) / one;
     let y = (v[i + 1] as number) / one;
     const z = 1 - Math.abs(x) - Math.abs(y);
-    const fold = Math.max(-z, 0);
-    x -= Math.sign(x) * fold || 0;
-    y -= Math.sign(y) * fold || 0;
-    const scale = most / Math.hypot(x, y, z);
-    v[i] = Math.round(x * scale);
-    v[i + 1] = Math.round(y * scale);
-    v[i + 2] = Math.round(z * scale);
+    if (z < 0) {
+      x += x > 0 ? z : -z;
+      y += y > 0 ? z : -z;
+    }
+    const scale = most / Math.sqrt(x * x + y * y + z * z);
+    /* Rounded by adding a half and cutting, above nought: `Math.round`'s answer in a third of its time. */
+    v[i] = ((x * scale + 32768.5) | 0) - 32768;
+    v[i + 1] = ((y * scale + 32768.5) | 0) - 32768;
+    v[i + 2] = ((z * scale + 32768.5) | 0) - 32768;
   }
 }
 

@@ -5,6 +5,7 @@
 import { anisotropicModel, finishModel } from '@driftengine/core';
 import type {
   GlassOptions,
+  SurfaceRelief,
   SurfaceMaterial,
   SurfaceModel,
   SurfaceTextureHandle,
@@ -52,6 +53,13 @@ export function wear(
   }
 }
 
+/**
+ * What casts a shadow in a surface that is looked into, by how closely it is: every lamp at a desk, the sun alone on a
+ * phone, and nothing where there is little to spare, since each light that does is a walk of its own through the heights.
+ */
+export const reliefShadowFor = (steps: number): 'none' | 'sun' | 'all' =>
+  steps >= 24 ? 'all' : steps >= 12 ? 'sun' : 'none';
+
 const word = (value: unknown): string | null =>
   typeof value === 'string' && value !== '' ? value : null;
 
@@ -82,6 +90,10 @@ export class Dressed {
   private readonly pattern: string;
   private readonly tiling: number;
   private readonly relief: number;
+  private readonly heights: string | null;
+  /** How it is looked into, but for the picture of its heights, which is there a moment later. Null for a flat one. */
+  private readonly deep: Omit<SurfaceRelief<SurfaceTextureHandle>, 'heights'> | null;
+  private looked: SurfaceRelief<SurfaceTextureHandle> | null = null;
 
   constructor(
     private readonly images: Images,
@@ -96,6 +108,16 @@ export class Dressed {
     this.relief = Number(c['relief']);
     this.texture = word(c['texture']);
     this.bumps = word(c['bumps']);
+    this.heights = word(c['heights']);
+    const [depth, water] = [Number(c['depth'] ?? 0), Number(c['puddles'] ?? 0)];
+    this.deep =
+      depth > 0
+        ? {
+            depth,
+            shadow: reliefShadowFor(images.steps),
+            water: water > 0 ? { level: water } : null,
+          }
+        : null;
     this.surfaceMap = word(c['surfaceMap']);
     this.glowMap = word(c['glowMap']);
     this.shining = [this.glow, this.glow, this.glow];
@@ -140,7 +162,13 @@ export class Dressed {
     const maps = images.pattern(this.pattern);
     if (maps !== null) wear(material, maps, this.tiling);
     const { texture, bumps, surfaceMap, glowMap } = this;
-    if (texture !== null || bumps !== null || surfaceMap !== null || glowMap !== null)
+    if (
+      texture !== null ||
+      bumps !== null ||
+      surfaceMap !== null ||
+      glowMap !== null ||
+      this.heights !== null
+    )
       material.uScale = material.vScale = this.tiling;
     if (texture !== null) material.albedo = images.get(texture).texture;
     /* These are numbers and not colours, so they are read as they are. */
@@ -150,6 +178,18 @@ export class Dressed {
     if (glowMap !== null && this.glow > 0)
       material.emissive = images.get(glowMap).texture ?? images.white;
     material.normalStrength = material.normal == null ? undefined : this.relief;
+    if (this.deep !== null) material.relief = this.into(maps);
     return material;
+  }
+
+  /** Its relief: the heights of a picture, or a pattern's own, which are in the alpha of its bumps. */
+  private into(maps: PatternMaps | null): SurfaceRelief<SurfaceTextureHandle> | null {
+    const { deep, heights, images } = this;
+    const own =
+      heights === null ? (maps?.normal ?? null) : images.get(heights, false, true).texture;
+    if (deep === null || own === null) return null;
+    if (this.looked?.heights !== own)
+      this.looked = { ...deep, heights: own, channel: heights === null ? 'a' : 'r' };
+    return this.looked;
   }
 }

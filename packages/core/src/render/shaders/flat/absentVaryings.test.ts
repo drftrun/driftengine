@@ -31,9 +31,11 @@ const wgsl = (instanced: boolean) => ({
 
 /** What a stage hands over, or takes, by name. */
 const glslOut = (text: string): string[] =>
-  [...text.matchAll(/^(?:flat )?out \w+ (v\w+);/gm)].map(([, name]) => name as string).sort();
+  [...text.matchAll(/^(?:(?:flat|centroid) )?out \w+ (v\w+);/gm)]
+    .map(([, name]) => name as string)
+    .sort();
 const glslIn = (text: string): string[] =>
-  [...text.matchAll(/^(?:flat )?in (?:highp )?\w+ (v\w+);/gm)]
+  [...text.matchAll(/^(?:(?:flat|centroid) )?in (?:highp )?\w+ (v\w+);/gm)]
     .map(([, name]) => name as string)
     .sort();
 const wgslOut = (text: string): string[] =>
@@ -44,7 +46,7 @@ const wgslOut = (text: string): string[] =>
 const wgslIn = (text: string): string[] =>
   [
     ...(/fn main\(([^\n]*)\) ->/.exec(text)?.[1] ?? '').matchAll(
-      /@location\(\d+\) (?:@interpolate\(flat\) )?(v\w+):/g,
+      /@location\(\d+\) (?:@interpolate\([^)]*\) )?(v\w+):/g,
     ),
   ]
     .map(([, name]) => name as string)

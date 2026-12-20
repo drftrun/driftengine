@@ -16,11 +16,12 @@
  * `gerstner.ts`'s and do disperse. What would change it is a frame that can afford an FFT, which a GPU's compute can.
  */
 import { fft2d } from './fft.ts';
+import { makeFoamLace } from './foamLace.ts';
 
 export interface OceanDetail {
   /** Texels on a side at its finest level. */
   readonly size: number;
-  /** Every level from the finest to one texel: slope x and z, the mean of the slope squared, and a fourth unused. */
+  /** Every level from the finest to one texel: slope x and z, the mean of the slope squared, and the lace of foam (`foamLace.ts`). */
   readonly levels: readonly Uint8Array[];
 }
 
@@ -103,13 +104,14 @@ export function makeOceanDetail(
   const spread = Math.sqrt(sum / (2 * n * n)) || 1;
   const reach = SPREAD * spread;
   const top = new Uint8Array(n * n * 4);
+  const lace = makeFoamLace(n);
   for (let i = 0; i < n * n; i += 1) {
     const x = Math.max(-1, Math.min(1, (sxr[i] as number) / reach));
     const z = Math.max(-1, Math.min(1, (szr[i] as number) / reach));
     top[i * 4] = Math.round(x * 127.5 + 127.5);
     top[i * 4 + 1] = Math.round(z * 127.5 + 127.5);
     top[i * 4 + 2] = Math.round(((x * x + z * z) / 2) * 255);
-    top[i * 4 + 3] = 255;
+    top[i * 4 + 3] = lace[i] as number;
   }
   return { size: n, levels: mipChain(top, n) };
 }

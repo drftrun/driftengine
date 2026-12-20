@@ -38,7 +38,7 @@ export const TEMPLATES: readonly Template[] = [
     id: 'arena',
     name: 'Night Shift',
     genre: 'Arena shooter',
-    about: 'Seen from above, with waves, a health bar and a saved best',
+    about: 'Seen from above, with waves, a bench that makes parts of their scrap, and a saved best',
     make: arena,
   },
   {

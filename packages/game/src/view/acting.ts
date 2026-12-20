@@ -14,6 +14,8 @@ export interface Acting {
   motion: Motion;
   /** Into the motion, and not since it began: whoever says it may stretch and hold it. */
   seconds: number;
+  /** The same a step ago, where whoever says it knows: a picture between two steps is drawn between them. */
+  before?: number;
   /** Goes up with each new one, so that the same blow twice in a row is two. */
   serial: number;
   /** How long this one takes to come out of the last, in seconds. */
@@ -23,6 +25,10 @@ export interface Acting {
   /** A clip by name, where no motion has the name. */
   clip?: string;
 }
+
+/** How far into it they are in a picture so much of the way from the last step to this one. One that went round goes on from its start. */
+export const momentOf = ({ seconds, before = seconds }: Acting, alpha: number): number =>
+  before > seconds ? seconds : before + (seconds - before) * alpha;
 
 export const actingOf = (thing: Thing): Acting | undefined =>
   thing.memory.get('acting') as Acting | undefined;

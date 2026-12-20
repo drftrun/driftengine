@@ -374,14 +374,29 @@ export class Sound {
     volume: number,
     at: readonly [number, number, number] | null,
     pitch = 1,
+    /** Whose voice it is. They have one mouth, so what they were saying stops. */
+    mouth = '',
   ): void {
     if (this.ctx === null) return;
+    if (mouth !== '') {
+      this.stop(this.mouths.get(mouth));
+      this.mouths.delete(mouth);
+      this.speaking.set(mouth, (this.speaking.get(mouth) ?? 0) + 1);
+    }
+    const turn = this.speaking.get(mouth);
     const [near, pan] = this.heard(at, 45);
     if (near * volume < 0.004) return;
     void this.buffer(file, built).then((buffer) => {
-      if (buffer !== null) this.voice(buffer, false, volume * near, pan, '', pitch);
+      /* Whoever said something else while this was being read has gone on. */
+      if (buffer === null || (mouth !== '' && this.speaking.get(mouth) !== turn)) return;
+      const made = this.voice(buffer, false, volume * near, pan, '', pitch);
+      if (mouth !== '' && made !== null) this.mouths.set(mouth, made);
     });
   }
+
+  /** What each voice said last, and how many things it has said. */
+  private readonly mouths = new Map<string, Voice>();
+  private readonly speaking = new Map<string, number>();
 
   /** Bring every sound that lasts up to this frame: the ones that should play do, at the loudness they have here. */
   update(play: Play, camera: Camera, screen: MusicScreen = 'game', seconds = -1): void {
@@ -606,7 +621,10 @@ export class Sound {
   /** Everything that lasts, stopped: the scene it belonged to is over. Music is not, for the next one may want the same. */
   silence(): void {
     for (const voice of this.voices.values()) this.stop(voice);
+    for (const voice of this.mouths.values()) this.stop(voice);
     this.voices.clear();
+    this.mouths.clear();
+    this.speaking.clear();
     this.begun.clear();
   }
 

@@ -1,5 +1,6 @@
 import type { MixBus } from '../mix/bus.ts';
 import type { AudioListenerGraph } from './listener.ts';
+import { writePanner } from './panner.ts';
 
 /**
  * First-order ambisonics: a soundfield rather than a source, decoded through virtual speakers.
@@ -277,7 +278,8 @@ export class AmbisonicSoundfield {
       const speaker = FOA_SPEAKERS[s];
       const panner = this.panners[s];
       if (speaker === undefined || panner === undefined) continue;
-      writePosition(
+      writePanner(
+        this.listener.console,
         panner,
         x + speaker[0] * this.radius,
         y + speaker[1] * this.radius,
@@ -293,10 +295,10 @@ export class AmbisonicSoundfield {
 
   /** How loud the whole field is, before the bus. */
   setGain(gain: number): void {
-    this.level.gain.value = Number.isFinite(gain) ? Math.max(0, gain) : 0;
+    this.listener.console.put(this.level.gain, Number.isFinite(gain) ? Math.max(0, gain) : 0);
   }
 
-  start(when = 0): void {
+  start(when = this.listener.console.scheduleAt()): void {
     if (this.started) return;
     this.started = true;
     this.node.start(when);
@@ -306,7 +308,7 @@ export class AmbisonicSoundfield {
     if (!this.started || this.stopped) return;
     this.stopped = true;
     try {
-      this.node.stop();
+      this.node.stop(this.listener.console.scheduleAt());
     } catch {
       // Already ended. Nothing to undo about a node we were about to discard.
     }
@@ -325,27 +327,6 @@ export class AmbisonicSoundfield {
       // The graph was torn down under us; there is nothing left to disconnect from.
     }
   }
-}
-
-/**
- * Where a panner thinks it is, through whichever surface the browser has.
- *
- * The same pair `SpatialSource.writePosition` uses and for the same reason: the deprecated setter
- * steps where the parameters can glide, and a browser has one or the other.
- */
-function writePosition(panner: PannerNode, x: number, y: number, z: number): void {
-  const modern = panner as unknown as Record<string, { value: number } | undefined>;
-  if (modern.positionX !== undefined) {
-    modern.positionX.value = x;
-    if (modern.positionY !== undefined) modern.positionY.value = y;
-    if (modern.positionZ !== undefined) modern.positionZ.value = z;
-    return;
-  }
-  (panner as unknown as { setPosition?: (x: number, y: number, z: number) => void }).setPosition?.(
-    x,
-    y,
-    z,
-  );
 }
 
 /** Build a soundfield and place it around the listener. The shape `createSpatialSource` sets. */

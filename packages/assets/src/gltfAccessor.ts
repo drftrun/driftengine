@@ -53,7 +53,7 @@ export function accessorFloats(
   /* With no view of its own an accessor is all zeroes, and may be sparse over them. */
   if (accessor.bufferView !== undefined) {
     const base = { bufferView: accessor.bufferView, byteOffset: accessor.byteOffset ?? 0 };
-    readInto(out, doc, buffers, base, laid, accessor.count, (i) => i, what);
+    readInto(out, doc, buffers, base, laid, accessor.count, undefined, what);
   }
   const { sparse } = accessor;
   if (sparse !== undefined) {
@@ -64,7 +64,7 @@ export function accessorFloats(
       componentBytes: indexBytes,
       componentType: sparse.indices.componentType,
     };
-    readInto(places, doc, buffers, sparse.indices, single, sparse.count, (i) => i, what);
+    readInto(places, doc, buffers, sparse.indices, single, sparse.count, undefined, what);
     const place = (i: number): number => {
       const at = places[i] as number;
       if (at >= accessor.count) throw new DrftError(`gltf: ${what} puts a value past its end`);
@@ -81,6 +81,27 @@ export function accessorFloats(
   return out;
 }
 
+const NUMBERS: Readonly<
+  Record<
+    number,
+    | Int8ArrayConstructor
+    | Uint8ArrayConstructor
+    | Int16ArrayConstructor
+    | Uint16ArrayConstructor
+    | Uint32ArrayConstructor
+    | Float32ArrayConstructor
+  >
+> = {
+  5120: Int8Array,
+  5121: Uint8Array,
+  5122: Int16Array,
+  5123: Uint16Array,
+  5125: Uint32Array,
+  5126: Float32Array,
+};
+/** Whether this machine keeps its low bytes first, as a file does. */
+const LITTLE = /* @__PURE__ */ new Uint8Array(/* @__PURE__ */ new Uint16Array([1]).buffer)[0] === 1;
+
 /** `count` values out of a buffer view into `out`, each at the place `at` gives it. */
 function readInto(
   out: Float32Array | Float64Array,
@@ -93,7 +114,8 @@ function readInto(
     readonly componentType: number;
   },
   count: number,
-  at: (i: number) => number,
+  /** Where each value goes, or undefined for one after another. */
+  at: ((i: number) => number) | undefined,
   what: string,
 ): void {
   const { components, componentBytes, componentType } = laid;
@@ -106,9 +128,40 @@ function readInto(
 
   const stride = bufferView.byteStride ?? components * componentBytes;
   const base = (bufferView.byteOffset ?? 0) + (from.byteOffset ?? 0);
+  const last = base + (count - 1) * stride + components * componentBytes;
+  const Numbers = NUMBERS[componentType];
+  const start = source.byteOffset + base;
+  /*
+   * Read as what they are where they stand on their own boundaries, which the specification asks of every
+   * file: a `DataView` made a number at a time costs several times as much, and is kept for the file that
+   * does not, and for a big-endian machine.
+   */
+  if (
+    at === undefined &&
+    Numbers !== undefined &&
+    LITTLE &&
+    count > 0 &&
+    last <= source.byteLength &&
+    start % componentBytes === 0 &&
+    stride % componentBytes === 0
+  ) {
+    const step = stride / componentBytes;
+    const values = new Numbers(
+      source.buffer as ArrayBuffer,
+      start,
+      (count - 1) * step + components,
+    );
+    if (step === components) out.set(values);
+    else {
+      for (let i = 0, to = 0, near = 0; i < count; i++, near += step) {
+        for (let c = 0; c < components; c++) out[to++] = values[near + c] as number;
+      }
+    }
+    return;
+  }
   const view = new DataView(source.buffer, source.byteOffset, source.byteLength);
   for (let i = 0; i < count; i++) {
-    const into = at(i) * components;
+    const into = (at === undefined ? i : at(i)) * components;
     for (let c = 0; c < components; c++) {
       const offset = base + i * stride + c * componentBytes;
       if (offset + componentBytes > source.byteLength) {

@@ -1,0 +1,138 @@
+/**
+ * A leg bent to put its foot somewhere: two bones and a triangle, and a heel that comes up where they do not reach.
+ *
+ * It works on the numbers of the pose that was read last and on two places written here by whoever asks, so a foot costs no more
+ * than its own sums. `solveTwoBone` is the same triangle for any limb of any skeleton, and resolves the whole skeleton four times
+ * to do it, which is right for one hand now and then and not for two feet of everybody on every frame.
+ */
+import type { Pose } from '../pose.ts';
+import { aboutInto, joinInto, ontoInto, places, turns, within, withinInto } from './standing.ts';
+
+/** The joints of a leg by their places in the skeleton, and what its thigh hangs from, or -1. */
+export interface LegJoints {
+  readonly thigh: number;
+  readonly shin: number;
+  readonly foot: number;
+  readonly toe: number;
+  readonly above: number;
+}
+
+/** How far a heel comes up round the ball of its foot to let a leg reach, in radians. Past it the foot comes along. */
+const HEEL = 0.5;
+
+/** Where the ball of the foot and the ankle over it are to go, from the body. */
+export const ball = new Float64Array(3);
+export const ankle = new Float64Array(3);
+const work = new Float64Array(16);
+
+/**
+ * A leg bent so that its ball is at `ball` and its ankle at `ankle`, the knee on the side it was and the foot turned by `round`.
+ * One that is out straight before it is there lifts its heel, as a leg does. Answers whether it came to its place.
+ */
+export function bendLeg(f: LegJoints, pose: Pose, round: number): boolean {
+  const h = f.thigh * 3;
+  const n = f.shin * 3;
+  const e = f.foot * 3;
+  const hx = places[h] as number;
+  const hy = places[h + 1] as number;
+  const hz = places[h + 2] as number;
+  const tx = (places[n] as number) - hx;
+  const ty = (places[n + 1] as number) - hy;
+  const tz = (places[n + 2] as number) - hz;
+  const lx = (places[e] as number) - (places[n] as number);
+  const ly = (places[e + 1] as number) - (places[n + 1] as number);
+  const lz = (places[e + 2] as number) - (places[n + 2] as number);
+  const a = Math.hypot(tx, ty, tz);
+  const b = Math.hypot(lx, ly, lz);
+  const most = (a + b) * 0.9995;
+  /* From the ball of the foot to its ankle, as it would be with its sole as it was. */
+  const ox = (ankle[0] as number) - (ball[0] as number);
+  const oy = (ankle[1] as number) - (ball[1] as number);
+  const oz = (ankle[2] as number) - (ball[2] as number);
+  const long = Math.hypot(ox, oy, oz) || 1;
+  const reached = heelUp(hx, hy, hz, most, long);
+
+  let wx = (ankle[0] as number) - hx;
+  let wy = (ankle[1] as number) - hy;
+  let wz = (ankle[2] as number) - hz;
+  const far = Math.hypot(wx, wy, wz) || 1;
+  wx /= far;
+  wy /= far;
+  wz /= far;
+  const d = within(far, Math.abs(a - b) + 1e-6, most);
+  /* The way the knee points now, and a hair of the way the foot does, for a leg so straight that it says nothing. */
+  const toward = ((a + b) * 0.01) / long;
+  let px = (tx - lx) / 2 - ox * toward;
+  let py = (ty - ly) / 2;
+  let pz = (tz - lz) / 2 - oz * toward;
+  const along = px * wx + py * wy + pz * wz;
+  px -= wx * along;
+  py -= wy * along;
+  pz -= wz * along;
+  const wide = Math.hypot(px, py, pz) || 1;
+  const up = (a * a + d * d - b * b) / (2 * d);
+  const out = Math.sqrt(Math.max(0, a * a - up * up)) / wide;
+  const kx = wx * up + px * out;
+  const ky = wy * up + py * out;
+  const kz = wz * up + pz * out;
+
+  /* Each bone turned the short way from where it was, and the foot with its sole as it was but for its heel. */
+  ontoInto(work, 0, tx, ty, tz, kx, ky, kz);
+  joinInto(work, 0, work, 0, turns, f.thigh * 4);
+  ontoInto(work, 4, lx, ly, lz, wx * d - kx, wy * d - ky, wz * d - kz);
+  joinInto(work, 4, work, 4, turns, f.shin * 4);
+  aboutInto(work, 8, 0, 1, 0, round);
+  joinInto(work, 12, work, 8, turns, f.toe * 4);
+  joinInto(work, 8, work, 8, turns, f.foot * 4);
+  ontoInto(
+    raised,
+    0,
+    ox,
+    oy,
+    oz,
+    (ankle[0] as number) - (ball[0] as number),
+    (ankle[1] as number) - (ball[1] as number),
+    (ankle[2] as number) - (ball[2] as number),
+  );
+  joinInto(work, 8, raised, 0, work, 8);
+  if (f.above >= 0) withinInto(pose.rotation, f.thigh * 4, turns, f.above * 4, work, 0);
+  else for (let c = 0; c < 4; c += 1) pose.rotation[f.thigh * 4 + c] = work[c] as number;
+  withinInto(pose.rotation, f.shin * 4, work, 0, work, 4);
+  withinInto(pose.rotation, f.foot * 4, work, 4, work, 8);
+  withinInto(pose.rotation, f.toe * 4, work, 8, work, 12);
+  return reached;
+}
+const raised = new Float64Array(4);
+
+/** An ankle its hip cannot reach brought round the ball of its foot until it can. Answers whether a heel goes that far. */
+function heelUp(hx: number, hy: number, hz: number, most: number, long: number): boolean {
+  const ax = (ankle[0] as number) - hx;
+  const ay = (ankle[1] as number) - hy;
+  const az = (ankle[2] as number) - hz;
+  if (ax * ax + ay * ay + az * az <= most * most) return true;
+  let ux = hx - (ball[0] as number);
+  let uy = hy - (ball[1] as number);
+  let uz = hz - (ball[2] as number);
+  const far = Math.hypot(ux, uy, uz) || 1;
+  ux /= far;
+  uy /= far;
+  uz /= far;
+  const ox = (ankle[0] as number) - (ball[0] as number);
+  const oy = (ankle[1] as number) - (ball[1] as number);
+  const oz = (ankle[2] as number) - (ball[2] as number);
+  const along = ox * ux + oy * uy + oz * uz;
+  const vx = ox - ux * along;
+  const vy = oy - uy * along;
+  const vz = oz - uz * along;
+  const aside = Math.hypot(vx, vy, vz);
+  if (aside < 1e-6) return false;
+  const now = Math.acos(within(along / long, -1, 1));
+  const want = Math.acos(within((far * far + long * long - most * most) / (2 * far * long), -1, 1));
+  const by = Math.min(now - want, HEEL);
+  const c = Math.cos(now - by) * long;
+  const s = (Math.sin(now - by) * long) / aside;
+  ankle[0] = (ball[0] as number) + ux * c + vx * s;
+  ankle[1] = (ball[1] as number) + uy * c + vy * s;
+  ankle[2] = (ball[2] as number) + uz * c + vz * s;
+  return now - want <= HEEL && far - long <= most;
+}

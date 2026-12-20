@@ -15,7 +15,13 @@ import {
   createWindField,
   srgbColor,
 } from '@driftengine/core';
-import type { ShadowCasters, SkyColors, WaterBody, WindProfile } from '@driftengine/core';
+import type {
+  ShadowCasters,
+  SkyColors,
+  WaterBody,
+  WaterEdge,
+  WindProfile,
+} from '@driftengine/core';
 import { controls, flag, openStage } from '../common/stage';
 
 const SPEEDS: Record<string, number> = { calm: 0.8, breeze: 4, gale: 10 };
@@ -41,6 +47,15 @@ controls([
     options: ['calm', 'breeze', 'gale'].map((w) => ({ text: w, value: w })),
     change: (value) => {
       targetSpeed = SPEEDS[value] ?? 4;
+    },
+  },
+  {
+    key: 'edge',
+    label: 'edge',
+    value: flag('edge', 'on'),
+    options: ['on', 'off'].map((w) => ({ text: w, value: w })),
+    change: (value) => {
+      seaBody.edge = value === 'on' ? seaEdge : undefined;
     },
   },
 ]);
@@ -80,6 +95,12 @@ const seaBody: WaterBody = {
   shallowColor: srgbColor(0.08, 0.16, 0.18),
   density: 0.95,
 };
+// #endregion
+
+// #region edge
+/** What it does where it meets the pier's legs and the shore. `{}` is the same: both are 1 unless said. */
+const seaEdge: WaterEdge = { foam: 1, wet: 1 };
+seaBody.edge = flag('edge', 'on') === 'on' ? seaEdge : undefined;
 // #endregion
 
 // #region caustics

@@ -56,7 +56,7 @@ export interface ShaderProblem {
 
 /** How many numbers a shader can be given. A surface's go with its material, where there is room for six. */
 export const ROOM: Readonly<Record<ShaderKind, number>> = { surface: 6, picture: 32, sky: 32 };
-export const PICTURES: Readonly<Record<ShaderKind, number>> = { surface: 1, picture: 4, sky: 4 };
+export const PICTURES: Readonly<Record<ShaderKind, number>> = { surface: 4, picture: 4, sky: 4 };
 /** How many of them a setting takes. A surface's colour goes as one, since it has so few. */
 const TAKES = { number: 1, integer: 1, toggle: 1, color: 1, vector: 3, picture: 0 } as const;
 

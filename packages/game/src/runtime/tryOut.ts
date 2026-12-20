@@ -12,6 +12,7 @@ import type { InputFrame } from './input.ts';
 import { angleTo, headingFrom, headingOf } from './math.ts';
 import type { ModelFacts } from './outline.ts';
 import { Play, STEP } from './play.ts';
+import { pressCalled, sayScreen } from './screens.ts';
 import type { ScriptHost } from './scripts.ts';
 import { seatFor } from './seats.ts';
 import type { Thing } from './thing.ts';
@@ -28,6 +29,8 @@ export interface TryInput {
   /** Walk or drive towards a thing, or a place, by the shortest line. */
   readonly go_to?: string | readonly number[];
   readonly click?: string;
+  /** Press something on a screen that is up, by what is written on it: "Buy". */
+  readonly press?: string;
   /** Which player does it, where several are tried: 1 is the first. */
   readonly who?: number;
 }
@@ -101,7 +104,9 @@ function frameAt(
   before: ReadonlySet<string>,
   inputs: readonly TryInput[],
   player: Thing | undefined = play.tagged('player')[0],
+  missed: (words: string) => void = () => undefined,
 ): InputFrame {
+  const said: string[] = [];
   const held = new Set<string>();
   const clicked: string[] = [];
   const sticks: Record<string, readonly [number, number]> = {};
@@ -112,6 +117,11 @@ function frameAt(
     for (const [name, value] of Object.entries(one.stick ?? {}))
       sticks[name] = [Number(value[0] ?? 0), Number(value[1] ?? 0)];
     if (one.click !== undefined && at < one.at + STEP) clicked.push(one.click);
+    if (one.press !== undefined && at < one.at + STEP - 1e-6) {
+      const word = pressCalled(play, one.press);
+      if (word === null) missed(one.press);
+      else said.push(word);
+    }
     if (one.go_to === undefined) continue;
     const target = typeof one.go_to === 'string' ? play.find(one.go_to) : undefined;
     const to =
@@ -130,6 +140,7 @@ function frameAt(
     held,
     pressed: new Set([...held].filter((name) => !before.has(name))),
     clicked,
+    said,
   };
 }
 
@@ -158,6 +169,10 @@ export function tryOut(project: ProjectData, options: TryOptions): TryResult {
     else dropped += 1;
   };
   let clock = 0;
+  const missed = (words: string): void =>
+    tell(`nothing that is up says “${words}”, so nothing was pressed`);
+  for (const id of play.screens.up())
+    tell(`the screen ${id} is up from the start: ${sayScreen(play, id)}`);
   const names = new Map(play.things.map((thing) => [thing.id, thing.name]));
   const was = new Map(play.variables);
   const ownWas = new Map(play.seats.map((seat) => [seat.id, new Map(seat.own)]));
@@ -191,18 +206,24 @@ export function tryOut(project: ProjectData, options: TryOptions): TryResult {
       for (const seat of play.seats.slice(1)) {
         const theirs = all.filter((one) => one.who === seat.id);
         const own = seat.thing ?? undefined;
-        seat.input = frameAt(play, clock, heldBy.get(seat.id) ?? new Set(), theirs, own);
+        seat.input = frameAt(play, clock, heldBy.get(seat.id) ?? new Set(), theirs, own, missed);
         seat.yaw = viewYaw(play);
         heldBy.set(seat.id, seat.input.held);
       }
       const [seat] = play.seats;
       if (seat !== undefined) seat.yaw = viewYaw(play);
       const first = all.filter((one) => (one.who ?? 1) === 1);
-      const frame = frameAt(play, clock, held, first, seat?.thing ?? undefined);
+      const frame = frameAt(play, clock, held, first, seat?.thing ?? undefined, missed);
       held = frame.held;
       play.step(frame);
       for (const cue of play.takeCues()) {
         if (cue.kind === 'say') tell(`said “${cue.text}”${cue.who === '' ? '' : ` by ${cue.who}`}`);
+        else if (cue.kind === 'screen' && project.screens[cue.item] !== undefined)
+          tell(
+            cue.shown
+              ? `the screen ${cue.item} came up: ${sayScreen(play, cue.item)}`
+              : `the screen ${cue.item} went`,
+          );
         else if (cue.kind === 'over') end = { won: cue.won, text: cue.text };
         else if (cue.kind === 'scene') left = cue.scene ?? scene;
         else if (cue.kind === 'log' && cue.level !== 'info') tell(`${cue.level}: ${cue.text}`);

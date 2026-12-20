@@ -68,6 +68,38 @@ builds waves, it does not just push them, so a calm sea is nearly flat and a gal
 crests that break into foam. `seaStateForWind(speed)` returns the same steepness and foam the
 renderer uses, for anything in the game that needs to agree with what is drawn.
 
+## Where it meets things
+
+```ts sample=water/main.ts#edge
+/** What it does where it meets the pier's legs and the shore. `{}` is the same: both are 1 unless said. */
+const seaEdge: WaterEdge = { foam: 1, wet: 1 };
+seaBody.edge = flag('edge', 'on') === 'on' ? seaEdge : undefined;
+```
+
+Without an `edge`, water is a sheet that cuts whatever stands in it along a straight line. With one
+it does what water does there, and `{}` is all of it:
+
+- **A film its waves run up things**, higher on the side a swell comes from, uneven along a wall, and
+  let down more slowly than it rose.
+- **Foam**, where the waves run onto a thing and where something moves through the water beside it:
+  threads and patches that drift and dissolve, thick in a gale and almost none in a still pond.
+  `foam` is how much, 0 to 2, against what the waves make.
+- **A wetted band** above the line, dark and shining and drier the higher, which follows the waves.
+  `wet` is how much, 0 to 1.
+- **Its reflection from its foot up**, where a wave off the mirror's own level showed a line of sky
+  between a thing and its reflection.
+- **A shallow edge that softens**: where the water is a hand deep its floor shows through it, so on a
+  shore the sea ends in a film and not in a cut.
+
+It holds for anything that writes depth, whoever drew it: a mesh, instances, terrain, a person. A
+pane of glass and a splat capture write none and stay dry. The inside of a hull in `dry` is left
+alone.
+
+The engine reads where things are from the depth of the picture, so it needs `screenEffects`, takes
+one copy of the depth in a frame that shows such water and no other, and knows nothing the picture
+does not show: with `waterEdges: 'cheap'` a post has foam before it and none beside it, where
+`'full'` looks round it. Water seen from under its surface, in a mirror or in a probe has no edge.
+
 ## Bounded bodies
 
 ```ts sample=snippets/water.ts#basin
@@ -175,4 +207,5 @@ water's colour, the sky is replaced by it, and crossing the surface is a smooth 
 | `planarReflections`         | `false` | The same target in a scene without water.                                       |
 | `waterReflectionScale`      | 1       | The reflection target's size against the frame.                                 |
 | `waterReflectionFilterTaps` | 9       | Blur taps on the reflection: 1, 5 or 9.                                         |
+| `waterEdges`                | `full`  | The edge of water that has one: `off`, `cheap` or `full`.                       |
 | `underwaterAtmosphere`      | `true`  | The water column's own fog under the surface.                                   |

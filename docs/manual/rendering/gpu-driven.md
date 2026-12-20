@@ -46,8 +46,8 @@ needs `hdrScene`; without it the pass warns that the picture will be flat.
 Its material is a subset of the forward path's: vertex colour, one directional light with its
 highlight and its shadow, the hemispheric ambient, reflections from a probe, metalness, roughness, an
 emissive add, DriftTexture materials decoded on the device, alpha-tested cutouts, blended and glass
-surfaces. A scene holds at most 64 materials. `setMaterial`, surface grain and relief, point lights
-and skinning do not reach it. **Read that list before reaching for it**: it is a pipeline for a lot
+surfaces. A scene holds at most 64 materials. `setMaterial`, surface grain and relief, mirrors, point
+lights and skinning do not reach it. **Read that list before reaching for it**: it is a pipeline for a lot
 of static geometry, a city, a forest, a voxel world, and the forward path draws the rest.
 
 ## Clusters

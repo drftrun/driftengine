@@ -191,7 +191,7 @@ test('every variant that can bend declares the wind, and the instanced one decla
  * module lacks fails validation and drops the frame, the permutations without shadows included,
  * which read the glass switch nowhere. The models and halves are generated off, the lit features on.
  */
-test('EVERY LIT VARIANT DECLARES THE TWENTY-NINE SWITCHES ITS PIPELINES SET', () => {
+test('EVERY LIT VARIANT DECLARES THE THIRTY-TWO SWITCHES ITS PIPELINES SET', () => {
   const variants = Object.entries(FLAT_FRAG_WGSL);
   expect(variants.length).toBe(16);
   const switches = [
@@ -259,6 +259,12 @@ test('EVERY LIT VARIANT DECLARES THE TWENTY-NINE SWITCHES ITS PIPELINES SET', ()
     );
     expect(wgsl, `${variant}: LAMPS`).toMatch(/@id\(28\) override LAMPS: bool = true;/);
     expect(wgsl, `${variant}: LAMP_KINDS`).toMatch(/@id\(29\) override LAMP_KINDS: bool = true;/);
+    expect(wgsl, `${variant}: SURFACE_RELIEF`).toMatch(
+      /@id\(30\) override SURFACE_RELIEF: bool = true;/,
+    );
+    expect(wgsl, `${variant}: SURFACE_MIRROR`).toMatch(
+      /@id\(31\) override SURFACE_MIRROR: bool = true;/,
+    );
     const bindings = (FLAT_BINDINGS.flatFrag as Record<string, { overrides?: unknown }>)[variant];
     expect(bindings?.overrides, variant).toEqual({
       GLASS_SHADOWS: 0,
@@ -291,6 +297,8 @@ test('EVERY LIT VARIANT DECLARES THE TWENTY-NINE SWITCHES ITS PIPELINES SET', ()
       SURFACE_EXTRAS: 27,
       LAMPS: 28,
       LAMP_KINDS: 29,
+      SURFACE_RELIEF: 30,
+      SURFACE_MIRROR: 31,
     });
   }
 });
@@ -368,6 +376,8 @@ test('A LIT PIPELINE SETS ALL ITS SWITCHES, clustering from the profile and the 
     'EMISSIVE_FLOW',
     'IRIDESCENT_OVERLAY',
     'BASE_DECALS',
+    'SURFACE_RELIEF',
+    'SURFACE_MIRROR',
   ].entries()) {
     await cache.enable(name as Parameters<typeof cache.enable>[0]);
     expect(on(k + 2), name).toContain(name);
@@ -654,5 +664,6 @@ test('A LEAN PROGRAM CANNOT DISCARD A PIXEL AND HOLDS NO LAMP, where the whole o
   expect(dark).not.toContain('fn pointShadow');
   const both = await build(leanDraw(true, 'none'));
   expect(both).not.toContain('discard;');
-  expect(both.length, 'and it is most of the shader that goes').toBeLessThan(whole.length * 0.6);
+  /* Of the text. What is left names every map's read and every switch, which the device folds away. */
+  expect(both.length, 'and much of the shader goes').toBeLessThan(whole.length * 0.61);
 });

@@ -104,6 +104,37 @@ export function createMeshInstances(capacity: number): MeshInstances {
 }
 
 /**
+ * Says once for a batch that its instances were never uploaded, where its data has some: it draws nothing, since the device
+ * holds noughts, and nothing about the draw is wrong.
+ *
+ * **An upload of none is an answer**, and so is data with nothing in it, which is what a pool is until it has something and
+ * is first uploaded: both are quiet. What that leaves unsaid is an upload whose `count` was forgotten, which is the same call
+ * as one that means none.
+ *
+ * `given` is true of a batch once `uploadInstanced` was called with it, and once this was said of it.
+ */
+export function warnUngiven(
+  batch: { given: boolean; readonly capacity: number },
+  data: MeshInstances,
+): void {
+  if (batch.given) return;
+  const counted = data.count > 0;
+  if (!counted && !firstPlaced(data.models)) return;
+  batch.given = true;
+  console.warn(
+    `[driftengine] drawInstanced: this batch of ${batch.capacity} was never given its instances, so it draws ` +
+      `nothing. Fill its data${counted ? '' : ', set data.count,'} and call uploadInstanced(batch, data), and again ` +
+      'whenever it changes. Uploaded with a count of 0, a batch that is meant to be empty says nothing.',
+  );
+}
+
+/** Whether a first placement was written: any of its sixteen numbers. Asked of a batch only until it is given something. */
+function firstPlaced(models: Float32Array): boolean {
+  for (let i = 0; i < 16; i += 1) if ((models[i] ?? 0) !== 0) return true;
+  return false;
+}
+
+/**
  * Floats one instance occupies in the interleaved vertex buffer: the three rows an affine placement
  * has, the texture cell, the tint and the opacity, in five attributes of four.
  *

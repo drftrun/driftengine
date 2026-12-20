@@ -231,3 +231,49 @@ describe('lean pipelines', () => {
     expect(cache.lean('b|plain'), 'cut before the switch').toBeUndefined();
   });
 });
+
+/*
+ * **A switch compiles again what is drawn, and not what might have been.** A game whose meshes were each prepared every way they
+ * could be drawn had twenty-six lit pipelines on a phone and drew with eight; the first moving shadow compiled them all again.
+ */
+describe('a switch turned on where meshes are not prepared', () => {
+  const cacheWith = (): { readonly cache: PipelineCache; readonly asked: string[] } => {
+    const asked: string[] = [];
+    const build = (descriptor: GPURenderPipelineDescriptor): GPURenderPipeline => {
+      asked.push(String(descriptor.label));
+      return { of: descriptor.label } as unknown as GPURenderPipeline;
+    };
+    const cache = new PipelineCache(
+      {
+        createRenderPipeline: vi.fn(build),
+        createRenderPipelineAsync: vi.fn((d: GPURenderPipelineDescriptor) =>
+          Promise.resolve(build(d)),
+        ),
+      } as unknown as GPUDevice,
+      'rgba8unorm',
+    );
+    return { cache, asked };
+  };
+  const named = (label: string) => (): GPURenderPipelineDescriptor =>
+    ({ label }) as GPURenderPipelineDescriptor;
+
+  it('COMPILES AGAIN ONLY WHAT HAS BEEN DRAWN WITH, and the rest when it first is', async () => {
+    const { cache, asked } = cacheWith();
+    cache.rebuildsDrawn = true;
+    for (const key of ['flat:a', 'flat:b', 'flat:c']) await cache.getAsync(key, named(key), true);
+    cache.lit('flat:b', named('flat:b'));
+    asked.length = 0;
+    await cache.enable('MOVING_SUN');
+    expect(asked).toEqual(['flat:b']);
+    expect(cache.lit('flat:a', named('flat:a'))).not.toBeNull();
+    expect(asked).toEqual(['flat:b', 'flat:a']);
+  });
+
+  it('and all of them where every mesh is prepared, as it was', async () => {
+    const { cache, asked } = cacheWith();
+    for (const key of ['flat:a', 'flat:b']) await cache.getAsync(key, named(key), true);
+    asked.length = 0;
+    await cache.enable('MOVING_SUN');
+    expect(asked).toEqual(['flat:a', 'flat:b']);
+  });
+});

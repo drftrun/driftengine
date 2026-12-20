@@ -28,6 +28,8 @@ it("A GAME'S OWN SCREENS GO BEFORE THE SCENE, and nothing plays under a first sc
     volume: 0.5,
     fade: 1.5,
     loops: true,
+    from: 0,
+    to: 0,
   });
 });
 
@@ -36,6 +38,8 @@ interface Heard {
   readonly from: number;
   until: number;
   loop: boolean;
+  loopStart: number;
+  loopEnd: number;
 }
 
 /** As much of a sound device as music touches, which writes down what was begun and when it ends. */
@@ -52,13 +56,26 @@ function device(): { ctx: AudioContext; heard: Heard[]; pass: (seconds: number) 
   const ctx = Object.assign(clock, {
     createGain: () => ({ gain: param(), connect: () => {} }),
     createBufferSource: () => {
-      const one = { name: '', from: 0, until: Number.POSITIVE_INFINITY, loop: false };
+      const one = {
+        name: '',
+        from: 0,
+        until: Number.POSITIVE_INFINITY,
+        loop: false,
+        loopStart: 0,
+        loopEnd: 0,
+      };
       return {
         set buffer(made: { name: string }) {
           one.name = made.name;
         },
         set loop(on: boolean) {
           one.loop = on;
+        },
+        set loopStart(at: number) {
+          one.loopStart = at;
+        },
+        set loopEnd(at: number) {
+          one.loopEnd = at;
         },
         connect: () => {},
         start: (at: number) => heard.push(Object.assign(one, { from: at })),
@@ -124,4 +141,28 @@ it('a piece that cannot be read leaves silence and not the one before it', async
   await settle();
   expect(heard).toHaveLength(1);
   expect(heard[0]?.until).toBeLessThan(5);
+});
+
+it('GOES ROUND BETWEEN TWO PLACES OF ITSELF, and whole where they are no round at all', async () => {
+  const { ctx, heard } = device();
+  const music = new Music(async (name) => ({ name, duration: 40 }) as unknown as AudioBuffer);
+  const out = {} as AudioNode;
+  const rounds: Partial<MusicWish>[] = [
+    { from: 8, to: 32 },
+    { from: 8, to: 0 },
+    { from: 12, to: 12 },
+    { from: 8, to: 900 },
+    {},
+  ];
+  for (const [i, more] of rounds.entries()) {
+    music.want(ctx, out, wish(`piece ${i}`, more));
+    await settle();
+  }
+  expect(heard.map((one) => [one.loopStart, one.loopEnd])).toEqual([
+    [8, 32],
+    [8, 40],
+    [0, 0],
+    [8, 40],
+    [0, 0],
+  ]);
 });

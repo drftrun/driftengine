@@ -11,7 +11,7 @@
  */
 
 import { ActionMap, type Binding } from '../../packages/core/src/input/actionMap';
-import { InputSource } from '../../packages/core/src/input/input';
+import { InputSource, type GamepadView } from '../../packages/core/src/input/input';
 import { DEFAULT_DEADZONE, type GamepadButton } from '../../packages/core/src/input/gamepadMapping';
 
 const POSITIONS: readonly GamepadButton[] = [
@@ -183,6 +183,23 @@ function showDevice(device: string): void {
 showDevice(input.lastDevice);
 input.onDeviceChange(showDevice);
 
+/**
+ * The pad by number, beside the pad by name above.
+ *
+ * What a driver's order is read off with a pad nobody has recognised yet: press one control at a
+ * time and write down which number answers.
+ */
+function rawNumbers(pad: GamepadView): string {
+  const held: number[] = [];
+  for (let i = 0; i < pad.buttonCount; i += 1) if (pad.button(i)) held.push(i);
+  const axes: string[] = [];
+  for (let i = 0; i < pad.axisCount; i += 1) axes.push(pad.rawAxis(i).toFixed(2));
+  return (
+    `${pad.buttonCount} buttons, held by number: ${held.join(' ') || 'none'}\n` +
+    `${pad.axisCount} axes: ${axes.join('  ')}`
+  );
+}
+
 function frame(): void {
   requestAnimationFrame(frame);
   const pad = input.pad(0);
@@ -210,8 +227,10 @@ function frame(): void {
   }
 
   identity.textContent =
-    `family ${pad.identity.family}   mapping ${pad.mapping}   browser slot ${String(pad.index)}\n` +
-    `faceDown is "${pad.identity.label('faceDown')}", glyph key ${pad.identity.glyph('faceDown')}`;
+    `family ${pad.identity.family}   mapping ${pad.mapping}   layout ${pad.layout}   ` +
+    `browser slot ${String(pad.index)}\n` +
+    `faceDown is "${pad.identity.label('faceDown')}", glyph key ${pad.identity.glyph('faceDown')}\n` +
+    rawNumbers(pad);
 
   for (const [position, { root, label }] of cells) {
     root.classList.toggle('on', pad.down(position));

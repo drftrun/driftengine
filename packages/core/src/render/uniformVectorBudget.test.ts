@@ -31,6 +31,8 @@ const lit = (
   emissiveFlow = false,
   iridescentOverlay = false,
   baseDecals = false,
+  surfaceRelief = false,
+  surfaceMirror = false,
 ): string =>
   flatFrag({
     pointShadows: true,
@@ -46,6 +48,8 @@ const lit = (
     emissiveFlow,
     iridescentOverlay,
     baseDecals,
+    surfaceRelief,
+    surfaceMirror,
     maxLights: budget.maxLights,
     maxAreaLights: budget.maxAreaLights,
   });
@@ -141,6 +145,16 @@ describe('countUniformVectors', () => {
         lit(FULL_LIGHT_BUDGET, false, false, false, false, false, false, false, false, true),
       ) - countUniformVectors(lit(FULL_LIGHT_BUDGET)),
     ).toBe(34);
+    /* A surface looked into, two, and a flat mirror shown, two: relief.ts and planarMirror.ts. Each is
+       inside the 256 an Adreno 740 offers at its eight lights, alone; the two at once are one past it,
+       and the second to be asked for is refused in words. */
+    const off = [false, false, false, false, false, false, false, false, false] as const;
+    const bare = countUniformVectors(lit(FULL_LIGHT_BUDGET));
+    expect(countUniformVectors(lit(FULL_LIGHT_BUDGET, ...off, true)) - bare).toBe(2);
+    expect(countUniformVectors(lit(FULL_LIGHT_BUDGET, ...off, false, true)) - bare).toBe(2);
+    const eight = { maxLights: 8, maxAreaLights: 2 };
+    expect(countUniformVectors(lit(eight, ...off, true))).toBe(255);
+    expect(countUniformVectors(lit(eight, ...off, true, true))).toBe(257);
     const withoutPointShadows = flatFrag({
       pointShadows: false,
       directionalShadows: true,
@@ -154,6 +168,8 @@ describe('countUniformVectors', () => {
       emissiveFlow: false,
       iridescentOverlay: false,
       baseDecals: false,
+      surfaceRelief: false,
+      surfaceMirror: false,
     });
     expect(countUniformVectors(withoutPointShadows)).toBe(249);
   });

@@ -271,3 +271,36 @@ were drawn in**, and the two must agree. A bar sized by its own contents lands a
 60 on both backends, to **0.0 px**, with the frame byte-identical in all three pointer states. The
 control is the pointer: the middle button paints itself from its own `hovered` and `pressed` flags,
 so routing is a colour in the frame rather than the router's own return value read back.
+
+## An interface with round corners and real letters: `@driftengine/ui2d/interface`
+
+The sprites above draw a tree as rectangles of a sheet. `@driftengine/ui2d/interface` draws one the way a menu is meant
+to look: boxes with round corners, lines and soft shadows, letters of any language, and pictures, in one batch and mostly
+one draw. It is what a [game made of files](../game/README.md) draws its screens with.
+
+```ts
+import {
+  GlyphAtlas,
+  TextLines,
+  UiStore,
+  createPagePainter,
+  createPixelPainter,
+  createUiPass,
+  drawUiBox,
+} from '@driftengine/ui2d/interface';
+
+const atlas = new GlyphAtlas(createPagePainter() ?? createPixelPainter());
+const pass = createUiPass(new UiStore(atlas));
+const handle = renderer.registerPass(pass);
+```
+
+- **No font is shipped and none is fetched.** A letter is painted with the page's own fonts the first time it is asked
+  for, turned into a distance field, and kept, so it is sharp at any size and can have an edge or a shadow. Where there is
+  no page, the 5x7 pixel font paints them. What it gives up: two devices draw with the fonts they have, so a line may be a
+  little wider on one than on the other, which is why a layout measures and never assumes.
+- **Letters that join are painted as a whole word**, so Arabic and Devanagari are shaped by the platform, and a line with
+  two directions in it runs the way it is read.
+- **Over the frame, or in the world.** `setScreen` draws in CSS pixels over a finished frame; a pass made with `inWorld`
+  takes the camera and stands a plane wherever `setUiPlane` says, behind what is before it.
+- **It is a door of its own** because a game of sprites and tilemaps wants none of it, and one index that names both puts
+  both in whatever a bundler splits.

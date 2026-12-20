@@ -305,7 +305,9 @@ export function movesPanel(
       );
     const next = move.next ?? [];
     const others = Object.entries(held.moves).filter(([key]) => key !== id);
-    const problems = checkMoves(held, ['moves', set as string]).filter((one) => one.path[3] === id);
+    const problems = checkMoves(held, ['moves', set as string], session.project.animations).filter(
+      (one) => one.path[3] === id,
+    );
     return h(
       'div',
       { class: 'move-details' },

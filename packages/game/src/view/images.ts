@@ -99,6 +99,11 @@ export class Images {
     return drawing;
   }
 
+  /** How closely this renderer looks into a surface with depth. See `RenderQuality.reliefSteps`. */
+  get steps(): number {
+    return this.renderer.quality.reliefSteps;
+  }
+
   /** Plain white: the map of a surface that gives off light all over. A glow is the map's, and no map is no glow. */
   get white(): SurfaceTextureHandle {
     return (this.plain ??= this.renderer.createSurfaceTexture(

@@ -1,0 +1,397 @@
+/**
+ * Feet that stay where they stand.
+ *
+ * A movement says where a foot is from the body. Once it stands there it is held to its place on the ground, whatever the hips do
+ * over it, and the leg is bent to fit. When the body has gone too far from it, by a push or a turn, the foot is picked up and put
+ * down again, and it never slides there.
+ *
+ * From one movement into the next it is the foot's place that goes over and not the turns of the leg above it. Turns that fade
+ * while the hips are already on their way drag a standing foot along and take a stepping one through the floor.
+ *
+ * A foot is taken to stand where its ball is as low as it was built and it does not go over the ground faster than anybody drags
+ * one, or has gone nowhere from the body for a moment, as in a stance that somebody is thrown back in. Nobody has to say which
+ * frames those are, so it works for a clip nobody looked at, and a movement that drags its feet is seen to step instead. A foot
+ * that is fast and low is picked up as it goes. What that costs is somebody who is meant to slide, on ice or on their knees, who
+ * says they are not `on` their feet.
+ */
+import type { Joint } from '@driftengine/drft';
+
+import type { Pose } from '../pose.ts';
+import type { LegJoints } from './legBend.ts';
+import { ankle, ball, bendLeg } from './legBend.ts';
+import type { PersonJoints, SideJoints } from './standing.ts';
+import { jointOf, places, standIn, turnInto, turnOfMatrix, within, wrapped } from './standing.ts';
+
+/** How far a body goes from a standing foot before the foot comes too, in metres for legs of 0.8, and how far round, in radians. */
+const FAR = 0.1;
+const ROUND = 0.55;
+/** How much farther than that while the other one is off the ground: feet step one at a time, or it would be a hop. */
+const WAITS = 1.8;
+/** How long a foot takes to be put right, in seconds, and how high it is picked up for it. */
+const AGAIN = 7 / 60;
+const LIFT = 0.035;
+/** A foot this far off when a movement begins, in metres, is in the air and swings down on its leg. One nearer goes by its place. */
+const NEAR = 0.32;
+const OFF = 0.62;
+/** How much higher than it was built a ball may be and still stand. */
+const LOW = 0.014;
+/** Drawn this much higher than that as a movement begins, it has yet to come down before it stands anywhere. */
+const DOWN = 0.053;
+/** Slower than this from the body, in metres a second, a foot is still; and faster than this over the ground nobody drags one. */
+const SLOW = 0.42;
+const DRAGS = 2.4;
+/** And so much of the body's own pace beside that: no gait goes back over the ground quite as evenly as the ground does. */
+const SLIPS = 0.35;
+/** A foot that goes faster than this, in metres a second, is picked up for it: so much for each more, and so much at the most. */
+const PACE = 1.32;
+const PICKS = 0.0125;
+const PICKED = 0.06;
+/** How long a foot is still from the body before it is taken to stand there, in seconds: longer than a step takes to turn about. */
+const STILL = 0.08;
+/** Farther than this in a frame, in metres, nobody walked: they were put there. */
+const PUT = 1.5;
+
+/** What is known of the body on a frame. One object may be kept and written to again. */
+export interface FeetNow {
+  /** On its feet: not in the air, lying, held by somebody or sitting on something. Off, the feet go where the movement has them. */
+  readonly on: boolean;
+  /**
+   * How much of the movement before is still in the pose, from 1 as a new one begins to 0, and the pose the new one has by itself.
+   * Without one before it, 0 and null.
+   */
+  readonly left: number;
+  readonly told: Pose | null;
+}
+
+interface Foot extends LegJoints {
+  /** How high its ball is, standing as it was built, and its ankle. */
+  readonly ball: number;
+  readonly ankle: number;
+  held: boolean;
+  lifts: boolean;
+  stands: boolean;
+  /** On its way down out of the air as a movement began, and not there yet: it stands where that puts it and not before. */
+  comes: boolean;
+  /** Where its ball is held and the way the foot points, both in the world. */
+  readonly place: Float64Array;
+  readonly toward: Float64Array;
+  /** What was left of the difference when it was let go, in the world and as a turn, and how long ago that was. */
+  readonly rest: Float64Array;
+  restTurn: number;
+  since: number;
+  /** Where its ball was drawn last, in the world, and how far that was from where the movement that then began has it. */
+  readonly last: Float64Array;
+  readonly off: Float64Array;
+  /** How much of that is made up by its place, and not by the turns of its leg. */
+  by: number;
+  /** Where the movement itself has its ball, from the body and in the world, and how high its ankle. */
+  readonly said: Float64Array;
+  readonly was: Float64Array;
+  saidAnkle: number;
+  /** For how long it has been still from the body, in seconds, and how high it is picked up for how fast it goes. */
+  still: number;
+  picked: number;
+}
+
+/** The body's own turn, size and place on this frame, and places to work in. One body at a time, so one of each. */
+const body = new Float64Array(4);
+const centre = new Float64Array(3);
+let size = 1;
+const spot = new Float64Array(3);
+const back = new Float64Array(4);
+
+/** A place of the body in the world, into `spot`; and a place in the world as the body has it. */
+function inWorld(x: number, y: number, z: number): void {
+  turnInto(spot, 0, body, 0, x * size, y * size, z * size);
+  for (let c = 0; c < 3; c += 1) spot[c] = (spot[c] as number) + (centre[c] as number);
+}
+function inBody(from: Float64Array): void {
+  asBody(
+    (from[0] as number) - (centre[0] as number),
+    (from[1] as number) - (centre[1] as number),
+    (from[2] as number) - (centre[2] as number),
+  );
+}
+/** A way in the world as the body has it, into `spot`. */
+function asBody(x: number, y: number, z: number): void {
+  back[0] = -(body[0] as number);
+  back[1] = -(body[1] as number);
+  back[2] = -(body[2] as number);
+  back[3] = body[3] as number;
+  turnInto(spot, 0, back, 0, x / size, y / size, z / size);
+}
+
+/** The feet of one body, held to where they stand while it turns or is pushed over them, and stepping when it has gone too far. */
+export class SteadyFeet {
+  private readonly feet: readonly [Foot, Foot];
+  /** The legs of whoever this is, in their own metres. */
+  private readonly leg: number;
+  private begun = false;
+  private known = false;
+  private readonly at = new Float64Array(3);
+
+  /** `rest` is the skeleton standing as it was built, its soles on the ground at nought. */
+  constructor(
+    private readonly joints: readonly Joint[],
+    { left, right }: Pick<PersonJoints, 'left' | 'right'>,
+    rest: Pose,
+  ) {
+    standIn(joints, rest);
+    this.feet = [footOf(joints, left), footOf(joints, right)];
+    const [{ thigh, shin, foot }] = this.feet;
+    this.leg = between(thigh, shin) + between(shin, foot);
+  }
+
+  /** Another movement begins with the next frame, and the feet are still where the last one left them. */
+  begin(): void {
+    this.begun = true;
+  }
+
+  /** The body was put somewhere else: nothing of where its feet were is left. */
+  settle(): void {
+    this.known = this.begun = false;
+    for (const f of this.feet) {
+      f.held = f.lifts = f.stands = f.comes = false;
+      f.restTurn = f.by = f.still = f.picked = 0;
+      f.rest.fill(0);
+      f.since = AGAIN;
+    }
+  }
+
+  /**
+   * Put the feet of a pose where they stand. `at` is where the body is, in the world or in whatever carries it, as a matrix of one
+   * size every way. Answers whether it changed the pose, which it leaves as it was to the last bit where it does not.
+   */
+  step(pose: Pose, at: ArrayLike<number>, dtSec: number, { on, left, told }: FeetNow): boolean {
+    const { joints, feet } = this;
+    size = turnOfMatrix(at, body);
+    for (let c = 0; c < 3; c += 1) centre[c] = at[12 + c] as number;
+    const k = (this.leg / 0.8) * size;
+    const went = Math.hypot(
+      (centre[0] as number) - (this.at[0] as number),
+      (centre[1] as number) - (this.at[1] as number),
+      (centre[2] as number) - (this.at[2] as number),
+    );
+    if (this.known && went > PUT * k) this.settle();
+
+    /* What the movement itself has each foot do, before anything of the last one is mixed into it. */
+    standIn(joints, told ?? pose);
+    this.look(feet[0], k, dtSec, went);
+    this.look(feet[1], k, dtSec, went);
+    this.at.set(centre);
+    this.known = true;
+    this.begun = false;
+
+    if (told !== null) standIn(joints, pose);
+    const share = on && told !== null ? within(left, 0, 1) : 0;
+    const one = this.put(feet[0], feet[1], pose, k, dtSec, on, share);
+    const other = this.put(feet[1], feet[0], pose, k, dtSec, on, share);
+    return one || other;
+  }
+
+  /** Whether a movement has a foot stand, and as one begins, how far that is from where the foot was drawn. */
+  private look(f: Foot, k: number, dtSec: number, went: number): void {
+    const x = places[f.toe * 3] as number;
+    const y = places[f.toe * 3 + 1] as number;
+    const z = places[f.toe * 3 + 2] as number;
+    inWorld(x, y, z);
+    const low = (y - f.ball) * size < LOW * k;
+    if (!this.known || this.begun) {
+      /* How fast it goes is not known yet. One that is down is believed to stand. */
+      f.still = low ? STILL : 0;
+      f.stands = low;
+      if (this.known) {
+        for (let c = 0; c < 3; c += 1) f.off[c] = (f.last[c] as number) - (spot[c] as number);
+        const far = Math.hypot(f.off[0] as number, f.off[1] as number, f.off[2] as number) / k;
+        const u = within((far - NEAR) / (OFF - NEAR), 0, 1);
+        f.by = 1 - u * u * (3 - 2 * u);
+        f.comes = (f.off[1] as number) > DOWN * k;
+      }
+    } else if (dtSec > 1e-5) {
+      const own = (Math.hypot(x - (f.said[0] as number), z - (f.said[2] as number)) * size) / dtSec;
+      const over =
+        Math.hypot(
+          (spot[0] as number) - (f.was[0] as number),
+          (spot[1] as number) - (f.was[1] as number),
+          (spot[2] as number) - (f.was[2] as number),
+        ) / dtSec;
+      f.still = own < SLOW * k ? f.still + dtSec : 0;
+      const slips = (went * SLIPS) / dtSec;
+      f.stands = low && (f.still >= STILL || over < DRAGS * k + slips);
+      /* One that goes along the floor fast goes over it, and is down again sooner than it was up. */
+      const fast = low && !f.stands ? within((over - PACE * k - slips) * PICKS, 0, PICKED * k) : 0;
+      const wants = Math.max(0, fast - (y - f.ball) * size);
+      f.picked += (wants - f.picked) * (1 - Math.exp(-dtSec * (wants > f.picked ? 25 : 45)));
+    }
+    f.said[0] = x;
+    f.said[1] = y;
+    f.said[2] = z;
+    f.saidAnkle = places[f.foot * 3 + 1] as number;
+    f.was.set(spot);
+  }
+
+  /** One foot where it belongs on this frame, its leg after it. */
+  private put(
+    f: Foot,
+    other: Foot,
+    pose: Pose,
+    k: number,
+    dtSec: number,
+    on: boolean,
+    share: number,
+  ): boolean {
+    for (let c = 0; c < 3; c += 1) {
+      ball[c] = places[f.toe * 3 + c] as number;
+      ankle[c] = places[f.foot * 3 + c] as number;
+    }
+    /* By its place from the movement before, as much of it as there is left of that, and not through the floor on the way. */
+    let moved = 0;
+    if (share > 0 && f.by > 0) {
+      asBody(
+        (f.off[0] as number) * share,
+        (f.off[1] as number) * share,
+        (f.off[2] as number) * share,
+      );
+      for (let c = 0; c < 3; c += 1) {
+        const by = f.by * ((f.said[c] as number) + (spot[c] as number) - (ball[c] as number));
+        moved += Math.abs(by);
+        ball[c] = (ball[c] as number) + by;
+        ankle[c] = (ankle[c] as number) + by;
+      }
+    }
+    if (share > 0) {
+      const under = Math.max(
+        0,
+        Math.min(f.ball - (0.004 * k) / size, f.said[1] as number) - (ball[1] as number),
+        Math.min(f.ankle * 0.8, f.saidAnkle) - (ankle[1] as number),
+      );
+      moved += under;
+      ball[1] = (ball[1] as number) + under;
+      ankle[1] = (ankle[1] as number) + under;
+    }
+    const x = ball[0] as number;
+    const z = ball[2] as number;
+    const turn = Math.atan2(x - (ankle[0] as number), z - (ankle[2] as number));
+
+    f.comes &&=
+      share > 0 &&
+      Math.hypot(x - (f.said[0] as number), z - (f.said[2] as number)) * size > FAR * k * 0.3;
+    const stands = on && f.stands && !f.comes;
+    let dx = 0;
+    let dz = 0;
+    let round = 0;
+    let up = 0;
+    if (f.held) {
+      inBody(f.place);
+      dx = (spot[0] as number) - x;
+      dz = (spot[2] as number) - z;
+      asBody(f.toward[0] as number, f.toward[1] as number, f.toward[2] as number);
+      round = wrapped(Math.atan2(spot[0] as number, spot[2] as number) - turn);
+      const far = other.lifts && !other.held ? WAITS : 1;
+      const strayed = Math.hypot(dx, dz) * size > FAR * k * far || Math.abs(round) > ROUND * far;
+      if (!stands || strayed) this.letGo(f, dx, dz, round, stands);
+    }
+    if (!f.held) {
+      f.since += dtSec;
+      const u = within((f.since + 1e-6) / AGAIN, 0, 1);
+      const left = (1 - u) * (1 - u) * (1 + 2 * u);
+      asBody(
+        (f.rest[0] as number) * left,
+        (f.rest[1] as number) * left,
+        (f.rest[2] as number) * left,
+      );
+      dx = spot[0] as number;
+      dz = spot[2] as number;
+      round = f.restTurn * left;
+      if (f.lifts && u < 1) up = (Math.sin(Math.PI * u) * LIFT * k) / size;
+      up = Math.max(up, f.picked / size);
+      if (!on) {
+        dx = dz = round = up = 0;
+        f.rest.fill(0);
+        f.restTurn = 0;
+      } else if (stands && (u >= 1 || !f.lifts)) {
+        /* Down, and nothing left to put right: this is its place. */
+        f.held = true;
+        f.lifts = false;
+        inWorld(x + dx, ball[1] as number, z + dz);
+        f.place.set(spot);
+        turnInto(f.toward, 0, body, 0, Math.sin(turn + round), 0, Math.cos(turn + round));
+      }
+    }
+    const y = (ball[1] as number) + up;
+    inWorld(x + dx, y, z + dz);
+    f.last.set(spot);
+    if ((moved + Math.abs(dx) + Math.abs(dz) + up) * size + Math.abs(round) < 1e-4) return false;
+
+    /* The ankle carried round the ball of the foot, and the ball where it belongs. */
+    const c = Math.cos(round);
+    const s = Math.sin(round);
+    const rx = (ankle[0] as number) - x;
+    const rz = (ankle[2] as number) - z;
+    ankle[0] = x + dx + c * rx + s * rz;
+    ankle[1] = (ankle[1] as number) + up;
+    ankle[2] = z + dz - s * rx + c * rz;
+    ball[0] = x + dx;
+    ball[1] = y;
+    ball[2] = z + dz;
+    if (!bendLeg(f, pose, round) && f.held) this.letGo(f, dx, dz, round, true);
+    return true;
+  }
+
+  /** Let a foot go, with what it was off by to be put right, picked up for it if the movement still has it stand. */
+  private letGo(f: Foot, dx: number, dz: number, round: number, lifts: boolean): void {
+    f.held = false;
+    f.since = 0;
+    f.lifts = lifts;
+    turnInto(f.rest, 0, body, 0, dx * size, 0, dz * size);
+    f.restTurn = round;
+  }
+}
+
+const between = (a: number, b: number): number =>
+  Math.hypot(
+    (places[a * 3] as number) - (places[b * 3] as number),
+    (places[a * 3 + 1] as number) - (places[b * 3 + 1] as number),
+    (places[a * 3 + 2] as number) - (places[b * 3 + 2] as number),
+  );
+
+/** One leg of a skeleton that stands as it was built, which is what `places` holds. */
+function footOf(joints: readonly Joint[], side: SideJoints): Foot {
+  const thigh = jointOf(joints, side.thigh);
+  const shin = jointOf(joints, side.shin);
+  const foot = jointOf(joints, side.foot);
+  const toe = jointOf(joints, side.toe);
+  const chain = [thigh, shin, foot, toe];
+  chain.forEach((j, i) => {
+    if (i > 0 && (joints[j] as Joint).parent !== chain[i - 1])
+      throw new Error(
+        `SteadyFeet: ${(joints[j] as Joint).name} does not hang from ${(joints[chain[i - 1] as number] as Joint).name}, and a leg is bent as a thigh, a shin and a foot`,
+      );
+  });
+  return {
+    thigh,
+    shin,
+    foot,
+    toe,
+    above: (joints[thigh] as Joint).parent,
+    ball: places[toe * 3 + 1] as number,
+    ankle: places[foot * 3 + 1] as number,
+    held: false,
+    lifts: false,
+    stands: false,
+    comes: false,
+    place: new Float64Array(3),
+    toward: new Float64Array(3),
+    rest: new Float64Array(3),
+    restTurn: 0,
+    since: AGAIN,
+    last: new Float64Array(3),
+    off: new Float64Array(3),
+    by: 0,
+    said: new Float64Array(3),
+    was: new Float64Array(3),
+    saidAnkle: 0,
+    still: 0,
+    picked: 0,
+  };
+}

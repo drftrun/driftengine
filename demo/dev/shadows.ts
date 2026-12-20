@@ -171,12 +171,11 @@ async function main(): Promise<void> {
     ['static-peel', peelCasters],
     ['dynamic', dynamicCasters],
   ] as const) {
-    /* WebGL2's `beginShadowPass` returns void and WebGPU's returns a boolean, so this reads the
-       picture rather than the return value: what is asserted here is what got drawn. */
-    renderer.beginShadowPass(lightMatrix, layer);
+    /* Both backends answer whether there is a layer to draw into, and the readout names the ones there
+       were. What got drawn in them is the picture's to say. */
+    if (renderer.beginShadowPass(lightMatrix, layer)) opened.push(layer);
     renderer.drawShadowCasters(casters);
     renderer.endShadowPass();
-    opened.push(layer);
   }
 
   renderer.beginFrame(CLEAR);

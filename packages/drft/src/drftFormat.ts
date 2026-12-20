@@ -23,7 +23,7 @@ export const DRFT_VERSION_MAJOR = 1;
  * Additive revisions within a generation: new optional chunks, new attribute bits, new
  * enum values with a defined fallback. Never a changed meaning.
  */
-export const DRFT_VERSION_MINOR = 26;
+export const DRFT_VERSION_MINOR = 27;
 
 /** Bytes before the chunk table. */
 export const HEADER_BYTES = 32;
@@ -314,9 +314,18 @@ export const CHUNK_KITS = fourCC('KITS');
  */
 export const CHUNK_MSHC = fourCC('MSHC');
 
-/** Whether a chunk is a mesh in the ordinal sequence: plain, quantised or assembled. */
+/**
+ * An `MSHQ`, a `MORP` and an `ANIM` carried packed, each unpacked on read into the chunk it stands for.
+ * `MSHP` is **required** and counted as a mesh in every ordinal, as `MSHQ` is; the other two are optional, as
+ * theirs are. See `drftPacked.ts`. Added in 1.27.
+ */
+export const CHUNK_MSHP = fourCC('MSHP');
+export const CHUNK_MRPP = fourCC('MRPP');
+export const CHUNK_ANMP = fourCC('ANMP');
+
+/** Whether a chunk is a mesh in the ordinal sequence: plain, quantised, packed or assembled. */
 export function isMeshChunk(code: number): boolean {
-  return code === CHUNK_MESH || code === CHUNK_MSHQ || code === CHUNK_MSHC;
+  return code === CHUNK_MESH || code === CHUNK_MSHQ || code === CHUNK_MSHP || code === CHUNK_MSHC;
 }
 
 /** Bytes before the records in a `SPLT` payload. See `DrftSplatBlock` for the fields. */
@@ -359,6 +368,9 @@ export const KNOWN_CHUNKS: ReadonlySet<number> = new Set([
   CHUNK_PROP,
   CHUNK_KITS,
   CHUNK_MSHC,
+  CHUNK_MSHP,
+  CHUNK_MRPP,
+  CHUNK_ANMP,
 ]);
 
 /** Chunk flags. */

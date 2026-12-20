@@ -723,6 +723,116 @@
     },
     {
       "module": "drift/animation",
+      "name": "reel",
+      "signature": "fn(pictures: u32, jointCount: u32) -> Reel",
+      "params": [
+        {
+          "name": "pictures",
+          "type": "u32"
+        },
+        {
+          "name": "jointCount",
+          "type": "u32"
+        }
+      ],
+      "returns": "Reel",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": true,
+      "doc": "Room for the last poses of one body, to show them again. At one a step, sixty are a second. Take one and keep it.",
+      "implementation": "drift/animation.reel"
+    },
+    {
+      "module": "drift/animation",
+      "name": "record",
+      "signature": "fn(reel: Reel, at: f32, pose: Pose) -> void",
+      "params": [
+        {
+          "name": "reel",
+          "type": "Reel"
+        },
+        {
+          "name": "at",
+          "type": "f32"
+        },
+        {
+          "name": "pose",
+          "type": "Pose"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Keep a pose as it was drawn at a moment, over the oldest one. A moment before the last is time gone back, and what came after it is forgotten.",
+      "implementation": "drift/animation.record"
+    },
+    {
+      "module": "drift/animation",
+      "name": "showAgain",
+      "signature": "fn(reel: Reel, at: f32, into: Pose) -> bool",
+      "params": [
+        {
+          "name": "reel",
+          "type": "Reel"
+        },
+        {
+          "name": "at",
+          "type": "f32"
+        },
+        {
+          "name": "into",
+          "type": "Pose"
+        }
+      ],
+      "returns": "bool",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "The pose at a moment, between the two that were kept either side of it. Past either end it is that end. False, and `into` left as it was, while nothing has been kept.",
+      "implementation": "drift/animation.showAgain"
+    },
+    {
+      "module": "drift/animation",
+      "name": "reelFrom",
+      "signature": "fn(reel: Reel) -> f32",
+      "params": [
+        {
+          "name": "reel",
+          "type": "Reel"
+        }
+      ],
+      "returns": "f32",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": true,
+      "doc": "The first moment there is a pose of.",
+      "implementation": "drift/animation.reelFrom"
+    },
+    {
+      "module": "drift/animation",
+      "name": "reelTo",
+      "signature": "fn(reel: Reel) -> f32",
+      "params": [
+        {
+          "name": "reel",
+          "type": "Reel"
+        }
+      ],
+      "returns": "f32",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": true,
+      "doc": "The last moment there is a pose of.",
+      "implementation": "drift/animation.reelTo"
+    },
+    {
+      "module": "drift/animation",
       "name": "motion",
       "signature": "fn() -> Motion",
       "params": [],
@@ -921,6 +1031,194 @@
       "implementation": "drift/animation.motionTurnW"
     },
     {
+      "module": "drift/animation",
+      "name": "steadyFeet",
+      "signature": "fn(feet: Feet, pose: Pose, x: f32, y: f32, z: f32, heading: f32, dt: f32, on: bool, told: Pose, left: f32) -> bool",
+      "params": [
+        {
+          "name": "feet",
+          "type": "Feet"
+        },
+        {
+          "name": "pose",
+          "type": "Pose"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        },
+        {
+          "name": "heading",
+          "type": "f32"
+        },
+        {
+          "name": "dt",
+          "type": "f32"
+        },
+        {
+          "name": "on",
+          "type": "bool"
+        },
+        {
+          "name": "told",
+          "type": "Pose"
+        },
+        {
+          "name": "left",
+          "type": "f32"
+        }
+      ],
+      "returns": "bool",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Hold the feet of a pose where they stand while the body goes over them, and have them step when it has gone too far. `on` is whether it is on its feet at all. `told` is the pose its movement has by itself and `left` how much of the movement before is still mixed into `pose`, from 1 to 0: `pose` again and 0 where nothing is. Answers whether the pose changed.",
+      "implementation": "drift/animation.steadyFeet"
+    },
+    {
+      "module": "drift/animation",
+      "name": "beginFeet",
+      "signature": "fn(feet: Feet) -> void",
+      "params": [
+        {
+          "name": "feet",
+          "type": "Feet"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Say that another movement begins with the next `steadyFeet`, so that the feet go over to it by their place and are not dragged.",
+      "implementation": "drift/animation.beginFeet"
+    },
+    {
+      "module": "drift/animation",
+      "name": "limbWeight",
+      "signature": "fn(weight: Weight, pose: Pose, x: f32, y: f32, z: f32, heading: f32, dt: f32, amount: f32, loose: f32, firm: u32) -> bool",
+      "params": [
+        {
+          "name": "weight",
+          "type": "Weight"
+        },
+        {
+          "name": "pose",
+          "type": "Pose"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        },
+        {
+          "name": "heading",
+          "type": "f32"
+        },
+        {
+          "name": "dt",
+          "type": "f32"
+        },
+        {
+          "name": "amount",
+          "type": "f32"
+        },
+        {
+          "name": "loose",
+          "type": "f32"
+        },
+        {
+          "name": "firm",
+          "type": "u32"
+        }
+      ],
+      "returns": "bool",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Leave the head and the limbs of a pose behind as its body turns, and bring them on past it as it stops. `amount` is 1 for anybody and 0 for none, `loose` is 0 on the feet and near 1 for somebody who falls senseless, and `firm` adds up the limbs that do just as they are told: 1 the left arm, 2 the right arm, 4 the left leg, 8 the right leg, 16 the head. Answers whether the pose changed.",
+      "implementation": "drift/animation.limbWeight"
+    },
+    {
+      "module": "drift/animation",
+      "name": "awakeHead",
+      "signature": "fn(head: Head, pose: Pose, x: f32, y: f32, z: f32, heading: f32, dt: f32, awake: f32, follows: f32, toX: f32, toY: f32, toZ: f32) -> bool",
+      "params": [
+        {
+          "name": "head",
+          "type": "Head"
+        },
+        {
+          "name": "pose",
+          "type": "Pose"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        },
+        {
+          "name": "heading",
+          "type": "f32"
+        },
+        {
+          "name": "dt",
+          "type": "f32"
+        },
+        {
+          "name": "awake",
+          "type": "f32"
+        },
+        {
+          "name": "follows",
+          "type": "f32"
+        },
+        {
+          "name": "toX",
+          "type": "f32"
+        },
+        {
+          "name": "toY",
+          "type": "f32"
+        },
+        {
+          "name": "toZ",
+          "type": "f32"
+        }
+      ],
+      "returns": "bool",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Give a head small looks of its own, as much as `awake` says, and turn it towards a place as much as `follows` says: 0 looks at nothing. Answers whether the pose changed.",
+      "implementation": "drift/animation.awakeHead"
+    },
+    {
       "module": "drift/audio",
       "name": "sound",
       "signature": "fn(slot: String) -> Sound?",
@@ -941,7 +1239,7 @@
     {
       "module": "drift/audio",
       "name": "play",
-      "signature": "fn(sound: Sound, gain: f32) -> void",
+      "signature": "fn(sound: Sound, gain: f32) -> Playing?",
       "params": [
         {
           "name": "sound",
@@ -952,18 +1250,18 @@
           "type": "f32"
         }
       ],
-      "returns": "void",
+      "returns": "Playing?",
       "effects": [
         "audio.write"
       ],
       "deterministic": false,
-      "doc": "Play a resolved sound through the mix.",
+      "doc": "Play a resolved sound through the mix, and keep what it answers where something will stop it or ask about it. Absent when nothing was played, as at a gain of 0.",
       "implementation": "AudioGraph.play"
     },
     {
       "module": "drift/audio",
       "name": "playPanned",
-      "signature": "fn(sound: Sound, gain: f32, pan: f32) -> void",
+      "signature": "fn(sound: Sound, gain: f32, pan: f32) -> Playing?",
       "params": [
         {
           "name": "sound",
@@ -978,13 +1276,71 @@
           "type": "f32"
         }
       ],
+      "returns": "Playing?",
+      "effects": [
+        "audio.write"
+      ],
+      "deterministic": false,
+      "doc": "Play a resolved sound at a stereo position, -1 left to 1 right. Answers as `play` does.",
+      "implementation": "AudioGraph.play"
+    },
+    {
+      "module": "drift/audio",
+      "name": "stop",
+      "signature": "fn(playing: Playing, seconds: f32) -> void",
+      "params": [
+        {
+          "name": "playing",
+          "type": "Playing"
+        },
+        {
+          "name": "seconds",
+          "type": "f32"
+        }
+      ],
       "returns": "void",
       "effects": [
         "audio.write"
       ],
       "deterministic": false,
-      "doc": "Play a resolved sound at a stereo position, -1 left to 1 right.",
-      "implementation": "AudioGraph.play"
+      "doc": "Take a sound that is playing away over seconds, 0 for at once. One that is going already goes sooner, never later.",
+      "implementation": "SoundHandle.stop"
+    },
+    {
+      "module": "drift/audio",
+      "name": "over",
+      "signature": "fn(playing: Playing) -> bool",
+      "params": [
+        {
+          "name": "playing",
+          "type": "Playing"
+        }
+      ],
+      "returns": "bool",
+      "effects": [
+        "nondeterministic"
+      ],
+      "deterministic": false,
+      "doc": "Whether nothing more will be heard of a sound: it came to its end, or it was stopped and has gone.",
+      "implementation": "SoundHandle.over"
+    },
+    {
+      "module": "drift/audio",
+      "name": "loudness",
+      "signature": "fn(playing: Playing) -> f32",
+      "params": [
+        {
+          "name": "playing",
+          "type": "Playing"
+        }
+      ],
+      "returns": "f32",
+      "effects": [
+        "nondeterministic"
+      ],
+      "deterministic": false,
+      "doc": "How loud a sound is now, 0 to 1, the loudest there is of it: how far open a mouth that says it is.",
+      "implementation": "SoundHandle.loudness"
     },
     {
       "module": "drift/audio",
@@ -1107,6 +1463,19 @@
       "deterministic": false,
       "doc": "Crossfade every level, mute and send to a snapshot the host captured, over seconds. False when nothing was captured under that name.",
       "implementation": "MixConsole.recall"
+    },
+    {
+      "module": "drift/audio",
+      "name": "songTime",
+      "signature": "fn() -> f32",
+      "params": [],
+      "returns": "f32",
+      "effects": [
+        "nondeterministic"
+      ],
+      "deterministic": false,
+      "doc": "Where the music is now, in seconds of the song, right across its loop. 0 before it is started.",
+      "implementation": "AudioGraph.songSec"
     },
     {
       "module": "drift/audio",
@@ -4957,6 +5326,60 @@
     },
     {
       "module": "drift/game",
+      "name": "showScreen",
+      "signature": "fn(name: String) -> void",
+      "params": [
+        {
+          "name": "name",
+          "type": "String"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "Show one of the game’s screens, or something of this scene’s, by its id.",
+      "implementation": "drift/game.showScreen"
+    },
+    {
+      "module": "drift/game",
+      "name": "hideScreen",
+      "signature": "fn(name: String) -> void",
+      "params": [
+        {
+          "name": "name",
+          "type": "String"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "Hide one of them.",
+      "implementation": "drift/game.hideScreen"
+    },
+    {
+      "module": "drift/game",
+      "name": "screenShown",
+      "signature": "fn(name: String) -> bool",
+      "params": [
+        {
+          "name": "name",
+          "type": "String"
+        }
+      ],
+      "returns": "bool",
+      "effects": [
+        "ecs.read"
+      ],
+      "deterministic": true,
+      "doc": "Whether one of them is shown.",
+      "implementation": "drift/game.screenShown"
+    },
+    {
+      "module": "drift/game",
       "name": "shake",
       "signature": "fn(strength: f32, seconds: f32) -> void",
       "params": [
@@ -4976,6 +5399,28 @@
       "deterministic": true,
       "doc": "Shake the camera.",
       "implementation": "drift/game.shake"
+    },
+    {
+      "module": "drift/game",
+      "name": "replay",
+      "signature": "fn(seconds: f32, speed: f32) -> void",
+      "params": [
+        {
+          "name": "seconds",
+          "type": "f32"
+        },
+        {
+          "name": "speed",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "Show the last seconds again, from what was drawn. At a speed of 0.5 it takes twice as long, and under nought it goes backwards first and comes back. The game waits for it and nothing in it changes.",
+      "implementation": "drift/game.replay"
     },
     {
       "module": "drift/game",
@@ -8626,6 +9071,11 @@
       "doc": "A decoded sound, resolved from a slot. Held and passed back; never read into."
     },
     {
+      "module": "drift/audio",
+      "name": "Playing",
+      "doc": "A sound that is playing, held to stop it or to ask how loud it is. Letting go of it stops nothing."
+    },
+    {
       "module": "drift/animation",
       "name": "Skeleton",
       "doc": "A joint hierarchy, parents before children."
@@ -8649,6 +9099,26 @@
       "module": "drift/animation",
       "name": "Motion",
       "doc": "A root's displacement over an interval."
+    },
+    {
+      "module": "drift/animation",
+      "name": "Feet",
+      "doc": "The feet of one body, and where they stand."
+    },
+    {
+      "module": "drift/animation",
+      "name": "Weight",
+      "doc": "The weight of one body’s head and limbs."
+    },
+    {
+      "module": "drift/animation",
+      "name": "Head",
+      "doc": "The head of one body, and what it looks at."
+    },
+    {
+      "module": "drift/animation",
+      "name": "Reel",
+      "doc": "The last poses somebody was drawn in, by when."
     },
     {
       "module": "drift/chemistry",

@@ -6,6 +6,7 @@ import { framesHeld } from './bootGate.ts';
  * Simulation always advances in `fixedDt` increments (determinism requirement,
  * see AGENTS.md); rendering runs once per animation frame and receives the
  * interpolation factor `alpha` in [0, 1) between the two most recent sim states.
+ * Time can go slower than the clock: `LoopHooks.timeScale`.
  */
 export interface LoopHooks {
   /**
@@ -51,6 +52,31 @@ export interface LoopHooks {
    * freezing on whatever the last frame happened to be.
    */
   shouldSimulate?: () => boolean;
+  /**
+   * How fast time goes, against the clock: 1 as it is, 0.3 for a moment worth seeing, 0 stopped, and above 1 for
+   * going through something quickly. Absent means 1.
+   *
+   * **It decides when a step is taken and nothing else.** Every step is still `fixedDt` long and numbered in order,
+   * so a run that was slowed and one that was not are the same run, and a recording of either plays as the other.
+   * What slows is how quickly `alpha` gets from one step to the next, so a display of any rate draws every frame a
+   * little further on. A game that runs fewer steps by itself draws the same picture several times over, and leaps by
+   * what it lost count of when time comes back.
+   *
+   * **A function that is asked, and not a setter**, because the speed is the game's: usually a number in its state
+   * that a step changes, that a save keeps and that a rollback puts back. A copy here would be a second one to keep
+   * right. It is asked once a frame and again after every step, so a step that stops time is the last one taken at 15
+   * frames a second as at 144. What that costs is one call a step.
+   *
+   * What it leaves to the caller:
+   *
+   * - `frameDt` stays the clock's. Multiply it by the same number for what should slow with the game, such as
+   *   particles, and leave it for what should not, such as a menu.
+   * - At 0 no step is taken, so a step cannot count its way out of a stop. Count in `render`, or use a small number.
+   * - The picture stops where it was, at the step before the one that said so. To stop on that one, say so a step later.
+   *
+   * Anything but a positive finite number is a stop, since one NaN kept in the count would stop the loop for good.
+   */
+  timeScale?: () => number;
   /**
    * Whether this frame is worth drawing at all. Absent means always.
    *
@@ -117,6 +143,13 @@ export interface LoopOptions {
 export interface FrameSource {
   requestAnimationFrame(callback: (timeMs: number, frame?: unknown) => void): number;
   cancelAnimationFrame(handle: number): void;
+}
+
+/** How fast time goes now. See `LoopHooks.timeScale` for what is not a speed. */
+function speedOf(hooks: LoopHooks): number {
+  if (hooks.timeScale === undefined) return 1;
+  const asked = hooks.timeScale();
+  return asked > 0 && asked < Infinity ? asked : 0;
 }
 
 /** Starts the loop immediately. Returns a stop function. */
@@ -195,7 +228,8 @@ export function startLoop(hooks: LoopHooks, options: LoopOptions = {}): () => vo
     const wallDt = frameDt;
     if (frameDt > maxFrameTime) frameDt = maxFrameTime;
 
-    accumulator += frameDt;
+    let speed = speedOf(hooks);
+    accumulator += frameDt * speed;
 
     // Paused: drop the banked time rather than keeping it. Holding it would
     // replay the whole pause in one resume frame, and every one of those ticks
@@ -207,6 +241,10 @@ export function startLoop(hooks: LoopHooks, options: LoopOptions = {}): () => vo
         hooks.simulate(fixedDt, tick);
         tick += 1;
         accumulator -= fixedDt;
+        /* What is left is this frame's own time, since less than a step was left of the one before: it goes by at the new speed. */
+        const next = speedOf(hooks);
+        if (next !== speed) accumulator *= next / speed;
+        speed = next;
       }
     }
 

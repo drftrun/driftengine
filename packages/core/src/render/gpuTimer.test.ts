@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { GpuTimer } from './gpuTimer.ts';
 
 const TIME_ELAPSED = 0x88bf;
@@ -138,4 +138,72 @@ test('an unmeasured frame issues no queries at all', () => {
   timer.endFrame();
   expect(afterMeasured).toBe(3);
   expect(begun).toBe(3);
+});
+
+/*
+ * The same two rules as `gpuTimestamps.test.ts` holds the other backend to, with what this API makes of them: one query at a
+ * time, so `rest` has to step aside for a shadow pass in the middle of a frame and go on after it.
+ */
+test('TIMES THE FRAME ITSELF WHERE IT WAS ASKED TO AND NOBODY SAYS WHERE ONE BEGINS', () => {
+  const begun: string[] = [];
+  const gl = stubGl({ nanos: [2, 3, 1, 4, 9] });
+  const timer = new GpuTimer(
+    { ...gl, beginQuery: () => begun.push('begin'), endQuery: () => begun.push('end') } as never,
+    1,
+    true,
+  );
+  /* A shadow pass before the frame, the frame, a mirror inside it, and the rest of it. */
+  timer.begin('shadows');
+  timer.end();
+  timer.drawing();
+  timer.begin('reflection');
+  timer.end();
+  timer.drawn();
+  expect(timer.poll()).toEqual({ shadows: 2, reflection: 1, rest: 3 + 4 });
+  expect(begun, 'never two at once').toEqual(
+    Array.from({ length: 4 }, () => ['begin', 'end']).flat(),
+  );
+});
+
+test('and leaves it to whoever does say, or where nobody asked for timings', () => {
+  let begun = 0;
+  let ended = 0;
+  const gl = {
+    ...stubGl({ nanos: Array(64).fill(1) }),
+    beginQuery: () => begun++,
+    endQuery: () => ended++,
+  };
+  const unasked = new GpuTimer(gl as never, 1);
+  unasked.drawing();
+  unasked.drawn();
+  expect(begun).toBe(0);
+
+  const timer = new GpuTimer(gl as never, 1, true);
+  timer.drawing();
+  expect(timer.beginFrame(), 'in the middle of a frame that has begun').toBe(false);
+  expect([begun, ended], 'and what was open is closed').toEqual([1, 1]);
+  timer.drawn();
+  timer.endFrame();
+  expect(timer.poll()).toBeNull();
+
+  expect(timer.beginFrame()).toBe(true);
+  timer.drawing();
+  expect(begun, 'the rest is theirs to open').toBe(1);
+  timer.begin('rest');
+  timer.end();
+  timer.drawn();
+  timer.endFrame();
+  expect(timer.poll()).toEqual({ shadows: 0, reflection: 0, rest: 1 });
+});
+
+test('says once why there are no timings, where they were asked for', () => {
+  const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  new GpuTimer(stubGl({ extension: false }) as never);
+  expect(warned).not.toHaveBeenCalled();
+  const timer = new GpuTimer(stubGl({ extension: false }) as never, 1, true);
+  timer.drawing();
+  timer.drawn();
+  expect(warned).toHaveBeenCalledTimes(1);
+  expect(warned.mock.calls[0]?.[0]).toContain('EXT_disjoint_timer_query_webgl2');
+  warned.mockRestore();
 });

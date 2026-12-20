@@ -134,5 +134,6 @@ engine's intent and `reversedDepth` on the created renderer is what the device g
 `gpuTiming: true` measures GPU time with timestamp queries, where the adapter has the
 `timestamp-query` feature. Leave it off in a shipped build: it adds a timestamp write to every pass
 in the frame, and a driver that disagrees with any part of that invalidates the whole command buffer,
-which is a black frame. Turn it on while you measure. Without the feature the timer reports that it
-is unavailable instead of reporting zero.
+which is a black frame. Turn it on while you measure, and read `renderer.gpuTimer.poll()` once a frame:
+one frame in eight is timed, and its answer comes a few frames later. Without the feature the timer says
+so once in the console and reports that it is unavailable instead of reporting zero.

@@ -81,7 +81,7 @@ void finishSurface(vec3 at) {
     fCoatNormal = normalize(mTangent * tilt.x + mBitangent * tilt.y + fCoatNormal * rise);
   }
   if ((mapped & 2) != 0) {
-    vec4 sheen = (mapped & 13) != 0 ? texture(uModelMap, vec3(at.xy, at.z + 1.0)) : mMap;
+    vec4 sheen = (mapped & 13) != 0 ? modelRead(vec3(at.xy, at.z + 1.0), vec2(1.0)) : mMap;
     fSheen *= paintedLight(sheen.rgb);
     fSheenRoughness *= sheen.a;
   }
@@ -164,6 +164,9 @@ vec3 finishOver(vec3 ambient, vec3 sun) {
   float lod = clamp(mix(boxLod, lobeRough * uEnvironmentMaxLod, uEnvironmentDials.x), 0.0, uEnvironmentMaxLod);
   fRoom = mix(fRoom, gridRadiance(mirrored, lod, vWorldPos), uEnvironmentEnabled);
 #endif
+  /* And a mirror where the material shows one: a lacquered floor is seen in its lacquer. planarMirror.ts. */
+  vec4 seen = mirrorSeen(fCoatNormal, fCoatRoughness);
+  fRoom = mix(fRoom, seen.rgb, seen.a);
   vec2 dfg = envBrdfApprox(max(dot(fCoatNormal, mToEye), 0.0), fCoatRoughness);
   fRoomShare = fCoat * (COAT_F0 * dfg.x + dfg.y);
   return fRoom * fRoomShare + fSheenAround * ambient + mOver * sun;

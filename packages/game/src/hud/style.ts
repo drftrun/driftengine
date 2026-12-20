@@ -1,10 +1,13 @@
+import { FAMILIES } from './faces.ts';
+
 /** How the screen over a game looks. One string, for a shadow root. */
 export const HUD_CSS = `
-:host { --accent: #f5a524; font: 500 16px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; color: #fff; }
+:host { --accent: #f5a524; font: 500 16px/1.35 ${FAMILIES['plain']}; color: #fff; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 .layer, .labels { position: absolute; inset: 0; pointer-events: none; }
 .layer { container-type: size; }
+.edges { position: absolute; visibility: hidden; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 .item { position: absolute; text-shadow: 0 1px 3px #000a, 0 0 1px #000; white-space: pre-wrap; max-width: calc(100% - 24px); line-height: 1.15; }
 .at-top-left { left: max(var(--x), env(safe-area-inset-left)); top: max(var(--y), env(safe-area-inset-top)); }
 .at-top { left: 50%; top: max(var(--y), env(safe-area-inset-top)); transform: translateX(calc(-50% + var(--x) - 24px)); text-align: center; }
@@ -18,10 +21,10 @@ export const HUD_CSS = `
 .at-top, .at-middle, .at-bottom { width: max-content; }
 .bold { font-weight: 700; }
 .panel { background: #0b0d12b8; border-radius: 10px; padding: .45em .7em; text-shadow: none; }
-.face-round { font-family: "Nunito", "Quicksand", "Arial Rounded MT Bold", system-ui, sans-serif; }
-.face-narrow { font-family: "Roboto Condensed", "Arial Narrow", "Barlow Condensed", system-ui, sans-serif; font-stretch: condensed; }
-.face-typed { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
-.face-book { font-family: Georgia, "Iowan Old Style", "Noto Serif", serif; }
+.face-round { font-family: ${FAMILIES['round']}; }
+.face-narrow { font-family: ${FAMILIES['narrow']}; font-stretch: condensed; }
+.face-typed { font-family: ${FAMILIES['typed']}; }
+.face-book { font-family: ${FAMILIES['book']}; }
 .bar.at-top-left, .bar.at-top-right, .bar.at-bottom-left, .bar.at-bottom-right { max-width: calc(50% - var(--x) - 34px); }
 .bar .name { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
 .track { position: relative; height: var(--tall); border-radius: 999px; background: #0b0d12b0; box-shadow: inset 0 0 0 1.5px #ffffff2e; overflow: hidden; }

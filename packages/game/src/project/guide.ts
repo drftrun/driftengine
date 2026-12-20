@@ -8,6 +8,7 @@ import { PICTURE_GROUPS } from './pictureTable.ts';
 import { COMPONENTS } from './componentTable.ts';
 import type { Field, Kind } from './fields.ts';
 import { HUD } from './hudTable.ts';
+import { NODES, SCREEN, THEME } from './screenTable.ts';
 import { DOS, IFS, WHENS } from './rulesTable.ts';
 import { MOTIONS } from '../people/motions.ts';
 import { JOINTS } from '../people/rig.ts';
@@ -36,7 +37,9 @@ const KINDS: Readonly<Partial<Record<Field['kind'], string>>> = {
   action: 'input name',
   variable: 'variable name',
   tag: 'tag',
-  hud: 'id of an item in hud',
+  hud: 'id of an item in hud, or of a screen',
+  screen: 'screen id',
+  size: 'pixels, "fit" or "grow"',
   property: 'component.field or world.field',
   any: 'number, text, true or false',
 };
@@ -56,7 +59,8 @@ function fieldSaid(field: Field): string {
     field.when === undefined
       ? ''
       : `; only when ${field.when.field} is ${field.when.is.join(' or ')}`;
-  return `\`${field.name}\` (${kind}${range}${field.unit === undefined ? '' : ` ${field.unit}`}, ${JSON.stringify(field.default)}${when}) ${field.help}`;
+  const usual = field.theme === undefined ? JSON.stringify(field.default) : 'the theme’s';
+  return `\`${field.name}\` (${kind}${range}${field.unit === undefined ? '' : ` ${field.unit}`}, ${usual}${when}) ${field.help}`;
 }
 
 const kindSaid = (kind: Kind, brief: boolean): string =>
@@ -94,6 +98,7 @@ scenes/<id>.json      { name, world, entities, hud, rules }
 prefabs/<id>.json     { name, root, entities }: things made again and again
 timelines/<id>.json   { name, length, loop?, tracks }
 moves/<id>.json       { name, moves }: what fighters can do
+screens/<id>.json     { name, holds?, shown?, theme?, root }: an interface: a menu, a shop, what lies over the game, a sign in it
 materials/<id>.json   { name, surface }: a look that shapes and parts of models share
 animations/<id>.json  { name, length, loop?, skeleton, bones }: a motion made by hand
 scripts/<name>.drs    DriftScript, for what rules cannot say
@@ -217,6 +222,50 @@ ${all(HUD)}
 
 Text holds \`{score}\` for a variable and \`{jump}\` for the key of an input.
 
+## Screens: \`screens/<id>.json\`
+
+An interface the engine draws itself: a menu, a shop, an inventory, a dialogue with choices, everything that lies over the game, or a sign or a
+health bar in the world. Use one for anything that is pressed or has more than a line; \`hud\` is for a score and a bar. It is a tree, and
+nothing in it has coordinates: columns and rows hold the rest, and each is as large as a number, as what is in it (\`fit\`) or as what is left (\`grow\`).
+
+\`\`\`json
+{
+  "name": "Shop",
+  "holds": true,
+  "root": { "type": "panel", "width": "grow", "height": "grow", "align": "center", "justify": "center", "color": "#05070b", "opacity": 0.6, "radius": 0, "lineWidth": 0, "lifted": false, "children": [
+    { "type": "panel", "width": 420, "children": [
+      { "type": "text", "style": "title", "text": "Supplies" },
+      { "type": "text", "text": "You have {coins} coins.", "width": "grow" },
+      { "type": "button", "look": "main", "text": "A potion, 5 coins",
+        "if": [{ "type": "variable", "variable": "coins", "is": ">=", "value": 5 }],
+        "do": [{ "type": "add", "variable": "coins", "amount": -5 }, { "type": "add", "variable": "potions", "amount": 1 }] },
+      { "type": "toggle", "text": "Music", "variable": "music", "width": "grow" },
+      { "type": "button", "text": "Leave", "do": [{ "type": "screen", "item": "shop", "how": "hide" }] }
+    ] }
+  ] }
+}
+\`\`\`
+
+- A press is a rule whose \`when\` is the press: \`do\` are steps of a rule, and \`if\`, steps that have to hold for it to be pressed. A toggle
+  and a slider change their variable first. On a part that is not pressed, \`if\` says when it is shown: a line that is there only while there are too few coins.
+- Open it from a rule: \`{ "when": { "type": "near", "who": "keeper" }, "do": [{ "type": "screen", "item": "shop", "how": "show" }] }\`, from a script with
+  \`game.showScreen("shop")\`, or let it be \`shown\` from the start. \`holds\` is a menu: the game waits, and keys, a controller and the pointer are its own.
+- What lies over the game is a \`shown\` screen whose root is a column that grows both ways, with rows at its top and its bottom.
+- In the world it is put on a thing: \`"components": { "display": { "screen": "shop", "width": 2 } }\`. For a health bar over a head, hang a thing from them, at
+  [0, 2.1, 0], with a display of a screen that has a bar of \`health.left\`, full at \`health.amount\`.
+
+A screen's own:
+
+${fields(SCREEN)}
+
+### Parts, each with a \`type\`
+
+${all(NODES)}
+
+### Theme: \`theme\` in game.json for all of them, and in a screen for what differs on it
+
+${fields(THEME)}
+
 ## Rules
 
 A rule is \`{ "when": step, "if": [steps], "do": [steps], "once": true }\`. A step is \`{ "type": ..., fields }\`. They are on an entity, or in \`scene.rules\` for the scene.
@@ -244,7 +293,7 @@ Play one with the \`play\` step, or with the \`timeline\` component.
 A motion made by hand, which a person's \`motion\` or a model's \`animation\` names by its id. \`skeleton\` is \`person\` for every
 person and every model whose skeleton is a person's, or the path of one model. \`bones\` holds keys by bone:
 \`{ "turn": [{ "at": seconds, "value": [x, y, z], "ease": "linear|in|out|both|hold" }], "move": [...] }\`. A turn is degrees about y,
-then x, then z, from how the bone was built; a move is metres from where it rests, and only the root's is used. \`events\`: \`[{ "at": seconds, "message": "step" }]\` are messages said as it passes them, for rules, by whoever does it. A person's
+then x, then z, from how the bone was built; a move is metres from where it rests, and only the root's is used. \`lands\` is how many seconds into it its blow lands, for a fighter's move, whose startup is stretched to it. \`events\`: \`[{ "at": seconds, "message": "step" }]\` are messages said as it passes them, for rules, by whoever does it. A person's
 bones: ${JOINTS.join(', ')}.
 
 ## game.json
@@ -344,7 +393,7 @@ export function outlineGuide(): string {
   const line = (kind: Kind): string => `- \`${kind.type}\`: ${kind.help}`;
   return `${head}## What there is
 
-Ask for any of these by name for its fields, and for "world", "entity", "prefab", "timelines", "animations" or "game".
+Ask for any of these by name for its fields, and for "world", "entity", "prefab", "screens", "timelines", "animations" or "game".
 
 Components: ${COMPONENTS.map(line).join('\n')}
 
@@ -354,6 +403,7 @@ If: ${IFS.map((one) => one.type).join(', ')}.
 Do: ${DOS.map((one) => one.type).join(', ')}.
 
 Screen items in \`scene.hud\`: ${HUD.map((one) => one.type).join(', ')}.
+Screens, in \`screens/<id>.json\`, are trees of: ${NODES.map((one) => one.type).join(', ')}. Ask for "screens" before the first.
 `;
 }
 
@@ -368,7 +418,8 @@ const PARTS: Readonly<Record<string, string>> = {
   animations: '## Animations',
   game: '## game.json',
   rules: '## Rules',
-  screen: '## Screen',
+  screen: '## Screen:',
+  screens: '## Screens:',
 };
 
 /**
@@ -384,7 +435,9 @@ export function partGuide(name: string): string {
     const to = full.indexOf('\n## ', from + heading.length);
     return full.slice(from, to < 0 ? undefined : to).trim();
   }
-  const kind = [...COMPONENTS, ...WHENS, ...IFS, ...DOS, ...HUD].find((one) => one.type === said);
+  const kind = [...COMPONENTS, ...WHENS, ...IFS, ...DOS, ...HUD, ...NODES].find(
+    (one) => one.type === said,
+  );
   if (kind !== undefined) return kindSaid(kind, false);
-  return `Nothing is called ${said}. There are the components ${COMPONENTS.map((one) => one.type).join(', ')}; the rule steps ${[...WHENS, ...IFS, ...DOS].map((one) => one.type).join(', ')}; the screen items ${HUD.map((one) => one.type).join(', ')}; and ${Object.keys(PARTS).join(', ')}.`;
+  return `Nothing is called ${said}. There are the components ${COMPONENTS.map((one) => one.type).join(', ')}; the rule steps ${[...WHENS, ...IFS, ...DOS].map((one) => one.type).join(', ')}; the screen items ${HUD.map((one) => one.type).join(', ')}; the parts of a screen ${NODES.map((one) => one.type).join(', ')}; and ${Object.keys(PARTS).join(', ')}.`;
 }

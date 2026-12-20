@@ -45,9 +45,11 @@ import type { InputFrame } from './input.ts';
 import { stepLaunchers, stepSpawners } from './makers.ts';
 import type { Shot } from './makers.ts';
 import { stepMinds } from './mind.ts';
+import { prepareWays } from './paths.ts';
 import { stepMotion } from './motion.ts';
 import type { ModelFacts } from './outline.ts';
 import { Rules } from './rules.ts';
+import { Screens } from './screens.ts';
 import type { GameEvent } from './rules.ts';
 import type { ScriptHost } from './scripts.ts';
 import { scatterSolids } from './scatter.ts';
@@ -108,6 +110,8 @@ export class Play {
   readonly solids: Solids;
   readonly rules: Rules;
   readonly timelines: Timelines;
+  /** Which interfaces are up, and what a press on one does. */
+  readonly screens: Screens;
   readonly camera: CameraState;
   /** What was asked of the picture and the sound since somebody last took them. */
   cues: Cue[] = [];
@@ -115,7 +119,7 @@ export class Play {
   tick = 0;
   /** Won, lost, or still going. A step does nothing once it is over. */
   over: 'won' | 'lost' | null = null;
-  /** How fast time goes, from a tenth to 1: whoever runs the steps runs so many of them. A step is a step either way. */
+  /** How fast time goes, from a tenth to 1: whoever runs the steps takes them that much less often. A step is a step either way. */
   pace = 1;
   private slowFor = 0;
   input: InputFrame = NO_INPUT;
@@ -146,14 +150,16 @@ export class Play {
   private readonly scripts: ScriptHost | null;
 
   /**
-   * Take the parts of a project that are only drawn and never stepped, how things move to the eye and what they are made
-   * of, as an editor changes them: nothing of the run is different, so it goes on as it was.
+   * Take the parts of a project that are only drawn and never stepped, how things move to the eye, what they are made of
+   * and what its screens look like, as an editor changes them: nothing of the run is different, so it goes on as it was.
    */
   takeLooks(project: ProjectData): void {
     (this as { project: ProjectData }).project = {
       ...this.project,
       animations: project.animations,
       materials: project.materials,
+      screens: project.screens,
+      game: { ...this.project.game, theme: project.game.theme, settings: project.game.settings },
     };
   }
 
@@ -201,6 +207,7 @@ export class Play {
       (thing) => this.moves(thing) || (this.role === 'host' && thing.id.startsWith('shot~')),
     );
     this.rules = new Rules(this);
+    this.screens = new Screens(this);
     this.timelines = new Timelines(this);
     this.camera = { yaw: 0, pitch: -0.25, chosen: null, shake: 0, shakeLeft: 0, cut: 0 };
     if (this.world['ground'] === true) this.addFloor();
@@ -423,8 +430,14 @@ export class Play {
 
   /** Everything with a component, in the order it was made. Do not keep it past the step. */
   having(type: string): readonly Thing[] {
-    return this.byType.get(type) ?? NOTHING;
+    return this.past?.get(type) ?? this.byType.get(type) ?? NOTHING;
   }
+
+  /**
+   * What there was, by its components, while the last seconds are drawn again: whoever draws sets it for as long as a frame
+   * takes and no longer, so no step, rule or script ever finds anything here. See `view/replay.ts`.
+   */
+  past: ReadonlyMap<string, readonly Thing[]> | null = null;
 
   /** Count a thing among those with a component it was given while playing. */
   adopt(thing: Thing, type: string): void {
@@ -857,6 +870,12 @@ export class Play {
     if (this.over !== null) return;
     if (this.me !== null) this.me.input = input;
     this.input = this.seats.length > 1 ? allOf(this.seats) : input;
+    if (this.screens.held !== null) {
+      this.stepHeld();
+      return;
+    }
+    /* A guest is told where the minds of the one who runs it are. */
+    if (this.tick === 0 && this.role !== 'guest') prepareWays(this);
     this.tick += 1;
     if (this.slowFor > 0) {
       this.slowFor -= 1;
@@ -902,6 +921,16 @@ export class Play {
     this.stepFalls();
     this.scripts?.after?.(this);
     this.rules.step(STEP);
+    this.flush();
+  }
+
+  /**
+   * A step while a screen holds the game: what is pressed is heard and done, and nothing else of a step happens. No time goes
+   * by, so it is not counted: a thing is where it was, and whoever draws this draws the last step that was one.
+   */
+  private stepHeld(): void {
+    for (const thing of this.things) thing.settle();
+    this.rules.step(STEP, true);
     this.flush();
   }
 

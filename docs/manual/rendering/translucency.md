@@ -10,6 +10,10 @@ packages: ['@driftengine/core']
 the frame. Draw translucent things after the opaque ones they show, and, unless order-independent
 transparency is on, back to front among themselves.
 
+A skinned mesh, one leaning toward morph targets and a garment on its cloth are drawn blended in the pose
+`setSkinPalette`, `setMorphWeights` and `setCloth` gave them, as `drawMesh` draws them: a visor, a glass coat,
+a figure fading out.
+
 ## Glass
 
 ```ts sample=snippets/translucency.ts#glass

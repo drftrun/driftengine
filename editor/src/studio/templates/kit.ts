@@ -100,6 +100,7 @@ export function project(
     ),
     prefabs: {},
     moves: {},
+    screens: {},
     materials: {},
     animations: {},
     timelines: {},

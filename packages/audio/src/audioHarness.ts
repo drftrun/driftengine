@@ -26,17 +26,44 @@ export interface StubParam {
   linearRampToValueAtTime(value: number, at: number): void;
   cancelScheduledValues(at: number): void;
   setTargetAtTime(value: number, at: number, tc: number): void;
+  /**
+   * What it is at a moment, once everything has been asked of it: steps and lines, which is what a fade is made of.
+   *
+   * A mix that is rendered is described from end to end before any of it is heard, so a move that is taken back takes the
+   * part before it along. A list of moves cannot show that and this can.
+   */
+  valueAt(at: number): number;
 }
 
 export function stubParam(): StubParam {
   const ramps: { value: number; at: number }[] = [];
+  let moves: { value: number; at: number; line: boolean }[] = [];
   return {
     value: 0,
     ramps,
-    setValueAtTime: (value, at) => ramps.push({ value, at }),
-    linearRampToValueAtTime: (value, at) => ramps.push({ value, at }),
-    cancelScheduledValues: () => undefined,
+    setValueAtTime: (value, at) => {
+      ramps.push({ value, at });
+      moves.push({ value, at, line: false });
+    },
+    linearRampToValueAtTime: (value, at) => {
+      ramps.push({ value, at });
+      moves.push({ value, at, line: true });
+    },
+    cancelScheduledValues: (at) => {
+      moves = moves.filter((one) => one.at < at);
+    },
     setTargetAtTime: (value, at) => ramps.push({ value, at }),
+    valueAt(at) {
+      let before = { value: this.value, at: 0 };
+      for (const one of moves) {
+        if (one.at > at)
+          return one.line
+            ? before.value + ((one.value - before.value) * (at - before.at)) / (one.at - before.at)
+            : before.value;
+        before = one;
+      }
+      return before.value;
+    },
   };
 }
 
@@ -57,6 +84,8 @@ export class StubNode {
   type = '';
   buffer: unknown = null;
   loop = false;
+  loopStart = 0;
+  loopEnd = 0;
   readonly gain = stubParam();
   readonly frequency = stubParam();
   readonly Q = stubParam();
@@ -156,6 +185,8 @@ export interface StubContextOptions {
 
 export class StubContext {
   readonly destination = new StubNode();
+  /** Every gain, filter, source and panner built, in order: what a sound is made of, for a test that counts it or walks along it. */
+  readonly made: StubNode[] = [];
   /** Every buffer source built, in order, so a test can inspect the transport. */
   readonly sources: StubNode[] = [];
   readonly listener = new StubListener();
@@ -191,13 +222,19 @@ export class StubContext {
     }
   }
 
+  private make(): StubNode {
+    const node = new StubNode();
+    this.made.push(node);
+    return node;
+  }
+
   createGain(): StubNode {
-    return new StubNode();
+    return this.make();
   }
   createBiquadFilter(): StubNode {
     // `type` is assigned by the graph right after creation; tests read it back to find the
     // master low-pass without knowing the construction order.
-    return new StubNode();
+    return this.make();
   }
   createConvolver(): StubNode {
     const convolver = new StubNode();
@@ -214,17 +251,17 @@ export class StubContext {
     return new StubNode();
   }
   createPanner(): StubNode {
-    const panner = new StubNode();
+    const panner = this.make();
     this.panners.push(panner);
     return panner;
   }
   createBufferSource(): StubNode {
-    const source = new StubNode();
+    const source = this.make();
     this.sources.push(source);
     return source;
   }
   createStereoPanner(): StubNode {
-    return new StubNode();
+    return this.make();
   }
   createMediaStreamDestination(): StubNode {
     return this.tap;

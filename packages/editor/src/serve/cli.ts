@@ -2,7 +2,7 @@
  * `driftengine-editor [folder] [--port N]`: the DriftEngine editor on this computer, working in a folder of games.
  *
  * Node, as the server is, and run by `bin/driftengine-editor.mjs` from the build. A folder that is not there yet is made,
- * so `npx driftengine-editor my-game` begins one; a folder with a game in it opens on that game.
+ * so `npx @driftengine/editor@latest my-game` begins one; a folder with a game in it opens on that game.
  */
 import { existsSync, mkdirSync, statSync } from 'node:fs';
 import path from 'node:path';

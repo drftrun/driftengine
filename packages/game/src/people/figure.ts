@@ -13,6 +13,16 @@ export interface Figure {
   readonly mesh: MeshData;
   /** Which of its triangles are skin, which are shirt: see `zones.ts`. */
   readonly zones: readonly ZoneRun[];
+  /** What a real person has and a simple one has not (`real/figure.ts`). */
+  readonly real?: {
+    /** Every joint of theirs: the ones everybody has, then their fingers' ends, their eyes, their lids and their hair. */
+    readonly names: readonly string[];
+    readonly inverseBind: Float32Array;
+    /** Cards of strands, to be drawn with the picture of them. */
+    readonly hair: MeshData | null;
+    /** What casts their shadow: the lightest of them, a little inside the rest. */
+    readonly shade: MeshData;
+  };
 }
 
 const LEFT_LEG = [indexOf('leftUpperLeg'), indexOf('leftLowerLeg'), indexOf('leftFoot')];

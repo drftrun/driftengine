@@ -12,6 +12,9 @@ once and changed as the game runs. The tree is laid out, pointed at and drawn by
 [sprite pass](sprites.md), and the text on it is drawn by the pixel font or by distance-field text,
 whichever the game uses.
 
+In a [game made of files](../games/games-as-files.md) the same tree is a file, with parts, a theme and
+presses that run rules: [Menus and screens](../studio/screens.md) makes one.
+
 The example is a pause menu and an options screen over a scene that keeps running behind them.
 `menu.drs` routes the pointer and the keys to the tree, answers what was activated and paints each
 button from its own state. Options opens a second panel whose toggles change the scene, and its

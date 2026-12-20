@@ -7,6 +7,7 @@
  */
 export { GameView } from './view/gameView.ts';
 export type { Overlay, ViewOptions } from './view/gameView.ts';
+export type { Interface } from './interface/layer.ts';
 export { Doing } from './view/doing.ts';
 export type { During } from './view/doing.ts';
 export type { AssetSource } from './view/images.ts';
@@ -22,12 +23,15 @@ export {
   EVERYTHING,
   LEFT_OUT,
   bounces,
+  cloudsFor,
+  mirrorsFor,
+  finenessFor,
   contentsOf,
   gradeFor,
   onBackend,
   qualityFor,
 } from './quality.ts';
-export type { Contents, Grade } from './quality.ts';
+export type { CloudCare, Contents, Grade } from './quality.ts';
 export { keyName } from './project/inputs.ts';
 export { RoomsHere } from './online/here.ts';
 export type { BadLine } from './online/here.ts';

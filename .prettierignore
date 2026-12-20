@@ -20,3 +20,9 @@ packages/create/templates/
 packages/game/src/shading/naga
 # What cargo builds the translator in: scripts/naga.mjs
 tools/naga/target
+
+# Worked out by editor/scripts/motions.mjs, a line to a file: ten thousand numbers nobody reads.
+editor/src/studio/templates/dusk/motions.json
+
+# Written by tools/people/pack.py: one line of three million letters.
+packages/game/src/people/real/data.ts

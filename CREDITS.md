@@ -25,6 +25,21 @@ and **Sébastien Hillaire** uses in _A Scalable and Production Ready Sky and Atm
 Technique_ (2020), whose way of counting light scattered more than twice is used too. The code is this
 repository's, and no file of theirs is here.
 
+## The real people
+
+`@driftengine/game` carries one person whom every real person in a game is made from, in
+`packages/game/src/people/real/data.ts`, made by `tools/people` out of two things:
+
+- The body is from [Human Base Meshes 1.4.1](https://www.blender.org/download/demo-files/) by **Blender
+  Studio and the Blender community**, dedicated to the public domain under **CC0**.
+- The head, and the ways heads differ, are from
+  [ICT-FaceKit](https://github.com/ICT-VGL/ICT-FaceKit) by the **USC Institute for Creative
+  Technologies**, under the **MIT licence**, copyright 2020. Its licence is beside the data and inside
+  it, so it goes wherever the data does.
+
+The skeleton and skin weights, the builds, the hair, the clothes and the way it is all put together are
+this repository's. Nothing is loaded by a game that has no real person in it.
+
 ## naga, in a game's own shaders
 
 `@driftengine/game` carries **naga** 30 by **the gfx-rs developers**, built to WebAssembly from
@@ -70,6 +85,14 @@ of `demo/voxelSandbox/atlas.ts` should not have to work out where the pixels cam
 
 The tiles are fetched at runtime into `demo/dev/public/voxelpack/`, which `.gitignore` covers. They
 are not committed, not bundled, and absent from the published package.
+
+## Recorded people
+
+DriftAnimator follows recordings from _Optical motion capture dataset of selected techniques in beginner and advanced Kyokushin karate
+athletes_ by Agnieszka Szczęsna, Monika Błaszczyszyn and Magdalena Pawlyta (2021),
+[figshare 4981073](https://doi.org/10.6084/m9.figshare.c.4981073), which they released under **CC0 1.0**. CC0 asks for no
+attribution, and this entry is here because the work deserves one. The file made from them is
+`packages/animator/recordings/karate.people`, under CC0 as well.
 
 ## The SDF font atlases
 

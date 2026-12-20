@@ -44,6 +44,11 @@ export interface StaticRecording {
   readonly startHash: number;
   readonly cutout: string;
   readonly surfaceKept: boolean;
+  /**
+   * Whether it was recorded in a picture that may show mirrors, the frame's own: a material's mirror is
+   * bound there and nowhere else, and a mirror's own pass would be reading what it draws into.
+   */
+  readonly mirrors: boolean;
   /** Stamps compared at replay; any that moved makes the recording stale. */
   cacheVersion: number;
   groupEpoch: number;
@@ -165,6 +170,7 @@ export class GpuStaticDraws implements StaticDrawsList {
     startHash: number,
     cutout: string,
     surfaceKept: boolean,
+    mirrors: boolean,
   ): StaticRecording | null {
     for (const recording of this.recordings) {
       if (
@@ -172,6 +178,7 @@ export class GpuStaticDraws implements StaticDrawsList {
         recording.startHash === startHash &&
         recording.cutout === cutout &&
         recording.surfaceKept === surfaceKept &&
+        recording.mirrors === mirrors &&
         sameWords(recording.start, start)
       ) {
         return recording;
@@ -187,6 +194,7 @@ export class GpuStaticDraws implements StaticDrawsList {
     startHash: number,
     cutout: string,
     surfaceKept: boolean,
+    mirrors: boolean,
     unpin: (offset: number) => void,
   ): StaticRecording {
     if (this.recordings.length >= MOST_RECORDINGS) {
@@ -207,6 +215,7 @@ export class GpuStaticDraws implements StaticDrawsList {
       startHash,
       cutout,
       surfaceKept,
+      mirrors,
       cacheVersion: -1,
       groupEpoch: -1,
       storeEpoch: -1,

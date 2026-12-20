@@ -102,6 +102,7 @@ const FOLDERS = [
   'prefabs',
   'timelines',
   'moves',
+  'screens',
   'materials',
   'animations',
   'scripts',
@@ -190,6 +191,10 @@ const INPUT: Schema = {
         'Or go to a thing by its id, or to a place said as "x,y,z", by the shortest line',
     },
     click: { type: 'string', description: 'Or click a thing, by its id' },
+    press: {
+      type: 'string',
+      description: 'Or press what is on a screen that is up, by the words on it: Buy',
+    },
   },
   required: ['at'],
 };

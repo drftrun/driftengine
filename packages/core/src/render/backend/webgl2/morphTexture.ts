@@ -21,7 +21,7 @@ export class MorphTexture {
   constructor(gl: WebGL2RenderingContext, deltas: Float32Array, vertices: number, targets: number) {
     this.targetCount = targets;
     this.width = morphTextureWidth(vertices, targets);
-    this.rows = morphTextureRows(vertices, targets);
+    this.rows = morphTextureRows(vertices, targets, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number);
 
     const created = gl.createTexture();
     if (created === null) throw new Error('morph targets: failed to create the delta texture');

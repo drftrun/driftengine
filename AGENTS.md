@@ -326,7 +326,7 @@ the tree in April of this repository's life — and it named three documents tha
 the first thing an agent reads, so a wrong map here costs more than a wrong map anywhere else.
 
 ```
-packages/           Twenty-six engine packages, all on the engine's version line.
+packages/           Twenty-seven engine packages, all on the engine's version line.
   core/             The runtime: loop, RNG, storage, input, geometry, cameras, renderer,
                     scene graph and culling. Barrel at src/index.ts, the public surface.
                     Re-exports @driftengine/physics wholesale.
@@ -347,9 +347,9 @@ packages/           Twenty-six engine packages, all on the engine's version line
                     The release notes, read at build time by every consumer.
   physics/          Collision and dynamics. Imports no other engine package; core depends
                     on it, which is the one place that arrow runs backwards.
-  chemistry/ drft/ entities/
-                    The other three that import nothing: thermochemistry of bulk matter,
-                    the container format, and the entity model.
+  chemistry/ drft/ entities/ animator/
+                    The other four that import nothing: thermochemistry of bulk matter, the
+                    container format, the entity model, and a person's movement made from poses.
   animation/ assets/ audio/ media/ splats/ ai/ package/ nav/ network/ terrain/ texture/
   tools/ ui2d/ xr/ editor/
                     Optional packages, each taking core as a peer.
@@ -441,6 +441,7 @@ served by `npm run examples`.
 | Ragdolls from a skeleton, and cloth                      | `examples/ragdoll/`                                               |
 | A garment: skinned cloth and the mesh bound to it        | `examples/garment/`                                               |
 | Skeletons, blend trees, clocks and two-bone IK           | `examples/animation/`                                             |
+| A person's movement made from a few poses                | `examples/driftanimator/`                                         |
 | Routes over a graph, and a navigation mesh from geometry | `examples/navigation/`                                            |
 | Components, systems and prefabs in DriftScript; rewinds  | `examples/entities/`                                              |
 | Chemistry: heat, phase changes, burning, smoke           | `examples/chemistry/`                                             |
@@ -853,6 +854,10 @@ mind walks round walls over.
 **And once more, by things that burn: twenty-eight manifests, ninety-eight ranges and the lockfile, a hundred and
 twenty-seven places.** `@driftengine/game`'s peer on `@driftengine/chemistry`, which a game fetches only when it has
 something to burn.
+
+**And on 2026-12-20, by a game's own screens: twenty-nine manifests, a hundred ranges and the lockfile, a hundred and
+thirty places.** One range is this commit's, `@driftengine/game`'s peer on `@driftengine/ui2d`, which draws them. The
+manifest and the range before it are `@driftengine/animator`'s, found under the old count by running the snippet.
 
 **The commit that adds a package or a range is the commit that corrects this paragraph and raises the floors.**
 A package once moved to 0.7.1 with no changelog entry, leaving a consumer failing on its engine

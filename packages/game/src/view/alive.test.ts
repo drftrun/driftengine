@@ -1,0 +1,282 @@
+/** People alive in a game: what it does to the picture of them, and that it does nothing to the game. */
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { MeshHandle, RendererApi } from '@driftengine/core';
+
+import { fighterOf } from '../fight/fighter.ts';
+import { ORDINARY } from '../people/look.ts';
+import { JOINTS, indexOf } from '../people/rig.ts';
+import type { JointName } from '../people/rig.ts';
+import { createProject } from '../project/create.ts';
+import type { ComponentData, EntityData, ProjectData } from '../project/types.ts';
+import { NO_INPUT } from '../runtime/input.ts';
+import { Play } from '../runtime/play.ts';
+import type { Thing } from '../runtime/thing.ts';
+import type { Images } from './images.ts';
+import type { Models } from './models.ts';
+import { People } from './people.ts';
+
+const renderer = {
+  createMesh: () => ({}) as MeshHandle,
+  disposeMesh: () => undefined,
+} as unknown as RendererApi;
+const noFiles = { borrowed: () => null } as unknown as Models;
+const noImages = {} as unknown as Images;
+
+const NONE = { steady: false, weight: 0, awake: 0 };
+type V = [number, number, number];
+
+function scene(entities: Readonly<Record<string, EntityData>>): ProjectData {
+  const project = createProject('Alive');
+  const first = project.scenes[project.game.start];
+  const ground = first?.entities['ground'];
+  if (first === undefined || ground === undefined)
+    throw new Error('a project begins with a scene and its ground');
+  first.entities = { ground, ...entities };
+  return project;
+}
+const person = (more: ComponentData = {}, rest: Partial<EntityData> = {}): EntityData => ({
+  name: 'Ada',
+  position: [0, 0, 0],
+  ...rest,
+  components: { person: more, ...rest.components },
+});
+
+/** A run of a project that is drawn as it goes, a picture a step. */
+class Drawn {
+  readonly play: Play;
+  constructor(
+    project: ProjectData,
+    readonly people: People,
+  ) {
+    this.play = new Play({ project, scene: project.game.start, seed: 3 });
+    this.play.settle();
+  }
+  thing(id: string): Thing {
+    const found = this.play.find(id);
+    if (found === undefined) throw new Error(id);
+    return found;
+  }
+  /** So many steps of it, with so many pictures of each. */
+  step(times = 1, each?: () => void, pictures = 1): this {
+    for (let i = 0; i < times; i += 1) {
+      this.play.step(NO_INPUT);
+      for (let k = 1; k <= pictures; k += 1) {
+        this.people.update(this.play, k / pictures, 1 / 60 / pictures);
+        each?.();
+      }
+    }
+    return this;
+  }
+  /** Where a joint of somebody was drawn, in the world. */
+  seen(id: string, joint: JointName): V {
+    const holder = this.people.holder(this.thing(id), 'head');
+    if (holder === null) throw new Error(`${id} was not drawn`);
+    const { at, palette } = holder;
+    /* What the palette does to the place the joint was built at is where the joint is. */
+    const j = indexOf(joint);
+    const bound = this.people.jointsOf(this.thing(id));
+    if (bound === null) throw new Error(id);
+    const [x, y, z] = BUILT[j] as V;
+    const p = [0, 1, 2].map(
+      (r) =>
+        (palette[j * 16 + r] as number) * x +
+        (palette[j * 16 + 4 + r] as number) * y +
+        (palette[j * 16 + 8 + r] as number) * z +
+        (palette[j * 16 + 12 + r] as number),
+    ) as V;
+    return [0, 1, 2].map(
+      (r) =>
+        (at[r] as number) * p[0] +
+        (at[4 + r] as number) * p[1] +
+        (at[8 + r] as number) * p[2] +
+        (at[12 + r] as number),
+    ) as V;
+  }
+}
+let BUILT: readonly (readonly [number, number, number])[] = [];
+const far = (a: V, b: V): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const over = (a: V, b: V): number => Math.hypot(a[0] - b[0], a[2] - b[2]);
+
+/* One body made for all of it: everybody here looks the same. */
+const people = new People(renderer, noFiles, noImages);
+beforeAll(async () => {
+  const { rigOfLook } = await import('../people/figure.ts');
+  BUILT = rigOfLook(ORDINARY).at;
+  await people.prepare(scene({ a: person() }));
+}, 30_000);
+
+const turnTo = (thing: Thing, yaw: number): void => {
+  thing.node.rotation.set([0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)]);
+  thing.node.markMoved();
+};
+
+describe('people who are alive', () => {
+  it('STAND ON THEIR FEET WHILE THEY TURN, and step and do not slide', () => {
+    const slid = (more: ComponentData): number => {
+      const id = `turns${JSON.stringify(more)}`;
+      const run = new Drawn(scene({ [id]: person(more) }), people);
+      let [was, sum]: [V | null, number] = [null, 0];
+      for (let f = 0; f < 90; f += 1) {
+        turnTo(run.thing(id), Math.min(1, f / 60) * 2);
+        run.step();
+        const now = run.seen(id, 'leftToe');
+        if (was !== null && Math.max(now[1], was[1]) < 0.03) sum += over(now, was);
+        was = now;
+      }
+      return sum;
+    };
+    expect(slid(NONE)).toBeGreaterThan(0.2);
+    expect(slid({})).toBeLessThan(0.03);
+  });
+
+  it('ARE CARRIED BY A LIFT with their feet where they were on it', () => {
+    /* A floor that goes up and along, with somebody on it who does nothing. */
+    const lift: EntityData = {
+      name: 'Lift',
+      position: [0, 0.1, 0],
+      scale: [4, 0.2, 4],
+      components: {
+        shape: { shape: 'box' },
+        body: { kind: 'moved' },
+        motion: {
+          kind: 'path',
+          speed: 1.5,
+          points: [
+            [0, 0, 0],
+            [9, 1, 0],
+          ],
+        },
+      },
+    };
+    const run = new Drawn(
+      scene({
+        lift,
+        rides: person(
+          { awake: 0, weight: 0 },
+          { position: [0, 0.25, 0], components: { character: { control: 'none' } } },
+        ),
+      }),
+      people,
+    ).step(30);
+    const { x } = run.thing('rides');
+    let highest = 0;
+    run.step(80, () => {
+      const toe = run.seen('rides', 'leftToe');
+      highest = Math.max(highest, toe[1] - run.thing('rides').y);
+    });
+    expect(run.thing('rides').x - x).toBeGreaterThan(0.5);
+    /* Left behind by it they would be picked up for a step every few frames. */
+    expect(highest).toBeLessThan(0.03);
+  });
+
+  it('ARE WHERE THEY WERE POSED WHILE A SCENE IS ONLY LOOKED AT', () => {
+    const id = 'edited';
+    const run = new Drawn(
+      scene({ [id]: person({ motion: 'guard' }), plain: person({ motion: 'guard', ...NONE }) }),
+      people,
+    );
+    for (let f = 0; f < 20; f += 1) {
+      for (const name of [id, 'plain']) {
+        turnTo(run.thing(name), f / 10);
+        run.thing(name).jump();
+      }
+      people.update(run.play, 1, 1 / 60);
+      for (const joint of JOINTS) expect(run.seen(id, joint)).toEqual(run.seen('plain', joint));
+    }
+  });
+
+  it('turn their heads to whoever comes near, or to what they were told to look at, and not to nobody', () => {
+    const face = (entities: Readonly<Record<string, EntityData>>, id: string): number => {
+      const run = new Drawn(scene(entities), people).step(120);
+      const [head, neck] = [run.seen(id, 'leftShoulder'), run.seen(id, 'rightShoulder')];
+      expect(head[0]).toBeGreaterThan(neck[0]);
+      const { palette } = people.holder(run.thing(id), 'head') as { palette: Float32Array };
+      /* Which way the face is, to the left. */
+      return palette[indexOf('head') * 16 + 8] as number;
+    };
+    const still = { awake: 1, weight: 0 };
+    const near = face({ near: person(still), comes: person({}, { position: [2, 0, 2] }) }, 'near');
+    const told = face(
+      {
+        told: person({ ...still, watches: 'mark' }),
+        comes2: person({}, { position: [2, 0, 2] }),
+        mark: { name: 'Mark', position: [-2, 1.5, 2], components: {} },
+      },
+      'told',
+    );
+    expect(near).toBeGreaterThan(0.08);
+    expect(told).toBeLessThan(-0.08);
+  });
+
+  it('GO THROUGH THE SAME RUN AS PEOPLE WHO ARE NOT, to the last bit', () => {
+    const fight = (more: ComponentData, drawn: boolean): number[] => {
+      const project = scene({
+        a: person(more, {
+          position: [-0.6, 0, 0],
+          components: { fighter: { control: 'computer', level: 4 } },
+        }),
+        b: person(more, {
+          position: [0.6, 0, 0],
+          components: { fighter: { control: 'computer', level: 4 } },
+        }),
+      });
+      const run = new Drawn(project, people);
+      const out: number[] = [];
+      for (let f = 0; f < 600; f += 1) {
+        if (drawn) run.step();
+        else run.play.step(NO_INPUT);
+        for (const id of ['a', 'b']) {
+          const thing = run.thing(id);
+          const { health, state, heading } = fighterOf(run.play, thing);
+          out.push(thing.x, thing.y, thing.z, heading, health, state.length);
+        }
+      }
+      return out;
+    };
+    const plain = fight(NONE, false);
+    expect(fight({}, true)).toEqual(plain);
+    expect(new Set(plain).size).toBeGreaterThan(400);
+  });
+});
+
+describe('what begins', () => {
+  it('WITH THE BODY PUT SOMEWHERE ELSE DOES NOT LEAP THERE, nor once more as it ends', () => {
+    const run = new Drawn(
+      scene({
+        c: person(NONE, {
+          position: [-0.45, 0, 0],
+          rotation: [0, 90, 0],
+          components: { fighter: { control: 'nobody' } },
+        }),
+        d: person(NONE, {
+          position: [0.75, 0, 0],
+          rotation: [0, -90, 0],
+          components: { fighter: { control: 'nobody' } },
+        }),
+      }),
+      people,
+    ).step(30);
+    const [c, d] = ['c', 'd'].map((id) => fighterOf(run.play, run.thing(id)));
+    if (c === undefined || d === undefined) throw new Error('two fight');
+    c.wants = 'throw';
+    /* How far their hips go in a step as they are taken hold of, and their head as they are let go of again. */
+    const gone = { taken: 0, down: 0 };
+    let [hips, head] = [run.seen('d', 'hips'), run.seen('d', 'head')];
+    run.step(
+      220,
+      () => {
+        const [now, up] = [run.seen('d', 'hips'), run.seen('d', 'head')];
+        if (d.state === 'held' && d.since < 8) gone.taken = Math.max(gone.taken, far(now, hips));
+        if (d.state === 'down') gone.down = Math.max(gone.down, far(up, head));
+        [hips, head] = [now, up];
+      },
+      2,
+    );
+    /* A fight puts whoever it takes hold of a third of a metre on in one step. It is seen over several, and once. */
+    expect(gone.taken).toBeGreaterThan(0.02);
+    expect(gone.taken).toBeLessThan(0.09);
+    /* And lays them down having turned right over, which nothing is to undo. */
+    expect(gone.down).toBeGreaterThan(0);
+    expect(gone.down).toBeLessThan(0.08);
+  });
+});

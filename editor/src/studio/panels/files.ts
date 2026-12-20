@@ -17,6 +17,7 @@ import { fileMenu, libraryMenu, listenTo, partMenu, putAsset } from './fileMenus
 import type { FileCalls } from './fileMenus.ts';
 import { newShader } from '../shading/new.ts';
 import { openLibraries } from './libraries.ts';
+import { smallerModel } from './smaller.ts';
 import { giveMenu } from '../ui/context.ts';
 import { fill, h, soon } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
@@ -48,6 +49,8 @@ export const sizeSaid = (bytes: number): string =>
 /** Bring files in. Answers the names they were given. */
 export async function bringIn(session: Session, files: Iterable<File>): Promise<string[]> {
   const paths: string[] = [];
+  /* What was done to the one model brought in, for the line that says it is here. */
+  let made = '';
   for (const file of files) {
     if (file.name.endsWith('.drs')) {
       const path = `scripts/${file.name}`;
@@ -67,7 +70,11 @@ export async function bringIn(session: Session, files: Iterable<File>): Promise<
     }
     const kind = assetKind(file.name);
     try {
-      paths.push(await session.addAsset(file.name, file, kind));
+      const kept = await smallerModel(file);
+      if (kept !== file) {
+        made = ` It was ${sizeSaid(file.size)} and is ${sizeSaid(kept.size)} now.`;
+      }
+      paths.push(await session.addAsset(file.name, kept, kind));
     } catch (error) {
       tell(error instanceof Error ? error.message : String(error), 'bad');
       break;
@@ -76,7 +83,7 @@ export async function bringIn(session: Session, files: Iterable<File>): Promise<
   if (paths.length > 0)
     tell(
       paths.length === 1
-        ? `${paths[0]?.replace('assets/', '')} is in the project.`
+        ? `${paths[0]?.replace('assets/', '')} is in the project.${made}`
         : `${paths.length} files are in the project.`,
       'good',
     );

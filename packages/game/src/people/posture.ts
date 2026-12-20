@@ -112,6 +112,19 @@ export function layOver(row: Row, postures: readonly Posture[]): void {
     for (const name in posture) row[AT[name as Field]] = posture[name as Field] as number;
 }
 
+const WHOLE = [AT.lean, AT.turn, AT.tilt] as const;
+/** How much of a posture is off the ground on purpose, 0 to 1. */
+export const airOf = (row: Row): number => row[AT.air] as number;
+
+/**
+ * The same posture with its whole body's turns told from as near as they can be to another's: somebody who has spun right round
+ * stands as they did, and what goes from one to the other would take them all the way round again.
+ */
+export function unspun(row: Row, to: Row): void {
+  for (const i of WHOLE)
+    row[i] = (row[i] as number) + 360 * Math.round(((to[i] as number) - (row[i] as number)) / 360);
+}
+
 const MIRROR = FIELDS.map((name) =>
   /^l[A-Z]/.test(name)
     ? AT[`r${name.slice(1)}` as Field]

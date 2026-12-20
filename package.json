@@ -1,7 +1,7 @@
 {
   "name": "@driftengine/workspace",
   "private": true,
-  "version": "4.21.0",
+  "version": "4.22.0",
   "license": "Apache-2.0",
   "type": "module",
   "workspaces": [
@@ -26,6 +26,7 @@
     "manual:sync": "node scripts/manual-sync.mjs",
     "create:templates": "node scripts/create-templates.mjs",
     "bake": "npx tsx --conditions=drift-source scripts/bake.ts",
+    "pack:model": "npx tsx --conditions=drift-source scripts/pack.mjs",
     "export": "npx tsx --conditions=drift-source scripts/drft-export.ts",
     "sprawl:bake": "npx tsx --conditions=drift-source demo/sprawl/bake/main.ts",
     "district:bake": "node --max-old-space-size=26000 ./node_modules/.bin/tsx --conditions=drift-source demo/district/bake/main.ts",
@@ -65,9 +66,9 @@
     "native:startup": "node demo/native/startup.mjs"
   },
   "devDependencies": {
-    "@driftengine/assets": "^4.21.0",
-    "@driftengine/core": "^4.21.0",
-    "@driftengine/drft": "^4.20.0",
+    "@driftengine/assets": "^4.22.0",
+    "@driftengine/core": "^4.22.0",
+    "@driftengine/drft": "^4.22.0",
     "@jsquash/jpeg": "1.6.0",
     "@types/node": "^26.2.0",
     "@webgpu/glslang": "^0.0.15",
@@ -94,7 +95,13 @@
     "@electron/universal": {
       "minimatch": "^11.0.13"
     },
-    "@electron/asar": "^4.3.4"
+    "@electron/asar": "^4.3.4",
+    "app-builder-lib": {
+      "semver": "^7.8.6",
+      "tiny-async-pool": {
+        "semver": "^5.7.3"
+      }
+    }
   },
   "engines": {
     "node": ">=22.12.0"

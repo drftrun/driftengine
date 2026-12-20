@@ -230,6 +230,18 @@ const SETS = {
     await s.picture('moves');
   },
 
+  /** A menu of a game's own, over the game, with one of its buttons picked. */
+  async screens(s) {
+    await s.open('arena');
+    await s.command('Menus and screens');
+    await s.run(`
+      studio.session.select([]);
+      studio.workbench.screens.choose('bench');
+      studio.workbench.screens.pick([0, 1]);`);
+    await sleep(1200);
+    await s.picture('screens');
+  },
+
   async timeline(s) {
     await s.open('crates');
     await s.command('Timelines');

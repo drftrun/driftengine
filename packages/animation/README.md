@@ -2,7 +2,7 @@
 
 Skeletons, clips, poses, and the graphs over them.
 
-**Cost: 6.1 KB gzipped on top of core.** Measured by `scripts/size-gate.test.mjs`, which fails if it
+**Cost: 11.7 KB gzipped on top of core.** Measured by `scripts/size-gate.test.mjs`, which fails if it
 drifts more than 3% — the number is derived from the same floors that gate asserts, so a README
 quoting a stale one is a red suite rather than a thing somebody notices.
 
@@ -16,9 +16,38 @@ IK, morph targets, retargeting by joint name, root motion, and **secondary motio
 `sampleSpring(settings, anchorAt, seconds, out)` for one damped spring and `sampleSpringChain` for a
 chain of them, which is hair, a coat, an antenna or a chain reacting to what the subject is doing.
 
+`poseLanes`, `packPose` and `unpackPose` lay a pose out for core's `Reel`, which keeps the last seconds of
+what was drawn and shows any moment of them again: limbs bend round their joints between two pictures,
+forwards or backwards, with nothing simulated twice.
+
 Skinning and morphing run on both backends as vertex-shader permutations, so **a mesh with no rig
 carries none of their instructions**. glTF's skins, animations and morph targets import, and `.drft`
 carries them.
+
+## A body that is alive
+
+Three classes that put right what no clip can know, over any pose of a person and after everything else has posed it. Each is of use
+without the others, allocates nothing, and leaves a pose as it was to the last bit where it is asked for nothing.
+
+```ts
+const feet = new SteadyFeet(joints, parts, restPose);
+const weight = new LimbWeight(joints, parts);
+const head = new AwakeHead(joints, parts, seed);
+
+feet.step(pose, worldMatrix, dt, { on: true, left: 0, told: null });
+weight.step(pose, worldMatrix, dt, { amount: 1, loose: 0, firm: 0 });
+head.step(pose, worldMatrix, dt, { awake: 1, follows: 1, to: someone });
+skeleton.applyPose(pose);
+```
+
+- **`SteadyFeet`** holds a foot that stands to its place on the ground while the body turns, shifts or is pushed over it, and steps
+  when the body has gone too far. One movement goes over into the next by the feet's places and not by the turns of the legs.
+- **`LimbWeight`** lets the head and the limbs go after the movement on springs in the world, a little on the feet and a lot in the
+  air. The movement is what they come back to, so nothing can shake, and they cannot meet the ground either: that is a ragdoll's.
+- **`AwakeHead`** gives a head small looks of its own and turns it after a place, as far as a neck goes without the body.
+
+About 10 microseconds a person a frame for all three. **They belong to the picture**: what a simulation asks of a pose it asks before
+them. On a lift, the matrix is the body's from the lift, or the feet are left behind by it.
 
 ## Things that cost time before they were written down
 

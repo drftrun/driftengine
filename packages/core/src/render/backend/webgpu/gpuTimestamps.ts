@@ -12,7 +12,7 @@
  * **Nothing here is new API.** It implements `FrameTimer`, the same interface `GpuTimer`
  * implements over `EXT_disjoint_timer_query_webgl2`, so the game that already calls
  * `beginFrame`, `begin('rest')`, `end`, `endFrame` and `poll` starts getting numbers without
- * one line changing over there.
+ * one line changing over there. A game that only polls has them too: `FrameBrackets`.
  *
  * **The one shape difference, and it is forced by the API.** WebGL2 brackets an arbitrary run
  * of commands with `TIME_ELAPSED_EXT`. WebGPU cannot: a timestamp is written at the start and
@@ -27,7 +27,7 @@
  * mapping; the answer lands a frame or two later and is reported then. A timer that waited for
  * its own frame would be a stall, which is the one thing a profiler must not add.
  */
-import type { FrameTimer } from '../timer.ts';
+import { FrameBrackets, warnNoTimings, type FrameTimer } from '../timer.ts';
 import { GPU_SLOTS, type GpuSample, type GpuSlot } from '../../gpuTimer.ts';
 
 /**
@@ -76,6 +76,7 @@ export class GpuTimestamps implements FrameTimer {
   private inFlightCount = 0;
 
   private openSlot: GpuSlot | null = null;
+  private readonly brackets: FrameBrackets;
   private frame = 0;
   private measuring = false;
   /** Whether this frame's queries have already been copied out; a second copy is a no-op. */
@@ -98,6 +99,8 @@ export class GpuTimestamps implements FrameTimer {
      * That risk belongs to whoever asked to measure, never to every consumer by default.
      */
     this.available = enabled && (device.features?.has('timestamp-query') ?? false);
+    this.brackets = new FrameBrackets(this.available);
+    if (enabled && !this.available) warnNoTimings('`timestamp-query`');
     if (!this.available) return;
 
     const count = MAX_TIMED_PASSES * QUERIES_PER_PASS;
@@ -128,6 +131,10 @@ export class GpuTimestamps implements FrameTimer {
    */
   beginFrame(): boolean {
     if (this.querySet === null) return false;
+    if (!this.brackets.takes()) {
+      this.measuring = false;
+      return false;
+    }
     const measured = this.frame % this.sampleEvery === 0;
     this.frame++;
     this.measuring = measured && !this.readbackBusy && this.pending.length < POOL_DEPTH;
@@ -141,6 +148,7 @@ export class GpuTimestamps implements FrameTimer {
 
   /** Open a bracket. Every pass opened until `end` is attributed to this slot. */
   begin(slot: GpuSlot): void {
+    this.brackets.drawing(this);
     if (!this.measuring || this.openSlot !== null) return;
     this.openSlot = slot;
   }
@@ -157,6 +165,7 @@ export class GpuTimestamps implements FrameTimer {
    * the descriptor without branching, and an unmeasured frame costs one property write.
    */
   writesFor(): GPURenderPassTimestampWrites | undefined {
+    this.brackets.drawing(this);
     if (!this.measuring || this.resolved || this.querySet === null) return undefined;
     if (this.passCount >= MAX_TIMED_PASSES) return undefined;
     const index = this.passCount;
@@ -185,6 +194,15 @@ export class GpuTimestamps implements FrameTimer {
     this.resolved = true;
   }
 
+  /**
+   * The frame's last encoder has been submitted, which is what `endFrame` waits for: a buffer is not mapped while a copy into
+   * it is still to be sent. The renderer calls it, and it ends the frames nobody else begins. A pass drawn after it, an
+   * interface over the picture, counts with the next.
+   */
+  submitted(): void {
+    if (this.brackets.drawn()) this.endFrame();
+  }
+
   /** Close the frame and ask for the mapping. Nothing waits for it. */
   endFrame(): void {
     if (!this.measuring) return;
@@ -205,21 +223,27 @@ export class GpuTimestamps implements FrameTimer {
       () => {
         const stamps = new BigUint64Array(buffer.getMappedRange());
         const parts = { shadows: 0, reflection: 0, rest: 0 };
+        let written = false;
         for (let i = 0; i < this.inFlightCount; i++) {
           const started = stamps[i * QUERIES_PER_PASS] ?? 0n;
           const finished = stamps[i * QUERIES_PER_PASS + 1] ?? 0n;
+          written ||= finished > 0n;
           /*
            * A pair the driver never wrote reads as two zeros, and a disjoint one can read
            * backwards. Both mean "no measurement", and neither is worth reporting as a
            * confident 0.0 — see `FrameTimer` on why an invented zero is the worst answer here.
+           * One that began and ended on the same stamp is another thing: a browser rounds them,
+           * Chrome to 65,536 ns, so it was shorter than that can tell.
            */
           if (finished <= started) continue;
           const slot = GPU_SLOTS[this.inFlightSlots[i] ?? 2] ?? 'rest';
           parts[slot] += Number(finished - started) / NS_PER_MS;
         }
         buffer.unmap();
-        this.lastSample = parts;
-        if (this.pending.length < POOL_DEPTH) this.pending.push(parts);
+        if (written) {
+          this.lastSample = parts;
+          if (this.pending.length < POOL_DEPTH) this.pending.push(parts);
+        }
         this.readbackBusy = false;
       },
       () => {

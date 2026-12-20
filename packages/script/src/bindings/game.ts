@@ -53,6 +53,10 @@ export interface GameServices {
   burst(kind: string, x: number, y: number, z: number): void;
   say(words: string, seconds: number): void;
   shake(strength: number, seconds: number): void;
+  /** Show or hide one of the game's screens, or an item of the scene's, and whether one is shown. */
+  screen(name: string, shown: boolean): void;
+  screenShown(name: string): boolean;
+  replay(seconds: number, speed: number): void;
   play(timeline: string): void;
   end(won: boolean, words: string): void;
   goTo(scene: string): void;
@@ -248,7 +252,23 @@ export const GAME_CAPABILITIES: readonly CapabilityDefinition[] = [
     WRITE,
     'Show words at the bottom of the screen. Zero seconds waits for a press.',
   ),
+  define(
+    'showScreen',
+    [named('name')],
+    'void',
+    WRITE,
+    'Show one of the game’s screens, or something of this scene’s, by its id.',
+  ),
+  define('hideScreen', [named('name')], 'void', WRITE, 'Hide one of them.'),
+  define('screenShown', [named('name')], 'bool', READ, 'Whether one of them is shown.'),
   define('shake', [size('strength'), size('seconds')], 'void', WRITE, 'Shake the camera.'),
+  define(
+    'replay',
+    [size('seconds'), size('speed')],
+    'void',
+    WRITE,
+    'Show the last seconds again, from what was drawn. At a speed of 0.5 it takes twice as long, and under nought it goes backwards first and comes back. The game waits for it and nothing in it changes.',
+  ),
   define('play', [named('timeline')], 'void', WRITE, 'Play a timeline from its start.'),
   define('win', [named('words')], 'void', WRITE, 'End the game, won, with words on the screen.'),
   define('lose', [named('words')], 'void', WRITE, 'End the game, lost, with words on the screen.'),
@@ -298,7 +318,11 @@ export function gameImplementation(game: GameServices): Record<string, unknown> 
     sound: (name: string, volume: number) => game.sound(name, volume),
     burst: (kind: string, x: number, y: number, z: number) => game.burst(kind, x, y, z),
     say: (words: string, seconds: number) => game.say(words, seconds),
+    showScreen: (name: string) => game.screen(name, true),
+    hideScreen: (name: string) => game.screen(name, false),
+    screenShown: (name: string) => game.screenShown(name),
     shake: (strength: number, seconds: number) => game.shake(strength, seconds),
+    replay: (seconds: number, speed: number) => game.replay(seconds, speed),
     play: (timeline: string) => game.play(timeline),
     win: (words: string) => game.end(true, words),
     lose: (words: string) => game.end(false, words),

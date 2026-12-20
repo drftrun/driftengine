@@ -15,7 +15,7 @@ Read in order. It ends with a complete game.
 - `start/installation.md`: **Installation.** Add DriftEngine to a project, set up the page, TypeScript and DriftScript, pick a backend for testing, and know what the licence asks of you.
 - `start/with-an-agent.md`: **Working with a coding agent.** Start a project a coding agent can build on, give the agent the engine's skill and tools, and check every change by looking at the game on both backends.
 - `start/hello-world.md`: **Hello world.** A complete first program. A renderer on a canvas, light, two meshes, a camera, a loop that turns a cube on a fixed clock, and a rule in DriftScript.
-- `start/the-loop.md`: **The loop.** A fixed simulation step, rendering between steps with alpha, pausing without freezing the screen, and the tick count replays and networking key on.
+- `start/the-loop.md`: **The loop.** A fixed simulation step, drawing between steps with alpha, pausing and slow motion, and the tick count that replays and networking key on.
 - `start/moving-things.md`: **Moving things.** Read the keyboard, the mouse, a gamepad and a touch screen through one action map, and turn what you read into movement on the fixed step.
 - `start/first-game.md`: **Your first game.** A complete 3D game. An arena with physics, a character, crates to push, orbs to gather against the clock, sound, shadows, a HUD, and rules in DriftScript.
 - `start/a-2d-game.md`: **A 2D game.** A complete breakout game drawn in the XY plane by the same 3D renderer, with a camera that makes it read as flat and one mesh tinted per brick.
@@ -23,12 +23,13 @@ Read in order. It ends with a complete game.
 
 ## DriftEngine Studio
 
-The editor, in a browser tab: your first game from nothing, scenes, rules, people, light, code, an agent that builds with you, and where a game can go from there.
+The editor, in a browser tab: your first game from nothing, scenes, rules, menus, people, light, code, an agent that builds with you, and where a game can go from there.
 
 - `studio/overview.md`: **What the studio is.** DriftEngine Studio is an editor for whole 3D games in a browser tab: what is where in its window, where your work is kept, and what it needs.
 - `studio/first-game.md`: **Your first game in the studio.** Make a small 3D game in DriftEngine Studio from nothing: a player, five coins, a rule that wins it and a counter on the screen, in ten minutes.
 - `studio/scene.md`: **Building a scene.** How to move about, place things, use components, prefabs, roads and terrain in DriftEngine Studio, and how to keep a large scene in order.
 - `studio/rules-and-timelines.md`: **Rules and timelines.** Say what happens in a game without code: rules that read as sentences, variables, messages, and timelines for doors, cameras, lights and cut scenes.
+- `studio/screens.md`: **Menus and screens.** Make a menu, a shop, a health bar or a sign in the world out of parts, and have the engine draw it: in recordings, under your shaders, on a desk and on a phone.
 - `studio/people-and-models.md`: **People, models and fights.** Put people in a game with DriftEngine Studio, bring in models and motions made elsewhere, give one the other's moves, and edit a fighter's frames.
 - `studio/light-and-picture.md`: **Light and picture.** Set the hour, the weather, haze, lamps, surfaces and lenses in DriftEngine Studio, and choose what the renderer does on a desktop and on a phone.
 - `studio/sounds.md`: **Sounds, music and effects.** Give every step, shot, splash, engine and fire in a DriftEngine Studio game its own sound and effect, and every scene its music.
@@ -59,7 +60,7 @@ A game without a program: a folder of scenes, components and rules, the player t
 - `games/people-fights-and-races.md`: **People, fights and races.** Characters and cars made from numbers, how any character from outside does the same motions, and what makes a versus fighter or a street race out of files.
 - `games/code-of-its-own.md`: **A game's own code.** TypeScript inside a game made of files, with the whole engine. Components, drawing, screens of your own, libraries from npm, or the whole page.
 - `games/shaders.md`: **Shaders in a game of files.** A few lines of GLSL decide what a surface is made of, what lies over the screen or what the sky is, with settings the editor shows, on WebGPU and WebGL2.
-- `games/components-and-rules.md`: **Components and rules.** Every component a thing can have, everything a rule can wait for, ask and do, what can be on the screen, and the fields of a world and of the game.
+- `games/components-and-rules.md`: **Components and rules.** Every component, everything a rule can wait for, ask and do, the HUD, the parts of a screen and its theme, and the fields of a world and of the game.
 
 ## DriftScript
 
@@ -128,6 +129,7 @@ Everything that moves on the fixed clock: rigid bodies and their queries, charac
 - `simulation/vehicles.md`: **Vehicles.** A raycast vehicle of a chassis body and wheels that are rays on springs, gripping by tyre curves you supply, on bodies or an analytic road.
 - `simulation/ragdolls-and-cloth.md`: **Ragdolls and cloth.** Ragdolls built from a skeleton's joints and driven toward an animated pose, and cloth that hangs, blows, drapes and pushes what it lands on.
 - `simulation/animation.md`: **Animation.** Skeletons, clips sampled at a time you supply, blend trees, state machines, two-bone IK, retargeting, root motion, springs and morph targets.
+- `simulation/driftanimator.md`: **DriftAnimator.** A person's movement made out of a few poses, done the way recorded people do it, with every joint looked after and what no body could do said.
 - `simulation/navigation.md`: **Navigation.** Routes over a graph of lanes and roads, and over a navigation mesh built from a level's geometry, with the following of a route in DriftScript.
 - `simulation/entities.md`: **Entities.** Generational handles, components as typed columns, systems that declare what they touch, prefabs, saved scenes and rewinds, from DriftScript and TypeScript.
 - `simulation/chemistry.md`: **Chemistry.** Matter as parcels of real substances, whose heat, phase changes, burning and smoke follow from conserved energy, steered from DriftScript.

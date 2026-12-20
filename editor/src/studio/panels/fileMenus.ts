@@ -30,8 +30,11 @@ export interface FileCalls {
   readonly put: (entity: EntityData) => void;
   /** A model downloaded as GLB or `.drft`, with the animations made here that it can do. */
   readonly export?: (path: string, as: 'glb' | 'drft') => void;
-  /** Show a timeline, the moves of a fighter or a material where they are worked on. */
-  readonly panel: (part: 'timelines' | 'moves' | 'materials' | 'animations', id: string) => void;
+  /** Show a timeline, the moves of a fighter, a screen or a material where they are worked on. */
+  readonly panel: (
+    part: 'timelines' | 'moves' | 'screens' | 'materials' | 'animations',
+    id: string,
+  ) => void;
   /** Ask whether the game is to be a program of its own, and make it one. `gone` is what its scenes lose by it. */
   readonly custom: (why: string) => void;
 }
@@ -356,6 +359,7 @@ const CALLED: Readonly<Record<Part, string>> = {
   prefabs: 'prefab',
   timelines: 'timeline',
   moves: 'set of moves',
+  screens: 'screen',
   materials: 'material',
   animations: 'animation',
 };
@@ -367,6 +371,7 @@ function namingIt(project: ProjectData, part: Part, id: string): number {
     prefabs: 'prefab',
     timelines: 'timeline',
     moves: 'moves',
+    screens: 'screen',
     materials: 'material',
     animations: 'motion',
   }[part];
@@ -503,7 +508,7 @@ function gameMenu(session: Session, calls: FileCalls): MenuEntry[] {
   ];
 }
 
-const PART = /^(scenes|prefabs|timelines|moves|materials)\/(.+)\.json$/;
+const PART = /^(scenes|prefabs|timelines|moves|screens|materials)\/(.+)\.json$/;
 
 /** Everything that can be done to a file, by its path as it is on disk. */
 export function fileMenu(session: Session, path: string, calls: FileCalls): MenuEntry[] {

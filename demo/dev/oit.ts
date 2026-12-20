@@ -25,6 +25,10 @@
  * all along; it is named here because for two releases WebGL2 took the unguarded path and drew
  * weighted blending against the previous frame's depth while WebGPU sorted.
  *
+ * **`&own=1` gives each pane its colour by a material of its own**, a picture of one texel, and stands them apart. The set is
+ * drawn at the frame's end, so a draw that did not bring its material wore the last one: two panes of one colour, with the
+ * effect on alone, on both backends until 2026-12-20.
+ *
  * **Opaque backdrop, black clear, flat unlit panes.** A lit pane would change with the sun's angle
  * between runs and a textured one with filtering; what is being compared is two frames of the same
  * scene, so everything that is not the ordering is held still. No clock is read anywhere.
@@ -143,9 +147,35 @@ async function main(): Promise<void> {
     digest = (hash >>> 0).toString(16).padStart(8, '0');
   }
 
+  const own = asked.get('own') === '1';
+  const picture = (color: Vec3): { albedo: ReturnType<RendererApi['createSurfaceTexture']> } => ({
+    albedo: renderer.createSurfaceTexture(
+      new ImageData(new Uint8ClampedArray([...color.map((one) => one * 255), 255]), 1, 1),
+    ),
+  });
+  const wears = own ? [picture(RED), picture(BLUE)] : [];
+  const boxed = new MeshBuilder().addBox([0, 0, 0], [0.9, 0.9, 0.02], [1, 1, 1]).build();
+  const mapped: MeshHandle | null = own
+    ? renderer.createMesh({
+        ...boxed,
+        uvs: new Float32Array((boxed.positions.length / 3) * 2).fill(0.5),
+      })
+    : null;
+  const sides = [-1.2, 1.2].map((x) => turned(new Float32Array(16), 0, x, 0));
+
   function frame(): void {
     renderer.beginFrame(CLEAR);
     renderer.bindMeshPass(camera, env);
+    if (mapped !== null) {
+      wears.forEach((material, i) => {
+        renderer.setMaterial(material);
+        renderer.drawTranslucentMesh(mapped, sides[i] as Float32Array, OPACITY, { lit: false });
+      });
+      renderer.setMaterial(null);
+      renderer.endFrame();
+      measure();
+      return;
+    }
     /* The only difference between the two runs, and the whole subject of the test. */
     if (order === 'ba') {
       renderer.drawTranslucentMesh(pane, b, OPACITY, { lit: false, tint: BLUE });

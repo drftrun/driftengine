@@ -1,5 +1,209 @@
 [
   {
+    "version": "4.22.0",
+    "date": "2026-12-20",
+    "packages": [
+      "@driftengine/animation",
+      "@driftengine/animator",
+      "@driftengine/assets",
+      "@driftengine/audio",
+      "@driftengine/capture",
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/drft",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/mcp",
+      "@driftengine/media",
+      "@driftengine/native-host",
+      "@driftengine/nav",
+      "@driftengine/package",
+      "@driftengine/physics",
+      "@driftengine/script",
+      "@driftengine/splats",
+      "@driftengine/terrain",
+      "@driftengine/tools",
+      "@driftengine/ui2d"
+    ],
+    "entries": [
+      {
+        "kind": "added",
+        "short": "Real people in games: a sculpted body and a measured head, a face for every number, hair of strands, fingers, eyes that look and blink, and a wardrobe cut for any build.",
+        "text": "A `person` can have a real body (`\"body\": \"real\"`, **Made of** in the Studio): one sculpted body and a measured head in their shapes, from a man's to a woman's, thin to heavy and soft to strong, with a face for every number. Seven cuts of hair and a beard are grown as lines and made into strands when somebody is drawn, so fullness, length and lighter tips are sliders. Nineteen things to wear are cut from the body in all its shapes and fit whoever is between them. Every finger closes about its own knuckles, eyes look about and blink, and long hair swings. Every motion, grip, fall and fight works on them as on a simple person. They come in three weights chosen by the device, and their 2.9 MB are fetched by a game that has one and by no other. The body is out of Blender's Human Base Meshes (CC0) and the head out of USC ICT's FaceKit (MIT)."
+      },
+      {
+        "kind": "added",
+        "short": "DriftAnimator: a person's movement from a few poses that say where hands, feet and hips are, done the way recorded people do it, and checked for what no body can do.",
+        "text": "The new package `@driftengine/animator` makes a movement of a person out of a few poses that say where things are, in metres, instead of hundreds of joint angles. Recorded people carry it out, found by pose and pace in 115 minutes of movement released under CC0, and then what was asked for is put back: a blow lands on its frame and its place, feet stay on the ground, legs go round each other, forearms stay out of the chest and knees stop where knees do. `checkMovement` says what nobody could do, by joint and frame. It works on any skeleton whose parts are named, and a game carries only the clip it makes."
+      },
+      {
+        "kind": "added",
+        "short": "In the Studio, the agent makes movements: it says a few poses, hears what a body could not do, and puts it right. Do it like a person does the same for an animation of yours.",
+        "text": "The Studio's agent has `make_motion`: it tells a movement in poses, DriftAnimator carries it out in the page, and the answer lists what a body could not do, so the agent moves a pose and asks again. **Do it like a person** in the Animation panel runs an animation somebody made by hand through the same. A fighter's move can be shown with a game's own animation and lands when that says it does. Dusk Ring's thirty movements were made again this way: in its sweeps one leg went 10 to 12 cm into the other, and now goes less than one."
+      },
+      {
+        "kind": "added",
+        "short": "Screens of a game's own, such as menus, shops, a HUD and signs in the world, as files the engine draws, with presses that do what a rule does.",
+        "text": "A game made of files can have screens: a tree of columns, rows, panels, text, pictures, buttons, bars, toggles, sliders and lists in a file of its own, drawn by the engine in the game's picture and so in its recordings too. A press does what a rule does, text and bars show variables, a screen can hold the game or lie over it, and the `display` component puts one on a thing in the world. Pointer, touch, keys and gamepad all reach it. The Studio has a Screens tab that shows it as it will look at a desk's size and a phone's, and its agent can make, press and look at them. `\"hud\": \"engine\"` draws the score and bars the same way. The first screen, pause and endings are still the page's."
+      },
+      {
+        "kind": "added",
+        "short": "`@driftengine/ui2d/interface` draws a whole interface in one batch, with letters of any language made from the page's own fonts and no font shipped.",
+        "text": "`@driftengine/ui2d/interface` draws a tree of nodes as one batch on both backends: rounded boxes, borders, pictures and text. Its letters are distance fields made as they are needed from the fonts the page has, so any language the page can write can be drawn, and from the pixel font where there is no page. No font is shipped."
+      },
+      {
+        "kind": "added",
+        "short": "Steady feet, limbs with weight and a head that looks: `SteadyFeet`, `LimbWeight` and `AwakeHead` keep a person alive over any pose, and everybody in a game has them.",
+        "text": "`@driftengine/animation` has `SteadyFeet`, which keeps a foot where it stands while a body turns or is pushed and steps when it must, `LimbWeight`, which lets arms and head come after the body and settle, and `AwakeHead`, which looks at what matters. They work over any clip and leave a pose untouched to the last bit where they are asked for nothing. People in games made of files have all three, under **Alive**, in the picture only. In 40 seconds of two computers fighting, feet that were down slid 28.6 m in all before and 1.4 m now."
+      },
+      {
+        "kind": "added",
+        "short": "A loop's time can slow, stop and come back: `timeScale` takes the same steps less often and draws smoothly between them at any refresh rate.",
+        "text": "`startLoop` takes `timeScale`, read each frame and after each step. The steps and what each is given are the same as ever, taken less often, and the picture is drawn at the right share between two of them, so slow motion is smooth at 60, 120 and 144 Hz and coming back never leaps. Games made of files slow down through it: at 144 Hz and three tenths of the speed, one picture in eight stood still before and the picture jumped back as time returned. Particles, weather, animations and the camera now slow with the game, and the interface does not."
+      },
+      {
+        "kind": "added",
+        "short": "A sound that is played can be held: stopped over a time, asked whether it is over and how loud it is now. Stems go round between two places of a song and say where it is.",
+        "text": "`AudioGraph.play` and placed sounds answer with a handle: `stop` over a time, `over`, `startedAt` and `loudness`, which is read off the recording and so costs nothing until it is asked, and moves a mouth. `setStemLoop` has every stem go round between two places of the song, in step to the sample, and `songSec` says where it is through every change of speed. In a mix rendered offline, placed sounds and the listener are heard where they were at each moment."
+      },
+      {
+        "kind": "added",
+        "short": "In games made of files, music goes round between two places of itself, and a sound can be somebody's voice, which cuts off what they were saying.",
+        "text": "**Goes round from** and **And back at** say where each round of a scene's music after the first begins and ends, so an opening is heard once. **One at a time** on **Play a sound** makes it the voice of the thing that plays it: whatever it was saying stops."
+      },
+      {
+        "kind": "added",
+        "short": "`FilmFrames` films a game's own loop picture after picture at any rate, however long each takes, with the sound of the same run.",
+        "text": "`FilmFrames` in `@driftengine/media` gives `startLoop` its time, so a game is filmed at 25, 60 or 120 pictures a second however long each takes to draw, with pictures between two steps where the rate asks for them and the sound of the same run rendered offline in step."
+      },
+      {
+        "kind": "added",
+        "short": "A surface of your own is written once: `surfaceFromGlsl` takes it in GLSL, draws it alike on both backends, and names the line of what it cannot translate.",
+        "text": "`surfaceFromGlsl` takes the surface function `customModel` documents, in GLSL alone, and writes the WGSL of it. What it cannot translate is refused with its line and what to write instead. `dFdy` goes up the screen on both backends. It adds 6.7 KB to a game that uses it and nothing to another, and the form with both texts is unchanged."
+      },
+      {
+        "kind": "added",
+        "short": "A renderer can be told what not to compile: `prepareMeshes: false`, `movingSun: true` and `whenSettled` bring a game's first picture up without the freeze after it.",
+        "text": "By itself every mesh has its lit shaders compiled each way it could be drawn, and most are never drawn. `prepareMeshes: false` compiles what is drawn and nothing else, `movingSun: true` compiles the sun's moving shadows in from the start instead of compiling everything again, and `whenSettled(renderer)` resolves when the picture moves. On WebGPU `firstFrameSettled` now waits for the device, as on WebGL2. Games made of files use all of it: on a Galaxy S23 Ultra one compiled 7 lit shaders instead of 26, and its cover lifts with the picture there, where it froze for up to three seconds."
+      },
+      {
+        "kind": "added",
+        "short": "A face can carry 64 morph targets and lean towards 16 of them in one draw, where both were eight.",
+        "text": "A mesh carries up to 64 morph targets and one draw leans towards 16 of them (`MAX_MORPH_TARGETS`, `MAX_ACTIVE_MORPHS`), where both limits were eight. Models keep up to 64 as they are imported, so a face made with many takes more memory than it did."
+      },
+      {
+        "kind": "added",
+        "short": "Gamepads: a second player's pad, buttons named as they are printed, and pads Chrome on Linux does not know answer rightly.",
+        "text": "`new ActionMap(input, defs, { pad: 1 })` reads the second player's pad, and `'any'` whichever is picked up. Shoulder buttons are named as they are printed: LB and RB on an Xbox pad, L, R, ZL and ZR on a Nintendo one. An Xbox or PlayStation pad that Chrome on Linux does not recognise, such as one over Bluetooth, has the right buttons, sticks and triggers, and `GamepadView.layout` says whether its names can be trusted. A trigger that rests off its centre no longer keeps the prompts on a pad nobody holds."
+      },
+      {
+        "kind": "added",
+        "short": "A surface can have depth: `relief` looks into a picture of heights, with shadows of its own and water standing in it.",
+        "text": "`SurfaceMaterial.relief` takes a picture of heights and a depth, and a flat surface is seen as if it were carved: near stones hide the joints behind them, the sun or every lamp can cast their shadows on it, and water can stand in it up to a level. Every map and a surface of your own are read where the eye meets the relief. `reliefSteps` says how carefully, and 0 draws it flat. At 1920 by 1080 on an RX 9070 XT a screen full of it took 0.46 ms where flat took 0.13. The outline stays the flat surface's, so things stand on it and not in its joints."
+      },
+      {
+        "kind": "added",
+        "short": "`createMirror` gives any material a flat mirror of the scene, at the material's own roughness.",
+        "text": "`createMirror` and `drawMirror` draw the scene from the other side of a plane, with multisampling, and any material can show it with `mirror`: a polished floor, a looking glass, water in a relief. It blurs as the material is rough, bends with its normal map, and is tinted by metal and laid under a clear coat. Each mirror is one plane and costs the scene drawn again, which on the CPU was 4 to 5 ms for 2,000 draws."
+      },
+      {
+        "kind": "added",
+        "short": "A surface of your own code can read up to four pictures.",
+        "text": "`SurfaceMaterial.pictures` hands a custom surface up to four pictures, read with `customPictureOf`, in `customModel` and `surfaceFromGlsl` alike. The last three take the places of the normal, ORM and emissive maps, which such a surface then has none of."
+      },
+      {
+        "kind": "added",
+        "short": "Surfaces in games have Depth, Water in it and Mirror: cobbles stand out of their joints, puddles fill them, and floors show the game itself.",
+        "text": "In a game made of files a surface has **Heights**, **Depth**, **Water in it** and **Mirror**. The built-in patterns carry heights of their own, so cobbles, bricks and planks have depth with no file. Floors and looking glasses show the game itself, up to three on a fast device, one on an ordinary one and none on a slow one, and shapes in one plane share theirs. A game's own surface shader reads four pictures. Imported models have depth and no mirrors."
+      },
+      {
+        "kind": "added",
+        "short": "`npx driftengine-pack person.glb` writes the same model in about a fifth of the bytes, which `readModel` reads as it is.",
+        "text": "`driftengine-pack`, a command of `@driftengine/assets`, and `packModel` write a `.glb` that says the same in far fewer bytes: numbers rounded to stated steps, equal corners joined, and triangles in an order that draws with less work. A character of 26.3 MB came to 5.2 MB, with no point moved by more than 0.015 mm. Names, joints, shape keys and extensions stay, and a file that names its data in a way the packer does not know is refused. Over a network a packed file is there sooner: at 100 Mbit/s that character took 0.8 s instead of 2.8. From a local disk it takes about 40 ms longer. Reading any glTF is faster too."
+      },
+      {
+        "kind": "added",
+        "short": "`.drft` files can carry meshes, shapes and clips packed, at about a third of the size, read back exactly.",
+        "text": "Container 1.27 can hold meshes, shape keys and clips packed: `bake --pack`, or `writeDrft` with `packChunk`. A character of 21.7 MB came to 6.9 MB and draws the same to the pixel. Files packed this way need a reader of this release or later, and files baked without it are as they were. `encodeMeshopt` and `decodeMeshopt` are in `@driftengine/drft` now, and `@driftengine/assets` still exports them."
+      },
+      {
+        "kind": "added",
+        "short": "In the Studio, a `.glb` over a megabyte is made smaller as it is brought in, and the editor says by how much.",
+        "text": "The editor packs a `.glb` over a megabyte in the background as it is brought into a project, and says what it was and what it is. A file that cannot be packed, or that would hardly shrink, is kept as it came."
+      },
+      {
+        "kind": "added",
+        "short": "A game can show its last seconds again: forwards, backwards or both, slowly, or through another camera.",
+        "text": "A rule can show the last seconds again, with **Show the last seconds again**, and so can a script and a game's own code with `replay`: up to ten seconds, forwards, backwards or both, at any speed, through any camera. It is shown from what was drawn, with its sounds. The game waits and goes on from the step it was on, exactly as it would have without. Any button skips it. What is written on the screen stays as it is now, and where several play together there is none, as nobody there can be made to wait."
+      },
+      {
+        "kind": "added",
+        "short": "`Reel` keeps the last seconds of whatever was drawn and shows any moment of them again, with nothing allocated while it records.",
+        "text": "`Reel` in core keeps numbers by when they were drawn, places, turns and angles each in the way they mix, and reads any moment of them back, forwards, backwards or slowly. `poseLanes`, `packPose` and `unpackPose` in `@driftengine/animation` lay a skeleton out for one. Keeping a pose of 100 joints takes 1.3 microseconds. In DriftScript, `drift/animation` has `reel`, `record` and `showAgain`."
+      },
+      {
+        "kind": "added",
+        "short": "Water meets what stands in it: foam in lace along hulls, rocks, walls and shores, a wet band above the line, and a beach that thins to a film.",
+        "text": "With `WaterBody.edge`, the waves of a body of water run a film up what stands in it and let it down slowly, leave foam in lace where they run onto it, wet a dark, shining band above the line that dries upwards, and thin to a film on a shore. It is read from whatever is drawn behind the water, so nothing has to be told of it, and a hull stays dry inside. `waterEdges` is `off`, `cheap` or `full`, and at 1280 by 720 on an RX 9070 XT `full` took 0.1 ms. A body without an `edge` is drawn as it was. Glass and splats stay dry."
+      },
+      {
+        "kind": "added",
+        "short": "Every sea and lake in a game has that edge: Foam at its edges and Wets what it touches on Water, and Edge of water among the picture's settings.",
+        "text": "In games made of files, water meets boats, rocks, walls and shores with foam, a film and a wet band that follow its waves. **Foam at its edges** and **Wets what it touches** are on Water, and **Edge of water** among the settings of the picture is whole on a computer, lighter on a phone and off on a slow device. A boat's wake is cut from the same lace. It is on in games that were made before, and 0 for both puts one back as it was."
+      },
+      {
+        "kind": "changed",
+        "short": "Games made of files run at 54 to 60 frames a second on a 2023 phone where they ran at 18 to 30.",
+        "text": "On a phone, clouds are walked through at a quarter of the size and the steps, water mirrors at half, shadows take 8 samples, and no more than 1.5 million pixels are drawn, and `DensityGovernor`, in core for any game, lowers the resolution where a device still cannot keep up. Resting water costs nothing, and the way round walls for minds is worked out before play, also for those a spawner makes. Nine games measured on a Galaxy S23 Ultra went from 18 to 30 frames a second to 54 to 60 on WebGPU, and from 21 to 25 to 51 to 60 on the three measured on WebGL2. A maker's own settings still go before all of it. The figures are from before real people and the edge of water, which had not been measured on a phone when this was released."
+      },
+      {
+        "kind": "changed",
+        "short": "In fights, whoever is hit is seen to be hit while the blow holds, falls begin at once, and two bodies in each other come apart over a few steps.",
+        "text": "In a fight a reaction goes on through the hold of a blow at seven tenths of its pace, where whoever was hit stood in guard for up to nine steps, falls take hold at once, and bodies that overlap come apart by a third a step instead of all in one. Motions are drawn between steps, and a throw no longer draws its victim's last step twice. The way bodies come apart is in the simulation, so a fight recorded on an earlier release can differ from there."
+      },
+      {
+        "kind": "changed",
+        "short": "The published editor command is `npx @driftengine/editor@latest <folder>`, which works in any folder.",
+        "text": "The texts that ship with `@driftengine/editor`, and the instructions inside a delivered game, named a command that only works where the package is already installed. They say `npx @driftengine/editor@latest <folder>`, which works anywhere."
+      },
+      {
+        "kind": "fixed",
+        "short": "The outline of a surface whose roughness changes no longer sparkles under multisampling.",
+        "text": "Under multisampling a pixel at the edge of a triangle is shaded at its middle, which can lie outside the triangle, and a roughness that changes across it was read there: below nought at the outline of a head, which shone like glass and bloomed in the sun. Colour, specular and roughness are read inside the triangle now, on both backends. Edges of such surfaces change by a shade."
+      },
+      {
+        "kind": "fixed",
+        "short": "With order-independent transparency, each see-through draw wears its own material, and a rigged, morphed or cloth one its own pose on WebGL2 too.",
+        "text": "See-through draws are held to the end of the frame with `orderIndependent`, and all of them wore the material that was set last: a red bottle and a green one were both green. Each wears its own now, on both backends. On WebGL2 a see-through mesh follows its skeleton, its morph targets and its cloth as on WebGPU, with the effect on or off."
+      },
+      {
+        "kind": "fixed",
+        "short": "On WebGL2, skin no longer shows through clothes and hair close over it, and lamps are lit on phones whose shader has room for eight.",
+        "text": "With `skinScattering: 'screen-space'` on WebGL2, skin showed through what was drawn a few millimetres over it. And where a device's lit shader is built for eight lamps, lamps kept in a buffer were dark, all of them. Both are drawn as on WebGPU."
+      },
+      {
+        "kind": "fixed",
+        "short": "`gpuTiming: true` is all it takes: the renderer times its own frames, and the console says once where a browser has no timer.",
+        "text": "`gpuTimer.poll()` answered null for ever unless the caller also marked each frame's beginning and end, which nothing said. The renderer marks its own frames with `gpuTiming: true`, on both backends, and leaves them to a caller who does. Where the browser offers no timer the console says so once."
+      },
+      {
+        "kind": "fixed",
+        "short": "A batch drawn before it was given any instances says so once, instead of drawing nothing in silence.",
+        "text": "`drawInstanced` of a batch that was never given its instances with `uploadInstanced` draws nothing, and now says so once in the console, with what to call. A batch deliberately given none stays silent."
+      },
+      {
+        "kind": "fixed",
+        "short": "Offline on the native host, a level or speed moved twice, seconds apart, no longer bursts or hangs.",
+        "text": "In a mix rendered offline on the native host, a level moved twice with seconds between rose to many times its size on the way, and a playback rate moved twice never finished. Both are scheduled rightly."
+      },
+      {
+        "kind": "fixed",
+        "short": "On WebGL2 without `EXT_clip_control`, as in Firefox on Linux, a scene with a sun's shadow no longer draws only its sky.",
+        "text": "The shadow pass handed the frame back a depth compare that only a context with reversed depth can use, so on WebGL2 without `EXT_clip_control` a scene with a sun's shadow drew its sky and nothing of its world. It draws the world."
+      }
+    ]
+  },
+  {
     "version": "4.21.0",
     "date": "2026-12-15",
     "packages": [
@@ -27,8 +231,8 @@
     "entries": [
       {
         "kind": "added",
-        "short": "The DriftEngine editor ships with the engine: `npx driftengine-editor <folder>` runs it on your computer, in any browser, on a folder of games.",
-        "text": "The editor for games made of files ships inside `@driftengine/editor`: `npx driftengine-editor my-game` serves it on localhost for any browser and works in that folder, opening the game in it or keeping the one begun there, in step both ways with Git and a text editor. It is the whole editor, the agent, play in place and delivery included, without what only a server gives: an account, projects kept online and publishing. It answers only this computer, writes only with a token made for each run, and reaches nothing outside its folder. In the engine it is DriftEngine Editor, opening on a calm first page of its own; DriftEngine Studio on driftengine.dev is the same editor with its own name, its showcase and accounts. The package's model of a scene editor is unchanged."
+        "short": "The DriftEngine editor ships with the engine: `npx @driftengine/editor@latest <folder>` runs it on your computer, in any browser, on a folder of games.",
+        "text": "The editor for games made of files ships inside `@driftengine/editor`: `npx @driftengine/editor@latest my-game` serves it on localhost for any browser and works in that folder, opening the game in it or keeping the one begun there, in step both ways with Git and a text editor. It is the whole editor, the agent, play in place and delivery included, without what only a server gives: an account, projects kept online and publishing. It answers only this computer, writes only with a token made for each run, and reaches nothing outside its folder. In the engine it is DriftEngine Editor, opening on a calm first page of its own; DriftEngine Studio on driftengine.dev is the same editor with its own name, its showcase and accounts. The package's model of a scene editor is unchanged."
       },
       {
         "kind": "added",

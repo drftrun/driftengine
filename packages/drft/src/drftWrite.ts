@@ -106,6 +106,8 @@ function regionNames(region: DrftRegion, mesh: number): boolean {
 import type { DrftInstanceGroup } from './drftInstances.ts';
 import { buildLights } from './drftLights.ts';
 import type { DrftLight } from './drftLights.ts';
+import { unpackedCode } from './drftPacked.ts';
+import type { ChunkPacker } from './drftPacked.ts';
 import { encodeQuantisedMesh } from './drftQuantised.ts';
 import { assemblyBounds } from './assemble.ts';
 import {
@@ -243,6 +245,15 @@ export interface DrftSource {
    * asked, so a caller writing a file gets the bytes it always got; the baker asks by default.
    */
   readonly quantise?: boolean;
+  /**
+   * `packChunk`, to carry quantised meshes, shapes and clips packed, for a file that is downloaded: a
+   * character comes to a third of its bytes and is read back as exactly the same one, at a cost in time
+   * `drftPacked.ts` states. It implies `quantise`, and a reader before 1.27 refuses such a file by name.
+   *
+   * The function itself rather than a switch, so that a page which writes containers and packs none, a
+   * capture on a phone, does not carry the encoder to do it.
+   */
+  readonly pack?: ChunkPacker;
   /** Skins, one `SKIN` chunk each, or absent for an asset that deforms nothing. */
   readonly skins?: readonly DrftSkin[];
   /** Clips, one `ANIM` chunk each, or absent for an asset that animates nothing. */
@@ -906,7 +917,7 @@ export function writeDrft(source: DrftSource): ArrayBuffer {
           bytes: buildMorphNames({ mesh: ordinal, names: mesh.morphNames }),
         });
     }
-    if (source.quantise === true) {
+    if (source.quantise === true || source.pack !== undefined) {
       validateMeshData(mesh);
       chunks.push({ code: CHUNK_MSHQ, flags: CHUNK_REQUIRED, bytes: encodeQuantisedMesh(mesh) });
     } else {
@@ -968,6 +979,12 @@ export function writeDrft(source: DrftSource): ArrayBuffer {
     });
   }
 
+  const { pack } = source;
+  if (pack !== undefined) {
+    chunks.forEach((chunk, i) => {
+      chunks[i] = { ...chunk, ...pack(chunk.code, chunk.bytes) };
+    });
+  }
   const tableBytes = chunks.length * CHUNK_ENTRY_BYTES;
   let cursor = align(HEADER_BYTES + tableBytes);
   const offsets: number[] = [];
@@ -1011,8 +1028,10 @@ export function writeDrft(source: DrftSource): ArrayBuffer {
   for (let i = 0; i < chunks.length; i++) {
     const chunk = chunks[i] as PendingChunk;
     const offset = offsets[i] as number;
-    const ordinal = ordinals.get(chunk.code) ?? 0;
-    ordinals.set(chunk.code, ordinal + 1);
+    /* Counted by what it is and not by how it is carried: a clip packed and one that was not are two clips. */
+    const kind = unpackedCode(chunk.code);
+    const ordinal = ordinals.get(kind) ?? 0;
+    ordinals.set(kind, ordinal + 1);
     view.setUint32(entry, chunk.code, true);
     view.setUint32(entry + 4, offset, true);
     view.setUint32(entry + 8, chunk.bytes.length, true);

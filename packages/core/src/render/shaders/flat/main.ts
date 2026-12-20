@@ -17,11 +17,6 @@ export const MAIN_GLSL = `void main() {
   vec2 frameAt = vUv.xy;
   int frameTangents = vHasTangents;
   projectSurface(surfaceAt, frameAt, frameTangents);
-  /* A layered material's mask, read once for every layer's share below: layered.ts. */
-  if (LAYERED && layered()) layeredBegin();
-  /* And the specular every highlight below reads: its layers' own, where a material gives them. */
-  surfaceSpecular = vSpecular;
-  if (LAYERED && layered()) surfaceSpecular = layeredSpecular(vSpecular);
   if (SURFACE_EXTRAS) {
     if (dot(vec4(vWorldPos, 1.0), uClipPlane) < 0.0) discard;
   }
@@ -42,6 +37,13 @@ export const MAIN_GLSL = `void main() {
   surfaceAt = modelSurfaceAt(surfaceAt);
   vec2 fxDx = dFdx(surfaceAt.xy);
   vec2 fxDy = dFdy(surfaceAt.xy);
+  /* And where the eye lands in a surface it looks into, for every read below: relief.ts. */
+  if (SURFACE_RELIEF) reliefBegin(surfaceAt, fxDx, fxDy);
+  /* A layered material's mask, read once for every layer's share below: layered.ts. */
+  if (LAYERED && layered()) layeredBegin();
+  /* And the specular every highlight below reads: its layers' own, where a material gives them. */
+  surfaceSpecular = vSpecular;
+  if (LAYERED && layered()) surfaceSpecular = layeredSpecular(vSpecular);
   if (SURFACE_EXTRAS) {
     if (uWriteMode.y != 0.0 && !ditherKeeps(uWriteMode.y)) discard;
   }
@@ -147,6 +149,8 @@ export const MAIN_GLSL = `void main() {
     ormRoughness = clamp(t.g * uOrmScale.g, 0.0, 1.0);
     metal = clamp(t.b * uOrmScale.b, 0.0, 1.0);
   }
+  /* A relief's hollows, and the water in them: relief.ts. */
+  if (SURFACE_RELIEF) reliefSurface(albedo, ormOcclusion, ormRoughness, metal);
 
   /*
    * The unlit default: exactly the surface's own colour, times its own texture, and nothing
@@ -239,6 +243,8 @@ export const MAIN_GLSL = `void main() {
      */
     vec3 unmapped = n;
     if (uNormalStrength > 0.0) n = normalMapped(n, surfaceAt, frameAt, frameTangents);
+    /* And a relief's own slope where no map says, and the level of its water: relief.ts. */
+    if (SURFACE_RELIEF) n = reliefNormal(n);
     /* A draw's wrinkles, by region, over whatever the map made: overlay.ts. */
     if (SURFACE_OVERLAY) n = overlayWrinkle(n, unmapped, surfaceAt.xy);
     /* The material's tiled detail over whatever the maps made, and its occlusion: detail.ts. */
@@ -516,6 +522,8 @@ export const MAIN_GLSL = `void main() {
      * that shipped before it.
      */
     sunShade *= vSkyDirect;
+    /* And what stands up in a relief, between the sun and where the eye landed: relief.ts. */
+    if (SURFACE_RELIEF) sunShade *= reliefSunShade(uDirectionalDir);
     /*
      * And the sun gone from a surface turned from it, whatever its map says. See \`surfaceNdl\`.
      * Its own factor rather than folded into sunShade, which the emissive share reads as the sun's
@@ -740,7 +748,10 @@ export const MAIN_GLSL = `void main() {
     /* A model reflects its environment whatever the pass asked of the standard model: see
        modelReflectance. Hair takes none: modelReflects. On the switches alone, so the derivatives
        below stay in uniform flow. */
-    if ((uEnvironmentDials.y > 0.0 || uMaterialFlags.y != 0 || modelled) && modelReflects()) {
+    /* And one that shows a mirror, or holds water, reflects whatever was asked of it. */
+    float polish = uEnvironmentDials.y;
+    if (SURFACE_RELIEF) polish = reliefPolish(polish);
+    if ((uEnvironmentDials.y > 0.0 || uMaterialFlags.y != 0 || modelled || mirrored() || reliefWaters()) && modelReflects()) {
       vec3 toEye = normalize(uCameraPos - vWorldPos);
       vec3 mirrored = reflect(-toEye, modelled ? modelReflectNormal(n) : n);
       vec3 environment = mix(uAmbientGround, uAmbient, mirrored.y * 0.5 + 0.5);
@@ -924,7 +935,7 @@ export const MAIN_GLSL = `void main() {
        * which is what the old \`max(uReflectivity, metal) * (1 - r)\` came to, and both renderers
        * clamp that uniform non-negative on upload.
        */
-      float reflectAmount = max(uEnvironmentDials.y * (1.0 - surfaceRoughness), metal);
+      float reflectAmount = max(polish * (1.0 - surfaceRoughness), metal);
       /*
        * **With a prefiltered environment, how much a surface returns is an integral rather than a
        * curve somebody chose**, and this is where the comment above said the thinning should go
@@ -994,7 +1005,7 @@ export const MAIN_GLSL = `void main() {
        */
 #if ENVIRONMENT_PROBE
       vec2 dfg = envBrdfApprox(ndv, surfaceRoughness);
-      float integrated = clamp(envSpecularEnergy(f0, dfg) * max(uEnvironmentDials.y, metal), 0.0, 1.0);
+      float integrated = clamp(envSpecularEnergy(f0, dfg) * max(polish, metal), 0.0, 1.0);
       /*
        * **The split sum only where a prefiltered chain is what is being sampled.** It is the
        * correct share of a *prefiltered* environment; over a box chain it asserts an integral that
@@ -1011,6 +1022,9 @@ export const MAIN_GLSL = `void main() {
 #else
       float weight = clamp(fresnel * reflectAmount, 0.0, 1.0);
 #endif
+      /* A mirror's picture in the environment's place, by its share: planarMirror.ts. */
+      float mirrorShare = 0.0;
+      if (SURFACE_MIRROR) mirrorShare = mirrorOver(environment, weight, n, ndv, surfaceRoughness, metal);
       if (modelled) weight = modelReflectance(weight);
       if (modelled) environment = modelEnvironment(environment);
       lit = mix(
@@ -1025,6 +1039,11 @@ export const MAIN_GLSL = `void main() {
         /* A coat and a sheen lie on top of all of that: finish.ts. */
         lit += modelOver(ambient, sunColor * (sunShade * sunFacing));
         modelReflected(reflectedProbe, reflectedTint, reflectedRoughness);
+      }
+      /* What a mirror shows, the frame's own reflections have nothing to add to. */
+      if (SURFACE_MIRROR) {
+        reflectedProbe *= 1.0 - mirrorShare;
+        reflectedTint *= 1.0 - mirrorShare;
       }
     }
     /* The reflection pass's surface half leaves here, before the lamps: reflectionSurface.ts. */
@@ -1548,6 +1567,8 @@ export const MAIN_GLSL = `void main() {
         // present than the light casting it — and slot changes at the edge of
         // range become invisible rather than a pop.
         float shaded = mix(1.0, occl, shadowWeight);
+        /* And what stands up in a relief, between the lamp and where the eye landed: relief.ts. */
+        if (SURFACE_RELIEF) shaded *= reliefLampShade(toLight / max(dist, 1e-4));
         /*
          * The cone multiplies the distance falloff rather than replacing it, which is what makes a
          * spot a point light with a direction rather than a second kind of light. It is exactly 1

@@ -267,6 +267,50 @@ try {
     rms(recalled.left) < rms(plain.left),
     `${rms(recalled.left).toExponential(2)} against ${rms(plain.left).toExponential(2)}`,
   );
+
+  /* 7 — a song that goes round ---------------------------------------------- */
+  console.log('\n7. a song that goes round');
+  for (const turned of [false, true]) {
+    const song = await render('__renderSong', turned);
+    const [one, other] = [decode(song.left), decode(song.right)];
+    const apart = one.reduce((sum, value, i) => sum + (value === other[i] ? 0 : 1), 0);
+    /* A sample is the place it was read from, over twelve seconds of them. */
+    const off = song.told.map((at, i) => one[Math.round(at * RATE)] * 12 - 1 / RATE - song.said[i]);
+    const worst = Math.max(...off.map(Math.abs));
+    const what = turned ? 'its speed changed twice' : 'at its own speed';
+    check(`two stems are the same to the sample, ${what}`, apart === 0, `${apart} samples differ`);
+    /* The speed is read once a block of 128 samples, 2.7 ms: what is left of a change of it is less than one block. */
+    check(
+      'and the song is where it is said to be',
+      worst < (turned ? 0.0027 : 0.00002),
+      `${(worst * 1000).toFixed(3)} ms at most, over ${off.length} places in three turns`,
+    );
+  }
+
+  /* 8 — a sound that is stopped --------------------------------------------- */
+  console.log('\n8. a sound that is stopped');
+  const stopped = (await both('__renderStopped')).left;
+  const about = (at) => peak(stopped.subarray((at - 0.01) * RATE, at * RATE));
+  const rest = about(0.69) / about(0.4);
+  /* 0.4 s from half a second: 0.22 of it are left at 0.68 and 0.21 at 0.69, and the loudest of the tone is between. */
+  check(
+    'goes down by a line while it goes',
+    rest > 0.525 && rest < 0.55,
+    `${(rest * 100).toFixed(1)}% of it left, which has to be from 52.5 to 55`,
+  );
+  check('and is gone once it is told to', about(0.75) < 1e-4, `${about(0.75).toExponential(1)}`);
+
+  /* 9 — what moves in a mix that is rendered --------------------------------- */
+  console.log('\n9. a placed sound that moves in a rendered mix');
+  const moved = await both('__renderMoved');
+  const side = (from, to) =>
+    rms(moved.right.subarray(from * RATE, to * RATE)) /
+    rms(moved.left.subarray(from * RATE, to * RATE));
+  check(
+    'is heard on the right before it moves and on the left after',
+    side(0.1, 0.45) > 1.2 && side(0.6, 0.95) < 1 / 1.2,
+    `right over left ${side(0.1, 0.45).toFixed(2)}, then ${side(0.6, 0.95).toFixed(2)}`,
+  );
 } finally {
   await browser.close();
 }

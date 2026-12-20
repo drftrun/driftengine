@@ -1,6 +1,5 @@
 import { setViewport } from '../../glViewport.ts';
 import { glSceneDepthFormat } from '../../depthConvention.ts';
-import type { SurfaceTexture } from '../../surfaceTexture.ts';
 
 /**
  * A scene capture's framebuffers on WebGL2: the capture's own texture as the colour a pass resolves
@@ -24,11 +23,13 @@ export class GlSceneCaptureTarget {
 
   constructor(
     gl: WebGL2RenderingContext,
-    texture: SurfaceTexture,
+    /** Hangs the texture it resolves into on the bound framebuffer: a capture's layer, or a mirror's level. */
+    attachColor: () => void,
     readonly width: number,
     readonly height: number,
     samples: number,
-    float: boolean,
+    /** The texture's own storage format, which the multisampled colour must match to be resolved into it. */
+    format: number,
   ) {
     const depthFormat = glSceneDepthFormat(gl).internalFormat;
     this.resolveFramebuffer = must(gl.createFramebuffer());
@@ -36,7 +37,7 @@ export class GlSceneCaptureTarget {
     gl.bindRenderbuffer(gl.RENDERBUFFER, this.resolveDepth);
     gl.renderbufferStorage(gl.RENDERBUFFER, depthFormat, width, height);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.resolveFramebuffer);
-    texture.attachColor(gl);
+    attachColor();
     gl.framebufferRenderbuffer(
       gl.FRAMEBUFFER,
       gl.DEPTH_ATTACHMENT,
@@ -54,13 +55,7 @@ export class GlSceneCaptureTarget {
       const color = must(gl.createRenderbuffer());
       const depth = must(gl.createRenderbuffer());
       gl.bindRenderbuffer(gl.RENDERBUFFER, color);
-      gl.renderbufferStorageMultisample(
-        gl.RENDERBUFFER,
-        count,
-        float ? gl.RGBA16F : gl.RGBA8,
-        width,
-        height,
-      );
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, count, format, width, height);
       gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
       gl.renderbufferStorageMultisample(gl.RENDERBUFFER, count, depthFormat, width, height);
       const framebuffer = must(gl.createFramebuffer());

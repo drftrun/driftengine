@@ -55,8 +55,8 @@ export { readGlb, gltfToMeshes } from './gltf.ts';
  */
 export { decodeDraco } from './draco/index.ts';
 export type { DracoAttribute, DracoMesh } from './draco/index.ts';
-export { decodeMeshopt } from './meshopt.ts';
-export type { MeshoptFilter, MeshoptMode, MeshoptView } from './meshopt.ts';
+export { decodeMeshopt } from '@driftengine/drft';
+export type { MeshoptFilter, MeshoptMode, MeshoptView } from '@driftengine/drft';
 export { decompressZstd } from './zstd.ts';
 export type { GltfDocument } from './gltf.ts';
 export { parseObj, parseMtl } from './obj.ts';
@@ -225,6 +225,15 @@ export type { GltfAnimated, GltfSkin } from './gltfSkin.ts';
 export { drftToGlb } from './gltfExport.ts';
 export type { GlbExport, GlbExportOptions, PngEncoder } from './gltfExport.ts';
 export type { DrftCarried } from './gltfCarriedScene.ts';
+/*
+ * **A model file made small**, for a game that loads a `.glb` by its name: the same document with its
+ * streams rounded, put in order and packed, which `readModel` reads as it reads any other. Nothing a game
+ * runs calls it, so nothing a game ships has it; `driftengine-pack` is the command.
+ */
+export { packModel } from './pack/packModel.ts';
+export type { PackOptions, PackPicture, PackReport } from './pack/packModel.ts';
+export type { PackedPart } from './pack/packMesh.ts';
+export { encodeMeshopt } from '@driftengine/drft';
 /*
  * **`drft bake` as a function**, between the read and the write: what `scripts/bake.ts` runs, and
  * what a test or a host with no filesystem runs to bake the way the command does rather than a copy

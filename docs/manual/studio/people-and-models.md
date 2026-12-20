@@ -23,11 +23,39 @@ patrol
 It can chase, flee, patrol, wander, go home or stand, and wait on whether it sees somebody, is hurt, has them near or
 far, or it is night, joined by `and`, each perhaps with `not`. A plan it cannot follow is said under **Problems**.
 
+### A real body
+
+Under **Person**, **Made of** says which of two kinds somebody is. **Simple shapes** is light, suits any style and is
+what everybody starts as. **A real body** is a person out of a sculpted body and a measured head:
+
+![Six people made in the studio, each with their own face, build, hair and clothes](pictures/people.webp)
+
+- **Face** is a number, and each is somebody else. 0 is the average of everybody. **Figure** goes from a man's body and
+  face to a woman's, and **Build** and **Muscle** change the face as well as the body.
+- **Hair** is strands, in the same cuts. **Fullness** is how much there is of it, **Hair length** how long it is for
+  its cut, and **Lighter tips** how much lighter it ends than it grows. Long hair and a ponytail hang, and swing after
+  a head that turns. **Beard** is a short one, of hairs.
+- Hands have fingers that close, eyes look about and blink, and everything in **Top**, **Bottoms**, **Shoes** and
+  **On the head** is cut for the body it is on, however heavy or tall. Nobody is ever undressed: with **Bare** chosen
+  for both, they wear what goes under.
+
+Every motion, grip, fall and fight works on both kinds alike, so one can be made into the other at any time.
+
+What it costs is drawing: about 86,000 triangles on a computer and 29,000 on a phone, which is picked by itself, and a
+download of 2.9 MB for the first of them, which a game with none never asks for. On a desktop graphics card one takes
+about two and a half times as long to draw as a simple person. Use them for the few who are seen near, and simple
+people for a crowd.
+
 A blade, a torch, a blaster or a pack is further down the same list, under **For somebody to hold or
 wear**. Drop it on them in the list on the left and it goes into their hand.
 
 Their skin is drawn as skin: light goes into it, is reddened under it and comes out a little way off, so a
 face is soft where a painted one would be hard, and an ear with the sun behind it glows.
+
+They are alive as they are drawn. Their feet stay where they stand while the rest of them turns or is pushed, and step when they
+have to; their head and arms come after the body and go on past it as it stops; and the head turns to whoever they fight or whoever
+is near. Under **Alive** each can be turned down or off, and **Looks at** names what the head turns to instead. It is in the picture
+only: nothing a rule can measure changes, and while you edit a scene they are as they were posed.
 
 Somebody whose **Health** says **It falls down limp** at nothing falls as a body falls when it runs out: pushed
 away from whoever felled them, onto whatever is under them, and lying where they land. Only what is solid
@@ -81,8 +109,17 @@ that is picked, where its skeleton is no person's.
 **New animation** can also begin from any of the engine's motions, or from a clip of a model whose skeleton is a
 person's, as keys to change: a clip made for one skeleton is then done by every person. The animation's menu cuts
 what is before or after the playhead, and mixes another animation into it by an amount, as a walk with a limp.
+**Do it like a person…** runs the animation through [DriftAnimator](../simulation/driftanimator.md): what is between its poses is
+done the way recorded people did it, its feet stay where they stand and its arms keep out of the body. **How much** goes from 0, as it
+is with its joints looked after, to 1. **What it is** says whether they do it or it is done to them: a blow they take and a fall have hold of
+them at once. Where a hand or a foot has to be just where it is at the playhead, as a blow does, say which.
+What a body could not do is told when it is finished. The recordings are fetched the first time, twelve megabytes, and never by a game.
+
 **Say a message here** puts a message at the playhead, which rules wait for each time it is passed: a footstep, the
 moment a blow lands. It is kept in time by the game itself, so a game played again says it at the same moments.
+
+The agent makes movements as well. Ask for a kick of your own, a way to sit down or a dance, and it tells DriftAnimator a few poses,
+reads what a body could not do, puts that right and looks at the result on somebody.
 
 An **Animator** on a person, or on a model with a person's skeleton, says what is done in each state it is seen in,
 standing, walking, running, jumping and falling, with the engine's own motion where it says nothing. Walking becomes

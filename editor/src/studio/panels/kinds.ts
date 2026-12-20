@@ -576,6 +576,7 @@ export function liftOf(project: ProjectData, entity: EntityData): number {
 
 /** The icon a thing has in the tree, by the first of its components that says what it is. */
 const FACES: readonly (readonly [string, IconName])[] = [
+  ['display', 'monitor'],
   ['camera', 'camera'],
   ['fighter', 'zap'],
   ['character', 'person'],
@@ -618,6 +619,7 @@ export const COMPONENT_ICONS: Readonly<Record<string, IconName>> = {
   model: 'model',
   picture: 'image',
   label: 'text',
+  display: 'monitor',
   particles: 'sparkles',
   birds: 'bird',
   light: 'light',

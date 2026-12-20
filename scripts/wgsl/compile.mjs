@@ -89,10 +89,35 @@ export async function compileToWgsl(glsl, stage, label = 'shader') {
         .trim();
       throw new Error(`${label}: naga refused the SPIR-V. ${stderr}`);
     }
-    return { wgsl: readFileSync(out, 'utf8'), bindings };
+    return { wgsl: withCentroids(readFileSync(out, 'utf8'), source, stage), bindings };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
+}
+
+/**
+ * The WGSL with every varying the GLSL reads inside the triangle read so there too.
+ *
+ * naga reads the decoration and does not write it, without a word, so the two backends would answer an edge differently.
+ * It is put back by location: in what a vertex stage hands on, and in what a fragment stage is handed, and nowhere else.
+ */
+export function withCentroids(wgsl, source, stage) {
+  const way = stage === 'vertex' ? 'out' : 'in';
+  const found = [...source.matchAll(/layout\(location\s*=\s*(\d+)\)\s+centroid\s+(in|out)\b/g)]
+    .filter((one) => one[2] === way)
+    .map((one) => one[1]);
+  if (found.length === 0) return wgsl;
+  const part =
+    stage === 'vertex' ? /struct VertexOutput \{[^}]*\}/ : /@fragment\s*\nfn main\([\s\S]*?\) ->/;
+  if (!part.test(wgsl)) throw new Error(`withCentroids: no ${stage} interface to mark`);
+  return wgsl.replace(part, (text) =>
+    found.reduce((now, at) => {
+      const place = `@location(${at}) `;
+      if (!now.includes(place))
+        throw new Error(`withCentroids: no location ${at} in the ${stage} interface`);
+      return now.replace(place, `${place}@interpolate(perspective, centroid) `);
+    }, text),
+  );
 }
 
 /**

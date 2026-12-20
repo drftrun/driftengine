@@ -6,6 +6,8 @@ import { clamp01 } from './filters.ts';
 import { audioContextConstructor, claimPlaybackSession, errorName } from './session.ts';
 import { MixConsole } from './mix/console.ts';
 import { defaultLayout, type DefaultLayout } from './mix/defaultLayout.ts';
+import { SongClock } from './songClock.ts';
+import { LEAST_FADE, PlayedSound, type SoundHandle } from './soundHandle.ts';
 
 /**
  * The audio graph: layered stems into a master filter, with parallel sends.
@@ -125,7 +127,7 @@ const RAMP = 0.08;
  * instantaneous, and eight milliseconds puts its fastest component below where the ear
  * hears a transient.
  */
-const FADE_OUT = 0.008;
+const FADE_OUT = LEAST_FADE;
 
 export class AudioGraph {
   readonly context: BaseAudioContext;
@@ -170,20 +172,24 @@ export class AudioGraph {
   private readonly sourceLevels = new Map<AudioBufferSourceNode, GainNode>();
   /** Where scheduled work lands: an explicit instant, or null for "now". See `at`. */
   private atSec: number | null = null;
+  /** `scheduleAt` for whatever outlives a call: one for the graph, so a sound makes none of its own. */
+  private readonly clock = (): number => this.scheduleAt();
   private readonly stemGains: GainNode[] = [];
   private readonly stemBuffers: (AudioBuffer | null)[] = [];
   private readonly stemSources: AudioBufferSourceNode[] = [];
   private started = false;
   /**
-   * Transport position, integrated rather than derived from elapsed wall time.
+   * Where the song is, counted rather than derived from elapsed wall time.
    *
    * The playback rate moves with the character, so three seconds of context time at
    * rate 1.1 is 3.3 seconds of tape — and a caller that puts the track's beat zero
    * on a start line needs to know where the tape actually is.
    */
-  private positionSec = 0;
-  private positionAt = 0;
-  private rate = 1;
+  private readonly song = new SongClock(RAMP);
+  /** The loop that was asked for. See `setStemLoop`. */
+  private loopStart = 0;
+  private loopEnd = Infinity;
+  private saidShort = false;
   private paused = false;
 
   private constructor(context: BaseAudioContext, options: AudioGraphOptions) {
@@ -200,7 +206,7 @@ export class AudioGraph {
      * the one that lost would put its moves on instant zero.
      */
     this.mix = new MixConsole(context, {
-      scheduleAt: () => this.scheduleAt(),
+      scheduleAt: this.clock,
       random: options.random,
     });
     this.layoutNodes = defaultLayout(this.mix, this.mixLevels);
@@ -297,6 +303,37 @@ export class AudioGraph {
     this.stemBuffers[index] = buffer;
   }
 
+  /**
+   * Go round between two places in the song, in its own seconds: what comes before `startSec` is played once, as a
+   * beginning, and nothing after `endSec` is heard. Called with neither, the stems go round whole again.
+   *
+   * For a file with a margin at each end, as an encoder leaves one, or with a beginning that is not part of the loop. Given
+   * once and for every stem, because layers that turned at places of their own would not be layers of one song: they all
+   * turn at the earliest end there is, and a stem that ends before `endSec` is said in the console. Both places are taken
+   * to the nearest sample, since a turn between two would have every sample after it made up out of its neighbours.
+   *
+   * Read as the stems start, like the buffers themselves: give it before `start` or `restart`.
+   */
+  setStemLoop(startSec = 0, endSec = Infinity): void {
+    if (!(startSec >= 0) || !(endSec > startSec))
+      throw new RangeError(
+        `AudioGraph.setStemLoop: a loop from ${startSec} to ${endSec} s is not one. It starts at 0 or later, and ends after it starts.`,
+      );
+    this.loopStart = startSec;
+    this.loopEnd = endSec;
+  }
+
+  /**
+   * Where the song is now, in its own seconds: past the beginning, round the loop, at whatever speed it has been played. 0
+   * before it is started, and where it stopped while it is held.
+   *
+   * For a picture that follows the music, or going back to the bar a game was at. It is the place the audio clock has got
+   * to, which is heard `outputLatency` later. Without a loop given it is a place in the longest stem.
+   */
+  get songSec(): number {
+    return this.song.placeOf(this.song.playedBy(this.scheduleAt()));
+  }
+
   /** Whether the stems are running. */
   get playing(): boolean {
     return this.started;
@@ -312,7 +349,6 @@ export class AudioGraph {
   start(): void {
     if (this.started) return;
     this.started = true;
-    this.positionSec = 0;
     this.launch(0);
   }
 
@@ -336,7 +372,7 @@ export class AudioGraph {
    */
   hold(): void {
     if (!this.started || this.paused) return;
-    this.advance();
+    this.song.hold(this.scheduleAt());
     this.stopSources();
     this.paused = true;
   }
@@ -353,7 +389,7 @@ export class AudioGraph {
   release(): void {
     if (!this.started || !this.paused) return;
     this.paused = false;
-    this.launch(this.positionSec);
+    this.launch(this.song.playedBy(this.scheduleAt()));
   }
 
   /**
@@ -395,8 +431,7 @@ export class AudioGraph {
    * stems begin: everything else about the transport is a consequence of it.
    */
   get startsInSec(): number {
-    if (!this.started || this.paused) return 0;
-    return Math.max(0, this.positionAt - this.scheduleAt());
+    return this.song.startsIn(this.scheduleAt());
   }
 
   /**
@@ -409,6 +444,7 @@ export class AudioGraph {
    */
   private launch(offsetSec: number): void {
     const at = this.scheduleAt() + this.startLead();
+    const looped = this.takeLoop();
     for (let i = 0; i < this.stemGains.length; i++) {
       const buffer = this.stemBuffers[i];
       const gain = this.stemGains[i];
@@ -416,7 +452,11 @@ export class AudioGraph {
       const source = this.context.createBufferSource();
       source.buffer = buffer;
       source.loop = true;
-      source.playbackRate.value = this.rate;
+      if (looped) {
+        source.loopStart = this.song.loopStart;
+        source.loopEnd = this.song.loopEnd;
+      }
+      source.playbackRate.value = this.song.speed;
       // Through its own level, which is what `stopSources` fades. Straight into the
       // stem's gain would mean fading the stem — and the source replacing it.
       const level = this.context.createGain();
@@ -426,11 +466,40 @@ export class AudioGraph {
       this.sourceLevels.set(source, level);
       // Wrapped, because the stems loop: an offset past the end of the buffer is a
       // silent source, which is a track that never comes back.
-      source.start(at, buffer.duration > 0 ? offsetSec % buffer.duration : 0);
+      const from = looped ? this.song.placeOf(offsetSec) : offsetSec % buffer.duration;
+      source.start(at, buffer.duration > 0 ? from : 0);
       this.stemSources.push(source);
     }
-    this.positionSec = offsetSec;
-    this.positionAt = at;
+    this.song.begin(at, offsetSec);
+  }
+
+  /**
+   * Settle where the song that is about to start goes round, and whether the stems are told: without a loop given each goes
+   * round by its own length, and the song is the longest.
+   */
+  private takeLoop(): boolean {
+    let shortest = Infinity;
+    let longest = 0;
+    for (const buffer of this.stemBuffers) {
+      if (buffer === null) continue;
+      shortest = Math.min(shortest, buffer.duration);
+      longest = Math.max(longest, buffer.duration);
+    }
+    const { sampleRate } = this.context;
+    const start = Math.round(this.loopStart * sampleRate) / sampleRate;
+    const asked = Math.round(this.loopEnd * sampleRate) / sampleRate;
+    const end = Math.min(asked, shortest);
+    const looped = (this.loopStart > 0 || this.loopEnd < Infinity) && end > start;
+    if (looped) this.song.goesRound(start, end);
+    else this.song.goesRound(0, longest > 0 ? longest : Infinity);
+    if (!this.saidShort && this.loopEnd < Infinity && shortest < asked) {
+      this.saidShort = true;
+      console.warn(
+        `[driftengine] the stems go round to ${this.loopEnd} s and the shortest of them ends at ${shortest} s: ` +
+          (looped ? 'every one turns there.' : 'there is no loop in it, so they go round whole.'),
+      );
+    }
+    return looped;
   }
 
   /**
@@ -522,15 +591,6 @@ export class AudioGraph {
       : null;
   }
 
-  /** Carry the transport position up to now at the rate it has been running at. */
-  private advance(): void {
-    const now = this.context.currentTime;
-    if (this.started && !this.paused && now > this.positionAt) {
-      this.positionSec += (now - this.positionAt) * this.rate;
-    }
-    this.positionAt = now;
-  }
-
   setStemGain(index: number, gain: number): void {
     this.ramp(this.stemGains[index]?.gain, Math.max(0, gain));
   }
@@ -562,11 +622,7 @@ export class AudioGraph {
 
   setPlaybackRate(rate: number): void {
     const clamped = Math.min(Math.max(rate, 0.05), 2);
-    // Position first, then the new rate: the seconds already elapsed were played at
-    // the *old* rate, and crediting them at the new one loses the transport's place
-    // a little on every change — which is every frame the character accelerates.
-    this.advance();
-    this.rate = clamped;
+    this.song.turn(this.scheduleAt(), clamped);
     for (const source of this.stemSources) {
       this.ramp(source.playbackRate, clamped);
     }
@@ -600,16 +656,15 @@ export class AudioGraph {
       source.connect(gain);
     }
     gain.connect(this.layoutNodes.effects.input);
-    source.start();
+    source.start(this.scheduleAt());
 
     /*
      * The loop schedules against this graph's own instant, not the context's
      * `currentTime`. Offline they are not the same thing: `currentTime` is zero
      * for the whole time a render is being described, so a loop reading it would
-     * pile every level change in the clip onto instant zero. One closure per
-     * loop, built here at setup and never in a frame.
+     * pile every level change in the clip onto instant zero.
      */
-    return new AmbientLoop(() => this.scheduleAt(), source, gain, panner);
+    return new AmbientLoop(this.clock, source, gain, panner);
   }
 
   /**
@@ -714,9 +769,13 @@ export class AudioGraph {
    * `pan` places it across the stereo field (-1 to 1); pass the result of
    * `stereoPan`. Omitted, the sound is centred, which is right for anything
    * that happens *to* the player rather than somewhere near them.
+   *
+   * Answers a hold on it, for a voice that another one cuts off or a mouth that moves by it, and
+   * null when nothing was played. Most sounds are fired and forgotten: that costs one small object,
+   * and no node.
    */
-  play(buffer: AudioBuffer | undefined, gain = 1, pan = 0): void {
-    if (buffer === undefined || gain <= 0) return;
+  play(buffer: AudioBuffer | undefined, gain = 1, pan = 0): SoundHandle | null {
+    if (buffer === undefined || gain <= 0) return null;
     const source = this.context.createBufferSource();
     source.buffer = buffer;
     const level = this.context.createGain();
@@ -731,7 +790,11 @@ export class AudioGraph {
     } else {
       level.connect(this.layoutNodes.effects.input);
     }
-    source.start(this.scheduleAt());
+    const at = this.scheduleAt();
+    source.start(at);
+    const sound = new PlayedSound(this.clock, buffer, source, level, gain);
+    sound.begin(at);
+    return sound;
   }
 
   dispose(): void {

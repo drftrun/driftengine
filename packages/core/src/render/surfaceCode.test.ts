@@ -43,6 +43,12 @@ describe('a surface made by code', () => {
       /surfaceCode\(_albedo, _roughness, _metal, _normal, _alpha, _glow, \(\*_position\), \(\*_uv\), \(\*_toEye\), \(\*_values\), \(\*_more\)\);/,
     );
     expect(text.match(/fn customPicture\(/g)).toHaveLength(1);
+    /* And any of its pictures by number, by the names the caller was given on both. */
+    expect(text.match(/fn customPictureOf\(which: i32, uv: vec2<f32>, layer: f32\)/g)).toHaveLength(
+      1,
+    );
+    expect(text).toMatch(/return customAmong\(\(&number\), \(&at\)\);/);
+    expect(source).toMatch(/vec4 customPictureOf\(int which, vec2 at, float layer\)/);
     expect(text.match(/fn surfaceCode\(/g)).toHaveLength(1);
     /* As many braces close as open, so what was cut out was a whole body. */
     expect(text.split('{').length).toBe(text.split('}').length);

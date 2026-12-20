@@ -283,5 +283,63 @@ every opaque lit draw a second time, without its lamps, into two half-float targ
 draws write those targets beside their colour. Either way it then marches each reflective pixel.
 Draws through the GPU-driven pipeline are reflected, but do not reflect.
 
+## A flat mirror
+
+```ts sample=materials/main.ts#slab
+/** A slab of polished stone in front of the spheres, and the mirror it shows. */
+const slab = renderer.createMesh(
+  new MeshBuilder().addBox([0, 0.06, 2.6], [4.4, 0.06, 1.1], [0.05, 0.05, 0.06]).build(),
+);
+const reflection = renderer.createMirror({ resolution: 0.5 });
+const polished = { orm: orm(0.12, 0), mirror: { of: reflection } };
+/** The plane its top lies in. Only what is in that plane shows the mirror: its sides do not. */
+const slabTop = { point: [0, 0.12, 2.6], normal: [0, 1, 0] } as const;
+```
+
+```ts sample=materials/main.ts#mirror
+renderer.beginFrame(CLEAR);
+/* The world once for the slab, from the other side of its top, and once for the screen. */
+renderer.drawMirror(reflection, camera, slabTop, CLEAR, drawWorld);
+drawWorld(camera);
+renderer.endFrame();
+```
+
+A looking glass, a polished floor or a shop window is flat, and what it shows can be drawn rather than
+looked for. `createMirror` makes the picture, `drawMirror` draws the world into it from the other side of
+a plane, and any material shows it with `mirror: { of }`. Unlike a ray through the frame it knows what's
+behind you and off the screen, and it's right at every pixel.
+
+The callback is handed the mirror's own camera, and binds it before it draws, as a scene capture's does.
+Draw the mirrors after `beginFrame` and before the frame binds its own camera. `drawMirror` answers
+`false` with the camera behind the plane, and the surface then reflects the probes as it did before. The
+camera's matrices have to be made by then: call `updateMatrices` first if you've just moved it.
+
+The material weighs it as it weighs any reflection. A smooth one shows it sharp and a rough one blurred,
+more of it shows at a low angle than from above, a metal tints it, a normal map bends it, and a clear coat
+shows it in the coat.
+
+- `strength` is how much stands in for the probes' reflection, from 0 to 1.
+- `reach` is how far from the plane a pixel may lie and still show it, 0.05 metres by default. So a box
+  with one material shows it on its top alone, and a floor of many tiles in one plane shares one mirror.
+- `resolution` is the picture's size as a share of the frame's, 0.5 by default.
+
+**What it costs is the world a second time.** Whatever the callback draws is culled, sent and shaded
+again: on a desktop 2,000 draws took 4 to 5 ms of processor, and a small scene 0.07 ms of the graphics
+card at half size. Draw less into it than into the frame: far things, grass and small props
+are the first to leave out.
+
+One mirror is one plane. Things far from a rough mirror should blur more than things touching it, and here
+the blur is one amount for a pixel, so a very rough floor shows feet a little softer than it ought to. A
+material with a decal overlay that has pictures, or one that refracts, shows no mirror: they're read from
+the same place. `disposeMirror` gives the picture back.
+
+## Which to take
+
+| What reflects                                | Take                                  |
+| -------------------------------------------- | ------------------------------------- |
+| A rounded or rough thing, anywhere           | A probe, or a grid of them            |
+| Many glossy surfaces at many heights         | `screenSpaceReflections`, over probes |
+| One floor, glass or window that people watch | A mirror                              |
+
 Water reflects through its own planar mirror; see [Water](water.md). For a wet street, see
 [Wet surfaces](wet-surfaces.md).

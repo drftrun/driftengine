@@ -344,15 +344,24 @@ describe('morph targets on the mesh path', () => {
   });
 
   /*
-   * A facial rig routinely carries dozens of targets. Refusing the file serves nobody and taking
-   * the first few silently ships a face that cannot make most of its expressions with nothing to
-   * point at, so it warns.
+   * A facial rig routinely carries dozens of targets, fifty-two where a face was captured, and keeps
+   * them all. A file with more than a mesh carries is still taken: refusing it serves nobody, and
+   * taking the first ones silently ships a face that cannot make some of its expressions with nothing
+   * to point at, so it warns.
    */
-  it('keeps what it can carry and says what it dropped', () => {
-    const { doc, buffers } = morphedDoc(9);
+  it('keeps the whole of a captured face', () => {
+    const { doc, buffers } = morphedDoc(50);
     const { meshes, warnings } = gltfToMeshes(doc, buffers);
-    expect(meshes[0]?.morphTargetCount).toBe(8);
-    expect(warnings.join(' ')).toMatch(/11 morph targets/);
+    expect(meshes[0]?.morphTargetCount).toBe(52);
+    expect(meshes[0]?.morphTargets?.length).toBe(3 * 52 * 3);
+    expect(warnings.join(' ')).not.toMatch(/morph/);
+  });
+
+  it('keeps what it can carry and says what it dropped', () => {
+    const { doc, buffers } = morphedDoc(68);
+    const { meshes, warnings } = gltfToMeshes(doc, buffers);
+    expect(meshes[0]?.morphTargetCount).toBe(64);
+    expect(warnings.join(' ')).toMatch(/70 morph targets/);
   });
 
   it('leaves a mesh with no targets carrying none', () => {

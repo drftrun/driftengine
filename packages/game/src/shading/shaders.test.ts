@@ -81,6 +81,31 @@ describe('a shader of a game', () => {
     expect(names.filter((one) => !/^(own_|surfaceCode)/.test(one as string))).toEqual([]);
   });
 
+  it('A SURFACE READS FOUR PICTURES, each by its own number in both languages, and a fifth is refused', () => {
+    const reads = (n: number): string =>
+      [
+        '// Painted',
+        ...Array.from({ length: n }, (_, i) => `uniform sampler2D p${i}; // : one of them`),
+        'void surface(inout Surface s) {',
+        ...Array.from({ length: n }, (_, i) => `  s.color += texture(p${i}, s.uv).rgb;`),
+        '}',
+      ].join('\n');
+    const { shader, problems } = compileShader('shaders/painted.glsl', reads(4), naga);
+    expect(problems).toEqual([]);
+    expect(shader?.glsl).toContain('vec4 readOf_p0(vec2 at) { return customPicture(at); }');
+    expect(shader?.glsl).toContain(
+      'vec4 readOf_p3(vec2 at) { return customPictureOf(3, at, 0.0); }',
+    );
+    const wgsl = shader?.wgsl ?? '';
+    for (const which of ['1i?', '2i?', '3i?'])
+      expect(wgsl).toMatch(new RegExp(`customPictureOf\\(${which}, `));
+    expect(wgsl, 'the engine has its own').not.toMatch(/fn customPictureOf\b/);
+    const five = compileShader('shaders/painted.glsl', reads(5), naga);
+    expect(five.problems.map((one) => one.message)).toEqual([
+      'It reads 5 pictures, and a surface can read 4.',
+    ]);
+  });
+
   it('a picture over the screen and a sky are programs of their own', () => {
     const old = `// Old television
 uniform float lines; // 400, 50 to 1000: how many

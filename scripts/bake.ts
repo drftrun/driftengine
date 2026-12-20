@@ -31,7 +31,7 @@ import { describeRecognised, recognise } from '@driftengine/assets';
 import { gunzipSync, inflateRawSync, inflateSync, zstdDecompressSync } from 'node:zlib';
 import { BlendNeedsBlender } from '@driftengine/assets';
 import { exportWithBlender, findBlender } from './blenderHost.ts';
-import { writeDrft } from '@driftengine/drft';
+import { packChunk, writeDrft } from '@driftengine/drft';
 import { dropDefaultAttributes, weldMesh } from '@driftengine/assets';
 import { withTangentsIfMapped } from '@driftengine/assets';
 import { orientMeshes, orientNodes, parseUpAxis } from '@driftengine/assets';
@@ -363,7 +363,7 @@ async function bakeLevels(
   siblings: readonly string[],
   args: readonly string[],
   up: UpAxis | null,
-  quantise: boolean,
+  carried: { readonly quantise: boolean; readonly pack: boolean },
   decodeDds: boolean,
   textured: Textured,
 ): Promise<Uint8Array[]> {
@@ -401,7 +401,8 @@ async function bakeLevels(
       new Uint8Array(
         writeDrft({
           meshes: oriented,
-          quantise,
+          quantise: carried.quantise,
+          ...(carried.pack ? { pack: packChunk } : {}),
           head: { name: path.basename(name, path.extname(name)), generator: 'drft bake' },
           ...(levelTextures.length === 0 ? {} : { textures: levelTextures }),
           ...(levelReached.materials === undefined
@@ -484,7 +485,7 @@ async function main(): Promise<void> {
       'usage: bake <file-or-folder> [-o out.drft] [--from glb|gltf|obj|stl] [--up x|-x|y|-y|z|-z]' +
         ' [--lod cells] [--no-lod] [--no-levels] [--max-texture px] [--texture-codec jpeg|jpeg-all] [--sdf m]' +
         ' [--normals-directx] [--decode-dds] [--simplify m]' +
-        ' [--no-instances] [--no-quantise] [--blend-as-cutout] [--direct | --via-blender]',
+        ' [--no-instances] [--no-quantise] [--pack] [--blend-as-cutout] [--direct | --via-blender]',
     );
     process.exit(1);
   }
@@ -671,6 +672,16 @@ async function main(): Promise<void> {
   };
   /* `MSHQ` rather than `MESH` unless declined: about a third of the geometry, within stated bounds. */
   const quantise = !args.includes('--no-quantise');
+  /*
+   * `--pack`: the geometry, shapes and clips packed, and triangles put in an order that draws with less
+   * work. Asked for and not the default, because a reader before 1.27 refuses the file, and because
+   * unpacking takes longer than reading plain where the file was never far away. See `drftPacked.ts`.
+   */
+  const pack = args.includes('--pack');
+  if (pack && !quantise) {
+    console.error('--pack packs quantised geometry, and --no-quantise leaves none');
+    process.exit(1);
+  }
   const up = assetUp ?? imported.declaredUp ?? null;
   const siblings = readdirSync(path.dirname(chosen));
 
@@ -704,6 +715,7 @@ async function main(): Promise<void> {
     ...(lodCells === undefined ? {} : { lodCells }),
     findInstances: !args.includes('--no-instances'),
     quantise,
+    pack,
     blendAsCutout: args.includes('--blend-as-cutout'),
     ...(simplifyError === undefined ? {} : { simplify: simplifyError }),
     ...(sdfVoxel === undefined ? {} : { sdf: sdfVoxel }),
@@ -723,7 +735,7 @@ async function main(): Promise<void> {
         materials,
         warnings,
       ),
-    levels: () => bakeLevels(chosen, siblings, args, up, quantise, decodeDds, textured),
+    levels: () => bakeLevels(chosen, siblings, args, up, { quantise, pack }, decodeDds, textured),
     colliders: (meshes) => bakeColliders(colliderMode, chosen, siblings, meshes, up),
   });
 

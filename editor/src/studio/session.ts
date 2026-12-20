@@ -412,6 +412,7 @@ export class Session {
       'prefabs',
       'timelines',
       'moves',
+      'screens',
       'materials',
       'animations',
       'scripts',

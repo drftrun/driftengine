@@ -85,6 +85,8 @@ export class GpuInstancedBatch {
   liveCount = 0;
   /** Whether the last upload gave no instance a colour or an opacity of its own. */
   untinted = false;
+  /** Whether it was ever uploaded, be it with none. See `warnUngiven`. */
+  given = false;
   /** The frame of the last upload. See `changeFrames.ts`. */
   changed = -1;
 
@@ -99,6 +101,7 @@ export class GpuInstancedBatch {
    * `writeBuffer` copies at the call, so packing afterwards cannot reach that copy.
    */
   upload(queue: GPUQueue, data: MeshInstances, previous: GPUBuffer | null = null): void {
+    this.given = true;
     if (this.cull) instancesBox(data, this.mesh.bounds, this.box);
     const count = Math.min(data.count, this.capacity);
     if (previous !== null) {

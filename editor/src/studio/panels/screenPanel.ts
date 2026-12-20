@@ -138,6 +138,11 @@ export function screenPanel(session: Session, context: ControlContext): HTMLElem
           'Add to the screen',
         ),
       ),
+      h(
+        'p',
+        { class: 'empty' },
+        'A menu, a shop, or anything with more on it and things to press is one of the game’s own screens: make it under Screens, below.',
+      ),
     );
     body.scrollTop = at;
     keep();

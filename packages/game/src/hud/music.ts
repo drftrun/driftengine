@@ -16,6 +16,9 @@ export interface MusicWish {
   /** Seconds one takes to become the other. */
   readonly fade: number;
   readonly loops: boolean;
+  /** Where each round after the first begins and where it ends, in seconds of the piece. An end of 0 is its own. */
+  readonly from?: number;
+  readonly to?: number;
 }
 
 /** Which screen somebody is on: the music of a game's own screens goes before the scene's. */
@@ -53,6 +56,8 @@ export function musicFor(world: Data, settings: Data, screen: MusicScreen): Musi
     volume: numberIn(world['musicVolume'], 0.5),
     fade,
     loops: world['musicLoops'] !== false,
+    from: numberIn(world['musicFrom'], 0),
+    to: numberIn(world['musicTo'], 0),
   };
 }
 
@@ -115,6 +120,19 @@ export class Music {
       const source = ctx.createBufferSource();
       source.buffer = buffer;
       source.loop = loop;
+      const end = Math.min(
+        buffer.duration,
+        (wish.to ?? 0) > 0 ? (wish.to as number) : buffer.duration,
+      );
+      /* A round with no length is a tone nobody asked for: then it goes round whole. */
+      if (
+        loop &&
+        ((wish.from ?? 0) > 0 || end < buffer.duration) &&
+        end - (wish.from ?? 0) > 0.05
+      ) {
+        source.loopStart = wish.from ?? 0;
+        source.loopEnd = end;
+      }
       source.connect(gain);
       source.start(when);
       sources.push(source);

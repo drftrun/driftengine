@@ -19,12 +19,13 @@
     {
       "id": "studio",
       "title": "DriftEngine Studio",
-      "blurb": "The editor, in a browser tab: your first game from nothing, scenes, rules, people, light, code, an agent that builds with you, and where a game can go from there.",
+      "blurb": "The editor, in a browser tab: your first game from nothing, scenes, rules, menus, people, light, code, an agent that builds with you, and where a game can go from there.",
       "pages": [
         "overview",
         "first-game",
         "scene",
         "rules-and-timelines",
+        "screens",
         "people-and-models",
         "light-and-picture",
         "sounds",
@@ -130,6 +131,7 @@
         "vehicles",
         "ragdolls-and-cloth",
         "animation",
+        "driftanimator",
         "navigation",
         "entities",
         "chemistry",

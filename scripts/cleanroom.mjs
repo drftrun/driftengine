@@ -248,6 +248,8 @@ for (const p of manifests) {
 
 /* The editor's command, from its tarball: it serves its page and the folder it was started on. */
 failed += await checkEditorCommand(path.join(modules, 'editor'), room);
+/* And the one that makes a model file small, which nothing imports, over a model of this repository's. */
+failed += checkPackCommand(path.join(modules, 'assets'), room);
 
 const importFailures = failed;
 if (importFailures === 0) {
@@ -255,6 +257,32 @@ if (importFailures === 0) {
 }
 
 if (!KEEP) rmSync(room, { recursive: true, force: true });
+
+function checkPackCommand(dir, at) {
+  process.stdout.write(`  ${'driftengine-pack'.padEnd(34)}`);
+  const model = path.join(ROOT, 'scripts', 'fixtures', 'blend', 'rig.glb');
+  const out = path.join(at, 'rig.glb');
+  try {
+    const said = execFileSync(
+      process.execPath,
+      [path.join(dir, 'bin', 'driftengine-pack.mjs'), model, '-o', out],
+      { cwd: at, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    if (!said.includes('1 mesh, 48 triangles') || readFileSync(out).length === 0)
+      throw new Error(`it said: ${said}`);
+    console.log('ok');
+    return 0;
+  } catch (error) {
+    console.log('FAILED');
+    console.log(
+      `      ${String(error.stderr ?? error.message)
+        .trim()
+        .split('\n')
+        .at(-1)}`,
+    );
+    return 1;
+  }
+}
 
 async function checkEditorCommand(dir, at) {
   process.stdout.write(`  ${'driftengine-editor'.padEnd(34)}`);

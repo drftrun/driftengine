@@ -114,7 +114,7 @@ export interface Environment extends Atmosphere {
   /**
    * How present each active light is, 0 to 1, from `selectPointLights`.
    *
-   * Shorter than `MAX_POINT_LIGHTS` means a consumer that packs lights itself and has
+   * Shorter than `lightCount` means a consumer that packs lights itself and has
    * nothing to say about presence; those lights are taken as fully present, which is
    * what every consumer got before this existed.
    */

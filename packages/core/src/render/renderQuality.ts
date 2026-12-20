@@ -3,6 +3,7 @@
 import type { FrameReflections } from './frameReflections.ts';
 import { MAX_AREA_LIGHTS } from './areaLights.ts';
 import { MAX_GLOBAL_MEDIUM_STEPS } from './globalMedium.ts';
+import { MAX_RELIEF_STEPS } from './surfaceRelief.ts';
 import { MAX_POINT_LIGHTS } from './lightBudget.ts';
 import { PREFILTER_SAMPLE_COUNTS } from './prefilterEnvMap.ts';
 
@@ -61,6 +62,9 @@ export type PipelineCompile = 'wait' | 'skip';
 
 /** How light through glass is coloured: see `RenderQuality.glassShadows`. */
 export type GlassShadows = 'full' | 'half' | 'off';
+
+/** How the edge of water is drawn where it meets things: see `RenderQuality.waterEdges`. */
+export type WaterEdges = 'off' | 'cheap' | 'full';
 
 /** How light scattered beneath skin is drawn: see `RenderQuality.skinScattering`. */
 export type SkinScattering = 'pre-integrated' | 'screen-space';
@@ -220,6 +224,16 @@ export interface RenderQuality {
    * It costs nothing when no volume is drawn, which is most frames in most worlds.
    */
   readonly lightVolumeSamples: number;
+  /**
+   * How many steps the eye's line takes into a surface with relief (`SurfaceMaterial.relief`), at the
+   * most. A walk is as long as it is on screen, so this is what a surface close by and seen from the
+   * side takes, and one far away or seen square on takes a few whatever this says; a shadow takes a
+   * third as many. **More is a thin bar that keeps its edge at a shallow angle**, and each is a read of
+   * the heights in every pixel of the surface. 0 draws every relief flat.
+   *
+   * 24 by default, and 8 at most on the parts `capabilityClamp` knows are slow: on a phone 8 to 12.
+   */
+  readonly reliefSteps: number;
   /** Independently composited static sun depths; two preserves common overlaps. */
   readonly directionalShadowDepthLayers: DirectionalShadowDepthLayers;
   /**
@@ -282,6 +296,24 @@ export interface RenderQuality {
    * would make that wrong is a phone, where the whole shader is drawn for good.
    */
   readonly leanShaders: boolean;
+  /**
+   * Whether every mesh has its lit pipelines compiled when it is made, each way it can be drawn: opaque, blended, with its rig and
+   * without. **On by default**, so that none compiles inside the frame that first draws it.
+   *
+   * **What it costs is the ways nobody draws it**, and a phone compiles them one after another while it can draw nothing: measured on a
+   * game of ten kinds of surface on a Galaxy S23 Ultra, 26 compiled and 8 drawn with, for five seconds. `false` compiles each when it
+   * is first drawn, for a game that draws its scene once behind a loading screen. What would make that wrong is a thing first seen in
+   * the middle of play: prepare it (`prepareMesh`), or let its first draws be left out (`pipelineCompile`).
+   *
+   * WebGPU only: WebGL2 compiles its lit programs when it is made.
+   */
+  readonly prepareMeshes: boolean;
+  /**
+   * Whether the sun's moving shadows are drawn through a matrix of their own in this scene, beside the still world's
+   * (`movingSunMatrix`). The lit shader carries that only once a frame needs it, and is compiled again then: said here, it is
+   * compiled once. **Off by default**, for a scene with one matrix does without it and pays nothing.
+   */
+  readonly movingSun: boolean;
   /**
    * How light that scatters beneath skin is drawn, for a material whose model is `skinModel`.
    *
@@ -414,6 +446,15 @@ export interface RenderQuality {
   /** Water-material samples used to broaden the otherwise sharp planar image. */
   readonly waterReflectionFilterTaps: WaterReflectionFilterTaps;
   /**
+   * How the edge of a body of water that has one (`WaterBody.edge`) is drawn where it meets things.
+   *
+   * `'full'` reads the face of what stands in the water from the pixels round each one, and looks to both sides of a thing
+   * as well as at it. `'cheap'` does with the pixel itself, so a post has foam before it and none beside it. `'off'` draws
+   * the water as if its body had no edge. Either of the first two takes one copy of the frame's depth, in frames that show
+   * such water and in no others; both need `screenEffects`, as everything that reads the depth does.
+   */
+  readonly waterEdges: WaterEdges;
+  /**
    * Allocate the planar reflection target even where there is no water to sample it.
    *
    * **The reflection was a water feature by accident of its wiring rather than by design.** The
@@ -504,8 +545,12 @@ export interface RenderQuality {
    * costs two queries a pass and is worth it while measuring; paying that risk on every
    * consumer's frame for a number nobody is reading is not.
    *
-   * Requires the adapter's `timestamp-query` feature. Without it this reports `available: false`
-   * and measures nothing, which is the honest answer rather than a silent zero.
+   * Requires the adapter's `timestamp-query` feature, or WebGL2's `EXT_disjoint_timer_query_webgl2`.
+   * Without it this reports `available: false`, says so once in the console and measures nothing,
+   * which is the honest answer rather than a silent zero.
+   *
+   * **With it the renderer times its own frames**, and `gpuTimer.poll()` is all a caller needs. One
+   * that brackets its frames with `beginFrame` and `endFrame` is left to it: see `FrameTimer`.
    */
   readonly gpuTiming: boolean;
   readonly discardResolvedAttachments: boolean;
@@ -1078,10 +1123,13 @@ export const DEFAULT_RENDER_QUALITY: Readonly<RenderQuality> = Object.freeze({
   pointShadowFaceSize: 512,
   shadowFilterTaps: MAX_SHADOW_FILTER_TAPS,
   lightVolumeSamples: 32,
+  reliefSteps: 24,
   directionalShadowDepthLayers: 2,
   glassShadows: 'full',
   pipelineCompile: 'wait',
   leanShaders: true,
+  prepareMeshes: true,
+  movingSun: false,
   skinScattering: 'pre-integrated',
   directionalShadowMaxDistance: 1000,
   directionalShadowMaxSlope: 60,
@@ -1155,6 +1203,7 @@ export const DEFAULT_RENDER_QUALITY: Readonly<RenderQuality> = Object.freeze({
    */
   waterReflectionScale: 1,
   waterReflectionFilterTaps: MAX_WATER_REFLECTION_FILTER_TAPS,
+  waterEdges: 'full',
   underwaterAtmosphere: true,
   plumeNoiseOctaves: 3,
   capabilityClamp: true,
@@ -1247,11 +1296,18 @@ export function resolveRenderQuality(options: RenderQualityOptions = {}): Readon
     pointShadowFaceSize: options.pointShadowFaceSize ?? DEFAULT_RENDER_QUALITY.pointShadowFaceSize,
     shadowFilterTaps: options.shadowFilterTaps ?? DEFAULT_RENDER_QUALITY.shadowFilterTaps,
     lightVolumeSamples: options.lightVolumeSamples ?? DEFAULT_RENDER_QUALITY.lightVolumeSamples,
+    /* Whole, and never past the shader's own loop, whose length of a step is reckoned from it. */
+    reliefSteps: Math.min(
+      MAX_RELIEF_STEPS,
+      Math.max(0, Math.round(options.reliefSteps ?? DEFAULT_RENDER_QUALITY.reliefSteps)),
+    ),
     directionalShadowDepthLayers:
       options.directionalShadowDepthLayers ?? DEFAULT_RENDER_QUALITY.directionalShadowDepthLayers,
     glassShadows: options.glassShadows ?? DEFAULT_RENDER_QUALITY.glassShadows,
     pipelineCompile: options.pipelineCompile ?? DEFAULT_RENDER_QUALITY.pipelineCompile,
     leanShaders: options.leanShaders ?? DEFAULT_RENDER_QUALITY.leanShaders,
+    prepareMeshes: options.prepareMeshes ?? DEFAULT_RENDER_QUALITY.prepareMeshes,
+    movingSun: options.movingSun ?? DEFAULT_RENDER_QUALITY.movingSun,
     skinScattering: options.skinScattering ?? DEFAULT_RENDER_QUALITY.skinScattering,
     directionalShadowMaxDistance:
       options.directionalShadowMaxDistance ?? DEFAULT_RENDER_QUALITY.directionalShadowMaxDistance,
@@ -1344,6 +1400,7 @@ export function resolveRenderQuality(options: RenderQualityOptions = {}): Readon
     cullDraws: options.cullDraws ?? DEFAULT_RENDER_QUALITY.cullDraws,
     waterReflectionFilterTaps:
       options.waterReflectionFilterTaps ?? DEFAULT_RENDER_QUALITY.waterReflectionFilterTaps,
+    waterEdges: options.waterEdges ?? DEFAULT_RENDER_QUALITY.waterEdges,
     underwaterAtmosphere:
       options.underwaterAtmosphere ?? DEFAULT_RENDER_QUALITY.underwaterAtmosphere,
     plumeNoiseOctaves: options.plumeNoiseOctaves ?? DEFAULT_RENDER_QUALITY.plumeNoiseOctaves,
@@ -1433,6 +1490,15 @@ export function resolveRenderQuality(options: RenderQualityOptions = {}): Readon
   ) {
     throw new Error(
       `RenderQuality.waterReflectionFilterTaps must be 1, 5 or ${MAX_WATER_REFLECTION_FILTER_TAPS}, got ${quality.waterReflectionFilterTaps}`,
+    );
+  }
+  if (
+    quality.waterEdges !== 'off' &&
+    quality.waterEdges !== 'cheap' &&
+    quality.waterEdges !== 'full'
+  ) {
+    throw new Error(
+      `RenderQuality.waterEdges must be 'off', 'cheap' or 'full', got ${String(quality.waterEdges)}`,
     );
   }
   return Object.freeze(quality);

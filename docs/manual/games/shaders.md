@@ -98,7 +98,8 @@ scripts and code change them while the game is played, as `forceField.speed`. Th
 file are its name and what it does, as the editor's **Add** list shows them.
 
 A surface has room for six numbers, where a colour or a switch counts as one and a direction as three, and
-for one picture. A picture over the screen and a sky have room for thirty-two and four.
+for four pictures. A second picture takes the place of the bumps of what wears it. A picture over the
+screen and a sky have room for thirty-two numbers and four pictures.
 
 ## What is there without being written
 
@@ -121,6 +122,6 @@ times the price on every pixel. Keep loops short, and look at the game on a phon
 
 ## From code
 
-In a program of your own the same door is `customModel` of `@driftengine/core`: a surface in GLSL and WGSL
-that the lit shader calls. See [Materials](../rendering/materials.md), and
+In a program of your own the same door is `customModel` of `@driftengine/core`: a surface in GLSL
+that the lit shader calls, on both backends. See [Materials](../rendering/materials.md), and
 [Custom passes](../rendering/custom-passes.md) for the rest of the screen.

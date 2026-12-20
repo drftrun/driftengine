@@ -85,21 +85,69 @@ push. `scripts/` has its own `tsconfig.scripts.json` because those files need `@
 
 ### Bake flags
 
-| Flag                   | Does                                                                                                                             |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `-o <path>`            | Output. Defaults to the input name with `.drft`.                                                                                 |
-| `--up x -x y -y z -z`  | Which axis the _file_ thinks is up. Beats what the file declared, and both are printed.                                          |
-| `--from <ext>`         | Force a reader when handing over a folder.                                                                                       |
-| `--max-texture <px>`   | Halve every image over this until its longer side fits.                                                                          |
-| `--texture-codec jpeg` | Re-encode opaque colour maps as JPEG; normal and alpha maps stay lossless. `jpeg-all` takes those too.                           |
-| `--blend-as-cutout`    | Draw blended materials as cutouts at 0.5. Foliage exported as `BLEND` wants this; glass does not. Each one converted is printed. |
-| `--sdf <m>`            | Bake one distance field over the static geometry at `m` metres a voxel, for traced indirect light. 0.25 m is ~5 MB a courtyard.  |
-| `--normals-directx`    | Turn every normal map's green over: for maps written DirectX's way, green down. See _Normal maps_ for the tell.                  |
-| `--decode-dds`         | Decode a DDS to PNG rather than keep its BC blocks and mip chain (1.24), for a consumer whose reader is older than 1.24.         |
-| `--simplify <m>`       | Take out the triangles the shape does not need: the surface moves no more than `m`, a texture no more than a texel of 1,024.     |
-| `--no-instances`       | Write merged copies as one mesh, as every bake before 1.18 did.                                                                  |
-| `--no-quantise`        | Write `MESH` rather than `MSHQ`: floats, for a reader before 1.18.                                                               |
-| `--no-lod`             | No coarse level ahead of the parts.                                                                                              |
+| Flag                   | Does                                                                                                                                                      |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-o <path>`            | Output. Defaults to the input name with `.drft`.                                                                                                          |
+| `--up x -x y -y z -z`  | Which axis the _file_ thinks is up. Beats what the file declared, and both are printed.                                                                   |
+| `--from <ext>`         | Force a reader when handing over a folder.                                                                                                                |
+| `--max-texture <px>`   | Halve every image over this until its longer side fits.                                                                                                   |
+| `--texture-codec jpeg` | Re-encode opaque colour maps as JPEG; normal and alpha maps stay lossless. `jpeg-all` takes those too.                                                    |
+| `--blend-as-cutout`    | Draw blended materials as cutouts at 0.5. Foliage exported as `BLEND` wants this; glass does not. Each one converted is printed.                          |
+| `--sdf <m>`            | Bake one distance field over the static geometry at `m` metres a voxel, for traced indirect light. 0.25 m is ~5 MB a courtyard.                           |
+| `--normals-directx`    | Turn every normal map's green over: for maps written DirectX's way, green down. See _Normal maps_ for the tell.                                           |
+| `--decode-dds`         | Decode a DDS to PNG rather than keep its BC blocks and mip chain (1.24), for a consumer whose reader is older than 1.24.                                  |
+| `--simplify <m>`       | Take out the triangles the shape does not need: the surface moves no more than `m`, a texture no more than a texel of 1,024.                              |
+| `--no-instances`       | Write merged copies as one mesh, as every bake before 1.18 did.                                                                                           |
+| `--no-quantise`        | Write `MESH` rather than `MSHQ`: floats, for a reader before 1.18.                                                                                        |
+| `--pack`               | Pack the geometry, shapes and clips and put triangles in an order that draws with less work: about a third of the bytes, read back to the bit. See below. |
+| `--no-lod`             | No coarse level ahead of the parts.                                                                                                                       |
+
+### A `.glb` made small
+
+A game that loads a model by its file, with `readModel` and no container, has a step of its own:
+
+```sh
+npx driftengine-pack person.glb -o public/person.glb     # in a project with @driftengine/assets
+npm run pack:model -- person.glb -o person.packed.glb    # in this repository
+```
+
+The `.glb` that comes out is read by the same call and opens in anything that knows
+`EXT_meshopt_compression`. Nothing in the game changes but the file: names, materials, joints, shape
+keys, clips and `extras` stay as they were, because the document is edited rather than written again. A
+character of 300,000 vertices with no pictures in it went from 25.0 MB to 5.0 MB.
+
+Every number is rounded to a step, corners that became the same vertex are joined, triangles are put in
+an order that shades fewer vertices and covers what is behind them, and the streams are packed. The
+command prints the most that anything moved:
+
+| What               | Kept to                                                                                          |
+| ------------------ | ------------------------------------------------------------------------------------------------ |
+| Points, shape keys | 1/131,072 of the model's size: 0.015 mm on a person. `--position-error <n>` says it in its units |
+| Texture coordinate | 0.000015, a sixteenth of a texel of a 4,096 map. `--uv-error <n>`                                |
+| Normals, tangents  | 0.061° at 12 bits. `--normal-bits <n>`, `--tangent-bits <n>`                                     |
+| Weights            | 1/4,096, and the four of a vertex still sum to one exactly                                       |
+| Colours            | 1/8,192                                                                                          |
+| Rotations in clips | 16 bits in each of three numbers. Times are kept to the bit                                      |
+
+A blended material keeps its triangles in order, since there the order is the picture. What this engine
+never reads is left out and said: the normals of shape keys, and coordinates no picture is placed by.
+`--keep-unread` keeps them. Tangents always stay, because a game may bring the normal map itself.
+`--max-texture <px>` halves pictures until they fit, a PNG by itself and a JPEG or a WebP where the
+project has `@jsquash/jpeg` or `@jsquash/webp`. `--exact` only packs, to the bit.
+
+**It costs time to open.** That character is read in 170 ms rather than 110 on a desktop's main thread,
+and its 21 MB fewer are two seconds of a 100 Mbit line, so it is slower only from a local disk. Uploading
+and drawing cost what they did. `packModel` in `@driftengine/assets` is the step as a function, for a
+build of your own, and the editor runs it on a `.glb` over a megabyte as it is brought in.
+
+**A `.drft` is packed by the same encoder**, with `npm run bake -- person.glb -o person.drft --pack`: that
+character goes from 20.7 MB to 6.6 MB, and is read in 165 to 190 ms rather than 125 to 130, the first time,
+on a desktop. What is read is the quantised mesh it would have been, to the bit, so nothing about its bounds
+changes. It is asked for and not the default, because a reader before 1.27 refuses the file by name.
+
+**Which of the two to use.** A `.drft` streams, carries an outline and a level's lights and colliders, and
+is what a place wants. A packed `.glb` is one file read whole, and is what a character wants in a game
+that puts its own cloth, hair and materials on the meshes.
 
 ### Formats
 

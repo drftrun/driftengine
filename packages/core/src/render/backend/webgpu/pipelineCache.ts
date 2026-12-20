@@ -69,6 +69,14 @@ export class PipelineCache {
   /** Whether glass may ever be switched on here: `glassShadows` other than `'off'`. */
   readonly glassShadows: boolean;
 
+  /**
+   * Whether a switch compiles again only what has been drawn with, and lets go of the rest until it is: `prepareMeshes` off. A mesh that
+   * was prepared every way it can be drawn keeps all of them, since a later scene may draw what this one has not.
+   */
+  rebuildsDrawn = false;
+  /** The lit pipelines a draw has asked for. Kept where `rebuildsDrawn` reads it. */
+  private readonly litDrawn = new Set<string>();
+
   /** How to describe each lit pipeline again, so `enable` can rebuild every one. */
   private readonly litDescribers = new Map<string, () => GPURenderPipelineDescriptor>();
   /**
@@ -270,6 +278,7 @@ export class PipelineCache {
    * so the device reports it rather than the draw vanishing for good.
    */
   lit(key: string, describe: () => GPURenderPipelineDescriptor): GPURenderPipeline | null {
+    if (this.rebuildsDrawn && !this.litDrawn.has(key)) this.litDrawn.add(key);
     const existing = this.pipelines.get(key);
     if (existing !== undefined) return existing;
     if (!this.skipsCompiling || this.failed.has(key)) return this.get(key, describe, true);
@@ -342,6 +351,12 @@ export class PipelineCache {
     this.litGeneration += 1;
     /* Cut without it, so draws go back to the whole ones until theirs are compiled again. */
     this.leans.clear();
+    if (this.rebuildsDrawn)
+      for (const key of [...this.litDescribers.keys()])
+        if (!this.litDrawn.has(key)) {
+          this.litDescribers.delete(key);
+          this.pipelines.delete(key);
+        }
     const generation = this.litGeneration;
     this.litRebuild = this.litRebuild.then(async () => {
       /* A later switch has its own rebuild, which describes every pipeline with this one on too. */
@@ -368,6 +383,7 @@ export class PipelineCache {
   forget(part: string): void {
     for (const held of [this.pipelines, this.leans, this.litDescribers, this.failed])
       for (const key of [...held.keys()]) if (key.includes(part)) held.delete(key);
+    for (const key of [...this.litDrawn]) if (key.includes(part)) this.litDrawn.delete(key);
     for (const [key, build] of this.compiling)
       if (key.includes(part))
         build.then(
@@ -385,6 +401,7 @@ export class PipelineCache {
    */
   dispose(): void {
     this.pipelines.clear();
+    this.litDrawn.clear();
     this.leans.clear();
   }
 }

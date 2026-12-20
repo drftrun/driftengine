@@ -8,6 +8,15 @@
 import { MATERIAL, partsOf, sayParts } from './surfaceTable.ts';
 import { componentKind } from './componentTable.ts';
 import { hudKind } from './hudTable.ts';
+import {
+  THEME,
+  nodeKind,
+  dataOfNode,
+  dataOfScreen,
+  SCREEN,
+  nodePath,
+  nodesOf,
+} from './screenTable.ts';
 import { doKind, ifKind, whenKind } from './rulesTable.ts';
 import { SETTINGS, WORLD } from './worldTable.ts';
 import { applies } from './fields.ts';
@@ -35,6 +44,7 @@ const NAMING = new Set<FieldKind>([
   'action',
   'tag',
   'hud',
+  'screen',
 ]);
 
 /** Answer the string to hold in its place. */
@@ -68,6 +78,16 @@ export function mapReferences(entity: EntityData, map: Mapper): void {
   for (const [type, data] of Object.entries(entity.components ?? {}))
     mapData(componentKind(type), data, map);
   for (const rule of entity.rules ?? []) mapRule(rule, map);
+}
+
+/** The steps of a part of a screen. A part is pressed by somebody, and is on nothing unless it stands in the world. */
+function readSteps(
+  kindOf: (type: string) => Kind | undefined,
+  steps: readonly RuleStep[],
+  path: readonly (string | number)[],
+  out: Reference[],
+): void {
+  steps.forEach((step, i) => readData(kindOf(step.type), step, [...path, i], out));
 }
 
 const FIGHTS = ['move', 'left-punch', 'right-punch', 'left-kick', 'right-kick'] as const;
@@ -129,6 +149,11 @@ export function actionsUsed(project: ProjectData): Set<string> {
     rules(scene.rules);
     for (const item of Object.values(scene.hud)) look(hudKind(item.type), item);
   }
+  for (const { root } of Object.values(project.screens))
+    for (const [node] of nodesOf(root)) {
+      for (const step of node.if ?? []) look(ifKind(step.type), step);
+      for (const step of node.do ?? []) look(doKind(step.type), step);
+    }
   for (const prefab of Object.values(project.prefabs)) entities(prefab.entities);
   /* A script says an input in quotes, and that is where to find it. */
   for (const source of Object.values(project.scripts))
@@ -211,6 +236,17 @@ export function referencesIn(project: ProjectData): Reference[] {
   for (const [id, scene] of Object.entries(project.scenes)) readScene(scene, ['scenes', id], out);
   for (const [id, one] of Object.entries(project.prefabs))
     readEntities(one.entities, ['prefabs', id, 'entities'], out);
+  readData(THEME, project.game.theme ?? {}, ['game', 'theme'], out);
+  for (const [id, one] of Object.entries(project.screens)) {
+    readData(SCREEN, dataOfScreen(one), ['screens', id], out);
+    readData(THEME, one.theme ?? {}, ['screens', id, 'theme'], out);
+    for (const [node, at] of nodesOf(one.root)) {
+      const path = nodePath(id, at);
+      readData(nodeKind(node.type), dataOfNode(node), path, out);
+      readSteps(ifKind, node.if ?? [], [...path, 'if'], out);
+      readSteps(doKind, node.do ?? [], [...path, 'do'], out);
+    }
+  }
   for (const [id, one] of Object.entries(project.materials))
     readData(MATERIAL, one.surface, ['materials', id, 'surface'], out);
   for (const [id, one] of Object.entries(project.animations))
@@ -235,5 +271,12 @@ export function referencesIn(project: ProjectData): Reference[] {
         });
     });
   }
-  return out;
+  /* A step that shows something names an item of its scene's, or else one of the game's screens. */
+  return out.map((one) =>
+    one.kind === 'hud' &&
+    project.screens[one.value] !== undefined &&
+    (one.path[0] !== 'scenes' || project.scenes[String(one.path[1])]?.hud[one.value] === undefined)
+      ? { ...one, kind: 'screen' }
+      : one,
+  );
 }

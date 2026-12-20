@@ -1,23 +1,72 @@
 /**
- * The parts of recording the example does not show: which buttons a browser can offer, handing a
+ * The parts of recording the example does not show: a game's own loop filmed with its sound, which buttons a browser can offer, handing a
  * clip to a phone's share sheet, a frame size chosen from what the device is managing, and the
  * pacer on its own.
  *
  * A snippet, typechecked with the examples and quoted by the manual's recording chapter.
  */
+import { AudioGraph } from '@driftengine/audio';
 import {
   FramePacer,
   clipBitrate,
   describeClipMime,
   exportSizeFor,
   offerClip,
+  startLoop,
+  stillFrame,
   supportedClipMimeType,
 } from '@driftengine/core';
+import type { LoopHooks, RendererApi } from '@driftengine/core';
 import {
+  ClipEncoder,
+  FilmFrames,
   clipEncodingSupported,
   framesReachEncoder,
   offlineEncodingSupported,
 } from '@driftengine/media';
+
+// #region film
+/**
+ * A film of a game: its own loop, drawn picture after picture however long each takes, with the sound of the same run.
+ * `begin` starts the game on the graph it is given, which plays nothing and is rendered once every picture is drawn.
+ */
+export async function film(
+  canvas: HTMLCanvasElement,
+  renderer: RendererApi,
+  live: AudioGraph,
+  begin: (sound: AudioGraph) => LoopHooks,
+  { width, height, fps, seconds }: { width: number; height: number; fps: number; seconds: number },
+): Promise<Blob | null> {
+  const { sampleRate } = live.context;
+  const context = new OfflineAudioContext(2, Math.ceil(seconds * sampleRate), sampleRate);
+  const sound = await AudioGraph.create({ stemCount: 4, context, levels: live.levels });
+  if (sound === null) return null;
+  /* What the game has loaded already, as it is. */
+  sound.registry.adopt(live.registry);
+
+  const bitrate = clipBitrate(width, height, fps);
+  const encoder = await ClipEncoder.open({ width, height, fps, bitrate, sampleRate });
+  const frames = new FilmFrames(fps);
+  const stop = startLoop(begin(sound), { frameSource: frames });
+  renderer.lockDrawingBuffer(width, height);
+  try {
+    for (let i = 0; i < Math.round(seconds * fps); i += 1) {
+      /* A moment for the page, which is also when the picture before this one is let go. */
+      await new Promise(requestAnimationFrame);
+      /* Whatever the game plays, moves or fades as this picture is made belongs to this moment of the film. */
+      sound.at(i / fps);
+      frames.next();
+      const picture = stillFrame(canvas);
+      if (picture !== null) await encoder.addFrame(picture, i);
+    }
+  } finally {
+    stop();
+    renderer.unlockDrawingBuffer();
+  }
+  await encoder.addAudio(await context.startRendering());
+  return encoder.finish();
+}
+// #endregion
 
 // #region offer
 /**

@@ -70,6 +70,11 @@ export class Controls {
     this.pressed.add(action);
   }
 
+  /** Whether an input is down, as it was when the devices were last read. */
+  holds(action: string): boolean {
+    return this.was.has(action);
+  }
+
   private anyKey(keys: readonly string[] | undefined): boolean {
     for (const key of keys ?? []) {
       const button = MOUSE[key];

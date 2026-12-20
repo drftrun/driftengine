@@ -1,6 +1,6 @@
 ---
 title: The loop
-description: A fixed simulation step, rendering between steps with alpha, pausing without freezing the screen, and the tick count replays and networking key on.
+description: A fixed simulation step, drawing between steps with alpha, pausing and slow motion, and the tick count that replays and networking key on.
 packages: ['@driftengine/core']
 areas: ['core']
 ---
@@ -127,6 +127,57 @@ if (actions.consumePress('pause')) paused = !paused;
 
 `shouldRender` is the matching question for drawing. Video capture uses it to draw exactly as many
 frames as the clip needs; time that wasn't drawn is added to the next frame's `frameDt`.
+
+## Slowing time down
+
+`timeScale` is how fast time goes against the clock: 1 as it is, 0.3 for a moment worth seeing, 0
+stopped. It's a function, asked once a frame and again after every step, because the speed belongs
+in the game's own state, where a step can change it and a replay finds it.
+
+```ts sample=snippets/loop.ts#slow
+/** How fast time goes is a number in the game's state, so a replay or a rollback has it as well. */
+const game = { x: 0, before: 0, speed: 1, slowFor: 0 };
+
+/** Time goes at `speed` for so many steps of the game: a hit that is worth seeing. */
+export function slowDown(speed: number, steps: number): void {
+  game.speed = speed;
+  game.slowFor = steps;
+}
+
+export function run(draw: (x: number, dt: number) => void): () => void {
+  return startLoop({
+    timeScale: () => game.speed,
+    simulate(dt) {
+      if (game.slowFor > 0) {
+        game.slowFor -= 1;
+        if (game.slowFor === 0) game.speed = 1;
+      }
+      game.before = game.x;
+      game.x += 4 * dt;
+    },
+    render(alpha, frameDt) {
+      /* Sparks and smoke slow down with the game. What should not, such as a menu, takes `frameDt` as it is. */
+      draw(game.before + (game.x - game.before) * alpha, frameDt * game.speed);
+    },
+  });
+}
+```
+
+Only when a step is taken changes. Every step is still a sixtieth of a second long and numbered in
+order, so a run that was slowed and one that wasn't are the same run. What slows is how quickly
+`alpha` gets from one step to the next, so a 144 Hz display still draws every frame a little further
+on, and nothing leaps when time comes back.
+
+Three things to know:
+
+- `frameDt` stays the clock's. Multiply it by the same number for whatever should slow with the game.
+- At 0 no step is taken, so a step can't count its way out of a stop. Count in `render`, or use a
+  small number instead.
+- A stop shows the step before the one that asked for it. To stop on the blow itself, ask a step
+  later.
+
+For a pause menu use `shouldSimulate`. It throws away the part of a step that had gone by, which
+nobody sees behind a menu and everybody would see in slow motion.
 
 ## Ticks
 

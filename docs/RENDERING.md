@@ -759,6 +759,97 @@ camera's view shown unlit on a quad filling the frame is 0 pixels from that view
 four samples WebGL2's capture equals WebGPU's frame and differs from WebGL2's own direct frame on 392
 edge pixels, its rows being flipped against the same sample pattern.
 
+## 4s. A relief is a walk, and how long it is comes from the screen
+
+**The eye's line is followed down through a picture of heights and every map is read where it ends**, so
+the whole of it is a change to one pair of coordinates before anything else has been read. What the
+derivatives of those coordinates say is taken before the change and handed to every read after it,
+because the changed coordinates jump at each edge of the relief, and a read that asked the hardware for
+its own derivatives would take the smallest mip along every one of them, as a line of wrong colour.
+
+**A step is a share of the pixels the line crosses**, up to `reliefSteps`, and then three refinements by
+the secant between the last two, so a floor seen from above takes three or four and one at the player's
+feet from a low eye takes them all. Measured on an RX 9070 XT over a whole frame of 1920 by 1080: 0.13 ms
+flat, 0.46 with the relief, 0.66 to 0.72 with the sun's shadow in it, 0.92 with every lamp's, where the
+same lamps on a flat surface are 0.20. A low eye, which ought to be the dear case, is 0.39: most of what
+it sees is far away and its line is short.
+
+**The heights have no binding of their own.** Sixteen samplers is what a WebGL2 fragment stage is sure
+of and the lit stage has sixteen, so they share the shading model's map, or the normal map where the
+material names one texture for both. **What was wrong on the way**: a highlight along a puddle's edge
+sparkled, because the normal there is the water's and the roughness was still mixing toward the stone's,
+so the water's polish now comes in by the cube of how wet a point is.
+
+**What every scene without one pays was measured rather than argued**: compiled with the switches as a
+scene without any of this has them, the lit stage is the same 5,649 instructions and 29,468 bytes on RADV
+as before, register for register.
+
+## 4t. A mirror is a camera and not a reflection
+
+**A reflected view matrix turns every triangle inside out**, which the water's planar target answers by
+flipping the winding of everything it draws. This one keeps the camera's axes right-handed by turning its
+right round as well, so every pass, package and caller's own pass draws as it does for any camera, and
+the surface puts left and right back when it reads. A pixel of the surface reads the picture at its own
+place on the screen, since the two cameras share a lens and the plane is where they agree.
+
+**It stores light at the world's own sample count, resolved, with a chain of smaller ones**, and a
+material reads the level its roughness asks for, at four points along the surface's normal as that lies on
+the screen, which is the way a rough floor drags a lamp toward the eye. **The picture's size is rounded up
+to a multiple of 32**: with odd sizes the two backends halve a row differently, and a half-float chain
+parted on 24,104 pixels where it now parts on 241.
+
+**What it does not know is how far the thing it shows is from the plane.** A bend by the normal map and a
+blur by the roughness both ought to grow with that, and both are reckoned for something a metre away. The
+depth of the mirror's own frame would say, and needs a binding the lit stage has not got.
+
+**A static list records what it binds**, so one drawn inside a mirror held the mirror's own picture while
+it was being written, which WebGPU refuses, and the whole frame with it. The lists are kept apart by
+whether mirrors are bound, and a plane that moves forgets them.
+
+## 4u. A caller's surface reads the maps it does not need
+
+**Three slots of a surface written by a caller were bound and never used**: it says its own normal,
+roughness, metal and glow, so nothing read those maps once it had. `pictures` puts the second, third and
+fourth there, and a surface with one compiles to the text it did. A material that names both a picture and
+the map of that slot keeps the picture, and the map reads as white, so its scales still say what the code
+is handed. What it costs is that a surface with four has none of its own maps beside them.
+
+## 4v. Where water meets things, and the distance nobody stores
+
+**The question is how far a pixel of water is from the waterline, and no buffer holds it.** The depth
+behind the pixel gives a place on the thing, and that place's face gives a plane; where the plane comes
+up through the water is the waterline, so the distance along the water is
+`face · (surface − seen) / |face.xz|`. Exact for a wall, a plank and a beach from any height of the
+eye. The two numbers such an edge is usually made by were drawn beside it: the water's depth along the
+view and its depth straight down each laid foam over two metres of open shallows on a shore seen from
+above.
+
+**A plane goes on where its thing stops**, so the place the waterline would be is read as well, and
+has to be drawn at the surface and in that plane. Without it a crate on the bottom had foam over it,
+and a crack between two planks of a hull was a row of white dots. **What lies beside a pixel and not
+behind it** is looked for along the water in six directions, which is the ring round a post and most of
+what `full` costs over `cheap`.
+
+**What is wetted is a pass and not a term of the lit stage.** The lit stage would need the waves, the
+wind, the clock and the body's bounds, in a program that stands at 255 of 256 uniform rows on an
+Adreno 740, compiled again for every material of a scene with a sea in it. One triangle after the world
+asks each pixel how high over the water it is; nearly all of them answer at once.
+
+**It is one copy of the depth a frame, for all the water in it**, and none in a frame that shows no
+such water, which is asked on the CPU first: on a tiled GPU the copy ends the frame's pass, and that is
+the dearest part of it. What is measured here is a desk: at 1280x720 on an RX 9070 XT, 0.02 to 0.06 ms
+for `cheap` and 0.09 to 0.10 for `full`, and at a phone's 1235x576, 0.02 to 0.04 and 0.06. **What would
+change it** is a phone on which that copy is more than half a millisecond.
+
+**And half of the straight line was the mirror.** A planar reflection is seen over one level, and water
+a wave has sunk below it reads past the foot of whatever it touches: a hard bright line of sky all
+along a hull in every trough. Beside a thing the mirror is read where the water rests, and a metre and
+a half out where the wave has it.
+
+**The foam's lace is the fourth lane of the fine waves' texture**, which nothing read: a web of cell
+walls with every value given the share of the square under it, so that cutting at one minus a share
+covers that share, and its mips tend to a half, which is how a far edge becomes a steady tint.
+
 ## 5. What must stay true
 
 - **Defaults do not move.** Every item here lands as a quality option or a pass property whose

@@ -346,11 +346,21 @@ export class DriftScripts implements ScriptHost {
         }),
       burst: (kind, x, y, z) => game().cue({ kind: 'burst', look: kind, amount: 1, at: [x, y, z] }),
       say: (words, seconds) => game().cue({ kind: 'say', text: words, who: '', seconds }),
+      screen: (name, shown) => game().screens.show(name, shown),
+      screenShown: (name) => game().screens.isUp(name),
       shake: (strength, seconds) => {
         game().camera.shake = strength;
         game().camera.shakeLeft = seconds;
         game().cue({ kind: 'shake', strength, seconds });
       },
+      replay: (seconds, speed) =>
+        game().cue({
+          kind: 'replay',
+          seconds,
+          speed: Math.abs(speed),
+          way: speed < 0 ? 'both' : 'forwards',
+          camera: null,
+        }),
       play: (timeline) => game().timelines.start(timeline, 'play', null),
       end: (won, words) => game().end(won, words, null),
       version: () => game().project.game.version,

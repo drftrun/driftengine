@@ -9,6 +9,17 @@
  * alone into this target and its colour alone into the other, both sharing the frame's depth and
  * testing for equality against it. The blur spreads the light and multiplies it by the colour.
  *
+ * **Which tests them against the depth as it was then, and not as it ends.** A shirt drawn over a chest
+ * afterwards covers the chest in the frame and leaves its light in these targets, and the light would
+ * be added back over the shirt. WebGPU keeps the draws and tests them against the finished depth. Here
+ * the frame's depth carries a stencil, and every draw says what its samples are: a skin writes
+ * `SKIN_SEEN`, and any draw after it that wins the depth test takes the low bit away, so a sample reading
+ * `SKIN_COVERED` at the end is skin behind something, and its light is dropped before it is spread.
+ * Per sample under multisampling, at any gap, whoever makes the draw — a registered pass included —
+ * with no tolerance to choose. **What it costs** is a depth format of eight bytes a sample rather than
+ * four, in this profile alone, and two full-screen passes the stencil test refuses almost everywhere.
+ * `scripts/skin-cover-check.mjs` holds it on both of this backend's desktop stacks.
+ *
  * **The units it reads are its own** — `SKIN_BLUR_TEXTURE_UNIT` and the one after — past every
  * unit a lit program binds, because it runs in the middle of a frame and the draws after it must
  * find their textures where they left them.
@@ -28,9 +39,31 @@ import { SKIN_PROFILES } from '../../skinBlur.ts';
 
 const CLEAR = new Float32Array(4);
 
+/** A sample whose surface is skin: both bits, so a draw over it can take one and leave the other. */
+const SKIN_SEEN = 0b11;
+/** The bit a draw that is not skin clears, and so a sample holding the other alone is covered skin. */
+const SEEN_BIT = 0b01;
+const SKIN_COVERED = SKIN_SEEN & ~SEEN_BIT;
+
+/**
+ * Nothing, over the samples the stencil test lets through. A draw and not a clear, because a clear is
+ * the one write that test does not govern. Here and not with the other shaders, because the other
+ * backend has no use for it: see `heldMip.ts`.
+ */
+const COVERED_FRAG = `#version 300 es
+precision highp float;
+out vec4 fragColor;
+void main() {
+  fragColor = vec4(0.0);
+}
+`;
+
+type SharedDepth = ReturnType<SceneTarget['sharedDepth']>;
+
 export class GlSkinScatter {
   private readonly gl: WebGL2RenderingContext;
   private readonly program: WebGLProgram;
+  private readonly coveredProgram: WebGLProgram;
   private readonly uniforms: Record<string, WebGLUniformLocation | null>;
   private readonly vao: WebGLVertexArrayObject;
   /** Each profile's scatter distance per channel, in metres: four floats a profile. */
@@ -56,11 +89,14 @@ export class GlSkinScatter {
   private cleared = false;
   private albedoCleared = false;
   private drawn = false;
+  /** Whether the frame's draws are saying what their samples are: from its first skin to its spread. */
+  private marking = false;
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
     this.program = compileProgram(gl, FULLSCREEN_VERT, SKIN_BLUR_FRAG, 'skinBlur');
     this.uniforms = uniformLocations(gl, this.program, 'skinBlur');
+    this.coveredProgram = compileProgram(gl, FULLSCREEN_VERT, COVERED_FRAG, 'skinCovered');
     const vao = gl.createVertexArray();
     if (vao === null) throw new Error('GlSkinScatter: createVertexArray failed');
     this.vao = vao;
@@ -102,16 +138,42 @@ export class GlSkinScatter {
     ) {
       return true;
     }
-    const made = this.allocate(
-      depth.width,
-      depth.height,
-      depth.samples,
-      depth.texture,
-      depth.renderbuffer,
-    );
+    const made = this.allocate(depth);
     /* Asked in the middle of a frame: the frame's own framebuffer goes back as it was. */
     scene.bind();
     return made;
+  }
+
+  /**
+   * Before a skin's draws: the samples they win are skin. The stencil starts at the frame's first
+   * skin, so a frame with none never turns it on.
+   */
+  mark(): void {
+    const { gl } = this;
+    if (!this.marking) {
+      this.marking = true;
+      gl.enable(gl.STENCIL_TEST);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+    }
+    gl.stencilMask(SKIN_SEEN);
+    gl.stencilFunc(gl.ALWAYS, SKIN_SEEN, SKIN_SEEN);
+  }
+
+  /** After them: whatever is drawn over a skin's sample from here covers it. */
+  cover(): void {
+    const { gl } = this;
+    gl.stencilMask(SEEN_BIT);
+    gl.stencilFunc(gl.ALWAYS, 0, SKIN_SEEN);
+  }
+
+  /** The frame's draws say no more: its skin is being spread, or the frame is over. */
+  unmark(): void {
+    if (!this.marking) return;
+    this.marking = false;
+    const { gl } = this;
+    gl.disable(gl.STENCIL_TEST);
+    /* A clear is held by the mask, and the next frame's has to reach every bit. */
+    gl.stencilMask(0xff);
   }
 
   /** Bind the target for one skin's diffuse half, cleared the first time a frame does. */
@@ -153,6 +215,7 @@ export class GlSkinScatter {
     outputExposure = 1,
   ): void {
     const { gl } = this;
+    this.dropCovered();
     if (this.multisampled !== null) {
       this.resolve(this.drawFramebuffer, this.resolveFramebuffer);
       this.resolve(this.albedoFramebuffer, this.albedoResolveFramebuffer);
@@ -217,8 +280,29 @@ export class GlSkinScatter {
     gl.bindVertexArray(null);
   }
 
+  /** Skin something was drawn over since has no light to give: both halves emptied there. */
+  private dropCovered(): void {
+    const { gl } = this;
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.BLEND);
+    gl.depthMask(false);
+    gl.enable(gl.STENCIL_TEST);
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+    gl.stencilFunc(gl.EQUAL, SKIN_COVERED, SKIN_SEEN);
+    gl.bindVertexArray(this.vao);
+    gl.useProgram(this.coveredProgram);
+    setViewport(gl, 0, 0, this.width, this.height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.drawFramebuffer);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.albedoFramebuffer);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disable(gl.STENCIL_TEST);
+  }
+
   /** Spent at the frame's start: what was drawn into the target was last frame's. */
   reset(): void {
+    this.unmark();
     this.cleared = false;
     this.albedoCleared = false;
     this.drawn = false;
@@ -247,34 +331,29 @@ export class GlSkinScatter {
     const { gl } = this;
     this.release();
     gl.deleteProgram(this.program);
+    gl.deleteProgram(this.coveredProgram);
     gl.deleteVertexArray(this.vao);
   }
 
-  private allocate(
-    width: number,
-    height: number,
-    samples: number,
-    depthTexture: WebGLTexture | null,
-    depthRenderbuffer: WebGLRenderbuffer | null,
-  ): boolean {
+  private allocate(depth: SharedDepth): boolean {
     const { gl } = this;
+    const { width, height, samples } = depth;
     this.release();
     this.width = width;
     this.height = height;
     this.samples = samples;
     /* Its own unit, so making its textures unbinds nothing a lit program reads. */
     gl.activeTexture(gl.TEXTURE0 + SKIN_BLUR_TEXTURE_UNIT);
-    this.sharedDepth = depthRenderbuffer ?? depthTexture;
+    this.sharedDepth = depth.renderbuffer ?? depth.texture;
     this.diffuse = this.halfFloatTexture(width, height);
     this.across = this.halfFloatTexture(width, height);
     this.albedo = this.halfFloatTexture(width, height);
 
-    const multisampled = samples > 1 && depthRenderbuffer !== null;
-    const diffuse = this.drawTarget(this.diffuse, multisampled, depthTexture, depthRenderbuffer);
+    const diffuse = this.drawTarget(this.diffuse, depth);
     this.drawFramebuffer = diffuse.framebuffer;
     this.multisampled = diffuse.multisampled;
     this.resolveFramebuffer = diffuse.resolve;
-    const albedo = this.drawTarget(this.albedo, multisampled, depthTexture, depthRenderbuffer);
+    const albedo = this.drawTarget(this.albedo, depth);
     this.albedoFramebuffer = albedo.framebuffer;
     this.albedoMultisampled = albedo.multisampled;
     this.albedoResolveFramebuffer = albedo.resolve;
@@ -296,9 +375,7 @@ export class GlSkinScatter {
    */
   private drawTarget(
     texture: WebGLTexture | null,
-    multisampled: boolean,
-    depthTexture: WebGLTexture | null,
-    depthRenderbuffer: WebGLRenderbuffer | null,
+    depth: SharedDepth,
   ): {
     framebuffer: WebGLFramebuffer | null;
     multisampled: WebGLRenderbuffer | null;
@@ -309,7 +386,7 @@ export class GlSkinScatter {
     const framebuffer = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
     let samples: WebGLRenderbuffer | null = null;
-    if (multisampled && depthRenderbuffer !== null) {
+    if (depth.samples > 1 && depth.renderbuffer !== null) {
       samples = gl.createRenderbuffer();
       gl.bindRenderbuffer(gl.RENDERBUFFER, samples);
       gl.renderbufferStorageMultisample(
@@ -322,13 +399,13 @@ export class GlSkinScatter {
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, samples);
       gl.framebufferRenderbuffer(
         gl.FRAMEBUFFER,
-        gl.DEPTH_ATTACHMENT,
+        depth.attachment,
         gl.RENDERBUFFER,
-        depthRenderbuffer,
+        depth.renderbuffer,
       );
     } else {
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depthTexture, 0);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, depth.attachment, gl.TEXTURE_2D, depth.texture, 0);
     }
     const ready = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
     let resolve: WebGLFramebuffer | null = null;

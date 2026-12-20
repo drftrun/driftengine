@@ -5,8 +5,8 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/@driftengine/core"><img alt="npm" src="https://img.shields.io/npm/v/@driftengine/core?logo=npm&label=%40driftengine%2Fcore"></a>
   <a href="https://www.npmjs.com/package/@driftengine/core"><img alt="Downloads" src="https://img.shields.io/npm/dm/@driftengine/core?label=downloads"></a>
-  <a href="https://www.npmjs.com/org/driftengine"><img alt="Packages" src="https://img.shields.io/badge/packages-26-blue"></a>
-  <a href="packages/core/README.md"><img alt="Core size" src="https://img.shields.io/badge/core%20gzipped-704.0%20KB-blue"></a>
+  <a href="https://www.npmjs.com/org/driftengine"><img alt="Packages" src="https://img.shields.io/badge/packages-27-blue"></a>
+  <a href="packages/core/README.md"><img alt="Core size" src="https://img.shields.io/badge/core%20gzipped-764.6%20KB-blue"></a>
   <a href="LICENSE"><img alt="Licence" src="https://img.shields.io/npm/l/@driftengine/core?label=licence"></a>
   <a href="https://github.com/drftrun/driftengine/actions/workflows/test.yml"><img alt="Tests" src="https://github.com/drftrun/driftengine/actions/workflows/test.yml/badge.svg"></a>
   <a href="https://driftengine.dev"><img alt="Docs" src="https://img.shields.io/badge/docs-driftengine.dev-blue"></a>
@@ -84,6 +84,9 @@ These three are procedural and ship with the repository: `npm run demo` opens th
   fog, one wind every system samples, rain that stops under a roof, light shafts through a medium,
   Gerstner water, planar and screen-space reflection, refraction, and order-independent
   transparency.
+- **Surfaces that are more than a sheet**: relief that is looked into, with its own shadows and water
+  standing in it, flat mirrors any material shows at its own roughness, and surfaces written by the
+  game, in one language for both backends, that read up to four pictures.
 - **Crowds and big scenes**: instanced batches that cull, crowds animated from bone textures in the
   vertex stage, static draws recorded once into render bundles, and worlds larger than a float whose
   simulation never rebases.
@@ -115,6 +118,8 @@ These three are procedural and ship with the repository: `npm run demo` opens th
 - **Gaussian splats** drawn among meshes, **DriftTexture** materials decoded on the device, and
   **DriftCapture**, which turns a video clip into a walkable surface with colliders on the player's
   own machine.
+- **DriftAnimator**, which makes a person's movement from a few poses, done the way recorded people move,
+  and says what no body could do of it.
 - **The DriftEngine editor**, for games made of files: scenes, rules in words, timelines, scripts and an
   agent in a browser tab, and a game that is delivered to the web, a desktop or a store. On your own
   computer with `npx @driftengine/editor@latest <folder>`, or online as DriftEngine Studio at
@@ -125,30 +130,31 @@ These three are procedural and ship with the repository: `npm run demo` opens th
 
 ## Packages
 
-**Twenty-six packages, and a consumer takes only what it uses:**
+**Twenty-seven packages, and a consumer takes only what it uses:**
 
 | Package                                                      | What it is                                                                                                                                              | Gzipped               |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
-| [`@driftengine/core`](packages/core/README.md)               | The runtime: loop, both renderers, cameras, input, scene graph, geometry and text. Re-exports physics                                                   | **704.0 KB**          |
-| [`@driftengine/physics`](packages/physics/README.md)         | Rigid bodies, joints, queries, a character controller, a vehicle, ragdolls and cloth. Imports nothing else                                              | **47.0 KB**           |
-| [`@driftengine/animation`](packages/animation/README.md)     | Skeletons, clips sampled at a time you supply, blend trees, IK, morph targets and spring secondary motion                                               | **6.1 KB over core**  |
-| [`@driftengine/audio`](packages/audio/README.md)             | Buses and stems, placed sounds, rooms, synthesis and rhythm analysis                                                                                    | **9.2 KB over core**  |
-| [`@driftengine/assets`](packages/assets/README.md)           | Model readers, the streaming loader, KTX2, and ETC2 encoding for phones                                                                                 | **30.0 KB over core** |
-| [`@driftengine/drft`](packages/drft/README.md)               | The `.drft` container. Declares no runtime dependency                                                                                                   | **14.8 KB**           |
-| [`@driftengine/splats`](packages/splats/README.md)           | Gaussian splat captures: readers, view-dependent colour, an off-frame sort and a pass among meshes                                                      | **16.7 KB over core** |
+| [`@driftengine/core`](packages/core/README.md)               | The runtime: loop, both renderers, cameras, input, scene graph, geometry and text. Re-exports physics                                                   | **764.6 KB**          |
+| [`@driftengine/physics`](packages/physics/README.md)         | Rigid bodies, joints, queries, a character controller, a vehicle, ragdolls and cloth. Imports nothing else                                              | **47.1 KB**           |
+| [`@driftengine/animation`](packages/animation/README.md)     | Skeletons, clips sampled at a time you supply, blend trees, IK, morph targets, springs, and feet, limbs and a head that are alive                       | **11.7 KB over core** |
+| [`@driftengine/animator`](packages/animator/README.md)       | DriftAnimator: a person's movement from a few poses, done the way recorded people do it, and a check of what no body can do                             | **22.9 KB**           |
+| [`@driftengine/audio`](packages/audio/README.md)             | Buses and stems, placed sounds, rooms, synthesis and rhythm analysis                                                                                    | **10.4 KB over core** |
+| [`@driftengine/assets`](packages/assets/README.md)           | Model readers, the streaming loader, KTX2, and ETC2 encoding for phones                                                                                 | **32.8 KB over core** |
+| [`@driftengine/drft`](packages/drft/README.md)               | The `.drft` container. Declares no runtime dependency                                                                                                   | **17.8 KB**           |
+| [`@driftengine/splats`](packages/splats/README.md)           | Gaussian splat captures: readers, view-dependent colour, an off-frame sort and a pass among meshes                                                      | **16.6 KB over core** |
 | [`@driftengine/texture`](packages/texture/README.md)         | DriftTexture: a material as a latent and a decode program sampled on the device, in content-addressed tiles                                             | **2.3 KB**            |
-| [`@driftengine/capture`](packages/capture/README.md)         | DriftCapture: a video to a surface, colliders, a navigation mesh and proposed entities, on the player's device                                          | **71.8 KB**           |
-| [`@driftengine/terrain`](packages/terrain/README.md)         | Heightfields whose patches meet at different detail without cracks, and a query that answers the drawn surface                                          | **1.4 KB over core**  |
-| [`@driftengine/nav`](packages/nav/README.md)                 | Navigation meshes baked from geometry, and paths funnelled across them                                                                                  | **8.8 KB**            |
-| [`@driftengine/ui2d`](packages/ui2d/README.md)               | Batched sprites, sheets, tilemaps, and an interface tree with layout, focus and input routing                                                           | **10.8 KB over core** |
+| [`@driftengine/capture`](packages/capture/README.md)         | DriftCapture: a video to a surface, colliders, a navigation mesh and proposed entities, on the player's device                                          | **72.3 KB**           |
+| [`@driftengine/terrain`](packages/terrain/README.md)         | Heightfields whose patches meet at different detail without cracks, and a query that answers the drawn surface                                          | **1.3 KB over core**  |
+| [`@driftengine/nav`](packages/nav/README.md)                 | Navigation meshes baked from geometry, and paths funnelled across them                                                                                  | **8.9 KB**            |
+| [`@driftengine/ui2d`](packages/ui2d/README.md)               | Batched sprites, sheets, tilemaps, an interface tree with layout and focus, and what draws one                                                          | **10.8 KB over core** |
 | [`@driftengine/entities`](packages/entities/README.md)       | Entities with generational identity, components, queries, systems, prefabs and scenes                                                                   | **0.9 KB**            |
 | [`@driftengine/network`](packages/network/README.md)         | One rewind core for lockstep and prediction, a transport seam, and desyncs named by tick. No renderer                                                   | **2.4 KB**            |
-| [`@driftengine/script`](packages/script/README.md)           | The `drift/*` bindings that describe the engine to DriftScript                                                                                          | **40.2 KB over core** |
+| [`@driftengine/script`](packages/script/README.md)           | The `drift/*` bindings that describe the engine to DriftScript                                                                                          | **45.3 KB over core** |
 | [`@driftengine/chemistry`](packages/chemistry/README.md)     | Thermochemistry of bulk matter: heat, phase changes, burning, an atmosphere and smoke                                                                   | **18.1 KB**           |
 | [`@driftengine/ai`](packages/ai/README.md)                   | Provider-neutral agent sessions, typed tools and budgets, with a loop that never waits on a provider                                                    | **1.7 KB**            |
 | [`@driftengine/xr`](packages/xr/README.md)                   | WebXR sessions, eye views and projections, controllers and hand joints                                                                                  | **10.6 KB**           |
 | [`@driftengine/editor`](packages/editor/README.md)           | The editor for games made of files, as `npx @driftengine/editor@latest <folder>`; and the model of a scene editor: a tree, an inspector, play-in-editor | **10.4 KB**           |
-| [`@driftengine/game`](packages/game/README.md)               | A game as files: scenes, components, rules and timelines, editing with undo, and the player that runs them                                              | **158.6 KB**          |
+| [`@driftengine/game`](packages/game/README.md)               | A game as files: scenes, components, rules and timelines, editing with undo, and the player that runs them                                              | **166.1 KB**          |
 | [`@driftengine/tools`](packages/tools/README.md)             | The inspector, console, profiler and network panel a shipped game can carry, over an undo stack                                                         | **5.6 KB**            |
 | [`@driftengine/media`](packages/media/README.md)             | Clip encoding and frame delivery. Carries `mp4-muxer` so core does not                                                                                  | **11.3 KB**           |
 | [`@driftengine/package`](packages/package/README.md)         | Turns a built game into an installable Linux, Windows, macOS, Android or iOS application                                                                | **a build tool**      |

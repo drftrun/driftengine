@@ -164,7 +164,8 @@ export function deal(play: Play, { fighter, foe, move, left }: Blow): void {
     foe.vz = c * (first ? 0.7 : 1.3 + move.push * 0.5);
   } else if (move.does === 'down' || ends) {
     enter(foe, 'down', 62 + (counter ? 8 : 0));
-    show(foe, 'fallen', 0.04);
+    /* The first that is seen of a fall is somebody falling, and not somebody about to. */
+    show(foe, 'fallen', 0.04, false, '', 0.05);
     shovedBy(foe, s, c, Math.max(0.5, move.push));
     play.cue({ kind: 'sound', file: null, built: 'thud', volume: 0.5, at });
   } else {
@@ -226,8 +227,10 @@ export function stepHold(play: Play, fighter: Fighter): void {
   const t = fighter.since / HOLD;
   for (const one of [fighter, foe]) {
     const acting = one.thing.memory.get('acting') as
-      { seconds: number; motion: { seconds: number } } | undefined;
-    if (acting !== undefined) acting.seconds = t * acting.motion.seconds;
+      { seconds: number; before: number; motion: { seconds: number } } | undefined;
+    if (acting === undefined) continue;
+    acting.before = acting.seconds;
+    acting.seconds = t * acting.motion.seconds;
   }
   if (fighter.since < 16 && foe.breaks) {
     for (const one of [fighter, foe]) {

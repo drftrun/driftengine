@@ -46,7 +46,7 @@ interface Leaf {
 export const isOurs = (path: string): boolean =>
   path === 'game.json' ||
   path.startsWith(LIB) ||
-  /^(scenes|prefabs|timelines|moves|materials)(\/|$)/.test(path);
+  /^(scenes|prefabs|timelines|moves|screens|materials)(\/|$)/.test(path);
 
 const OURS_SAID = 'The studio keeps this file, and writes it from what you do in the view';
 
@@ -55,6 +55,7 @@ const FACE: Readonly<Record<string, IconName>> = {
   prefabs: 'boxes',
   timelines: 'animation',
   moves: 'zap',
+  screens: 'monitor',
   materials: 'palette',
   scripts: 'script',
   code: 'braces',
@@ -72,7 +73,7 @@ const KIND: Readonly<Record<string, IconName>> = {
 /** The files of a project, in the order of the folders. Their names alone: nothing is written out to find them. */
 export function filesIn(project: ProjectData): Leaf[] {
   const leaves: Leaf[] = [{ path: 'game.json', name: 'game.json', face: 'settings' }];
-  for (const part of ['scenes', 'prefabs', 'timelines', 'moves', 'materials'] as const)
+  for (const part of ['scenes', 'prefabs', 'timelines', 'moves', 'screens', 'materials'] as const)
     for (const [id, one] of Object.entries(project[part]))
       leaves.push({
         path: `${part}/${id}.json`,
@@ -112,6 +113,7 @@ const ORDER = [
   'prefabs',
   'timelines',
   'moves',
+  'screens',
   'materials',
   'scripts',
   'code',

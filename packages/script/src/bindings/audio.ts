@@ -1,8 +1,9 @@
 /**
  * `drift/audio` — what this engine lets a script do to sound.
  *
- * **Nine capabilities: a slot, two ways to play it, the two cheap positional helpers, three dials on
- * the mix, and the kick the music is making.** The first five are the original binding. This
+ * **Fifteen capabilities: a slot, two ways to play it and three things to do with what is playing, the two cheap
+ * positional helpers, three dials on the mix, where the song is, and the kick it is making.** The first five are the
+ * original binding. This
  * header read "playback, placement, the mix, and the rhythm the music is doing" until 2026-08-27,
  * and three of those four were not here then — no mix verb, no rhythm verb, no HRTF-panned source,
  * no listener and no reverb zone. The sentence was written from *Track G's* deliverables
@@ -19,6 +20,10 @@
  * host already runs. None of them hands a script an object, so none of them raises the question of
  * who disposes it; a name nothing answers to is a `false`, never a silent success. The same rule
  * `drift/render` follows: a dial is bound, and anything built from a table waits for a design.
+ *
+ * **`Playing` is the one object a script is handed, and it raises no such question**: a sound plays to its end and is
+ * gone whoever holds it, so a script keeps one to cut it off or to move a mouth by it and forgets it when it likes.
+ * Absent where nothing was played. Where the stems go round (`AudioGraph.setStemLoop`) is the host's, with the files.
  *
  * **What is missing, and why it is not guessed at here.** `AudioListenerGraph`, `SpatialSource` and
  * `ReverbZone` are stateful objects with lifetimes, and a script-side surface for them is a design
@@ -41,7 +46,7 @@
  *   to prevent — and this is the first place in the engine where that rule earns its keep.
  */
 import { distanceGain, stereoPan } from '@driftengine/audio';
-import type { AudioGraph, KickDetector, SoundRegistry } from '@driftengine/audio';
+import type { AudioGraph, KickDetector, SoundHandle, SoundRegistry } from '@driftengine/audio';
 import { type CapabilityDefinition, type OpaqueType, defineCapability } from 'driftscript';
 
 export const AUDIO_MODULE = 'drift/audio';
@@ -58,6 +63,11 @@ export const AUDIO_TYPES: readonly OpaqueType[] = [
     module: AUDIO_MODULE,
     name: 'Sound',
     doc: 'A decoded sound, resolved from a slot. Held and passed back; never read into.',
+  },
+  {
+    module: AUDIO_MODULE,
+    name: 'Playing',
+    doc: 'A sound that is playing, held to stop it or to ask how loud it is. Letting go of it stops nothing.',
   },
 ];
 
@@ -105,10 +115,11 @@ export const AUDIO_CAPABILITIES: readonly CapabilityDefinition[] = [
       { name: 'sound', type: 'Sound' },
       { name: 'gain', type: 'f32' },
     ],
-    'void',
+    'Playing?',
     ['audio.write'],
     false,
-    'Play a resolved sound through the mix.',
+    'Play a resolved sound through the mix, and keep what it answers where something will stop it or ask ' +
+      'about it. Absent when nothing was played, as at a gain of 0.',
     'AudioGraph.play',
   ),
   define(
@@ -118,11 +129,43 @@ export const AUDIO_CAPABILITIES: readonly CapabilityDefinition[] = [
       { name: 'gain', type: 'f32' },
       { name: 'pan', type: 'f32' },
     ],
+    'Playing?',
+    ['audio.write'],
+    false,
+    'Play a resolved sound at a stereo position, -1 left to 1 right. Answers as `play` does.',
+    'AudioGraph.play',
+  ),
+  define(
+    'stop',
+    [
+      { name: 'playing', type: 'Playing' },
+      { name: 'seconds', type: 'f32' },
+    ],
     'void',
     ['audio.write'],
     false,
-    'Play a resolved sound at a stereo position, -1 left to 1 right.',
-    'AudioGraph.play',
+    'Take a sound that is playing away over seconds, 0 for at once. One that is going already goes ' +
+      'sooner, never later.',
+    'SoundHandle.stop',
+  ),
+  define(
+    'over',
+    [{ name: 'playing', type: 'Playing' }],
+    'bool',
+    /* The speakers' clock and not the simulation's, as `pulse` is. */
+    ['nondeterministic'],
+    false,
+    'Whether nothing more will be heard of a sound: it came to its end, or it was stopped and has gone.',
+    'SoundHandle.over',
+  ),
+  define(
+    'loudness',
+    [{ name: 'playing', type: 'Playing' }],
+    'f32',
+    ['nondeterministic'],
+    false,
+    'How loud a sound is now, 0 to 1, the loudest there is of it: how far open a mouth that says it is.',
+    'SoundHandle.loudness',
   ),
   define(
     'distanceGain',
@@ -199,6 +242,15 @@ export const AUDIO_CAPABILITIES: readonly CapabilityDefinition[] = [
     'MixConsole.recall',
   ),
   define(
+    'songTime',
+    [],
+    'f32',
+    ['nondeterministic'],
+    false,
+    'Where the music is now, in seconds of the song, right across its loop. 0 before it is started.',
+    'AudioGraph.songSec',
+  ),
+  define(
     'pulse',
     [],
     'f32',
@@ -259,11 +311,25 @@ export function audioImplementation(
       const buffer = registry.get(slot);
       return buffer === undefined ? none : some(buffer);
     },
-    play(sound: AudioBuffer, gain: number): void {
-      graph.play(sound, gain);
+    play(sound: AudioBuffer, gain: number): Option<SoundHandle> {
+      const playing = graph.play(sound, gain);
+      return playing === null ? none : some(playing);
     },
-    playPanned(sound: AudioBuffer, gain: number, pan: number): void {
-      graph.play(sound, gain, pan);
+    playPanned(sound: AudioBuffer, gain: number, pan: number): Option<SoundHandle> {
+      const playing = graph.play(sound, gain, pan);
+      return playing === null ? none : some(playing);
+    },
+    stop(playing: SoundHandle, seconds: number): void {
+      playing.stop(seconds);
+    },
+    over(playing: SoundHandle): boolean {
+      return playing.over;
+    },
+    loudness(playing: SoundHandle): number {
+      return Math.fround(playing.loudness);
+    },
+    songTime(): number {
+      return Math.fround(graph.songSec);
     },
     distanceGain,
     stereoPan,

@@ -63,7 +63,8 @@ for (let rx = 0; rx < REGIONS; rx += 1) {
 instance, and `tints`, three, multiplied into the mesh's colour as a `drawMesh` tint is. `count` says
 how many are live. `createInstanced(mesh, capacity, options)` attaches a batch to a mesh you already
 uploaded, so a model with tens of thousands of triangles is not copied again. `uploadInstanced` sends
-the arrays to the device.
+the arrays to the device. A batch drawn without it draws nothing, and says so once in the console. For a
+batch that is meant to be empty, upload it with a `count` of 0.
 
 ```ts sample=instancing/main.ts#matrix
 /** Write a model matrix that scales, turns about Y and moves, into slot `i` of a batch. */

@@ -10,7 +10,7 @@
 import { limpOf } from '../runtime/limp.ts';
 import { Skeleton, blendPoses, createPose, sampleClip } from '@driftengine/animation';
 import type { AnimationClip, Pose } from '@driftengine/animation';
-import { skinModel } from '@driftengine/core';
+import { hairModel, skinModel } from '@driftengine/core';
 import type {
   MeshHandle,
   RendererApi,
@@ -18,7 +18,10 @@ import type {
   SurfaceMaterial,
   SurfaceTextureHandle,
 } from '@driftengine/core';
+import type { Figure } from '../people/figure.ts';
 import { figureMaker } from '../people/maker.ts';
+import type { Fineness } from '../people/real/hair.ts';
+import { hairLight } from '../people/real/light.ts';
 import { lookFrom } from '../people/look.ts';
 import type { Look } from '../people/look.ts';
 import { MOTIONS, motionNamed, sampleMotion } from '../people/motions.ts';
@@ -32,17 +35,19 @@ import {
   layOver,
   mirrored,
   mix,
+  unspun,
 } from '../people/posture.ts';
-import type { Placed, Row } from '../people/posture.ts';
+import type { Placed, Posture, Row } from '../people/posture.ts';
 import { readHuman } from '../people/retarget.ts';
-import { JOINTS, SKELETON_JOINTS } from '../people/rig.ts';
+import { JOINTS, SKELETON_JOINTS, indexOf } from '../people/rig.ts';
 import type { Rig } from '../people/rig.ts';
 import type { Play } from '../runtime/play.ts';
 import type { Thing } from '../runtime/thing.ts';
 import type { AnimationData, ComponentData, ProjectData } from '../project/types.ts';
 import { handMadeFor, noTurns, turnsAt } from '../people/handMade.ts';
 import type { Q } from '../people/handMade.ts';
-import { actingOf, aimingOf, free, nameOf, seenDoing } from './acting.ts';
+import { Extremities } from './extremities.ts';
+import { actingOf, aimingOf, free, momentOf, nameOf, seenDoing } from './acting.ts';
 import { animated, stateNamed } from './animator.ts';
 import type { Aiming } from './acting.ts';
 import type { During } from './doing.ts';
@@ -58,8 +63,11 @@ import { gripsOfRig } from '../people/grips.ts';
 import type { Grips, PlaceName } from '../people/grips.ts';
 import { armsOf } from './held.ts';
 import type { Holder } from './held.ts';
-import { between } from './placing.ts';
+import { Alive } from './alive.ts';
+import type { Posed } from './alive.ts';
+import { between, carriedOver, putElsewhere } from './placing.ts';
 import { moverOf } from './movers.ts';
+import type { PastPose, Posed as Drawn } from './replay.ts';
 
 interface Piece {
   readonly zone: Zone;
@@ -76,6 +84,17 @@ interface Made {
   /** Its skin and all the rest of it, so the skin is drawn as skin: light that goes into it and comes out red. */
   readonly skin: MeshHandle | null;
   readonly rest: MeshHandle | null;
+  /** Their joints beyond the ones everybody has, and their hair: a real person's. */
+  readonly real: {
+    readonly names: readonly string[];
+    readonly inverseBind: Float32Array;
+    readonly hair: MeshHandle | null;
+    /** How their hair takes light, which is by its colour: made when it is first drawn. */
+    strands: SurfaceMaterial<SurfaceTextureHandle> | null;
+    readonly hairColor: string;
+    /** Whether any of it hangs free of the head. */
+    readonly swings: boolean;
+  } | null;
   /** The last frame somebody wore it. */
   used: number;
 }
@@ -87,6 +106,8 @@ interface Body {
   readonly key: string;
   readonly made: Made;
   readonly skeleton: Skeleton;
+  /** What more of them moves than their motion says, where they are a real person. */
+  readonly ends: Extremities | null;
   readonly placed: Placed;
   readonly row: Row;
   readonly now: Row;
@@ -107,6 +128,10 @@ interface Body {
   readonly move: [number, number, number];
   readonly last: Pose;
   readonly shown: Pose;
+  /** The pose they were drawn in: the one shown, with the feet kept and the weight and the head's look in it. */
+  drawn: Pose;
+  /** The pose a picture of them has them in, and where they stand while it is in the place of that. */
+  past: { readonly pose: Pose; readonly stands: Float32Array; shows: boolean } | null;
   carried: number;
   /** The last frame it was worn. */
   worn: number;
@@ -117,8 +142,24 @@ function lookOf(data: Readonly<ComponentData>): { readonly key: string; readonly
   return { key: JSON.stringify(look), look };
 }
 
+/** The joints a body is drawn by. */
+const paletteOf = (body: Body): Float32Array => body.ends?.palette ?? body.skeleton.palette;
+
+/** Where a head's place is among a skeleton's matrices. */
+const HEAD = indexOf('head') * 16 + 12;
+const posed = {} as Posed;
+/** What is done with both hands on something. */
+const HOLDS: ReadonlySet<Motion> = new Set([MOTIONS.row, MOTIONS.carry, MOTIONS.aim]);
+const NOTHING: readonly Posture[] = [];
 const flipped = new Float32Array(CHANNELS);
+/** A number out of a name, the same every time. */
+const seedOf = (name: string): number => {
+  let n = 7;
+  for (let i = 0; i < name.length; i += 1) n = (n * 31 + name.charCodeAt(i)) % 1000003;
+  return n;
+};
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+const eased = (left: number): number => left * left * (3 - 2 * left);
 /** How long one motion takes to become another. */
 const BLEND = 0.14;
 
@@ -136,6 +177,21 @@ export class People {
   private readonly named = new Map<string, Body>();
   /** The look somebody is waiting for. One at a time: those a slider passed meanwhile are never made. */
   private readonly waiting = new Map<string, string>();
+  /** Who began a movement as they were put somewhere, and in which step of the run. */
+  private readonly put = new WeakMap<Body, number>();
+  readonly alive = new Alive((thing, out) => {
+    const body = this.bodies.get(thing);
+    if (body === undefined) return false;
+    const { world } = body.skeleton;
+    const [x, y, z] = [world[HEAD] as number, world[HEAD + 1] as number, world[HEAD + 2] as number];
+    for (let r = 0; r < 3; r += 1)
+      out[r] =
+        (body.at[r] as number) * x +
+        (body.at[4 + r] as number) * y +
+        (body.at[8 + r] as number) * z +
+        (body.at[12 + r] as number);
+    return true;
+  });
   private frame = 0;
   private disposed = false;
   private readonly seen: Body[] = [];
@@ -145,6 +201,12 @@ export class People {
   private readonly plain: SurfaceMaterial<SurfaceTextureHandle> = {};
   /** Skin as skin: what light goes into, is reddened under and comes out of a little way off, and through an ear. */
   private readonly skinned: SurfaceMaterial<SurfaceTextureHandle> = { model: skinModel() };
+  /** A real person's skin, with its pores, and the strands of their hair: made when the first of them is. */
+  private close: {
+    readonly skin: SurfaceMaterial<SurfaceTextureHandle>;
+    readonly hair: SurfaceMaterial<SurfaceTextureHandle>;
+    readonly textures: readonly SurfaceTextureHandle[];
+  } | null = null;
 
   constructor(
     private readonly renderer: RendererApi,
@@ -154,6 +216,8 @@ export class People {
     private readonly images: Images,
     private readonly during: During = (_, work) => work,
     private readonly shading: Shading | null = null,
+    /** How finely real people are made. See `finenessFor` in `quality.ts`. */
+    private readonly fineness: Fineness = 0,
   ) {}
 
   /** Make everybody a game can have before it starts, so that nobody walks on late. */
@@ -176,7 +240,7 @@ export class People {
   private cut(key: string): Promise<void> {
     const known = this.cutting.get(key);
     if (known !== undefined) return known;
-    const cutting = this.during('Dressing a person', this.maker.make(JSON.parse(key) as Look)).then(
+    const cutting = this.during('Dressing a person', this.make(JSON.parse(key) as Look)).then(
       ({ mesh, zones }) => {
         const made = this.made.get(key);
         if (made === undefined || this.disposed) return;
@@ -224,24 +288,82 @@ export class People {
   private ask({ key, look }: { readonly key: string; readonly look: Look }): Promise<void> {
     const known = this.asked.get(key);
     if (known !== undefined) return known;
-    const asked = this.during('Making a person', this.maker.make(look)).then(
-      ({ rig, mesh, zones }) => {
+    const asked = this.during('Making a person', this.make(look)).then(
+      async ({ rig, mesh, zones, real }) => {
+        if (real !== undefined) await this.strands();
         if (this.disposed) return;
         const skin = zonesMesh(mesh, zones, (zone) => zone === 'skin');
         const rest = zonesMesh(mesh, zones, (zone) => zone !== 'skin');
         this.made.set(key, {
           rig,
           grips: gripsOfRig(rig),
-          mesh: this.renderer.createMesh(mesh),
+          /* A real person is drawn in two parts, and the whole of them is only their shadow. */
+          mesh: this.renderer.createMesh(real?.shade ?? mesh),
           pieces: null,
           skin: skin === null || rest === null ? null : this.renderer.createMesh(skin),
           rest: skin === null || rest === null ? null : this.renderer.createMesh(rest),
+          real:
+            real === undefined
+              ? null
+              : {
+                  names: real.names,
+                  inverseBind: real.inverseBind,
+                  hair: real.hair === null ? null : this.renderer.createMesh(real.hair),
+                  strands: null,
+                  hairColor: look.hairColor,
+                  swings: look.hair === 'long' || look.hair === 'ponytail',
+                },
           used: this.frame,
         });
       },
     );
     this.asked.set(key, asked);
     return asked;
+  }
+
+  /** A figure, with what real people are made of where it is one. */
+  private async make(look: Look): Promise<Figure> {
+    const wanted = { look, fineness: this.fineness };
+    if (look.body !== 'real') return this.maker.make(wanted);
+    const { personBytes } = await import('../people/real/bytes.ts');
+    return this.maker.make({ ...wanted, person: await personBytes() });
+  }
+
+  /** The pictures real people share, once. */
+  private async strands(): Promise<void> {
+    if (this.close !== null) return;
+    const { strands, pores } = await import('../people/real/pictures.ts');
+    if (this.close !== null || this.disposed) return;
+    const picture = (made: {
+      width: number;
+      height: number;
+      data: Uint8ClampedArray<ArrayBuffer>;
+    }): ImageData => new ImageData(made.data, made.width, made.height);
+    const drawn = strands();
+    const hair = this.renderer.createSurfaceTexture(picture(drawn.color), {
+      colorSpace: 'srgb',
+      wrap: 'clamp',
+    });
+    const way = this.renderer.createSurfaceTexture(picture(drawn.way), { wrap: 'clamp' });
+    const skin = this.renderer.createSurfaceTexture(picture(pores()));
+    this.close = {
+      skin: {
+        model: skinModel({ radius: 0.007, transmission: 0.22 }),
+        normal: skin,
+        normalStrength: 0.3,
+      },
+      hair: {
+        albedo: hair,
+        cutout: 0.35,
+        cutoutMode: 'dithered',
+        doubleSided: true,
+        roughnessScale: 1,
+        environmentGain: 0.6,
+        modelMap: way,
+        model: hairModel({ shift: 0.07, scatter: 0.13, backlit: 0.35 }),
+      },
+      textures: [hair, way, skin],
+    };
   }
 
   /** Somebody's body, or the one they had until a new one is made, or nothing yet. */
@@ -266,12 +388,12 @@ export class People {
       return this.wear(thing, known);
     this.waiting.delete(thing.id);
     const made = this.made.get(wanted.key);
-    if (made !== undefined) return this.wear(thing, this.dress(wanted.key, made, known));
+    if (made !== undefined) return this.wear(thing, this.dress(thing, wanted.key, made, known));
     this.waiting.set(thing.id, wanted.key);
     void this.ask(wanted);
     /* What came is not what is wanted any more, and it is nearer to it than what they have on. */
     if (waited !== undefined && came !== undefined)
-      return this.wear(thing, this.dress(waited, came, known));
+      return this.wear(thing, this.dress(thing, waited, came, known));
     return known === undefined ? undefined : this.wear(thing, known);
   }
 
@@ -283,11 +405,21 @@ export class People {
   }
 
   /** A new body doing what the old one was. */
-  private dress(key: string, made: Made, known: Body | undefined): Body {
+  private dress(thing: Thing, key: string, made: Made, known: Body | undefined): Body {
+    const shown = createPose(JOINTS.length);
     return {
       key,
       made,
       skeleton: new Skeleton(SKELETON_JOINTS, made.rig.inverseBind),
+      ends:
+        made.real === null
+          ? null
+          : new Extremities(
+              made.real.names,
+              made.real.inverseBind,
+              seedOf(thing.id),
+              made.real.swings,
+            ),
       placed: createPlaced(createPose(JOINTS.length)),
       row: new Float32Array(CHANNELS),
       now: known?.now ?? new Float32Array(CHANNELS),
@@ -304,7 +436,9 @@ export class People {
       turns: noTurns(JOINTS.length),
       move: [0, 0, 0],
       last: createPose(JOINTS.length),
-      shown: createPose(JOINTS.length),
+      shown,
+      drawn: shown,
+      past: null,
       carried: 0,
       worn: this.frame,
     };
@@ -364,22 +498,30 @@ export class People {
     this.whose.length = 0;
     this.shadows.length = 0;
     this.frame += 1;
+    this.alive.next();
     if (this.frame % 60 === 0) this.tidy();
     for (const thing of play.having('person')) {
       if (!thing.shown) continue;
       const body = this.bodyOf(thing);
       if (body === undefined) continue;
       body.made.used = this.frame;
+      /* A picture of them was in their place. What comes next goes on from where they were. */
+      if (body.past?.shows === true) {
+        body.at.set(body.past.stands);
+        body.past.shows = false;
+      }
       const limp = limpOf(thing);
       if (limp !== undefined) {
         /* Fallen limp: drawn as the world holds the body, its middle where the hips lie and no motion of its own. */
         limp.doll.writePose(body.shown);
         body.shown.translation.fill(0, 0, 3);
+        body.drawn = body.shown;
         body.skeleton.applyPose(body.shown);
         body.at.set(IDENTITY);
         body.at[12] = limp.doll.rootX();
         body.at[13] = limp.doll.rootY();
         body.at[14] = limp.doll.rootZ();
+        body.ends?.update(body.skeleton.palette, body.shown, body.at, dt);
         this.seen.push(body);
         this.whose.push(thing);
         if (thing.on('person', 'shadow')) this.shadows.push(body);
@@ -397,18 +539,30 @@ export class People {
       const lent = this.models.borrowed(thing.text('person', 'clips'), named);
       const clip = lent?.clip ?? null;
       const handMade = handMadeFor(play.project, asked, (one) => one.skeleton === 'person');
-      if (
+      const begun =
         motion !== body.motion ||
         clip !== body.clip ||
         handMade !== body.handMade ||
-        (acting !== undefined && acting.serial !== body.serial)
-      ) {
+        (acting !== undefined && acting.serial !== body.serial);
+      if (begun) {
         /* Between two postures it is the angles that are mixed, and the feet stay on the ground. A clip has no angles, so
-           to and from one it is the joints. */
-        if (clip !== null || body.clip !== null || handMade !== null || body.handMade !== null) {
+           to and from one it is the joints. So it is for somebody who was put somewhere as they began: what they did before
+           goes over from where it was seen, and the place itself is the new one at once, or they would go there twice. */
+        const put = putElsewhere(thing, body.at, dt);
+        if (
+          put ||
+          clip !== null ||
+          body.clip !== null ||
+          handMade !== null ||
+          body.handMade !== null
+        ) {
           for (const key of ['translation', 'rotation', 'scale'] as const)
             body.last[key].set(body.shown[key]);
           body.carried = 1;
+        }
+        if (put) {
+          carriedOver(body.last, body.at, thing.node.worldMatrix as Float32Array);
+          this.put.set(body, play.tick);
         }
         body.clip = clip;
         body.handMade = handMade;
@@ -425,7 +579,10 @@ export class People {
       const aims = acting === undefined && aimingOf(play, thing, body.aiming, dt);
       /* One made by hand goes at the speed it is told, and not at the pace somebody is seen to walk. */
       const pace = handMade === null ? rate : thing.number('person', 'speed');
-      body.seconds = acting?.seconds ?? body.seconds + dt * pace * (aims ? body.aiming.way : 1);
+      body.seconds =
+        acting === undefined
+          ? body.seconds + dt * pace * (aims ? body.aiming.way : 1)
+          : momentOf(acting, alpha);
       if (body.seconds < 0) body.seconds += motion.seconds;
       /* One that ends begins again after a rest, so that it can be watched in the editor. */
       const rest = motion.seconds + 0.7;
@@ -435,8 +592,10 @@ export class People {
         body.row,
       );
       if (acting?.mirrored === true) body.row.set(mirrored(body.row, flipped));
-      if (acting === undefined && free(motion)) layOver(body.row, armsOf(thing));
+      const arms = acting === undefined && free(motion) ? armsOf(thing) : NOTHING;
+      layOver(body.row, arms);
       if (aims) aimRow(body.row, body.aiming.aside, body.aiming.up);
+      if (begun) unspun(body.from, body.row);
       body.left = Math.max(0, body.left - dt / body.fade);
       if (body.left > 0)
         mix(body.row, body.from, body.left * body.left * (3 - 2 * body.left), body.now);
@@ -465,9 +624,10 @@ export class People {
         readHuman(lent.human, lent.pose, body.made.rig, body.placed, lent.lift);
       }
       /* An animator with something to mix poses them again: walking into running, an upper body over the legs. */
+      let mixed = false;
       if (acting === undefined) {
         const long = handMade?.length ?? motion.seconds;
-        animated(
+        mixed = animated(
           play,
           thing,
           body.made.rig,
@@ -491,8 +651,71 @@ export class People {
       else
         for (const key of ['translation', 'rotation', 'scale'] as const)
           body.shown[key].set(body.placed.pose[key]);
-      body.skeleton.applyPose(body.shown);
-      between(thing, alpha, body.at, 0);
+      if (this.put.get(body) === play.tick && thing.carried === null)
+        body.at.set(thing.node.worldMatrix as Float32Array);
+      else between(thing, alpha, body.at, 0);
+      const posture = handMade === null && lent === null && !mixed;
+      posed.motion = motion;
+      posed.handMade = handMade;
+      posed.clip = lent !== null;
+      posed.asked = acting === undefined && thing.text('person', 'motion') !== '';
+      posed.aims = aims;
+      posed.holds = aims || arms.length > 0 || HOLDS.has(motion);
+      posed.begun = begun;
+      posed.fade = body.fade;
+      posed.left = eased(Math.max(body.carried, posture ? body.left : 0));
+      posed.row = posture ? body.row : null;
+      posed.pose = body.placed.pose;
+      posed.shown = body.shown;
+      posed.at = body.at;
+      const lively = this.alive.step(play, thing, body.made.rig, body.skeleton, posed, alpha, dt);
+      body.drawn = lively;
+      body.skeleton.applyPose(lively);
+      body.ends?.update(body.skeleton.palette, lively, body.at, dt);
+      this.seen.push(body);
+      this.whose.push(thing);
+      if (thing.on('person', 'shadow')) this.shadows.push(body);
+    }
+  }
+
+  /** Somebody as they were drawn this frame, for whoever keeps pictures of it. Null for who was not. */
+  posed(thing: Thing): Drawn | null {
+    const body = this.bodies.get(thing);
+    if (body === undefined || !this.seen.includes(body)) return null;
+    this.told.shown = body.drawn;
+    this.told.at = body.at;
+    return this.told;
+  }
+  /** What `posed` answers, the same one every time. */
+  private readonly told: { shown: Pose; at: Float32Array } = {
+    shown: createPose(0),
+    at: new Float32Array(16),
+  };
+
+  /**
+   * Everybody as a picture of them has them, in place of as they are. `past` writes somebody's pose and place, or says that
+   * they are not in it. What hangs from them goes on from there by `dt`, and at a new shot it has had a second to settle.
+   */
+  again(play: Play, past: PastPose, dt: number, fresh: boolean): void {
+    this.seen.length = 0;
+    this.whose.length = 0;
+    this.shadows.length = 0;
+    this.frame += 1;
+    for (const thing of play.having('person')) {
+      const body = thing.shown ? this.bodyOf(thing) : undefined;
+      if (body === undefined) continue;
+      const was = (body.past ??= {
+        pose: createPose(JOINTS.length),
+        stands: new Float32Array(16),
+        shows: false,
+      });
+      if (!was.shows) was.stands.set(body.at);
+      if (!past(thing, was.pose, body.at)) continue;
+      was.shows = true;
+      body.made.used = this.frame;
+      body.skeleton.applyPose(was.pose);
+      for (let i = fresh ? 12 : 1; i > 0; i -= 1)
+        body.ends?.update(body.skeleton.palette, was.pose, body.at, fresh ? 1 / 12 : dt);
       this.seen.push(body);
       this.whose.push(thing);
       if (thing.on('person', 'shadow')) this.shadows.push(body);
@@ -503,12 +726,17 @@ export class People {
   holder(thing: Thing, place: PlaceName): Holder | null {
     const body = this.bodies.get(thing);
     if (body === undefined || !this.seen.includes(body)) return null;
-    return { at: body.at, palette: body.skeleton.palette, grip: body.made.grips[place] };
+    return { at: body.at, palette: paletteOf(body), grip: body.made.grips[place] };
   }
 
   cast(sink: ShadowCasterSink): void {
-    for (const body of this.shadows)
-      sink.skinnedMesh(body.made.mesh, body.at, body.skeleton.palette, this.plain);
+    for (const body of this.shadows) {
+      const palette = paletteOf(body);
+      sink.skinnedMesh(body.made.mesh, body.at, palette, this.plain);
+      const hair = body.made.real?.hair ?? null;
+      if (hair !== null && this.close !== null)
+        sink.skinnedMesh(hair, body.at, palette, this.close.hair);
+    }
   }
 
   /** Ready the renderer for a body's surface, or for the shader of the game's that somebody wears over it. */
@@ -523,7 +751,8 @@ export class People {
     if (this.seen.length === 0) return;
     this.seen.forEach((body, i) => {
       const thing = this.whose[i] as Thing;
-      this.renderer.setSkinPalette(body.skeleton.palette);
+      this.renderer.setSkinPalette(paletteOf(body));
+      this.drawHair(body, thing);
       const worn = this.wornBy(play, thing);
       const { pieces } = body.made;
       if (worn !== null && pieces === null) void this.cut(body.key);
@@ -531,7 +760,7 @@ export class People {
         const { skin, rest } = body.made;
         this.renderer.setSurfaceReflectivity(0.04);
         if (skin !== null && rest !== null) {
-          this.wearing(this.skinned, thing);
+          this.wearing(this.skinOf(body), thing);
           this.renderer.drawMesh(skin, body.at, 0, null, moverOf(thing, 'person skin'));
           this.wearing(this.plain, thing);
           this.renderer.drawMesh(rest, body.at, 0, null, moverOf(thing, 'person'));
@@ -547,7 +776,7 @@ export class People {
           over !== undefined
             ? over.now(this.night)
             : piece.zone === 'skin'
-              ? this.skinned
+              ? this.skinOf(body)
               : this.plain,
           thing,
         );
@@ -564,8 +793,26 @@ export class People {
     this.renderer.setSkinPalette(null);
   }
 
+  private skinOf(body: Body): SurfaceMaterial<SurfaceTextureHandle> {
+    return body.made.real === null ? this.skinned : (this.close?.skin ?? this.skinned);
+  }
+
+  private drawHair(body: Body, thing: Thing): void {
+    const real = body.made.real;
+    const hair = real?.hair ?? null;
+    if (real === null || hair === null || this.close === null) return;
+    real.strands ??= {
+      ...this.close.hair,
+      model: hairModel({ shift: 0.07, ...hairLight(real.hairColor) }),
+    };
+    this.renderer.setSurfaceReflectivity(0.04);
+    this.wearing(real.strands, thing);
+    this.renderer.drawMesh(hair, body.at, 0, null, moverOf(thing, 'person hair'));
+  }
+
   private give(one: Made): void {
     this.renderer.disposeMesh(one.mesh);
+    if (one.real?.hair != null) this.renderer.disposeMesh(one.real.hair);
     if (one.skin !== null) this.renderer.disposeMesh(one.skin);
     if (one.rest !== null) this.renderer.disposeMesh(one.rest);
     for (const { own, bare: naked } of one.pieces ?? []) {
@@ -578,6 +825,7 @@ export class People {
     this.disposed = true;
     this.maker.dispose();
     for (const one of this.made.values()) this.give(one);
+    for (const one of this.close?.textures ?? []) this.renderer.disposeSurfaceTexture(one);
     this.made.clear();
   }
 }

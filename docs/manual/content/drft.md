@@ -48,7 +48,7 @@ A header, a table of chunks, and the chunks. Each chunk is named by four charact
 optional or required. Most of what a container can carry is optional:
 
 - Geometry: `MESH`, one mesh, its attributes stored separately and in the order a mesh uploads
-  them; `MSHQ`, the same in as few bytes as its data needs; `LODM`, a coarse version of the whole
+  them; `MSHQ`, the same in as few bytes as its data needs; `MSHP`, that packed for a download; `LODM`, a coarse version of the whole
   asset to show while the rest arrives; `MSHL`, a mesh's cluster levels for the
   [GPU-driven pipeline](../rendering/gpu-driven.md); `INST`, meshes drawn many times; and `KITS`
   and `MSHC`, a world built from [a kit of pieces](../worlds/worlds-from-a-kit.md).
@@ -58,7 +58,8 @@ optional or required. Most of what a container can carry is optional:
 - A scene: `NODE`, the hierarchy; `PROP`, what its author wrote on each node; `LITE`, its lights; `LVOL`, fixed light summed into a volume;
   `COLL`, the hulls it collides as; `NAVM`, a [navigation mesh](../simulation/navigation.md);
   `ENTS`, its [entities](../simulation/entities.md).
-- Motion: `SKIN`, `ANIM` and `MORP`, a rig, its clips and its morph targets.
+- Motion: `SKIN`, `ANIM` and `MORP`, a rig, its clips and its morph targets, the last two also packed, as
+  `ANMP` and `MRPP`.
 - A streamed world's `REGN` regions, a [splat capture](../worlds/splats.md)'s `SPLT` blocks, and
   the weights of small networks the engine evaluates.
 

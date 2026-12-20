@@ -112,12 +112,18 @@ export default defineCode({
 `;
 
 /** A game that is a program: a canvas nobody has touched, and everything after that its own. */
-export const PAGE_CODE = `import { Camera, MeshBuilder, SceneNode, createEnvironment, createRenderer, srgbColor } ${FROM} '@driftengine/core';
+export const PAGE_CODE = `import { Camera, DensityGovernor, MeshBuilder, SceneNode, createEnvironment, createRenderer, srgbColor } ${FROM} '@driftengine/core';
 import { defineCode } ${FROM} '@driftengine/game';
 
 export default defineCode({
   run: async ({ canvas, page, log }) => {
-    const { renderer, backend } = await createRenderer(canvas);
+    /* A phone has three pixels where a desk has one, and a small part of the card to fill them with. */
+    const small = matchMedia('(pointer: coarse)').matches;
+    const { renderer, backend } = await createRenderer(canvas, { maxDevicePixelRatio: small ? 1.5 : 2 });
+    const density = new DensityGovernor({
+      ceiling: renderer.resolutionScale,
+      apply: (scale) => renderer.applyResolutionScale(scale),
+    });
     const shape = new MeshBuilder();
     shape.addBox([0, 0, 0], [0.5, 0.5, 0.5], srgbColor(0.95, 0.6, 0.2));
     const mesh = renderer.createMesh(shape.build());
@@ -137,6 +143,7 @@ export default defineCode({
       frame = requestAnimationFrame(draw);
       const dt = Math.min(0.05, (now - before) / 1000);
       before = now;
+      density.observe(dt, held);
       if (held) return;
       turned += dt;
       box.setRotationAxisAngle(0, 1, 0, turned);
@@ -205,7 +212,9 @@ ${block(FIRST_CODE)}
   belongs to, and \`thing.body\` is a thing's own, or -1.
 - \`play.rules.emit({ type: 'message', message: 'opened', who: thing })\` is heard by rules and by \`hear\`.
 - \`play.cue({ kind: 'sound', file: null, built: 'click', volume: 0.5, at: null })\`, \`{ kind: 'burst', … }\`, \`{ kind: 'shake', … }\`, \`{ kind: 'rumble', strong, weak, seconds }\`,
-  \`{ kind: 'say', … }\`. \`play.end(true, 'You made it', null)\` ends the game.
+  \`{ kind: 'say', … }\`, \`{ kind: 'replay', seconds: 3, speed: 0.5, way: 'forwards', camera: null }\`, which shows what was drawn again
+  while the run waits. \`play.end(true, 'You made it', null)\` ends the game.
+- \`play.screens.show('shop', true)\` shows one of the game's screens or hides it, and \`play.screens.isUp('shop')\` says whether it is there.
 
 ## Drawing, and an interface
 
@@ -238,6 +247,8 @@ ${block(PAGE_CODE)}
 - With \`run\`, nothing else is used: no player, no scene, no screens, no renderer. \`canvas\` has never been asked for a context, \`page\` is
   over it, \`project\` is the files as data, \`assets.read(path)\` a file, \`store\` keeps things between visits (or is null), \`log(text)\`
   writes to the console. Make a renderer with \`createRenderer(canvas)\`, or draw in 2D, or with a library.
+- Nothing makes it lighter on a phone but this code. Draw fewer pixels there, as above, and tell a \`DensityGovernor\` of every frame:
+  where a machine cannot keep up it draws fewer still, and puts them back when it can.
 - Answer \`{ pause(paused), dispose() }\`, or only a function that ends it. Whatever was begun has to end there: the loop, the listeners,
   the sound. Stop and Play in the editor do that many times.
 - The editor shows the scenes as before, and Play runs the code. \`try_out\` cannot play it, since there is no run to look at: look at it.

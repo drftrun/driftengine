@@ -127,4 +127,26 @@ describe('what moves through the water marks it', () => {
     /* Carried a good part of a metre round its orbit in that time, and the water round it as level as it was. */
     expect(marked(wakes, 0, -10, 4)[0]).toBeLessThan(0.002);
   });
+
+  it('THE WATER THAT CAN BE MARKED LIES AHEAD OF THE EYE, whichever way it looks, wide or close', () => {
+    for (const everything of [true, false]) {
+      const wakes = new Wakes(everything);
+      for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2, 0.7]) {
+        const [play, camera] = [run(), new Camera()];
+        camera.yaw = yaw;
+        camera.pitch = 0;
+        camera.updateMatrices(1);
+        const [from, way] = [new Float32Array(3), new Float32Array(3)];
+        camera.rayThrough(from, way, 50, 50, 100, 100);
+        wakes.update(play, camera, 1 / 60);
+        const { field } = wakes;
+        const x = field.originX + field.size / 2 - (camera.position[0] as number);
+        const z = field.originZ + field.size / 2 - (camera.position[2] as number);
+        /* Its middle is some metres along the line of sight, and to neither side of it by more than a cell. */
+        const along = x * (way[0] as number) + z * (way[2] as number);
+        const aside = x * (way[2] as number) - z * (way[0] as number);
+        expect([yaw, along > 8, Math.abs(aside) < field.cell * 1.5]).toEqual([yaw, true, true]);
+      }
+    }
+  });
 });

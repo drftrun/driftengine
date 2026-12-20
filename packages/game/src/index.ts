@@ -20,6 +20,21 @@ export {
 } from './project/componentTable.ts';
 export type { ComponentKind } from './project/componentTable.ts';
 export { HUD, hudKind } from './project/hudTable.ts';
+export {
+  NODES,
+  SCREEN,
+  THEME,
+  createScreen,
+  dataOfNode,
+  dataOfScreen,
+  fieldsOfNode,
+  nodeAt,
+  nodeKind,
+  nodePath,
+  nodesOf,
+  themeOf,
+} from './project/screenTable.ts';
+export type { NodeKind } from './project/screenTable.ts';
 export { DOS, IFS, WHENS, doKind, ifKind, whenKind } from './project/rulesTable.ts';
 export type { StepKind } from './project/rulesTable.ts';
 export { PICTURE_FIELDS, PICTURE_GROUPS } from './project/pictureTable.ts';
@@ -59,6 +74,7 @@ export {
   checkEntity,
   checkMoves,
   checkRule,
+  checkScreen,
   refusal,
   validate,
 } from './project/validate.ts';
@@ -93,6 +109,8 @@ export {
 } from './edit/operations.ts';
 export type { Added, Part, Place } from './edit/operations.ts';
 export { groupEntities, ungroupEntities } from './edit/groups.ts';
+export { addPart, canHold, duplicatePart, movePart, removePart } from './edit/screenParts.ts';
+export type { PartChange, PartPlace } from './edit/screenParts.ts';
 
 export { Play, STEP } from './runtime/play.ts';
 export type { PlayOptions } from './runtime/play.ts';
@@ -167,7 +185,7 @@ export {
 export { applyTurns, createPlaced } from './people/posture.ts';
 export type { Placed } from './people/posture.ts';
 export { LIMBS, lookAt, mirroredTurns, reach } from './people/reach.ts';
-export { JOINTS, PARENT } from './people/rig.ts';
+export { JOINTS, PARENT, ordinaryRig } from './people/rig.ts';
 export { checkAnimation } from './project/validate.ts';
 export { understand } from './people/retarget.ts';
 export type { Human } from './people/retarget.ts';

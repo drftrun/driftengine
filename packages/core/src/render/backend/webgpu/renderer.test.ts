@@ -38,6 +38,7 @@ import {
 } from '../../renderQuality.ts';
 import type { GpuSurface } from './device.ts';
 import type { ParticleInstances } from '../../particlePool.ts';
+import type { WaterBody } from '../../waterRenderer.ts';
 import { WebGPURenderer } from './renderer.ts';
 import type { RendererApi } from '../api.ts';
 import { WebGL2Renderer } from '../webgl2/renderer.ts';
@@ -258,6 +259,7 @@ function stubSurface(limits: Record<string, number> = {}, features: string[] = [
     }),
     queue: {
       submit: vi.fn(),
+      onSubmittedWorkDone: vi.fn(() => Promise.resolve()),
       writeBuffer: vi.fn(),
       writeTexture: vi.fn(),
       copyExternalImageToTexture: vi.fn(),
@@ -1593,6 +1595,68 @@ describe('the webgpu renderer', () => {
     renderer.endFrame();
     const nothing = stub.pass.drawIndexed.mock.calls.filter(([count]) => count === 0);
     expect(nothing.length, 'no pass is handed a draw of nothing').toBe(0);
+  });
+
+  /*
+   * What lets `gpuTimer.poll()` answer by itself: the timer is told of every frame, and after its last encoder is sent, since
+   * it maps the buffer that one copies into. See `FrameBrackets`.
+   */
+  it('TELLS ITS TIMER THAT A FRAME WAS SUBMITTED, after it was, so a caller may only poll', () => {
+    const stub = stubSurface();
+    const renderer = freshRenderer(stub, resolveRenderQuality({ gpuTiming: true }));
+    const { camera, env } = stubScene();
+    const order: string[] = [];
+    const { queue } = stub.surface.device;
+    const submit = queue.submit.bind(queue);
+    queue.submit = (buffers) => {
+      order.push('sent');
+      return submit(buffers);
+    };
+    vi.spyOn(renderer.gpuTimer, 'submitted').mockImplementation(() => void order.push('told'));
+    renderer.beginFrame([0, 0, 0]);
+    renderer.bindMeshPass(camera, env);
+    renderer.endFrame();
+    expect(order.filter((one) => one === 'told')).toHaveLength(1);
+    expect(order.at(-1)).toBe('told');
+    expect(order).toContain('sent');
+  });
+
+  /*
+   * **A batch whose instances never reached the device draws nothing, and nothing anywhere is wrong**: its buffer is noughts,
+   * or a culled one has no box to be seen in. Its own data is full, so whoever reads the code sees a batch that draws.
+   */
+  it('A BATCH THAT WAS NEVER GIVEN ITS INSTANCES SAYS SO ONCE, and one that was given none does not', () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const renderer = freshRenderer(stubSurface(), resolveRenderQuality({}));
+    const { camera, env } = stubScene();
+    const one = createMeshInstances(2);
+    one.count = 1;
+    one.models.set(mat4.create());
+    const make = () =>
+      renderer.createInstanced(
+        renderer.createMesh(new MeshBuilder().addBox([0, 0, 0], [1, 1, 1], [1, 1, 1]).build()),
+        2,
+        { cull: true },
+      );
+    const [forgotten, other, none] = [make(), make(), make()] as const;
+    /* What a pool that has run dry is: placements that nobody counts any more. */
+    const dry = createMeshInstances(2);
+    dry.models.set(mat4.create());
+    renderer.uploadInstanced(none, dry);
+    const frame = (): void => {
+      renderer.beginFrame([0, 0, 0]);
+      renderer.bindMeshPass(camera, env);
+      renderer.drawInstanced(forgotten, one);
+      renderer.drawTranslucentInstanced(other, one, 0.5);
+      renderer.drawInstanced(none, dry);
+      renderer.endFrame();
+    };
+    frame();
+    frame();
+    const said = warned.mock.calls.map(([text]) => String(text));
+    warned.mockRestore();
+    expect(said).toHaveLength(2);
+    for (const text of said) expect(text).toContain('uploadInstanced');
   });
 
   /*
@@ -3340,11 +3404,11 @@ describe('the webgpu renderer', () => {
     /*
      * Sized from `MAX_POINT_LIGHTS` rather than from a literal ten.
      *
-     * `resolvePointLights` replaces any array shorter than the budget with a zero-filled
-     * stand-in — deliberately, because a caller that binds a short array gets unlit lights
-     * rather than a console flood of `INVALID_VALUE`. A fixture with a literal length is a
-     * fixture that silently starts testing that fallback the moment the budget moves, which is
-     * what raising the cap to sixteen did to this one: every assertion below read zero.
+     * `resolvePointLights` replaces any array that does not reach the lights it counts with a
+     * zero-filled stand-in — deliberately, because a caller that binds a short array gets unlit
+     * lights rather than a console flood of `INVALID_VALUE`. Until 4.22 it asked for the whole
+     * budget, so a literal length here started testing that fallback the moment the budget moved:
+     * raising the cap to sixteen made every assertion below read zero.
      */
     const lit = {
       ...(env as object),
@@ -3378,12 +3442,13 @@ describe('the webgpu renderer', () => {
   });
 
   /*
-   * **A morph target's weight is one std140 element, sixteen bytes, like a light's radius.** The
-   * generated block declares the weights `array<vec4<f32>, 8>` and the shader reads `[t][0]`, so a
-   * packed copy put the second weight in the first element's padding: every model with two targets
-   * was drawn with the second at the first's place and the rest a stride off, on this backend only.
+   * **A draw says which of a mesh's targets lean, and by their numbers.** The block declares eight
+   * rows of two, a weight and then which target it is, so a target is read where the mesh keeps it and
+   * not where the list does. Before 4.22 a weight's place *was* its target, so the fortieth shape of a
+   * face had no place and never applied; and the row is sixteen bytes whatever an element holds, which
+   * a packed copy once got wrong: every second weight landed in the padding of the first.
    */
-  it('WRITES MORPH WEIGHTS ONE STRIDE APART, as the block declares them', () => {
+  it('WRITES THE TARGETS THAT LEAN AND WHICH THEY ARE, TWO TO A ROW OF THE BLOCK', () => {
     const { surface, device } = stubSurface();
     const renderer = new WebGPURenderer(surface, resolveRenderQuality({}));
     const mesh = renderer.createMesh({
@@ -3392,23 +3457,40 @@ describe('the webgpu renderer', () => {
       colors: new Float32Array(9).fill(1),
       emissive: new Float32Array(3),
       indices: new Uint32Array([0, 1, 2]),
-      morphTargetCount: 2,
-      morphTargets: new Float32Array(18).fill(0.1),
+      morphTargetCount: 52,
+      morphTargets: new Float32Array(3 * 52 * 3).fill(0.1),
     } as never);
     const { camera, env } = stubScene();
+    const weights = new Float32Array(52);
+    weights[1] = 0.25;
+    weights[40] = 0.75;
+    weights[51] = -0.5;
     renderer.bindMeshPass(camera, env);
     renderer.beginFrame([0, 0, 0]);
-    renderer.setMorphWeights(new Float32Array([0.25, 0.75]));
+    renderer.setMorphWeights(weights);
     renderer.drawMesh(mesh, mat4.create());
     renderer.setMorphWeights(null);
     renderer.endFrame();
 
     const floats = new Float32Array(ringUpload(device, 'flat.vertRing'));
-    const weights = flatVertexBindings(false, true).fields['uMorphWeights'];
-    if (weights?.stride === undefined) throw new Error('no stride');
-    expect(floats[weights.offset / 4]).toBe(0.25);
-    expect(floats[(weights.offset + weights.stride) / 4]).toBe(0.75);
-    expect(floats[weights.offset / 4 + 1], 'and nothing in the first element’s padding').toBe(0);
+    const ints = new Int32Array(floats.buffer, floats.byteOffset, floats.length);
+    const { uMorphActive: leaning, uMorphTargetCount: count } = flatVertexBindings(
+      false,
+      true,
+    ).fields;
+    if (leaning?.stride === undefined || count === undefined) throw new Error('no such field');
+    const row = (at: number): number[] =>
+      Array.from(
+        floats.subarray(
+          (leaning.offset + at * (leaning.stride ?? 0)) / 4,
+          (leaning.offset + at * (leaning.stride ?? 0)) / 4 + 4,
+        ),
+      );
+    expect(leaning.stride, 'a row is what an element costs whatever it holds').toBe(16);
+    expect(leaning.length, 'and eight of them are what eight weights alone took').toBe(8);
+    expect(row(0)).toEqual([0.25, 1, 0.75, 40]);
+    expect(row(1), 'ended by a weight of nothing').toEqual([-0.5, 51, 0, 0]);
+    expect(ints[count.offset / 4], 'how far apart two vertices are').toBe(52);
   });
 
   /*
@@ -5117,6 +5199,28 @@ describe('drawing inside the mirror', () => {
       labelsAfter(stub).filter((l) => l === 'text'),
       'a text pass during the mirror ends the mirror and redirects the rest of it',
     ).toEqual([]);
+  });
+
+  it('TAKES ONE COPY OF THE DEPTH FOR ALL THE WATER OF A FRAME, NONE FOR WATER WITHOUT AN EDGE, AND NONE IN THE MIRROR', () => {
+    const body: WaterBody = {
+      level: -1,
+      deepColor: [0, 0.1, 0.2],
+      shallowColor: [0, 0.3, 0.4],
+    };
+    const taken = (bodies: readonly WaterBody[], mirrored = false): number => {
+      const { stub, renderer, scene } = withMirror();
+      const water = renderer.createWater();
+      renderer.beginFrame([0, 0, 0]);
+      if (mirrored) renderer.beginPlanarReflection(scene.camera, -1, [0, 0, 0]);
+      renderer.bindMeshPass(scene.camera, scene.env);
+      for (const one of bodies) renderer.drawWater(water, scene.camera, 0, one, scene.env);
+      if (mirrored) renderer.endPlanarReflection();
+      renderer.endFrame();
+      return labelsAfter(stub).filter((l) => l === 'volume.depthTaken').length;
+    };
+    expect(taken([body, body])).toBe(0);
+    expect(taken([{ ...body, edge: {} }, body, { ...body, edge: {} }])).toBe(1);
+    expect(taken([{ ...body, edge: {} }], true)).toBe(0);
   });
 
   it('still takes a depth snapshot for a volume drawn outside the mirror', () => {
@@ -7086,6 +7190,78 @@ describe('the skin palette', () => {
       one,
       'two palettes in one frame cannot share a place: the second overwrites the first before either draw runs',
     ).not.toBe(two);
+  });
+
+  /*
+   * **A blended rig under order-independent transparency is replayed under its own palette.** The set
+   * is drawn at the frame's end, when the caller has put every palette away, so a draw that did not
+   * bring its slot took the plain pipeline and stood in its bind pose, with the effect on alone.
+   */
+  it('REPLAYS A BLENDED RIG UNDER THE PALETTE IT WAS DRAWN WITH, IN BOTH BUFFERS', () => {
+    const stub = stubSurface();
+    const renderer = freshRenderer(
+      stub,
+      resolveRenderQuality({ screenEffects: true, orderIndependent: true }),
+    );
+    const { camera, env } = stubScene();
+    const mesh = skinnedStubMesh(renderer);
+    const taken: number[] = [];
+    const r = renderer as unknown as {
+      flatBindGroupFor: (skinned: boolean, ...rest: unknown[]) => GPUBindGroup;
+      skinPaletteSlot: number;
+    };
+    const group = r.flatBindGroupFor.bind(renderer);
+    r.flatBindGroupFor = (skinned, ...rest) => {
+      taken.push(skinned ? r.skinPaletteSlot : -1);
+      return group(skinned, ...rest);
+    };
+    renderer.beginFrame([0, 0, 0]);
+    renderer.bindMeshPass(camera, env);
+    for (const x of [-2, 2]) {
+      renderer.setSkinPalette(onePalette(x));
+      renderer.drawTranslucentMesh(mesh, mat4.create(), 0.5);
+    }
+    renderer.setSkinPalette(null);
+    expect(taken, 'held for the end of the frame').toEqual([]);
+    renderer.endFrame();
+    expect(taken, 'the first figure and the second, then both again').toEqual([0, 1, 0, 1]);
+    expect(r.skinPaletteSlot, 'and the caller’s own is put back').toBe(-1);
+  });
+
+  /*
+   * **And each under what it is made of.** A material is the renderer's state as a palette is, and the one set last was what
+   * every pane of the set wore, with the effect on alone: a red bottle and a green one came out both green.
+   */
+  it('REPLAYS EACH BLENDED DRAW IN ITS OWN MATERIAL, IN BOTH BUFFERS, and puts the caller’s back', () => {
+    const stub = stubSurface();
+    const renderer = freshRenderer(
+      stub,
+      resolveRenderQuality({ screenEffects: true, orderIndependent: true }),
+    );
+    const { camera, env } = stubScene();
+    const mesh = stubMesh(renderer);
+    const [red, green, after] = [{ uScale: 2 }, { uScale: 3 }, { uScale: 4 }];
+    renderer.beginFrame([0, 0, 0]);
+    renderer.bindMeshPass(camera, env);
+    for (const [material, shine] of [
+      [red, 0.1],
+      [green, 0.4],
+    ] as const) {
+      renderer.setMaterial(material);
+      renderer.setSurfaceReflectivity(shine);
+      renderer.drawTranslucentMesh(mesh, mat4.create(), 0.5);
+    }
+    renderer.setMaterial(after);
+    renderer.setSurfaceReflectivity(0.9);
+    const worn: unknown[] = [];
+    const [wear, shine] = [
+      renderer.setMaterial.bind(renderer),
+      renderer.setSurfaceReflectivity.bind(renderer),
+    ];
+    renderer.setMaterial = (material) => (worn.push(material), wear(material));
+    renderer.setSurfaceReflectivity = (amount) => (worn.push(amount), shine(amount));
+    renderer.endFrame();
+    expect(worn).toEqual([red, 0.1, green, 0.4, red, 0.1, green, 0.4, after, 0.9]);
   });
 
   it('reuses the same palette slots frame after frame', () => {
@@ -10751,5 +10927,177 @@ describe("a material's tiled detail", () => {
       renderer as unknown as { pipelines: { litSwitches: Record<string, boolean> } }
     ).pipelines.litSwitches;
     expect(switches.SURFACE_DETAIL).toBe(true);
+  });
+});
+
+describe('the first frame, for whoever covers the load', () => {
+  it('IS SETTLED WHEN THE DEVICE HAS FINISHED IT and not when it was handed over', async () => {
+    const { surface, device } = stubSurface();
+    const renderer = new WebGPURenderer(surface);
+    let finish = (): void => undefined;
+    (device.queue as unknown as { onSubmittedWorkDone: unknown }).onSubmittedWorkDone = vi.fn(
+      () => new Promise<void>((done) => (finish = done)),
+    );
+    expect(renderer.firstFrameSettled).toBe(false);
+    renderer.beginFrame([0, 0, 0]);
+    renderer.endFrame();
+    expect(renderer.firstFrameSettled).toBe(false);
+    renderer.beginFrame([0, 0, 0]);
+    renderer.endFrame();
+    finish();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(renderer.firstFrameSettled).toBe(true);
+  });
+});
+
+describe('what is compiled before it is drawn', () => {
+  const lit = (device: {
+    createRenderPipeline: unknown;
+    createRenderPipelineAsync?: unknown;
+  }): number =>
+    [device.createRenderPipeline, device.createRenderPipelineAsync]
+      .flatMap(
+        (one) =>
+          (one as { mock?: { calls: [GPURenderPipelineDescriptor][] } } | undefined)?.mock?.calls ??
+          [],
+      )
+      .filter(([descriptor]) => String(descriptor.label).includes('|flat')).length;
+
+  it('IS NOTHING OF A MESH WHERE MESHES ARE NOT PREPARED, and every way it can be drawn where they are', async () => {
+    for (const [prepareMeshes, many] of [
+      [false, 0],
+      [true, 2],
+    ] as const) {
+      const stub = stubSurface();
+      const renderer = new WebGPURenderer(stub.surface, resolveRenderQuality({ prepareMeshes }));
+      const before = lit(stub.device as never);
+      stubMesh(renderer);
+      await Promise.resolve();
+      expect(lit(stub.device as never) - before).toBe(many);
+    }
+  });
+
+  it('has a moving sun in it from the start where the scene is said to have one', () => {
+    const switched = (movingSun: boolean): boolean =>
+      (
+        new WebGPURenderer(
+          stubSurface().surface,
+          resolveRenderQuality({ movingSun }),
+        ) as unknown as {
+          pipelines: { litSwitches: { MOVING_SUN: boolean } };
+        }
+      ).pipelines.litSwitches.MOVING_SUN;
+    expect(switched(true)).toBe(true);
+    expect(switched(false)).toBe(false);
+  });
+});
+
+/*
+ * **A material's mirror is the frame's picture and nobody else's.** Its texture is drawn into by its own
+ * pass, so a group holding it there is a usage conflict that takes the whole command buffer: a list
+ * recorded for the frame and replayed in the mirror did exactly that, found by photographing
+ * `demo/dev/mirror.html?static=1`, whose console held every refusal and whose picture held no floor.
+ */
+describe('A FLAT MIRROR IN A MATERIAL', () => {
+  const floor = { point: [0, 0, 0], normal: [0, 1, 0] } as const;
+
+  function scene() {
+    const stub = stubSurface();
+    const renderer = freshRenderer(stub, resolveRenderQuality({}));
+    const { env } = stubScene();
+    const camera = new Camera();
+    camera.position[1] = 2;
+    camera.updateMatrices(2);
+    const mirror = renderer.createMirror();
+    const held = mirror as unknown as { view: unknown };
+    /** Whether any group these calls bound holds the mirror's picture. */
+    const shows = (calls: readonly (readonly unknown[])[]): boolean => {
+      const naming = new Set<unknown>();
+      const made = stub.device.createBindGroup as unknown as {
+        mock: { calls: [GPUBindGroupDescriptor][]; results: { value: unknown }[] };
+      };
+      made.mock.calls.forEach(([descriptor], i) => {
+        for (const entry of descriptor.entries)
+          if (entry.resource === held.view) naming.add(made.mock.results[i]?.value);
+      });
+      return calls.some((call) => naming.has(call[1]));
+    };
+    return { stub, renderer, camera, env, mirror, shows, mesh: stubMesh(renderer) };
+  }
+
+  it('IS BOUND WHERE THE FRAME DRAWS IT AND NOT IN ITS OWN PASS, drawn one by one or from a list', () => {
+    const { stub, renderer, camera, env, mirror, shows, mesh } = scene();
+    const material = { mirror: { of: mirror } };
+    const list = renderer.createStaticDraws((sink) => sink.mesh(mesh, mat4.create(), material));
+    const world = (from: Camera): void => {
+      renderer.bindMeshPass(from, env);
+      renderer.setMaterial(material);
+      renderer.drawMesh(mesh, mat4.create());
+      renderer.drawStaticDraws(list);
+    };
+    /* Twice, since it is the second frame that has a recording to replay in the wrong place. */
+    for (let frame = 0; frame < 2; frame++) {
+      renderer.beginFrame([0, 0, 0]);
+      stub.pass.setBindGroup.mockClear();
+      expect(renderer.drawMirror(mirror, camera, floor, [0, 0, 0], world)).toBe(true);
+      expect(shows(stub.pass.setBindGroup.mock.calls), 'its own pass').toBe(false);
+      stub.pass.setBindGroup.mockClear();
+      world(camera);
+      renderer.endFrame();
+      expect(shows(stub.pass.setBindGroup.mock.calls), 'the frame').toBe(true);
+    }
+    const bundles = stub.bundleEncoders.map((one) => shows(one.setBindGroup.mock.calls));
+    expect(bundles, 'the list, recorded once for each kind of picture').toEqual([false, true]);
+  });
+
+  it('CUTS AWAY WHAT IS BEHIND IT AND STANDS ACROSS FROM THE VIEWER, and puts both back', () => {
+    const { renderer, camera, env, mirror } = scene();
+    const r = renderer as unknown as {
+      perFrameFloats: Float32Array;
+      materialField(name: string): number;
+      atmosphereHeight(camera: Camera): number;
+      fragment: { fields: Record<string, { offset: number }> };
+    };
+    const clip = (): number[] => {
+      const at = (r.fragment.fields['uClipPlane']?.offset ?? 0) / 4;
+      return [...r.perFrameFloats.slice(at, at + 4)];
+    };
+    let seen: { height: number; medium: number; clip: number[] } | null = null;
+    renderer.beginFrame([0, 0, 0]);
+    renderer.drawMirror(mirror, camera, floor, [0, 0, 0], (from) => {
+      renderer.bindMeshPass(from, env);
+      seen = {
+        height: from.position[1] ?? 0,
+        medium: r.atmosphereHeight(from),
+        clip: clip(),
+      };
+    });
+    renderer.bindMeshPass(camera, env);
+    const drawn = seen as unknown as { height: number; medium: number; clip: number[] };
+    expect(drawn.height).toBeCloseTo(-2, 6);
+    expect(drawn.medium, 'the air is the viewer’s').toBe(2);
+    expect(drawn.clip.slice(0, 3)).toEqual([0, 1, 0]);
+    expect(drawn.clip[3]).toBeLessThan(0);
+    expect(clip()).toEqual([0, 0, 0, 0]);
+    renderer.endFrame();
+  });
+
+  it('REFUSES A PLANE SEEN EDGE ON, A DISPOSED MIRROR AND ONE INSIDE ANOTHER', () => {
+    const { renderer, camera, mirror } = scene();
+    const never = vi.fn();
+    renderer.beginFrame([0, 0, 0]);
+    const edge = { point: [0, 2, 0], normal: [0, 1, 0] } as const;
+    expect(renderer.drawMirror(mirror, camera, edge, [0, 0, 0], never)).toBe(false);
+    const inner = renderer.createMirror();
+    let nested: boolean | null = null;
+    renderer.drawMirror(mirror, camera, floor, [0, 0, 0], (from) => {
+      nested = renderer.drawMirror(inner, from, floor, [0, 0, 0], never);
+    });
+    expect(nested).toBe(false);
+    renderer.disposeMirror(inner);
+    expect(renderer.drawMirror(inner, camera, floor, [0, 0, 0], never)).toBe(false);
+    expect(never).not.toHaveBeenCalled();
+    renderer.endFrame();
   });
 });

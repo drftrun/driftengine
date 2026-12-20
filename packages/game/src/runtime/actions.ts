@@ -102,6 +102,7 @@ export function act(play: Play, step: RuleStep, context: Context): void {
         volume: count('volume'),
         pitch: count('pitch'),
         at: here(play, context),
+        ...(step['alone'] === true ? { voice: context.self?.id ?? 'nobody' } : {}),
       });
       return;
     case 'burst':
@@ -141,6 +142,18 @@ export function act(play: Play, step: RuleStep, context: Context): void {
     case 'slow':
       play.slow(count('speed'), count('seconds'));
       return;
+    case 'replay': {
+      const way = word('way');
+      play.cue({
+        kind: 'replay',
+        seconds: count('seconds'),
+        speed: count('speed'),
+        way: way === 'backwards' || way === 'both' ? way : 'forwards',
+        camera: who('camera')[0]?.id ?? null,
+        ...to,
+      });
+      return;
+    }
     case 'world': {
       const field = word('property').replace(/^world\./, '');
       const value = step['value'] ?? null;
@@ -159,6 +172,9 @@ export function act(play: Play, step: RuleStep, context: Context): void {
       return;
     case 'music':
       play.setWorld('musicIntro', 'none');
+      /* Where a round begins and ends was said of the piece before it. */
+      play.setWorld('musicFrom', 0);
+      play.setWorld('musicTo', 0);
       play.setWorld('musicFade', count('seconds'));
       play.setWorld('musicVolume', count('volume'));
       play.setWorld('music', word('music') === '' ? 'none' : word('music'));
@@ -172,9 +188,13 @@ export function act(play: Play, step: RuleStep, context: Context): void {
         ...to,
       });
       return;
-    case 'screen':
-      play.cue({ kind: 'screen', item: word('item'), shown: word('how') !== 'hide', ...to });
+    case 'screen': {
+      const item = word('item');
+      const how = word('how');
+      const up = how === 'toggle' && play.screens.isUp(item, seat ?? play.me);
+      play.screens.show(item, how === 'toggle' ? !up : how !== 'hide', seat);
       return;
+    }
     case 'send':
       play.rules.emit({
         type: 'message',

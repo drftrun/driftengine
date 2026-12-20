@@ -20,7 +20,7 @@ import path from 'node:path';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const ESBUILD = path.join(ROOT, 'node_modules', '.bin', 'esbuild');
 
-import { FLOORS } from './size-floors.mjs';
+import { FLOORS, PEOPLE } from './size-floors.mjs';
 
 const TOLERANCE = 0.03;
 
@@ -44,6 +44,8 @@ function bundleBytes(fixture) {
          * ones already recorded and keeps this gate independent of whether anything is built.
          */
         '--conditions=drift-source',
+        /* The real people's data is fetched by a game that has one and counted by itself, below. */
+        '--external:./data.ts',
         `--outfile=${path.join(out, 'bundle.js')}`,
       ],
       { cwd: ROOT, stdio: 'pipe' },
@@ -66,6 +68,28 @@ for (const [fixture, floor] of Object.entries(FLOORS)) {
     );
   });
 }
+
+/**
+ * What real people are made of: one file, asked for by a game that has somebody real in it and by no other. Held here by itself,
+ * because in the one file this gate builds it would hide whatever else changed in a page that plays a game.
+ */
+test('the data of real people is fetched by itself, and stays within 3% of its size', () => {
+  const people = path.join(ROOT, 'packages', 'game', 'src', 'people', 'real');
+  const bytes = gzipSync(readFileSync(path.join(people, 'data.ts'))).byteLength;
+  assert.ok(
+    Math.abs(bytes - PEOPLE) / PEOPLE <= TOLERANCE,
+    `${bytes} bytes gzipped against ${PEOPLE}`,
+  );
+  const asks = readdirSync(path.join(ROOT, 'packages', 'game', 'src'), { recursive: true })
+    .filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
+    .filter((name) =>
+      /['"](?:\.\/|.*real\/)data\.ts['"]/.test(
+        readFileSync(path.join(ROOT, 'packages', 'game', 'src', name), 'utf8'),
+      ),
+    );
+  assert.deepEqual(asks, [path.join('people', 'real', 'bytes.ts')]);
+  assert.match(readFileSync(path.join(people, 'bytes.ts'), 'utf8'), /import\('\.\/data\.ts'\)/);
+});
 
 /**
  * The language's own gates are no longer here, and that is the extraction finishing rather than a

@@ -3,10 +3,13 @@
  *
  *     /surfaceCode.html            rust that spreads over a ball, a box with holes, and a band that glows
  *     /surfaceCode.html?plain=1    the same shapes without it, the control
+ *     /surfaceCode.html?text=one   the same rust from its GLSL alone (`surfaceFromGlsl`)
+ *     /surfaceCode.html?text=words a surface with everything in it that the two languages say differently
  *
  * **What it shows is that the engine lights it**: the sun shades each shape and each casts its shadow on the floor, the
  * box's holes still cast the shadow of the whole box, as the engine says they do, the rust is dull and the steel under it is not, and the band gives off
- * light of its own. Both texts are written here by hand, which is what the engine asks of a caller with no translator.
+ * light of its own. Both its texts are written here by hand, so `?text=one` has something to be held against: on WebGPU the
+ * two have to be the same picture to the pixel. `scripts/surface-glsl-check.mjs` looks at all of it.
  *
  * Deterministic: a fixed camera and no clock. Nothing under `src/` may import this.
  */
@@ -19,6 +22,7 @@ import {
   customModel,
   srgbColor,
   surfaceCode,
+  surfaceFromGlsl,
 } from '../../packages/core/src/index';
 import type { SurfaceMaterial, SurfaceTextureHandle } from '../../packages/core/src/index';
 import { DEV_RENDERER, askedQuality } from './askedQuality';
@@ -69,7 +73,54 @@ fn surfaceCode(
 }`,
 });
 
-const PLAIN = new URLSearchParams(location.search).get('plain') === '1';
+/**
+ * Scales in two colours over a plate that is green where the picture goes up and red where it would go down, which is what
+ * `dFdy` says of itself on each backend before anybody evens it out. The words are the ones that differ: a `mod` and a step
+ * over a vector, a choice, a turn, a loop, letters written to together, what a function is given written to, and two
+ * functions of one name, one of which writes what it is handed.
+ */
+const WORDS = surfaceFromGlsl(/* glsl */ `
+const vec3 SCALE = vec3(0.16, 0.45, 0.55);
+float platesAt(vec2 p) { return fract(sin(dot(p, vec2(41.7, 289.3))) * 43.7585); }
+float platesAt(vec3 p) { return platesAt(p.xy + p.z); }
+void platesLean(inout vec3 n, vec2 by) {
+  by *= 0.35;
+  n.xz += by;
+  n = normalize(n);
+}
+vec2 platesTurned(vec2 p, float angle) {
+  float c = cos(angle), s = sin(angle);
+  return mat2(c, s, -s, c) * p;
+}
+void surfaceCode(
+  inout vec3 albedo, inout float roughness, inout float metal, inout vec3 normal, inout float alpha,
+  inout vec3 glow, vec3 position, vec2 uv, vec3 toEye, vec4 values, vec4 more
+) {
+  vec2 p = platesTurned(position.xy + position.zy * 0.5, 0.4) * values.x;
+  p.x += mod(floor(p.y), 2.0) * 0.5;
+  vec2 cell = floor(p);
+  vec2 inside = mod(p, 1.0) - 0.5;
+  float edge = 0.0;
+  for (int i = 0; i < 4; i++) {
+    float at = float(i) * 0.12;
+    if (length(inside) > 0.5 - at) edge += 0.25;
+  }
+  float own = platesAt(vec3(cell, 2.0));
+  vec3 scale = own > 0.6 ? SCALE.zyx : max(SCALE - 0.1 * own, 0.0);
+  float up = step(0.0, dFdy(position.y));
+  vec3 plate = mix(vec3(0.7, 0.05, 0.05), vec3(0.05, 0.6, 0.1), up);
+  albedo = mix(scale, plate, step(0.6, edge));
+  albedo.rb *= clamp(1.2 - edge, 0.4, 1.0);
+  platesLean(normal, inside * (1.0 - edge));
+  roughness = edge == 0.0 || own < 0.2 ? 0.25 : 0.7;
+  metal = 0.0;
+  glow = vec3(0.0, 0.15, 0.2) * (atan(inside.y, inside.x) > 2.6 ? 1.0 : 0.0);
+}`);
+
+const ASKED = new URLSearchParams(location.search);
+const PLAIN = ASKED.get('plain') === '1';
+const TEXT = ASKED.get('text');
+const WORN = TEXT === 'words' ? WORDS : TEXT === 'one' ? surfaceFromGlsl(RUST.glsl) : RUST;
 
 async function main(): Promise<void> {
   const canvas = document.querySelector<HTMLCanvasElement>('#canvas');
@@ -104,8 +155,11 @@ async function main(): Promise<void> {
   });
   const at = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
   const wearing = (values: readonly number[]): SurfaceMaterial<SurfaceTextureHandle> | null =>
-    PLAIN ? null : { model: customModel(RUST, values) };
-  const worn = [wearing([0.5, 1]), wearing([0.4, 0, 1])] as const;
+    PLAIN ? null : { model: customModel(WORN, values) };
+  const worn =
+    TEXT === 'words'
+      ? ([wearing([7]), wearing([5])] as const)
+      : ([wearing([0.5, 1]), wearing([0.4, 0, 1])] as const);
   const light = new Float32Array(16);
   env.shadowDepthSpan = computeLightMatrix(
     env.directionalDir,
@@ -142,7 +196,8 @@ async function main(): Promise<void> {
   };
   frame();
   const stats = document.querySelector('#stats');
-  if (stats !== null) stats.textContent = `${backend}${PLAIN ? ', plain' : ''}`;
+  if (stats !== null)
+    stats.textContent = `${backend}${PLAIN ? ', plain' : ''}${TEXT === null ? '' : `, ${TEXT}`}`;
 }
 
 void main();

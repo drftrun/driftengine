@@ -6,11 +6,25 @@
  * keyframes. A blend tree crossfades the clips over one speed parameter; the walk and the run keep
  * distance as their clock and the idle keeps time. The animation logic is a DriftScript module
  * through `drift/animation`: it eases the pace, samples the tree, and solves the arm's two-bone
- * reach.
+ * reach. A reel keeps the last three seconds as they were drawn, and the replay switch runs them
+ * backwards.
  */
-import { BlendTree, Skeleton, createPose } from '@driftengine/animation';
+import {
+  BlendTree,
+  Skeleton,
+  createPose,
+  packPose,
+  poseLanes,
+  unpackPose,
+} from '@driftengine/animation';
 import type { AnimationClip, JointTrack, Pose } from '@driftengine/animation';
-import { MeshBuilder, computeLightMatrix, createEnvironment, srgbColor } from '@driftengine/core';
+import {
+  MeshBuilder,
+  Reel,
+  computeLightMatrix,
+  createEnvironment,
+  srgbColor,
+} from '@driftengine/core';
 import type { Vec3 } from '@driftengine/core';
 import { patchModule } from 'driftscript';
 import { createReadout } from '../common/readout';
@@ -213,6 +227,48 @@ if (import.meta.hot) {
 }
 // #endregion
 
+/** Where the figure stands on the ground and which way it faces, as its matrix. */
+const model = new Float32Array(16);
+function stand(x: number, z: number, heading: number): void {
+  const c = Math.cos(heading);
+  const s = Math.sin(heading);
+  model.set([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, x, 0, z, 1]);
+}
+const standing = { x: 0, z: 0, heading: 0 };
+let step = 0;
+
+// #region replay
+/** The last three seconds, a picture a step: every joint, the place on the ground, and the heading. */
+const reel = new Reel({ pictures: 180 });
+const drawn = reel.track([
+  ...poseLanes(JOINTS.length),
+  { kind: 'value', count: 2 },
+  { kind: 'angle', count: 1 },
+]);
+const picture = new Float32Array(drawn.width);
+
+function keep(): void {
+  if (!reel.begin(step)) return;
+  const next = packPose(pose, picture);
+  picture[next] = standing.x;
+  picture[next + 1] = standing.z;
+  picture[next + 2] = standing.heading;
+  drawn.put(picture);
+}
+
+/** The step being shown again, or null while the figure goes by itself. */
+let moment: number | null = null;
+const past = createPose(JOINTS.length);
+
+/** Put the figure where it was at that moment, between the two pictures either side of it. */
+function showAgain(): void {
+  if (moment === null || !reel.seek(moment) || !drawn.read(picture)) return;
+  const next = unpackPose(picture, past);
+  stand(picture[next] ?? 0, picture[next + 1] ?? 0, picture[next + 2] ?? 0);
+  skeleton.applyPose(past);
+}
+// #endregion
+
 const PACES: Record<string, number> = { idle: 0, walk: 1.4, run: 4 };
 gait.wanted = PACES[flag('pace', 'walk')] ?? 1.4;
 gait.reaching = flag('reach', 'on') === 'on';
@@ -235,13 +291,21 @@ controls([
       gait.reaching = value === 'on';
     },
   },
+  {
+    key: 'replay',
+    label: 'replay',
+    value: 'live',
+    options: ['live', 'backwards'].map((r) => ({ text: r, value: r })),
+    change: (value) => {
+      moment = value === 'backwards' ? reel.to : null;
+    },
+  },
 ]);
 
 /** The figure walks a circle round the origin; the lantern hangs just inside it, to its right. */
 const RADIUS = 2.5;
 const LANTERN: Vec3 = [-1.9, 1.75, 0];
 let around = Math.PI / 2;
-const model = new Float32Array(16);
 const lanternLocal = new Float32Array(3);
 
 const ground = renderer.createMesh(
@@ -281,7 +345,14 @@ let time = 0;
 
 stage.run({
   simulate(dt) {
+    /* Back through it at half its speed, and again. The figure waits, and goes on from where it was. */
+    if (moment !== null) {
+      moment -= dt * 60 * 0.5;
+      if (moment <= reel.from) moment = reel.to;
+      return;
+    }
     time += dt;
+    step += 1;
     /* Counter-clockwise round the circle at the figure's own pace, facing the way it goes. */
     around += (gait.speed * dt) / RADIUS;
     const x = Math.cos(around) * RADIUS;
@@ -289,7 +360,9 @@ stage.run({
     const heading = Math.atan2(-Math.sin(around), Math.cos(around));
     const c = Math.cos(heading);
     const s = Math.sin(heading);
-    model.set([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, x, 0, z, 1]);
+    standing.x = x;
+    standing.z = z;
+    standing.heading = heading;
     /* The lantern in the figure's own frame: the inverse of a turn and a move. */
     const dx = LANTERN[0] - x;
     const dz = LANTERN[2] - z;
@@ -307,6 +380,7 @@ stage.run({
       lanternLocal[1],
       lanternLocal[2],
     );
+    keep();
   },
   render() {
     camera.fovYDeg = 40;
@@ -314,7 +388,9 @@ stage.run({
     camera.position[1] = 3.2;
     camera.position[2] = -7.5;
     camera.lookAt(-0.6, 0.8, 0);
+    stand(standing.x, standing.z, standing.heading);
     skeleton.applyPose(pose);
+    showAgain();
     renderer.beginShadowPass(lightMatrix, 'static');
     renderer.drawShadowCasters((sink) => {
       sink.mesh(ground, IDENTITY);

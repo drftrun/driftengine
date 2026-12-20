@@ -32,6 +32,7 @@ with each lamp lit. Walk up to a lamp and press the use button. Change a number 
 | `scenes/<id>.json`    | A world, its things, what is on the screen, and rules about the scene          |
 | `prefabs/<id>.json`   | Things that can be copied into a scene, by hand or by a rule                   |
 | `timelines/<id>.json` | Values over time, played by a rule or from the start                           |
+| `screens/<id>.json`   | A menu, a shop, what lies over the game: an interface the engine draws         |
 | `scripts/*.drs`       | DriftScript                                                                    |
 | `code/`               | TypeScript of the game's own, which starts in `code/main.ts`                   |
 | `assets/`             | Models, pictures and sounds, named by their path                               |
@@ -104,6 +105,32 @@ The scene has one more: when `lit` reaches 3, the game is won. `once` makes a ru
 time. `sayRule` writes any rule as a sentence, which is how the editor shows them.
 [Components and rules](components-and-rules.md) lists every one.
 
+## Show it again
+
+The rule step `replay` shows the last seconds again, as they were drawn: a goal, a knockout, a near miss.
+
+```json
+{
+  "when": { "type": "fight", "what": "match" },
+  "do": [
+    { "type": "replay", "seconds": 3, "speed": 0.4, "camera": "ringside" },
+    { "type": "win", "text": "Knockout" }
+  ]
+}
+```
+
+`way` is `forwards`, `backwards`, or `both`, which runs back from what is there and then forwards to it
+again. `camera` is a thing with a camera to see it from, and left out it is seen as it was. The game waits
+while it is shown and goes on from the very step it was on, since nothing is played again and nothing in it
+changes: so a replay costs a run nothing it could differ by, and `tryOut` gives the same answer with one or
+without. What comes after it in the rule is seen after it, and any button skips it.
+
+Everything that was there is there: what has gone since is back, what came later is not there yet, people
+move as they moved, wheels turn, and what was heard is heard again as slow as it is seen. Hair, cloth and
+smoke go on being simulated on people who move so. What is written on the screen stays as it is now. Where
+several play nobody is made to wait for a picture, so there it is not shown. A script asks with
+`replay(seconds, speed)`, and code with a `replay` cue. A game that never asks keeps nothing.
+
 ## Prove it can be won
 
 `tryOut` plays a scene as fast as it goes with nothing drawn, on the same 60 steps a second. It takes
@@ -117,6 +144,7 @@ give the same run, so it works as a test and it is how a coding agent checks its
 | `stick`     | Sticks by name, right and up from -1 to 1                              |
 | `go_to`     | Walk toward a thing by its id, or to `[x, y, z]`, by the straight line |
 | `click`     | Click a thing by its id                                                |
+| `press`     | Press what says this on a screen that is up, such as "Buy"             |
 
 Its `text` for the example, going to each lamp and pressing use, begins `WON after 11 s`.
 

@@ -11,6 +11,7 @@ import { Play } from '../runtime/play.ts';
 import { BASIC_MOVES } from './basic.ts';
 import { Presses, readCommand } from './commands.ts';
 import type { Command } from './commands.ts';
+import { actingOf } from '../view/acting.ts';
 import { BODY, fighterOf, gapOf } from './fighter.ts';
 import type { Fighter } from './fighter.ts';
 import { matchOf } from './match.ts';
@@ -157,6 +158,32 @@ describe('a blow', () => {
     expect(run.heard).toEqual(['b hit', 'a hits']);
   });
 
+  it('IS SEEN TO TAKE HOLD OF WHOEVER IT HITS WHILE IT HOLDS THEM BOTH STILL, and goes on from there', () => {
+    const run = alone();
+    const moment = (one: Fighter): number => actingOf(one.thing)?.seconds ?? 0;
+    run.press('left-punch').step({}, 9);
+    run.step();
+    expect(run.b.stop).toBeGreaterThan(0);
+    const [by, of] = [moment(run.a), moment(run.b)];
+    const seen: number[] = [];
+    while (run.b.stop > 0) {
+      run.step();
+      seen.push(moment(run.b));
+      /* The steps of whoever is hit have not begun, and whoever hit them waits. */
+      expect(run.b.since).toBe(0);
+      expect(moment(run.a)).toBe(by);
+    }
+    expect(seen.length).toBeGreaterThan(3);
+    expect(seen[seen.length - 1]).toBeGreaterThan(of + 0.05);
+    const last = actingOf(run.b.thing)?.motion;
+    for (let i = 0; i < 60 && actingOf(run.b.thing)?.motion === last; i += 1) {
+      run.step();
+      if (actingOf(run.b.thing)?.motion === last) seen.push(moment(run.b));
+    }
+    seen.slice(1).forEach((now, i) => expect(now).toBeGreaterThanOrEqual(seen[i] as number));
+    expect(seen[seen.length - 1]).toBeCloseTo(last?.seconds ?? 0, 1);
+  });
+
   it('REACHES AS FAR AS ITS ROW SAYS AND NO FURTHER', () => {
     /* A jab reaches 0.95 and steps 0.12, and is measured to a body 0.31 thick. */
     const near = alone({}, { control: 'nobody' }, 1.35);
@@ -239,6 +266,22 @@ describe('a blow', () => {
 });
 
 describe('walking', () => {
+  it('TWO WHO ARE IN EACH OTHER COME APART OVER A FEW STEPS, and not all at once', () => {
+    const run = new Run(ring({ control: 'nobody' }, { control: 'nobody' }, null, 0.2));
+    let gap = gapOf(run.a, run.b);
+    let [most, steps] = [0, 0];
+    while (gap < BODY * 2 - 0.02 && steps < 30) {
+      run.step();
+      most = Math.max(most, gapOf(run.a, run.b) - gap);
+      gap = gapOf(run.a, run.b);
+      steps += 1;
+    }
+    /* Four tenths of a metre of it: a third at most in any step, and gone within a fifth of a second. */
+    expect(most).toBeLessThan(0.16);
+    expect(steps).toBeGreaterThan(4);
+    expect(steps).toBeLessThan(12);
+  });
+
   it('two never stand in each other, and each faces the other', () => {
     const run = alone({}, { control: 'nobody' }, 3);
     run.hold(1, 0, 120);
@@ -400,5 +443,58 @@ describe('the view', () => {
     expect(match.round).toBe(2);
     run.step();
     expect(right()).toBeGreaterThan(1);
+  });
+});
+
+describe('a move shown with an animation of the game’s own', () => {
+  const own = (
+    lands?: number,
+    id = 'chop',
+  ): { readonly run: Run; readonly seconds: () => number; readonly clip: () => string } => {
+    const project = ring({ moves: 'own' }, {}, null);
+    project.animations[id] = {
+      name: 'Chop',
+      length: 1,
+      skeleton: 'person',
+      bones: {},
+      ...(lands === undefined ? {} : { lands }),
+    };
+    project.moves['own'] = {
+      name: 'Own',
+      moves: {
+        chop: {
+          name: 'Chop',
+          data: { input: 'left punch', motion: id, startup: 20, active: 2, recovery: 18 },
+        },
+      },
+    };
+    const run = new Run(project);
+    run.a.wants = 'chop';
+    const acting = () => run.a.thing.memory.get('acting') as { seconds: number; clip: string };
+    return { run, seconds: () => acting().seconds, clip: () => acting().clip };
+  };
+
+  it('LANDS ON THE FRAME THE MOVE CAN HIT, at the moment the animation says, and ends as the move does', () => {
+    const { run, seconds } = own(0.3);
+    while (run.a.state !== 'move') run.play.step(NO_INPUT);
+    while (run.a.since < 20) run.play.step(NO_INPUT);
+    expect(seconds()).toBeCloseTo(0.3, 5);
+    while (run.a.since < 39) run.play.step(NO_INPUT);
+    expect(seconds()).toBeGreaterThan(0.95);
+  });
+
+  it('AND IT IS THE GAME’S OWN WHERE THE ENGINE HAS A MOTION BY THE SAME NAME, as it is everywhere else', () => {
+    const { run, seconds, clip } = own(0.3, 'jab');
+    while (run.a.state !== 'move') run.play.step(NO_INPUT);
+    while (run.a.since < 20) run.play.step(NO_INPUT);
+    expect(clip()).toBe('jab');
+    expect(seconds()).toBeCloseTo(0.3, 5);
+  });
+
+  it('and goes through evenly where it does not say', () => {
+    const { run, seconds } = own();
+    while (run.a.state !== 'move') run.play.step(NO_INPUT);
+    while (run.a.since < 20) run.play.step(NO_INPUT);
+    expect(seconds()).toBeCloseTo(0.5, 5);
   });
 });

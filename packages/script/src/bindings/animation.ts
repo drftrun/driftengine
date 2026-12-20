@@ -23,19 +23,26 @@
  */
 import {
   type AnimationClip,
+  type AwakeHead,
   type BlendTree,
+  type LimbWeight,
   type Pose,
   type RootMotion,
   Skeleton,
+  type SteadyFeet,
   blendPoses,
   createPose,
   createRootMotion,
   extractRootMotion,
+  packPose,
+  poseLanes,
   restPose,
   sampleClip,
   solveTwoBone,
   stripRootMotion,
+  unpackPose,
 } from '@driftengine/animation';
+import { Reel, exactCos, exactSin, type ReelTrack } from '@driftengine/core';
 import { type CapabilityDefinition, type OpaqueType, defineCapability } from 'driftscript';
 
 export const ANIMATION_MODULE = 'drift/animation';
@@ -50,7 +57,20 @@ export const ANIMATION_TYPES: readonly OpaqueType[] = [
   { module: ANIMATION_MODULE, name: 'Clip', doc: 'Keyframed tracks over time.' },
   { module: ANIMATION_MODULE, name: 'Blend', doc: 'A blend tree over clips.' },
   { module: ANIMATION_MODULE, name: 'Motion', doc: "A root's displacement over an interval." },
+  { module: ANIMATION_MODULE, name: 'Feet', doc: 'The feet of one body, and where they stand.' },
+  { module: ANIMATION_MODULE, name: 'Weight', doc: 'The weight of one body’s head and limbs.' },
+  { module: ANIMATION_MODULE, name: 'Head', doc: 'The head of one body, and what it looks at.' },
+  { module: ANIMATION_MODULE, name: 'Reel', doc: 'The last poses somebody was drawn in, by when.' },
 ];
+
+/** Where a body stands, as a script has it: a place and which way it faces, in radians to its left. */
+const STANDS = [
+  { name: 'x', type: 'f32' },
+  { name: 'y', type: 'f32' },
+  { name: 'z', type: 'f32' },
+  { name: 'heading', type: 'f32' },
+  { name: 'dt', type: 'f32' },
+] as const;
 
 const define = (
   name: string,
@@ -189,6 +209,63 @@ export const ANIMATION_CAPABILITIES: readonly CapabilityDefinition[] = [
     'Bend a two-bone chain so its tip reaches a target. Answers whether it was reachable; an unreachable target straightens the chain toward it rather than giving up.',
   ),
   /*
+   * **A reel is one body's here, where the engine's holds any numbers.** A script has no way to lay out
+   * lanes, and what it would lay out is a pose: so the host's two calls a track, `begin` and `put`, are
+   * one, and `seek` and `read` another. Where that body stands is the script's own two or three numbers,
+   * which is why `showAgain` answers false rather than leaving a stale pose to be believed.
+   */
+  define(
+    'reel',
+    [
+      { name: 'pictures', type: 'u32' },
+      { name: 'jointCount', type: 'u32' },
+    ],
+    'Reel',
+    ['pure'],
+    true,
+    'Room for the last poses of one body, to show them again. At one a step, sixty are a second. Take one and keep it.',
+  ),
+  define(
+    'record',
+    [
+      { name: 'reel', type: 'Reel' },
+      { name: 'at', type: 'f32' },
+      { name: 'pose', type: 'Pose' },
+    ],
+    'void',
+    ['animation.write'],
+    false,
+    'Keep a pose as it was drawn at a moment, over the oldest one. A moment before the last is time gone back, and what came after it is forgotten.',
+  ),
+  define(
+    'showAgain',
+    [
+      { name: 'reel', type: 'Reel' },
+      { name: 'at', type: 'f32' },
+      { name: 'into', type: 'Pose' },
+    ],
+    'bool',
+    ['animation.write'],
+    false,
+    'The pose at a moment, between the two that were kept either side of it. Past either end it is that end. False, and `into` left as it was, while nothing has been kept.',
+  ),
+  define(
+    'reelFrom',
+    [{ name: 'reel', type: 'Reel' }],
+    'f32',
+    ['pure'],
+    true,
+    'The first moment there is a pose of.',
+  ),
+  define(
+    'reelTo',
+    [{ name: 'reel', type: 'Reel' }],
+    'f32',
+    ['pure'],
+    true,
+    'The last moment there is a pose of.',
+  ),
+  /*
    * **Root motion is two calls and it is a mistake to make only one of them.** `rootMotion` hands
    * the caller the displacement and `stripRoot` takes it out of the pose; a script that extracts
    * without stripping moves its character twice, at exactly double speed, with nothing failing.
@@ -290,7 +367,76 @@ export const ANIMATION_CAPABILITIES: readonly CapabilityDefinition[] = [
     true,
     'The w part of the rotation the root turned through, as a quaternion. One means it did not turn.',
   ),
+  /*
+   * The three that keep a body alive. Their host builds them, as it does a blend tree, since what they are built from is a
+   * skeleton and which joint of it is which.
+   *
+   * `told` and `left` are required where TypeScript lets them be nothing: a pose that is still mixed with the movement before has
+   * its feet where neither has them, and without these they are held there.
+   */
+  define(
+    'steadyFeet',
+    [
+      { name: 'feet', type: 'Feet' },
+      { name: 'pose', type: 'Pose' },
+      ...STANDS,
+      { name: 'on', type: 'bool' },
+      { name: 'told', type: 'Pose' },
+      { name: 'left', type: 'f32' },
+    ],
+    'bool',
+    ['animation.write'],
+    false,
+    'Hold the feet of a pose where they stand while the body goes over them, and have them step when it has gone too far. `on` is whether it is on its feet at all. `told` is the pose its movement has by itself and `left` how much of the movement before is still mixed into `pose`, from 1 to 0: `pose` again and 0 where nothing is. Answers whether the pose changed.',
+  ),
+  define(
+    'beginFeet',
+    [{ name: 'feet', type: 'Feet' }],
+    'void',
+    ['animation.write'],
+    false,
+    'Say that another movement begins with the next `steadyFeet`, so that the feet go over to it by their place and are not dragged.',
+  ),
+  define(
+    'limbWeight',
+    [
+      { name: 'weight', type: 'Weight' },
+      { name: 'pose', type: 'Pose' },
+      ...STANDS,
+      { name: 'amount', type: 'f32' },
+      { name: 'loose', type: 'f32' },
+      { name: 'firm', type: 'u32' },
+    ],
+    'bool',
+    ['animation.write'],
+    false,
+    'Leave the head and the limbs of a pose behind as its body turns, and bring them on past it as it stops. `amount` is 1 for anybody and 0 for none, `loose` is 0 on the feet and near 1 for somebody who falls senseless, and `firm` adds up the limbs that do just as they are told: 1 the left arm, 2 the right arm, 4 the left leg, 8 the right leg, 16 the head. Answers whether the pose changed.',
+  ),
+  define(
+    'awakeHead',
+    [
+      { name: 'head', type: 'Head' },
+      { name: 'pose', type: 'Pose' },
+      ...STANDS,
+      { name: 'awake', type: 'f32' },
+      { name: 'follows', type: 'f32' },
+      { name: 'toX', type: 'f32' },
+      { name: 'toY', type: 'f32' },
+      { name: 'toZ', type: 'f32' },
+    ],
+    'bool',
+    ['animation.write'],
+    false,
+    'Give a head small looks of its own, as much as `awake` says, and turn it towards a place as much as `follows` says: 0 looks at nothing. Answers whether the pose changed.',
+  ),
 ];
+
+/** One body's poses, with the room a picture of it is written out in. */
+interface PoseReel {
+  readonly reel: Reel;
+  readonly track: ReelTrack;
+  readonly numbers: Float32Array;
+}
 
 /**
  * The implementations.
@@ -301,13 +447,103 @@ export const ANIMATION_CAPABILITIES: readonly CapabilityDefinition[] = [
  * behaviour without the engine changing.
  */
 export function animationImplementation(): Record<string, unknown> {
+  /* Where the body stands as the matrix the engine takes, written again for each call: one script runs at a time. */
+  const at = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  const stand = (x: number, y: number, z: number, heading: number): Float64Array => {
+    const c = exactCos(heading);
+    const s = exactSin(heading);
+    at[0] = at[10] = c;
+    at[2] = -s;
+    at[8] = s;
+    at[12] = x;
+    at[13] = y;
+    at[14] = z;
+    return at;
+  };
+  const feetNow = { on: true, left: 0, told: null as Pose | null };
+  const weightNow = { amount: 1, loose: 0, firm: 0 };
+  const to = new Float64Array(3);
+  const headNow = { awake: 1, follows: 1, to };
   return {
+    steadyFeet: (
+      feet: SteadyFeet,
+      pose: Pose,
+      x: number,
+      y: number,
+      z: number,
+      heading: number,
+      dt: number,
+      on: boolean,
+      told: Pose,
+      left: number,
+    ) => {
+      feetNow.on = on;
+      feetNow.left = left;
+      feetNow.told = left > 0 ? told : null;
+      return feet.step(pose, stand(x, y, z, heading), dt, feetNow);
+    },
+    beginFeet: (feet: SteadyFeet) => feet.begin(),
+    limbWeight: (
+      weight: LimbWeight,
+      pose: Pose,
+      x: number,
+      y: number,
+      z: number,
+      heading: number,
+      dt: number,
+      amount: number,
+      loose: number,
+      firm: number,
+    ) => {
+      weightNow.amount = amount;
+      weightNow.loose = loose;
+      weightNow.firm = firm;
+      return weight.step(pose, stand(x, y, z, heading), dt, weightNow);
+    },
+    awakeHead: (
+      head: AwakeHead,
+      pose: Pose,
+      x: number,
+      y: number,
+      z: number,
+      heading: number,
+      dt: number,
+      awake: number,
+      follows: number,
+      toX: number,
+      toY: number,
+      toZ: number,
+    ) => {
+      headNow.awake = awake;
+      headNow.follows = follows;
+      to[0] = toX;
+      to[1] = toY;
+      to[2] = toZ;
+      return head.step(pose, stand(x, y, z, heading), dt, headNow);
+    },
     pose: (jointCount: number) => createPose(jointCount),
     toRest: (pose: Pose, jointCount: number) => restPose(jointCount, pose),
     sample: (clip: AnimationClip, at: number, into: Pose) => sampleClip(clip, at, into),
     blend: (a: Pose, b: Pose, amount: number, into: Pose) => blendPoses(a, b, amount, into),
     blendSet: (tree: BlendTree, parameter: string, value: number) => tree.set(parameter, value),
     blendAt: (tree: BlendTree, at: number, into: Pose) => tree.evaluate(at, into),
+    reel: (pictures: number, jointCount: number): PoseReel => {
+      const reel = new Reel({ pictures });
+      const track = reel.track(poseLanes(jointCount));
+      return { reel, track, numbers: new Float32Array(track.width) };
+    },
+    record: ({ reel, track, numbers }: PoseReel, at: number, pose: Pose) => {
+      if (!reel.begin(at)) return;
+      packPose(pose, numbers);
+      track.put(numbers);
+    },
+    showAgain: ({ reel, track, numbers }: PoseReel, at: number, into: Pose) => {
+      if (!reel.seek(at) || !track.read(numbers)) return false;
+      unpackPose(numbers, into);
+      return true;
+    },
+    reelFrom: ({ reel }: PoseReel) => reel.from,
+    reelTo: ({ reel }: PoseReel) => reel.to,
     motion: () => createRootMotion(),
     rootMotion: (clip: AnimationClip, joint: number, from: number, to: number, into: RootMotion) =>
       extractRootMotion(clip, joint, from, to, into),

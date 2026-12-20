@@ -56,14 +56,16 @@ ${block(SHADER_SAMPLES.surface)}
   \`metalness\`, \`normal\` (in the world), \`glow\` (light of its own), \`alpha\`. To read: \`position\` (metres, in the world), \`uv\`, \`eye\` (the way to
   whoever looks). Writing \`alpha\` at all makes it something that is seen through. \`discard\` leaves a hole, and its shadow stays whole.
 - The shape itself does not change. It has room for six numbers: a \`float\`, an \`int\`, a \`bool\` or a colour is one, a \`vec3\` that is no
-  colour is three, and it can read one picture (\`uniform sampler2D map;\`, \`texture(map, s.uv)\`).
+  colour is three, and it can read up to four pictures (\`uniform sampler2D map;\`, \`texture(map, s.uv)\`). A second takes the place of
+  the bumps of what wears it.
 
 ## Over the whole screen
 
 ${block(SHADER_SAMPLES.picture)}
 
 - \`uv\` goes from 0 to 1, from the bottom left. \`scene(uv)\` is what was drawn there, as light before it is graded, \`depth(uv)\` how many
-  metres away it is, and \`resolution\` the size of the picture. It is drawn under the words and buttons of the game.
+  metres away it is, and \`resolution\` the size of the picture. It changes the game's screens too, unless one says \`under: false\`, and the HUD
+  where the game has the engine draw it; what the page draws is over it.
 - It is there while the thing that has it is shown. Each has \`amount\` from 0 to 1 as well, to bring it in and out. Put it on an
   entity with nothing else: \`"noir": { "name": "Old film", "components": { "oldFilm": {} } }\`. It can read up to four pictures.
 

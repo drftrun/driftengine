@@ -76,23 +76,29 @@ float layerRepeat(int i) {
   return i < 4 ? uLayers[0][i] : uLayers[1].x;
 }
 
-/* Where the layers are laid: the world's horizontal plane under a projection, the mesh's otherwise. */
+/* Where the layers are laid: the world's horizontal plane under a projection, the mesh's otherwise, and
+   where a relief says the eye lands. */
 vec2 layerPlace() {
-  if (WORLD_UVS && projected()) return planarAt();
-  return vUv.xy;
+  if (WORLD_UVS && projected()) return planarAt() + reliefShift();
+  return vUv.xy + reliefShift();
+}
+
+/* How many times over a layer repeats, across and down. */
+vec2 layerTimes(int i) {
+  float across = layerRepeat(i);
+  return vec2(across, layerRepeatDown(i, across));
 }
 
 vec3 layerAt(int i) {
-  float across = layerRepeat(i);
-  return vec3(layerPlace() * vec2(across, layerRepeatDown(i, across)), layerArray(i));
+  return vec3(layerPlace() * layerTimes(i), layerArray(i));
 }
 
 /* The weights as the material keeps them: the mask's channels, at the mesh's own coordinates. */
 vec4 layerWeights() {
   float source = uLayers[1].w;
   if (source > 1.5) return vec4(vColor, 0.0);
-  if (source > 0.5) return texture(uOrmMap, vec3(vUv.xy, layerExtras()));
-  return texture(uModelMap, vec3(vUv.xy, 0.0));
+  if (source > 0.5) return ormRead(vec3(vUv.xy + reliefShift(), layerExtras()), vec2(1.0));
+  return modelRead(vec3(vUv.xy + reliefShift(), 0.0), vec2(1.0));
 }
 
 /* Which of layers 1 to 4 a packed layer number names, as a vector of one 1: none for -1. */
@@ -116,7 +122,7 @@ void layeredBegin() {
   if (strength.x > 0.0 || strength.y > 0.0) {
     float at = layerExtras() + (abs(uLayers[1].w - 1.0) < 0.5 ? 1.0 : 0.0) + (uLayers[2].z > 0.5 ? 1.0 : 0.0);
     vec2 range = layerOcclusionRange();
-    float bare = 1.0 - mix(range.x, range.y, texture(uOrmMap, vec3(vUv.xy, at)).r);
+    float bare = 1.0 - mix(range.x, range.y, ormRead(vec3(vUv.xy + reliefShift(), at), vec2(1.0)).r);
     lColorOcclusion = max(0.0, 1.0 - strength.x * bare);
     lAmbientOcclusion = 1.0 - strength.y * bare;
   }
@@ -124,7 +130,7 @@ void layeredBegin() {
   if (uLayers[2].z > 0.5) {
     /* The ORM array's layer past the layers, and past the mask where the array carries that too. */
     float at = layerExtras() + (abs(uLayers[1].w - 1.0) < 0.5 ? 1.0 : 0.0);
-    float added = texture(uOrmMap, vec3(layerPlace() * uLayers[2].w, at)).r * uLayers[3].x;
+    float added = ormRead(vec3(layerPlace() * uLayers[2].w, at), vec2(uLayers[2].w)).r * uLayers[3].x;
     m = mix(m, clamp(m + added, 0.0, 1.0), layerPick(uLayers[2].z));
   }
   if (uLayers[3].y > 0.5) {
@@ -171,7 +177,7 @@ vec4 layeredAlbedo() {
   vec4 sum = vec4(0.0);
   for (int i = 0; i < 5; i++) {
     if (float(i) >= uLayers[1].y) break;
-    vec4 t = texture(uAlbedo, layerAt(i));
+    vec4 t = albedoRead(layerAt(i), layerTimes(i));
     sum.rgb += t.rgb * layerTint(i) * layerShare(i);
     if (i == 0) sum.a = t.a;
   }
@@ -214,7 +220,7 @@ vec3 layeredOrm() {
   vec3 sum = vec3(0.0);
   for (int i = 0; i < 5; i++) {
     if (float(i) >= uLayers[1].y) break;
-    vec3 t = texture(uOrmMap, layerAt(i)).rgb;
+    vec3 t = ormRead(layerAt(i), layerTimes(i)).rgb;
     t.yz = layerRanges(i, t.yz);
     sum += t * layerShare(i);
   }
@@ -222,8 +228,8 @@ vec3 layeredOrm() {
 }
 
 /* A tangent-space texel off the normal array, its z rebuilt where a two-channel map stored none. */
-vec3 layerNormalTexel(vec3 at) {
-  vec3 t = texture(uNormalMap, at).xyz * 2.0 - 1.0;
+vec3 layerNormalTexel(vec3 at, vec2 times) {
+  vec3 t = normalRead(at, times).xyz * 2.0 - 1.0;
   t.z = t.z > 0.0 ? t.z : sqrt(max(0.0, 1.0 - dot(t.xy, t.xy)));
   return t;
 }
@@ -233,7 +239,7 @@ vec3 layeredTexel() {
   vec3 sum = vec3(0.0);
   for (int i = 0; i < 5; i++) {
     if (float(i) >= uLayers[1].y) break;
-    sum += layerStrengthen(i, layerNormalTexel(layerAt(i))) * layerShare(i);
+    sum += layerStrengthen(i, layerNormalTexel(layerAt(i), layerTimes(i))) * layerShare(i);
   }
   float len = length(sum);
   return len > 1e-5 ? sum / len : vec3(0.0, 0.0, 1.0);
@@ -246,7 +252,7 @@ bool layeredMeshNormal() {
 
 /* That normal's texel: the normal array's layer past the layers, at the mesh's coordinates. */
 vec3 layeredMeshTexel() {
-  return layerNormalTexel(vec3(vUv.xy, layerExtras()));
+  return layerNormalTexel(vec3(vUv.xy + reliefShift(), layerExtras()), vec2(1.0));
 }
 
 /* Whether the emissive map belongs to one layer rather than to the whole surface. */
@@ -257,7 +263,7 @@ bool layeredGlows() {
 /* The emissive map at its layer's place, moved by its scroll, glowing by that layer's share. */
 vec3 layeredEmissive(vec2 shift) {
   int glow = int(uLayers[1].z + 0.5);
-  return texture(uEmissiveMap, layerAt(glow) + vec3(shift, 0.0)).rgb * layerShare(glow);
+  return emissiveRead(layerAt(glow) + vec3(shift, 0.0), layerTimes(glow)).rgb * layerShare(glow);
 }
 `;
 }

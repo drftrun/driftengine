@@ -155,6 +155,8 @@ export class SceneTarget {
   private temporal: TemporalPass | null = null;
   /** Whether the colour attachments hold half floats. See the constructor. */
   private floatColor = false;
+  /** Where the frame's depth attaches: alone, or with the stencil it carries. */
+  private depthPoint = 0;
 
   constructor(
     private readonly gl: WebGL2RenderingContext,
@@ -171,6 +173,8 @@ export class SceneTarget {
     private readonly discardResolved = true,
     /** Whether the frame is drawn over a page, so the composite gives the canvas its coverage. */
     private readonly overPage = false,
+    /** Whether the frame's depth carries a stencil beside it. See `glSceneDepthFormat`. */
+    private readonly stencil = false,
   ) {
     /*
      * Clamped to MAX_SAMPLES rather than trusted. Asking for more than the part supports
@@ -234,7 +238,8 @@ export class SceneTarget {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
-    const sceneDepth = glSceneDepthFormat(gl);
+    const sceneDepth = glSceneDepthFormat(gl, this.stencil);
+    this.depthPoint = sceneDepth.attachment;
     if (this.depth === null) this.depth = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.depth);
     gl.texImage2D(
@@ -244,7 +249,7 @@ export class SceneTarget {
       width,
       height,
       0,
-      gl.DEPTH_COMPONENT,
+      sceneDepth.format,
       sceneDepth.type,
       null,
     );
@@ -266,7 +271,7 @@ export class SceneTarget {
       width,
       height,
       0,
-      gl.DEPTH_COMPONENT,
+      sceneDepth.format,
       sceneDepth.type,
       null,
     );
@@ -363,7 +368,7 @@ export class SceneTarget {
     if (this.framebuffer === null) this.framebuffer = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.texture, 0);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.depth, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, sceneDepth.attachment, gl.TEXTURE_2D, this.depth, 0);
 
     if (this.samples > 1) {
       if (this.msaaColor === null) this.msaaColor = gl.createRenderbuffer();
@@ -389,7 +394,7 @@ export class SceneTarget {
       gl.renderbufferStorageMultisample(
         gl.RENDERBUFFER,
         this.samples,
-        glSceneDepthFormat(gl).internalFormat,
+        sceneDepth.internalFormat,
         width,
         height,
       );
@@ -404,7 +409,7 @@ export class SceneTarget {
       );
       gl.framebufferRenderbuffer(
         gl.FRAMEBUFFER,
-        gl.DEPTH_ATTACHMENT,
+        sceneDepth.attachment,
         gl.RENDERBUFFER,
         this.msaaDepth,
       );
@@ -518,9 +523,11 @@ export class SceneTarget {
   /**
    * The depth the frame draws against, for a second framebuffer to share: skin's diffuse half,
    * which tests against it and writes none. The multisampled renderbuffer where the frame is
-   * multisampled, the texture otherwise, with the size and sample count a colour beside it needs.
+   * multisampled, the texture otherwise, with the size and sample count a colour beside it needs,
+   * and the point it attaches at, which is the depth and the stencil where it carries both.
    */
   sharedDepth(): {
+    attachment: number;
     texture: WebGLTexture | null;
     renderbuffer: WebGLRenderbuffer | null;
     samples: number;
@@ -528,6 +535,7 @@ export class SceneTarget {
     height: number;
   } {
     return {
+      attachment: this.depthPoint,
       texture: this.msaaDepth === null ? this.depth : null,
       renderbuffer: this.msaaDepth,
       samples: this.samples,
@@ -693,6 +701,14 @@ export class SceneTarget {
     if (refused) return null;
     this.depthCopyFilled = true;
     return this.depthCopy;
+  }
+
+  /**
+   * Let go of this frame's copy of the depth, so that whoever asks next takes one of the world as it is by then: for a draw
+   * that reads the depth and then writes to it, as a body of water does.
+   */
+  forgetDepth(): void {
+    this.depthCopyFilled = false;
   }
 
   /**
@@ -957,7 +973,7 @@ export class SceneTarget {
        * discard the default framebuffer instead — which is the frame.
        */
       if (this.discardResolved) {
-        gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
+        gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, this.depthPoint]);
       }
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);

@@ -94,4 +94,43 @@ describe('a ramp scheduled ahead, on the native host', () => {
       ),
     ).toEqual([0.9094, 0.5677, 0.5015, 0.4457, 0.2706]);
   });
+
+  /*
+   * The Rust engine takes a ramp for done once it is as near its target as a float can say, and a value that is done is the
+   * one it renders wrongly from: 8.4 for the first of these. Sooner for a frequency, whose floats are further apart, and
+   * last of all for a ramp to nothing.
+   */
+  test.each([
+    { what: 'a gain', from: 1, by: 0.5, to: 0.25, again: 0.5 },
+    { what: 'a frequency', from: 18000, by: 9000, to: 4500, again: 0.25 },
+    { what: 'a gain shut', from: 1, by: 0, to: 1, again: 0.5 },
+  ])('FROM A RAMP THAT HAS GOT THERE, $what holds what that one reached', async (ramp) => {
+    const { from, by, to, again } = ramp;
+    const heard = await trace(
+      (p) => {
+        p.value = from;
+        p.setTargetAtTime(by, 0.05, 0.01);
+        p.setTargetAtTime(to, again, 0.08);
+      },
+      [again - 0.01, again + 0.02, again + 0.2],
+    );
+    /* A quarter of the time constant on, and two and a half of them: e to the -0.25 and to the -2.5 of the way are left. */
+    const size = Math.max(from, by);
+    [by, to + (by - to) * 0.7788, to + (by - to) * 0.0821].forEach((expected, i) =>
+      expect((heard[i] as number) / size).toBeCloseTo(expected / size, 3),
+    );
+  });
+
+  test('FROM A RAMP TO WHERE IT ALREADY WAS, which is done as it begins', async () => {
+    expect(
+      await trace(
+        (p) => {
+          p.value = 0.5;
+          p.setTargetAtTime(0.5, 0.1, 0.08);
+          p.setTargetAtTime(0.25, 0.5, 0.08);
+        },
+        [0.3, 0.49, 0.52, 0.7],
+      ),
+    ).toEqual([0.5, 0.5, 0.4447, 0.2705]);
+  });
 });

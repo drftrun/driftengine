@@ -20,7 +20,7 @@ import { CHANNELS, applyRow, createPlaced, rootOfRow, turnsOfRow } from './postu
 import type { Placed, Row } from './posture.ts';
 import { readHuman } from './retarget.ts';
 import type { Human } from './retarget.ts';
-import { makeRig } from './rig.ts';
+import { ordinaryRig } from './rig.ts';
 import type { Rig } from './rig.ts';
 import { JOINTS } from './rig.ts';
 import { eased } from '../runtime/timeline.ts';
@@ -264,7 +264,7 @@ function keyed(
   step: number,
   read: (t: number, out: Placed) => void,
 ): AnimationData {
-  const rig = makeRig({ height: 1.75, shoulders: 1, hips: 1, legs: 1, arms: 1, head: 1 });
+  const rig = ordinaryRig();
   const placed = createPlaced(createPose(JOINTS.length));
   const turns: BoneKey[][] = JOINTS.map(() => []);
   const moves: BoneKey[] = [];
@@ -306,7 +306,7 @@ export function animationOfMotion(
 ): AnimationData | null {
   const one = motionNamed(motion);
   if (one === undefined) return null;
-  const rig = makeRig({ height: 1.75, shoulders: 1, hips: 1, legs: 1, arms: 1, head: 1 });
+  const rig = ordinaryRig();
   const row = new Float32Array(CHANNELS);
   return keyed(name, one.seconds, one.loop, step, (t, out) => {
     sampleMotion(one, t, row);
@@ -324,7 +324,7 @@ export function animationOfClip(
   name: string,
   step = 1 / 15,
 ): AnimationData {
-  const rig = makeRig({ height: 1.75, shoulders: 1, hips: 1, legs: 1, arms: 1, head: 1 });
+  const rig = ordinaryRig();
   const pose = createPose(human.rest.rotation.length / 4);
   return keyed(name, Math.max(step, clip.durationSec), true, step, (t, out) => {
     pose.translation.set(human.rest.translation);

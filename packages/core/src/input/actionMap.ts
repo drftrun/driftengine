@@ -1,5 +1,5 @@
 import type { KeyValueStore } from '../core/storage.ts';
-import type { InputSource, MouseButton } from './input.ts';
+import type { GamepadView, InputSource, MouseButton } from './input.ts';
 import type { GamepadButton } from './gamepadMapping.ts';
 
 /**
@@ -58,6 +58,25 @@ export interface AnalogAction {
 
 export type ActionDefinition = DigitalAction | AnalogAction;
 
+/** What an action map is told beside its actions. */
+export interface ActionMapOptions {
+  /**
+   * Which pad the actions are read from: a position in `InputSource.pads`, or every pad there is.
+   * The first, when left out.
+   *
+   * **A number is one player of several**, with a map each: `0` for the first, `1` for the second.
+   * It is a position and not a pad, as `InputSource.pad` takes, so when a pad is unplugged the list
+   * closes up and the maps after it read the next one along. A game that keeps each player on the
+   * pad they picked up watches `GamepadView.index` and makes the map again when it moves.
+   *
+   * **`'any'` is one player and whichever pad they pick up.** A button on any of them satisfies an
+   * action, a direction is the stick pushed furthest and never the sum, and a rumble goes to
+   * `InputSource.lastPad`, the one in their hands. What it gives up: two people on two pads are one
+   * player to it.
+   */
+  readonly pad?: number | 'any';
+}
+
 function isAnalog(definition: ActionDefinition): definition is AnalogAction {
   return 'stick' in definition;
 }
@@ -74,14 +93,24 @@ interface StoredBindings {
 export class ActionMap {
   private readonly input: InputSource;
   private readonly definitions: Readonly<Record<string, ActionDefinition>>;
+  /** The pads read, by position: the first and the last, which for any pad is as many as there are. */
+  private readonly firstPad: number;
+  private readonly finalPad: number;
   /** The current bindings per digital action, which rebinding and loading replace. */
   private readonly bindings = new Map<string, Binding[]>();
   private readonly defaults = new Map<string, readonly Binding[]>();
   private warnedAboutRecord = false;
 
-  constructor(input: InputSource, definitions: Readonly<Record<string, ActionDefinition>>) {
+  constructor(
+    input: InputSource,
+    definitions: Readonly<Record<string, ActionDefinition>>,
+    options: ActionMapOptions = {},
+  ) {
     this.input = input;
     this.definitions = definitions;
+    const pad = options.pad ?? 0;
+    this.firstPad = pad === 'any' ? 0 : pad;
+    this.finalPad = pad === 'any' ? Infinity : pad;
     for (const [name, definition] of Object.entries(definitions)) {
       if (isAnalog(definition)) continue;
       const initial = bindingsOf(definition);
@@ -92,24 +121,34 @@ export class ActionMap {
 
   /** Whether anything bound to this action is held. */
   down(action: string): boolean {
-    return this.any(action, (binding) =>
-      binding.device === 'keyboard'
-        ? this.input.isDown(binding.code)
-        : binding.device === 'mouse'
-          ? this.input.mouseDown(binding.button)
-          : (this.input.pad(0)?.down(binding.button) ?? false),
-    );
+    const bindings = this.bindings.get(action);
+    if (bindings === undefined) return false;
+    for (const binding of bindings) {
+      if (binding.device === 'keyboard') {
+        if (this.input.isDown(binding.code)) return true;
+      } else if (binding.device === 'mouse') {
+        if (this.input.mouseDown(binding.button)) return true;
+      } else if (this.onPad('down', binding.button)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Whether anything bound to it went down since the last poll. Readable by anything. */
   pressed(action: string): boolean {
-    return this.any(action, (binding) =>
-      binding.device === 'keyboard'
-        ? this.input.keyPressed(binding.code)
-        : binding.device === 'mouse'
-          ? this.input.mousePressed(binding.button)
-          : (this.input.pad(0)?.pressed(binding.button) ?? false),
-    );
+    const bindings = this.bindings.get(action);
+    if (bindings === undefined) return false;
+    for (const binding of bindings) {
+      if (binding.device === 'keyboard') {
+        if (this.input.keyPressed(binding.code)) return true;
+      } else if (binding.device === 'mouse') {
+        if (this.input.mousePressed(binding.button)) return true;
+      } else if (this.onPad('pressed', binding.button)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -127,7 +166,7 @@ export class ActionMap {
         if (this.input.consumeKeyPress(binding.code)) return true;
       } else if (binding.device === 'mouse') {
         if (this.input.consumeMousePress(binding.button)) return true;
-      } else if (this.input.pad(0)?.consumePress(binding.button) === true) {
+      } else if (this.onPad('consumePress', binding.button)) {
         return true;
       }
     }
@@ -200,9 +239,18 @@ export class ActionMap {
     const definition = this.definitions[action];
     if (definition === undefined || !isAnalog(definition)) return false;
 
-    const pad = this.input.pad(0);
-    stickVector.x = pad === null ? 0 : pad.axis(definition.stick === 'left' ? 'leftX' : 'rightX');
-    stickVector.y = pad === null ? 0 : pad.axis(definition.stick === 'left' ? 'leftY' : 'rightY');
+    stickVector.x = 0;
+    stickVector.y = 0;
+    for (let at = this.firstPad; at <= this.finalPad; at += 1) {
+      const pad = this.input.pad(at);
+      if (pad === null) break;
+      const x = pad.axis(definition.stick === 'left' ? 'leftX' : 'rightX');
+      const y = pad.axis(definition.stick === 'left' ? 'leftY' : 'rightY');
+      /* The stick pushed furthest, for the reason `vector` gives between a stick and the keys. */
+      if (Math.hypot(x, y) <= Math.hypot(stickVector.x, stickVector.y)) continue;
+      stickVector.x = x;
+      stickVector.y = y;
+    }
 
     keyVector.x = 0;
     keyVector.y = 0;
@@ -216,15 +264,15 @@ export class ActionMap {
   /**
    * Whether the pad these actions read has motors this browser can drive.
    *
-   * **Pad 0, which is the pad every other member of this class already reads.** An action map is
-   * one player's controls, so "the pad the actions come from" is the device a rumble belongs on;
-   * a consumer running local multiplayer reaches `InputSource.pad(n).rumble` directly.
+   * **The pad every other member of this class reads**: an action map is one player's controls, so
+   * the device their actions come from is the one a rumble belongs on. Reading any pad, that is the
+   * one last used, since the others are lying on a table and would only be heard buzzing on it.
    *
    * Grey the control out when this is false. It is re-read rather than cached, because a pad
    * unplugged and plugged back in is a different device behind the same slot.
    */
   get canRumble(): boolean {
-    return this.input.pad(0)?.canRumble ?? false;
+    return this.padInHand()?.canRumble ?? false;
   }
 
   /**
@@ -233,12 +281,37 @@ export class ActionMap {
    * `false` where there is no pad, no actuator, or nothing to play. Never throws.
    */
   rumble(durationMs: number, strong: number, weak: number): boolean {
-    return this.input.pad(0)?.rumble(durationMs, strong, weak) ?? false;
+    return this.padInHand()?.rumble(durationMs, strong, weak) ?? false;
   }
 
-  /** Stop whatever that pad is playing. Answers whether the platform took it. */
+  /**
+   * Stop whatever is playing. Answers whether the platform took it.
+   *
+   * Reading any pad, it stops every one of them: an effect stays on the pad it was started on, and
+   * the player may have put that one down since.
+   */
   stopRumble(): boolean {
-    return this.input.pad(0)?.stopRumble() ?? false;
+    let taken = false;
+    for (let at = this.firstPad; at <= this.finalPad; at += 1) {
+      const pad = this.input.pad(at);
+      if (pad === null) break;
+      if (pad.stopRumble()) taken = true;
+    }
+    return taken;
+  }
+
+  /** Whether one of the pads these actions read answers yes for a button, asked one of three ways. */
+  private onPad(ask: 'down' | 'pressed' | 'consumePress', button: GamepadButton): boolean {
+    for (let at = this.firstPad; at <= this.finalPad; at += 1) {
+      const pad = this.input.pad(at);
+      if (pad === null) return false;
+      if (pad[ask](button)) return true;
+    }
+    return false;
+  }
+
+  private padInHand(): GamepadView | null {
+    return this.finalPad === Infinity ? this.input.lastPad : this.input.pad(this.firstPad);
   }
 
   /**
@@ -349,13 +422,6 @@ export class ActionMap {
       if (!this.bindings.has(name) || !Array.isArray(list)) continue;
       this.bindings.set(name, list.filter(isBinding));
     }
-  }
-
-  private any(action: string, holds: (binding: Binding) => boolean): boolean {
-    const bindings = this.bindings.get(action);
-    if (bindings === undefined) return false;
-    for (const binding of bindings) if (holds(binding)) return true;
-    return false;
   }
 }
 

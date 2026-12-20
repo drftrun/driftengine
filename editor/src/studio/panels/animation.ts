@@ -37,6 +37,8 @@ import {
   withoutKey,
 } from '../animating/keys.ts';
 import type { Side } from '../animating/keys.ts';
+import type { Limb, MotionAsked, MotionMade } from '../animating/animator.ts';
+import { LIMBS_THAT_LAND } from '../animating/animator.ts';
 import type { Session } from '../session.ts';
 import { fill, h } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
@@ -62,6 +64,8 @@ export interface AnimationCalls {
   readonly fromClip: (path: string, clip: string, name: string) => AnimationData | null;
   /** The names of a thing's model's morph targets: its face's smile and blink. */
   readonly shapes: (thing: string) => readonly string[];
+  /** Work a movement out the way somebody real does it. */
+  readonly animate: (asked: MotionAsked) => Promise<MotionMade>;
   /** Paint how much each bone of a thing's model moves it. */
   readonly paint: (thing: string, path: string) => void;
   /** Give a thing's model a skeleton, where it has none. */
@@ -87,6 +91,8 @@ const depthOf = (j: number): number => (PARENT[j] === -1 ? 0 : 1 + depthOf(PAREN
 const SAID = (name: string): string =>
   name.replace(/([A-Z])/g, ' $1').replace(/^./, (one) => one.toUpperCase());
 const round = (value: number): number => Math.round(value * 100) / 100;
+/** How a foot that comes down on its sole is told from one that kicks, in the list of what lands. */
+const STAMPS = ' on its sole';
 
 export function animationPanel(
   session: Session,
@@ -283,6 +289,115 @@ export function animationPanel(
     field.select();
   };
 
+  /** This animation done again the way recorded people move, with what lands at the playhead kept where it is. */
+  const likeSomebody = (one: AnimationData): void => {
+    const key = id;
+    if (key === null) return;
+    let natural = 1;
+    let lands = 'none';
+    let kind = 'does';
+    const go = h(
+      'button',
+      { class: 'button is-main', on: { click: () => void create() } },
+      'Do it',
+    );
+    const create = async (): Promise<void> => {
+      go.disabled = true;
+      go.textContent = 'Working it out…';
+      try {
+        const { data: made, findings } = await calls.animate({
+          name: one.name,
+          from: one,
+          natural,
+          struck: kind !== 'does',
+          falls: kind === 'falls',
+          ...(lands === 'none'
+            ? {}
+            : {
+                lands: {
+                  limb: lands.replace(STAMPS, '') as Limb,
+                  at: Math.round(at * 60),
+                  stamps: lands.endsWith(STAMPS),
+                },
+              }),
+        });
+        open.close();
+        /* Whoever went on changing it while it was worked out keeps what they changed. */
+        if (session.project.animations[key] !== one)
+          return tell('It was changed while this was worked out, so it was left as you have it.');
+        session.change({
+          label: `Do ${one.name} like a person`,
+          edits: [{ set: ['animations', key], to: made }],
+        });
+        if (findings.length > 0) tell(findings.map((found) => found.says).join(' '));
+      } catch (error) {
+        open.close();
+        tell(error instanceof Error ? error.message : String(error));
+      }
+    };
+    const open = openDialog(
+      'Do it like a person',
+      h(
+        'div',
+        { class: 'rows' },
+        row(
+          {
+            label: 'How much',
+            help: 'From 0, as it is with its joints looked after, to 1, the way recorded people do it',
+          },
+          numberField(
+            natural,
+            { label: 'How much', min: 0, max: 1, step: 0.1 },
+            (value) => (natural = value),
+          ),
+        ),
+        row(
+          {
+            label: 'What it is',
+            help: 'Whoever is hit or knocked down does not ease into it: it has hold of them at once',
+          },
+          choiceField(
+            kind,
+            [
+              { value: 'does', label: 'Something they do' },
+              { value: 'taken', label: 'A blow they take or guard' },
+              { value: 'falls', label: 'Being knocked down' },
+            ],
+            'What it is',
+            (value) => (kind = value),
+          ),
+        ),
+        row(
+          {
+            label: 'What lands here',
+            help: 'A hand or a foot that has to be just where it is at the playhead: a blow, a kick, a catch',
+          },
+          choiceField(
+            lands,
+            [
+              { value: 'none', label: 'Nothing' },
+              ...LIMBS_THAT_LAND.flatMap((limb) => {
+                const label = `${limb.replace(/^./, (a) => a.toUpperCase())}, at ${round(at)} s`;
+                const one = { value: limb as string, label };
+                return limb.endsWith('foot')
+                  ? [one, { value: `${limb}${STAMPS}`, label: `${label}, stamping` }]
+                  : [one];
+              }),
+            ],
+            'What lands here',
+            (value) => (lands = value),
+          ),
+        ),
+      ),
+      {
+        actions: [
+          h('button', { class: 'button', on: { click: () => open.close() } }, 'Cancel'),
+          go,
+        ],
+      },
+    );
+  };
+
   /** Another animation of the same bones mixed into this one, by as much as is chosen, as an animation of its own. */
   const mixWith = (one: AnimationData): void => {
     const others = Object.entries(session.project.animations).filter(
@@ -406,6 +521,15 @@ export function animationPanel(
                       act: () => save('Cut its end', cutAfter(one, at)),
                     },
                     { label: 'Mix another into it…', icon: 'mirror', act: () => mixWith(one) },
+                    ...(one.skeleton === 'person'
+                      ? [
+                          {
+                            label: 'Do it like a person…',
+                            icon: 'person',
+                            act: () => likeSomebody(one),
+                          } satisfies MenuEntry,
+                        ]
+                      : []),
                     'line',
                     {
                       label: 'Delete…',

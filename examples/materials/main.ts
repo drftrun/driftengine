@@ -1,6 +1,7 @@
 /**
- * Physically based materials: metalness and roughness from an ORM map, and a ground with an albedo
- * image, a normal map and the tangent frame normal maps need.
+ * Physically based materials: metalness and roughness from an ORM map, a ground with an albedo
+ * image, a normal map and the tangent frame normal maps need, looked into for the relief of its
+ * grooves, and a polished slab that shows what stands over it.
  *
  * Every image here is painted into a canvas at load, so the example needs no files. A game's own
  * images arrive the same way, as anything `createSurfaceTexture` accepts: an image element, a
@@ -13,7 +14,7 @@ import {
   generateTangents,
   srgbColor,
 } from '@driftengine/core';
-import type { SurfaceTextureHandle } from '@driftengine/core';
+import type { Camera, SurfaceTextureHandle } from '@driftengine/core';
 import { openStage } from '../common/stage';
 
 /** The background, picked by eye and so stated through `srgbColor`: the renderer grades a clear. */
@@ -91,7 +92,10 @@ function tiles(): HTMLCanvasElement {
   return canvas;
 }
 
-/** A normal map from the same tile layout: grooves between tiles, and a gentle bevel. */
+/**
+ * A normal map from the same tile layout: grooves between tiles, and a gentle bevel. Its alpha is how
+ * high each place stands, from half up, so one image is the light on a groove and its depth.
+ */
 function tileNormals(): HTMLCanvasElement {
   const size = 256;
   const canvas = document.createElement('canvas');
@@ -115,7 +119,7 @@ function tileNormals(): HTMLCanvasElement {
       image.data[i] = ((-dx / length) * 0.5 + 0.5) * 255;
       image.data[i + 1] = ((-dy / length) * 0.5 + 0.5) * 255;
       image.data[i + 2] = ((1 / length) * 0.5 + 0.5) * 255;
-      image.data[i + 3] = 255;
+      image.data[i + 3] = 128 + 127 * height(x, y);
     }
   }
   ctx.putImageData(image, 0, 0);
@@ -136,13 +140,28 @@ if (groundData.uvs !== undefined) {
 }
 const ground = renderer.createMesh(groundData);
 
+const grooves = renderer.createSurfaceTexture(tileNormals(), { colorSpace: 'linear' });
 const groundMaterial = {
   albedo: renderer.createSurfaceTexture(tiles(), { colorSpace: 'srgb' }),
-  normal: renderer.createSurfaceTexture(tileNormals(), { colorSpace: 'linear' }),
+  normal: grooves,
   orm: orm(0.75, 0),
   uScale: 0.5,
   vScale: 0.5,
-};
+  /* Grooves three centimetres deep, with the sun's shadow in them. Black would lie twice that far
+     down, and nothing here is blacker than half. */
+  relief: { heights: grooves, channel: 'a', depth: 0.06, shadow: 'sun' },
+} as const;
+// #endregion
+
+// #region slab
+/** A slab of polished stone in front of the spheres, and the mirror it shows. */
+const slab = renderer.createMesh(
+  new MeshBuilder().addBox([0, 0.06, 2.6], [4.4, 0.06, 1.1], [0.05, 0.05, 0.06]).build(),
+);
+const reflection = renderer.createMirror({ resolution: 0.5 });
+const polished = { orm: orm(0.12, 0), mirror: { of: reflection } };
+/** The plane its top lies in. Only what is in that plane shows the mirror: its sides do not. */
+const slabTop = { point: [0, 0.12, 2.6], normal: [0, 1, 0] } as const;
 // #endregion
 
 const still = new SceneNode();
@@ -156,34 +175,47 @@ stage.run({
   simulate(dt) {
     time += dt;
   },
-  // #region draw
   render() {
     const angle = Math.sin(time * 0.15) * 0.35;
     camera.position[0] = Math.sin(angle) * 9;
     camera.position[1] = 3.2;
     camera.position[2] = Math.cos(angle) * 9;
     camera.lookAt(0, 1.2, 0);
+    /* The mirror stands opposite to where the camera is now, so its matrices are made before it is asked. */
+    camera.updateMatrices(stage.canvas.width / Math.max(1, stage.canvas.height));
 
+    // #region mirror
     renderer.beginFrame(CLEAR);
-    renderer.bindMeshPass(camera, ENV);
-
-    renderer.setMaterial(groundMaterial);
-    renderer.drawMesh(ground, still.worldMatrix);
-
-    for (let i = 0; i < STEPS; i += 1) {
-      const x = (i - (STEPS - 1) / 2) * 1.5;
-      renderer.setMaterial({ orm: metals[i] });
-      place.setPosition(x, 2.2, 0);
-      place.updateWorld();
-      renderer.drawMesh(sphere, place.worldMatrix);
-
-      renderer.setMaterial({ orm: roughs[i] });
-      place.setPosition(x, 0.7, 0);
-      place.updateWorld();
-      renderer.drawMesh(sphere, place.worldMatrix);
-    }
-    renderer.setMaterial(null);
+    /* The world once for the slab, from the other side of its top, and once for the screen. */
+    renderer.drawMirror(reflection, camera, slabTop, CLEAR, drawWorld);
+    drawWorld(camera);
     renderer.endFrame();
+    // #endregion
   },
-  // #endregion
 });
+
+// #region draw
+/** Everything there is, for whichever camera looks: the frame's, or the mirror's. */
+function drawWorld(from: Camera): void {
+  renderer.bindMeshPass(from, ENV);
+
+  renderer.setMaterial(groundMaterial);
+  renderer.drawMesh(ground, still.worldMatrix);
+  renderer.setMaterial(polished);
+  renderer.drawMesh(slab, still.worldMatrix);
+
+  for (let i = 0; i < STEPS; i += 1) {
+    const x = (i - (STEPS - 1) / 2) * 1.5;
+    renderer.setMaterial({ orm: metals[i] });
+    place.setPosition(x, 2.2, 0);
+    place.updateWorld();
+    renderer.drawMesh(sphere, place.worldMatrix);
+
+    renderer.setMaterial({ orm: roughs[i] });
+    place.setPosition(x, 0.7, 0);
+    place.updateWorld();
+    renderer.drawMesh(sphere, place.worldMatrix);
+  }
+  renderer.setMaterial(null);
+}
+// #endregion

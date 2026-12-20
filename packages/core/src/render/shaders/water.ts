@@ -1,9 +1,11 @@
 import { DRY_HULLS_GLSL } from '../dryHulls.ts';
-import { MAX_POINT_LIGHTS } from '../lightBudget.ts';
 import { MAX_WATER_REFLECTION_FILTER_TAPS } from '../renderQuality.ts';
 import { GERSTNER_GLSL } from './gerstner.ts';
 import { FOG_GLSL } from './fog.ts';
 import { OUTPUT_TRANSFORM_GLSL } from './outputTransform.ts';
+import { WATER_DETAIL_GLSL } from './waterDetail.ts';
+import { WATER_LAMPS_GLSL } from './waterLamps.ts';
+import { SCENE_BEHIND_GLSL, WATER_LAP_GLSL, WAVES_BESIDE_GLSL } from './waterEdge.ts';
 
 /**
  * The sky-ocean, as an actual wave simulation rather than a tinted plane.
@@ -75,10 +77,17 @@ out vec3 vWorldPos;
 out vec3 vNormal;
 out float vCrest;
 out vec4 vReflectionClip;
+/** The same for the water as it rests, over the same place: what the mirror shows right where a thing stands. */
+out vec4 vReflectionRest;
 /** Grid-local offset, so the sheet can fade out its own boundary. */
 out vec2 vGrid;
+/** Where each of the four waves is in its turn here, which is what the edge of the water is worked by. */
+out vec4 vPhase;
+/** How steep the waves are here against their table, faded to the rim as they are. */
+out float vLift;
 
 ${GERSTNER_GLSL}
+${WAVES_BESIDE_GLSL}
 
 void main() {
   /*
@@ -103,9 +112,7 @@ void main() {
   vec2 grid = aGrid * uGridSpan;
   /* The same offset the fragment stage fades the rim on, so the two cannot disagree. */
   vGrid = grid;
-  vec2 rimFraction = abs(grid) / max(uNearHalf, vec2(1e-4));
-  float rimDistance = max(rimFraction.x, rimFraction.y);
-  float waveFade = 1.0 - smoothstep(0.35, 0.97, rimDistance);
+  float waveFade = waveFadeAt(grid, uNearHalf);
 
   /*
    * Into the world: across the body, then along it. \`right = up x forward\` is
@@ -123,7 +130,13 @@ void main() {
   vWorldPos = pos;
   vNormal = normalize(sea.normal);
   vCrest = sea.crest;
+  vec4 waveX;
+  vec4 waveZ;
+  waveWays(uWindDir, waveX, waveZ);
+  vPhase = wavePhases(base.xz, uTime, waveX, waveZ);
+  vLift = waveFade * uWaveGain;
   vReflectionClip = uReflectionViewProj * vec4(pos, 1.0);
+  vReflectionRest = uReflectionViewProj * vec4(pos.x, uWaterLevel, pos.z, 1.0);
   gl_Position = uViewProj * vec4(pos, 1.0);
 }
 `;
@@ -135,7 +148,10 @@ in vec3 vWorldPos;
 in vec3 vNormal;
 in float vCrest;
 in vec4 vReflectionClip;
+in vec4 vReflectionRest;
 in vec2 vGrid;
+in vec4 vPhase;
+in float vLift;
 
 uniform vec2 uGridHalf;
 uniform float uFoamGain;
@@ -169,33 +185,7 @@ uniform vec3 uShallowColor;
 uniform vec3 uDirectionalDir;
 uniform vec3 uDirectionalColor;
 uniform vec3 uAmbient;
-/**
- * The scene's point lights, which water is entitled to as much as stone is.
- *
- * The surface used to answer to the sun alone, on the reasonable assumption that water
- * is a thing that sits under the sky. It is not: a flooded corridor, a cistern, an
- * indoor pool and a harbour at night are all water lit entirely by lamps, and under
- * those this shaded to flat ambient — a coloured plane, with the specular glitter that
- * is the single strongest cue that a surface *is* water switched off because no
- * directional source existed to make it. A lantern on a jetty threw nothing.
- *
- * Same slots, same weights and the surface shader's falloffs, a light's own exponent among
- * them, so a lamp reaches as far over water as over the ground beside it, and a spot lights what is
- * in its cone and nothing else: a lighthouse that turned lit the whole sea, all the way round, until
- * this read it. **What it gives up**: the smooth falloff's square, which the surface applies and this
- * has never, so under that falloff a lamp's pool on water is the wider of the two; and a fixture's
- * profile and cookie, which shape a light on a wall and not here.
- */
-#define MAX_LIGHTS ${MAX_POINT_LIGHTS}
-uniform int uLightCount;
-uniform vec3 uLightPos[MAX_LIGHTS];
-uniform vec3 uLightColor[MAX_LIGHTS];
-uniform float uLightRadius[MAX_LIGHTS];
-uniform float uLightWeight[MAX_LIGHTS];
-uniform int uLightFalloff;
-/* Where each spot points, and the surface shader's cone record: the cosines of its inner and its outer angle, and in z a light's own falloff exponent. A lamp's pair is one every way round is inside of. */
-uniform vec3 uLightDir[MAX_LIGHTS];
-uniform vec4 uLightCone[MAX_LIGHTS];
+${WATER_LAMPS_GLSL}
 ${FOG_GLSL}
 uniform vec3 uCameraPos;
 uniform sampler2D uReflectionMap;
@@ -222,38 +212,49 @@ ${DRY_HULLS_GLSL}
 uniform sampler2D uRipples;
 /* The square's corner in x and z, its width, and how steep a full texel reads: 0 where there are none. */
 uniform vec4 uRippleArea;
-/* Seconds, for the chop on disturbed water and the lace of foam to move. */
-uniform float uRippleClock;
-
-/* The sea's fine waves (oceanDetail.ts): two slopes and the mean of the slope squared, through a mip chain. */
-uniform sampler2D uDetail;
-/* The wind's way as a unit x and z, the square of sea the detail covers in metres, and how rough the body asks it to be. */
-uniform vec4 uDetailWind;
+${WATER_DETAIL_GLSL}
+${WAVES_BESIDE_GLSL}
+${SCENE_BEHIND_GLSL}
+${WATER_LAP_GLSL}
+/* The edge of the water: 0 where it has none, 1 for the cheap one and 2 for the whole; how much foam; how wet what it
+   wets is, which the wet pass reads. */
+uniform vec3 uEdge;
+/* How far round itself a pixel of water looks for something standing in it, metres. */
+const float BESIDE = 0.7;
+/* Six ways round to look in: to either side as the eye has it, and either side of that, where a thing covers the water. */
+const vec2 BESIDE_WAYS[6] = vec2[6](
+  vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.71, 0.71), vec2(-0.71, 0.71), vec2(0.71, -0.71), vec2(-0.71, -0.71)
+);
 
 /*
- * The sea's fine waves at a place, read through their mips with the gradients the place has on screen: the mean slope of all
- * the water a pixel covers in xy, and how much the slope varies inside the pixel in z, for the highlights (LEAN mapping).
- * Turned to the wind, and read at two scales that never line up, drifting their own ways, so the square neither repeats to
- * the eye nor stands still. The pattern it gives back is a slope of each, which foam is laced by.
+ * What stands in the water beside a pixel, which nothing behind the pixel tells: which way it lies off in xy, out of it, and
+ * how far off it is in z. Out along the water each way in two steps, and back by halves once something was met. A thing
+ * covers the water where it is drawn nearer than the water there, and stands in it where what is drawn is no more than a hand
+ * or two over the surface: a deck or a bough over it does not.
  */
-vec3 detailAt(vec2 p, vec2 dx, vec2 dy, float t, out vec2 pattern) {
-  vec2 w = uDetailWind.xy;
-  mat2 toWind = mat2(w.x, -w.y, w.y, w.x);
-  float tile = uDetailWind.z;
-  vec2 q = toWind * p;
-  vec2 qx = toWind * dx;
-  vec2 qy = toWind * dy;
-  vec4 a = textureGrad(uDetail, (q + vec2(t * 0.31, t * 0.07)) / tile, qx / tile, qy / tile);
-  mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
-  float wide = tile * 2.71;
-  vec2 r = turn * q;
-  vec4 b = textureGrad(uDetail, (r + vec2(-t * 0.12, t * 0.23)) / wide, (turn * qx) / wide, (turn * qy) / wide);
-  vec2 sa = a.rg * 2.0 - 1.0;
-  vec2 sb = transpose(turn) * (b.rg * 2.0 - 1.0);
-  float va = max(a.b * 2.0 - dot(a.rg * 2.0 - 1.0, a.rg * 2.0 - 1.0), 0.0);
-  float vb = max(b.b * 2.0 - dot(b.rg * 2.0 - 1.0, b.rg * 2.0 - 1.0), 0.0);
-  pattern = vec2(sa.x, sb.y);
-  return vec3(transpose(toWind) * (sa + 0.7 * sb), va + 0.49 * vb);
+vec3 besideIt(vec3 at, vec3 view, float pixel) {
+  vec3 found = vec3(0.0, 1.0, 1e3);
+  if (pixel * 3.0 > BESIDE) return found;
+  vec2 back = normalize(view.xz + vec2(1e-5, 0.0));
+  vec2 side = vec2(back.y, -back.x);
+  for (int way = 0; way < 6; way++) {
+    vec2 along = side * BESIDE_WAYS[way].x + back * BESIDE_WAYS[way].y;
+    float clear = 0.0;
+    float met = 0.0;
+    float far = BESIDE * 0.35;
+    for (int i = 0; i < 4; i++) {
+      vec3 p = vec3(at.x + along.x * far, at.y, at.z + along.y * far);
+      vec3 q = placeBehind(clamp(screenOf(p), 0.0, 1.0));
+      float nearer = dot(q - p, view);
+      if (nearer > 0.0 && nearer < 1.5 && q.y - at.y < 0.3) {
+        met = far;
+        float reached = length(q.xz - at.xz);
+        if (reached < found.z) found = vec3(-along, reached);
+      } else clear = far;
+      far = met > 0.0 ? 0.5 * (clear + met) : BESIDE;
+    }
+  }
+  return found;
 }
 
 void main() {
@@ -271,6 +272,7 @@ void main() {
   /* The ripples tilt the face the waves gave it, and say where the water is churned to foam. */
   float churned = 0.0;
   float foamed = 0.0;
+  float disturbed = 0.0;
   if (uRippleArea.w > 0.0) {
     vec2 rippleUv = (vWorldPos.xz - uRippleArea.xy) / uRippleArea.z;
     if (rippleUv.x > 0.0 && rippleUv.y > 0.0 && rippleUv.x < 1.0 && rippleUv.y < 1.0) {
@@ -278,6 +280,7 @@ void main() {
       vec2 slope = (ripple.rg * 2.0 - 1.0) * uRippleArea.w;
       /* Disturbed water is rough as well as tilted: a chop where it moves, which breaks a light into glints. */
       rough += ripple.a * 0.8;
+      disturbed = ripple.a;
       n = normalize(n - vec3(slope.x, 0.0, slope.y));
       foamed = ripple.b;
     }
@@ -292,8 +295,93 @@ void main() {
   /* Foam laced by the fine waves themselves, so it is filtered as they are: a little is flecks, a lot is lace. */
   float lace = clamp(0.5 + 0.9 * pattern.x + 0.6 * pattern.y, 0.0, 1.0);
   churned = smoothstep(1.0 - foamed, 1.12 - foamed, lace) * step(0.002, foamed);
-  rough = clamp(rough, 0.0, 1.0);
+  /* Where the water has an edge its foam is of one kind, and a wake's is cut from the lace that lies against the hull. */
+  if (uEdge.x > 0.5 && foamed > 0.002) churned = laced(laceAt(vWorldPos.xz, dpx, dpy, uRippleClock), min(foamed, 0.85));
   vec3 view = normalize(uCameraPos - vWorldPos);
+
+  /*
+   * -- Where the water meets something --
+   *
+   * What is drawn behind this pixel is a place on that thing, under the water, and its face there is a plane: how far off
+   * along the water that plane comes up through the surface is the distance to the waterline, for a wall and for a beach
+   * alike and however low the eye is. The depth along the view is neither: at a low angle it is metres where the wall is a
+   * hand away. See waterEdge.ts for what was tried.
+   *
+   * How much of its own colour the water has over what is behind it, how far its sheet has faded in from its edge, and how
+   * much foam lies at the edge.
+   */
+  float bodied = 1.0;
+  float sheet = 1.0;
+  float lapped = 0.0;
+  /* How near the pixel is to something standing in it, for the mirror below. */
+  float beside = 0.0;
+  if (uEdge.x > 0.5) {
+    vec3 seen = placeBehind(gl_FragCoord.xy * uInvViewport);
+    vec3 over = vWorldPos - seen;
+    float through = length(over);
+    /* The cheap one takes the face from the pixels it is shaded beside, for no more reads: wrong in a pixel or two along an
+       outline, where they are of two things, and the question below whether the thing stands there turns most of those away. */
+    vec3 ax = dFdx(seen);
+    vec3 ay = dFdy(seen);
+    vec3 face = uEdge.x > 1.5 ? faceBehind(gl_FragCoord.xy * uInvViewport, seen, vWorldPos, ax, ay) : faceOf(ax, ay, over);
+    float lean = length(face.xz);
+    vec2 away = face.xz / max(lean, 1e-4);
+    float off = dot(face, over) / max(lean, 1e-3);
+    /* The shallower the face, the further up it and back the same wave runs. */
+    float run = clamp(face.y / max(lean, 1e-3), 0.0, 8.0);
+    float stands = 1.0;
+    /* Whether the sheet has its own edge here to fade in from, which it has not beside a thing that stands in front of it. */
+    float fades = 1.0;
+    if (off < 4.0 && through < 30.0) {
+      /*
+       * And whether the thing is there at all where its face would come up: a step, a crate or a shoal with its top under the
+       * water has a face whose plane does and nothing of its own that does. What is drawn there lies about as deep as the
+       * water if it stands, and hardly less deep than here if it does not. And it lies in the face it was looked for by,
+       * and that face is one the eye looks at and not along: a crack or the edge of a plank is a pixel of neither.
+       */
+      vec3 foot = vec3(vWorldPos.x - away.x * off, vWorldPos.y, vWorldPos.z - away.y * off);
+      vec3 stood = placeBehind(clamp(screenOf(foot), 0.0, 1.0));
+      float under = (vWorldPos.y - stood.y) / (max(over.y, 0.0) + 0.05 + 2.0 * length(dpx));
+      float astray = abs(dot(face, stood - seen)) / (length(stood - seen) + 0.05);
+      stands = (1.0 - smoothstep(0.12, 0.35, under)) * (1.0 - smoothstep(0.3, 0.5, astray));
+      stands *= smoothstep(0.004, 0.015, dot(face, over) / through);
+      /* The film it thins to there. By how near the edge is as well as by how little water there is: a pond laid a hand deep
+         over level ground is as its maker coloured it. */
+      bodied = mix(1.0, 1.0 - exp(-through * 5.0), stands * (1.0 - smoothstep(0.5, 2.5, off)));
+    } else off = 1e3;
+    if (uEdge.x > 1.5) {
+      vec3 near = besideIt(vWorldPos, view, length(dpx));
+      /* Where what is behind the pixel comes up through the water itself, that is the nearer of the two and the truer. */
+      if (near.z < 0.7 * mix(1e3, off, stands)) {
+        away = near.xy;
+        off = near.z;
+        run = 0.0;
+        /* Let go of before the look ends, or the foam would end where it does. */
+        stands = 1.0 - smoothstep(0.5 * BESIDE, BESIDE, off);
+        fades = 0.0;
+      }
+    }
+    if (off < 4.0) {
+      float pixel = abs(dot(dpx, away)) + abs(dot(dpy, away));
+      vec4 waveX;
+      vec4 waveZ;
+      waveWays(uDetailWind.xy, waveX, waveZ);
+      vec3 lap = lapOf(vPhase, away, waveX, waveZ, vLift, shoreOf(run));
+      float worked = lap.y + disturbed * 0.5 + chopAt(uFoamGain, uDetailWind.w);
+      float reach = min(0.05 + 0.25 * worked, 0.5) * (1.0 + 0.2 * run);
+      float cover = min(uEdge.y * worked * 1.5 * patchOf(pattern), 0.8) * exp(-off / reach) * stands;
+      /* Carried with the water it lies on, round and back as each wave passes. */
+      vec4 swing = WAVE_HIGH * vLift * cos(vPhase);
+      vec2 lying = vWorldPos.xz - vec2(dot(waveX, swing), dot(waveZ, swing));
+      lapped = laced(laceAt(lying, dpx, dpy, uRippleClock), cover);
+      /* The water stands up the thing a little way, and that slope is the bright line along a still edge. */
+      float climb = 0.3 * exp(-off / (0.02 + 0.1 * lap.x)) * stands * fades * (1.0 - smoothstep(0.02, 0.08, pixel));
+      n = normalize(n + vec3(away.x, 0.0, away.y) * climb);
+      sheet = mix(1.0, smoothstep(0.0, max(0.02 + 0.05 * run, 1.5 * pixel), off), stands * fades);
+      beside = stands * (1.0 - smoothstep(0.0, 1.5, off));
+    }
+  }
+  rough = clamp(rough, 0.0, 1.0);
 
   // Fresnel: water is nearly a mirror at grazing angles and clear straight down.
   // abs keeps the underside physically continuous with the top instead of
@@ -329,25 +417,12 @@ void main() {
    * than a broad sheen. Weighted by presence like every other consumer of these slots,
    * so a light entering the set fades in instead of appearing.
    */
+  vec3 unlamped = incident;
   for (int i = 0; i < MAX_LIGHTS; i++) {
     if (i >= uLightCount) break;
-    vec3 toLight = uLightPos[i] - vWorldPos;
-    float lightDist = length(toLight);
-    float falloff;
-    float exponent = uLightCone[i].z;
-    if (exponent > 0.0) {
-      float reach = lightDist / max(uLightRadius[i], 1e-4);
-      falloff = pow(clamp(1.0 - reach * reach, 0.0, 1.0), exponent);
-    } else if (uLightFalloff == 1) {
-      float window = clamp(1.0 - pow(lightDist / max(uLightRadius[i], 1e-4), 4.0), 0.0, 1.0);
-      falloff = window * window / max(lightDist * lightDist, 0.01);
-    } else {
-      falloff = clamp(1.0 - lightDist / max(uLightRadius[i], 1e-4), 0.0, 1.0);
-    }
-    vec3 lightDir = toLight / max(lightDist, 1e-4);
-    falloff *= smoothstep(uLightCone[i].y, uLightCone[i].x, dot(-lightDir, uLightDir[i]));
-    if (falloff <= 0.0) continue;
-    float shaped = falloff * uLightWeight[i];
+    vec3 lightDir;
+    float shaped = lampAt(i, vWorldPos, lightDir);
+    if (shaped <= 0.0) continue;
     incident += uLightColor[i] * max(dot(n, lightDir), 0.0) * shaped * 0.6;
     vec3 lampHalf = normalize(lightDir + view);
     highlight += uLightColor[i] * pow(max(dot(n, lampHalf), 0.0), shine) * energy * shaped * 1.6;
@@ -362,7 +437,14 @@ void main() {
    * Lit as what lights the water lights it, no brighter than it was by day: foam drawn white whatever the light was a
    * white mark on a night sea.
    */
-  col = mix(col, vec3(0.92, 0.96, 1.0) * clamp(incident, 0.0, 1.0), foam * 0.5);
+  vec3 whitened = clamp(incident, 0.0, 1.0);
+  /* And where the water has an edge, all its foam is as bright as anything white in the same light, which a picture that
+     keeps its range can hold: the foam on a wall is drawn over a wall that is. */
+  if (uEdge.x > 0.5) {
+    whitened = uAmbient + uDirectionalColor * max(dot(n, uDirectionalDir), 0.0) + lampsOnFoam(incident - unlamped);
+  }
+  col = mix(col, vec3(0.92, 0.96, 1.0) * whitened, max(foam * 0.5, lapped * 0.85));
+  foam = max(foam, lapped);
 
   float dist = distance(vWorldPos, uCameraPos);
   float fog = mediumFog(dist, vWorldPos.y);
@@ -381,7 +463,7 @@ void main() {
   // straight through to the seabed, at grazing angles it turns reflective.
   // This is computed before reflection because straight-alpha compositing must
   // not attenuate reflected radiance a second time below.
-  float airOpacity = mix(uNadirOpacity, 0.96, fresnel);
+  float airOpacity = mix(uNadirOpacity * bodied, 0.96, fresnel);
   float underwaterOpacity = mix(uNadirOpacity * 0.55, 0.88, fresnel);
   float opacity = mix(airOpacity, underwaterOpacity, uUnderwaterFactor);
   opacity = mix(opacity, 0.96, foam * 0.7);
@@ -391,8 +473,15 @@ void main() {
   // smaller ripples that make reflected silhouettes move with each crest.
   vec3 reflected = gradedAir;
   float reflectionValid = 0.0;
-  if (uReflectionEnabled != 0 && vReflectionClip.w > 0.0) {
-    vec2 reflectionUv = vReflectionClip.xy / vReflectionClip.w * 0.5 + 0.5;
+  /*
+   * **Beside a thing that stands in it, the mirror is read where the water rests.** What the mirror holds was seen over one
+   * level, and water lifted or sunk off that level by a wave reads past the foot of whatever it touches: the sky, as a hard
+   * bright line all along a hull in every trough. Read at its rest the water shows the thing from its foot up, and a few
+   * hands out the wave has it again.
+   */
+  vec4 mirrored = mix(vReflectionClip, vReflectionRest, beside);
+  if (uReflectionEnabled != 0 && mirrored.w > 0.0) {
+    vec2 reflectionUv = mirrored.xy / mirrored.w * 0.5 + 0.5;
     reflectionUv += n.xz * mix(0.008, 0.022, fresnel);
     /*
      * **The mirror is as wide as the picture, so only a ripple leads out of it**, by two hundredths at
@@ -468,6 +557,6 @@ void main() {
   float rim = 1.0 - smoothstep(0.9, 1.0, rimT);
   // Fog still helps where it is thick, it just is no longer load-bearing.
   float edge = 1.0 - smoothstep(0.82, 1.0, fog);
-  outColor = vec4(col, opacity * edge * rim * uVisibility);
+  outColor = vec4(col, opacity * sheet * edge * rim * uVisibility);
 }
 `;

@@ -98,23 +98,76 @@ export function validateSkinPalette(palette: Float32Array): void {
 /* --- Morph targets, on the same mechanism --- */
 
 /**
- * The most morph targets one mesh can carry.
+ * The most morph targets one mesh can carry: the shapes it has, not the shapes it is wearing.
  *
- * Bounded by the weight array in the vertex uniform block rather than by the delta texture, which
- * is why it is small: eight `vec4`-aligned floats is 128 bytes of a block that has fifteen vectors
- * in it already. Eight is what glTF's own tooling emits and what every exporter defaults to.
+ * **It was eight until 4.22, because the vertex stage held a weight for every target by its number.**
+ * Eight weights are eight rows of a uniform block whatever they weigh, so a ninth target had nowhere
+ * to put one, and it never applied. A face is fifty shapes of which a few lean at once, so a draw now
+ * says which lean (`activeMorphs`) and the rest cost nothing to have but their deltas.
  *
- * What it costs is a rig wanting nine expressions. What would make it wrong is one, and the fix is
- * a second weight texture rather than a wider block — the block is per draw and the texture is not.
+ * Sixty-four is what an importer keeps and no arithmetic's limit: fifty-two is the largest set a face
+ * capture writes. **What it costs** is memory in the delta texture, for each target of each vertex
+ * sixteen bytes on WebGPU and twelve on WebGL2 — a head of ten thousand vertices with fifty-two is
+ * 8 MB. What would make it wrong is a file with more that matter, and nothing here has to change but
+ * this number.
  */
-export const MAX_MORPH_TARGETS = 8;
+export const MAX_MORPH_TARGETS = 64;
+
+/**
+ * The most targets that lean in one draw.
+ *
+ * Two to a `vec4`, so sixteen of them take the eight rows eight weights alone took: the uniform block
+ * of a morphed draw is the size it was. A draw asking for more wears the sixteen leaning furthest,
+ * which is `activeMorphs`' choice. What it costs the vertex stage is a texture read for each one
+ * leaning, and none for those that are not, where it used to read every target the mesh had.
+ */
+export const MAX_ACTIVE_MORPHS = 16;
+
+/** Floats `activeMorphs` fills: a weight and a target for each, as `uMorphActive` holds them. */
+export const ACTIVE_MORPH_FLOATS = MAX_ACTIVE_MORPHS * 2;
+
+/**
+ * Which of a mesh's targets lean, packed for the shader: pairs of a weight and the target's number,
+ * ended by a weight of zero where fewer than all the places are taken.
+ *
+ * In the targets' own order, so a mesh of eight draws the sum it always drew, with the targets at
+ * zero left out of it. Where more lean than there are places, the furthest leaning are kept, by how
+ * far and not by which way: **what that gives up** is the slightest of them, and a target passing
+ * another for the last place arrives in one frame, at the weight the other left at.
+ *
+ * Per draw and into an array the caller keeps, so nothing is allocated.
+ */
+export function activeMorphs(
+  weights: Float32Array | null,
+  targetCount: number,
+  out: Float32Array,
+): void {
+  const given = weights === null ? 0 : Math.min(targetCount, weights.length);
+  let taken = 0;
+  for (let target = 0; target < given; target++) {
+    const weight = weights?.[target] ?? 0;
+    /* Not a number leans nowhere: added in, it would take the whole mesh with it. */
+    if (weight === 0 || Number.isNaN(weight)) continue;
+    let place = taken;
+    if (taken < MAX_ACTIVE_MORPHS) taken++;
+    else {
+      place = 0;
+      for (let k = 1; k < MAX_ACTIVE_MORPHS; k++) {
+        if (Math.abs(out[k * 2] ?? 0) < Math.abs(out[place * 2] ?? 0)) place = k;
+      }
+      if (Math.abs(weight) <= Math.abs(out[place * 2] ?? 0)) continue;
+    }
+    out[place * 2] = weight;
+    out[place * 2 + 1] = target;
+  }
+  out.fill(0, taken * 2);
+}
 
 /**
  * Where one target's delta for one vertex sits in the delta texture.
  *
  * Interleaved by vertex rather than by target — every target of a vertex is adjacent — because the
- * shader reads all of them for one vertex and nothing reads one target across many vertices. That
- * is one cache line instead of `targetCount` of them.
+ * shader reads the ones that lean for one vertex and nothing reads one target across many vertices.
  */
 export function morphTexelIndex(vertex: number, target: number, targetCount: number): number {
   return vertex * targetCount + target;
@@ -148,9 +201,25 @@ export function morphTextureWidth(vertexCount: number, targetCount: number): num
   return Math.min(texels, MORPH_TEXTURE_WIDTH);
 }
 
-/** Rows the delta texture needs, given the width above. */
-export function morphTextureRows(vertexCount: number, targetCount: number): number {
-  return Math.ceil((vertexCount * targetCount) / MORPH_TEXTURE_WIDTH);
+/**
+ * Rows the delta texture needs, given the width above, refused where the device has no texture that
+ * tall: `maxRows` is its own limit. A texture past it is no error either backend raises where it
+ * happens, only a mesh that never changes shape.
+ */
+export function morphTextureRows(
+  vertexCount: number,
+  targetCount: number,
+  maxRows = Number.POSITIVE_INFINITY,
+): number {
+  const rows = Math.ceil((vertexCount * targetCount) / MORPH_TEXTURE_WIDTH);
+  if (rows > maxRows) {
+    throw new Error(
+      `morph targets: ${targetCount} targets of ${vertexCount} vertices need ${rows} rows of ` +
+        `${MORPH_TEXTURE_WIDTH} texels, and this device's textures have ${maxRows}. Carry fewer ` +
+        `targets, or cut the mesh so the part that changes shape is a mesh of its own.`,
+    );
+  }
+  return rows;
 }
 
 /** WebGL2's guaranteed `MAX_TEXTURE_SIZE`, which is the only width that is safe everywhere. */

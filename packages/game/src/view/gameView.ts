@@ -9,6 +9,8 @@ import { prepareBurning } from '../runtime/burning.ts';
 import { Captures } from './captures.ts';
 import { Cloths } from './cloth.ts';
 import { Marks } from './marks.ts';
+import { Mirrors } from './mirrors.ts';
+import type { MirrorCare } from './mirrors.ts';
 import { Camera, computeLightMatrix, createDryHulls } from '@driftengine/core';
 import type { RendererApi, ShadowCasterSink, ShadowCasters } from '@driftengine/core';
 import { activeCamera, cameraTarget } from '../runtime/aim.ts';
@@ -18,6 +20,9 @@ import type { GameCode, Stage } from '../code/contract.ts';
 import { OwnView } from '../code/host.ts';
 import type { CodeReport } from '../code/host.ts';
 import type { ProjectData } from '../project/types.ts';
+import { cloudsFor, mirrorsFor } from '../quality.ts';
+import type { CloudCare } from '../quality.ts';
+import type { Fineness } from '../people/real/hair.ts';
 import { placeNamed } from '../people/grips.ts';
 import type { Cue } from '../runtime/cues.ts';
 import { STEP } from '../runtime/play.ts';
@@ -42,11 +47,14 @@ import { Still, standing } from './still.ts';
 import type { Casting } from './still.ts';
 import { Models } from './models.ts';
 import { Beams } from './beams.ts';
+import type { Interface } from '../interface/layer.ts';
+import { drawsInterface } from '../project/screenTable.ts';
 import { Bounce } from './bounce.ts';
 import { Boats } from './boats.ts';
 import { Wakes } from './wakes.ts';
 import { Cars } from './cars.ts';
 import { Nature } from './nature.ts';
+import { Replay } from './replay.ts';
 import { Ropes } from './ropes.ts';
 import { Roads } from './roads.ts';
 import { Streets } from './streets.ts';
@@ -60,8 +68,14 @@ import { Wheels } from './wheels.ts';
 export interface ViewOptions {
   /** Whether light bounces from one thing to another. See `quality.ts`. */
   readonly bounced?: boolean;
-  /** How much of what is costly to draw: 0 leaves clouds out and thins the grass, 1 is everything. */
+  /** How much of what is costly there is many of: 0 leaves the grass out, 1 is all of it, and the water marked furthest. */
   readonly detail?: number;
+  /** How closely clouds are walked through, or null to paint them on the sky. See `cloudsFor` in `quality.ts`. */
+  readonly clouds?: CloudCare | null;
+  /** How many flat things may show the game itself at once. See `mirrorsFor` in `quality.ts`. */
+  readonly mirrors?: MirrorCare;
+  /** How finely real people are made. See `finenessFor` in `quality.ts`. */
+  readonly people?: Fineness;
   readonly report?: (message: string) => void;
   readonly siblings?: (path: string) => readonly string[];
   /** Told of whatever takes a moment to be there, and handed the work itself. */
@@ -92,6 +106,8 @@ export class GameView {
   /** The game's own shaders: `shading.use` gives them. */
   readonly shading: Shading;
   readonly lens = new Lens();
+  /** The game's screens, and its HUD where the engine draws it. Null in a game with neither, which never fetches it. */
+  interface: Interface | null = null;
   overlay: Overlay | null = null;
   /** The same, after the frame is done: nothing in the scene can stand in front of it. */
   onTop: Overlay | null = null;
@@ -114,13 +130,14 @@ export class GameView {
   private readonly cars: Cars;
   private readonly boats: Boats;
   /** What moved through the water this frame, as ripples it draws. */
-  private readonly wakes = new Wakes();
+  private readonly wakes: Wakes;
   /** The hulls the water keeps dry inside this frame. */
   private readonly dry = createDryHulls();
   private readonly roads: Roads;
   private readonly streets: Streets;
   private readonly pictures: Pictures;
   private readonly wheels: Wheels;
+  private readonly bodies: readonly [People, Models];
   private readonly lightMatrix = new Float32Array(16);
   private readonly nearMatrix = new Float32Array(16);
   /** How far the near map reaches now. It goes in steps: a map whose texels change size a little every frame crawls. */
@@ -138,15 +155,20 @@ export class GameView {
   private readonly surroundings: Surroundings;
   private readonly bounce: Bounce | null;
   private readonly detail: number;
+  private readonly clouds: CloudCare | null;
+  private readonly mirrors: Mirrors;
 
   constructor(
     readonly renderer: RendererApi,
-    source: AssetSource,
-    options: ViewOptions = {},
+    private readonly source: AssetSource,
+    private readonly options: ViewOptions = {},
   ) {
     const report = options.report ?? (() => undefined);
     const during = options.during ?? ((_, work) => work);
     this.detail = options.detail ?? 1;
+    this.wakes = new Wakes(this.detail >= 1);
+    this.clouds = options.clouds === undefined ? cloudsFor('high') : options.clouds;
+    this.mirrors = new Mirrors(renderer, options.mirrors ?? mirrorsFor('high'));
     this.air = new Air(renderer);
     this.looks = new Looks(renderer);
     this.panorama = new Panorama(renderer, source, report, during);
@@ -158,7 +180,8 @@ export class GameView {
     this.shading = new Shading(renderer, this.images, source, report, during);
     const { images, shading } = this;
     this.models = new Models(renderer, source, report, options.siblings, images, during, shading);
-    this.people = new People(renderer, this.models, images, during, shading);
+    this.people = new People(renderer, this.models, images, during, shading, options.people ?? 0);
+    this.bodies = [this.people, this.models];
     this.shapes = new Shapes(renderer, images, shading);
     this.fixtures = new Fixtures(renderer, source, report);
     this.lamps = new Lamps(renderer, this.fixtures);
@@ -193,8 +216,22 @@ export class GameView {
 
   private editing = false;
 
+  private fetching: Promise<void> | null = null;
+  private gone = false;
+
+  /** Fetch what draws a game's screens, where it has any. An editor asks again as one is made. */
+  prepareInterface(project: ProjectData): Promise<void> {
+    if (this.interface !== null || !drawsInterface(project)) return Promise.resolve();
+    return (this.fetching ??= import('../interface/layer.ts').then((made) => {
+      if (this.gone) return;
+      const report = this.options.report ?? (() => undefined);
+      this.interface = new made.Interface(this.renderer, this.source, report);
+    }));
+  }
+
   /** A file was put over the one of that name: what was made of the old one is made again. */
   renew(path: string): void {
+    this.interface?.renew(path);
     this.images.renew(path);
     this.marks.renew(path);
     this.captures.renew(path);
@@ -227,6 +264,7 @@ export class GameView {
     }
     await Promise.all([
       prepareBurning(project),
+      this.prepareInterface(project),
       this.people.prepare(project),
       ...[...worn]
         .filter((name): name is PatternName => Object.hasOwn(PATTERNS, name))
@@ -244,15 +282,37 @@ export class GameView {
    * caller put it.
    */
   draw(play: Play, alpha: number, frameDt: number, aim = true): void {
-    const { renderer, camera, air } = this;
+    const { replay } = this;
+    if (aim && replay.showing) {
+      /* The moment shown has its own step, so there is nothing between two to be at: see `Replay.enter`. */
+      replay.during(play, () => this.paint(play, 0, frameDt * replay.pace, true));
+      return;
+    }
+    this.paint(play, alpha, frameDt, aim);
+    if (aim) replay.keep(play, alpha, this.camera, this.shot, this.bodies);
+  }
+
+  /** The last seconds, kept as they are drawn for a game that asks for them, and shown again when it does. */
+  readonly replay = new Replay();
+  /** Whether the frame being drawn is a new shot. */
+  private shot = false;
+
+  private paint(play: Play, alpha: number, frameDt: number, aim: boolean): void {
+    const { renderer, camera, air, replay } = this;
+    const again = aim && replay.showing;
     this.seconds += frameDt;
     const { seconds } = this;
     const aspect = renderer.cssHeight > 0 ? renderer.cssWidth / renderer.cssHeight : 1;
     if (aim) {
       camera.near = 0.08;
       camera.far = 4000;
+      const { lens } = this;
+      const shot = again
+        ? replay.aim(play, camera, frameDt, seconds, aspect)
+        : lens.aim(play, camera, alpha, frameDt, seconds, aspect);
+      this.shot = replay.takeCut() || shot;
       /* Whatever remembers the last frame has to be told that this one is of somewhere else. */
-      if (this.lens.aim(play, camera, alpha, frameDt, seconds, aspect)) {
+      if (this.shot) {
         renderer.cameraCut();
         air.cut();
       }
@@ -261,15 +321,22 @@ export class GameView {
     camera.updateMatrices(aspect);
 
     /* Bodies first: what they hold is drawn, shines and smokes where their hands are. */
-    this.people.update(play, alpha, frameDt);
-    this.models.pose(play, alpha, frameDt);
+    this.people.alive.eye = camera.position;
+    if (again) {
+      this.people.again(play, replay.posed, frameDt, this.shot);
+      this.models.again(play, replay.posed);
+    } else {
+      this.people.update(play, alpha, frameDt);
+      this.models.pose(play, alpha, frameDt);
+    }
     this.models.chooseRegions(play, camera, renderer.sceneHeight, frameDt);
-    this.held.update(play, this.holder);
+    /* What is held is where it was drawn, and in a picture it has a place of its own. */
+    if (!again) this.held.update(play, this.holder);
 
     const pictured = play.world['sky'] === 'picture';
     this.panorama.want(pictured ? (play.world['skyPicture'] as string | null) : null);
     air.update(play, seconds, frameDt, this.panorama.sky);
-    air.prepare(play, camera, seconds, frameDt, this.detail);
+    air.prepare(play, camera, seconds, frameDt, this.clouds);
     this.lamps.update(play, air.env, camera, seconds, air.night);
     this.sparks.update(play, frameDt, air.wind.velocityX, air.wind.velocityZ, camera.position);
     this.cloths.update(play, frameDt, air.wind.velocityX, air.wind.velocityZ, seconds);
@@ -288,6 +355,7 @@ export class GameView {
     }
     this.shapes.night = this.models.night = this.people.night = air.night;
     this.looks.tell(play, camera, air.halo, seconds, frameDt, aim);
+    this.interface?.update(play, camera, alpha, this.interfaceDt ?? frameDt);
 
     this.playing = play;
     this.castSun(play, this.casters);
@@ -319,6 +387,10 @@ export class GameView {
         renderer.endPlanarReflection();
       }
     }
+    if (this.mirrors.any) {
+      this.shapes.askMirrors(this.mirrors, camera);
+      this.mirrors.draw(camera, air.horizon, this.drawAll);
+    }
     this.bounce?.declare(play, camera.position, alpha);
     follow(renderer.quality.temporalAa || renderer.quality.reconstruction > 0);
     this.world(camera, 'all');
@@ -342,7 +414,7 @@ export class GameView {
       sea[0],
       sea[1],
       this.dry,
-      this.wakes.field.revision > 0 ? this.wakes.field : undefined,
+      this.wakes.field.calm ? undefined : this.wakes.field,
     );
     renderer.bindMeshPass(camera, env);
     this.shapes.drawBlended();
@@ -351,10 +423,13 @@ export class GameView {
     this.beams.draw(play, camera, env, alpha, air.brightness);
     this.sparks.draw(camera, env, seconds);
     this.own?.call('blended', camera);
+    this.interface?.drawWorld(camera, air.brightness);
     air.drawWeather(camera);
+    if (this.shading.covers) this.interface?.drawUnder(air.brightness);
     this.shading.drawPictures();
     this.overlay?.(renderer, camera);
     renderer.endFrame();
+    this.interface?.drawOver();
     this.own?.call('over', camera);
     this.onTop?.(renderer, camera);
   }
@@ -388,6 +463,9 @@ export class GameView {
     near: 0.1,
     far: 1000,
   };
+
+  /** Seconds for what is on the screen where they are not the world's: a menu moves while the game it holds does not. */
+  interfaceDt: number | null = null;
 
   private alpha = 1;
 
@@ -425,6 +503,7 @@ export class GameView {
 
   private readonly stands = (): readonly Thing[] => standing(this.playing);
   private readonly drawStill = (eye: Camera): void => this.world(eye, 'still');
+  private readonly drawAll = (eye: Camera): void => this.world(eye, 'all');
   private readonly still = new Still();
   private playing!: Play;
 
@@ -531,8 +610,12 @@ export class GameView {
   dispose(): void {
     this.own?.call('dispose');
     this.own = null;
+    this.gone = true;
+    this.interface?.dispose();
+    this.interface = null;
     this.panorama.dispose();
     this.shapes.dispose();
+    this.mirrors.dispose();
     this.shading.dispose();
     this.models.dispose();
     this.birds.dispose();

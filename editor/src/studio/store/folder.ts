@@ -44,7 +44,7 @@ export async function mayUse(folder: FileSystemDirectoryHandle, ask: boolean): P
 }
 
 const OURS =
-  /^(game\.json|(scenes|prefabs|timelines|moves|materials|animations)\/[^/]+\.json|scripts\/.+\.drs|shaders\/[^/]+\.glsl|code\/.+|assets\/.+)$/;
+  /^(game\.json|(scenes|prefabs|timelines|moves|screens|materials|animations)\/[^/]+\.json|scripts\/.+\.drs|shaders\/[^/]+\.glsl|code\/.+|assets\/.+)$/;
 const SKIP = new Set(['node_modules', '.git', 'dist', 'src', 'public', '.github', 'store']);
 
 /** Whether a path in a folder is part of a game: not under what a program keeps beside one, nor hidden. */
@@ -150,7 +150,7 @@ const isText = (path: string): boolean =>
 
 /** The file a part of a project comes from, by how `shaped` names the part. */
 function fileOf(why: string): string {
-  const part = /^(scenes|prefabs|timelines|moves|materials|animations)\.([^. ]+)/.exec(why);
+  const part = /^(scenes|prefabs|timelines|moves|screens|materials|animations)\.([^. ]+)/.exec(why);
   return part === null ? 'game.json' : `${part[1]}/${part[2]}.json`;
 }
 

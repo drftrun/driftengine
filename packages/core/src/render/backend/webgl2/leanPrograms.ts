@@ -47,12 +47,15 @@ const UNSAID: Readonly<Record<keyof SurfaceMaterial, undefined>> = {
   receivesDecals: undefined,
   model: undefined,
   modelMap: undefined,
+  pictures: undefined,
   physicalSpecular: undefined,
   projection: undefined,
   diffuseTransmission: undefined,
   transmissionColor: undefined,
   layers: undefined,
   detail: undefined,
+  relief: undefined,
+  mirror: undefined,
 };
 
 /**

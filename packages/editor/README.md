@@ -5,7 +5,7 @@ The DriftEngine editor on your own computer, and the model of a scene editor bes
 ## The editor
 
 ```sh
-npx driftengine-editor my-game
+npx @driftengine/editor@latest my-game
 ```
 
 The editor for games made of files, the one DriftEngine Studio runs online, served on `http://localhost:5700/` for

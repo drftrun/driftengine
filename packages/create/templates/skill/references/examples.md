@@ -49,6 +49,7 @@ so what it says matches the code the project runs.
 - `ragdoll/`: A ragdoll shoved down the stairs, a flag in a gusting wind, and a sheet dropped over a crate.
 - `garment/`: A figure walking a circle in a cape: skinned cloth on the device, and a finer mesh bound to it.
 - `animation/`: A figure walking a circle on a blend tree, reaching for a lantern, its pace set in DriftScript.
+- `driftanimator/`: Two people of two sizes doing what a few poses say, as recorded people did it or not.
 - `navigation/`: Villagers walking lanes in DriftScript, and dogs crossing a square on a mesh built from it.
 - `entities/`: Frogs catching fireflies over a pond, every rule a DriftScript system, with time that rewinds.
 - `chemistry/`: A campfire where everything heats at its own rate, with rain, wind and green wood scripted.

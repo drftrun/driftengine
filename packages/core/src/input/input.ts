@@ -8,6 +8,13 @@ import { isTypingTarget } from './typingTarget.ts';
 import { ActiveDevice, type InputDevice } from './activeDevice.ts';
 import { glyphFor, identifyGamepad, labelFor, type GamepadFamily } from './gamepadIdentity.ts';
 import {
+  AXIS_PRESSED,
+  HAT_X,
+  HAT_Y,
+  recogniseLayout,
+  type DriverLayout,
+} from './gamepadLayouts.ts';
+import {
   AXIS_INDEX,
   BUTTON_INDEX,
   DEFAULT_DEADZONE,
@@ -166,10 +173,24 @@ export interface GamepadView {
   /**
    * `'standard'` when the browser vouches for the layout, `'unknown'` when it will not.
    *
-   * The named accessors still answer on an unknown pad — they read the standard indices — but they
-   * are reading a guess, and this is how a consumer can tell.
+   * **The browser's word and nothing of the engine's**, so it stays `'unknown'` on a pad the engine
+   * can read all the same. Whether the names are to be believed is `layout`.
    */
   readonly mapping: 'standard' | 'unknown';
+  /**
+   * What the named buttons, the sticks and the triggers are read by.
+   *
+   * - `'standard'`: the browser vouches for the pad, and its numbers are the specification's.
+   * - `'recognised'`: the browser does not, and the engine knows the order of the driver behind it,
+   *   so every name answers as it does on a standard pad. See `gamepadLayouts.ts`.
+   * - `'unknown'`: neither. The names still answer, from the standard positions, and they are a
+   *   guess: ask the player to bind each control, or read `button(index)` and `rawAxis(index)`.
+   */
+  readonly layout: 'standard' | 'recognised' | 'unknown';
+  /** How many buttons the browser reports, which is what `button(index)` counts through. */
+  readonly buttonCount: number;
+  /** How many axes the browser reports, which is what `rawAxis(index)` counts through. */
+  readonly axisCount: number;
   /** Held right now. */
   down(button: GamepadButton): boolean;
   /**
@@ -191,7 +212,7 @@ export interface GamepadView {
   axis(axis: GamepadAxis): number;
   /** A lower shoulder's analog travel, in [0, 1]. It is a button and an axis, honestly both. */
   trigger(button: 'l2' | 'r2'): number;
-  /** Any button by raw index, for a pad whose layout the browser will not vouch for. */
+  /** Any button by the browser's own index, whatever `layout` says the names are read by. */
   button(index: number): boolean;
   /** Any axis by raw index, untouched by the deadzone. */
   rawAxis(index: number): number;
@@ -234,6 +255,14 @@ const deadzoned = { x: 0, y: 0 };
 /** Four is past generous for local play, and the array is preallocated to it. */
 const MAX_PADS = 4;
 
+/**
+ * Chromium's own caps on one pad, so nothing it passes on is out of reach: a switch panel has more
+ * buttons than a standard pad, and a hat on Windows is the tenth axis. Thirty-two is also the bits
+ * of the integers below. A browser that passed on more would be read up to here.
+ */
+const MAX_BUTTONS = 32;
+const MAX_AXES = 16;
+
 /** The shape read off a `Gamepad`, named so this file does not depend on lib.dom's version. */
 interface RawPad {
   readonly id: string;
@@ -249,14 +278,22 @@ interface RawPad {
  * One pad's state, reused across polls.
  *
  * **Bitmasks rather than arrays of booleans**, because the edge is the difference of two of them
- * and seventeen buttons fit in one integer. `pressed` is `downNow & ~downLast`, computed once at
- * the poll rather than derived at every read.
+ * and every button a browser passes on fits in one integer. `pressed` is `downNow & ~downLast`,
+ * computed once at the poll rather than derived at every read.
+ *
+ * **Two masks: by name and by number.** The names are put in the standard's positions at the poll,
+ * so every read below is one lookup whichever driver is behind the pad.
  */
 class PadState implements GamepadView {
   index = -1;
   mapping: 'standard' | 'unknown' = 'unknown';
-  live = false;
+  layout: 'standard' | 'recognised' | 'unknown' = 'unknown';
+  buttonCount = 0;
+  axisCount = 0;
   id = '';
+  /** The driver's order, on a pad the browser will not vouch for and the engine knows. */
+  private driver: DriverLayout | null = null;
+  /** Held, by standard position. */
   private downNow = 0;
   private downLast = 0;
   private claimed = 0;
@@ -267,10 +304,13 @@ class PadState implements GamepadView {
    * reason: a claimant does not run every display frame. See `sync`.
    */
   private unclaimed = 0;
-  private readonly values = new Float32Array(17);
-  private readonly axes = new Float32Array(8);
-  private axisCount = 0;
-  private buttonCount = 0;
+  /** Held, by the browser's own index. */
+  private rawDown = 0;
+  private l2 = 0;
+  private r2 = 0;
+  private readonly axes = new Float32Array(MAX_AXES);
+  /** Where each axis was when it last counted as moved, for a pad of unknown layout. See `moved`. */
+  private readonly rest = new Float32Array(MAX_AXES);
   /**
    * The actuator from the most recent poll, and it is re-read every poll on purpose.
    *
@@ -300,26 +340,43 @@ class PadState implements GamepadView {
     return this.identityObject;
   }
 
-  /** Copy a snapshot into numbers, and latch this frame's edges. Allocates nothing. */
+  /**
+   * Copy a snapshot into numbers, and latch this frame's edges. Answers whether the player is using
+   * the pad: a button down, or an axis moved. Allocates nothing.
+   */
   sync(pad: RawPad): boolean {
-    if (pad.id !== this.id) {
-      this.id = pad.id;
-      this.identityObject.family = identifyGamepad(pad.id);
-      /* The browser's own word, normalised: it writes `''` where it will not vouch for a layout. */
-      this.mapping = pad.mapping === 'standard' ? 'standard' : 'unknown';
+    const buttons = Math.min(pad.buttons.length, MAX_BUTTONS);
+    const axes = Math.min(pad.axes.length, MAX_AXES);
+    for (let i = 0; i < axes; i += 1) this.axes[i] = pad.axes[i] ?? 0;
+    /* By shape and slot as well as by name: two pads of one make share an `id`, and the second
+       moves into the first one's state when that is unplugged. */
+    if (
+      pad.id !== this.id ||
+      pad.index !== this.index ||
+      buttons !== this.buttonCount ||
+      axes !== this.axisCount
+    ) {
+      this.adopt(pad, buttons, axes);
     }
-    this.index = pad.index;
     this.actuator = pad.vibrationActuator ?? null;
-    this.downLast = this.downNow;
+
+    const driver = this.driver;
+    let raw = 0;
     let next = 0;
-    const buttons = Math.min(pad.buttons.length, 17);
-    this.buttonCount = buttons;
     for (let i = 0; i < buttons; i += 1) {
-      const button = pad.buttons[i];
-      if (button === undefined) continue;
-      this.values[i] = button.value;
-      if (button.pressed) next |= 1 << i;
+      if (pad.buttons[i]?.pressed !== true) continue;
+      raw |= 1 << i;
+      next |= driver === null ? 1 << i : (driver.bits[i] ?? 0);
     }
+    this.rawDown = raw;
+    if (driver === null) {
+      this.l2 = pad.buttons[BUTTON_INDEX.l2]?.value ?? 0;
+      this.r2 = pad.buttons[BUTTON_INDEX.r2]?.value ?? 0;
+    } else {
+      next |= this.readDriverAxes(driver);
+    }
+
+    this.downLast = this.downNow;
     /*
      * **A press waits to be claimed; only a release spends it.**
      *
@@ -342,19 +399,68 @@ class PadState implements GamepadView {
     /* The *readable* edge stays frame-scoped: `pressed` is what a UI draws with, and a highlight
        that outlived its frame would be wrong. */
     this.claimed = 0;
-    const axes = Math.min(pad.axes.length, 8);
-    this.axisCount = axes;
-    for (let i = 0; i < axes; i += 1) this.axes[i] = pad.axes[i] ?? 0;
-    return next !== 0;
+    /* Both, because a driver's button with no name of its own is still a button being pressed. */
+    return raw !== 0 || next !== 0 || this.moved();
   }
 
-  /** Whether any stick has left the dead region, which counts as the player using this pad. */
-  moved(deadzone: number): boolean {
-    for (let i = 0; i + 1 < this.axisCount; i += 2) {
-      applyDeadzone(this.axes[i] ?? 0, this.axes[i + 1] ?? 0, deadzone, deadzoned);
-      if (deadzoned.x !== 0 || deadzoned.y !== 0) return true;
+  /** Take on the pad now behind this state: what it is, and what its numbers mean. */
+  private adopt(pad: RawPad, buttons: number, axes: number): void {
+    this.id = pad.id;
+    this.index = pad.index;
+    this.buttonCount = buttons;
+    this.axisCount = axes;
+    const family = identifyGamepad(pad.id);
+    this.identityObject.family = family;
+    /* The browser's own word, normalised: it writes `''` where it will not vouch for a layout. */
+    this.mapping = pad.mapping === 'standard' ? 'standard' : 'unknown';
+    this.driver = this.mapping === 'standard' ? null : recogniseLayout(family, buttons, axes);
+    this.layout = this.driver === null ? this.mapping : 'recognised';
+    this.rest.set(this.axes);
+  }
+
+  /** The triggers and the D-pad, which these drivers report as axes, as the buttons they are. */
+  private readDriverAxes(driver: DriverLayout): number {
+    this.l2 = ((this.axes[driver.l2] ?? -1) + 1) / 2;
+    this.r2 = ((this.axes[driver.r2] ?? -1) + 1) / 2;
+    const x = this.axes[HAT_X] ?? 0;
+    const y = this.axes[HAT_Y] ?? 0;
+    let down = 0;
+    if (this.l2 > AXIS_PRESSED) down |= 1 << BUTTON_INDEX.l2;
+    if (this.r2 > AXIS_PRESSED) down |= 1 << BUTTON_INDEX.r2;
+    if (x < -AXIS_PRESSED) down |= 1 << BUTTON_INDEX.dpadLeft;
+    if (x > AXIS_PRESSED) down |= 1 << BUTTON_INDEX.dpadRight;
+    if (y < -AXIS_PRESSED) down |= 1 << BUTTON_INDEX.dpadUp;
+    if (y > AXIS_PRESSED) down |= 1 << BUTTON_INDEX.dpadDown;
+    return down;
+  }
+
+  /**
+   * Whether an axis says the player is using this pad.
+   *
+   * **A stick held over, where the layout says which axes are the sticks, and a change where nothing
+   * does.** It asked whether any pair of axes was off its centre, and an axis that is not a stick
+   * rests off it: a trigger at -1, a throttle wherever it was left. One of those kept the prompts on
+   * a pad nobody was touching, for as long as it was plugged in. What the change costs: on a pad of
+   * unknown layout a stick held perfectly still stops counting, so a key pressed meanwhile takes the
+   * prompts until the stick moves again.
+   */
+  private moved(): boolean {
+    if (this.layout !== 'unknown') {
+      return (
+        this.axis('leftX') !== 0 ||
+        this.axis('leftY') !== 0 ||
+        this.axis('rightX') !== 0 ||
+        this.axis('rightY') !== 0
+      );
     }
-    return false;
+    let moved = false;
+    for (let i = 0; i < this.axisCount; i += 1) {
+      const now = this.axes[i] ?? 0;
+      if (Math.abs(now - (this.rest[i] ?? 0)) <= this.deadzone) continue;
+      this.rest[i] = now;
+      moved = true;
+    }
+    return moved;
   }
 
   deadzone = DEFAULT_DEADZONE;
@@ -379,17 +485,13 @@ class PadState implements GamepadView {
   }
 
   axis(axis: GamepadAxis): number {
-    const index = AXIS_INDEX[axis];
+    const right = axis === 'rightX' || axis === 'rightY';
+    const x = right ? (this.driver?.rightX ?? AXIS_INDEX.rightX) : AXIS_INDEX.leftX;
+    const y = right ? (this.driver?.rightY ?? AXIS_INDEX.rightY) : AXIS_INDEX.leftY;
     /* Deadzoned against its partner, because the dead region is a circle over the pair rather
        than a window on each — see `applyDeadzone`. */
-    const pairFirst = index - (index % 2);
-    applyDeadzone(
-      this.axes[pairFirst] ?? 0,
-      this.axes[pairFirst + 1] ?? 0,
-      this.deadzone,
-      deadzoned,
-    );
-    return index === pairFirst ? deadzoned.x : deadzoned.y;
+    applyDeadzone(this.rawAxis(x), this.rawAxis(y), this.deadzone, deadzoned);
+    return axis === 'leftX' || axis === 'rightX' ? deadzoned.x : deadzoned.y;
   }
 
   /**
@@ -400,12 +502,12 @@ class PadState implements GamepadView {
    * every other member of that method. It rests at 0 and needs no dead region of its own.
    */
   trigger(button: 'l2' | 'r2'): number {
-    return this.values[BUTTON_INDEX[button]] ?? 0;
+    return button === 'l2' ? this.l2 : this.r2;
   }
 
   button(index: number): boolean {
     if (index < 0 || index >= this.buttonCount) return false;
-    return (this.downNow & (1 << index)) !== 0;
+    return (this.rawDown & (1 << index)) !== 0;
   }
 
   rawAxis(index: number): number {
@@ -464,6 +566,8 @@ export class InputSource {
   private readonly padStates: PadState[] = Array.from({ length: MAX_PADS }, () => new PadState());
   /** The live subset, as a stable array whose length is set rather than rebuilt. */
   private readonly padViews: GamepadView[] = [];
+  /** The browser's slot of the pad last used, which outlives the list closing up. See `lastPad`. */
+  private lastPadSlot = -1;
   private deadzone = DEFAULT_DEADZONE;
   private autoPoll = true;
   private frameHandle = 0;
@@ -663,6 +767,22 @@ export class InputSource {
     return this.active.last;
   }
 
+  /**
+   * The pad the player last actually used, the first one before any has been, or null with none.
+   *
+   * Whose labels a prompt shows and whose motors a rumble drives, for one player and whichever pad
+   * they pick up. **A pad keeps this for as long as it is in use**, so two held at once do not
+   * trade it every poll; what it costs is that a pad with something resting on a button keeps it.
+   * It holds through a key press, which changes `lastDevice` and not which pad was in the hands.
+   */
+  get lastPad(): GamepadView | null {
+    for (let i = 0; i < this.padViews.length; i += 1) {
+      const pad = this.padViews[i];
+      if (pad !== undefined && pad.index === this.lastPadSlot) return pad;
+    }
+    return this.padViews[0] ?? null;
+  }
+
   /** Told when that changes, and only when it changes. Returns the unsubscribe. */
   onDeviceChange(listener: (device: InputDevice) => void): () => void {
     return this.active.subscribe(listener);
@@ -722,25 +842,32 @@ export class InputSource {
 
     const raw = source.getGamepads();
     let live = 0;
-    let used = false;
+    /* The slot of the first pad in use, and whether the one last used still is. */
+    let used = -1;
+    let stillUsed = false;
     for (let i = 0; i < raw.length && live < MAX_PADS; i += 1) {
       const pad = raw[i];
       if (pad === null || pad === undefined) continue;
       const state = this.padStates[live];
       if (state === undefined) continue;
 
-      const anyDown = state.sync(pad);
+      const inUse = state.sync(pad);
       this.refuseIfUnvouched(state);
-      if (anyDown || state.moved(this.deadzone)) used = true;
+      if (inUse) {
+        if (used < 0) used = state.index;
+        if (state.index === this.lastPadSlot) stillUsed = true;
+      }
       this.padViews[live] = state;
       live += 1;
     }
     this.padViews.length = live;
-    if (used) this.active.use('gamepad');
+    if (used < 0) return;
+    if (!stillUsed) this.lastPadSlot = used;
+    this.active.use('gamepad');
   }
 
   /**
-   * Say once, per device, that a pad's layout is not one the browser will vouch for.
+   * Say once, per device, that a pad's layout is one neither the browser nor the engine knows.
    *
    * **Served rather than refused**, so a consumer that knows the device can still reach it by
    * index — but said out loud, because silence would leave a player whose arcade stick does
@@ -749,12 +876,13 @@ export class InputSource {
    * frame floods a console somebody needs to read.
    */
   private refuseIfUnvouched(state: PadState): void {
-    if (state.mapping !== 'unknown' || this.refusedPads.has(state.id)) return;
+    if (state.layout !== 'unknown' || this.refusedPads.has(state.id)) return;
     this.refusedPads.add(state.id);
     console.warn(
-      `[driftengine] the browser will not vouch for this pad's layout: ${JSON.stringify(state.id)}. ` +
-        'Its named buttons read the standard positions and may be wrong; read `mapping` and reach ' +
-        'it with `button(index)` and `rawAxis(index)`.',
+      `[driftengine] the browser will not vouch for this pad's layout: ${JSON.stringify(state.id)}, ` +
+        `${state.buttonCount} buttons and ${state.axisCount} axes, which the engine does not know ` +
+        'either. Its named buttons read the standard positions and may be wrong; read `layout` and ' +
+        'reach it with `button(index)` and `rawAxis(index)`.',
     );
   }
 

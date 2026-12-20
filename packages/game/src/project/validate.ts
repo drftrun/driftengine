@@ -12,6 +12,16 @@ import { readCommand } from '../fight/commands.ts';
 import { motionNamed } from '../people/motions.ts';
 import { JOINTS } from '../people/rig.ts';
 import { hudKind } from './hudTable.ts';
+import {
+  NODES,
+  SCREEN,
+  THEME,
+  dataOfNode,
+  dataOfScreen,
+  nodeKind,
+  nodePath,
+  nodesOf,
+} from './screenTable.ts';
 import { MOVE, NEXT } from './movesTable.ts';
 import { ONLINE, onlineOf } from './onlineTable.ts';
 import { isVersion } from './version.ts';
@@ -33,6 +43,7 @@ import type {
   ProjectData,
   Rule,
   RuleStep,
+  ScreenData,
 } from './types.ts';
 
 /** Something wrong with a project: how bad, where, and what to do about it. */
@@ -96,6 +107,12 @@ export function refusal(one: Field, value: FieldValue | undefined): string | nul
     case 'text':
     case 'longtext':
       return typeof value === 'string' ? null : `${one.label} has to be words`;
+    case 'size':
+      return value === 'fit' ||
+        value === 'grow' ||
+        (typeof value === 'number' && value >= 0 && value <= 20_000)
+        ? null
+        : `${one.label} has to be a number of pixels, fit or grow`;
     default:
       return value === null || typeof value === 'string' ? null : `${one.label} has to be a name`;
   }
@@ -238,7 +255,12 @@ function checkHeld(entities: Readonly<Record<string, EntityData>>, path: Path): 
 }
 
 /** What is wrong with what a fighter can do: buttons nobody can press, and a string into a move that is not there. */
-export function checkMoves(set: MovesData, path: Path): Problem[] {
+export function checkMoves(
+  set: MovesData,
+  path: Path,
+  /** The game's own animations, any of which a move can be shown with. */
+  animations: Readonly<ProjectData['animations']> = {},
+): Problem[] {
   const problems: Problem[] = [];
   const wrong = (severity: Problem['severity'], message: string, at: Path): number =>
     problems.push({ severity, message, path: at });
@@ -261,10 +283,14 @@ export function checkMoves(set: MovesData, path: Path): Problem[] {
         ]);
     } else if (input === '' && !reached.has(id))
       wrong('warning', `${move.name} has no buttons and nothing goes on into it.`, at);
-    if (typeof row['motion'] === 'string' && motionNamed(row['motion']) === undefined)
+    if (
+      typeof row['motion'] === 'string' &&
+      animations[row['motion']] === undefined &&
+      motionNamed(row['motion']) === undefined
+    )
       wrong(
         'warning',
-        `${move.name}: no motion is called ${row['motion']}, so it needs a clip of that name in the fighter's model.`,
+        `${move.name}: no motion or animation is called ${row['motion']}, so it needs a clip of that name in the fighter's model.`,
         [...at, 'data', 'motion'],
       );
     for (const [i, next] of (move.next ?? []).entries()) {
@@ -287,6 +313,77 @@ export function checkMoves(set: MovesData, path: Path): Problem[] {
   }
   return problems;
 }
+
+/** What is wrong with a screen: parts there are none of, fields that do not fit, and what could never be pressed. */
+export function checkScreen(one: ScreenData, id: string): Problem[] {
+  const at: Path = ['screens', id];
+  const problems = [
+    ...checkData(SCREEN, dataOfScreen(one), at),
+    ...checkData(THEME, one.theme ?? {}, [...at, 'theme']),
+  ];
+  const wrong = (severity: Problem['severity'], message: string, path: Path): number =>
+    problems.push({ severity, message, path });
+  let presses = 0;
+  for (const [node, place] of nodesOf(one.root)) {
+    const path = nodePath(id, place);
+    const kind = nodeKind(node.type);
+    if (kind === undefined) {
+      wrong(
+        'error',
+        `No part of a screen is called ${node.type}. There are ${NODES.map((each) => each.type).join(', ')}.`,
+        path,
+      );
+      continue;
+    }
+    problems.push(...checkData(kind, dataOfNode(node), path));
+    (node.if ?? []).forEach((step, i) =>
+      problems.push(...checkStep(step, ifKind, 'check', [...path, 'if', i])),
+    );
+    (node.do ?? []).forEach((step, i) =>
+      problems.push(...checkStep(step, doKind, 'do', [...path, 'do', i])),
+    );
+    if ((node.if ?? []).some((step) => step.type === 'chance'))
+      wrong(
+        'error',
+        'What is on a screen cannot be there by chance: it is asked at every picture, and would come and go.',
+        [...path, 'if'],
+      );
+    if (!kind.holds && (node.children ?? []).length > 0)
+      wrong('warning', `${kind.label} has nothing in it, so its children are not drawn.`, [
+        ...path,
+        'children',
+      ]);
+    if (kind.pressed) presses += 1;
+    else if ((node.do ?? []).length > 0)
+      wrong(
+        'warning',
+        `${kind.label} is not pressed, so what it does never happens. Put it in a button.`,
+        [...path, 'do'],
+      );
+    if (node.type === 'button' && (node.do ?? []).length === 0)
+      wrong('warning', `The button “${String(node['text'] ?? 'Press')}” does nothing yet.`, path);
+    if ((node.type === 'toggle' || node.type === 'slider') && !node['variable'])
+      wrong('warning', `${kind.label} changes no variable yet.`, path);
+  }
+  if (one.holds === true && one.back === false && presses === 0)
+    wrong(
+      'error',
+      `${one.name} holds the game and nothing on it can be pressed, so nobody gets out of it.`,
+      at,
+    );
+  return problems;
+}
+
+/** A variable a screen shows, where it is what a thing has: `health.left`, or a component and its field. */
+const ofAThing = (name: string): boolean => {
+  const [type = '', field, more] = name.split('.');
+  return (
+    more === undefined &&
+    field !== undefined &&
+    (name === 'health.left' ||
+      componentKind(type)?.fields.some((one) => one.name === field) === true)
+  );
+};
 
 const SELF = new Set(['self', 'other']);
 
@@ -468,7 +565,17 @@ export function validate(
   }
 
   for (const [id, one] of Object.entries(project.moves))
-    problems.push(...checkMoves(one, ['moves', id]));
+    problems.push(...checkMoves(one, ['moves', id], project.animations));
+  problems.push(...checkData(THEME, project.game.theme ?? {}, ['game', 'theme']));
+  for (const [id, one] of Object.entries(project.screens)) problems.push(...checkScreen(one, id));
+  for (const [id, scene] of Object.entries(project.scenes))
+    for (const key of Object.keys(scene.hud))
+      if (project.screens[key] !== undefined)
+        problems.push({
+          severity: 'warning',
+          message: `${scene.name} has something on its screen called ${key}, and so is one of the game's screens. A rule that shows ${key} there means the first.`,
+          path: ['scenes', id, 'hud', key],
+        });
   for (const [id, one] of Object.entries(project.materials))
     problems.push(...checkData(MATERIAL, one.surface, ['materials', id, 'surface']));
   for (const [id, one] of Object.entries(project.animations))
@@ -488,6 +595,13 @@ export function validate(
     if (kind === 'material' && project.materials[value] === undefined) missing('the material');
     if (kind === 'asset' && project.assets[value] === undefined) missing('the file');
     if (kind === 'action' && project.game.input[value] === undefined) missing('the input');
+    if (kind === 'screen' && project.screens[value] === undefined) missing('the screen');
+    if (
+      kind === 'hud' &&
+      !Object.values(project.scenes).some((scene) => scene.hud[value] !== undefined)
+    )
+      missing('something on the screen called');
+    if (kind === 'variable' && path[0] === 'screens' && ofAThing(value)) continue;
     if (kind === 'variable' && project.game.variables[value] === undefined)
       problems.push({
         severity: 'warning',
@@ -531,6 +645,12 @@ export function checkAnimation(
       severity: 'error',
       message: `${one.skeleton} is not a model.`,
       path: [...path, 'skeleton'],
+    });
+  if (one.lands !== undefined && (one.lands <= 0 || one.lands >= one.length))
+    problems.push({
+      severity: 'warning',
+      message: `It lands at ${one.lands} s, which is not inside the ${one.length} s it lasts.`,
+      path: [...path, 'lands'],
     });
   for (const [bone, track] of Object.entries(one.bones)) {
     if (person && !BONES_OF_A_PERSON.has(bone))

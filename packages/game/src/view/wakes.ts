@@ -74,10 +74,25 @@ for (const [i, side] of [
 const wind: [number, number] = [0, 0];
 const water = createWavePoint();
 
+/**
+ * How wide the water is that can be marked, in metres, how many cells that is, and how far ahead of the eye its middle lies.
+ * A cell is the same on both. What a phone gives up is a wake carried further off than twenty metres: working out all of it
+ * was half of what its processor had for a frame.
+ */
+const WIDE = { cells: 256, size: 48, ahead: 14 } as const;
+const CLOSE = { cells: 128, size: 24, ahead: 9 } as const;
+
 export class Wakes {
-  readonly field = new RippleField(256, 48);
+  readonly field: RippleField;
+  private readonly ahead: number;
   private readonly was = new Map<Thing, Was>();
   private play: Play | null = null;
+
+  constructor(everything = true) {
+    const { cells, size, ahead } = everything ? WIDE : CLOSE;
+    this.field = new RippleField(cells, size);
+    this.ahead = ahead;
+  }
 
   /** Mark the water with what moved through it since the last frame, and run the ripples on. */
   update(play: Play, camera: Camera, frameDt: number): void {
@@ -89,8 +104,8 @@ export class Wakes {
     /* A square ahead of the eye, along where it looks, which is the water seen closest. */
     const yaw = camera.yaw;
     this.field.follow(
-      (camera.position[0] as number) - Math.sin(yaw) * 14,
-      (camera.position[2] as number) - Math.cos(yaw) * 14,
+      (camera.position[0] as number) + Math.sin(yaw) * this.ahead,
+      (camera.position[2] as number) - Math.cos(yaw) * this.ahead,
     );
     seaWind(play.world, wind);
     for (const thing of play.having('boat')) if (thing.shown) this.hull(play, thing, frameDt);

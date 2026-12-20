@@ -1,4 +1,7 @@
+import type { ReadonlyMat4 } from 'gl-matrix';
+
 import type { DryHulls } from './dryHulls.ts';
+import type { WaterEdge } from './waterEdge.ts';
 import { OCEAN_DETAIL_TILE, makeOceanDetail } from './oceanDetail.ts';
 import { RIPPLE_STEEPEST } from './ripples.ts';
 import type { RippleField } from './ripples.ts';
@@ -13,8 +16,13 @@ import type { PlanarReflection } from './planarReflection.ts';
 import { bindPointLights } from './lightBudget.ts';
 import type { PointLightSet } from './lightBudget.ts';
 import { DEFAULT_RENDER_QUALITY } from './renderQuality.ts';
+import type { WaterEdges } from './renderQuality.ts';
 import { createResolvedWater, resolveWater, waterAppearance } from './waterDraw.ts';
-import { blendCovering, endBlend } from './sceneCoverage.ts';
+import type { ResolvedWater } from './waterDraw.ts';
+import { createResolvedWaterEdge, resolveWaterEdge } from './waterEdge.ts';
+import { blendCovering, blendKeeping, endBlend } from './sceneCoverage.ts';
+import { FULLSCREEN_VERT } from './shaders/fullscreen.ts';
+import { WATER_WET_FRAG } from './shaders/waterWet.ts';
 
 /**
  * An endless wave surface. Game-agnostic: it takes a height, colours and a
@@ -119,6 +127,12 @@ export interface WaterBody {
    * the water, read as a texture where its revision says it changed. Absent, the surface is the waves' alone.
    */
   ripples?: RippleField;
+  /**
+   * What it does where it meets things: the film its waves run up them, the foam that leaves, the band they have wetted and
+   * the soft line of a shallow edge. `{}` is all of it as its own waves make it. Absent, it meets them in a straight line.
+   * See `waterEdge.ts`, and `RenderQuality.waterEdges` for what it costs.
+   */
+  edge?: WaterEdge;
 }
 
 /**
@@ -160,8 +174,25 @@ export interface WaterBounds {
 /** @deprecated The old name for an unbounded {@link WaterBody}. */
 export type WaterSettings = WaterBody;
 
-/** Vertices per side of a bounded body's sheet. A pool is not an ocean. */
+/** What a draw needs of the renderer to have an edge: the depth of the opaque world, and how to read it. */
+export interface WaterBehind {
+  quality: WaterEdges;
+  /** The camera's own, and not one corrected for this context's depth. */
+  viewProjection: ReadonlyMat4;
+  reversed: boolean;
+  width: number;
+  height: number;
+  /** A copy of the depth as it stands, or null where none can be had. Asked only where it will be read. */
+  take(): WebGLTexture | null;
+}
 
+interface WetPass {
+  readonly program: WebGLProgram;
+  readonly uniforms: Record<string, WebGLUniformLocation>;
+  readonly vao: WebGLVertexArrayObject;
+}
+
+/** Water on WebGL2: the sea's sheet, the unit sheet every bounded body is drawn from, and the pass over what they wet. */
 export class WaterRenderer {
   private readonly program: WebGLProgram;
   private readonly uniforms: Record<string, WebGLUniformLocation>;
@@ -185,6 +216,8 @@ export class WaterRenderer {
   private readonly reflectionFilterTaps: number;
   /** Refilled per draw rather than allocated; see `createResolvedWater`. */
   private readonly resolved = createResolvedWater();
+  private readonly edge = createResolvedWaterEdge();
+  private wet: WetPass | null = null;
 
   /**
    * @param resolution cells per side of the wave-bearing near sheet.
@@ -282,28 +315,15 @@ export class WaterRenderer {
     windZ = 0,
     outputTransform = 0,
     outputExposure = 1,
+    behind: WaterBehind | null = null,
   ): void {
-    const u = this.uniforms;
-    const reflectionReady = reflection?.isReadyFor(settings.level) ?? false;
-    gl.useProgram(this.program);
-    /* The renderer's `passGrade`: the frame's, but none in a probe's face or a capture. */
-    gl.uniform1i(u['uOutputTransform'] ?? null, outputTransform);
-    gl.uniform1f(u['uOutputExposure'] ?? null, outputExposure);
-    gl.uniformMatrix4fv(u['uViewProj'] ?? null, false, camera.viewProjection);
-    gl.uniformMatrix4fv(
-      u['uReflectionViewProj'] ?? null,
-      false,
-      reflection?.viewProjection ?? camera.viewProjection,
-    );
-    gl.uniform3fv(u['uCameraPos'] ?? null, camera.position);
-    gl.uniform1f(u['uTime'] ?? null, timeSeconds);
     /*
      * Where the sheet is laid, and how far one unit of it reaches. The ocean
      * snaps to whole cells under the camera — anything else re-samples the wave
      * field as it moves, which reads as the surface swimming — and a bounded body
-     * simply sits where it was put.
+     * simply sits where it was put. Laid and settled in `waterDraw.ts`, so both
+     * backends get the same sea.
      */
-    /* Laid and settled in `waterDraw.ts`, so both backends get the same sea. */
     const w = resolveWater(
       settings,
       camera.position[0] ?? 0,
@@ -315,87 +335,112 @@ export class WaterRenderer {
       windZ,
       this.resolved,
     );
-    gl.uniform2fv(u['uGridOrigin'] ?? null, w.origin);
-    /* Pairs since 2026-08-28: a body is bounded along each of its own axes, and the direction
-       those axes take is the fourth of them. The ocean passes one number twice. */
+    /* Its edge, where it has one, and the depth of what stands in it, copied only once something will read it. */
+    const { edge } = this;
+    const depth =
+      behind !== null &&
+      resolveWaterEdge(
+        settings,
+        behind.quality,
+        w,
+        camera.position,
+        behind.viewProjection,
+        timeSeconds,
+        windX,
+        windZ,
+        behind.reversed,
+        false,
+        edge,
+      )
+        ? behind.take()
+        : null;
+    if (depth === null) edge.edge[0] = 0;
+
+    /* Units one to three: the ripples, the fine waves and the depth. The mirror has the first, which is left active. */
+    const { ripples } = settings;
+    if (ripples !== undefined && ripples.revision > 0) this.uploadRipples(gl, ripples);
+    this.bindDetail(gl);
+    if (depth !== null) {
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, depth);
+    }
+    gl.activeTexture(gl.TEXTURE0);
+
+    gl.enable(gl.BLEND);
+    // Waves are displaced far enough that back faces show at grazing angles.
+    gl.disable(gl.CULL_FACE);
+
+    /* What the water has wetted, under it: foam up a wall shows through the film at the wall's foot. */
+    if (depth !== null && behind !== null) {
+      const wet = (this.wet ??= this.makeWet(gl));
+      gl.useProgram(wet.program);
+      this.bindSea(gl, wet.uniforms, camera, timeSeconds, settings, w, behind);
+      this.bindLight(
+        gl,
+        wet.uniforms,
+        camera,
+        directionalDir,
+        directionalColor,
+        ambient,
+        atmosphere,
+        underwaterEnabled,
+        lights,
+        lightFalloff,
+      );
+      gl.uniform1f(wet.uniforms['uWetReach'] ?? null, edge.reach);
+      blendKeeping(gl, gl.ONE, gl.SRC_ALPHA);
+      gl.disable(gl.DEPTH_TEST);
+      gl.depthMask(false);
+      gl.bindVertexArray(wet.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.depthMask(true);
+      gl.enable(gl.DEPTH_TEST);
+    }
+
+    const u = this.uniforms;
+    const mirrored = reflection !== null && reflection.isReadyFor(settings.level);
+    gl.useProgram(this.program);
+    /* The renderer's `passGrade`: the frame's, but none in a probe's face or a capture. */
+    gl.uniform1i(u['uOutputTransform'] ?? null, outputTransform);
+    gl.uniform1f(u['uOutputExposure'] ?? null, outputExposure);
+    gl.uniformMatrix4fv(u['uViewProj'] ?? null, false, camera.viewProjection);
+    gl.uniformMatrix4fv(
+      u['uReflectionViewProj'] ?? null,
+      false,
+      reflection?.viewProjection ?? camera.viewProjection,
+    );
+    this.bindSea(gl, u, camera, timeSeconds, settings, w, behind);
+    this.bindLight(
+      gl,
+      u,
+      camera,
+      directionalDir,
+      directionalColor,
+      ambient,
+      atmosphere,
+      underwaterEnabled,
+      lights,
+      lightFalloff,
+    );
+    /* A pair since 2026-08-28: a body is bounded along each of its own axes. The ocean passes one number twice. */
     gl.uniform2fv(u['uGridSpan'] ?? null, w.span);
-    gl.uniform2fv(u['uGridHalf'] ?? null, w.half);
-    gl.uniform2fv(u['uNearHalf'] ?? null, w.nearHalf);
-    gl.uniform2fv(u['uGridForward'] ?? null, w.forward);
-    /*
-     * `uGridScale` used to be uploaded here and is not, because the shader stopped reading it
-     * when the grid snapping moved to the CPU. The uniform went on being written to a location
-     * that no longer existed, which uploads to nothing and says nothing.
-     */
     const look = waterAppearance(settings);
     gl.uniform1f(u['uNadirOpacity'] ?? null, look.nadirOpacity);
     gl.uniform1f(u['uVisibility'] ?? null, look.visibility);
     gl.uniform1f(u['uMirror'] ?? null, look.mirror);
-    gl.uniform2fv(u['uWindDir'] ?? null, w.windDir);
-    gl.uniform1f(u['uWaveGain'] ?? null, w.waveGain);
-    gl.uniform1f(u['uFoamGain'] ?? null, w.foamGain);
-    const dry = settings.dry;
-    gl.uniform1i(u['uDryCount'] ?? null, dry?.count ?? 0);
-    if (dry !== undefined && dry.count > 0) {
-      gl.uniform4fv(u['uDryPlace'] ?? null, dry.places);
-      gl.uniform4fv(u['uDrySize'] ?? null, dry.sizes);
-    }
-    gl.uniform1f(u['uWaterLevel'] ?? null, settings.level);
     gl.uniform3fv(u['uDeepColor'] ?? null, settings.deepColor);
     gl.uniform3fv(u['uShallowColor'] ?? null, settings.shallowColor);
-    gl.uniform3fv(u['uDirectionalDir'] ?? null, directionalDir);
-    gl.uniform3fv(u['uDirectionalColor'] ?? null, directionalColor);
-    gl.uniform3fv(u['uAmbient'] ?? null, ambient);
-    // Water is lit by the world's lamps as well as by its sky. Indoors they are all of it.
-    bindPointLights(gl, u, lights, lightFalloff);
-    bindAtmosphere(gl, u, atmosphere, camera.position[1] ?? 0, underwaterEnabled);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(
-      gl.TEXTURE_2D,
-      reflectionReady && reflection !== null ? reflection.texture : null,
-    );
+    gl.bindTexture(gl.TEXTURE_2D, mirrored ? reflection.texture : null);
     gl.uniform1i(u['uReflectionMap'] ?? null, 0);
-    gl.uniform1i(u['uReflectionEnabled'] ?? null, reflectionReady ? 1 : 0);
+    gl.uniform1i(u['uReflectionEnabled'] ?? null, mirrored ? 1 : 0);
     gl.uniform2f(
       u['uReflectionTexelSize'] ?? null,
-      reflectionReady && reflection !== null ? 1 / reflection.textureWidth : 1,
-      reflectionReady && reflection !== null ? 1 / reflection.textureHeight : 1,
+      mirrored ? 1 / reflection.textureWidth : 1,
+      mirrored ? 1 / reflection.textureHeight : 1,
     );
     gl.uniform1i(u['uReflectionFilterTaps'] ?? null, this.reflectionFilterTaps);
-    /* The sea's fine waves, turned to the wind, and their clock: the sea is rough in the wind whether or not it has ripples. */
-    this.bindDetail(gl);
-    gl.uniform1i(u['uDetail'] ?? null, 2);
-    gl.uniform4f(
-      u['uDetailWind'] ?? null,
-      w.windDir[0] ?? 1,
-      w.windDir[1] ?? 0,
-      OCEAN_DETAIL_TILE,
-      settings.chop ?? 1,
-    );
-    gl.uniform1f(u['uRippleClock'] ?? null, timeSeconds % 1000);
-    gl.activeTexture(gl.TEXTURE0);
-    /* The ripples on unit 1, uploaded where they changed; off where a body brings none. */
-    const ripples = settings.ripples;
-    if (ripples !== undefined && ripples.revision > 0) {
-      this.uploadRipples(gl, ripples);
-      gl.uniform1i(u['uRipples'] ?? null, 1);
-      gl.uniform4f(
-        u['uRippleArea'] ?? null,
-        ripples.originX,
-        ripples.originZ,
-        ripples.size,
-        RIPPLE_STEEPEST,
-      );
-      gl.activeTexture(gl.TEXTURE0);
-    } else {
-      gl.uniform4f(u['uRippleArea'] ?? null, 0, 0, 1, 0);
-    }
 
-    gl.enable(gl.BLEND);
     blendCovering(gl, gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    // Waves are displaced far enough that back faces show at grazing angles.
-    gl.disable(gl.CULL_FACE);
-
     gl.bindVertexArray(w.bounded ? this.patchVao : this.vao);
     gl.drawElements(
       gl.TRIANGLES,
@@ -408,6 +453,95 @@ export class WaterRenderer {
     gl.enable(gl.CULL_FACE);
     endBlend(gl);
     gl.bindTexture(gl.TEXTURE_2D, null);
+    if (depth !== null) {
+      /* Off its unit, or a later pass attaches this copy to draw into while a program still names it: see `DecalPass`. */
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.activeTexture(gl.TEXTURE0);
+    }
+  }
+
+  /** The sea itself, which the surface and what it wets both read: one list, and a program takes what it names. */
+  private bindSea(
+    gl: WebGL2RenderingContext,
+    u: Record<string, WebGLUniformLocation>,
+    camera: FrameView,
+    timeSeconds: number,
+    settings: WaterBody,
+    w: ResolvedWater,
+    behind: WaterBehind | null,
+  ): void {
+    gl.uniform3fv(u['uCameraPos'] ?? null, camera.position);
+    gl.uniform1f(u['uTime'] ?? null, timeSeconds);
+    gl.uniform1f(u['uWaterLevel'] ?? null, settings.level);
+    gl.uniform2fv(u['uGridOrigin'] ?? null, w.origin);
+    gl.uniform2fv(u['uGridHalf'] ?? null, w.half);
+    gl.uniform2fv(u['uNearHalf'] ?? null, w.nearHalf);
+    gl.uniform2fv(u['uGridForward'] ?? null, w.forward);
+    gl.uniform2fv(u['uWindDir'] ?? null, w.windDir);
+    gl.uniform1f(u['uWaveGain'] ?? null, w.waveGain);
+    gl.uniform1f(u['uFoamGain'] ?? null, w.foamGain);
+    const dry = settings.dry;
+    gl.uniform1i(u['uDryCount'] ?? null, dry?.count ?? 0);
+    if (dry !== undefined && dry.count > 0) {
+      gl.uniform4fv(u['uDryPlace'] ?? null, dry.places);
+      gl.uniform4fv(u['uDrySize'] ?? null, dry.sizes);
+    }
+    /* The sea's fine waves, turned to the wind, and their clock: the sea is rough in the wind whether or not it has ripples. */
+    gl.uniform1i(u['uDetail'] ?? null, 2);
+    gl.uniform4f(
+      u['uDetailWind'] ?? null,
+      w.windDir[0] ?? 1,
+      w.windDir[1] ?? 0,
+      OCEAN_DETAIL_TILE,
+      settings.chop ?? 1,
+    );
+    gl.uniform1f(u['uRippleClock'] ?? null, timeSeconds % 1000);
+    const { ripples } = settings;
+    const stirred = ripples !== undefined && ripples.revision > 0;
+    gl.uniform1i(u['uRipples'] ?? null, 1);
+    gl.uniform4f(
+      u['uRippleArea'] ?? null,
+      stirred ? ripples.originX : 0,
+      stirred ? ripples.originZ : 0,
+      stirred ? ripples.size : 1,
+      stirred ? RIPPLE_STEEPEST : 0,
+    );
+    const { edge } = this;
+    gl.uniform3fv(u['uEdge'] ?? null, edge.edge);
+    gl.uniform1i(u['uSceneDepth'] ?? null, 3);
+    if (behind === null || (edge.edge[0] as number) === 0) return;
+    gl.uniformMatrix4fv(u['uDepthToWorld'] ?? null, false, edge.depthToWorld);
+    gl.uniformMatrix4fv(u['uWorldToDepth'] ?? null, false, edge.worldToDepth);
+    gl.uniform2f(u['uInvViewport'] ?? null, 1 / behind.width, 1 / behind.height);
+  }
+
+  /** What lights it and what lies between it and the eye. Water is lit by lamps as well as by its sky: indoors they are all of it. */
+  private bindLight(
+    gl: WebGL2RenderingContext,
+    u: Record<string, WebGLUniformLocation>,
+    camera: FrameView,
+    directionalDir: Vec3,
+    directionalColor: Vec3,
+    ambient: Vec3,
+    atmosphere: Atmosphere,
+    underwaterEnabled: boolean,
+    lights: PointLightSet | null,
+    lightFalloff: 'smooth' | 'inverseSquare',
+  ): void {
+    gl.uniform3fv(u['uDirectionalDir'] ?? null, directionalDir);
+    gl.uniform3fv(u['uDirectionalColor'] ?? null, directionalColor);
+    gl.uniform3fv(u['uAmbient'] ?? null, ambient);
+    bindPointLights(gl, u, lights, lightFalloff);
+    bindAtmosphere(gl, u, atmosphere, camera.position[1] ?? 0, underwaterEnabled);
+  }
+
+  /** The pass over what the water has wetted, made for the first body with an edge and for no water without one. */
+  private makeWet(gl: WebGL2RenderingContext): WetPass {
+    const program = compileProgram(gl, FULLSCREEN_VERT, WATER_WET_FRAG, 'waterWet');
+    const vao = gl.createVertexArray();
+    if (vao === null) throw new Error('WaterRenderer: createVertexArray failed');
+    return { program, uniforms: uniformLocations(gl, program, 'waterWet'), vao };
   }
 
   /** The ripples' texels and their mips into their texture on unit 1, which is left bound there for the draw. */
@@ -489,6 +623,11 @@ export class WaterRenderer {
     gl.deleteVertexArray(this.vao);
     gl.deleteVertexArray(this.patchVao);
     gl.deleteProgram(this.program);
+    if (this.wet !== null) {
+      gl.deleteProgram(this.wet.program);
+      gl.deleteVertexArray(this.wet.vao);
+      this.wet = null;
+    }
     if (this.ripples !== null) gl.deleteTexture(this.ripples.texture);
     this.ripples = null;
     if (this.detail !== null) gl.deleteTexture(this.detail);

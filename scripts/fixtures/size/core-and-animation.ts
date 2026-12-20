@@ -1,9 +1,12 @@
 import { createRenderer } from '@driftengine/core';
 import {
   AnimationStateMachine,
+  AwakeHead,
   BlendTree,
+  LimbWeight,
   RigidAnimation,
   Skeleton,
+  SteadyFeet,
   blendPoses,
   buildRetargetMap,
   createPose,
@@ -21,4 +24,7 @@ export const entry = [
   RigidAnimation,
   solveTwoBone,
   buildRetargetMap,
+  SteadyFeet,
+  LimbWeight,
+  AwakeHead,
 ];

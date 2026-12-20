@@ -1,5 +1,5 @@
 /**
- * The parts of sound the courtyard does not show: a mix rendered offline, the beats of a track, a
+ * The parts of sound the courtyard does not show: a voice and the mouth it moves, a song with a beginning, a mix rendered offline, the beats of a track, a
  * loop placed the cheap way, a space heard from outside it, a soundfield, and slots from a folder.
  *
  * A snippet, typechecked with the examples and quoted by the manual's sound chapter.
@@ -22,6 +22,7 @@ import type {
   AudioListenerGraph,
   BeatMap,
   ReverbZone,
+  SoundHandle,
   SoundRegistry,
   SpatialSource,
 } from '@driftengine/audio';
@@ -49,6 +50,50 @@ export async function renderClip(score: AudioBuffer, seconds: number): Promise<A
   graph.at(seconds / 2 + 2);
   graph.layout.music.duck(1, 0.5);
   return context.startRendering();
+}
+// #endregion
+
+// #region voice
+/**
+ * One mouth has one voice. A line that matters more cuts off the one being said, and any other is not said. How far the mouth is open is how loud the line is at that moment.
+ */
+export class Speaker {
+  private saying: SoundHandle | null = null;
+  private weight = 0;
+
+  constructor(private readonly graph: AudioGraph) {}
+
+  say(line: AudioBuffer, weight: number): void {
+    if (this.saying !== null && !this.saying.over) {
+      if (weight <= this.weight) return;
+      this.saying.stop(0.05);
+    }
+    this.saying = this.graph.play(line);
+    this.weight = weight;
+  }
+
+  /** From 0, shut, to 1. Read once a frame. */
+  get mouth(): number {
+    return (this.saying?.loudness ?? 0) ** 0.7;
+  }
+}
+// #endregion
+
+// #region song
+/** A bar of four beats at 120 a minute, in seconds. */
+const BAR = (60 / 120) * 4;
+
+/** A song in layers: four bars played once, and then thirty-two that go round, whatever the files have after them. */
+export function startSong(graph: AudioGraph, layers: readonly AudioBuffer[]): void {
+  layers.forEach((layer, i) => graph.loadStem(i, layer));
+  graph.setStemLoop(4 * BAR, 36 * BAR);
+  graph.setStemGain(0, 1);
+  graph.start();
+}
+
+/** Which bar of it is heard now, for a light that changes with the music. */
+export function barOf(graph: AudioGraph): number {
+  return Math.floor(graph.songSec / BAR);
 }
 // #endregion
 

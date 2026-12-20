@@ -259,3 +259,14 @@ Given a folder, it takes the best-supported format in it and says what it passed
 quantises, builds the outline and the levels of detail, and can cap or re-encode textures, build
 colliders, and hand a `.blend` it cannot read to an installed Blender, saying which route each file
 took. [Command-line tools](cli.md) lists its options.
+
+A game that keeps a model as a `.glb`, because it dresses the meshes itself or swaps one character for
+another, ships that file packed instead:
+
+```sh
+npx driftengine-pack person.glb -o public/person.glb
+```
+
+It says the same in a fifth of the bytes, with its names, joints, shape keys and clips where they were,
+and `readModel` reads it as it read the other. [Command-line tools](cli.md) says what it rounds and by how
+much.

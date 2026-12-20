@@ -32,17 +32,22 @@ const input = new InputSource(canvas, [
   'ArrowRight',
   'ShiftLeft',
 ]);
-const actions = new ActionMap(input, {
-  move: {
-    stick: 'left',
-    up: ['KeyW', 'ArrowUp'],
-    down: ['KeyS', 'ArrowDown'],
-    left: ['KeyA', 'ArrowLeft'],
-    right: ['KeyD', 'ArrowRight'],
+const actions = new ActionMap(
+  input,
+  {
+    move: {
+      stick: 'left',
+      up: ['KeyW', 'ArrowUp'],
+      down: ['KeyS', 'ArrowDown'],
+      left: ['KeyA', 'ArrowLeft'],
+      right: ['KeyD', 'ArrowRight'],
+    },
+    boost: { keys: ['Space'], buttons: ['faceDown'] },
+    brake: { keys: ['ShiftLeft'], buttons: ['faceRight', 'l2'] },
   },
-  boost: { keys: ['Space'], buttons: ['faceDown'] },
-  brake: { keys: ['ShiftLeft'], buttons: ['faceRight', 'l2'] },
-});
+  /* One player, so whichever pad they pick up. Two players have a map each: `pad: 0`, `pad: 1`. */
+  { pad: 'any' },
+);
 /* A stick where the left thumb lands, and taps and holds on the right of the screen. */
 const touch = new TouchControls(input, {
   stickBase: document.querySelector<HTMLElement>('#stick-base') ?? undefined,
@@ -72,19 +77,36 @@ local play. Buttons are named by position, `faceDown`, `faceRight`, `faceLeft` a
 shoulders `l1`, `r1` and the triggers `l2`, `r2`, `select`, `start`, the stick clicks `l3` and `r3`,
 the d-pad and `guide`, so a binding means the same place on every pad. A view answers `down`,
 `pressed` and `consumePress` for a button, `axis` for a stick, deadzoned, and `trigger` for how far
-a trigger is pulled. On a pad whose `mapping` is not `standard`, `button(index)` and
-`rawAxis(index)` read it by number.
+a trigger is pulled.
+
+A browser vouches for the pads it knows, and `mapping` is its word on one: `standard`, or `unknown`.
+Common pads can arrive unknown. Chrome on Linux cannot see who made an Xbox pad on Bluetooth, and
+hands over its driver's own numbers. The engine knows the order of three Linux drivers, tells them
+apart by how many buttons and axes the pad has, and answers every name from it. `layout` is what the names
+can be trusted by: `standard`, `recognised` when the engine knew the driver, or `unknown` when
+nothing did. The names on an `unknown` pad are a guess, the console says so once, and a game either
+lets the player bind each control or reads `button(index)` and `rawAxis(index)` by number, up to
+`buttonCount` and `axisCount`.
 
 `identity` says what the pad is. Its `family` is `xbox`, `playstation`, `nintendo` or `generic`,
 read from the vendor, and `label(button)` is what is printed on the plastic: `faceDown` is A on one
-family, Cross on another and B on a third. `glyph(button)` is a stable key such as `xbox.a` for an
-icon set of your own; the engine ships no art.
+family, Cross on another and B on a third, and `l1` is LB, L1 or L. `glyph(button)` is a stable key
+such as `xbox.a` for an icon set of your own; the engine ships no art. A shoulder's key stays
+its position, `xbox.l1`, whatever is printed on it.
+
+An action map reads the first pad unless its third argument, `{ pad }`, says which. A number is a position in `pads`, so two players on one machine have a map each, `pad: 0`
+and `pad: 1`. When a pad is unplugged the list closes up and the maps after it read the next one
+along; a view's `index` is the browser's own slot, which does not move, for a game that keeps each
+player on the pad they picked up. `pad: 'any'` is one player and whichever pad they pick up: a button
+on any of them counts, and a direction is the stick pushed furthest. `lastPad` is the one in their
+hands, whose labels a prompt shows.
 
 A pad can rumble where the browser can drive its motors, which most cannot. `canRumble` says so,
 and a settings screen greys the control out when it is false. `rumble(durationMs, strong, weak)`
 drives the low and high motors, from 0 to 1, for at most `MAX_RUMBLE_MS`, and `stopRumble` stops
 it. Both answer whether the platform took the request, and false is a real answer, never an error.
-An action map forwards all three to the pad it reads.
+An action map forwards all three to the pad it reads. Reading any pad, it rumbles `lastPad` and
+stops them all.
 
 ## Rebinding and saving
 

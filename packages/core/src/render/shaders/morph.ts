@@ -1,4 +1,4 @@
-import { MAX_MORPH_TARGETS } from '../skinPalette.ts';
+import { MAX_ACTIVE_MORPHS } from '../skinPalette.ts';
 
 /**
  * The vertex-stage morph prelude: the delta texture, the weights, and their weighted sum.
@@ -29,33 +29,39 @@ export const MORPH_GLSL = `
 /**
  * Every target's delta for every vertex, interleaved by vertex.
  *
- * A vertex's targets are adjacent because the shader reads all of them for one vertex and nothing
- * reads one target across many vertices — one cache line rather than \`uMorphTargetCount\` of them.
  * Wrapped onto rows, because a mesh times its targets passes WebGL2's guaranteed 2048 texels at
  * 256 vertices with eight targets, which is a small mesh.
  */
 uniform highp sampler2D uMorphDeltas;
-uniform float uMorphWeights[${MAX_MORPH_TARGETS}];
+/**
+ * The targets this draw leans toward, two to a row: a weight and then which target it is, ended by a
+ * weight of nothing. \`activeMorphs\` chooses them. Two to a row because a row is what an array
+ * element costs on either backend, however little of it is used.
+ */
+uniform vec4 uMorphActive[${MAX_ACTIVE_MORPHS / 2}];
+/** How many targets the mesh carries, which is how far apart two vertices' deltas are. */
 uniform int uMorphTargetCount;
 /** The texture's width, so the shader can turn a texel index into a row and a column. */
 uniform int uMorphTextureWidth;
 
 /**
- * The weighted sum of every active target's delta for this vertex.
+ * The weighted sum of every leaning target's delta for this vertex.
  *
  * The loop bound is the compile-time maximum and the *break* is on the uniform, because GLSL ES
- * 3.00 requires a constant bound. A mesh with two targets still costs two iterations rather than
- * eight, which is the point of the break — and the branch is uniform across the draw, so nothing
- * here falls foul of the 2026-08-07 rule even before the observation that a vertex stage computes
- * no derivatives.
+ * 3.00 requires a constant bound. A mesh with fifty targets and two of them leaning costs two reads
+ * — and the branch is uniform across the draw, so nothing here falls foul of the 2026-08-07 rule
+ * even before the observation that a vertex stage computes no derivatives.
  */
 vec3 morphOffset() {
   vec3 offset = vec3(0.0);
-  for (int t = 0; t < ${MAX_MORPH_TARGETS}; t++) {
-    if (t >= uMorphTargetCount) break;
-    int texel = gl_VertexID * uMorphTargetCount + t;
+  int first = gl_VertexID * uMorphTargetCount;
+  for (int k = 0; k < ${MAX_ACTIVE_MORPHS}; k++) {
+    vec4 pair = uMorphActive[k >> 1];
+    vec2 leaning = (k & 1) == 0 ? pair.xy : pair.zw;
+    if (leaning.x == 0.0) break;
+    int texel = first + int(leaning.y);
     ivec2 at = ivec2(texel % uMorphTextureWidth, texel / uMorphTextureWidth);
-    offset += texelFetch(uMorphDeltas, at, 0).xyz * uMorphWeights[t];
+    offset += texelFetch(uMorphDeltas, at, 0).xyz * leaning.x;
   }
   return offset;
 }

@@ -1,0 +1,207 @@
+/**
+ * What a body cannot do, looked for on every frame of a movement, and said so that whoever made it can put it right.
+ *
+ * Each limit is one somebody watching sees the moment it is passed, and was measured on recorded people. What it cannot tell is
+ * whether a movement is any good: one that passes all of this may still say nothing.
+ */
+import { armInside } from './clear.ts';
+import { foldable, foldsOf } from './knees.ts';
+import type { Movement } from './movement.ts';
+import { placeOf, placesOf, turnAt } from './movement.ts';
+import type { Landing } from './embody.ts';
+import type { Side } from './person.ts';
+import { SIDES } from './person.ts';
+import { legsMeet } from './rods.ts';
+import { LEG } from './shape.ts';
+import type { V } from './turns.ts';
+import { DEG, back, dot, joined, long, minus, twistOf, unit, vec } from './turns.ts';
+
+/** What a body cannot do, by name: see `checkMovement` for what each is. */
+export type Wrong =
+  'under-the-floor' | 'slides' | 'back-to-front' | 'bent' | 'jumps' | 'through' | 'folded' | 'late';
+/** One thing a body could not do, where it is worst and what to do about it. */
+export interface Finding {
+  readonly wrong: Wrong;
+  /** The part it is about, and the frame where it is worst. */
+  readonly part: string;
+  readonly frame: number;
+  /** How much: metres, or degrees, and of a knee the degrees past what it folds. */
+  readonly much: number;
+  /** The same in a sentence, with what to do about it. */
+  readonly says: string;
+}
+
+/** What is known of a movement that is checked. */
+export interface Checking {
+  readonly landing?: Landing | undefined;
+  /** A movement that ends on the floor, or is thrown: its feet and its weight are nobody's to keep. */
+  readonly falls?: boolean;
+  /** It is done to them, as a blow that is taken is. With `falls`, it is seen to have hold of them at once. */
+  readonly struck?: boolean;
+  readonly loop?: boolean;
+}
+
+/** How far into each other two legs are before it is seen, and an arm into the trunk, in metres for legs of 0.8. */
+const INTO = 0.045;
+/** What evening a movement and standing it on the floor may add to a knee after it was opened, in degrees. */
+const ADDED = 14;
+/** How far whoever is knocked down has moved their head by the fourth frame. */
+const TAKEN = 0.14;
+
+const SIDE: Readonly<Record<Side, string>> = { L: 'left', R: 'right' };
+
+/** What nobody could do of a movement: each part that is past what a body does, with the frame where it is worst. Empty is a movement a body can do, and not yet a good one. */
+export function checkMovement(
+  m: Movement,
+  { landing, falls = false, struck = false }: Checking = {},
+): Finding[] {
+  const { rig, frames } = m;
+  const { part } = rig;
+  const k = rig.leg / LEG;
+  const p = placesOf(m);
+  const at = (f: number, j: number): V => placeOf(p, m, f, j);
+  const found: Finding[] = [];
+  /** The worst frame of something, where it is past what is allowed. */
+  const worst = (
+    wrong: Wrong,
+    name: string,
+    most: number,
+    much: (f: number) => number,
+    says: (much: number, f: number) => string,
+  ): void => {
+    let [frame, far] = [-1, most];
+    for (let f = 0; f < frames; f += 1) {
+      const x = much(f);
+      if (x > far) [frame, far] = [f, x];
+    }
+    if (frame >= 0) found.push({ wrong, part: name, frame, much: far, says: says(far, frame) });
+  };
+  const cm = (x: number): string => `${(x * 100).toFixed(0)} cm`;
+  const meet = legsMeet(m, p);
+  worst(
+    'through',
+    'legs',
+    INTO * k,
+    (f) => meet[f] as number,
+    (x, f) =>
+      `The legs are ${cm(x)} into each other at frame ${f}. Send the foot that moves round the one that stands, or stand wider.`,
+  );
+  if (struck && falls && frames > 4) {
+    const went = long(minus(at(4, part.head), at(0, part.head)));
+    if (went < TAKEN * k)
+      found.push({
+        wrong: 'late',
+        part: 'head',
+        frame: 4,
+        much: went,
+        says: `The head has only moved ${cm(went)} by frame 4. Whoever is knocked down is seen to be at once: put the first pose of the fall at frame 4 or sooner.`,
+      });
+  }
+  for (const side of SIDES) {
+    const [thigh, shin, foot, toe] = (['thigh', 'shin', 'foot', 'toe'] as const).map(
+      (one) => part[`${one}.${side}`],
+    ) as [number, number, number, number];
+    const [sole, heel] = [rig.at[toe * 3 + 1] as number, (rig.at[foot * 3 + 1] as number) * 0.8];
+    const name = `${SIDE[side]} foot`;
+    worst(
+      'under-the-floor',
+      name,
+      0.015 * k,
+      (f) => Math.max(sole - at(f, toe)[1], heel - at(f, foot)[1]),
+      (x, f) =>
+        `The ${name} is ${cm(x)} under the floor at frame ${f}. Raise the hips or that foot there.`,
+    );
+    const lands = landing?.limb === 'foot' && landing.side === side;
+    const [folds, limit] = [foldsOf(m, side, p), foldable(m, side, falls, p)];
+    worst(
+      'folded',
+      `${SIDE[side]} leg`,
+      ADDED,
+      (f) => (folds[f] as number) - (limit[f] as number),
+      (_, f) =>
+        `The ${SIDE[side]} knee is folded ${(folds[f] as number).toFixed(0)} degrees at frame ${f}, farther than one goes. Raise the hips, or put that ankle farther from them.`,
+    );
+    const arm = armInside(m, side, p);
+    const lent = landing?.side === side && (landing.limb === 'hand' || landing.limb === 'elbow');
+    worst(
+      'through',
+      `${SIDE[side]} arm`,
+      INTO * k,
+      /* One that lands is left to it, wherever it has to go. */
+      (f) => (lent && Math.abs(f - landing.frame) < 5 ? 0 : (arm[f] as number)),
+      (x, f) =>
+        `The ${SIDE[side]} forearm is ${cm(x)} into the trunk at frame ${f}. Put that hand farther out, or point its elbow away from the body.`,
+    );
+    if (!falls && !lands)
+      worst(
+        'slides',
+        name,
+        0.05 * k,
+        (f) => {
+          if (f === 0 || at(f, toe)[1] > sole + 0.01 * k || at(f - 1, toe)[1] > sole + 0.01 * k)
+            return 0;
+          const went = minus(at(f, toe), at(f - 1, toe));
+          return Math.hypot(went[0], went[2]);
+        },
+        (x, f) =>
+          `The ${name} slides ${cm(x)} over the floor in one frame at ${f}. Give it \`air\` while it travels, or leave its place alone.`,
+      );
+    const bones: readonly (readonly [string, number, number, number, number])[] = [
+      [`${SIDE[side]} leg`, part.hips, thigh, shin, 75],
+      [name, shin, foot, -1, 55],
+    ];
+    for (const [what, above, joint, below, most] of bones) {
+      const axis =
+        below >= 0
+          ? unit(minus(vec(rig.at, below * 3), vec(rig.at, joint * 3)))
+          : unit(minus(vec(rig.at, foot * 3), vec(rig.at, shin * 3)));
+      worst(
+        'back-to-front',
+        what,
+        most,
+        (f) => {
+          const q = joined(back(turnAt(m, f, above)), turnAt(m, f, joint));
+          /* Folded right up, a thigh has no round to measure. */
+          const folded =
+            2 * DEG * Math.acos(Math.min(1, Math.hypot(dot([q[0], q[1], q[2]], axis), q[3])));
+          return folded < 115 ? Math.abs(twistOf(q, axis)) * DEG : 0;
+        },
+        (x, f) =>
+          `The ${what} is turned ${x.toFixed(0)} degrees round itself at frame ${f}, farther than one goes. Turn the pelvis with it, or point its knee another way.`,
+      );
+    }
+    if (lands && landing.stamps !== true) {
+      const least = Math.min(
+        ...[0, 1, 2, 3].map((i) => folds[Math.min(frames - 1, landing.frame + i)] as number),
+      );
+      if (least > 27)
+        found.push({
+          wrong: 'bent',
+          part: `${SIDE[side]} leg`,
+          frame: landing.frame,
+          much: least,
+          says: `The ${SIDE[side]} knee is still bent ${least.toFixed(0)} degrees as it lands at frame ${landing.frame}. Put the ankle farther out, or the hips farther back.`,
+        });
+    }
+    for (const one of ['hand', 'forearm', 'foot', 'shin'] as const) {
+      const j = part[`${one}.${side}`];
+      const off = (f: number): V => minus(at(f, j), at(f, part.hips));
+      worst(
+        'jumps',
+        `${SIDE[side]} ${one}`,
+        0.3 * k,
+        (f) => {
+          if (
+            f < 2 ||
+            (landing !== undefined && Math.abs(f - landing.frame) < 4 && landing.side === side)
+          )
+            return 0;
+          return long(minus(minus(off(f), off(f - 1)), minus(off(f - 1), off(f - 2))));
+        },
+        (_, f) =>
+          `The ${SIDE[side]} ${one} jumps at frame ${f}. Give the two poses about it more frames between them.`,
+      );
+    }
+  }
+  return found;
+}

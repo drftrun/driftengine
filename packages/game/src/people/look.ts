@@ -16,7 +16,13 @@ export const SHOES = ['trainers', 'boots', 'none'] as const;
 export const HANDS = ['bare', 'gloves', 'mitts'] as const;
 export const HEADWEAR = ['none', 'cap', 'hat', 'helmet', 'band'] as const;
 
+export const BODIES = ['simple', 'real'] as const;
+
 export interface Look {
+  /** Made of simple shapes, or a real person's body and face. */
+  readonly body: (typeof BODIES)[number];
+  /** Whose face a real one has: each number is somebody else, and 0 is the average of everybody. */
+  readonly face: number;
   readonly height: number;
   /** 0 is thin and 1 is heavy. */
   readonly build: number;
@@ -31,6 +37,10 @@ export interface Look {
   readonly eyes: string;
   readonly hair: (typeof HAIR)[number];
   readonly hairColor: string;
+  /** How much of it there is, how long it is for its cut, and how much lighter it is at the tips. A real person's. */
+  readonly hairFullness: number;
+  readonly hairLength: number;
+  readonly hairTips: number;
   readonly beard: boolean;
   readonly top: (typeof TOPS)[number];
   readonly topColor: string;
@@ -47,6 +57,8 @@ export interface Look {
 }
 
 export const ORDINARY: Look = {
+  body: 'simple',
+  face: 1,
   height: 1.75,
   build: 0.35,
   muscle: 0.4,
@@ -59,6 +71,9 @@ export const ORDINARY: Look = {
   eyes: '#4a6f8a',
   hair: 'short',
   hairColor: '#2b1d14',
+  hairFullness: 1,
+  hairLength: 1,
+  hairTips: 0.25,
   beard: false,
   top: 'tshirt',
   topColor: '#3f6ea8',

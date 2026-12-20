@@ -1,3 +1,4 @@
+import type { Section } from './drftPacked.ts';
 import type { AnimationClip, DrftSkin, Joint, JointTrack, TrackPath } from './animationData.ts';
 import { align, DrftError } from './drftFormat.ts';
 
@@ -337,6 +338,22 @@ export function buildClip(clip: AnimationClip): Uint8Array {
     }
   }
   return bytes;
+}
+
+/** Where a clip's times and values are, for `drftPacked.ts`: each track's as elements of its own. */
+export function clipSections(bytes: Uint8Array): Section[] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const count = view.getUint32(0, true);
+  const headerAt = 16 + view.getUint32(8, true);
+  const out: Section[] = [{ length: headerAt + count * TRACK_ENTRY_BYTES }];
+  for (let i = 0; i < count; i++) {
+    const at = headerAt + i * TRACK_ENTRY_BYTES;
+    const stride = PATHS[view.getUint32(at + 4, true)] === 'rotation' ? 16 : 12;
+    const keys = view.getUint32(at + 8, true);
+    out.push({ length: keys * 4, as: 'vertices', stride: 4 });
+    out.push({ length: keys * stride, as: 'vertices', stride });
+  }
+  return out;
 }
 
 export function readClip(buffer: ArrayBuffer, offset: number, byteLength: number): AnimationClip {

@@ -6,11 +6,16 @@ import type {
   ProjectData,
   SceneData,
 } from '@driftengine/game';
+import { BASIC_MOVES } from '@driftengine/game';
+import type { AnimationData } from '@driftengine/game';
+import MOTIONS from './dusk/motions.json';
 import { many, project, slab, thing } from './kit.ts';
 
 type Look = ComponentData;
 
 const MARA: Look = {
+  body: 'real',
+  face: 7,
   height: 1.7,
   figure: 0.75,
   build: 0.22,
@@ -29,6 +34,9 @@ const MARA: Look = {
   accent: '#f0b34a',
 };
 const OSO: Look = {
+  body: 'real',
+  face: 3,
+  eyes: '#3a2416',
   height: 1.9,
   build: 0.62,
   muscle: 0.85,
@@ -47,6 +55,8 @@ const OSO: Look = {
   accent: '#f2ead8',
 };
 const VALE: Look = {
+  body: 'real',
+  face: 11,
   height: 1.8,
   build: 0.28,
   muscle: 0.6,
@@ -65,6 +75,8 @@ const VALE: Look = {
   accent: '#c94f6d',
 };
 const ISKRA: Look = {
+  body: 'real',
+  face: 9,
   height: 1.76,
   figure: 0.6,
   build: 0.3,
@@ -92,7 +104,7 @@ const BRAWLER: MovesData = {
       name: 'Jab',
       data: {
         input: 'left punch',
-        motion: 'jab',
+        motion: 'heavy-jab',
         startup: 11,
         recovery: 16,
         reach: 1,
@@ -106,7 +118,7 @@ const BRAWLER: MovesData = {
       name: 'Hook',
       data: {
         input: 'forward + left punch',
-        motion: 'hook',
+        motion: 'heavy-hook',
         startup: 16,
         recovery: 21,
         height: 'high',
@@ -124,7 +136,7 @@ const BRAWLER: MovesData = {
       name: 'Body blow',
       data: {
         input: 'right punch',
-        motion: 'body',
+        motion: 'heavy-body',
         startup: 14,
         recovery: 20,
         height: 'mid',
@@ -141,7 +153,7 @@ const BRAWLER: MovesData = {
       name: 'Uppercut',
       data: {
         input: 'down-forward + right punch',
-        motion: 'uppercut',
+        motion: 'heavy-uppercut',
         startup: 17,
         recovery: 31,
         height: 'mid',
@@ -158,7 +170,7 @@ const BRAWLER: MovesData = {
       name: 'Hammer',
       data: {
         input: 'back + right punch',
-        motion: 'hammer',
+        motion: 'heavy-hammer',
         startup: 25,
         recovery: 25,
         height: 'mid',
@@ -175,7 +187,7 @@ const BRAWLER: MovesData = {
       name: 'Shin kick',
       data: {
         input: 'left kick',
-        motion: 'lowKick',
+        motion: 'shin-kick',
         startup: 17,
         recovery: 22,
         height: 'low',
@@ -190,7 +202,7 @@ const BRAWLER: MovesData = {
       name: 'Boot',
       data: {
         input: 'right kick',
-        motion: 'frontKick',
+        motion: 'boot',
         startup: 18,
         recovery: 25,
         height: 'mid',
@@ -207,7 +219,7 @@ const BRAWLER: MovesData = {
       name: 'Knee',
       data: {
         input: 'forward + right kick',
-        motion: 'knee',
+        motion: 'heavy-knee',
         startup: 18,
         recovery: 23,
         height: 'mid',
@@ -223,7 +235,7 @@ const BRAWLER: MovesData = {
       name: 'Slam',
       data: {
         input: 'left punch + right punch',
-        motion: 'fling',
+        motion: 'heavy-throw',
         startup: 12,
         recovery: 27,
         height: 'throw',
@@ -233,6 +245,17 @@ const BRAWLER: MovesData = {
       },
     },
   },
+};
+
+/** The all-round set, each blow with a movement of its own in place of the engine's. */
+const ALL_ROUND: MovesData = {
+  name: 'All-round',
+  moves: Object.fromEntries(
+    Object.entries(BASIC_MOVES.moves).map(([id, one]) => {
+      const { mirrored: _, ...data } = one.data ?? {};
+      return [id, { ...one, data: { ...data, motion: id } }];
+    }),
+  ),
 };
 
 interface Fight {
@@ -329,7 +352,7 @@ function arena({ name, foe, look, fighter, hour, world, next }: Fight): Partial<
     player: thing(
       'Mara',
       [-1.2, 0, 0],
-      { person: MARA, fighter: {} },
+      { person: MARA, fighter: { moves: 'all-round' } },
       { tags: ['player'], rotation: [0, 90, 0] },
     ),
     foe: thing(foe, [1.2, 0, 0], { person: look, fighter }, { rotation: [0, -90, 0] }),
@@ -509,7 +532,7 @@ export function dusk(): ProjectData {
         name: 'Vale, as the lamps are lit',
         foe: 'Vale',
         look: VALE,
-        fighter: { control: 'computer', level: 3 },
+        fighter: { control: 'computer', level: 3, moves: 'all-round' },
         hour: 19.4,
         world: {
           exposure: 1.3,
@@ -523,7 +546,7 @@ export function dusk(): ProjectData {
         name: 'Iskra, in the dark',
         foe: 'Iskra',
         look: ISKRA,
-        fighter: { control: 'computer', level: 4, power: 1.1 },
+        fighter: { control: 'computer', level: 4, power: 1.1, moves: 'all-round' },
         hour: 22.5,
         world: {
           exposure: 1.8,
@@ -535,6 +558,9 @@ export function dusk(): ProjectData {
         next: null,
       }),
     },
-    { moves: { brawler: BRAWLER } },
+    {
+      moves: { brawler: BRAWLER, 'all-round': ALL_ROUND },
+      animations: MOTIONS as unknown as Record<string, AnimationData>,
+    },
   );
 }

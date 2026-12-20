@@ -25,8 +25,9 @@ import type { AssetReference } from './assetPath.ts';
 import { MAX_MORPH_TARGETS } from '@driftengine/core';
 import { accessorFloats } from './gltfAccessor.ts';
 import { place, sharedPlacement } from './gltfPlacement.ts';
+import { interleave, placeDirections, placePoints } from './gltfSpace.ts';
 import { unpackGltf } from './gltfUnpack.ts';
-import type { MeshoptFilter, MeshoptMode } from './meshopt.ts';
+import type { MeshoptFilter, MeshoptMode } from '@driftengine/drft';
 import type { GltfSkin } from './gltfSkin.ts';
 import { readGltfSkins } from './gltfSkin.ts';
 import { writeInfluences } from './influences.ts';
@@ -1256,38 +1257,9 @@ function buildPrimitive(
    */
   const nm = normalMatrix(world);
   const verbatim = carried !== undefined && isIdentity(world);
-  for (let i = 0; i < vertices && !verbatim; i++) {
-    const x = positions[i * 3] as number;
-    const y = positions[i * 3 + 1] as number;
-    const z = positions[i * 3 + 2] as number;
-    positions[i * 3] =
-      (world[0] as number) * x +
-      (world[4] as number) * y +
-      (world[8] as number) * z +
-      (world[12] as number);
-    positions[i * 3 + 1] =
-      (world[1] as number) * x +
-      (world[5] as number) * y +
-      (world[9] as number) * z +
-      (world[13] as number);
-    positions[i * 3 + 2] =
-      (world[2] as number) * x +
-      (world[6] as number) * y +
-      (world[10] as number) * z +
-      (world[14] as number);
-
-    const nx = normals[i * 3] as number;
-    const ny = normals[i * 3 + 1] as number;
-    const nz = normals[i * 3 + 2] as number;
-    const tx = (nm[0] as number) * nx + (nm[3] as number) * ny + (nm[6] as number) * nz;
-    const ty = (nm[1] as number) * nx + (nm[4] as number) * ny + (nm[7] as number) * nz;
-    const tz = (nm[2] as number) * nx + (nm[5] as number) * ny + (nm[8] as number) * nz;
-    const length = Math.hypot(tx, ty, tz);
-    if (length > 1e-8) {
-      normals[i * 3] = tx / length;
-      normals[i * 3 + 1] = ty / length;
-      normals[i * 3 + 2] = tz / length;
-    }
+  if (!verbatim) {
+    placePoints(positions, world);
+    placeDirections(normals, 3, nm);
   }
 
   /* Material, folded into vertex attributes, because that is where this engine keeps it. */
@@ -1391,20 +1363,7 @@ function buildPrimitive(
      * it is a handedness rather than a direction, and a matrix that mirrors flips the frame
      * itself, which the sign already describes.
      */
-    for (let i = 0; i < vertices; i++) {
-      const x = tangents[i * 4] as number;
-      const y = tangents[i * 4 + 1] as number;
-      const z = tangents[i * 4 + 2] as number;
-      const tx = (nm[0] as number) * x + (nm[3] as number) * y + (nm[6] as number) * z;
-      const ty = (nm[1] as number) * x + (nm[4] as number) * y + (nm[7] as number) * z;
-      const tz = (nm[2] as number) * x + (nm[5] as number) * y + (nm[8] as number) * z;
-      const length = Math.hypot(tx, ty, tz);
-      if (length > 1e-8) {
-        tangents[i * 4] = tx / length;
-        tangents[i * 4 + 1] = ty / length;
-        tangents[i * 4 + 2] = tz / length;
-      }
-    }
+    placeDirections(tangents, 4, nm);
   }
 
   /* Indices, widened to u32, or generated for a non-indexed primitive. */
@@ -1492,12 +1451,7 @@ function buildPrimitive(
         positionAt,
         `${label} morph target ${t} POSITION`,
       );
-      for (let v = 0; v < vertices; v++) {
-        const to = (v * used + t) * 3;
-        morphTargets[to] = deltas[v * 3] ?? 0;
-        morphTargets[to + 1] = deltas[v * 3 + 1] ?? 0;
-        morphTargets[to + 2] = deltas[v * 3 + 2] ?? 0;
-      }
+      interleave(deltas, morphTargets, t, used);
     }
   }
 

@@ -8,6 +8,8 @@
 
 export { SoundRegistry } from './registry.ts';
 export { AudioGraph } from './graph.ts';
+export type { SoundHandle } from './soundHandle.ts';
+export { loudnessAt } from './loudness.ts';
 export { MASTER_OPEN_HZ, cutoffForSpeed } from './filters.ts';
 /* The two lines that make Web Audio audible on an iPhone, for a consumer whose audio is one
    decoded file through its own chain rather than a stem player. `AudioGraph` already calls both

@@ -52,6 +52,7 @@ const range = (aside: number): ProjectData => ({
     },
   },
   moves: {},
+  screens: {},
   materials: {},
   animations: {},
   timelines: {},

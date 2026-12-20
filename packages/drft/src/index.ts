@@ -10,6 +10,16 @@
 export type { MeshData } from './meshData.ts';
 export { validateMeshData } from './meshData.ts';
 
+/*
+ * What packs a mesh's streams, both ways, as `EXT_meshopt_compression` carries them in a glTF and a packed
+ * chunk does here. Writing them is work for a build: a game that only reads ships none of it.
+ */
+export { decodeMeshopt } from './meshopt.ts';
+export type { MeshoptFilter, MeshoptMode, MeshoptView } from './meshopt.ts';
+export { encodeMeshopt } from './meshoptEncode.ts';
+export { packChunk } from './drftPacked.ts';
+export type { ChunkPacker } from './drftPacked.ts';
+
 /* What a rig and its clips are. Here because `SKIN` and `ANIM` are chunks — see the module. */
 export type { AnimationClip, DrftSkin, Joint, JointTrack, TrackPath } from './animationData.ts';
 /* The hierarchy `NODE` carries, and the three chunk codecs that read and write a rig. */

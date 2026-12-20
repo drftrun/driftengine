@@ -5,7 +5,7 @@ import { createProject } from './project/create.ts';
 import { PICTURE_FIELDS } from './project/pictureTable.ts';
 import type { Field } from './project/fields.ts';
 import type { FieldValue } from './project/types.ts';
-import { EVERYTHING, LEFT_OUT, contentsOf, qualityFor } from './quality.ts';
+import { EVERYTHING, LEFT_OUT, cloudsFor, contentsOf, qualityFor } from './quality.ts';
 
 /** What a maker could set a field to instead of what it is. */
 const others = (one: Field): readonly FieldValue[] =>
@@ -80,6 +80,73 @@ describe('the picture a maker chooses', () => {
       every.directionalShadowMapSize,
       every.ambientOcclusion,
     ]).toEqual([true, 4096, 0.8]);
+  });
+
+  it('WHAT TAKES WORK AWAY IS TAKEN ON A PHONE AS WELL, and what adds to it is not', () => {
+    const lighter = asked(
+      {
+        sunShadows: 'low',
+        lampShadows: 'low',
+        shadowEdge: 'quick',
+        density: '1x',
+        pixels: '1M',
+        waterMirror: 'half',
+        waterDetail: 'low',
+        waterEdge: 'off',
+        beamDetail: 'low',
+        hazeDetail: 'low',
+      },
+      'medium',
+    );
+    expect(lighter).toMatchObject({
+      directionalShadowMapSize: 1024,
+      pointShadowFaceSize: 256,
+      shadowFilterTaps: 4,
+      maxDevicePixelRatio: 1,
+      maxDrawingBufferPixels: 1_000_000,
+      waterReflectionScale: 0.5,
+      waterResolution: 64,
+      waterEdges: 'off',
+      lightVolumeSamples: 16,
+      globalMediumSteps: 12,
+    });
+    const heavier = asked(
+      {
+        density: '3x',
+        pixels: 'all',
+        waterDetail: 'high',
+        waterEdge: 'whole',
+        beamDetail: 'high',
+        lampShadows: 'high',
+      },
+      'medium',
+    );
+    expect(heavier).toMatchObject({
+      maxDevicePixelRatio: 1.5,
+      maxDrawingBufferPixels: 1_500_000,
+      waterResolution: 128,
+      waterEdges: 'cheap',
+      lightVolumeSamples: 32,
+      pointShadowFaceSize: 512,
+    });
+  });
+
+  it('a phone mirrors the scene in water coarsely and has a tablet’s screen drawn smaller, where a desk does neither', () => {
+    expect(asked({}, 'medium')).toMatchObject({
+      waterReflections: true,
+      waterReflectionScale: 0.5,
+      maxDrawingBufferPixels: 1_500_000,
+    });
+    expect(asked({}, 'high').waterReflectionScale).toBe(1);
+    expect(asked({}, 'high').maxDrawingBufferPixels).toBeUndefined();
+    expect(asked({ waterMirror: 'full', everywhere: true }, 'medium').waterReflectionScale).toBe(1);
+  });
+
+  it('A PHONE WALKS THROUGH ITS CLOUDS COARSELY, where that was most of its frame, and all of it is had where that is asked', () => {
+    expect(cloudsFor('high')).toEqual({ resolution: 0.5, fineness: 1 });
+    expect(cloudsFor('medium')).toEqual({ resolution: 0.25, fineness: 0.25 });
+    expect(cloudsFor('low')).toBeNull();
+    expect(cloudsFor('medium', { everywhere: true })).toEqual(cloudsFor('high'));
   });
 
   it('reflections of the picture are had with edges smoothed over frames, which the renderer needs', () => {

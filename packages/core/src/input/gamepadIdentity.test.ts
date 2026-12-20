@@ -45,9 +45,21 @@ test('a generic pad is labelled by its position, which is not wrong', () => {
   expect(labelFor('generic', 'l1')).toBe('L1');
 });
 
+/** A shoulder is not `L1` on every pad: two of the three families print something else on it. */
+test('a shoulder is labelled with what is printed on it', () => {
+  const printed = (family: 'xbox' | 'playstation' | 'nintendo'): string[] =>
+    (['l1', 'r1', 'l2', 'r2'] as const).map((button) => labelFor(family, button));
+  expect(printed('xbox')).toEqual(['LB', 'RB', 'LT', 'RT']);
+  expect(printed('playstation')).toEqual(['L1', 'R1', 'L2', 'R2']);
+  expect(printed('nintendo')).toEqual(['L', 'R', 'ZL', 'ZR']);
+});
+
 test('a glyph key names the family and the position, so a consumer can map it', () => {
   expect(glyphFor('xbox', 'faceDown')).toBe('xbox.a');
   expect(glyphFor('playstation', 'faceDown')).toBe('playstation.cross');
   expect(glyphFor('nintendo', 'faceDown')).toBe('nintendo.b');
   expect(glyphFor('generic', 'faceDown')).toBe('generic.faceDown');
+  /* Its label is LB, and the key a consumer's icons are already filed under does not follow it. */
+  expect(glyphFor('xbox', 'l1')).toBe('xbox.l1');
+  expect(glyphFor('nintendo', 'r2')).toBe('nintendo.r2');
 });

@@ -105,8 +105,9 @@ test('EVERY DIAL A SETTER WRITES REACHES A LEAN PROGRAM, or keeps the draw off i
   expect(written.length, 'the setters were found').toBeGreaterThan(6);
   const start = source.indexOf('private leanProgram(');
   const told = source.slice(start, source.indexOf('\n  }\n', start));
-  /* A surface wearing one of these takes the whole program: `overlaid` and `reliefed`. */
-  const keepsOff = new Set(['uOverlay', 'uTextureRelief']);
+  /* A surface wearing one of these takes the whole program: `overlaid`, `reliefed`, and a material with
+     a mirror, which an overlay laid on it or taken off it turns off and on (`MATERIAL_SWITCHES`). */
+  const keepsOff = new Set(['uOverlay', 'uTextureRelief', 'uMirror']);
   expect(written.filter((name) => !keepsOff.has(name) && !told.includes(`'${name}'`))).toEqual([]);
 });
 

@@ -25,7 +25,13 @@ const WIDTH = 1280;
 const HEIGHT = 720;
 
 /** How long an example runs before its still, where the default is too short for what it shows. */
-const RUN_MS = { models: 9000, splats: 9000, recording: 7000, 'texture-streaming': 9000 };
+const RUN_MS = {
+  driftanimator: 5400,
+  models: 9000,
+  splats: 9000,
+  recording: 7000,
+  'texture-streaming': 9000,
+};
 const DEFAULT_RUN_MS = 5000;
 
 /** What a still should show that the example's first moments do not. */

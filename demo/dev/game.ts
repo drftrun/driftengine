@@ -5,14 +5,16 @@
  * `game` is the player, for whoever drives it from a console or a capture.
  */
 import { createRenderer } from '@driftengine/core';
-import { createProject, createScene } from '@driftengine/game';
+import { SHADER_SAMPLES, createProject, createScene } from '@driftengine/game';
 import { GamePlayer, GameView, contentsOf, qualityFor } from '@driftengine/game/player';
 import type { EntityData, ProjectData } from '@driftengine/game';
 import { TEMPLATES } from '../../editor/src/studio/templates/index.ts';
 import { MOTIONS } from '../../packages/game/src/people/motions.ts';
+import { hudYard, screensYard } from './gameScreens.ts';
 import { PATTERNS } from '../../packages/game/src/project/patternNames.ts';
 
 const asked = new URLSearchParams(location.search);
+
 const box = (
   name: string,
   position: [number, number, number],
@@ -562,6 +564,56 @@ scenes['patterns'] = () => {
     }
   return made;
 };
+/* `?scene=floors`: ground looked into with water in it, a polished floor of tiles and a glass on the wall, which show the game
+   itself. `&depth=0`, `&puddles=0` and `&mirror=0` leave each out. */
+scenes['floors'] = () => {
+  const made = crowd([], 6, 1.2);
+  const scene = made.scenes['main'];
+  if (scene === undefined) return made;
+  const said = (name: string, usual: number): number => Number(asked.get(name) ?? usual);
+  const [depth, puddles, mirror] = [said('depth', 0.05), said('puddles', 0.45), said('mirror', 1)];
+  scene.world = { hour: said('hour', 18.2), clouds: 0.4, fog: 0.02, shadows: 30, ground: false };
+  const shape = (
+    name: string,
+    position: [number, number, number],
+    size: [number, number, number],
+    more: Record<string, string | number>,
+  ): void => {
+    scene.entities[name] = { name, position, components: { shape: { size, ...more } } };
+  };
+  const stones = { pattern: 'cobbles', color: '#a39c90', roughness: 0.7, depth, puddles, mirror };
+  shape('street', [0, -0.1, 4], [14, 0.2, 8], stones);
+  const tile = { color: '#2c3036', roughness: 0.12, mirror };
+  for (let i = 0; i < 14; i += 1)
+    shape(
+      `tile-${i}`,
+      [(i % 7) * 2 - 6, 0.05, -1.05 - Math.floor(i / 7) * 2],
+      [1.98, 0.1, 1.98],
+      tile,
+    );
+  shape('wall', [0, 2, -4.2], [14, 4, 0.2], {
+    pattern: 'bricks',
+    color: '#a8573c',
+    roughness: 0.9,
+    depth: depth * 0.4,
+  });
+  shape('glass', [2.4, 1.7, -4.06], [2.6, 2.4, 0.04], {
+    color: '#e8edf2',
+    roughness: 0.02,
+    metalness: 1,
+    mirror,
+  });
+  shape('post', [-2.6, 1, -1.6], [0.3, 2, 0.3], { color: '#d9552b' });
+  shape('ball', [-0.4, 0.55, -2], [0.9, 0.9, 0.9], { kind: 'sphere', color: '#2b8fd8' });
+  shape('bulb', [-2.6, 2.15, -1.6], [0.3, 0.3, 0.3], { kind: 'sphere', color: '#ffd9a0', glow: 3 });
+  shape('crate', [1.4, 0.4, 2.2], [0.8, 0.8, 0.8], { pattern: 'planks', color: '#b98a54' });
+  scene.entities['lamp'] = {
+    name: 'Lamp',
+    position: [-2.6, 2.1, -1.2],
+    components: { light: { color: '#ffb066', strength: 9, range: 9 } },
+  };
+  return made;
+};
 /* `?scene=road&edge=pavement&barriers=rails&hour=21`: a circuit over hills, seen from above or driven with `go=1`. */
 scenes['road'] = () => {
   const made = drive();
@@ -659,7 +711,55 @@ scenes['cars'] = () => {
       };
   return made;
 };
+/**
+ * `?scene=real`: real people side by side. `?look=` is one look or a list of them as JSON, laid over the ordinary one,
+ * `?eye=x,y,z,tilt,turn` and `?fov=` the camera, `?hour=` the light, `?turn=` which way they stand and `?fine=0..2` how finely
+ * they are made.
+ */
+scenes['real'] = () => {
+  const made = createProject('People');
+  const scene = made.scenes['main'] as NonNullable<(typeof made.scenes)[string]>;
+  const said = JSON.parse(asked.get('look') ?? '[{}]') as object | object[];
+  const looks = Array.isArray(said) ? said : [said];
+  const [x = 0, y = 1.2, z = 4.2, tilt = -3, turn = 0] = (asked.get('eye') ?? '')
+    .split(',')
+    .filter(Boolean)
+    .map(Number);
+  scene.world = { hour: Number(asked.get('hour') ?? 9.6), clouds: 0, fog: 0, bloom: 0.1 };
+  scene.entities = {
+    ground: box('Ground', [0, -0.5, 0], [60, 1, 60], '#8c8f94'),
+    wall: box('Wall', [0, 3, -5], [40, 10, 0.4], '#9aa0a8'),
+    camera: {
+      name: 'Camera',
+      position: [x, y, z],
+      rotation: [tilt, turn, 0],
+      components: { camera: { kind: 'still', fov: Number(asked.get('fov') ?? 34) } },
+    },
+    ...Object.fromEntries(
+      looks.map((look, i): [string, EntityData] => [
+        `person${i}`,
+        {
+          name: `Person ${i}`,
+          position: [(i - (looks.length - 1) / 2) * Number(asked.get('apart') ?? 0.95), 0, 0],
+          rotation: [0, Number(asked.get('turn') ?? 12), 0],
+          components: { person: { body: 'real', ...look } },
+        },
+      ]),
+    ),
+  };
+  return made;
+};
+scenes['screens'] = screensYard;
+scenes['hud'] = hudYard;
 const project = (template?.make ?? scenes[asked.get('scene') ?? 'yard'] ?? yard)();
+/* `?hud=engine` has the engine draw what lies over it, to be held against the page's. */
+if (asked.get('hud') !== null) project.game.settings['hud'] = asked.get('hud');
+/* `?shade=1` lays a shader over the whole picture, for what is drawn under one. */
+if (asked.get('shade') === '1') {
+  project.shaders['shaders/old-film.glsl'] = SHADER_SAMPLES.picture;
+  for (const scene of Object.values(project.scenes))
+    scene.entities['film'] = { name: 'Film', components: { oldFilm: {} } };
+}
 const canvas = document.querySelector<HTMLCanvasElement>('#game');
 if (canvas === null) throw new Error('no canvas');
 /* A file beside this page under `public/`, which is never committed: `assets/tmp/somebody.glb` is `public/tmp/somebody.glb`. */
@@ -679,7 +779,9 @@ const game = await GamePlayer.create({
   canvas,
   project,
   assets,
-  view: new GameView(renderer, assets),
+  view: new GameView(renderer, assets, {
+    people: Math.max(0, Math.min(2, Number(asked.get('fine') ?? 0))) as 0 | 1 | 2,
+  }),
   immediate: asked.get('go') === '1',
   log: (line) => console.info(`[game] ${line.level}: ${line.text}`),
 });

@@ -26,11 +26,13 @@ import { worldUvGlsl } from './worldUv.ts';
 import { movingSunGlsl } from './movingSun.ts';
 import { detailGlsl } from './detail.ts';
 import { emissiveFlowGlsl } from './emissiveFlow.ts';
+import { reliefGlsl } from './relief.ts';
+import { planarMirrorGlsl } from './planarMirror.ts';
 import { iridescentOverlayGlsl } from './iridescentOverlay.ts';
 import { baseDecalsGlsl } from './baseDecals.ts';
 import { leanGlsl } from './lean.ts';
 import { layeredGlsl } from './layered.ts';
-import { MAP_READS_GLSL } from './mapReads.ts';
+import { DECLARED_READS_GLSL, MAP_READS_GLSL } from './mapReads.ts';
 import { CHANNEL_BEND, LIT_CHANNEL_ATTRIBUTE } from '../vertexChannel.ts';
 import { BONE_ANIMATION_GLSL } from '../boneAnimation.ts';
 import { FULL_LIGHT_BUDGET, type LightBudget } from '../../uniformVectorBudget.ts';
@@ -194,14 +196,14 @@ ${CLOTH_BINDING_GLSL}
 #endif
 
 out vec3 vNormal;
-out vec3 vColor;
+centroid out vec3 vColor;
 out vec3 vWorldPos;
 out float vEmissive;
-out float vSpecular;
+centroid out float vSpecular;
 out vec4 vLightPos;
 out vec3 vUv;
 out vec3 vEmissiveColor;
-out float vRoughness;
+centroid out float vRoughness;
 out float vGrain;
 out float vRelief;
 out vec4 vTangent;
@@ -568,6 +570,16 @@ export interface FlatShaderOptions {
    */
   readonly baseDecals?: boolean;
   /**
+   * Whether it looks into a surface, `uReliefMap` and all (`SurfaceMaterial.relief`). True when
+   * absent. See `reliefGlsl`.
+   */
+  readonly surfaceRelief?: boolean;
+  /**
+   * Whether it shows a flat mirror's picture, `uMirror` and all (`SurfaceMaterial.mirror`). True when
+   * absent. See `planarMirrorGlsl`.
+   */
+  readonly surfaceMirror?: boolean;
+  /**
    * How many point lights this build declares room for. `MAX_POINT_LIGHTS` when absent.
    *
    * **Not a permutation axis and not a picture setting: a way to fit the uniform grid.** Ten of
@@ -710,6 +722,8 @@ export function flatFrag(options: FlatShaderOptions): string {
       CUTOUT_DITHER_GLSL,
       DRIFT_LIGHT_GLSL,
       SURFACE_EFFECTS_GLSL,
+      /* What the chunks from here on ask of the ones that close the list: see mapReads.ts. */
+      DECLARED_READS_GLSL,
       /* Depth zero and after the tangent frame and the lobes it calls; see models.ts. */
       modelsGlsl(options.physicalSpecular ?? true),
       /* After the models, so its switch takes the next id; depth zero, as main calls it. */
@@ -729,6 +743,10 @@ export function flatFrag(options: FlatShaderOptions): string {
       /* After the overlay, so its switch takes the next id; main calls it. baseDecals.ts. */
       baseDecalsGlsl(options.baseDecals ?? true),
       leanGlsl(true, true, true),
+      /* After the lean ones, so its switch takes the next id; main and the map reads call it. relief.ts. */
+      reliefGlsl(options.surfaceRelief ?? true),
+      /* After the relief, so its switch takes the next id; main and the finish call it. planarMirror.ts. */
+      planarMirrorGlsl(options.surfaceMirror ?? true),
       /* Where each map is read, after both of the ways it can be read otherwise. See mapReads.ts. */
       MAP_READS_GLSL,
       /* After the frame and the projection it calls, unconditional for the same reason as the

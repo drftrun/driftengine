@@ -26,6 +26,7 @@ export const ENGINE: EngineModules = {
   '@driftengine/splats': () => import('./engine/splats.ts'),
   '@driftengine/texture': () => import('./engine/texture.ts'),
   '@driftengine/ui2d': () => import('./engine/ui2d.ts'),
+  '@driftengine/ui2d/interface': () => import('./engine/ui2d-interface.ts'),
   '@driftengine/media': () => import('./engine/media.ts'),
   '@driftengine/drft': () => import('./engine/drft.ts'),
   '@driftengine/xr': () => import('./engine/xr.ts'),

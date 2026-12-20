@@ -16,6 +16,7 @@ import type {
   PrefabData,
   ProjectData,
   SceneData,
+  ScreenData,
   TimelineData,
 } from './types.ts';
 
@@ -59,6 +60,8 @@ export function toFiles(project: ProjectData): Map<string, string> {
   for (const [id, one] of Object.entries(project.timelines))
     files.set(`timelines/${id}.json`, json(one));
   for (const [id, one] of Object.entries(project.moves)) files.set(`moves/${id}.json`, json(one));
+  for (const [id, one] of Object.entries(project.screens))
+    files.set(`screens/${id}.json`, json(one));
   for (const [id, one] of Object.entries(project.materials))
     files.set(`materials/${id}.json`, json(one));
   for (const [id, one] of Object.entries(project.animations))
@@ -87,6 +90,7 @@ export function fromFiles(
     prefabs: {},
     timelines: {},
     moves: {},
+    screens: {},
     materials: {},
     animations: {},
     scripts: {},
@@ -112,7 +116,9 @@ export function fromFiles(
 
   let found = false;
   for (const path of [...paths].sort()) {
-    const name = /^(scenes|prefabs|timelines|moves|materials|animations)\/(.+)\.json$/.exec(path);
+    const name = /^(scenes|prefabs|timelines|moves|screens|materials|animations)\/(.+)\.json$/.exec(
+      path,
+    );
     if (path === 'game.json') {
       const game = read<Partial<GameData>>(path);
       if (game !== undefined) {
@@ -124,7 +130,7 @@ export function fromFiles(
     } else if (name !== null) {
       const [, folder, id] = name as unknown as [
         string,
-        'scenes' | 'prefabs' | 'timelines' | 'moves' | 'materials' | 'animations',
+        'scenes' | 'prefabs' | 'timelines' | 'moves' | 'screens' | 'materials' | 'animations',
         string,
       ];
       if (!ID.test(id)) {
@@ -140,6 +146,14 @@ export function fromFiles(
       } else if (folder === 'moves') {
         const one = read<Partial<MovesData>>(path);
         if (one !== undefined) project.moves[id] = { name: one.name ?? id, moves: one.moves ?? {} };
+      } else if (folder === 'screens') {
+        const one = read<Partial<ScreenData>>(path);
+        if (one !== undefined)
+          project.screens[id] = {
+            ...one,
+            name: one.name ?? id,
+            root: one.root ?? { type: 'column' },
+          };
       } else if (folder === 'animations') {
         const one = read<Partial<AnimationData>>(path);
         if (one !== undefined)

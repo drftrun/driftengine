@@ -72,6 +72,38 @@ export interface SceneData {
   rules: Rule[];
 }
 
+/**
+ * One part of a screen: its `type` from `screenTable.ts`, that type's fields, and what is in it.
+ *
+ * **A press is a rule whose `when` is the press**, so it has the rest of one: `if` says whether it can be pressed now and
+ * `do` what comes of it. On a part nobody presses, `if` says whether it is shown.
+ */
+export interface ScreenNode {
+  type: string;
+  /** What is in it, in the order it is laid out. */
+  children?: ScreenNode[];
+  if?: RuleStep[];
+  do?: RuleStep[];
+  [field: string]: FieldValue | ScreenNode[] | RuleStep[] | undefined;
+}
+
+/** An interface the engine draws: a menu, what lies over the game, a sign in it. What each field means is in `screenTable.ts`. */
+export interface ScreenData {
+  name: string;
+  /** The game waits while it is up, and the keys and the pointer are its own. */
+  holds?: boolean;
+  /** Up when a scene begins. */
+  shown?: boolean;
+  /** Where that is said, only in this scene. */
+  scene?: string | null;
+  back?: boolean;
+  scales?: 'some' | 'all' | 'none';
+  under?: boolean;
+  /** What differs from the game's own theme, on this screen alone. */
+  theme?: ComponentData;
+  root: ScreenNode;
+}
+
 /** Entities kept to be made again and again. `root` is the one that takes the place it is made at. */
 export interface PrefabData {
   name: string;
@@ -156,6 +188,8 @@ export interface GameData {
   saved: string[];
   input: Record<string, InputAction>;
   settings: ComponentData;
+  /** How its screens look: colours, corners, spacing, letters. Fields in `screenTable.ts`. */
+  theme?: ComponentData;
   /** How it is played by several people. Left out, or with one player, it is a game for one. */
   online?: OnlineData;
   /**
@@ -222,6 +256,8 @@ export interface AnimationData {
   length: number;
   /** Begins again at its end. */
   loop?: boolean;
+  /** Seconds into it when its blow lands, where it has one: a fighter's move is stretched so that this is when it can hit. */
+  lands?: number;
   /** `person`, or the path of a model under `assets/`. */
   skeleton: string;
   /** Keys by the name of the bone. */
@@ -242,6 +278,8 @@ export interface ProjectData {
   timelines: Record<string, TimelineData>;
   /** What fighters can do, by the id a `fighter` names. */
   moves: Record<string, MovesData>;
+  /** Interfaces the engine draws, by id. */
+  screens: Record<string, ScreenData>;
   /** Surfaces that shapes and parts of models wear, by id. */
   materials: Record<string, MaterialData>;
   /** Motions made in the editor, by id, which a person's or a model's `animation` names. */

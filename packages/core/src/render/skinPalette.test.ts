@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import { FIXTURE_ATLAS_TEXTURE_UNIT } from './lightBudget.ts';
 import {
+  ACTIVE_MORPH_FLOATS,
+  MAX_ACTIVE_MORPHS,
   MAX_JOINTS,
   MAX_MORPH_TARGETS,
   SKIN_PALETTE_TEXTURE_UNIT,
+  activeMorphs,
   morphTexelIndex,
   morphTextureRows,
   morphTextureWidth,
@@ -72,9 +75,9 @@ describe('the morph delta texture', () => {
     expect(() => validateMorph(new Float32Array(4), 8)).toThrow(/4 weights for 8/);
   });
 
-  it('refuses more targets than the uniform block holds', () => {
-    expect(() => validateMorph(new Float32Array(64), MAX_MORPH_TARGETS + 1)).toThrow(
-      /outside 1 to 8/,
+  it('refuses more targets than a mesh carries', () => {
+    expect(() => validateMorph(new Float32Array(65), MAX_MORPH_TARGETS + 1)).toThrow(
+      /outside 1 to 64/,
     );
   });
 
@@ -88,5 +91,61 @@ describe('the morph delta texture', () => {
     expect(morphTextureRows(100, 4)).toBe(1);
     expect(morphTextureWidth(1000, 8)).toBe(2048);
     expect(morphTextureRows(1000, 8)).toBe(4);
+  });
+
+  /*
+   * Hand-derived: WebGL2 promises 2048 texels a side, so a texture of 2048 rows holds 4,194,304
+   * deltas, which sixty-four targets of 65,536 vertices fill exactly and one vertex more does not.
+   */
+  it('refuses, in words, deltas no texture of this device can hold', () => {
+    expect(morphTextureRows(65_536, 64, 2048)).toBe(2048);
+    expect(() => morphTextureRows(65_537, 64, 2048)).toThrow(/64 targets of 65537 vertices/);
+  });
+});
+
+/*
+ * **A mesh has many shapes and wears a few.** What reaches the shader is the ones that lean, each
+ * with its number, so a target's place in the list says nothing about where its deltas are.
+ */
+describe('THE TARGETS THAT LEAN', () => {
+  const leaning = (weights: Float32Array | null, count: number): number[][] => {
+    const out = new Float32Array(ACTIVE_MORPH_FLOATS).fill(9);
+    activeMorphs(weights, count, out);
+    return Array.from({ length: MAX_ACTIVE_MORPHS }, (_, k) =>
+      Array.from(out.subarray(k * 2, k * 2 + 2)),
+    );
+  };
+  const ended = [0, 0];
+
+  it('are named by their own numbers, in their own order, and end with a weight of nothing', () => {
+    const weights = new Float32Array(52);
+    weights[3] = 0.5;
+    weights[51] = 1;
+    weights[17] = -0.25;
+    expect(leaning(weights, 52).slice(0, 4)).toEqual([[0.5, 3], [-0.25, 17], [1, 51], ended]);
+  });
+
+  it('are none where no weights are set, or none of them lean, whatever the last draw left', () => {
+    expect(leaning(null, 8)[0]).toEqual(ended);
+    expect(leaning(new Float32Array(8), 8)).toEqual(Array(MAX_ACTIVE_MORPHS).fill(ended));
+  });
+
+  it('stop at the targets the mesh has, and at the weights the caller gave', () => {
+    const weights = new Float32Array(64).fill(1);
+    expect(leaning(weights, 2).slice(0, 3)).toEqual([[1, 0], [1, 1], ended]);
+    expect(leaning(new Float32Array([1]), 8).slice(0, 2)).toEqual([[1, 0], ended]);
+  });
+
+  it('are the furthest leaning, either way, where more lean than a draw can wear', () => {
+    /* Twenty targets at 0.01, 0.02 … 0.20, every other one negative: the first four are left out. */
+    const weights = Float32Array.from({ length: 20 }, (_, t) => ((t + 1) / 100) * (t % 2 ? -1 : 1));
+    const worn = leaning(weights, 20);
+    const kept = new Set(worn.map(([, target]) => target));
+    expect(kept).toEqual(new Set(Array.from({ length: 16 }, (_, k) => k + 4)));
+    for (const [weight, target] of worn) expect(weight).toBe(weights[target ?? -1]);
+  });
+
+  it('leave out a weight that is not a number, which would take every vertex with it', () => {
+    expect(leaning(new Float32Array([NaN, 0.5]), 2).slice(0, 2)).toEqual([[0.5, 1], ended]);
   });
 });

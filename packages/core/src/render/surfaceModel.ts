@@ -400,13 +400,14 @@ const FINISH_MAP: Readonly<Record<FinishMap, number>> = {
  * - skin: the scatter colour, radius / `SKIN_MEAN_EXIT` · transmission, profile, −, map
  * - eye: iris radius, iris depth, ior, cornea roughness · the axis, map
  * - lightmap: the region's scale and bias · −, −, physical, map
- * - custom: six values · its time, one more than it is and negative where the highlight is the look's, map
+ * - custom: six values · its time, one more than it is and negative where the highlight is the look's, its pictures
  * - finish: the sheen's colour and roughness · coat (below nothing where it faces as the surface does),
  *   coat roughness, physical, what the map holds
  */
 export function packModel(
   model: SurfaceModel | null,
-  mapped: boolean,
+  /** Whether a model map is bound; for code of the caller's, which of its pictures are, a bit each. */
+  bound: boolean | number,
   out: Float32Array,
   physical = false,
 ): void {
@@ -416,6 +417,7 @@ export function packModel(
     out[6] = highlight;
     return;
   }
+  const mapped = bound !== false && bound !== 0;
   out[7] = mapped ? 1 : 0;
   switch (model.kind) {
     case 'anisotropic':
@@ -428,6 +430,7 @@ export function packModel(
       return;
     case 'custom':
       for (let i = 0; i < CUSTOM_VALUES; i += 1) out[i] = model.values[i] ?? 0;
+      out[7] = Number(bound);
       /* One lane for two things: how long it has been, and whose highlight it has. */
       out[6] = (Math.max(0, model.values[CUSTOM_VALUES] ?? 0) + 1) * (physical ? 1 : -1);
       return;

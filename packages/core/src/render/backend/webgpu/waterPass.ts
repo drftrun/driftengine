@@ -33,6 +33,9 @@ const RIPPLES = WATER_BINDINGS.WATER_FRAG.textures.uRipples;
 /** The sea's fine waves: `oceanDetail.ts`. A blank until the first water is drawn. */
 const DETAIL = WATER_BINDINGS.WATER_FRAG.textures.uDetail;
 
+/** A copy of the opaque world's depth, for the edge of the water. A blank where there is none to read. */
+const BEHIND = WATER_BINDINGS.WATER_FRAG.textures.uSceneDepth;
+
 const VISIBILITY_VERTEX = 0x1;
 const VISIBILITY_FRAGMENT = 0x2;
 const USAGE_VERTEX = 0x0020 | 0x0008;
@@ -144,6 +147,16 @@ export function createWaterBindGroupLayout(device: GPUDevice): GPUBindGroupLayou
       { binding: RIPPLES.sampler, visibility: VISIBILITY_FRAGMENT, sampler: {} },
       { binding: DETAIL.texture, visibility: VISIBILITY_FRAGMENT, texture: {} },
       { binding: DETAIL.sampler, visibility: VISIBILITY_FRAGMENT, sampler: {} },
+      {
+        binding: BEHIND.texture,
+        visibility: VISIBILITY_FRAGMENT,
+        texture: { sampleType: 'unfilterable-float' },
+      },
+      {
+        binding: BEHIND.sampler,
+        visibility: VISIBILITY_FRAGMENT,
+        sampler: { type: 'non-filtering' },
+      },
     ],
   });
 }
@@ -167,6 +180,8 @@ export function createWaterBindGroup(
   ripplesSampler: GPUSampler,
   detail: GPUTextureView,
   detailSampler: GPUSampler,
+  behind: GPUTextureView,
+  behindSampler: GPUSampler,
 ): GPUBindGroup {
   return device.createBindGroup({
     label: 'water.bindGroup',
@@ -180,6 +195,8 @@ export function createWaterBindGroup(
       { binding: RIPPLES.sampler, resource: ripplesSampler },
       { binding: DETAIL.texture, resource: detail },
       { binding: DETAIL.sampler, resource: detailSampler },
+      { binding: BEHIND.texture, resource: behind },
+      { binding: BEHIND.sampler, resource: behindSampler },
     ],
   });
 }

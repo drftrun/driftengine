@@ -23,6 +23,7 @@ All of them come from four rules, and the engine keeps the first three in its ow
 The simulation advances only in fixed steps, a sixtieth of a second by default. A variable step
 makes a jump height depend on the frame rate, and makes two runs of the same inputs diverge the
 moment one machine stutters. [The loop](../start/the-loop.md) covers `startLoop`, which owns this.
+Slow motion keeps the rule: `timeScale` takes the same steps less often.
 
 ## 2. Seeded randomness, which can be rewound
 

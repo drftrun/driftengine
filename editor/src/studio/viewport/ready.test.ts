@@ -29,6 +29,7 @@ const project = (): ProjectData => ({
   },
   prefabs: {},
   moves: {},
+  screens: {},
   materials: {},
   animations: {},
   timelines: {},

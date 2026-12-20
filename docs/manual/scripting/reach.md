@@ -19,7 +19,7 @@ The page links each module to the chapters whose examples import it. The languag
 types, records and the rest, is at [script.driftengine.dev](https://script.driftengine.dev/docs).
 
 <!-- generated script-reach -->
-26 modules and 382 functions, written from `capabilities.json` by `npm run manual:sync`.
+26 modules and 399 functions, written from `capabilities.json` by `npm run manual:sync`.
 
 | Module | Functions | Deterministic | Bound from |
 |---|---|---|---|
@@ -27,15 +27,15 @@ types, records and the rest, is at [script.driftengine.dev](https://script.drift
 | [`std/time`](#stdtime) | 3 | 3 | the language |
 | [`drift/2d`](#drift2d) | 12 | 7 | arguments |
 | [`drift/ai`](#driftai) | 9 | 7 | `services.ai` |
-| [`drift/animation`](#driftanimation) | 17 | 9 | arguments |
-| [`drift/audio`](#driftaudio) | 11 | 3 | `services.audio` |
+| [`drift/animation`](#driftanimation) | 26 | 12 | arguments |
+| [`drift/audio`](#driftaudio) | 15 | 3 | `services.audio` |
 | [`drift/behavior`](#driftbehavior) | 8 | 4 | `services.behavior` |
 | [`drift/camera`](#driftcamera) | 2 | 1 | arguments |
 | [`drift/chemistry`](#driftchemistry) | 53 | 53 | `services.chemistry` |
 | [`drift/ecs`](#driftecs) | 17 | 11 | `services.entities` |
 | [`drift/editor`](#drifteditor) | 43 | 0 | arguments |
 | [`drift/events`](#driftevents) | 3 | 3 | arguments |
-| [`drift/game`](#driftgame) | 37 | 32 | `services.game` |
+| [`drift/game`](#driftgame) | 41 | 36 | `services.game` |
 | [`drift/input`](#driftinput) | 14 | 0 | arguments |
 | [`drift/navigation`](#driftnavigation) | 12 | 12 | `services.navigation` |
 | [`drift/network`](#driftnetwork) | 9 | 2 | arguments |
@@ -128,6 +128,11 @@ Bound always: what each function acts on arrives as an argument the host passes 
 | `blendSet` | `fn(tree: Blend, parameter: String, value: f32) -> void` | no | Set one of a tree's parameters. |
 | `blendAt` | `fn(tree: Blend, at: f32, into: Pose) -> void` | no | Evaluate a whole tree into a pose. |
 | `reach` | `fn(skeleton: Skeleton, pose: Pose, root: u32, mid: u32, tip: u32, targetX: f32, targetY: f32, targetZ: f32, poleX: f32, poleY: f32, poleZ: f32) -> bool` | no | Bend a two-bone chain so its tip reaches a target. |
+| `reel` | `fn(pictures: u32, jointCount: u32) -> Reel` | yes | Room for the last poses of one body, to show them again. |
+| `record` | `fn(reel: Reel, at: f32, pose: Pose) -> void` | no | Keep a pose as it was drawn at a moment, over the oldest one. |
+| `showAgain` | `fn(reel: Reel, at: f32, into: Pose) -> bool` | no | The pose at a moment, between the two that were kept either side of it. |
+| `reelFrom` | `fn(reel: Reel) -> f32` | yes | The first moment there is a pose of. |
+| `reelTo` | `fn(reel: Reel) -> f32` | yes | The last moment there is a pose of. |
 | `motion` | `fn() -> Motion` | yes | A new root displacement, at zero. |
 | `rootMotion` | `fn(clip: Clip, joint: u32, from: f32, to: f32, into: Motion) -> void` | no | How far the root travelled between two times, in its own frame at `from`. |
 | `stripRoot` | `fn(clip: Clip, joint: u32, pose: Pose) -> void` | no | Pin a sampled pose's root to the clip's value at time zero, so the displacement `rootMotion` handed you is not also in the pose. |
@@ -138,6 +143,10 @@ Bound always: what each function acts on arrives as an argument the host passes 
 | `motionTurnY` | `fn(motion: Motion) -> f32` | yes | The y part of the rotation the root turned through, as a quaternion. |
 | `motionTurnZ` | `fn(motion: Motion) -> f32` | yes | The z part of the rotation the root turned through, as a quaternion. |
 | `motionTurnW` | `fn(motion: Motion) -> f32` | yes | The w part of the rotation the root turned through, as a quaternion. |
+| `steadyFeet` | `fn(feet: Feet, pose: Pose, x: f32, y: f32, z: f32, heading: f32, dt: f32, on: bool, told: Pose, left: f32) -> bool` | no | Hold the feet of a pose where they stand while the body goes over them, and have them step when it has gone too far. |
+| `beginFeet` | `fn(feet: Feet) -> void` | no | Say that another movement begins with the next `steadyFeet`, so that the feet go over to it by their place and are not dragged. |
+| `limbWeight` | `fn(weight: Weight, pose: Pose, x: f32, y: f32, z: f32, heading: f32, dt: f32, amount: f32, loose: f32, firm: u32) -> bool` | no | Leave the head and the limbs of a pose behind as its body turns, and bring them on past it as it stops. |
+| `awakeHead` | `fn(head: Head, pose: Pose, x: f32, y: f32, z: f32, heading: f32, dt: f32, awake: f32, follows: f32, toX: f32, toY: f32, toZ: f32) -> bool` | no | Give a head small looks of its own, as much as `awake` says, and turn it towards a place as much as `follows` says: 0 looks at nothing. |
 
 ### drift/audio
 
@@ -146,13 +155,17 @@ Bound when the host passes `services.audio` to `bindModule`; without it, an impo
 | Function | Signature | Deterministic | What it does |
 |---|---|---|---|
 | `sound` | `fn(slot: String) -> Sound?` | yes | Resolve a sound slot. |
-| `play` | `fn(sound: Sound, gain: f32) -> void` | no | Play a resolved sound through the mix. |
-| `playPanned` | `fn(sound: Sound, gain: f32, pan: f32) -> void` | no | Play a resolved sound at a stereo position, -1 left to 1 right. |
+| `play` | `fn(sound: Sound, gain: f32) -> Playing?` | no | Play a resolved sound through the mix, and keep what it answers where something will stop it or ask about it. |
+| `playPanned` | `fn(sound: Sound, gain: f32, pan: f32) -> Playing?` | no | Play a resolved sound at a stereo position, -1 left to 1 right. |
+| `stop` | `fn(playing: Playing, seconds: f32) -> void` | no | Take a sound that is playing away over seconds, 0 for at once. |
+| `over` | `fn(playing: Playing) -> bool` | no | Whether nothing more will be heard of a sound: it came to its end, or it was stopped and has gone. |
+| `loudness` | `fn(playing: Playing) -> f32` | no | How loud a sound is now, 0 to 1, the loudest there is of it: how far open a mouth that says it is. |
 | `distanceGain` | `fn(distance: f32, radius: f32) -> f32` | yes | How loud something is at a distance, falling off to nothing at the radius. |
 | `stereoPan` | `fn(dx: f32, dz: f32, yaw: f32) -> f32` | yes | Where something sits in the stereo field, relative to a listener facing yaw. |
 | `duck` | `fn(bus: String, factor: f32, seconds: f32) -> bool` | no | Take a bus down to factor of its fader over seconds, 1 to bring it back, leaving the fader where the player set it. |
 | `fade` | `fn(bus: String, level: f32, seconds: f32) -> bool` | no | Move a bus's fader to level over seconds. |
 | `recall` | `fn(snapshot: String, seconds: f32) -> bool` | no | Crossfade every level, mute and send to a snapshot the host captured, over seconds. |
+| `songTime` | `fn() -> f32` | no | Where the music is now, in seconds of the song, right across its loop. |
 | `pulse` | `fn() -> f32` | no | How hard the music is kicking, 0 to 1, spiking on each kick and falling back. |
 | `kicks` | `fn() -> u32` | no | How many kicks the music has had. |
 | `kickStrength` | `fn() -> f32` | no | How sure the last kick was and how loud, 0 to 1, for a game that acts on the sure ones alone. |
@@ -379,7 +392,11 @@ Bound when the host passes `services.game` to `bindModule`; without it, an impor
 | `sound` | `fn(name: String, volume: f32) -> void` | no | Play a sound: a file under `assets/`, or a built-in one such as `coin`, `hit` or `win`. |
 | `burst` | `fn(kind: String, x: f32, y: f32, z: f32) -> void` | yes | A burst of particles at a place: `sparks`, `smoke`, `confetti`, `stars`. |
 | `say` | `fn(words: String, seconds: f32) -> void` | yes | Show words at the bottom of the screen. |
+| `showScreen` | `fn(name: String) -> void` | yes | Show one of the game’s screens, or something of this scene’s, by its id. |
+| `hideScreen` | `fn(name: String) -> void` | yes | Hide one of them. |
+| `screenShown` | `fn(name: String) -> bool` | yes | Whether one of them is shown. |
 | `shake` | `fn(strength: f32, seconds: f32) -> void` | yes | Shake the camera. |
+| `replay` | `fn(seconds: f32, speed: f32) -> void` | yes | Show the last seconds again, from what was drawn. |
 | `play` | `fn(timeline: String) -> void` | yes | Play a timeline from its start. |
 | `win` | `fn(words: String) -> void` | yes | End the game, won, with words on the screen. |
 | `lose` | `fn(words: String) -> void` | yes | End the game, lost, with words on the screen. |

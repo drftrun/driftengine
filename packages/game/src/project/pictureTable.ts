@@ -216,11 +216,30 @@ export const PICTURE_GROUPS: readonly PictureGroup[] = [
         'auto',
         'How finely the surface of water is cut.',
       ),
+      choice(
+        'waterEdge',
+        'Edge of water',
+        {
+          ...AUTO,
+          off: 'A straight line',
+          quick: 'Foam and wet where it shows most',
+          whole: 'All the way round things',
+        },
+        'auto',
+        'Foam, film and wet where water meets things. Each Water says how much.',
+      ),
       toggle(
         'underwater',
         'Murky under water',
         true,
         'Colours what is far when the camera is under water.',
+      ),
+      choice(
+        'reliefDetail',
+        'Depth in surfaces',
+        { ...AUTO, off: 'Flat', low: 'Coarse', medium: 'Medium', high: 'Fine' },
+        'auto',
+        'How closely a surface with Depth is looked into. Fine has the shadows of lamps in it as well as the sun’s, and coarse has none.',
       ),
       choice(
         'hazeDetail',
@@ -246,7 +265,7 @@ export const PICTURE_GROUPS: readonly PictureGroup[] = [
         'everywhere',
         'The same on phones',
         false,
-        'A phone or a tablet keeps what is chosen for it, except where you turned something off. On, it gets every choice above as well.',
+        'A phone or a tablet keeps what is chosen for it, except where what you chose is lighter. On, it gets every choice above as it is, and draws clouds as a desk does.',
       ),
       toggle(
         'spare',

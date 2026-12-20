@@ -18,6 +18,13 @@
  *     /skinning.html?backend=webgl2     the other one
  *     /skinning.html?phase=0            the rest pose: both columns straight and identical
  *     /skinning.html?phase=1            fully bent
+ *     /skinning.html?morph=1            a bulge at the middle, from the mesh's one target
+ *     /skinning.html?morph=1&shapes=64&share=8   the same bulge among sixty-four targets, the last
+ *                                       eight carrying an eighth of it each: the same picture exactly
+ *     /skinning.html?see=0.5            the left bar blended over a striped board: it must bend too
+ *     /skinning.html?see=0.9&glass=1    and as frosted glass, the stripes showing through it
+ *     /skinning.html?see=0.5&oit=1&samples=1   and held back for the order-independent set, which is
+ *                                       drawn after the palette it was posed by has been put away
  *
  * **`?phase` and no clock.** The frame is a pure function of the query, so two captures of one
  * build differ in zero pixels and a held clock buys nothing — the same property the published
@@ -64,7 +71,13 @@ import {
   createEnvironment,
   createRenderer,
 } from '../../packages/core/src/index';
-import type { MeshData, MeshHandle, RendererApi, Vec3 } from '../../packages/core/src/index';
+import type {
+  MeshData,
+  MeshHandle,
+  RendererApi,
+  TranslucentMeshOptions,
+  Vec3,
+} from '../../packages/core/src/index';
 import { DEV_RENDERER, askedQuality } from './askedQuality';
 
 const BACKGROUND: Vec3 = [0.043, 0.051, 0.063];
@@ -117,6 +130,28 @@ function bulgeTarget(positions: Float32Array): Float32Array {
     /* One at the bar's middle, nothing at either end. */
     const near = Math.max(0, 1 - Math.abs(y) / 1.5);
     deltas[v * 3] = near * 0.55;
+  }
+  return deltas;
+}
+
+/**
+ * The bulge as a face carries its shapes: `shapes` targets on the mesh, of which the last `share`
+ * hold an equal part of it each and the rest pull the bar somewhere it must never go.
+ *
+ * At `share` a power of two the parts add back to the whole exactly, so this mesh with those targets
+ * at full weight is the one-target mesh to the pixel, and a target read from its neighbour's place,
+ * or not read at all, is a bar of another shape.
+ */
+function manyTargets(positions: Float32Array, shapes: number, share: number): Float32Array {
+  const bulge = bulgeTarget(positions);
+  const vertices = positions.length / 3;
+  const deltas = new Float32Array(vertices * shapes * 3);
+  for (let v = 0; v < vertices; v++) {
+    for (let t = 0; t < shapes; t++) {
+      const to = (v * shapes + t) * 3;
+      if (t >= shapes - share) deltas[to] = (bulge[v * 3] as number) / share;
+      else deltas[to + 1] = 1 + t * 0.1;
+    }
   }
   return deltas;
 }
@@ -215,11 +250,16 @@ async function main(): Promise<void> {
   };
   camera.updateMatrices(aspect());
 
+  const query = new URLSearchParams(location.search);
+  /* `?shapes=64&share=8`: the bulge among that many targets. See `manyTargets`. */
+  const shapes = Math.max(1, Number(query.get('shapes') ?? '1') || 1);
+  const share = Math.min(shapes, Math.max(1, Number(query.get('share') ?? '1') || 1));
+
   const rigged = riggedBar();
   const skinned: MeshHandle = renderer.createMesh({
     ...rigged,
-    morphTargets: bulgeTarget(rigged.positions),
-    morphTargetCount: 1,
+    morphTargets: manyTargets(rigged.positions, shapes, share),
+    morphTargetCount: shapes,
   });
   const plain: MeshHandle = renderer.createMesh(bar());
   const skinnedAt = at(-1.8, 0, 0);
@@ -227,13 +267,13 @@ async function main(): Promise<void> {
 
   const skeleton = armSkeleton();
 
-  const query = new URLSearchParams(location.search);
   const asked = Number(query.get('phase') ?? '1');
   const phase = Number.isFinite(asked) ? Math.min(Math.max(asked, 0), 1) : 1;
   const askedMorph = Number(query.get('morph') ?? '0');
   const morph = Number.isFinite(askedMorph) ? Math.min(Math.max(askedMorph, 0), 1) : 0;
-  /* One weight, for the one target. Claimed once: this is read every frame. */
-  const morphWeights = new Float32Array([morph]);
+  /* A weight a target, and only the ones that carry the bulge lean. Claimed once: this is read every
+     frame. */
+  const morphWeights = new Float32Array(shapes).fill(morph, shapes - share);
 
   bend(skeleton, phase);
 
@@ -259,25 +299,42 @@ async function main(): Promise<void> {
   const second = armSkeleton();
   bend(second, secondPhase);
 
+  /* `?see=0.5`: how much of the rigged bar is there, and what is behind it to be seen through it. */
+  const see = Math.min(1, Math.max(0, Number(query.get('see') ?? '0') || 0));
+  const through: TranslucentMeshOptions =
+    query.get('glass') === '1' ? { glass: { transmission: 0.8, frost: 0.4 } } : {};
+  const board = new MeshBuilder();
+  for (let stripe = 0; stripe < 12; stripe++) {
+    board.addBox([0, -2.17 + stripe * 0.4, -1], [1.4, 0.1, 0.02], [0.85, 0.3, 0.12]);
+  }
+  const stripes = renderer.createMesh(board.build());
+  const drawRigged = (model: Float32Array): void => {
+    if (see > 0) renderer.drawTranslucentMesh(skinned, model, see, through);
+    else renderer.drawMesh(skinned, model);
+  };
+
   function renderFrame(): void {
     renderer.beginFrame(BACKGROUND);
     renderer.bindMeshPass(camera, env);
+    if (see > 0) renderer.drawMesh(stripes, skinnedAt);
+    /* The control first where the rigged bar blends: nothing opaque comes after what is seen through. */
+    if (see > 0 && !pair) renderer.drawMesh(plain, plainAt);
 
     renderer.setSkinPalette(skeleton.palette);
     renderer.setMorphWeights(morphWeights);
-    renderer.drawMesh(skinned, skinnedAt);
+    drawRigged(skinnedAt);
 
     if (pair) {
       /* The second palette, and the second draw that must read it rather than the first's. */
       renderer.setSkinPalette(second.palette);
-      renderer.drawMesh(skinned, plainAt);
+      drawRigged(plainAt);
       renderer.setMorphWeights(null);
       renderer.setSkinPalette(null);
     } else {
       /* Both cleared, so the control takes the plain pipeline rather than inheriting either. */
       renderer.setSkinPalette(null);
       renderer.setMorphWeights(null);
-      renderer.drawMesh(plain, plainAt);
+      if (see === 0) renderer.drawMesh(plain, plainAt);
     }
 
     renderer.endFrame();

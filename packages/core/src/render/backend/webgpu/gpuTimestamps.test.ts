@@ -216,4 +216,90 @@ describe('GpuTimestamps', () => {
       ?.count;
     expect(handed * 2).toBe(count);
   });
+
+  /*
+   * **What was reported from outside: the option on, and `poll` null on every frame.** Nothing had said where a frame began,
+   * because that was the caller's to say and nothing said so. The renderer draws the frame and knows.
+   */
+  it('TIMES THE FRAME ITSELF WHERE NOBODY SAYS WHERE ONE BEGINS, each pass where it belongs', async () => {
+    const stub = stubDevice();
+    const timer = timerOn(stub);
+    for (let frame = 0; frame < 2; frame += 1) {
+      /* A renderer's frame, and nobody else's: a shadow pass, the scene's, and it is submitted. */
+      timer.begin('shadows');
+      expect(timer.writesFor()?.beginningOfPassWriteIndex).toBe(0);
+      timer.end();
+      expect(timer.writesFor()?.beginningOfPassWriteIndex).toBe(2);
+      stub.writePass(0, 1, 3);
+      stub.writePass(1, 3, 8);
+      timer.resolve(stub.encoder);
+      timer.submitted();
+      await stub.settle();
+      expect(timer.poll()).toEqual({ shadows: 2, reflection: 0, rest: 5 });
+    }
+  });
+
+  it('LEAVES IT TO WHOEVER DOES SAY, from the first time they do, and times no frame twice', () => {
+    const stub = stubDevice();
+    const timer = timerOn(stub);
+    /* Their first call comes with a pass of this frame drawn already: the frame is dropped, and the next is theirs. */
+    expect(timer.writesFor()).toBeDefined();
+    expect(timer.beginFrame()).toBe(false);
+    expect(timer.writesFor()).toBeUndefined();
+    timer.resolve(stub.encoder);
+    timer.submitted();
+    timer.endFrame();
+    expect(stub.encoder.resolveQuerySet).not.toHaveBeenCalled();
+
+    expect(timer.writesFor(), 'nor one they have not begun').toBeUndefined();
+    expect(timer.beginFrame()).toBe(true);
+    expect(timer.writesFor()?.beginningOfPassWriteIndex).toBe(0);
+    timer.resolve(stub.encoder);
+    timer.submitted();
+    expect(timer.sampling, 'and it is theirs to end').toBe(true);
+    timer.endFrame();
+    expect(timer.sampling).toBe(false);
+  });
+
+  it('is silenced by whoever puts another beginFrame in its place, as a probe with a timer of its own does', () => {
+    const stub = stubDevice();
+    const timer = timerOn(stub);
+    timer.beginFrame = () => false;
+    timer.begin('shadows');
+    expect(timer.writesFor()).toBeUndefined();
+  });
+
+  it('SAYS ONCE WHY THERE ARE NO TIMINGS, where they were asked for and the device has none', () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    new GpuTimestamps(stubDevice({ feature: false }).device);
+    expect(warned, 'nobody asked').not.toHaveBeenCalled();
+    const timer = timerOn(stubDevice({ feature: false }));
+    for (let i = 0; i < 3; i += 1) {
+      timer.writesFor();
+      timer.submitted();
+      timer.poll();
+    }
+    expect(warned).toHaveBeenCalledTimes(1);
+    expect(warned.mock.calls[0]?.[0]).toContain('timestamp-query');
+    warned.mockRestore();
+  });
+
+  it('has no sample where the driver wrote none of a frame, and a short one where it was too short to tell', async () => {
+    const stub = stubDevice();
+    const timer = timerOn(stub);
+    timer.writesFor();
+    timer.resolve(stub.encoder);
+    timer.submitted();
+    await stub.settle();
+    expect(timer.poll()).toBeNull();
+    expect(timer.lastFrameMs()).toBeNull();
+
+    /* A browser rounds a stamp, so a pass may begin and end on the same one. */
+    timer.writesFor();
+    stub.writePass(0, 4, 4);
+    timer.resolve(stub.encoder);
+    timer.submitted();
+    await stub.settle();
+    expect(timer.poll()).toEqual({ shadows: 0, reflection: 0, rest: 0 });
+  });
 });

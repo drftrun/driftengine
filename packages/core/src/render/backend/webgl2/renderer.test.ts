@@ -1055,6 +1055,50 @@ test('A DOUBLE-SIDED MATERIAL DRAWS BOTH SIDES OF AN INSTANCED BATCH, as it does
   expect(drewUnculled(glassAt, 'drawElementsInstanced'), 'and a blended one').toBe(true);
 });
 
+/* What lets `gpuTimer.poll()` answer by itself: the timer is told of every frame. See `FrameBrackets`. */
+test('TELLS ITS TIMER WHERE A FRAME BEGINS AND ENDS, so a caller may only poll', () => {
+  const { canvas } = recordingGl();
+  const renderer = new Renderer(canvas, resolveRenderQuality({ gpuTiming: true }));
+  const told: string[] = [];
+  vi.spyOn(renderer.gpuTimer, 'drawing').mockImplementation(() => void told.push('began'));
+  vi.spyOn(renderer.gpuTimer, 'drawn').mockImplementation(() => void told.push('ended'));
+  renderer.beginFrame([0, 0, 0]);
+  told.push('drew');
+  renderer.endFrame();
+  expect(told).toEqual(['began', 'drew', 'ended']);
+});
+
+/*
+ * **A batch whose instances never reached the device draws nothing, and nothing anywhere is wrong**: its buffer is noughts, or
+ * a culled one has no box to be seen in. Its own data is full, so whoever reads the code sees a batch that draws.
+ */
+test('A BATCH THAT WAS NEVER GIVEN ITS INSTANCES SAYS SO ONCE, and one that was given none does not', () => {
+  const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const { gl, canvas } = recordingGl();
+  const renderer = new Renderer(canvas, resolveRenderQuality({}));
+  /* A context with nothing of its own says what it lacks as a renderer is made on it. */
+  warned.mockClear();
+  const one = createMeshInstances(2);
+  one.count = 1;
+  one.models.set(mat4.create());
+  const make = () => renderer.createInstanced(new Mesh(gl, GEOMETRY), 2, { cull: true });
+  const [forgotten, other, none] = [make(), make(), make()] as const;
+  /* What a pool that has run dry is: placements that nobody counts any more. */
+  const dry = createMeshInstances(2);
+  dry.models.set(mat4.create());
+  renderer.uploadInstanced(none, dry);
+  for (let i = 0; i < 2; i += 1) {
+    renderer.beginFrame([0, 0, 0]);
+    renderer.drawInstanced(forgotten, one);
+    renderer.drawTranslucentInstanced(other, one, 0.5);
+    renderer.drawInstanced(none, dry);
+  }
+  const said = warned.mock.calls.map(([text]) => String(text));
+  warned.mockRestore();
+  expect(said).toHaveLength(2);
+  for (const text of said) expect(text).toContain('uploadInstanced');
+});
+
 /*
  * **A see-through batch takes a material of its own, as a see-through mesh does.** Both backends
  * count material changes by one rule (`materialChanges.ts`), and a draw that refracts or is glass
@@ -1573,6 +1617,16 @@ test('SAYS THAT THE MOVING LAYER HOLDS EVERYTHING NEAR ONLY WHERE A NEAR PASS FI
  * draw, and a device without room for the moving layer's own matrix says so before one is chosen.
  * 256 fragment vectors is a mid-range phone's, whose lights are budgeted up to the last few of them.
  */
+test('is made where the near sun is said beforehand, with room for it and without', () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const quality = resolveRenderQuality({ movingSun: true, directionalShadows: true });
+  expect(new Renderer(recordingGl({}).canvas, quality).movingSunMatrix).toBe(true);
+  expect(
+    new Renderer(recordingGl({ fragmentUniformVectors: 256 }).canvas, quality).movingSunMatrix,
+  ).toBe(false);
+  vi.restoreAllMocks();
+});
+
 test('SAYS WHETHER THERE IS A SHADOW PASS TO DRAW INTO, AND WHOSE MATRIX THE MOVING LAYER IS READ BY', () => {
   const asked = (quality: Parameters<typeof resolveRenderQuality>[0]): boolean[] => {
     const { canvas } = recordingGl({});
@@ -1591,6 +1645,27 @@ test('SAYS WHETHER THERE IS A SHADOW PASS TO DRAW INTO, AND WHOSE MATRIX THE MOV
   expect(new Renderer(roomy.canvas, resolveRenderQuality({})).movingSunMatrix).toBe(true);
   const least = recordingGl({ fragmentUniformVectors: 256 });
   expect(new Renderer(least.canvas, resolveRenderQuality({})).movingSunMatrix).toBe(false);
+});
+
+/*
+ * **Every game made of files asks for it**, and a renderer that was asked threw as it was made: whether the matrix fits was
+ * worked out before how many lights there is room for. And it takes no light away: where the two do not both fit, the lights
+ * stay and the matrix does without, as it does where nobody asked beforehand.
+ */
+test('A RENDERER ASKED FOR THE MOVING SUN BEFOREHAND IS MADE, with it where it fits and with as many lights either way', () => {
+  for (const [vectors, fits] of [
+    [1024, true],
+    [256, false],
+  ] as const) {
+    const made = (movingSun: boolean) =>
+      new Renderer(
+        recordingGl({ fragmentUniformVectors: vectors }).canvas,
+        resolveRenderQuality({ movingSun }),
+      );
+    const [asked, plain] = [made(true), made(false)];
+    expect(asked.movingSunMatrix, `${vectors} vectors`).toBe(fits);
+    expect(asked.shadedLights, `${vectors} vectors`).toBe(plain.shadedLights);
+  }
 });
 
 /**
@@ -2093,6 +2168,26 @@ test('a view model squeezes its depth into the near end of the range, and hands 
   expect(ranges().at(-1)).toEqual([0, 1]);
 });
 
+/*
+ * **A shadow is drawn in the conventional sense, and what comes after it in the frame's own.** The frame's was handed back
+ * as the one the engine wants rather than the one this context got, so where `EXT_clip_control` is missing the first sun
+ * shadow of a frame turned the compare round and nothing of the world was drawn after it: a sky, and no world under it.
+ */
+test.each([
+  ['conventional', [], 0x0203],
+  ['reversed', ['EXT_clip_control'], 0x0206],
+])('A SHADOW PASS HANDS THE FRAME ITS OWN DEPTH COMPARE BACK, %s', (_, extensions, frame) => {
+  const { canvas, calls } = recordingGl({ extensions });
+  const renderer = new Renderer(canvas, resolveRenderQuality({ directionalShadows: true }));
+  const compare = (): unknown =>
+    calls.filter((call) => call.name === 'depthFunc').at(-1)?.args[0] ?? null;
+  expect(compare(), 'as the frame starts').toBe(frame);
+  renderer.beginShadowPass(new Float32Array(16));
+  expect(compare(), 'while a shadow is drawn').toBe(0x0203);
+  renderer.endShadowPass();
+  expect(compare(), 'after it').toBe(frame);
+});
+
 test('reversed depth puts the view model at the top of the range', () => {
   const { canvas, calls } = recordingGl({ extensions: ['EXT_clip_control'] });
   const renderer = new Renderer(canvas, resolveRenderQuality({}));
@@ -2102,6 +2197,89 @@ test('reversed depth puts the view model at the top of the range', () => {
   const last = calls.filter((call) => call.name === 'depthRange').at(-1)?.args ?? [];
   expect(last[0]).toBeCloseTo(0.95, 6);
   expect(last[1]).toBe(1);
+});
+
+/*
+ * **A blended mesh is posed as an opaque one is.** `drawTranslucentMesh` took the plain program
+ * whatever the mesh was, so a coat of glass on a walking figure hung in its bind pose on this backend
+ * and followed the body on the other. And with order-independent transparency a draw is replayed at the
+ * frame's end, after the palette it was drawn under has been replaced by the next figure's, so the
+ * queue has to bring it: two figures, two palettes, and each replayed under its own.
+ */
+test.each([
+  ['sorted', false],
+  ['order-independent', true],
+])('A BLENDED RIG IS DRAWN UNDER THE POSE IT WAS GIVEN, %s', (_, orderIndependent) => {
+  const { canvas, calls } = recordingGl({
+    extensions: ['EXT_color_buffer_float'],
+    uniforms: ['uMorphActive'],
+  });
+  /* What each call was handed as it was handed it: the arrays are scratch, rewritten by the next. */
+  const keep = calls.push.bind(calls);
+  calls.push = (...made) =>
+    keep(
+      ...made.map(({ name, args }) => ({
+        name,
+        args: args.map((arg) => (arg instanceof Float32Array ? arg.slice() : arg)),
+      })),
+    );
+  const renderer = new Renderer(
+    canvas,
+    resolveRenderQuality({ screenEffects: true, orderIndependent }),
+  );
+  const rigged = renderer.createMesh({
+    ...GEOMETRY,
+    joints: new Float32Array(12),
+    weights: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]),
+    morphTargetCount: 2,
+    morphTargets: new Float32Array(18),
+  });
+  const rigid = renderer.createMesh(GEOMETRY);
+  const camera = new Camera();
+  camera.updateMatrices(16 / 9);
+  /* One array a figure poses every palette in, as a game does. */
+  const palette = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  const weights = new Float32Array(2);
+  renderer.beginFrame([0, 0, 0]);
+  renderer.bindMeshPass(camera, createEnvironment());
+  const start = calls.length;
+  for (const x of [3, 7]) {
+    palette[12] = x;
+    weights[1] = x / 10;
+    renderer.setSkinPalette(palette);
+    renderer.setMorphWeights(weights);
+    renderer.drawTranslucentMesh(rigged, mat4.create(), 0.5);
+  }
+  renderer.drawTranslucentMesh(rigid, mat4.create(), 0.5);
+  renderer.setSkinPalette(null);
+  renderer.setMorphWeights(null);
+  renderer.endFrame();
+
+  const sourceOf = new Map<unknown, string>();
+  const vertexOf = new Map<unknown, string>();
+  for (const call of calls) {
+    if (call.name === 'shaderSource') sourceOf.set(call.args[0], String(call.args[1]));
+    const source = call.name === 'attachShader' ? (sourceOf.get(call.args[1]) ?? '') : '';
+    if (source.includes('gl_Position')) vertexOf.set(call.args[0], source);
+  }
+  const draws: string[] = [];
+  let program: unknown = null;
+  let posed = 0;
+  let leaning: number[] = [];
+  for (const { name, args } of calls.slice(start)) {
+    if (name === 'useProgram') program = args[0];
+    /* A palette is one joint here, and nothing else this frame uploads is four texels by one. */
+    if (name === 'texSubImage2D' && args[4] === 4 && args[5] === 1)
+      posed = (args[8] as Float32Array)[12] ?? 0;
+    if (name === 'uniform4fv' && (args[0] as { name?: string } | null)?.name === 'uMorphActive')
+      leaning = Array.from((args[1] as Float32Array).slice(0, 2));
+    if (name !== 'drawElements') continue;
+    const vertex = vertexOf.get(program) ?? '';
+    if (!vertex.includes('uJointPalette')) draws.push('rigid');
+    else draws.push(`at ${posed}, target ${leaning[1]} at ${leaning[0]?.toFixed(1)}`);
+  }
+  const set = ['at 3, target 1 at 0.3', 'at 7, target 1 at 0.7', 'rigid'];
+  expect(draws).toEqual(orderIndependent ? [...set, ...set] : set);
 });
 
 /**
@@ -2358,6 +2536,101 @@ test('SCREEN-SPACE SKIN DRAWS THREE HALVES INTO THREE TARGETS AND IS SPREAD ONCE
     const draws = calls.slice(start).filter((call) => call.name === 'drawElements');
     expect(draws, 'one draw, whole').toHaveLength(1);
   }
+});
+
+/*
+ * **A surface drawn over skin takes the skin's light away where it covers it.** This backend draws a
+ * skin's light in place, against the depth there is then, so a shirt drawn after the chest it covers
+ * left the chest's light to be added back over the shirt. Each draw says what its samples are in the
+ * stencil, and what covered skin left is dropped before the blur reads it.
+ *
+ * Held by following one sample through the calls rather than by naming them: a sample drawn by the
+ * draws in `won` ends at some stencil value, and the drop's own test either takes it or does not.
+ */
+test('SKIN SOMETHING WAS DRAWN OVER GIVES NO LIGHT, AND SKIN DRAWN OVER SOMETHING DOES', () => {
+  const { gl, canvas, calls } = recordingGl({ extensions: ['EXT_color_buffer_float'] });
+  const renderer = new Renderer(canvas, resolveRenderQuality({ skinScattering: 'screen-space' }));
+  const mesh = new Mesh(gl, GEOMETRY);
+  const camera = new Camera();
+  camera.updateMatrices(16 / 9);
+  /* The frame's draws are, in order: a wall, a skin of three halves, a shirt, the skin's hand. */
+  const frame = (): void => {
+    renderer.beginFrame([0, 0, 0]);
+    renderer.bindMeshPass(camera, createEnvironment());
+    renderer.drawMesh(mesh, mat4.create());
+    renderer.setMaterial({ model: skinModel() });
+    renderer.drawMesh(mesh, mat4.create());
+    renderer.setMaterial(null);
+    renderer.drawMesh(mesh, mat4.create());
+    renderer.setMaterial({ model: skinModel() });
+    renderer.drawMesh(mesh, mat4.create());
+    renderer.setMaterial(null);
+    renderer.endFrame();
+  };
+  frame();
+  const start = calls.length;
+  frame();
+
+  const sources = new Map<unknown, string>();
+  const blurs = new Set<unknown>();
+  for (const call of calls) {
+    if (call.name === 'shaderSource') sources.set(call.args[0], String(call.args[1]));
+    if (call.name === 'attachShader' && sources.get(call.args[1])?.includes('uProfiles'))
+      blurs.add(call.args[0]);
+  }
+  type Stencil = { on: boolean; func: unknown; ref: number; of: number; mask: number; op: unknown };
+  const state: Stencil = { on: false, func: gl.ALWAYS, ref: 0, of: 0xff, mask: 0xff, op: gl.KEEP };
+  const draws: Stencil[] = [];
+  const drops: (Stencil & { framebuffer: unknown })[] = [];
+  let program: unknown = null;
+  let framebuffer: unknown = null;
+  let cleared = 0;
+  let blurred = false;
+  for (const [at, { name, args }] of calls.entries()) {
+    if (name === 'enable' && args[0] === gl.STENCIL_TEST) state.on = true;
+    if (name === 'disable' && args[0] === gl.STENCIL_TEST) state.on = false;
+    if (name === 'stencilMask') state.mask = args[0] as number;
+    if (name === 'stencilOp') state.op = args[2];
+    if (name === 'stencilFunc')
+      [state.func, state.ref, state.of] = args as [unknown, number, number];
+    if (name === 'useProgram') program = args[0];
+    if (name === 'bindFramebuffer') framebuffer = args[1];
+    /* The frame before it is followed too, for the state it leaves, and only the second is judged. */
+    if (at < start) continue;
+    if (name === 'clear' && draws.length === 0) {
+      cleared |= args[0] as number;
+      expect(state.mask, 'a clear is held by the mask').toBe(0xff);
+    }
+    if (name === 'drawElements') draws.push({ ...state });
+    if (name !== 'drawArrays') continue;
+    if (blurs.has(program)) blurred = true;
+    else if (state.on && state.func === gl.EQUAL) {
+      expect(blurred, 'dropped before the blur has read it').toBe(false);
+      drops.push({ ...state, framebuffer });
+    }
+  }
+  expect(cleared & gl.STENCIL_BUFFER_BIT, 'a frame starts with no skin marked').not.toBe(0);
+  expect(draws, 'the wall, the skin, the shirt, the hand').toHaveLength(8);
+  expect(drops, 'the light and the colour, each in its own target').toHaveLength(2);
+  expect(drops[0]?.framebuffer).not.toBe(drops[1]?.framebuffer);
+
+  const WALL = [0];
+  const CHEST = [1, 2, 3];
+  const SHIRT = [4];
+  const HAND = [5, 6, 7];
+  const dropped = (...won: number[][]): boolean => {
+    let value = 0;
+    for (const at of won.flat()) {
+      const draw = draws[at] as Stencil;
+      if (draw.on && draw.op === gl.REPLACE) value = (value & ~draw.mask) | (draw.ref & draw.mask);
+    }
+    return drops.every((drop) => (value & drop.of) === (drop.ref & drop.of));
+  };
+  expect(dropped(CHEST, SHIRT), 'a shirt over a chest').toBe(true);
+  expect(dropped(WALL, CHEST), 'a chest in front of a wall').toBe(false);
+  expect(dropped(CHEST, SHIRT, HAND), 'a hand in front of both').toBe(false);
+  expect(dropped(WALL, SHIRT), 'no skin there at all, so nothing to write').toBe(false);
+  expect(state.on, 'and the frame after it starts with the test off').toBe(false);
 });
 
 /*
@@ -3018,4 +3291,51 @@ test('THE SKY IN A PROBE IS THE RIGHT WAY UP: a pixel of a stored face looks whe
   };
   expect(at(1)).toBeLessThan(0);
   expect(at(-1)).toBeGreaterThan(0);
+});
+
+/*
+ * **A material's mirror is the frame's picture and nobody else's** on this backend too, where reading a
+ * texture that is being drawn into is a feedback loop, refused a draw at a time. And it is light: the
+ * pass is never graded, on a target whose own curve the GPU lays on and takes off.
+ */
+test('A FLAT MIRROR IS BOUND WHERE THE FRAME DRAWS IT AND NOT IN ITS OWN PASS ON WEBGL2', () => {
+  const { canvas, calls } = recordingGl({ uniforms: ['uMirror', 'uOutputTransform'] });
+  const renderer = new Renderer(canvas, resolveRenderQuality({}));
+  const mirror = renderer.createMirror();
+  const mesh = renderer.createMesh(
+    new MeshBuilder().addBox([0, 0, 0], [1, 1, 1], [1, 1, 1]).build(),
+  );
+  const env = createEnvironment();
+  const camera = new Camera();
+  camera.position[1] = 2;
+  camera.updateMatrices(2);
+  const identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  const last = (name: string, uniform: string): unknown =>
+    calls
+      .filter(
+        (call) =>
+          call.name === name && (call.args[0] as { name?: string } | null)?.name === uniform,
+      )
+      .at(-1)?.args[1];
+  const strength = (): number => (last('uniform4fv', 'uMirror') as Float32Array)[6] as number;
+  const world = (from: Camera): void => {
+    renderer.bindMeshPass(from, env);
+    renderer.setMaterial({ mirror: { of: mirror, strength: 0.5 } });
+    renderer.drawMesh(mesh, identity);
+  };
+  for (let frame = 0; frame < 2; frame++) {
+    renderer.beginFrame([0, 0, 0]);
+    let inside: unknown[] = [];
+    const plane = { point: [0, 0, 0], normal: [0, 1, 0] } as const;
+    const drew = renderer.drawMirror(mirror, camera, plane, [0, 0, 0], (from) => {
+      world(from);
+      inside = [strength(), last('uniform1i', 'uOutputTransform')];
+    });
+    expect(drew).toBe(true);
+    expect(inside, 'its own pass, ungraded').toEqual([0, 0]);
+    world(camera);
+    expect(strength(), 'the frame').toBe(0.5);
+    renderer.endFrame();
+  }
+  renderer.disposeMirror(mirror);
 });

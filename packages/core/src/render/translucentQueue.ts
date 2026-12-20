@@ -27,6 +27,43 @@ import type { ResolvedGlass } from './glass.ts';
  * the storage: a steady scene allocates on its first frame and never again.
  */
 
+/**
+ * What posed a draw besides its matrix: the renderer state a rigged, morphed or cloth-bound mesh is
+ * drawn under, which has moved on by the time the set is replayed.
+ *
+ * **Kept because the replay is at the frame's end**, after whoever drew a skinned coat has put its
+ * palette away. A queue without it drew the coat in its bind pose, on both backends, and only with
+ * the effect on. Every field is null or none for a draw that is not posed, which is most of them.
+ */
+export interface TranslucentPose {
+  /** The joint palette the draw was skinned by, copied. Null where it was not skinned. */
+  palette: Float32Array | null;
+  /** Where that palette already is on the device, for the backend that keeps a frame's; else −1. */
+  paletteSlot: number;
+  /** The morph weights, copied. Null where none were set. */
+  weights: Float32Array | null;
+  /** The cloth it was placed by, held by reference: a binding and its particles are the frame's. */
+  cloth: unknown;
+  /**
+   * What it is made of, held by reference, and how much the pass said surfaces shine. A material that is changed between two
+   * draws of one frame is the one it was last: make two.
+   */
+  material: unknown;
+  reflectivity: number;
+}
+
+/** A pose for a backend to fill at each draw it records, so a draw allocates none. */
+export function createTranslucentPose(): TranslucentPose {
+  return {
+    palette: null,
+    paletteSlot: -1,
+    weights: null,
+    cloth: null,
+    material: null,
+    reflectivity: 0,
+  };
+}
+
 /** One recorded draw. The fields are the arguments `drawTranslucentMesh` was called with. */
 export interface TranslucentDraw {
   /** The mesh handle, held by reference — the caller does not rebuild one per frame. */
@@ -55,10 +92,16 @@ export interface TranslucentDraw {
   thicknessM: number;
   /** Glass, resolved, or null for a draw that is not glass. See `glass.ts`. */
   glass: ResolvedGlass | null;
+  /** What posed it. See `TranslucentPose`. */
+  readonly pose: Readonly<TranslucentPose>;
 }
 
 /** A record with its storage, reused across frames. */
 interface PooledDraw extends TranslucentDraw {
+  readonly pose: TranslucentPose;
+  /** Where `pose` points when it has a palette or weights: grown to the largest seen, never shrunk. */
+  paletteStore: Float32Array;
+  weightStore: Float32Array;
   /** Where `glass` points when set: allocated once with the record, never released. */
   readonly glassStore: ResolvedGlass;
   /** Allocated once and pointed at by `tint` when a draw has one. */
@@ -85,7 +128,21 @@ function newRecord(): PooledDraw {
     refractTintStore: new Float32Array(3),
     glass: null,
     glassStore: { transmission: 0, frost: 0, tint: [1, 1, 1] },
+    pose: createTranslucentPose(),
+    paletteStore: NOTHING,
+    weightStore: NOTHING,
   };
+}
+
+const NOTHING = new Float32Array(0);
+
+/** `from` copied into `store`, or into a longer one where it does not fit. */
+function copied(from: Float32Array, store: Float32Array): Float32Array {
+  const into = store.length < from.length ? new Float32Array(from.length) : store;
+  into.set(from);
+  /* A shorter array in a longer store: what it does not say is nothing, not the last draw's. */
+  into.fill(0, from.length);
+  return into;
 }
 
 export class TranslucentQueue {
@@ -129,6 +186,7 @@ export class TranslucentQueue {
     model: ReadonlyMat4,
     opacity: number,
     options: TranslucentMeshOptions,
+    pose: Readonly<TranslucentPose> | null = null,
   ): void {
     let record = this.pool[this.count];
     if (record === undefined) {
@@ -164,6 +222,16 @@ export class TranslucentQueue {
       record.refractTintStore.set(refractTint);
       record.refractTint = record.refractTintStore;
     }
+    const palette = pose?.palette ?? null;
+    if (palette !== null) record.paletteStore = copied(palette, record.paletteStore);
+    record.pose.palette = palette === null ? null : record.paletteStore;
+    record.pose.paletteSlot = pose?.paletteSlot ?? -1;
+    const weights = pose?.weights ?? null;
+    if (weights !== null) record.weightStore = copied(weights, record.weightStore);
+    record.pose.weights = weights === null ? null : record.weightStore;
+    record.pose.cloth = pose?.cloth ?? null;
+    record.pose.material = pose?.material ?? null;
+    record.pose.reflectivity = pose?.reflectivity ?? 0;
     this.count++;
   }
 

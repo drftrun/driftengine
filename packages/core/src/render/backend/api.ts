@@ -7,6 +7,7 @@ import type { MeshData } from '../mesh.ts';
 import type { ProbeBakeOptions } from '../reflectionProbe.ts';
 import type { Renderer, TranslucentMeshOptions } from './webgl2/renderer.ts';
 import type { InstancedOptions, MeshInstances } from '../instances.ts';
+import type { MirrorHandle, MirrorOptions, MirrorPlane } from '../surfaceMirror.ts';
 import type { SurfaceMaterial } from '../surfaceTexture.ts';
 import type { SurfaceCode } from '../surfaceCode.ts';
 import type { SurfaceOverlay } from '../surfaceOverlay.ts';
@@ -347,6 +348,9 @@ export type RendererApi = Omit<
   | 'createLightmap'
   | 'createSceneCapture'
   | 'captureScene'
+  | 'createMirror'
+  | 'drawMirror'
+  | 'disposeMirror'
   | 'updateSurfaceTexture'
   | 'disposeSurfaceTexture'
   | 'setSurfaceTexture'
@@ -495,6 +499,32 @@ export type RendererApi = Omit<
     clearColor: Vec3,
     draw: (camera: Camera) => void,
   ): boolean;
+
+  /**
+   * A flat mirror that materials can show (`SurfaceMaterial.mirror`), blurred by their roughness. Its
+   * size follows the frame's, at `resolution` of it. See `surfaceMirror.ts` for what it costs and what
+   * it gives up, and which of the engine's three mirrors answers which question.
+   */
+  createMirror(options?: MirrorOptions): MirrorHandle;
+
+  /**
+   * Draw what a mirror lying in `plane` shows a viewer at `camera`: the world as that camera sees it
+   * from the other side, with what is behind the plane left out. `camera` is the frame's own, its matrices
+   * already updated. `draw` is handed the camera to draw with and submits the world as `captureScene`'s
+   * does: `bindMeshPass` with the camera it is given, then the draws.
+   *
+   * **Once a frame, before the draws that show it**, and `bindMeshPass` the frame's camera again
+   * afterwards. Two views in one frame want a mirror each. Returns whether it drew: false for a mirror
+   * seen edge on, a plane that is none, or inside a capture, a probe or another mirror.
+   */
+  drawMirror(
+    mirror: MirrorHandle,
+    camera: Camera,
+    plane: MirrorPlane,
+    clearColor: Vec3,
+    draw: (camera: Camera) => void,
+  ): boolean;
+  disposeMirror(mirror: MirrorHandle): void;
 
   /**
    * Replace a texture's pixels, keeping the handle and its sampler state.

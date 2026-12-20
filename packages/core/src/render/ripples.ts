@@ -13,6 +13,9 @@
  * stays where it was in the world. Its texels are a normal's two slopes, the foam and how disturbed the water is there,
  * eight bits each, which every device filters, and a revision that says when they changed.
  *
+ * **Water nothing has touched is not worked out at all**, and a field whose last ring can no longer be seen is level again
+ * and stops: stepping and writing it is some millions of operations a second, and most water most of the time is still.
+ *
  * What it gives up: a ripple does not lift the water it crosses, only tilts it; it does not refract into shallows or bend
  * round a hull; and a field is one square, so anything beyond it goes in without a ring. What would change it is a
  * ripple big enough to see from its height, which is a swell, and that is the waves' and not this.
@@ -29,6 +32,8 @@ const FADE = 0.9;
 const STEP = 1 / 60;
 /** How many cells of its edge soak up what reaches them. */
 const SHORE = 10;
+/** What a texel holds where the water is level. */
+const LEVEL = 128;
 /** How steep a slope reads as the steepest a texel holds: what a texel's slope is multiplied by to be read back. */
 export const RIPPLE_STEEPEST = 0.35;
 
@@ -48,6 +53,8 @@ export class RippleField {
   readonly levels: readonly Uint8Array[];
   /** One more each time the texels change. */
   revision = 0;
+  /** Whether nothing is in it: level everywhere, with no foam. Then `step` does nothing, and there is nothing to draw. */
+  calm = true;
   private now: Float32Array;
   private before: Float32Array;
   private readonly foam: Float32Array;
@@ -63,7 +70,9 @@ export class RippleField {
     this.before = new Float32Array(cells * cells);
     this.foam = new Float32Array(cells * cells);
     this.texels = new Uint8Array(cells * cells * 4);
+    for (let t = 0; t < this.texels.length; t += 4) this.texels[t] = this.texels[t + 1] = LEVEL;
     this.levels = mipChain(this.texels, cells);
+    fillMips(this.levels, cells);
     this.scratch = new Float32Array(cells * cells);
     /* Damping by distance from the edge: none inside, soaking everything at the rim. */
     this.soak = new Float32Array(cells * cells);
@@ -110,9 +119,11 @@ export class RippleField {
     const di = Math.round((wantX - this.originX) / cell);
     const dj = Math.round((wantZ - this.originZ) / cell);
     if (di === 0 && dj === 0) return;
-    shift(this.now, this.scratch, this.cells, di, dj);
-    shift(this.before, this.scratch, this.cells, di, dj);
-    shift(this.foam, this.scratch, this.cells, di, dj);
+    if (!this.calm) {
+      shift(this.now, this.scratch, this.cells, di, dj);
+      shift(this.before, this.scratch, this.cells, di, dj);
+      shift(this.foam, this.scratch, this.cells, di, dj);
+    }
     this.originX = wantX;
     this.originZ = wantZ;
   }
@@ -129,6 +140,10 @@ export class RippleField {
 
   /** Run on by `dt` seconds, in steps of a sixtieth, and write the texels. */
   step(dt: number): void {
+    if (this.calm) {
+      this.owed = 0;
+      return;
+    }
     this.owed = Math.min(this.owed + dt, STEP * 4);
     let ran = false;
     while (this.owed >= STEP) {
@@ -163,9 +178,14 @@ export class RippleField {
     this.now = before;
   }
 
+  /**
+   * Into the texels. Every value here is none or more, so half more and cut off is what `Math.round` would answer, and the
+   * length of the slope is a square root: `Math.hypot` guards against numbers a slope never is, and took most of a step.
+   */
   private pack(): void {
     const n = this.cells;
     const { now, foam, texels } = this;
+    let seen = 0;
     const scale = 1 / (2 * this.cell * RIPPLE_STEEPEST);
     for (let j = 0; j < n; j += 1)
       for (let i = 0; i < n; i += 1) {
@@ -175,17 +195,36 @@ export class RippleField {
         const sz =
           ((now[j < n - 1 ? k + n : k] as number) - (now[j > 0 ? k - n : k] as number)) * scale;
         const t = k * 4;
-        texels[t] = Math.round(Math.min(1, Math.max(-1, sx)) * 127.5 + 127.5);
-        texels[t + 1] = Math.round(Math.min(1, Math.max(-1, sz)) * 127.5 + 127.5);
-        texels[t + 2] = Math.round(Math.min(1, foam[k] as number) * 255);
+        const white = foam[k] as number;
+        const foamed = ((white > 1 ? 1 : white) * 255 + 0.5) | 0;
         /* How disturbed the water is here, which the water roughens by: the slope, a gentle one already a good deal. */
-        texels[t + 3] = Math.round(Math.min(1, Math.hypot(sx, sz) * 1.6) * 255);
+        const steep = Math.sqrt(sx * sx + sz * sz) * 1.6;
+        const stirred = ((steep > 1 ? 1 : steep) * 255 + 0.5) | 0;
+        texels[t] = ((sx < -1 ? -1 : sx > 1 ? 1 : sx) * 127.5 + LEVEL) | 0;
+        texels[t + 1] = ((sz < -1 ? -1 : sz > 1 ? 1 : sz) * 127.5 + LEVEL) | 0;
+        texels[t + 2] = foamed;
+        texels[t + 3] = stirred;
+        seen |= foamed | stirred;
       }
+    if (seen === 0) this.settle();
     fillMips(this.levels, n);
     this.revision += 1;
   }
 
+  /**
+   * Too faint for a texel to say the water is stirred, so it is over: level, and not carried on unseen. The slopes say
+   * nothing here, as level lies between two of their values and the least of a ring goes from one to the other for ever.
+   */
+  private settle(): void {
+    this.now.fill(0);
+    this.before.fill(0);
+    this.foam.fill(0);
+    for (let t = 0; t < this.texels.length; t += 4) this.texels[t] = this.texels[t + 1] = LEVEL;
+    this.calm = true;
+  }
+
   private paint(field: Float32Array, x: number, z: number, radius: number, amount: number): void {
+    if (amount === 0) return;
     const cell = this.cell;
     const n = this.cells;
     const ci = (x - this.originX) / cell - 0.5;
@@ -202,6 +241,7 @@ export class RippleField {
         const w = 0.5 + 0.5 * Math.cos(Math.PI * d);
         const k = j * n + i;
         field[k] = (field[k] as number) + amount * w;
+        this.calm = false;
       }
   }
 }
@@ -214,13 +254,13 @@ function shift(field: Float32Array, copy: Float32Array, n: number, di: number, d
   }
   copy.set(field);
   field.fill(0);
+  const first = Math.max(0, di);
+  const wide = n - Math.abs(di);
+  const into = Math.max(0, -di);
   for (let j = 0; j < n; j += 1) {
     const from = j + dj;
     if (from < 0 || from >= n) continue;
-    for (let i = 0; i < n; i += 1) {
-      const fi = i + di;
-      if (fi < 0 || fi >= n) continue;
-      field[j * n + i] = copy[from * n + fi] as number;
-    }
+    const at = from * n + first;
+    for (let i = 0; i < wide; i += 1) field[j * n + into + i] = copy[at + i] as number;
   }
 }

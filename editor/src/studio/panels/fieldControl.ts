@@ -111,6 +111,13 @@ function wordField(
   );
 }
 
+/** How large a part of a screen is, as somebody would say it. */
+const SIZES = [
+  { value: 'fit', label: 'As what is in it' },
+  { value: 'grow', label: 'All there is' },
+  { value: 'pixels', label: 'Pixels' },
+];
+
 const ASSET_NAMES = {
   model: 'a model',
   image: 'a picture',
@@ -452,10 +459,31 @@ export function controlFor(
       const items =
         session.place[0] === 'scenes' ? (session.project.scenes[session.place[1]]?.hud ?? {}) : {};
       return choose(
-        Object.entries(items).map(
-          ([id, one]) => [id, `${hudKind(one.type)?.label ?? one.type}: ${id}`] as const,
-        ),
-        'Choose something on the screen',
+        [
+          ...Object.entries(session.project.screens).map(
+            ([id, one]) => [id, `The screen ${one.name}`] as const,
+          ),
+          ...Object.entries(items).map(
+            ([id, one]) => [id, `${hudKind(one.type)?.label ?? one.type}: ${id}`] as const,
+          ),
+        ],
+        'Choose a screen',
+      );
+    }
+    case 'screen':
+      return choose(
+        Object.entries(session.project.screens).map(([id, one]) => [id, one.name] as const),
+        'Choose a screen',
+      );
+    case 'size': {
+      const mode = typeof value === 'number' ? 'pixels' : word === 'grow' ? 'grow' : 'fit';
+      return h(
+        'span',
+        { class: 'size-field' },
+        choiceField(mode, SIZES, label, (next) => set(next === 'pixels' ? 200 : next, false)),
+        typeof value === 'number'
+          ? numberField(value, { label, min: 0, max: 20_000, unit: 'px', whole: true }, set)
+          : null,
       );
     }
     case 'variable':

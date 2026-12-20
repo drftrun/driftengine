@@ -28,6 +28,10 @@ export interface FrameTimer {
    * engine's own passes and not WebGL's.** `shadows`, `reflection` and `rest` describe what
    * this renderer draws, so a second backend measuring the same frame owes the same three
    * numbers; what differs between the APIs is only how the measurement is taken.
+   *
+   * **Nobody has to call it.** With `gpuTiming` the renderer times the frames it draws by itself, all of it that is neither
+   * shadow nor mirror as `rest`, until somebody does. Call it, and `begin`, `end` and `endFrame`, to say what a frame is
+   * where that is more or less than the renderer's own: a game's passes before it, say.
    */
   beginFrame(): boolean;
 
@@ -56,4 +60,62 @@ export interface FrameTimer {
 
   /** Release whatever the timer holds. */
   dispose(): void;
+}
+
+/**
+ * Who says where a timed frame begins and ends: the renderer that draws it, until somebody else does.
+ *
+ * Both timers had it from their caller alone, and a caller that only polled was answered null for ever with nothing said
+ * about it. The renderer knows as well as anybody. Whoever brackets a frame of their own is left to it from then on, since
+ * two who say it would cut one frame in two.
+ */
+export class FrameBrackets {
+  private theirs: boolean;
+  private open = false;
+  private calling = false;
+
+  /** `asked` is whether timings were: a frame nobody asked to time is not timed by itself. */
+  constructor(asked: boolean) {
+    this.theirs = !asked;
+  }
+
+  /**
+   * The renderer draws something. Begins the frame where that is its to do, and answers whether it is. **Through the timer's
+   * own `beginFrame`**, so that who puts another in its place, to silence a timer that one of theirs cannot share the device
+   * with, silences this as well.
+   */
+  drawing(timer: Pick<FrameTimer, 'beginFrame'>): boolean {
+    if (this.theirs) return false;
+    if (!this.open) {
+      this.open = true;
+      this.calling = true;
+      timer.beginFrame();
+      this.calling = false;
+    }
+    return true;
+  }
+
+  /**
+   * `beginFrame` was called. False for the first that somebody else calls over a frame of the renderer's that has begun: half
+   * of it would be theirs and half not, so it is dropped and they have the next.
+   */
+  takes(): boolean {
+    if (this.calling || this.theirs) return true;
+    this.theirs = true;
+    return !this.open;
+  }
+
+  /** The renderer is done with the frame. Whether it was its own to end. */
+  drawn(): boolean {
+    this.open = false;
+    return !this.theirs;
+  }
+}
+
+/** Says once for a timer that was asked for why it will have nothing to say. */
+export function warnNoTimings(lacks: string): void {
+  console.warn(
+    `[driftengine] gpuTiming was asked for, and there will be no timings: this browser does not offer ${lacks} on this ` +
+      'graphics card. gpuTimer.available is false and poll() answers null, which is unmeasured and not nothing.',
+  );
 }

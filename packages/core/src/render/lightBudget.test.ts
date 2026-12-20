@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { MAX_POINT_LIGHTS, bindPointLights } from './lightBudget.ts';
 import { createEnvironment } from './environment.ts';
+import { createPointLightBuffer, selectPointLights } from './pointLightSelection.ts';
 
 /**
  * What a uniform is handed when a consumer has not bound everything.
@@ -37,18 +38,16 @@ function fakeGl(): {
   const seen = new Map<string, number>();
   const values = new Map<string, Float32Array>();
   const names = NAMES;
+  const keep = (location: unknown, value: Float32Array): void => {
+    seen.set(String(location), value.length);
+    values.set(String(location), Float32Array.from(value));
+  };
   const gl = {
     uniform1i: () => {},
-    uniform4fv: (location: unknown, value: Float32Array) => {
-      seen.set(String(location), value.length);
-      values.set(String(location), Float32Array.from(value));
-    },
-    uniform3fv: (location: unknown, value: Float32Array) =>
-      seen.set(String(location), value.length),
-    uniform1fv: (location: unknown, value: Float32Array) =>
-      seen.set(String(location), value.length),
-    uniform2fv: (location: unknown, value: Float32Array) =>
-      seen.set(String(location), value.length),
+    uniform4fv: keep,
+    uniform3fv: keep,
+    uniform1fv: keep,
+    uniform2fv: keep,
   } as unknown as WebGL2RenderingContext;
   const uniforms: Record<string, WebGLUniformLocation> = {};
   for (const name of names) uniforms[name] = name as unknown as WebGLUniformLocation;
@@ -143,6 +142,64 @@ test('a short array is replaced rather than passed on, and says so once', () => 
   };
   bindPointLights(gl, uniforms(), lights, 'smooth');
   expect(seen.get('uLightSourceRadius[0]')).toBe(MAX_POINT_LIGHTS);
+  warn.mockRestore();
+});
+
+/*
+ * **A buffer of eight holds eight lights, whatever the engine could hold.** A renderer built at eight
+ * says so in `shadedLights` and a game sizes its buffer by that, so an array is short when it has not
+ * got the lights it *counts* — and not when it is shorter than the most any build declares, which is
+ * what this asked and what left every lamp on such a part unlit.
+ */
+test('A BUFFER SIZED BY A SMALLER BUILD LIGHTS EVERY LAMP IN IT, WITH EVERYTHING THE LAMP SAYS', () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const { gl, values } = fakeGl();
+  const chosen = createPointLightBuffer(8);
+  const lamps = Array.from({ length: 7 }, (_, at) => ({
+    x: at + 1,
+    y: 2,
+    z: 0,
+    r: 1,
+    g: 0.5,
+    b: 0.25,
+    radius: 10 + at,
+    flicker: 0,
+    shadowNear: 0.1,
+    sourceRadius: 0.25,
+    falloffExponent: 3,
+    dirX: 0,
+    dirY: -1,
+    dirZ: 0,
+    coneInnerDeg: 10,
+    coneOuterDeg: 20,
+  }));
+  selectPointLights(lamps, 0, 0, 0, chosen, 0);
+  expect(chosen.count).toBe(7);
+  const env = createEnvironment({
+    lightCount: chosen.count,
+    lightPositions: chosen.positions,
+    lightColors: chosen.colors,
+    lightRadii: chosen.radii,
+    lightSourceRadii: chosen.sourceRadii,
+    lightWeights: new Float32Array(8).fill(0.5),
+    lightDirections: chosen.directions,
+    lightConeCos: chosen.coneCos,
+    lightFalloffExponents: chosen.falloffExponents,
+    lightChannels: new Float32Array(8).fill(4),
+  });
+  bindPointLights(gl, uniforms(), env, 'smooth');
+  const sent = (name: string, at: number): number | undefined => values.get(name)?.[at];
+  /* The nearest is first in, and the seventh is the last one an array of eight has to reach. */
+  expect(sent('uLightPos[0]', 6 * 3), 'where the seventh is').toBe(7);
+  expect(sent('uLightColor[0]', 6 * 3), 'what it gives').toBeGreaterThan(0);
+  expect(sent('uLightRadius[0]', 6)).toBe(16);
+  expect(sent('uLightSourceRadius[0]', 6)).toBeCloseTo(0.25, 2);
+  expect(sent('uLightWeight[0]', 6), 'half faded in, as the caller said').toBeCloseTo(0.5, 2);
+  expect(sent('uLightDir[0]', 6 * 3 + 1), 'a spot, pointing down').toBe(-1);
+  expect(sent('uLightCone[0]', 6 * 4), 'with a cone that closes').toBeGreaterThan(0.9);
+  expect(sent('uLightCone[0]', 6 * 4 + 2), 'and its own falloff').toBe(3);
+  expect(sent('uLightIesAxis[0]', 6 * 4 + 3), 'on its own channel').toBe(4);
+  expect(warn, 'and nothing is called short').not.toHaveBeenCalled();
   warn.mockRestore();
 });
 

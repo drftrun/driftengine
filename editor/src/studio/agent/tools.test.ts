@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createProject, toFiles } from '@driftengine/game';
 import { Session } from '../session.ts';
 import type { Library, StoredProject } from '../store/library.ts';
+import { makeMotion, movementOf } from '../animating/animator.ts';
 import { TOOLS, callTool, pathFrom } from './tools.ts';
 import type { ToolHost } from './tools.ts';
 
@@ -24,6 +25,7 @@ function host(): ToolHost {
     turn: 'turn 1',
     look: () => Promise.resolve(new Blob(['picture'])),
     facts: () => undefined,
+    animate: (asked) => Promise.resolve(makeMotion(asked)),
   };
 }
 
@@ -147,6 +149,52 @@ describe('what an agent can do', () => {
     expect((await callTool(one, 'look', {})).images).toEqual([btoa('picture')]);
   });
 
+  it('MAKES A SCREEN, is told what is wrong in it, presses what is on it and sees it on a phone', async () => {
+    const looked: unknown[] = [];
+    const one: ToolHost = {
+      ...host(),
+      look: (view) => (looked.push(view), Promise.resolve(new Blob(['picture']))),
+    };
+    const wares = (step: string): string =>
+      JSON.stringify({
+        name: 'Wares',
+        holds: true,
+        shown: true,
+        root: {
+          type: 'panel',
+          children: [
+            {
+              type: 'button',
+              text: 'Buy',
+              do: [{ type: step, variable: 'coins', amount: 5 }],
+            },
+          ],
+        },
+      });
+    const wrong = await callTool(one, 'write', {
+      why: 'A shop',
+      files: [{ path: 'screens/wares.json', content: wares('ad') }],
+    });
+    expect(wrong.text).toContain('screens/wares/root/children/0/do/0: No rule can do “ad”.');
+    await callTool(one, 'write', {
+      why: 'A shop',
+      files: [{ path: 'screens/wares.json', content: wares('add') }],
+    });
+    await callTool(one, 'edit', {
+      why: 'Coins',
+      edits: [{ set: 'game/variables/coins', to: 0 }],
+    });
+    expect((await callTool(one, 'describe', {})).text).toContain(
+      'Screens: wares “Wares”, which holds the game.',
+    );
+    const run = await callTool(one, 'try_out', { seconds: 1, inputs: [{ at: 0.2, press: 'Buy' }] });
+    expect(run.text).toContain('coins 0 → 5');
+    await callTool(one, 'look', { screen: 'wares', size: 'phone' });
+    expect(looked).toEqual([expect.objectContaining({ screen: 'wares', size: 'phone' })]);
+    const none = await callTool(one, 'look', { screen: 'shop' });
+    expect([none.failed, none.text]).toEqual([true, expect.stringContaining('There are wares.')]);
+  });
+
   it('reads a path the way it is said', () => {
     expect(pathFrom('scenes/main.json#door/position')).toEqual([
       'scenes',
@@ -176,5 +224,46 @@ describe('what an agent can do', () => {
     expect(answer.failed, answer.text).not.toBe(true);
     expect(one.session.project.materials['gold']?.name).toBe('Gold');
     expect(one.session.project.code['code/main.ts']).toBe('export default {};');
+  });
+
+  it('MAKES A MOVEMENT OUT OF POSES that people in the game do, and says what a body could not', async () => {
+    const one = host();
+    const crouch = { hips: [0, 0.6, 0], chest: [0, 30, 0] };
+    const made = await callTool(one, 'make_motion', {
+      id: 'duck',
+      name: 'Duck',
+      poses: [
+        { at: 0, pose: {} },
+        { at: 20, pose: crouch },
+        { at: 40, pose: { hips: [0, 0.88, 0], chest: [0, 0, 0] } },
+      ],
+    });
+    expect(made.failed).toBeUndefined();
+    expect(made.text).toContain('41 frames');
+    expect(made.text).toContain('A body can do all of it.');
+    const data = one.session.project.animations['duck'];
+    expect(data).toMatchObject({ name: 'Duck', skeleton: 'person', length: 0.667 });
+    /* As it is kept and read again its hips go down by what was said, for legs as long as an ordinary person's. */
+    const m = movementOf(data as never);
+    expect((m.hips[1] as number) - (m.hips[20 * 3 + 1] as number)).toBeCloseTo(
+      (0.28 * m.rig.leg) / 0.8,
+      1,
+    );
+    expect((await callTool(one, 'undo', {})).text).toContain('Took back');
+    expect(one.session.project.animations['duck']).toBeUndefined();
+
+    const low = await callTool(one, 'make_motion', {
+      id: 'kick',
+      poses: [
+        { at: 0, pose: {} },
+        { at: 10, pose: { hips: [0, 0.8, 0.3], rightFoot: { air: [-0.1, 0.6, 0.5] } } },
+        { at: 30, pose: { hips: [0, 0.88, 0], rightFoot: { at: [-0.1, 0.1] } } },
+      ],
+      lands: { limb: 'right foot', at: 10 },
+    });
+    expect(low.text).toContain('The right knee is still bent');
+    expect((await callTool(one, 'make_motion', { id: 'x', from: 'wave' })).text).toContain(
+      'no animation called wave',
+    );
   });
 });

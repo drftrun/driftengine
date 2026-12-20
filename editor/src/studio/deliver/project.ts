@@ -131,7 +131,7 @@ jobs:
 const agents = (name: string, guide: string, scripts: string): string => `# ${name}
 
 A game made of files: JSON scenes, DriftScript where a rule is not enough, TypeScript in \`code/\` for what neither can do, and
-assets. One player, \`@driftengine/game\`, runs them. The same folder opens in the DriftEngine editor: \`npx driftengine-editor .\` here, or Open a folder in DriftEngine Studio.
+assets. One player, \`@driftengine/game\`, runs them. The same folder opens in the DriftEngine editor: \`npx @driftengine/editor@latest .\` here, or Open a folder in DriftEngine Studio.
 
 \`\`\`sh
 npm install          # once
@@ -162,7 +162,7 @@ const walk = (folder) =>
   existsSync(folder)
     ? readdirSync(folder, { withFileTypes: true }).flatMap((one) => (one.isDirectory() ? walk(\`\${folder}/\${one.name}\`) : [\`\${folder}/\${one.name}\`]))
     : [];
-const paths = ['game.json', ...['scenes', 'prefabs', 'timelines', 'moves', 'materials', 'animations', 'scripts', 'code', 'shaders', 'assets'].flatMap(walk)];
+const paths = ['game.json', ...['scenes', 'prefabs', 'timelines', 'moves', 'screens', 'materials', 'animations', 'scripts', 'code', 'shaders', 'assets'].flatMap(walk)];
 const { project, problems } = fromFiles(paths, (path) => readFileSync(path, 'utf8'), (path) => statSync(path).size);
 const compiled = await compileScripts(project.scripts);
 

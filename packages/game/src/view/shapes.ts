@@ -6,9 +6,11 @@
  */
 import { createMeshInstances } from '@driftengine/core';
 import type {
+  Camera,
   InstancedHandle,
   MeshHandle,
   MeshInstances,
+  MirrorHandle,
   RendererApi,
   ShadowCasterSink,
   SurfaceMaterial,
@@ -20,6 +22,8 @@ import type { Thing } from '../runtime/thing.ts';
 import type { Images } from './images.ts';
 import { surfaceOf } from '../project/surfaceTable.ts';
 import { Dressed } from './dressed.ts';
+import { facing, flatAxis, flatSide } from './mirrors.ts';
+import type { FlatSide, Mirrors } from './mirrors.ts';
 import type { Shading } from './shading.ts';
 import { between, moved } from './placing.ts';
 import { shapeMesh, shiningMesh } from './solidsMesh.ts';
@@ -42,11 +46,15 @@ interface Batch {
   readonly roaming: boolean;
   /** Draws again from the thing's own matrices until nothing in it has moved for a frame. */
   dirty: boolean;
+  /** Which of its axes it is flat along and the side that is seen, where it is to show the game itself. */
+  readonly flat: 0 | 1 | 2 | null;
+  readonly side: FlatSide;
+  readonly mirror: { of: MirrorHandle; readonly strength: number };
   /** Which places its things were last drawn at: one put somewhere at once never moved, and is there all the same. */
   stood: number;
 }
 
-const MAPS = ['bumps', 'surfaceMap', 'glowMap'] as const;
+const MAPS = ['bumps', 'surfaceMap', 'glowMap', 'heights'] as const;
 /** What makes two shapes look different other than their size and their colour: things alike in all of it are one draw. */
 const LOOKS = [
   'kind',
@@ -61,11 +69,30 @@ const LOOKS = [
   'frost',
   ...MAPS,
   'relief',
+  'depth',
+  'puddles',
+  'mirror',
   'glow',
 ] as const;
 
 const tint: [number, number, number] = [1, 1, 1];
 const round = (value: number): string => value.toFixed(3);
+
+/** The plane a flat thing lies in, as a name that whatever else lies in it has too. One that moves has its own. */
+function lying(thing: Thing, kind: string, size: readonly [number, number, number]): string {
+  const axis = flatAxis(kind, size);
+  if (axis === null) return '';
+  if (roams(thing)) return thing.id;
+  const at = thing.node.worldMatrix;
+  const way = [0, 1, 2].map((i) => at[axis * 4 + i] as number);
+  const long = Math.hypot(...way) || 1;
+  /* Either way along it is the same plane, so the largest of the three is taken to be above nothing. */
+  const most = way.reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a), 0);
+  const n = way.map((one) => (one / long) * (most < 0 ? -1 : 1));
+  const off = n.reduce((sum, one, i) => sum + one * (at[12 + i] as number), 0);
+  /* Whole hundredths, so nothing is told from nothing by a sign. */
+  return [...n, off].map((one) => Math.round(one * 100) + 0).join(',');
+}
 
 export class Shapes {
   /** How much of a night it is, from 0 to 1. */
@@ -98,6 +125,8 @@ export class Shapes {
       c['shadow'] === true ? 's' : '',
       /* What moves is a batch of its own: a lamp keeps the shadows of the others. */
       roams(thing) ? 'r' : '',
+      /* What shows the game itself is one draw with whatever lies in the same plane. */
+      Number(c['mirror']) > 0 ? lying(thing, String(c['kind']), size) : '',
       /* What wears a shader of the game's has settings of its own, and is drawn alone. */
       this.shading.on(thing) === null ? '' : thing.id,
     ].join('|');
@@ -167,9 +196,43 @@ export class Shapes {
       surface,
       shadow: c['shadow'] === true,
       roaming: roams(first),
+      flat: Number(c['mirror']) > 0 ? flatAxis(String(c['kind']), size) : null,
+      /* Bare metal is nothing but its reflection, and anything else a few hundredths of one from above. */
+      side: flatSide(
+        Number(c['mirror']) *
+          (0.2 + 0.8 * Number(c['metalness'])) *
+          (1 - 0.9 * Number(c['roughness'])),
+      ),
+      mirror: { of: {}, strength: Number(c['mirror']) },
       dirty: true,
       stood: 0,
     };
+  }
+
+  /** Every flat thing that is to show the game itself asks for a mirror, for where it is drawn this frame. */
+  askMirrors(mirrors: Mirrors, camera: Camera): void {
+    for (const batch of this.batches.values()) {
+      if (batch.flat === null) continue;
+      batch.side.shown = null;
+      const size = (batch.things[0] as Thing).triple('shape', 'size');
+      let all = 0;
+      /* The first says where the plane is, and the farthest of them how far it goes. */
+      for (let i = 0; i < batch.data.count; i += 1) {
+        const at = batch.data.models;
+        all = Math.max(
+          all,
+          Math.hypot(
+            (at[i * 16 + 12] as number) - (at[12] as number),
+            (at[i * 16 + 13] as number) - (at[13] as number),
+            (at[i * 16 + 14] as number) - (at[14] as number),
+          ),
+        );
+      }
+      if (batch.data.count === 0) continue;
+      if (!facing(batch.data.models, 0, size, batch.flat, camera.position, batch.side)) continue;
+      batch.side.reach += all;
+      mirrors.ask(batch.side);
+    }
   }
 
   private release(batch: Batch): void {
@@ -239,6 +302,11 @@ export class Shapes {
     const thing = batch.things[0] as Thing;
     const worn = this.shading.on(thing);
     const material = batch.surface.now(this.night);
+    const { shown } = batch.side;
+    if (batch.flat !== null) {
+      if (shown !== null) batch.mirror.of = shown;
+      material.mirror = shown === null ? null : batch.mirror;
+    }
     return worn === null ? material : this.shading.over(material, worn, thing);
   }
 

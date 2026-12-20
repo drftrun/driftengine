@@ -58,9 +58,8 @@ export function identifyGamepad(id: string): GamepadFamily {
 /**
  * The vendor's own token for a position, which is also the tail of its glyph key.
  *
- * Only the positions vendors actually name differently are listed. A shoulder is `L1` on every pad
- * that has one printed, so it falls through to the positional label rather than being repeated
- * three times.
+ * Only the positions vendors actually name differently are listed, and the shoulders are in
+ * `PRINTED` below instead, for the sake of the keys.
  */
 const TOKENS: Readonly<Record<GamepadFamily, Partial<Record<GamepadButton, string>>>> = {
   xbox: {
@@ -96,6 +95,19 @@ const TOKENS: Readonly<Record<GamepadFamily, Partial<Record<GamepadButton, strin
   generic: {},
 };
 
+/**
+ * What a shoulder has printed on it, where that is not the position's own name.
+ *
+ * **Beside the tokens and not among them, because a token is also a key.** `xbox.l1` is what a
+ * consumer's icons for this button are already filed under, and a token of `lb` would rename it
+ * without a word. What that gives up: a key that reads like the plastic. What would change it is a
+ * major version, where a key may be renamed and said to be.
+ */
+const PRINTED: Partial<Record<GamepadFamily, Partial<Record<GamepadButton, string>>>> = {
+  xbox: { l1: 'LB', r1: 'RB', l2: 'LT', r2: 'RT' },
+  nintendo: { l1: 'L', r1: 'R', l2: 'ZL', r2: 'ZR' },
+};
+
 /** `faceDown` to `Face Down`, `l1` to `L1` — true of any pad, and readable rather than cryptic. */
 function positionalLabel(button: GamepadButton): string {
   if (/^[lr][123]$/.test(button)) return button.toUpperCase();
@@ -115,6 +127,8 @@ function titled(token: string): string {
  * which is the trade this design takes over inventing a lettering for hardware it cannot identify.
  */
 export function labelFor(family: GamepadFamily, button: GamepadButton): string {
+  const printed = PRINTED[family]?.[button];
+  if (printed !== undefined) return printed;
   const token = TOKENS[family][button];
   return token === undefined ? positionalLabel(button) : titled(token);
 }

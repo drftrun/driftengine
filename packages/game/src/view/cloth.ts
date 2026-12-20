@@ -153,7 +153,7 @@ export class Cloths {
 
   /** What it is held by goes where the thing is. */
   private hold(sheet: Sheet, thing: Thing): void {
-    const m = thing.node.worldMatrix;
+    const m = thing.drawn;
     const { position, velocity } = sheet.cloth;
     for (const i of sheet.held) {
       place(m, sheet.rest, i, position, i * 3);

@@ -275,6 +275,7 @@ a {
 }
 .blank {
   display: grid;
+  align-content: start;
   gap: 8px;
   justify-items: start;
   padding: 16px 14px;
@@ -2172,6 +2173,62 @@ button.log-line:hover {
   display: flex;
   justify-content: space-between;
   align-items: center;
+}
+/* A screen's parts, and the fields of the one that is picked. */
+.screens {
+  grid-template-columns: minmax(220px, 340px) minmax(300px, 1fr);
+}
+.screens > .tree {
+  padding-top: 6px;
+}
+.screens .tree-name small {
+  margin-left: 7px;
+  color: var(--faint);
+}
+.screens .move-fields,
+.screens .rule-body.is-bare {
+  max-width: 560px;
+}
+.screens .move-fields .row:not(.is-wide),
+.screens .more-fields .row:not(.is-wide) {
+  grid-template-columns: 148px minmax(0, 1fr);
+  max-width: 560px;
+}
+.rule-body.is-bare {
+  padding: 0;
+}
+.size-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  width: 100%;
+}
+.size-field:has(> :nth-child(2)) {
+  grid-template-columns: minmax(0, 1fr) 92px;
+}
+/* A line round a part of a screen, over the picture the engine makes of it. */
+.screen-marks {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: default;
+}
+.stage-frame:has(.screen-marks:not([hidden])) .over > .view-hint {
+  display: none;
+}
+.screen-mark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 2px;
+  /* The green a picked thing has in the view, and not the window's: it lies over a game, whatever that looks like. */
+  box-shadow: 0 0 0 1px #2ee59d99;
+  pointer-events: none;
+}
+.screen-mark.is-on {
+  box-shadow:
+    0 0 0 1.5px #2ee59d,
+    0 0 0 3px #0008;
 }
 .making-window {
   display: grid;

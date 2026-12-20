@@ -18,7 +18,7 @@ export class MorphTexture {
   constructor(device: GPUDevice, deltas: Float32Array, vertices: number, targets: number) {
     this.targetCount = targets;
     this.width = morphTextureWidth(vertices, targets);
-    this.rows = morphTextureRows(vertices, targets);
+    this.rows = morphTextureRows(vertices, targets, device.limits?.maxTextureDimension2D);
 
     this.texture = device.createTexture({
       label: `morph.deltas:${targets}x${vertices}`,

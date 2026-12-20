@@ -10,5 +10,6 @@ export { ClipEncoder, frameTimestampUs } from './clipEncoder.ts';
 export type { ClipAudioCodec, ClipEncoderOptions } from './clipEncoder.ts';
 export { clipEncodingSupported, offlineEncodingSupported } from './clipSupport.ts';
 export type { ClipEncodeRequest } from './clipSupport.ts';
+export { FilmFrames } from './filmFrames.ts';
 export { framesReachEncoder } from './frameDelivery.ts';
 export type { FrameDelivery } from './frameDelivery.ts';

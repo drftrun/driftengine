@@ -204,18 +204,13 @@ export function glslFarDepth(): string {
 }
 
 /**
- * The WebGL2 depth compare for "nearer than what is there", and the one that admits equality.
- *
- * Taken as functions of the context because these are GL enums and this module must not import a
- * backend. The pair mirrors `DEPTH_COMPARE` and `DEPTH_COMPARE_EQUAL` exactly, so the two backends
- * cannot end up testing depth in opposite directions.
+ * The WebGL2 depth compare for "nearer than what is there", as the engine wants it. Taken as a function of the context because
+ * it is a GL enum and this module must not import a backend, and it mirrors `DEPTH_COMPARE` exactly, so the two backends
+ * cannot end up testing depth in opposite directions. **What a context got may be the other way round** (`depthClearFor`
+ * above), so a frame that puts its compare back asks the renderer and not this.
  */
 export function glDepthFunc(gl: WebGL2RenderingContext): number {
   return REVERSED_DEPTH ? gl.GREATER : gl.LESS;
-}
-
-export function glDepthFuncEqual(gl: WebGL2RenderingContext): number {
-  return REVERSED_DEPTH ? gl.GEQUAL : gl.LEQUAL;
 }
 
 /** The conventional pair, for the shadow passes, which are deliberately not reversed. */
@@ -377,14 +372,40 @@ export interface ClipControlExtension {
  *
  * Shadow maps do not go through here: they are their own format for their own reason, and they are
  * not reversed.
+ *
+ * **`stencil` is the same depth with eight bits beside it**, for a frame that has to know what the
+ * surface at each sample *is* rather than only how far: screen-space skin, whose light is drawn apart
+ * from the frame and dropped where something has since covered it (`GlSkinScatter.cover`). Asked for
+ * by that profile alone, because the float format grows from four bytes a sample to eight.
  */
-export function glSceneDepthFormat(gl: WebGL2RenderingContext): {
+export function glSceneDepthFormat(
+  gl: WebGL2RenderingContext,
+  stencil = false,
+): {
   readonly internalFormat: number;
+  readonly format: number;
   readonly type: number;
+  readonly attachment: number;
 } {
+  if (stencil) {
+    return REVERSED_DEPTH
+      ? {
+          internalFormat: gl.DEPTH32F_STENCIL8,
+          format: gl.DEPTH_STENCIL,
+          type: gl.FLOAT_32_UNSIGNED_INT_24_8_REV,
+          attachment: gl.DEPTH_STENCIL_ATTACHMENT,
+        }
+      : {
+          internalFormat: gl.DEPTH24_STENCIL8,
+          format: gl.DEPTH_STENCIL,
+          type: gl.UNSIGNED_INT_24_8,
+          attachment: gl.DEPTH_STENCIL_ATTACHMENT,
+        };
+  }
+  const { DEPTH_COMPONENT: format, DEPTH_ATTACHMENT: attachment } = gl;
   return REVERSED_DEPTH
-    ? { internalFormat: gl.DEPTH_COMPONENT32F, type: gl.FLOAT }
-    : { internalFormat: gl.DEPTH_COMPONENT24, type: gl.UNSIGNED_INT };
+    ? { internalFormat: gl.DEPTH_COMPONENT32F, format, type: gl.FLOAT, attachment }
+    : { internalFormat: gl.DEPTH_COMPONENT24, format, type: gl.UNSIGNED_INT, attachment };
 }
 
 /**

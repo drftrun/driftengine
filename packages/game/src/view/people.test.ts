@@ -8,6 +8,8 @@ import { describe, expect, it } from 'vitest';
 import type { MeshHandle, RendererApi } from '@driftengine/core';
 import { createProject } from '../project/create.ts';
 import type { ComponentData, ProjectData } from '../project/types.ts';
+import { MOTIONS } from '../people/motions.ts';
+import { NO_INPUT } from '../runtime/input.ts';
 import { Play } from '../runtime/play.ts';
 import type { Thing } from '../runtime/thing.ts';
 import type { Models } from './models.ts';
@@ -94,6 +96,62 @@ describe('people', () => {
     expect(living.size).toBe(3 * MESHES);
     people.dispose();
   }, 60_000);
+
+  it('WHAT IS KEPT OF SOMEBODY IS WHAT WAS DRAWN, feet and head and all, and they go on as if it was never shown', async () => {
+    const person = { motion: 'walk', legs: 1 };
+    const [people, control] = [counting(), counting()].map(
+      ({ renderer }) => new People(renderer, noFiles, noImages),
+    ) as [People, People];
+    await Promise.all([people, control].map((one) => one.prepare(withPerson(person))));
+    const { play, ana } = built(person);
+    const paletteOf = (one: People): number[] => [...(one.holder(ana, 'head')?.palette ?? [])];
+    const frames = (count: number): void => {
+      for (let i = 0; i < count; i += 1) {
+        play.step(NO_INPUT);
+        for (const one of [people, control]) one.update(play, 1, 1 / 60);
+      }
+    };
+    frames(40);
+    const drawn = paletteOf(people);
+    const kept = people.posed(ana);
+    if (kept === null) throw new Error('Ana was drawn');
+    const pose = {
+      translation: kept.shown.translation.slice(),
+      rotation: kept.shown.rotation.slice(),
+      scale: kept.shown.scale.slice(),
+    };
+    const at = kept.at.slice();
+    frames(25);
+    expect(paletteOf(people)).not.toEqual(drawn);
+
+    people.again(
+      play,
+      (_thing, into, place) => {
+        into.translation.set(pose.translation);
+        into.rotation.set(pose.rotation);
+        into.scale.set(pose.scale);
+        place.set(at);
+        place[12] = 40;
+        return true;
+      },
+      1 / 60,
+      false,
+    );
+    expect(paletteOf(people)).toEqual(drawn);
+    /* Another motion begins at the very next step, and mixes with what they were doing and not with the past. */
+    ana.memory.set('acting', {
+      motion: MOTIONS.hurtHigh,
+      clip: null,
+      mirrored: false,
+      seconds: 0.02,
+      serial: 5,
+      blend: 0.2,
+    });
+    frames(3);
+    expect(paletteOf(people)).toEqual(paletteOf(control));
+    expect([...(people.posed(ana)?.at ?? [])]).toEqual([...(control.posed(ana)?.at ?? [])]);
+    for (const one of [people, control]) one.dispose();
+  }, 30_000);
 
   it('A BODY IN PIECES IS THE WHOLE BODY, each piece with its bones, and the middle of a shirt is where its print is', () => {
     const { mesh, zones } = figureOf({ ...ORDINARY, hands: 'gloves', headwear: 'cap' });

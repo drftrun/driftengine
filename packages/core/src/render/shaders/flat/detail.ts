@@ -51,9 +51,11 @@ int detailRegion(vec2 uv) {
 
 void surfaceDetail(inout vec3 n, inout float occlusion, vec2 uv) {
   /* In uniform control flow, before anything that depends on the pixel's region. */
-  mat3 frame = tangentFrame(n, vWorldPos, uv, vTangent, vHasTangents);
-  vec2 dx = dFdx(uv);
-  vec2 dy = dFdy(uv);
+  /* Along the coordinates as they run on the surface, before a relief moved where they are read. */
+  vec2 along = uv - reliefShift();
+  mat3 frame = tangentFrame(n, vWorldPos, along, vTangent, vHasTangents);
+  vec2 dx = dFdx(along);
+  vec2 dy = dFdy(along);
   int region = detailRegion(uv);
   vec4 picks = uDetail[1 + region * 2];
   vec4 place = uDetail[2 + region * 2];

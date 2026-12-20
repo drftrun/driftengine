@@ -323,6 +323,8 @@ export function askedQuality(search: string = location.search): RenderQualityOpt
    * reads through `nonNegative` for exactly that reason.
    */
   const mediumSteps = nonNegative(asked, 'steps');
+  /* The steps into a surface's relief, and `?reliefsteps=0` is the control: every relief drawn flat. */
+  const reliefSteps = nonNegative(asked, 'reliefsteps');
   /*
    * The live cubemap budget, reachable from here because its whole point is a comparison: the
    * default is a whole cubemap a frame per live map, and what a lower one costs is a shadow
@@ -484,6 +486,7 @@ export function askedQuality(search: string = location.search): RenderQualityOpt
        `?hdr=1` and one sample, and says so where it has neither. See `frameReflections.ts`. */
     ...(asked.get('ssr') === '1' ? { screenSpaceReflections: true } : {}),
     ...(mediumSteps === undefined ? {} : { globalMediumSteps: Math.round(mediumSteps) }),
+    ...(reliefSteps === undefined ? {} : { reliefSteps: Math.round(reliefSteps) }),
     /* Off by `?half=0`, which is how a capture rules the upsample out as the cause of something. */
     ...(asked.get('half') === '0' ? { globalMediumHalfResolution: false } : {}),
     ...(liveFaces === undefined ? {} : { liveShadowFacesPerFrame: Math.round(liveFaces) }),

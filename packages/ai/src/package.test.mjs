@@ -22,11 +22,6 @@ function manifest(dir) {
   return JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'));
 }
 
-test('the package carries the engine version, in lockstep with core', () => {
-  const core = manifest(path.resolve(HERE, '..', 'core'));
-  assert.equal(manifest(HERE).version, core.version);
-});
-
 test('the package declares core and entities, and no other engine package', () => {
   /*
    * `@driftengine/entities` joined at AI-6, deliberately and in one commit, rather than

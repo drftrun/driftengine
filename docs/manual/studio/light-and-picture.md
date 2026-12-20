@@ -39,6 +39,10 @@ turned to face one. With a picture it is laid into the colour of what it lands o
 at a time; without one it is a soft patch of its colour, as many as you like. Water has **Light on its floor**: the bright web that sunlight makes through waves, on a floor
 as far under the surface as its **Floor** says.
 
+Where water meets something, a hull, a wall, a person wading or a shore, its waves run up it a little way and
+fall back, leave foam there and a dark wet band above. **Foam at its edges** and **Wets what it touches** say
+how much of each, and the waves say the rest: a gale froths round a post, and a still pond only darkens it.
+
 ## Materials
 
 A material is a surface with a name: a colour, a pattern or pictures of your own, and how rough, how much a
@@ -73,6 +77,17 @@ Under **Shape**: a colour, a pattern or a picture, how rough and how metal it is
 lacquer, cloth, brushed metal and glass. A model's normal, surface and glow maps are used when it comes
 with them, and can be given to a shape too.
 
+**Depth** makes a pattern as deep as it looks: cobbles stand up out of their joints, and hide what is behind
+them from a low eye. **Water in it** fills the low parts with water. A picture of your own wants its **Heights**
+beside it, white at the top and black at the bottom. Keep it to a few centimetres. Whoever walks there
+walks on the flat shape underneath.
+
+**Mirror** makes a flat shape show the game itself: a dance floor, a wet street, a looking glass. Turn
+**Roughness** down for a sharp one and **Metal** up for a strong one. Shapes that lie in one plane share
+one mirror, so a floor of tiles costs what one tile does. The scene is drawn again for each, so a game has
+three at most on a fast computer, one on an ordinary one and none on a slow phone. The ones that would be
+missed most have them, and the rest reflect the sky as before.
+
 ## The camera
 
 On the camera itself: how wide it sees, what is in focus, motion blur, and streaks at speed. Its **Kind**
@@ -87,8 +102,16 @@ fine shadows are, reflections of what is in the picture and in water, light that
 and displays with a high dynamic range.
 
 Each is **Chosen for the device** unless you say otherwise. A phone keeps what is right for it even then,
-except for what you turned off, so a game made on a large screen still runs in a hand.
+so a game made on a large screen still runs in a hand. It takes your choice where that is lighter than its
+own: coarse shadows, half a mirror, fewer pixels, or none of something.
 [Quality](../concepts/quality.md) says what each costs.
+
+A game that cannot keep up where it is played draws fewer pixels until it can, and puts them back when
+there is time for them. Nothing has to be set for that.
+
+What is in a scene counts on a phone more than any setting. Each lamp whose **Casts shadows** is on draws
+what is round it again, water draws the scene again as its mirror, and a hundred copies of a thing cost more
+than one **Scatter** of them.
 
 ## The menus: Game settings, Playing
 

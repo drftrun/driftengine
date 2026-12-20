@@ -141,7 +141,10 @@ function tiles(): HTMLCanvasElement {
   return canvas;
 }
 
-/** A normal map from the same tile layout: grooves between tiles, and a gentle bevel. */
+/**
+ * A normal map from the same tile layout: grooves between tiles, and a gentle bevel. Its alpha is how
+ * high each place stands, from half up, so one image is the light on a groove and its depth.
+ */
 function tileNormals(): HTMLCanvasElement {
   const size = 256;
   const canvas = document.createElement('canvas');
@@ -165,7 +168,7 @@ function tileNormals(): HTMLCanvasElement {
       image.data[i] = ((-dx / length) * 0.5 + 0.5) * 255;
       image.data[i + 1] = ((-dy / length) * 0.5 + 0.5) * 255;
       image.data[i + 2] = ((1 / length) * 0.5 + 0.5) * 255;
-      image.data[i + 3] = 255;
+      image.data[i + 3] = 128 + 127 * height(x, y);
     }
   }
   ctx.putImageData(image, 0, 0);
@@ -186,13 +189,17 @@ if (groundData.uvs !== undefined) {
 }
 const ground = renderer.createMesh(groundData);
 
+const grooves = renderer.createSurfaceTexture(tileNormals(), { colorSpace: 'linear' });
 const groundMaterial = {
   albedo: renderer.createSurfaceTexture(tiles(), { colorSpace: 'srgb' }),
-  normal: renderer.createSurfaceTexture(tileNormals(), { colorSpace: 'linear' }),
+  normal: grooves,
   orm: orm(0.75, 0),
   uScale: 0.5,
   vScale: 0.5,
-};
+  /* Grooves three centimetres deep, with the sun's shadow in them. Black would lie twice that far
+     down, and nothing here is blacker than half. */
+  relief: { heights: grooves, channel: 'a', depth: 0.06, shadow: 'sun' },
+} as const;
 ```
 
 A normal map turns the shading normal per pixel, through the mesh's tangent frame, so a mesh that
@@ -241,21 +248,80 @@ The rest of the fields:
   length; that is thirty-six vectors, which WebGL2 refuses, saying so once, on a part whose lit
   stage has no room for them.
 
+## Depth you look into
+
+```ts sample=snippets/relief.ts#relief
+/** A gravel yard, its stones four centimetres deep. The heights are linear: they are no colour. */
+export function gravel(
+  albedo: SurfaceTextureHandle,
+  heights: SurfaceTextureHandle,
+  flooded: number,
+): SurfaceMaterial<SurfaceTextureHandle> {
+  return {
+    albedo,
+    roughnessScale: 0.9,
+    relief: {
+      heights,
+      depth: 0.04,
+      shadow: 'sun',
+      /* 0 is the deepest place there is and 1 the top of the highest stone. */
+      water: flooded > 0 ? { level: flooded, clarity: 0.06 } : null,
+    },
+  };
+}
+
+/** As the yard dries its water goes down. Only numbers change, so nothing is compiled again. */
+export function drawYard(
+  renderer: RendererApi,
+  yard: SurfaceMaterial<SurfaceTextureHandle>,
+  drawGround: () => void,
+): void {
+  renderer.setMaterial(yard);
+  drawGround();
+  renderer.setMaterial(null);
+}
+```
+
+A normal map changes the light on a flat sheet. `relief` gives the sheet depth: a picture of heights,
+white at the surface and black `depth` metres under it, and each pixel follows the eye's line down until
+it meets something. A stone hides the gap behind it, a groove is as deep as it is, and every map of the
+material is read where the line ended, so the colour, the normal map, the roughness, layers and a surface
+of your own code all move together. The mesh stays as flat as it was.
+
+- `channel` picks where the height is. `'a'` of the material's own `normal` map is the cheapest: name
+  the same texture in both, as the ground above does for its grooves.
+- `shadow` lets what stands up shade what lies low: `'sun'`, or `'all'` for every lamp too. It's
+  `'none'` by default, because each light is a second walk.
+- `water` fills the low parts up to `level`, from 0 to 1: flat, smooth, darker the deeper it is, and bent
+  as you look into it. What's just above it is damp.
+- `unit: 'repeats'` says `depth` as a share of one repeat of the maps, for a mesh whose size you don't
+  know.
+- `slide`, 4 by default, is the most it may shift sideways in its own depths. Past that it's drawn
+  shallower than it is, which keeps a floor seen from its far end from swimming.
+
+With no `normal` map the light follows the heights by themselves, and with no `orm` map the hollows are
+darker. The heights are read from the binding a shading model's map has. So a material with a `modelMap`,
+a layers' mask or a detail keeps its heights in a layer of that same array, and says which with `layer`.
+
+`reliefSteps` is how finely it looks, 24 by default and 8 at most on the phones the renderer knows are
+slow; 0 draws every relief flat. A step costs only where it's needed: a surface far away or seen square
+on takes a few. Over a whole 1920 by 1080 frame on a desktop card it was about 0.3 ms, and 0.2 ms more with
+the sun's shadow.
+
+The outline stays the mesh's, and so does what meets it: an object stands on the sheet and not in the
+groove. It's the depth of a tread, a joint or gravel. Something you could trip over wants geometry.
+
 ## Drawing with a material
 
 ```ts sample=materials/main.ts#draw
-render() {
-  const angle = Math.sin(time * 0.15) * 0.35;
-  camera.position[0] = Math.sin(angle) * 9;
-  camera.position[1] = 3.2;
-  camera.position[2] = Math.cos(angle) * 9;
-  camera.lookAt(0, 1.2, 0);
-
-  renderer.beginFrame(CLEAR);
-  renderer.bindMeshPass(camera, ENV);
+/** Everything there is, for whichever camera looks: the frame's, or the mirror's. */
+function drawWorld(from: Camera): void {
+  renderer.bindMeshPass(from, ENV);
 
   renderer.setMaterial(groundMaterial);
   renderer.drawMesh(ground, still.worldMatrix);
+  renderer.setMaterial(polished);
+  renderer.drawMesh(slab, still.worldMatrix);
 
   for (let i = 0; i < STEPS; i += 1) {
     const x = (i - (STEPS - 1) / 2) * 1.5;
@@ -270,8 +336,7 @@ render() {
     renderer.drawMesh(sphere, place.worldMatrix);
   }
   renderer.setMaterial(null);
-  renderer.endFrame();
-},
+}
 ```
 
 `setMaterial` is pass state: it applies to every `drawMesh` after it until it changes, and
@@ -442,8 +507,7 @@ colour, roughness, metalness, normal, opacity and glow for a point, before any l
 shader calls it, so shadows, lamps, the environment, decals and fog work on it as on any other material.
 
 ```ts sample=snippets/custom-surface.ts#rust
-const RUST = surfaceCode({
-  glsl: `
+const RUST = surfaceFromGlsl(`
 void surfaceCode(
   inout vec3 albedo, inout float roughness, inout float metal, inout vec3 normal, inout float alpha,
   inout vec3 glow, vec3 position, vec2 uv, vec3 toEye, vec4 values, vec4 more
@@ -453,20 +517,7 @@ void surfaceCode(
   albedo = mix(albedo, vec3(0.35, 0.11, 0.03), rust);
   roughness = mix(roughness, 0.95, rust);
   metal *= 1.0 - rust;
-}`,
-  wgsl: `
-fn surfaceCode(
-  albedo: ptr<function, vec3f>, roughness: ptr<function, f32>, metal: ptr<function, f32>,
-  normal: ptr<function, vec3f>, alpha: ptr<function, f32>, glow: ptr<function, vec3f>,
-  position: vec3f, uv: vec2f, toEye: vec3f, values: vec4f, more: vec4f
-) {
-  let bands = 0.5 + 0.5 * sin(position.x * 9.0) * sin(position.y * 7.0) * sin(position.z * 8.0);
-  let rust = smoothstep(1.0 - values.x, 1.1 - values.x, bands);
-  *albedo = mix(*albedo, vec3f(0.35, 0.11, 0.03), rust);
-  *roughness = mix(*roughness, 0.95, rust);
-  *metal *= 1.0 - rust;
-}`,
-});
+}`);
 
 export function rusting(renderer: RendererApi): (howFar: number) => void {
   const model = customModel(RUST, [0.2]);
@@ -478,15 +529,65 @@ export function rusting(renderer: RendererApi): (howFar: number) => void {
 }
 ```
 
-Both languages are yours to write, because the engine translates its own shaders when it is built and not
-in a player's browser. `values` holds six numbers of yours and the time, and is read each time the
-material is set, so a setting that moves every frame compiles nothing. Other names at the top of either
-text land among the lit shader's own: begin each with something nobody else would.
+`surfaceFromGlsl` takes it once, in GLSL, and says it again in WGSL, so it's one surface on both
+backends. It knows what surfaces are written with: numbers, vectors and matrices, functions of your own,
+`if`, `for` and `while`, and GLSL's functions over those. What it doesn't know, a structure, an array, a
+`#define`, a type that doesn't fit, it refuses as the surface is made, naming the line:
+
+```text
+surfaceFromGlsl: line 6: int * float is nothing GLSL knows. An int and a float do not mix: write 2.0, or float(i).
+  float bands = 2 * sin(position.x * 9.0);
+```
+
+`values` holds six numbers of yours and the time, and is read each time the material is set, so a setting
+that moves every frame compiles nothing. `customPicture(uv)` reads the material's `modelMap`. `dFdy` goes up
+the screen on both backends, which in the two languages by themselves it doesn't. Read the picture, and use
+`dFdx` and `dFdy`, before an `if` that turns on where the point is, and not inside it: WebGPU refuses those
+there. Other names at the top of the text land among the lit shader's own: begin each with something nobody
+else would.
+
+`surfaceCode({ glsl, wgsl })` takes the two texts from you, for a surface with something in it that isn't
+translated. A game that writes no surface carries neither.
 
 A surface that leaves out points with `discard` still casts the shadow of the whole, and the shape stays
 the mesh's. Each code is a program of its own, compiled the first time something is drawn with it, and
 `releaseSurfaceCode` lets go of one that will not be drawn again. In a [game made of
-files](../games/shaders.md) it is one text, in GLSL, and the other is made from it.
+files](../games/shaders.md) a surface is a file of its own.
+
+#### With several pictures
+
+```ts sample=snippets/custom-surface.ts#pictures
+const MOSS = surfaceFromGlsl(`
+void surfaceCode(
+  inout vec3 albedo, inout float roughness, inout float metal, inout vec3 normal, inout float alpha,
+  inout vec3 glow, vec3 position, vec2 uv, vec3 toEye, vec4 values, vec4 more
+) {
+  vec4 stone = customPictureOf(0, uv, 0.0);
+  vec4 moss = customPictureOf(1, uv * 3.0, 0.0);
+  float where = customPictureOf(2, uv, 0.0).r;
+  float grown = smoothstep(1.0 - values.x, 1.2 - values.x, where + 0.3 * normal.y);
+  albedo = mix(stone.rgb, moss.rgb, grown);
+  roughness = mix(stone.a, 0.95, grown);
+}`);
+
+/** Stone with its roughness in its alpha, moss laid three times finer, and a picture of where it grows. */
+export function mossy(
+  stone: SurfaceTextureHandle,
+  moss: SurfaceTextureHandle,
+  where: SurfaceTextureHandle,
+): SurfaceMaterial<SurfaceTextureHandle> {
+  return { model: customModel(MOSS, [0.5]), pictures: [stone, moss, where] };
+}
+```
+
+`pictures` gives the code up to four, and `customPictureOf(which, uv, layer)` reads one by its number, 0
+to 3. Each is a texture of its own, of any size, and `layer` picks one of an array's, so one number can
+hold as many pictures of a size as an array does. One that is missing reads as white.
+`customPicture(uv)` is `customPictureOf(0, uv, 0.0)`, and `modelMap` the first of `pictures`.
+
+The lit shader has no texture to spare on either backend, so the second, third and fourth are read where
+the normal, the ORM and the emissive map are. A surface with four pictures has none of those maps beside
+them, and says its own normal, roughness and glow. `albedo` is the colour it's handed, as ever.
 
 ## Baked lightmaps
 
@@ -909,6 +1010,9 @@ surface it shines through. Glass has its own way through (see [Translucent and a
 meshes](translucency.md)) and ignores this.
 
 ## Reflections
+
+A floor or a looking glass can show the world itself, blurred by its own roughness. That's `mirror`, and
+[Reflections](reflections.md#a-flat-mirror) draws one.
 
 A metal is only as convincing as what it reflects. With nothing else set up, it reflects a sky and
 ground gradient. [Reflections](reflections.md) covers baked

@@ -19,7 +19,7 @@ import type {
   DrftTextureSource,
   MeshData,
 } from '@driftengine/drft';
-import { DrftError } from '@driftengine/drft';
+import { DrftError, packChunk } from '@driftengine/drft';
 import type { AssetReference } from '../assetPath.ts';
 import type { UpAxis } from '../orient.ts';
 import {
@@ -31,6 +31,7 @@ import {
 } from '../orient.ts';
 import type { ModelImport } from '../readModel.ts';
 import type { Repeats } from '../repeats.ts';
+import { orderMesh } from '../pack/orderMesh.ts';
 import { dropDefaultAttributes, weldMesh } from '../weld.ts';
 import {
   carriedChunks,
@@ -59,6 +60,8 @@ export interface BakeModelOptions {
   readonly findInstances?: boolean;
   /** `--no-quantise` is false. */
   readonly quantise?: boolean;
+  /** `--pack`: triangles in the order a device draws with least work, and the chunks packed. */
+  readonly pack?: boolean;
   /** `--blend-as-cutout`. */
   readonly blendAsCutout?: boolean;
   /** `--simplify m`. */
@@ -229,12 +232,18 @@ export async function bakeModel(
     });
     return turned;
   });
-  const written = simplified(placed, options.simplify, materials, log);
+  const simple = simplified(placed, options.simplify, materials, log);
+  /* A blended mesh's triangles stay as they are: drawn over itself, its order is the picture. */
+  const written =
+    options.pack === true
+      ? simple.map((mesh, at) => (materials?.[at]?.blend === true ? mesh : orderMesh(mesh)))
+      : simple;
   const field = sceneFieldOf(placed, options.sdf, instances, reached.materials, log);
 
   return {
     meshes: written,
     quantise: options.quantise !== false,
+    ...(options.pack === true ? { pack: packChunk } : {}),
     ...(field === null
       ? carried?.fields === undefined
         ? {}

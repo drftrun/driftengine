@@ -1,4 +1,6 @@
 /** How much work a frame of a game is, from what is in it, what it runs on and what its maker asked for. */
+import type { Fineness } from './people/real/hair.ts';
+import type { MirrorCare } from './view/mirrors.ts';
 import type { RenderQualityOptions } from '@driftengine/core';
 import { defaultsOf } from './project/fields.ts';
 import { SETTINGS } from './project/worldTable.ts';
@@ -91,12 +93,17 @@ const EDGE = { quick: 4, soft: 8, softest: 12 } as const;
 const CORNERS = { off: 0, light: 0.25, medium: 0.45, strong: 0.8 } as const;
 const PROBE = { off: 0, low: 64, medium: 128, high: 256 } as const;
 const PROBE_SAMPLES = { low: 16, medium: 32, high: 128 } as const;
+const DENSITY = { '0.75x': 0.75, '1x': 1, '1.5x': 1.5, '2x': 2, '3x': 3 } as const;
+const PIXELS = { '1M': 1e6, '2M': 2e6, '4M': 4e6, '8M': 8e6, all: Infinity } as const;
 const GLASS = { off: 'off', half: 'half', full: 'full' } as const;
+const EDGES = { off: 0, quick: 1, whole: 2 } as const;
 const WAVES = { low: 64, medium: 128, high: 256 } as const;
 const MARCH = { off: 0, low: 12, medium: 24, high: 48 } as const;
 /** How wide the picture is that what stands behind walls is looked up in. */
 const HIDDEN = { off: 0, low: 128, medium: 256, high: 512 } as const;
 const BEAMS = { low: 16, medium: 32, high: 64 } as const;
+/** How many steps a surface is looked into by. `reliefShadowFor` says what casts a shadow in it at each. */
+const LOOKED = { off: 0, low: 8, medium: 12, high: 24 } as const;
 const REFLECT = {
   off: false,
   on: true,
@@ -110,7 +117,8 @@ const LENS = 0.025;
  * What the renderer is asked for: what a scene has in it, how much of the machine it may use, and what its maker chose.
  *
  * **A device that was given less keeps it.** A choice made at a desk with a large card would stop a phone, so there a
- * choice only takes work away, unless `everywhere` says to hand all of them over.
+ * choice only takes work away: the lighter of what was said and what the device would get. `everywhere` hands all of them
+ * over. Until 4.21.0 only `off` was heard there, so a maker who asked for coarse shadows for a phone's sake got fine ones.
  */
 export function qualityFor(
   grade: Grade,
@@ -122,7 +130,13 @@ export function qualityFor(
   const own = defaultsOf(SETTINGS);
   const get = (name: string): FieldValue => settings[name] ?? own[name] ?? null;
   const all = high || get('everywhere') === true;
-  /* A choice that costs: the maker's, or `auto` where this device is spared it. */
+  /* How far something goes, where a table says so: the maker's, or the lighter of that and this device's own. */
+  const level = (table: Readonly<Record<string, number>>, name: string, own: number): number => {
+    const said = one(table, get(name));
+    if (said === undefined) return own;
+    return all ? said : Math.min(said, own);
+  };
+  /* A choice that is one thing or another and costs: the maker's, or `auto` where this device is spared it. */
   const ask = (name: string): FieldValue => {
     const said = get(name);
     return all || said === 'off' || said === 'none' ? said : 'auto';
@@ -136,18 +150,21 @@ export function qualityFor(
   const temporal =
     effects && (edges === 'temporal' || rebuilt || (reflects !== false && edges !== 'none'));
   const samples = edges === 'samples' || (edges === 'auto' && high) ? 4 : 1;
-  const sun = one(SUN_MAP, ask('sunShadows')) ?? (high ? 2048 : low ? 1024 : 1536);
-  const lamp = one(LAMP_MAP, ask('lampShadows')) ?? (low ? 0 : 512);
-  const mirror = ask('waterMirror');
-  const mirrors = contents.water && (mirror === 'auto' ? !low : mirror !== 'off');
+  const sun = level(SUN_MAP, 'sunShadows', high ? 2048 : low ? 1024 : 1536);
+  const lamp = level(LAMP_MAP, 'lampShadows', low ? 0 : 512);
+  const mirror = get('waterMirror');
+  /* A maker who wants all of it everywhere gets the mirror they named. Otherwise a phone has half of one, or none. */
+  const named = all && mirror !== 'auto';
+  const mirrors = contents.water && mirror !== 'off' && (named || !low);
+  const halved = mirror === 'half' || !(high || named);
   const traced = ask('bounced') === 'on';
   /* Light that bounces is read from the photographs of the surroundings, so there have to be some. */
   const bounced = traced || ask('bounced') === 'baked';
   const probe = Math.max(
-    one(PROBE, ask('surroundings')) ?? (contents.panorama ? (high ? 128 : 64) : 0),
+    level(PROBE, 'surroundings', contents.panorama ? (high ? 128 : 64) : 0),
     bounced ? 64 : 0,
   );
-  const pixels = ask('pixels');
+  const pixels = level(PIXELS, 'pixels', high ? Number.NaN : low ? 1_000_000 : 1_500_000);
   const number = (name: string): number => Number(get(name));
   const cluster = ask('manyLamps');
 
@@ -164,20 +181,11 @@ export function qualityFor(
     sceneSamples: temporal || !effects ? 1 : samples,
     temporalAa: temporal,
     reconstruction: rebuilt ? number('rebuiltFrom') : 0,
-    maxDevicePixelRatio:
-      ask('density') === 'auto'
-        ? high
-          ? 2
-          : low
-            ? 1
-            : 1.5
-        : Number.parseFloat(String(ask('density'))),
-    ...(pixels === 'auto'
+    maxDevicePixelRatio: level(DENSITY, 'density', high ? 2 : low ? 1 : 1.5),
+    /* The renderer says "as many as there are" with a zero, and has a limit of its own where nothing is said. */
+    ...(Number.isNaN(pixels)
       ? {}
-      : {
-          maxDrawingBufferPixels:
-            pixels === 'all' ? 0 : Number.parseFloat(String(pixels)) * 1_000_000,
-        }),
+      : { maxDrawingBufferPixels: Number.isFinite(pixels) ? pixels : 0 }),
 
     directionalShadows: sun > 0,
     ...(sun > 0 ? { directionalShadowMapSize: sun } : {}),
@@ -189,30 +197,33 @@ export function qualityFor(
     pointShadowRebakeDistance: number('lampDrift'),
     pointShadowFacesPerFrame: number('lampShadowPace'),
     liveShadowFacesPerFrame: number('moverShadowPace'),
-    shadowFilterTaps: one(EDGE, ask('shadowEdge')) ?? 12,
+    shadowFilterTaps: level(EDGE, 'shadowEdge', high ? 12 : low ? 4 : 8) as 4 | 8 | 12,
     glassShadows: one(GLASS, ask('glassShadows')) ?? 'full',
-    ambientOcclusion: effects ? (one(CORNERS, ask('occlusion')) ?? (high ? 0.45 : 0)) : 0,
+    ambientOcclusion: effects ? level(CORNERS, 'occlusion', high ? 0.45 : 0) : 0,
     ambientOcclusionRadius: number('occlusionReach'),
 
     screenSpaceReflections: reflects,
     reflectionProbeSize: probe,
     environmentReflections: ask('surroundings') !== 'off' || bounced,
     environmentPrefilter: probe > 0 && get('surroundingsBlur') === true,
-    environmentPrefilterSamples: one(PROBE_SAMPLES, ask('surroundings')) ?? 32,
+    environmentPrefilterSamples: level(PROBE_SAMPLES, 'surroundings', 32),
     indirectLight: traced,
 
     water: contents.water,
-    waterResolution: one(WAVES, ask('waterDetail')) ?? 128,
+    waterResolution: level(WAVES, 'waterDetail', 128),
+    waterEdges: (['off', 'cheap', 'full'] as const)[
+      level(EDGES, 'waterEdge', high ? 2 : low ? 0 : 1)
+    ],
     waterReflections: mirrors,
     planarReflections: mirrors,
-    waterReflectionScale: mirror === 'half' ? 0.5 : 1,
-    waterReflectionFilterTaps: mirror === 'half' ? 5 : 9,
+    waterReflectionScale: halved ? 0.5 : 1,
+    waterReflectionFilterTaps: halved ? 5 : 9,
     underwaterAtmosphere: get('underwater') === true,
     orderIndependent: all && get('glassInGlass') === true,
-    globalMediumSteps:
-      effects && contents.haze ? (one(MARCH, ask('hazeDetail')) ?? (high ? 24 : 12)) : 0,
+    globalMediumSteps: effects && contents.haze ? level(MARCH, 'hazeDetail', high ? 24 : 12) : 0,
     globalMediumHalfResolution: ask('hazeDetail') !== 'high',
-    lightVolumeSamples: one(BEAMS, ask('beamDetail')) ?? 32,
+    lightVolumeSamples: level(BEAMS, 'beamDetail', 32),
+    reliefSteps: level(LOOKED, 'reliefDetail', high ? 24 : low ? 8 : 12),
     plumeNoiseOctaves: Number(get('smokeDetail')),
     skinScattering: all && get('skin') === 'deep' ? 'screen-space' : 'pre-integrated',
 
@@ -226,6 +237,9 @@ export function qualityFor(
     materialChangesPerFrame: number('looksAtOnce'),
     pipelineCompile: get('firstUse') === 'skip' ? 'skip' : 'wait',
     leanShaders: get('trimmed') !== false,
+    /* A scene is drawn under the loading screen before anybody sees it, and that compiles what it draws with and nothing else. */
+    prepareMeshes: false,
+    movingSun: true,
     capabilityClamp: get('spare') !== false,
   };
 }
@@ -236,6 +250,41 @@ export function bounces(grade: Grade, settings: Readonly<ComponentData> = {}): b
   return (
     (grade === 'high' || settings['everywhere'] === true) && (said === 'on' || said === 'baked')
   );
+}
+
+/** How finely a real person is made: every strand and eyelid at a desk, a third of it on a phone, and least where there is little to spare. */
+export function finenessFor(grade: Grade): Fineness {
+  return grade === 'high' ? 0 : grade === 'medium' ? 1 : 2;
+}
+
+/** How closely clouds are walked through. `CloudOptions` has both of these and says what they are. */
+export interface CloudCare {
+  readonly resolution: number;
+  readonly fineness: number;
+}
+
+/**
+ * How clouds are drawn on this device, or null where they are only painted on the sky.
+ *
+ * Every line of sight walks through them a step at a time, which is the dearest thing in the picture of a game with a sky:
+ * without them five of the eleven games the studio starts people with took half the time or less on the graphics card, at
+ * the size of a phone's screen (2026-12-19), when a phone drew them as finely as a desk. A quarter of the size and a quarter
+ * of the steps is about a quarter of their cost, and leaves their far edges a little softer. What it gives up is seen by
+ * somebody who flies through one. Painted ones cost nothing that can be measured and are wisps overhead: near the horizon
+ * there are none.
+ */
+export function cloudsFor(grade: Grade, settings: Readonly<ComponentData> = {}): CloudCare | null {
+  if (grade === 'high' || settings['everywhere'] === true) return { resolution: 0.5, fineness: 1 };
+  return grade === 'medium' ? { resolution: 0.25, fineness: 0.25 } : null;
+}
+
+/**
+ * How many flat things show the game itself at once on this device, and how finely. Each is the scene drawn again, which a
+ * phone has time for once and a weak one not at all.
+ */
+export function mirrorsFor(grade: Grade, settings: Readonly<ComponentData> = {}): MirrorCare {
+  if (grade === 'high' || settings['everywhere'] === true) return { most: 3, resolution: 0.5 };
+  return { most: grade === 'medium' ? 1 : 0, resolution: 0.35 };
 }
 
 /** The same on the renderer there turned out to be: what one cannot do is not asked of it, which it would answer on the console. */

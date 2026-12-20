@@ -299,6 +299,7 @@ const NAMED = {
   prefabs: 'prefab',
   timelines: 'timeline',
   moves: 'moves',
+  screens: 'screen',
   materials: 'material',
   animations: 'motion',
 } as const;
@@ -307,7 +308,7 @@ const NAMED = {
 export type Part = keyof typeof NAMED;
 
 /**
- * Call a scene, a prefab, a timeline, moves or a material something else, its file with it, and everywhere it is named. What
+ * Call a scene, a prefab, a timeline, moves, a screen or a material something else, its file with it, and everywhere it is named. What
  * is written in a script or in code is text, and is not looked into.
  */
 export function renamePart(

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { TranslucentQueue } from './translucentQueue.ts';
+import type { TranslucentDraw } from './translucentQueue.ts';
 
 /** A stand-in for a mesh handle: the queue only ever holds and hands back the reference. */
 const MESH_A = { name: 'a' } as unknown as never;
@@ -8,6 +9,12 @@ const MESH_B = { name: 'b' } as unknown as never;
 
 function identity(): Float32Array {
   return new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+}
+
+function replayed(queue: TranslucentQueue): TranslucentDraw[] {
+  const draws: TranslucentDraw[] = [];
+  queue.replay((draw) => draws.push(draw));
+  return draws;
 }
 
 describe('recording a translucent draw', () => {
@@ -33,6 +40,66 @@ describe('recording a translucent draw', () => {
     const seen: number[] = [];
     queue.replay((draw) => seen.push(draw.model[12] ?? 0));
     expect(seen).toEqual([1, 2]);
+  });
+
+  /*
+   * **And what posed it**, which is renderer state rather than an argument and so is always reused: a
+   * figure poses every frame into one palette, and by the replay it is the last figure's.
+   */
+  it('survives the caller posing the next figure in the same palette and weights', () => {
+    const queue = new TranslucentQueue();
+    const palette = new Float32Array(32).fill(1);
+    const weights = new Float32Array([0.5, 0.25]);
+    const cloth = { name: 'coat' };
+    const material = { name: 'wool' };
+    const pose = { palette, paletteSlot: 4, weights, cloth, material, reflectivity: 0.2 };
+    queue.record(MESH_A, identity(), 1, {}, pose);
+    palette.fill(2);
+    weights.fill(9);
+    queue.record(MESH_B, identity(), 1, {});
+
+    const [coat, pane] = replayed(queue).map(({ pose: kept }) => ({
+      palette: kept.palette === null ? null : Array.from(new Set(kept.palette)),
+      slot: kept.paletteSlot,
+      weights: kept.weights === null ? null : Array.from(kept.weights),
+      cloth: kept.cloth,
+      material: kept.material,
+      reflectivity: kept.reflectivity,
+    }));
+    expect(coat).toEqual({
+      palette: [1],
+      slot: 4,
+      weights: [0.5, 0.25],
+      cloth,
+      material,
+      reflectivity: 0.2,
+    });
+    expect(pane, 'a draw nothing poses').toEqual({
+      palette: null,
+      slot: -1,
+      weights: null,
+      cloth: null,
+      material: null,
+      reflectivity: 0,
+    });
+  });
+
+  it('keeps a longer rig from showing through a shorter one recorded in its place', () => {
+    const queue = new TranslucentQueue();
+    const pose = {
+      palette: new Float32Array(32).fill(7),
+      paletteSlot: -1,
+      weights: null,
+      cloth: null,
+      material: null,
+      reflectivity: 0,
+    };
+    queue.record(MESH_A, identity(), 1, {}, pose);
+    queue.reset();
+    queue.record(MESH_A, identity(), 1, {}, { ...pose, palette: new Float32Array(16).fill(3) });
+    const kept = Array.from(replayed(queue)[0]?.pose.palette ?? []);
+    expect(kept.slice(0, 16)).toEqual(Array(16).fill(3));
+    expect(kept.slice(16).every((value) => value === 0)).toBe(true);
   });
 
   /*

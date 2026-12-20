@@ -324,6 +324,75 @@ happen, and `'unknown'` lets the render through.
 `audioCodec` says whether the file carries AAC or Opus. AAC where the browser has an encoder for it,
 and Opus otherwise, which some apps that take a video will not open.
 
+## Filming a game
+
+The show above is a function of time, so a render can ask it for any instant. A game isn't: it's where
+its steps have brought it. `FilmFrames` runs the game's own loop one picture at a time, however long
+each picture takes, and the sound of the same run is played into a graph that is rendered and not
+heard:
+
+```ts sample=snippets/recording.ts#film
+/**
+ * A film of a game: its own loop, drawn picture after picture however long each takes, with the sound of the same run.
+ * `begin` starts the game on the graph it is given, which plays nothing and is rendered once every picture is drawn.
+ */
+export async function film(
+  canvas: HTMLCanvasElement,
+  renderer: RendererApi,
+  live: AudioGraph,
+  begin: (sound: AudioGraph) => LoopHooks,
+  { width, height, fps, seconds }: { width: number; height: number; fps: number; seconds: number },
+): Promise<Blob | null> {
+  const { sampleRate } = live.context;
+  const context = new OfflineAudioContext(2, Math.ceil(seconds * sampleRate), sampleRate);
+  const sound = await AudioGraph.create({ stemCount: 4, context, levels: live.levels });
+  if (sound === null) return null;
+  /* What the game has loaded already, as it is. */
+  sound.registry.adopt(live.registry);
+
+  const bitrate = clipBitrate(width, height, fps);
+  const encoder = await ClipEncoder.open({ width, height, fps, bitrate, sampleRate });
+  const frames = new FilmFrames(fps);
+  const stop = startLoop(begin(sound), { frameSource: frames });
+  renderer.lockDrawingBuffer(width, height);
+  try {
+    for (let i = 0; i < Math.round(seconds * fps); i += 1) {
+      /* A moment for the page, which is also when the picture before this one is let go. */
+      await new Promise(requestAnimationFrame);
+      /* Whatever the game plays, moves or fades as this picture is made belongs to this moment of the film. */
+      sound.at(i / fps);
+      frames.next();
+      const picture = stillFrame(canvas);
+      if (picture !== null) await encoder.addFrame(picture, i);
+    }
+  } finally {
+    stop();
+    renderer.unlockDrawingBuffer();
+  }
+  await encoder.addAudio(await context.startRendering());
+  return encoder.finish();
+}
+```
+
+`new FilmFrames(fps)` goes to `startLoop` as its `frameSource`, and each `next()` takes the steps that
+have come due and draws once. The game still steps 60 times a second, and each picture is drawn
+between two steps where it belongs, so at 120 pictures a second every other one is half way. Any rate
+will do, 24 and 25 as well, and slow motion through `timeScale` films as slowly as it plays.
+
+`sound.at(seconds)` before each picture puts everything the game plays, moves or fades at that moment
+of the film: one-shots, stems, ducks, and sounds placed in the world with the listener moving among
+them. The game is started on that graph, so give it the graph as a parameter rather than reaching for
+one of its own.
+
+Three things to know:
+
+- A sound begins with the picture that shows it, which at 24 pictures a second can be 40 ms after its
+  step. For a score that has to be tighter, run the frames at 120 and have `shouldRender` draw every
+  fifth.
+- A kick detector hears nothing in a mix that isn't playing. Light a film with `RenderedPulse`.
+- A browser whose audio listener has no `positionX` to schedule, which has been so in Firefox, hears the
+  whole film from where the ears were last.
+
 ## Before offering a button
 
 ```ts sample=snippets/recording.ts#offer

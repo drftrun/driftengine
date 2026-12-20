@@ -24,7 +24,9 @@ export type LitSwitch =
   | 'SURFACE_DETAIL'
   | 'EMISSIVE_FLOW'
   | 'IRIDESCENT_OVERLAY'
-  | 'BASE_DECALS';
+  | 'BASE_DECALS'
+  | 'SURFACE_RELIEF'
+  | 'SURFACE_MIRROR';
 
 /** Every switch off: what a renderer starts from before its profile and its content say otherwise. */
 export function noLitSwitches(): Record<LitSwitch, boolean> {
@@ -45,6 +47,8 @@ export function noLitSwitches(): Record<LitSwitch, boolean> {
     EMISSIVE_FLOW: false,
     IRIDESCENT_OVERLAY: false,
     BASE_DECALS: false,
+    SURFACE_RELIEF: false,
+    SURFACE_MIRROR: false,
   };
 }
 
@@ -79,6 +83,8 @@ export const MATERIAL_SWITCHES: readonly LitSwitch[] = [
   'SURFACE_DETAIL',
   'EMISSIVE_FLOW',
   'IRIDESCENT_OVERLAY',
+  'SURFACE_RELIEF',
+  'SURFACE_MIRROR',
 ];
 
 /** Everything a lamp can be beside a bare point: what `clusteredMode` calls a fixture. See `lean.ts`. */

@@ -44,17 +44,22 @@ const input = new InputSource(canvas, [
   'ArrowRight',
   'ShiftLeft',
 ]);
-const actions = new ActionMap(input, {
-  move: {
-    stick: 'left',
-    up: ['KeyW', 'ArrowUp'],
-    down: ['KeyS', 'ArrowDown'],
-    left: ['KeyA', 'ArrowLeft'],
-    right: ['KeyD', 'ArrowRight'],
+const actions = new ActionMap(
+  input,
+  {
+    move: {
+      stick: 'left',
+      up: ['KeyW', 'ArrowUp'],
+      down: ['KeyS', 'ArrowDown'],
+      left: ['KeyA', 'ArrowLeft'],
+      right: ['KeyD', 'ArrowRight'],
+    },
+    boost: { keys: ['Space'], buttons: ['faceDown'] },
+    brake: { keys: ['ShiftLeft'], buttons: ['faceRight', 'l2'] },
   },
-  boost: { keys: ['Space'], buttons: ['faceDown'] },
-  brake: { keys: ['ShiftLeft'], buttons: ['faceRight', 'l2'] },
-});
+  /* One player, so whichever pad they pick up. Two players have a map each: `pad: 0`, `pad: 1`. */
+  { pad: 'any' },
+);
 /* A stick where the left thumb lands, and taps and holds on the right of the screen. */
 const touch = new TouchControls(input, {
   stickBase: document.querySelector<HTMLElement>('#stick-base') ?? undefined,
@@ -139,7 +144,7 @@ const note = document.querySelector<HTMLElement>('#note');
 const rows = document.querySelector<HTMLElement>('#rows');
 
 function bindingNames(action: string): string {
-  const pad = input.pad(0);
+  const pad = input.lastPad;
   return actions
     .bindingsFor(action)
     .map((binding) =>
@@ -331,7 +336,7 @@ let time = 0;
 /** What to press, said for the device the player last used. */
 function prompt(): string {
   if (input.lastDevice === 'touch') return 'LEFT THUMB STEERS, TAP TO BOOST, HOLD TO BRAKE';
-  const pad = input.lastDevice === 'gamepad' ? input.pad(0) : null;
+  const pad = input.lastDevice === 'gamepad' ? input.lastPad : null;
   const first = (action: string): string => {
     for (const binding of actions.bindingsFor(action)) {
       if (pad !== null && binding.device === 'gamepad') return pad.identity.label(binding.button);
@@ -382,7 +387,7 @@ stage.run({
     rimTint[2] = base[2] + glow;
     renderer.drawMesh(rimMesh, model, undefined, rimTint);
 
-    const pad = input.pad(0);
+    const pad = input.lastPad;
     const motors =
       pad === null ? 'NO PAD' : pad.canRumble ? 'PAD HAS MOTORS' : 'PAD HAS NO MOTORS HERE';
     readout.set(

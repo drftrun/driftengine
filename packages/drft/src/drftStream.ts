@@ -57,6 +57,7 @@ import { readLights } from './drftLights.ts';
 import { readSdfv } from './sdfv.ts';
 import type { DrftSdfvEntry } from './sdfv.ts';
 import type { DrftLight } from './drftLights.ts';
+import { isPacked, unpackChunk } from './drftPacked.ts';
 import { decodeQuantisedMesh } from './drftQuantised.ts';
 import { readColliders } from './drftColliders.ts';
 import { expandAssembly } from './assemble.ts';
@@ -471,103 +472,109 @@ export class DrftStream {
       this.settled++;
 
       if (!KNOWN_CHUNKS.has(chunk.code)) continue;
-      if (chunk.code === CHUNK_HEAD) {
-        this.head = readHead(this.buffer, chunk);
-        this.handlers.onHead?.(this.head);
-      } else if (chunk.code === CHUNK_MESH || chunk.code === CHUNK_MSHQ) {
-        const mesh =
-          chunk.code === CHUNK_MESH
-            ? readMesh(this.buffer, chunk)
-            : decodeQuantisedMesh(this.buffer, chunk.offset, chunk.byteLength);
-        this.meshCount++;
-        const ordinal = this.meshOrdinal++;
-        if (this.kit?.has(ordinal) === true) {
-          this.pieces.set(ordinal, mesh);
-          this.handlers.onPiece?.(mesh, ordinal);
-        } else {
-          this.handlers.onMesh?.(mesh, ordinal);
-        }
-      } else if (chunk.code === CHUNK_MSHC) {
-        const assembly = readAssembly(this.buffer, chunk.offset, chunk.byteLength);
-        this.meshCount++;
-        const ordinal = this.meshOrdinal++;
-        if (this.kit?.has(ordinal) === true) {
-          throw new DrftError(`mesh ${ordinal} is a kit piece and an assembly`);
-        }
-        checkCopies(assembly, ordinal, this.kit ?? new Set(), (o) => this.pieces.get(o));
-        if (this.handlers.onAssembly !== undefined) {
-          this.handlers.onAssembly(assembly, ordinal, this.pieceAt);
-        } else {
-          this.handlers.onMesh?.(expandAssembly(assembly, this.pieceAt), ordinal);
-        }
-      } else if (chunk.code === CHUNK_KITS) {
-        const meshes = this.chunks.filter((c) => isMeshChunk(c.code)).length;
-        const kit = readKit(this.buffer, chunk.offset, chunk.byteLength, meshes);
-        /* A piece already handed over as a mesh has been drawn; the writer puts the kit first. */
-        const early = kit.find((o) => o < this.meshOrdinal);
-        if (early !== undefined) {
-          throw new DrftError(`KITS arrives after mesh ${early}, one of its pieces`);
-        }
-        this.kit = new Set(kit);
-        this.handlers.onKit?.(kit);
-      } else if (chunk.code === CHUNK_SPLT) {
-        /* The ordinal the file gave it, so blocks append in the writer's order however they
+      this.settle(this.buffer, chunk);
+    }
+  }
+
+  /** Report one chunk that has landed, as the one it stands for where it was packed. */
+  private settle(file: ArrayBuffer, landed: DrftChunk): void {
+    const { buffer, chunk } = isPacked(landed.code)
+      ? unpackChunk(file, landed)
+      : { buffer: file, chunk: landed };
+    if (chunk.code === CHUNK_HEAD) {
+      this.head = readHead(buffer, chunk);
+      this.handlers.onHead?.(this.head);
+    } else if (chunk.code === CHUNK_MESH || chunk.code === CHUNK_MSHQ) {
+      const mesh =
+        chunk.code === CHUNK_MESH
+          ? readMesh(buffer, chunk)
+          : decodeQuantisedMesh(buffer, chunk.offset, chunk.byteLength);
+      this.meshCount++;
+      const ordinal = this.meshOrdinal++;
+      if (this.kit?.has(ordinal) === true) {
+        this.pieces.set(ordinal, mesh);
+        this.handlers.onPiece?.(mesh, ordinal);
+      } else {
+        this.handlers.onMesh?.(mesh, ordinal);
+      }
+    } else if (chunk.code === CHUNK_MSHC) {
+      const assembly = readAssembly(buffer, chunk.offset, chunk.byteLength);
+      this.meshCount++;
+      const ordinal = this.meshOrdinal++;
+      if (this.kit?.has(ordinal) === true) {
+        throw new DrftError(`mesh ${ordinal} is a kit piece and an assembly`);
+      }
+      checkCopies(assembly, ordinal, this.kit ?? new Set(), (o) => this.pieces.get(o));
+      if (this.handlers.onAssembly !== undefined) {
+        this.handlers.onAssembly(assembly, ordinal, this.pieceAt);
+      } else {
+        this.handlers.onMesh?.(expandAssembly(assembly, this.pieceAt), ordinal);
+      }
+    } else if (chunk.code === CHUNK_KITS) {
+      const meshes = this.chunks.filter((c) => isMeshChunk(c.code)).length;
+      const kit = readKit(buffer, chunk.offset, chunk.byteLength, meshes);
+      /* A piece already handed over as a mesh has been drawn; the writer puts the kit first. */
+      const early = kit.find((o) => o < this.meshOrdinal);
+      if (early !== undefined) {
+        throw new DrftError(`KITS arrives after mesh ${early}, one of its pieces`);
+      }
+      this.kit = new Set(kit);
+      this.handlers.onKit?.(kit);
+    } else if (chunk.code === CHUNK_SPLT) {
+      /* The ordinal the file gave it, so blocks append in the writer's order however they
            arrived — which for a sequential fetch is the same order, and for a range-fetching
            caller need not be. */
-        this.splatBlockCount++;
-        this.handlers.onSplats?.(readSplatBlock(this.buffer, chunk), chunk.index);
-      } else if (chunk.code === CHUNK_MNAM) {
-        this.handlers.onMorphNames?.(readMorphNames(this.buffer, chunk.offset, chunk.byteLength));
-      } else if (chunk.code === CHUNK_MORP) {
-        /*
-         * Reported as its own event rather than folded into the mesh, because a `MORP` chunk can
-         * land before or after the `MESH` it names — the writer puts it after, a range-fetching
-         * caller need not — and a stream cannot rewrite a mesh it has already handed over.
-         */
-        this.handlers.onMorph?.(readMorph(this.buffer, chunk.offset, chunk.byteLength));
-      } else if (chunk.code === CHUNK_NODE) {
-        const nodes = readNodes(this.buffer, chunk.offset, chunk.byteLength);
-        this.handlers.onNodes?.(this.nodeProps === null ? nodes : withProps(nodes, this.nodeProps));
-      } else if (chunk.code === CHUNK_PROP) {
-        this.nodeProps = readNodeProps(this.buffer, chunk.offset, chunk.byteLength);
-      } else if (chunk.code === CHUNK_INST) {
-        const meshes = this.chunks.filter((c) => isMeshChunk(c.code)).length;
-        this.handlers.onInstances?.(
-          readInstances(this.buffer, chunk.offset, chunk.byteLength, meshes),
-        );
-      } else if (chunk.code === CHUNK_REGN) {
-        const meshes = this.chunks.filter((c) => isMeshChunk(c.code)).length;
-        const region = readRegion(this.buffer, chunk.offset, chunk.byteLength, meshes);
-        this.regions.admit(region);
-        this.handlers.onRegion?.(region);
-      } else if (chunk.code === CHUNK_LVOL) {
-        this.handlers.onLightVolume?.(readLightVolume(this.buffer, chunk.offset, chunk.byteLength));
-      } else if (chunk.code === CHUNK_COLL) {
-        this.handlers.onColliders?.(readColliders(this.buffer, chunk.offset, chunk.byteLength));
-      } else if (chunk.code === CHUNK_NAVM) {
-        this.handlers.onNavigation?.(readNavm(this.buffer, chunk.offset, chunk.byteLength));
-      } else if (chunk.code === CHUNK_ENTS) {
-        this.handlers.onEntities?.(readEnts(this.buffer, chunk.offset, chunk.byteLength));
-      } else if (chunk.code === CHUNK_LITE) {
-        this.handlers.onLights?.(readLights(this.buffer, chunk.offset, chunk.byteLength));
-      } else if (chunk.code === CHUNK_SDFV) {
-        this.handlers.onFields?.(readSdfv(this.buffer, chunk.offset, chunk.byteLength).entries);
-      } else if (chunk.code === CHUNK_SKIN) {
-        this.handlers.onSkin?.(readSkin(this.buffer, chunk.offset, chunk.byteLength), chunk.index);
-      } else if (chunk.code === CHUNK_ANIM) {
-        this.handlers.onClip?.(readClip(this.buffer, chunk.offset, chunk.byteLength), chunk.index);
-      } else if (chunk.code === CHUNK_LODM) {
-        /* The level the file gave it, not the order it happened to arrive in. */
-        this.handlers.onLod?.(readMesh(this.buffer, chunk), chunk.index);
-      } else if (chunk.code === CHUNK_MATL) {
-        const materials = readMaterials(this.buffer, chunk);
-        this.materialCount = materials.length;
-        this.handlers.onMaterials?.(materials);
-      } else if (chunk.code === CHUNK_TEXS) {
-        const texture = readTexture(this.buffer, chunk);
-        this.textureCount++;
-        this.handlers.onTexture?.(texture, this.textureOrdinal++);
-      }
+      this.splatBlockCount++;
+      this.handlers.onSplats?.(readSplatBlock(buffer, chunk), chunk.index);
+    } else if (chunk.code === CHUNK_MNAM) {
+      this.handlers.onMorphNames?.(readMorphNames(buffer, chunk.offset, chunk.byteLength));
+    } else if (chunk.code === CHUNK_MORP) {
+      /*
+       * Reported as its own event rather than folded into the mesh, because a `MORP` chunk can
+       * land before or after the `MESH` it names — the writer puts it after, a range-fetching
+       * caller need not — and a stream cannot rewrite a mesh it has already handed over.
+       */
+      this.handlers.onMorph?.(readMorph(buffer, chunk.offset, chunk.byteLength));
+    } else if (chunk.code === CHUNK_NODE) {
+      const nodes = readNodes(buffer, chunk.offset, chunk.byteLength);
+      this.handlers.onNodes?.(this.nodeProps === null ? nodes : withProps(nodes, this.nodeProps));
+    } else if (chunk.code === CHUNK_PROP) {
+      this.nodeProps = readNodeProps(buffer, chunk.offset, chunk.byteLength);
+    } else if (chunk.code === CHUNK_INST) {
+      const meshes = this.chunks.filter((c) => isMeshChunk(c.code)).length;
+      this.handlers.onInstances?.(readInstances(buffer, chunk.offset, chunk.byteLength, meshes));
+    } else if (chunk.code === CHUNK_REGN) {
+      const meshes = this.chunks.filter((c) => isMeshChunk(c.code)).length;
+      const region = readRegion(buffer, chunk.offset, chunk.byteLength, meshes);
+      this.regions.admit(region);
+      this.handlers.onRegion?.(region);
+    } else if (chunk.code === CHUNK_LVOL) {
+      this.handlers.onLightVolume?.(readLightVolume(buffer, chunk.offset, chunk.byteLength));
+    } else if (chunk.code === CHUNK_COLL) {
+      this.handlers.onColliders?.(readColliders(buffer, chunk.offset, chunk.byteLength));
+    } else if (chunk.code === CHUNK_NAVM) {
+      this.handlers.onNavigation?.(readNavm(buffer, chunk.offset, chunk.byteLength));
+    } else if (chunk.code === CHUNK_ENTS) {
+      this.handlers.onEntities?.(readEnts(buffer, chunk.offset, chunk.byteLength));
+    } else if (chunk.code === CHUNK_LITE) {
+      this.handlers.onLights?.(readLights(buffer, chunk.offset, chunk.byteLength));
+    } else if (chunk.code === CHUNK_SDFV) {
+      this.handlers.onFields?.(readSdfv(buffer, chunk.offset, chunk.byteLength).entries);
+    } else if (chunk.code === CHUNK_SKIN) {
+      this.handlers.onSkin?.(readSkin(buffer, chunk.offset, chunk.byteLength), chunk.index);
+    } else if (chunk.code === CHUNK_ANIM) {
+      this.handlers.onClip?.(readClip(buffer, chunk.offset, chunk.byteLength), chunk.index);
+    } else if (chunk.code === CHUNK_LODM) {
+      /* The level the file gave it, not the order it happened to arrive in. */
+      this.handlers.onLod?.(readMesh(buffer, chunk), chunk.index);
+    } else if (chunk.code === CHUNK_MATL) {
+      const materials = readMaterials(buffer, chunk);
+      this.materialCount = materials.length;
+      this.handlers.onMaterials?.(materials);
+    } else if (chunk.code === CHUNK_TEXS) {
+      const texture = readTexture(buffer, chunk);
+      this.textureCount++;
+      this.handlers.onTexture?.(texture, this.textureOrdinal++);
     }
   }
 }

@@ -104,9 +104,13 @@ for you. A light's intensity is an amount rather than a look, and stays as it is
 - `pointLightFalloff`: `'smooth'` ends exactly at a light's radius; `'inverseSquare'` is the physical
   law, windowed by the radius.
 
-## Water, reflections and air
+## Relief, water, reflections and air
 
-`water`, `waterResolution` and `waterReflections` for the wave-simulated water; `planarReflections`
+`reliefSteps` is how finely a surface with [relief](../rendering/materials.md#depth-you-look-into) is
+looked into, 24 by default and 0 for flat. On a phone 8 to 12 is plenty.
+
+`water`, `waterResolution` and `waterReflections` for the wave-simulated water, and `waterEdges` for
+where it meets things: `'off'`, `'cheap'` or `'full'`, nothing unless a body has an edge; `planarReflections`
 and `reflectionProbeSize` for mirrors and baked reflections; `globalMediumSteps` and
 `lightVolumeSamples` for light in fog and dust. Each has a chapter in the Rendering section.
 
@@ -142,6 +146,17 @@ brought on screen from missing its skin and hair for the frames they take. `{ tr
 prepares the blended draws as well. Call them between frames. On WebGL2 only a surface model's
 program compiles at a draw, and `'skip'` helps there only where the browser offers parallel shader
 compiling, which ANGLE on OpenGL does and ANGLE on Vulkan does not.
+
+By itself a mesh is prepared when it is made, every way it can be drawn: opaque and blended, with its rig and without.
+Most of those are never drawn, and a phone compiles them one after another with nothing on the screen. A game that
+draws its scene once under a loading screen does better with `prepareMeshes: false`, which compiles what is drawn
+and nothing else: one such game went from 26 lit shaders to 7, and from seven seconds of compiling to under five on
+a 2023 phone. Say `movingSun: true` beside it where the moving shadows are drawn through a matrix of their own, or
+every lit shader is compiled again at the first frame that does.
+
+Then lift the loading screen when the picture moves and not when the files are there. `whenSettled(renderer)`
+resolves once the device has finished the first frame and the ones after it come quickly, or after eight seconds
+whatever happened. Go on drawing while you wait for it.
 
 Once a game is under way, surfaces that use little of the lit shader get one cut down to it, which
 draws the same picture for less of the GPU. Each is compiled a little after something new is first

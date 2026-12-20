@@ -12,6 +12,8 @@ import type { SurfaceDetail } from './surfaceDetail.ts';
 import type { SurfaceLayers } from './surfaceLayers.ts';
 import type { SurfaceProjection } from './surfaceProjection.ts';
 import type { SurfaceModel } from './surfaceModel.ts';
+import type { SurfaceRelief } from './surfaceRelief.ts';
+import type { SurfaceMirror } from './surfaceMirror.ts';
 import type { IridescentOverlay } from './iridescentOverlay.ts';
 import { layerSize, refuseArrayUpdate, sourceSize } from './textureSource.ts';
 import {
@@ -231,6 +233,14 @@ export interface SurfaceMaterial<Texture = SurfaceTexture> {
    */
   modelMap?: Texture | null;
   /**
+   * The pictures of a surface made by code (`customModel`), up to four, which it reads by number:
+   * `customPictureOf(which, uv, layer)`. The first is `modelMap` under another name. The others take the
+   * places of the `normal`, `orm` and `emissive` maps, so a material that names both keeps the picture
+   * and reads its own map as white: the scales beside it still say what the code is handed. Each is a texture of its own, of any size, and may be an array.
+   * Read by no other model. See `surfacePictures.ts`.
+   */
+  pictures?: readonly (Texture | null)[] | null;
+  /**
    * Whether a lamp's and the sun's highlight on this surface is GGX's own, `π · D · Vis · F · N·L`,
    * as physically based renderers and this engine's skin and eye shade it, rather than the engine's
    * lobe scaled to a peak of one. **False by default**, every surface as it was.
@@ -293,6 +303,21 @@ export interface SurfaceMaterial<Texture = SurfaceTexture> {
    * a material asks. See `surfaceDetail.ts` for the rest and what it gives up.
    */
   detail?: SurfaceDetail<Texture> | null;
+  /**
+   * Relief the surface is looked into for: a picture of heights and how deep it goes, so what stands
+   * up hides what is behind it as the eye moves, over any model. It may cast its own shadows and hold
+   * water at a level, and gives the material its normal and its hollows where no map does. Every map is
+   * read where the eye lands. **A lit switch**, compiled in the first time a material asks; how fine it is
+   * is the renderer's (`RenderQuality.reliefSteps`). See `surfaceRelief.ts` for what it gives up.
+   */
+  relief?: SurfaceRelief<Texture> | null;
+  /**
+   * A flat mirror this surface shows, drawn by `drawMirror`: blurred by the material's roughness, weighed
+   * by its angle and its metal as the environment is, and in the environment's place. **A lit switch**,
+   * compiled in the first time a material shows one. On glass, on a draw that refracts and under an
+   * overlay with images, whose pictures are read in the same place, it shows none. See `surfaceMirror.ts`.
+   */
+  mirror?: SurfaceMirror | null;
 }
 
 export interface SurfaceTextureOptions {

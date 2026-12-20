@@ -6,10 +6,10 @@ WebGL2 everywhere else, behind one API, and carries the fixed-step loop, the ren
 input, the scene graph, geometry, text and the whole of `@driftengine/physics`, which it re-exports.
 Everything else is a separate package a game adds when it reaches for it.
 
-**Cost: 704.0 KB gzipped, importing `createRenderer`.** Measured by `scripts/size-gate.test.mjs`,
+**Cost: 764.6 KB gzipped, importing `createRenderer`.** Measured by `scripts/size-gate.test.mjs`,
 which fails the build if the figure drifts by more than 3%. That is both backends, and a page downloads
-the one it draws with: 198 KB where that is WebGL2 and 375 KB where it is WebGPU, or 163 KB and 260 KB
-with Brotli.
+the one it draws with: 229 KB where that is WebGL2 and 424 KB where it is WebGPU, or 188 KB and 293 KB
+with Brotli, built with Vite and counted as Chrome asked for it.
 
 The manual is at **[driftengine.dev/docs](https://driftengine.dev/docs)**, with an example running
 beside every chapter, and every export is in the
@@ -201,6 +201,7 @@ Each is added when a game reaches for it, and a game that never imports one carr
 | Package                                               | What it adds                                                                                                               |
 | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `@driftengine/animation`                              | Skeletons, clips, blend trees and IK. [Guide](https://driftengine.dev/docs/simulation/animation)                           |
+| `@driftengine/animator`                               | Movements for people out of a few poses. [Guide](https://driftengine.dev/docs/simulation/driftanimator)                    |
 | `@driftengine/nav`                                    | Navigation meshes and routes. [Guide](https://driftengine.dev/docs/simulation/navigation)                                  |
 | `@driftengine/entities`                               | Entities, components, systems and prefabs, with rewind. [Guide](https://driftengine.dev/docs/simulation/entities)          |
 | `@driftengine/chemistry`                              | Heat, burning, phase changes and smoke. [Guide](https://driftengine.dev/docs/simulation/chemistry)                         |

@@ -51,6 +51,8 @@ interface Standing {
 
 interface Later {
   seconds: number;
+  /** Begun while a screen held the game, so it goes on while one does: a menu that waits a moment before it goes. */
+  readonly held: boolean;
   readonly rule: Standing;
   readonly from: number;
   readonly context: Context;
@@ -309,7 +311,11 @@ export class Rules {
     return true;
   }
 
-  step(dt: number): void {
+  /**
+   * Hear what happened and do what it asks. While a screen holds the game no time goes by: what is pressed is heard, and a
+   * rule that waits for a button or for a variable, and nothing that waits for a while or for a thing.
+   */
+  step(dt: number, held = false): void {
     const { play } = this;
     this.hint = '';
     for (const seat of play.seats) seat.hint = '';
@@ -321,11 +327,13 @@ export class Rules {
         const thing = play.find(id);
         if (thing !== undefined) this.emit({ type: 'click', who: thing, by });
       }
-      for (const message of input.said) this.emit({ type: 'message', message, by });
+      for (const message of input.said)
+        if (!play.screens.press(message, seat)) this.emit({ type: 'message', message, by });
     }
 
     for (const one of [...this.standing]) {
       if (one.spent || one.owner?.gone === true || one.owner?.shown === false) continue;
+      if (held && one.when.type !== 'press' && one.when.type !== 'variable') continue;
       const other = this.poll(one, dt);
       if (other !== undefined) this.begin(one, { self: one.owner, other });
     }
@@ -333,7 +341,7 @@ export class Rules {
     const due = this.later;
     this.later = [];
     for (const one of due) {
-      one.seconds -= dt;
+      if (!held || one.held) one.seconds -= dt;
       if (one.seconds <= 1e-9) this.carryOn(one.rule, one.from, one.context);
       else this.later.push(one);
     }
@@ -361,6 +369,25 @@ export class Rules {
     }
   }
 
+  /** Do steps that belong to no rule: what a press on a screen does. */
+  perform(steps: readonly RuleStep[], context: Context): void {
+    if (steps.length === 0) return;
+    const when: RuleStep = { type: 'message' };
+    this.carryOn(
+      {
+        rule: { when, do: [...steps] },
+        owner: null,
+        when,
+        spent: false,
+        wait: 0,
+        was: false,
+        wasOf: new Set(),
+      },
+      0,
+      context,
+    );
+  }
+
   private begin(one: Standing, context: Context): void {
     for (const check of one.rule.if ?? []) if (!this.holds(check, context)) return;
     if (one.rule.once === true) one.spent = true;
@@ -378,7 +405,13 @@ export class Rules {
       }
       const whole: RuleStep = { ...defaultsOf(kind), ...step };
       if (step.type === 'wait') {
-        this.later.push({ seconds: Number(whole['seconds']), rule: one, from: i + 1, context });
+        this.later.push({
+          seconds: Number(whole['seconds']),
+          held: this.play.screens.held !== null,
+          rule: one,
+          from: i + 1,
+          context,
+        });
         return;
       }
       act(this.play, whole, context);

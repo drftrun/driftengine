@@ -108,6 +108,8 @@ export class HudOverlay {
   readonly word: ReturnType<typeof wordsOf>;
   /** How its menus look, every setting filled in. */
   private readonly look: ComponentData;
+  /** The scene's own things, its labels, its hints and what is said are the engine's to draw, and none of them is made here. */
+  private readonly drawn: boolean;
   /** Fonts of the game's own by their file: the family once it is ready, and '' while it is read. */
   private readonly families = new Map<string, string>();
 
@@ -138,6 +140,7 @@ export class HudOverlay {
     this.shade.hidden = true;
     this.hint.hidden = true;
     this.talk.hidden = true;
+    this.drawn = project.game.settings['hud'] === 'engine';
     const accent = project.game.settings['accent'];
     if (typeof accent === 'string') this.host.style.setProperty('--accent', accent);
     this.word = wordsOf(project.game.settings);
@@ -162,6 +165,7 @@ export class HudOverlay {
     if (typeof look['logo'] === 'string') this.calls.image(look['logo']);
     this.root.append(
       style,
+      this.edges,
       this.labels,
       this.layer,
       this.hint,
@@ -185,6 +189,7 @@ export class HudOverlay {
     this.labelOf.clear();
     this.talk.hidden = true;
     this.talkLeft = 0;
+    if (this.drawn) return;
     for (const [id, item] of Object.entries(scene.hud)) {
       const kind = hudKind(item.type);
       if (kind === undefined) continue;
@@ -304,6 +309,8 @@ export class HudOverlay {
 
   /** Words at the bottom of the screen. Zero seconds waits for a press. */
   say(text: string, who: string, seconds: number): void {
+    /* Said from the menu itself, which what was said before it waits behind. */
+    this.talk.style.visibility = '';
     this.talk.replaceChildren();
     if (who !== '') this.talk.append(make('strong', '', who));
     this.talk.append(make('p', '', text));
@@ -322,7 +329,33 @@ export class HudOverlay {
     return true;
   }
 
+  /** Out of the way of a screen the engine draws that holds the game: what is of the page is over all of the canvas. */
+  under(menu: boolean): void {
+    const hidden = menu ? 'hidden' : '';
+    if (this.layer.style.visibility === hidden) return;
+    for (const one of [this.layer, this.labels, this.hint, this.talk])
+      one.style.visibility = hidden;
+  }
+
+  /** Whether an event is on something here that is pressed. */
+  has(event: Event): boolean {
+    return event
+      .composedPath()
+      .some((one) => one instanceof HTMLElement && one.matches('button, input, .stick, .pad'));
+  }
+
+  /** What the device keeps of the screen at its edges, in CSS pixels: left, top, right, bottom. */
+  safe(): readonly [number, number, number, number] {
+    const said = getComputedStyle(this.edges);
+    return [said.paddingLeft, said.paddingTop, said.paddingRight, said.paddingBottom].map(
+      (one) => Number.parseFloat(one) || 0,
+    ) as [number, number, number, number];
+  }
+
+  private readonly edges = make('div', 'edges');
+
   update(play: Play, place: Place, dt: number): void {
+    if (this.drawn) return;
     for (const one of this.items.values()) this.refresh(one, play);
     const hint = play.over === null ? play.rules.hint : '';
     if (this.hint.hidden !== (hint === '')) this.hint.hidden = hint === '';

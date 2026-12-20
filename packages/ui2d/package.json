@@ -1,6 +1,6 @@
 {
   "name": "@driftengine/ui2d",
-  "version": "4.21.0",
+  "version": "4.22.0",
   "description": "The 2D layer: batched sprites, sheets, tilemaps, and a retained interface tree over them",
   "license": "Apache-2.0",
   "type": "module",
@@ -11,6 +11,11 @@
       "drift-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./interface": {
+      "drift-source": "./src/interfaceEntry.ts",
+      "types": "./dist/interfaceEntry.d.ts",
+      "default": "./dist/interfaceEntry.js"
     },
     "./package.json": "./package.json",
     "./*": "./*"
@@ -27,7 +32,7 @@
   ],
   "sideEffects": false,
   "peerDependencies": {
-    "@driftengine/core": "^4.21.0"
+    "@driftengine/core": "^4.22.0"
   },
   "author": "Drift Technologies",
   "repository": {

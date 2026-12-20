@@ -221,7 +221,7 @@ function main(args) {
   const releases = JSON.parse(readFileSync(changelog, 'utf8'));
   if (releases[0]?.version === args[0]) {
     const { version, date, entries, ...rest } = releases[0];
-    releases[0] = { version, date, packages: plan.released, ...rest, entries };
+    releases[0] = { version, date, ...rest, packages: plan.released, entries };
     writeFileSync(changelog, `${JSON.stringify(releases, null, 2)}\n`);
   } else
     console.log(

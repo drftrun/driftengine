@@ -79,16 +79,18 @@ export function unreadOfInstance(absent: number): ReadonlyMap<number, readonly n
   return unread;
 }
 
+/** A varying's whole declaration in a stage, or null where the stage has none. */
+const declared = (glsl: string, way: 'in' | 'out', type: string, name: string): string | null =>
+  new RegExp(`(?:(?:flat|centroid) )?\\b${way} ${type} ${name};`).exec(glsl)?.[0] ?? null;
+
 /** Both GLSL stages with each of `absent` a constant in the one that reads it. */
 export function withoutVaryingsGlsl(stages: LitStages, absent: number): LitStages {
   let { vertex, fragment } = stages;
   each(absent, ({ name, type, value }) => {
-    const out = `out ${type} ${name};`;
-    const taken = `in ${type} ${name};`;
-    const [made, read] = [`flat ${out}`, `flat ${taken}`].map((flat, stage) =>
-      (stage === 0 ? vertex : fragment).includes(flat) ? flat : stage === 0 ? out : taken,
-    ) as [string, string];
-    if (!vertex.includes(made) || !fragment.includes(read)) return;
+    /* However it is read across a triangle: as it lies, flat, or inside it alone. */
+    const made = declared(vertex, 'out', type, name);
+    const read = declared(fragment, 'in', type, name);
+    if (made === null || read === null) return;
     vertex = vertex.replace(made, `${type} ${name};`);
     fragment = fragment.replace(read, `const ${type} ${name} = ${glslOf(type, value)};`);
   });
@@ -97,8 +99,11 @@ export function withoutVaryingsGlsl(stages: LitStages, absent: number): LitStage
     [SHARED_GLOW, 'float', 'vEmissive'],
   ] as const) {
     if ((absent & bit) === 0) continue;
-    vertex = vertex.replace(`out ${type} ${name};`, `${type} ${name};`);
-    fragment = fragment.replace(`in ${type} ${name};`, `uniform ${type} ${name};`);
+    vertex = vertex.replace(declared(vertex, 'out', type, name) ?? '', `${type} ${name};`);
+    fragment = fragment.replace(
+      declared(fragment, 'in', type, name) ?? '',
+      `uniform ${type} ${name};`,
+    );
   }
   for (const [location, value] of unreadOfInstance(absent)) {
     vertex = vertex.replace(
@@ -114,7 +119,7 @@ export function withoutVaryingsWgsl(stages: LitStages, absent: number): LitStage
   let { vertex, fragment } = stages;
   each(absent, ({ name, type, value }) => {
     const taken = new RegExp(
-      `@location\\((\\d+)\\) (?:@interpolate\\(flat\\) )?${name}: [^,)]+?(?:, |(?=\\) ->))`,
+      `@location\\((\\d+)\\) (?:@interpolate\\([^)]*\\) )?${name}: [^,)]+?(?:, |(?=\\) ->))`,
     ).exec(fragment);
     const copied = `${name}_1 = ${name};`;
     const returned = /return VertexOutput\(([^;]*)\);/.exec(vertex);

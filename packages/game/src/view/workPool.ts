@@ -22,7 +22,7 @@ export class WorkPool<In, Out> {
   constructor(
     /** Start one. Written out by whoever asks, since a bundler finds a worker by the words that start it. */
     private readonly start: () => Worker,
-    private readonly here: (what: In) => Out,
+    private readonly here: (what: In) => Out | Promise<Out>,
   ) {
     // platform: feature probe — how many may work at once, or two where nobody says
     const cores = typeof navigator === 'undefined' ? 2 : (navigator.hardwareConcurrency ?? 4);
@@ -41,7 +41,7 @@ export class WorkPool<In, Out> {
       const ask = this.asks.pop() as Ask<In, Out>;
       const worker = this.without ? null : (this.idle.pop() ?? this.begin());
       if (worker === null) {
-        ask.done(this.here(ask.what));
+        void Promise.resolve(this.here(ask.what)).then(ask.done);
         continue;
       }
       this.working += 1;
@@ -60,7 +60,7 @@ export class WorkPool<In, Out> {
         free();
         worker.terminate();
         this.without = true;
-        ask.done(this.here(ask.what));
+        void Promise.resolve(this.here(ask.what)).then(ask.done);
         this.next();
       };
       worker.postMessage(ask.what);

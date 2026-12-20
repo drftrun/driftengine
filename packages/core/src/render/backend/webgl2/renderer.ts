@@ -27,7 +27,6 @@ import {
   GL_SHADOW_REMAP,
   REVERSED_DEPTH,
   SHADOW_DEPTH_CLEAR,
-  glDepthFuncEqual,
   glShadowDepthFunc,
 } from '../../depthConvention.ts';
 import type { FrameView } from '../../frameView.ts';
@@ -88,7 +87,7 @@ import { OitPass } from '../../oitPass.ts';
 import { OIT_MULTISAMPLE_REFUSAL } from '../../orderIndependent.ts';
 import { INDIRECT_LIGHT_WEBGL2_REFUSAL } from '../../gi/probeTrace.ts';
 import type { FieldSource } from '../../gi/globalField.ts';
-import { TranslucentQueue } from '../../translucentQueue.ts';
+import { TranslucentQueue, createTranslucentPose } from '../../translucentQueue.ts';
 import { createFrustum, frustumFromViewProjection } from '../../../math/frustum.ts';
 import type { Frustum } from '../../../math/frustum.ts';
 import type { Bounds } from '../../../math/bounds.ts';
@@ -133,7 +132,7 @@ import {
   RUN_WORTH,
   packRunInstance,
 } from '../../drawRun.ts';
-import { INSTANCE_FLOATS } from '../../instances.ts';
+import { INSTANCE_FLOATS, warnUngiven } from '../../instances.ts';
 import {
   countUniformVectors,
   FULL_LIGHT_BUDGET,
@@ -170,6 +169,25 @@ import {
 } from '../../surfaceDetail.ts';
 import { LOOK_FLOATS, asksLayerLooks, packLayerLooks } from '../../surfaceLayerLooks.ts';
 import { EMISSIVE_FLOW_FLOATS, packEmissiveFlow } from '../../emissiveFlow.ts';
+import {
+  RELIEF_FLOATS,
+  WEAK_GPU_RELIEF_STEPS,
+  packSurfaceRelief,
+  reliefRefusalWarning,
+  reliefSlot,
+} from '../../surfaceRelief.ts';
+import type { ReliefRefusal, ReliefSlot, SurfaceRelief } from '../../surfaceRelief.ts';
+import {
+  MIRROR_FLOATS,
+  mirrorAcross,
+  mirrorClip,
+  mirrorResolution,
+  orientMirror,
+  packSurfaceMirror,
+} from '../../surfaceMirror.ts';
+import type { MirrorHandle, MirrorOptions, MirrorPlane } from '../../surfaceMirror.ts';
+import { boundMapsOf, isPicture, namesMap, noBoundMaps } from '../../surfacePictures.ts';
+import { GlMirror } from './mirror.ts';
 import { sourceSize } from '../../textureSource.ts';
 import { atTileSize } from '../../tileImage.ts';
 import {
@@ -267,10 +285,10 @@ import { clothBound } from '../../shaders/clothBinding.ts';
 import { validateClothBinding } from '../../clothBindingData.ts';
 import type { ClothBindingData } from '../../clothBindingData.ts';
 import { GlClothBinding, GlClothParticles } from './clothTextures.ts';
-import { MAX_MORPH_TARGETS } from '../../skinPalette.ts';
+import { ACTIVE_MORPH_FLOATS, activeMorphs } from '../../skinPalette.ts';
 
-/** The weights a cloth-bound draw of a morphing mesh deforms by when none were set: none. */
-const NO_MORPH_WEIGHTS = new Float32Array(MAX_MORPH_TARGETS);
+/** The targets one draw leans toward, refilled per morphed draw. See `activeMorphs`. */
+const LEANING = new Float32Array(ACTIVE_MORPH_FLOATS);
 
 /** Shader-side encoding of `RenderQuality.outputTransform`. */
 /* The codes the shader reads, stated once in `vertexDefaults.ts` for both backends. */
@@ -383,7 +401,7 @@ import {
 } from '../../lightVolumeDraw.ts';
 import type { PlumeOptions, PlumePlacement } from '../../plumeRenderer.ts';
 import { WaterRenderer } from '../../waterRenderer.ts';
-import type { WaterBody } from '../../waterRenderer.ts';
+import type { WaterBehind, WaterBody } from '../../waterRenderer.ts';
 import { CausticsRenderer } from '../../causticsRenderer.ts';
 import type { CausticSheet } from '../../causticsRenderer.ts';
 import { bindAtmosphere } from '../../atmosphere.ts';
@@ -1163,7 +1181,7 @@ export class WebGL2Renderer implements RendererApi {
    * `FULL_LIGHT_BUDGET` on anything with room, which is every desktop part and most phones. See
    * `uniformVectorBudget.ts`, and `shadedLights` for what a consumer should do about it.
    */
-  private readonly lightBudget: LightBudget;
+  private lightBudget: LightBudget;
   /**
    * The skinned twin of `flatProgram`, compiled the first time a rigged mesh is built.
    *
@@ -1331,6 +1349,8 @@ export class WebGL2Renderer implements RendererApi {
    * for why every field is copied.
    */
   private readonly translucentQueue = new TranslucentQueue();
+  /** Filled at each draw the queue records, so recording allocates nothing. */
+  private readonly recordedPose = createTranslucentPose();
   private oit: OitPass | null = null;
   /**
    * The frame's drawn decals, and the pass that marks the scene with them.
@@ -1708,6 +1728,20 @@ export class WebGL2Renderer implements RendererApi {
   /** Whether the lit stage has room for that, asked once. See `emissiveFlowFits`. */
   private flowRoom: boolean | null = null;
   private warnedFlowRoom = false;
+  /** What the material binds in the four slots its pictures may take. See `surfacePictures.ts`. */
+  private readonly boundMaps = noBoundMaps<SurfaceTexture>();
+  /** `uReliefMap`, a material's relief packed, and whether the lit stage has room for it. */
+  private readonly reliefFloats = new Float32Array(RELIEF_FLOATS);
+  private reliefRoom: boolean | null = null;
+  private readonly warnedRelief = new Set<ReliefRefusal | 'room'>();
+  /** `uMirror`, the mirror the open material shows, and its picture; none is the pass's start. */
+  private readonly mirrorFloats = new Float32Array(MIRROR_FLOATS);
+  private mirrorTexture: WebGLTexture | null = null;
+  private mirrorRoom: boolean | null = null;
+  private readonly warnedMirror = new Set<string>();
+  private readonly mirrors = new Set<GlMirror>();
+  /** The mirror being drawn, whose plane clips the pass and whose viewer the medium is that of. */
+  private mirrorDrawn: GlMirror | null = null;
   /** `uIridescence`, a material's iridescent overlay packed by `packIridescentOverlay`. */
   private readonly iridescentFloats = new Float32Array(IRIDESCENT_FLOATS);
   /** Whether the lit stage has room for it, asked once. See `iridescentOf`. */
@@ -2019,6 +2053,7 @@ export class WebGL2Renderer implements RendererApi {
       !this.overlaid &&
       !this.reliefed &&
       !this.reflectionPassActive &&
+      this.mirrorDrawn === null &&
       this.ditherFade === 0 &&
       this.ditherOpacity === 0 &&
       this.highlightGain === 0 &&
@@ -3217,7 +3252,7 @@ export class WebGL2Renderer implements RendererApi {
     this.emptyDriftAtlas = createEmptyTexture3D(gl, false);
     this.emptyTexture2DArray = createEmptyTexture2DArray(gl);
     this.emptyTextureCube = createEmptyTextureCube(gl);
-    this.gpuTimer = new GpuTimer(gl);
+    this.gpuTimer = new GpuTimer(gl, undefined, this.quality.gpuTiming);
     this.detachContextLoss = attachContextLoss(
       canvas,
       () => {
@@ -3277,6 +3312,7 @@ export class WebGL2Renderer implements RendererApi {
          * passes `capabilityClamp: false`, exactly as it does for the two above.
          */
         globalMediumSteps: Math.min(this.quality.globalMediumSteps, WEAK_GPU_MEDIUM_STEPS),
+        reliefSteps: Math.min(this.quality.reliefSteps, WEAK_GPU_RELIEF_STEPS),
       };
     }
 
@@ -3428,6 +3464,16 @@ export class WebGL2Renderer implements RendererApi {
     /* The one switch the profile decides; the rest wait for their content. See `litOn`. */
     this.litOn.CLUSTERED_LIGHTS = this.quality.clusteredLights;
     this.litWanted.CLUSTERED_LIGHTS = this.quality.clusteredLights;
+    /*
+     * Said beforehand, so the lit programs are compiled with it and not again for it. See `RenderQuality.movingSun`.
+     * Whether it fits is asked beside the lights there are without it, as it is when it is first used: planned for with
+     * it, a small device would give up lights to have it. So those are counted first. Until 2026-12-20 they were not
+     * there yet, and a game that said this beforehand had no WebGL2 at all.
+     */
+    this.lightBudget = this.planLights(gl).budget;
+    this.litWanted.MOVING_SUN =
+      this.quality.movingSun && this.quality.directionalShadows && this.switchFits('MOVING_SUN');
+    this.litOn.MOVING_SUN = this.litWanted.MOVING_SUN;
     const fitted = this.fitFlatProgram(gl);
     this.flatProgram = fitted.program;
     this.flatFragSource = fitted.source;
@@ -3470,6 +3516,7 @@ export class WebGL2Renderer implements RendererApi {
           this.quality.hdrScene,
           this.quality.discardResolvedAttachments,
           this.overPage,
+          this.quality.skinScattering === 'screen-space',
         )
       : null;
     /*
@@ -3871,6 +3918,8 @@ export class WebGL2Renderer implements RendererApi {
       this.sunGlassTint?.dispose(gl);
       this.glassTintPrograms?.dispose(gl);
       this.planarReflection?.dispose(gl);
+      for (const mirror of this.mirrors) mirror.dispose(gl);
+      this.mirrors.clear();
       this.pointShadows?.dispose();
       gl.deleteVertexArray(this.panelVao);
       gl.deleteVertexArray(this.skyVao);
@@ -4192,11 +4241,11 @@ export class WebGL2Renderer implements RendererApi {
       texture,
       new GlSceneCaptureTarget(
         this.gl,
-        texture,
+        () => texture.attachColor(this.gl),
         width,
         height,
         this.sceneTarget?.sampleCount ?? 1,
-        float,
+        float ? this.gl.RGBA16F : this.gl.RGBA8,
       ),
     );
     return texture;
@@ -4221,17 +4270,105 @@ export class WebGL2Renderer implements RendererApi {
     if (this.contextLost) return false;
     const target = this.captureTargets.get(capture);
     if (target === undefined) return false;
-    if (!target.usable) {
-      if (!this.warnedCapture) {
-        this.warnedCapture = true;
-        console.warn(
-          'Renderer: this driver will not draw into a scene capture, so it keeps its clear. ' +
-            'Nothing else is affected.',
-        );
-      }
-      return false;
-    }
+    if (!this.capturable(target)) return false;
     camera.updateMatrices(target.width / target.height);
+    this.drawInto(target, camera, clearColor, draw);
+    return true;
+  }
+
+  /** Whether the driver draws into this target, said once where it will not. */
+  private capturable(target: GlSceneCaptureTarget): boolean {
+    if (!target.usable && !this.warnedCapture) {
+      this.warnedCapture = true;
+      console.warn(
+        'Renderer: this driver will not draw into a scene capture, so it keeps its clear. ' +
+          'Nothing else is affected.',
+      );
+    }
+    return target.usable;
+  }
+
+  /** A mirror materials can show. See `RendererApi.createMirror` and `surfaceMirror.ts`. */
+  createMirror(options: MirrorOptions = {}): GlMirror {
+    this.releaseRun();
+    const { gl } = this;
+    const float = this.quality.hdrScene && gl.getExtension('EXT_color_buffer_float') !== null;
+    const asked = mirrorResolution(options.resolution);
+    const mirror = new GlMirror(
+      /* A weak part has half of one at most, as it has of the water's. */
+      this.capabilityClamped ? Math.min(asked, 0.5) : asked,
+      float,
+      this.sceneTarget?.sampleCount ?? 1,
+      gl.getParameter(gl.MAX_TEXTURE_SIZE) as number,
+    );
+    this.mirrors.add(mirror);
+    return mirror;
+  }
+
+  /** Draw what a mirror shows. See `RendererApi.drawMirror`. */
+  drawMirror(
+    handle: MirrorHandle,
+    camera: Camera,
+    plane: MirrorPlane,
+    clearColor: Vec3,
+    draw: (camera: Camera) => void,
+  ): boolean {
+    this.releaseRun();
+    const mirror = handle as GlMirror;
+    if (this.contextLost || mirror.disposed) return false;
+    if (this.capturePassActive || this.probePassActive || this.reflectionPassActive) return false;
+    if (!orientMirror(plane, camera.position, mirror.plane)) return false;
+    const target = mirror.fit(this.gl, this.sceneWidth, this.sceneHeight);
+    if (!this.capturable(target)) return false;
+    mirrorAcross(camera, mirror.plane, mirror.camera);
+    mirrorClip(mirror.plane, mirror.clip);
+    this.mirrorDrawn = mirror;
+    this.reflectionAtmosphereY = camera.position[1] ?? 0;
+    this.gpuTimer.begin('reflection');
+    try {
+      this.drawInto(target, mirror.camera, clearColor, draw);
+    } finally {
+      this.mirrorDrawn = null;
+      mirror.finish(this.gl);
+      this.gpuTimer.end();
+    }
+    return true;
+  }
+
+  disposeMirror(handle: MirrorHandle): void {
+    this.releaseRun();
+    const mirror = handle as GlMirror;
+    this.mirrors.delete(mirror);
+    if (this.contextLost) return;
+    if (this.mirrorTexture !== null && this.mirrorTexture === mirror.texture) {
+      this.mirrorTexture = null;
+      this.mirrorFloats.fill(0);
+      this.writeFlatVector('uMirror', this.mirrorFloats);
+      this.bindRefractSlot();
+    }
+    mirror.dispose(this.gl);
+  }
+
+  /** The half of the world a mirror's pass may draw, water's or a material's, or null in every other. */
+  private passClip(): Float32Array | null {
+    if (this.reflectionPassActive) return this.planarReflection?.clipPlane ?? null;
+    return this.mirrorDrawn?.clip ?? null;
+  }
+
+  /** The height the medium is resolved at: the viewer's, whom a mirror's camera stands across from. */
+  private mediumHeight(camera: { readonly position: ArrayLike<number> }): number {
+    return this.reflectionPassActive || this.mirrorDrawn !== null
+      ? this.reflectionAtmosphereY
+      : (camera.position[1] ?? 0);
+  }
+
+  /** The pass a capture and a mirror share: `draw` into `target`, as light, and everything put back. */
+  private drawInto(
+    target: GlSceneCaptureTarget,
+    camera: Camera,
+    clearColor: Vec3,
+    draw: (camera: Camera) => void,
+  ): void {
     const { gl } = this;
     const jittering = this.temporalJittering;
     this.temporalJittering = false;
@@ -4263,7 +4400,6 @@ export class WebGL2Renderer implements RendererApi {
       this.temporalJittering = jittering;
       this.restoreViewport();
     }
-    return true;
   }
 
   /**
@@ -4617,7 +4753,8 @@ export class WebGL2Renderer implements RendererApi {
    *
    * One weight per target the mesh carries. **The weights are per draw and the deltas are per
    * mesh**, which is the split that matters: two characters sharing one head mesh wear different
-   * expressions without a second copy of the geometry.
+   * expressions without a second copy of the geometry. Where more than `MAX_ACTIVE_MORPHS` of them
+   * lean, the ones leaning furthest are drawn.
    */
   setMorphWeights(weights: Float32Array | null): void {
     this.releaseRun();
@@ -4633,6 +4770,7 @@ export class WebGL2Renderer implements RendererApi {
     this.materialDoubleSided = material?.doubleSided === true;
     this.materialHasMaps = materialHasMaps(material);
     this.currentMaterial = material;
+    this.resolveMirror();
     const reflectivity = material?.reflectivity;
     const environmentGain = material?.environmentGain;
     this.materialReflectivity =
@@ -4716,7 +4854,9 @@ export class WebGL2Renderer implements RendererApi {
     const { gl } = this;
     this.materialSwitched = false;
     const albedo = material?.albedo ?? null;
-    const normal = material?.normal ?? null;
+    /* The maps, or a surface made by code's pictures in their places: surfacePictures.ts. */
+    const maps = boundMapsOf(material, this.boundMaps);
+    const normal = maps.normal;
 
     /*
      * The normal map first, and **before the albedo early return** — a material carrying a normal
@@ -4733,7 +4873,7 @@ export class WebGL2Renderer implements RendererApi {
     gl.uniform1i(u['uNormalMap'] ?? null, NORMAL_TEXTURE_UNIT);
     gl.uniform1f(
       u['uNormalStrength'] ?? null,
-      normal === null ? 0 : (material?.normalStrength ?? 1),
+      normal === null || isPicture(maps, 1) ? 0 : (material?.normalStrength ?? 1),
     );
 
     /*
@@ -4747,12 +4887,12 @@ export class WebGL2Renderer implements RendererApi {
      * so the order here is not alphabetical and not the field order of `SurfaceMaterial`. It is
      * the channel order, which is the one thing that cannot be got wrong silently.
      */
-    const orm = material?.orm ?? null;
+    const orm = maps.orm;
     gl.activeTexture(gl.TEXTURE0 + ORM_TEXTURE_UNIT);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.emptyTexture2DArray);
     if (orm !== null) orm.bind(gl, ORM_TEXTURE_UNIT);
     gl.uniform1i(u['uOrmMap'] ?? null, ORM_TEXTURE_UNIT);
-    this.materialFlags[1] = orm === null ? 0 : 1;
+    this.materialFlags[1] = namesMap(material?.orm) ? 1 : 0;
     gl.uniform3f(
       u['uOrmScale'] ?? null,
       material?.occlusionStrength ?? 1,
@@ -4770,12 +4910,12 @@ export class WebGL2Renderer implements RendererApi {
      * and the read never happens. What would make that wrong is a read taken outside that branch:
      * every glow on a material without a map would go out.
      */
-    const emissiveMap = material?.emissive ?? null;
+    const emissiveMap = maps.emissive;
     gl.activeTexture(gl.TEXTURE0 + EMISSIVE_TEXTURE_UNIT);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.emptyTexture2DArray);
     if (emissiveMap !== null) emissiveMap.bind(gl, EMISSIVE_TEXTURE_UNIT);
     gl.uniform1i(u['uEmissiveMap'] ?? null, EMISSIVE_TEXTURE_UNIT);
-    this.materialFlags[2] = emissiveMap === null ? 0 : 1;
+    this.materialFlags[2] = namesMap(material?.emissive) ? 1 : 0;
     const emissiveScale = material?.emissiveScale ?? null;
     gl.uniform3f(
       u['uEmissiveScale'] ?? null,
@@ -4814,13 +4954,24 @@ export class WebGL2Renderer implements RendererApi {
      * early return as every map above is. Written to the standard programs too, which declare both
      * and read neither — one decision for every program, as `setMaterial` says.
      */
-    const modelMap = material?.modelMap ?? null;
+    const modelMap = maps.model;
     /* A layered material's mask, where it is a map, goes where a model's would: surfaceLayers.ts. */
     const layers = this.layersOf(material);
     const taken = modelMap ?? layerMaskMap(layers);
     /* And its detail's array, where nothing else is read there: surfaceDetail.ts. */
     const detail = this.detailOfMaterial(material, taken);
-    const boundMap = taken ?? detail?.maps ?? null;
+    const beside = taken ?? detail?.maps ?? null;
+    /* And its relief's heights, where nothing else is, or where that is the same: surfaceRelief.ts. */
+    const relief = this.reliefOfMaterial(material, normal, beside, layers !== null);
+    const boundMap = beside ?? (relief === null ? null : relief.heights);
+    const looked = packSurfaceRelief(
+      relief,
+      this.reliefSlotNow,
+      this.quality.reliefSteps,
+      this.reliefFloats,
+    );
+    if (looked) this.askForMaterial('SURFACE_RELIEF');
+    gl.uniform4fv(u['uReliefMap'] ?? null, this.reliefFloats);
     gl.activeTexture(gl.TEXTURE0 + MODEL_MAP_TEXTURE_UNIT);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.emptyTexture2DArray);
     if (boundMap !== null) boundMap.bind(gl, MODEL_MAP_TEXTURE_UNIT);
@@ -4836,7 +4987,7 @@ export class WebGL2Renderer implements RendererApi {
     gl.uniform1i(u['uModelMap'] ?? null, MODEL_MAP_TEXTURE_UNIT);
     packModel(
       material?.model ?? null,
-      modelMap !== null,
+      maps.pictures,
       this.modelParams,
       material?.physicalSpecular === true,
     );
@@ -4845,6 +4996,9 @@ export class WebGL2Renderer implements RendererApi {
     gl.uniform4fv(u['uModelParams'] ?? null, this.modelParams);
     /* The draw's overlay, which a program born mid-pass must wear too: see `setSurfaceOverlay`. */
     gl.uniform4fv(u['uOverlay'] ?? null, this.overlayFloats);
+    /* And the mirror it shows, as `resolveMirror` left it. */
+    if (this.mirrorTexture !== null) this.askForMaterial('SURFACE_MIRROR');
+    gl.uniform4fv(u['uMirror'] ?? null, this.mirrorFloats);
     gl.uniform4fv(u['uWorldUv'] ?? null, this.projection);
     /* How much light from behind the surface lets through, and its colour: transmission.ts. */
     resolveTransmission(material, this.transmission);
@@ -5007,6 +5161,9 @@ export class WebGL2Renderer implements RendererApi {
     this.materials.dirty();
     this.writeFlatVector('uOverlay', this.overlayFloats);
     this.bindOverlayMaps((wanted?.maps ?? null) as SurfaceTexture | null);
+    /* Its atlas is bound where a mirror is, so one takes the other's place: see `resolveMirror`. */
+    this.resolveMirror();
+    this.writeFlatVector('uMirror', this.mirrorFloats);
   }
 
   /** The overlay's atlas into the refraction copy's unit, as a 2D copy, or the empty texture. */
@@ -5022,8 +5179,75 @@ export class WebGL2Renderer implements RendererApi {
           'images; upload the atlas from an image instead.',
       );
     }
+    this.bindRefractSlot();
+  }
+
+  /**
+   * What the refraction copy's unit holds while no draw refracts: the overlay's atlas, the open
+   * material's mirror, or the empty texture.
+   */
+  private bindRefractSlot(): void {
+    const { gl } = this;
     gl.activeTexture(gl.TEXTURE0 + REFRACT_SCENE_TEXTURE_UNIT);
-    gl.bindTexture(gl.TEXTURE_2D, this.overlayTexture ?? this.emptyTexture2D);
+    gl.bindTexture(gl.TEXTURE_2D, this.overlayTexture ?? this.mirrorTexture ?? this.emptyTexture2D);
+  }
+
+  /**
+   * The mirror the open material shows, into `uMirror`'s numbers and the refraction's slot, or none.
+   *
+   * **None in any picture but the frame's own**: a mirror holds what the frame's camera sees past the
+   * plane, which is wrong for a probe, a capture or another mirror, and its own picture cannot be
+   * read while it is being drawn.
+   */
+  private resolveMirror(): void {
+    const asked = this.currentMaterial?.mirror ?? null;
+    const held = (asked?.of ?? null) as GlMirror | null;
+    const shows =
+      held !== null &&
+      held.drawn &&
+      !this.probePassActive &&
+      !this.reflectionPassActive &&
+      !this.capturePassActive &&
+      this.mirrorShows();
+    const packed = packSurfaceMirror(
+      shows ? asked : null,
+      shows ? held.plane : null,
+      this.sceneWidth,
+      this.sceneHeight,
+      false,
+      this.mirrorFloats,
+    );
+    const texture = packed && held !== null ? held.texture : null;
+    if (texture === this.mirrorTexture) return;
+    this.mirrorTexture = texture;
+    this.bindRefractSlot();
+  }
+
+  /** Whether the open draws can show a mirror at all: no atlas in its place, and room for its numbers. */
+  private mirrorShows(): boolean {
+    if (this.overlayTexture !== null) {
+      this.warnMirror(
+        'overlay',
+        'a surface overlay with images is laid on it, and they are read from the same place',
+      );
+      return false;
+    }
+    this.mirrorRoom ??= this.switchFits('SURFACE_MIRROR');
+    if (!this.mirrorRoom) {
+      this.warnMirror(
+        'room',
+        'it takes two fragment uniform vectors and the lit shader already uses all ' +
+          `${this.fragmentVectorLimit()} this GPU offers. A lower \`maxLights\` makes the room, or ` +
+          'WebGPU has it',
+      );
+    }
+    return this.mirrorRoom;
+  }
+
+  private warnMirror(kind: string, why: string): void {
+    if (this.warnedMirror.has(kind)) return;
+    this.warnedMirror.add(kind);
+    console.warn(`Renderer: a material's mirror is not shown: ${why}.`);
   }
 
   /** The most fragment uniform vectors this GPU offers a stage. */
@@ -5231,6 +5455,45 @@ export class WebGL2Renderer implements RendererApi {
     return null;
   }
 
+  /** Where the open material's heights are read, as `reliefOfMaterial` last found. */
+  private reliefSlotNow: ReliefSlot = 'model';
+
+  /**
+   * A material's relief, or null where it is refused: its slot holds another array, it is laid on three
+   * planes, or the lit stage has no room for its two vectors. Each said once.
+   */
+  private reliefOfMaterial(
+    material: SurfaceMaterial | null,
+    normal: SurfaceTexture | null,
+    beside: SurfaceTexture | null,
+    layered: boolean,
+  ): SurfaceRelief<SurfaceTexture> | null {
+    const relief = material?.relief ?? null;
+    if (relief === null) return null;
+    /* Layers on three planes are laid on one, the ground's: see `layeredProjection`. */
+    const three = material?.projection?.kind === 'triplanar' && !layered;
+    const slot = reliefSlot(relief, normal, beside, three);
+    if (typeof slot !== 'string') {
+      if (!this.warnedRelief.has(slot.refused)) {
+        this.warnedRelief.add(slot.refused);
+        console.warn(reliefRefusalWarning(slot.refused));
+      }
+      return null;
+    }
+    this.reliefSlotNow = slot;
+    this.reliefRoom ??= this.switchFits('SURFACE_RELIEF');
+    if (this.reliefRoom) return relief;
+    if (!this.warnedRelief.has('room')) {
+      this.warnedRelief.add('room');
+      console.warn(
+        "Renderer: a material's relief is refused on this device. It takes two fragment uniform " +
+          `vectors and the lit shader already uses all ${this.fragmentVectorLimit()} this GPU offers; ` +
+          'the surface is drawn flat. A lower `maxLights` makes the room, or WebGPU has it.',
+      );
+    }
+    return null;
+  }
+
   private looksFit(layers: SurfaceLayers<SurfaceTexture> | null): boolean {
     if (!asksLayerLooks(layers)) return false;
     this.looksRoom ??= this.switchFits('LAYER_LOOKS', 'LAYERED');
@@ -5262,7 +5525,8 @@ export class WebGL2Renderer implements RendererApi {
    * nothing alone, fits this GPU's fragment uniform vectors.
    */
   private switchFits(feature: LitSwitch, beside?: LitSwitch): boolean {
-    const asIf: Partial<Record<LitSwitch, boolean>> = { [feature]: true };
+    /* Beside everything asked for already, or two that fit alone are linked together and do not. */
+    const asIf: Partial<Record<LitSwitch, boolean>> = { ...this.litWanted, [feature]: true };
     if (beside !== undefined) asIf[beside] = true;
     return (
       countUniformVectors(this.flatFragAt(this.lightBudget, asIf)) <= this.fragmentVectorLimit()
@@ -5799,6 +6063,7 @@ export class WebGL2Renderer implements RendererApi {
   ): void {
     if (this.contextLost) return;
     warnRegionsWithoutPage(this.currentMaterial?.model, data.lightmapRegions);
+    warnUngiven(batch, data);
     const mesh = batch.mesh;
     /* Nor a batch of a mesh with nothing in it: see `Mesh.indexCount`. */
     if (!mesh.complete || mesh.indexCount === 0) return;
@@ -5996,8 +6261,8 @@ export class WebGL2Renderer implements RendererApi {
     /* The material's light through, over the pane's tint: transmission.ts. */
     this.writeTransmission(u);
     gl.activeTexture(gl.TEXTURE0 + REFRACT_SCENE_TEXTURE_UNIT);
-    /* The overlay's atlas, where one is held: it shares the unit. See `setSurfaceOverlay`. */
-    gl.bindTexture(gl.TEXTURE_2D, this.overlayTexture ?? this.emptyTexture2D);
+    /* The overlay's atlas or the material's mirror, where one is held: each shares the unit. */
+    gl.bindTexture(gl.TEXTURE_2D, this.overlayTexture ?? this.mirrorTexture ?? this.emptyTexture2D);
   }
 
   disposeMesh(mesh: Mesh): void {
@@ -6480,13 +6745,7 @@ export class WebGL2Renderer implements RendererApi {
      * single biggest tell: a drift beside a brazier threw grey grit at night.
      */
     bindPointLights(gl, u, env, this.quality.pointLightFalloff);
-    bindAtmosphere(
-      gl,
-      u,
-      env,
-      this.reflectionPassActive ? this.reflectionAtmosphereY : (camera.position[1] ?? 0),
-      this.quality.underwaterAtmosphere,
-    );
+    bindAtmosphere(gl, u, env, this.mediumHeight(camera), this.quality.underwaterAtmosphere);
     if (this.materialDoubleSided) gl.disable(gl.CULL_FACE);
     batch.drawTo(gl, data.count);
     if (this.materialDoubleSided) gl.enable(gl.CULL_FACE);
@@ -6583,13 +6842,7 @@ export class WebGL2Renderer implements RendererApi {
     gl.uniform1f(u['uCoreGain'] ?? null, coreGain);
     gl.uniform1i(u['uOutputTransform'] ?? null, this.passGrade());
     gl.uniform1f(u['uOutputExposure'] ?? null, this.passGradeExposure());
-    bindAtmosphere(
-      gl,
-      u,
-      env,
-      this.reflectionPassActive ? this.reflectionAtmosphereY : (camera.position[1] ?? 0),
-      this.quality.underwaterAtmosphere,
-    );
+    bindAtmosphere(gl, u, env, this.mediumHeight(camera), this.quality.underwaterAtmosphere);
     batch.drawTo(gl, count);
   }
 
@@ -6698,13 +6951,7 @@ export class WebGL2Renderer implements RendererApi {
     gl.uniform1f(u['uSoftness'] ?? null, softness);
     gl.uniform1i(u['uOutputTransform'] ?? null, this.passGrade());
     gl.uniform1f(u['uOutputExposure'] ?? null, this.passGradeExposure());
-    bindAtmosphere(
-      gl,
-      u,
-      env,
-      this.reflectionPassActive ? this.reflectionAtmosphereY : (camera.position[1] ?? 0),
-      this.quality.underwaterAtmosphere,
-    );
+    bindAtmosphere(gl, u, env, this.mediumHeight(camera), this.quality.underwaterAtmosphere);
     lines.drawTo(gl, count, additive);
   }
 
@@ -6749,13 +6996,7 @@ export class WebGL2Renderer implements RendererApi {
     gl.uniform3fv(u['uCameraPos'] ?? null, camera.position);
     gl.uniform1i(u['uOutputTransform'] ?? null, this.passGrade());
     gl.uniform1f(u['uOutputExposure'] ?? null, this.passGradeExposure());
-    bindAtmosphere(
-      gl,
-      u,
-      env,
-      this.reflectionPassActive ? this.reflectionAtmosphereY : (camera.position[1] ?? 0),
-      this.quality.underwaterAtmosphere,
-    );
+    bindAtmosphere(gl, u, env, this.mediumHeight(camera), this.quality.underwaterAtmosphere);
 
     // Foliage is thin and seen from both faces; culling it loses half of it.
     gl.disable(gl.CULL_FACE);
@@ -6940,8 +7181,8 @@ export class WebGL2Renderer implements RendererApi {
       timeSeconds,
       env,
       this.quality.underwaterAtmosphere,
-      this.reflectionPassActive ? this.reflectionAtmosphereY : (camera.position[1] ?? 0),
-      this.reflectionPassActive ? (this.planarReflection?.clipPlane ?? null) : null,
+      this.mediumHeight(camera),
+      this.passClip(),
       windX,
       windZ,
       originX,
@@ -6981,8 +7222,39 @@ export class WebGL2Renderer implements RendererApi {
       windZ,
       this.passGrade(),
       this.passGradeExposure(),
+      this.waterBehindFor(camera),
     );
+    /* The surface is in the depth now, and a beam that asks next ends on it. */
+    if (this.waterBehind.taken !== null) this.sceneTarget?.forgetDepth();
   }
+
+  /**
+   * The opaque world behind the frame's water, for the edge of it: the frame's own picture, and so nothing in a mirror, a
+   * probe or a capture. One copy of the depth does for every body, as they are drawn after the world and beside each other.
+   */
+  private waterBehindFor(camera: Camera): WaterBehind | null {
+    const scene = this.sceneTarget;
+    if (scene === null) return null;
+    if (this.reflectionPassActive || this.probePassActive || this.capturePassActive) return null;
+    if (this.framePresented) return null;
+    const { waterBehind } = this;
+    waterBehind.quality = this.quality.waterEdges;
+    waterBehind.viewProjection = camera.viewProjection;
+    waterBehind.reversed = this.reversedDepth;
+    waterBehind.width = Math.max(1, this.gl.drawingBufferWidth);
+    waterBehind.height = Math.max(1, this.gl.drawingBufferHeight);
+    return waterBehind;
+  }
+
+  private readonly waterBehind: WaterBehind & { taken: WebGLTexture | null } = {
+    quality: 'full',
+    viewProjection: IDENTITY_CLIP,
+    reversed: true,
+    width: 1,
+    height: 1,
+    taken: null,
+    take: () => (this.waterBehind.taken ??= this.sceneTarget?.snapshotDepth(true) ?? null),
+  };
 
   /**
    * Draw after the opaque scene: this is light added to surfaces already shaded,
@@ -7680,7 +7952,7 @@ export class WebGL2Renderer implements RendererApi {
     /* The peel keeps no glass: its layer is the second opaque occluder and nothing else. */
     else if (layer !== 'near') this.flushSunGlass(layer === 'dynamic' ? 'dynamic' : 'static');
     /* Back to the frame's sense; see `beginShadowPass` for why it left it. */
-    this.gl.depthFunc(glDepthFuncEqual(this.gl));
+    this.gl.depthFunc(this.reversedDepth ? this.gl.GEQUAL : this.gl.LEQUAL);
     this.gl.clearDepth(this.depthClear);
     this.gpuTimer.end();
     this.shadowPassActive = false;
@@ -7741,6 +8013,8 @@ export class WebGL2Renderer implements RendererApi {
       emissiveFlow: asIf.EMISSIVE_FLOW ?? this.litOn.EMISSIVE_FLOW,
       iridescentOverlay: asIf.IRIDESCENT_OVERLAY ?? this.litOn.IRIDESCENT_OVERLAY,
       baseDecals: asIf.BASE_DECALS ?? this.litOn.BASE_DECALS,
+      surfaceRelief: asIf.SURFACE_RELIEF ?? this.litOn.SURFACE_RELIEF,
+      surfaceMirror: asIf.SURFACE_MIRROR ?? this.litOn.SURFACE_MIRROR,
       maxLights: budget.maxLights,
       maxAreaLights: budget.maxAreaLights,
     });
@@ -7867,19 +8141,27 @@ export class WebGL2Renderer implements RendererApi {
     this.useFlatProgram();
   }
 
-  private fitFlatProgram(gl: WebGL2RenderingContext): {
-    program: WebGLProgram;
-    source: string;
-    budget: LightBudget;
-  } {
-    const build = (budget: LightBudget): string => this.flatFragAt(budget);
-    const vert = flatVert({ skinned: false, morphed: false, instanced: false });
+  /** How many lights the lit shader has room for here, with the switches that are on. Counted, and nothing compiled. */
+  private planLights(gl: WebGL2RenderingContext) {
     const limit = gl.getParameter(gl.MAX_FRAGMENT_UNIFORM_VECTORS) as number;
     const ceiling: LightBudget = {
       maxLights: Math.min(this.quality.maxLights, FULL_LIGHT_BUDGET.maxLights),
       maxAreaLights: Math.min(this.quality.maxAreaLights, FULL_LIGHT_BUDGET.maxAreaLights),
     };
-    const planned = planLightBudget(limit, ceiling, build);
+    return {
+      limit,
+      ceiling,
+      ...planLightBudget(limit, ceiling, (budget) => this.flatFragAt(budget)),
+    };
+  }
+
+  private fitFlatProgram(gl: WebGL2RenderingContext): {
+    program: WebGLProgram;
+    source: string;
+    budget: LightBudget;
+  } {
+    const vert = flatVert({ skinned: false, morphed: false, instanced: false });
+    const { limit, ceiling, ...planned } = this.planLights(gl);
     if (!planned.fits) {
       /*
        * Out loud, for the same reason the texture-unit clamp above says its piece: a quality
@@ -7914,7 +8196,7 @@ export class WebGL2Renderer implements RendererApi {
           );
         }
         budget = smaller;
-        source = build(budget);
+        source = this.flatFragAt(budget);
       }
     }
   }
@@ -8299,7 +8581,7 @@ export class WebGL2Renderer implements RendererApi {
       return bake();
     } finally {
       /* Back to the frame's sense, which `beginShadowPass` leaves the same way. */
-      gl.depthFunc(glDepthFuncEqual(gl));
+      gl.depthFunc(this.reversedDepth ? gl.GEQUAL : gl.LEQUAL);
       gl.clearDepth(this.depthClear);
       this.pointShadowCasters = null;
       this.depthPassCullsFaces = true;
@@ -9215,6 +9497,7 @@ export class WebGL2Renderer implements RendererApi {
   beginFrame(clearColor: Vec3): void {
     this.releaseRun();
     if (this.contextLost) return;
+    this.gpuTimer.drawing();
     this.leans.countFrame();
     /* One frame of the jitter's sequence however many times the frame binds its camera. */
     this.temporalHistory.nextFrame();
@@ -9242,6 +9525,7 @@ export class WebGL2Renderer implements RendererApi {
 
     const { gl } = this;
     this.reflectionReadyThisFrame = false;
+    this.waterBehind.taken = null;
     /*
      * Passes that own a target fill it here, with the default framebuffer bound and before the
      * scene target takes it. See `PassDefinition.prepare`: this is the one fixed point, and it is
@@ -9296,7 +9580,9 @@ export class WebGL2Renderer implements RendererApi {
     /* The page is the background where it shows, so nothing is painted over it. */
     const clear = this.clearOf(this.overPage ? NO_LIGHT : clearColor);
     gl.clearColor(clear[0], clear[1], clear[2], 1);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    /* The stencil too, where the frame's depth carries one: what skin was covered last frame. */
+    const marks = this.skinScatter === null ? 0 : gl.STENCIL_BUFFER_BIT;
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | marks);
     if (this.overPage) {
       drawsOnCanvas(gl, false);
       endBlend(gl);
@@ -9635,6 +9921,9 @@ export class WebGL2Renderer implements RendererApi {
       if (this.translucentQueue.refracts) {
         this.sceneTarget?.snapshotColor(false, this.translucentQueue.glassy);
       }
+      /* Each draw wears the pose it was recorded in, and the caller's is put back after them all. */
+      const palette = this.skinPaletteSet ? this.paletteData : null;
+      const { morphWeights, cloth, currentMaterial, passReflectivity } = this;
       this.oit.accumulateOit(this.canvas.width, this.canvas.height, oitDepth, (weighted) => {
         this.oitReplaying = true;
         this.useFlatProgram();
@@ -9653,6 +9942,11 @@ export class WebGL2Renderer implements RendererApi {
           options.refractTint = draw.refractTint as unknown as Vec3 | undefined;
           options.thicknessM = draw.thicknessM;
           options.glass = draw.glass ?? undefined;
+          this.setSkinPalette(draw.pose.palette);
+          this.morphWeights = draw.pose.weights;
+          this.cloth = draw.pose.cloth as typeof this.cloth;
+          this.setMaterial(draw.pose.material as SurfaceMaterial | null);
+          this.setSurfaceReflectivity(draw.pose.reflectivity);
           this.drawTranslucentMesh(draw.mesh as Mesh, draw.model, draw.opacity, options);
         });
         /* Back to zero for every other draw in the frame, exactly as `uOpacity` and `uTint` are. */
@@ -9660,6 +9954,11 @@ export class WebGL2Renderer implements RendererApi {
         this.writeMode(flat);
         this.oitReplaying = false;
       });
+      this.setSkinPalette(palette);
+      this.morphWeights = morphWeights;
+      this.cloth = cloth;
+      this.setMaterial(currentMaterial);
+      this.setSurfaceReflectivity(passReflectivity);
       this.sceneTarget?.bind();
       this.oit.resolveOit();
     }
@@ -9766,6 +10065,7 @@ export class WebGL2Renderer implements RendererApi {
     this.veilAlpha = 0;
     this.framePresented = true;
     if (this.overPage) drawsOnCanvas(this.gl, true);
+    this.gpuTimer.drawn();
     /* See `presentedFrames`: this is the line its whole design points at. */
     this.presentedFrameCount++;
     if (!this.firstFrameCleared && this.firstFrameFence === null) {
@@ -9999,6 +10299,10 @@ export class WebGL2Renderer implements RendererApi {
     this.flowFloats.fill(0);
     /* Nor an iridescent overlay. */
     this.iridescentFloats.fill(0);
+    /* Nor relief, nor a mirror. */
+    this.reliefFloats.fill(0);
+    this.mirrorFloats.fill(0);
+    this.mirrorTexture = null;
     this.overlayMaps = null;
     this.overlayTexture = null;
     /* Nor an ambient of its own: the frame's, until a draw asks. See `setAmbientSH`. */
@@ -10187,7 +10491,7 @@ export class WebGL2Renderer implements RendererApi {
      * unless a draw sets the strength above zero.
      */
     gl.activeTexture(gl.TEXTURE0 + REFRACT_SCENE_TEXTURE_UNIT);
-    gl.bindTexture(gl.TEXTURE_2D, this.overlayTexture ?? this.emptyTexture2D);
+    gl.bindTexture(gl.TEXTURE_2D, this.overlayTexture ?? this.mirrorTexture ?? this.emptyTexture2D);
     gl.uniform1i(u['uRefractScene'] ?? null, REFRACT_SCENE_TEXTURE_UNIT);
     /* The draws' overlay, none at a pass's start, and its atlas above: see `setSurfaceOverlay`. */
     gl.uniform4fv(u['uOverlay'] ?? null, this.overlayFloats);
@@ -10197,6 +10501,8 @@ export class WebGL2Renderer implements RendererApi {
     gl.uniform4fv(u['uDetail'] ?? null, this.detailFloats);
     gl.uniform4fv(u['uEmissiveFlow'] ?? null, this.flowFloats);
     gl.uniform4fv(u['uIridescence'] ?? null, this.iridescentFloats);
+    gl.uniform4fv(u['uReliefMap'] ?? null, this.reliefFloats);
+    gl.uniform4fv(u['uMirror'] ?? null, this.mirrorFloats);
     /* The frame's decals as last laid, held across passes, and every surface receiving them. */
     gl.uniform4fv(u['uBaseDecals'] ?? null, this.baseDecalFloats);
     gl.uniform4f(u['uDecalReceiver'] ?? null, 0, 0, 0, 0);
@@ -10297,20 +10603,10 @@ export class WebGL2Renderer implements RendererApi {
     /* And no relief read off a surface texture either, for the same reason. */
     gl.uniform1f(u['uTextureRelief'] ?? null, 0);
     /* The mirror's plane in a reflection pass, and zero — which clips nothing — in every other. */
-    const reflection = this.planarReflection;
-    gl.uniform4fv(
-      u['uClipPlane'] ?? null,
-      this.reflectionPassActive && reflection !== null ? reflection.clipPlane : NO_CLIP_PLANE,
-    );
+    gl.uniform4fv(u['uClipPlane'] ?? null, this.passClip() ?? NO_CLIP_PLANE);
     resolveSurfaceScene(env, this.surfaceScene);
     gl.uniform4fv(u['uSurfaceScene'] ?? null, this.surfaceScene);
-    bindAtmosphere(
-      gl,
-      u,
-      env,
-      this.reflectionPassActive ? this.reflectionAtmosphereY : (camera.position[1] ?? 0),
-      this.quality.underwaterAtmosphere,
-    );
+    bindAtmosphere(gl, u, env, this.mediumHeight(camera), this.quality.underwaterAtmosphere);
     /* The emissive gain and the night factor, as the pass set them. See `uEmission`. */
     gl.uniform2fv(u['uEmission'] ?? null, this.emission);
     /* Absent means zero, so a world written before this term existed adds nothing. */
@@ -10679,6 +10975,7 @@ export class WebGL2Renderer implements RendererApi {
     if (splits && this.parallelCompile !== null && !this.skinHalvesReady(mesh)) return;
     /* An opaque lit draw into the frame writes its material's reflection too: see `reflectionKeeps`. */
     const keeps = this.reflectionKeeps();
+    if (splits) this.skinScatter?.mark();
     if (keeps) this.reflectionTargets?.on();
     this.drawMeshHalf(mesh, model, depthLayer, tint, splits ? 'scene' : 'whole');
     if (keeps) this.reflectionTargets?.off();
@@ -10687,6 +10984,7 @@ export class WebGL2Renderer implements RendererApi {
       this.drawMeshHalf(mesh, model, depthLayer, tint, 'diffuse');
       this.skinScatter.beginAlbedo();
       this.drawMeshHalf(mesh, model, depthLayer, tint, 'albedo');
+      this.skinScatter.cover();
       this.sceneTarget?.bind();
     }
   }
@@ -11046,6 +11344,7 @@ export class WebGL2Renderer implements RendererApi {
     if (this.reflectionPassActive || this.probePassActive || this.capturePassActive) return;
     /* Latched whether or not skin was drawn: a skin drawn after this point is the whole surface. */
     this.skinScattered = true;
+    skin.unmark();
     if (!skin.pending) return;
     if (projection === null) return;
     const depth = scene.snapshotDepth(true);
@@ -11062,7 +11361,6 @@ export class WebGL2Renderer implements RendererApi {
     this.useFlatProgram();
   }
 
-  /** One draw of a mesh, as `drawMesh` describes, of the half of a skin `half` names. */
   /**
    * Whether every half a split skin draws has its program, starting any that has not: a skin drawn
    * without its kept halves would lose its diffuse light for the frames they take to compile.
@@ -11160,6 +11458,51 @@ export class WebGL2Renderer implements RendererApi {
     return out;
   }
 
+  /**
+   * The program a draw of `mesh` takes now, in use and with what poses the mesh bound: its palette,
+   * the targets that lean, its cloth, an eye's axis. Null where it is still compiling and draws skip a
+   * compile. Opaque draws and blended ones alike, since which pose a mesh stands in is no business of
+   * how its colour lands: the blended ones took the plain program until 4.22, and a skinned coat of
+   * glass stood in its bind pose on this backend alone.
+   */
+  private usePosed(mesh: Mesh, model: ReadonlyMat4, half: SkinHalf): DrawVariant | null {
+    const { gl } = this;
+    const drawn = this.drawVariantOf(mesh);
+    const { skinned, morphed, cloth, clothed } = drawn;
+    /* A material with a model takes that model's program for the same vertex variant. */
+    const modelKind = modelKeyOf(this.currentMaterial?.model);
+    if (modelKind !== null) {
+      const modelled = this.modelProgram(drawn.name, modelKind, half);
+      /* Still compiling, where draws skip a compile: left out until it lands. */
+      if (modelled === null) return null;
+      drawn.program = modelled.program;
+      drawn.uniforms = modelled.uniforms;
+    }
+    if (drawn.program === null) {
+      this.useFlatProgram();
+      return drawn;
+    }
+    const u = drawn.uniforms;
+    gl.useProgram(drawn.program);
+    if (skinned || clothed !== undefined) {
+      this.skinPalette.bind(gl, SKIN_PALETTE_TEXTURE_UNIT);
+      gl.uniform1i(u['uJointPalette'] ?? null, SKIN_PALETTE_TEXTURE_UNIT);
+    }
+    if ((morphed || clothed !== undefined) && mesh.morph !== null) {
+      mesh.morph.bind(gl, MORPH_DELTA_TEXTURE_UNIT);
+      gl.uniform1i(u['uMorphDeltas'] ?? null, MORPH_DELTA_TEXTURE_UNIT);
+      gl.uniform1i(u['uMorphTargetCount'] ?? null, mesh.morph.targetCount);
+      gl.uniform1i(u['uMorphTextureWidth'] ?? null, mesh.morph.width);
+      /* None set leans nowhere, which a cloth-bound draw of a morphing mesh asks for. */
+      activeMorphs(this.morphWeights, mesh.morph.targetCount, LEANING);
+      gl.uniform4fv(u['uMorphActive'] ?? null, LEANING);
+    }
+    if (clothed !== undefined && cloth !== null) this.bindCloth(u, cloth);
+    if (modelKind === 'eye') this.writeEyeAxis(u, model);
+    return drawn;
+  }
+
+  /** One draw of a mesh, as `drawMesh` describes, of the half of a skin `half` names. */
   private drawMeshHalf(
     mesh: Mesh,
     model: ReadonlyMat4,
@@ -11168,38 +11511,9 @@ export class WebGL2Renderer implements RendererApi {
     half: SkinHalf,
   ): void {
     const { gl } = this;
-    const drawn = this.drawVariantOf(mesh);
-    const { skinned, morphed, cloth, clothed } = drawn;
-    let u = drawn.uniforms;
-    let program = drawn.program;
-    /* A material with a model takes that model's program for the same vertex variant. */
-    const modelKind = modelKeyOf(this.currentMaterial?.model);
-    if (modelKind !== null) {
-      const modelled = this.modelProgram(drawn.name, modelKind, half);
-      /* Still compiling, where draws skip a compile: left out until it lands. */
-      if (modelled === null) return;
-      program = modelled.program;
-      u = modelled.uniforms;
-    }
-
-    if (program !== null) {
-      gl.useProgram(program);
-      if (skinned || clothed !== undefined) {
-        this.skinPalette.bind(gl, SKIN_PALETTE_TEXTURE_UNIT);
-        gl.uniform1i(u['uJointPalette'] ?? null, SKIN_PALETTE_TEXTURE_UNIT);
-      }
-      if ((morphed || clothed !== undefined) && mesh.morph !== null) {
-        mesh.morph.bind(gl, MORPH_DELTA_TEXTURE_UNIT);
-        gl.uniform1i(u['uMorphDeltas'] ?? null, MORPH_DELTA_TEXTURE_UNIT);
-        gl.uniform1i(u['uMorphTargetCount'] ?? null, mesh.morph.targetCount);
-        gl.uniform1i(u['uMorphTextureWidth'] ?? null, mesh.morph.width);
-        gl.uniform1fv(u['uMorphWeights'] ?? null, this.morphWeights ?? NO_MORPH_WEIGHTS);
-      }
-      if (clothed !== undefined && cloth !== null) this.bindCloth(u, cloth);
-      if (modelKind === 'eye') this.writeEyeAxis(u, model);
-    } else {
-      this.useFlatProgram();
-    }
+    const drawn = this.usePosed(mesh, model, half);
+    if (drawn === null) return;
+    const { uniforms: u, program } = drawn;
     gl.uniformMatrix4fv(u['uModel'] ?? null, false, model);
     /*
      * Whether this mesh's tangent frame is real, which the attribute cannot say for itself: the
@@ -11335,7 +11649,13 @@ export class WebGL2Renderer implements RendererApi {
      * the end of the pass. Everything is copied — see `TranslucentQueue`.
      */
     if (this.oitActive && !this.oitReplaying && options.additive !== true) {
-      this.translucentQueue.record(mesh, model, opacity, options);
+      const { recordedPose: pose } = this;
+      pose.palette = mesh.isSkinned && this.skinPaletteSet ? this.paletteData : null;
+      pose.weights = mesh.morph === null ? null : this.morphWeights;
+      pose.cloth = this.cloth;
+      pose.material = this.currentMaterial;
+      pose.reflectivity = this.passReflectivity;
+      this.translucentQueue.record(mesh, model, opacity, options, pose);
       return;
     }
     /* Counted where it is submitted, as the other backend counts it: once per replay pass under
@@ -11343,16 +11663,15 @@ export class WebGL2Renderer implements RendererApi {
     this.drawBudget.ask();
 
     const { gl } = this;
-    /* A material with a model takes that model's plain program; see `modelProgram`. */
-    const modelKind = modelKeyOf(this.currentMaterial?.model);
-    const modelled = modelKind === null ? null : this.modelProgram('plain', modelKind);
+    const drawn = this.usePosed(mesh, model, 'whole');
     /* Still compiling, where draws skip a compile: left out until it lands. */
-    if (modelKind !== null && modelled === null) return;
-    const u = modelled?.uniforms ?? this.flatUniforms;
-    if (modelled === null) this.useFlatProgram();
-    else gl.useProgram(modelled.program);
-    if (modelKind === 'eye') this.writeEyeAxis(u, model);
+    if (drawn === null) return;
+    const { uniforms: u, program } = drawn;
+    /* The replay writes its weight on the plain program, and a posed or a modelled draw has its own. */
+    const weighs = this.oitReplaying && program !== null;
+    if (weighs) this.writeMode(u);
     gl.uniformMatrix4fv(u['uModel'] ?? null, false, model);
+    gl.uniform1i(u['uHasTangents'] ?? null, mesh.hasTangents ? 1 : 0);
     gl.uniform1f(u['uOpacity'] ?? null, Math.min(opacity, 1));
     /* A dithered cutout tests hard on a blended draw, and is put back below with the rest. */
     const ditheredHere = this.cutoutResolveNow(this.currentMaterial, false) !== 'hard';
@@ -11445,6 +11764,13 @@ export class WebGL2Renderer implements RendererApi {
     if (fog !== this.surfaceFog) gl.uniform1i(u['uFogEnabled'] ?? null, this.surfaceFog);
     if (!toneMapped) gl.uniform1i(u['uOutputTransform'] ?? null, this.passGrade());
     if (own) this.materials.dirty();
+    if (weighs) {
+      const weight = this.oitWeight;
+      this.oitWeight = 0;
+      this.writeMode(u);
+      this.oitWeight = weight;
+    }
+    if (program !== null) this.useFlatProgram();
   }
 
   /**
@@ -12030,18 +12356,10 @@ export class WebGL2Renderer implements RendererApi {
       u['uFilmRoughnessCycles'] ?? null,
       Math.max(0.01, options.roughnessCyclesPerMetre ?? 60),
     );
-    gl.uniform1i(u['uClipEnabled'] ?? null, this.reflectionPassActive ? 1 : 0);
-    const reflection = this.planarReflection;
-    if (this.reflectionPassActive && reflection !== null) {
-      gl.uniform4fv(u['uClipPlane'] ?? null, reflection.clipPlane);
-    }
-    bindAtmosphere(
-      gl,
-      u,
-      env,
-      this.reflectionPassActive ? this.reflectionAtmosphereY : (camera.position[1] ?? 0),
-      this.quality.underwaterAtmosphere,
-    );
+    const clip = this.passClip();
+    gl.uniform1i(u['uClipEnabled'] ?? null, clip === null ? 0 : 1);
+    if (clip !== null) gl.uniform4fv(u['uClipPlane'] ?? null, clip);
+    bindAtmosphere(gl, u, env, this.mediumHeight(camera), this.quality.underwaterAtmosphere);
 
     gl.enable(gl.BLEND);
     blendKeeping(gl, gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -12115,13 +12433,7 @@ export class WebGL2Renderer implements RendererApi {
     gl.uniform1f(u['uCloudAmount'] ?? null, sky.clouds ?? 1);
     gl.uniform1i(u['uOutputTransform'] ?? null, this.passGrade());
     gl.uniform1f(u['uOutputExposure'] ?? null, this.passGradeExposure());
-    bindAtmosphere(
-      gl,
-      u,
-      env,
-      this.reflectionPassActive ? this.reflectionAtmosphereY : (camera.position[1] ?? 0),
-      this.quality.underwaterAtmosphere,
-    );
+    bindAtmosphere(gl, u, env, this.mediumHeight(camera), this.quality.underwaterAtmosphere);
 
     /*
      * One triangle over the whole picture has no back, and in a mirror or a probe's face, whose triangles are told to be

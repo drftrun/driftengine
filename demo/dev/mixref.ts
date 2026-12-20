@@ -297,6 +297,76 @@ async function renderBuses(mode: string): Promise<RenderedMix> {
   return channels(await context.startRendering());
 }
 
+/**
+ * Two stems of a twelve-second song that goes round from 2 to 10, one to each ear, each sample the place in the song it is
+ * at: what is rendered says where it was read from. With what `songSec` said at each `told`, and its speed changed twice
+ * where `turned` asks.
+ */
+async function renderSong(
+  turned: boolean,
+): Promise<RenderedMix & { readonly told: number[]; readonly said: number[] }> {
+  const seconds = 32;
+  const context = new OfflineAudioContext(2, RATE * seconds, RATE);
+  const graph = await AudioGraph.create({ stemCount: 2, context, random: seeded(4) });
+  if (graph === null) throw new Error('mixref: no graph on an offline context');
+  /* Heard before the mix and not after it, whose filters would move the numbers. */
+  graph.console.out.disconnect();
+  graph.layout.music.input.connect(context.destination);
+  for (const ear of [0, 1]) {
+    const buffer = context.createBuffer(2, 12 * RATE, RATE);
+    const data = buffer.getChannelData(ear);
+    for (let i = 0; i < data.length; i++) data[i] = (i + 1) / data.length;
+    graph.loadStem(ear, buffer);
+    graph.at(0);
+    graph.setStemGain(ear, 1);
+  }
+  graph.setStemLoop(2, 10);
+  /* Two seconds on, when the stems' levels have come up. */
+  graph.at(2);
+  graph.start();
+  const told: number[] = [];
+  const said: number[] = [];
+  for (let t = 2; t < seconds; t += 0.5) {
+    graph.at(t);
+    if (turned && t === 7) graph.setPlaybackRate(0.5);
+    if (turned && t === 15) graph.setPlaybackRate(1.3);
+    graph.at(t + 0.1);
+    told.push(t + 0.1);
+    said.push(graph.songSec);
+  }
+  return { ...channels(await context.startRendering()), told, said };
+}
+
+/** A tone told at half a second to go away over 0.4, and at 0.7 to go at once. */
+async function renderStopped(): Promise<RenderedMix> {
+  const context = new OfflineAudioContext(2, RATE, RATE);
+  const graph = await AudioGraph.create({ stemCount: 0, context, random: seeded(5) });
+  if (graph === null) throw new Error('mixref: no graph on an offline context');
+  graph.at(0);
+  const sound = graph.play(tone(context, 220, 1));
+  graph.at(0.5);
+  sound?.stop(0.4);
+  graph.at(0.7);
+  sound?.stop();
+  return channels(await context.startRendering());
+}
+
+/** A tone placed on the right, and from half way on the left, in a mix that is described before it is heard. */
+async function renderMoved(): Promise<RenderedMix> {
+  const context = new OfflineAudioContext(2, RATE, RATE);
+  const { mix, listener } = placedListener(context);
+  const source = createSpatialSource(listener, tone(context, 440, 1));
+  for (const [at, x] of [
+    [0, 3],
+    [0.5, -3],
+  ] as const) {
+    mix.at(at);
+    source.place(x, 0, 0, 1 / 60);
+    source.start();
+  }
+  return channels(await context.startRendering());
+}
+
 const exposed = globalThis as Record<string, unknown>;
 exposed.__renderMixRef = renderMixRef;
 exposed.__renderHrtf = renderHrtf;
@@ -304,3 +374,6 @@ exposed.__renderOcclusion = renderOcclusion;
 exposed.__renderZone = renderZone;
 exposed.__renderDoppler = renderDoppler;
 exposed.__renderBuses = renderBuses;
+exposed.__renderSong = renderSong;
+exposed.__renderStopped = renderStopped;
+exposed.__renderMoved = renderMoved;

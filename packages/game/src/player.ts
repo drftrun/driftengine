@@ -6,7 +6,7 @@
  * frame, which is `view`.
  */
 import { completeProject } from './project/create.ts';
-import { createRenderer, startLoop } from '@driftengine/core';
+import { DensityGovernor, createRenderer, startLoop, whenSettled } from '@driftengine/core';
 import type { KeyValueStore, SplashOptions } from '@driftengine/core';
 import type { ScreenAsked, GameCode } from './code/contract.ts';
 import { hostFor } from './code/hosts.ts';
@@ -19,6 +19,7 @@ import type { StageChoice } from './project/stages.ts';
 import { Sound } from './hud/sound.ts';
 import { sounds } from './runtime/noises.ts';
 import { touchPad } from './hud/touchPad.ts';
+import type { Attached } from './interface/layer.ts';
 import { NotLetIn, Room, madeOf } from './online/meet.ts';
 import type { MeetOptions } from './online/meet.ts';
 import { readCode } from './online/relay.ts';
@@ -35,14 +36,25 @@ import { onlineOf } from './project/onlineTable.ts';
 import type { Online } from './project/onlineTable.ts';
 import { actionsUsed } from './project/references.ts';
 import type { ProjectData, SceneData, VariableValue } from './project/types.ts';
-import { bounces, contentsOf, gradeFor, onBackend, qualityFor } from './quality.ts';
+import {
+  bounces,
+  cloudsFor,
+  mirrorsFor,
+  finenessFor,
+  contentsOf,
+  gradeFor,
+  onBackend,
+  qualityFor,
+} from './quality.ts';
 import { activeCamera } from './runtime/aim.ts';
 import { compileScripts, linkScripts } from './runtime/compile.ts';
 import type { CompiledScript, LinkedScript } from './runtime/compile.ts';
 import type { Cue } from './runtime/cues.ts';
 import { NO_INPUT } from './runtime/input.ts';
 import type { InputFrame } from './runtime/input.ts';
+import { prepareWays } from './runtime/paths.ts';
 import { STEP, Play } from './runtime/play.ts';
+import { replayIn } from './view/replay.ts';
 import { GameView } from './view/gameView.ts';
 import type { AssetSource } from './view/images.ts';
 
@@ -112,6 +124,12 @@ export function modelsIn(project: ProjectData): Set<string> {
   return paths;
 }
 
+/** As wide as the buttons under a thumb are, with what is left beside them, in CSS pixels: `.pads` in `hud/style.ts`. */
+const THUMB = 212;
+
+/** As long as a game waits, in milliseconds, for its first picture to move before it is shown all the same. */
+const SETTLES = 6000;
+
 /** A game on a page, from loading to its end: the canvas, the sound, the buttons and what is written over it. */
 export class GamePlayer {
   play: Play | null = null;
@@ -121,6 +139,8 @@ export class GamePlayer {
   private readonly foley: Foley;
   readonly overlay: HudOverlay;
   private readonly ownsView: boolean;
+  /** Draws fewer pixels where this machine cannot keep up. Not over a view somebody lent, whose size is theirs. */
+  private readonly density: DensityGovernor | null;
   private readonly project: ProjectData;
   private linked: readonly LinkedScript[] = [];
   private stopLoop: (() => void) | null = null;
@@ -133,6 +153,8 @@ export class GamePlayer {
   private sceneId: string;
   private seed = 1;
   private alpha = 1;
+  /** What points at the screens the engine draws and reads them aloud. Null where a game has none. */
+  private hands: Attached | null = null;
   private readonly addresses = new Map<string, string>();
   private readonly listeners: (() => void)[] = [];
   private readonly online: Online | null;
@@ -149,7 +171,15 @@ export class GamePlayer {
     this.project = options.project;
     this.view = view;
     this.ownsView = options.view === undefined;
+    const { renderer } = view;
+    this.density = this.ownsView
+      ? new DensityGovernor({
+          ceiling: renderer.resolutionScale,
+          apply: (scale) => renderer.applyResolutionScale(scale),
+        })
+      : null;
     this.sceneId = options.scene ?? options.project.game.start;
+    view.replay.expect(replayIn(options.project));
     this.online = onlineOf(options.project.game);
     this.stages = options.scene === undefined ? stagesIn(options.project) : [];
     const { canvas } = options;
@@ -204,6 +234,9 @@ export class GamePlayer {
         report,
         bounced: bounces(grade, options.project.game.settings),
         detail: grade === 'high' ? 1 : grade === 'medium' ? 0.5 : 0,
+        clouds: cloudsFor(grade, options.project.game.settings),
+        mirrors: mirrorsFor(grade, options.project.game.settings),
+        people: finenessFor(grade),
         siblings: (path) => siblingsOf(options.project, path),
       });
     }
@@ -224,12 +257,16 @@ export class GamePlayer {
       player.linkScripts(),
     ]);
     player.openScene(player.sceneId, player.remembered());
+    player.useInterface();
     player.listen();
     player.stopLoop = startLoop({
       simulate: () => player.advance(),
-      render: (alpha, dt) => player.render(player.part(alpha), dt),
-      shouldSimulate: () => player.running || player.table !== null,
+      render: (alpha, dt) => player.render(alpha, dt),
+      shouldSimulate: () => (player.running && !player.held) || player.table !== null,
+      timeScale: () => player.pace,
     });
+    /* Drawn under whatever covers the load until it moves: what is seen first is compiled first, and that is seconds on a phone. */
+    if (player.ownsView) await whenSettled(view.renderer, { frames: 10, mostMs: SETTLES });
     if (options.immediate === true) player.begin();
     else player.showFirst();
     return player;
@@ -323,11 +360,14 @@ export class GamePlayer {
     }
     this.play?.dispose();
     this.sound.silence();
+    this.view.replay.stop();
+    this.waiting.length = 0;
     this.ending = null;
     this.sceneId = id;
     this.seed += 1;
     this.next = null;
     this.play = this.runOf({ scene: id, seed: this.seed, variables });
+    prepareWays(this.play);
     this.dress(scene);
   }
 
@@ -380,6 +420,9 @@ export class GamePlayer {
         this.controls.touch,
         this.looks(),
       );
+    const size = Number(this.project.game.settings['touchSize']) || 1;
+    if (this.view.interface !== null)
+      this.view.interface.hud.sides = this.dropTouch === null ? 0 : THUMB * size;
   }
 
   /** Whether this game is played by touch here: a screen a finger works, and a game that has not said no to it. */
@@ -582,6 +625,11 @@ export class GamePlayer {
     if (this.locks()) this.controls.source.requestPointerLock();
   }
 
+  /** Whether the run waits for what is shown: the last seconds, again. */
+  private get held(): boolean {
+    return this.view.replay.showing;
+  }
+
   get running(): boolean {
     return this.started && !this.paused && this.play !== null && this.play.over === null;
   }
@@ -623,7 +671,10 @@ export class GamePlayer {
       target.addEventListener(name, act as EventListener);
       this.listeners.push(() => target.removeEventListener(name, act as EventListener));
     };
-    on(window, 'resize', () => this.view.renderer.resize());
+    on(window, 'resize', () => {
+      this.view.renderer.resize();
+      this.measureEdges();
+    });
     /* The page is given the mouse a moment after it asks, and by then a game may be over: a screen with buttons needs it. */
     const held = (): void => {
       if (this.controls.source.hasPointerLock && !this.running) document.exitPointerLock();
@@ -648,17 +699,13 @@ export class GamePlayer {
         this.play?.over === null
       )
         this.setPaused(!this.paused);
-      if (
-        (event.code === 'Space' || event.code === 'Enter') &&
-        this.started &&
-        this.overlay.dismiss()
-      )
+      if ((event.code === 'Space' || event.code === 'Enter') && this.started && this.dismiss())
         event.stopPropagation();
     });
     on(canvas, 'pointerdown', (event) => {
       this.sound.wake();
       if (!this.running) return;
-      if (this.overlay.dismiss()) return;
+      if (this.dismiss()) return;
       if (this.locks() && !this.controls.source.hasPointerLock && event.pointerType === 'mouse')
         this.controls.source.requestPointerLock();
       else this.clickAt(event);
@@ -672,6 +719,11 @@ export class GamePlayer {
       )
         this.setPaused(true);
     });
+  }
+
+  /** Whether a press is for the words on the screen, which it then puts away. */
+  private dismiss(): boolean {
+    return this.overlay.dismiss() || this.view.interface?.hud.dismiss() === true;
   }
 
   /** Tell the game what was clicked: the nearest thing under the pointer, of any kind. */
@@ -706,35 +758,74 @@ export class GamePlayer {
     return hit?.thing?.id ?? null;
   }
 
-  // ---------------------------------------------------------------- frames
+  // ---------------------------------------------------------------- the screens the engine draws
 
-  /** How much of the next step has gone by, where time goes slower than the clock. */
-  private due = 0;
-
-  private advance(): void {
-    const { table } = this;
-    /* Where one computer runs it the others keep its time, so it keeps the clock's. In step, all of them slow down together. */
-    if (table !== null && this.online?.way === 'host') {
-      this.sitStep(table);
-      return;
-    }
-    const pace = this.play?.pace ?? 1;
-    this.due = pace >= 1 ? 1 : this.due + pace;
-    if (this.due < 1) return;
-    this.due -= 1;
-    if (table !== null) this.sitStep(table);
-    else this.step();
+  private useInterface(): void {
+    const face = this.view.interface;
+    if (face === null) return;
+    const { canvas } = this.options;
+    face.showing = 'up';
+    face.calls = {
+      press: (word, sound) => {
+        this.sound.wake();
+        this.controls.say(word);
+        if (sound !== '' && sound !== 'none')
+          sounds({ cue: (one) => this.answer(one) }, sound, 0.5, null);
+      },
+      hud: (message, action) => {
+        if (message !== '') this.controls.say(message);
+        if (action !== '') this.controls.press(action);
+      },
+    };
+    this.hands = face.attach({
+      canvas,
+      controls: this.controls,
+      view: this.view,
+      running: () => this.running && !this.overlay.stopped,
+      overPage: (event) => this.overlay.has(event),
+    });
+    this.measureEdges();
   }
 
-  private part(alpha: number): number {
-    if (this.table !== null && this.online?.way === 'host') return alpha;
-    const pace = this.play?.pace ?? 1;
-    return pace >= 1 ? alpha : Math.min(1, this.due + alpha * pace);
+  private measureEdges(): void {
+    this.view.interface?.setSafe(...this.overlay.safe());
+  }
+
+  private menu = false;
+
+  /** A screen that holds the game came up or went: the pointer is needed for it, and given back to the game after. */
+  private followMenu(play: Play): void {
+    const menu = play.screens.held !== null;
+    if (menu === this.menu) return;
+    this.menu = menu;
+    this.overlay.under(menu);
+    const { source } = this.controls;
+    if (menu && source.hasPointerLock) document.exitPointerLock();
+    else if (!menu && this.running && this.locks()) source.requestPointerLock();
+  }
+
+  // ---------------------------------------------------------------- frames
+
+  /**
+   * How fast time goes here. Where one computer runs it the others keep its time, so it keeps the clock's. In step, all of
+   * them slow down together. A game that ended in a slow moment counts no step towards the end of that, so its last screen
+   * would stay slow: it is at full speed.
+   */
+  private get pace(): number {
+    const { play } = this;
+    if (play === null || play.over !== null) return 1;
+    return this.table !== null && this.online?.way === 'host' ? 1 : play.pace;
+  }
+
+  private advance(): void {
+    if (this.table !== null) this.sitStep(this.table);
+    else this.step();
   }
 
   private step(): void {
     const { play } = this;
-    if (play === null) return;
+    /* Asked for by the step before this one, in the same frame. */
+    if (play === null || this.held) return;
     const input = this.controls.take();
     try {
       play.step(input);
@@ -748,22 +839,49 @@ export class GamePlayer {
       return;
     }
     this.options.stepped?.(play, input);
-    for (const cue of play.takeCues()) this.answer(cue);
+    for (const cue of play.takeCues()) {
+      /* What follows a replay is seen after it: the words that it was won, the scene that comes next. */
+      if (this.held) this.waiting.push(cue);
+      else {
+        this.view.replay.heard(cue);
+        this.answer(cue);
+      }
+    }
     if (play === this.play) this.foley.step(play, STEP);
   }
+
+  /** What was asked for after a replay that is still shown. */
+  private readonly waiting: Cue[] = [];
+
+  /** The last seconds go by, and any button is enough of them. Then whatever waited for them happens. */
+  private passReplay(dt: number): void {
+    const { replay } = this.view;
+    const pressed = this.controls.take().pressed.size > 0;
+    this.sinceReplay += dt;
+    /* Not the press that was on its way as it began. */
+    if (pressed && this.sinceReplay > 0.4) replay.stop();
+    else replay.pass(dt, (cue) => this.answer(cue));
+    while (!this.held && this.waiting.length > 0) this.answer(this.waiting.shift() as Cue);
+  }
+  private sinceReplay = 0;
 
   private answer(cue: Cue): void {
     switch (cue.kind) {
       case 'sound':
-        this.sound.once(cue.file, cue.built, cue.volume, cue.at, cue.pitch);
+        this.sound.once(cue.file, cue.built, cue.volume, cue.at, cue.pitch, cue.voice);
         return;
       case 'burst':
         this.view.burst(this.play, cue);
         return;
       case 'say':
-        this.overlay.say(cue.text, cue.who, cue.seconds);
+        if (this.view.interface?.hud.drawn === true)
+          this.view.interface.hud.say(cue.text, cue.who, cue.seconds);
+        else this.overlay.say(cue.text, cue.who, cue.seconds);
         return;
       case 'screen':
+        /* Where the run is made here it knows already. */
+        if (this.play?.role === 'guest')
+          this.play.screens.told(cue.item, cue.shown, cue.to === undefined ? null : this.play.me);
         this.overlay.show(cue.item, cue.shown);
         return;
       case 'camera':
@@ -777,6 +895,10 @@ export class GamePlayer {
           this.play.camera.shake = cue.strength;
           this.play.camera.shakeLeft = cue.seconds;
         }
+        return;
+      case 'replay':
+        /* With others nobody's game waits for a picture, so there is nothing to show it in place of. */
+        if (this.table === null && this.view.replay.begin(this.play, cue)) this.sinceReplay = 0;
         return;
       case 'rumble':
         /* A cue for another seat goes to that one's computer, so what arrives here is for whoever plays here. */
@@ -829,11 +951,30 @@ export class GamePlayer {
   private render(alpha: number, dt: number): void {
     const { play, view } = this;
     if (play === null) return;
+    /* Only what is played is judged: a first screen waits for what is still being made ready behind it. */
+    this.density?.observe(dt, !this.running);
     this.controls.poll(this.looks());
-    this.alpha = this.running ? alpha : 1;
-    const still = this.paused && this.table === null;
-    view.draw(play, this.alpha, still ? 0 : dt);
-    this.overlay.update(play, (x, y, z) => view.project(x, y, z), still ? 0 : dt);
+    this.followMenu(play);
+    /* A screen that holds the game is drawn over the last step there was, and moves by itself. */
+    this.alpha = this.running && !this.menu ? alpha : 1;
+    const gone = (this.paused && this.table === null) || this.menu ? 0 : dt;
+    if (this.held && gone > 0) {
+      this.passReplay(dt);
+      /* What waited for it may have been another scene. */
+      if (this.play !== play) return;
+    }
+    /*
+     * Everything in the picture goes as fast as the game: what burns, falls, blows and walks, and the camera as well, which
+     * hangs behind whoever it follows by how fast they go and would creep up on them as time slowed, and fall back after.
+     * What is written over it is read by somebody whose time has not slowed. The last seconds shown again have a pace of their
+     * own, so a slow moment they are asked for in does not slow them twice.
+     */
+    view.interfaceDt = this.menu ? dt : gone;
+    this.hands?.frame(play, dt);
+    view.draw(play, this.alpha, this.held ? gone : gone * this.pace);
+    view.replay.during(play, () =>
+      this.overlay.update(play, (x, y, z) => view.project(x, y, z), gone),
+    );
     this.sound.update(
       play,
       view.camera,
@@ -877,10 +1018,13 @@ export class GamePlayer {
 
   dispose(): void {
     this.stopLoop?.();
+    this.view.replay.expect(0);
     this.table?.leave();
     this.table = null;
     for (const stop of this.listeners) stop();
     this.dropTouch?.();
+    this.hands?.dispose();
+    if (!this.ownsView && this.view.interface !== null) this.view.interface.showing = 'none';
     if (this.controls.source.hasPointerLock) document.exitPointerLock();
     this.controls.dispose();
     this.sound.dispose();

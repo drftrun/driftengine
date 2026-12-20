@@ -506,6 +506,12 @@ export const DOS: readonly StepKind[] = [
         max: 4,
         step: 0.05,
       }),
+      toggle(
+        'alone',
+        'One at a time',
+        false,
+        'It cuts off the last one that the same thing played so: for somebody’s voice, who has one mouth.',
+      ),
     ],
   },
   {
@@ -634,6 +640,38 @@ export const DOS: readonly StepKind[] = [
     ],
   },
   {
+    type: 'replay',
+    label: 'Show the last seconds again',
+    group: 'Scene',
+    say: 'show the last {seconds} seconds again {way}, at {speed} of their speed',
+    help: 'A goal, a knockout, a near miss: what was on the screen, shown again. The game waits for it and goes on from where it was, and what follows it in the rule is seen after it. Any button skips it. Where several play nobody is made to wait, so it is not shown.',
+    fields: [
+      number('seconds', 'Seconds', 3, 'How much of it, back from now.', {
+        min: 0.5,
+        max: 10,
+        step: 0.5,
+        unit: 's',
+      }),
+      number('speed', 'Speed', 0.5, '1 is as it went, 0.5 takes twice as long.', {
+        min: 0.1,
+        max: 4,
+        step: 0.05,
+      }),
+      choice(
+        'way',
+        'Which way',
+        {
+          forwards: 'as it happened',
+          backwards: 'backwards',
+          both: 'backwards and then as it happened',
+        },
+        'forwards',
+        'Backwards begins at what is there now. Only backwards, it ends in the past and cuts back.',
+      ),
+      entity('camera', 'Seen from', null, 'An entity with a camera. Empty is as it was seen.'),
+    ],
+  },
+  {
     type: 'world',
     label: 'Change the world',
     group: 'Scene',
@@ -678,10 +716,16 @@ export const DOS: readonly StepKind[] = [
     label: 'Show or hide on the screen',
     group: 'Screen',
     say: '{how} {item} on the screen',
-    help: 'Words, bars, buttons and pictures.',
+    help: 'One of the game’s screens, or words, a bar, a button or a picture of this scene.',
     fields: [
       hudItem('item', 'What', null, 'Which one.'),
-      choice('how', 'How', { show: 'show', hide: 'hide' }, 'show', 'What to do.'),
+      choice(
+        'how',
+        'How',
+        { show: 'show', hide: 'hide', toggle: 'show or hide' },
+        'show',
+        'What to do.',
+      ),
     ],
   },
   {
