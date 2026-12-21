@@ -255,21 +255,32 @@ async function main(): Promise<void> {
   if (context === null) throw new Error('no 2d context to read the frame through');
 
   let pixels = new Uint8ClampedArray(0);
-  for (let frame = 0; frame < FRAMES; frame += 1) {
-    pass.resize(renderer.sceneWidth, renderer.sceneHeight);
-    pass.setView(view);
-    renderer.beginFrame([...(BACKDROPS[backdrop] as Rgb)] as Rgb);
-    renderer.bindMeshPass(camera, env);
-    if (order === 'before') boxes();
-    renderer.drawPass(handle);
-    if (order === 'after') boxes();
-    renderer.endFrame();
-    /* The first frame asks for the second pipeline's programs, which compile beside the frames. */
-    if (frame === 0) await renderer.ready();
-    /* Read in the same task as the frame, before the canvas is handed to the compositor. */
-    context.clearRect(0, 0, scratch.width, scratch.height);
-    context.drawImage(canvas, 0, 0);
-    pixels = context.getImageData(0, 0, scratch.width, scratch.height).data;
+  /* `?swapto=N`: after the frames, the scene's sample count changed to N while the pass goes on being drawn. */
+  const swapTo = Number(new URLSearchParams(location.search).get('swapto') ?? 0);
+  const rounds = swapTo > 0 ? 2 : 1;
+  for (let round = 0; round < rounds; round += 1) {
+    let landed = round === 0;
+    if (round === 1) void renderer.setQuality({ sceneSamples: swapTo }).then(() => (landed = true));
+    for (let frame = 0, after = 0; round === 0 ? frame < FRAMES : after < 30; frame += 1) {
+      if (round === 1) {
+        await new Promise((done) => requestAnimationFrame(done));
+        if (landed) after += 1;
+      }
+      pass.resize(renderer.sceneWidth, renderer.sceneHeight);
+      pass.setView(view);
+      renderer.beginFrame([...(BACKDROPS[backdrop] as Rgb)] as Rgb);
+      renderer.bindMeshPass(camera, env);
+      if (order === 'before') boxes();
+      renderer.drawPass(handle);
+      if (order === 'after') boxes();
+      renderer.endFrame();
+      /* The first frame asks for the second pipeline's programs, which compile beside the frames. */
+      if (frame === 0) await renderer.ready();
+      /* Read in the same task as the frame, before the canvas is handed to the compositor. */
+      context.clearRect(0, 0, scratch.width, scratch.height);
+      context.drawImage(canvas, 0, 0);
+      pixels = context.getImageData(0, 0, scratch.width, scratch.height).data;
+    }
   }
 
   const at = (point: readonly [number, number, number]): Rgb => {

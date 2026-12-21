@@ -148,6 +148,29 @@ describe('selecting a backend', () => {
     expect(asked?.requiredLimits?.['maxBufferSize']).toBe(4294967296);
   });
 
+  /*
+   * Asked for only under `gpuTiming` at creation, the device could not time anything when timing was switched on while the
+   * game ran. The feature attaches nothing by itself; what times a pass is asked for apart (`deviceTiming.ts`).
+   */
+  it('ASKS FOR TIMESTAMPS WHEREVER THE ADAPTER OFFERS THEM, so timing can be switched on later', async () => {
+    const device = drawableDevice();
+    let asked: GPUDeviceDescriptor | undefined;
+    vi.stubGlobal('navigator', {
+      gpu: {
+        requestAdapter: async () => ({
+          limits: {},
+          features: new Set(['timestamp-query']),
+          requestDevice: async (descriptor: GPUDeviceDescriptor) => {
+            asked = descriptor;
+            return device;
+          },
+        }),
+      },
+    });
+    await selectBackend('', true);
+    expect([...(asked?.requiredFeatures ?? [])]).toContain('timestamp-query');
+  });
+
   it('reports WebGPU only once it holds a device', async () => {
     const device = drawableDevice();
     vi.stubGlobal('navigator', {

@@ -10,10 +10,10 @@ import type { Vec3 } from '../math/color.ts';
 import { compileProgram, uniformLocations } from './shader.ts';
 import { PATCH_RESOLUTION, buildUnitSheet, buildWaterGrid } from './waterGrid.ts';
 import { WATER_FRAG, WATER_VERT } from './shaders/water.ts';
-import { bindAtmosphere } from './atmosphere.ts';
+import { ATMOSPHERE_UNIFORMS, bindAtmosphere } from './atmosphere.ts';
 import type { Atmosphere } from './atmosphere.ts';
 import type { PlanarReflection } from './planarReflection.ts';
-import { bindPointLights } from './lightBudget.ts';
+import { POINT_LIGHT_UNIFORMS, bindPointLights } from './lightBudget.ts';
 import type { PointLightSet } from './lightBudget.ts';
 import { DEFAULT_RENDER_QUALITY } from './renderQuality.ts';
 import type { WaterEdges } from './renderQuality.ts';
@@ -33,6 +33,9 @@ import { WATER_WET_FRAG } from './shaders/waterWet.ts';
  * ocean without the surface sliding underfoot. Displacement is Gerstner, so
  * crests are sharp and troughs broad rather than a rolling sine blanket.
  */
+/** The shared binders' names, of which water reads some: see `uniformLocations`'s `written`. */
+const SHARED_WRITES: readonly string[] = [...POINT_LIGHT_UNIFORMS, ...ATMOSPHERE_UNIFORMS];
+
 /**
  * A body of water: the sea, a fountain's basin, a tank, a puddle.
  *
@@ -246,7 +249,8 @@ export class WaterRenderer {
     reflectionFilterTaps = DEFAULT_RENDER_QUALITY.waterReflectionFilterTaps,
   ) {
     this.program = compileProgram(gl, WATER_VERT, WATER_FRAG, 'water');
-    this.uniforms = uniformLocations(gl, this.program, 'waterRenderer');
+    /* The lamps without a fixture's profile, cookie or size, which `WATER_LAMPS_GLSL` says it leaves out. */
+    this.uniforms = uniformLocations(gl, this.program, 'waterRenderer', undefined, SHARED_WRITES);
     this.reflectionFilterTaps = reflectionFilterTaps;
     this.resolution = resolution;
     this.nearExtent = nearExtent;
@@ -555,7 +559,11 @@ export class WaterRenderer {
     const program = compileProgram(gl, FULLSCREEN_VERT, WATER_WET_FRAG, 'waterWet');
     const vao = gl.createVertexArray();
     if (vao === null) throw new Error('WaterRenderer: createVertexArray failed');
-    return { program, uniforms: uniformLocations(gl, program, 'waterWet'), vao };
+    return {
+      program,
+      uniforms: uniformLocations(gl, program, 'waterWet', undefined, SHARED_WRITES),
+      vao,
+    };
   }
 
   /** The ripples' texels and their mips into their texture on unit 1, which is left bound there for the draw. */

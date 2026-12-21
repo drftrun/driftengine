@@ -407,7 +407,7 @@ import { WaterRenderer } from '../../waterRenderer.ts';
 import type { WaterBehind, WaterBody } from '../../waterRenderer.ts';
 import { CausticsRenderer } from '../../causticsRenderer.ts';
 import type { CausticSheet } from '../../causticsRenderer.ts';
-import { bindAtmosphere } from '../../atmosphere.ts';
+import { ATMOSPHERE_UNIFORMS, bindAtmosphere } from '../../atmosphere.ts';
 import type { Atmosphere } from '../../atmosphere.ts';
 import { PlanarReflection } from '../../planarReflection.ts';
 import { InstancedMesh } from '../../instancedMesh.ts';
@@ -2182,6 +2182,21 @@ export class WebGL2Renderer implements RendererApi {
    * A lit program's uniforms, told which of them its parts compiled out: under strict mode a lookup of one of those is not a
    * miss (`compiledOutUniforms`), and any other name it lacks still is. Init-time, as every program is made.
    */
+  /**
+   * A lean program's uniforms: the lit stage cut for a plain surface, so a name the whole program has and the cut lacks is
+   * what the cut removed, and not reported. A name neither has still is. See `leanPrograms.ts`.
+   */
+  private leanLocations(
+    program: WebGLProgram,
+    label: string,
+  ): Record<string, WebGLUniformLocation> {
+    const without = compiledOutUniforms((part) =>
+      part === 'NIGHT_EMISSIVE' ? this.quality.nightEmissive : this.litOn[part as LitSwitch],
+    );
+    for (const name of Object.keys(this.flatUniforms)) without.add(name.replace(/\[0\]$/, ''));
+    return uniformLocations(this.gl, program, label, without);
+  }
+
   private litLocations(program: WebGLProgram, label: string): Record<string, WebGLUniformLocation> {
     const without = compiledOutUniforms((part) =>
       part === 'NIGHT_EMISSIVE' ? this.quality.nightEmissive : this.litOn[part as LitSwitch],
@@ -3503,7 +3518,7 @@ export class WebGL2Renderer implements RendererApi {
     } | null;
     this.parallelCompile = this.quality.pipelineCompile === 'skip' ? this.completion : null;
     this.leans = new LeanPrograms(gl, this.completion, LEAN_COMPILE_FRAMES, (program, label) =>
-      this.litLocations(program, label),
+      this.leanLocations(program, label),
     );
     this.clipControl = gl.getExtension('EXT_clip_control') as ClipControlExtension | null;
     if (REVERSED_DEPTH && this.clipControl !== null) {
@@ -3651,7 +3666,8 @@ export class WebGL2Renderer implements RendererApi {
        `skyVertFor`: a sky written at the reversed far plane on a conventional context sits in the
        middle of the depth range and paints over everything behind it. */
     this.skyProgram = compileProgram(gl, skyVertFor(this.reversedDepth), SKY_FRAG, 'sky');
-    this.skyUniforms = uniformLocations(gl, this.skyProgram, 'sky');
+    /* The sky is the far end of the haze and is not fogged by it: the atmosphere's names it does not read. */
+    this.skyUniforms = uniformLocations(gl, this.skyProgram, 'sky', undefined, ATMOSPHERE_UNIFORMS);
     this.scatterProgram = compileProgram(gl, SCATTER_VERT, SCATTER_FRAG, 'scatter');
     this.scatterUniforms = uniformLocations(gl, this.scatterProgram, 'scatter');
     this.depthProgram = compileProgram(gl, DEPTH_VERT, DEPTH_FRAG, 'depth');

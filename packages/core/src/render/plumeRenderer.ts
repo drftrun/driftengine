@@ -1,12 +1,25 @@
 import type { FrameView } from './frameView.ts';
 import { compileProgram, uniformLocations } from './shader.ts';
-import { bindAtmosphere } from './atmosphere.ts';
+import { ATMOSPHERE_UNIFORMS, bindAtmosphere } from './atmosphere.ts';
 import { plumeShaders, type PlumeMaterial } from './plumeMaterial.ts';
 import { PLUME_GLSL } from './shaders/plumes.ts';
 import { buildPlumeGeometry, leanPlume, PLUME_VERTS, scalePlume } from './plumeGeometry.ts';
 import type { Atmosphere } from './atmosphere.ts';
 import type { Vec3 } from '../math/color.ts';
 import { blendCovering, blendKeeping, endBlend } from './sceneCoverage.ts';
+
+/**
+ * What the shipped plumes leave out of what they are written. The camera's basis and `uTint` are the optional contract a
+ * caller's own shader may take (see `PlumeOptions.tint`). The haze's glow: fire is light, which the haze fades and must not
+ * light again over the glow already behind it; smoke covers at most an eighth of what is behind it, which carries the glow.
+ */
+const PLUME_LEAVES_OUT: ReadonlySet<string> = new Set([
+  'uCameraRight',
+  'uCameraUp',
+  'uTint',
+  'uFogGlow',
+  'uFogGlowDir',
+]);
 
 /**
  * Batched camera-facing quads for volumetric effects — flames, smoke, steam,
@@ -101,7 +114,13 @@ export class PlumeRenderer {
   ) {
     const shaders = plumeShaders(PLUME_GLSL, options.material);
     this.program = compileProgram(gl, shaders.vertexSource, shaders.fragmentSource, shaders.label);
-    this.uniforms = uniformLocations(gl, this.program, 'plumeRenderer');
+    this.uniforms = uniformLocations(
+      gl,
+      this.program,
+      'plumeRenderer',
+      PLUME_LEAVES_OUT,
+      ATMOSPHERE_UNIFORMS,
+    );
     this.blend = options.blend;
     this.sizePulse = options.sizePulse ?? 0;
     this.windResponse = options.windResponse ?? 0;

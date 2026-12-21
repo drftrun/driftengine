@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { PassDevice } from '@driftengine/core';
 
 import { createAffine2D, screenToNdc } from './camera2d.ts';
 import { drawSprite } from './spriteBatch.ts';
@@ -621,5 +622,68 @@ describe('a mipmapped sprite sheet on WebGL2', () => {
     const generate = calls.findIndex((call) => call.name === 'generateMipmap');
     expect(upload).toBeGreaterThanOrEqual(0);
     expect(generate).toBeGreaterThan(upload);
+  });
+});
+
+/*
+ * A frame whose sample count or format changes while the game runs: the renderer reconfigures every pass that says how, and
+ * disposes and initialises again every pass that does not. Disposed, this pass let go of every texture it had been given, and
+ * a consumer's whole interface went on drawing from empty slots after a quality change, with nothing in the console.
+ */
+describe('a change of the frame the pass draws into', () => {
+  it('KEEPS EVERY TEXTURE IT WAS GIVEN WHEN THE FRAME CHANGES ITS SAMPLES, as the renderer applies the change', () => {
+    const destroyed: string[] = [];
+    const device = {
+      createTexture: vi.fn((descriptor: GPUTextureDescriptor) => ({
+        createView: vi.fn(() => ({})),
+        destroy: vi.fn(() => destroyed.push(String(descriptor.label ?? ''))),
+      })),
+      createSampler: vi.fn(() => ({})),
+      createBuffer: vi.fn(() => ({ destroy: vi.fn() })),
+      createBindGroup: vi.fn(() => ({})),
+      createBindGroupLayout: vi.fn(() => ({})),
+      createPipelineLayout: vi.fn(() => ({})),
+      createShaderModule: vi.fn(() => ({})),
+      createRenderPipeline: vi.fn(() => ({ getBindGroupLayout: vi.fn(() => ({})) })),
+      createCommandEncoder: vi.fn(() => ({
+        beginRenderPass: vi.fn(() => ({
+          setPipeline: vi.fn(),
+          setBindGroup: vi.fn(),
+          draw: vi.fn(),
+          end: vi.fn(),
+        })),
+        finish: vi.fn(() => ({})),
+      })),
+      queue: {
+        writeBuffer: vi.fn(),
+        writeTexture: vi.fn(),
+        copyExternalImageToTexture: vi.fn(),
+        submit: vi.fn(),
+      },
+    } as unknown as GPUDevice;
+    const at = (samples: number): PassDevice =>
+      ({
+        backend: 'webgpu',
+        device,
+        format: 'rgba8unorm',
+        depthFormat: 'depth24plus',
+        clipCorrection: new Float32Array(16),
+        depthCorrection: new Float32Array(16),
+        samples,
+        reconstruction: false,
+        overPage: false,
+      }) as unknown as PassDevice;
+    const pass = createSpritePass({ capacity: 4, slots: 1, label: 'kept' });
+    pass.init?.(at(4));
+    pass.setTexture(0, { width: 2, height: 2 } as unknown as ImageBitmap);
+    expect(destroyed).toEqual([]);
+    /* What `reconfigurePasses` does with a pass, on either answer. */
+    const next = at(1);
+    if (pass.reconfigure !== undefined) pass.reconfigure(next);
+    else {
+      pass.dispose?.(next);
+      pass.init?.(next);
+    }
+    expect(destroyed, 'a texture the caller gave it').toEqual([]);
   });
 });

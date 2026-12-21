@@ -4,6 +4,13 @@ import { buildSegmentQuads, expandBoltSegments } from './segmentQuads.ts';
 import type { BoltSegments } from './boltPool.ts';
 import { blendKeeping, endBlend } from './sceneCoverage.ts';
 
+const BOLT_LEAVES_OUT: ReadonlySet<string> = new Set([
+  'uFogColor',
+  'uFogGlow',
+  'uFogGlowDir',
+  'uUnderwaterColor',
+]);
+
 /**
  * One draw call for a pool of electrical arcs.
  *
@@ -34,7 +41,8 @@ export class BoltBatch {
 
   constructor(gl: WebGL2RenderingContext, capacity: number, label: string) {
     this.program = compileProgram(gl, BOLT_VERT, BOLT_FRAG, label);
-    this.uniforms = uniformLocations(gl, this.program, 'boltBatch');
+    /* An arc is light arriving: the haze fades it, and lends it neither its colour nor its glow, so those it never reads. */
+    this.uniforms = uniformLocations(gl, this.program, 'boltBatch', BOLT_LEAVES_OUT);
     this.capacity = capacity;
 
     const verts = capacity * 4;

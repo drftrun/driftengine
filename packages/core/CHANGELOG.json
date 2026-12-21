@@ -1,5 +1,37 @@
 [
   {
+    "version": "4.25.1",
+    "date": "2026-12-21",
+    "packages": [
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/editor",
+      "@driftengine/ui2d"
+    ],
+    "entries": [
+      {
+        "kind": "fixed",
+        "short": "A registered pass survives the frame’s antialiasing changing while the game runs: sprites, the interface layer and the GPU-driven pipeline draw on.",
+        "text": "A live change of `sceneSamples` or the frame's format disposes and initialises again every registered pass with no `reconfigure`, and three this engine ships lost what they held. ui2d's sprite pass let go of every texture it had been given, so a consumer's whole interface drew from empty slots after `setQuality({ sceneSamples })` with nothing in the console; the GPU-driven pass's streaming scene, which keeps no copy of its geometry, threw inside the frame. Each reconfigures now: the sprites keep everything, their pipelines chosen per target; the interface layer warms its pipelines; the GPU-driven pass makes its blit again. A pass of a consumer's own that holds data given after `init` should implement `reconfigure` too."
+      },
+      {
+        "kind": "fixed",
+        "short": "A texture made of ImageData loads in Firefox: pixels for an eight-bit RGBA texture are written as they are.",
+        "text": "Firefox's `copyExternalImageToTexture` takes images, bitmaps and canvases and throws a `TypeError` for an `ImageData`, which Chrome takes, so a game that made a texture of pixels at load never finished loading there. An `ImageData`, or the same shape from a host without one, going into `rgba8unorm` or `rgba8unorm-srgb` is written with `writeTexture`: the bytes the copy stores unasked, from the source's origin, copied only for a `flipY` or `premultipliedAlpha` asked for. Other formats are copied as before. In Chrome the picture is the same to the pixel."
+      },
+      {
+        "kind": "fixed",
+        "short": "GPU timing switched on while the game runs times its frames on WebGPU.",
+        "text": "The device was given `timestamp-query` only when `gpuTiming` was on at creation, so switching it on later found a device that could not time anything. It is asked for wherever the adapter offers it; the feature attaches nothing by itself, and what stamps a pass, the frame's timer and the GPU-driven pass's, the field composer's and a probe bake's stages, follows the profile's `gpuTiming`, at creation and on a live change."
+      },
+      {
+        "kind": "fixed",
+        "short": "A spot lamp lights smoke only in its cone, by the world’s falloff, and strict uniform mode reports only real misses.",
+        "text": "Smoke gave every lamp the smooth falloff all the way round, so a spot lit smoke outside its cone and a world of inverse-square lamps lit its smoke by another curve; it shares the water's lamp reach now, the cone, a light's own exponent and the world's falloff, the smooth one squared as on the ground. Under `setUniformStrictMode` every published scene listed names a program lacked on purpose: a shared binder now names what it writes, and only a name a program declares and lost is reported; a lean program is told what its cut removed; plumes, bolts and sparks name what they leave out. The wind streaks wrote a uniform their shader declared and never read, now gone."
+      }
+    ]
+  },
+  {
     "version": "4.25.0",
     "date": "2026-12-21",
     "packages": [

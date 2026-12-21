@@ -41,6 +41,7 @@ import type { ParticleInstances } from '../../particlePool.ts';
 import type { WaterBody } from '../../waterRenderer.ts';
 import { WebGPURenderer } from './renderer.ts';
 import type { RendererApi } from '../api.ts';
+import { timingAsked } from './deviceTiming.ts';
 import { WebGL2Renderer } from '../webgl2/renderer.ts';
 import type { Environment, TranslucentMeshOptions } from '../webgl2/renderer.ts';
 import type { SurfaceMaterial } from '../../surfaceTexture.ts';
@@ -218,6 +219,10 @@ function stubSurface(limits: Record<string, number> = {}, features: string[] = [
     createBuffer: vi.fn((descriptor: GPUBufferDescriptor) => ({
       label: descriptor.label,
       destroy: vi.fn(),
+      /* A readback, as the frame's timer makes when timing is asked: one that never lands. */
+      mapAsync: vi.fn(() => new Promise(() => {})),
+      getMappedRange: vi.fn(() => new ArrayBuffer(descriptor.size)),
+      unmap: vi.fn(),
     })),
     /* Typed for the same reason `beginRenderPass` is: an untyped stub records no arguments. */
     createTexture,
@@ -8436,6 +8441,19 @@ describe('static draws', () => {
     expect(named(glOn)).toEqual([true, true, true]);
   });
 
+  /* Switched on while the game runs, timing found a device created without it; now the device carries the feature. */
+  it('TIMES ITS FRAMES ONCE TIMING IS SWITCHED ON WHILE IT RUNS, AND NOT BEFORE', () => {
+    const stub = stubSurface({}, ['timestamp-query']);
+    const renderer = freshRenderer(stub, resolveRenderQuality({}));
+    expect(renderer.gpuTimer.available, 'not asked').toBe(false);
+    const device = stub.device as unknown as GPUDevice;
+    expect(timingAsked(device), 'nothing else times a pass unasked').toBe(false);
+    renderer.setQuality({ gpuTiming: true });
+    renderer.beginFrame([0, 0, 0]);
+    expect(renderer.gpuTimer.available).toBe(true);
+    expect(timingAsked(device)).toBe(true);
+  });
+
   /* A character lit by its first four lamps while the floor takes all sixteen: the loop leaves at the limit. */
   it('WRITES A MATERIAL’S LAMP LIMIT BESIDE ITS CHANNELS, ON BOTH BACKENDS, and none as no limit', () => {
     const stub = stubSurface();
@@ -9037,7 +9055,8 @@ describe('the probes a frame traces', () => {
     const stub = stubSurface({ maxSampledTexturesPerShaderStage: 48 }, ['timestamp-query']);
     const renderer = freshRenderer(
       stub,
-      resolveRenderQuality({ reflectionProbeSize: 64, indirectLight: true }),
+      /* Asked to time, as a device that can no longer means it is: see `deviceTiming.ts`. */
+      resolveRenderQuality({ reflectionProbeSize: 64, indirectLight: true, gpuTiming: true }),
     );
     const { camera, env } = stubScene();
     const source = field();

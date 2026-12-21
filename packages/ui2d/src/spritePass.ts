@@ -245,6 +245,16 @@ export function createSpritePass(options: SpritePassOptions = {}): SpritePass {
       pending.length = 0;
     },
 
+    /*
+     * Nothing to make again when the frame's format or sample count changes while the game runs: a pipeline is chosen for
+     * each draw's target (`spritePipelineFor`), and the textures, the instances and the uniforms do not depend on it.
+     * Without this the renderer disposes the pass and initialises it again, which let go of every texture it had been
+     * given, and the sprites drew from empty slots from then on.
+     */
+    reconfigure(passDevice: PassDevice): void {
+      clipCorrection = passDevice.clipCorrection;
+    },
+
     draw(ctx: PassContext): void {
       if (batch.count === 0) return;
       if (ctx.backend === 'webgl2') {

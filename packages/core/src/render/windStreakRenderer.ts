@@ -110,7 +110,6 @@ export class WindStreakRenderer {
     gl.uniform2f(u['uDrift'] ?? null, settled.driftX, settled.driftZ);
     gl.uniform1f(u['uSpeed'] ?? null, wind.speed);
     gl.uniform1f(u['uStrength'] ?? null, settled.strength);
-    gl.uniform1f(u['uCount'] ?? null, this.count);
     gl.uniform1f(u['uCellSize'] ?? null, this.cellSize);
     gl.uniform1f(u['uTime'] ?? null, timeSeconds);
     gl.uniform3fv(u['uTint'] ?? null, tint);

@@ -5,10 +5,47 @@ import { PARTICLE_BLADES, PARTICLE_INDICES, PARTICLE_VERTS } from './particleQua
 import type { ParticleInstances } from './particlePool.ts';
 import { blendCovering, blendKeeping, endBlend } from './sceneCoverage.ts';
 import type { SurfaceTexture } from './surfaceTexture.ts';
-import { PARTICLE_SPRITE_UNIT } from './lightBudget.ts';
+import { PARTICLE_SPRITE_UNIT, POINT_LIGHT_UNIFORMS } from './lightBudget.ts';
+import { ATMOSPHERE_UNIFORMS } from './atmosphere.ts';
 import { createParticleSort, sortBackToFront, type ParticleSort } from './particleSort.ts';
 
 /** The vertex stage's `uCameraFacing` for a facing: the cross 0, the camera 1, the travel 2. */
+
+/**
+ * Every name a particle program is written, by the batch and by the renderer's draw: the four materials each declare their
+ * own of them, and strict mode reports only a name a material declares and lost. See `uniformLocations`'s `written`.
+ */
+/* A spark is light arriving: the haze fades it, and lends it neither its colour nor its glow, as a bolt's arc. */
+const SPARK_LEAVES_OUT: ReadonlySet<string> = new Set([
+  'uFogColor',
+  'uFogGlow',
+  'uFogGlowDir',
+  'uUnderwaterColor',
+]);
+
+const PARTICLE_UNIFORMS: readonly string[] = [
+  'uCameraFacing',
+  'uCameraOffset',
+  'uCells',
+  'uCoreGain',
+  'uErosion',
+  'uFogEnabled',
+  'uSprite',
+  'uStretchSec',
+  'uAmbient',
+  'uAmbientGround',
+  'uCameraPos',
+  'uDirectionalColor',
+  'uDirectionalDir',
+  'uNoiseOctaves',
+  'uOutputExposure',
+  'uOutputTransform',
+  'uTime',
+  'uViewProj',
+  ...ATMOSPHERE_UNIFORMS,
+  ...POINT_LIGHT_UNIFORMS,
+];
+
 export function facingCode(facing: ParticleFacing): number {
   return facing === 'cross' ? 0 : facing === 'velocity' ? 2 : 1;
 }
@@ -215,7 +252,15 @@ export class ParticleBatch {
     this.program =
       shared?.program ??
       compileProgram(gl, shaders.vertexSource, shaders.fragmentSource, shaders.label);
-    this.uniforms = shared?.uniforms ?? uniformLocations(gl, this.program, 'particleBatch');
+    this.uniforms =
+      shared?.uniforms ??
+      uniformLocations(
+        gl,
+        this.program,
+        'particleBatch',
+        options.material === 'spark' ? SPARK_LEAVES_OUT : undefined,
+        PARTICLE_UNIFORMS,
+      );
     this.blend = options.blend;
     this.stretchSec = options.stretchSec ?? 0;
     this.erosion = options.erosion ?? 0;

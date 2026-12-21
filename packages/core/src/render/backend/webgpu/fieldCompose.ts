@@ -19,6 +19,7 @@
  * bus to say what it said last frame. `DistanceFieldScene.packingChanged` is what knows.
  */
 
+import { timingAsked } from './deviceTiming.ts';
 import { placeCascade } from '../../gi/globalField.ts';
 import { MAX_DISTANCE_FIELDS } from '../../gi/fieldScene.ts';
 import {
@@ -212,7 +213,7 @@ export class FieldComposer {
     });
     this.rebuildGroups();
 
-    if (device.features.has('timestamp-query')) {
+    if (timingAsked(device)) {
       this.queries = device.createQuerySet({
         label: 'gi-field timings',
         type: 'timestamp',

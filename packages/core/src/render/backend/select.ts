@@ -240,11 +240,11 @@ async function acquireWebGpu(
 
     const features: GPUFeatureName[] = [];
     /*
-     * Asked for only when a consumer wants to measure. A feature that is requested is a feature
-     * the device carries, and this one exists to be attached to every render pass — see
-     * `RenderQuality.gpuTiming` for why that was the wrong thing to hand everybody by default.
+     * Asked for wherever the adapter offers it, so timing switched on while the game runs finds a device that can. The
+     * feature attaches nothing by itself; a pass is stamped only where timing is asked for, which `deviceTiming.ts` keeps
+     * apart from what the device can do. See `RenderQuality.gpuTiming` for why stamping every pass by default was wrong.
      */
-    if (wantsGpuTiming && adapter.features?.has('timestamp-query') === true) {
+    if (adapter.features?.has('timestamp-query') === true) {
       features.push('timestamp-query');
     }
     /*

@@ -2173,3 +2173,28 @@ describe('a device that refuses one of the other pipelines', () => {
     }
   });
 });
+
+/*
+ * A frame whose sample count changes while the game runs: the renderer reconfigures a pass that says how, and disposes and
+ * initialises again one that does not. Initialised a second time, a streaming scene, which keeps no copy of the geometry it
+ * wrote to the device, threw from inside the frame, found on demo/dev/depthShare.html changed from four samples to one.
+ */
+describe('a change of the frame the pass draws into', () => {
+  test('KEEPS ITS SCENE WHEN THE FRAME CHANGES ITS SAMPLES, AND MAKES ITS BLIT FOR THE NEW ONE', () => {
+    const { stub, pass, mounted } = mountedOver(streamingScene(oneTriangleMeshes(), IDENTITY));
+    const next: PassDevice = { ...mounted, samples: 4 };
+    /* What `reconfigurePasses` does with a pass, on either answer. */
+    const change = (): void => {
+      if (pass.reconfigure !== undefined) pass.reconfigure(next);
+      else {
+        pass.dispose(next);
+        pass.init(next);
+      }
+    };
+    expect(change).not.toThrow();
+    const blits = stub.pipelines.filter((one) =>
+      String(one['label']).startsWith('gpu-driven blit'),
+    );
+    expect(blits.map((one) => (one['multisample'] as { count: number }).count)).toEqual([1, 4]);
+  });
+});

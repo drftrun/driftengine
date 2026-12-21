@@ -308,6 +308,18 @@ export function createResolvedAtmosphere(): ResolvedAtmosphere {
 /** One per GL binder, refilled per call. See `resolveAtmosphere` on why it is not allocated. */
 const glResolved: ResolvedAtmosphere = createResolvedAtmosphere();
 
+/** Every name `bindAtmosphere` writes, for a program that reads only some of them: see `uniformLocations`'s `written`. */
+export const ATMOSPHERE_UNIFORMS: readonly string[] = [
+  'uFogColor',
+  'uFogGlow',
+  'uFogGlowDir',
+  'uFogLayer2',
+  'uFogMedium',
+  'uFogRange',
+  'uUnderwaterColor',
+  'uUnderwaterFactor',
+];
+
 /**
  * Bind the same camera medium to any shader that declares atmosphere uniforms.
  * Missing optional uniforms are harmless WebGL null locations, so mesh, sky,

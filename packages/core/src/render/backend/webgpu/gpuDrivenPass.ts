@@ -60,6 +60,7 @@
  * reads as a culling problem. `PassDevice` carries both matrices and says which is which.
  */
 
+import { timingAsked } from './deviceTiming.ts';
 import {
   DEPTH_CLEAR,
   DEPTH_COMPARE,
@@ -255,8 +256,8 @@ const STREAM_META_WORDS = 4;
  * off it reports half a millisecond for a scene of a million triangles, because the device is
  * still working when the callback returns. These are the device's own clock.
  *
- * Only where the device has `timestamp-query`, which `createRenderer` asks for when
- * `quality.gpuTiming` is set — `?gputiming=1` on the harness pages. Without it every figure is
+ * Only where timing is asked for on a device that can (`deviceTiming.ts`): `quality.gpuTiming`,
+ * `?gputiming=1` on the harness pages. Without it every figure is
  * `null`, which is `gpuTimer.ts`'s rule: zero is a claim and unmeasured is not zero.
  */
 export const GPU_DRIVEN_STAGES = [
@@ -1083,7 +1084,7 @@ export class GpuDrivenPass implements PassDefinition {
      * picture vertically. See `PassDevice`.
      */
     this.clipCorrection = new Float32Array(device.depthCorrection);
-    if (device.device.features.has('timestamp-query')) {
+    if (timingAsked(device.device)) {
       const pairs = GPU_DRIVEN_STAGES.length * 2;
       this.queries = device.device.createQuerySet({
         label: 'gpu-driven timings',
@@ -1115,6 +1116,19 @@ export class GpuDrivenPass implements PassDefinition {
     this.buildPipelines(device.device, device.format, device.samples);
     this.watchPipelines(device.device, scoped);
     if (this.width > 0) this.buildTargets(device.device);
+  }
+
+  /**
+   * The frame's format or sample count changed while the game runs. Only the blit draws into the frame, so it alone is made
+   * again, with the groups bound through its layout. **Without this the renderer disposed the pass and initialised it
+   * again**, and a streaming scene, which keeps no copy of the geometry it wrote to the device, refused the second
+   * initialisation and threw inside the frame.
+   */
+  reconfigure(device: PassDevice): void {
+    if (device.backend !== 'webgpu' || this.device === null) return;
+    this.overPage = device.overPage === true;
+    this.buildBlit(device.device, device.format, device.samples);
+    if (this.width > 0) this.buildSizedGroups(device.device);
   }
 
   private storage(device: GPUDevice, label: string, data: ArrayBufferView, extra = 0): GPUBuffer {
@@ -1582,6 +1596,81 @@ export class GpuDrivenPass implements PassDefinition {
     return this.refusal;
   }
 
+  /**
+   * The one pipeline that draws into the frame, and so the one that takes the frame's format and sample count: made by
+   * `buildPipelines`, and again by `reconfigure` when the frame changes while the game runs.
+   */
+  private buildBlit(device: GPUDevice, format: GPUTextureFormat, samples: number): void {
+    /*
+     * **The frame's depth format has to be this pass's, and it is asserted rather than assumed.**
+     * Both take `DEPTH_FORMAT` from `depthConvention.ts` today, so there is no conversion here at
+     * all — and a backend that ever differed would not fail, it would produce a depth test that is
+     * silently inverted or quantised, which is the shape of defect this repository writes refusals
+     * for. Only checked where the depth is actually handed over.
+     */
+    if (this.presentDepth && this.frameDepthFormat !== DEPTH_FORMAT) {
+      throw new Error(
+        `[driftengine] the gpu-driven pass was asked to present its depth into a frame whose ` +
+          `depth format is ${String(this.frameDepthFormat)}, and its own is ${DEPTH_FORMAT}. Both ` +
+          `read DEPTH_FORMAT in depthConvention.ts, so this is a backend that has diverged from it.`,
+      );
+    }
+    const blitLabel = this.presentDepth ? 'gpu-driven blit depth' : 'gpu-driven blit';
+    const blit = device.createShaderModule({
+      label: blitLabel,
+      code: this.presentDepth ? GPU_DRIVEN_BLIT_DEPTH_WGSL : GPU_DRIVEN_BLIT_WGSL,
+    });
+    this.blitPipeline = device.createRenderPipeline({
+      label: blitLabel,
+      layout: 'auto',
+      vertex: { module: blit, entryPoint: 'vertexMain' },
+      fragment: {
+        module: blit,
+        entryPoint: 'fragmentMain',
+        targets: [
+          {
+            format,
+            /*
+             * **Premultiplied over, because that is what the target holds.** Colour with a
+             * coverage in its alpha: one wherever the visibility buffer covered a pixel, so over
+             * is a plain write there, and a blended surface's own coverage where nothing else of
+             * this pipeline was — a pane against the sky. Written as opaque, that pane was painted
+             * over black and the sky behind it thrown away; `depth-share-check.mjs` measured a
+             * pane over a dark backdrop and over a bright one come back as the same pixel.
+             */
+            blend: {
+              color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+              /* Over a page that coverage is what hides it; see `SCENE_ALPHA_COVERS`. */
+              alpha: this.overPage
+                ? SCENE_ALPHA_COVERS
+                : { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+            },
+          },
+        ],
+      },
+      primitive: { topology: 'triangle-list' },
+      multisample: { count: samples },
+      /*
+       * **Over whatever is there unless the caller asked to share a depth buffer.** Without the
+       * flag this pass *is* the scene and the sky behind it is a backdrop; with it, a forward-path
+       * mesh can stand behind this pipeline's geometry, which needs the depth written and needs the
+       * comparison to be the frame's own rather than `always`.
+       *
+       * **The frame's own comparison or equal**, and the equal is for a pane with nothing of this
+       * pipeline behind it. Its pixel carries the depth the pass cleared to, which is the frame's
+       * own clear, so a strict test refuses it over the sky every time and the pane is gone; with
+       * equal it passes there and writes back the value that was already there. Over geometry the
+       * frame drew *before* the blit such a pixel still fails, which is why a consumer draws its
+       * own meshes after this pass rather than before it.
+       */
+      depthStencil: {
+        format: DEPTH_FORMAT,
+        depthWriteEnabled: this.presentDepth,
+        depthCompare: this.presentDepth ? DEPTH_COMPARE_EQUAL : 'always',
+      },
+    });
+  }
+
   private buildPipelines(device: GPUDevice, format: GPUTextureFormat, samples: number): void {
     const compute = (label: string, code: string): GPUComputePipeline =>
       device.createComputePipeline({
@@ -1836,74 +1925,7 @@ export class GpuDrivenPass implements PassDefinition {
       primitive: { topology: 'triangle-list' },
     });
 
-    /*
-     * **The frame's depth format has to be this pass's, and it is asserted rather than assumed.**
-     * Both take `DEPTH_FORMAT` from `depthConvention.ts` today, so there is no conversion here at
-     * all — and a backend that ever differed would not fail, it would produce a depth test that is
-     * silently inverted or quantised, which is the shape of defect this repository writes refusals
-     * for. Only checked where the depth is actually handed over.
-     */
-    if (this.presentDepth && this.frameDepthFormat !== DEPTH_FORMAT) {
-      throw new Error(
-        `[driftengine] the gpu-driven pass was asked to present its depth into a frame whose ` +
-          `depth format is ${String(this.frameDepthFormat)}, and its own is ${DEPTH_FORMAT}. Both ` +
-          `read DEPTH_FORMAT in depthConvention.ts, so this is a backend that has diverged from it.`,
-      );
-    }
-    const blitLabel = this.presentDepth ? 'gpu-driven blit depth' : 'gpu-driven blit';
-    const blit = device.createShaderModule({
-      label: blitLabel,
-      code: this.presentDepth ? GPU_DRIVEN_BLIT_DEPTH_WGSL : GPU_DRIVEN_BLIT_WGSL,
-    });
-    this.blitPipeline = device.createRenderPipeline({
-      label: blitLabel,
-      layout: 'auto',
-      vertex: { module: blit, entryPoint: 'vertexMain' },
-      fragment: {
-        module: blit,
-        entryPoint: 'fragmentMain',
-        targets: [
-          {
-            format,
-            /*
-             * **Premultiplied over, because that is what the target holds.** Colour with a
-             * coverage in its alpha: one wherever the visibility buffer covered a pixel, so over
-             * is a plain write there, and a blended surface's own coverage where nothing else of
-             * this pipeline was — a pane against the sky. Written as opaque, that pane was painted
-             * over black and the sky behind it thrown away; `depth-share-check.mjs` measured a
-             * pane over a dark backdrop and over a bright one come back as the same pixel.
-             */
-            blend: {
-              color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
-              /* Over a page that coverage is what hides it; see `SCENE_ALPHA_COVERS`. */
-              alpha: this.overPage
-                ? SCENE_ALPHA_COVERS
-                : { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
-            },
-          },
-        ],
-      },
-      primitive: { topology: 'triangle-list' },
-      multisample: { count: samples },
-      /*
-       * **Over whatever is there unless the caller asked to share a depth buffer.** Without the
-       * flag this pass *is* the scene and the sky behind it is a backdrop; with it, a forward-path
-       * mesh can stand behind this pipeline's geometry, which needs the depth written and needs the
-       * comparison to be the frame's own rather than `always`.
-       *
-       * **The frame's own comparison or equal**, and the equal is for a pane with nothing of this
-       * pipeline behind it. Its pixel carries the depth the pass cleared to, which is the frame's
-       * own clear, so a strict test refuses it over the sky every time and the pane is gone; with
-       * equal it passes there and writes back the value that was already there. Over geometry the
-       * frame drew *before* the blit such a pixel still fails, which is why a consumer draws its
-       * own meshes after this pass rather than before it.
-       */
-      depthStencil: {
-        format: DEPTH_FORMAT,
-        depthWriteEnabled: this.presentDepth,
-        depthCompare: this.presentDepth ? DEPTH_COMPARE_EQUAL : 'always',
-      },
-    });
+    this.buildBlit(device, format, samples);
 
     const lodFor = (params: GPUBuffer): GPUBindGroup =>
       device.createBindGroup({

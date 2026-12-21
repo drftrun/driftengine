@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { setUniformStrictMode, uniformLocations } from './shader.ts';
+import { setUniformStrictMode, startProgram, uniformLocations } from './shader.ts';
 
 /**
  * A uniform written while a different program is bound, which is the failure that poisons
@@ -137,4 +137,36 @@ test('A NAME THE PROGRAM WAS BUILT WITHOUT IS NOT A MISS, and any other still is
   expect(warn).not.toHaveBeenCalled();
   void u['uNotDeclared'];
   expect(warn).toHaveBeenCalledTimes(1);
+});
+
+/*
+ * A binder shared by several programs, the atmosphere's or the lamps', writes its whole set to each. A name a program's source
+ * never declares is that program's choice and not reported; one it declares and the compiler removed is still the miss this
+ * mode is for. Booted strict, every published scene said a list of such names at every start until this.
+ */
+test('A NAME A SHARED BINDER WRITES AND THE SOURCE NEVER DECLARES IS NOT A MISS, and one it declares and lost still is', () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  setUniformStrictMode(true);
+  const gl = {
+    ...fakeGl(['uModel'], { program: FLAT }),
+    VERTEX_SHADER: 1,
+    FRAGMENT_SHADER: 2,
+    createShader: () => ({}),
+    shaderSource: () => undefined,
+    compileShader: () => undefined,
+    createProgram: () => FLAT,
+    attachShader: () => undefined,
+    linkProgram: () => undefined,
+  } as unknown as WebGL2RenderingContext;
+  const { program } = startProgram(
+    gl,
+    'uniform mat4 uModel;',
+    'uniform vec3 uFogColor;\nvoid main() {}',
+    'sky',
+  );
+  const u = uniformLocations(gl, program, 'sky', undefined, ['uFogColor', 'uFogGlow']);
+  void u['uFogGlow'];
+  expect(warn, 'never declared').not.toHaveBeenCalled();
+  void u['uFogColor'];
+  expect(warn, 'declared and lost').toHaveBeenCalledTimes(1);
 });

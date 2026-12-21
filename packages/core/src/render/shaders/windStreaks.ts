@@ -28,7 +28,6 @@ uniform vec2 uWind;
 uniform vec2 uDrift;
 uniform float uSpeed;
 uniform float uStrength;
-uniform float uCount;
 uniform float uCellSize;
 uniform float uTime;
 

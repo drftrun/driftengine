@@ -119,6 +119,14 @@ async function main(): Promise<void> {
   await created.renderer.ready();
   const renderer: RendererApi = created.renderer;
   renderer.resize();
+  (globalThis as unknown as { __renderer: RendererApi }).__renderer = renderer;
+  /* `?swapto=N&swapat=F`: the scene's sample count changed to N at frame F while the pass goes on being drawn. */
+  const swapTo = Number(asked.get('swapto') ?? 0);
+  const swapAt = Number(asked.get('swapat') ?? 0);
+  /* `?clear=r,g,b`: another clear colour, to tell a frame drawn without its sprites from one never presented. */
+  const clearAsked = (asked.get('clear') ?? '').split(',').map(Number);
+  const clear: Vec3 =
+    clearAsked.length === 3 ? [clearAsked[0] ?? 0, clearAsked[1] ?? 0, clearAsked[2] ?? 0] : CLEAR;
 
   const pass = createSpritePass({ capacity: 64, slots: 2, label: 'dev.sprites' });
   pass.setTexture(0, sheetCanvas(SHEET_A));
@@ -231,6 +239,7 @@ async function main(): Promise<void> {
   }
 
   function frame(): void {
+    if (swapTo > 0 && drawn === swapAt) void renderer.setQuality({ sceneSamples: swapTo });
     pass.reset();
     const width = canvas.clientWidth;
     pass.setTransform(
@@ -248,7 +257,7 @@ async function main(): Promise<void> {
       drawSprite(pass.batch, 0, place(AT_C), null, null);
     }
     tilesDrawn = drawTilemap(pass.batch, map, sheet, view, null);
-    renderer.beginFrame(CLEAR);
+    renderer.beginFrame(clear);
     renderer.drawPass(handle);
     renderer.endFrame();
     measure();

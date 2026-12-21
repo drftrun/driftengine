@@ -1,7 +1,7 @@
 import { FOG_GLSL } from './fog.ts';
 import { OUTPUT_TRANSFORM_GLSL } from './outputTransform.ts';
 import { glslIsFarDepth, glslSceneDepthToNdc } from '../depthConvention.ts';
-import { MAX_POINT_LIGHTS } from '../lightBudget.ts';
+import { LAMP_SLOTS_GLSL } from './lampSlots.ts';
 
 /**
  * Particle materials: soft smoke, hot sparks, and unlit motes.
@@ -265,13 +265,7 @@ uniform int uNoiseOctaves;
 /** How strongly the noise eats into the puff. 0 is a plain soft ball. */
 uniform float uErosion;
 
-#define MAX_LIGHTS ${MAX_POINT_LIGHTS}
-uniform int uLightCount;
-uniform vec3 uLightPos[MAX_LIGHTS];
-uniform vec3 uLightColor[MAX_LIGHTS];
-uniform float uLightRadius[MAX_LIGHTS];
-// How present each light is, 0 to 1. See pointLightSelection.ts.
-uniform float uLightWeight[MAX_LIGHTS];
+${LAMP_SLOTS_GLSL}
 
 ${FOG_GLSL}
 ${PARTICLE_NOISE}
@@ -311,15 +305,17 @@ void main() {
   float ndl = dot(n3, uDirectionalDir) * 0.5 + 0.5;
   vec3 lit = uAmbient + uDirectionalColor * ndl;
 
+  /*
+   * Each lamp as it lights the ground beside the puff: its own exponent or the world's falloff, and its cone. A spot lit
+   * smoke all the way round until this read it, and a world of inverse-square lamps lit its smoke by another curve.
+   */
   for (int i = 0; i < MAX_LIGHTS; i++) {
     if (i >= uLightCount) break;
-    vec3 toLight = uLightPos[i] - vWorldPos;
-    float dist = length(toLight);
-    float radius = uLightRadius[i];
-    if (radius <= 0.0 || dist >= radius) continue;
-    float falloff = 1.0 - dist / radius;
-    float wrapped = dot(n3, toLight / max(dist, 1e-4)) * 0.5 + 0.5;
-    lit += uLightColor[i] * falloff * falloff * wrapped * uLightWeight[i];
+    vec3 toward;
+    float reach = lampReach(i, vWorldPos, true, toward);
+    if (reach <= 0.0) continue;
+    float wrapped = dot(n3, toward) * 0.5 + 0.5;
+    lit += uLightColor[i] * reach * wrapped;
   }
 
   vec3 shaded = vColor * lit;

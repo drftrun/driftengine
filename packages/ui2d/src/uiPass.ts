@@ -74,6 +74,12 @@ export function createUiPass(store: UiStore, options: UiPassOptions = {}): UiPas
         gpu.ready(device.format, device.depthFormat, device.samples);
       }
     },
+    /* The frame's target changed while the game runs: its pipelines are chosen per target, so keep the rest and warm them. */
+    reconfigure(device: PassDevice) {
+      correction = device.clipCorrection;
+      if (device.backend === 'webgpu')
+        gpu?.ready(device.format, device.depthFormat, device.samples);
+    },
     draw(ctx: PassContext) {
       if (batch.count === 0 || correction === null) return;
       store.sync();

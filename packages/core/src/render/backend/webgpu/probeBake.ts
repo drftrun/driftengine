@@ -41,6 +41,7 @@
  * irradiance level is rewritten, which is the level the diffuse term reads.
  */
 
+import { timingAsked } from './deviceTiming.ts';
 import { PROBE_DIRECTIONS } from '../../gi/probeTrace.ts';
 import { BOUNCE_LIGHT_FLOATS } from '../../gi/bounceLights.ts';
 import { probeUpdateSchedule } from '../../gi/probeVolume.ts';
@@ -378,7 +379,7 @@ export class ProbeBaker {
       ],
     });
 
-    const clocked = device.features.has('timestamp-query');
+    const clocked = timingAsked(device);
     this.queries = clocked
       ? device.createQuerySet({ label: 'probe bake timings', type: 'timestamp', count: 2 })
       : null;

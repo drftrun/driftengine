@@ -32,7 +32,12 @@ const FRAMES = 60;
 const SIZE = 64;
 
 /** A canvas of `size` painted by `colour(x, y)`, 0 to 255 a channel, opaque. */
-function paint(colour: (x: number, y: number) => [number, number, number]): HTMLCanvasElement {
+/* `?imagedata=1`: the pixels handed over as they are rather than through a canvas, which Firefox does not copy. */
+const AS_PIXELS = ASKED.get('imagedata') === '1';
+
+function paint(
+  colour: (x: number, y: number) => [number, number, number],
+): HTMLCanvasElement | ImageData {
   const canvas = document.createElement('canvas');
   canvas.width = SIZE;
   canvas.height = SIZE;
@@ -42,12 +47,16 @@ function paint(colour: (x: number, y: number) => [number, number, number]): HTML
   for (let y = 0; y < SIZE; y++) {
     for (let x = 0; x < SIZE; x++) image.data.set([...colour(x, y), 255], (y * SIZE + x) * 4);
   }
+  if (AS_PIXELS) return image;
   ctx.putImageData(image, 0, 0);
   return canvas;
 }
 
 /** A tangent-space normal map from a height field over the tile, wrapping at its edges. */
-function normals(height: (u: number, v: number) => number, steep: number): HTMLCanvasElement {
+function normals(
+  height: (u: number, v: number) => number,
+  steep: number,
+): HTMLCanvasElement | ImageData {
   const e = 1 / SIZE;
   return paint((x, y) => {
     const u = (x + 0.5) / SIZE;

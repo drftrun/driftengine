@@ -46,3 +46,101 @@ test('any other refusal is the caller’s to see', () => {
   expect(() => copy(refusing('OperationError').device, {})).toThrow('OperationError');
   expect(written).toEqual([]);
 });
+
+/*
+ * Firefox's `copyExternalImageToTexture` takes an `ImageBitmap`, an image and the two canvases, and throws a `TypeError` for
+ * an `ImageData`, which Chrome takes: a game that made a texture of pixels at load never finished loading there. Pixels
+ * for an eight-bit RGBA texture are written as they are, which is what the copy stores for them unasked.
+ */
+test('PIXELS FOR AN EIGHT-BIT RGBA TEXTURE ARE WRITTEN AS THEY ARE, from their origin, flipped or premultiplied where asked', () => {
+  const writes: { data: Uint8Array; offset: number; bytesPerRow: number; origin: unknown }[] = [];
+  const device = {
+    queue: {
+      copyExternalImageToTexture: () => {
+        throw new TypeError('not a source this browser copies');
+      },
+      writeTexture: (
+        to: { origin?: unknown },
+        data: Uint8Array,
+        layout: { offset?: number; bytesPerRow: number },
+      ) =>
+        writes.push({
+          data,
+          offset: layout.offset ?? 0,
+          bytesPerRow: layout.bytesPerRow,
+          origin: to.origin,
+        }),
+    },
+  } as unknown as GPUDevice;
+  /* Two by two: red, green over blue, white at half alpha. */
+  const pixels = {
+    width: 2,
+    height: 2,
+    data: new Uint8ClampedArray([
+      255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 128,
+    ]),
+  };
+  const into = { texture: { format: 'rgba8unorm' } as GPUTexture, origin: [3, 1, 0] };
+  copyImageToTexture(device, { source: pixels as unknown as GPUCopyExternalImageSource }, into, {
+    width: 2,
+    height: 2,
+  });
+  expect(writes[0]?.origin).toEqual([3, 1, 0]);
+  expect([...(writes[0]?.data ?? [])].slice(0, 16)).toEqual([...pixels.data]);
+  expect(writes[0]?.bytesPerRow).toBe(8);
+
+  /* One texel from the second column of the second row. */
+  copyImageToTexture(
+    device,
+    { source: pixels as unknown as GPUCopyExternalImageSource, origin: [1, 1] },
+    into,
+    {
+      width: 1,
+      height: 1,
+    },
+  );
+  expect([writes[1]?.offset, writes[1]?.bytesPerRow]).toEqual([12, 8]);
+
+  copyImageToTexture(
+    device,
+    { source: pixels as unknown as GPUCopyExternalImageSource, flipY: true },
+    into,
+    {
+      width: 2,
+      height: 2,
+    },
+  );
+  expect([...(writes[2]?.data ?? [])].slice(0, 4), 'the bottom row first').toEqual([
+    0, 0, 255, 255,
+  ]);
+
+  copyImageToTexture(
+    device,
+    { source: pixels as unknown as GPUCopyExternalImageSource },
+    { ...into, premultipliedAlpha: true },
+    { width: 2, height: 2 },
+  );
+  expect([...(writes[3]?.data ?? [])].slice(12, 16), 'white at half alpha, premultiplied').toEqual([
+    128, 128, 128, 128,
+  ]);
+});
+
+test('PIXELS FOR ANY OTHER FORMAT ARE COPIED AS BEFORE', () => {
+  let copied = 0;
+  const device = {
+    queue: {
+      copyExternalImageToTexture: () => (copied += 1),
+      writeTexture: () => {
+        throw new Error('not for a float texture');
+      },
+    },
+  } as unknown as GPUDevice;
+  const pixels = { width: 1, height: 1, data: new Uint8ClampedArray(4) };
+  copyImageToTexture(
+    device,
+    { source: pixels as unknown as GPUCopyExternalImageSource },
+    { texture: { format: 'rgba16float' } as GPUTexture },
+    { width: 1, height: 1 },
+  );
+  expect(copied).toBe(1);
+});

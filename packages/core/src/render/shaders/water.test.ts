@@ -42,7 +42,7 @@ test('a lamp fades the same way over water as over the ground beside it', () => 
    * is inverse-square on stone and linear on the pool under it is one light behaving as
    * two, and the seam runs along the waterline where it is most visible.
    */
-  expect(WATER_FRAG).toContain('if (uLightFalloff == 1)');
+  expect(WATER_FRAG).toContain('} else if ((uLightFalloff & 1) == 1) {');
   expect(WATER_FRAG, 'windowed inverse-square, as the surface shader windows it').toContain(
     'falloff = window * window / max(lightDist * lightDist, 0.01);',
   );

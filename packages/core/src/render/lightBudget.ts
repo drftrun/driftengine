@@ -512,6 +512,22 @@ let warnedShortArrays = false;
  */
 export const LAMP_COUNTS = 2;
 
+/** Every name `bindPointLights` writes, for a program that reads only some of them: see `uniformLocations`'s `written`. */
+export const POINT_LIGHT_UNIFORMS: readonly string[] = [
+  'uLightCount',
+  'uLightFalloff',
+  'uLightPos',
+  'uLightColor',
+  'uLightRadius',
+  'uLightSourceRadius',
+  'uLightWeight',
+  'uLightDir',
+  'uLightCone',
+  'uLightIesProfile',
+  'uLightIesAxis',
+  'uLightCookie',
+];
+
 /**
  * Bind a light set to whichever program declares the shared slot names.
  *

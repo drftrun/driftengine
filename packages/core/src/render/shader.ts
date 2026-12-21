@@ -22,6 +22,7 @@ export function compileProgram(
   gl.linkProgram(program);
   gl.deleteShader(vs);
   gl.deleteShader(fs);
+  noteDeclared(program, vertexSource, fragmentSource);
 
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
     const log = gl.getProgramInfoLog(program);
@@ -64,6 +65,7 @@ export function startProgram(
   gl.attachShader(program, vertex);
   gl.attachShader(program, fragment);
   gl.linkProgram(program);
+  noteDeclared(program, vertexSource, fragmentSource);
   return { program, vertex, fragment, label };
 }
 
@@ -113,6 +115,19 @@ export function finishProgram(gl: WebGL2RenderingContext, started: StartedProgra
  * each, which is enough to find it and quiet enough to leave on while looking.
  */
 let strictUniforms = false;
+
+/** Each program's declared uniforms, read from its sources while strict mode is on: see `uniformLocations`'s `written`. */
+const DECLARED = new WeakMap<WebGLProgram, ReadonlySet<string>>();
+const DECLARATION = /\buniform\s+(?:(?:lowp|mediump|highp)\s+)?\w+\s+(\w+)/g;
+
+function noteDeclared(program: WebGLProgram, ...sources: string[]): void {
+  if (!strictUniforms) return;
+  const names = new Set<string>();
+  for (const source of sources)
+    for (const found of source.matchAll(DECLARATION))
+      if (found[1] !== undefined) names.add(found[1]);
+  DECLARED.set(program, names);
+}
 const reportedMisses = new Set<string>();
 
 export function setUniformStrictMode(on: boolean): void {
@@ -130,6 +145,11 @@ export function uniformLocations(
    * for what only that part reads (`compiledOutUniforms`). Every other name it lacks is still reported.
    */
   builtWithout?: ReadonlySet<string>,
+  /**
+   * Names a shared binder writes to every program it serves, the atmosphere's or the lamps' among them: one this program's
+   * source never declares is not reported. One it declares and the compiler removed still is, which is what this mode is for.
+   */
+  written?: readonly string[],
 ): Record<string, WebGLUniformLocation> {
   const locations: Record<string, WebGLUniformLocation> = {};
   const count = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) as number;
@@ -184,6 +204,13 @@ export function uniformLocations(
   }
 
   if (!strictUniforms) return locations;
+  const quiet = new Set<string>(builtWithout ?? []);
+  const declared = DECLARED.get(program);
+  if (written !== undefined && declared !== undefined)
+    for (const name of written) {
+      const bare = name.endsWith(']') ? name.slice(0, name.indexOf('[')) : name;
+      if (!declared.has(bare)) quiet.add(bare);
+    }
   /*
    * A proxy rather than a changed call site, deliberately: the point is to cover *every*
    * lookup in the renderer, including the ones nobody thought to check, and a guard that
@@ -195,8 +222,7 @@ export function uniformLocations(
       if (typeof key !== 'string') return target[key as unknown as string];
       if (!(key in target)) {
         const subscript = key.indexOf('[');
-        if (builtWithout?.has(subscript > 0 ? key.slice(0, subscript) : key) === true)
-          return undefined;
+        if (quiet.has(subscript > 0 ? key.slice(0, subscript) : key)) return undefined;
         const at = `${label}.${key}`;
         if (!reportedMisses.has(at)) {
           reportedMisses.add(at);

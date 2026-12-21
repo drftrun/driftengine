@@ -1,4 +1,5 @@
 import { vertexPackingOf } from '../../vertexPacking.ts';
+import { setTimingAsked } from './deviceTiming.ts';
 import {
   LIT_FEATURE_SWITCH,
   leanDraw,
@@ -1921,6 +1922,7 @@ export class WebGPURenderer implements RendererApi {
         }
         return;
       case 'gpuTiming':
+        setTimingAsked(this.surface.device, quality.gpuTiming);
         this.gpuTimer.dispose();
         this.gpuTimer = new GpuTimestamps(this.surface.device, quality.gpuTiming);
         return;
@@ -6026,6 +6028,10 @@ export class WebGPURenderer implements RendererApi {
       scatterInto(f, fields['uLightColor'], lights.colors, 3);
       scatterInto(f, fields['uLightRadius'], lights.radii, 1);
       scatterInto(f, fields['uLightWeight'], lights.weights, 1);
+      /* Each lamp as it lights the ground beside the puff: its cone, its own exponent and the world's falloff. */
+      if (has('uLightFalloff')) i[atF('uLightFalloff')] = lights.falloff;
+      if (has('uLightDir')) scatterInto(f, fields['uLightDir'], lights.directions, 3);
+      if (has('uLightCone')) scatterInto(f, fields['uLightCone'], lights.conesAndFalloffs, 4);
     }
 
     const medium = resolveAtmosphere(
@@ -7151,7 +7157,6 @@ export class WebGPURenderer implements RendererApi {
     v[at('uDrift') + 1] = settled.driftZ;
     v[at('uSpeed')] = wind.speed;
     v[at('uStrength')] = settled.strength;
-    v[at('uCount')] = streaks.count;
     v[at('uCellSize')] = streaks.cellSize;
     v[at('uTime')] = timeSeconds;
 
@@ -8753,6 +8758,7 @@ export class WebGPURenderer implements RendererApi {
     const { device } = surface;
     /* Off unless a consumer asked: see `RenderQuality.gpuTiming`. A timer that can
        invalidate a command buffer must not be something everybody pays for. */
+    setTimingAsked(device, quality.gpuTiming);
     this.gpuTimer = new GpuTimestamps(device, quality.gpuTiming);
     /*
      * **One decision, read by three things**: the shader variant, the cube's allocation and the

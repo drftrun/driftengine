@@ -1,4 +1,4 @@
-import { MAX_POINT_LIGHTS } from '../lightBudget.ts';
+import { LAMP_SLOTS_GLSL } from './lampSlots.ts';
 
 /**
  * The scene's point lights as water reads them, and as what water has wetted does: the slots, and how much of one
@@ -22,37 +22,13 @@ export const WATER_LAMPS_GLSL = `
  * in its cone and nothing else: a lighthouse that turned lit the whole sea, all the way round, until
  * this read it. **What it gives up**: the smooth falloff's square, which the surface applies and this
  * has never, so under that falloff a lamp's pool on water is the wider of the two; and a fixture's
- * profile and cookie, which shape a light on a wall and not here.
+ * profile and cookie, which shape a light on a wall and not here, and its bulb's size, which sharpens a highlight there.
  */
-#define MAX_LIGHTS ${MAX_POINT_LIGHTS}
-uniform int uLightCount;
-uniform vec3 uLightPos[MAX_LIGHTS];
-uniform vec3 uLightColor[MAX_LIGHTS];
-uniform float uLightRadius[MAX_LIGHTS];
-uniform float uLightWeight[MAX_LIGHTS];
-uniform int uLightFalloff;
-/* Where each spot points, and the surface shader's cone record: the cosines of its inner and its outer angle, and in z a light's own falloff exponent. A lamp's pair is one every way round is inside of. */
-uniform vec3 uLightDir[MAX_LIGHTS];
-uniform vec4 uLightCone[MAX_LIGHTS];
+${LAMP_SLOTS_GLSL}
 
-/* How much of lamp i arrives at a place, weighted by its presence, and which way it comes from. */
+/* How much of lamp i arrives at a place, weighted by its presence, and which way it comes from: the smooth falloff unsquared. */
 float lampAt(int i, vec3 at, out vec3 lightDir) {
-  vec3 toLight = uLightPos[i] - at;
-  float lightDist = length(toLight);
-  float falloff;
-  float exponent = uLightCone[i].z;
-  if (exponent > 0.0) {
-    float reach = lightDist / max(uLightRadius[i], 1e-4);
-    falloff = pow(clamp(1.0 - reach * reach, 0.0, 1.0), exponent);
-  } else if (uLightFalloff == 1) {
-    float window = clamp(1.0 - pow(lightDist / max(uLightRadius[i], 1e-4), 4.0), 0.0, 1.0);
-    falloff = window * window / max(lightDist * lightDist, 0.01);
-  } else {
-    falloff = clamp(1.0 - lightDist / max(uLightRadius[i], 1e-4), 0.0, 1.0);
-  }
-  lightDir = toLight / max(lightDist, 1e-4);
-  falloff *= smoothstep(uLightCone[i].y, uLightCone[i].x, dot(-lightDir, uLightDir[i]));
-  return falloff * uLightWeight[i];
+  return lampReach(i, at, false, lightDir);
 }
 
 /* What all the lamps together make of foam, which lets a close one through it: a lantern a hand over it whitens it, and
