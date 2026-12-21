@@ -102,7 +102,8 @@ for wherever the build is running: the browser's own in a tab, and the shell's i
 where `setSize` works, `displays()` lists the screens the shell can see, and `store` is a file beside
 the application. A game writes one settings screen against it. `host.native` says which it
 got, for the rare decision that needs to know. Render resolution is not the window's: a game that
-wants fewer pixels lowers `resolutionScale` in its [quality](../concepts/quality.md) settings.
+wants fewer pixels lowers `maxDevicePixelRatio` in its [quality](../concepts/quality.md) profile,
+or draws a share of them with `applyResolutionScale`.
 
 ## Leaving the game
 

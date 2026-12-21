@@ -209,7 +209,7 @@ list and its refresh rates, orientation and safe areas on a phone, file dialogs,
 Every call a platform cannot perform answers `false` or `null` rather than doing nothing quietly,
 which is what lets a menu grey a control out instead of offering one that misleads. Render
 resolution is _not_ here: covering a display never changes the display's mode, so a game that wants
-fewer pixels moves `RenderQuality.resolutionScale`, which is the engine's business.
+fewer pixels moves `maxDevicePixelRatio` or `applyResolutionScale`, which is the engine's business.
 
 **Leaving the game is the one a browser never made you think about.**
 

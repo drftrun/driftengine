@@ -48,6 +48,7 @@
         "determinism",
         "coordinates",
         "quality",
+        "fast",
         "the-frame"
       ]
     },

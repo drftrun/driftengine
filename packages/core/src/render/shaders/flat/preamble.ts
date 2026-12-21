@@ -192,15 +192,17 @@ uniform ivec4 uMaterialFlags; // wgsl:material
  * else changes.
  *
  * **Four numbers in one row**: x is the cutoff, y how this frame resolves the edge (0 the hard test,
- * 1 a dither the temporal resolve averages, 2 alpha-to-coverage; see \`cutoutDither.ts\`), z unused,
- * w the material's lighting channels — a mask a light shades it only where its own shares a bit
+ * 1 a dither the temporal resolve averages, 2 alpha-to-coverage; see \`cutoutDither.ts\`), z how many of
+ * the frame's lamps light it, 0 for all (\`SurfaceMaterial.lampLimit\`, which leaves the lamp loop early), w the
+ * material's lighting channels — a mask a light shades it only where its own shares a bit
  * with (\`SurfaceMaterial.lightChannels\`, 1 unless a material names others). One vector rather than
  * a float and three more, because every loose scalar is a row of WebGL2's 224 that the light budget
  * gives up.
  *
  * **z was the frame the dither's pattern is offset by until 4.10.0**, and that made every material
  * new every frame: a material is kept on WebGPU by its numbers, and one of them changed with the
- * clock. The frame is the pass's, in \`uHighlightMin.w\`.
+ * clock. The frame is the pass's, in \`uHighlightMin.w\`. A lamp limit is a material's own number, and so changes nothing
+ * about that.
  */
 uniform vec4 uCutout; // wgsl:material
 /**

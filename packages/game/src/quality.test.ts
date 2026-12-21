@@ -7,12 +7,14 @@ import type { Field } from './project/fields.ts';
 import type { FieldValue } from './project/types.ts';
 import {
   EVERYTHING,
+  GRADES,
   LEFT_OUT,
   cloudsFor,
   contentsOf,
   detailFrom,
   mirrorsFor,
   nextDetail,
+  onBackend,
   qualityFor,
 } from './quality.ts';
 
@@ -116,7 +118,7 @@ describe('the picture a maker chooses', () => {
       waterReflectionScale: 0.5,
       waterResolution: 64,
       waterEdges: 'off',
-      lightVolumeSamples: 16,
+      lightVolumeSamples: 12,
       globalMediumSteps: 12,
     });
     const heavier = asked(
@@ -135,7 +137,8 @@ describe('the picture a maker chooses', () => {
       maxDrawingBufferPixels: 1_500_000,
       waterResolution: 128,
       waterEdges: 'cheap',
-      lightVolumeSamples: 32,
+      /* No more than the level's own, however high the maker asked. */
+      lightVolumeSamples: 16,
       pointShadowFaceSize: 512,
     });
   });
@@ -147,7 +150,9 @@ describe('the picture a maker chooses', () => {
       maxDrawingBufferPixels: 1_500_000,
     });
     expect(asked({}, 'high').waterReflectionScale).toBe(1);
-    expect(asked({}, 'high').maxDrawingBufferPixels).toBeUndefined();
+    expect(asked({}, 'high').maxDrawingBufferPixels).toBe(
+      DEFAULT_RENDER_QUALITY.maxDrawingBufferPixels,
+    );
     expect(asked({ waterMirror: 'full', everywhere: true }, 'medium').waterReflectionScale).toBe(1);
   });
 
@@ -198,9 +203,10 @@ describe('the detail a player chooses', () => {
       'directionalShadowMapSize',
       'pointShadowFaceSize',
       'waterResolution',
-      'lightVolumeSamples',
       'globalMediumSteps',
+      'shadowFilterTaps',
     ];
+    /* Not a beam's samples: sixty-four moved four pixels of a million by one level against High's thirty-two. */
     for (const field of more)
       expect(extra[field] as number, field).toBeGreaterThan(high[field] as number);
     for (const field of Object.keys(high) as (keyof typeof high)[]) {
@@ -219,6 +225,30 @@ describe('the detail a player chooses', () => {
     expect(detailFrom('medium')).toBe('medium');
     expect(detailFrom(null)).toBe('auto');
     expect(detailFrom('ultra')).toBe('auto');
+  });
+
+  /*
+   * `setQuality` moves the fields it is given and keeps the rest, so a grade that leaves a field out when it means "the
+   * renderer's own" keeps the previous grade's value instead. Medium's pixel cap stayed on at High this way, for the rest
+   * of a session that had once stepped down.
+   */
+  it('A GRADE CHANGED WHILE PLAYING IS THE GRADE A RENDERER IS MADE WITH, from every other grade, on both backends', () => {
+    const settings: readonly Record<string, FieldValue>[] = [
+      {},
+      { pixels: '4M' },
+      { sunShadows: 'off', lampShadows: 'off' },
+    ];
+    for (const backend of ['webgpu', 'webgl2'] as const)
+      for (const said of settings)
+        for (const from of GRADES)
+          for (const to of GRADES) {
+            const ask = (grade: (typeof GRADES)[number]) =>
+              onBackend(qualityFor(grade, EVERYTHING, said), backend);
+            const live = resolveRenderQuality({ ...resolveRenderQuality(ask(from)), ...ask(to) });
+            expect(live, `${backend} ${JSON.stringify(said)} ${from} to ${to}`).toEqual(
+              resolveRenderQuality(ask(to)),
+            );
+          }
   });
 
   it('A GRADE WITH NO MIRRORS ASKS THE RENDERER FOR NONE, so their second drawing of the world goes', () => {

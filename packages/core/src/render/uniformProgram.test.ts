@@ -118,3 +118,23 @@ test('nothing is reported with strict mode off, whatever is bound', () => {
    */
   expect(warn).not.toHaveBeenCalled();
 });
+
+/*
+ * A lit program built without a part has no location for the uniforms only that part reads, and the renderer says which:
+ * those lookups are what it was built without, and one of any other name is still the miss this mode exists for. Booted
+ * strict on WebGL2, the lit programs said eighteen such names at every start, which buried a real one among them.
+ */
+test('A NAME THE PROGRAM WAS BUILT WITHOUT IS NOT A MISS, and any other still is', () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  setUniformStrictMode(true);
+  const u = uniformLocations(
+    fakeGl(['uModel'], { program: FLAT }),
+    FLAT,
+    'flat',
+    new Set(['uDetail', 'uMirror']),
+  );
+  expect([u['uDetail'], u['uMirror']]).toEqual([undefined, undefined]);
+  expect(warn).not.toHaveBeenCalled();
+  void u['uNotDeclared'];
+  expect(warn).toHaveBeenCalledTimes(1);
+});

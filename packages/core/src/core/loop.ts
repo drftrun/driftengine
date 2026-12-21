@@ -78,6 +78,19 @@ export interface LoopHooks {
    */
   timeScale?: () => number;
   /**
+   * The most pictures a second the game draws, asked every frame: 0, or nothing, for every frame the display offers.
+   *
+   * **For a phone whose GPU steps its clocks**: a frame that fits with time to spare lets the GPU clock down, the next
+   * then takes several times as long, and the clocks step up again, so the game flips between sixty and twenty every
+   * second or two. Thirty that always fits is steadier than sixty that does not. A frame not drawn is not lost: the
+   * simulation steps as before, and its time is handed to the next picture drawn as `frameDt`.
+   *
+   * Kept to a schedule rather than measured from the last picture, so a display whose rate is no multiple of the cap
+   * still averages it: thirty on a 144 Hz display is a picture every fourth or fifth frame. A picture is drawn a few
+   * milliseconds early rather than a whole frame late, which is the display's own jitter.
+   */
+  maxFrameRate?: () => number;
+  /**
    * Whether this frame is worth drawing at all. Absent means always.
    *
    * For the clip export, and it is not an optimisation. A clip is a fixed 60
@@ -146,6 +159,16 @@ export interface FrameSource {
 }
 
 /** How fast time goes now. See `LoopHooks.timeScale` for what is not a speed. */
+/** How early a capped picture may be drawn: a display's frames come a little early or late. */
+const CAP_EARLY_MS = 4;
+
+/** The cap asked for, in pictures a second: 0 where there is none or what was asked is not a positive number. */
+function capOf(hooks: LoopHooks): number {
+  if (hooks.maxFrameRate === undefined) return 0;
+  const asked = hooks.maxFrameRate();
+  return asked > 0 && asked < Infinity ? asked : 0;
+}
+
 function speedOf(hooks: LoopHooks): number {
   if (hooks.timeScale === undefined) return 1;
   const asked = hooks.timeScale();
@@ -184,6 +207,8 @@ export function startLoop(hooks: LoopHooks, options: LoopOptions = {}): () => vo
   let undrawnDt = 0;
   /** The same bank, unclamped. See `LoopHooks.render`. */
   let undrawnWallDt = 0;
+  /** When the next capped picture is due, on the frames' timebase; null with no cap. See `LoopHooks.maxFrameRate`. */
+  let dueAt: number | null = null;
 
   /*
    * Read once and held. A session that ends mid-loop is a consumer stopping this loop and starting
@@ -248,10 +273,19 @@ export function startLoop(hooks: LoopHooks, options: LoopOptions = {}): () => vo
       }
     }
 
-    if (hooks.shouldRender !== undefined && !hooks.shouldRender()) {
+    const cap = capOf(hooks);
+    let early = false;
+    if (cap === 0) dueAt = null;
+    else if (dueAt !== null && now < dueAt - CAP_EARLY_MS) early = true;
+    if (early || (hooks.shouldRender !== undefined && !hooks.shouldRender())) {
       undrawnDt += frameDt;
       undrawnWallDt += wallDt;
       return;
+    }
+    if (cap > 0) {
+      const interval = 1000 / cap;
+      /* On the schedule, unless a stall put it more than a picture behind: then from now. */
+      dueAt = dueAt === null || now - dueAt > interval ? now + interval : dueAt + interval;
     }
     /* Handed on unread. See `LoopOptions.frameSource` for why core does not look inside it. */
     hooks.render(accumulator / fixedDt, frameDt + undrawnDt, wallDt + undrawnWallDt, xrFrame);

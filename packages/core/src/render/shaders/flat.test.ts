@@ -55,7 +55,7 @@ test('a light contributes only as much as it is present', () => {
   );
   // `shape` is the falloff curve the profile asked for; squaring belongs to one of them.
   expect(source, 'and the shaped falloff still squares').toContain(
-    'uLightFalloff == 1 ? falloff : falloff * falloff',
+    '(uLightFalloff & 1) == 1 ? falloff : falloff * falloff',
   );
   expect(source, 'and so is the shading that reaches emissive geometry').toContain(
     'lightShade = min(lightShade, mix(1.0, shaded, lightWeight));',

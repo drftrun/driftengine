@@ -213,3 +213,26 @@ test('createEnvironment leaves weights fully present, because that array inverts
   expect(env.lightWeights.length).toBe(MAX_POINT_LIGHTS);
   for (const weight of env.lightWeights) expect(weight).toBe(1);
 });
+
+test('THE LAMP COUNT VIEW RIDES IN THE FALLOFF’S SECOND BIT, set only when the lit pass asks and the falloff kept', () => {
+  const falloffs: number[] = [];
+  const gl = {
+    uniform1i: (location: unknown, value: number) => {
+      if (location === 'uLightFalloff') falloffs.push(value);
+    },
+    uniform4fv: () => {},
+    uniform3fv: () => {},
+    uniform1fv: () => {},
+    uniform2fv: () => {},
+  } as unknown as WebGL2RenderingContext;
+  const bound = {
+    ...uniforms(),
+    uLightFalloff: 'uLightFalloff' as unknown as WebGLUniformLocation,
+  };
+  const env = createEnvironment({});
+  bindPointLights(gl, bound, env, 'smooth');
+  bindPointLights(gl, bound, env, 'inverseSquare');
+  bindPointLights(gl, bound, env, 'smooth', true);
+  bindPointLights(gl, bound, env, 'inverseSquare', true);
+  expect(falloffs).toEqual([0, 1, 2, 3]);
+});

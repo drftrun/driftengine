@@ -111,11 +111,13 @@ export class ResolutionGovernor {
    * A *lower* ceiling applies at once, because their choice is authority and waiting a
    * window to honour it would be ignoring them. A *higher* one is only a permission: it
    * does not raise the current scale, because jumping up would undo a drop the device had
-   * already earned. The patience path decides whether it can afford to climb back.
+   * already earned. The patience path decides whether it can afford to climb back. **Where the scale sat at the old
+   * ceiling, nothing was earned**, and the new one is taken at once: a player who raised their setting sees it.
    */
   setCeiling(ceiling: number): void {
+    const atCeiling = this.current >= this.ceiling;
     this.ceiling = ceiling;
-    if (this.current > ceiling) this.current = ceiling;
+    if (this.current > ceiling || atCeiling) this.current = ceiling;
   }
 
   /** Start the window again, leaving the scale where it is. */

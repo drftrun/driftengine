@@ -23,8 +23,12 @@ export class GlMirror {
   private target: GlSceneCaptureTarget | null = null;
   private readonly size: ReflectionSize = { width: 0, height: 0 };
 
+  /** Drawn at no size: `setMirrorResolution` with 0. Nothing is drawn into it and it shows no picture. */
+  skipped = false;
+
   constructor(
-    readonly resolution: number,
+    /** Its share of the frame, which `setMirrorResolution` moves: the target is fitted to it at the next draw. */
+    public resolution: number,
     private float: boolean,
     private samples: number,
     private readonly maxTextureSize: number,

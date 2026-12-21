@@ -28,7 +28,7 @@ test("A SUMMED LIGHT FALLS OFF AS THE LIT SHADER DRAWS ONE, in both of its fallo
   expect(frame).toContain('float reach = dist / max(lightRadius, 1e-4);');
   expect(frame).toContain('falloff = pow(clamp(1.0 - reach * reach, 0.0, 1.0), lightExponent);');
   expect(frame).toContain(
-    'float shape = (lightExponent > 0.0 || uLightFalloff == 1 ? falloff : falloff * falloff) * coneFalloff * photometric;',
+    'float shape = (lightExponent > 0.0 || (uLightFalloff & 1) == 1 ? falloff : falloff * falloff) * coneFalloff * photometric;',
   );
 
   /* Smooth, the default: (1 - 0.3 / 1.2)^2 = 0.75^2. */

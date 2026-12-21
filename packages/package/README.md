@@ -11,6 +11,12 @@ npx drift-package build --target=native-linux-x64
 npx drift-package verify --contains=<a string from your diff>
 ```
 
+**Its version is its own, not the core's.** A release publishes only the packages that changed, so this one carries the
+number of the last release that changed it and may be behind `@driftengine/core`. Ask for the newest that is not ahead
+of your core, as a range: `@driftengine/package@">=4.0.0 <=4.25.0"` beside core 4.25.0. Asking for the core's exact
+version fails on every release that left the packager alone. `@driftengine/native-host` is released with it, and the
+packager refuses a host of another version.
+
 ## Start here: `drift-package init`
 
 It writes two files into your project and nothing else:

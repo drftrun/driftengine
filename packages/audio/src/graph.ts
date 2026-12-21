@@ -6,7 +6,7 @@ import { clamp01 } from './filters.ts';
 import { audioContextConstructor, claimPlaybackSession, errorName } from './session.ts';
 import { MixConsole } from './mix/console.ts';
 import { defaultLayout, type DefaultLayout } from './mix/defaultLayout.ts';
-import { SongClock } from './songClock.ts';
+import { SongClock, placeInLoop } from './songClock.ts';
 import { LEAST_FADE, PlayedSound, type SoundHandle } from './soundHandle.ts';
 
 /**
@@ -189,6 +189,8 @@ export class AudioGraph {
   /** The loop that was asked for. See `setStemLoop`. */
   private loopStart = 0;
   private loopEnd = Infinity;
+  /** The stems given a loop of their own, a second song's: left out of the song's loop and clock. See `setStemLoop`. */
+  private readonly ownLoops = new Map<number, { readonly start: number; readonly end: number }>();
   private saidShort = false;
   private paused = false;
 
@@ -312,15 +314,30 @@ export class AudioGraph {
    * turn at the earliest end there is, and a stem that ends before `endSec` is said in the console. Both places are taken
    * to the nearest sample, since a turn between two would have every sample after it made up out of its neighbours.
    *
+   * **`stems` names stems that go round a loop of their own**, for a second song in the same graph, of another length: they
+   * turn at its places, which are clamped to each one's own end, and are left out of the song's loop, its check of the
+   * shortest stem and `songSec`, which go on being the first song's. Each stem named is one layer of that second song, and
+   * the song's own stems are every one not named. `setStemLoop(0, Infinity, stems)` lets them go round whole.
+   *
    * Read as the stems start, like the buffers themselves: give it before `start` or `restart`.
    */
-  setStemLoop(startSec = 0, endSec = Infinity): void {
+  setStemLoop(startSec = 0, endSec = Infinity, stems?: readonly number[]): void {
     if (!(startSec >= 0) || !(endSec > startSec))
       throw new RangeError(
         `AudioGraph.setStemLoop: a loop from ${startSec} to ${endSec} s is not one. It starts at 0 or later, and ends after it starts.`,
       );
-    this.loopStart = startSec;
-    this.loopEnd = endSec;
+    if (stems === undefined) {
+      this.loopStart = startSec;
+      this.loopEnd = endSec;
+      return;
+    }
+    for (const stem of stems) {
+      if (!Number.isInteger(stem) || stem < 0 || stem >= this.stemGains.length)
+        throw new RangeError(
+          `AudioGraph.setStemLoop: there is no stem ${stem}; this graph has ${this.stemGains.length}, from 0.`,
+        );
+      this.ownLoops.set(stem, { start: startSec, end: endSec });
+    }
   }
 
   /**
@@ -452,9 +469,25 @@ export class AudioGraph {
       const source = this.context.createBufferSource();
       source.buffer = buffer;
       source.loop = true;
-      if (looped) {
-        source.loopStart = this.song.loopStart;
-        source.loopEnd = this.song.loopEnd;
+      // Wrapped, because the stems loop: an offset past the end of the buffer is a
+      // silent source, which is a track that never comes back.
+      let from: number;
+      const own = this.ownLoops.get(i);
+      if (own !== undefined) {
+        const start = this.onSample(own.start);
+        const end = Math.min(this.onSample(own.end), buffer.duration);
+        const turns = (own.start > 0 || own.end < Infinity) && end > start;
+        if (turns) {
+          source.loopStart = start;
+          source.loopEnd = end;
+        }
+        from = turns ? placeInLoop(offsetSec, start, end) : offsetSec % buffer.duration;
+      } else {
+        if (looped) {
+          source.loopStart = this.song.loopStart;
+          source.loopEnd = this.song.loopEnd;
+        }
+        from = looped ? this.song.placeOf(offsetSec) : offsetSec % buffer.duration;
       }
       source.playbackRate.value = this.song.speed;
       // Through its own level, which is what `stopSources` fades. Straight into the
@@ -464,13 +497,16 @@ export class AudioGraph {
       source.connect(level);
       level.connect(gain);
       this.sourceLevels.set(source, level);
-      // Wrapped, because the stems loop: an offset past the end of the buffer is a
-      // silent source, which is a track that never comes back.
-      const from = looped ? this.song.placeOf(offsetSec) : offsetSec % buffer.duration;
       source.start(at, buffer.duration > 0 ? from : 0);
       this.stemSources.push(source);
     }
     this.song.begin(at, offsetSec);
+  }
+
+  /** A place in a song taken to the nearest sample, since a turn between two would make up every sample after it. */
+  private onSample(sec: number): number {
+    const { sampleRate } = this.context;
+    return Math.round(sec * sampleRate) / sampleRate;
   }
 
   /**
@@ -480,14 +516,15 @@ export class AudioGraph {
   private takeLoop(): boolean {
     let shortest = Infinity;
     let longest = 0;
-    for (const buffer of this.stemBuffers) {
-      if (buffer === null) continue;
+    for (let i = 0; i < this.stemBuffers.length; i++) {
+      const buffer = this.stemBuffers[i];
+      /* A stem with a loop of its own is a second song's, which this one's loop does not wait for. */
+      if (buffer === null || buffer === undefined || this.ownLoops.has(i)) continue;
       shortest = Math.min(shortest, buffer.duration);
       longest = Math.max(longest, buffer.duration);
     }
-    const { sampleRate } = this.context;
-    const start = Math.round(this.loopStart * sampleRate) / sampleRate;
-    const asked = Math.round(this.loopEnd * sampleRate) / sampleRate;
+    const start = this.onSample(this.loopStart);
+    const asked = this.onSample(this.loopEnd);
     const end = Math.min(asked, shortest);
     const looped = (this.loopStart > 0 || this.loopEnd < Infinity) && end > start;
     if (looped) this.song.goesRound(start, end);

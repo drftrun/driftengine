@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { COMPILES_AT_ONCE } from './compileQueue.ts';
 import { LEANS_AFTER_FRAMES, PipelineCache } from './pipelineCache.ts';
 
 /*
@@ -8,6 +9,36 @@ import { LEANS_AFTER_FRAMES, PipelineCache } from './pipelineCache.ts';
  * key thereafter, and the key is built at construction time rather than per frame.
  */
 describe('the pipeline cache', () => {
+  /*
+   * Thirty-two lit pipelines started together held one page still for three seconds and more, measured with
+   * `demo/dev/pipelineCompile.html?compile=skip&layers=1`: a device is given a few at a time, shared by every cache on it.
+   */
+  it('GIVES A DEVICE A FEW COMPILES AT A TIME, SHARED BY EVERY CACHE ON IT, and every one lands', async () => {
+    const pending: ((built: unknown) => void)[] = [];
+    const createRenderPipelineAsync = vi.fn(() => new Promise((resolve) => pending.push(resolve)));
+    const device = {
+      createRenderPipeline: vi.fn(),
+      createRenderPipelineAsync,
+    } as unknown as GPUDevice;
+    const one = new PipelineCache(device, 'bgra8unorm');
+    const two = new PipelineCache(device, 'bgra8unorm');
+    const describe_ = () => ({}) as GPURenderPipelineDescriptor;
+    const asked = [
+      ...Array.from({ length: 10 }, (_, k) => one.getAsync(`one${k}`, describe_)),
+      ...Array.from({ length: 10 }, (_, k) => two.getAsync(`two${k}`, describe_)),
+    ];
+    await Promise.resolve();
+    expect(createRenderPipelineAsync).toHaveBeenCalledTimes(COMPILES_AT_ONCE);
+    while (pending.length > 0) {
+      pending.shift()?.({});
+      for (let k = 0; k < 4; k++) await Promise.resolve();
+      expect(pending.length).toBeLessThanOrEqual(COMPILES_AT_ONCE);
+    }
+    await Promise.all(asked);
+    expect(createRenderPipelineAsync).toHaveBeenCalledTimes(20);
+    expect([one.size, two.size]).toEqual([10, 10]);
+  });
+
   it('builds a pipeline once and returns the same one after', () => {
     const createRenderPipeline = vi.fn(() => ({ id: 1 }));
     const cache = new PipelineCache({ createRenderPipeline } as unknown as GPUDevice, 'bgra8unorm');

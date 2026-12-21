@@ -121,6 +121,16 @@ describe('GpuTimestamps', () => {
     expect(first?.querySet).toBe(second?.querySet);
   });
 
+  it('TIMES A FRAME OF FORTY-FIVE PASSES WHOLE, which a fight with lamps, mirrors and its bloom chain is', () => {
+    /* Bloom and the composite are the last passes of a frame, so a cap below the frame's count drops exactly those. */
+    const stub = stubDevice();
+    const timer = timerOn(stub);
+    timer.beginFrame();
+    const handed = Array.from({ length: 45 }, () => timer.writesFor());
+    expect(handed.every((one) => one !== undefined)).toBe(true);
+    expect(handed[44]?.endOfPassWriteIndex).toBe(89);
+  });
+
   it('hands out nothing at all on an unmeasured frame, so a skipped frame is free', () => {
     const stub = stubDevice();
     /* Every other frame, so the second one is skipped. */
@@ -337,6 +347,41 @@ describe('GpuTimestamps', () => {
       bloom: expect.closeTo(0.25, 5),
       unnamed: expect.closeTo(0.25, 5),
     });
+  });
+
+  it('BELIEVES NO FRAME LONGER THAN FRAMES COME, though its readback was late enough to hold it', async () => {
+    /*
+     * One phone's browser said 64 ms of GPU time for frames shown sixty a second. A readback lands frames later, so the
+     * time it took holds that easily; but a GPU that really took 64 ms a frame could not keep frames coming every 16.
+     */
+    const stub = stubDevice();
+    const clock = { at: 0 };
+    const timer = timerOn(stub, clock);
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const frame = async (gpuMs: number): Promise<void> => {
+      stub.reset();
+      timer.beginFrame();
+      timer.writesFor('scene');
+      stub.writePass(0, 0, gpuMs);
+      timer.resolve(stub.encoder);
+      timer.endFrame();
+      /* Six more frames go by, every 16 ms, before the readback lands. */
+      for (let i = 0; i < 6; i++) {
+        clock.at += 16;
+        timer.beginFrame();
+        timer.endFrame();
+      }
+      clock.at += 16;
+      await stub.settle();
+    };
+    for (let i = 0; i < 2; i++) await frame(12);
+    expect(timer.poll()?.rest).toBeCloseTo(12, 5);
+    timer.poll();
+    for (let i = 0; i < 3; i++) await frame(64);
+    expect(timer.poll()).toBeNull();
+    expect(timer.available).toBe(false);
+    expect(warned).toHaveBeenCalledTimes(1);
+    warned.mockRestore();
   });
 
   it('BELIEVES NO TIME LONGER THAN THE WALL CLOCK ALLOWED, and stops reporting where a browser keeps giving it', async () => {

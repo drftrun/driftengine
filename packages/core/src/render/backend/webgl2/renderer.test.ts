@@ -1617,6 +1617,23 @@ test('SAYS THAT THE MOVING LAYER HOLDS EVERYTHING NEAR ONLY WHERE A NEAR PASS FI
  * draw, and a device without room for the moving layer's own matrix says so before one is chosen.
  * 256 fragment vectors is a mid-range phone's, whose lights are budgeted up to the last few of them.
  */
+/*
+ * With screen effects off the canvas is multisampled itself, so four samples asked for are four drawn: a consumer was told
+ * at every start that its context gave one, which it did not.
+ */
+test('SAYS A SCENE HAS FEWER SAMPLES THAN ASKED ONLY WHERE IT HAS, the canvas’s own where there is no scene target', () => {
+  const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const said = (): number =>
+    warned.mock.calls.filter((call) => String(call[0]).includes('multisampling was requested'))
+      .length;
+  const quality = resolveRenderQuality({ screenEffects: false, sceneSamples: 4 });
+  new Renderer(recordingGl({ canvasSamples: 4 }).canvas, quality);
+  expect(said(), 'a canvas of four').toBe(0);
+  new Renderer(recordingGl({ canvasSamples: 1 }).canvas, quality);
+  expect(said(), 'a canvas of one').toBe(1);
+  vi.restoreAllMocks();
+});
+
 test('is made where the near sun is said beforehand, with room for it and without', () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   const quality = resolveRenderQuality({ movingSun: true, directionalShadows: true });

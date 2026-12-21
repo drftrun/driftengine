@@ -178,6 +178,11 @@ export function lightChannelsOf(value: number | undefined): number {
   return value;
 }
 
+/** A material's lamp limit as the shader reads it: a whole number from 1, or 0 for no limit. See `SurfaceMaterial.lampLimit`. */
+export function lampLimitOf(value: number | undefined): number {
+  return value !== undefined && Number.isInteger(value) && value >= 1 ? value : 0;
+}
+
 /**
  * A light's own falloff exponent as the shader reads it: a positive finite number, or 0 for the
  * frame's falloff where none was named or what was named is not one. The record and the uniform

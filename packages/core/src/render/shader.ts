@@ -125,6 +125,11 @@ export function uniformLocations(
   gl: WebGL2RenderingContext,
   program: WebGLProgram,
   label = 'program',
+  /**
+   * Names this program was built without, which strict mode does not report: a lit program without a part has no location
+   * for what only that part reads (`compiledOutUniforms`). Every other name it lacks is still reported.
+   */
+  builtWithout?: ReadonlySet<string>,
 ): Record<string, WebGLUniformLocation> {
   const locations: Record<string, WebGLUniformLocation> = {};
   const count = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) as number;
@@ -189,6 +194,9 @@ export function uniformLocations(
     get(target, key) {
       if (typeof key !== 'string') return target[key as unknown as string];
       if (!(key in target)) {
+        const subscript = key.indexOf('[');
+        if (builtWithout?.has(subscript > 0 ? key.slice(0, subscript) : key) === true)
+          return undefined;
         const at = `${label}.${key}`;
         if (!reportedMisses.has(at)) {
           reportedMisses.add(at);

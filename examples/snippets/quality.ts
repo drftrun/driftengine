@@ -4,7 +4,7 @@
  *
  * A snippet, typechecked with the examples and quoted by the manual's quality chapter.
  */
-import { LevelGovernor, createRenderer } from '@driftengine/core';
+import { DEFAULT_RENDER_QUALITY, LevelGovernor, createRenderer } from '@driftengine/core';
 import type { RenderQualityOptions, RendererApi } from '@driftengine/core';
 
 // #region profiles
@@ -42,9 +42,18 @@ export async function build(canvas: HTMLCanvasElement, phone: boolean) {
 // #endregion
 
 // #region live
+/**
+ * A whole profile, from the renderer's own values: `setQuality` keeps what a call does not name, so without this,
+ * going from the phone's profile back to the desk's would keep the phone's pixel limit, which the desk's never names.
+ */
+const whole = (profile: RenderQualityOptions): RenderQualityOptions => ({
+  ...DEFAULT_RENDER_QUALITY,
+  ...profile,
+});
+
 /** A settings screen applies a profile while the game runs: the same renderer, from the next frame. */
 export async function applySettings(renderer: RendererApi, phone: boolean): Promise<void> {
-  await renderer.setQuality(phone ? PHONE : DESKTOP);
+  await renderer.setQuality(whole(phone ? PHONE : DESKTOP));
 }
 
 /** Levels from cheapest to finest, and a governor that moves between them as the frame time says. */
@@ -54,7 +63,7 @@ export function governLevels(renderer: RendererApi): (dtSec: number) => void {
   const governor = new LevelGovernor({
     levels: LEVELS.length,
     start: LEVELS.length - 1,
-    apply: (level) => void renderer.setQuality(LEVELS[level] ?? PHONE),
+    apply: (level) => void renderer.setQuality(whole(LEVELS[level] ?? PHONE)),
   });
   /* Each frame, with what the GPU spent where the timer answers (`gpuTiming: true`) and null where it does not. */
   return (dtSec) => {

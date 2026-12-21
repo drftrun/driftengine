@@ -4,6 +4,7 @@ import {
   SCENE_OPAQUE_OVER_PAGE,
 } from '../../sceneCoverage.ts';
 import { noLitSwitches, type LitSwitch } from '../../shaders/flat/switches.ts';
+import { compileInTurn } from './compileQueue.ts';
 import type { FlatVariant } from './flatPass.ts';
 
 export type { LitSwitch };
@@ -209,17 +210,8 @@ export class PipelineCache {
     if (inFlight !== undefined) return inFlight;
     const generation = this.litGeneration;
 
-    /*
-     * **Falls back where the async form is missing.** It is part of the standard, but a device
-     * can be a test double, a polyfill or an older implementation, and a renderer that throws
-     * on a device which can still draw is worse than one that compiles the slow way. The
-     * fallback keeps the same contract — a promise that resolves when the pipeline exists —
-     * so nothing above here has to know which path it got.
-     */
-    const build =
-      typeof this.device.createRenderPipelineAsync === 'function'
-        ? this.device.createRenderPipelineAsync(this.described(describe))
-        : Promise.resolve(this.device.createRenderPipeline(this.described(describe)));
+    /* When the device has room for it, or here where there is no async form. See `compile`. */
+    const build = this.compile(describe);
     const promise = build.then(
       (built) => {
         /* A lit pipeline started before a switch is not kept: the switch rebuilds it. */
@@ -336,7 +328,7 @@ export class PipelineCache {
     if (!this.wantsLean(key)) return;
     const generation = this.litGeneration;
     this.leansCompiling.add(key);
-    this.device.createRenderPipelineAsync(this.described(describe)).then(
+    this.compile(describe).then(
       (built) => {
         this.leansCompiling.delete(key);
         /* One started before a switch was cut without what the switch turned on. */
@@ -381,14 +373,9 @@ export class PipelineCache {
     this.litRebuild = this.litRebuild.then(async () => {
       /* A later switch has its own rebuild, which describes every pipeline with this one on too. */
       if (generation !== this.litGeneration) return;
-      const rebuilt = [...this.litDescribers].map(([key, describe]) => {
-        const descriptor = this.described(describe);
-        const build =
-          typeof this.device.createRenderPipelineAsync === 'function'
-            ? this.device.createRenderPipelineAsync(descriptor)
-            : Promise.resolve(this.device.createRenderPipeline(descriptor));
-        return build.then((pipeline) => [key, pipeline] as const);
-      });
+      const rebuilt = [...this.litDescribers].map(([key, describe]) =>
+        this.compile(describe).then((pipeline) => [key, pipeline] as const),
+      );
       const results = await Promise.allSettled(rebuilt);
       if (generation !== this.litGeneration) return;
       for (const result of results) {
@@ -397,6 +384,19 @@ export class PipelineCache {
       this.version += 1;
     });
     return this.litRebuild;
+  }
+
+  /**
+   * One pipeline compiled off the main thread when the device has room for it (`compileQueue.ts`), described when it starts.
+   * **Built here where the async form is missing**: it is part of the standard, but a device can be a test double, a polyfill or
+   * an older implementation, and a renderer that throws on a device which can still draw is worse than one that compiles the slow
+   * way. Either way a promise that resolves when the pipeline exists, so nothing above has to know which it got.
+   */
+  private compile(describe: Describe): Promise<GPURenderPipeline> {
+    const device = this.device;
+    if (typeof device.createRenderPipelineAsync !== 'function')
+      return Promise.resolve(device.createRenderPipeline(this.described(describe)));
+    return compileInTurn(device, () => device.createRenderPipelineAsync(this.described(describe)));
   }
 
   /** Drop every pipeline whose key has this in it, one that is still compiling when it lands. */

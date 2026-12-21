@@ -179,6 +179,10 @@ once, as a beginning, and nothing after the second is heard, which is also how t
 encoder leaves at the end of a file. There is one loop for all the stems, so every layer turns at the
 same sample. Give it before `start` or `restart`.
 
+A second song of another length can share the graph: `setStemLoop(1, 7, [2, 3])` gives stems 2 and 3 a
+loop of their own. They are left out of the first song's loop and of `songSec`, which go on being the
+first song's.
+
 `songSec` is where the song is now, in its own seconds: past the beginning, round the loop, at
 whatever speed it has been played, and where it stopped while it's held.
 

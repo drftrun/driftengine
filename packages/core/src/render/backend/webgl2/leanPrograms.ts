@@ -34,6 +34,7 @@ const UNSAID: Readonly<Record<keyof SurfaceMaterial, undefined>> = {
   cutoutMode: undefined,
   doubleSided: undefined,
   lightChannels: undefined,
+  lampLimit: undefined,
   normalStrength: undefined,
   roughnessScale: undefined,
   metallicScale: undefined,

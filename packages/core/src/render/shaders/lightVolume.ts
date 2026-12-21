@@ -125,7 +125,6 @@ in vec3 vNormal;
 in vec3 vWorldPos;
 in vec3 vLocal;
 
-uniform vec3 uCameraPos;
 /** How much of the authored light to add, 0 to 1. A caller fades a beam with this. */
 uniform float uStrength;
 /**
@@ -170,7 +169,6 @@ uniform mat4 uLightViewProj;
 /* The sun's moving layer's own matrix: the static one's unless a caller fitted it apart. See
    flat/movingSun.ts. */
 uniform mat4 uMovingLightViewProj;
-uniform float uShadowMapSize;
 /* The sun's static, moving and peeled maps, as layers of one array: see shadowMap.ts. */
 uniform highp sampler2DArray uSunShadows;
 uniform int uSunLayers;

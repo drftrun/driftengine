@@ -134,6 +134,20 @@ test('a raised ceiling does not raise the scale by itself', () => {
   expect(g.scale).toBe(dropped);
 });
 
+/*
+ * A scale that sat at the ceiling earned nothing, so a player who raises their setting sees it at once rather than after
+ * several good windows climbing an eighth at a time. Found by reading it: the raise waited even where nothing had dropped.
+ */
+test('A RAISED CEILING IS TAKEN AT ONCE WHERE THE SCALE SAT AT THE OLD ONE, and a drop already earned is kept', () => {
+  const g = new ResolutionGovernor(1);
+  g.setCeiling(1.5);
+  expect(g.scale).toBe(1.5);
+  play(g, 2, () => BAD);
+  const dropped = g.scale;
+  g.setCeiling(2);
+  expect(g.scale, 'below the old ceiling, it was earned').toBe(dropped);
+});
+
 test('unplayable frames are not evidence about the device', () => {
   /*
    * The DZTF9F lesson, as a governor: a menu frame and a hidden-tab frame are not verdicts

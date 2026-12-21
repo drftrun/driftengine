@@ -99,6 +99,10 @@ const CANDLES: PointLightSource[] = Array.from({ length: 16 }, (_, i) => ({
 }));
 /* `candles=1`: the same candles as exact lights, more than an unclustered frame shades, for what `clusteredLights` changes. */
 const CANDLES_EXACT = ASKED.get('candles') === '1';
+/* `lamps=N`: the room lit by its first N lamps alone (`SurfaceMaterial.lampLimit`), for what a material's limit leaves out. */
+const LAMP_LIMIT = Number(ASKED.get('lamps') ?? 0);
+/* `lampview=1`: how many lamps light each pixel, in place of the picture (`showLampCounts`). */
+const LAMP_VIEW = ASKED.get('lampview') === '1';
 const LIGHTS = FIELD || CANDLES_EXACT ? [...LAMPS, ...CANDLES] : LAMPS;
 
 /** A small picture of one colour, for a material's numbers: occlusion, roughness, metalness. */
@@ -125,6 +129,7 @@ async function main(): Promise<void> {
     warn(...said);
   };
   const created = await createRenderer(canvas, LIVE ? FROM : { ...FROM, ...TO }, DEV_RENDERER);
+  created.renderer.showLampCounts(LAMP_VIEW);
   await created.renderer.ready();
   const renderer: RendererApi = created.renderer;
   /* For an instrument to read what the renderer holds after the switch. */
@@ -351,7 +356,9 @@ async function main(): Promise<void> {
     }
     /* `glossy=1`: every surface carries an image of what is around it, so the frame's reflections have something to swap. */
     if (GLOSSY) renderer.setSurfaceReflectivity(0.7);
+    if (LAMP_LIMIT > 0) renderer.setMaterial({ lampLimit: LAMP_LIMIT });
     renderer.drawMesh(mesh, IDENTITY);
+    if (LAMP_LIMIT > 0) renderer.setMaterial(null);
     if (skinBlock !== null) {
       renderer.setMaterial(skin);
       renderer.drawMesh(skinBlock, IDENTITY);

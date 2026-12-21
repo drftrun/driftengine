@@ -43,6 +43,7 @@ import { WebGPURenderer } from './renderer.ts';
 import type { RendererApi } from '../api.ts';
 import { WebGL2Renderer } from '../webgl2/renderer.ts';
 import type { Environment, TranslucentMeshOptions } from '../webgl2/renderer.ts';
+import type { SurfaceMaterial } from '../../surfaceTexture.ts';
 import type { ShadowCasters } from '../../shadowCasters.ts';
 import { recordingGl } from '../../rendererHarness.ts';
 import { createLineSegments } from '../../linePoints.ts';
@@ -297,6 +298,10 @@ function stubSurface(limits: Record<string, number> = {}, features: string[] = [
     onLost: vi.fn(),
     configure: vi.fn(),
     dispose: vi.fn(),
+    /* What a quality changed while the game runs asks of the display: the standard range, as the canvas was made. */
+    rangeFor: vi.fn(() => ({ range: 'standard', reason: 'a stub' })),
+    formatFor: vi.fn(() => 'bgra8unorm' as GPUTextureFormat),
+    reconfigureTo: vi.fn(),
   };
   return {
     surface: surface as unknown as GpuSurface,
@@ -3439,6 +3444,25 @@ describe('the webgpu renderer', () => {
     expect(floats[radius.offset / 4 + radius.stride / 4]).toBe(101);
     /* The padding between elements stays untouched rather than holding the next light. */
     expect(floats[pos.offset / 4 + 3]).toBe(0);
+  });
+
+  /* The view of how many lamps light each pixel rides in the falloff's second bit, and the falloff stays as it was. */
+  it('DRAWS ITS LAMP COUNTS WHEN ASKED, IN THE FALLOFF’S SECOND BIT, AND THE PICTURE AGAIN AFTER', () => {
+    const { surface, device } = stubSurface();
+    const quality = resolveRenderQuality({ pointLightFalloff: 'inverseSquare' });
+    const renderer = new WebGPURenderer(surface, quality);
+    const { camera, env } = stubScene();
+    const at = flatFragmentScratch(variantFor(quality)).fields['uLightFalloff']?.offset;
+    if (at === undefined) throw new Error('no uLightFalloff in the pass block');
+    const falloff = (): number | undefined => {
+      renderer.bindMeshPass(camera, env);
+      return new Int32Array(materialBlock(renderer, device))[at / 4];
+    };
+    expect(falloff()).toBe(1);
+    renderer.showLampCounts(true);
+    expect(falloff()).toBe(3);
+    renderer.showLampCounts(false);
+    expect(falloff()).toBe(1);
   });
 
   /*
@@ -8386,6 +8410,60 @@ describe('static draws', () => {
   });
 
   /*
+   * A consumer's overlay came on at the first blow of a fight and its detail halfway through the first frame: thirty lit
+   * pipelines built and built again, nineteen seconds on a first visit. Named in the profile, they are built once.
+   */
+  it('COMPILES THE LIT FEATURES A PROFILE NAMES FROM THE START, AND ONE NAMED LATER AT THE NEXT FRAME, ON BOTH BACKENDS', () => {
+    const quality = resolveRenderQuality({ litFeatures: ['detail', 'overlay'] });
+    const renderer = freshRenderer(stubSurface(), quality);
+    const gpu = (renderer as unknown as { pipelines: { litSwitches: Record<string, boolean> } })
+      .pipelines.litSwitches;
+    const gl = new WebGL2Renderer(recordingGl().canvas, quality);
+    const glOn = (gl as unknown as { litWanted: Record<string, boolean> }).litWanted;
+    const named = (on: Record<string, boolean>): boolean[] => [
+      on['SURFACE_DETAIL'] === true,
+      on['SURFACE_OVERLAY'] === true,
+      on['SURFACE_MIRROR'] === true,
+    ];
+    expect(named(gpu)).toEqual([true, true, false]);
+    expect(named(glOn)).toEqual([true, true, false]);
+    for (const one of [renderer, gl]) {
+      one.setQuality({ litFeatures: ['detail', 'overlay', 'mirror'] });
+      one.beginFrame([0, 0, 0]);
+      one.endFrame();
+    }
+    expect(named(gpu)).toEqual([true, true, true]);
+    expect(named(glOn)).toEqual([true, true, true]);
+  });
+
+  /* A character lit by its first four lamps while the floor takes all sixteen: the loop leaves at the limit. */
+  it('WRITES A MATERIAL’S LAMP LIMIT BESIDE ITS CHANNELS, ON BOTH BACKENDS, and none as no limit', () => {
+    const stub = stubSurface();
+    const quality = resolveRenderQuality({});
+    const renderer = freshRenderer(stub, quality);
+    const mesh = stubMesh(renderer);
+    const list = renderer.createStaticDraws((sink) => {
+      sink.mesh(mesh, mat4.create(), { lampLimit: 4 });
+      sink.mesh(mesh, mat4.fromTranslation(mat4.create(), [3, 0, 0]), { lampLimit: 2.5 });
+    });
+    frames(renderer, 1, () => renderer.drawStaticDraws(list));
+    const bound = stub.bundleEncoders[0]?.setBindGroup.mock.calls.map(
+      (call) => (call[2] as number[])[2] as number,
+    );
+    const cutout = flatFragmentBindings(variantFor(quality)).materialFields?.['uCutout'];
+    if (cutout === undefined) throw new Error('no uCutout in the material block');
+    const limit = cutout.offset + 8;
+    const floats = new Float32Array(ringUpload(stub.device, 'flat.materials'));
+    expect(floats[((bound?.[0] as number) + limit) / 4]).toBe(4);
+    expect(floats[((bound?.[1] as number) + limit) / 4], 'not a whole number of lamps').toBe(0);
+    const gl = new WebGL2Renderer(recordingGl().canvas, quality) as unknown as {
+      cutoutUniform(material: SurfaceMaterial | null, translucent: boolean): Float32Array;
+    };
+    expect(gl.cutoutUniform({ lampLimit: 4 }, false)[2]).toBe(4);
+    expect(gl.cutoutUniform({}, false)[2]).toBe(0);
+  });
+
+  /*
    * Under frame reflections every opaque lit draw is drawn again into the reflection pass, its
    * surface half; a list's are recorded beside its draws and replayed there as a bundle of their own.
    */
@@ -8584,6 +8662,24 @@ describe('bone animation', () => {
       );
     }
   });
+});
+
+/**
+ * **A resolution scale is a share of the density, on both backends.** WebGL2 took it as the pixel ratio itself and WebGPU as
+ * a share of one, so a consumer that wrote either unit was right on one backend: a ladder of shares pinned a phone's
+ * WebGL2 picture to one pixel in each CSS pixel, and a governor of ratios did nothing on WebGPU above one.
+ */
+it('A RESOLUTION SCALE IS A SHARE OF THE DENSITY, ONE TO START, ON BOTH BACKENDS', () => {
+  const quality = resolveRenderQuality({ maxDevicePixelRatio: 2, capabilityClamp: false });
+  const gpu = freshRenderer(stubSurface(), quality);
+  const gl = new WebGL2Renderer(recordingGl().canvas, quality);
+  for (const renderer of [gpu, gl] as RendererApi[]) {
+    expect(renderer.resolutionScale).toBe(1);
+    renderer.applyResolutionScale(0.5);
+    expect(renderer.resolutionScale).toBe(0.5);
+    renderer.applyResolutionScale(4);
+    expect(renderer.resolutionScale).toBe(1);
+  }
 });
 
 /**
@@ -11049,6 +11145,41 @@ describe('A FLAT MIRROR IN A MATERIAL', () => {
     }
     const bundles = stub.bundleEncoders.map((one) => shows(one.setBindGroup.mock.calls));
     expect(bundles, 'the list, recorded once for each kind of picture').toEqual([false, true]);
+  });
+
+  /* A level that drops a mirror's size, or the mirror itself, while the game runs, with no new handle. */
+  it('TAKES ANOTHER SIZE WHILE IT IS IN USE, AND AT 0 DRAWS NOTHING AND SHOWS NOTHING, ON BOTH BACKENDS', () => {
+    const { renderer, camera, env, mirror } = scene();
+    const gl = new WebGL2Renderer(recordingGl().canvas, resolveRenderQuality({}));
+    const theirs = gl.createMirror();
+    const world = (from: Camera): void => renderer.bindMeshPass(from, env);
+    for (const [one, held] of [
+      [renderer, mirror],
+      [gl, theirs],
+    ] as const) {
+      const size = held as unknown as { resolution: number; drawn: boolean };
+      expect(size.resolution).toBe(0.5);
+      one.setMirrorResolution(held, 0.25);
+      expect(size.resolution).toBe(0.25);
+      one.setMirrorResolution(held, 4);
+      expect(size.resolution, 'no more than the frame').toBe(1);
+      one.setMirrorResolution(held, 0);
+      expect(size.drawn).toBe(false);
+    }
+    renderer.beginFrame([0, 0, 0]);
+    let drew = false;
+    expect(
+      renderer.drawMirror(mirror, camera, floor, [0, 0, 0], (from) => {
+        drew = true;
+        world(from);
+      }),
+    ).toBe(false);
+    expect(drew, 'a mirror at 0 draws no world').toBe(false);
+    renderer.endFrame();
+    renderer.setMirrorResolution(mirror, 0.5);
+    renderer.beginFrame([0, 0, 0]);
+    expect(renderer.drawMirror(mirror, camera, floor, [0, 0, 0], world)).toBe(true);
+    renderer.endFrame();
   });
 
   it('CUTS AWAY WHAT IS BEHIND IT AND STANDS ACROSS FROM THE VIEWER, and puts both back', () => {

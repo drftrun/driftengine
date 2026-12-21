@@ -60,7 +60,8 @@ list, prefer them to searching `node_modules` or the web: they answer for the in
 - After changing a `.drs` file: `check_script`. The type checker does not read those files.
 - After changing what is drawn: `look`, and look at the pictures it returns. For anything past the
   first seconds, `play` with the keys and waits that get there.
-- When asked about speed, or before and after a change made for speed: `measure`.
+- When asked about speed, or before and after a change made for speed: `measure`, and the manual's
+  "Making a game fast" (`read_docs` on `concepts/fast`) for what to change, in the order it pays.
 
 Without them, everything below works from the command line.
 

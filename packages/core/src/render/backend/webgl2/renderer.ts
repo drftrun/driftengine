@@ -108,6 +108,7 @@ import {
   clusteredLightTotal,
   fillClusterLightSet,
   lightChannelsOf,
+  lampLimitOf,
 } from '../../clusteredLights.ts';
 import type {
   PassContext,
@@ -469,6 +470,8 @@ import type { SurfaceTextureHandle } from '../api.ts';
 import { materialHasMaps, noteMapsWithoutUvs } from '../../mapsWithoutUvs.ts';
 import { VIEW_MODEL_DEPTH_SHARE, viewModelDepthRange } from '../../viewModel.ts';
 import {
+  LIT_FEATURE_SWITCH,
+  compiledOutUniforms,
   leanDraw,
   leanKey,
   noLitSwitches,
@@ -1087,14 +1090,15 @@ export class WebGL2Renderer implements RendererApi {
    */
   /** Replaced when `gpuTiming` changes: read it each frame rather than keep it. */
   gpuTimer: GpuTimer;
+  /** Whether the lit pass draws its lamp counts: `showLampCounts`. */
+  private lampCounts = false;
   /**
-   * The drawing-buffer density ceiling, in effect right now.
-   *
-   * Not `readonly`: `applyResolutionScale` moves it, which is what lets a governor hold a
-   * frame budget without rebuilding anything. It starts at the resolved quality's own
-   * `maxDevicePixelRatio` and is re-read by every `resize()`.
+   * The drawing-buffer density ceiling: the profile's `maxDevicePixelRatio`, moved by `setQuality` and re-read by every
+   * `resize()`. A governor moves the share of it drawn, `scale`, and never this.
    */
   private maxDpr: number;
+  /** The share of that density drawn: see `applyResolutionScale`. */
+  private scale = 1;
   /** Area cap in pixels, 0 for uncapped. Mutable: see `setMaxDrawingBufferPixels`. */
   private maxDrawingBufferPixels: number;
   /** Reused by `resize`, which runs every frame and may not allocate. */
@@ -2172,6 +2176,17 @@ export class WebGL2Renderer implements RendererApi {
     this.reflectionTargets?.dispose();
     this.reflectionTargets = null;
     this.dropLit('REFLECTION_MAPS');
+  }
+
+  /**
+   * A lit program's uniforms, told which of them its parts compiled out: under strict mode a lookup of one of those is not a
+   * miss (`compiledOutUniforms`), and any other name it lacks still is. Init-time, as every program is made.
+   */
+  private litLocations(program: WebGLProgram, label: string): Record<string, WebGLUniformLocation> {
+    const without = compiledOutUniforms((part) =>
+      part === 'NIGHT_EMISSIVE' ? this.quality.nightEmissive : this.litOn[part as LitSwitch],
+    );
+    return uniformLocations(this.gl, program, label, without);
   }
 
   private askLit(feature: LitSwitch): void {
@@ -3488,7 +3503,7 @@ export class WebGL2Renderer implements RendererApi {
     } | null;
     this.parallelCompile = this.quality.pipelineCompile === 'skip' ? this.completion : null;
     this.leans = new LeanPrograms(gl, this.completion, LEAN_COMPILE_FRAMES, (program, label) =>
-      uniformLocations(gl, program, label),
+      this.litLocations(program, label),
     );
     this.clipControl = gl.getExtension('EXT_clip_control') as ClipControlExtension | null;
     if (REVERSED_DEPTH && this.clipControl !== null) {
@@ -3526,11 +3541,18 @@ export class WebGL2Renderer implements RendererApi {
     this.litWanted.MOVING_SUN =
       this.quality.movingSun && this.quality.directionalShadows && this.switchFits('MOVING_SUN');
     this.litOn.MOVING_SUN = this.litWanted.MOVING_SUN;
+    /* What the scene's materials will ask for, said beforehand, each where there is room as at its first use. */
+    for (const feature of this.quality.litFeatures) {
+      const named = LIT_FEATURE_SWITCH[feature];
+      if (!this.switchFits(named)) continue;
+      this.litWanted[named] = true;
+      this.litOn[named] = true;
+    }
     const fitted = this.fitFlatProgram(gl);
     this.flatProgram = fitted.program;
     this.flatFragSource = fitted.source;
     this.lightBudget = fitted.budget;
-    this.flatUniforms = uniformLocations(gl, this.flatProgram, 'flat');
+    this.flatUniforms = this.litLocations(this.flatProgram, 'flat');
     this.flatTargets.push({ program: this.flatProgram, uniforms: this.flatUniforms });
 
     this.lightVolumeProgram = compileProgram(
@@ -3594,8 +3616,9 @@ export class WebGL2Renderer implements RendererApi {
      * that does not apply — the same failure mode `capabilityClamp` exists to avoid.
      */
     this.canvasSamples = Math.max(1, (gl.getParameter(gl.SAMPLES) as number | null) ?? 1);
-    const got = this.sceneTarget?.sampleCount ?? 1;
-    if (this.quality.sceneSamples > 1 && got !== this.quality.sceneSamples) {
+    /* Without a scene target the canvas is the frame, multisampled itself where `antialias` was given. */
+    const got = this.sceneTarget?.sampleCount ?? this.canvasSamples;
+    if (this.quality.sceneSamples > 1 && got < this.quality.sceneSamples) {
       console.warn(
         `Renderer: ${this.quality.sceneSamples}x scene multisampling was requested and this ` +
           `context gives ${got}x.`,
@@ -4185,7 +4208,7 @@ export class WebGL2Renderer implements RendererApi {
       this.flatFragSource,
       label,
     );
-    const uniforms = uniformLocations(gl, program, label);
+    const uniforms = this.litLocations(program, label);
     if (skinned && eight && morphed) {
       this.flatBoth8Program = program;
       this.flatBoth8Uniforms = uniforms;
@@ -4360,6 +4383,35 @@ export class WebGL2Renderer implements RendererApi {
     return mirror;
   }
 
+  /**
+   * Draw a mirror at another share of the frame from its next draw, as `createMirror`'s `resolution` says, or at 0 not at
+   * all: it draws no world and shows no picture, and what shows it shows its environment's reflection meanwhile. A level
+   * of detail can so drop a mirror, or make it coarser, while the game runs and keep its handle.
+   */
+  setMirrorResolution(handle: MirrorHandle, resolution: number): void {
+    this.releaseRun();
+    const mirror = handle as GlMirror;
+    if (mirror.disposed) return;
+    mirror.skipped = resolution === 0;
+    if (mirror.skipped) {
+      mirror.drawn = false;
+      return;
+    }
+    const asked = mirrorResolution(resolution);
+    mirror.resolution = this.capabilityClamped ? Math.min(asked, 0.5) : asked;
+  }
+
+  /**
+   * Draw how many lamps light each pixel in place of the picture, from the next frame, or the picture again: none dark,
+   * one blue, through green, to sixteen and more red. A view for whoever makes a game faster, of what the lamp loop does
+   * where: each lamp counted is a turn of it for that pixel, which on a phone's GPU is the dearest thing in a lamp-lit
+   * scene. What `lampLimit`, `lightChannels` and clustering leave out is not counted.
+   */
+  showLampCounts(on: boolean): void {
+    this.releaseRun();
+    this.lampCounts = on;
+  }
+
   /** Draw what a mirror shows. See `RendererApi.drawMirror`. */
   drawMirror(
     handle: MirrorHandle,
@@ -4370,7 +4422,8 @@ export class WebGL2Renderer implements RendererApi {
   ): boolean {
     this.releaseRun();
     const mirror = handle as GlMirror;
-    if (this.contextLost || mirror.disposed || !this.quality.surfaceMirrors) return false;
+    if (this.contextLost || mirror.disposed || mirror.skipped || !this.quality.surfaceMirrors)
+      return false;
     if (this.capturePassActive || this.probePassActive || this.reflectionPassActive) return false;
     if (!orientMirror(plane, camera.position, mirror.plane)) return false;
     const target = mirror.fit(this.gl, this.sceneWidth, this.sceneHeight);
@@ -4655,7 +4708,7 @@ export class WebGL2Renderer implements RendererApi {
     label: string,
   ): { program: WebGLProgram; uniforms: Record<string, WebGLUniformLocation> } {
     const { gl } = this;
-    const made = { program, uniforms: uniformLocations(gl, program, label) };
+    const made = { program, uniforms: this.litLocations(program, label) };
     this.modelFlat.set(key, made);
     this.flatTargets.push(made);
     gl.useProgram(program);
@@ -4765,7 +4818,7 @@ export class WebGL2Renderer implements RendererApi {
         this.flatFragSource,
         label,
       );
-      const uniforms = uniformLocations(gl, program, label);
+      const uniforms = this.litLocations(program, label);
       this.clothFlat.set(key, { program, uniforms });
       this.flatTargets.push({ program, uniforms });
       const camera = this.lastPassCamera;
@@ -4891,8 +4944,8 @@ export class WebGL2Renderer implements RendererApi {
     const v = this.cutoutVector;
     v[0] = material?.cutout ?? 0;
     v[1] = CUTOUT_RESOLVE_CODE[this.cutoutResolveNow(material, translucent)];
-    /* z unused: the dither's frame is the pass's, in `uHighlightMin.w`. See `uCutout`. */
-    v[2] = 0;
+    /* How many of the frame's lamps light it, 0 for all of them. See `uCutout`. */
+    v[2] = lampLimitOf(material?.lampLimit);
     /* The material's lighting channels, which the lamps' are compared with. See `uCutout`. */
     v[3] = lightChannelsOf(material?.lightChannels);
     return v;
@@ -5088,7 +5141,13 @@ export class WebGL2Renderer implements RendererApi {
       this.materialFlags[0] = 0;
       gl.uniform4iv(u['uMaterialFlags'] ?? null, this.materialFlags);
       /* No image to cut, and the channels all the same: a material needs no albedo to name them. */
-      gl.uniform4f(u['uCutout'] ?? null, 0, 0, 0, lightChannelsOf(material?.lightChannels));
+      gl.uniform4f(
+        u['uCutout'] ?? null,
+        0,
+        0,
+        lampLimitOf(material?.lampLimit),
+        lightChannelsOf(material?.lightChannels),
+      );
       return;
     }
     albedo.bind(gl, SURFACE_TEXTURE_UNIT);
@@ -5934,7 +5993,7 @@ export class WebGL2Renderer implements RendererApi {
   /** The instanced program compiled: kept, and fed the pass and the material the plain one holds. */
   private adoptInstancedProgram(program: WebGLProgram): void {
     const { gl } = this;
-    const uniforms = uniformLocations(gl, program, 'flat.instanced');
+    const uniforms = this.litLocations(program, 'flat.instanced');
     this.flatInstancedProgram = program;
     this.flatInstancedUniforms = uniforms;
     this.flatTargets.push({ program, uniforms });
@@ -6055,7 +6114,7 @@ export class WebGL2Renderer implements RendererApi {
       this.flatFragSource,
       'flat.animated',
     );
-    const uniforms = uniformLocations(gl, program, 'flat.animated');
+    const uniforms = this.litLocations(program, 'flat.animated');
     this.flatAnimatedProgram = program;
     this.flatAnimatedUniforms = uniforms;
     this.flatTargets.push({ program, uniforms });
@@ -7476,7 +7535,7 @@ export class WebGL2Renderer implements RendererApi {
     drawingBufferSize(
       this.cssBox.width,
       this.cssBox.height,
-      Math.min(window.devicePixelRatio || 1, this.maxDpr),
+      Math.min(globalThis.devicePixelRatio || 1, this.maxDpr) * this.scale,
       this.lockedWidth,
       this.lockedHeight,
       this.maxDrawingBufferPixels,
@@ -7955,6 +8014,13 @@ export class WebGL2Renderer implements RendererApi {
         /* Compiled now rather than at its first use; off, it still comes on by itself where it is first needed. */
         if (quality.movingSun && quality.directionalShadows) this.askLit('MOVING_SUN');
         return;
+      case 'litFeatures':
+        /* The same, each where there is room: one left out stays, as after its first use. */
+        for (const feature of quality.litFeatures) {
+          const named = LIT_FEATURE_SWITCH[feature];
+          if (this.switchFits(named)) this.askLit(named);
+        }
+        return;
       case 'sceneSamples': {
         this.sceneTarget?.setSamples(quality.sceneSamples);
         const samples = this.sceneTarget?.sampleCount ?? 1;
@@ -8006,51 +8072,29 @@ export class WebGL2Renderer implements RendererApi {
   }
 
   /**
-   * Move the drawing-buffer density cap at runtime, without rebuilding anything.
+   * The share of the profile's density drawn, from the next frame: one is all of it, a half draws half the pixels each way.
    *
-   * Live for the same reason `setMaxDrawingBufferPixels` is, and it is the other half of
-   * the same idea: `resize()` re-reads this cap, and the scene target and the planar
-   * reflection are both sized *from* the drawing buffer, so nothing here owns an
-   * allocation that a new density invalidates.
+   * A share and not a pixel ratio, as on WebGPU: this was the ratio itself here and a share there, so a consumer that wrote
+   * either unit was right on one backend. It is a governor's lever, moved in small steps from what `resolutionScale` reads
+   * and never above one; the profile's `maxDevicePixelRatio`, which `setQuality` moves, is the ceiling it is a share of. Live
+   * because `resize()` re-reads it and the scene target and the planar reflection are sized from the drawing buffer.
    *
-   * This is the one quality lever a governor can drive, which is exactly why the governor
-   * drives this and not the preset. A preset means shadow maps and wave surfaces sized at
-   * construction; changing one of those mid-session means rebuilding every GPU resource the
-   * world hangs off, and that is what a reload is for.
-   *
-   * Cheap to call every few hundred frames and pointless to call every frame: it forces a
-   * `resize()`, which reallocates the scene target when the size actually changes.
+   * Cheap to call every few hundred frames and pointless to call every frame: it forces a `resize()`, which reallocates the
+   * scene target when the size actually changes.
    */
   applyResolutionScale(scale: number): void {
     this.releaseRun();
     if (this.contextLost) return;
     if (!Number.isFinite(scale) || scale <= 0) return;
-    if (scale === this.maxDpr) return;
-    this.maxDpr = scale;
+    const share = Math.max(0.1, Math.min(1, scale));
+    if (share === this.scale) return;
+    this.scale = share;
     this.resize();
   }
 
-  /**
-   * The density actually in force, which is where a governor has to start from.
-   *
-   * `applyResolutionScale` could always be *written* and never read, and that was enough for
-   * the consumer that drives it from a stored preset. It is not enough for one that drives it
-   * from measurement: `ResolutionGovernor` is constructed around a starting scale and moves
-   * relative to it, so a caller with no way to ask has to guess.
-   *
-   * **The effective density and not `maxDpr`, and the difference is not academic.** `maxDpr` is
-   * a *ceiling*: `resize` takes `min(devicePixelRatio, maxDpr)`, so on an ordinary 1x display a
-   * ceiling of 2 is already doing nothing. A governor seeded from the ceiling there spends its
-   * first four decisions walking 2 down to 1 while the drawing buffer does not change by a
-   * single pixel, which is a machine stuttering for several seconds through a fix that is
-   * being applied to a number nobody is reading. Found exactly that way, at 20x throttle: three
-   * decisions, no change in buffer size.
-   *
-   * `capabilityClamp` is the other half of the same point, and it argues the same direction:
-   * `maxDevicePixelRatio` is a request the clamp is entitled to have already lowered.
-   */
+  /** The share of the profile's density drawn now, where a governor starts from: one until one moves it. */
   get resolutionScale(): number {
-    return Math.min(window.devicePixelRatio || 1, this.maxDpr);
+    return this.scale;
   }
 
   /**
@@ -8619,7 +8663,7 @@ export class WebGL2Renderer implements RendererApi {
         label,
       );
       gl.deleteProgram(old);
-      return { program, uniforms: uniformLocations(gl, program, label) };
+      return { program, uniforms: this.litLocations(program, label) };
     };
     const plain = recompile(this.flatProgram, false, false, false, 'flat');
     if (plain !== null) {
@@ -8668,7 +8712,7 @@ export class WebGL2Renderer implements RendererApi {
         label,
       );
       gl.deleteProgram(entry.program);
-      this.clothFlat.set(key, { program, uniforms: uniformLocations(gl, program, label) });
+      this.clothFlat.set(key, { program, uniforms: this.litLocations(program, label) });
     }
 
     /* Started against the source before this switch: begun again at the next draw that asks. */
@@ -11246,7 +11290,7 @@ export class WebGL2Renderer implements RendererApi {
       env.highlightGain ?? 0,
     );
 
-    bindPointLights(gl, u, env, this.quality.pointLightFalloff);
+    bindPointLights(gl, u, env, this.quality.pointLightFalloff, this.lampCounts);
     this.bindClusters(u, camera, env);
     this.bindIesAtlas(u);
     bindAreaLights(gl, u, env.areaLights);
@@ -12789,7 +12833,6 @@ export class WebGL2Renderer implements RendererApi {
     gl.useProgram(this.lightVolumeProgram);
     gl.uniformMatrix4fv(u['uViewProj'] ?? null, false, this.viewProjFor(camera));
     gl.uniformMatrix4fv(u['uModel'] ?? null, false, model);
-    gl.uniform3fv(u['uCameraPos'] ?? null, camera.position);
     gl.uniform1f(u['uStrength'] ?? null, Math.min(shown, 1));
     /* Graded once by the composite where marched at half size, as the global medium is. */
     gl.uniform1i(u['uOutputTransform'] ?? null, size === null ? this.passGrade() : 0);
@@ -12835,7 +12878,6 @@ export class WebGL2Renderer implements RendererApi {
            lookup does its own `* 0.5 + 0.5` and correcting the matrix as well doubles it. */
         gl.uniformMatrix4fv(u['uLightViewProj'] ?? null, false, env.lightViewProj);
         gl.uniformMatrix4fv(u['uMovingLightViewProj'] ?? null, false, this.movingLightFor(env));
-        gl.uniform1f(u['uShadowMapSize'] ?? null, this.quality.directionalShadowMapSize);
         gl.uniform1i(
           u['uSunLayers'] ?? null,
           sunLayersRead(this.peelFilled, this.moversFilled, this.nearWhole),

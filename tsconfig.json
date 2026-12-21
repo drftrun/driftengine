@@ -70,7 +70,7 @@
    * written for Waves 2C, 3C and 4C was tested and never typechecked — `const n: number = 'x'`
    * compiled clean, which is how it was found.
    */
-  "include": ["packages/*/src", "demo", "examples", "editor/src"],
+  "include": ["packages/*/src", "demo", "examples", "editor/src", "editor/player/src"],
   /*
    * The packager's Node-side files, checked by `tsconfig.scripts.json` instead.
    *
@@ -91,6 +91,8 @@
     /* The native host and its harness run in Node and nowhere else; `tsconfig.scripts.json` checks
        all of both. So does the command that starts a project, which writes files and nothing else. */
     "packages/native-host/src",
+    /* The player page's server, beside the page it serves; Node's, and checked with the rest of Node's. */
+    "editor/player/src/serve.ts",
     "packages/create/src",
     "packages/mcp/src",
     "demo/native",

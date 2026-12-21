@@ -63,6 +63,8 @@ export function recordingGl(
      * flips: `COMPLETION_STATUS_KHR` answers `done`. Finished by default, as every program here is.
      */
     readonly compiling?: { done: boolean };
+    /** What the canvas itself reports for `SAMPLES`: its own multisampling, asked with `antialias`. 1 by default, none. */
+    readonly canvasSamples?: number;
   } = {},
 ) {
   const compiling = options.compiling ?? { done: true };
@@ -89,6 +91,7 @@ export function recordingGl(
     FRAMEBUFFER_COMPLETE: 0x8cd5,
     NO_ERROR: 0,
     MAX_SAMPLES: 0x8d57,
+    SAMPLES: 0x80a9,
     MAX_TEXTURE_SIZE: 0x0d33,
     MAX_TEXTURE_IMAGE_UNITS: 0x8872,
     MAX_VERTEX_UNIFORM_VECTORS: 0x8dfb,
@@ -183,6 +186,7 @@ export function recordingGl(
       if (pname === constants.MAX_TEXTURE_SIZE) return 4096;
       if (pname === constants.MAX_TEXTURE_IMAGE_UNITS) return 16;
       if (pname === constants.MAX_SAMPLES) return 4;
+      if (pname === constants.SAMPLES) return options.canvasSamples ?? 1;
       if (pname === constants.MAX_FRAGMENT_UNIFORM_VECTORS) return reportedVectors;
       if (pname === constants.MAX_VERTEX_UNIFORM_VECTORS) return 1024;
       if (pname === constants.DEPTH_CLEAR_VALUE) return depthClear;

@@ -7,6 +7,7 @@
  *     /pipelineCompile.html?compile=skip   started off the thread, each column left out until its
  *                                          compile lands
  *     /pipelineCompile.html?backend=webgl2 the other backend, whose surface models compile at a draw
+ *     /pipelineCompile.html?layers=1       each row at a depth layer of its own: thirty-two variants at once
  *
  * **What is measured**: the longest interval between two frames from frame 30 on, and how many
  * frames passed before `ready()`, asked at the switch, said every compile had landed — the frames a
@@ -30,7 +31,10 @@ import { DEV_RENDERER, askedQuality } from './askedQuality';
 const ASKED = new URLSearchParams(location.search);
 const CLEAR: Vec3 = [0.05, 0.06, 0.08];
 const SWITCH = 40;
-const FRAMES = 160;
+/* `?layers=1`: each row at a depth layer of its own after the switch, four times the variants, thirty-two at once. */
+const LAYERS = ASKED.get('layers') === '1';
+/* `?frames=N`: how many frames the page draws, 160 unless said, for compiles that land later. */
+const FRAMES = Number(ASKED.get('frames') ?? 160);
 
 async function main(): Promise<void> {
   const canvas = document.getElementById('canvas') as HTMLCanvasElement;
@@ -66,10 +70,15 @@ async function main(): Promise<void> {
   let frame = 0;
   let last = 0;
   let longest = 0;
+  /* From the first frame, where the lean programs compile, and the whole run. */
+  let longestFromStart = 0;
+  let first = 0;
   let landed = -1;
   /* Each frame's interval from frame 30 on, to name the long ones. */
   const intervals = new Float32Array(FRAMES);
   const draw = (now: number): void => {
+    if (frame === 0) first = now;
+    if (last > 0) longestFromStart = Math.max(longestFromStart, now - last);
     if (frame >= 30 && last > 0) {
       longest = Math.max(longest, now - last);
       intervals[frame] = now - last;
@@ -84,7 +93,7 @@ async function main(): Promise<void> {
         model[0] = model[5] = model[10] = model[15] = 1;
         model[12] = (c - 3.5) * 0.9;
         model[13] = (r - 1.5) * 0.9;
-        renderer.drawMesh(box, model);
+        renderer.drawMesh(box, model, LAYERS && frame >= SWITCH ? r : 0);
       }
     }
     renderer.setMaterial(null);
@@ -97,6 +106,7 @@ async function main(): Promise<void> {
     frame += 1;
     stats.textContent =
       `${created.backend} · ${compile} · longest frame from 30 on ${longest.toFixed(1)} ms · ` +
+      `from the first ${longestFromStart.toFixed(1)} ms · ${FRAMES} frames in ${(last - first).toFixed(0)} ms · ` +
       `compiles landed ${landed < 0 ? 'not yet' : `${landed} frames after the switch`}` +
       ` · frames over 50 ms: ${longFrames(intervals)}`;
     if (frame < FRAMES) requestAnimationFrame(draw);

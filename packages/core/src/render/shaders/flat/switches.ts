@@ -4,6 +4,8 @@
  * Apart from the shader text they switch, because a module that holds both hands every page that asks
  * for a name the text as well: WebGPU's renderer imported four shaders it has generated copies of.
  */
+import type { LitFeature } from '../../renderQuality.ts';
+
 /**
  * The lit stage's switches, by the name of the constant each is: the decision both backends make
  * about which optional code a lit program carries. See `litSwitchesGlsl`.
@@ -27,6 +29,57 @@ export type LitSwitch =
   | 'BASE_DECALS'
   | 'SURFACE_RELIEF'
   | 'SURFACE_MIRROR';
+
+/**
+ * The switch each lit feature a profile names turns on (`RenderQuality.litFeatures`). Only switches a material asks for:
+ * the ones a scene's own resources turn on, such as a table of surface effects or a lamp's profile, read what is made
+ * with them, which a switch named beforehand would read before it is there.
+ */
+export const LIT_FEATURE_SWITCH: Readonly<Record<LitFeature, LitSwitch>> = {
+  detail: 'SURFACE_DETAIL',
+  layers: 'LAYERED',
+  layerLooks: 'LAYER_LOOKS',
+  relief: 'SURFACE_RELIEF',
+  mirror: 'SURFACE_MIRROR',
+  projection: 'WORLD_UVS',
+  physicalSpecular: 'PHYSICAL_SPECULAR',
+  iridescentOverlay: 'IRIDESCENT_OVERLAY',
+  emissiveScroll: 'EMISSIVE_FLOW',
+  overlay: 'SURFACE_OVERLAY',
+};
+
+/**
+ * The uniforms each part of the lit stage reads and nothing else does, by the constant that compiles the part in: what a
+ * program built without it has no location for, so a strict lookup of one is not a miss. A uniform two parts read is under
+ * both, and is compiled out only where both are. `switches.test.ts` finds every name here declared in the lit shader.
+ */
+export const LIT_PART_UNIFORMS: Readonly<Record<string, readonly string[]>> = {
+  BASE_DECALS: ['uBaseDecals', 'uDecalReceiver'],
+  CLUSTERED_LIGHTS: ['uClusterFrustum'],
+  SURFACE_OVERLAY: ['uOverlay', 'uClusterFrustum'],
+  SURFACE_DETAIL: ['uDetail'],
+  EMISSIVE_FLOW: ['uEmissiveFlow'],
+  IRIDESCENT_OVERLAY: ['uIridescence'],
+  LAYERED: ['uLayers'],
+  LAYER_LOOKS: ['uLayerLooks'],
+  SURFACE_MIRROR: ['uMirror'],
+  MOVING_SUN: ['uMovingLightViewProj', 'uMovingShadowDepthSpan'],
+  NIGHT_EMISSIVE: ['uNightEmissive'],
+  GLASS_SHADOWS: ['uPointGlassTints', 'uSunGlassTints'],
+  SURFACE_RELIEF: ['uReliefMap'],
+  SURFACE_EFFECTS: ['uSurfaceEffects'],
+  WORLD_UVS: ['uWorldUv'],
+};
+
+/** The uniforms a lit program has no location for, given which of its parts are compiled in. Made where a program is. */
+export function compiledOutUniforms(compiledIn: (part: string) => boolean): Set<string> {
+  const out = new Set<string>();
+  const kept = new Set<string>();
+  for (const [part, names] of Object.entries(LIT_PART_UNIFORMS))
+    for (const name of names) (compiledIn(part) ? kept : out).add(name);
+  for (const name of kept) out.delete(name);
+  return out;
+}
 
 /** Every switch off: what a renderer starts from before its profile and its content say otherwise. */
 export function noLitSwitches(): Record<LitSwitch, boolean> {

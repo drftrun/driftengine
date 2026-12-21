@@ -138,6 +138,19 @@ export interface SurfaceMaterial<Texture = SurfaceTexture> {
    */
   lightChannels?: number;
   /**
+   * At most this many of the frame's lamps light it: the first of them in the order the frame handed them over, which for
+   * `selectPointLights` is nearest the camera first, and in a cluster that order kept. Unset, or anything that is not a
+   * whole number from 1, is all of them.
+   *
+   * **For what covers a lot of a small screen and is lit by many lamps**: each lamp is a turn of the lit loop for every
+   * pixel, and on a phone's GPU a turn costs far more than on a desk's, so a character lit by its first four lamps while the
+   * floor takes sixteen is most of the saving of fewer lamps without the floor going dark. **What it gives up** is the
+   * lamps after the limit, which do not reach it at all, so a lamp that matters to it belongs early in the frame's order,
+   * as a key light near the camera is.
+   * The sun, the sky, probes and area lights are not lamps here, as for `lightChannels`.
+   */
+  lampLimit?: number;
+  /**
    * How hard the normal map turns the shading normal.
    *
    * **Defaults to 1 when a `normal` is supplied and 0 when it is not**, because binding a map and

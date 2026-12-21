@@ -19,6 +19,7 @@ export type { Mark } from './people/autoRig.ts';
 export { openGame } from './code/page.ts';
 export type { OpenedGame } from './code/page.ts';
 export type { GamePlayerOptions, LogLine } from './player.ts';
+export type { Measured } from './measure.ts';
 export {
   EVERYTHING,
   LEFT_OUT,

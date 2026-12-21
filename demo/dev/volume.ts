@@ -77,6 +77,8 @@ async function main(): Promise<void> {
   /* Pipelines compiled before the first frame rather than inside it; on WebGPU
      `createRenderPipeline` defers the shader to the first draw. Engine 1.4.2. */
   await created.renderer.ready();
+  /* For an instrument to read what the renderer holds. */
+  (globalThis as unknown as { __renderer: unknown }).__renderer = created.renderer;
   const renderer: RendererApi = created.renderer;
 
   /* A floor, and one block standing on it so the beam has something to be interrupted by

@@ -22,6 +22,8 @@ import { HudOverlay } from './hud/overlay.ts';
 import { Foley } from './hud/foley.ts';
 import { stagesIn } from './project/stages.ts';
 import type { StageChoice } from './project/stages.ts';
+import { FrameMeasure } from './measure.ts';
+import type { Measured } from './measure.ts';
 import { Sound } from './hud/sound.ts';
 import { sounds } from './runtime/noises.ts';
 import { touchPad } from './hud/touchPad.ts';
@@ -106,6 +108,11 @@ export interface GamePlayerOptions {
   readonly view?: GameView;
   /** Skip the first screen. */
   readonly immediate?: boolean;
+  /**
+   * Keep how long frames take and where the graphics card spends them, which `measured` says: for whoever makes the game
+   * faster. The renderer is asked to time its passes, which WebGPU can only be asked as it starts, so it is said here.
+   */
+  readonly measure?: boolean;
   /** Draw the buttons of a touch screen, or not, whatever the device says: an editor shows a phone's on a desktop. */
   readonly touch?: boolean;
   /** Where saved variables are kept. Without one nothing is. */
@@ -183,6 +190,8 @@ export class GamePlayer {
   private detailChoice: Detail = 'auto';
   private grade: Grade = 'high';
   private levels: LevelGovernor | null = null;
+  /** Where `measure` was asked: see `measured`. */
+  private readonly measuring: FrameMeasure | null;
   private readonly project: ProjectData;
   private linked: readonly LinkedScript[] = [];
   private stopLoop: (() => void) | null = null;
@@ -219,6 +228,7 @@ export class GamePlayer {
     view: GameView,
   ) {
     this.project = options.project;
+    this.measuring = options.measure === true ? new FrameMeasure() : null;
     this.view = view;
     this.ownsView = options.view === undefined;
     const { renderer } = view;
@@ -283,11 +293,13 @@ export class GamePlayer {
     if (view === undefined) {
       const { renderer } = await createRenderer(
         options.canvas,
-        (backend) =>
-          onBackend(
+        (backend) => ({
+          ...onBackend(
             qualityFor(grade, contentsOf(options.project), options.project.game.settings),
             backend,
           ),
+          ...(options.measure === true ? { gpuTiming: true } : {}),
+        }),
         { splash: markFor(globalThis.location?.hostname ?? '') },
       );
       renderer.resize();
@@ -1184,10 +1196,14 @@ export class GamePlayer {
     if (play === null) return;
     /* Only what is played is judged: a first screen waits for what is still being made ready behind it. */
     this.density?.observe(dt, !this.running);
-    if (this.levels !== null) {
+    if (this.levels !== null || this.measuring !== null) {
+      /* Polled once for both: a sample read is a sample gone. */
       const sample = view.renderer.gpuTimer.poll();
-      const gpuMs = sample === null ? null : sample.shadows + sample.reflection + sample.rest;
-      this.levels.observe(dt, gpuMs, !this.running);
+      if (this.levels !== null) {
+        const gpuMs = sample === null ? null : sample.shadows + sample.reflection + sample.rest;
+        this.levels.observe(dt, gpuMs, !this.running);
+      }
+      this.measuring?.observe(dt, sample);
     }
     this.controls.poll(this.looks());
     this.followMenu(play);
@@ -1220,6 +1236,16 @@ export class GamePlayer {
   }
 
   /** One step and no more, for an editor that holds the game still. */
+  /** What was measured since the game opened or since `measureAgain`, where it was opened with `measure`; else null. */
+  measured(): Measured | null {
+    return this.measuring?.report() ?? null;
+  }
+
+  /** Start the measure again: after a scene has settled, or a setting changed. */
+  measureAgain(): void {
+    this.measuring?.reset();
+  }
+
   stepOnce(): void {
     this.step();
   }

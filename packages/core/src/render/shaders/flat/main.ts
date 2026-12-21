@@ -2,6 +2,8 @@
 import { LIGHT_MOST } from '../heldLight.ts';
 
 export const MAIN_GLSL = `void main() {
+  /* The lamps that light this pixel, counted for the view \`showLampCounts\` asks for. */
+  int lampsLit = 0;
   /*
    * Where every material map is read: the texture coordinate, and the layer of the array the face
    * wears, rounded here so an interpolated 2.9999 lands on layer 3 however the generated WGSL
@@ -1225,6 +1227,8 @@ export const MAIN_GLSL = `void main() {
         float areaTwoSided = 0.0;
         if (clusteredArm) {
         if (slot >= clusterLights) break;
+        /* A material lit by its first lamps leaves the loop there: \`SurfaceMaterial.lampLimit\`. */
+        if (uCutout.z > 0.5 && float(slot) >= uCutout.z) break;
         /*
          * Eight indices to a texel, two to a channel, read once for the eight. Selected with compares
          * rather than by indexing the vector, because a dynamic component index is legal in GLSL ES
@@ -1312,6 +1316,7 @@ export const MAIN_GLSL = `void main() {
         } else {
         i = slot;
         if (i >= uLightCount || i >= MAX_LIGHTS) break;
+        if (uCutout.z > 0.5 && float(i) >= uCutout.z) break;
         lightPos = uLightPos[i];
         lightRadius = uLightRadius[i];
         lightColor = uLightColor[i];
@@ -1427,7 +1432,7 @@ export const MAIN_GLSL = `void main() {
         if (lightExponent > 0.0) {
           float reach = dist / max(lightRadius, 1e-4);
           falloff = pow(clamp(1.0 - reach * reach, 0.0, 1.0), lightExponent);
-        } else if (uLightFalloff == 1) {
+        } else if ((uLightFalloff & 1) == 1) {
           float window = clamp(1.0 - pow(dist / max(lightRadius, 1e-4), 4.0), 0.0, 1.0);
           falloff = window * window / max(dist * dist, 0.01);
         } else {
@@ -1443,6 +1448,7 @@ export const MAIN_GLSL = `void main() {
         float backNdl = seesBehind ? max(-dot(n, toLight / max(dist, 1e-4)), 0.0) : 0.0;
         /* A model that sees light from behind keeps the lamps behind the surface. See models.ts. */
         if (ndl <= 0.0 && backNdl <= 0.0 && !modelledBehind) continue;
+        lampsLit++;
 
         /*
          * Normal-offset bias.
@@ -1695,7 +1701,7 @@ export const MAIN_GLSL = `void main() {
 
         /* A light's own exponent already is its whole curve; the frame's smooth rule squares its own. */
         float shape =
-          (lightExponent > 0.0 || uLightFalloff == 1 ? falloff : falloff * falloff) *
+          (lightExponent > 0.0 || (uLightFalloff & 1) == 1 ? falloff : falloff * falloff) *
           coneFalloff *
           photometric;
         if (seesBehind) glassGlow += lightColor * backNdl * shape * lightWeight * shaded * lampGlass;
@@ -2365,6 +2371,13 @@ export const MAIN_GLSL = `void main() {
   /* WebGL2's frame writes the reflection maps itself, with the fog already reckoned above. */
   if (REFLECTION_MAPS) {
     reflectionSurfaceOut(reflectedProbe, reflectedTint, reflectedRoughness, ormOcclusion, fog);
+  }
+  /* How many lamps lit it, in place of the picture: none dark, one blue, through green, to sixteen red. */
+  if ((uLightFalloff & 2) != 0) {
+    float share = clamp(float(lampsLit) / 16.0, 0.0, 1.0);
+    vec3 heat = vec3(share, 1.0 - abs(share * 2.0 - 1.0), 1.0 - share);
+    outColor = vec4(lampsLit == 0 ? vec3(0.02) : heat, 1.0);
+    return;
   }
   outColor = vec4(shaded, alpha);
 }

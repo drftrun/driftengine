@@ -180,9 +180,18 @@ shaders, the old ones go on drawing until the new are compiled, so a settings sc
 profile never shows an empty frame. The promise it returns resolves when the new profile draws.
 
 ```ts sample=snippets/quality.ts#live
+/**
+ * A whole profile, from the renderer's own values: `setQuality` keeps what a call does not name, so without this,
+ * going from the phone's profile back to the desk's would keep the phone's pixel limit, which the desk's never names.
+ */
+const whole = (profile: RenderQualityOptions): RenderQualityOptions => ({
+  ...DEFAULT_RENDER_QUALITY,
+  ...profile,
+});
+
 /** A settings screen applies a profile while the game runs: the same renderer, from the next frame. */
 export async function applySettings(renderer: RendererApi, phone: boolean): Promise<void> {
-  await renderer.setQuality(phone ? PHONE : DESKTOP);
+  await renderer.setQuality(whole(phone ? PHONE : DESKTOP));
 }
 
 /** Levels from cheapest to finest, and a governor that moves between them as the frame time says. */
@@ -192,7 +201,7 @@ export function governLevels(renderer: RendererApi): (dtSec: number) => void {
   const governor = new LevelGovernor({
     levels: LEVELS.length,
     start: LEVELS.length - 1,
-    apply: (level) => void renderer.setQuality(LEVELS[level] ?? PHONE),
+    apply: (level) => void renderer.setQuality(whole(LEVELS[level] ?? PHONE)),
   });
   /* Each frame, with what the GPU spent where the timer answers (`gpuTiming: true`) and null where it does not. */
   return (dtSec) => {
@@ -205,7 +214,10 @@ export function governLevels(renderer: RendererApi): (dtSec: number) => void {
 }
 ```
 
-What it changes is kept, so options a call does not name stay as they were. Every option changes
+What it changes is kept, so options a call does not name stay as they were. That is why the example
+starts each profile from `DEFAULT_RENDER_QUALITY`: a screen moving between whole profiles that do not all
+name the same options would otherwise carry one profile's values into the next, as the phone's pixel
+limit into the desk's here. Every option changes
 this way except `transparentCanvas` on WebGL2, which the browser fixes when the context is made; the
 renderer says so once and keeps it. Three things follow what the game drew before, and are the
 game's to draw again, each with a count to watch:

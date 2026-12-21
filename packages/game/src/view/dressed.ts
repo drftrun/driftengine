@@ -70,6 +70,8 @@ export interface DressedOn {
   readonly litMesh?: boolean;
   /** Whether a picture lies with its middle where the mesh counts from, and not its corner. */
   readonly middle?: boolean;
+  /** At most this many of the frame's lamps light it: `SurfaceMaterial.lampLimit`. All of them where unsaid. */
+  readonly lampLimit?: number;
 }
 
 /** One surface, ready to draw with. */
@@ -98,7 +100,7 @@ export class Dressed {
   constructor(
     private readonly images: Images,
     c: Surface,
-    { doubleSided = false, litMesh = false, middle = false }: DressedOn = {},
+    { doubleSided = false, litMesh = false, middle = false, lampLimit }: DressedOn = {},
   ) {
     const [rough, metal] = [Number(c['roughness']), Number(c['metalness'])];
     this.opacity = Number(c['opacity']);
@@ -136,6 +138,7 @@ export class Dressed {
       uScale: this.tiling,
       vScale: this.tiling,
       doubleSided,
+      ...(lampLimit === undefined ? {} : { lampLimit }),
       /* Half a picture back, so that its middle is where the mesh begins to count. */
       ...(middle && this.texture !== null ? { uOffset: 0.5, vOffset: 0.5 } : {}),
       model: finishOf(c),

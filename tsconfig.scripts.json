@@ -71,6 +71,7 @@
     "demo/dev/vite.config.ts",
     "packages/native-host/src/**/*.ts",
     "packages/create/src/**/*.ts",
+    "editor/player/src/serve.ts",
     "packages/mcp/src/**/*.ts",
     "demo/native/**/*.ts",
     "demo/sprawl/bake/**/*.ts",

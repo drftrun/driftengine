@@ -718,6 +718,7 @@ export type { ProbeBakeOptions } from './render/reflectionProbe.ts';
 export type {
   DirectionalShadowDepthLayers,
   GlassShadows,
+  LitFeature,
   WaterEdges,
   OutputTransform,
   PipelineCompile,

@@ -22,6 +22,8 @@ export class GpuMirror {
   readonly clip = new Float32Array(4);
   /** Whether there is a picture to show at all. */
   drawn = false;
+  /** Drawn at no size: `setMirrorResolution` with 0. Nothing is drawn into it and it shows no picture. */
+  skipped = false;
   disposed = false;
   /** The whole chain as light, which a material reads, and its sharpest level as the pass writes it. */
   view: GPUTextureView | null = null;
@@ -35,7 +37,8 @@ export class GpuMirror {
     private readonly device: GPUDevice,
     private pipelines: MipPipelines,
     private format: GPUTextureFormat,
-    readonly resolution: number,
+    /** Its share of the frame, which `setMirrorResolution` moves: the target is fitted to it at the next draw. */
+    public resolution: number,
   ) {}
 
   /** Whether its texels are light as it stands, rather than bytes on the sRGB curve. */

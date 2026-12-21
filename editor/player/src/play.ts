@@ -17,6 +17,7 @@ import type {
 } from '@driftengine/game';
 import type { LogLine } from '@driftengine/game/player';
 import { defaultStore } from '@driftengine/core';
+import { showMeasured } from './measured.ts';
 
 interface Packed {
   readonly project: ProjectData;
@@ -99,6 +100,8 @@ async function start(run: CodeRunner | null): Promise<void> {
     assets: { read: (path) => Promise.resolve(held.get(path) ?? null) },
     store: defaultStore(),
     immediate: asked.get('go') === '1',
+    /* `?measure=1`: how long frames take and where the graphics card spends them, in a corner. See `measured.ts`. */
+    measure: asked.get('measure') === '1',
     rooms: roomsFor(project, thisPage()),
     log: (line: LogLine) => {
       if (line.level === 'error') console.error(line.text);
@@ -107,6 +110,7 @@ async function start(run: CodeRunner | null): Promise<void> {
     },
   });
   (globalThis as { game?: unknown }).game = opened.player ?? opened;
+  if (asked.get('measure') === '1' && opened.player !== null) showMeasured(opened.player);
   progress.value = 1;
   badge.disconnect();
   loading.style.opacity = '0';

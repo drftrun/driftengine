@@ -146,7 +146,7 @@ test('A LAMP LIGHTS WHAT A PROBE STRIKES AS IT LIGHTS THE FRAME, its falloff, co
       'falloff = pow(clamp(1.0 - reach * reach, 0.0, 1.0), lightExponent);',
     ],
     [
-      '(lightExponent > 0.0 || uLightFalloff == 1 ? falloff : falloff * falloff) *',
+      '(lightExponent > 0.0 || (uLightFalloff & 1) == 1 ? falloff : falloff * falloff) *',
       'let shape = select(falloff * falloff, falloff, lightExponent > 0.0 || bake.falloff == 1.0) * coneFalloff;',
     ],
     [

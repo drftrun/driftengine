@@ -151,6 +151,17 @@ const posed = {} as Posed;
 /** What is done with both hands on something. */
 const HOLDS: ReadonlySet<Motion> = new Set([MOTIONS.row, MOTIONS.carry, MOTIONS.aim]);
 const NOTHING: readonly Posture[] = [];
+
+/**
+ * The lamps a person is lit by at the lowest detail, the four nearest the camera, where everything else keeps them all.
+ *
+ * Each lamp is a turn of the lit loop for every pixel, and on a phone's GPU a turn costs far more than on a desk's: a
+ * consumer measured the people of a game at most of its main pass on one, under sixteen lamps. A person seen near
+ * covers much of a small screen, and the lamps nearest the camera are the ones near whoever it follows. **What it gives
+ * up** is a fifth lamp onward on people at Low, which a lamp-lit night with many shows as people a little darker than the
+ * ground around them.
+ */
+const LAMPS_AT_LOW = 4;
 const flipped = new Float32Array(CHANNELS);
 /** A number out of a name, the same every time. */
 const seedOf = (name: string): number => {
@@ -199,6 +210,8 @@ export class People {
   private readonly whose: Thing[] = [];
   private readonly shadows: Body[] = [];
   private readonly plain: SurfaceMaterial<SurfaceTextureHandle> = {};
+  /** How many lamps light a person, where not all of them: see `LAMPS_AT_LOW`. */
+  private readonly lamps: number | undefined;
   /** Skin as skin: what light goes into, is reddened under and comes out of a little way off, and through an ear. */
   private readonly skinned: SurfaceMaterial<SurfaceTextureHandle> = { model: skinModel() };
   /** A real person's skin, with its pores, and the strands of their hair: made when the first of them is. */
@@ -218,7 +231,10 @@ export class People {
     private readonly shading: Shading | null = null,
     /** How finely real people are made. See `finenessFor` in `quality.ts`. */
     private readonly fineness: Fineness = 0,
-  ) {}
+  ) {
+    this.lamps = fineness === 2 ? LAMPS_AT_LOW : undefined;
+    if (this.lamps !== undefined) this.plain.lampLimit = this.skinned.lampLimit = this.lamps;
+  }
 
   /** Make everybody a game can have before it starts, so that nobody walks on late. */
   async prepare(project: ProjectData): Promise<void> {
@@ -277,7 +293,16 @@ export class People {
           const surface = materialOf(play.project, id);
           return surface === null
             ? []
-            : [[name, new Dressed(this.images, surface, { litMesh: true, middle: true })] as const];
+            : [
+                [
+                  name,
+                  new Dressed(this.images, surface, {
+                    litMesh: true,
+                    middle: true,
+                    ...(this.lamps === undefined ? {} : { lampLimit: this.lamps }),
+                  }),
+                ] as const,
+              ];
         }),
       );
       this.worn.set(said, worn);
@@ -351,6 +376,7 @@ export class People {
         model: skinModel({ radius: 0.007, transmission: 0.22 }),
         normal: skin,
         normalStrength: 0.3,
+        ...(this.lamps === undefined ? {} : { lampLimit: this.lamps }),
       },
       hair: {
         albedo: hair,
@@ -361,6 +387,7 @@ export class People {
         environmentGain: 0.6,
         modelMap: way,
         model: hairModel({ shift: 0.07, scatter: 0.13, backlit: 0.35 }),
+        ...(this.lamps === undefined ? {} : { lampLimit: this.lamps }),
       },
       textures: [hair, way, skin],
     };

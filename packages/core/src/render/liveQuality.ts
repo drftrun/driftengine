@@ -136,6 +136,7 @@ const READ_AS_DRAWN: readonly QualityField[] = [
   'capabilityClamp',
   'surfaceMirrors',
   'movingSun',
+  'litFeatures',
   'directionalShadowMapSize',
   'directionalShadowDepthLayers',
   'pointShadowFaceSize',

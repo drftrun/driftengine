@@ -64,8 +64,8 @@ const BROWSER_MODULES = [
   // Input binds to DOM events by its constructor's signature. A host writes its own.
   ['packages/core/src/input/input.ts', 'takes an `HTMLElement`; a host supplies its own input'],
 
-  // Two backends, both of which are browser graphics APIs by definition.
-  ['packages/core/src/render/backend/webgl2/renderer.ts', 'WebGL2 is a browser API'],
+  /* The two backends are not declared: each reads the page's density as a page global, as a host supplies one, and its
+     graphics API through the context it is handed. WebGL2 was, for its `window.devicePixelRatio`, until 4.25.0. */
   ['packages/core/src/render/backend/webgpu/device.ts', 'the canvas half of `GpuSurface`'],
   ['packages/core/src/render/imageTexels.ts', 'decodes through a canvas and `createImageBitmap`'],
 
@@ -102,6 +102,7 @@ const BROWSER_MODULES = [
    * one particular way is an entry that stops holding when somebody tidies it.
    */
   ['editor/src/main.ts', 'mounts the canvas, drives the frame, binds the keyboard'],
+  ['editor/src/measure/main.ts', 'a page that opens a starter game to be measured, by its address'],
   ['editor/src/host/browser/', 'the browser halves of `TextHost` and `A11yHost`'],
   /*
    * DriftEngine Studio is a page and not a canvas: its trees, fields and code editor are the document's,

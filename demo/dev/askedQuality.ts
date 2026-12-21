@@ -19,7 +19,7 @@
  *
  * Nothing here is engine API and nothing under `src/` may import it.
  */
-import { identityGradeLut } from '../../packages/core/src/index';
+import { identityGradeLut, setUniformStrictMode } from '../../packages/core/src/index';
 import type {
   BloomResponse,
   ColourGradeLut,
@@ -317,6 +317,8 @@ export function askedBloomResponse(search: string = location.search): BloomRespo
  */
 export function askedQuality(search: string = location.search): RenderQualityOptions {
   const asked = new URLSearchParams(search);
+  /* `?strict=1`: every uniform lookup that reaches nothing is said once. See `setUniformStrictMode`. */
+  if (asked.get('strict') === '1') setUniformStrictMode(true);
   const bloom = positive(asked, 'bloom');
   const exposure = positive(asked, 'exposure');
   const samples = positive(asked, 'samples');
@@ -469,6 +471,16 @@ export function askedQuality(search: string = location.search): RenderQualityOpt
     ...(asked.get('hdr') === '1' ? { hdrScene: true } : {}),
     /* `?halfbeams=1`: light volumes marched at half size. See `RenderQuality.lightVolumeHalfResolution`. */
     ...(asked.get('halfbeams') === '1' ? { lightVolumeHalfResolution: true } : {}),
+    /* `?taps=4|8|12`: how many taps a shadow is filtered with. See `RenderQuality.shadowFilterTaps`. */
+    ...(['4', '8', '12'].includes(asked.get('taps') ?? '')
+      ? { shadowFilterTaps: Number(asked.get('taps')) as 4 | 8 | 12 }
+      : {}),
+    /* `?lean=0`: every lit draw takes the whole program, and no lean one is compiled. See `RenderQuality.leanShaders`. */
+    ...(asked.get('lean') === '0' ? { leanShaders: false } : {}),
+    /* `?beamsamples=N`: how many samples a light volume takes along a ray. See `RenderQuality.lightVolumeSamples`. */
+    ...(Number(asked.get('beamsamples')) > 0
+      ? { lightVolumeSamples: Number(asked.get('beamsamples')) }
+      : {}),
     /* `?hdrout=1` asks for a high dynamic range display; `toneCurve.html?forcehigh=1` says it has one. */
     ...(asked.get('hdrout') === '1' ? { highDynamicRange: true } : {}),
     /* Compiles the night-side emissive term in. The amount is a scene's own, on `Environment`. */

@@ -15,9 +15,9 @@ import { withDefaults } from '../core/withDefaults.ts';
 import { DEFAULT_GOVERNOR_LIMITS, ResolutionGovernor } from './resolutionGovernor.ts';
 import type { GovernorLimits } from './resolutionGovernor.ts';
 
-/** The density something is drawn at, and how to move it. A renderer's `resolutionScale` and `applyResolutionScale`. */
+/** The share of its density something is drawn at, and how to move it. A renderer's `resolutionScale` and `applyResolutionScale`. */
 export interface DensityControl {
-  /** The density in force when this is handed over: `Renderer.resolutionScale`, and not the one that was asked for. */
+  /** The share in force when this is handed over, one until something moved it: `Renderer.resolutionScale` on either backend. */
   readonly ceiling: number;
   /** Draw at a new density from the next frame. */
   apply(scale: number): void;

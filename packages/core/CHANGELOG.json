@@ -1,5 +1,116 @@
 [
   {
+    "version": "4.25.0",
+    "date": "2026-12-21",
+    "packages": [
+      "@driftengine/audio",
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/mcp",
+      "@driftengine/native-host",
+      "@driftengine/package"
+    ],
+    "entries": [
+      {
+        "kind": "added",
+        "short": "SurfaceMaterial.lampLimit lights a material by its first lamps alone, leaving the lamp loop there: a close-up lit by four while the floor keeps sixteen.",
+        "text": "`SurfaceMaterial.lampLimit`: at most this many of the frame's lamps light a material, the first in the order the frame handed them over, which for `selectPointLights` is nearest the camera first. The lamp loop leaves there, in the fixed and the clustered path, on both backends. Measured by a consumer on a phone's GPU, each lamp cost about 2.6 ms at 343 by 705 under sixteen, many times a desk's cost a pixel, and eight in place of sixteen darkened its characters; a limit on what covers much of the screen saves most of that without the floor going dark. It shares the material row with the lamp channels, so a material with a limit is a distinct material and nothing else is written."
+      },
+      {
+        "kind": "added",
+        "short": "A game made of files measures itself: openGame({ measure: true }) keeps frame and per-pass GPU times, and ?measure=1 shows them in a corner of the player page.",
+        "text": "`openGame({ measure: true })` asks the renderer to time its passes, which WebGPU can only be asked as it starts, and keeps the average frame, the worst and the GPU's time by slot and, on WebGPU, by the name of every pass: `player.measured()` says them and `measureAgain()` starts over. The player page shows them in a corner with `?measure=1`, on every delivered game and on the studio's play pages, so whoever makes a game sees where a frame goes on the phone it is slow on."
+      },
+      {
+        "kind": "added",
+        "short": "A manual chapter on making a game fast: measuring first, then pixels, lamps, what is drawn twice, small triangles, beams and the start, with measured costs.",
+        "text": "Making a game fast, in the manual's concepts: how to measure and what makes a number lie on a phone (heat, clocks that step, timestamps that are not true), then what to give up first, each with what it was measured to cost on real hardware. The studio's agent and its page on light and the picture say what lamps cost on a phone and how to see where a frame goes."
+      },
+      {
+        "kind": "added",
+        "short": "setMirrorResolution changes a mirror's share of the frame while it is in use, and at 0 skips it, so a level can drop or coarsen a reflection without a reload.",
+        "text": "`renderer.setMirrorResolution(mirror, share)` draws a mirror at another share of the frame from its next draw, on both backends, keeping its handle; 0 draws no world into it and shows no picture, so a surface that shows it shows its environment's reflection meanwhile. A mirror's cost is drawing the world again, and its size was fixed when it was made, so a detail level could neither drop one nor make it coarser without making it again."
+      },
+      {
+        "kind": "added",
+        "short": "LoopHooks.maxFrameRate caps how many pictures a game draws a second, kept to a schedule on any display, for a phone that holds thirty steadily but not sixty.",
+        "text": "`startLoop`'s hooks take `maxFrameRate`, asked every frame: a frame before its turn is not drawn, its time goes to the next picture as `frameDt`, and the simulation steps as before. Kept to a schedule rather than measured from the last picture, so thirty on a 144 Hz display still averages thirty. For a phone whose GPU steps its clocks: a consumer measured one flipping between sixty and twenty frames a second every second or two, where a steady thirty always fits."
+      },
+      {
+        "kind": "added",
+        "short": "showLampCounts(true) draws how many lamps light each pixel in place of the picture, on both backends, to see where the lamp loop costs.",
+        "text": "`renderer.showLampCounts(on)` draws the lit pass's lamp count for each pixel instead of the picture, from the next frame: none dark, one blue, through green, to sixteen and more red. Each lamp counted is a turn of the lamp loop for that pixel, the dearest thing in a lamp-lit scene on a phone's GPU; what `lampLimit`, `lightChannels` and clustering leave out is not counted. Carried in a bit of a uniform there already, so it costs nothing while off."
+      },
+      {
+        "kind": "added",
+        "short": "RenderQuality.litFeatures names the lit shader's parts a scene's materials will use, so it is compiled with them once rather than again at each one's first use.",
+        "text": "`litFeatures` takes `detail`, `layers`, `layerLooks`, `relief`, `mirror`, `projection`, `physicalSpecular`, `iridescentOverlay`, `emissiveScroll` and `overlay`, each named for the field that asks for it, as `movingSun` does for the sun's moving shadows. Each part comes on by itself at its first use and the lit pipelines are compiled again then: a consumer measured thirty pipelines built twice, nineteen seconds on a first visit with no shader cache, for an overlay that came on in the middle of play. Live like every field; on WebGL2 a part the device has no room for is left to its first use. A game made of files names `mirror` where its project has one."
+      },
+      {
+        "kind": "added",
+        "short": "setStemLoop takes the stems it applies to, so a second song of another length in the same graph goes round a loop of its own.",
+        "text": "`AudioGraph.setStemLoop(start, end, stems)`: the stems named turn at their own places, clamped to each one's end, and are left out of the song's loop, its check of the shortest stem and `songSec`, which go on being the first song's. Without stems it is one loop for every layer, as before."
+      },
+      {
+        "kind": "changed",
+        "short": "applyResolutionScale is a share of the profile's density on WebGL2 as on WebGPU, one to start: a ladder of shares no longer pins a WebGL2 picture to one pixel a CSS pixel.",
+        "text": "`applyResolutionScale` and `resolutionScale` meant the pixel ratio itself on WebGL2 and a share of one on WebGPU, so a consumer that wrote either unit was right on one backend: a ladder of shares pinned a phone's WebGL2 picture to one pixel in each CSS pixel, and a governor of ratios did nothing on WebGPU above one. Both now read one to start and draw that share, from 0.1 to 1, of the profile's `maxDevicePixelRatio`, which `setQuality` moves. A governor that seeds from `resolutionScale` and hands back what it gives, as `DensityGovernor` does, behaves as before; one that wrote a pixel ratio of its own wants a share."
+      },
+      {
+        "kind": "changed",
+        "short": "At the lowest detail, a game's people are lit by the four lamps nearest the camera, which is most of a phone's lamp cost on them.",
+        "text": "In a game made of files, people at Low (their skin, hair, body and clothes) take `lampLimit: 4`: each lamp is a turn of the lit loop for every pixel, and a person seen near covers much of a small screen. Every other level, and everything that is not a person, keeps all its lamps. What it gives up is a fifth lamp onward on people at Low, which a night lit by many lamps shows as people a little darker than the ground around them."
+      },
+      {
+        "kind": "changed",
+        "short": "LevelGovernor gives up a level after bad windows in two of the last three, so frames that flip between fast and slow still step it down.",
+        "text": "A phone's GPU stepping its clocks down and up made a consumer's frames flip between sixty a second and fifteen to twenty-two every second or two, and a fast window between every two slow ones cleared the run of bad windows for ever, so `LevelGovernor` never gave up a level. It now counts bad windows among the last `badWindows` and one: a lasting slowdown drops as it did, and a lone slow window between fast ones is still a hitch."
+      },
+      {
+        "kind": "changed",
+        "short": "The packager's README says its version is its own: ask for the newest packager not ahead of your core, as a range.",
+        "text": "A release publishes only the packages that changed, so `@driftengine/package` carries the number of the last release that changed it and may be behind `@driftengine/core`. A consumer whose builds asked for the packager at the core's exact version failed from the first release that left the packager alone; the README says to ask for the newest not ahead of the core, as a range."
+      },
+      {
+        "kind": "changed",
+        "short": "WebGPU gives a device four pipeline compiles at a time, so thirty-two asked for at once no longer hold the page still for over three seconds.",
+        "text": "Every compile off the main thread, at creation, under `pipelineCompile: 'skip'`, for a lean pipeline or for a switch's rebuild, waits for one of four places on its device, shared by every cache on it. Measured with thirty-two lit pipelines asked for in one frame under `'skip'` on a desktop GPU: started together they held one frame for 3.4 to 3.6 s and landed in about 5.1 s; four at a time, the longest frame was 33 to 50 ms and they landed in 4.0 s. A consumer had measured the same hold at 3.5 s."
+      },
+      {
+        "kind": "changed",
+        "short": "A game made of files takes twelve beam samples at Low, sixteen at Medium and thirty-two above, and eight shadow taps at High, as measured to look the same.",
+        "text": "On the engine's beam page, sixteen samples are within two levels of 255 of thirty-two, and twelve within four, at the half size every level below a desk's draws; sixty-four moved four pixels of a million by one, so Extra no longer asks for it. On its shadow page, twelve shadow taps and eight differ by at most 13 levels along an edge, which three times larger could not be told apart, so High takes eight and Extra keeps twelve. A consumer had measured thirty-two beam samples at 4.3 ms of a 12.3 ms frame, and twelve taps against four at about 1.6 ms."
+      },
+      {
+        "kind": "fixed",
+        "short": "The WebGPU GPU timer times a frame of up to 128 passes, and stops believing a frame's time longer than frames come.",
+        "text": "A frame measured by a consumer ran thirty to forty-five passes and the timer took thirty-two, dropping the last of them, which are bloom and the composite: it takes 128 now. And one phone's browser said 64 ms of GPU time for frames shown sixty a second, which passed because a readback lands frames later and its wait held anything; a frame's GPU time may now read at most twice the interval frames come at, plus the slack, and three such frames in a row stop the timer with one line in the console."
+      },
+      {
+        "kind": "fixed",
+        "short": "A game's Detail raised while playing no longer keeps a lower level's pixel limit, or its shadow sizes.",
+        "text": "`setQuality` moves the fields it is given and keeps the rest, and a game made of files left the pixel limit out of High and Extra high, meaning the renderer's own: raised while playing, High kept Medium's 1.5 million pixels, or Low's million, for the rest of a session that had stepped down once, and the sun's and lamps' shadow sizes likewise. Every level names them now, and a test holds every pair of levels on both backends to a renderer made with the second. The manual's example of a settings screen moves between whole profiles from `DEFAULT_RENDER_QUALITY`, and says why."
+      },
+      {
+        "kind": "fixed",
+        "short": "A ResolutionGovernor takes a raised ceiling at once where its scale sat at the old one, rather than climbing to it an eighth at a time.",
+        "text": "A higher ceiling is only a permission where the scale had dropped below it, so a drop the device earned is kept; but where the scale sat at the ceiling nothing had been earned, and a player who raised their setting waited several good windows to see it."
+      },
+      {
+        "kind": "fixed",
+        "short": "WebGL2 no longer says four samples were lost where screen effects are off and the canvas multisamples itself.",
+        "text": "With `screenEffects` off the canvas is the frame and is asked for `antialias`, so four samples asked for are four drawn; the check read the scene target, which does not exist then, and told a consumer at every start that its context gave one. It reads the canvas's own samples there, and says only fewer than asked."
+      },
+      {
+        "kind": "fixed",
+        "short": "Strict uniform mode says nothing of what a lit program was built without, so a real miss is no longer buried among eighteen that are not.",
+        "text": "A lit program built without a part, such as a material's detail or the overlay, has no location for what only that part reads, and every such lookup was reported at every start under `setUniformStrictMode`. The parts' uniforms are named and held to the lit shader by a test, and the lit lookups are told which were compiled out; any other missing name is still reported. The light volume's `uCameraPos` and `uShadowMapSize`, declared and never read, are gone, with both backends' writes of them."
+      }
+    ]
+  },
+  {
     "version": "4.24.0",
     "date": "2026-12-21",
     "packages": [

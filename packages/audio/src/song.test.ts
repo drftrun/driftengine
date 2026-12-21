@@ -153,3 +153,33 @@ test('a loop that ends before it begins is refused as it is given', async () => 
   ] as const)
     expect(() => graph.setStemLoop(from, to)).toThrow(RangeError);
 });
+
+/*
+ * Two songs of different lengths in one graph, a consumer's ask: the second song's stems go round a loop of their own, and
+ * the first song's loop, its clock and its check of the shortest stem are its own stems' alone. Restarted fourteen seconds
+ * in: the first song is four seconds into its second turn of 2 to 10, so at 6; the second is one second into its third turn
+ * of 1 to 7, so at 2.
+ */
+test('TWO SONGS IN ONE GRAPH EACH GO ROUND A LOOP OF THEIR OWN, and the clock is the song with no loop of its own', async () => {
+  const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const { graph, context, pass } = await song(12, 12, 8, 8);
+  graph.setStemLoop(2, 10);
+  graph.setStemLoop(1, 7, [2, 3]);
+  graph.start();
+  expect(context.sources.map((one) => [one.loopStart, one.loopEnd])).toEqual([
+    [2, 10],
+    [2, 10],
+    [1, 7],
+    [1, 7],
+  ]);
+  expect(
+    warned,
+    'the second song is shorter than the first song’s loop, and is not its stems',
+  ).not.toHaveBeenCalled();
+  pass(graph.startsInSec);
+  expect(pass(11), 'the first song, one second into its second turn').toBeCloseTo(3, 9);
+  graph.restart(14);
+  expect(context.sources.slice(-4).map((one) => one.offsets[0])).toEqual([6, 6, 2, 2]);
+  expect(() => graph.setStemLoop(1, 7, [4]), 'a stem the graph does not have').toThrow(RangeError);
+  warned.mockRestore();
+});

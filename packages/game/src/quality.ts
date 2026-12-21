@@ -1,9 +1,11 @@
 /** How much work a frame of a game is, from what is in it, what it runs on and what its maker asked for. */
 import type { Fineness } from './people/real/hair.ts';
 import type { MirrorCare } from './view/mirrors.ts';
+import { DEFAULT_RENDER_QUALITY } from '@driftengine/core';
 import type { RenderQualityOptions } from '@driftengine/core';
 import { defaultsOf } from './project/fields.ts';
 import { SETTINGS } from './project/worldTable.ts';
+import { surfaceOf } from './project/surfaceTable.ts';
 import type { ComponentData, FieldValue, ProjectData } from './project/types.ts';
 
 /** How much of a machine the picture may use. `extra` is `high` with the finest of every table, for a desk with room. */
@@ -54,6 +56,8 @@ export interface Contents {
   /** Whether light shows in the haze of a scene, and whether the sky of one is a picture. */
   readonly haze: boolean;
   readonly panorama: boolean;
+  /** Whether a shape anywhere, or the material it wears, reflects as a mirror. */
+  readonly mirrors: boolean;
 }
 
 /** What an editor builds for: anything may be added to a scene the next moment. */
@@ -65,6 +69,9 @@ export const EVERYTHING: Contents = Object.freeze({
   focus: true,
   haze: true,
   panorama: false,
+  /* Off: one laid while editing is compiled in then, a moment's wait, where named here it would cost every pixel of every
+     scene edited without one. */
+  mirrors: false,
 });
 
 type Components = Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined;
@@ -80,6 +87,7 @@ export function contentsOf(project: ProjectData): Contents {
     focus: false,
     haze: false,
     panorama: false,
+    mirrors: false,
   };
   const look = (components: Components): number => {
     if (components?.['water'] !== undefined) contents.water = true;
@@ -88,6 +96,12 @@ export function contentsOf(project: ProjectData): Contents {
     if (camera?.['focus'] !== undefined && camera['focus'] !== 'all') contents.focus = true;
     const light = components?.['light'];
     if (light?.['shadow'] === true) contents.lampShadows = true;
+    const shape = components?.['shape'];
+    if (
+      shape !== undefined &&
+      above(surfaceOf(project, shape as Readonly<ComponentData>)['mirror'])
+    )
+      contents.mirrors = true;
     return light === undefined ? 0 : 1;
   };
   let prefabs = 0;
@@ -105,6 +119,7 @@ export function contentsOf(project: ProjectData): Contents {
   if (said.includes('camera.motionBlur')) contents.blur = true;
   if (said.includes('camera.focus')) contents.focus = true;
   if (said.includes('world.thickness')) contents.haze = true;
+  if (said.includes('shape.mirror')) contents.mirrors = true;
   return contents;
 }
 
@@ -125,7 +140,12 @@ const WAVES = { low: 64, medium: 128, high: 256 } as const;
 const MARCH = { off: 0, low: 12, medium: 24, high: 48 } as const;
 /** How wide the picture is that what stands behind walls is looked up in. */
 const HIDDEN = { off: 0, low: 128, medium: 256, high: 512 } as const;
-const BEAMS = { low: 16, medium: 32, high: 64 } as const;
+/**
+ * How many samples a beam takes along a ray. Measured on `demo/dev/volume.html`: sixteen is within two levels of 255 of
+ * thirty-two, twelve within four, and at half size, which every level below a desk's draws, within two; sixty-four moved
+ * four pixels of a million by one. Ten is where a beam starts to show its samples, and six bands.
+ */
+const BEAMS = { low: 12, medium: 16, high: 32 } as const;
 /** How many steps a surface is looked into by. `reliefShadowFor` says what casts a shadow in it at each. */
 const LOOKED = { off: 0, low: 8, medium: 12, high: 24 } as const;
 const REFLECT = {
@@ -207,22 +227,29 @@ export function qualityFor(
     temporalAa: temporal,
     reconstruction: rebuilt ? number('rebuiltFrom') : 0,
     maxDevicePixelRatio: level(DENSITY, 'density', high ? 2 : low ? 1 : 1.5),
-    /* The renderer says "as many as there are" with a zero, and has a limit of its own where nothing is said. */
-    ...(Number.isNaN(pixels)
-      ? {}
-      : { maxDrawingBufferPixels: Number.isFinite(pixels) ? pixels : 0 }),
+    /*
+     * The renderer says "as many as there are" with a zero, and has a limit of its own where nothing is said, which is named
+     * rather than left out: a grade changed while playing moves only what it names, and High kept Medium's cap that way.
+     */
+    maxDrawingBufferPixels: Number.isNaN(pixels)
+      ? DEFAULT_RENDER_QUALITY.maxDrawingBufferPixels
+      : Number.isFinite(pixels)
+        ? pixels
+        : 0,
 
     directionalShadows: sun > 0,
-    ...(sun > 0 ? { directionalShadowMapSize: sun } : {}),
+    directionalShadowMapSize: sun > 0 ? sun : DEFAULT_RENDER_QUALITY.directionalShadowMapSize,
     directionalShadowDepthLayers: get('shadowLayers') === '1' ? 1 : 2,
     directionalShadowMaxDistance: number('sunShadowLength'),
     directionalShadowMaxSlope: number('lowSun'),
     pointShadows: contents.lampShadows && lamp > 0,
-    ...(lamp > 0 ? { pointShadowFaceSize: lamp } : {}),
+    pointShadowFaceSize: lamp > 0 ? lamp : DEFAULT_RENDER_QUALITY.pointShadowFaceSize,
     pointShadowRebakeDistance: number('lampDrift'),
     pointShadowFacesPerFrame: number('lampShadowPace'),
     liveShadowFacesPerFrame: number('moverShadowPace'),
-    shadowFilterTaps: level(EDGE, 'shadowEdge', high ? 12 : low ? 4 : 8) as 4 | 8 | 12,
+    /* Eight at High: on the engine's shadow page twelve and eight differ by at most 13 levels of 255 along an edge, which
+       three times larger still could not be told apart, and each tap is a read for every shadowed pixel. */
+    shadowFilterTaps: level(EDGE, 'shadowEdge', extra ? 12 : low ? 4 : 8) as 4 | 8 | 12,
     glassShadows: one(GLASS, ask('glassShadows')) ?? 'full',
     ambientOcclusion: effects ? level(CORNERS, 'occlusion', high ? 0.45 : 0) : 0,
     ambientOcclusionRadius: number('occlusionReach'),
@@ -250,7 +277,7 @@ export function qualityFor(
     globalMediumSteps:
       effects && contents.haze ? level(MARCH, 'hazeDetail', extra ? 48 : high ? 24 : 12) : 0,
     globalMediumHalfResolution: ask('hazeDetail') !== 'high' && !extra,
-    lightVolumeSamples: level(BEAMS, 'beamDetail', extra ? 64 : 32),
+    lightVolumeSamples: level(BEAMS, 'beamDetail', high ? 32 : low ? 12 : 16),
     /* A beam is soft, so below a desk's its march is drawn at half size and added back by depth. */
     lightVolumeHalfResolution: !high,
     reliefSteps: level(LOOKED, 'reliefDetail', high ? 24 : low ? 8 : 12),
@@ -270,6 +297,8 @@ export function qualityFor(
     /* A scene is drawn under the loading screen before anybody sees it, and that compiles what it draws with and nothing else. */
     prepareMeshes: false,
     movingSun: true,
+    /* A mirror in the project is compiled in from the start, not at the first frame that draws one. */
+    litFeatures: contents.mirrors ? ['mirror'] : [],
     capabilityClamp: get('spare') !== false,
   };
 }

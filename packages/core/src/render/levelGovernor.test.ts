@@ -23,6 +23,27 @@ describe('LevelGovernor', () => {
     expect(governor.level).toBe(2);
   });
 
+  it('DROPS A LEVEL FOR FRAMES THAT FLIP BETWEEN FAST AND SLOW, which never makes two bad windows in a row', () => {
+    /* A phone's GPU stepping its clocks down and up again: sixty a second for a window, then eighteen, then sixty. */
+    const { governor, moves } = governed();
+    run(governor, 60, 16.7, null);
+    run(governor, 60, 55, null);
+    run(governor, 60, 16.7, null);
+    expect(moves, 'one slow window among fast ones is still a hitch').toEqual([]);
+    run(governor, 60, 55, null);
+    expect(moves).toEqual([2]);
+  });
+
+  it('KEEPS ITS LEVEL THROUGH A HITCH NOW AND THEN, a slow window with two fast ones between', () => {
+    const { governor, moves } = governed();
+    for (let i = 0; i < 3; i++) {
+      run(governor, 60, 55, null);
+      run(governor, 60, 16.7, null);
+      run(governor, 60, 16.7, null);
+    }
+    expect(moves).toEqual([]);
+  });
+
   it('CLIMBS ONLY WHEN THE GPU SAYS THERE IS ROOM, since frames held to the display show none', () => {
     const { governor, moves } = governed(1);
     /* Every frame at the display's interval and no GPU reading: nothing says whether there is room. */

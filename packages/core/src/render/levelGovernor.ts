@@ -6,7 +6,7 @@
  * changes a renderer's quality while it draws. The two run together: density inside a level, the level over density.
  *
  * **Down on frame times, up on the GPU's.** A long frame is a fact whatever made it, so a window with a quarter of them long,
- * twice running, is a level too many. But a frame held to the display's interval says nothing about the time spare inside
+ * in two of the last three, is a level too many. But a frame held to the display's interval says nothing about the time spare inside
  * it: a game at sixty on a sixty-hertz screen looks the same whether its GPU was busy for 4 ms or for 16. So a climb waits for
  * the GPU timer (`renderer.gpuTimer.poll()`) to say the frame's work is well inside the budget, window after window, and a
  * device whose timer answers nothing is never climbed: its level is the one it started at or below. **What it gives up** is
@@ -38,7 +38,11 @@ export interface LevelLimits {
   readonly budgetMs: number;
   /** The share of a window's frames that may be long before the window is a bad one. */
   readonly badShare: number;
-  /** Bad windows in a row before a level is given up. */
+  /**
+   * Bad windows among the last this many and one before a level is given up: two of the last three by default. Not two in a
+   * row, because a phone's GPU stepping its clocks down and up makes frames flip between fast and slow every second or two,
+   * and a fast window between every two slow ones would clear a run for ever. A lone hitch among fast windows stays one.
+   */
   readonly badWindows: number;
   /** The GPU's mean frame time, as a share of the budget, under which a window has room. */
   readonly roomShare: number;
@@ -59,6 +63,13 @@ export const DEFAULT_LEVEL_LIMITS: LevelLimits = Object.freeze({
   settleFrames: 60,
 });
 
+/** How many of a few bits are set. */
+function bitsOf(value: number): number {
+  let count = 0;
+  for (let rest = value; rest !== 0; rest &= rest - 1) count++;
+  return count;
+}
+
 /** Told of every frame, it moves the level of whatever `control` draws to the highest this machine holds. */
 export class LevelGovernor {
   private readonly limits: LevelLimits;
@@ -69,7 +80,8 @@ export class LevelGovernor {
   private longFrames = 0;
   private gpuSumMs = 0;
   private gpuSamples = 0;
-  private badRun = 0;
+  /** The last windows, a bit each, newest lowest: 1 where it was bad. */
+  private badRecent = 0;
   private roomRun = 0;
   private settling = 0;
 
@@ -116,10 +128,10 @@ export class LevelGovernor {
     this.longFrames = 0;
     this.gpuSumMs = 0;
     this.gpuSamples = 0;
-    this.badRun = bad ? this.badRun + 1 : 0;
+    this.badRecent = ((this.badRecent << 1) | (bad ? 1 : 0)) & ((1 << (limits.badWindows + 1)) - 1);
     this.roomRun = room ? this.roomRun + 1 : 0;
 
-    if (this.badRun >= limits.badWindows && this.current > 0) {
+    if (bitsOf(this.badRecent) >= limits.badWindows && this.current > 0) {
       /* The level fallen from is not climbed back to. */
       this.ceiling = Math.min(this.ceiling, this.current - 1);
       return this.move(this.current - 1);
@@ -131,7 +143,7 @@ export class LevelGovernor {
 
   private move(level: number): number {
     this.current = level;
-    this.badRun = 0;
+    this.badRecent = 0;
     this.roomRun = 0;
     this.settling = this.limits.settleFrames;
     this.control.apply(level);

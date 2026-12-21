@@ -224,6 +224,11 @@ export interface RenderQuality {
    * turns what would be concentric shells into grain the effect wants anyway. Below about
    * eight that grain becomes the picture; above thirty-two nothing here could see a change.
    *
+   * **Fewer is cheaper and mostly the same**, measured on `demo/dev/volume.html` against thirty-two: sixteen moved a
+   * thousand pixels of a million by at most two levels of 255, twelve three thousand by four, ten by six, and marched at
+   * half size (`lightVolumeHalfResolution`) each about half that; sixty-four moved four pixels by one. So a game short of
+   * time takes twelve or sixteen where its beams are soft, and what it gives up shows first along a shadow's edge in the air.
+   *
    * It costs nothing when no volume is drawn, which is most frames in most worlds.
    */
   readonly lightVolumeSamples: number;
@@ -276,7 +281,8 @@ export interface RenderQuality {
    * browser compiles it on its GPU process's main thread, holding the frame — 130 to 400 ms a
    * pipeline was reported on a phone, for a material first drawn mid-scene. **`'skip'`** starts the
    * compile off that thread and leaves the draw out until it lands, a few frames to a few dozen,
-   * and the draw then appears; nothing waits. Static draws always wait, since a recorded list keeps
+   * and the draw then appears; nothing waits. On WebGPU a device is given four at a time, since thirty-two started
+   * together held a page still for over three seconds (`compileQueue.ts`). Static draws always wait, since a recorded list keeps
    * what it recorded, and a compile that fails is built where it is next asked for, so the device
    * says why rather than the draw vanishing for good.
    *
@@ -305,6 +311,12 @@ export interface RenderQuality {
    * the page 250 to 400 ms for each, four of them for a car with a lamp beside it. So `false` is for a
    * view where things come and go all the time and nothing may hold the page, such as an editor's. What
    * would make that wrong is a phone, where the whole shader is drawn for good.
+   *
+   * **A part of the lit shader that comes on late throws every lean program away**, and they compile again one by one: on
+   * WebGL2 without `KHR_parallel_shader_compile`, ANGLE on Vulkan among them, each is a frame held. A consumer measured lean
+   * shaders starting slower there, with an overlay and a material's detail coming on after the first frame; the engine's
+   * own measure (`demo/dev/pipelineCompile.html`, lean on and off, the shader cache off) found the two the same. Name what
+   * the materials will ask for in `litFeatures`, and nothing is thrown away.
    */
   readonly leanShaders: boolean;
   /**
@@ -325,6 +337,19 @@ export interface RenderQuality {
    * compiled once. **Off by default**, for a scene with one matrix does without it and pays nothing.
    */
   readonly movingSun: boolean;
+  /**
+   * The parts of the lit shader the scene's materials will ask for, said beforehand so it is compiled with them once. Each
+   * comes on by itself the first time a material asks for it, and the lit pipelines are compiled again then: thirty of
+   * them twice, nineteen seconds on a first visit with no shader cache, for a consumer whose overlay came on at the first
+   * blow of a fight. **Empty by default**, for a part a scene never uses costs every pixel of every surface once compiled in.
+   *
+   * Each is named for the field that asks for it: `detail`, `layers`, `layerLooks` (a layer with looks, array layers or
+   * repeats of its own), `relief`, `mirror`, `projection`, `physicalSpecular`, `iridescentOverlay` and `emissiveScroll` on
+   * `SurfaceMaterial`, and `overlay` for `setSurfaceOverlay`. Named later with `setQuality`, one comes on at the next frame;
+   * left out later, it stays, as it would have after its first use. On WebGL2 one the device has no room for is left to
+   * come on where it is used, as there.
+   */
+  readonly litFeatures: readonly LitFeature[];
   /**
    * How light that scatters beneath skin is drawn, for a material whose model is `skinModel`.
    *
@@ -1083,6 +1108,33 @@ export interface RenderQuality {
 /** Callers override only the levers selected by a future settings profile. */
 export type RenderQualityOptions = Partial<RenderQuality>;
 
+/** A part of the lit shader a material asks for, by the field that asks for it. See `RenderQuality.litFeatures`. */
+export type LitFeature =
+  | 'detail'
+  | 'layers'
+  | 'layerLooks'
+  | 'relief'
+  | 'mirror'
+  | 'projection'
+  | 'physicalSpecular'
+  | 'iridescentOverlay'
+  | 'emissiveScroll'
+  | 'overlay';
+
+/** Every `LitFeature`, for a check of what a script hands over. */
+export const LIT_FEATURES: readonly LitFeature[] = [
+  'detail',
+  'layers',
+  'layerLooks',
+  'relief',
+  'mirror',
+  'projection',
+  'physicalSpecular',
+  'iridescentOverlay',
+  'emissiveScroll',
+  'overlay',
+];
+
 export const MAX_SHADOW_FILTER_TAPS = 12;
 /** The most material changes a frame may be built to hold. See `materialChangesPerFrame`. */
 export const MAX_MATERIAL_CHANGES_PER_FRAME = 8192;
@@ -1150,6 +1202,7 @@ export const DEFAULT_RENDER_QUALITY: Readonly<RenderQuality> = Object.freeze({
   leanShaders: true,
   prepareMeshes: true,
   movingSun: false,
+  litFeatures: [],
   skinScattering: 'pre-integrated',
   directionalShadowMaxDistance: 1000,
   directionalShadowMaxSlope: 60,
@@ -1332,6 +1385,7 @@ export function resolveRenderQuality(options: RenderQualityOptions = {}): Readon
     leanShaders: options.leanShaders ?? DEFAULT_RENDER_QUALITY.leanShaders,
     prepareMeshes: options.prepareMeshes ?? DEFAULT_RENDER_QUALITY.prepareMeshes,
     movingSun: options.movingSun ?? DEFAULT_RENDER_QUALITY.movingSun,
+    litFeatures: [...(options.litFeatures ?? DEFAULT_RENDER_QUALITY.litFeatures)],
     skinScattering: options.skinScattering ?? DEFAULT_RENDER_QUALITY.skinScattering,
     directionalShadowMaxDistance:
       options.directionalShadowMaxDistance ?? DEFAULT_RENDER_QUALITY.directionalShadowMaxDistance,
@@ -1454,6 +1508,11 @@ export function resolveRenderQuality(options: RenderQualityOptions = {}): Readon
   positiveInteger('pointShadowFaceSize', quality.pointShadowFaceSize);
   positiveInteger('shadowFilterTaps', quality.shadowFilterTaps);
   positiveInteger('lightVolumeSamples', quality.lightVolumeSamples);
+  for (const feature of quality.litFeatures)
+    if (!LIT_FEATURES.includes(feature))
+      throw new Error(
+        `RenderQuality.litFeatures names ${String(feature)}, which is none of ${LIT_FEATURES.join(', ')}.`,
+      );
   positiveInteger('directionalShadowDepthLayers', quality.directionalShadowDepthLayers);
   positive('directionalShadowMaxDistance', quality.directionalShadowMaxDistance);
   positive('directionalShadowMaxSlope', quality.directionalShadowMaxSlope);

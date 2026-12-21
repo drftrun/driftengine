@@ -1,5 +1,11 @@
 import { vertexPackingOf } from '../../vertexPacking.ts';
-import { leanDraw, leanKey, type FrameLamps, type LeanDraw } from '../../shaders/flat/switches.ts';
+import {
+  LIT_FEATURE_SWITCH,
+  leanDraw,
+  leanKey,
+  type FrameLamps,
+  type LeanDraw,
+} from '../../shaders/flat/switches.ts';
 import { sectionsInView } from '../../meshSections.ts';
 import {
   PLAIN_STROKE,
@@ -489,6 +495,7 @@ import {
 import {
   createResolvedPointLights,
   resolvePointLights,
+  LAMP_COUNTS,
   type ResolvedPointLights,
 } from '../../lightBudget.ts';
 import {
@@ -778,6 +785,7 @@ import {
   clusteredLightTotal,
   fillClusterLightSet,
   lightChannelsOf,
+  lampLimitOf,
 } from '../../clusteredLights.ts';
 import {
   computeAt,
@@ -1693,6 +1701,8 @@ export class WebGPURenderer implements RendererApi {
    */
   /** Replaced when `gpuTiming` changes: read it each frame rather than keep it. */
   gpuTimer: GpuTimestamps;
+  /** Whether the lit pass draws its lamp counts: `showLampCounts`. */
+  private lampCounts = false;
 
   /** What drew the frame, for the meter and for bug reports. */
   readonly rendererName: string;
@@ -1937,6 +1947,10 @@ export class WebGPURenderer implements RendererApi {
         /* Compiled now rather than at its first use; off, it still comes on by itself where it is first needed. */
         if (quality.movingSun && quality.directionalShadows) this.enableLit('MOVING_SUN');
         return;
+      case 'litFeatures':
+        /* The same: one named now is compiled now, and one left out stays, as after its first use. */
+        for (const feature of quality.litFeatures) this.enableLit(LIT_FEATURE_SWITCH[feature]);
+        return;
       case 'globalMediumSteps':
       case 'globalMediumHalfResolution':
         /* The medium's target is made, sized or let go by the composite's next size check. */
@@ -2057,6 +2071,9 @@ export class WebGPURenderer implements RendererApi {
       cache.rebuildsDrawn = !quality.prepareMeshes;
       /* Said beforehand, so nothing is compiled without it first. See `RenderQuality.movingSun`. */
       cache.litSwitches.MOVING_SUN = quality.movingSun && quality.directionalShadows;
+      /* The same for what the scene's materials will ask for. See `RenderQuality.litFeatures`. */
+      for (const feature of quality.litFeatures)
+        cache.litSwitches[LIT_FEATURE_SWITCH[feature]] = true;
     }
   }
 
@@ -4300,6 +4317,33 @@ export class WebGPURenderer implements RendererApi {
     return mirror;
   }
 
+  /**
+   * Draw a mirror at another share of the frame from its next draw, as `createMirror`'s `resolution` says, or at 0 not at
+   * all: it draws no world and shows no picture, and what shows it shows its environment's reflection meanwhile. A level
+   * of detail can so drop a mirror, or make it coarser, while the game runs and keep its handle.
+   */
+  setMirrorResolution(handle: MirrorHandle, resolution: number): void {
+    const mirror = handle as GpuMirror;
+    if (mirror.disposed) return;
+    mirror.skipped = resolution === 0;
+    if (mirror.skipped) {
+      mirror.drawn = false;
+      return;
+    }
+    const asked = mirrorResolution(resolution);
+    mirror.resolution = this.capabilityClamped ? Math.min(asked, 0.5) : asked;
+  }
+
+  /**
+   * Draw how many lamps light each pixel in place of the picture, from the next frame, or the picture again: none dark,
+   * one blue, through green, to sixteen and more red. A view for whoever makes a game faster, of what the lamp loop does
+   * where: each lamp counted is a turn of it for that pixel, which on a phone's GPU is the dearest thing in a lamp-lit
+   * scene. What `lampLimit`, `lightChannels` and clustering leave out is not counted.
+   */
+  showLampCounts(on: boolean): void {
+    this.lampCounts = on;
+  }
+
   /** Draw what a mirror shows. See `RendererApi.drawMirror`. */
   drawMirror(
     handle: MirrorHandle,
@@ -4309,7 +4353,8 @@ export class WebGPURenderer implements RendererApi {
     draw: (camera: Camera) => void,
   ): boolean {
     const mirror = handle as GpuMirror;
-    if (this.surface.lost || mirror.disposed || !this.quality.surfaceMirrors) return false;
+    if (this.surface.lost || mirror.disposed || mirror.skipped || !this.quality.surfaceMirrors)
+      return false;
     if (this.capturePassActive || this.probePassActive || this.reflectionPassActive) return false;
     this.mirrorWas.set(mirror.plane);
     if (!orientMirror(plane, camera.position, mirror.plane)) return false;
@@ -4759,8 +4804,8 @@ export class WebGPURenderer implements RendererApi {
       const cut = this.materialField('uCutout');
       f[cut] = cutoff;
       f[cut + 1] = CUTOUT_RESOLVE_CODE[this.cutoutResolveStaged];
-      /* z unused: the dither's frame is the pass's, in `uHighlightMin.w`. See `uCutout`. */
-      f[cut + 2] = 0;
+      /* How many of the frame's lamps light it, 0 for all of them. See `uCutout`. */
+      f[cut + 2] = lampLimitOf(material?.lampLimit);
       /* The material's lighting channels, which the lamps' are compared with. See `uCutout`. */
       f[cut + 3] = lightChannelsOf(material?.lightChannels);
       i[flags + 3] = material?.doubleSided === true ? 1 : 0;
@@ -6784,7 +6829,6 @@ export class WebGPURenderer implements RendererApi {
     };
     const resolved = resolveLightVolume(model, camera.position, length, spread, this.volume);
 
-    ring.writeFloats(fragmentSlot, at('uCameraPos'), camera.position);
     ring.writeFloats(fragmentSlot, at('uCameraLocal'), resolved.cameraLocal);
     ring.writeFloats(fragmentSlot, at('uModelWorld'), model as Float32Array);
     /* Clamped to 1 exactly as `renderer.ts` clamps it: above 1 it does nothing on either side. */
@@ -6872,7 +6916,6 @@ export class WebGPURenderer implements RendererApi {
         at('uMovingLightViewProj'),
         env === undefined ? NO_LIGHT_MATRIX : (this.movingLightFor(env) as Float32Array),
       );
-      ring.writeFloat(fragmentSlot, at('uShadowMapSize'), this.quality.directionalShadowMapSize);
       /* Sampled only where a pass filled it — see `peelFilled` for why existing is not enough. */
       ring.writeInt(
         fragmentSlot,
@@ -11140,7 +11183,7 @@ export class WebGPURenderer implements RendererApi {
      */
     const lights = resolvePointLights(env, this.quality.pointLightFalloff, this.lights);
     i[at('uLightCount')] = lights.count;
-    i[at('uLightFalloff')] = lights.falloff;
+    i[at('uLightFalloff')] = lights.falloff | (this.lampCounts ? LAMP_COUNTS : 0);
     this.bindClusters(camera, env, f, i, at);
     scatterInto(f, this.fragment.fields['uLightPos'], lights.positions, 3);
     scatterInto(f, this.fragment.fields['uLightColor'], lights.colors, 3);

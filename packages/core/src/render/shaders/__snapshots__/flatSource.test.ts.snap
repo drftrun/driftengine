@@ -2,22 +2,22 @@
 
 exports[`all sixteen fragment permutations are stable, by hash 1`] = `
 {
-  "directionalShadows": "f1f0745b:335451",
-  "directionalShadows+environmentProbe": "c4838dbc:362007",
-  "directionalShadows+environmentProbe+nightEmissive": "5bc5f48a:364493",
-  "directionalShadows+nightEmissive": "55d70a85:337937",
-  "environmentProbe": "8d44535a:337319",
-  "environmentProbe+nightEmissive": "09879e6e:339805",
-  "nightEmissive": "4126badd:313249",
-  "none": "1ea38371:310763",
-  "pointShadows": "a333898b:351303",
-  "pointShadows+directionalShadows": "e19e1425:375991",
-  "pointShadows+directionalShadows+environmentProbe": "ab9961b6:402547",
-  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "169a9558:405033",
-  "pointShadows+directionalShadows+nightEmissive": "6de9072b:378477",
-  "pointShadows+environmentProbe": "01ac0980:377859",
-  "pointShadows+environmentProbe+nightEmissive": "fcc3f65c:380345",
-  "pointShadows+nightEmissive": "3470fe9f:353789",
+  "directionalShadows": "60b3da45:336356",
+  "directionalShadows+environmentProbe": "f1ba23e2:362912",
+  "directionalShadows+environmentProbe+nightEmissive": "2c9cda34:365398",
+  "directionalShadows+nightEmissive": "eca11cff:338842",
+  "environmentProbe": "2fed88d2:338224",
+  "environmentProbe+nightEmissive": "17891fee:340710",
+  "nightEmissive": "b5ff3431:314154",
+  "none": "d69c8ae1:311668",
+  "pointShadows": "1430ed37:352208",
+  "pointShadows+directionalShadows": "1d216cf3:376896",
+  "pointShadows+directionalShadows+environmentProbe": "af1cf848:403452",
+  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "e05172de:405938",
+  "pointShadows+directionalShadows+nightEmissive": "829b68b9:379382",
+  "pointShadows+environmentProbe": "41644134:378764",
+  "pointShadows+environmentProbe+nightEmissive": "334f8218:381250",
+  "pointShadows+nightEmissive": "4b3cc487:354694",
 }
 `;
 
@@ -176,15 +176,17 @@ uniform ivec4 uMaterialFlags; // wgsl:material
  * else changes.
  *
  * **Four numbers in one row**: x is the cutoff, y how this frame resolves the edge (0 the hard test,
- * 1 a dither the temporal resolve averages, 2 alpha-to-coverage; see \`cutoutDither.ts\`), z unused,
- * w the material's lighting channels — a mask a light shades it only where its own shares a bit
+ * 1 a dither the temporal resolve averages, 2 alpha-to-coverage; see \`cutoutDither.ts\`), z how many of
+ * the frame's lamps light it, 0 for all (\`SurfaceMaterial.lampLimit\`, which leaves the lamp loop early), w the
+ * material's lighting channels — a mask a light shades it only where its own shares a bit
  * with (\`SurfaceMaterial.lightChannels\`, 1 unless a material names others). One vector rather than
  * a float and three more, because every loose scalar is a row of WebGL2's 224 that the light budget
  * gives up.
  *
  * **z was the frame the dither's pattern is offset by until 4.10.0**, and that made every material
  * new every frame: a material is kept on WebGPU by its numbers, and one of them changed with the
- * clock. The frame is the pass's, in \`uHighlightMin.w\`.
+ * clock. The frame is the pass's, in \`uHighlightMin.w\`. A lamp limit is a material's own number, and so changes nothing
+ * about that.
  */
 uniform vec4 uCutout; // wgsl:material
 /**
@@ -5563,6 +5565,8 @@ void areaLightAdd(
 }
 
 void main() {
+  /* The lamps that light this pixel, counted for the view \`showLampCounts\` asks for. */
+  int lampsLit = 0;
   /*
    * Where every material map is read: the texture coordinate, and the layer of the array the face
    * wears, rounded here so an interpolated 2.9999 lands on layer 3 however the generated WGSL
@@ -6770,6 +6774,8 @@ void main() {
         float areaTwoSided = 0.0;
         if (clusteredArm) {
         if (slot >= clusterLights) break;
+        /* A material lit by its first lamps leaves the loop there: \`SurfaceMaterial.lampLimit\`. */
+        if (uCutout.z > 0.5 && float(slot) >= uCutout.z) break;
         /*
          * Eight indices to a texel, two to a channel, read once for the eight. Selected with compares
          * rather than by indexing the vector, because a dynamic component index is legal in GLSL ES
@@ -6857,6 +6863,7 @@ void main() {
         } else {
         i = slot;
         if (i >= uLightCount || i >= MAX_LIGHTS) break;
+        if (uCutout.z > 0.5 && float(i) >= uCutout.z) break;
         lightPos = uLightPos[i];
         lightRadius = uLightRadius[i];
         lightColor = uLightColor[i];
@@ -6972,7 +6979,7 @@ void main() {
         if (lightExponent > 0.0) {
           float reach = dist / max(lightRadius, 1e-4);
           falloff = pow(clamp(1.0 - reach * reach, 0.0, 1.0), lightExponent);
-        } else if (uLightFalloff == 1) {
+        } else if ((uLightFalloff & 1) == 1) {
           float window = clamp(1.0 - pow(dist / max(lightRadius, 1e-4), 4.0), 0.0, 1.0);
           falloff = window * window / max(dist * dist, 0.01);
         } else {
@@ -6988,6 +6995,7 @@ void main() {
         float backNdl = seesBehind ? max(-dot(n, toLight / max(dist, 1e-4)), 0.0) : 0.0;
         /* A model that sees light from behind keeps the lamps behind the surface. See models.ts. */
         if (ndl <= 0.0 && backNdl <= 0.0 && !modelledBehind) continue;
+        lampsLit++;
 
         /*
          * Normal-offset bias.
@@ -7235,7 +7243,7 @@ void main() {
 
         /* A light's own exponent already is its whole curve; the frame's smooth rule squares its own. */
         float shape =
-          (lightExponent > 0.0 || uLightFalloff == 1 ? falloff : falloff * falloff) *
+          (lightExponent > 0.0 || (uLightFalloff & 1) == 1 ? falloff : falloff * falloff) *
           coneFalloff *
           photometric;
         if (seesBehind) glassGlow += lightColor * backNdl * shape * lightWeight * shaded * lampGlass;
@@ -7881,6 +7889,13 @@ void main() {
   /* WebGL2's frame writes the reflection maps itself, with the fog already reckoned above. */
   if (REFLECTION_MAPS) {
     reflectionSurfaceOut(reflectedProbe, reflectedTint, reflectedRoughness, ormOcclusion, fog);
+  }
+  /* How many lamps lit it, in place of the picture: none dark, one blue, through green, to sixteen red. */
+  if ((uLightFalloff & 2) != 0) {
+    float share = clamp(float(lampsLit) / 16.0, 0.0, 1.0);
+    vec3 heat = vec3(share, 1.0 - abs(share * 2.0 - 1.0), 1.0 - share);
+    outColor = vec4(lampsLit == 0 ? vec3(0.02) : heat, 1.0);
+    return;
   }
   outColor = vec4(shaded, alpha);
 }

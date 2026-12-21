@@ -73,7 +73,12 @@ export class SongClock {
 
   /** Where in the song so many seconds of playing it come to. */
   placeOf(played: number): number {
-    if (played < this.loopEnd) return played;
-    return this.loopStart + ((played - this.loopStart) % (this.loopEnd - this.loopStart));
+    return placeInLoop(played, this.loopStart, this.loopEnd);
   }
+}
+
+/** Where a song is after `played` seconds of it, when what comes before `start` is played once and it goes round to `end`. */
+export function placeInLoop(played: number, start: number, end: number): number {
+  if (played < end) return played;
+  return start + ((played - start) % (end - start));
 }

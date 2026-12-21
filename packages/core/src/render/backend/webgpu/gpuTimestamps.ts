@@ -33,11 +33,12 @@ import { GPU_SLOTS, type GpuSample, type GpuSlot } from '../../gpuTimer.ts';
 /**
  * Passes one frame may time.
  *
- * The heaviest frame measured on this engine is twenty — the game's courtyard, with three shadow
- * layers, six cubemap faces, two mirrors and the occlusion chain. Thirty-two leaves room for a
- * scene heavier than any that exists without allocating a query set nobody fills.
+ * A fight measured by a consumer runs thirty to forty-five: two sun layers, six lamp faces and their resolves, the frame,
+ * six half-size beam passes, the depth and the cull, eleven of bloom and the composite, and mirrors, occlusion and mip
+ * chains on top at its finest. Thirty-two dropped the last of them, which are bloom and the composite, the passes a reader
+ * of a frame wants most. A hundred and twenty-eight is 2 KB of queries and room for a frame much heavier than that.
  */
-const MAX_TIMED_PASSES = 32;
+const MAX_TIMED_PASSES = 128;
 const QUERIES_PER_PASS = 2;
 const BYTES_PER_QUERY = 8;
 const NS_PER_MS = 1e6;
@@ -65,6 +66,15 @@ const MAP_MODE_READ = 0x0001;
 const PLAUSIBLE_FACTOR = 1.25;
 const PLAUSIBLE_SLACK_MS = 5;
 const IMPLAUSIBLE_IN_A_ROW = 3;
+/**
+ * How many frame intervals a frame's GPU time may read. A GPU that really took longer than frames come could not keep them
+ * coming, so a steady rate bounds it, where a readback's lateness does not: it lands frames on, and the wait holds anything.
+ * One phone's browser read 64 ms a frame at sixty a second. Twice the interval, and the slack above, leaves a frame that
+ * began a stall its own time.
+ */
+const STEADY_FACTOR = 2;
+/** How fast the interval follows the frames: about the last ten. */
+const INTERVAL_FOLLOWS = 0.1;
 
 /** The platform's clock, for how long a frame's readback took: a measurement of the device, never of a simulation. */
 // platform: browser default — a profiler compares the GPU's clock with the wall's, which only the platform keeps
@@ -102,6 +112,9 @@ export class GpuTimestamps implements FrameTimer {
   /** When the frame being recorded began, and when the one in flight did, on the wall clock. */
   private began = 0;
   private inFlightBegan = 0;
+  /** When the last frame began on the wall clock, and how far apart frames come, over about the last ten. */
+  private lastBegun = 0;
+  private interval = 0;
   /** The same, for the frame whose readback is in flight; the recorder reuses the other. */
   private readonly inFlightSlots = new Uint8Array(MAX_TIMED_PASSES);
   private passCount = 0;
@@ -168,6 +181,13 @@ export class GpuTimestamps implements FrameTimer {
    */
   beginFrame(): boolean {
     if (this.querySet === null || !this.trusted) return false;
+    const at = this.now();
+    if (this.lastBegun > 0) {
+      const gap = at - this.lastBegun;
+      this.interval =
+        this.interval === 0 ? gap : this.interval + (gap - this.interval) * INTERVAL_FOLLOWS;
+    }
+    this.lastBegun = at;
     if (!this.brackets.takes()) {
       this.measuring = false;
       return false;
@@ -301,7 +321,9 @@ export class GpuTimestamps implements FrameTimer {
 
   /** Keep a sample if it could have happened in the time it took, and stop believing a browser that keeps saying otherwise. */
   private weigh(sample: GpuSample, spanMs: number): void {
-    const allowed = (this.now() - this.inFlightBegan) * PLAUSIBLE_FACTOR + PLAUSIBLE_SLACK_MS;
+    const waited = (this.now() - this.inFlightBegan) * PLAUSIBLE_FACTOR + PLAUSIBLE_SLACK_MS;
+    const steady = this.interval > 0 ? this.interval * STEADY_FACTOR + PLAUSIBLE_SLACK_MS : waited;
+    const allowed = Math.min(waited, steady);
     const total = sample.shadows + sample.reflection + sample.rest;
     if (spanMs <= allowed && total <= allowed * 4) {
       this.implausibleInARow = 0;

@@ -507,6 +507,12 @@ const NO_COLORS: Float32Array = new Float32Array(MAX_POINT_LIGHTS * 3);
 let warnedShortArrays = false;
 
 /**
+ * The second bit of the falloff the lit pass is handed, which draws how many lamps light each pixel in place of the picture:
+ * `showLampCounts`. In the falloff's own int, so it costs no uniform, and the lit pass alone is given it.
+ */
+export const LAMP_COUNTS = 2;
+
+/**
  * Bind a light set to whichever program declares the shared slot names.
  *
  * Three passes now shade against these — surfaces, smoke and water — and each had its
@@ -523,10 +529,12 @@ export function bindPointLights(
   uniforms: Record<string, WebGLUniformLocation>,
   lights: PointLightSet | null,
   falloff: 'smooth' | 'inverseSquare',
+  /** The lit pass's view of how many lamps light each pixel, in the falloff's second bit: `showLampCounts`. */
+  countLamps = false,
 ): void {
   const r = resolvePointLights(lights, falloff, glLights);
   gl.uniform1i(uniforms['uLightCount'] ?? null, r.count);
-  gl.uniform1i(uniforms['uLightFalloff'] ?? null, r.falloff);
+  gl.uniform1i(uniforms['uLightFalloff'] ?? null, r.falloff | (countLamps ? LAMP_COUNTS : 0));
   if (r.count === 0) return;
   gl.uniform3fv(uniforms['uLightPos[0]'] ?? null, r.positions);
   gl.uniform3fv(uniforms['uLightColor[0]'] ?? null, r.colors);

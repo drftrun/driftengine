@@ -116,9 +116,14 @@ there has been room for a while. A choice is kept for the next time the game is 
 each level holds stays within what the Picture settings allow, and **Extra high** goes past High where a desk
 has room: larger shadow maps, finer water, light in the air marched further and mirrors at more of the frame.
 
-What is in a scene counts on a phone more than any setting. Each lamp whose **Casts shadows** is on draws
-what is round it again, water draws the scene again as its mirror, and a hundred copies of a thing cost more
-than one **Scatter** of them.
+What is in a scene counts on a phone more than any setting. Each lamp lights every pixel it reaches, which on
+a phone is the dearest thing in a lamp-lit scene, so at **Low** people are lit by the four lamps nearest the
+camera. Each lamp whose **Casts shadows** is on draws what is round it again, water draws the scene again as
+its mirror, and a hundred copies of a thing cost more than one **Scatter** of them.
+
+To see where a frame goes on the phone it is slow on, open the game with `?measure=1` after its address: a
+corner says how long frames take and where the graphics card spends them. [Making a game
+fast](../concepts/fast.md) says what each costs and what to give up first.
 
 ## The menus: Game settings, Playing
 

@@ -90,6 +90,11 @@ A packed file takes longer to open, 170 ms rather than 110 for a character of 30
 desktop, and far less time to arrive: 5 MB rather than 25. `packModel` is the same step as a function,
 and takes a `picture` hook for a host that can make pictures smaller itself.
 
+The position error is a share of the model's size, so a large file moves its points further: half a millimetre on a
+64 m level. Pieces that have to meet, a kit of walls or floor tiles, want an error in the model's units small enough that
+no seam opens, such as `--position-error 0.0001` for a model in metres. One consumer's pieces stayed within 0.03 mm of
+each other that way.
+
 ## The way back out
 
 ```sh
