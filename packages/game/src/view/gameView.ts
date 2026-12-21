@@ -21,7 +21,8 @@ import { OwnView } from '../code/host.ts';
 import type { CodeReport } from '../code/host.ts';
 import type { ProjectData } from '../project/types.ts';
 import { cloudsFor, mirrorsFor } from '../quality.ts';
-import type { CloudCare } from '../quality.ts';
+import type { CloudCare, Grade } from '../quality.ts';
+import type { ComponentData } from '../project/types.ts';
 import type { Fineness } from '../people/real/hair.ts';
 import { placeNamed } from '../people/grips.ts';
 import type { Cue } from '../runtime/cues.ts';
@@ -154,8 +155,8 @@ export class GameView {
   private readonly panorama: Panorama;
   private readonly surroundings: Surroundings;
   private readonly bounce: Bounce | null;
-  private readonly detail: number;
-  private readonly clouds: CloudCare | null;
+  private detail: number;
+  private clouds: CloudCare | null;
   private readonly mirrors: Mirrors;
 
   constructor(
@@ -198,6 +199,17 @@ export class GameView {
     this.cloths = new Cloths(renderer);
     this.wheels = new Wheels(renderer);
     this.air.env.lightViewProj = this.lightMatrix;
+  }
+
+  /**
+   * What a grade says of the view's own work, while it draws: how much of nature and wakes is drawn, the clouds and the
+   * mirrors. People's fineness and light that bounces are made once, when the view is, and a new grade reaches them at the
+   * next start.
+   */
+  setGrade(grade: Grade, settings: Readonly<ComponentData> = {}): void {
+    this.detail = grade === 'high' || grade === 'extra' ? 1 : grade === 'medium' ? 0.5 : 0;
+    this.clouds = cloudsFor(grade, settings);
+    this.mirrors.setCare(mirrorsFor(grade, settings));
   }
 
   /** Let a game's own code draw beside everything here, in place of what drew before. Null for none. */

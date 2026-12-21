@@ -1,4 +1,4 @@
-/** Construction-time GPU quality controls shared by every renderer resource. */
+/** The GPU quality profile every renderer resource is built from: chosen at construction, changed with `setQuality`. */
 
 import type { FrameReflections } from './frameReflections.ts';
 import { MAX_AREA_LIGHTS } from './areaLights.ts';
@@ -71,8 +71,8 @@ export type SkinScattering = 'pre-integrated' | 'screen-space';
 
 export interface RenderQuality {
   /**
-   * The transfer curve applied at the end of every shaded pass. Construction-time, like every
-   * other quality control here.
+   * The transfer curve applied at the end of every shaded pass. Chosen at construction and changed with
+   * `setQuality`, like every other control here.
    *
    * **`srgb` by default since 4.13.0, the encoding a display expects**: the light the renderer
    * computes is linear, and a texture's colours are decoded to linear when they are read, so a
@@ -149,13 +149,16 @@ export interface RenderQuality {
    * loses whatever it asks for last — measured on a bought city of 1,139 materials, whose street
    * spends some nine hundred and whose river's planar mirror spends the rest twice over.
    *
-   * **What it costs is memory, paid at construction**: a slot is the fragment block twice over,
+   * **What it costs is memory, paid where a frame starts**: a slot is the fragment block twice over,
    * staging and buffer, so 7 to 13 KB depending on the permutation built — 1,024 is 7 to 13 MB
    * and 2,048 twice that. Hence a default that suits most scenes and an option for the one that
    * measures past it, rather than a number every consumer pays for. WebGL2 writes each uniform
    * into the command stream and keeps no ring, so there it is read and does nothing, and its
    * budget line reports no ceiling. What would make it wrong is a scene that switches material
    * every draw, which no ring answers: many copies of one mesh want one instanced draw.
+   *
+   * **Where a frame starts, and the ring grows past it on demand**: a frame that runs out skips what it
+   * could not hold that frame and is whole from the next, the ring keeping the size it grew to.
    */
   readonly materialChangesPerFrame: number;
   /**
@@ -164,7 +167,7 @@ export interface RenderQuality {
    *
    * **The same shape as `materialChangesPerFrame` and the same failure**: WebGPU skips every draw
    * past the ring. A frame that draws two hundred pays for two hundred whatever this says, so
-   * raising it costs no bandwidth; it costs memory at construction, 1,540 bytes a slot — 6 MB at
+   * raising it costs no bandwidth; it costs memory where a frame starts, 1,540 bytes a slot — 6 MB at
    * the default 4,096. A city whose street spends three and a half thousand and whose river
    * mirrors that street spends more than the default, and a scene in the ordinary band of two to
    * ten thousand draws can meet it. WebGL2 keeps no ring and reads this without effect. What would
@@ -224,6 +227,14 @@ export interface RenderQuality {
    * It costs nothing when no volume is drawn, which is most frames in most worlds.
    */
   readonly lightVolumeSamples: number;
+  /**
+   * Whether light volumes are marched at half the frame's size and added back by a depth-aware upsample, as the global
+   * medium is (`globalMediumHalfResolution`). A beam is soft by nature, so a quarter of the pixels carries nearly all of it,
+   * for about a quarter of the cost: measured by a consumer at 27 ms of a laptop's frame for seven beams at full size. Off
+   * by default, so a picture does not change unless asked. See `lightVolumeHalf.ts` for what it gives up. Read each frame,
+   * so it changes live.
+   */
+  readonly lightVolumeHalfResolution: boolean;
   /**
    * How many steps the eye's line takes into a surface with relief (`SurfaceMaterial.relief`), at the
    * most. A walk is as long as it is on screen, so this is what a surface close by and seen from the
@@ -326,8 +337,8 @@ export interface RenderQuality {
    * before anything blended is drawn, so light crosses a shadow's edge and a nostril's rim in the
    * picture rather than in a fit. See `skinBlur.ts`.
    *
-   * Construction-time: three half-float targets the size of the frame, and two multisampled ones
-   * under multisampling, made at the first skin draw. It needs the composite (`screenEffects`), which is
+   * Three half-float targets the size of the frame, and two multisampled ones under multisampling, made at
+   * the first skin draw and let go where this changes back to pre-integrated. It needs the composite (`screenEffects`), which is
    * where the frame is still linear light to add to; without one, skin is pre-integrated and the
    * renderer says so once. What would make the default wrong is a close-up face that reads as wax
    * at a shadow's edge — that is what the blur is for.
@@ -468,6 +479,13 @@ export interface RenderQuality {
    * turns it on by itself, so nothing that had a reflection loses one.
    */
   readonly planarReflections: boolean;
+  /**
+   * Whether the mirrors a game made with `createMirror` are drawn and shown. Off, `drawMirror` draws nothing and returns
+   * false, and every surface that shows a mirror shows its environment's reflection instead, with the same shader: the
+   * second drawing of the world a mirror is (measured at 13 ms a frame on a laptop) goes, and nothing has to be compiled.
+   * Read each frame, so it changes live; on by default.
+   */
+  readonly surfaceMirrors: boolean;
   /**
    * Keep the scene's real brightness through the composite, and grade at the end instead of in
    * the mesh pass.
@@ -881,8 +899,9 @@ export interface RenderQuality {
    * Compile the night-side emissive term into the surface shader. Off by default.
    *
    * The amount is `Environment.nightEmissive` and is per frame; this decides whether the term
-   * exists at all, and it is construction-time because it changes the shader that gets compiled
-   * rather than a value uploaded to one.
+   * exists at all, and it belongs to the profile because it changes the shader that gets compiled
+   * rather than a value uploaded to one: changed while the game runs, the lit pipelines are compiled
+   * again while the old ones draw.
    *
    * **It is two options rather than one because the term is not free when it is switched off**,
    * and that was measured rather than assumed. It names `emissiveTint` and `vEmissive`, which
@@ -1123,6 +1142,7 @@ export const DEFAULT_RENDER_QUALITY: Readonly<RenderQuality> = Object.freeze({
   pointShadowFaceSize: 512,
   shadowFilterTaps: MAX_SHADOW_FILTER_TAPS,
   lightVolumeSamples: 32,
+  lightVolumeHalfResolution: false,
   reliefSteps: 24,
   directionalShadowDepthLayers: 2,
   glassShadows: 'full',
@@ -1152,6 +1172,7 @@ export const DEFAULT_RENDER_QUALITY: Readonly<RenderQuality> = Object.freeze({
   transparentCanvas: false,
   sceneSamples: 1,
   planarReflections: false,
+  surfaceMirrors: true,
   hdrScene: false,
   highDynamicRange: false,
   cameraMotionBlur: 0,
@@ -1194,9 +1215,10 @@ export const DEFAULT_RENDER_QUALITY: Readonly<RenderQuality> = Object.freeze({
    * It is not free. The reflection is a second full submission of the scene, but with the
    * GPU timer finally armed it measures **0.50 ms of an 18.00 ms frame** — the same 3%
    * category the 72% shadow claim collapsed into. Trading a visibly softer reflection on
-   * every machine for 3% none of them needed is not a win, and it is worse than that in
-   * one place: this is construction-time, so a clip export cannot ask for full scale back,
-   * and an export is the one frame somebody keeps.
+   * every machine for 3% none of them needed is not a win. It was worse while this was fixed
+   * at construction, when a clip export could not ask for full scale back; `setQuality` lets it
+   * now, but a default an export has to undo is still the wrong default for the one frame
+   * somebody keeps.
    *
    * The devices that genuinely cannot afford the target get it halved by the capability
    * clamp in `renderer.ts` instead, where the cost is paid by the parts that need it paid.
@@ -1296,6 +1318,8 @@ export function resolveRenderQuality(options: RenderQualityOptions = {}): Readon
     pointShadowFaceSize: options.pointShadowFaceSize ?? DEFAULT_RENDER_QUALITY.pointShadowFaceSize,
     shadowFilterTaps: options.shadowFilterTaps ?? DEFAULT_RENDER_QUALITY.shadowFilterTaps,
     lightVolumeSamples: options.lightVolumeSamples ?? DEFAULT_RENDER_QUALITY.lightVolumeSamples,
+    lightVolumeHalfResolution:
+      options.lightVolumeHalfResolution ?? DEFAULT_RENDER_QUALITY.lightVolumeHalfResolution,
     /* Whole, and never past the shader's own loop, whose length of a step is reckoned from it. */
     reliefSteps: Math.min(
       MAX_RELIEF_STEPS,
@@ -1326,6 +1350,7 @@ export function resolveRenderQuality(options: RenderQualityOptions = {}): Readon
       Math.round(options.sceneSamples ?? DEFAULT_RENDER_QUALITY.sceneSamples),
     ),
     planarReflections: options.planarReflections ?? DEFAULT_RENDER_QUALITY.planarReflections,
+    surfaceMirrors: options.surfaceMirrors ?? DEFAULT_RENDER_QUALITY.surfaceMirrors,
     hdrScene: options.hdrScene ?? DEFAULT_RENDER_QUALITY.hdrScene,
     highDynamicRange: options.highDynamicRange ?? DEFAULT_RENDER_QUALITY.highDynamicRange,
     cameraMotionBlur: Math.min(

@@ -215,6 +215,11 @@ export class ReflectionProbe {
    */
   private unusable = false;
 
+  /** Whether the capture keeps the scene's range: half floats, where the context can render them. */
+  get keepsRange(): boolean {
+    return this.floatColor;
+  }
+
   constructor(gl: WebGL2RenderingContext, size: number, wantsRange = false) {
     const maximum = gl.getParameter(gl.MAX_CUBE_MAP_TEXTURE_SIZE) as number;
     this.size = Math.max(16, Math.min(size, Number.isFinite(maximum) ? maximum : size));

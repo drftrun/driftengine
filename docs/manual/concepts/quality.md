@@ -1,15 +1,14 @@
 ---
 title: Render quality
-description: The quality profile a renderer is built with, what each group of options does and costs, the defaults that surprise people, and the dials that move per frame.
+description: The quality profile a renderer is built with and changes while it runs, what each option costs, the defaults that surprise people, and the dials per frame.
 packages: ['@driftengine/core']
 ---
 
 # Render quality
 
 Everything that decides how good a frame looks, and how much it costs, is in the quality profile
-passed to `createRenderer`. A profile is fixed for the renderer's life, because most options size
-GPU memory or decide which shader is compiled. To change one, build a new renderer; a settings
-screen does exactly that when the player presses apply.
+passed to `createRenderer`, and `setQuality` changes any of it while the game runs: see
+[Changing it while the game runs](#changing-it-while-the-game-runs).
 
 ```ts sample=snippets/quality.ts#profiles
 /** A desktop profile: a filmic tone curve, real brightness through the composite, and post effects. */
@@ -172,12 +171,64 @@ where things are added and removed all the time, as an editor's is.
 - **Jagged edges with every effect on.** `screenEffects` takes the canvas's own antialiasing away;
   set `sceneSamples`.
 
+## Changing it while the game runs
+
+`renderer.setQuality(options)` takes the same options as `createRenderer` and changes the profile from
+the next frame, rebuilding only what the change touches: a shadow map at another size, the lit shader
+with another set of features, the scene target at another range or sample count. Where it needs new
+shaders, the old ones go on drawing until the new are compiled, so a settings screen that applies a
+profile never shows an empty frame. The promise it returns resolves when the new profile draws.
+
+```ts sample=snippets/quality.ts#live
+/** A settings screen applies a profile while the game runs: the same renderer, from the next frame. */
+export async function applySettings(renderer: RendererApi, phone: boolean): Promise<void> {
+  await renderer.setQuality(phone ? PHONE : DESKTOP);
+}
+
+/** Levels from cheapest to finest, and a governor that moves between them as the frame time says. */
+const LEVELS: readonly RenderQualityOptions[] = [PHONE, DESKTOP];
+
+export function governLevels(renderer: RendererApi): (dtSec: number) => void {
+  const governor = new LevelGovernor({
+    levels: LEVELS.length,
+    start: LEVELS.length - 1,
+    apply: (level) => void renderer.setQuality(LEVELS[level] ?? PHONE),
+  });
+  /* Each frame, with what the GPU spent where the timer answers (`gpuTiming: true`) and null where it does not. */
+  return (dtSec) => {
+    const sample = renderer.gpuTimer.poll();
+    governor.observe(
+      dtSec,
+      sample === null ? null : sample.shadows + sample.reflection + sample.rest,
+    );
+  };
+}
+```
+
+What it changes is kept, so options a call does not name stay as they were. Every option changes
+this way except `transparentCanvas` on WebGL2, which the browser fixes when the context is made; the
+renderer says so once and keeps it. Three things follow what the game drew before, and are the
+game's to draw again, each with a count to watch:
+
+- **The sun's still shadow layer**, drawn once by a game that draws it once: `shadowEpoch` moves when
+  the map was made again, at another size or with its shadows switched on.
+- **Baked reflection probes**: `probeEpoch` moves when what the layers hold had to change, at another
+  probe size or prefilter, and a game that baked them bakes again. One environment picture set with
+  `setEnvironmentImage` is filtered again by the renderer itself.
+- **The number of lights**: `shadedLights` can change with `maxLights` or `clusteredLights`, and a
+  game sizes its light buffer from it.
+
+`LevelGovernor` moves between a game's own levels as the frame time says: down when frames run over
+its budget, up when there is room for long enough, a step at a time and never back and forth. Give it
+the GPU's time where the timer answers, with `gpuTiming: true`, and it judges the device rather than
+the page around it. A game made in the Studio offers **Detail** from Low to Extra high, and Auto, this way: see [Light and picture](../studio/light-and-picture.md).
+
 ## Dials that move per frame
 
-A few things are cheap to change while the game runs, and have setters on the renderer:
+A few things are cheap enough to set within a frame, and have setters on the renderer:
 
 ```ts sample=snippets/quality.ts#dials
-/** The dials that may move every frame. Everything else is fixed when the renderer is built. */
+/** The dials that may move within a frame, set as often as the frame wants them. */
 export function cinematicMoment(renderer: RendererApi, intensity: number): void {
   renderer.setBloom(0.5 + intensity * 0.5);
   renderer.setOutputExposure(1.4 + intensity * 0.6);

@@ -1113,12 +1113,19 @@ uniform float uLiveAreaShadowWeight[MAX_AREA_LIGHTS];
  * are spread evenly over the area rather than crowded on the rim or at the centre, and no two
  * coincide. The nearest pair is 0.355 apart where the old set had a pair at zero.
  *
- * **The radii are dealt round rather than taken in order, and that is what makes a short filter
- * work.** \`shadowFilterTaps\` is 4, 8 or 12 and the loop below simply stops early, so every
- * prefix of this list is a filter somebody ships: in spiral order the first four taps would be
- * the four innermost and a low profile would quietly get a filter a third of the width it asked
- * for. Interleaved, the first four already span 0.21 to 0.91 of the disk's reach and sit around
- * its centre rather than to one side, which is a small filter rather than a narrow one.
+ * **The order is what makes a short filter work, and what lets the filter stop early.**
+ * \`shadowFilterTaps\` is 4, 8 or 12 and the loop simply stops, so every prefix of this list is a
+ * filter somebody ships; and where the first \`LAMP_RING_TAPS\` agree the loop stops there too.
+ * So four of the outer taps come first, a quarter turn apart: in their worst direction they reach
+ * three quarters of the way to where all twelve do, so an edge crossing the disk crosses them
+ * first. The next four make the first eight reach as far as the twelve in every direction, and
+ * the last four fill the middle. Each prefix sits about the centre. \`pointShadowFilter.test.ts\`
+ * holds all of it.
+ *
+ * **What the order gave up** (2026-12-21): a game on four taps had them dealt round the spiral,
+ * 0.21 to 0.91 of the reach, and has the outer four now, which measure a little further from the
+ * twelve-tap picture (0.16% of a frame off by more than 4 of 255, against 0.10%). Twelve taps
+ * cost about what four did once the filter stops where its first taps agree.
  *
  * **What it gives up** is a little softness. The old set put two thirds of its taps at the
  * outermost radius, so it read the penumbra's widest part twice as often as an even disk does
@@ -1129,9 +1136,9 @@ uniform float uLiveAreaShadowWeight[MAX_AREA_LIGHTS];
  */
 #if POINT_SHADOWS
 const vec2 PCF_OFFSETS[${MAX_SHADOW_FILTER_TAPS}] = vec2[${MAX_SHADOW_FILTER_TAPS}](
-  vec2( 0.289,  0.000), vec2(-0.767,  0.703), vec2( 0.067, -0.761), vec2( 0.766,  0.999),
-  vec2(-0.492, -0.087), vec2( 0.943, -0.600), vec2(-0.225,  0.836), vec2(-0.610, -1.174),
-  vec2( 0.606,  0.221), vec2(-1.100,  0.454), vec2( 0.406, -0.867), vec2( 0.414,  1.321)
+  vec2( 0.943, -0.600), vec2(-0.610, -1.174), vec2(-1.100,  0.454), vec2( 0.414,  1.321),
+  vec2( 0.289,  0.000), vec2(-0.767,  0.703), vec2( 0.766,  0.999), vec2( 0.406, -0.867),
+  vec2( 0.067, -0.761), vec2(-0.492, -0.087), vec2(-0.225,  0.836), vec2( 0.606,  0.221)
 );
 /**
  * The angle between the two tap sets a pair of neighbouring pixels uses. See \`pointShadow\`.

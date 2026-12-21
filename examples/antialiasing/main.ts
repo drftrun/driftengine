@@ -2,8 +2,8 @@
  * Antialiasing, on the edges where it is actually visible.
  *
  * `sceneSamples` is multisampling on the scene pass: 1 is off, 4 is the usual on. It is a
- * construction-time option because the sample count decides how the attachments are
- * allocated, so the switch builds a new renderer in place and the scene carries on.
+ * quality option because the sample count decides how the attachments are allocated, and the
+ * renderer changes it while it runs: the old pipelines draw until the new ones are compiled.
  *
  * The scene is deliberately made of *near-vertical* edges rather than a cube's clean ones. A
  * 45-degree edge aliases into a tidy staircase that reads almost as a texture; an edge a few
@@ -56,7 +56,7 @@ function build(renderer: RendererApi): SceneHooks {
 }
 
 // #region quality
-/** The sample count decides how the scene target is allocated, so changing it builds a new renderer. */
+/** The sample count decides how the scene target is allocated: a quality option, changed while the scene runs. */
 const quality = (samples: string) => ({ sceneSamples: Number(samples), directionalShadows: true });
 const scene = await openScene(quality(flag('samples', '1')), build);
 
@@ -69,7 +69,7 @@ controls([
       { text: '1 (off)', value: '1' },
       { text: '4', value: '4' },
     ],
-    change: (value) => scene.rebuild(quality(value)),
+    change: (value) => scene.setQuality(quality(value)),
   },
 ]);
 // #endregion

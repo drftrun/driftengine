@@ -25,6 +25,7 @@ export interface CodeCompiler {
         readonly isolatedModules: boolean;
         readonly sourceMap: boolean;
         readonly inlineSources: boolean;
+        readonly removeComments?: boolean;
       };
     },
   ): {
@@ -97,6 +98,16 @@ export type Translated = Map<
   { readonly source: string; readonly made: ReturnType<CodeCompiler['transpileModule']> }
 >;
 
+/** How a module is made, besides from what. */
+export interface BundleOptions {
+  /**
+   * As a published game's players are sent it: the game's own files without their comments, and no map of where each line
+   * was written, which only an editor reads. A library keeps its comments, because its licence travels in them. A `kept`
+   * map handed in is for one way of making or the other, and not for both.
+   */
+  readonly forPlayers?: boolean;
+}
+
 /**
  * Translate and join. `ts` is the compiler, `import('typescript')`. With `kept`, a map to hand in again the next time, only
  * the files that changed are translated: a game with a library in it is made again at every pause in somebody's typing.
@@ -105,7 +116,9 @@ export function bundleCode(
   ts: CodeCompiler,
   files: Readonly<Record<string, string>>,
   kept: Translated = new Map(),
+  options: BundleOptions = {},
 ): Bundled {
+  const forPlayers = options.forPlayers === true;
   const main = mainOf(files);
   if (main === null) return { bundle: null, problems: [] };
   const problems: CodeProblem[] = [];
@@ -166,7 +179,8 @@ export function bundleCode(
               esModuleInterop: true,
               isolatedModules: true,
               /* Nobody looks for a mistake in a library by its line, and the map of one is larger than it is. */
-              sourceMap: !path.startsWith('code/lib/'),
+              sourceMap: !forPlayers && !path.startsWith('code/lib/'),
+              removeComments: forPlayers && !path.startsWith('code/lib/'),
               /* Where a line was written is in the map, and what is written there is in the project. */
               inlineSources: false,
             },

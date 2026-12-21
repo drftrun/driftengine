@@ -4,6 +4,7 @@ import {
   SCENE_OPAQUE_OVER_PAGE,
 } from '../../sceneCoverage.ts';
 import { noLitSwitches, type LitSwitch } from '../../shaders/flat/switches.ts';
+import type { FlatVariant } from './flatPass.ts';
 
 export type { LitSwitch };
 
@@ -23,6 +24,13 @@ const LEANS_AT_ONCE = 2;
  * string sixty times a second for every draw, which is the allocation this class exists to
  * avoid, moved rather than removed.
  */
+/**
+ * A pipeline's description, asked of the cache that builds it, which supplies the format, the sample count and the switches.
+ * So one cache can build what another described, which is how a renderer changes its sample count or format while it draws:
+ * see `warmFrom`.
+ */
+export type Describe = (cache: PipelineCache) => GPURenderPipelineDescriptor;
+
 export class PipelineCache {
   /**
    * The colour format every pipeline here targets, which is wherever the *world* lands.
@@ -52,6 +60,17 @@ export class PipelineCache {
   readonly sampleCount: number;
 
   /**
+   * The lit variant every lit pipeline here is built for, where the renderer says: what a description warmed in from a
+   * cache of another variant is built as. Null until said, and then a description's own variant stands.
+   */
+  flatVariant: FlatVariant | null = null;
+  /**
+   * The lit bind group layouts this cache's pipelines are built against, keyed by any layout a description may hold:
+   * the ones in use, and every set before them, so a description written two swaps ago still finds today's.
+   */
+  flatLayouts: Map<GPUBindGroupLayout, GPUBindGroupLayout> | null = null;
+
+  /**
    * Which of the lit stage's switches the pipelines built now have on: the pipeline-overridable
    * constants the generated lit shader branches on (`GLASS_SHADOWS` and `litSwitchesGlsl`), which
    * the device compiles away where they are off. Read by `flatPass` when it describes a pipeline.
@@ -67,7 +86,7 @@ export class PipelineCache {
   readonly litSwitches: Record<LitSwitch, boolean> = noLitSwitches();
 
   /** Whether glass may ever be switched on here: `glassShadows` other than `'off'`. */
-  readonly glassShadows: boolean;
+  glassShadows: boolean;
 
   /**
    * Whether a switch compiles again only what has been drawn with, and lets go of the rest until it is: `prepareMeshes` off. A mesh that
@@ -78,7 +97,7 @@ export class PipelineCache {
   private readonly litDrawn = new Set<string>();
 
   /** How to describe each lit pipeline again, so `enable` can rebuild every one. */
-  private readonly litDescribers = new Map<string, () => GPURenderPipelineDescriptor>();
+  private readonly litDescribers = new Map<string, Describe>();
   /**
    * Bumped when a switch's rebuilt set lands, which replaces pipelines already handed out: a holder
    * of one — a recorded render bundle — compares this and records again rather than drawing on
@@ -153,8 +172,8 @@ export class PipelineCache {
    * Here rather than in each pass, because a pass states what its draw does to what is behind it and
    * only the cache knows that what is behind it is a canvas over a page.
    */
-  private described(describe: () => GPURenderPipelineDescriptor): GPURenderPipelineDescriptor {
-    const descriptor = describe();
+  private described(describe: Describe): GPURenderPipelineDescriptor {
+    const descriptor = describe(this);
     if (!this.coversCanvas || descriptor.fragment === undefined) return descriptor;
     const targets = [...descriptor.fragment.targets].map((target) =>
       target?.blend?.alpha === SCENE_ALPHA_COVERS
@@ -179,7 +198,7 @@ export class PipelineCache {
    */
   async getAsync(
     key: string,
-    describe: () => GPURenderPipelineDescriptor,
+    describe: Describe,
     /** Whether this is a lit pipeline, which `enable` rebuilds. See `litSwitches`. */
     lit = false,
   ): Promise<GPURenderPipeline> {
@@ -255,7 +274,7 @@ export class PipelineCache {
    */
   get(
     key: string,
-    describe: () => GPURenderPipelineDescriptor,
+    describe: Describe,
     /** Whether this is a lit pipeline, which `enable` rebuilds. See `litSwitches`. */
     lit = false,
   ): GPURenderPipeline {
@@ -277,7 +296,7 @@ export class PipelineCache {
    * a phone for a material first drawn mid-scene. A compile that fails is built here the next time,
    * so the device reports it rather than the draw vanishing for good.
    */
-  lit(key: string, describe: () => GPURenderPipelineDescriptor): GPURenderPipeline | null {
+  lit(key: string, describe: Describe): GPURenderPipeline | null {
     if (this.rebuildsDrawn && !this.litDrawn.has(key)) this.litDrawn.add(key);
     const existing = this.pipelines.get(key);
     if (existing !== undefined) return existing;
@@ -288,7 +307,8 @@ export class PipelineCache {
 
   /** The lean pipeline this key names, where it has landed. See `compileLean`. */
   lean(key: string): GPURenderPipeline | undefined {
-    return this.leans.get(key);
+    /* Kept while they are not asked for, so asking again finds them landed. */
+    return this.compilesLeans ? this.leans.get(key) : undefined;
   }
 
   /** Whether `compileLean` would start this one now, asked first so a draw builds no description. */
@@ -312,7 +332,7 @@ export class PipelineCache {
    * once the game is under way, so it takes nothing from a first frame or from a loading screen. `ready`
    * does not wait for one, and a device with no way to compile off the main thread never has one.
    */
-  compileLean(key: string, describe: () => GPURenderPipelineDescriptor): void {
+  compileLean(key: string, describe: Describe): void {
     if (!this.wantsLean(key)) return;
     const generation = this.litGeneration;
     this.leansCompiling.add(key);
@@ -380,6 +400,19 @@ export class PipelineCache {
   }
 
   /** Drop every pipeline whose key has this in it, one that is still compiling when it lands. */
+  /**
+   * Build here, off the main thread, every lit pipeline another cache has described, with that cache's switches on: what a
+   * renderer does before this cache takes that one's place, so the first frame drawn with this one waits for nothing and the
+   * old one draws until then. Resolves when every one has landed or failed.
+   */
+  warmFrom(other: PipelineCache): Promise<void> {
+    Object.assign(this.litSwitches, other.litSwitches);
+    const built = [...other.litDescribers].map(([key, describe]) =>
+      this.getAsync(key, describe, true),
+    );
+    return Promise.allSettled(built).then(() => undefined);
+  }
+
   forget(part: string): void {
     for (const held of [this.pipelines, this.leans, this.litDescribers, this.failed])
       for (const key of [...held.keys()]) if (key.includes(part)) held.delete(key);

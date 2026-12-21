@@ -431,6 +431,9 @@ async function main(): Promise<void> {
   let previous: Reading | null = null;
 
   function step(): void {
+    /* `liveindirect=1`: made without traced light and switched to it at frame 30, for what `setQuality` changes. */
+    if (frame === 30 && asked.get('liveindirect') === '1')
+      void renderer.setQuality({ indirectLight: true });
     if (frame >= FRAMES) {
       result.bakeMs = bakeCount > 0 ? bakeTotal / bakeCount : -1;
       /*
@@ -463,8 +466,8 @@ async function main(): Promise<void> {
 
     renderer.beginFrame(CLEAR);
     renderer.bindMeshPass(camera, env);
-    /* Redeclared every frame, because the queue is emptied at every `beginFrame`. */
-    if (indirect) {
+    /* Redeclared every frame, because the queue is emptied at every `beginFrame`; and as the profile says now. */
+    if (renderer.quality.indirectLight) {
       for (const field of frame < REPAINT_AT ? redFields : blueFields) {
         renderer.addDistanceField(field.source, field.model, field.albedo);
       }

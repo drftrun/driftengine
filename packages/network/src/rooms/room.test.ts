@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BROADCAST } from '../transport.ts';
 import { RoomsHere } from './here.ts';
-import { NotLetIn, Room } from './room.ts';
+import { LONGEST_SAID, NotLetIn, Room } from './room.ts';
 import type { MeetOptions } from './room.ts';
 
 let rooms: RoomsHere;
@@ -172,6 +172,21 @@ it('what is said arrives once and in order, to one of them or to all', async () 
     ],
     [[1, { ready: true }]],
   ]);
+});
+
+it('A MESSAGE TOO LONG FOR THE ROOM IS REFUSED WHERE IT IS SAID, and not lost on the way without a word', async () => {
+  const ana = await soon(Room.make(as('Ana')));
+  const bo = await soon(Room.join(as('Bo'), ana.code));
+  await wait();
+  const heard: number[] = [];
+  bo.listen({ said: (_, message) => heard.push(String(message).length) });
+  /* The limit is of the message as JSON, which is what a sender can measure: two quotes around a string. */
+  const most = 'x'.repeat(LONGEST_SAID - 2);
+  ana.say(0, most);
+  expect(() => ana.say(0, `${most}x`)).toThrow(RangeError);
+  expect(() => ana.say(0, `${most}x`)).toThrow(/64 KB/);
+  await wait();
+  expect(heard).toEqual([LONGEST_SAID - 2]);
 });
 
 it('THE SERVER BEGINS AGAIN AND NOBODY NOTICES: the same room, the same seats, and the game goes on', async () => {

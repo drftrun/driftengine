@@ -19,7 +19,7 @@ The page links each module to the chapters whose examples import it. The languag
 types, records and the rest, is at [script.driftengine.dev](https://script.driftengine.dev/docs).
 
 <!-- generated script-reach -->
-26 modules and 399 functions, written from `capabilities.json` by `npm run manual:sync`.
+26 modules and 404 functions, written from `capabilities.json` by `npm run manual:sync`.
 
 | Module | Functions | Deterministic | Bound from |
 |---|---|---|---|
@@ -36,7 +36,7 @@ types, records and the rest, is at [script.driftengine.dev](https://script.drift
 | [`drift/editor`](#drifteditor) | 43 | 0 | arguments |
 | [`drift/events`](#driftevents) | 3 | 3 | arguments |
 | [`drift/game`](#driftgame) | 41 | 36 | `services.game` |
-| [`drift/input`](#driftinput) | 14 | 0 | arguments |
+| [`drift/input`](#driftinput) | 19 | 0 | arguments |
 | [`drift/navigation`](#driftnavigation) | 12 | 12 | `services.navigation` |
 | [`drift/network`](#driftnetwork) | 9 | 2 | arguments |
 | [`drift/persistence`](#driftpersistence) | 5 | 0 | arguments |
@@ -422,6 +422,11 @@ Bound always: what each function acts on arrives as an argument the host passes 
 | `touchHeld` | `fn(touch: Touch) -> bool` | no | Whether a thumb is held still on the action side of the screen: the held form of the primary. |
 | `touchTap` | `fn(touch: Touch) -> bool` | no | Whether the action side was tapped since this was last asked. |
 | `touchSlide` | `fn(touch: Touch) -> bool` | no | Whether a downward flick on the action side is being held: the secondary, a slide or a crouch. |
+| `buttonHeld` | `fn(buttons: Buttons, button: i32) -> bool` | no | Whether a touch button is held, by any finger. |
+| `buttonPressed` | `fn(buttons: Buttons, button: i32) -> bool` | no | Whether a touch button went down since this was last asked, however briefly. |
+| `buttonsX` | `fn(buttons: Buttons) -> f32` | no | The floating stick's horizontal, -1 to 1, 0 while no thumb is on it. |
+| `buttonsY` | `fn(buttons: Buttons) -> f32` | no | The floating stick's vertical, -1 to 1, down positive as the screen's is. |
+| `buttonsTouched` | `fn(buttons: Buttons) -> bool` | no | Whether the screen has been touched at all: when to begin drawing the buttons. |
 
 ### drift/navigation
 

@@ -9,7 +9,9 @@ function fakeDevice() {
     device: {
       createTexture: vi.fn(() => ({ destroy: vi.fn(), createView: vi.fn(() => ({})) })),
       queue: {
-        writeTexture: vi.fn((_t: unknown, data: Float32Array) => {
+        /* The palette's own rows; the texel beside them that says how it is blended is not an upload of one. */
+        writeTexture: vi.fn((target: { origin?: { y?: number } }, data: Float32Array) => {
+          if (target.origin?.y === 1) return;
           writes.push(data[0] as number);
         }),
       },
@@ -124,7 +126,10 @@ describe('SkinPaletteRing', () => {
       'one texture for the 4, the 2 and the 4 again',
     ).toHaveBeenCalledTimes(1);
     /* And the 2-joint upload writes two joints' texels, not the texture's four. */
-    const sizes = vi.mocked(device.queue.writeTexture).mock.calls.map((call) => call[3]);
+    const sizes = vi
+      .mocked(device.queue.writeTexture)
+      .mock.calls.filter((call) => (call[0] as { origin?: { y?: number } }).origin?.y !== 1)
+      .map((call) => call[3]);
     expect(sizes[1]).toEqual({ width: 8, height: 1 });
     ring.reset();
     ring.take(device, rig(6, 4));
@@ -140,5 +145,16 @@ describe('SkinPaletteRing', () => {
     small[0] = 7;
     const first = ring.take(device, big);
     expect(ring.take(device, small), 'a different rig, a different slot').not.toBe(first);
+  });
+
+  it('THE SAME PALETTE ASKED TO BE BLENDED THE OTHER WAY TAKES A SLOT OF ITS OWN, so a draw never skins by the other rule', () => {
+    const { device } = fakeDevice();
+    const ring = new SkinPaletteRing(8);
+    const rig = palette(4);
+    const linear = ring.take(device, rig);
+    const dual = ring.take(device, rig, true);
+    expect(dual).not.toBe(linear);
+    expect(ring.take(device, rig, true)).toBe(dual);
+    expect(ring.count).toBe(2);
   });
 });

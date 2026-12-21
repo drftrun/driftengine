@@ -192,6 +192,7 @@ export {
   morphTexelIndex,
   paletteTextureWidth,
 } from './render/skinPalette.ts';
+export type { SkinBlend } from './render/skinPalette.ts';
 export { createVisitResult, visitVisible } from './scene/visit.ts';
 export type { VisitResult } from './scene/visit.ts';
 /*
@@ -769,6 +770,8 @@ export { DensityGovernor, SMOOTH_LIMITS } from './render/densityGovernor.ts';
 export type { SettleOptions } from './render/settled.ts';
 export { whenSettled } from './render/settled.ts';
 export type { DensityControl } from './render/densityGovernor.ts';
+export { DEFAULT_LEVEL_LIMITS, LevelGovernor } from './render/levelGovernor.ts';
+export type { LevelControl, LevelLimits } from './render/levelGovernor.ts';
 export { DEFAULT_GOVERNOR_LIMITS, ResolutionGovernor } from './render/resolutionGovernor.ts';
 export type { GovernorLimits } from './render/resolutionGovernor.ts';
 export { isWeakGpuFamily } from './render/gpuCapability.ts';
@@ -1090,6 +1093,8 @@ export type {
 } from './input/actionMap.ts';
 export { TouchControls } from './input/touchControls.ts';
 export type { TouchControlsOptions } from './input/touchControls.ts';
+export { TouchButtons } from './input/touchButtons.ts';
+export type { TouchButtonSpec, TouchButtonsOptions } from './input/touchButtons.ts';
 
 export { pixelCursor } from './ui/pixelCursor.ts';
 export { fullscreenWanted, requestFullscreenOnGesture } from './ui/fullscreen.ts';

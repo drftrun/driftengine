@@ -65,9 +65,16 @@ function stubDevice(options: { feature?: boolean } = {}) {
   };
 }
 
-/** Drive one measured frame: `sampleEvery` of 1 so every frame counts. */
-function timerOn(stub: ReturnType<typeof stubDevice>) {
-  return new GpuTimestamps(stub.device, true, 1);
+/** Drive one measured frame: `sampleEvery` of 1 so every frame counts. `clock` is the wall clock, held by the test. */
+function timerOn(stub: ReturnType<typeof stubDevice>, clock?: { at: number }) {
+  /* Where a test does not hold the clock, a readback takes a second, which any frame here fits in. */
+  let moving = 0;
+  return new GpuTimestamps(
+    stub.device,
+    true,
+    1,
+    clock === undefined ? () => (moving += 1000) : () => clock.at,
+  );
 }
 
 describe('GpuTimestamps', () => {
@@ -235,7 +242,7 @@ describe('GpuTimestamps', () => {
       timer.resolve(stub.encoder);
       timer.submitted();
       await stub.settle();
-      expect(timer.poll()).toEqual({ shadows: 2, reflection: 0, rest: 5 });
+      expect(timer.poll()).toMatchObject({ shadows: 2, reflection: 0, rest: 5 });
     }
   });
 
@@ -300,6 +307,64 @@ describe('GpuTimestamps', () => {
     timer.resolve(stub.encoder);
     timer.submitted();
     await stub.settle();
-    expect(timer.poll()).toEqual({ shadows: 0, reflection: 0, rest: 0 });
+    expect(timer.poll()).toMatchObject({ shadows: 0, reflection: 0, rest: 0 });
+  });
+
+  it('NAMES EVERY PASS IT TIMED, so a frame says where its time went and not only that it went somewhere', async () => {
+    const stub = stubDevice();
+    const timer = timerOn(stub);
+    timer.beginFrame();
+    timer.begin('shadows');
+    timer.writesFor('pointShadow.face');
+    timer.writesFor('pointShadow.face');
+    timer.end();
+    timer.writesFor('scene');
+    timer.writesFor('bloom');
+    timer.writesFor();
+    stub.writePass(0, 0, 1.0);
+    stub.writePass(1, 1.0, 1.5);
+    stub.writePass(2, 1.5, 4.0);
+    stub.writePass(3, 4.0, 4.25);
+    stub.writePass(4, 4.25, 4.5);
+    timer.resolve(stub.encoder);
+    timer.endFrame();
+    await stub.settle();
+    const sample = timer.poll();
+    expect(sample?.shadows).toBeCloseTo(1.5, 5);
+    expect(sample?.passes).toEqual({
+      'pointShadow.face': expect.closeTo(1.5, 5),
+      scene: expect.closeTo(2.5, 5),
+      bloom: expect.closeTo(0.25, 5),
+      unnamed: expect.closeTo(0.25, 5),
+    });
+  });
+
+  it('BELIEVES NO TIME LONGER THAN THE WALL CLOCK ALLOWED, and stops reporting where a browser keeps giving it', async () => {
+    const stub = stubDevice();
+    const clock = { at: 0 };
+    const timer = timerOn(stub, clock);
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    /* A frame of 3,300 ms of GPU time that was begun and read back within 170 ms: what one browser on one GPU reported. */
+    const frame = async (gpuMs: number): Promise<void> => {
+      stub.reset();
+      timer.beginFrame();
+      timer.writesFor('scene');
+      stub.writePass(0, 0, gpuMs);
+      timer.resolve(stub.encoder);
+      timer.endFrame();
+      clock.at += 170;
+      await stub.settle();
+    };
+    await frame(12);
+    expect(timer.poll()?.rest).toBeCloseTo(12, 5);
+    for (let i = 0; i < 3; i++) await frame(3300);
+    expect(timer.poll()).toBeNull();
+    expect(timer.available).toBe(false);
+    expect(timer.lastFrameMs()).toBeNull();
+    expect(warned).toHaveBeenCalledTimes(1);
+    expect(String(warned.mock.calls[0]?.[0])).toMatch(/not believable/);
+    /* And once it has said so it measures nothing more: a pass is no longer given a query to write. */
+    expect(timer.beginFrame()).toBe(false);
+    warned.mockRestore();
   });
 });

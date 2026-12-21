@@ -217,7 +217,9 @@ export class GpuSurfaceTexture {
 
   private texture: GPUTexture | null;
   private current: GPUTextureView;
-  private readonly format: GPUTextureFormat;
+  private format: GPUTextureFormat;
+  /** Whether this is a scene capture's target, which takes the world's format. */
+  private readonly capture: boolean;
   private readonly mipmapped: boolean;
   private levels: number;
   private width: number;
@@ -242,6 +244,7 @@ export class GpuSurfaceTexture {
   ) {
     /* A scene capture's target: one empty layer the world is drawn into. See `sceneCapture.ts`. */
     const capture = isSceneCaptureTexels(source) ? source : null;
+    this.capture = capture !== null;
     /* A lightmap's page: two layers of bytes, uploaded as they are. See `lightmap.ts`. */
     const baked = isLightmapTexels(source) ? source : null;
     const listed = (
@@ -458,6 +461,19 @@ export class GpuSurfaceTexture {
        */
       usage: 0x2 | 0x4 | 0x10, // COPY_DST | TEXTURE_BINDING | RENDER_ATTACHMENT
     });
+  }
+
+  /**
+   * A scene capture made again in the format the world now draws to, after a quality changed while the game runs: the
+   * texture it replaced, for the caller to retire after the work already submitted with it, or null where nothing changed.
+   */
+  refitCapture(format: GPUTextureFormat): GPUTexture | null {
+    if (!this.capture || this.format === format || this.texture === null) return null;
+    const replaced = this.texture;
+    this.format = format;
+    this.texture = this.allocate();
+    this.current = this.arrayView(this.texture);
+    return replaced;
   }
 
   dispose(): void {

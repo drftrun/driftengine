@@ -77,7 +77,8 @@ loud. Whoever is refused gets a `NotLetIn`, with `why` for the program and a sen
 
 - `room.list()` is who plays, with a `seat` each: 0, 1 and so on. It is theirs for as long as they stay.
 - `room.say(id, message)` sends something that can be JSON, once and in order. 0 is everybody. Use it
-  for what happens now and then: who is ready, which character, a rematch.
+  for what happens now and then: who is ready, which character, a rematch. A message is at most
+  `LONGEST_SAID` as JSON, just under 64 KB, and a longer one throws a `RangeError` where it is said.
 - `room.listen` can be called by as many parts of a game as like, and answers how to stop.
 
 **A room outlives its line.** Servers are restarted and telephones change networks. Whoever did not
@@ -121,6 +122,10 @@ and go on when it says so. Ask it after `poll` and before `submit`: a tick that 
 submitted for it.
 
 ## People who watch
+
+**A game's state with its history may not fit in one message.** Where it does not, send what it is
+made from: the inputs since the start, which a watcher replays. For a fighting game with three seconds
+of rollback, a whole match of inputs was 14 KB where its state was more than 64 KB.
 
 ```ts sample=snippets/meeting.ts#watch
 /** Whoever plays in the first seat tells somebody who comes to watch where the game stands. */

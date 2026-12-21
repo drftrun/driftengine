@@ -540,7 +540,11 @@ surfaceFromGlsl: line 6: int * float is nothing GLSL knows. An int and a float d
 ```
 
 `values` holds six numbers of yours and the time, and is read each time the material is set, so a setting
-that moves every frame compiles nothing. `customPicture(uv)` reads the material's `modelMap`. `dFdy` goes up
+that moves every frame compiles nothing. `customPicture(uv)` reads the material's `modelMap`, and
+`customPictureOf(which, uv, layer)` any of its pictures. `customPictureLod(which, uv, layer, level)` reads one
+at a level of its chain, 0 the finest, and `customPictureGrad(which, uv, layer, ddx, ddy)` along gradients you
+give: neither works its level out from the pixels around it, so they may be read in a loop that some points
+leave before others, such as a relief traced step by step that stops where it is smaller than a pixel. `dFdy` goes up
 the screen on both backends, which in the two languages by themselves it doesn't. Read the picture, and use
 `dFdx` and `dFdy`, before an `if` that turns on where the point is, and not inside it: WebGPU refuses those
 there. Other names at the top of the text land among the lit shader's own: begin each with something nobody

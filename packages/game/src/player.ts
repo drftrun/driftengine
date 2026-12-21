@@ -6,7 +6,13 @@
  * frame, which is `view`.
  */
 import { completeProject } from './project/create.ts';
-import { DensityGovernor, createRenderer, startLoop, whenSettled } from '@driftengine/core';
+import {
+  DensityGovernor,
+  LevelGovernor,
+  createRenderer,
+  startLoop,
+  whenSettled,
+} from '@driftengine/core';
 import type { KeyValueStore, SplashOptions } from '@driftengine/core';
 import type { ScreenAsked, GameCode } from './code/contract.ts';
 import { hostFor } from './code/hosts.ts';
@@ -49,10 +55,13 @@ import {
   mirrorsFor,
   finenessFor,
   contentsOf,
+  detailFrom,
   gradeFor,
+  GRADES,
   onBackend,
   qualityFor,
 } from './quality.ts';
+import type { Detail, Grade } from './quality.ts';
 import { activeCamera } from './runtime/aim.ts';
 import { compileScripts, linkScripts } from './runtime/compile.ts';
 import type { CompiledScript, LinkedScript } from './runtime/compile.ts';
@@ -67,6 +76,8 @@ import type { AssetSource } from './view/images.ts';
 
 /** Where a player's name is kept between games, for all the games of one address. */
 const NAME = 'driftgame:name';
+/** Where the player's choice of detail is kept: a grade, or auto. */
+const DETAIL = 'driftgame:detail';
 
 /** A line for the console: what a script printed, or what went wrong. */
 export interface LogLine {
@@ -168,6 +179,10 @@ export class GamePlayer {
   private readonly ownsView: boolean;
   /** Draws fewer pixels where this machine cannot keep up. Not over a view somebody lent, whose size is theirs. */
   private readonly density: DensityGovernor | null;
+  /** How finely the game is drawn: the player's choice, the grade in force, and the governor that moves it under auto. */
+  private detailChoice: Detail = 'auto';
+  private grade: Grade = 'high';
+  private levels: LevelGovernor | null = null;
   private readonly project: ProjectData;
   private linked: readonly LinkedScript[] = [];
   private stopLoop: (() => void) | null = null;
@@ -231,6 +246,7 @@ export class GamePlayer {
       again: () => this.restart(),
       next: () => this.goTo(this.next, false),
       mute: (muted) => this.sound.setMuted(muted),
+      ...(this.ownsView ? { detail: (detail: Detail) => this.setDetail(detail) } : {}),
       image: (path) => this.address(path),
       ...(this.stages.length === 0 ? {} : { stages: () => this.pickStage() }),
       own: (asked) => this.ownScreen(asked),
@@ -261,8 +277,10 @@ export class GamePlayer {
     const options = { ...given, project: completeProject(given.project) };
     const report = (text: string): void => options.log?.({ level: 'warning', text, thing: null });
     let { view } = options;
+    /* The player's own choice, kept from the last time: auto starts at what this device is given. */
+    const chosen = detailFrom(options.store?.read(DETAIL) ?? null);
+    const grade = chosen === 'auto' ? gradeFor(options.project) : chosen;
     if (view === undefined) {
-      const grade = gradeFor(options.project);
       const { renderer } = await createRenderer(
         options.canvas,
         (backend) =>
@@ -276,7 +294,7 @@ export class GamePlayer {
       view = new GameView(renderer, options.assets, {
         report,
         bounced: bounces(grade, options.project.game.settings),
-        detail: grade === 'high' ? 1 : grade === 'medium' ? 0.5 : 0,
+        detail: grade === 'high' || grade === 'extra' ? 1 : grade === 'medium' ? 0.5 : 0,
         clouds: cloudsFor(grade, options.project.game.settings),
         mirrors: mirrorsFor(grade, options.project.game.settings),
         people: finenessFor(grade),
@@ -292,6 +310,7 @@ export class GamePlayer {
     useOwnKinds([...(options.code?.components ?? []), ...shaderKinds(shaders)]);
     view.shading.use(shaders);
     const player = new GamePlayer(options, view);
+    if (player.ownsView) player.startDetail(chosen, grade);
     player.startCode();
     view.models.expect(options.project);
     await Promise.all([
@@ -1115,11 +1134,61 @@ export class GamePlayer {
     this.overlay.showOutcome(won, text, host, cue.next !== null, another);
   }
 
+  /** The choice the player starts with, and the grade the renderer was made at. */
+  private startDetail(chosen: Detail, grade: Grade): void {
+    this.detailChoice = chosen;
+    this.grade = grade;
+    this.overlay.setDetail(chosen);
+    this.levels = chosen === 'auto' ? this.governLevels() : null;
+  }
+
+  /**
+   * How finely the game is drawn, as the player chose it on the pause screen: a grade, applied while it plays, or auto,
+   * which starts where it is and moves to the highest this machine holds. Kept for the next time.
+   */
+  setDetail(detail: Detail): void {
+    if (!this.ownsView) return;
+    this.detailChoice = detail;
+    this.options.store?.write(DETAIL, detail);
+    this.overlay.setDetail(detail);
+    if (detail === 'auto') {
+      this.levels = this.governLevels();
+      return;
+    }
+    this.levels = null;
+    this.applyGrade(detail);
+  }
+
+  /** A governor over the grades, from the one in force. See `LevelGovernor`. */
+  private governLevels(): LevelGovernor {
+    return new LevelGovernor({
+      levels: GRADES.length,
+      start: GRADES.indexOf(this.grade),
+      apply: (level) => this.applyGrade(GRADES[level] ?? this.grade),
+    });
+  }
+
+  /** A grade, while the game plays: what the renderer is asked for, and the view's own work. */
+  private applyGrade(grade: Grade): void {
+    this.grade = grade;
+    const { renderer } = this.view;
+    const { project } = this;
+    void renderer.setQuality(
+      onBackend(qualityFor(grade, contentsOf(project), project.game.settings), renderer.backend),
+    );
+    this.view.setGrade(grade, project.game.settings);
+  }
+
   private render(alpha: number, dt: number): void {
     const { play, view } = this;
     if (play === null) return;
     /* Only what is played is judged: a first screen waits for what is still being made ready behind it. */
     this.density?.observe(dt, !this.running);
+    if (this.levels !== null) {
+      const sample = view.renderer.gpuTimer.poll();
+      const gpuMs = sample === null ? null : sample.shadows + sample.reflection + sample.rest;
+      this.levels.observe(dt, gpuMs, !this.running);
+    }
     this.controls.poll(this.looks());
     this.followMenu(play);
     /* A screen that holds the game is drawn over the last step there was, and moves by itself. */

@@ -52,6 +52,8 @@ export class SkinPaletteRing {
    */
   private readonly held: Float32Array[] = [];
   private readonly heldLength: number[] = [];
+  /** Whether each slot's joints are blended as dual quaternions: a palette asked the other way takes a slot of its own. */
+  private readonly heldDual: boolean[] = [];
   /** The slot each palette array last went into, by identity. Weak, so a caller's array can go. */
   private readonly lastSlot = new WeakMap<Float32Array, number>();
   private used = 0;
@@ -59,7 +61,13 @@ export class SkinPaletteRing {
   private warnedFull = false;
 
   /** `capacity` is how many palettes one frame may hold: one per draw at most. */
-  constructor(private readonly capacity: number) {}
+  constructor(private capacity: number) {}
+
+  /** A frame may hold this many from the next: slots are made as they are first taken, so this is a limit, not memory. */
+  setCapacity(capacity: number): void {
+    this.capacity = capacity;
+    this.warnedFull = false;
+  }
 
   /** How many slots this frame has taken. */
   get count(): number {
@@ -100,9 +108,16 @@ export class SkinPaletteRing {
    * class is named after: the caller's character would silently take another character's pose. A
    * caller that runs out declines the draw and says so once.
    */
-  take(device: GPUDevice, palette: Float32Array): number | null {
+  take(device: GPUDevice, palette: Float32Array, dual = false): number | null {
     const known = this.lastSlot.get(palette);
-    if (known !== undefined && known < this.used && this.holds(known, palette)) return known;
+    if (
+      known !== undefined &&
+      known < this.used &&
+      this.heldDual[known] === dual &&
+      this.holds(known, palette)
+    ) {
+      return known;
+    }
     if (this.used >= this.capacity) {
       if (!this.warnedFull) {
         this.warnedFull = true;
@@ -120,7 +135,7 @@ export class SkinPaletteRing {
       slot = new SkinPaletteTexture();
       this.slots[at] = slot;
     }
-    slot.update(device, palette);
+    slot.update(device, palette, dual);
     this.uploads += 1;
     let copy = this.held[at];
     if (copy === undefined || copy.length < palette.length) {
@@ -130,6 +145,7 @@ export class SkinPaletteRing {
     }
     copy.set(palette);
     this.heldLength[at] = palette.length;
+    this.heldDual[at] = dual;
     this.lastSlot.set(palette, at);
     return at;
   }
@@ -144,6 +160,7 @@ export class SkinPaletteRing {
     this.slots.length = 0;
     this.held.length = 0;
     this.heldLength.length = 0;
+    this.heldDual.length = 0;
     this.used = 0;
   }
 

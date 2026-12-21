@@ -1323,6 +1323,12 @@ In `settings` of `game.json`.
 | `wordStartAgain` | text | `"Start again"` | From the start of the scene. |
 | `wordSoundOff` | text | `"Sound off"` | In the pause menu. |
 | `wordSoundOn` | text | `"Sound on"` | In the pause menu, once it is off. |
+| `wordDetail` | text | `"Detail: {level}"` | In the pause menu: how finely the game is drawn. Pressed, the next. |
+| `wordDetailAuto` | text | `"Auto"` | As much as this machine holds, moved while it plays. |
+| `wordDetailLow` | text | `"Low"` | The lightest. |
+| `wordDetailMedium` | text | `"Medium"` | Between. |
+| `wordDetailHigh` | text | `"High"` | A desk’s. |
+| `wordDetailExtra` | text | `"Extra high"` | The finest of everything, for a desk with room. |
 | `wordGoOn` | text | `"Go on"` | To the next scene, when one is won. |
 | `wordAgain` | text | `"Again"` | Beside Go on. |
 | `wordPlayAgain` | text | `"Play again"` | When there is no next scene. |

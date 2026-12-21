@@ -50,7 +50,16 @@ export interface GpuWater {
   readonly cellSize: number;
   readonly nearHalfExtent: number;
   readonly farHalfExtent: number;
-  readonly reflectionFilterTaps: number;
+  /** Cells per side of the near sheet, as it was last built. */
+  readonly resolution: number;
+  /**
+   * Whether this body was made without a resolution of its own, and so follows `RenderQuality.waterResolution` when it
+   * changes while the game runs: the renderer builds its grid again before the next draw. The grid is geometry and holds
+   * no state, so the waves carry on as they were.
+   */
+  followsProfile: boolean;
+  /** Build the near sheet again at another resolution. Not per frame: on a change only. */
+  regrid(resolution: number): void;
   dispose(): void;
 }
 
@@ -59,7 +68,6 @@ export function createGpuWater(
   resolution: number,
   nearExtent: number,
   farHalfExtent: number,
-  reflectionFilterTaps: number,
 ): GpuWater {
   const upload = (
     offsets: Float32Array,
@@ -92,7 +100,24 @@ export function createGpuWater(
     cellSize: grid.cellSize,
     nearHalfExtent: grid.nearHalfExtent,
     farHalfExtent: grid.farHalfExtent,
-    reflectionFilterTaps,
+    resolution,
+    followsProfile: false,
+    regrid(next: number): void {
+      const rebuilt = buildWaterGrid(next, nearExtent, farHalfExtent);
+      const made = upload(rebuilt.offsets, rebuilt.indices, 'water.sheet');
+      /* Destroyed after the work already submitted with them, which WebGPU waits for. */
+      sheet.buffer.destroy();
+      sheet.index.destroy();
+      sheet.buffer = made.buffer;
+      sheet.index = made.index;
+      sheet.count = made.count;
+      Object.assign(this, {
+        resolution: next,
+        cellSize: rebuilt.cellSize,
+        nearHalfExtent: rebuilt.nearHalfExtent,
+        farHalfExtent: rebuilt.farHalfExtent,
+      });
+    },
     dispose(): void {
       sheet.buffer.destroy();
       sheet.index.destroy();

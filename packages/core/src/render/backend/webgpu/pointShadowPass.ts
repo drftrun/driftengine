@@ -74,18 +74,20 @@ export class GpuPointShadowArray {
   /** Lights this array holds; the storage doubles under it once glass arrives. */
   readonly layers: number;
   /** Where a face is rendered before it is resolved. One, shared by every light. */
-  readonly scratchView: GPUTextureView;
+  scratchView: GPUTextureView;
 
   /** Replaced once, when glass first casts: see `growForGlass`. */
   private texture: GPUTexture;
   private arrayView: GPUTextureView;
   private tint: GpuPointGlassTint | null = null;
   private readonly device: GPUDevice;
-  private readonly faceSize: number;
-  private readonly scratch: GPUTexture;
+  private faceSize: number;
+  private scratch: GPUTexture;
   private layerViews: GPUTextureView[] = [];
   private readonly pipeline: GPURenderPipeline;
-  private readonly bindGroup: GPUBindGroup;
+  private bindGroup: GPUBindGroup;
+  private readonly resolveLayout: GPUBindGroupLayout;
+  private readonly resolveSampler: GPUSampler;
   /**
    * A slot per resolved face, not one buffer written six times.
    *
@@ -158,15 +160,9 @@ export class GpuPointShadowArray {
         { binding: 33, visibility: VISIBILITY_FRAGMENT, sampler: { type: 'non-filtering' } },
       ],
     });
-    this.bindGroup = device.createBindGroup({
-      label: 'pointShadow.resolve',
-      layout,
-      entries: [
-        { binding: 1, resource: { buffer: this.ring.buffer, size: RESOLVE_UNIFORM_SIZE } },
-        { binding: 32, resource: this.scratchView },
-        { binding: 33, resource: device.createSampler({ label: 'pointShadow.resolve.sampler' }) },
-      ],
-    });
+    this.resolveLayout = layout;
+    this.resolveSampler = device.createSampler({ label: 'pointShadow.resolve.sampler' });
+    this.bindGroup = this.resolveGroup();
     this.pipeline = device.createRenderPipeline({
       label: 'pointShadow.resolve',
       layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
@@ -225,6 +221,40 @@ export class GpuPointShadowArray {
 
   get hasGlass(): boolean {
     return this.tint !== null;
+  }
+
+  /** The resolve's bindings, which read the scratch. */
+  private resolveGroup(): GPUBindGroup {
+    return this.device.createBindGroup({
+      label: 'pointShadow.resolve',
+      layout: this.resolveLayout,
+      entries: [
+        { binding: 1, resource: { buffer: this.ring.buffer, size: RESOLVE_UNIFORM_SIZE } },
+        { binding: 32, resource: this.scratchView },
+        { binding: 33, resource: this.resolveSampler },
+      ],
+    });
+  }
+
+  /**
+   * Draw each face at another size from now on. The images kept are another size of their own and stay as they are, to be
+   * drawn again over the frames that follow; false where glass has grown a tint, whose own scratch is sized from the face
+   * and is made with the pass that first draws glass, so the caller makes the array again instead.
+   */
+  resizeFaces(faceSize: number): boolean {
+    if (this.tint !== null) return false;
+    if (faceSize === this.faceSize) return true;
+    this.scratch.destroy();
+    this.faceSize = faceSize;
+    this.scratch = this.device.createTexture({
+      label: 'pointShadow.scratch',
+      size: [faceSize, faceSize],
+      format: SHADOW_FORMAT,
+      usage: USAGE_RENDER_ATTACHMENT | USAGE_TEXTURE_BINDING,
+    });
+    this.scratchView = this.scratch.createView();
+    this.bindGroup = this.resolveGroup();
+    return true;
   }
 
   /** Physical layers a light: 1, or 2 once glass has interleaved the array. */

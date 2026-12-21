@@ -25,6 +25,11 @@ export interface GpuSample {
   readonly shadows: number;
   readonly reflection: number;
   readonly rest: number;
+  /**
+   * Milliseconds per pass, by the name each was drawn under: where the time inside the three went. WebGPU only, where every
+   * pass carries a timestamp of its own; WebGL2 measures a run of commands and cannot nest, so it has the three alone.
+   */
+  readonly passes?: Readonly<Record<string, number>>;
 }
 
 interface TimerExtension {

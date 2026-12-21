@@ -71,7 +71,6 @@ import { noEnvironmentMixing, resolveEnvironmentMixing } from '../../environment
 import { GlobalMediumPass } from '../../globalMediumPass.ts';
 import {
   DEFAULT_GLOBAL_MEDIUM,
-  WEAK_GPU_MEDIUM_STEPS,
   createResolvedMediumLamps,
   mediumActive,
   resolveGlobalMedium,
@@ -121,7 +120,9 @@ import type { Vec3 } from '../../../math/color.ts';
 import type { LocalExposureOptions } from '../../shaders/localExposure.ts';
 import { clamp } from '../../../math/scalar.ts';
 import { attachContextLoss } from '../../contextLoss.ts';
-import { isWeakGpuFamily, webgl2RendererName } from '../../gpuCapability.ts';
+import { clampForPart, webgl2RendererName } from '../../gpuCapability.ts';
+import { WEBGL2_KEPT, qualityStep, sayKept } from '../../liveQuality.ts';
+import type { QualityField } from '../../liveQuality.ts';
 import { GpuTimer } from '../../gpuTimer.ts';
 import { compileProgram, finishProgram, startProgram, uniformLocations } from '../../shader.ts';
 import type { StartedProgram } from '../../shader.ts';
@@ -171,7 +172,6 @@ import { LOOK_FLOATS, asksLayerLooks, packLayerLooks } from '../../surfaceLayerL
 import { EMISSIVE_FLOW_FLOATS, packEmissiveFlow } from '../../emissiveFlow.ts';
 import {
   RELIEF_FLOATS,
-  WEAK_GPU_RELIEF_STEPS,
   packSurfaceRelief,
   reliefRefusalWarning,
   reliefSlot,
@@ -223,7 +223,7 @@ import {
   createEmptyTexture3D,
   createEmptyTextureCube,
 } from '../../emptyTexture.ts';
-import { LightField } from '../../driftLight/lightField.ts';
+import { FIELD_REFRESH_BRICKS, LightField } from '../../driftLight/lightField.ts';
 import type { LightFieldOptions, LightFieldSource } from '../../driftLight/lightField.ts';
 import type { DriftLightVolumes } from '../../driftLight/presence.ts';
 import type { DenseLightVolume } from '../../driftLight/denseField.ts';
@@ -250,6 +250,7 @@ import { createDriftLightUniforms, resolveDriftLight } from '../../driftLight/un
 import type { RendererApi } from '../api.ts';
 import { flatFrag, flatVert } from '../../shaders/flat/index.ts';
 import { skinEight } from '../../shaders/skinning.ts';
+import { HalfVolumes } from '../../lightVolumeHalf.ts';
 import {
   MODEL_MAP_TEXTURE_UNIT,
   MORPH_DELTA_TEXTURE_UNIT,
@@ -286,6 +287,7 @@ import { validateClothBinding } from '../../clothBindingData.ts';
 import type { ClothBindingData } from '../../clothBindingData.ts';
 import { GlClothBinding, GlClothParticles } from './clothTextures.ts';
 import { ACTIVE_MORPH_FLOATS, activeMorphs } from '../../skinPalette.ts';
+import type { SkinBlend } from '../../skinPalette.ts';
 
 /** The targets one draw leans toward, refilled per morphed draw. See `activeMorphs`. */
 const LEANING = new Float32Array(ACTIVE_MORPH_FLOATS);
@@ -1083,7 +1085,8 @@ export class WebGL2Renderer implements RendererApi {
    * Public because the consumer is a diagnostic, not the renderer: the game brackets
    * its own frame with `beginFrame`/`endFrame` and reads samples with `poll`.
    */
-  readonly gpuTimer: GpuTimer;
+  /** Replaced when `gpuTiming` changes: read it each frame rather than keep it. */
+  gpuTimer: GpuTimer;
   /**
    * The drawing-buffer density ceiling, in effect right now.
    *
@@ -1115,8 +1118,23 @@ export class WebGL2Renderer implements RendererApi {
   private readonly castingWorldIndices = new Int32Array(POINT_SHADOW_POOL).fill(-1);
   /** Per-slot scratch for the bake round; see `runPointShadowBakes`. */
   private readonly bakeScratch = createBakeScratch(POINT_SHADOW_POOL);
-  /** Resolved once; a size/profile change recreates the renderer's resources. */
-  readonly quality: Readonly<RenderQuality>;
+  /**
+   * **What this draws with now**, which `setQuality` moves at a frame boundary: read it where it is used rather than keep a
+   * copy, and a change reaches that use.
+   */
+  get quality(): Readonly<RenderQuality> {
+    return this.profile;
+  }
+  private profile: Readonly<RenderQuality>;
+  /** What was asked for, before this part's clamp and this device's units: where the next `setQuality` starts from. */
+  private askedQuality: Readonly<RenderQuality>;
+  /** Whether a change waits for the next frame to begin, and who waits for it to be drawn. */
+  private qualityPending = false;
+  private readonly qualityWaiters: (() => void)[] = [];
+  /** The fields this renderer has said it keeps, so each is said once. */
+  private readonly qualityKeptSaid = new Set<QualityField>();
+  /** The texture units this device offers the lit pass. See `fitUnits`. */
+  private textureUnits = 16;
   /**
    * What `UNMASKED_RENDERER_WEBGL` calls this part, or `''` when the browser withholds it.
    *
@@ -1141,7 +1159,34 @@ export class WebGL2Renderer implements RendererApi {
    * had its pixel terms clamped at construction. Carried into bug snapshots, so a report
    * says whether the clamp fired rather than leaving it to be inferred.
    */
-  readonly capabilityClamped: boolean;
+  /**
+   * How many times this renderer has emptied what a consumer drew into the sun's shadow map: a change of its size or its
+   * layers. A consumer that draws its static layer once compares this with the count it drew at, and draws it again.
+   */
+  get shadowEpoch(): number {
+    return this.shadowEpochCount;
+  }
+  private shadowEpochCount = 0;
+  /** What the consumer last prepared, so lamp shadows switched on while the game runs are prepared for it. */
+  private preparedLights: readonly ShadowLight[] | null = null;
+  private preparedAreaLights: readonly AreaLightSource[] = [];
+  /**
+   * How many times this renderer has changed what its probes' layers should hold while some of them hold what was drawn
+   * before: `environmentPrefilter` or its samples, or the probes' size. The layer last filled it fills again by itself,
+   * from the capture that still holds its source, so one environment picture needs nothing; layers baked earlier from the
+   * scene only their baker can draw, so a consumer that bakes compares this with the count it baked at, and bakes again.
+   */
+  get probeEpoch(): number {
+    return this.probeEpochCount;
+  }
+  private probeEpochCount = 0;
+  /** The probe array's layer whose source the capture still holds: the one filled last, or -1. */
+  private probeSourceLayer = -1;
+
+  get capabilityClamped(): boolean {
+    return this.clampedForPart;
+  }
+  private clampedForPart = false;
 
   /**
    * How many frames this renderer has actually presented, monotonic for its whole lifetime.
@@ -1236,8 +1281,8 @@ export class WebGL2Renderer implements RendererApi {
   private lastPassCamera: Camera | null = null;
   private lastPassEnv: Environment | null = null;
   /** Light in the air, which is not a material. See `shaders/lightVolume.ts`. */
-  private readonly lightVolumeProgram: WebGLProgram;
-  private readonly lightVolumeUniforms: Record<string, WebGLUniformLocation>;
+  private lightVolumeProgram: WebGLProgram;
+  private lightVolumeUniforms: Record<string, WebGLUniformLocation>;
   /** Two triangles in screen space, for `fillPanel`. Built once. */
   private readonly panelProgram: WebGLProgram;
   private readonly panelUniforms: Record<string, WebGLUniformLocation>;
@@ -1250,12 +1295,12 @@ export class WebGL2Renderer implements RendererApi {
    * it is the low-end path, and the scene goes straight to the canvas exactly as it did
    * before this existed.
    */
-  private readonly sceneTarget: SceneTarget | null;
+  private sceneTarget: SceneTarget | null;
   /**
    * Skin's screen-space scattering, made where the profile asks for it and has a composite to add
    * into, and null otherwise — which is every profile by default. See `GlSkinScatter`.
    */
-  private readonly skinScatter: GlSkinScatter | null;
+  private skinScatter: GlSkinScatter | null;
   /** Whether this frame has spread its skin: once, at its first blended draw or at its end. */
   private skinScattered = false;
   private readonly skinInverseProjection = mat4.create();
@@ -1319,7 +1364,7 @@ export class WebGL2Renderer implements RendererApi {
     program: null,
     uniforms: {},
   };
-  private readonly parallelCompile: { readonly COMPLETION_STATUS_KHR: number } | null;
+  private parallelCompile: { readonly COMPLETION_STATUS_KHR: number } | null;
   /** That query whatever the profile says, for a program nothing is waiting on. See `runsGather`. */
   private readonly completion: { readonly COMPLETION_STATUS_KHR: number } | null;
   /** The last palette chosen, which an eye's axis is turned by. See `setSkinPalette`. */
@@ -1374,9 +1419,9 @@ export class WebGL2Renderer implements RendererApi {
   /** Built on the first frame that submits a surface, and never for a scene with none. */
   private ssr: SsrPass | null = null;
   /** The frame's materials' reflections, resolved; null where off. See `frameReflections.ts`. */
-  private readonly frameReflections: ResolvedFrameReflections | null;
+  private frameReflections: ResolvedFrameReflections | null;
   /** Their two maps on the scene's framebuffer, null where they cannot be drawn. */
-  private readonly reflectionTargets: ReflectionSurfaceTargets | null;
+  private reflectionTargets: ReflectionSurfaceTargets | null = null;
   /** Said once where a reflection cannot be traced at all. */
   private reflectionsRefused = false;
   /** Where the frame's camera stands, which is what gives a reconstructed normal its sign. */
@@ -1590,15 +1635,15 @@ export class WebGL2Renderer implements RendererApi {
   private readonly scatterDepthProgram: WebGLProgram;
   private readonly scatterDepthUniforms: Record<string, WebGLUniformLocation>;
   /** The sun's static, moving and peeled maps, as layers of one array. See `shadowMap.ts`. */
-  private readonly sunShadows: SunShadowArray | null;
-  private readonly pointShadows: PointShadowSystem<PointShadowMap> | null;
+  private sunShadows: SunShadowArray | null;
+  private pointShadows: PointShadowSystem<PointShadowMap> | null;
   /**
    * The layers a world's casting rectangles hold, above the point pool in the same array.
    *
    * Null exactly when `pointShadows` is, because an area shadow is read out of that array and
    * WebGL2 has no seventeenth texture unit to put a second one in. See `areaShadowSet.ts`.
    */
-  private readonly areaShadows: AreaShadowSet<PointShadowMap> | null;
+  private areaShadows: AreaShadowSet<PointShadowMap> | null;
   /** What the lit pass is told about each rectangle. Refilled per frame, never allocated. */
   private readonly resolvedAreaShadows = createResolvedAreaShadows(MAX_AREA_LIGHTS);
   /** Per-slot scratch for the area bake round; caller-owned, because that runs every frame. */
@@ -1647,7 +1692,7 @@ export class WebGL2Renderer implements RendererApi {
   private cookieTiles = 0;
   /** Horizontal planes each profile occupies. 1 unless something asymmetric was loaded. */
   private iesPlanes = 1;
-  private readonly planarReflection: PlanarReflection | null;
+  private planarReflection: PlanarReflection | null;
   /**
    * The cube six faces are drawn into, and the only one there is however many probes a grid holds.
    *
@@ -1655,7 +1700,7 @@ export class WebGL2Renderer implements RendererApi {
    * it, so a grid of thirty-two probes needs one capture rather than thirty-two — the same economy
    * `pointShadowArray.ts` makes with its own single scratch, arrived at the same way.
    */
-  private readonly probeCapture: ReflectionProbe | null;
+  private probeCapture: ReflectionProbe | null;
   /** Every probe of the grid, as one array texture. Allocated when a grid is declared. */
   private probeArray: EnvProbeArray | null = null;
   /** Which layers a bake writes and the shading reads. See `probeSweeps.ts`. */
@@ -1680,7 +1725,7 @@ export class WebGL2Renderer implements RendererApi {
    * caller happens to bake in is a stall in the middle of play — the argument `planarReflection.ts`
    * makes about its own target, and the same cost.
    */
-  private readonly environmentPrefilter: EnvironmentPrefilterPass | null;
+  private environmentPrefilter: EnvironmentPrefilterPass | null;
   /** Said once per renderer; see `updatePointShadows`. */
   private warnedNoPointShadowArray = false;
   /** Said once, for the retired ambient dial. */
@@ -2096,6 +2141,39 @@ export class WebGL2Renderer implements RendererApi {
   }
 
   /** Ask for a switch, which the next `beginFrame` compiles in. Never glass with it turned off. */
+  /** A switch the lit programs are rebuilt without, at the next frame. The only way one goes off: see `rebuildLit`. */
+  private dropLit(feature: LitSwitch): void {
+    if (!this.litWanted[feature]) return;
+    this.litWanted[feature] = false;
+    this.litAsked = true;
+  }
+
+  /**
+   * Whether the frame can carry its materials' reflections, decided again: scene light to swap the probe's share in, and one
+   * sample, which the trace's depth copy and both maps are. Said where it cannot, in the words the other backend uses, and the
+   * maps and the lit switch that writes them made or let go to match. At the start, and when either side of it changes.
+   */
+  private refitFrameReflections(): void {
+    const refusal =
+      this.frameReflections === null
+        ? null
+        : this.sceneTarget === null || !this.sceneTarget.keepsRange
+          ? 'the frame keeps no scene light to swap the probe in (`screenEffects` and `hdrScene`)'
+          : this.sceneTarget.sampleCount > 1
+            ? 'a multisampled frame has no single depth or colour to march through'
+            : null;
+    if (refusal !== null) console.warn(`WebGL2: ${frameReflectionsRefused(refusal)}`);
+    if (this.frameReflections !== null && refusal === null) {
+      this.reflectionTargets ??= new ReflectionSurfaceTargets(this.gl);
+      /* The lit programs write the maps from the first frame they are rebuilt in. See `litOn`. */
+      this.askLit('REFLECTION_MAPS');
+      return;
+    }
+    this.reflectionTargets?.dispose();
+    this.reflectionTargets = null;
+    this.dropLit('REFLECTION_MAPS');
+  }
+
   private askLit(feature: LitSwitch): void {
     if (this.litWanted[feature]) return;
     if (feature === 'GLASS_SHADOWS' && this.quality.glassShadows === 'off') return;
@@ -2111,6 +2189,8 @@ export class WebGL2Renderer implements RendererApi {
    */
   /** What the sun's light keeps through glass, made the first time glass casts: `sunGlassTint.ts`. */
   private sunGlassTint: SunGlassTint | null = null;
+  /** Light volumes marched at half size, made the first time one is asked for. See `lightVolumeHalf.ts`. */
+  private halfVolumes: HalfVolumes | null = null;
   /** The five programs a pane casts its colour through, compiled the first time glass casts. */
   private glassTintPrograms: GlassTintPrograms | null = null;
   /** True while the glass list is replayed into the glass depth layer through `casterSink`. */
@@ -3181,7 +3261,8 @@ export class WebGL2Renderer implements RendererApi {
    * branch rather than a path being retired.
    */
   constructor(canvas: HTMLCanvasElement, qualityOptions: RenderQualityOptions = {}) {
-    this.quality = resolveRenderQuality(qualityOptions);
+    this.askedQuality = resolveRenderQuality(qualityOptions);
+    this.profile = this.askedQuality;
     /* The grade this world asked for, until a frame says otherwise. See `setOutputExposure`. */
     this.exposure = this.quality.outputExposure;
     resolveFilmicCurve(DEFAULT_FILMIC_CURVE, this.filmConstants);
@@ -3299,22 +3380,9 @@ export class WebGL2Renderer implements RendererApi {
      * part for the good profile is entitled to it and to the frame rate that comes with it;
      * a setting that silently does not apply is worse than a slow game.
      */
-    this.capabilityClamped = this.quality.capabilityClamp && isWeakGpuFamily(this.rendererName);
-    if (this.capabilityClamped) {
-      this.quality = {
-        ...this.quality,
-        maxDevicePixelRatio: Math.min(this.quality.maxDevicePixelRatio, 1),
-        waterReflectionScale: Math.min(this.quality.waterReflectionScale, 0.5),
-        /*
-         * **The one ceiling here that is a per-pixel loop**, so it is the one a weak part gains
-         * most from and the one a settings screen would have to know about to lower by hand. It
-         * is still a floor and not a verdict: a consumer that means the number it asked for
-         * passes `capabilityClamp: false`, exactly as it does for the two above.
-         */
-        globalMediumSteps: Math.min(this.quality.globalMediumSteps, WEAK_GPU_MEDIUM_STEPS),
-        reliefSteps: Math.min(this.quality.reliefSteps, WEAK_GPU_RELIEF_STEPS),
-      };
-    }
+    const forPart = clampForPart(this.profile, this.rendererName);
+    this.clampedForPart = forPart.clamped;
+    this.profile = forPart.quality;
 
     this.maxDpr = this.quality.maxDevicePixelRatio;
     this.maxDrawingBufferPixels = this.quality.maxDrawingBufferPixels;
@@ -3349,25 +3417,9 @@ export class WebGL2Renderer implements RendererApi {
      * behind it. That is why this still compares rather than assumes, even with eleven units
      * spare — the arithmetic below is the thing that has to stay true, not the margin.
      */
-    const maxTextureUnits = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number;
-    /*
-     * `POINT_SHADOW_UNITS`, not one per light. It was `MAX_POINT_LIGHTS + LIVE_POINT_SHADOW_MAPS`
-     * while each map was its own `samplerCube`; leaving it that way while raising the light cap
-     * would have counted eighteen units for one binding and switched point shadows off on every
-     * device reporting the guaranteed sixteen — the exact false alarm this guard's own comment
-     * warns about, from the other direction.
-     */
-    const unitsWanted =
-      (this.quality.directionalShadows ? DIRECTIONAL_SHADOW_UNITS : 0) +
-      (this.quality.pointShadows ? POINT_SHADOW_UNITS : 0) +
-      1;
-    if (this.quality.pointShadows && unitsWanted > maxTextureUnits) {
-      console.warn(
-        `Renderer: the shading pass wants ${unitsWanted} texture units and this GPU offers ` +
-          `${maxTextureUnits}. Point-light shadows are off; the lights themselves are not.`,
-      );
-      this.quality = { ...this.quality, pointShadows: false };
-    }
+    this.textureUnits = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number;
+    const maxTextureUnits = this.textureUnits;
+    this.profile = this.fitUnits(this.profile);
 
     /*
      * The reflection probe, if one was asked for and there is a unit left to bind it to.
@@ -3525,23 +3577,7 @@ export class WebGL2Renderer implements RendererApi {
      * where it cannot, in the words the other backend uses. See `frameReflections.ts`.
      */
     this.frameReflections = resolveFrameReflections(this.quality.screenSpaceReflections);
-    const reflectionsRefusal =
-      this.frameReflections === null
-        ? null
-        : this.sceneTarget === null || !this.sceneTarget.keepsRange
-          ? 'the frame keeps no scene light to swap the probe in (`screenEffects` and `hdrScene`)'
-          : this.sceneTarget.sampleCount > 1
-            ? 'a multisampled frame has no single depth or colour to march through'
-            : null;
-    if (reflectionsRefusal !== null) {
-      console.warn(`WebGL2: ${frameReflectionsRefused(reflectionsRefusal)}`);
-    }
-    this.reflectionTargets =
-      this.frameReflections !== null && reflectionsRefusal === null
-        ? new ReflectionSurfaceTargets(gl)
-        : null;
-    /* The lit programs write the maps from the first frame they are rebuilt in. See `litOn`. */
-    if (this.reflectionTargets !== null) this.askLit('REFLECTION_MAPS');
+    this.refitFrameReflections();
     /* Screen-space skin needs the composite to add into; without one it is pre-integrated, said once. */
     if (this.quality.skinScattering === 'screen-space' && this.sceneTarget === null) {
       console.warn(
@@ -3916,6 +3952,8 @@ export class WebGL2Renderer implements RendererApi {
       this.sceneTarget?.dispose();
       this.sunShadows?.dispose(gl);
       this.sunGlassTint?.dispose(gl);
+      this.halfVolumes?.dispose();
+      this.halfVolumes = null;
       this.glassTintPrograms?.dispose(gl);
       this.planarReflection?.dispose(gl);
       for (const mirror of this.mirrors) mirror.dispose(gl);
@@ -4268,8 +4306,25 @@ export class WebGL2Renderer implements RendererApi {
   ): boolean {
     this.releaseRun();
     if (this.contextLost) return false;
-    const target = this.captureTargets.get(capture);
+    let target = this.captureTargets.get(capture);
     if (target === undefined) return false;
+    /* Made before the frame's range or samples changed: made again at what the frame keeps now. */
+    const { gl } = this;
+    const float = this.quality.hdrScene && gl.getExtension('EXT_color_buffer_float') !== null;
+    const samples = this.sceneTarget?.sampleCount ?? 1;
+    const format = float ? gl.RGBA16F : gl.RGBA8;
+    if (capture.refitCapture(gl, float) || target.samples !== samples || target.format !== format) {
+      target.dispose(gl);
+      target = new GlSceneCaptureTarget(
+        gl,
+        () => capture.attachColor(gl),
+        target.width,
+        target.height,
+        samples,
+        format,
+      );
+      this.captureTargets.set(capture, target);
+    }
     if (!this.capturable(target)) return false;
     camera.updateMatrices(target.width / target.height);
     this.drawInto(target, camera, clearColor, draw);
@@ -4315,7 +4370,7 @@ export class WebGL2Renderer implements RendererApi {
   ): boolean {
     this.releaseRun();
     const mirror = handle as GlMirror;
-    if (this.contextLost || mirror.disposed) return false;
+    if (this.contextLost || mirror.disposed || !this.quality.surfaceMirrors) return false;
     if (this.capturePassActive || this.probePassActive || this.reflectionPassActive) return false;
     if (!orientMirror(plane, camera.position, mirror.plane)) return false;
     const target = mirror.fit(this.gl, this.sceneWidth, this.sceneHeight);
@@ -4529,15 +4584,19 @@ export class WebGL2Renderer implements RendererApi {
    * The palette is sixteen floats a joint, column-major, exactly as `Skeleton.palette` produces —
    * this renderer never learns where it came from, which is the boundary that keeps the animation
    * runtime out of core.
+   *
+   * `blend` is how the joints are blended into each vertex: linearly, as every engine does by default, or as dual
+   * quaternions, which keep a bend's volume and a twist's width. Per draw, so a game can ask it of a boot and not of a
+   * cape. See `SkinBlend`.
    */
-  setSkinPalette(palette: Float32Array | null): void {
+  setSkinPalette(palette: Float32Array | null, blend: SkinBlend = 'linear'): void {
     this.releaseRun();
     if (this.contextLost) return;
     if (palette === null) {
       this.skinPaletteSet = false;
       return;
     }
-    this.skinPalette.update(this.gl, palette);
+    this.skinPalette.update(this.gl, palette, blend === 'dualQuaternion');
     this.skinPaletteSet = true;
     this.paletteData = palette;
   }
@@ -5205,6 +5264,7 @@ export class WebGL2Renderer implements RendererApi {
     const shows =
       held !== null &&
       held.drawn &&
+      this.quality.surfaceMirrors &&
       !this.probePassActive &&
       !this.reflectionPassActive &&
       !this.capturePassActive &&
@@ -7137,26 +7197,28 @@ export class WebGL2Renderer implements RendererApi {
 
   createWater(resolution?: number, nearExtent?: number, farHalfExtent?: number): WaterRenderer {
     this.releaseRun();
-    return new WaterRenderer(
+    const water = new WaterRenderer(
       this.gl,
       resolution ?? this.quality.waterResolution,
       nearExtent,
       farHalfExtent,
       this.quality.waterReflectionFilterTaps,
     );
+    water.followsProfile = resolution === undefined;
+    return water;
   }
 
   /**
    * Surfaces lit from below by the water under them.
    *
-   * Null when the profile has water off or there is nothing to light, so a world
-   * with no covered water pays no program compile, no buffer and no draw. The
+   * Null when there is nothing to light, so a world with no covered water pays no program compile, no buffer and no
+   * draw; made whatever the profile says of water, which may change while the game runs, and drawn while it has water. The
    * matching draw accepts null for the same reason: a caller should not need a
    * branch to express "this world has none".
    */
   createCaustics(sheets: readonly CausticSheet[]): CausticsRenderer | null {
     this.releaseRun();
-    if (!this.quality.water || sheets.length === 0) return null;
+    if (sheets.length === 0) return null;
     return new CausticsRenderer(this.gl, sheets);
   }
 
@@ -7175,6 +7237,7 @@ export class WebGL2Renderer implements RendererApi {
   ): void {
     this.releaseRun();
     this.scatterSkin();
+    plumes.noiseOctaves = this.quality.plumeNoiseOctaves;
     plumes.draw(
       this.gl,
       this.frameViewFor(camera),
@@ -7205,6 +7268,10 @@ export class WebGL2Renderer implements RendererApi {
     this.releaseRun();
     if (!this.quality.water) return;
     this.waterBudget.ask();
+    water.reflectionFilterTaps = this.quality.waterReflectionFilterTaps;
+    if (water.followsProfile && water.resolution !== this.quality.waterResolution) {
+      water.regrid(this.gl, this.quality.waterResolution);
+    }
     water.draw(
       this.gl,
       this.frameViewFor(camera),
@@ -7428,6 +7495,495 @@ export class WebGL2Renderer implements RendererApi {
        * of the frame's memory is paid, at a size that is already known.
        */
       this.planarReflection?.prepare(this.gl, width, height);
+    }
+  }
+
+  /** Whether the lit pass's units were found short, said once. */
+  private unitsSaid = false;
+
+  /**
+   * A profile this device's texture units can draw: point shadows off where the lit pass would want more units than there are.
+   * At construction and at every change of quality, since a change can turn shadows on.
+   */
+  private fitUnits(quality: Readonly<RenderQuality>): Readonly<RenderQuality> {
+    /*
+     * `POINT_SHADOW_UNITS`, not one per light. It was `MAX_POINT_LIGHTS + LIVE_POINT_SHADOW_MAPS`
+     * while each map was its own `samplerCube`; leaving it that way while raising the light cap
+     * would have counted eighteen units for one binding and switched point shadows off on every
+     * device reporting the guaranteed sixteen — the exact false alarm this guard's own comment
+     * warns about, from the other direction.
+     */
+    const unitsWanted =
+      (quality.directionalShadows ? DIRECTIONAL_SHADOW_UNITS : 0) +
+      (quality.pointShadows ? POINT_SHADOW_UNITS : 0) +
+      1;
+    if (!quality.pointShadows || unitsWanted <= this.textureUnits) return quality;
+    if (!this.unitsSaid) {
+      this.unitsSaid = true;
+      console.warn(
+        `Renderer: the shading pass wants ${unitsWanted} texture units and this GPU offers ` +
+          `${this.textureUnits}. Point-light shadows are off; the lights themselves are not.`,
+      );
+    }
+    return { ...quality, pointShadows: false };
+  }
+
+  /**
+   * Change the quality while drawing: the fields given move, and the rest stay as they are.
+   *
+   * Applied where the next frame begins, so no frame is drawn half in one profile and half in the other, and what a field's
+   * change touches is rebuilt there and nothing else. The promise resolves once that frame has begun with it. A field this
+   * backend cannot change while it runs keeps its value and is said once in the console, with why; see `liveQuality.ts`.
+   */
+  setQuality(options: RenderQualityOptions): Promise<void> {
+    this.releaseRun();
+    this.askedQuality = resolveRenderQuality({ ...this.askedQuality, ...options });
+    this.qualityPending = true;
+    return new Promise((resolve) => this.qualityWaiters.push(resolve));
+  }
+
+  private applyAskedQuality(): void {
+    this.qualityPending = false;
+    const forPart = clampForPart(this.askedQuality, this.rendererName);
+    const step = qualityStep(this.profile, this.fitUnits(forPart.quality), WEBGL2_KEPT);
+    this.profile = step.profile;
+    this.clampedForPart = forPart.clamped;
+    sayKept(step, this.qualityKeptSaid);
+    for (const field of step.changed) this.applyQualityField(field);
+    for (const resolve of this.qualityWaiters.splice(0)) resolve();
+  }
+
+  /**
+   * The sun's map made again at the size and the layers the quality says now. Born at the far plane, as at the start; the
+   * static layer is the consumer's to draw, so `shadowEpoch` moves. The tint, sized from the map, is made again the next
+   * time glass casts, and the array grows its glass layers again the same way.
+   */
+  /**
+   * The probes' layers summed again as the quality now asks: the one the capture still holds a source for, here and now,
+   * and every other by whoever baked it, told through `probeEpoch`. Several changes in one step sum it once each, which a
+   * settings change can afford.
+   */
+  private refilterProbes(): void {
+    const probe = this.probeCapture;
+    const array = this.probeArray;
+    const pass = this.environmentPrefilter;
+    if (probe === null || array === null || pass === null || this.probeSourceLayer < 0) return;
+    pass.run(
+      this.gl,
+      probe,
+      array,
+      this.probeSourceLayer,
+      ENVIRONMENT_TEXTURE_UNIT,
+      this.quality.environmentPrefilterSamples,
+      this.quality.environmentPrefilter,
+    );
+    if ((this.probeSweeps?.layers ?? 1) > 1) this.probeEpochCount += 1;
+  }
+
+  /** The lit programs compiled again at the next frame, at a light budget planned again for what they now hold. */
+  private replanLit(): void {
+    this.litReplan = true;
+    this.litAsked = true;
+  }
+  private litReplan = false;
+
+  /** Whether each switch fits beside the lights, asked again: a new budget is a new answer. */
+  private forgetRooms(): void {
+    this.decalRoom = null;
+    this.overlayRoom = null;
+    this.movingRoom = null;
+    this.projectionRoom = null;
+    this.layersRoom = null;
+    this.looksRoom = null;
+    this.flowRoom = null;
+    this.reliefRoom = null;
+    this.mirrorRoom = null;
+    this.iridescentRoom = null;
+    this.detailRoom = null;
+  }
+
+  /** The sun's map made where its shadows came on, let go where they went off. The static layer is the consumer's. */
+  private refitSun(): void {
+    const gl = this.gl;
+    const on = this.quality.directionalShadows;
+    if (on === (this.sunShadows !== null)) return;
+    this.sunShadows?.dispose(gl);
+    this.sunGlassTint?.dispose(gl);
+    this.sunGlassTint = null;
+    this.peelFilled = false;
+    this.sunShadows = on
+      ? new SunShadowArray(
+          gl,
+          this.quality.directionalShadowMapSize,
+          this.quality.directionalShadowDepthLayers > 1,
+        )
+      : null;
+    this.shadowEpochCount += 1;
+  }
+
+  /**
+   * The frame's off-screen target made again as the profile now says, or let go where `screenEffects` went off: its
+   * format (`hdrScene`), samples and stencil, and every pass made from the range it kept, made again at its next use.
+   * The mirrors are retargeted and the probes made again where their range changed.
+   *
+   * **What a context cannot follow**: whether its own drawing buffer is multisampled is fixed by `getContext`, which a
+   * renderer chooses from `screenEffects` at the start. So a context made with effects on draws without multisampling
+   * once they go off, and one made with them off keeps a multisampled buffer the composite then covers. Said once.
+   */
+  private remakeSceneTarget(): void {
+    const gl = this.gl;
+    const quality = this.quality;
+    this.sceneTarget?.dispose();
+    this.sceneTarget = quality.screenEffects
+      ? new SceneTarget(
+          gl,
+          quality.sceneSamples,
+          quality.hdrScene,
+          quality.discardResolvedAttachments,
+          this.overPage,
+          quality.skinScattering === 'screen-space',
+        )
+      : null;
+    this.ssr?.dispose();
+    this.ssr = null;
+    this.medium?.dispose();
+    this.medium = null;
+    this.oit?.dispose();
+    this.oit = null;
+    this.halfVolumes?.dispose();
+    this.halfVolumes = null;
+    this.temporalHistory.invalidate();
+    this.refitFrameReflections();
+    this.applyQualityField('skinScattering');
+    const float = quality.hdrScene && gl.getExtension('EXT_color_buffer_float') !== null;
+    const samples = this.sceneTarget?.sampleCount ?? 1;
+    for (const mirror of this.mirrors) mirror.retarget(float, samples);
+    this.refitProbes();
+    if (!quality.screenEffects && !this.warnedCanvasSamples && this.canvasSamples <= 1) {
+      this.warnedCanvasSamples = true;
+      console.warn(
+        'WebGL2: screenEffects went off on a context made without its own multisampling, so the frame draws ' +
+          'without it until the renderer is made again.',
+      );
+    }
+  }
+  private warnedCanvasSamples = false;
+
+  /**
+   * Glass shadows as the profile now says: the lit programs drop the glass lookup where it went off, and take it again at
+   * the next glass where it is on. The tints are sized by `'half'` or `'full'`, so they are let go either way and grown
+   * again at the next glass at the size asked: the sun's map without its glass layers, and the lamps' array without its.
+   */
+  private refitGlass(): void {
+    const gl = this.gl;
+    if (this.quality.glassShadows === 'off') this.dropLit('GLASS_SHADOWS');
+    this.sunGlassTint?.dispose(gl);
+    this.sunGlassTint = null;
+    if (this.sunShadows?.hasGlass === true) this.remakeSun();
+    const old = this.pointShadowArray;
+    if (old !== null && old.hasGlass && this.pointShadows !== null) {
+      old.dispose(gl);
+      this.pointShadowArray = new PointShadowArray(
+        gl,
+        this.quality.pointShadowFaceSize,
+        this.preparedPointLightCount,
+        areaShadowLayerCount(this.preparedAreaLights),
+      );
+      this.pointShadows.forgetEveryImage();
+      this.areaShadows?.forgetEveryImage();
+    } else if (this.pointShadows !== null) {
+      /* A lamp's still image is drawn once and kept: one drawn without glass would never take its tint. */
+      this.renewPointShadows();
+    }
+  }
+
+  /** The light volume's program, which reads the sun's map or does not. */
+  private remakeLightVolumeProgram(): void {
+    const gl = this.gl;
+    const program = compileProgram(
+      gl,
+      LIGHT_VOLUME_VERT,
+      lightVolumeFrag({ directionalShadows: this.quality.directionalShadows }),
+      'lightVolume',
+    );
+    gl.deleteProgram(this.lightVolumeProgram);
+    this.lightVolumeProgram = program;
+    this.lightVolumeUniforms = uniformLocations(gl, program, 'lightVolume');
+  }
+
+  /**
+   * The lamps' shadow systems made or let go as the profile now says. Made, they are prepared again for the lights the
+   * consumer last prepared, so a world that set its lamps once has their shadows back without asking.
+   */
+  private refitPointShadowSystems(): void {
+    const gl = this.gl;
+    const on = this.quality.pointShadows;
+    if (on && this.pointShadows === null) {
+      this.pointShadows = new PointShadowSystem<PointShadowMap>(
+        (layer) =>
+          new PointShadowMap(() => this.pointShadowArray, layer, this.quality.pointShadowFaceSize),
+        (map) => map.dispose(gl),
+      );
+      this.areaShadows = new AreaShadowSet<PointShadowMap>(
+        (layer) =>
+          new PointShadowMap(() => this.pointShadowArray, layer, this.quality.pointShadowFaceSize),
+        (map) => map.dispose(gl),
+      );
+      const lights = this.preparedLights;
+      if (lights !== null) this.prepareStaticPointShadows(lights, this.preparedAreaLights);
+      return;
+    }
+    if (!on && this.pointShadows !== null) {
+      this.pointShadows.dispose();
+      this.areaShadows?.release();
+      this.pointShadows = null;
+      this.areaShadows = null;
+      this.pointShadowArray?.dispose(gl);
+      this.pointShadowArray = null;
+    }
+  }
+
+  /**
+   * The probes as the profile now says: made where they were off, let go where they are off now, and made again at
+   * another size. Whatever they held is gone each time, so `probeEpoch` moves, and a grid declared before is declared again.
+   */
+  private refitProbes(): void {
+    const gl = this.gl;
+    const quality = this.quality;
+    const asked = quality.environmentReflections && quality.reflectionProbeSize > 0;
+    const units = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number;
+    const wanted = asked && units > ENVIRONMENT_TEXTURE_UNIT;
+    if (asked && !wanted) {
+      console.warn(
+        'Renderer: a reflection probe needs a seventeenth texture unit and this device offers ' +
+          `${units}, so reflective surfaces keep the sky-and-ground approximation.`,
+      );
+    }
+    const capture = this.probeCapture;
+    const range = quality.hdrScene && gl.getExtension('EXT_color_buffer_float') !== null;
+    if (
+      wanted === (capture !== null) &&
+      (!wanted || (capture?.size === quality.reflectionProbeSize && capture.keepsRange === range))
+    ) {
+      return;
+    }
+    const grid = this.probes;
+    capture?.dispose(gl);
+    this.environmentPrefilter?.dispose(gl);
+    this.probeArray?.dispose(gl);
+    this.probeCapture = null;
+    this.environmentPrefilter = null;
+    this.probeArray = null;
+    this.probes = null;
+    this.probeSweeps = null;
+    this.probeSourceLayer = -1;
+    this.probeEpochCount += 1;
+    if (!wanted) return;
+    this.probeCapture = new ReflectionProbe(gl, quality.reflectionProbeSize, quality.hdrScene);
+    this.environmentPrefilter = new EnvironmentPrefilterPass(gl);
+    if (grid !== null) this.setProbeGrid(grid);
+  }
+
+  private remakeSun(): void {
+    const old = this.sunShadows;
+    if (old === null) return;
+    const gl = this.gl;
+    old.dispose(gl);
+    this.sunGlassTint?.dispose(gl);
+    this.sunGlassTint = null;
+    this.peelFilled = false;
+    this.sunShadows = new SunShadowArray(
+      gl,
+      this.quality.directionalShadowMapSize,
+      this.quality.directionalShadowDepthLayers > 1,
+    );
+    this.shadowEpochCount += 1;
+  }
+
+  /**
+   * The lamps' faces drawn at the size asked. Only the face a lamp is drawn into is that size, and the images kept have a size
+   * of their own, so they stay and are drawn again within the faces a frame may draw, each sampled as it was until its new
+   * one is whole: no lamp loses its shadow on the way. Where glass has grown the array a tint, whose scratch is the face's
+   * size too, the array is made again with the layers it has, and its lamps throw no shadow until their images are back.
+   */
+  private remakePointShadowArray(): void {
+    const old = this.pointShadowArray;
+    if (old === null || this.pointShadows === null) return;
+    if (old.resizeFaces(this.gl, this.quality.pointShadowFaceSize)) {
+      this.renewPointShadows();
+      return;
+    }
+    const lights = this.preparedPointLightCount;
+    const extra = old.layers - Math.min(lights, POINT_SHADOW_POOL) - LIVE_POINT_SHADOW_MAPS;
+    old.dispose(this.gl);
+    this.pointShadowArray = new PointShadowArray(
+      this.gl,
+      this.quality.pointShadowFaceSize,
+      lights,
+      extra,
+    );
+    this.pointShadows.forgetEveryImage();
+    this.areaShadows?.forgetEveryImage();
+  }
+
+  /**
+   * Whether a mirror is wanted, decided again from the quality, and the reflection made, rescaled or let go to match, then
+   * sized by the resize as at the start.
+   */
+  private refitReflection(): void {
+    const quality = this.quality;
+    const gl = this.gl;
+    const wanted = (quality.water && quality.waterReflections) || quality.planarReflections;
+    if (!wanted) {
+      this.planarReflection?.dispose(gl);
+      this.planarReflection = null;
+      this.reflectionReadyThisFrame = false;
+      return;
+    }
+    if (this.planarReflection === null) {
+      this.planarReflection = new PlanarReflection(
+        gl,
+        quality.waterReflectionScale,
+        gl.getParameter(gl.MAX_TEXTURE_SIZE) as number,
+        quality.discardResolvedAttachments,
+      );
+    } else {
+      this.planarReflection.scale = quality.waterReflectionScale;
+    }
+    this.resize();
+  }
+
+  /** What one field's change touches, rebuilt. A field read where it is used needs nothing here. */
+  private applyQualityField(field: QualityField): void {
+    const quality = this.profile;
+    switch (field) {
+      case 'outputExposure':
+        this.exposure = quality.outputExposure;
+        return;
+      case 'maxDevicePixelRatio':
+        this.maxDpr = quality.maxDevicePixelRatio;
+        this.resize();
+        return;
+      case 'maxDrawingBufferPixels':
+        this.setMaxDrawingBufferPixels(quality.maxDrawingBufferPixels);
+        return;
+      case 'pipelineCompile':
+        this.parallelCompile = quality.pipelineCompile === 'skip' ? this.completion : null;
+        return;
+      case 'gpuTiming':
+        this.gpuTimer.dispose();
+        this.gpuTimer = new GpuTimer(this.gl, undefined, quality.gpuTiming);
+        return;
+      case 'discardResolvedAttachments':
+        if (this.sceneTarget !== null)
+          this.sceneTarget.discardResolved = quality.discardResolvedAttachments;
+        if (this.planarReflection !== null) {
+          this.planarReflection.discardResolved = quality.discardResolvedAttachments;
+        }
+        return;
+      case 'directionalShadowMapSize':
+      case 'directionalShadowDepthLayers':
+        this.remakeSun();
+        return;
+      case 'pointShadowFaceSize':
+        this.remakePointShadowArray();
+        return;
+      case 'environmentPrefilter':
+      case 'environmentPrefilterSamples':
+        this.refilterProbes();
+        return;
+      /* What the lit programs are compiled with: compiled again at the next frame, at a budget planned again. */
+      case 'nightEmissive':
+      case 'maxLights':
+      case 'maxAreaLights':
+        this.replanLit();
+        return;
+      case 'directionalShadows':
+        this.refitSun();
+        this.remakeLightVolumeProgram();
+        if (quality.directionalShadows && quality.movingSun) this.askLit('MOVING_SUN');
+        else this.dropLit('MOVING_SUN');
+        this.replanLit();
+        return;
+      case 'pointShadows':
+        this.refitPointShadowSystems();
+        this.replanLit();
+        return;
+      case 'glassShadows':
+        this.refitGlass();
+        return;
+      case 'hdrScene':
+      case 'screenEffects':
+        this.remakeSceneTarget();
+        return;
+      case 'skinScattering': {
+        /* The blur needs the stencil it marks skin with, and the composite to add into. */
+        const screen = quality.skinScattering === 'screen-space';
+        this.sceneTarget?.setStencil(screen);
+        const wanted = screen && this.sceneTarget !== null;
+        if (screen && !wanted) {
+          console.warn(
+            "WebGL2: skinScattering 'screen-space' needs screenEffects to add into; skin is pre-integrated",
+          );
+        }
+        if (wanted && this.skinScatter === null) this.skinScatter = new GlSkinScatter(this.gl);
+        else if (!wanted && this.skinScatter !== null) {
+          this.skinScatter.dispose();
+          this.skinScatter = null;
+        }
+        return;
+      }
+      case 'clusteredLights':
+        /* The table is made at the size the profile says at its next binding; the lit programs take the arm or drop it. */
+        if (this.clusterTexture !== null) this.gl.deleteTexture(this.clusterTexture);
+        this.clusterTexture = null;
+        this.litWanted.CLUSTERED_LIGHTS = quality.clusteredLights;
+        this.replanLit();
+        return;
+      case 'environmentReflections':
+      case 'reflectionProbeSize':
+        this.refitProbes();
+        this.replanLit();
+        return;
+      case 'pointLightFalloff':
+        /* Read per frame by every lamp; a field summed from lamps is summed again, a few bricks a frame. See
+           `LightField.setFalloff`. A world's field baked offline keeps the falloff it was baked with. */
+        if (this.lightField instanceof LightField)
+          this.lightField.setFalloff(quality.pointLightFalloff);
+        return;
+      case 'movingSun':
+        /* Compiled now rather than at its first use; off, it still comes on by itself where it is first needed. */
+        if (quality.movingSun && quality.directionalShadows) this.askLit('MOVING_SUN');
+        return;
+      case 'sceneSamples': {
+        this.sceneTarget?.setSamples(quality.sceneSamples);
+        const samples = this.sceneTarget?.sampleCount ?? 1;
+        const float = quality.hdrScene && this.gl.getExtension('EXT_color_buffer_float') !== null;
+        for (const mirror of this.mirrors) mirror.retarget(float, samples);
+        this.refitFrameReflections();
+        return;
+      }
+      case 'screenSpaceReflections':
+        this.frameReflections = resolveFrameReflections(quality.screenSpaceReflections);
+        this.refitFrameReflections();
+        return;
+      case 'water':
+      case 'waterReflections':
+      case 'planarReflections':
+      case 'waterReflectionScale':
+        this.refitReflection();
+        return;
+      case 'temporalAa':
+        /* Whatever it held is a picture from before the change. */
+        this.temporalHistory.invalidate();
+        return;
+      case 'outputTransform':
+        if (quality.outputTransform === 'filmic' && !(quality.screenEffects && quality.hdrScene)) {
+          console.warn(FILMIC_WITHOUT_COMPOSITE);
+        }
+        return;
+      default:
+        return;
     }
   }
 
@@ -8031,6 +8587,14 @@ export class WebGL2Renderer implements RendererApi {
   private rebuildLit(): void {
     const { gl } = this;
     Object.assign(this.litOn, this.litWanted);
+    if (this.litReplan) {
+      this.litReplan = false;
+      /* Counted again, and stepped down where the driver will not link it, as at the start: see `fitFlatProgram`. */
+      const fitted = this.fitFlatProgram(gl);
+      gl.deleteProgram(fitted.program);
+      this.lightBudget = fitted.budget;
+      this.forgetRooms();
+    }
     /* What was just compiled in took uniforms of its own, so the room is asked again: an answer
        given before it would hand `movingSunMatrix` a true the program can no longer honour. */
     if (!this.litOn.MOVING_SUN) this.movingRoom = null;
@@ -8274,6 +8838,8 @@ export class WebGL2Renderer implements RendererApi {
   ): void {
     this.releaseRun();
     if (this.contextLost) return;
+    this.preparedLights = lights;
+    this.preparedAreaLights = areaLights;
     if (this.pointShadows === null) {
       this.warnAreaShadowsOff(areaLights);
       return;
@@ -9497,6 +10063,8 @@ export class WebGL2Renderer implements RendererApi {
   beginFrame(clearColor: Vec3): void {
     this.releaseRun();
     if (this.contextLost) return;
+    /* Before anything of the frame is decided, so the whole frame is drawn with one profile. */
+    if (this.qualityPending) this.applyAskedQuality();
     this.gpuTimer.drawing();
     this.leans.countFrame();
     /* One frame of the jitter's sequence however many times the frame binds its camera. */
@@ -10404,6 +10972,27 @@ export class WebGL2Renderer implements RendererApi {
    */
   private uploadLightField(): void {
     const field = this.lightField;
+    if (field instanceof LightField && field.refreshing && this.driftAtlas !== null) {
+      if (field.refresh(FIELD_REFRESH_BRICKS)) {
+        const [aw, ah, ad] = field.atlasSize;
+        this.gl.bindTexture(this.gl.TEXTURE_3D, this.driftAtlas);
+        this.gl.texSubImage3D(
+          this.gl.TEXTURE_3D,
+          0,
+          0,
+          0,
+          0,
+          aw,
+          ah,
+          ad,
+          this.gl.RGBA,
+          this.gl.HALF_FLOAT,
+          field.atlas,
+        );
+        this.gl.bindTexture(this.gl.TEXTURE_3D, null);
+      }
+      return;
+    }
     if (field === null || this.driftAtlas !== null || !field.ready || field.empty) {
       return;
     }
@@ -11044,8 +11633,13 @@ export class WebGL2Renderer implements RendererApi {
   }
 
   /** Make the draws held back, if there are any. */
-  private releaseRun(): void {
+  /**
+   * Draw what is held before anything else happens. `keepVolumes` is the light volume's own call: the meshes held are
+   * drawn, and half-size volumes held stay held, so consecutive ones are added to the frame in one composite.
+   */
+  private releaseRun(keepVolumes = false): void {
     if (this.run.count > 0) this.drawHeldRun();
+    if (!keepVolumes && this.halfVolumes?.held === true) this.compositeVolumes();
   }
 
   /**
@@ -11923,11 +12517,12 @@ export class WebGL2Renderer implements RendererApi {
        * than convolving whatever the driver left in the capture.
        */
       if (baked && this.environmentPrefilter !== null) {
+        this.probeSourceLayer = sweeps.writeLayer(layer);
         this.environmentPrefilter.run(
           this.gl,
           probe,
           array,
-          sweeps.writeLayer(layer),
+          this.probeSourceLayer,
           ENVIRONMENT_TEXTURE_UNIT,
           this.quality.environmentPrefilterSamples,
           this.quality.environmentPrefilter,
@@ -12013,6 +12608,7 @@ export class WebGL2Renderer implements RendererApi {
     if (array === null) return false;
     if (!probe.upload(this.gl, equirectToCubeFaces(image, probe.size, true))) return false;
     this.probeAmbient = options?.irradiance ?? true;
+    this.probeSourceLayer = 0;
     this.environmentPrefilter?.run(
       this.gl,
       probe,
@@ -12070,11 +12666,12 @@ export class WebGL2Renderer implements RendererApi {
     }
     if (!probe.upload(this.gl, equirectToCubeFaces(image, probe.size, true))) return false;
     this.probeAmbient = options?.irradiance ?? true;
+    this.probeSourceLayer = sweeps.writeLayer(layer);
     this.environmentPrefilter?.run(
       this.gl,
       probe,
       array,
-      sweeps.writeLayer(layer),
+      this.probeSourceLayer,
       ENVIRONMENT_TEXTURE_UNIT,
       this.quality.environmentPrefilterSamples,
       this.quality.environmentPrefilter,
@@ -12157,7 +12754,7 @@ export class WebGL2Renderer implements RendererApi {
     spread: number,
     options: LightVolumeDrawOptions = {},
   ): void {
-    this.releaseRun();
+    this.releaseRun(true);
     if (this.contextLost) return;
     /* Geometry that has not all arrived is not drawn, nor a mesh with none. See `Mesh.complete`
        and `Mesh.indexCount`. */
@@ -12173,13 +12770,30 @@ export class WebGL2Renderer implements RendererApi {
     this.lightVolumeBudget.ask();
     const { gl } = this;
     const u = this.lightVolumeUniforms;
+    /* The frame's depth as drawn so far, taken before anything else is bound. */
+    const snapshot = this.sceneTarget?.snapshotDepth() ?? null;
+    /* Marched at half size where asked, into a run the next other draw adds to the frame. See `lightVolumeHalf.ts`. */
+    const half =
+      this.quality.lightVolumeHalfResolution && this.sceneTarget !== null && this.inFrameItself()
+        ? (this.halfVolumes ??= new HalfVolumes(gl, this.sceneTarget.keepsRange))
+        : null;
+    const size =
+      half?.begin(
+        gl.drawingBufferWidth,
+        gl.drawingBufferHeight,
+        camera.projection,
+        mesh.bounds,
+        model,
+        camera.viewProjection,
+      ) ?? null;
     gl.useProgram(this.lightVolumeProgram);
     gl.uniformMatrix4fv(u['uViewProj'] ?? null, false, this.viewProjFor(camera));
     gl.uniformMatrix4fv(u['uModel'] ?? null, false, model);
     gl.uniform3fv(u['uCameraPos'] ?? null, camera.position);
     gl.uniform1f(u['uStrength'] ?? null, Math.min(shown, 1));
-    gl.uniform1i(u['uOutputTransform'] ?? null, this.passGrade());
-    gl.uniform1f(u['uOutputExposure'] ?? null, this.passGradeExposure());
+    /* Graded once by the composite where marched at half size, as the global medium is. */
+    gl.uniform1i(u['uOutputTransform'] ?? null, size === null ? this.passGrade() : 0);
+    gl.uniform1f(u['uOutputExposure'] ?? null, size === null ? this.passGradeExposure() : 1);
     gl.uniform1f(u['uLength'] ?? null, length);
     gl.uniform1f(u['uSpread'] ?? null, spread);
     gl.uniform1f(u['uDust'] ?? null, clamp(options.dust ?? 0, 0, 1));
@@ -12252,13 +12866,12 @@ export class WebGL2Renderer implements RendererApi {
      * an oversight on the other one. What differs there is the framebuffer's direction, and it
      * is carried by a matrix of its own: see `DEPTH_01_TO_CLIP_Y_DOWN` beside the one used here.
      */
-    const snapshot = this.sceneTarget?.snapshotDepth() ?? null;
     gl.uniform1i(u['uSceneDepthEnabled'] ?? null, snapshot === null ? 0 : 1);
     if (snapshot !== null) {
       gl.uniform2f(
         u['uInvViewport'] ?? null,
-        1 / Math.max(1, gl.drawingBufferWidth),
-        1 / Math.max(1, gl.drawingBufferHeight),
+        1 / Math.max(1, size?.width ?? gl.drawingBufferWidth),
+        1 / Math.max(1, size?.height ?? gl.drawingBufferHeight),
       );
       mat4.multiply(this.volumeDepthScratch, camera.viewProjection, model);
       mat4.invert(this.volumeDepthToLocal, this.volumeDepthScratch);
@@ -12278,6 +12891,42 @@ export class WebGL2Renderer implements RendererApi {
     gl.cullFace(gl.BACK);
     gl.depthMask(true);
     endBlend(gl);
+    if (size !== null) half?.end();
+  }
+
+  /**
+   * Whether what is drawn now lands in the frame itself: not a mirror, a probe's face, a shadow map, an inset or past
+   * the present. A half-size volume is marched only there, because its run is added to whatever is bound next.
+   */
+  private inFrameItself(): boolean {
+    return (
+      !this.reflectionPassActive &&
+      !this.probePassActive &&
+      !this.capturePassActive &&
+      !this.shadowPassActive &&
+      !this.framePresented &&
+      /* An inset scissors the frame and keeps no flag. */
+      !this.gl.isEnabled(this.gl.SCISSOR_TEST)
+    );
+  }
+
+  /** The held run of half-size volumes, added to the frame by the frame's depth. See `lightVolumeHalf.ts`. */
+  private compositeVolumes(): void {
+    const half = this.halfVolumes;
+    if (half === null) return;
+    const depth = this.sceneTarget?.snapshotDepth() ?? null;
+    if (depth === null) {
+      half.held = false;
+      return;
+    }
+    const { gl } = this;
+    half.composite(
+      depth,
+      gl.drawingBufferWidth,
+      gl.drawingBufferHeight,
+      this.passGrade(),
+      this.passGradeExposure(),
+    );
   }
 
   /**

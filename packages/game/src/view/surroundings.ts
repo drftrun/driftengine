@@ -61,6 +61,9 @@ export class Surroundings {
 
   private glance = 0;
 
+  /** The renderer's `probeEpoch` when the probes were last filled. */
+  private probeEpoch = 0;
+
   private light(play: Play): void {
     const { world } = play;
     this.glance = 0;
@@ -93,6 +96,12 @@ export class Surroundings {
     draw: (eye: Camera) => void,
   ): void {
     if (this.renderer.quality.reflectionProbeSize <= 0) return;
+    /* A change of detail that layers baked before cannot follow: they are baked again, and a picture is shown again. */
+    if (this.renderer.probeEpoch !== this.probeEpoch) {
+      this.probeEpoch = this.renderer.probeEpoch;
+      this.owed = true;
+      this.shown = null;
+    }
     const { world } = play;
     this.since += dt;
     if (world['sky'] === 'picture') {

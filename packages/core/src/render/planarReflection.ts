@@ -18,7 +18,8 @@ export class PlanarReflection {
 
   private readonly framebuffer: WebGLFramebuffer;
   private readonly depth: WebGLRenderbuffer;
-  private readonly scale: number;
+  /** The share of the drawing buffer it is drawn at, set again when the quality changes and applied at the next `prepare`. */
+  scale: number;
   private readonly maxTextureSize: number;
   private width = 0;
   private height = 0;
@@ -40,8 +41,8 @@ export class PlanarReflection {
     gl: WebGL2RenderingContext,
     scale: number,
     maxTextureSize: number,
-    /** `RenderQuality.discardResolvedAttachments`, and see `end` for what it decides. */
-    private readonly discardResolved = true,
+    /** `RenderQuality.discardResolvedAttachments`, and see `end` for what it decides. Set again when it changes. */
+    public discardResolved = true,
   ) {
     this.scale = scale;
     this.maxTextureSize = maxTextureSize;

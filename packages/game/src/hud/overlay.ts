@@ -20,9 +20,19 @@ import type { Play } from '../runtime/play.ts';
 import { HUD_CSS } from './style.ts';
 import { SETTINGS } from '../project/worldTable.ts';
 import { wordsOf } from '../project/wordsTable.ts';
+import { nextDetail } from '../quality.ts';
+import type { Detail } from '../quality.ts';
 
 type Place = (x: number, y: number, z: number) => readonly [number, number] | null;
 
+/** The word each choice of detail is said in. */
+const DETAIL_WORDS: Readonly<Record<Detail, string>> = {
+  auto: 'wordDetailAuto',
+  low: 'wordDetailLow',
+  medium: 'wordDetailMedium',
+  high: 'wordDetailHigh',
+  extra: 'wordDetailExtra',
+};
 export interface OverlayCalls {
   /** A button on the screen was pressed: the message it says, and the input it stands for. */
   readonly press: (message: string, action: string) => void;
@@ -31,6 +41,8 @@ export interface OverlayCalls {
   readonly again: () => void;
   readonly next: () => void;
   readonly mute: (muted: boolean) => void;
+  /** The player chose how finely the game is drawn. Absent where the game's renderer is not the player's to change. */
+  readonly detail?: (detail: Detail) => void;
   /** Address of an asset for an `<img>`, or null while it loads. */
   readonly image: (path: string) => string | null;
   /** Choose another stage. Absent where a game has none to choose between. */
@@ -107,6 +119,8 @@ export class HudOverlay {
   private talkLeft = 0;
   private talkWaits = false;
   private muted = false;
+  /** How finely the game is drawn now, as the pause screen says it. */
+  private detail: Detail = 'auto';
   /** Each word the game says by itself, as its settings have it. */
   readonly word: ReturnType<typeof wordsOf>;
   /** How its menus look, every setting filled in. */
@@ -848,7 +862,30 @@ export class HudOverlay {
           this.showPause();
         },
       ],
+      ...this.detailButton(),
     ]);
+  }
+
+  /** How finely the game is drawn, as the pause screen says it. */
+  setDetail(detail: Detail): void {
+    this.detail = detail;
+  }
+
+  /** The button that steps through Auto, Low, Medium, High and Extra high, where the player may choose. */
+  private detailButton(): [string, () => void][] {
+    const choose = this.calls.detail;
+    if (choose === undefined) return [];
+    const level = this.word(DETAIL_WORDS[this.detail]);
+    return [
+      [
+        this.word('wordDetail').replace('{level}', level),
+        () => {
+          this.detail = nextDetail(this.detail);
+          choose(this.detail);
+          this.showPause();
+        },
+      ],
+    ];
   }
 
   showEnd(won: boolean, text: string, next: boolean): void {

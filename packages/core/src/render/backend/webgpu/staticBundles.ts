@@ -92,7 +92,8 @@ export class GpuStaticDraws implements StaticDrawsList {
   constructor(
     private readonly device: GPUDevice,
     readonly list: StaticDrawsList,
-    private readonly passSize: number,
+    /** The lit block's size its pass copies hold: see `repass`. */
+    public passSize: number,
     private readonly viewSize: number,
     drawSize: number,
   ) {
@@ -256,6 +257,12 @@ export class GpuStaticDraws implements StaticDrawsList {
     this.drawRing.dispose();
     this.passes.dispose();
     this.views.dispose();
+  }
+
+  /** Pass copies of another block size, for a lit variant changed while the game runs; every recording is stale after. */
+  repass(passSize: number): void {
+    this.passSize = passSize;
+    this.growCopies(this.passes.slots);
   }
 
   private growCopies(copies: number): void {

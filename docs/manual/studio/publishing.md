@@ -56,4 +56,18 @@ else, with its votes and comments kept, and it comes back as it was when you mak
 - A game there can be 60 MB, so that it loads for anybody. A web build has no such limit.
 - You can take it down again at any time.
 
+## From a folder, with its key
+
+A game kept in a folder, made with the editor on your computer or by hand, is sent with a key of its own and no
+browser. Make the key on the game's page, under **Publish new versions by command**, and keep it where your other secrets are: it sends
+versions of that game and does nothing else.
+
+```sh
+DRIFTENGINE_KEY=driftkey_… npx @driftengine/editor@latest publish my-game --news "Two more levels"
+```
+
+It sends what the studio does not have yet, and the game's code made as its players are sent it, without your comments.
+`--dry` says what would be sent and sends nothing; `--words` takes the name and description in `game.json` to the page;
+`--over` sends it over a version that somebody changed in the studio meanwhile, which is otherwise refused.
+
 While a game loads it shows the mark of DriftEngine, in a download as on the studio.

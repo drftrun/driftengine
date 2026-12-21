@@ -5,8 +5,8 @@
  *
  * The block circling the middle is the one caster that moves, so its shadows come from the live
  * maps while the pillars' come from maps baked once. Switch shadows off in the strip and every
- * fixture lights straight through the stone. Both switches are quality options, so each builds a
- * new renderer in place, and the block and the camera carry on from where they were.
+ * fixture lights straight through the stone. Both switches are quality options, which the renderer
+ * changes while it runs, and the block and the camera carry on from where they were.
  */
 import {
   DEFAULT_POINT_LIGHT_VIEW_RANGE,
@@ -331,7 +331,7 @@ controls([
     ],
     change: (value) => {
       settings.shadows = value;
-      return scene.rebuild(quality(settings.shadows, settings.falloff));
+      return scene.setQuality(quality(settings.shadows, settings.falloff));
     },
   },
   {
@@ -344,7 +344,7 @@ controls([
     ],
     change: (value) => {
       settings.falloff = value;
-      return scene.rebuild(quality(settings.shadows, settings.falloff));
+      return scene.setQuality(quality(settings.shadows, settings.falloff));
     },
   },
 ]);

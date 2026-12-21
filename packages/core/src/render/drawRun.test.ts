@@ -82,7 +82,11 @@ describe('the draws WebGL2 holds back', () => {
       const opened = /^[^\n]*\{\n|\n {2}\)[^\n]*\{\n/.exec(body.slice(from));
       const at = from + (opened?.index ?? 0) + (opened?.[0].length ?? 0);
       const first = body.slice(at).split('\n')[0]?.trim();
-      if (first !== 'this.releaseRun();') silent.push(`${name}: ${first ?? 'nothing'}`);
+      /* The light volume releases the meshes and keeps the half-size volumes held, which only it may. */
+      const released =
+        first === 'this.releaseRun();' ||
+        (name === 'drawLightVolume' && first === 'this.releaseRun(true);');
+      if (!released) silent.push(`${name}: ${first ?? 'nothing'}`);
     }
     expect(silent).toEqual([]);
   });

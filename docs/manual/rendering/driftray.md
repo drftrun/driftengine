@@ -24,7 +24,7 @@ blue every six seconds; with DriftRay off, the far wall keeps the bounce from wh
 ```ts sample=driftray/main.ts#quality
 /**
  * Indirect light only where it runs, and a probe array for it to write into. Turning it on or off
- * changes what the renderer is built with, so the switch builds a new one in place.
+ * is a quality option, so the switch changes the profile while the room runs.
  */
 const quality = (traced: string) => (backend: string) => ({
   indirectLight: traced === 'on' && backend === 'webgpu',

@@ -134,6 +134,8 @@ export { defineCode } from './code/contract.ts';
 export { DRAWN_CODE, FIRST_CODE, PAGE_CODE, SCREEN_CODE, codeGuide } from './code/guide.ts';
 export type { GameCode, SceneCode, Stage, ViewCode } from './code/contract.ts';
 export { bundleCode, mainOf, resolveCode } from './code/bundle.ts';
+export type { BundleOptions } from './code/bundle.ts';
+export { scriptWithoutComments, scriptsForPlayers } from './code/forPlayers.ts';
 export {
   askedOfWebgl2,
   compileShader,

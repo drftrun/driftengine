@@ -62,7 +62,9 @@ import { PickableSet } from '../../pickable.ts';
 import type { PickHit, PickableSource } from '../../pickable.ts';
 import type { RendererApi } from '../api.ts';
 import { GpuTimestamps } from './gpuTimestamps.ts';
-import { isWeakGpuFamily } from '../../gpuCapability.ts';
+import { clampForPart } from '../../gpuCapability.ts';
+import { WEBGPU_KEPT, qualityStep, sayKept } from '../../liveQuality.ts';
+import type { QualityField } from '../../liveQuality.ts';
 import type {
   Environment,
   FilmOptions,
@@ -252,7 +254,6 @@ import { LOOK_FLOATS, asksLayerLooks, packLayerLooks } from '../../surfaceLayerL
 import { EMISSIVE_FLOW_FLOATS, packEmissiveFlow } from '../../emissiveFlow.ts';
 import {
   RELIEF_FLOATS,
-  WEAK_GPU_RELIEF_STEPS,
   packSurfaceRelief,
   reliefRefusalWarning,
   reliefSlot,
@@ -332,7 +333,7 @@ import {
 import { gradeColorInto } from '../../gradeColor.ts';
 import { interfaceGrade, passGradeCode, passGradeExposure } from '../../passGrade.ts';
 import { FRINGE_FLOATS, resolveFringe } from '../../shaders/fringe.ts';
-import { displayHeadroom, type DisplayRange } from '../../displayRange.ts';
+import { displayHeadroom, type DisplayRange, type DisplayRangeChoice } from '../../displayRange.ts';
 import {
   DEFAULT_FILMIC_CURVE,
   FILMIC_CLAMPED,
@@ -423,6 +424,7 @@ import {
   createOitResolveLayout,
   createSsrResolveLayout,
 } from './postPass.ts';
+import { GpuHalfVolumes, halfCompositePipeline } from './halfVolumes.ts';
 import {
   type ColourGradeLut,
   GRADE_PLACEHOLDER_SIZE,
@@ -489,11 +491,14 @@ import {
   resolvePointLights,
   type ResolvedPointLights,
 } from '../../lightBudget.ts';
-import { resolveRenderQuality, type RenderQuality } from '../../renderQuality.ts';
+import {
+  resolveRenderQuality,
+  type RenderQuality,
+  type RenderQualityOptions,
+} from '../../renderQuality.ts';
 import {
   mediumSkyFill,
   DEFAULT_GLOBAL_MEDIUM,
-  WEAK_GPU_MEDIUM_STEPS,
   createResolvedMediumLamps,
   mediumActive,
   mediumTargetSize,
@@ -529,6 +534,7 @@ import {
 } from './buffers.ts';
 import type { GpuSurface } from './device.ts';
 import { ACTIVE_MORPH_FLOATS, activeMorphs } from '../../skinPalette.ts';
+import type { SkinBlend } from '../../skinPalette.ts';
 import { SkinPaletteRing } from './skinPaletteRing.ts';
 import {
   DEPTH_FORMAT,
@@ -802,7 +808,7 @@ import type { CasterKind } from '../../casterGather.ts';
 import { CUTOUT_RESOLVE_CODE, resolveCutout } from '../../cutoutDither.ts';
 import type { CutoutResolve } from '../../cutoutDither.ts';
 import type { CutoutCaster } from '../../cutoutCaster.ts';
-import { LightField } from '../../driftLight/lightField.ts';
+import { FIELD_REFRESH_BRICKS, LightField } from '../../driftLight/lightField.ts';
 import type { LightFieldOptions, LightFieldSource } from '../../driftLight/lightField.ts';
 import type { DriftLightVolumes } from '../../driftLight/presence.ts';
 import type { DenseLightVolume } from '../../driftLight/denseField.ts';
@@ -1609,6 +1615,73 @@ function bindGeometry(
   pass.setIndexBuffer(geometry.indexBuffer, geometry.indexFormat);
 }
 
+/** The caches a frame's lit draws land in. See `WebGpuRenderer.buildCaches`. */
+interface FrameCaches {
+  readonly pipelines: PipelineCache;
+  readonly overlay: PipelineCache;
+  readonly late: PipelineCache;
+  readonly skin: PipelineCache | null;
+}
+
+/** A change of sample count compiling while the old one draws. See `WebGpuRenderer.stageSamples`. */
+interface StagedCaches {
+  readonly samples: number;
+  readonly variant: FlatVariant;
+  /** What the world's pipelines draw to: the scene's format, or the canvas's where there is no composite. */
+  readonly format: GPUTextureFormat;
+  /** The range the canvas is shown in, its format, and whether the page shows beneath it. */
+  readonly range: DisplayRangeChoice;
+  readonly swapFormat: GPUTextureFormat;
+  readonly overPage: boolean;
+  /** The lit layouts the new caches' pipelines are built against: the ones in use where the variant stays. */
+  readonly layouts: FlatLayouts;
+  readonly caches: FrameCaches;
+  ready: boolean;
+}
+
+/** The five lit bind group layouts of one variant, by what a draw carries. */
+interface FlatLayouts {
+  readonly plain: GPUBindGroupLayout;
+  readonly skinned: GPUBindGroupLayout;
+  readonly morphed: GPUBindGroupLayout;
+  readonly both: GPUBindGroupLayout;
+  readonly animated: GPUBindGroupLayout;
+}
+type FlatLayoutRole = keyof FlatLayouts;
+
+function createFlatLayouts(device: GPUDevice, variant: FlatVariant): FlatLayouts {
+  return {
+    plain: createFlatBindGroupLayout(device, variant),
+    skinned: createFlatBindGroupLayout(device, variant, true),
+    morphed: createFlatBindGroupLayout(device, variant, false, true),
+    both: createFlatBindGroupLayout(device, variant, true, true),
+    animated: createFlatBindGroupLayout(device, variant, false, false, true),
+  };
+}
+
+/** The fields a set of caches is built for, held at their old values while a new set compiles. See `stageCaches`. */
+const STAGED_FIELDS = [
+  'sceneSamples',
+  'directionalShadows',
+  'pointShadows',
+  'nightEmissive',
+  'environmentReflections',
+  'reflectionProbeSize',
+  'hdrScene',
+  'screenEffects',
+  'highDynamicRange',
+  'transparentCanvas',
+] as const;
+
+/** Each cache of a set once, where one serves more than one target. */
+function distinctCaches(caches: FrameCaches): PipelineCache[] {
+  const distinct: PipelineCache[] = [];
+  for (const cache of [caches.pipelines, caches.overlay, caches.late, caches.skin]) {
+    if (cache !== null && !distinct.includes(cache)) distinct.push(cache);
+  }
+  return distinct;
+}
+
 export class WebGPURenderer implements RendererApi {
   /**
    * Real timestamp queries, where the adapter offers them.
@@ -1618,7 +1691,8 @@ export class WebGPURenderer implements RendererApi {
    * passes into its descriptor, and `resolve`, which rides the frame's last encoder. A
    * consumer still sees only `FrameTimer` through `RendererApi`.
    */
-  readonly gpuTimer: GpuTimestamps;
+  /** Replaced when `gpuTiming` changes: read it each frame rather than keep it. */
+  gpuTimer: GpuTimestamps;
 
   /** What drew the frame, for the meter and for bug reports. */
   readonly rendererName: string;
@@ -1638,8 +1712,23 @@ export class WebGPURenderer implements RendererApi {
    * below reads it, and the constants they replaced were `DEFAULT_RENDER_QUALITY` copies —
    * which measured wrong the moment a scene overrode one. `demo/dayClock` resolves
    * `directionalShadowMaxSlope` to 9 where the default was 3 (60 since 4.13.0).
+   *
+   * **What this draws with now**, which `setQuality` moves at a frame boundary: read it where it is used rather than keep a
+   * copy, and a change reaches that use.
    */
-  readonly quality: Readonly<RenderQuality>;
+  get quality(): Readonly<RenderQuality> {
+    return this.profile;
+  }
+  private profile: Readonly<RenderQuality>;
+  /** What was asked for, before this part's clamp: where the next `setQuality` starts from. */
+  private askedQuality: Readonly<RenderQuality>;
+  /** Whether a change waits for the next frame to begin, and who waits for it to be drawn. */
+  private qualityPending = false;
+  /** A change of sample count whose pipelines are compiling. See `stageSamples`. */
+  private staged: StagedCaches | null = null;
+  private readonly qualityWaiters: (() => void)[] = [];
+  /** The fields this renderer has said it keeps, so each is said once. */
+  private readonly qualityKeptSaid = new Set<QualityField>();
 
   /** Whether `endFrame` put an image on the canvas. Read by the recorder and the harness. */
   framePresented = false;
@@ -1679,6 +1768,828 @@ export class WebGPURenderer implements RendererApi {
     await Promise.all(this.pipelineCaches().map((cache) => cache.ready()));
   }
 
+  /**
+   * Change the quality while drawing: the fields given move, and the rest stay as they are.
+   *
+   * Applied where the next frame begins, so no frame is drawn half in one profile and half in the other, and what a field's
+   * change touches is rebuilt there and nothing else. The promise resolves once that frame has begun with it. A field this
+   * backend cannot change while it runs keeps its value and is said once in the console, with why; see `liveQuality.ts`.
+   */
+  setQuality(options: RenderQualityOptions): Promise<void> {
+    this.askedQuality = resolveRenderQuality({ ...this.askedQuality, ...options });
+    this.qualityPending = true;
+    return new Promise((resolve) => this.qualityWaiters.push(resolve));
+  }
+
+  private applyAskedQuality(): void {
+    this.qualityPending = false;
+    const fitted = clampForPart(this.askedQuality, this.rendererName);
+    let asked = fitted.quality;
+    /*
+     * A new sample count or lit variant draws with the old until its pipelines have compiled. See `stageCaches`.
+     */
+    const samples = supportedSampleCount(asked.sceneSamples);
+    const variant = this.variantFor(asked);
+    const format = this.formatFor(asked);
+    const range = this.surface.rangeFor(asked);
+    const swapFormat = this.surface.formatFor(range);
+    const overPage = this.overPageFor(asked);
+    const staged = this.staged;
+    if (
+      samples === this.samples &&
+      variant === this.variant &&
+      format === this.pipelines.format &&
+      swapFormat === this.surface.format &&
+      range.range === this.surface.displayRange &&
+      overPage === this.overPage
+    ) {
+      this.staged = null;
+    } else if (
+      staged === null ||
+      staged.samples !== samples ||
+      staged.variant !== variant ||
+      staged.format !== format ||
+      staged.swapFormat !== swapFormat ||
+      staged.range.range !== range.range ||
+      staged.overPage !== overPage
+    ) {
+      this.stageCaches(asked, samples, variant);
+    }
+    const waiting = this.staged !== null && !this.staged.ready;
+    if (waiting) {
+      const held: Record<string, unknown> = { ...asked };
+      for (const field of STAGED_FIELDS) held[field] = this.profile[field];
+      asked = held as unknown as typeof asked;
+    }
+    const step = qualityStep(this.profile, asked, WEBGPU_KEPT);
+    this.profile = step.profile;
+    this.clampedForPart = fitted.clamped;
+    sayKept(step, this.qualityKeptSaid);
+    for (const field of step.changed) this.applyQualityField(field);
+    if (!waiting) for (const resolve of this.qualityWaiters.splice(0)) resolve();
+  }
+
+  /** What one field's change touches, rebuilt. A field read where it is used needs nothing here. */
+  private applyQualityField(field: QualityField): void {
+    const quality = this.profile;
+    switch (field) {
+      case 'outputExposure':
+        this.exposure = quality.outputExposure;
+        return;
+      case 'environmentPrefilter':
+      case 'environmentPrefilterSamples':
+        this.refilterProbes();
+        return;
+      /* The lit variant's four: the new caches first, then what each of them makes or lets go. */
+      case 'nightEmissive':
+        this.swapStaged();
+        return;
+      case 'directionalShadows':
+        this.swapStaged();
+        this.remakeSun();
+        this.refitLightVolumeVariant();
+        return;
+      case 'pointShadows':
+        this.swapStaged();
+        this.refitPointShadowSystems();
+        return;
+      case 'environmentReflections':
+      case 'reflectionProbeSize':
+        this.swapStaged();
+        this.refitProbes();
+        return;
+      case 'glassShadows':
+        this.refitGlass();
+        return;
+      case 'skinScattering':
+        this.refitSkin();
+        return;
+      case 'indirectLight':
+        this.refitIndirect();
+        return;
+      case 'hdrScene':
+      case 'screenEffects':
+      case 'highDynamicRange':
+      case 'transparentCanvas':
+        this.swapStaged();
+        return;
+      /* Where a frame starts: the rings grow past them on demand as well, and keep what they have grown to. */
+      case 'drawsPerFrame':
+        this.drawBudget.limit(quality.drawsPerFrame);
+        this.shadowDrawBudget.limit(quality.drawsPerFrame);
+        this.skinPalettes.setCapacity(quality.drawsPerFrame);
+        if (this.perDraw.growTo(quality.drawsPerFrame)) this.rebuildFlatGroupsForNewRings();
+        this.growShadowDraws(quality.drawsPerFrame);
+        return;
+      case 'materialChangesPerFrame':
+        this.materialBudget.limit(quality.materialChangesPerFrame);
+        if (this.materialStore.growTo(quality.materialChangesPerFrame))
+          this.rebuildFlatGroupsForNewRings();
+        return;
+      case 'clusteredLights':
+        this.refitClusters();
+        return;
+      case 'pointLightFalloff':
+        /* Read per frame by every lamp; a field summed from lamps is summed again, a few bricks a frame. See
+           `LightField.setFalloff`. A world's field baked offline keeps the falloff it was baked with. */
+        if (this.lightField instanceof LightField)
+          this.lightField.setFalloff(quality.pointLightFalloff);
+        return;
+      case 'maxDevicePixelRatio':
+      case 'maxDrawingBufferPixels':
+        this.maxDrawingBufferPixels = quality.maxDrawingBufferPixels;
+        this.resize();
+        return;
+      case 'pipelineCompile':
+        this.skipCompiling(quality.pipelineCompile === 'skip');
+        return;
+      case 'leanShaders':
+      case 'prepareMeshes':
+        for (const cache of this.pipelineCaches()) {
+          cache.compilesLeans = quality.leanShaders;
+          cache.rebuildsDrawn = !quality.prepareMeshes;
+        }
+        return;
+      case 'gpuTiming':
+        this.gpuTimer.dispose();
+        this.gpuTimer = new GpuTimestamps(this.surface.device, quality.gpuTiming);
+        return;
+      case 'bloomThreshold':
+        this.writeBloomBlocks();
+        return;
+      case 'directionalShadowMapSize':
+      case 'directionalShadowDepthLayers':
+        this.remakeSun();
+        return;
+      case 'pointShadowFaceSize':
+        this.remakePointShadowArray();
+        return;
+      case 'sceneSamples':
+        this.swapStaged();
+        return;
+      case 'reconstruction':
+        /* Its targets follow it each frame; the composite's copies and the passes that read the frame's size do not. */
+        this.reconHasHistory = false;
+        this.frameWidth = 0;
+        this.reconfigurePasses();
+        return;
+      case 'movingSun':
+        /* Compiled now rather than at its first use; off, it still comes on by itself where it is first needed. */
+        if (quality.movingSun && quality.directionalShadows) this.enableLit('MOVING_SUN');
+        return;
+      case 'globalMediumSteps':
+      case 'globalMediumHalfResolution':
+        /* The medium's target is made, sized or let go by the composite's next size check. */
+        this.frameWidth = 0;
+        return;
+      case 'screenSpaceReflections':
+        this.frameReflections = resolveFrameReflections(quality.screenSpaceReflections);
+        this.refitFrameReflections();
+        return;
+      case 'water':
+      case 'waterReflections':
+      case 'planarReflections':
+      case 'waterReflectionScale':
+        this.refitReflection();
+        return;
+      case 'temporalAa':
+        /* Whatever it held is a picture from before the change. */
+        this.temporalHistory.invalidate();
+        return;
+      case 'occlusionCulling':
+        /* Built again at the next pass at the size asked, or not at all at zero. */
+        this.occlusion = null;
+        return;
+      case 'frameGraph':
+      case 'identifierGraph':
+        this.flushSchedule =
+          quality.frameGraph && quality.identifierGraph
+            ? (this.flushSchedule ?? createFlushSchedule(MAX_DRAWS_PER_FRAME))
+            : null;
+        return;
+      case 'outputTransform':
+        if (quality.outputTransform === 'filmic' && !(quality.screenEffects && quality.hdrScene)) {
+          console.warn(FILMIC_WITHOUT_COMPOSITE);
+        }
+        return;
+      default:
+        return;
+    }
+  }
+
+  /**
+   * The frame's caches for a profile and a sample count: the world's, the canvas's where it differs, the late pass's, skin's.
+   * One for each target format and count a lit draw can land in, since a pipeline must equal its attachment exactly.
+   */
+  private buildCaches(
+    quality: Readonly<RenderQuality>,
+    samples: number,
+    swapFormat: GPUTextureFormat = this.surface.format,
+    overPage: boolean = this.overPage,
+  ): FrameCaches {
+    const { device } = this.surface;
+    /* Off compiles none of the glass lookup into a lit pipeline: see `PipelineCache.glassShadows`. */
+    const glassShadows = quality.glassShadows !== 'off';
+    /*
+     * **One format for everywhere the world lands, and it is not the swap chain's.**
+     *
+     * A pipeline's colour target must equal its attachment's format exactly, and WebGPU raises
+     * the disagreement at `finish` rather than at the draw — so the whole command buffer is
+     * invalidated and the frame is dropped entire, with an empty canvas and nothing to say why.
+     * Under a composite the world does not reach the swap chain at all; it lands in
+     * `post.sceneColor`, and that is `rgba16float` where the profile keeps range.
+     *
+     * This was `surface.format` and the two agreed only by coincidence: this machine's
+     * `getPreferredCanvasFormat()` is `rgba8unorm`, which is exactly the non-HDR scene target —
+     * measured. So `hdrScene` read as a broken effect here while every `bgra8unorm` device drew
+     * nothing at all under the default profile, which is on. The cache carries it for the same
+     * reason it carries the sample count: no pass can then disagree with the attachment.
+     */
+    const pipelines = new PipelineCache(
+      device,
+      quality.screenEffects ? sceneColorFormat(quality.hdrScene) : swapFormat,
+      samples,
+      glassShadows,
+      quality.clusteredLights,
+      overPage ? 'scene' : 'no',
+    );
+    const overlay =
+      pipelines.format === swapFormat && samples === 1 && !overPage
+        ? pipelines
+        : new PipelineCache(
+            device,
+            swapFormat,
+            1,
+            glassShadows,
+            quality.clusteredLights,
+            overPage ? 'canvas' : 'no',
+          );
+    const late =
+      pipelines.format === RECON_HISTORY_FORMAT && samples === 1
+        ? pipelines
+        : new PipelineCache(
+            device,
+            RECON_HISTORY_FORMAT,
+            1,
+            glassShadows,
+            quality.clusteredLights,
+            overPage ? 'scene' : 'no',
+          );
+    const skin =
+      quality.skinScattering === 'screen-space' && quality.screenEffects
+        ? new PipelineCache(
+            device,
+            SKIN_TARGET_FORMAT,
+            samples,
+            glassShadows,
+            quality.clusteredLights,
+          )
+        : null;
+    return { pipelines, overlay, late, skin };
+  }
+
+  /** The profile's compile policy and switches, on caches that are about to draw. */
+  private configureCaches(caches: readonly PipelineCache[]): void {
+    const quality = this.quality;
+    for (const cache of caches) {
+      cache.skipsCompiling = quality.pipelineCompile === 'skip';
+      cache.compilesLeans = quality.leanShaders;
+      cache.rebuildsDrawn = !quality.prepareMeshes;
+      /* Said beforehand, so nothing is compiled without it first. See `RenderQuality.movingSun`. */
+      cache.litSwitches.MOVING_SUN = quality.movingSun && quality.directionalShadows;
+    }
+  }
+
+  /**
+   * Begin a change of sample count: the caches for the new count are made and every lit pipeline the current ones have built
+   * is compiled into them off the main thread, while the current ones go on drawing. When the last has landed, the next frame
+   * boundary swaps them in (`swapSamples`). A change asked again before then starts over from what it asks now.
+   */
+  /**
+   * The lit variant a profile compiles: one decision, read by the shader, the layouts, the rings and the probe. The
+   * constructor says the same of the profile it starts with.
+   */
+  private variantFor(quality: Readonly<RenderQuality>): FlatVariant {
+    return flatVariant({
+      directionalShadows: quality.directionalShadows,
+      environmentProbe: this.probeWantedBy(quality),
+      nightEmissive: quality.nightEmissive,
+      pointShadows: quality.pointShadows,
+    });
+  }
+
+  /** What the world's pipelines draw to under a profile: one decision, read by `buildCaches` and by the staging. */
+  private formatFor(quality: Readonly<RenderQuality>): GPUTextureFormat {
+    return quality.screenEffects
+      ? sceneColorFormat(quality.hdrScene)
+      : this.surface.formatFor(this.surface.rangeFor(quality));
+  }
+
+  /** Whether the page shows beneath the canvas under a profile, as `createRenderer` decided it at the start. */
+  private overPageFor(quality: Readonly<RenderQuality>): boolean {
+    return quality.transparentCanvas && quality.screenEffects;
+  }
+
+  private probeWantedBy(quality: Readonly<RenderQuality>): boolean {
+    return (
+      quality.environmentReflections &&
+      quality.reflectionProbeSize > 0 &&
+      probeFits(this.surface.device)
+    );
+  }
+
+  /** Every lit layout this renderer has built against, with what it is, so a cache can map any of them to its own. */
+  private readonly layoutRoles = new Map<GPUBindGroupLayout, FlatLayoutRole>();
+
+  private currentLayouts(): FlatLayouts {
+    return {
+      plain: this.bindGroupLayout,
+      skinned: this.skinnedBindGroupLayout,
+      morphed: this.morphedBindGroupLayout,
+      both: this.bothBindGroupLayout,
+      animated: this.animatedBindGroupLayout,
+    };
+  }
+
+  /**
+   * A new set of caches for a new sample count or lit variant, warmed from the old while the old go on drawing; the
+   * quality's change waits until every pipeline the old had built is built again, then `swapStaged` takes them at a frame
+   * boundary. A description warmed across a variant is built as the new cache's variant against its layouts: see
+   * `PipelineCache.flatVariant`.
+   */
+  private stageCaches(asked: Readonly<RenderQuality>, samples: number, variant: FlatVariant): void {
+    const { device } = this.surface;
+    const current = this.currentLayouts();
+    for (const role of Object.keys(current) as FlatLayoutRole[])
+      this.layoutRoles.set(current[role], role);
+    const layouts = variant === this.variant ? current : createFlatLayouts(device, variant);
+    const range = this.surface.rangeFor(asked);
+    const swapFormat = this.surface.formatFor(range);
+    const overPage = this.overPageFor(asked);
+    const caches = this.buildCaches(asked, samples, swapFormat, overPage);
+    const distinct = distinctCaches(caches);
+    this.configureCaches(distinct);
+    const mapped = new Map<GPUBindGroupLayout, GPUBindGroupLayout>();
+    for (const [layout, role] of this.layoutRoles) mapped.set(layout, layouts[role]);
+    for (const cache of distinct) {
+      cache.flatVariant = variant;
+      cache.flatLayouts = mapped;
+    }
+    const staged: StagedCaches = {
+      samples,
+      variant,
+      format: caches.pipelines.format,
+      range,
+      swapFormat,
+      overPage,
+      layouts,
+      caches,
+      ready: false,
+    };
+    this.staged = staged;
+    const pairs: [PipelineCache, PipelineCache][] = [
+      [caches.pipelines, this.pipelines],
+      [caches.overlay, this.overlayPipelines],
+      [caches.late, this.latePipelines],
+    ];
+    if (caches.skin !== null && this.skinPipelines !== null)
+      pairs.push([caches.skin, this.skinPipelines]);
+    const warmed = new Set<PipelineCache>();
+    const work: Promise<void>[] = [];
+    for (const [next, current] of pairs) {
+      if (warmed.has(next)) continue;
+      warmed.add(next);
+      work.push(next.warmFrom(current));
+    }
+    void Promise.all(work).then(() => {
+      if (this.staged !== staged) return;
+      staged.ready = true;
+      this.qualityPending = true;
+    });
+  }
+
+  /** The staged caches taken, at a frame boundary, with what their sample count and variant need. Once per stage. */
+  private swapStaged(): void {
+    const staged = this.staged;
+    if (staged === null || !staged.ready) return;
+    const { device } = this.surface;
+    this.staged = null;
+    const samplesChanged = staged.samples !== this.samples;
+    /* The canvas first, so the next texture it hands out is the one the new caches draw to. */
+    const canvasChanged =
+      staged.swapFormat !== this.surface.format ||
+      staged.range.range !== this.surface.displayRange ||
+      staged.overPage !== this.overPage;
+    if (canvasChanged) {
+      this.surface.reconfigureTo(staged.range, staged.overPage);
+      this.overPage = staged.overPage;
+      this.headroom = displayHeadroom(this.surface.displayRange, this.paperWhite, this.peak);
+      resolveFilmicCurve(this.filmCurve, this.filmConstants, this.headroom);
+    }
+    const formatChanged = staged.format !== this.pipelines.format || canvasChanged;
+    this.samples = staged.samples;
+    this.pipelines = staged.caches.pipelines;
+    this.overlayPipelines = staged.caches.overlay;
+    this.latePipelines = staged.caches.late;
+    this.skinPipelines = staged.caches.skin;
+    this.pipelineTargets =
+      this.overlayPipelines === this.pipelines
+        ? [this.pipelines]
+        : [this.pipelines, this.overlayPipelines];
+    if (staged.variant !== this.variant) this.swapVariant(staged.variant, staged.layouts);
+    if (samplesChanged) {
+      this.depthResolveLayout = createDepthResolveLayout(device, this.samples > 1);
+    }
+    if (samplesChanged || formatChanged) {
+      if (this.depth !== null) this.retiredTextures.push(this.depth);
+      this.depth = null;
+      this.reflection?.dispose();
+      this.reflection = null;
+      this.refitFrameReflections();
+    }
+    if (formatChanged) this.refitFormat();
+    this.rebuildFlatGroupsForNewRings();
+    if (samplesChanged || formatChanged) {
+      this.reconfigurePasses();
+      this.resize();
+    }
+  }
+
+  /**
+   * What the lit block's size and bindings decide, made again for another variant: the scratch, the layouts, the pass
+   * ring and the material store, and the staging the frame writes them from. The old are let go after the work already
+   * submitted with them; the flat groups are built again by the caller.
+   */
+  private swapVariant(variant: FlatVariant, layouts: FlatLayouts): void {
+    const { device } = this.surface;
+    const wasFields = this.fragment.fields;
+    const was = new Uint8Array(this.perFrameStaging);
+    this.variant = variant;
+    this.fragment = flatFragmentScratch(variant);
+    this.bindGroupLayout = layouts.plain;
+    this.skinnedBindGroupLayout = layouts.skinned;
+    this.morphedBindGroupLayout = layouts.morphed;
+    this.bothBindGroupLayout = layouts.both;
+    this.animatedBindGroupLayout = layouts.animated;
+    const { passSize, materialSize } = this.fragment;
+    this.passRing.dispose();
+    this.passRing = new UniformRing(
+      device,
+      passSize,
+      PASSES_PER_FRAME,
+      USAGE_UNIFORM_DST,
+      'flat.passRing',
+    );
+    /* The frame flushes the rings it listed once; a list holding the old ring flushes nothing the draws read. */
+    this.ringList = null;
+    this.materialStore.dispose();
+    this.materialStore = new MaterialStore(
+      device,
+      materialSize,
+      this.quality.materialChangesPerFrame,
+      USAGE_UNIFORM_DST,
+      'flat.materials',
+      this.materialBudget,
+    );
+    this.perFrameStaging = new ArrayBuffer(passSize + materialSize);
+    this.perFrameFloats = new Float32Array(this.perFrameStaging);
+    this.perFrameInts = new Int32Array(this.perFrameStaging);
+    this.passInts = new Int32Array(this.perFrameStaging, 0, passSize / 4);
+    this.materialInts = new Int32Array(this.perFrameStaging, passSize, materialSize / 4);
+    /*
+     * **What the frame had written, carried across by name.** A material set once before the change is held only here,
+     * and a new staging starts at zero: a base colour of nothing, which drew every lit surface black but the emissive.
+     * A field the new variant does not declare is dropped, and one it adds is written by whatever writes it next.
+     */
+    const now = new Uint8Array(this.perFrameStaging);
+    for (const [name, field] of Object.entries(this.fragment.fields)) {
+      const before = wasFields[name];
+      if (before === undefined || before.size !== field.size) continue;
+      now.set(was.subarray(before.offset, before.offset + before.size), field.offset);
+    }
+  }
+
+  /**
+   * What the world's format reaches beyond the caches: the composite made again at its next size check, or let go where
+   * there is none now; the history, which held another range; the mirrors, the probes and screen-space skin. A capture
+   * follows where it is next drawn: see `captureScene`.
+   */
+  private refitFormat(): void {
+    const format = this.pipelines.format;
+    if (!this.hasComposite) this.releaseComposite();
+    this.frameWidth = 0;
+    this.temporalHistory.invalidate();
+    this.reconHasHistory = false;
+    const retire = (texture: GPUTexture): void => {
+      this.retiredTextures.push(texture);
+    };
+    for (const mirror of this.mirrors) mirror.retarget(this.pipelines, format, retire);
+    this.refitProbes();
+    this.refitSkin();
+  }
+
+  /** The composite's targets let go, for a profile that has none now; made again by its size check where it does. */
+  private releaseComposite(): void {
+    for (const dead of [
+      this.sceneColor,
+      this.sceneColorMsaa,
+      this.refractSnapshot,
+      this.passColour,
+      this.resolvedDepth,
+      this.aoTarget,
+      this.aoScratch,
+    ]) {
+      if (dead !== null) this.retiredTextures.push(dead);
+    }
+    for (const level of this.bloomLevels) this.retiredTextures.push(level.texture);
+    this.bloomLevels.length = 0;
+    this.sceneColor = null;
+    this.sceneColorMsaa = null;
+    this.sceneColorView = null;
+    this.sceneColorMsaaView = null;
+    this.refractSnapshot = null;
+    this.refractSnapshotView = null;
+    this.refractSnapshotTaken = false;
+    this.passColour = null;
+    this.passColourView = null;
+    this.resolvedDepth = null;
+    this.resolvedDepthView = null;
+    this.aoTarget = null;
+    this.aoTargetView = null;
+    this.aoScratch = null;
+    this.aoScratchView = null;
+    /* Every group that bound one of them: the flat groups are built again by the caller, these here. */
+    this.mediumBindGroup = this.buildMediumBindGroup();
+    this.lightVolumeBindGroup = this.buildLightVolumeBindGroup();
+  }
+
+  /** The light volume's own variant, which follows the sun's shadows: its block, its layout, its ring and its group. */
+  private refitLightVolumeVariant(): void {
+    const variant: LightVolumeVariant = this.quality.directionalShadows
+      ? 'directionalShadows'
+      : 'none';
+    if (variant === this.lightVolumeVariant) return;
+    const { device } = this.surface;
+    this.lightVolumeVariant = variant;
+    this.lightVolumeFragment = lightVolumeFragmentBindings(variant);
+    this.lightVolumeLayout = createLightVolumeBindGroupLayout(device, variant);
+    this.lightVolumeFragments.dispose();
+    this.lightVolumeFragments = new UniformRing(
+      device,
+      this.lightVolumeFragment.uniformSize,
+      MAX_LIGHT_VOLUMES_PER_FRAME,
+      USAGE_UNIFORM_DST,
+      'lightVolume.fragRing',
+    );
+    this.ringList = null;
+    this.lightVolumeBindGroup = this.buildLightVolumeBindGroup();
+  }
+
+  /**
+   * The lamps' shadow systems made or let go as the profile now says. Made, they are prepared again for the lights the
+   * consumer last prepared, so a world that set its lamps once has their shadows back without asking; let go, the array
+   * goes with them and the shader compiled without a cube sampler reads none.
+   */
+  private refitPointShadowSystems(): void {
+    const on = this.quality.pointShadows;
+    this.pointShadowsCompiled = on;
+    if (on && this.pointShadows === null) {
+      this.pointShadows = new PointShadowSystem<GpuPointShadowMap>(
+        (layer) =>
+          new GpuPointShadowMap(
+            () => this.pointShadowArray,
+            layer,
+            this.quality.pointShadowFaceSize,
+          ),
+        (map) => map.dispose(),
+      );
+      this.areaShadows = new AreaShadowSet<GpuPointShadowMap>(
+        (layer) =>
+          new GpuPointShadowMap(
+            () => this.pointShadowArray,
+            layer,
+            this.quality.pointShadowFaceSize,
+          ),
+        (map) => map.dispose(),
+      );
+      const lights = this.preparedLights;
+      if (lights !== null) this.prepareStaticPointShadows(lights, this.preparedAreaLights);
+      return;
+    }
+    if (!on && this.pointShadows !== null) {
+      this.pointShadows.dispose();
+      this.areaShadows?.release();
+      this.pointShadows = null;
+      this.areaShadows = null;
+      this.pointShadowArray?.dispose();
+      this.pointShadowArray = null;
+      this.rebuildFlatBindGroup();
+      this.mediumBindGroup = this.buildMediumBindGroup();
+    }
+  }
+
+  /**
+   * Traced light as the profile now says. The pass reads the profile each frame; what a profile decided once is how many
+   * sets of layers a grid keeps, one where the tracer writes them and three where a grid crossfades its bakes, so a grid
+   * declared before is declared again, and what it held is gone (`probeEpoch`). Off, the tracer's own resources go.
+   */
+  private refitIndirect(): void {
+    const grid = this.probes;
+    if (grid !== null) {
+      const sets = grid.crossfade && !this.quality.indirectLight ? 3 : 1;
+      if (this.probeSweeps?.sets !== sets) {
+        this.probes = null;
+        this.setProbeGrid(grid);
+        this.probeSourceLayer = -1;
+        this.probeEpochCount += 1;
+      }
+    }
+    if (!this.quality.indirectLight) {
+      this.probeBaker?.dispose();
+      this.probeBaker = null;
+      this.bakerArray = null;
+      this.fieldComposer?.dispose();
+      this.fieldComposer = null;
+    }
+  }
+
+  /**
+   * Screen-space skin as the profile now says: its pass and the cache its two halves are drawn with, made with the lit
+   * switches the frame's cache has on, or let go. Its pipelines compile at the first skin drawn, as at the start.
+   */
+  private refitSkin(): void {
+    const quality = this.quality;
+    const screen = quality.skinScattering === 'screen-space';
+    if (screen && !quality.screenEffects) {
+      console.warn(
+        "WebGPU: skinScattering 'screen-space' needs screenEffects to add into; skin is pre-integrated",
+      );
+    }
+    const wanted = screen && quality.screenEffects;
+    if (wanted && this.skinScatter === null) {
+      const skin = new PipelineCache(
+        this.surface.device,
+        SKIN_TARGET_FORMAT,
+        this.samples,
+        quality.glassShadows !== 'off',
+        quality.clusteredLights,
+      );
+      this.configureCaches([skin]);
+      Object.assign(skin.litSwitches, this.pipelines.litSwitches);
+      skin.flatVariant = this.pipelines.flatVariant;
+      skin.flatLayouts = this.pipelines.flatLayouts;
+      this.skinPipelines = skin;
+      this.skinScatter = new SkinScatterPass(this.surface.device);
+    } else if (!wanted && this.skinScatter !== null) {
+      this.skinScatter.dispose();
+      this.skinScatter = null;
+      this.skinPipelines?.dispose();
+      this.skinPipelines = null;
+    }
+  }
+
+  /**
+   * Clustered lights as the profile now says: the binner registered, and the clustered arm switched on in every cache,
+   * which compiles it while the pipelines built go on drawing; or the binner let go, and the arm, which a switch once on
+   * keeps, told by `uClustered` that there is no table. The table's binding follows either way.
+   */
+  private refitClusters(): void {
+    if (this.quality.clusteredLights && this.clusterBinner === null) {
+      this.clusterBinner = new ClusterBinner();
+      this.clusterHandle = this.registerCompute(this.clusterBinner.definition());
+      for (const cache of this.pipelineCaches()) void cache.enable('CLUSTERED_LIGHTS');
+    } else if (!this.quality.clusteredLights && this.clusterBinner !== null) {
+      this.unregisterCompute(this.clusterHandle);
+      this.clusterBinner = null;
+      this.clusterHandle = 0;
+    }
+    this.rebuildFlatGroupsForNewRings();
+  }
+
+  /**
+   * Glass shadows as the profile now says. The caches may switch glass on again or may not; a lit switch once on stays
+   * on, and with its tints let go it reads the white stand-in as no glass at all. The tints are sized by `'half'` or
+   * `'full'`, so they are let go either way and grown again at the next glass at the size asked: the sun's, and the lamps'
+   * array, made again without its tint and its lamps' images drawn again.
+   */
+  private refitGlass(): void {
+    const on = this.quality.glassShadows !== 'off';
+    for (const cache of this.pipelineCaches()) cache.glassShadows = on;
+    if (this.sunTint !== null) this.retiredTextures.push(this.sunTint.texture);
+    this.sunTint = null;
+    this.rebuildSunGroups();
+    const old = this.pointShadowArray;
+    if (old !== null && old.glassTint !== null && this.pointShadows !== null) {
+      old.dispose();
+      this.pointShadowArray = new GpuPointShadowArray(
+        this.surface.device,
+        this.quality.pointShadowFaceSize,
+        this.preparedPointLightCount,
+        areaShadowLayerCount(this.preparedAreaLights),
+      );
+      this.pointShadows.forgetEveryImage();
+      this.areaShadows?.forgetEveryImage();
+    } else if (this.pointShadows !== null) {
+      /* A lamp's still image is drawn once and kept: one drawn without glass would never take its tint. */
+      this.renewPointShadows();
+    }
+    this.rebuildFlatGroupsForNewRings();
+    this.mediumBindGroup = this.buildMediumBindGroup();
+    this.lightVolumeBindGroup = this.buildLightVolumeBindGroup();
+  }
+
+  /**
+   * The probes as the profile now says: made where they were off, let go where they are off now, and made again at
+   * another size. Whatever they held is gone each time, so `probeEpoch` moves, and a grid declared before is declared again
+   * at its layers.
+   */
+  private refitProbes(): void {
+    const { device } = this.surface;
+    const wanted = this.probeWantedBy(this.quality);
+    const size = Math.max(
+      16,
+      Math.min(this.quality.reflectionProbeSize, device.limits.maxTextureDimension2D),
+    );
+    if (
+      wanted === this.probeEnabled &&
+      (!wanted || (size === this.probeSize && this.probe?.format === this.pipelines.format))
+    ) {
+      return;
+    }
+    const grid = this.probes;
+    const sweeps = this.probeSweeps;
+    this.probe?.destroy();
+    this.probeTargets?.dispose();
+    this.probeArray?.destroy();
+    this.probe = null;
+    this.probeTargets = null;
+    this.probeArray = null;
+    this.probeView = null;
+    this.probeSweeps = null;
+    this.probes = null;
+    this.probeSourceLayer = -1;
+    this.probeEpochCount += 1;
+    this.probeEnabled = wanted;
+    if (wanted) {
+      this.probeSize = size;
+      this.probe = device.createTexture({
+        label: 'probe.cube',
+        size: [size, size, 6],
+        format: this.pipelines.format,
+        mipLevelCount: probeLevels(size),
+        usage: 0x10 | 0x4 | 0x2, // RENDER_ATTACHMENT | TEXTURE_BINDING | COPY_DST
+      });
+      this.probeTargets = new ProbeTargets(device, this.probe, size);
+      this.probeEdge = octahedralEdgeFor(size);
+      if (grid !== null && sweeps !== null) {
+        this.probes = grid;
+        this.probeSweeps = new ProbeSweeps(sweeps.layers, sweeps.sets > 1);
+        this.allocateProbeArray(sweeps.layers * sweeps.sets, device);
+      } else {
+        this.allocateProbeArray(1, device);
+      }
+    }
+    this.rebuildFlatGroupsForNewRings();
+  }
+
+  private reconfigurePasses(): void {
+    const device = this.passDevice();
+    for (const definition of this.passes.definitions) {
+      if (definition === undefined || definition === null) continue;
+      if (definition.reconfigure !== undefined) {
+        definition.reconfigure(device);
+        continue;
+      }
+      definition.dispose?.(device);
+      definition.init?.(device);
+    }
+  }
+
+  /**
+   * Whether the frame can carry its materials' reflections, decided again: scene light to swap the probe's share in, and one
+   * sample, which the trace's depth copy and both maps are. Said where it cannot, in the words the other backend uses; the
+   * pass that keeps their surface halves made or let go to match, and sized and bound by the composite's next size check.
+   */
+  private refitFrameReflections(): void {
+    const quality = this.quality;
+    const refusal =
+      this.frameReflections === null
+        ? null
+        : !quality.screenEffects || !quality.hdrScene
+          ? 'the frame keeps no scene light to swap the probe in (`screenEffects` and `hdrScene`)'
+          : this.samples > 1
+            ? 'a multisampled frame has no single depth or colour to march through'
+            : null;
+    if (refusal !== null) console.warn(`WebGPU: ${frameReflectionsRefused(refusal)}`);
+    const wanted = this.frameReflections !== null && refusal === null;
+    if (wanted) this.reflectionSurface ??= new ReflectionSurfacePass(this.surface.device);
+    else {
+      this.reflectionSurface?.release();
+      this.reflectionSurface = null;
+    }
+    this.frameWidth = 0;
+  }
+
   /** Every distinct cache a lit draw reaches: the frame's, the canvas's, the late pass's, skin's. */
   private pipelineCaches(): PipelineCache[] {
     const caches = [...this.pipelineTargets];
@@ -1703,11 +2614,11 @@ export class WebGPURenderer implements RendererApi {
    * the following draws use it, which is the shape `setMaterial` already has.
    */
   private readonly skinPalettes: SkinPaletteRing;
-  private readonly skinnedBindGroupLayout: GPUBindGroupLayout;
-  private readonly morphedBindGroupLayout: GPUBindGroupLayout;
-  private readonly bothBindGroupLayout: GPUBindGroupLayout;
+  private skinnedBindGroupLayout: GPUBindGroupLayout;
+  private morphedBindGroupLayout: GPUBindGroupLayout;
+  private bothBindGroupLayout: GPUBindGroupLayout;
   /** The instanced layout of a batch playing a bone animation. See `animatedGroup`. */
-  private readonly animatedBindGroupLayout: GPUBindGroupLayout;
+  private animatedBindGroupLayout: GPUBindGroupLayout;
   /** The morph weights the following draws use, or null for none. */
   private morphWeights: Float32Array | null = null;
   /**
@@ -1748,7 +2659,7 @@ export class WebGPURenderer implements RendererApi {
 
   private readonly surface: GpuSurface;
   /** Whether the page shows where nothing is drawn. See `RenderQualityOptions.transparentCanvas`. */
-  private readonly overPage: boolean;
+  private overPage: boolean;
   /** The canvas's size on the page, kept so an overlay asking each frame lays nothing out. */
   private readonly cssBox: CssBox;
   /** The encoder for the frame in flight, or null between frames. */
@@ -1757,13 +2668,13 @@ export class WebGPURenderer implements RendererApi {
   private readonly meshPresent = new Map<string, Readonly<Record<string, boolean>>>();
   private pass: GPURenderPassEncoder | null = null;
 
-  private readonly pipelines: PipelineCache;
+  private pipelines: PipelineCache;
   /**
    * The pipelines a reconstructing frame's blended draws are built for: the reconstructed picture's
    * format at one sample, which is where `LatePass` draws them. Aliased to `pipelines` when the
    * world already lands on exactly that, as `overlayPipelines` is.
    */
-  private readonly latePipelines: PipelineCache;
+  private latePipelines: PipelineCache;
   /** The blended draws of a reconstructing frame, drawn after the upscale. See `LatePass`. */
   private latePass: LatePass | null = null;
   /** A late draw asked to refract: `runLate` copies the reconstructed picture before replaying. */
@@ -1800,10 +2711,10 @@ export class WebGPURenderer implements RendererApi {
    * same target. `pipelineTargets` is what `createMesh` walks so it cannot build one and forget
    * the other.
    */
-  private readonly overlayPipelines: PipelineCache;
+  private overlayPipelines: PipelineCache;
   /** Every distinct cache above, so a mesh's pipelines are built for each. One entry when aliased. */
-  private readonly pipelineTargets: readonly PipelineCache[];
-  private readonly bindGroupLayout: GPUBindGroupLayout;
+  private pipelineTargets: readonly PipelineCache[];
+  private bindGroupLayout: GPUBindGroupLayout;
   /** One slot per draw, uploaded once a frame. See `UniformRing`. Swapped while a static list records. */
   private perDraw: UniformRing;
   /**
@@ -1814,7 +2725,7 @@ export class WebGPURenderer implements RendererApi {
    */
   private passRing: UniformRing;
   /** Each material's block, kept across frames for as long as it does not change. */
-  private readonly materialStore: MaterialStore;
+  private materialStore: MaterialStore;
   /**
    * Both blocks as the CPU holds them, the pass's then the material's, patched by name and copied
    * into a slot by the next draw after something changed them. See `FlatFragmentScratch`.
@@ -1823,12 +2734,12 @@ export class WebGPURenderer implements RendererApi {
    * the next `drawMesh` places it. That keeps a setter free of any knowledge of slots, which is
    * what lets it be called anywhere a scene wants.
    */
-  private readonly perFrameStaging: ArrayBuffer;
-  private readonly perFrameFloats: Float32Array;
-  private readonly perFrameInts: Int32Array;
+  private perFrameStaging: ArrayBuffer;
+  private perFrameFloats: Float32Array;
+  private perFrameInts: Int32Array;
   /** The two halves of the scratch, as the words a slot is written from. */
-  private readonly passInts: Int32Array;
-  private readonly materialInts: Int32Array;
+  private passInts: Int32Array;
+  private materialInts: Int32Array;
   /** The slot the open material occupies, and whether the next draw must take a new one. */
   private readonly materials = new MaterialChanges();
   /** The same for the pass's block: reopened by `bindMeshPass` and by nothing a material sets. */
@@ -1958,7 +2869,7 @@ export class WebGPURenderer implements RendererApi {
    * otherwise: a renderer scheduling by masks carries none of it. Sized with the arena, and grown
    * by `scheduleFlush` the way the arena grows.
    */
-  private readonly flushSchedule: FlushSchedule | null;
+  private flushSchedule: FlushSchedule | null;
   private readonly scheduledPasses: ScheduledPass[] = Array.from({ length: 64 }, () => ({
     writes: 0,
     first: 0,
@@ -2114,11 +3025,11 @@ export class WebGPURenderer implements RendererApi {
    * not the shadow path: `shadowMapSize` was missing from this class, so the light matrix
    * every scene builds from it was NaN. See the accessor for what that cost and how it hid.
    */
-  private readonly variant: FlatVariant;
+  private variant: FlatVariant;
   /** Whether this profile compiled the point-shadow path, and so has sentinels to write. */
-  private readonly pointShadowsCompiled: boolean;
+  private pointShadowsCompiled: boolean;
   /** What the generator recorded about that permutation, as the renderer's scratch lays it out. */
-  private readonly fragment: FlatFragmentScratch;
+  private fragment: FlatFragmentScratch;
 
   private depth: GPUTexture | null = null;
   private depthView: GPUTextureView | null = null;
@@ -2197,9 +3108,9 @@ export class WebGPURenderer implements RendererApi {
    * Skin's screen-space scattering, made where the profile asks for it and has a composite to add
    * into, and null otherwise — which is every profile by default. See `SkinScatterPass`.
    */
-  private readonly skinScatter: SkinScatterPass | null;
+  private skinScatter: SkinScatterPass | null;
   /** The pipelines skin's diffuse half is built for: the blur target's format, the frame's samples. */
-  private readonly skinPipelines: PipelineCache | null;
+  private skinPipelines: PipelineCache | null;
   /** Whether this frame has spread its skin: once, at its first blended draw or before its end. */
   private skinScattered = false;
   private readonly skinInverseProjection = mat4.create();
@@ -2313,7 +3224,7 @@ export class WebGPURenderer implements RendererApi {
   private readonly pickOrigin = new Float32Array(3);
   private readonly pickDirection = new Float32Array(3);
 
-  private readonly depthResolveLayout: GPUBindGroupLayout;
+  private depthResolveLayout: GPUBindGroupLayout;
   private readonly rushLayout: GPUBindGroupLayout;
   private readonly rushUniforms: GPUBuffer;
   private readonly rushStaging = new ArrayBuffer(RUSH_FRAG_SIZE);
@@ -2591,7 +3502,7 @@ export class WebGPURenderer implements RendererApi {
     return this.hasComposite ? this.sceneColorMsaaView : this.colorMsaaView;
   }
   /** Samples per pixel, settled at construction. See `supportedSampleCount`. */
-  private readonly samples: number;
+  private samples: number;
   /** The camera the frame is being drawn with, copied into every draw's slot. */
   private viewProj: Float32Array | null = null;
   /**
@@ -2647,7 +3558,7 @@ export class WebGPURenderer implements RendererApi {
    * water with reflections on, or a scene that asked for one outright because its mirror is
    * not water. A profile with neither never pays for the target.
    */
-  private readonly wantsReflection: boolean;
+  private wantsReflection: boolean;
   private reflection: GpuReflection | null = null;
   /** The ripples' texture, made the first time a body of water brings some, and the revision last written to it. */
   /** The sea's fine waves: `oceanDetail.ts`. */
@@ -2748,9 +3659,9 @@ export class WebGPURenderer implements RendererApi {
   private ssrLayout!: GPUBindGroupLayout;
   private ssrResolveLayout!: GPUBindGroupLayout;
   /** The frame's materials' reflections, resolved; null where off. See `frameReflections.ts`. */
-  private readonly frameReflections: ResolvedFrameReflections | null;
+  private frameReflections: ResolvedFrameReflections | null;
   /** Their surface half, null where they are off or cannot be drawn: `reflectionSurfacePass.ts`. */
-  private readonly reflectionSurface: ReflectionSurfacePass | null;
+  private reflectionSurface: ReflectionSurfacePass | null = null;
   /** The material resolve: its layout, its one block (the blur) and its group over the three maps. */
   private ssrMaterialLayout!: GPUBindGroupLayout;
   private ssrMaterialUniforms!: GPUBuffer;
@@ -3362,6 +4273,12 @@ export class WebGPURenderer implements RendererApi {
   ): boolean {
     if (this.surface.lost) return false;
     const target = this.captureTargets.get(capture);
+    /* Made before the world's format changed: made again in the one its pass now resolves in. */
+    const replaced = capture.refitCapture(this.pipelines.format);
+    if (replaced !== null) {
+      this.retiredTextures.push(replaced);
+      this.forgetBindingsOf(capture);
+    }
     const resolve = capture.layerView();
     if (target === undefined || resolve === null) return false;
     camera.updateMatrices(target.width / target.height);
@@ -3392,7 +4309,7 @@ export class WebGPURenderer implements RendererApi {
     draw: (camera: Camera) => void,
   ): boolean {
     const mirror = handle as GpuMirror;
-    if (this.surface.lost || mirror.disposed) return false;
+    if (this.surface.lost || mirror.disposed || !this.quality.surfaceMirrors) return false;
     if (this.capturePassActive || this.probePassActive || this.reflectionPassActive) return false;
     this.mirrorWas.set(mirror.plane);
     if (!orientMirror(plane, camera.position, mirror.plane)) return false;
@@ -3484,7 +4401,7 @@ export class WebGPURenderer implements RendererApi {
     const clear = this.mirrorDrawn === null ? clearColor : this.clearOf(clearColor);
     const pass = encoder.beginRenderPass({
       label: mips === null ? 'capture' : 'mirror',
-      timestampWrites: mips === null ? undefined : this.gpuTimer.writesFor(),
+      timestampWrites: mips === null ? undefined : this.gpuTimer.writesFor('capture'),
       colorAttachments: [
         {
           view: colorMsaa ?? resolve,
@@ -3636,7 +4553,7 @@ export class WebGPURenderer implements RendererApi {
    * The twin of the WebGL2 method, answering the same way — a value-typed member of the shared
    * surface must be answered by every backend, and answered honestly, per the 2026-08-13 rule.
    */
-  setSkinPalette(palette: Float32Array | null): void {
+  setSkinPalette(palette: Float32Array | null, blend: SkinBlend = 'linear'): void {
     if (this.surface.lost) return;
     this.skinPaletteData = palette;
     if (palette === null) {
@@ -3645,7 +4562,8 @@ export class WebGPURenderer implements RendererApi {
     }
     /* Its own slot, because a palette uploaded over another one reaches both draws rather than
        one. See `SkinPaletteRing`; a full ring declines the draw instead of mixing two rigs. */
-    this.skinPaletteSlot = this.skinPalettes.take(this.surface.device, palette) ?? -1;
+    this.skinPaletteSlot =
+      this.skinPalettes.take(this.surface.device, palette, blend === 'dualQuaternion') ?? -1;
   }
 
   /**
@@ -4120,7 +5038,12 @@ export class WebGPURenderer implements RendererApi {
 
   /** Whether this picture may show mirrors: the frame's own, and neither a probe's, a capture's nor one's. */
   private mirrorsShow(): boolean {
-    return !this.probePassActive && !this.reflectionPassActive && !this.capturePassActive;
+    return (
+      this.quality.surfaceMirrors &&
+      !this.probePassActive &&
+      !this.reflectionPassActive &&
+      !this.capturePassActive
+    );
   }
 
   /**
@@ -4661,7 +5584,7 @@ export class WebGPURenderer implements RendererApi {
     const multisampled = this.compositeMsaa() !== null;
     this.pass = encoder.beginRenderPass({
       label: 'text',
-      timestampWrites: this.gpuTimer.writesFor(),
+      timestampWrites: this.gpuTimer.writesFor('text'),
       colorAttachments: [
         {
           view: this.compositeMsaa() ?? swap,
@@ -4764,7 +5687,7 @@ export class WebGPURenderer implements RendererApi {
     if (encoder === null || reflection === null) return null;
     return encoder.beginRenderPass({
       label: 'reflection',
-      timestampWrites: this.gpuTimer.writesFor(),
+      timestampWrites: this.gpuTimer.writesFor('reflection'),
       colorAttachments: [
         {
           view: reflection.attachmentView,
@@ -4826,7 +5749,7 @@ export class WebGPURenderer implements RendererApi {
     const multisampled = this.compositeMsaa() !== null;
     return encoder.beginRenderPass({
       label: clear === 0 ? 'frame.resumed' : 'frame',
-      timestampWrites: this.gpuTimer.writesFor(),
+      timestampWrites: this.gpuTimer.writesFor(clear === 0 ? 'frame.resumed' : 'frame'),
       colorAttachments: [
         {
           /*
@@ -5372,14 +6295,15 @@ export class WebGPURenderer implements RendererApi {
    * The grid's own numbers — cell size and the two extents — travel with the handle, because
    * `resolveWater` needs them and they belong to this body rather than to the renderer.
    */
-  createWater(resolution = 128, nearExtent = 500, farHalfExtent = 4000): GpuWater {
-    return createGpuWater(
+  createWater(resolution?: number, nearExtent = 500, farHalfExtent = 4000): GpuWater {
+    const water = createGpuWater(
       this.surface.device,
-      resolution,
+      resolution ?? this.quality.waterResolution,
       nearExtent,
       farHalfExtent,
-      this.quality.waterReflectionFilterTaps,
     );
+    water.followsProfile = resolution === undefined;
+    return water;
   }
 
   /** Release a body of water. */
@@ -5558,6 +6482,9 @@ export class WebGPURenderer implements RendererApi {
     windZ = 0,
   ): void {
     if (!this.canDraw() || !this.quality.water) return;
+    if (water.followsProfile && water.resolution !== this.quality.waterResolution) {
+      water.regrid(this.quality.waterResolution);
+    }
 
     /*
      * A slot each, before anything is prepared: a body that cannot be addressed must not be
@@ -5705,7 +6632,8 @@ export class WebGPURenderer implements RendererApi {
 
     /* No reflection pass yet: the shader's own "off" path, not an improvised one. */
     i[atF('uReflectionEnabled')] = mirror === null ? 0 : 1;
-    i[atF('uReflectionFilterTaps')] = water.reflectionFilterTaps;
+    /* The quality's now, not when the body was made, so a change reaches water already in the world. */
+    i[atF('uReflectionFilterTaps')] = this.quality.waterReflectionFilterTaps;
     i[atF('uOutputTransform')] = this.passGrade();
     f[atF('uOutputExposure')] = this.passGradeExposure();
     f[atF('uReflectionTexelSize')] = mirror === null ? 1 : 1 / mirror.width;
@@ -5762,11 +6690,11 @@ export class WebGPURenderer implements RendererApi {
    * field, so a profile with the sun's shadows off gets a shader with no map to read on either
    * backend. The flat pass is still pinned to one of its sixteen; that is its own row.
    */
-  private readonly lightVolumeVariant: LightVolumeVariant;
-  private readonly lightVolumeFragment: ReturnType<typeof lightVolumeFragmentBindings>;
-  private readonly lightVolumeLayout: GPUBindGroupLayout;
+  private lightVolumeVariant: LightVolumeVariant;
+  private lightVolumeFragment: ReturnType<typeof lightVolumeFragmentBindings>;
+  private lightVolumeLayout: GPUBindGroupLayout;
   private readonly lightVolumeVertices: UniformRing;
-  private readonly lightVolumeFragments: UniformRing;
+  private lightVolumeFragments: UniformRing;
   /**
    * Not `readonly`, because one of the views it holds is allocated with the drawing buffer.
    *
@@ -5894,16 +6822,26 @@ export class WebGPURenderer implements RendererApi {
      * Opened here rather than at the top, so a frame whose volumes are all skipped above never
      * opens a pass for them. `takeVolumeDepth` ends whatever is current, so there has to be one.
      */
-    if (this.openPass() === null) return;
-    const clamped = this.takeVolumeDepth();
+    /* Marched at half size where asked, in a pass of its own that the next frame pass adds to the frame. See
+       `halfVolumes.ts`. */
+    const halfPass = this.beginHalfVolume(camera, model, mesh.bounds);
+    if (halfPass === null && this.openPass() === null) return;
+    const clamped = halfPass !== null || this.takeVolumeDepth();
     /* Re-read: the snapshot above closed the pass this was called on. */
-    const pass = this.pass;
+    const pass = halfPass ?? this.pass;
     if (pass === null) return;
+    if (halfPass !== null) {
+      /* Graded once, by the composite, as the global medium is. */
+      ring.writeInt(fragmentSlot, at('uOutputTransform'), 0);
+      ring.writeFloat(fragmentSlot, at('uOutputExposure'), 1);
+    }
     ring.writeInt(fragmentSlot, at('uSceneDepthEnabled'), clamped ? 1 : 0);
     if (clamped) {
-      const width = Math.max(1, this.depth?.width ?? 1);
-      const height = Math.max(1, this.depth?.height ?? 1);
-      ring.writeFloats(fragmentSlot, at('uInvViewport'), [1 / width, 1 / height]);
+      /* The pixel the march stands on, as a fraction of the target it is drawn into. */
+      const half = halfPass === null ? null : this.halfVolumes;
+      this.volumeInvViewport[0] = 1 / Math.max(1, half?.targetWidth ?? this.depth?.width ?? 1);
+      this.volumeInvViewport[1] = 1 / Math.max(1, half?.targetHeight ?? this.depth?.height ?? 1);
+      ring.writeFloats(fragmentSlot, at('uInvViewport'), this.volumeInvViewport);
       mat4.multiply(this.volumeDepthScratch, camera.viewProjection, model);
       mat4.invert(this.volumeDepthToLocal, this.volumeDepthScratch);
       mat4.multiply(this.volumeDepthToLocal, this.volumeDepthToLocal, DEPTH_01_TO_CLIP_Y_DOWN);
@@ -5953,7 +6891,8 @@ export class WebGPURenderer implements RendererApi {
       this.lightVolumeVariant,
       resolved.inside ? 'front' : 'back',
       this.presentOf(mesh),
-      key,
+      halfPass === null ? key : `${key}|half`,
+      halfPass !== null,
     );
     /*
      * Reads the snapshot, and only when one was taken: `clamped` is exactly the question of
@@ -5965,7 +6904,10 @@ export class WebGPURenderer implements RendererApi {
      * lit verb's reads have to be revisited together, and declaring a fraction of that now
      * would look like the job was done.
      */
-    const volumeCommand = this.recordDraw(clamped ? DEPTH_SNAPSHOT : 0, this.currentTarget());
+    const volumeCommand =
+      halfPass === null
+        ? this.recordDraw(clamped ? DEPTH_SNAPSHOT : 0, this.currentTarget())
+        : null;
     if (volumeCommand !== null) {
       volumeCommand.pipeline = volumePipe;
       volumeCommand.bindGroup = this.lightVolumeBindGroup;
@@ -5989,10 +6931,84 @@ export class WebGPURenderer implements RendererApi {
       pass.setIndexBuffer(mesh.indexBuffer, mesh.indexFormat);
       pass.drawIndexed(mesh.indexCount);
     }
+    halfPass?.end();
   }
 
-  /** Said once rather than every frame, for the reason `warnedFull` gives. */
+  /**
+   * The pass a volume marches in at half size, or null where it is drawn whole: the quality off, or a pass that is not
+   * the frame's, or no depth to read. The first of a run copies the frame's depth out as a whole volume does, and every
+   * volume ends the frame pass, which the next thing drawn reopens after adding the run. See `halfVolumes.ts`.
+   */
+  private beginHalfVolume(
+    camera: Camera,
+    model: ReadonlyMat4,
+    bounds: Bounds,
+  ): GPURenderPassEncoder | null {
+    if (!this.quality.lightVolumeHalfResolution) return null;
+    /* Only in the frame itself: a mirror, a probe's face and an inset each have a pass this would break. */
+    if (
+      this.reflectionPassActive ||
+      this.capturePassActive ||
+      this.probePassActive ||
+      this.insetOpen
+    )
+      return null;
+    const encoder = this.encoder;
+    if (encoder === null || this.framePresented || !this.hasComposite) return null;
+    if (this.halfVolumes?.held !== true) {
+      if (this.openPass() === null || !this.takeVolumeDepth(false)) return null;
+    }
+    if (this.pass !== null) {
+      if (this.quality.frameGraph) this.flushGraph();
+      this.pass.end();
+      this.pass = null;
+    }
+    this.halfProjection = camera.projection;
+    this.halfVolumes ??= new GpuHalfVolumes(this.surface.device, this.mediumUpsampleLayout);
+    return this.halfVolumes.begin(
+      encoder,
+      Math.max(1, this.depth?.width ?? 1),
+      Math.max(1, this.depth?.height ?? 1),
+      this.gpuTimer.writesFor('volume.half'),
+      bounds,
+      model,
+      camera.viewProjection,
+    );
+  }
+
+  /** The held run of half-size volumes, added to the frame by its depth as the first draw of the frame pass just opened. */
+  private compositeHalfVolumes(pass: GPURenderPassEncoder): void {
+    const half = this.halfVolumes;
+    if (half === null) return;
+    const depth = this.resolvedDepthView;
+    const projection = this.halfProjection;
+    if (depth === null || projection === null) {
+      half.held = false;
+      return;
+    }
+    const pipeline = halfCompositePipeline(
+      this.pipelines,
+      this.surface.device,
+      this.mediumUpsampleLayout,
+      this.depthView !== null,
+    );
+    half.composite(
+      pass,
+      pipeline,
+      depth,
+      this.postDepthSampler,
+      projection,
+      this.passGrade(),
+      this.passGradeExposure(),
+    );
+  }
+
   private warnedVolumesFull = false;
+  /** Light volumes marched at half size, made the first time one is asked for. See `halfVolumes.ts`. */
+  private halfVolumes: GpuHalfVolumes | null = null;
+  /** The projection of the camera the held run was marched for, which its composite reads depth through. */
+  private halfProjection: ReadonlyMat4 | null = null;
+  private readonly volumeInvViewport = new Float32Array(2);
 
   /* -- Wind streaks, the flock and the arcs -------------------------------------------- */
 
@@ -6751,7 +7767,7 @@ export class WebGPURenderer implements RendererApi {
   private shadowBlankView: GPUTextureView | null = null;
   private shadowBlankSampler: GPUSampler | null = null;
   private shadowPassUniforms: GPUBuffer | null = null;
-  private readonly shadowBindGroup: GPUBindGroup;
+  private shadowBindGroup: GPUBindGroup;
   /**
    * The second static layer, or null where the profile asks for one depth layer.
    *
@@ -7552,7 +8568,31 @@ export class WebGPURenderer implements RendererApi {
    * what a preset *means*, and drawing a different scene than the settings screen describes is
    * worse than drawing the right one at fewer pixels.
    */
-  readonly capabilityClamped: boolean;
+  /**
+   * How many times this renderer has emptied what a consumer drew into the sun's shadow map: a change of its size or its
+   * layers. A consumer that draws its static layer once compares this with the count it drew at, and draws it again.
+   */
+  get shadowEpoch(): number {
+    return this.shadowEpochCount;
+  }
+  private shadowEpochCount = 0;
+  /**
+   * How many times this renderer has changed what its probes' layers should hold while some of them hold what was drawn
+   * before: `environmentPrefilter` or its samples, or the probes' size. The layer last filled it fills again by itself,
+   * from the capture that still holds its source, so one environment picture needs nothing; layers baked earlier from the
+   * scene only their baker can draw, so a consumer that bakes compares this with the count it baked at, and bakes again.
+   */
+  get probeEpoch(): number {
+    return this.probeEpochCount;
+  }
+  private probeEpochCount = 0;
+  /** The probe array's layer whose source the capture still holds: the one filled last, or -1. */
+  private probeSourceLayer = -1;
+
+  get capabilityClamped(): boolean {
+    return this.clampedForPart;
+  }
+  private clampedForPart: boolean;
 
   /** Zero until row 3 ports the point-shadow cube maps, and zero is what WebGL2 reports then too. */
   get sampledShadowLights(): number {
@@ -7646,17 +8686,11 @@ export class WebGPURenderer implements RendererApi {
     this.surface = surface;
     this.cssBox = new CssBox(surface.canvas);
     this.rendererName = rendererName;
-    this.capabilityClamped = quality.capabilityClamp && isWeakGpuFamily(rendererName);
-    this.quality = this.capabilityClamped
-      ? {
-          ...quality,
-          maxDevicePixelRatio: Math.min(quality.maxDevicePixelRatio, 1),
-          waterReflectionScale: Math.min(quality.waterReflectionScale, 0.5),
-          globalMediumSteps: Math.min(quality.globalMediumSteps, WEAK_GPU_MEDIUM_STEPS),
-          reliefSteps: Math.min(quality.reliefSteps, WEAK_GPU_RELIEF_STEPS),
-        }
-      : quality;
-    quality = this.quality;
+    this.askedQuality = quality;
+    const fitted = clampForPart(quality, rendererName);
+    this.clampedForPart = fitted.clamped;
+    this.profile = fitted.quality;
+    quality = this.profile;
     this.materialBudget.limit(quality.materialChangesPerFrame);
     this.drawBudget.limit(quality.drawsPerFrame);
     this.shadowDrawBudget.limit(quality.drawsPerFrame);
@@ -7694,23 +8728,6 @@ export class WebGPURenderer implements RendererApi {
        `rgba16float` cannot then decline to render to it. */
     const bloomWarning = bloomProfileWarning(quality);
     if (bloomWarning !== null) console.warn(`[driftengine] ${bloomWarning}`);
-    /*
-     * **One format for everywhere the world lands, and it is not the swap chain's.**
-     *
-     * A pipeline's colour target must equal its attachment's format exactly, and WebGPU raises
-     * the disagreement at `finish` rather than at the draw — so the whole command buffer is
-     * invalidated and the frame is dropped entire, with an empty canvas and nothing to say why.
-     * Under a composite the world does not reach the swap chain at all; it lands in
-     * `post.sceneColor`, and that is `rgba16float` where the profile keeps range.
-     *
-     * This was `surface.format` and the two agreed only by coincidence: this machine's
-     * `getPreferredCanvasFormat()` is `rgba8unorm`, which is exactly the non-HDR scene target —
-     * measured. So `hdrScene` read as a broken effect here while every `bgra8unorm` device drew
-     * nothing at all under the default profile, which is on. The cache carries it for the same
-     * reason it carries the sample count: no pass can then disagree with the attachment.
-     */
-    /* Off compiles none of the glass lookup into a lit pipeline: see `PipelineCache.glassShadows`. */
-    const glassShadows = quality.glassShadows !== 'off';
     /* `createRenderer` asked the same of the profile when it configured the canvas. */
     this.overPage = quality.transparentCanvas && quality.screenEffects;
     if (this.overPage && quality.reconstruction > 0) {
@@ -7720,48 +8737,11 @@ export class WebGPURenderer implements RendererApi {
           'smooths it.',
       );
     }
-    this.pipelines = new PipelineCache(
-      device,
-      quality.screenEffects ? sceneColorFormat(quality.hdrScene) : surface.format,
-      this.samples,
-      glassShadows,
-      quality.clusteredLights,
-      this.overPage ? 'scene' : 'no',
-    );
-    /*
-     * The canvas' own state, for the pass `ensurePass` reopens after `endFrame`.
-     *
-     * One sample and the surface format, always, because that is what a swap-chain texture is —
-     * neither is a choice this makes. Aliased to the cache above when the world already lands on
-     * exactly that, so the ordinary profile builds each pipeline once and the two names are the
-     * one object. See the field.
-     */
-    this.overlayPipelines =
-      this.pipelines.format === surface.format && this.samples === 1 && !this.overPage
-        ? this.pipelines
-        : new PipelineCache(
-            device,
-            surface.format,
-            1,
-            glassShadows,
-            quality.clusteredLights,
-            this.overPage ? 'canvas' : 'no',
-          );
-    this.latePipelines =
-      this.pipelines.format === RECON_HISTORY_FORMAT && this.samples === 1
-        ? this.pipelines
-        : new PipelineCache(
-            device,
-            RECON_HISTORY_FORMAT,
-            1,
-            glassShadows,
-            quality.clusteredLights,
-            this.overPage ? 'scene' : 'no',
-          );
-    /*
-     * Screen-space skin needs the composite: linear light to add into, and the depth it resolves.
-     * Without one it is the pre-integrated fit alone, which is the default anyway, and said once.
-     */
+    const caches = this.buildCaches(quality, this.samples);
+    this.pipelines = caches.pipelines;
+    this.overlayPipelines = caches.overlay;
+    this.latePipelines = caches.late;
+    this.skinPipelines = caches.skin;
     const skinScreen = quality.skinScattering === 'screen-space' && quality.screenEffects;
     if (quality.skinScattering === 'screen-space' && !quality.screenEffects) {
       console.warn(
@@ -7775,42 +8755,14 @@ export class WebGPURenderer implements RendererApi {
      * where it cannot. See `frameReflections.ts`.
      */
     this.frameReflections = resolveFrameReflections(quality.screenSpaceReflections);
-    const reflectionsRefusal =
-      this.frameReflections === null
-        ? null
-        : !quality.screenEffects || !quality.hdrScene
-          ? 'the frame keeps no scene light to swap the probe in (`screenEffects` and `hdrScene`)'
-          : this.samples > 1
-            ? 'a multisampled frame has no single depth or colour to march through'
-            : null;
-    if (reflectionsRefusal !== null)
-      console.warn(`WebGPU: ${frameReflectionsRefused(reflectionsRefusal)}`);
-    this.reflectionSurface =
-      this.frameReflections !== null && reflectionsRefusal === null
-        ? new ReflectionSurfacePass(device)
-        : null;
-    this.skinPipelines = skinScreen
-      ? new PipelineCache(
-          device,
-          SKIN_TARGET_FORMAT,
-          this.samples,
-          glassShadows,
-          quality.clusteredLights,
-        )
-      : null;
+    this.refitFrameReflections();
     this.issueBound = this.issueCommand.bind(this);
     this.pipelineTargets =
       this.overlayPipelines === this.pipelines
         ? [this.pipelines]
         : [this.pipelines, this.overlayPipelines];
     /* A lit draw first needed inside a frame waits for its compile or is left out while it runs. */
-    this.skipCompiling(quality.pipelineCompile === 'skip');
-    for (const cache of this.pipelineCaches()) {
-      cache.compilesLeans = quality.leanShaders;
-      cache.rebuildsDrawn = !quality.prepareMeshes;
-      /* Said beforehand, so nothing is compiled without it first. See `RenderQuality.movingSun`. */
-      cache.litSwitches.MOVING_SUN = quality.movingSun && quality.directionalShadows;
-    }
+    this.configureCaches(this.pipelineCaches());
     this.variant = flatVariant({
       directionalShadows: quality.directionalShadows,
       /* No `bakeReflectionProbe` here; see the field. */
@@ -9104,6 +10056,8 @@ export class WebGPURenderer implements RendererApi {
    * uncaught exceptions a second in somebody's error reporting.
    */
   beginFrame(clearColor: Vec3): void {
+    /* Before anything of the frame is decided, so the whole frame is drawn with one profile. */
+    if (this.qualityPending) this.applyAskedQuality();
     this.cullFrame += 1;
     for (const cache of this.pipelineTargets) cache.countFrame();
     this.latePipelines?.countFrame();
@@ -9172,6 +10126,8 @@ export class WebGPURenderer implements RendererApi {
     /* Last frame's snapshot is last frame's scene. See `volumeDepthTaken`. */
     this.volumeDepthTaken = false;
     this.waterDepthTaken = false;
+    /* A frame that ended without its run added (a lost surface) does not hand it to the next. */
+    if (this.halfVolumes !== null) this.halfVolumes.held = false;
     /* Last frame's snapshot is last frame's scene. */
     this.refractSnapshotTaken = false;
     this.skinScattered = false;
@@ -12305,7 +13261,7 @@ export class WebGPURenderer implements RendererApi {
     this.shadowEncoder = this.surface.device.createCommandEncoder({ label: 'shadow' });
     this.shadowPass = this.shadowEncoder.beginRenderPass({
       label: peel ? 'shadow.peel' : dynamic ? 'shadow.dynamic' : 'shadow.static',
-      timestampWrites: this.gpuTimer.writesFor(),
+      timestampWrites: this.gpuTimer.writesFor('shadow'),
       colorAttachments: [],
       depthStencilAttachment: {
         view,
@@ -12419,6 +13375,8 @@ export class WebGPURenderer implements RendererApi {
   drawStaticDraws(draws: StaticDrawsHandle): void {
     if (this.surface.lost) return;
     const list = draws as GpuStaticDraws;
+    /* A lit variant changed since it was recorded: its pass copies are the old block's size. */
+    if (list.passSize !== this.fragment.passSize) list.repass(this.fragment.passSize);
     if (list.disposed) {
       this.warnStaticDisposed();
       return;
@@ -12723,6 +13681,130 @@ export class WebGPURenderer implements RendererApi {
         .end();
     }
     this.rebuildSunGroups();
+  }
+
+  /**
+   * The sun's map made again at the size and the layers the quality says now, every layer at the far plane.
+   *
+   * **Cleared rather than copied**, because a map of another size cannot be copied across, and the static layer is the
+   * consumer's to draw: `shadowEpoch` moves, so a consumer that draws it once knows to draw it again. The peel's own bindings
+   * come or go with its layer, the glass layers are kept where glass has grown the map, and the tint, sized from the map, is
+   * made again the next time glass casts. Called where a frame begins, so nothing recorded holds what it replaces.
+   */
+  private remakeSun(): void {
+    const device = this.surface.device;
+    const quality = this.quality;
+    const size = quality.directionalShadowMapSize;
+    const maps = quality.directionalShadows
+      ? quality.directionalShadowDepthLayers > 1
+        ? 3
+        : 2
+      : 1;
+    const layers = this.sunGlassViews !== null ? SUN_GLASS_MOVING_LAYER + 1 : maps;
+    const texture = device.createTexture({
+      label: 'shadow.sun',
+      size: [size, size, layers],
+      format: SHADOW_FORMAT,
+      usage: SUN_USAGE,
+    });
+    this.retiredTextures.push(this.sunShadowTexture);
+    this.sunShadowTexture = texture;
+    this.sunLayerCount = layers;
+    const views = sunViewsOf(texture, maps, layers);
+    this.sunArrayView = views.array;
+    this.sunStaticArrayView = views.staticArray;
+    this.shadowView = views.static;
+    this.dynamicView = views.dynamic;
+    this.peelView = views.peel;
+    this.sunGlassViews = views.glass;
+    const clear = device.createCommandEncoder({ label: 'shadow.clear' });
+    for (const view of [views.static, views.dynamic, views.peel, ...(views.glass ?? [])]) {
+      if (view === null) continue;
+      clear
+        .beginRenderPass({
+          label: 'shadow.clear',
+          colorAttachments: [],
+          depthStencilAttachment: {
+            view,
+            depthClearValue: 1,
+            depthLoadOp: 'clear',
+            depthStoreOp: 'store',
+          },
+        })
+        .end();
+    }
+    this.submit([clear.finish()]);
+    if (views.peel === null) {
+      this.shadowPeelPassUniforms?.destroy();
+      this.shadowPeelPassUniforms = null;
+      this.shadowPeelBindGroup = null;
+      this.scatterDepthPeelBindGroup = null;
+    } else if (this.shadowPeelPassUniforms === null) {
+      const uniforms = device.createBuffer({
+        label: 'depth.peelPassUniforms',
+        size: DEPTH_FRAG_SIZE,
+        usage: USAGE_UNIFORM_DST,
+      });
+      device.queue.writeBuffer(uniforms, 0, new Int32Array([1]));
+      this.shadowPeelPassUniforms = uniforms;
+    }
+    if (this.sunTint !== null) this.retiredTextures.push(this.sunTint.texture);
+    this.sunTint = null;
+    this.rebuildSunGroups();
+    this.shadowEpochCount += 1;
+  }
+
+  /**
+   * The lamps' faces drawn at the size asked. Only the face a lamp is drawn into is that size, and the images kept have a size
+   * of their own, so they stay and are drawn again within the faces a frame may draw, each sampled as it was until its new
+   * one is whole: no lamp loses its shadow on the way. Where glass has grown the array a tint, whose scratch is the face's
+   * size too, the array is made again with the layers it has, and its lamps throw no shadow until their images are back.
+   */
+  private remakePointShadowArray(): void {
+    const old = this.pointShadowArray;
+    if (old === null || this.pointShadows === null) return;
+    if (old.resizeFaces(this.quality.pointShadowFaceSize)) {
+      this.renewPointShadows();
+      return;
+    }
+    const lights = this.preparedPointLightCount;
+    const extra = old.layers - Math.min(lights, POINT_SHADOW_POOL) - LIVE_POINT_SHADOW_MAPS;
+    old.dispose();
+    this.pointShadowArray = new GpuPointShadowArray(
+      this.surface.device,
+      this.quality.pointShadowFaceSize,
+      lights,
+      extra,
+    );
+    this.pointShadows.forgetEveryImage();
+    this.areaShadows?.forgetEveryImage();
+    this.rebuildFlatBindGroup();
+    this.mediumBindGroup = this.buildMediumBindGroup();
+  }
+
+  /**
+   * Whether a mirror is wanted, decided again from the quality, and its target made, sized or let go to match: made and sized
+   * by the resize, as at the start, and let go here, with the water and the film bound to the blank they have without one.
+   */
+  private refitReflection(): void {
+    const quality = this.quality;
+    this.wantsReflection = (quality.water && quality.waterReflections) || quality.planarReflections;
+    if (this.wantsReflection || this.reflection === null) {
+      this.resize();
+      return;
+    }
+    this.reflection.dispose();
+    this.reflection = null;
+    this.reflectionReady = false;
+    this.rebindWater();
+    this.filmBindGroup = createFilmBindGroup(
+      this.surface.device,
+      this.filmLayout,
+      this.filmVerts.buffer,
+      this.filmFrags.buffer,
+      this.blankView,
+      this.blankSampler,
+    );
   }
 
   /** Every group that holds a view of the sun's texture, rebuilt after it has been replaced. */
@@ -13033,9 +14115,9 @@ export class WebGPURenderer implements RendererApi {
    * are the same code the WebGL2 path runs, and only the cubemap is this backend's. See
    * `PointShadowSource`.
    */
-  private readonly pointShadows: PointShadowSystem<GpuPointShadowMap> | null;
+  private pointShadows: PointShadowSystem<GpuPointShadowMap> | null;
   /** A world's casting rectangles, on layers above the pool in the same array. See `renderer.ts`. */
-  private readonly areaShadows: AreaShadowSet<GpuPointShadowMap> | null;
+  private areaShadows: AreaShadowSet<GpuPointShadowMap> | null;
   private readonly resolvedAreaShadows = createResolvedAreaShadows(MAX_AREA_LIGHTS);
   private readonly areaBakeScratch = createBakeScratch(MAX_AREA_LIGHTS);
   private warnedAreaShadowRange = false;
@@ -13043,6 +14125,9 @@ export class WebGPURenderer implements RendererApi {
   private warnedAreaShadowLayers = false;
   /** How many point lights the array was last sized for; see the other backend's copy. */
   private preparedPointLightCount = 0;
+  /** What the consumer last prepared, so lamp shadows switched on while the game runs are prepared for it. */
+  private preparedLights: readonly ShadowLight[] | null = null;
+  private preparedAreaLights: readonly AreaLightSource[] = [];
   /** See `renderer.ts`: built when a world reports its lights, and rebuilt only to grow. */
   private pointShadowArray: GpuPointShadowArray | null = null;
   /** The array glass replaced, destroyed once the round that copied out of it is submitted. */
@@ -13098,6 +14183,8 @@ export class WebGPURenderer implements RendererApi {
     areaLights: readonly AreaLightSource[] = [],
   ): void {
     if (this.surface.lost) return;
+    this.preparedLights = lights;
+    this.preparedAreaLights = areaLights;
     if (this.pointShadows === null) {
       this.warnAreaShadowsOff(areaLights);
       return;
@@ -13420,7 +14507,7 @@ export class WebGPURenderer implements RendererApi {
     this.correctedLightViewProj.set(this.correctedFaceViewProj);
     this.shadowPass = encoder.beginRenderPass({
       label: 'pointShadow.face',
-      timestampWrites: this.gpuTimer.writesFor(),
+      timestampWrites: this.gpuTimer.writesFor('pointShadow.face'),
       colorAttachments: [],
       depthStencilAttachment: {
         view,
@@ -13681,6 +14768,39 @@ export class WebGPURenderer implements RendererApi {
       grew = this.viewRing.growTo(roomFor(this.viewsAsked)) || grew;
     }
     if (grew) this.rebuildFlatGroupsForNewRings();
+    /*
+     * The shadow passes' too, which used to skip what did not fit for as long as the scene stayed big. A still image drawn
+     * short is kept short, so the lamps' are drawn again and the sun's still layer is the consumer's to draw again.
+     */
+    if (
+      this.shadowDrawBudget.dropped > 0 &&
+      this.growShadowDraws(roomFor(this.shadowDrawBudget.used))
+    ) {
+      if (this.pointShadows !== null) this.renewPointShadows();
+      this.shadowEpochCount += 1;
+    }
+  }
+
+  /** The shadow passes' draw ring at `slots` or more, and every group built over its buffer made again or let go. */
+  private growShadowDraws(slots: number): boolean {
+    if (!this.shadowDraws.growTo(slots)) return false;
+    const passUniforms = this.shadowPassUniforms;
+    const view = this.shadowBlankView;
+    const sampler = this.shadowBlankSampler;
+    if (passUniforms !== null && view !== null && sampler !== null) {
+      this.shadowBindGroup = createDepthBindGroup(
+        this.surface.device,
+        this.shadowLayout,
+        this.shadowDraws.buffer,
+        passUniforms,
+        view,
+        sampler,
+      );
+    }
+    this.shadowSkinnedShelves.length = 0;
+    /* The peel's and the cutouts' groups, and every flat group, whose epoch the animated batches follow. */
+    this.rebuildSunGroups();
+    return true;
   }
 
   /**
@@ -14099,7 +15219,7 @@ export class WebGPURenderer implements RendererApi {
 
     const pass = encoder.beginRenderPass({
       label: 'post.composite',
-      timestampWrites: this.gpuTimer.writesFor(),
+      timestampWrites: this.gpuTimer.writesFor('post.composite'),
       colorAttachments: [
         { view: swap, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] },
       ],
@@ -14623,7 +15743,7 @@ export class WebGPURenderer implements RendererApi {
     if (late.pending > 0) {
       const pass = encoder.beginRenderPass({
         label: 'recon.late',
-        timestampWrites: this.gpuTimer.writesFor(),
+        timestampWrites: this.gpuTimer.writesFor('recon.late'),
         colorAttachments: [{ view: shown, loadOp: 'load', storeOp: 'store' }],
         depthStencilAttachment: {
           view: late.depthView(width, height),
@@ -14662,7 +15782,7 @@ export class WebGPURenderer implements RendererApi {
       }
       const pass = encoder.beginRenderPass({
         label: 'recon.latePass',
-        timestampWrites: this.gpuTimer.writesFor(),
+        timestampWrites: this.gpuTimer.writesFor('recon.latePass'),
         colorAttachments: [{ view: shown, loadOp: 'load', storeOp: 'store' }],
         depthStencilAttachment: { view: depth, depthLoadOp: 'load', depthStoreOp: 'store' },
       });
@@ -14844,7 +15964,7 @@ export class WebGPURenderer implements RendererApi {
       this.motionRaster as Float32Array,
       this.frameRawViewProj as Float32Array,
       this.reconPreviousRawViewProj as Float32Array,
-      this.gpuTimer.writesFor(),
+      this.gpuTimer.writesFor('motion'),
     );
   }
 
@@ -14925,7 +16045,7 @@ export class WebGPURenderer implements RendererApi {
     const groupsY = Math.ceil(outputHeight / RECON_WORKGROUP);
     const pass = encoder.beginComputePass({
       label: 'recon.resolve',
-      timestampWrites: this.gpuTimer.writesFor(),
+      timestampWrites: this.gpuTimer.writesFor('recon.resolve'),
     });
     pass.setPipeline(resolve);
     pass.setBindGroup(0, group);
@@ -14968,7 +16088,7 @@ export class WebGPURenderer implements RendererApi {
     const multisampled = this.samples > 1;
     const pass = encoder.beginRenderPass({
       label: 'post.depthResolve',
-      timestampWrites: this.gpuTimer.writesFor(),
+      timestampWrites: this.gpuTimer.writesFor('post.depthResolve'),
       colorAttachments: [
         { view: target, loadOp: 'clear', storeOp: 'store', clearValue: [1, 1, 1, 1] },
       ],
@@ -15046,7 +16166,7 @@ export class WebGPURenderer implements RendererApi {
 
     const pass = encoder.beginRenderPass({
       label: 'post.taa',
-      timestampWrites: this.gpuTimer.writesFor(),
+      timestampWrites: this.gpuTimer.writesFor('post.taa'),
       colorAttachments: [
         { view: target, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] },
         { view: record, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] },
@@ -15624,7 +16744,7 @@ export class WebGPURenderer implements RendererApi {
 
     const march = encoder.beginRenderPass({
       label: 'post.medium',
-      timestampWrites: this.gpuTimer.writesFor(),
+      timestampWrites: this.gpuTimer.writesFor('post.medium'),
       colorAttachments: [
         { view: target, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] },
       ],
@@ -15645,7 +16765,7 @@ export class WebGPURenderer implements RendererApi {
 
     const composite = encoder.beginRenderPass({
       label: 'post.mediumComposite',
-      timestampWrites: this.gpuTimer.writesFor(),
+      timestampWrites: this.gpuTimer.writesFor('post.mediumComposite'),
       colorAttachments: [{ view: scene, loadOp: 'load', storeOp: 'store' }],
     });
     composite.setPipeline(
@@ -15692,7 +16812,7 @@ export class WebGPURenderer implements RendererApi {
 
     const pass = encoder.beginRenderPass({
       label: 'post.ao',
-      timestampWrites: this.gpuTimer.writesFor(),
+      timestampWrites: this.gpuTimer.writesFor('post.ao'),
       colorAttachments: [
         { view: target, loadOp: 'clear', storeOp: 'store', clearValue: [1, 1, 1, 1] },
       ],
@@ -15776,7 +16896,7 @@ export class WebGPURenderer implements RendererApi {
     ] as const) {
       const pass = encoder.beginRenderPass({
         label: index === 0 ? 'post.aoBlurAcross' : 'post.aoBlurDown',
-        timestampWrites: this.gpuTimer.writesFor(),
+        timestampWrites: this.gpuTimer.writesFor('post.aoBlur'),
         colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store', clearValue: [1, 1, 1, 1] }],
       });
       pass.setPipeline(pipeline);
@@ -15831,7 +16951,7 @@ export class WebGPURenderer implements RendererApi {
       if (group === undefined) return;
       const pass = encoder.beginRenderPass({
         label,
-        timestampWrites: this.gpuTimer.writesFor(),
+        timestampWrites: this.gpuTimer.writesFor(label),
         colorAttachments: [
           {
             view: target.view,
@@ -16024,7 +17144,7 @@ export class WebGPURenderer implements RendererApi {
     const multisampled = this.compositeMsaa() !== null;
     this.pass = encoder.beginRenderPass({
       label: 'refract.snapshotTaken',
-      timestampWrites: this.gpuTimer.writesFor(),
+      timestampWrites: this.gpuTimer.writesFor('refract.snapshotTaken'),
       colorAttachments: [
         {
           view: this.compositeMsaa() ?? target,
@@ -16331,7 +17451,7 @@ export class WebGPURenderer implements RendererApi {
     this.pass.end();
     const size = this.sceneSize();
     skin.size(size.width, size.height, this.samples);
-    skin.drawDiffuse(encoder, depth, this.issueBound, this.gpuTimer.writesFor());
+    skin.drawDiffuse(encoder, depth, this.issueBound, this.gpuTimer.writesFor('skin.diffuse'));
     this.resolveDepth(encoder);
     mat4.invert(this.skinInverseProjection, projection);
     const multisampled = this.compositeMsaa();
@@ -16344,13 +17464,13 @@ export class WebGPURenderer implements RendererApi {
       this.samples,
       projection,
       this.skinInverseProjection,
-      () => this.gpuTimer.writesFor(),
+      () => this.gpuTimer.writesFor('skin.scatter'),
       this.passGrade(),
       this.passGradeExposure(),
     );
     this.pass = encoder.beginRenderPass({
       label: 'skin.scattered',
-      timestampWrites: this.gpuTimer.writesFor(),
+      timestampWrites: this.gpuTimer.writesFor('skin.scattered'),
       colorAttachments: [
         {
           view: multisampled ?? target,
@@ -16368,7 +17488,7 @@ export class WebGPURenderer implements RendererApi {
     });
   }
 
-  private takeVolumeDepth(): boolean {
+  private takeVolumeDepth(reopen = true): boolean {
     /*
      * **Never while the mirror is open, and this is a correctness fix rather than a saving.**
      *
@@ -16416,10 +17536,17 @@ export class WebGPURenderer implements RendererApi {
 
     this.pass.end();
     this.resolveDepth(encoder);
+    /* A half-size volume marches in a pass of its own next, so a frame pass opened here would end empty, and one that
+       loads and resolves a multisampled frame costs the same empty: 0.069 ms at 2520 by 1575 with four samples. */
+    if (!reopen) {
+      this.pass = null;
+      this.volumeDepthTaken = true;
+      return true;
+    }
     const multisampled = this.compositeMsaa() !== null;
     this.pass = encoder.beginRenderPass({
       label: 'volume.depthTaken',
-      timestampWrites: this.gpuTimer.writesFor(),
+      timestampWrites: this.gpuTimer.writesFor('volume.depthTaken'),
       colorAttachments: [
         {
           view: this.compositeMsaa() ?? target,
@@ -16486,7 +17613,7 @@ export class WebGPURenderer implements RendererApi {
     const multisampled = this.compositeMsaa() !== null;
     return encoder.beginRenderPass({
       label,
-      timestampWrites: this.gpuTimer.writesFor(),
+      timestampWrites: this.gpuTimer.writesFor(label),
       colorAttachments: [
         {
           view: this.compositeMsaa() ?? target,
@@ -16918,6 +18045,10 @@ export class WebGPURenderer implements RendererApi {
       /* Only on a pass that actually opened. A flush finding one already open cleared nothing,
          and the debt has to survive it. */
       if (this.pass !== null) this.pendingClearMask &= ~clear;
+      /* Half-size light volumes drawn since the last frame pass go in first, under whatever is drawn next. Directly and not
+         recorded: a flush opens its pass here and replays only what it chose before, so the run would be lost. */
+      if (this.pass !== null && this.halfVolumes?.held === true)
+        this.compositeHalfVolumes(this.pass);
       return this.pass;
     }
 
@@ -16952,7 +18083,7 @@ export class WebGPURenderer implements RendererApi {
     this.encoder = this.surface.device.createCommandEncoder({ label: 'overlay' });
     this.pass = this.encoder.beginRenderPass({
       label: 'overlay',
-      timestampWrites: this.gpuTimer.writesFor(),
+      timestampWrites: this.gpuTimer.writesFor('overlay'),
       colorAttachments: [
         {
           view: swap,
@@ -18292,6 +19423,9 @@ export class WebGPURenderer implements RendererApi {
   private filmCurve: FilmicCurve = DEFAULT_FILMIC_CURVE;
   /** The display's peak over paper white; 1 on a standard range. See `setDisplayLuminance`. */
   private headroom = 1;
+  /** The display's luminance as last given, kept for a range changed while the game runs. */
+  private paperWhite = 1;
+  private peak = 1;
 
   /** The range the frame goes out in. See `RendererApi.displayRange`. */
   get displayRange(): DisplayRange {
@@ -18309,6 +19443,8 @@ export class WebGPURenderer implements RendererApi {
    * and nothing changes on a standard one. See `RendererApi.setDisplayLuminance`.
    */
   setDisplayLuminance(paperWhite: number, peak: number): void {
+    this.paperWhite = paperWhite;
+    this.peak = peak;
     this.headroom = displayHeadroom(this.surface.displayRange, paperWhite, peak);
     resolveFilmicCurve(this.filmCurve, this.filmConstants, this.headroom);
   }
@@ -18701,7 +19837,8 @@ export class WebGPURenderer implements RendererApi {
    * so a scene's own `drawCaustics(null, …)` guard works the same on both.
    */
   createCaustics(sheets: readonly CausticSheet[]): GpuCaustics | null {
-    if (!this.quality.water || sheets.length === 0) return null;
+    /* Made whatever the profile says of water, which may change while the game runs; drawn while it has water. */
+    if (sheets.length === 0) return null;
     /* The same sheets from the same builder, so the two backends light the same geometry. */
     const mesh = buildSheets(sheets, CAUSTICS_CELL_M, (sheet, out) => {
       out[0] = sheet.waterY;
@@ -18870,7 +20007,7 @@ export class WebGPURenderer implements RendererApi {
   /* -- The environment probe ------------------------------------------------------------ */
 
   /** Whether this device and profile have an environment probe at all. See the constructor. */
-  private readonly probeEnabled: boolean;
+  private probeEnabled: boolean;
   /**
    * The captured cube: what the bake draws into, and the source the convolution reads.
    *
@@ -18880,9 +20017,9 @@ export class WebGPURenderer implements RendererApi {
    * projection reads it — the irradiance term is an integral over the capture and would be wrong
    * over a lobe-convolved one.
    */
-  private readonly probe: GPUTexture | null;
+  private probe: GPUTexture | null;
   /** The views, groups and attachments a bake draws with, made once. See `probeTargets.ts`. */
-  private readonly probeTargets: ProbeTargets | null;
+  private probeTargets: ProbeTargets | null;
   /**
    * The prefiltered cube: what the lit pass samples, one GGX-convolved level per roughness.
    *
@@ -18907,10 +20044,10 @@ export class WebGPURenderer implements RendererApi {
   /** Where the probe being baked stands. Reused, so a bake allocates nothing. */
   private readonly probeOrigin: Vec3 = [0, 0, 0];
   /** Texels across one probe's map at level 0. Twice the capture's face; see `octahedralEdgeFor`. */
-  private readonly probeEdge: number;
+  private probeEdge: number;
   /** The view bound as `uEnvironment`: the prefilter's, never the capture's. */
   private probeView: GPUTextureView | null = null;
-  private readonly probeSize: number;
+  private probeSize: number;
   private readonly probeMipLayout: GPUBindGroupLayout;
   /** The fixture atlas — cookies over profiles — built on first use. See `fixtureAtlas.ts`. */
   private fixtureTexture: GPUTexture | null = null;
@@ -19668,6 +20805,18 @@ export class WebGPURenderer implements RendererApi {
    */
   private uploadLightField(): void {
     const field = this.lightField;
+    if (field instanceof LightField && field.refreshing && this.driftAtlas !== null) {
+      if (field.refresh(FIELD_REFRESH_BRICKS) && !this.surface.lost) {
+        const [aw, ah, ad] = field.atlasSize;
+        this.surface.device.queue.writeTexture(
+          { texture: this.driftAtlas },
+          field.atlas,
+          { bytesPerRow: aw * 8, rowsPerImage: ah },
+          [aw, ah, ad],
+        );
+      }
+      return;
+    }
     if (field === null || this.driftAtlas !== null || !field.ready || field.empty) {
       return;
     }
@@ -19723,8 +20872,29 @@ export class WebGPURenderer implements RendererApi {
     this.rebuildFlatBindGroup();
   }
 
+  /**
+   * The probes' layers summed again as the quality now asks: the one the capture still holds a source for, here and now,
+   * and every other by whoever baked it, told through `probeEpoch`. Several changes in one step sum it once each, which a
+   * settings change can afford.
+   */
+  private refilterProbes(): void {
+    const probe = this.probe;
+    if (
+      probe === null ||
+      this.probeArray === null ||
+      this.probeSourceLayer < 0 ||
+      this.surface.lost
+    )
+      return;
+    const encoder = this.surface.device.createCommandEncoder({ label: 'probe.refilter' });
+    this.buildProbeChain(encoder, probe, this.probeSourceLayer);
+    this.submit([encoder.finish()]);
+    if ((this.probeSweeps?.layers ?? 1) > 1) this.probeEpochCount += 1;
+  }
+
   /** Each level from the one above it, six faces at a time. See `probePass.ts`. */
   private buildProbeChain(encoder: GPUCommandEncoder, probe: GPUTexture, layer: number): void {
+    this.probeSourceLayer = layer;
     const { device } = this.surface;
     const targets = this.probeTargets;
     if (targets === null) return;
@@ -20604,6 +21774,8 @@ export class WebGPURenderer implements RendererApi {
    * the 2026-08-13 rule asks for — one decision, bound twice.
    */
   dispose(): void {
+    this.halfVolumes?.dispose();
+    this.halfVolumes = null;
     this.detail?.texture.destroy();
     this.detail = null;
     this.ripples?.texture.destroy();

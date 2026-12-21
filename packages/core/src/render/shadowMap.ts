@@ -67,6 +67,29 @@ export function sunLayersRead(
 export const SUN_RING_TAPS = 6;
 
 /**
+ * How many of a lamp's filter taps are enough where they agree, for a lamp and for a rectangle alike.
+ *
+ * **Most of a frame lit by many lamps is well inside each lamp's light or well inside its shade**, where the taps after the
+ * first answer what the first did, at a fetch and a comparison each, for every lamp that reaches the pixel. Measured on
+ * `demo/dev/lampShaft.html` at 2520x1575, sixteen lamps each reaching most of a ten-metre shaft, on the RX 9070 XT: the
+ * filter was three quarters of the main pass, 2.8 ms of its 3.9. Stopping here takes the pass to 2.6 ms, about what four
+ * taps cost (2.5), with twelve taps' picture: of 1,024,000 pixels one moved by more than 4 of 255 on WebGPU and five on
+ * WebGL2, the worst by 5 and 7. Stopping at six or eight saves less: 3.0 and 3.5 ms.
+ *
+ * It works because the four that come first are outer taps a quarter turn apart (see `PCF_OFFSETS`), so an edge crossing
+ * the disk crosses them first. In the spiral order they had before, the same stop moved 196 pixels by more than 4, the
+ * worst by 18: an edge only the later taps saw read as no edge.
+ *
+ * **What it gives up** is an occluder smaller than the gaps between the first four, such as a fine grille in a narrow
+ * penumbra, read as lit where twelve taps would shade it by a twelfth or two. **What would make it wrong** is a scene whose
+ * shadows are mostly that.
+ */
+export const LAMP_RING_TAPS = 4;
+
+/** Taps this close together are one answer: less than a step of an eight-bit channel apart. */
+export const TAPS_AGREE = 0.0039;
+
+/**
  * The passes a scene opens, by the names `beginShadowPass` takes.
  *
  * `near` is the moving layer drawn with everything that casts, still and moving, through a tight matrix of its own: the

@@ -29,6 +29,7 @@
  * arithmetic evaluated once when the page opened.
  */
 
+import { keepGpu } from './dev/noteGpu';
 import type { DemoBudget, DemoHandle, DemoScene, DemoStats, ResolutionControl } from './types';
 import { OrbitView } from './orbit';
 import { DEMO_BACKEND } from './backend';
@@ -2264,6 +2265,7 @@ class GildedChamberHandle implements DemoHandle {
     renderer.gpuTimer.endFrame();
 
     const sample = renderer.gpuTimer.poll();
+    keepGpu(sample);
     if (sample !== null) this.lastGpuMs = sample.shadows + sample.reflection + sample.rest;
     this.stats.gpuMs = this.lastGpuMs;
     this.stats.extra = shot === null ? 'cutting' : `${shot.kind} shot`;

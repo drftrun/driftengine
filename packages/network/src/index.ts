@@ -98,7 +98,7 @@ export { Fingerprint, fingerprintSnapshot } from './fingerprint.ts';
 export { combineSnapshotters, randomSnapshotter, worldSnapshotter } from './snapshotter.ts';
 export type { SavablePosition } from './snapshotter.ts';
 
-export { NotLetIn, Room, madeOf } from './rooms/room.ts';
+export { LONGEST_SAID, NotLetIn, Room, madeOf } from './rooms/room.ts';
 export type { Coming, MeetOptions, Person, RoomEvents } from './rooms/room.ts';
 export type { RoomTransport } from './rooms/roomTransport.ts';
 export { lineOver } from './rooms/line.ts';

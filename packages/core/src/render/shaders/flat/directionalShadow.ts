@@ -9,12 +9,13 @@ import {
   SUN_HAS_PEEL,
   SUN_PEELED_LAYER,
   SUN_RING_TAPS,
+  TAPS_AGREE,
   SUN_STATIC_LAYER,
 } from '../../shadowMap.ts';
 import { FROST_RADIUS_CAP, FROST_SPREAD } from '../../glassShadow.ts';
 
-export const DIRECTIONALSHADOW_GLSL = `/* Taps this close together are one answer: less than a step of an eight-bit channel apart. */
-const float TAPS_AGREE = 0.0039;
+export const DIRECTIONALSHADOW_GLSL = `/* Taps this close together are one answer. See TAPS_AGREE in shadowMap.ts. */
+const float TAPS_AGREE = ${TAPS_AGREE};
 vec2 receiverPlaneDepthGradient(vec3 p) {
   vec3 dx = dFdx(p);
   vec3 dy = dFdy(p);

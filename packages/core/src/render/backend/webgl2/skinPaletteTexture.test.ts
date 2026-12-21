@@ -26,7 +26,9 @@ function fakeGl() {
       calls.texStorage2D += 1;
     }),
     texParameteri: vi.fn(),
-    texSubImage2D: vi.fn((_t, _l, _x, _y, width: number) => {
+    /* The palette's own row; the texel below it that says how it is blended is not an upload of one. */
+    texSubImage2D: vi.fn((_t, _l, _x, y: number, width: number) => {
+      if (y === 1) return;
       calls.texSubImage2D.push(width);
     }),
   };

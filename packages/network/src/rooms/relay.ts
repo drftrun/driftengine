@@ -105,7 +105,8 @@ export const FOR_PLAYERS = 253;
 
 const MOST = 16;
 const MOST_WATCHERS = 16;
-const LONGEST_TEXT = 64 * 1024;
+/** The longest words the room takes from one of them, envelope and all. More is not passed on. */
+export const LONGEST_TEXT = 64 * 1024;
 const LONGEST_BYTES = 1024 * 1024;
 /** Messages a second from one of them, and bytes a second, before they are shown out. */
 const MOST_A_SECOND = 400;

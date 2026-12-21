@@ -1,9 +1,10 @@
 /**
- * Render quality: a profile chosen when the renderer is built, and the few dials that move per frame.
+ * Render quality: a profile chosen when the renderer is built and changed while the game runs, a governor that changes
+ * it by the frame's time, and the few dials that move per frame.
  *
  * A snippet, typechecked with the examples and quoted by the manual's quality chapter.
  */
-import { createRenderer } from '@driftengine/core';
+import { LevelGovernor, createRenderer } from '@driftengine/core';
 import type { RenderQualityOptions, RendererApi } from '@driftengine/core';
 
 // #region profiles
@@ -40,8 +41,34 @@ export async function build(canvas: HTMLCanvasElement, phone: boolean) {
 }
 // #endregion
 
+// #region live
+/** A settings screen applies a profile while the game runs: the same renderer, from the next frame. */
+export async function applySettings(renderer: RendererApi, phone: boolean): Promise<void> {
+  await renderer.setQuality(phone ? PHONE : DESKTOP);
+}
+
+/** Levels from cheapest to finest, and a governor that moves between them as the frame time says. */
+const LEVELS: readonly RenderQualityOptions[] = [PHONE, DESKTOP];
+
+export function governLevels(renderer: RendererApi): (dtSec: number) => void {
+  const governor = new LevelGovernor({
+    levels: LEVELS.length,
+    start: LEVELS.length - 1,
+    apply: (level) => void renderer.setQuality(LEVELS[level] ?? PHONE),
+  });
+  /* Each frame, with what the GPU spent where the timer answers (`gpuTiming: true`) and null where it does not. */
+  return (dtSec) => {
+    const sample = renderer.gpuTimer.poll();
+    governor.observe(
+      dtSec,
+      sample === null ? null : sample.shadows + sample.reflection + sample.rest,
+    );
+  };
+}
+// #endregion
+
 // #region dials
-/** The dials that may move every frame. Everything else is fixed when the renderer is built. */
+/** The dials that may move within a frame, set as often as the frame wants them. */
 export function cinematicMoment(renderer: RendererApi, intensity: number): void {
   renderer.setBloom(0.5 + intensity * 0.5);
   renderer.setOutputExposure(1.4 + intensity * 0.6);

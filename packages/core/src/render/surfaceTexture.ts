@@ -425,7 +425,9 @@ export class SurfaceTexture {
   private width = 0;
   private height = 0;
   /** The texture's storage format, which `flatLayer`'s copy matches so the copy converts nothing. */
-  private readonly storage: number;
+  private storage: number;
+  /** Whether this is a scene capture's target, whose storage follows the frame's range. */
+  private readonly capture: boolean;
   /** Layer 0 as a plain 2D texture, made by `flatLayer` and dropped when the pixels change. */
   private flat: WebGLTexture | null = null;
 
@@ -442,6 +444,7 @@ export class SurfaceTexture {
   ) {
     /* A scene capture's target: one empty layer the renderer draws into. See `sceneCapture.ts`. */
     const capture = isSceneCaptureTexels(source) ? source : null;
+    this.capture = capture !== null;
     /* A lightmap's page: two layers of bytes, uploaded as they are. See `lightmap.ts`. */
     const baked = isLightmapTexels(source) ? source : null;
     const listed = (
@@ -677,6 +680,25 @@ export class SurfaceTexture {
    * Attach the only layer as the bound framebuffer's colour: a scene capture's target, drawn into
    * by `captureScene`. Engine-internal, as `bind` is.
    */
+  /**
+   * A scene capture's storage made again at the frame's range, after a quality changed while the game runs. Answers
+   * whether it was, so the caller makes its target again around the new texture.
+   */
+  refitCapture(gl: WebGL2RenderingContext, float: boolean): boolean {
+    const storage = float ? gl.RGBA16F : gl.RGBA8;
+    if (!this.capture || this.storage === storage || this.texture === null) return false;
+    const texture = gl.createTexture();
+    if (texture === null) return false;
+    gl.deleteTexture(this.texture);
+    this.texture = texture;
+    this.storage = storage;
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, storage, this.width, this.height, 1);
+    this.applySampling(gl);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+    return true;
+  }
+
   attachColor(gl: WebGL2RenderingContext): void {
     gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.texture, 0, 0);
   }

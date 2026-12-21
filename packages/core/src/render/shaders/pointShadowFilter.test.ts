@@ -16,6 +16,7 @@
  */
 import { expect, test } from 'vitest';
 import { flatFrag } from './flat/index.ts';
+import { LAMP_RING_TAPS } from '../shadowMap.ts';
 
 type Tap = readonly [number, number];
 
@@ -124,6 +125,31 @@ test('EVERY PROFILE GETS A DISK, because a short filter is a prefix of this list
     ).toBeLessThan(0.3);
     expect(closestPair(prefix), `and no two of the first ${count} coincide`).toBeGreaterThan(0.3);
   }
+});
+
+test('THE FIRST FOUR TAPS REACH ACROSS THE DISK EVERY WAY, because where they agree they answer for all twelve', () => {
+  /*
+   * The filter stops after \`LAMP_RING_TAPS\` where those taps agree (\`pointShadow\`), so an edge only the later taps
+   * would have seen is read as no edge at all. How far the first four reach toward the rim, in their worst direction,
+   * against how far all twelve do, is how much of the disk that can happen in. The order that ships puts four of the
+   * outer taps first, a quarter turn apart, and reaches 0.753; the spiral order dealt round before it reached 0.289, and
+   * measured three times the pixels moved by the stop on \`demo/dev/lampShaft.html\` with a worst of 18 against 5.
+   *
+   * Perturb by putting the innermost taps first, or the old order back, and this goes red.
+   */
+  const set = taps();
+  const reach = (some: readonly Tap[], angle: number): number =>
+    Math.max(...some.map((tap) => tap[0] * Math.cos(angle) + tap[1] * Math.sin(angle)));
+  let worst = Infinity;
+  for (let step = 0; step < 360; step++) {
+    const angle = (step / 360) * Math.PI * 2;
+    worst = Math.min(worst, reach(set.slice(0, LAMP_RING_TAPS), angle) / reach(set, angle));
+  }
+  expect(LAMP_RING_TAPS, 'the stop is taken on a prefix that is a filter of its own').toBe(4);
+  expect(
+    worst,
+    'the first taps reach most of the way to the rim in every direction',
+  ).toBeGreaterThan(0.7);
 });
 
 test('THE PAIR OF PIXELS IS ONE FILTER, its second half falling between the first half', () => {

@@ -66,6 +66,15 @@ export interface LightFieldOptions {
   readonly fadeSec?: number;
 }
 
+/**
+ * Bricks a renderer sums again each frame when the falloff changes while the game runs (`LightField.refresh`): about 0.3 ms
+ * on a desktop, measured at 18 us a brick for twenty lamps reaching up to nine metres, and perhaps several times that on a
+ * phone. **A count and not a time budget**, so what a frame shows is a function of its number and not of the wall clock,
+ * which a held capture depends on. What it gives up: a large field takes seconds to be new (5,073 bricks, five seconds at
+ * sixty frames), with its old light up meanwhile, so it is a delay and never a gap.
+ */
+export const FIELD_REFRESH_BRICKS = 16;
+
 export class LightField implements DriftLightVolumes {
   readonly layout: LightFieldLayout;
   /** Texels on each axis of the atlas. */
@@ -84,13 +93,15 @@ export class LightField implements DriftLightVolumes {
   scale = 1;
 
   private readonly lights: readonly FieldLight[];
-  private readonly falloff: PointLightFalloff;
+  private falloff: PointLightFalloff;
   private readonly distance: ((x: number, y: number, z: number) => number) | null;
   private readonly lightBlock = new Float32Array(BRICK_TEXELS * 4);
   private readonly directionBlock = new Float32Array(BRICK_TEXELS * 4);
   private readonly showing: FieldPresence;
   private baked = 0;
   private taken = 0;
+  /** Bricks summed at the present falloff: behind `baked` while a new one is summed in. See `setFalloff`. */
+  private fresh = 0;
 
   constructor(lights: readonly LightFieldSource[], options: LightFieldOptions) {
     for (const light of lights) light.inLightField = true;
@@ -201,7 +212,48 @@ export class LightField implements DriftLightVolumes {
       this.place(brick);
     }
     this.baked = end;
+    this.fresh = end;
     return done;
+  }
+
+  /**
+   * Sum the field again at another falloff, which `RenderQuality.pointLightFalloff` changing while the game runs asks for.
+   * A field not yet whole starts over, since nothing shows it yet. A whole one stays whole, showing what it was summed
+   * with, while `refresh` sums every brick again; the renderer uploads them together once the last has landed, so the
+   * light never shows some bricks of each.
+   */
+  setFalloff(falloff: PointLightFalloff): void {
+    if (falloff === this.falloff) return;
+    this.falloff = falloff;
+    this.fresh = 0;
+    if (!this.ready) {
+      this.baked = 0;
+      this.taken = 0;
+    }
+  }
+
+  /** Whether a whole field is being summed again at a new falloff. */
+  get refreshing(): boolean {
+    return this.fresh < this.baked;
+  }
+
+  /** Sum up to `bricks` more bricks at the new falloff, and answer whether the last has landed. */
+  refresh(bricks: number): boolean {
+    const end = Math.min(this.baked, this.fresh + Math.max(0, Math.floor(bricks)));
+    for (let brick = this.fresh; brick < end; brick++) {
+      bakeBrick(
+        this.layout,
+        brick,
+        this.lights,
+        this.falloff,
+        this.distance,
+        this.lightBlock,
+        this.directionBlock,
+      );
+      this.place(brick);
+    }
+    this.fresh = end;
+    return end >= this.baked;
   }
 
   /** The bricks baked since the last call, for a backend to upload. */

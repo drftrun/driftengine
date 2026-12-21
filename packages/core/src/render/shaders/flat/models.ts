@@ -231,6 +231,31 @@ vec4 customAmong(int which, vec3 at) {
   return vec4(1.0);
 }
 vec4 customPictureOf(int which, vec2 at, float layer) { return customAmong(which, vec3(at, layer)); }
+/**
+ * The same at a level of its chain, 0 the finest, or along gradients the code gives: reads that take no derivative of
+ * their own, so they may stand in a loop that some pixels leave before others, as a relief traced step by step that
+ * stops where the relief is under a pixel. A read that works its level out cannot (AGENTS.md, 2026-08-07).
+ */
+vec4 customLevelAmong(int which, vec3 at, float level) {
+  if (which == 0 && customHas(0)) return textureLod(uModelMap, at, level);
+  if (which == 1 && customHas(1)) return textureLod(uNormalMap, at, level);
+  if (which == 2 && customHas(2)) return textureLod(uOrmMap, at, level);
+  if (which == 3 && customHas(3)) return textureLod(uEmissiveMap, at, level);
+  return vec4(1.0);
+}
+vec4 customGradAmong(int which, vec3 at, vec2 ddx, vec2 ddy) {
+  if (which == 0 && customHas(0)) return textureGrad(uModelMap, at, ddx, ddy);
+  if (which == 1 && customHas(1)) return textureGrad(uNormalMap, at, ddx, ddy);
+  if (which == 2 && customHas(2)) return textureGrad(uOrmMap, at, ddx, ddy);
+  if (which == 3 && customHas(3)) return textureGrad(uEmissiveMap, at, ddx, ddy);
+  return vec4(1.0);
+}
+vec4 customPictureLod(int which, vec2 at, float layer, float level) {
+  return customLevelAmong(which, vec3(at, layer), level);
+}
+vec4 customPictureGrad(int which, vec2 at, float layer, vec2 ddx, vec2 ddy) {
+  return customGradAmong(which, vec3(at, layer), ddx, ddy);
+}
 
 /**
  * What a surface made by code answers, before any light. **Replaced whole, on both backends, by a call of the
@@ -241,7 +266,8 @@ void customSurface(
   inout vec3 albedo, inout float roughness, inout float metal, inout vec3 normal, inout float alpha,
   inout vec3 glow, vec3 position, vec2 uv, vec3 toEye, vec4 values, vec4 more
 ) {
-  vec4 texel = customPicture(uv) * customPictureOf(1, uv, more.y);
+  vec4 texel = customPicture(uv) * customPictureOf(1, uv, more.y)
+    * customPictureLod(2, uv, more.y, more.x) * customPictureGrad(3, uv, more.y, toEye.xy, toEye.yz);
   albedo *= texel.rgb * values.x;
   roughness *= values.y;
   metal *= values.z;

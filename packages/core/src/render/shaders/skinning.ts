@@ -44,6 +44,14 @@ const bool SKIN_EIGHT = false;  // wgsl:override
 layout(location = 14) in vec4 aJoints2;
 layout(location = 15) in vec4 aWeights2;
 
+/**
+ * Whether this draw blends its joints as dual quaternions: the first texel of the palette's second row, which the renderer
+ * writes with every palette. See \`SkinBlend\`. The same for every vertex of a draw.
+ */
+bool skinDual() {
+  return texelFetch(uJointPalette, ivec2(0, 1), 0).x > 0.5;
+}
+
 /** One joint's matrix, read as four consecutive texels of row 0. */
 mat4 jointMatrix(int index) {
   int x = index * 4;
@@ -62,7 +70,81 @@ mat4 jointMatrix(int index) {
  * warns when a set does not sum to one. What would make it wrong is a caller building a MeshData
  * by hand with unnormalised weights, which shades slightly dark or bright rather than breaking.
  */
+vec4 quatMul(vec4 a, vec4 b) {
+  return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz));
+}
+
+/**
+ * A joint's rotation as a quaternion, from the columns of its matrix made unit length: the largest of the four ways in,
+ * which stays exact near every angle.
+ */
+vec4 jointRotation(mat4 m) {
+  vec3 x = normalize(m[0].xyz);
+  vec3 y = normalize(m[1].xyz);
+  vec3 z = normalize(m[2].xyz);
+  float trace = x.x + y.y + z.z;
+  if (trace > 0.0) {
+    float s = sqrt(trace + 1.0) * 2.0;
+    return vec4((y.z - z.y) / s, (z.x - x.z) / s, (x.y - y.x) / s, 0.25 * s);
+  }
+  if (x.x > y.y && x.x > z.z) {
+    float s = sqrt(1.0 + x.x - y.y - z.z) * 2.0;
+    return vec4(0.25 * s, (y.x + x.y) / s, (z.x + x.z) / s, (y.z - z.y) / s);
+  }
+  if (y.y > z.z) {
+    float s = sqrt(1.0 + y.y - x.x - z.z) * 2.0;
+    return vec4((y.x + x.y) / s, 0.25 * s, (z.y + y.z) / s, (z.x - x.z) / s);
+  }
+  float s = sqrt(1.0 + z.z - x.x - y.y) * 2.0;
+  return vec4((z.x + x.z) / s, (z.y + y.z) / s, 0.25 * s, (x.y - y.x) / s);
+}
+
+/**
+ * One influence added to a dual quaternion being blended: its rotation, turned to the same hemisphere as the first
+ * influence's (a quaternion and its negation are one rotation, and blending the two would cancel), its translation as the
+ * dual part, and its scale, which a rigid motion cannot carry and is blended apart.
+ */
+void blendDual(int index, float weight, vec4 pivot, inout vec4 real, inout vec4 dual, inout float scale) {
+  mat4 m = jointMatrix(index);
+  vec4 q = jointRotation(m);
+  if (dot(q, pivot) < 0.0) q = -q;
+  real += q * weight;
+  dual += quatMul(vec4(m[3].xyz, 0.0), q) * (0.5 * weight);
+  scale += length(m[0].xyz) * weight;
+}
+
+/** The influences blended as rigid motions, then made a matrix again so whatever reads \`skinMatrix\` reads it unchanged. */
+mat4 skinDualMatrix() {
+  vec4 pivot = jointRotation(jointMatrix(int(aJoints.x)));
+  vec4 real = vec4(0.0);
+  vec4 dual = vec4(0.0);
+  float scale = 0.0;
+  blendDual(int(aJoints.x), aWeights.x, pivot, real, dual, scale);
+  blendDual(int(aJoints.y), aWeights.y, pivot, real, dual, scale);
+  blendDual(int(aJoints.z), aWeights.z, pivot, real, dual, scale);
+  blendDual(int(aJoints.w), aWeights.w, pivot, real, dual, scale);
+  if (SKIN_EIGHT) {
+    blendDual(int(aJoints2.x), aWeights2.x, pivot, real, dual, scale);
+    blendDual(int(aJoints2.y), aWeights2.y, pivot, real, dual, scale);
+    blendDual(int(aJoints2.z), aWeights2.z, pivot, real, dual, scale);
+    blendDual(int(aJoints2.w), aWeights2.w, pivot, real, dual, scale);
+  }
+  float size = max(length(real), 1e-8);
+  vec4 q = real / size;
+  vec4 d = dual / size;
+  vec3 t = 2.0 * quatMul(d, vec4(-q.xyz, q.w)).xyz;
+  float xx = q.x * q.x, yy = q.y * q.y, zz = q.z * q.z;
+  float xy = q.x * q.y, xz = q.x * q.z, yz = q.y * q.z;
+  float wx = q.w * q.x, wy = q.w * q.y, wz = q.w * q.z;
+  return mat4(
+    vec4(1.0 - 2.0 * (yy + zz), 2.0 * (xy + wz), 2.0 * (xz - wy), 0.0) * scale,
+    vec4(2.0 * (xy - wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz + wx), 0.0) * scale,
+    vec4(2.0 * (xz + wy), 2.0 * (yz - wx), 1.0 - 2.0 * (xx + yy), 0.0) * scale,
+    vec4(t, 1.0));
+}
+
 mat4 skinMatrix() {
+  if (skinDual()) return skinDualMatrix();
   mat4 m = jointMatrix(int(aJoints.x)) * aWeights.x
          + jointMatrix(int(aJoints.y)) * aWeights.y
          + jointMatrix(int(aJoints.z)) * aWeights.z

@@ -89,7 +89,8 @@ export class PlumeRenderer {
   private readonly blend: PlumeBlend;
   private readonly sizePulse: number;
   private readonly windResponse: number;
-  private readonly noiseOctaves: number;
+  /** Set by the renderer from its quality at each draw, so a change reaches plumes already made. */
+  noiseOctaves: number;
   private readonly tint: Vec3;
 
   constructor(

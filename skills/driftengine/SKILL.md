@@ -195,10 +195,11 @@ and its rules in DriftScript. Read it before building anything larger than the s
    `render`.
 3. **State changes in `simulate(dt)`; `render(alpha)` only draws**, interpolating the last two
    states with `alpha`. Anything that moves and ignores `alpha` judders on most displays.
-4. **Quality options are chosen when the renderer is built**: `createRenderer(canvas, quality)`,
-   with `bloom`, `bloomThreshold`, `hdrScene`, `ambientOcclusion`, `sceneSamples`,
-   `directionalShadows` and the rest. Changing one means building a new renderer. Per frame, only
-   `setBloom`, `setCameraMotionBlur` and `setOutputExposure` move.
+4. **Quality options are a profile**: `createRenderer(canvas, quality)` chooses `bloom`, `bloomThreshold`,
+   `hdrScene`, `ambientOcclusion`, `sceneSamples`, `directionalShadows` and the rest, and
+   `renderer.setQuality(options)` changes any of them while the game runs, from the next frame. Never
+   build a second renderer to change a setting. Within a frame, the dials are `setBloom`,
+   `setCameraMotionBlur` and `setOutputExposure`.
 5. **Randomness and time come from the game, not the platform**: a seeded generator such as
    `mulberry32(seed)` and the tick count, never `Math.random()` or `Date.now()` in game state.
 6. **Decisions belong in DriftScript** (`.drs` files the Vite plugin compiles and hot-reloads), and

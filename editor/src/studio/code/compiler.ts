@@ -58,6 +58,8 @@ export class Compiler implements CodeAsks {
 
   readonly update: CodeAsks['update'] = (...given) => this.ask('update', given);
   readonly bundle: CodeAsks['bundle'] = (...given) => this.ask('bundle', given);
+  readonly bundleForPlayers: CodeAsks['bundleForPlayers'] = (...given) =>
+    this.ask('bundleForPlayers', given);
   readonly problems: CodeAsks['problems'] = (...given) => this.ask('problems', given);
   readonly complete: CodeAsks['complete'] = (...given) => this.ask('complete', given);
   readonly about: CodeAsks['about'] = (...given) => this.ask('about', given);

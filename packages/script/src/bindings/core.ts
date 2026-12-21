@@ -32,6 +32,7 @@ import {
   type QueuedMessage,
   type RayHit,
   SceneNode,
+  type TouchButtons,
   type TouchControls,
   type WindState,
   angleDelta,
@@ -135,6 +136,11 @@ export const CORE_TYPES: readonly OpaqueType[] = [
     module: INPUT_MODULE,
     name: 'Touch',
     doc: 'Touch controls: a stick on one side of the screen, and taps, holds and flicks on the other.',
+  },
+  {
+    module: INPUT_MODULE,
+    name: 'Buttons',
+    doc: 'Touch buttons: round buttons any finger presses, combinations, and a stick that floats where a thumb lands.',
   },
   { module: CAMERA_MODULE, name: 'Camera', doc: 'A cinematic camera.' },
   {
@@ -1234,6 +1240,57 @@ export const INPUT_CAPABILITIES: readonly CapabilityDefinition[] = [
     false,
     'Whether a downward flick on the action side is being held: the secondary, a slide or a crouch.',
   ),
+  define(
+    INPUT_MODULE,
+    'buttonHeld',
+    [
+      { name: 'buttons', type: 'Buttons' },
+      { name: 'button', type: 'i32' },
+    ],
+    'bool',
+    ['input.read'],
+    false,
+    'Whether a touch button is held, by any finger. Buttons count from 0 in the order they were laid out.',
+  ),
+  define(
+    INPUT_MODULE,
+    'buttonPressed',
+    [
+      { name: 'buttons', type: 'Buttons' },
+      { name: 'button', type: 'i32' },
+    ],
+    'bool',
+    ['input.read'],
+    false,
+    'Whether a touch button went down since this was last asked, however briefly. True once a press, so ask it once a tick.',
+  ),
+  define(
+    INPUT_MODULE,
+    'buttonsX',
+    [{ name: 'buttons', type: 'Buttons' }],
+    'f32',
+    ['input.read'],
+    false,
+    "The floating stick's horizontal, -1 to 1, 0 while no thumb is on it.",
+  ),
+  define(
+    INPUT_MODULE,
+    'buttonsY',
+    [{ name: 'buttons', type: 'Buttons' }],
+    'f32',
+    ['input.read'],
+    false,
+    "The floating stick's vertical, -1 to 1, down positive as the screen's is.",
+  ),
+  define(
+    INPUT_MODULE,
+    'buttonsTouched',
+    [{ name: 'buttons', type: 'Buttons' }],
+    'bool',
+    ['input.read'],
+    false,
+    'Whether the screen has been touched at all: when to begin drawing the buttons.',
+  ),
 ];
 
 /**
@@ -1681,6 +1738,12 @@ export function inputImplementation(): Record<string, unknown> {
     touchHeld: (touch: TouchControls) => touch.primaryHeld,
     touchTap: (touch: TouchControls) => touch.consumePrimaryPress(),
     touchSlide: (touch: TouchControls) => touch.secondaryHeld,
+    /* An index past the layout reads as not held and not pressed, rather than as whatever is past the array. */
+    buttonHeld: (buttons: TouchButtons, button: number) => buttons.held[button] === 1,
+    buttonPressed: (buttons: TouchButtons, button: number) => buttons.consumePress(button),
+    buttonsX: (buttons: TouchButtons) => f(buttons.moveX),
+    buttonsY: (buttons: TouchButtons) => f(buttons.moveY),
+    buttonsTouched: (buttons: TouchButtons) => buttons.touched,
   };
 }
 

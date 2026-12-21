@@ -86,3 +86,35 @@ export default { components: [], said: [answer, twice(levels.first), shader] sat
     expect(said).toMatch(/^code\/door\.ts:6:\d+ TypeError/);
   });
 });
+
+const shared = {
+  'code/main.ts': [
+    '/** What the boss does, and the secret door behind the waterfall. */',
+    "import dice from 'dice';",
+    '// TODO: ask Bo whether the second level is too hard',
+    'const roll = (): number => dice() /* fair, honest */ + 1;',
+    "export default { run() { return roll() + '//not a comment'.length; } };",
+  ].join('\n'),
+  'code/lib/dice/index.js':
+    '/*! dice 1.0.0, MIT licence, see its folder */\n// four sides\nmodule.exports = () => 4;',
+};
+
+describe('what a game sends its players', () => {
+  it('IS ITS CODE WITHOUT WHAT ITS MAKER WROTE TO THEMSELVES, and a library as it came, licence and all', () => {
+    const own = bundleCode(ts, shared);
+    const sent = bundleCode(ts, shared, new Map(), { forPlayers: true });
+    expect(own.problems).toEqual([]);
+    expect(sent.problems).toEqual([]);
+    for (const said of ['secret door', 'TODO', 'fair, honest']) {
+      expect([said, own.bundle?.code.includes(said)]).toEqual([said, true]);
+      expect([said, sent.bundle?.code.includes(said)]).toEqual([said, false]);
+    }
+    expect(sent.bundle?.code).toContain("'//not a comment'");
+    expect(sent.bundle?.code).toContain('dice 1.0.0, MIT licence');
+    expect(sent.bundle?.code).toContain('// four sides');
+    /* And it is made the same way every time, which is what lets the review page make it again and compare. */
+    expect(bundleCode(ts, shared, new Map(), { forPlayers: true }).bundle?.code).toBe(
+      sent.bundle?.code,
+    );
+  });
+});

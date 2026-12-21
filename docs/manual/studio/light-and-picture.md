@@ -109,6 +109,13 @@ own: coarse shadows, half a mirror, fewer pixels, or none of something.
 A game that cannot keep up where it is played draws fewer pixels until it can, and puts them back when
 there is time for them. Nothing has to be set for that.
 
+The player chooses as well. **Detail** in the pause menu goes through **Auto**, **Low**, **Medium**, **High**
+and **Extra high**, and the picture changes at once, with no reload and nothing missing while it does. Auto
+starts where the device suits and moves a level at a time as the frames say: down when they run long, up when
+there has been room for a while. A choice is kept for the next time the game is played on that device. What
+each level holds stays within what the Picture settings allow, and **Extra high** goes past High where a desk
+has room: larger shadow maps, finer water, light in the air marched further and mirrors at more of the frame.
+
 What is in a scene counts on a phone more than any setting. Each lamp whose **Casts shadows** is on draws
 what is round it again, water draws the scene again as its mirror, and a hundred copies of a thing cost more
 than one **Scatter** of them.

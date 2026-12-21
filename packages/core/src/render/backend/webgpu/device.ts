@@ -33,6 +33,15 @@ export interface GpuSurface {
   /** The range the canvas was configured in, and why. See `displayRange.ts`. */
   readonly displayRange: DisplayRange;
   readonly displayRangeReason: string;
+  /** The range a profile would be shown in on this display, asked the way the canvas was first configured. */
+  rangeFor(profile: RangeProfile): DisplayRangeChoice;
+  /** The swap chain's format for a range: what a pipeline drawing to the canvas would have to be built against. */
+  formatFor(choice: DisplayRangeChoice): GPUTextureFormat;
+  /**
+   * The canvas configured again for another range or for showing the page beneath it, after a quality changed while the
+   * game runs: from the next texture it hands out. The caller has the pipelines that draw into it ready by then.
+   */
+  reconfigureTo(choice: DisplayRangeChoice, overPage: boolean): void;
   /** Whether the device has gone. Read per frame; never throws. */
   readonly lost: boolean;
   /** Called when the device is lost. Fires immediately if it already has been. */
@@ -62,6 +71,13 @@ export interface GpuSurface {
  * consumer its GPU had failed every time it unmounted a canvas on purpose, so a disposed
  * surface stays silent.
  */
+/** What decides the range a profile is shown in. See `chooseDisplayRange`. */
+export interface RangeProfile {
+  readonly highDynamicRange: boolean;
+  readonly screenEffects: boolean;
+  readonly hdrScene: boolean;
+}
+
 export function createGpuSurface(
   canvas: HTMLCanvasElement,
   device: GPUDevice,
@@ -69,6 +85,8 @@ export function createGpuSurface(
   wanted: DisplayRangeChoice = STANDARD_RANGE,
   /** Whether the page shows through, so the browser blends the canvas over it. */
   overPage = false,
+  /** How a profile's range is chosen on this display; the first one's answer stands where none is given. */
+  chooseRange: (profile: RangeProfile) => DisplayRangeChoice = () => wanted,
 ): GpuSurface {
   const context = canvas.getContext('webgpu') as GPUCanvasContext | null;
   if (context === null) {
@@ -80,11 +98,12 @@ export function createGpuSurface(
    * paper white, and what lies above it is shown up to the display's peak instead of clipped. The
    * colour space stays sRGB, so the composite's encoding is the one it always wrote, carried past 1.
    */
-  const extended = wanted.range === 'high';
-  const format: GPUTextureFormat = extended
-    ? 'rgba16float'
-    : navigator.gpu.getPreferredCanvasFormat();
+  const formatFor = (choice: DisplayRangeChoice): GPUTextureFormat =>
+    choice.range === 'high' ? 'rgba16float' : navigator.gpu.getPreferredCanvasFormat();
+  let extended = wanted.range === 'high';
+  let format: GPUTextureFormat = formatFor(wanted);
   let range: DisplayRangeChoice = wanted;
+  let showsPage = overPage;
   const listeners: (() => void)[] = [];
   let lost = false;
   let disposed = false;
@@ -141,7 +160,7 @@ export function createGpuSurface(
      * `opaque` unless the page is to show through (`transparentCanvas`): it is the path a
      * compositor can take without a blend.
      */
-    const alphaMode = overPage ? 'premultiplied' : 'opaque';
+    const alphaMode = showsPage ? 'premultiplied' : 'opaque';
     context.configure(
       extended
         ? { device, format, alphaMode, toneMapping: { mode: 'extended' } }
@@ -149,23 +168,41 @@ export function createGpuSurface(
     );
   };
 
-  configure(canvas.width, canvas.height);
-  /*
-   * **Read back, because a browser that does not know the option ignores it** and draws the
-   * standard range from an extended-range frame, clipped at paper white, which is the frame a game
-   * would grade for the standard range if it knew. So it is told.
+  /**
+   * Configure, and fall back to the standard range where the browser would not take the extended one. **Read back,
+   * because a browser that does not know the option ignores it** and draws the standard range from an extended-range
+   * frame, clipped at paper white, which is the frame a game would grade for the standard range if it knew. So it is told.
    */
-  if (extended && context.getConfiguration?.()?.toneMapping?.mode !== 'extended') {
-    range = { range: 'standard', reason: 'this browser has no extended-range canvas' };
-  }
+  const settle = (choice: DisplayRangeChoice): void => {
+    extended = choice.range === 'high';
+    format = formatFor(choice);
+    range = choice;
+    configure(canvas.width, canvas.height);
+    if (extended && context.getConfiguration?.()?.toneMapping?.mode !== 'extended') {
+      range = { range: 'standard', reason: 'this browser has no extended-range canvas' };
+    }
+  };
+  settle(wanted);
 
   return {
     device,
     context,
     canvas,
-    format,
-    displayRange: range.range,
-    displayRangeReason: range.reason,
+    get format() {
+      return format;
+    },
+    get displayRange() {
+      return range.range;
+    },
+    get displayRangeReason() {
+      return range.reason;
+    },
+    rangeFor: chooseRange,
+    formatFor,
+    reconfigureTo(choice: DisplayRangeChoice, page: boolean): void {
+      showsPage = page;
+      settle(choice);
+    },
     get lost() {
       return lost;
     },

@@ -1,5 +1,90 @@
 [
   {
+    "version": "4.24.0",
+    "date": "2026-12-21",
+    "packages": [
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/mcp",
+      "@driftengine/network",
+      "@driftengine/script"
+    ],
+    "entries": [
+      {
+        "kind": "added",
+        "short": "Every quality option changes while a game runs: setQuality rebuilds what a change touches at the next frame, the old shaders drawing until the new are compiled.",
+        "text": "`renderer.setQuality(options)` takes the options `createRenderer` takes and changes the profile from the next frame, on WebGPU and WebGL2: shadow maps at another size or switched on, the lit shader with other features, multisampling, the scene's range, effects on or off, reflections, water, probes, traced light, the canvas's range and whether the page shows beneath it. What a change touches is rebuilt there and nothing else; where it needs new shaders the old ones draw until the new are compiled, so a settings screen never shows an empty frame, and the promise it returns resolves when the new profile draws. The one exception is WebGL2's `transparentCanvas`, which the browser fixes when the context is made: it is kept, and said once. Three counts tell a game what to draw again: `shadowEpoch` for a sun's still layer, the new `probeEpoch` for baked probes (one environment picture is filtered again by the renderer itself), and `shadedLights` for the size of a light buffer. A game that built a second renderer to change a setting can drop it."
+      },
+      {
+        "kind": "added",
+        "short": "LevelGovernor keeps a game at the highest of its own detail levels the machine holds, moving a level at a time by the frame's time.",
+        "text": "`LevelGovernor` of `@driftengine/core` moves between a game's levels, cheapest first: down when frames run over its budget, up when there has been room for long enough, one level at a time and with a pause after each, so it never goes back and forth. It judges by the GPU's time where the timer answers (`gpuTiming: true`) and by the frame's where it does not, and it waits while the page is hidden. Its `apply` is where a game calls `setQuality`."
+      },
+      {
+        "kind": "added",
+        "short": "A game made of files has Detail on its pause screen: Auto, Low, Medium, High and Extra high, changed while it plays and kept for the next time.",
+        "text": "The player's pause screen offers Detail, from Auto through Low, Medium and High to Extra high, and the picture changes at once with no reload. Auto starts where the device suits and moves with `LevelGovernor`. A choice is kept on the device for the next time the game is played there. Extra high goes past High where a desk has room: larger shadow maps, finer water, light in the air marched further and mirrors at more of the frame. The words are the game's own, among the words of its menus."
+      },
+      {
+        "kind": "added",
+        "short": "Light volumes can be marched at half the frame's size and added back by depth over what they cover, for about a quarter of a large beam's cost.",
+        "text": "`lightVolumeHalfResolution` marches each run of light volumes into a target of half the frame's size and adds it to the frame with the global medium's depth-aware upsample, scissored to the rectangle the run's hulls cover, so a small beam pays for its own pixels and a large one for a quarter of them. Against the whole-size beam it differs by nine pixels of a million on WebGL2 and four on WebGPU, at a level of one in 255, and the single shaft of a gilded room costs 0.151 ms against 0.169. Off by default; games made of files ask for it below High."
+      },
+      {
+        "kind": "added",
+        "short": "A draw's joints can be blended as dual quaternions, which keep the volume of a bent ankle and the width of a twisted wrist.",
+        "text": "`setSkinPalette(palette, 'dualQuaternion')` blends a draw's joints as rigid motions rather than summing their matrices, so a joint that bends or twists far keeps its volume: an ankle pointed down no longer shrinks at its front, and a wrist turned half round no longer pinches. Per draw, so a game asks it of a boot and not of a cape, whose cloth wants the linear blend; `SkinBlend` says what each gives up. The palette stays matrices and animation needs no change, and shadows and motion vectors skin the same way."
+      },
+      {
+        "kind": "added",
+        "short": "A surface made by code reads its pictures at a level or along gradients it gives, so a loop that some pixels leave early can read them.",
+        "text": "`customPictureLod` and `customPictureGrad` read a surface's pictures at a level of their chain or along given gradients, beside `customPicture`, which takes the screen's derivatives and so cannot sit in a loop some pixels leave before others. A relief traced through a picture can now stop where the relief is under a pixel."
+      },
+      {
+        "kind": "added",
+        "short": "TouchButtons: round buttons any finger presses, combinations, and a stick that floats where a thumb lands, for games played with several fingers.",
+        "text": "`TouchButtons` beside `TouchControls`, for a game played with several fingers at once. Every finger counts, and a button is held while any finger holds it; a thumb between two buttons presses both, since each reaches a quarter past its radius; a finger that slides presses what it reaches and lets go of what it leaves; a combination presses others with it; and a tap shorter than a simulation step is kept in `pressed` until the step takes it. Positions are fractions of the screen, and `touched` says when to begin drawing the buttons. Scripts read it through `drift/input` as `Buttons`."
+      },
+      {
+        "kind": "changed",
+        "short": "A lamp's soft shadow stops sampling where its first four taps agree, which took a third off the main pass of a room lit by sixteen shadowed lamps.",
+        "text": "The lamps' shadow filter samples its rim first, and where the first four taps all say lit or all say shadowed it stops there. A room of sixteen shadowed lamps that each reach most of it went from 3.86 ms to 2.57 ms in its main pass, and the picture moved by one pixel of a million on WebGPU and five on WebGL2."
+      },
+      {
+        "kind": "added",
+        "short": "A WebGPU GPU sample names the time of every pass, and a browser whose timestamps cannot be true is no longer believed.",
+        "text": "`GpuSample.passes` holds each pass's time by its name, the shadow passes, the frame, the composite, the reflections and the rest, so a frame can be read pass by pass. And a browser whose timestamps give a frame more time than it can have had, as one did with 853 ms for a frame of 46, is no longer believed: after three such samples the timer says so once and stops answering, rather than steering a governor with numbers that are not true."
+      },
+      {
+        "kind": "fixed",
+        "short": "On WebGPU a scene past the shadow passes' draw slots keeps its shadow casters: the ring grows now, and shadows drawn short are drawn again.",
+        "text": "The shadow passes' uniform ring on WebGPU never grew, so a scene with more shadow draws than `drawsPerFrame` skipped casters for as long as it stayed that big, and a lamp's still image drawn while they were skipped was kept short. The ring grows on demand now, as the main one does, and when it grows the lamps' images are drawn again and `shadowEpoch` moves for the sun's still layer."
+      },
+      {
+        "kind": "fixed",
+        "short": "A game with clustered lights is handed every lamp: a world of forty street lamps lit only the sixteen nearest.",
+        "text": "A game made of files turns clustered lights on for a world with more than twelve lamps, and then handed the renderer only as many lamps as the fixed shader shades, so clustering moved the same sixteen lamps into froxels and the rest of a street stayed dark. With clustering it hands every lamp now, in powers of two up to `MAX_CLUSTERED_LIGHTS`."
+      },
+      {
+        "kind": "added",
+        "short": "`driftengine-editor publish <folder>` sends a new version of a game kept in a folder to DriftEngine Studio, with that game's key and nobody signed in.",
+        "text": "`npx @driftengine/editor publish <folder>` publishes a game kept in a folder to DriftEngine Studio as a new version, with the key of that game and nobody signed in: its files, its code made into one module as players are sent it, and its cover. Files the Studio already has are not sent again, so a game made with other tools reaches its players the way one made in the Studio does."
+      },
+      {
+        "kind": "changed",
+        "short": "A published game's players are sent its code and its scripts without its maker's comments, and an error is still reported at the same line.",
+        "text": "A game's own code is compiled for its players without comments and without a map; a library goes as it came, since its licence travels in its comments. A script's comments are blanked with DriftScript's own tokenizer, keeping every line break, so what goes wrong is reported at the same line and column."
+      },
+      {
+        "kind": "fixed",
+        "short": "A message too long for a room is refused where it is said, with a RangeError naming the limit of about 64 KB, where the room dropped it without a word.",
+        "text": "A room passes on at most 64 KB of words and dropped anything longer without telling anybody, so a game whose message to its watchers grew past it had them wait for ever. `Room.say` now throws a `RangeError` above `LONGEST_SAID`, measured as JSON, which is what a sender can measure, and the manual names the limit."
+      }
+    ]
+  },
+  {
     "version": "4.23.1",
     "date": "2026-12-20",
     "packages": [

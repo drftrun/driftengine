@@ -25,10 +25,18 @@ export class GlMirror {
 
   constructor(
     readonly resolution: number,
-    private readonly float: boolean,
-    private readonly samples: number,
+    private float: boolean,
+    private samples: number,
     private readonly maxTextureSize: number,
   ) {}
+
+  /** Draw into a target of another format or sample count from the next `fit`, as the frame's quality now says. */
+  retarget(float: boolean, samples: number): void {
+    if (float === this.float && samples === this.samples) return;
+    this.float = float;
+    this.samples = samples;
+    this.size.width = 0;
+  }
 
   /** The target at the size the frame asks for now, made again where that has changed. */
   fit(gl: WebGL2RenderingContext, frameWidth: number, frameHeight: number): GlSceneCaptureTarget {

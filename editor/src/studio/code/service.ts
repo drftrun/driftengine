@@ -217,6 +217,11 @@ export class CodeService {
     return bundleCode(ts, this.files, this.translated);
   }
 
+  /** The module as a published game's players are sent it: see `bundleCode`'s `forPlayers`. Made whole each time. */
+  bundleForPlayers(): Bundled {
+    return bundleCode(ts, this.files, new Map(), { forPlayers: true });
+  }
+
   /** Every mistake there is, of grammar and of kind, in the order of the files. */
   problems(): CodeProblem[] {
     return Object.keys(this.files)

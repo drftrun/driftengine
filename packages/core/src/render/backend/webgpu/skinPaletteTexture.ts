@@ -20,6 +20,8 @@ const TEXTURE_USAGE = {
   TEXTURE_BINDING: 0x04,
 } as const;
 
+/** How this palette's joints are blended, written beside it: 1 for dual quaternions. Rewritten in place, never allocated. */
+const BLEND = new Float32Array(4);
 export class SkinPaletteTexture {
   private texture: GPUTexture | null = null;
   /**
@@ -39,7 +41,7 @@ export class SkinPaletteTexture {
   private cachedView: GPUTextureView | null = null;
 
   /** Upload a palette, reallocating only when the joint count changes. */
-  update(device: GPUDevice, palette: Float32Array): void {
+  update(device: GPUDevice, palette: Float32Array, dual = false): void {
     validateSkinPalette(palette);
     const joints = palette.length / 16;
     const width = paletteTextureWidth(joints);
@@ -51,7 +53,8 @@ export class SkinPaletteTexture {
         /* Labelled, because `createGpuSurface`'s uncaptured-error lines are only legible when
            every resource carries one. See the 2026-08-14 rule. */
         label: `skin.palette:${joints}`,
-        size: { width, height: 1 },
+        /* A second row for how the joints are blended: see `SkinBlend`. */
+        size: { width, height: 2 },
         format: 'rgba32float',
         usage: TEXTURE_USAGE.TEXTURE_BINDING | TEXTURE_USAGE.COPY_DST,
       });
@@ -63,6 +66,13 @@ export class SkinPaletteTexture {
       palette,
       { bytesPerRow: width * 16 },
       { width, height: 1 },
+    );
+    BLEND[0] = dual ? 1 : 0;
+    device.queue.writeTexture(
+      { texture: this.texture, origin: { x: 0, y: 1 } },
+      BLEND,
+      { bytesPerRow: 16 },
+      { width: 1, height: 1 },
     );
   }
 

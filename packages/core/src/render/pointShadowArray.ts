@@ -98,11 +98,11 @@ export class PointShadowArray implements PointShadowTarget {
   private tint: PointGlassTint | null = null;
 
   private readonly framebuffer: WebGLFramebuffer;
-  private readonly scratchTexture: WebGLTexture;
+  private scratchTexture: WebGLTexture;
   private readonly scratchFramebuffer: WebGLFramebuffer;
   /** Parked on the resolve's unit while the scratch is a render target. See `beginFace`. */
   private readonly parked: WebGLTexture;
-  private readonly faceSize: number;
+  private faceSize: number;
   private readonly program: WebGLProgram;
   private readonly uniforms: Record<string, WebGLUniformLocation>;
   private readonly vao: WebGLVertexArrayObject;
@@ -212,6 +212,32 @@ export class PointShadowArray implements PointShadowTarget {
 
   get hasGlass(): boolean {
     return this.tint !== null;
+  }
+
+  /**
+   * Draw each face at another size from now on. The images kept are another size of their own and stay as they are, to be
+   * drawn again over the frames that follow; false where glass has grown a tint, whose own scratch is sized from the face,
+   * so the caller makes the array again instead.
+   */
+  resizeFaces(gl: WebGL2RenderingContext, faceSize: number): boolean {
+    if (this.tint !== null) return false;
+    if (faceSize === this.faceSize) return true;
+    const scratch = gl.createTexture();
+    if (scratch === null) return false;
+    gl.deleteTexture(this.scratchTexture);
+    this.scratchTexture = scratch;
+    this.faceSize = faceSize;
+    gl.bindTexture(gl.TEXTURE_2D, scratch);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, faceSize, faceSize);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.scratchFramebuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, scratch, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    return true;
   }
 
   /** Physical layers a light: 1, or 2 once glass has interleaved the array. */

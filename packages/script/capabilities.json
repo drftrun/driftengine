@@ -5783,6 +5783,104 @@
       "implementation": "drift/input.touchSlide"
     },
     {
+      "module": "drift/input",
+      "name": "buttonHeld",
+      "signature": "fn(buttons: Buttons, button: i32) -> bool",
+      "params": [
+        {
+          "name": "buttons",
+          "type": "Buttons"
+        },
+        {
+          "name": "button",
+          "type": "i32"
+        }
+      ],
+      "returns": "bool",
+      "effects": [
+        "input.read"
+      ],
+      "deterministic": false,
+      "doc": "Whether a touch button is held, by any finger. Buttons count from 0 in the order they were laid out.",
+      "implementation": "drift/input.buttonHeld"
+    },
+    {
+      "module": "drift/input",
+      "name": "buttonPressed",
+      "signature": "fn(buttons: Buttons, button: i32) -> bool",
+      "params": [
+        {
+          "name": "buttons",
+          "type": "Buttons"
+        },
+        {
+          "name": "button",
+          "type": "i32"
+        }
+      ],
+      "returns": "bool",
+      "effects": [
+        "input.read"
+      ],
+      "deterministic": false,
+      "doc": "Whether a touch button went down since this was last asked, however briefly. True once a press, so ask it once a tick.",
+      "implementation": "drift/input.buttonPressed"
+    },
+    {
+      "module": "drift/input",
+      "name": "buttonsX",
+      "signature": "fn(buttons: Buttons) -> f32",
+      "params": [
+        {
+          "name": "buttons",
+          "type": "Buttons"
+        }
+      ],
+      "returns": "f32",
+      "effects": [
+        "input.read"
+      ],
+      "deterministic": false,
+      "doc": "The floating stick's horizontal, -1 to 1, 0 while no thumb is on it.",
+      "implementation": "drift/input.buttonsX"
+    },
+    {
+      "module": "drift/input",
+      "name": "buttonsY",
+      "signature": "fn(buttons: Buttons) -> f32",
+      "params": [
+        {
+          "name": "buttons",
+          "type": "Buttons"
+        }
+      ],
+      "returns": "f32",
+      "effects": [
+        "input.read"
+      ],
+      "deterministic": false,
+      "doc": "The floating stick's vertical, -1 to 1, down positive as the screen's is.",
+      "implementation": "drift/input.buttonsY"
+    },
+    {
+      "module": "drift/input",
+      "name": "buttonsTouched",
+      "signature": "fn(buttons: Buttons) -> bool",
+      "params": [
+        {
+          "name": "buttons",
+          "type": "Buttons"
+        }
+      ],
+      "returns": "bool",
+      "effects": [
+        "input.read"
+      ],
+      "deterministic": false,
+      "doc": "Whether the screen has been touched at all: when to begin drawing the buttons.",
+      "implementation": "drift/input.buttonsTouched"
+    },
+    {
       "module": "drift/navigation",
       "name": "nearest",
       "signature": "fn(graph: NavGraph, x: float, y: float, z: float) -> i32",
@@ -9203,6 +9301,11 @@
       "module": "drift/input",
       "name": "Touch",
       "doc": "Touch controls: a stick on one side of the screen, and taps, holds and flicks on the other."
+    },
+    {
+      "module": "drift/input",
+      "name": "Buttons",
+      "doc": "Touch buttons: round buttons any finger presses, combinations, and a stick that floats where a thumb lands."
     },
     {
       "module": "drift/camera",

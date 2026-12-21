@@ -882,9 +882,10 @@ export function flatPipeline(
   /** What its fragment stage is cut without, null for nothing. The key must carry it: `leanKey`. */
   lean: LeanDraw | null = null,
 ): GPURenderPipeline | null {
-  const describe = (): GPURenderPipelineDescriptor =>
+  /* Of the cache that builds it, which need not be the one asked: see `PipelineCache.warmFrom`. */
+  const describe = (target: PipelineCache): GPURenderPipelineDescriptor =>
     flatDescriptor(
-      cache,
+      target,
       device,
       layout,
       variant,
@@ -944,9 +945,9 @@ export function flatPipelineAsync(
 ): Promise<GPURenderPipeline> {
   return cache.getAsync(
     key,
-    () =>
+    (target) =>
       flatDescriptor(
-        cache,
+        target,
         device,
         layout,
         variant,
@@ -1011,8 +1012,8 @@ const NOTHING_UNREAD: ReadonlyMap<number, readonly number[]> = new Map();
 function flatDescriptor(
   cache: PipelineCache,
   device: GPUDevice,
-  layout: GPUBindGroupLayout,
-  variant: FlatVariant,
+  given: GPUBindGroupLayout,
+  asked: FlatVariant,
   key: string,
   present: Readonly<Record<string, boolean>>,
   translucent: boolean | 'additive',
@@ -1049,6 +1050,13 @@ function flatDescriptor(
   /** What its fragment stage is cut without. See `flat/lean.ts`. */
   lean: LeanDraw | null = null,
 ): GPURenderPipelineDescriptor {
+  /*
+   * **The cache's variant and its layouts, where it carries them, over what the description was given.** A cache serves
+   * one variant, and a description warmed into it from a cache of another (`PipelineCache.warmFrom`, a quality changed
+   * while the game runs) was written with that one's: built as written it would ask for a block the new rings do not hold.
+   */
+  const variant = cache.flatVariant ?? asked;
+  const layout = cache.flatLayouts?.get(given) ?? given;
   const offset = depthOffsetForLayer(depthLayer);
   /* The diffuse and colour halves are the same surface again, into the blur's targets; and so is
      the reflection pass's surface half, into its two. */

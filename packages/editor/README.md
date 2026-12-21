@@ -14,7 +14,15 @@ in the editor is kept there. The folder and the editor stay in step both ways, s
 work on the same files. `--port N` listens elsewhere, and a port in use moves on to the next.
 
 It is the whole editor (the agent with your own key or a model on your machine, play in place, delivering a web page,
-a desktop app or a project) without what only a server of ours gives: an account, projects kept online, publishing.
+a desktop app or a project) without what only a server of ours gives: an account, and projects kept online.
+
+```sh
+DRIFTENGINE_KEY=driftkey_… npx @driftengine/editor@latest publish my-game --news "What is new"
+```
+
+sends a new version of the game in a folder to DriftEngine Studio, with the key made on that game's page there. Its
+code is made without its comments and with this package's own TypeScript, pinned to the version the studio compares
+with. `--dry` says what would be sent.
 
 **What keeps it yours.** It listens on 127.0.0.1 and answers only a request that names this computer, so a page
 elsewhere that points a name of its own here is refused; a write carries a token made for this run, which only the page
@@ -22,7 +30,7 @@ it served can read; and no path reaches outside the folder, by a climb, a whole 
 
 **What it carries.** The editor's pages, built: about 33 MB unpacked, most of it the player a delivered game runs on
 and the declarations the code editor reads, with the licences of everything bundled in `app/LICENSES.txt`. The command
-is Node's and imports nothing at run time. None of it is in what a game imports from this package.
+is Node's, and imports only TypeScript, and only to publish a game with code. None of it is in what a game imports from this package.
 
 ## The model of a scene editor
 

@@ -115,3 +115,36 @@ test('A FIELD BAKED BEHIND A LOADING SCREEN IS IN AT ONCE, with no fade asked fo
   field.follow(3, 0, 0, 0, 0);
   expect(field.presence).toBe(1);
 });
+
+test('A WHOLE FIELD SUMMED AGAIN AT ANOTHER FALLOFF ENDS WHERE ONE MADE AT IT DOES, and stays whole meanwhile', () => {
+  /* `RenderQuality.pointLightFalloff` changed while the game runs: the field keeps what it shows until every brick is new. */
+  const lights = [source(0.5, 0.5, 0.5, 1), source(2.5, 0.5, 0.5, 1)];
+  const field = new LightField(lights, { spacing: 1 / 3, falloff: 'smooth' });
+  field.bake(field.layout.count);
+  const before = field.atlas.slice();
+  const made = new LightField(lights, { spacing: 1 / 3, falloff: 'inverseSquare' });
+  made.bake(made.layout.count);
+  expect(made.atlas).not.toEqual(before);
+
+  field.setFalloff('inverseSquare');
+  expect(field.refreshing).toBe(true);
+  expect(field.ready).toBe(true);
+  expect(field.refresh(1)).toBe(false);
+  expect(field.ready, 'still showing the old bricks').toBe(true);
+  while (!field.refresh(3));
+  expect(field.refreshing).toBe(false);
+  expect(field.atlas).toEqual(made.atlas);
+});
+
+test('a field not yet whole starts over at the new falloff', () => {
+  const lights = [source(0.5, 0.5, 0.5, 1)];
+  const field = new LightField(lights, { spacing: 1 / 3, falloff: 'smooth' });
+  field.bake(2);
+  field.setFalloff('inverseSquare');
+  expect(field.progress).toBe(0);
+  expect(field.refreshing).toBe(false);
+  field.bake(field.layout.count);
+  const made = new LightField(lights, { spacing: 1 / 3, falloff: 'inverseSquare' });
+  made.bake(made.layout.count);
+  expect(field.atlas).toEqual(made.atlas);
+});

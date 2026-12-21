@@ -59,6 +59,21 @@ const TEXELS_PER_JOINT = 4;
  */
 export const MAX_JOINTS = 512;
 
+/**
+ * How a draw's joints are blended into each vertex.
+ *
+ * **`linear`** sums the joints' matrices by weight, which every engine does by default: cheap, and what a rig's weights were
+ * painted against. Where a joint bends or twists far, the sum of two rotations is no rotation and the skin between them
+ * loses volume: an ankle pointed down shrinks at its front, a wrist turned half round pinches to a ribbon. **`dualQuaternion`**
+ * blends the joints as rigid motions instead, so a bend keeps its volume and a twist its width. What it gives up is a joint's
+ * own scale, of which a uniform one is kept and a stretch along one axis is not, and some twenty more operations an influence
+ * in the vertex stage. What would make it wrong is a rig whose weights were painted to correct linear blending's loss, which
+ * then bulges where it was meant to fill.
+ *
+ * Carried to the shader in the palette texture's second row, one texel, so it needs no program of its own.
+ */
+export type SkinBlend = 'linear' | 'dualQuaternion';
+
 /** How wide the palette texture is for a rig of this many joints. */
 export function paletteTextureWidth(jointCount: number): number {
   if (!Number.isInteger(jointCount) || jointCount < 1) {

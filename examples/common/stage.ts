@@ -45,21 +45,20 @@ export interface Stage {
 }
 
 /**
- * A scene whose renderer can be rebuilt in place.
+ * A scene whose renderer's quality can change while it runs.
  *
  * Most of what an example switches is a dial, and a dial changes in the running frame. A few
- * switches are quality options that decide what the renderer allocates or compiles, such as the
- * sample count, and those need a new renderer. `rebuild` makes one on a fresh canvas, runs the
- * example's `build` again to put its meshes on it, and the loop carries on: whatever the example
- * keeps outside `build`, its clock, its camera, its wind, is where it was.
+ * switches are quality options, such as the sample count, which decide what the renderer allocates
+ * or compiles: `setQuality` changes those on the same renderer from the next frame, and everything
+ * the example holds, its meshes, its clock, its camera, carries on as it was.
  */
 export interface Scene {
   readonly camera: Camera;
-  /** The current build's renderer. A rebuild replaces it, so read it through the scene. */
+  /** The renderer the scene draws with, for its whole life. */
   readonly renderer: RendererApi;
-  /** The current build's canvas, which a rebuild also replaces. */
+  /** The canvas it draws into. */
   readonly canvas: HTMLCanvasElement;
-  rebuild(quality: QualityForBackend): Promise<void>;
+  setQuality(quality: QualityForBackend): Promise<void>;
 }
 
 /** A `?name=value` from the address bar, which is where a switch remembers what it was set to. */
@@ -196,19 +195,17 @@ export async function openScene(
   build: (renderer: RendererApi, canvas: HTMLCanvasElement) => SceneHooks,
   options: CreateRendererOptions = {},
 ): Promise<Scene> {
-  let canvas = stageCanvas();
-  let renderer = await boot(canvas, quality, options);
-  let hooks = build(renderer, canvas);
-  let building = false;
+  const canvas = stageCanvas();
+  const renderer = await boot(canvas, quality, options);
+  const hooks = build(renderer, canvas);
   const camera = new Camera();
   addEventListener('resize', () => renderer.resize());
 
   startLoop({
     simulate(dt) {
-      if (!building) hooks.simulate?.(dt);
+      hooks.simulate?.(dt);
     },
     render(alpha) {
-      if (building) return;
       camera.updateMatrices(canvas.height > 0 ? canvas.width / canvas.height : 1);
       hooks.render(alpha);
     },
@@ -222,16 +219,8 @@ export async function openScene(
     get canvas() {
       return canvas;
     },
-    async rebuild(next) {
-      building = true;
-      /* A fresh canvas, because a canvas keeps the first kind of context it was given. */
-      renderer.dispose({ releaseContext: true });
-      const fresh = canvas.cloneNode(false) as HTMLCanvasElement;
-      canvas.replaceWith(fresh);
-      canvas = fresh;
-      renderer = await boot(canvas, next, { ...options, splash: false });
-      hooks = build(renderer, canvas);
-      building = false;
+    setQuality(next) {
+      return renderer.setQuality(typeof next === 'function' ? next(renderer.backend) : next);
     },
   };
 }

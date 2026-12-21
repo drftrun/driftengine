@@ -316,6 +316,17 @@ rounds each stamp on WebGPU, by steps of about 0.07 ms where this was measured, 
 before you compare two short passes. Where a row has no measurement it shows `—`. A measured
 zero shows `0.00`, so a pass that was never timed cannot pass for a free one.
 
+On WebGPU a sample also has `passes`: the milliseconds of every pass by the name it was drawn under,
+such as `pointShadow.face`, `post.ao`, `skin.scatter` or `frame`, so the time inside `rest` can be
+read in one run rather than found by switching things off. WebGL2 times a run of commands and cannot
+nest one inside another, so it has the three brackets alone.
+
+**A browser's timestamps are not always true.** A frame's passes all run between the frame being
+begun and its timestamps coming back, so a sample that reads more GPU time than that is invented,
+and one browser on one laptop read 3,300 ms for frames of 170. After three such frames in a row the
+timer says so once in the console, stops reporting, and `available` turns false: an answer of
+nothing, rather than a wrong one. `implausibleDrops` counts the frames it did not believe.
+
 ## Painting it
 
 ```ts sample=tools/main.ts#paint

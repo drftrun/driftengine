@@ -416,16 +416,24 @@ export async function createRenderer(
         const { createGpuSurface, WebGPURenderer } = await loadWebGpuBackend();
         stage = 'creating the surface';
         const profile = resolveRenderQuality(qualityFor('webgpu'));
+        /* Kept by the surface, so a quality changed while the game runs is shown in the range this display gives it. */
+        const rangeOf = (asked: {
+          readonly highDynamicRange: boolean;
+          readonly screenEffects: boolean;
+          readonly hdrScene: boolean;
+        }): ReturnType<typeof chooseDisplayRange> =>
+          chooseDisplayRange(
+            asked.highDynamicRange,
+            asked.screenEffects && asked.hdrScene,
+            asked.highDynamicRange &&
+              (options.highDynamicRangeDisplay ?? browserHighDynamicRange)(),
+          );
         const surface = createGpuSurface(
           canvas,
           device,
-          chooseDisplayRange(
-            profile.highDynamicRange,
-            profile.screenEffects && profile.hdrScene,
-            profile.highDynamicRange &&
-              (options.highDynamicRangeDisplay ?? browserHighDynamicRange)(),
-          ),
+          rangeOf(profile),
           drawsOverPage(profile, 'WebGPU'),
+          rangeOf,
         );
         stage = 'constructing the renderer';
         return { surface, WebGPURenderer };

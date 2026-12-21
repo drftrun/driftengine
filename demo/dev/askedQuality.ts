@@ -44,7 +44,15 @@ import type {
  *
  * `?splash=1` still shows it on any of these, which is how the badge itself is looked at.
  */
-export const DEV_RENDERER: CreateRendererOptions = { splash: false, ...askedPipeline() };
+export const DEV_RENDERER: CreateRendererOptions = {
+  splash: false,
+  ...askedPipeline(),
+  /* `?hdrdisplay=1`: take the display as a high range one, so `highDynamicRange` can be tried where it is not. */
+  ...(typeof location !== 'undefined' &&
+  new URLSearchParams(location.search).get('hdrdisplay') === '1'
+    ? { highDynamicRangeDisplay: () => true }
+    : {}),
+};
 
 /**
  * `?pipeline=gpu-driven`, which is a *construction* option rather than a quality one.
@@ -459,6 +467,8 @@ export function askedQuality(search: string = location.search): RenderQualityOpt
       ? { glassShadows }
       : {}),
     ...(asked.get('hdr') === '1' ? { hdrScene: true } : {}),
+    /* `?halfbeams=1`: light volumes marched at half size. See `RenderQuality.lightVolumeHalfResolution`. */
+    ...(asked.get('halfbeams') === '1' ? { lightVolumeHalfResolution: true } : {}),
     /* `?hdrout=1` asks for a high dynamic range display; `toneCurve.html?forcehigh=1` says it has one. */
     ...(asked.get('hdrout') === '1' ? { highDynamicRange: true } : {}),
     /* Compiles the night-side emissive term in. The amount is a scene's own, on `Environment`. */

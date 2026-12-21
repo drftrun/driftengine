@@ -23,6 +23,7 @@ import {
 } from '@driftengine/game';
 import { siblingsOf } from '@driftengine/game/player';
 import type {
+  CodeBundle,
   CompiledShaders,
   Change,
   CodeProblem,
@@ -532,6 +533,17 @@ export class Session {
     this.stored.trusted = true;
     this.saveSoon();
     await this.compileCode();
+  }
+
+  /**
+   * The game's code as its players are sent it, where it is published: without its maker's comments, and with no map. Null
+   * where there is none, or where it does not compile; `compileCode` says why.
+   */
+  async codeForPlayers(): Promise<CodeBundle | null> {
+    if (!this.hasCode) return null;
+    await this.coder.update(this.project.code);
+    const { bundle, problems } = await this.coder.bundleForPlayers();
+    return problems.length > 0 ? null : bundle;
   }
 
   /** Make the game's code again and run it. `all` waits until everything wrong with it is known. */

@@ -68,8 +68,8 @@ back says what happened: `renderer` is the object you draw with, `backend` is `'
 
 The second argument is the render quality profile. `maxDevicePixelRatio` caps how many pixels the
 drawing buffer gets per CSS pixel, which is the single biggest cost on a phone with a dense screen.
-Quality options are decided when the renderer is built, because most of them size GPU memory, and
-changing one means building a new renderer.
+Quality options are decided when the renderer is built, and `renderer.setQuality(options)` changes any
+of them while the game runs, from the next frame.
 
 `renderer.resize()` reads the canvas's CSS size and sets the drawing buffer to match. Call it once
 at the start and again whenever the window changes size.

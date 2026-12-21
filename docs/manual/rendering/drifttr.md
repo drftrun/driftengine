@@ -20,7 +20,7 @@ measured scene went from 3.1 milliseconds of GPU time to 2.45.
 ```ts sample=drifttr/main.ts#quality
 /**
  * How many output pixels each drawn pixel stands for, on each axis; 0 is off. It decides how every
- * target is sized, so the switch builds a new renderer in place.
+ * target is sized: a quality option, which the renderer changes while it runs.
  */
 const quality = (ratio: string) => (backend: string) => ({
   reconstruction: backend === 'webgpu' ? Number(ratio) : 0,

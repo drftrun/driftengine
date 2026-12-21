@@ -49,7 +49,7 @@ How the engine thinks: its packages, its two backends, the scene graph, determin
 - `concepts/scene-graph.md`: **The scene graph.** Nodes, parents and world matrices, bounds that enclose a whole subtree, culling by frustum and by occluder, and levels of detail chosen by apparent size.
 - `concepts/determinism.md`: **Determinism.** How a DriftEngine simulation gives the same result every run on every browser, which replays, rollback netcode and the editor's timeline all depend on.
 - `concepts/coordinates.md`: **Coordinates and units.** Metres, Y up, which way the camera looks, how matrices are laid out, and how a world larger than single precision stays exact.
-- `concepts/quality.md`: **Render quality.** The quality profile a renderer is built with, what each group of options does and costs, the defaults that surprise people, and the dials that move per frame.
+- `concepts/quality.md`: **Render quality.** The quality profile a renderer is built with and changes while it runs, what each option costs, the defaults that surprise people, and the dials per frame.
 - `concepts/the-frame.md`: **The frame.** What happens between beginFrame and endFrame, in what order a game issues its work, where custom passes and compute fit, and how the GPU-driven path differs.
 
 ## Games as files

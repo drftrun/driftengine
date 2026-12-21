@@ -2,22 +2,22 @@
 
 exports[`all sixteen fragment permutations are stable, by hash 1`] = `
 {
-  "directionalShadows": "48bfea0f:333469",
-  "directionalShadows+environmentProbe": "9df4f0b2:360025",
-  "directionalShadows+environmentProbe+nightEmissive": "1dc74128:362511",
-  "directionalShadows+nightEmissive": "e7a0c089:335955",
-  "environmentProbe": "db0d424b:335321",
-  "environmentProbe+nightEmissive": "66c636b3:337807",
-  "nightEmissive": "ccaa114c:311251",
-  "none": "73dfa3e4:308765",
-  "pointShadows": "cd339200:348860",
-  "pointShadows+directionalShadows": "c3e0e8f9:373564",
-  "pointShadows+directionalShadows+environmentProbe": "5aac072e:400120",
-  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "24a1173a:402606",
-  "pointShadows+directionalShadows+nightEmissive": "8bab3579:376050",
-  "pointShadows+environmentProbe": "2f641245:375416",
-  "pointShadows+environmentProbe+nightEmissive": "cb9852b3:377902",
-  "pointShadows+nightEmissive": "aed56796:351346",
+  "directionalShadows": "f1f0745b:335451",
+  "directionalShadows+environmentProbe": "c4838dbc:362007",
+  "directionalShadows+environmentProbe+nightEmissive": "5bc5f48a:364493",
+  "directionalShadows+nightEmissive": "55d70a85:337937",
+  "environmentProbe": "8d44535a:337319",
+  "environmentProbe+nightEmissive": "09879e6e:339805",
+  "nightEmissive": "4126badd:313249",
+  "none": "1ea38371:310763",
+  "pointShadows": "a333898b:351303",
+  "pointShadows+directionalShadows": "e19e1425:375991",
+  "pointShadows+directionalShadows+environmentProbe": "ab9961b6:402547",
+  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "169a9558:405033",
+  "pointShadows+directionalShadows+nightEmissive": "6de9072b:378477",
+  "pointShadows+environmentProbe": "01ac0980:377859",
+  "pointShadows+environmentProbe+nightEmissive": "fcc3f65c:380345",
+  "pointShadows+nightEmissive": "3470fe9f:353789",
 }
 `;
 
@@ -1206,12 +1206,19 @@ uniform float uLiveAreaShadowWeight[MAX_AREA_LIGHTS];
  * are spread evenly over the area rather than crowded on the rim or at the centre, and no two
  * coincide. The nearest pair is 0.355 apart where the old set had a pair at zero.
  *
- * **The radii are dealt round rather than taken in order, and that is what makes a short filter
- * work.** \`shadowFilterTaps\` is 4, 8 or 12 and the loop below simply stops early, so every
- * prefix of this list is a filter somebody ships: in spiral order the first four taps would be
- * the four innermost and a low profile would quietly get a filter a third of the width it asked
- * for. Interleaved, the first four already span 0.21 to 0.91 of the disk's reach and sit around
- * its centre rather than to one side, which is a small filter rather than a narrow one.
+ * **The order is what makes a short filter work, and what lets the filter stop early.**
+ * \`shadowFilterTaps\` is 4, 8 or 12 and the loop simply stops, so every prefix of this list is a
+ * filter somebody ships; and where the first \`LAMP_RING_TAPS\` agree the loop stops there too.
+ * So four of the outer taps come first, a quarter turn apart: in their worst direction they reach
+ * three quarters of the way to where all twelve do, so an edge crossing the disk crosses them
+ * first. The next four make the first eight reach as far as the twelve in every direction, and
+ * the last four fill the middle. Each prefix sits about the centre. \`pointShadowFilter.test.ts\`
+ * holds all of it.
+ *
+ * **What the order gave up** (2026-12-21): a game on four taps had them dealt round the spiral,
+ * 0.21 to 0.91 of the reach, and has the outer four now, which measure a little further from the
+ * twelve-tap picture (0.16% of a frame off by more than 4 of 255, against 0.10%). Twelve taps
+ * cost about what four did once the filter stops where its first taps agree.
  *
  * **What it gives up** is a little softness. The old set put two thirds of its taps at the
  * outermost radius, so it read the penumbra's widest part twice as often as an even disk does
@@ -1221,9 +1228,9 @@ uniform float uLiveAreaShadowWeight[MAX_AREA_LIGHTS];
  * against the old 1.414 precisely so this change does not move it.
  */
 const vec2 PCF_OFFSETS[12] = vec2[12](
-  vec2( 0.289,  0.000), vec2(-0.767,  0.703), vec2( 0.067, -0.761), vec2( 0.766,  0.999),
-  vec2(-0.492, -0.087), vec2( 0.943, -0.600), vec2(-0.225,  0.836), vec2(-0.610, -1.174),
-  vec2( 0.606,  0.221), vec2(-1.100,  0.454), vec2( 0.406, -0.867), vec2( 0.414,  1.321)
+  vec2( 0.943, -0.600), vec2(-0.610, -1.174), vec2(-1.100,  0.454), vec2( 0.414,  1.321),
+  vec2( 0.289,  0.000), vec2(-0.767,  0.703), vec2( 0.766,  0.999), vec2( 0.406, -0.867),
+  vec2( 0.067, -0.761), vec2(-0.492, -0.087), vec2(-0.225,  0.836), vec2( 0.606,  0.221)
 );
 /**
  * The angle between the two tap sets a pair of neighbouring pixels uses. See \`pointShadow\`.
@@ -1900,30 +1907,34 @@ float pointShadow(
   float sa = sin(angle);
 
   float lit = 0.0;
+  float taken = 0.0;
+  float lowest = 1.0;
+  float highest = 0.0;
   for (int i = 0; i < 12; i++) {
     if (i >= uShadowFilterTaps) break;
+    /* Where the first taps agree the rest have nothing to add. See LAMP_RING_TAPS. */
+    if (i == 4 && highest - lowest < 0.0039) break;
     vec2 disk = PCF_OFFSETS[i];
     vec2 turned = vec2(disk.x * ca - disk.y * sa, disk.x * sa + disk.y * ca);
     // Perpendicular to the ray, and *not* scaled by its length: the offsets are
     // an angular perturbation of a direction, which is what the encoding takes.
     vec3 sampleDir = toFrag + (tu * turned.x + tv * turned.y) * radius;
     float stored = textureLod(maps, vec3(octEncode(sampleDir), layer), 0.0).r;
-    if (stored >= 0.9999) {
-      // Beyond the far plane nothing was rendered: treat as lit.
-      lit += 1.0;
-      continue;
-    }
+    // Beyond the far plane nothing was rendered: lit.
+    float tap = 1.0;
     float storedDistance = stored * far;
-    if (dist - bias > storedDistance) {
+    if (stored < 0.9999 && dist - bias > storedDistance) {
       // A point shadow cannot outlive the finite light that casts it, so its
       // occlusion fades smoothly before the light's far plane.
       float reach = shadowReach(max(dist - storedDistance, 0.0), far);
-      lit += 1.0 - reach * tapStrength(dist, storedDistance, sourceRadius);
-    } else {
-      lit += 1.0;
+      tap = 1.0 - reach * tapStrength(dist, storedDistance, sourceRadius);
     }
+    lit += tap;
+    taken += 1.0;
+    lowest = min(lowest, tap);
+    highest = max(highest, tap);
   }
-  return lit / float(max(uShadowFilterTaps, 1));
+  return lit / max(taken, 1.0);
 }
 
 /**
@@ -2025,29 +2036,33 @@ float areaShadow(
   float sa = sin(angle);
 
   float lit = 0.0;
+  float taken = 0.0;
+  float lowest = 1.0;
+  float highest = 0.0;
   for (int i = 0; i < 12; i++) {
     if (i >= uShadowFilterTaps) break;
+    /* Where the first taps agree the rest have nothing to add, as for a lamp. See LAMP_RING_TAPS. */
+    if (i == 4 && highest - lowest < 0.0039) break;
     vec2 disk = PCF_OFFSETS[i];
     vec2 turned = vec2(disk.x * ca - disk.y * sa, disk.x * sa + disk.y * ca);
     vec3 sampleDir = toFrag + alongX * (turned.x * widthX) + alongY * (turned.y * widthY);
     float stored = textureLod(maps, vec3(octEncode(sampleDir), layer), 0.0).r;
-    if (stored >= 0.9999) {
-      /* Beyond the far plane nothing was rendered: treat as lit. */
-      lit += 1.0;
-      continue;
-    }
+    /* Beyond the far plane nothing was rendered: lit. */
+    float tap = 1.0;
     float storedDistance = stored * far;
-    if (dist - bias > storedDistance) {
+    if (stored < 0.9999 && dist - bias > storedDistance) {
       /* An area light's occlusion cannot outlive the map that carries it either. */
       float reach = shadowReach(max(dist - storedDistance, 0.0), far);
       /* The narrower half extent, for the reason in the header: it is what keeps a strip's
          umbra. Per tap, for the reason \`tapStrength\` gives. */
-      lit += 1.0 - reach * tapStrength(dist, storedDistance, min(halfX, halfY));
-    } else {
-      lit += 1.0;
+      tap = 1.0 - reach * tapStrength(dist, storedDistance, min(halfX, halfY));
     }
+    lit += tap;
+    taken += 1.0;
+    lowest = min(lowest, tap);
+    highest = max(highest, tap);
   }
-  return lit / float(max(uShadowFilterTaps, 1));
+  return lit / max(taken, 1.0);
 }
 
 /*
@@ -2353,7 +2368,7 @@ const vec2 DIRECTIONAL_PCF_OFFSETS[12] = vec2[12](
 );
 
 /** Anything outside the light frustum or beyond its far plane counts as lit. */
-/* Taps this close together are one answer: less than a step of an eight-bit channel apart. */
+/* Taps this close together are one answer. See TAPS_AGREE in shadowMap.ts. */
 const float TAPS_AGREE = 0.0039;
 vec2 receiverPlaneDepthGradient(vec3 p) {
   vec3 dx = dFdx(p);
@@ -4059,6 +4074,31 @@ vec4 customAmong(int which, vec3 at) {
   return vec4(1.0);
 }
 vec4 customPictureOf(int which, vec2 at, float layer) { return customAmong(which, vec3(at, layer)); }
+/**
+ * The same at a level of its chain, 0 the finest, or along gradients the code gives: reads that take no derivative of
+ * their own, so they may stand in a loop that some pixels leave before others, as a relief traced step by step that
+ * stops where the relief is under a pixel. A read that works its level out cannot (AGENTS.md, 2026-08-07).
+ */
+vec4 customLevelAmong(int which, vec3 at, float level) {
+  if (which == 0 && customHas(0)) return textureLod(uModelMap, at, level);
+  if (which == 1 && customHas(1)) return textureLod(uNormalMap, at, level);
+  if (which == 2 && customHas(2)) return textureLod(uOrmMap, at, level);
+  if (which == 3 && customHas(3)) return textureLod(uEmissiveMap, at, level);
+  return vec4(1.0);
+}
+vec4 customGradAmong(int which, vec3 at, vec2 ddx, vec2 ddy) {
+  if (which == 0 && customHas(0)) return textureGrad(uModelMap, at, ddx, ddy);
+  if (which == 1 && customHas(1)) return textureGrad(uNormalMap, at, ddx, ddy);
+  if (which == 2 && customHas(2)) return textureGrad(uOrmMap, at, ddx, ddy);
+  if (which == 3 && customHas(3)) return textureGrad(uEmissiveMap, at, ddx, ddy);
+  return vec4(1.0);
+}
+vec4 customPictureLod(int which, vec2 at, float layer, float level) {
+  return customLevelAmong(which, vec3(at, layer), level);
+}
+vec4 customPictureGrad(int which, vec2 at, float layer, vec2 ddx, vec2 ddy) {
+  return customGradAmong(which, vec3(at, layer), ddx, ddy);
+}
 
 /**
  * What a surface made by code answers, before any light. **Replaced whole, on both backends, by a call of the
@@ -4069,7 +4109,8 @@ void customSurface(
   inout vec3 albedo, inout float roughness, inout float metal, inout vec3 normal, inout float alpha,
   inout vec3 glow, vec3 position, vec2 uv, vec3 toEye, vec4 values, vec4 more
 ) {
-  vec4 texel = customPicture(uv) * customPictureOf(1, uv, more.y);
+  vec4 texel = customPicture(uv) * customPictureOf(1, uv, more.y)
+    * customPictureLod(2, uv, more.y, more.x) * customPictureGrad(3, uv, more.y, toEye.xy, toEye.yz);
   albedo *= texel.rgb * values.x;
   roughness *= values.y;
   metal *= values.z;
@@ -8363,6 +8404,14 @@ const bool SKIN_EIGHT = false;  // wgsl:override
 layout(location = 14) in vec4 aJoints2;
 layout(location = 15) in vec4 aWeights2;
 
+/**
+ * Whether this draw blends its joints as dual quaternions: the first texel of the palette's second row, which the renderer
+ * writes with every palette. See \`SkinBlend\`. The same for every vertex of a draw.
+ */
+bool skinDual() {
+  return texelFetch(uJointPalette, ivec2(0, 1), 0).x > 0.5;
+}
+
 /** One joint's matrix, read as four consecutive texels of row 0. */
 mat4 jointMatrix(int index) {
   int x = index * 4;
@@ -8381,7 +8430,81 @@ mat4 jointMatrix(int index) {
  * warns when a set does not sum to one. What would make it wrong is a caller building a MeshData
  * by hand with unnormalised weights, which shades slightly dark or bright rather than breaking.
  */
+vec4 quatMul(vec4 a, vec4 b) {
+  return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz));
+}
+
+/**
+ * A joint's rotation as a quaternion, from the columns of its matrix made unit length: the largest of the four ways in,
+ * which stays exact near every angle.
+ */
+vec4 jointRotation(mat4 m) {
+  vec3 x = normalize(m[0].xyz);
+  vec3 y = normalize(m[1].xyz);
+  vec3 z = normalize(m[2].xyz);
+  float trace = x.x + y.y + z.z;
+  if (trace > 0.0) {
+    float s = sqrt(trace + 1.0) * 2.0;
+    return vec4((y.z - z.y) / s, (z.x - x.z) / s, (x.y - y.x) / s, 0.25 * s);
+  }
+  if (x.x > y.y && x.x > z.z) {
+    float s = sqrt(1.0 + x.x - y.y - z.z) * 2.0;
+    return vec4(0.25 * s, (y.x + x.y) / s, (z.x + x.z) / s, (y.z - z.y) / s);
+  }
+  if (y.y > z.z) {
+    float s = sqrt(1.0 + y.y - x.x - z.z) * 2.0;
+    return vec4((y.x + x.y) / s, 0.25 * s, (z.y + y.z) / s, (z.x - x.z) / s);
+  }
+  float s = sqrt(1.0 + z.z - x.x - y.y) * 2.0;
+  return vec4((z.x + x.z) / s, (z.y + y.z) / s, 0.25 * s, (x.y - y.x) / s);
+}
+
+/**
+ * One influence added to a dual quaternion being blended: its rotation, turned to the same hemisphere as the first
+ * influence's (a quaternion and its negation are one rotation, and blending the two would cancel), its translation as the
+ * dual part, and its scale, which a rigid motion cannot carry and is blended apart.
+ */
+void blendDual(int index, float weight, vec4 pivot, inout vec4 real, inout vec4 dual, inout float scale) {
+  mat4 m = jointMatrix(index);
+  vec4 q = jointRotation(m);
+  if (dot(q, pivot) < 0.0) q = -q;
+  real += q * weight;
+  dual += quatMul(vec4(m[3].xyz, 0.0), q) * (0.5 * weight);
+  scale += length(m[0].xyz) * weight;
+}
+
+/** The influences blended as rigid motions, then made a matrix again so whatever reads \`skinMatrix\` reads it unchanged. */
+mat4 skinDualMatrix() {
+  vec4 pivot = jointRotation(jointMatrix(int(aJoints.x)));
+  vec4 real = vec4(0.0);
+  vec4 dual = vec4(0.0);
+  float scale = 0.0;
+  blendDual(int(aJoints.x), aWeights.x, pivot, real, dual, scale);
+  blendDual(int(aJoints.y), aWeights.y, pivot, real, dual, scale);
+  blendDual(int(aJoints.z), aWeights.z, pivot, real, dual, scale);
+  blendDual(int(aJoints.w), aWeights.w, pivot, real, dual, scale);
+  if (SKIN_EIGHT) {
+    blendDual(int(aJoints2.x), aWeights2.x, pivot, real, dual, scale);
+    blendDual(int(aJoints2.y), aWeights2.y, pivot, real, dual, scale);
+    blendDual(int(aJoints2.z), aWeights2.z, pivot, real, dual, scale);
+    blendDual(int(aJoints2.w), aWeights2.w, pivot, real, dual, scale);
+  }
+  float size = max(length(real), 1e-8);
+  vec4 q = real / size;
+  vec4 d = dual / size;
+  vec3 t = 2.0 * quatMul(d, vec4(-q.xyz, q.w)).xyz;
+  float xx = q.x * q.x, yy = q.y * q.y, zz = q.z * q.z;
+  float xy = q.x * q.y, xz = q.x * q.z, yz = q.y * q.z;
+  float wx = q.w * q.x, wy = q.w * q.y, wz = q.w * q.z;
+  return mat4(
+    vec4(1.0 - 2.0 * (yy + zz), 2.0 * (xy + wz), 2.0 * (xz - wy), 0.0) * scale,
+    vec4(2.0 * (xy - wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz + wx), 0.0) * scale,
+    vec4(2.0 * (xz + wy), 2.0 * (yz - wx), 1.0 - 2.0 * (xx + yy), 0.0) * scale,
+    vec4(t, 1.0));
+}
+
 mat4 skinMatrix() {
+  if (skinDual()) return skinDualMatrix();
   mat4 m = jointMatrix(int(aJoints.x)) * aWeights.x
          + jointMatrix(int(aJoints.y)) * aWeights.y
          + jointMatrix(int(aJoints.z)) * aWeights.z
@@ -9011,6 +9134,14 @@ const bool SKIN_EIGHT = false;  // wgsl:override
 layout(location = 14) in vec4 aJoints2;
 layout(location = 15) in vec4 aWeights2;
 
+/**
+ * Whether this draw blends its joints as dual quaternions: the first texel of the palette's second row, which the renderer
+ * writes with every palette. See \`SkinBlend\`. The same for every vertex of a draw.
+ */
+bool skinDual() {
+  return texelFetch(uJointPalette, ivec2(0, 1), 0).x > 0.5;
+}
+
 /** One joint's matrix, read as four consecutive texels of row 0. */
 mat4 jointMatrix(int index) {
   int x = index * 4;
@@ -9029,7 +9160,81 @@ mat4 jointMatrix(int index) {
  * warns when a set does not sum to one. What would make it wrong is a caller building a MeshData
  * by hand with unnormalised weights, which shades slightly dark or bright rather than breaking.
  */
+vec4 quatMul(vec4 a, vec4 b) {
+  return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz));
+}
+
+/**
+ * A joint's rotation as a quaternion, from the columns of its matrix made unit length: the largest of the four ways in,
+ * which stays exact near every angle.
+ */
+vec4 jointRotation(mat4 m) {
+  vec3 x = normalize(m[0].xyz);
+  vec3 y = normalize(m[1].xyz);
+  vec3 z = normalize(m[2].xyz);
+  float trace = x.x + y.y + z.z;
+  if (trace > 0.0) {
+    float s = sqrt(trace + 1.0) * 2.0;
+    return vec4((y.z - z.y) / s, (z.x - x.z) / s, (x.y - y.x) / s, 0.25 * s);
+  }
+  if (x.x > y.y && x.x > z.z) {
+    float s = sqrt(1.0 + x.x - y.y - z.z) * 2.0;
+    return vec4(0.25 * s, (y.x + x.y) / s, (z.x + x.z) / s, (y.z - z.y) / s);
+  }
+  if (y.y > z.z) {
+    float s = sqrt(1.0 + y.y - x.x - z.z) * 2.0;
+    return vec4((y.x + x.y) / s, 0.25 * s, (z.y + y.z) / s, (z.x - x.z) / s);
+  }
+  float s = sqrt(1.0 + z.z - x.x - y.y) * 2.0;
+  return vec4((z.x + x.z) / s, (z.y + y.z) / s, 0.25 * s, (x.y - y.x) / s);
+}
+
+/**
+ * One influence added to a dual quaternion being blended: its rotation, turned to the same hemisphere as the first
+ * influence's (a quaternion and its negation are one rotation, and blending the two would cancel), its translation as the
+ * dual part, and its scale, which a rigid motion cannot carry and is blended apart.
+ */
+void blendDual(int index, float weight, vec4 pivot, inout vec4 real, inout vec4 dual, inout float scale) {
+  mat4 m = jointMatrix(index);
+  vec4 q = jointRotation(m);
+  if (dot(q, pivot) < 0.0) q = -q;
+  real += q * weight;
+  dual += quatMul(vec4(m[3].xyz, 0.0), q) * (0.5 * weight);
+  scale += length(m[0].xyz) * weight;
+}
+
+/** The influences blended as rigid motions, then made a matrix again so whatever reads \`skinMatrix\` reads it unchanged. */
+mat4 skinDualMatrix() {
+  vec4 pivot = jointRotation(jointMatrix(int(aJoints.x)));
+  vec4 real = vec4(0.0);
+  vec4 dual = vec4(0.0);
+  float scale = 0.0;
+  blendDual(int(aJoints.x), aWeights.x, pivot, real, dual, scale);
+  blendDual(int(aJoints.y), aWeights.y, pivot, real, dual, scale);
+  blendDual(int(aJoints.z), aWeights.z, pivot, real, dual, scale);
+  blendDual(int(aJoints.w), aWeights.w, pivot, real, dual, scale);
+  if (SKIN_EIGHT) {
+    blendDual(int(aJoints2.x), aWeights2.x, pivot, real, dual, scale);
+    blendDual(int(aJoints2.y), aWeights2.y, pivot, real, dual, scale);
+    blendDual(int(aJoints2.z), aWeights2.z, pivot, real, dual, scale);
+    blendDual(int(aJoints2.w), aWeights2.w, pivot, real, dual, scale);
+  }
+  float size = max(length(real), 1e-8);
+  vec4 q = real / size;
+  vec4 d = dual / size;
+  vec3 t = 2.0 * quatMul(d, vec4(-q.xyz, q.w)).xyz;
+  float xx = q.x * q.x, yy = q.y * q.y, zz = q.z * q.z;
+  float xy = q.x * q.y, xz = q.x * q.z, yz = q.y * q.z;
+  float wx = q.w * q.x, wy = q.w * q.y, wz = q.w * q.z;
+  return mat4(
+    vec4(1.0 - 2.0 * (yy + zz), 2.0 * (xy + wz), 2.0 * (xz - wy), 0.0) * scale,
+    vec4(2.0 * (xy - wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz + wx), 0.0) * scale,
+    vec4(2.0 * (xz + wy), 2.0 * (yz - wx), 1.0 - 2.0 * (xx + yy), 0.0) * scale,
+    vec4(t, 1.0));
+}
+
 mat4 skinMatrix() {
+  if (skinDual()) return skinDualMatrix();
   mat4 m = jointMatrix(int(aJoints.x)) * aWeights.x
          + jointMatrix(int(aJoints.y)) * aWeights.y
          + jointMatrix(int(aJoints.z)) * aWeights.z

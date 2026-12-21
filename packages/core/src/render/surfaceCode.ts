@@ -17,6 +17,8 @@
  *   inout vec3 glow, vec3 position, vec2 uv, vec3 toEye, vec4 values, vec4 more);
  * vec4 customPicture(vec2 uv);  // the material's `modelMap`, or white
  * vec4 customPictureOf(int which, vec2 uv, float layer);  // any of `pictures`, 0 the one above, or white
+ * vec4 customPictureLod(int which, vec2 uv, float layer, float level);  // the same at a level of its chain
+ * vec4 customPictureGrad(int which, vec2 uv, float layer, vec2 ddx, vec2 ddy);  // the same along given gradients
  * ```
  * ```wgsl
  * fn surfaceCode(
@@ -25,7 +27,15 @@
  *   position: vec3<f32>, uv: vec2<f32>, toEye: vec3<f32>, values: vec4<f32>, more: vec4<f32>)
  * fn customPicture(uv: vec2<f32>) -> vec4<f32>
  * fn customPictureOf(which: i32, uv: vec2<f32>, layer: f32) -> vec4<f32>
+ * fn customPictureLod(which: i32, uv: vec2<f32>, layer: f32, level: f32) -> vec4<f32>
+ * fn customPictureGrad(which: i32, uv: vec2<f32>, layer: f32, ddx: vec2<f32>, ddy: vec2<f32>) -> vec4<f32>
  * ```
+ *
+ * The last two take no derivative of their own, so they may be read in a loop that some pixels leave before others: a
+ * relief traced step by step, which stops where the relief is under a pixel. The first two may not. Given the screen's own
+ * gradients, the third reads what the plain read does but at edges where a picture is shrunk: there a device may take a
+ * neighbouring level, since the gradients a code takes are a pixel's and the ones a plain read takes are its block of
+ * four's (measured on the RX 9070 XT: 188 pixels of a frame of pictures, alike on both backends).
  *
  * `values` is the first four of the model's numbers and `more.xy` the next two; `more.z` is its time, in
  * seconds. Colours are linear. Every other name at the top of either text lands among the lit stage's own, so
@@ -155,11 +165,13 @@ const isPointer = (type: string): boolean => type.startsWith('ptr<');
 export function surfaceCodeWgsl(written: string, key: ModelKey | null): string {
   if (key === null || kindOfKey(key) !== 'custom') return written;
   /* The lit stage has a function of that name already, which takes a pointer. The caller's takes a value. */
-  const text = written.replace(/\bcustomPicture(Of)?\b/g, 'customPicture$1Held');
+  const text = written.replace(/\bcustomPicture(Of|Lod|Grad)?\b/g, 'customPicture$1Held');
   const hook = functionIn(text, 'customSurface');
   const picture = functionIn(text, 'customTexel');
   const among = functionIn(text, 'customAmong');
-  if (hook === null || picture === null || among === null)
+  const level = functionIn(text, 'customLevelAmong');
+  const graded = functionIn(text, 'customGradAmong');
+  if (hook === null || picture === null || among === null || level === null || graded === null)
     throw new Error('surfaceCode: the lit stage has no place for a surface');
   const call = hook.given.map(({ name, type }, i) =>
     i < WRITTEN || !isPointer(type) ? name : `(*${name})`,
@@ -168,6 +180,12 @@ export function surfaceCodeWgsl(written: string, key: ModelKey | null): string {
   const how = isPointer(picture.given[0]?.type ?? '') ? '(&at)' : 'uv';
   /* The same of any of them, each value in a variable of its own where the lit stage wants a pointer. */
   const [number, place] = among.given.map(({ type }) => isPointer(type));
+  /* A value in a variable of its own where the lit stage wants a pointer, as above, for each of a function's values. */
+  const pass = (
+    fn: { readonly given: readonly { readonly type: string }[] },
+    names: readonly string[],
+  ): string =>
+    names.map((name, i) => (isPointer(fn.given[i]?.type ?? '') ? `(&${name})` : name)).join(', ');
   return (
     `${text.slice(0, hook.from)}{\n  surfaceCode(${call.join(', ')});\n  return;\n}` +
     `${text.slice(hook.to)}\n` +
@@ -175,6 +193,12 @@ export function surfaceCodeWgsl(written: string, key: ModelKey | null): string {
     'fn customPictureOf(which: i32, uv: vec2<f32>, layer: f32) -> vec4<f32> {\n' +
     '  var number = which;\n  var at = vec3<f32>(uv, layer);\n' +
     `  return ${among.called}(${number ? '(&number)' : 'number'}, ${place ? '(&at)' : 'at'});\n}\n` +
+    'fn customPictureLod(which: i32, uv: vec2<f32>, layer: f32, level: f32) -> vec4<f32> {\n' +
+    '  var number = which;\n  var at = vec3<f32>(uv, layer);\n  var lod = level;\n' +
+    `  return ${level.called}(${pass(level, ['number', 'at', 'lod'])});\n}\n` +
+    'fn customPictureGrad(which: i32, uv: vec2<f32>, layer: f32, ddx: vec2<f32>, ddy: vec2<f32>) -> vec4<f32> {\n' +
+    '  var number = which;\n  var at = vec3<f32>(uv, layer);\n  var across = ddx;\n  var down = ddy;\n' +
+    `  return ${graded.called}(${pass(graded, ['number', 'at', 'across', 'down'])});\n}\n` +
     `${codeOf(key).wgsl}\n`
   );
 }

@@ -167,6 +167,8 @@ export function lightVolumePipeline(
   cullMode: GPUCullMode,
   present: Readonly<Record<string, boolean>>,
   key: string,
+  /** Into the half-size target of `halfVolumes.ts`: one sample, no depth, the march's own clamp standing in for it. */
+  half = false,
 ): GPURenderPipeline {
   return cache.get(key, () => ({
     label: key,
@@ -192,7 +194,7 @@ export function lightVolumePipeline(
       entryPoint: 'main',
       targets: [
         {
-          format: cache.format,
+          format: half ? 'rgba16float' : cache.format,
           blend: {
             color: { srcFactor: 'src-alpha', dstFactor: 'one', operation: 'add' },
             alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' },
@@ -201,7 +203,15 @@ export function lightVolumePipeline(
       ],
     },
     primitive: { topology: 'triangle-list', cullMode },
-    multisample: { count: cache.sampleCount },
-    depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: DEPTH_COMPARE },
+    multisample: { count: half ? 1 : cache.sampleCount },
+    ...(half
+      ? {}
+      : {
+          depthStencil: {
+            format: DEPTH_FORMAT,
+            depthWriteEnabled: false,
+            depthCompare: DEPTH_COMPARE,
+          },
+        }),
   }));
 }

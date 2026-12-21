@@ -209,11 +209,22 @@ export class WaterRenderer {
   private readonly patchVao: WebGLVertexArrayObject;
   private readonly patchIndexCount: number;
   private readonly buffers: WebGLBuffer[] = [];
-  private readonly indexCount: number;
-  private readonly cellSize: number;
-  private readonly nearHalfExtent: number;
-  private readonly farHalfExtent: number;
-  private readonly reflectionFilterTaps: number;
+  private indexCount: number;
+  private cellSize: number;
+  private nearHalfExtent: number;
+  private farHalfExtent: number;
+  /** Cells per side of the near sheet, as it was last built. */
+  resolution: number;
+  /**
+   * Whether this body was made without a resolution of its own, and so follows `RenderQuality.waterResolution` when it
+   * changes while the game runs: the renderer builds its grid again before the next draw. The grid is geometry and holds
+   * no state, so the waves carry on as they were.
+   */
+  followsProfile = false;
+  private readonly nearExtent: number;
+  private readonly farExtent: number;
+  /** Set by the renderer from its quality at each draw, so a change reaches water already made. */
+  reflectionFilterTaps: number;
   /** Refilled per draw rather than allocated; see `createResolvedWater`. */
   private readonly resolved = createResolvedWater();
   private readonly edge = createResolvedWaterEdge();
@@ -237,6 +248,9 @@ export class WaterRenderer {
     this.program = compileProgram(gl, WATER_VERT, WATER_FRAG, 'water');
     this.uniforms = uniformLocations(gl, this.program, 'waterRenderer');
     this.reflectionFilterTaps = reflectionFilterTaps;
+    this.resolution = resolution;
+    this.nearExtent = nearExtent;
+    this.farExtent = farHalfExtent;
 
     const grid = buildWaterGrid(resolution, nearExtent, farHalfExtent);
     // Exactly the near cell size: snapping by anything else re-samples the wave
@@ -616,6 +630,28 @@ export class WaterRenderer {
         gl.texParameterf(gl.TEXTURE_2D, anisotropic.TEXTURE_MAX_ANISOTROPY_EXT, 8);
       this.detail = texture;
     } else gl.bindTexture(gl.TEXTURE_2D, this.detail);
+  }
+
+  /** Build the near sheet again at another resolution, into the same two buffers. Not per frame: on a change only. */
+  regrid(gl: WebGL2RenderingContext, resolution: number): void {
+    const grid = buildWaterGrid(resolution, this.nearExtent, this.farExtent);
+    const offsets = this.buffers[0];
+    const indices = this.buffers[1];
+    if (offsets === undefined || indices === undefined) return;
+    this.resolution = resolution;
+    this.cellSize = grid.cellSize;
+    this.nearHalfExtent = grid.nearHalfExtent;
+    this.farHalfExtent = grid.farHalfExtent;
+    this.indexCount = grid.indices.length;
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, offsets);
+    gl.bufferData(gl.ARRAY_BUFFER, grid.offsets, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    /* The element binding belongs to the vertex array, so it is bound through it. */
+    gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, grid.indices, gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
   }
 
   dispose(gl: WebGL2RenderingContext): void {

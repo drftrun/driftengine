@@ -24,7 +24,8 @@
 export class ProbeSweeps {
   /** Sets of layers the array holds: three for a crossfading grid, one otherwise. */
   readonly sets: 1 | 3;
-  private readonly layers: number;
+  /** The grid's probes: one layer each in a set. */
+  readonly layers: number;
   /** Which probes the sweep being baked has reached, and how many. */
   private readonly reached: Uint8Array;
   private reachedCount = 0;

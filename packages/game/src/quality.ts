@@ -6,13 +6,37 @@ import { defaultsOf } from './project/fields.ts';
 import { SETTINGS } from './project/worldTable.ts';
 import type { ComponentData, FieldValue, ProjectData } from './project/types.ts';
 
-/** How much of a machine the picture may use. */
-export type Grade = 'low' | 'medium' | 'high';
+/** How much of a machine the picture may use. `extra` is `high` with the finest of every table, for a desk with room. */
+export type Grade = 'low' | 'medium' | 'high' | 'extra';
+
+/** What a player chose: a grade, or `auto`, the highest this machine holds (`LevelGovernor`). */
+export type Detail = Grade | 'auto';
+
+/** The grades from the lightest, as a governor counts them. */
+export const GRADES: readonly Grade[] = ['low', 'medium', 'high', 'extra'];
+
+/** The choices in the order a button steps through them. */
+const DETAILS: readonly Detail[] = ['auto', 'low', 'medium', 'high', 'extra'];
+
+/** The choice after this one, round again after the last. */
+export function nextDetail(detail: Detail): Detail {
+  return DETAILS[(DETAILS.indexOf(detail) + 1) % DETAILS.length] as Detail;
+}
+
+/** A choice read back from where it was kept, or `auto` where nothing was or it is not one. */
+export function detailFrom(kept: unknown): Detail {
+  return typeof kept === 'string' && (DETAILS as readonly string[]).includes(kept)
+    ? (kept as Detail)
+    : 'auto';
+}
+
+/** At least `high`: what a desk is given, which `extra` adds to. */
+const finest = (grade: Grade): boolean => grade === 'high' || grade === 'extra';
 
 /** A phone or a tablet gets the middle of it, and anything with a mouse the top. A maker's choice goes over both. */
 export function gradeFor(project: ProjectData): Grade {
   const asked = project.game.settings['quality'];
-  if (asked === 'low' || asked === 'medium' || asked === 'high') return asked;
+  if (asked === 'low' || asked === 'medium' || asked === 'high' || asked === 'extra') return asked;
   // platform: feature probe — a host with no pointer to ask about is a desk
   const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
   return coarse ? 'medium' : 'high';
@@ -125,7 +149,8 @@ export function qualityFor(
   contents: Contents,
   settings: Readonly<ComponentData> = {},
 ): Partial<RenderQualityOptions> {
-  const high = grade === 'high';
+  const extra = grade === 'extra';
+  const high = finest(grade);
   const low = grade === 'low';
   const own = defaultsOf(SETTINGS);
   const get = (name: string): FieldValue => settings[name] ?? own[name] ?? null;
@@ -150,8 +175,8 @@ export function qualityFor(
   const temporal =
     effects && (edges === 'temporal' || rebuilt || (reflects !== false && edges !== 'none'));
   const samples = edges === 'samples' || (edges === 'auto' && high) ? 4 : 1;
-  const sun = level(SUN_MAP, 'sunShadows', high ? 2048 : low ? 1024 : 1536);
-  const lamp = level(LAMP_MAP, 'lampShadows', low ? 0 : 512);
+  const sun = level(SUN_MAP, 'sunShadows', extra ? 4096 : high ? 2048 : low ? 1024 : 1536);
+  const lamp = level(LAMP_MAP, 'lampShadows', low ? 0 : extra ? 1024 : 512);
   const mirror = get('waterMirror');
   /* A maker who wants all of it everywhere gets the mirror they named. Otherwise a phone has half of one, or none. */
   const named = all && mirror !== 'auto';
@@ -161,7 +186,7 @@ export function qualityFor(
   /* Light that bounces is read from the photographs of the surroundings, so there have to be some. */
   const bounced = traced || ask('bounced') === 'baked';
   const probe = Math.max(
-    level(PROBE, 'surroundings', contents.panorama ? (high ? 128 : 64) : 0),
+    level(PROBE, 'surroundings', contents.panorama ? (extra ? 256 : high ? 128 : 64) : 0),
     bounced ? 64 : 0,
   );
   const pixels = level(PIXELS, 'pixels', high ? Number.NaN : low ? 1_000_000 : 1_500_000);
@@ -210,19 +235,24 @@ export function qualityFor(
     indirectLight: traced,
 
     water: contents.water,
-    waterResolution: level(WAVES, 'waterDetail', 128),
+    waterResolution: level(WAVES, 'waterDetail', extra ? 256 : 128),
     waterEdges: (['off', 'cheap', 'full'] as const)[
       level(EDGES, 'waterEdge', high ? 2 : low ? 0 : 1)
     ],
     waterReflections: mirrors,
     planarReflections: mirrors,
     waterReflectionScale: halved ? 0.5 : 1,
+    /* The mirrors the game makes of flat things: none where there is no time for one. See `mirrorsFor`. */
+    surfaceMirrors: mirrorsFor(grade, settings).most > 0,
     waterReflectionFilterTaps: halved ? 5 : 9,
     underwaterAtmosphere: get('underwater') === true,
     orderIndependent: all && get('glassInGlass') === true,
-    globalMediumSteps: effects && contents.haze ? level(MARCH, 'hazeDetail', high ? 24 : 12) : 0,
-    globalMediumHalfResolution: ask('hazeDetail') !== 'high',
-    lightVolumeSamples: level(BEAMS, 'beamDetail', 32),
+    globalMediumSteps:
+      effects && contents.haze ? level(MARCH, 'hazeDetail', extra ? 48 : high ? 24 : 12) : 0,
+    globalMediumHalfResolution: ask('hazeDetail') !== 'high' && !extra,
+    lightVolumeSamples: level(BEAMS, 'beamDetail', extra ? 64 : 32),
+    /* A beam is soft, so below a desk's its march is drawn at half size and added back by depth. */
+    lightVolumeHalfResolution: !high,
     reliefSteps: level(LOOKED, 'reliefDetail', high ? 24 : low ? 8 : 12),
     plumeNoiseOctaves: Number(get('smokeDetail')),
     skinScattering: all && get('skin') === 'deep' ? 'screen-space' : 'pre-integrated',
@@ -247,14 +277,12 @@ export function qualityFor(
 /** Whether light is to bounce at all on this device, traced or not. */
 export function bounces(grade: Grade, settings: Readonly<ComponentData> = {}): boolean {
   const said = settings['bounced'];
-  return (
-    (grade === 'high' || settings['everywhere'] === true) && (said === 'on' || said === 'baked')
-  );
+  return (finest(grade) || settings['everywhere'] === true) && (said === 'on' || said === 'baked');
 }
 
 /** How finely a real person is made: every strand and eyelid at a desk, a third of it on a phone, and least where there is little to spare. */
 export function finenessFor(grade: Grade): Fineness {
-  return grade === 'high' ? 0 : grade === 'medium' ? 1 : 2;
+  return finest(grade) ? 0 : grade === 'medium' ? 1 : 2;
 }
 
 /** How closely clouds are walked through. `CloudOptions` has both of these and says what they are. */
@@ -274,7 +302,7 @@ export interface CloudCare {
  * there are none.
  */
 export function cloudsFor(grade: Grade, settings: Readonly<ComponentData> = {}): CloudCare | null {
-  if (grade === 'high' || settings['everywhere'] === true) return { resolution: 0.5, fineness: 1 };
+  if (finest(grade) || settings['everywhere'] === true) return { resolution: 0.5, fineness: 1 };
   return grade === 'medium' ? { resolution: 0.25, fineness: 0.25 } : null;
 }
 
@@ -283,7 +311,8 @@ export function cloudsFor(grade: Grade, settings: Readonly<ComponentData> = {}):
  * phone has time for once and a weak one not at all.
  */
 export function mirrorsFor(grade: Grade, settings: Readonly<ComponentData> = {}): MirrorCare {
-  if (grade === 'high' || settings['everywhere'] === true) return { most: 3, resolution: 0.5 };
+  if (grade === 'extra') return { most: 4, resolution: 0.75 };
+  if (finest(grade) || settings['everywhere'] === true) return { most: 3, resolution: 0.5 };
   return { most: grade === 'medium' ? 1 : 0, resolution: 0.35 };
 }
 

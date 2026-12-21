@@ -23,6 +23,9 @@
  * one 7xx data point and it belongs to the mid-range; the flagships hold the budget. If a
  * second 7xx report lands, move that whole family here rather than special-casing a number.
  */
+import { WEAK_GPU_MEDIUM_STEPS } from './globalMedium.ts';
+import type { RenderQuality } from './renderQuality.ts';
+import { WEAK_GPU_RELIEF_STEPS } from './surfaceRelief.ts';
 /**
  * **WebGPU does not hand out part numbers, and that changes what this table can match.**
  *
@@ -55,6 +58,31 @@ const WEAK_FAMILIES: readonly RegExp[] = [
   /mali-g[35]\d/,
   /powervr/,
 ];
+
+/**
+ * A profile as this part should draw it: the four ceilings a weak part takes (see the table above), or the profile untouched.
+ *
+ * **One decision for both backends, and for a profile asked for while a renderer runs**, which is applied through the same
+ * clamp as one asked for at the start. `capabilityClamp: false` turns it off: a player who chose these numbers is given them.
+ */
+export function clampForPart(
+  quality: Readonly<RenderQuality>,
+  rendererName: string,
+): { readonly quality: Readonly<RenderQuality>; readonly clamped: boolean } {
+  if (!quality.capabilityClamp || !isWeakGpuFamily(rendererName))
+    return { quality, clamped: false };
+  return {
+    quality: {
+      ...quality,
+      maxDevicePixelRatio: Math.min(quality.maxDevicePixelRatio, 1),
+      waterReflectionScale: Math.min(quality.waterReflectionScale, 0.5),
+      /* The one ceiling that is a per-pixel loop, so the one a weak part gains most from. */
+      globalMediumSteps: Math.min(quality.globalMediumSteps, WEAK_GPU_MEDIUM_STEPS),
+      reliefSteps: Math.min(quality.reliefSteps, WEAK_GPU_RELIEF_STEPS),
+    },
+    clamped: true,
+  };
+}
 
 /** Whether this renderer string names a part known to struggle with the good profile. */
 export function isWeakGpuFamily(rendererName: string): boolean {

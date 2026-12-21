@@ -254,7 +254,7 @@ and reflectance are the box's rather than each pixel's; for each pixel's own, se
 /**
  * Every opaque lit surface reflecting the frame by its own material: a glossy panel mirrors what
  * stands on it, a satin one shows it softened, and past a roughness of 0.5 a surface keeps the
- * probes' reflection alone. A quality option, so chosen when the renderer is built.
+ * probes' reflection alone. A quality option: chosen when the renderer is built, changed with `setQuality`.
  */
 export const reflectiveQuality: RenderQualityOptions = {
   screenEffects: true,

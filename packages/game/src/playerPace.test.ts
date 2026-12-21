@@ -37,6 +37,7 @@ function frame(
     },
     overlay: { update: (_play: unknown, _place: unknown, by: number) => (given.written = by) },
     density: { observe: (by: number) => (given.judged = by) },
+    levels: null,
     controls: { poll: () => {}, take: () => ({ pressed: new Set() }) },
     waiting: [],
     sinceReplay: 0,

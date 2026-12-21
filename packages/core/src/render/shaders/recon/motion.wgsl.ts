@@ -105,7 +105,74 @@ fn jointOf(source: texture_2d<f32>, index: i32) -> mat4x4<f32> {
     textureLoad(source, vec2<i32>(x + 3, 0), 0));
 }
 
+fn quatMul(a: vec4<f32>, b: vec4<f32>) -> vec4<f32> {
+  return vec4<f32>(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz));
+}
+
+/* A joint's rotation from its matrix, as skinning.ts reads it: the largest of the four ways in. */
+fn jointRotation(m: mat4x4<f32>) -> vec4<f32> {
+  let x = normalize(m[0].xyz);
+  let y = normalize(m[1].xyz);
+  let z = normalize(m[2].xyz);
+  let trace = x.x + y.y + z.z;
+  if (trace > 0.0) {
+    let s = sqrt(trace + 1.0) * 2.0;
+    return vec4<f32>((y.z - z.y) / s, (z.x - x.z) / s, (x.y - y.x) / s, 0.25 * s);
+  }
+  if (x.x > y.y && x.x > z.z) {
+    let s = sqrt(1.0 + x.x - y.y - z.z) * 2.0;
+    return vec4<f32>(0.25 * s, (y.x + x.y) / s, (z.x + x.z) / s, (y.z - z.y) / s);
+  }
+  if (y.y > z.z) {
+    let s = sqrt(1.0 + y.y - x.x - z.z) * 2.0;
+    return vec4<f32>((y.x + x.y) / s, 0.25 * s, (z.y + y.z) / s, (z.x - x.z) / s);
+  }
+  let s = sqrt(1.0 + z.z - x.x - y.y) * 2.0;
+  return vec4<f32>((z.x + x.z) / s, (z.y + y.z) / s, 0.25 * s, (x.y - y.x) / s);
+}
+
+/* The four influences blended as rigid motions, as skinning.ts blends them where a palette asks for dual quaternions. */
+fn skinDualOf(source: texture_2d<f32>, joints: vec4<f32>, weights: vec4<f32>) -> mat4x4<f32> {
+  let pivot = jointRotation(jointOf(source, i32(joints.x)));
+  var real = vec4<f32>(0.0);
+  var dual = vec4<f32>(0.0);
+  var size = 0.0;
+  for (var i = 0; i < 4; i++) {
+    let m = jointOf(source, i32(joints[i]));
+    var q = jointRotation(m);
+    if (dot(q, pivot) < 0.0) {
+      q = -q;
+    }
+    let w = weights[i];
+    real += q * w;
+    dual += quatMul(vec4<f32>(m[3].xyz, 0.0), q) * (0.5 * w);
+    size += length(m[0].xyz) * w;
+  }
+  let len = max(length(real), 1e-8);
+  let q = real / len;
+  let d = dual / len;
+  let t = 2.0 * quatMul(d, vec4<f32>(-q.xyz, q.w)).xyz;
+  let xx = q.x * q.x;
+  let yy = q.y * q.y;
+  let zz = q.z * q.z;
+  let xy = q.x * q.y;
+  let xz = q.x * q.z;
+  let yz = q.y * q.z;
+  let wx = q.w * q.x;
+  let wy = q.w * q.y;
+  let wz = q.w * q.z;
+  return mat4x4<f32>(
+    vec4<f32>(1.0 - 2.0 * (yy + zz), 2.0 * (xy + wz), 2.0 * (xz - wy), 0.0) * size,
+    vec4<f32>(2.0 * (xy - wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz + wx), 0.0) * size,
+    vec4<f32>(2.0 * (xz + wy), 2.0 * (yz - wx), 1.0 - 2.0 * (xx + yy), 0.0) * size,
+    vec4<f32>(t, 1.0));
+}
+
 fn skinOf(source: texture_2d<f32>, joints: vec4<f32>, weights: vec4<f32>) -> mat4x4<f32> {
+  /* The palette's second row says how its joints are blended: see SkinBlend. */
+  if (textureLoad(source, vec2<i32>(0, 1), 0).x > 0.5) {
+    return skinDualOf(source, joints, weights);
+  }
   return jointOf(source, i32(joints.x)) * weights.x
        + jointOf(source, i32(joints.y)) * weights.y
        + jointOf(source, i32(joints.z)) * weights.z

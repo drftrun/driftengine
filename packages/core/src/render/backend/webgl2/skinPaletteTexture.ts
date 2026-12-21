@@ -15,6 +15,9 @@ import { paletteTextureWidth, validateSkinPalette } from '../../skinPalette.ts';
  * `RGBA32F` is a sized internal format WebGL2 core accepts for `texStorage2D`. It is not
  * texture-filterable without an extension, which costs nothing here because nothing filters it.
  */
+
+/** How this palette's joints are blended, written beside it: 1 for dual quaternions. Rewritten in place, never allocated. */
+const BLEND = new Float32Array(4);
 export class SkinPaletteTexture {
   private texture: WebGLTexture | null = null;
   private joints = 0;
@@ -28,7 +31,7 @@ export class SkinPaletteTexture {
    * every draw: a GPU allocation in the frame loop. The shader reads joints by index, so a texture
    * wider than the rig is read exactly as one that fits.
    */
-  update(gl: WebGL2RenderingContext, palette: Float32Array): void {
+  update(gl: WebGL2RenderingContext, palette: Float32Array, dual = false): void {
     validateSkinPalette(palette);
     const joints = palette.length / 16;
     const width = paletteTextureWidth(joints);
@@ -40,7 +43,8 @@ export class SkinPaletteTexture {
       this.texture = created;
       this.joints = joints;
       gl.bindTexture(gl.TEXTURE_2D, created);
-      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, width, 1);
+      /* A second row for how the joints are blended: see `SkinBlend`. */
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, width, 2);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -50,6 +54,8 @@ export class SkinPaletteTexture {
     }
 
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, 1, gl.RGBA, gl.FLOAT, palette);
+    BLEND[0] = dual ? 1 : 0;
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 1, 1, 1, gl.RGBA, gl.FLOAT, BLEND);
   }
 
   /** Bind to a **vertex-stage** unit. See `SKIN_PALETTE_TEXTURE_UNIT` for why that is free. */

@@ -9,6 +9,9 @@
  *                                which is what a number nobody filled reads as
  *     /pictures.html?maps=1      the panels made of a material that names a normal, an ORM and an
  *                                emissive map as well: the pictures stand in their places
+ *     /pictures.html?read=grad   every numbered read along the screen's own gradients (customPictureGrad):
+ *                                the same picture to the pixel as the plain reads
+ *     /pictures.html?read=lod&level=3   every numbered read at a level of its chain (customPictureLod)
  *
  * **What it proves.** Every number shows its own picture and no other on both backends, whatever
  * its size; a material's own maps in the same places neither show through nor light the surface;
@@ -35,9 +38,29 @@ const ASKED = new URLSearchParams(location.search);
 const CLEAR: Vec3 = [0.04, 0.05, 0.06];
 const FRAMES = 30;
 
+/** How the numbered pictures are read: as the surface works it out, along given gradients, or at a level. */
+const READ = ASKED.get('read') ?? 'plain';
+const LEVEL = Number(ASKED.get('level') ?? 0).toFixed(1);
+const reads = (text: string, wgsl: boolean): string => {
+  if (READ === 'grad') {
+    const [across, down] = wgsl ? ['dpdx(uv)', 'dpdy(uv)'] : ['dFdx(uv)', 'dFdy(uv)'];
+    return text.replace(
+      /customPictureOf\((\d), uv, 0\.0\)/g,
+      `customPictureGrad($1, uv, 0.0, ${across}, ${down})`,
+    );
+  }
+  if (READ === 'lod')
+    return text.replace(
+      /customPictureOf\((\d), uv, 0\.0\)/g,
+      `customPictureLod($1, uv, 0.0, ${LEVEL})`,
+    );
+  return text;
+};
+
 /* `values.x` says what to show: 0 to 3 a picture by number, 4 the mix, 5 the layers of the first. */
 const CODE = surfaceCode({
-  glsl: /* glsl */ `
+  glsl: reads(
+    /* glsl */ `
 void surfaceCode(
   inout vec3 albedo, inout float roughness, inout float metal, inout vec3 normal, inout float alpha,
   inout vec3 glow, vec3 position, vec2 uv, vec3 toEye, vec4 values, vec4 more
@@ -58,7 +81,10 @@ void surfaceCode(
   metal = 0.0;
   glow = shown;
 }`,
-  wgsl: /* wgsl */ `
+    false,
+  ),
+  wgsl: reads(
+    /* wgsl */ `
 fn surfaceCode(
   albedo: ptr<function, vec3<f32>>, roughness: ptr<function, f32>, metal: ptr<function, f32>,
   normal: ptr<function, vec3<f32>>, alpha: ptr<function, f32>, glow: ptr<function, vec3<f32>>,
@@ -80,6 +106,8 @@ fn surfaceCode(
   (*metal) = 0.0;
   (*glow) = shown;
 }`,
+    true,
+  ),
 });
 
 function letter(text: string, back: string, size: number, fade = false): HTMLCanvasElement {

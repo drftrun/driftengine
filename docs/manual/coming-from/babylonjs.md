@@ -273,9 +273,9 @@ the only loop there is.
 - **The frame is a list of calls.** `beginFrame`, `bindMeshPass` with a camera and an environment,
   any number of draws, `endFrame`. Order and visibility are the program's, which is also why
   [culling](../concepts/scene-graph.md) is something a program asks for.
-- **Quality is decided when the renderer is made.** Shadows, anti-aliasing, the output transform
-  and most other options size GPU memory, so changing one means making a new renderer.
-  [Render quality](../concepts/quality.md) lists them.
+- **Quality is a profile the renderer is made with, and `setQuality` changes it while the game runs.**
+  Shadows, anti-aliasing, the output transform and the rest size GPU memory or choose a shader, so a
+  change rebuilds what it touches at the next frame. [Render quality](../concepts/quality.md) lists them.
 - **Emissive light has a switch.** Nothing glows, whatever its emissive colour, until the
   environment's `nightFactor` is above zero. The name is about night scenes, not the clock.
 - **Rules live in DriftScript.** A `.drs` file is imported like a module and reloads in place while

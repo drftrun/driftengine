@@ -170,22 +170,19 @@ export class SceneTarget {
      * part and therefore cannot be verified by a screenshot: see
      * `RenderQuality.discardResolvedAttachments`.
      */
-    private readonly discardResolved = true,
+    /** Set again by the renderer when its quality changes. */
+    public discardResolved = true,
     /** Whether the frame is drawn over a page, so the composite gives the canvas its coverage. */
     private readonly overPage = false,
     /** Whether the frame's depth carries a stencil beside it. See `glSceneDepthFormat`. */
-    private readonly stencil = false,
+    private stencil = false,
   ) {
     /*
      * Clamped to MAX_SAMPLES rather than trusted. Asking for more than the part supports
      * produces a framebuffer that never completes, and an incomplete framebuffer is a black
      * frame with no GL error attached to explain it.
      */
-    const maximum = gl.getParameter(gl.MAX_SAMPLES) as number;
-    this.samples = Math.max(
-      1,
-      Math.min(Math.round(requestedSamples), Number.isFinite(maximum) ? maximum : 1),
-    );
+    this.samples = this.samplesFor(requestedSamples);
 
     /*
      * A float colour target where the part will render to one, and eight bits where it will not.
@@ -429,6 +426,37 @@ export class SceneTarget {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+  }
+
+  /** What the part will give of the samples asked: see the constructor. */
+  private samplesFor(requested: number): number {
+    const maximum = this.gl.getParameter(this.gl.MAX_SAMPLES) as number;
+    return Math.max(1, Math.min(Math.round(requested), Number.isFinite(maximum) ? maximum : 1));
+  }
+
+  /**
+   * Draw with another sample count from the next `begin`. The multisampled pair goes now and is made again by the size check,
+   * which still falls back to one sample where the driver will not complete the framebuffer.
+   */
+  setSamples(requested: number): void {
+    const samples = this.samplesFor(requested);
+    if (samples === this.samples && (samples === 1) === (this.msaaFramebuffer === null)) return;
+    this.releaseMultisample();
+    this.samples = samples;
+    this.width = 0;
+  }
+
+  /**
+   * Carry a stencil beside the depth from the next `begin`, or stop: for screen-space skin changed while the game runs. The
+   * depth is a format of its own either way and attaches at another point, so the framebuffers are made again with it.
+   */
+  setStencil(on: boolean): void {
+    if (on === this.stencil) return;
+    this.stencil = on;
+    this.releaseMultisample();
+    if (this.framebuffer !== null) this.gl.deleteFramebuffer(this.framebuffer);
+    this.framebuffer = null;
+    this.width = 0;
   }
 
   private releaseMultisample(): void {

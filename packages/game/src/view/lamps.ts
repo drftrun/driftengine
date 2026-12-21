@@ -5,6 +5,7 @@ import {
   selectAreaLights,
   selectPointLights,
 } from '@driftengine/core';
+import { lampsHanded } from './lampsHanded.ts';
 import type {
   AreaLightSource,
   Camera,
@@ -27,7 +28,7 @@ const color: [number, number, number] = [1, 1, 1];
 
 export class Lamps {
   readonly sources: PointLightSource[] = [];
-  private readonly chosen: PointLightBuffer;
+  private chosen: PointLightBuffer;
 
   private readonly panels: AreaLightSource[] = [];
   private readonly sheets = createAreaLightBuffer();
@@ -62,6 +63,14 @@ export class Lamps {
     let n = this.alongRoads(play, camera, night, this.room);
     n = this.ofCars(play, night, n);
     this.sources.length = n;
+    /* As many as the frame can take now: see `lampsHanded`. The profile can change while the game runs. */
+    const handed = lampsHanded(
+      this.renderer.quality.clusteredLights,
+      this.renderer.shadedLights,
+      n,
+    );
+    if (this.chosen.radii.length !== Math.max(1, handed))
+      this.chosen = createPointLightBuffer(handed);
     const p = camera.position;
     selectPointLights(
       this.sources,

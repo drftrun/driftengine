@@ -5,8 +5,9 @@
  * alone gets wrong in front of somebody: a drop that bought no time is undone, and a density the machine could not hold is
  * not climbed back to for ever.
  *
- * **Why density and nothing else.** It is the only quality lever that survives being moved while a scene is running. Shadow
- * maps and water are sized when the renderer is built, so changing one means rebuilding every resource the scene hangs off.
+ * **Why density alone.** It moves in a frame and in small steps, so it can follow a machine closely. Everything else a game's
+ * level means moves too, through `setQuality`, and `LevelGovernor` moves that, a level at a time: density inside a level,
+ * the level over density.
  *
  * **The caller holds the clock**: it knows when nothing is drawn, when a tab was hidden and when a menu is up, and says so.
  */

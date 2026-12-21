@@ -34,7 +34,7 @@ picture slightly even where nothing is brighter than white, so it is off by defa
 
 ```ts sample=postprocess/main.ts#quality
 /**
- * Ambient occlusion decides what the renderer allocates, so its switch builds a new renderer.
+ * Ambient occlusion decides what the renderer allocates, so its switch changes the profile.
  * Bloom's ceiling is set once with the range it needs, and its switch moves the dial.
  */
 const quality = (ao: string) => ({
@@ -140,7 +140,7 @@ With `screenEffects` on, the canvas's own antialiasing is turned off, because on
 triangle reaches the canvas and it has no edges. Something has to replace it.
 
 ```ts sample=antialiasing/main.ts#quality
-/** The sample count decides how the scene target is allocated, so changing it builds a new renderer. */
+/** The sample count decides how the scene target is allocated: a quality option, changed while the scene runs. */
 const quality = (samples: string) => ({ sceneSamples: Number(samples), directionalShadows: true });
 const scene = await openScene(quality(flag('samples', '1')), build);
 
@@ -153,7 +153,7 @@ controls([
       { text: '1 (off)', value: '1' },
       { text: '4', value: '4' },
     ],
-    change: (value) => scene.rebuild(quality(value)),
+    change: (value) => scene.setQuality(quality(value)),
   },
 ]);
 ```
@@ -187,8 +187,8 @@ draw of the translucent geometry. See [Translucent and additive meshes](transluc
 
 ## What it costs
 
-Every option here is a quality option, fixed when the renderer is built, because each one decides
-what is allocated or which shader is compiled. Changing one means a new renderer: the example's
-ambient occlusion switch builds one in place, and the lamp carries on circling. Bloom shows the other
+Every option here is a quality option, because each one decides what is allocated or which shader is
+compiled. `setQuality` changes one while the game runs, rebuilding that at the next frame: the
+example's ambient occlusion switch does, and the lamp carries on circling. Bloom shows the other
 way to switch: its ceiling is set once with the range it needs, and `setBloom` moves the dial in the
 running frame. The exposure, grade and camera dials are in [Colour and motion](colour-and-motion.md).

@@ -228,7 +228,9 @@ export function surfaceAlone(file: ShaderFile, target: 'webgl2' | 'webgpu'): Wri
       : '#version 450\nlayout(location = 0) in vec3 vAt;\nlayout(location = 0) out vec4 outColor;';
   const stub =
     'vec4 customPicture(vec2 uv) { return vec4(uv, 0.0, 1.0); }\n' +
-    'vec4 customPictureOf(int which, vec2 uv, float layer) { return vec4(uv, layer, float(which)); }';
+    'vec4 customPictureOf(int which, vec2 uv, float layer) { return vec4(uv, layer, float(which)); }\n' +
+    'vec4 customPictureLod(int which, vec2 uv, float layer, float level) { return vec4(uv, layer + level, float(which)); }\n' +
+    'vec4 customPictureGrad(int which, vec2 uv, float layer, vec2 ddx, vec2 ddy) { return vec4(uv + ddx + ddy, layer, float(which)); }';
   return {
     text: `${head}\n${stub}\n${text}\n${[
       'void main() {',

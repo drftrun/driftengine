@@ -402,6 +402,11 @@ export interface PassDefinition {
    * draws, so only the viewport and the scissor persist and only those two matter.
    */
   draw(ctx: PassContext): void;
+  /**
+   * The device's target changed while the renderer draws: its format or its sample count, by `setQuality`. Rebuild what
+   * depends on them, keeping what does not. A pass without this is disposed and initialised again.
+   */
+  reconfigure?(device: PassDevice): void;
   /** Release what `init` built. Called on `unregisterPass` and when the renderer is disposed. */
   dispose?(device: PassDevice): void;
 }

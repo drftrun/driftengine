@@ -27,9 +27,10 @@ export class GlSceneCaptureTarget {
     attachColor: () => void,
     readonly width: number,
     readonly height: number,
-    samples: number,
+    /** The frame's sample count it was made for: made again where that changes. */
+    readonly samples: number,
     /** The texture's own storage format, which the multisampled colour must match to be resolved into it. */
-    format: number,
+    readonly format: number,
   ) {
     const depthFormat = glSceneDepthFormat(gl).internalFormat;
     this.resolveFramebuffer = must(gl.createFramebuffer());

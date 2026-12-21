@@ -13,6 +13,7 @@
  * picture and is its own change.
  */
 import { MAX_SHADOW_FILTER_TAPS } from '../../renderQuality.ts';
+import { LAMP_RING_TAPS, TAPS_AGREE } from '../../shadowMap.ts';
 import { LIT_OUTPUT_TRANSFORM_GLSL } from '../outputTransform.ts';
 import { LAMP_GLASS_GLSL } from './lampGlass.ts';
 
@@ -190,30 +191,34 @@ float pointShadow(
   float sa = sin(angle);
 
   float lit = 0.0;
+  float taken = 0.0;
+  float lowest = 1.0;
+  float highest = 0.0;
   for (int i = 0; i < ${MAX_SHADOW_FILTER_TAPS}; i++) {
     if (i >= uShadowFilterTaps) break;
+    /* Where the first taps agree the rest have nothing to add. See LAMP_RING_TAPS. */
+    if (i == ${LAMP_RING_TAPS} && highest - lowest < ${TAPS_AGREE}) break;
     vec2 disk = PCF_OFFSETS[i];
     vec2 turned = vec2(disk.x * ca - disk.y * sa, disk.x * sa + disk.y * ca);
     // Perpendicular to the ray, and *not* scaled by its length: the offsets are
     // an angular perturbation of a direction, which is what the encoding takes.
     vec3 sampleDir = toFrag + (tu * turned.x + tv * turned.y) * radius;
     float stored = textureLod(maps, vec3(octEncode(sampleDir), layer), 0.0).r;
-    if (stored >= 0.9999) {
-      // Beyond the far plane nothing was rendered: treat as lit.
-      lit += 1.0;
-      continue;
-    }
+    // Beyond the far plane nothing was rendered: lit.
+    float tap = 1.0;
     float storedDistance = stored * far;
-    if (dist - bias > storedDistance) {
+    if (stored < 0.9999 && dist - bias > storedDistance) {
       // A point shadow cannot outlive the finite light that casts it, so its
       // occlusion fades smoothly before the light's far plane.
       float reach = shadowReach(max(dist - storedDistance, 0.0), far);
-      lit += 1.0 - reach * tapStrength(dist, storedDistance, sourceRadius);
-    } else {
-      lit += 1.0;
+      tap = 1.0 - reach * tapStrength(dist, storedDistance, sourceRadius);
     }
+    lit += tap;
+    taken += 1.0;
+    lowest = min(lowest, tap);
+    highest = max(highest, tap);
   }
-  return lit / float(max(uShadowFilterTaps, 1));
+  return lit / max(taken, 1.0);
 }
 
 /**
@@ -315,29 +320,33 @@ float areaShadow(
   float sa = sin(angle);
 
   float lit = 0.0;
+  float taken = 0.0;
+  float lowest = 1.0;
+  float highest = 0.0;
   for (int i = 0; i < ${MAX_SHADOW_FILTER_TAPS}; i++) {
     if (i >= uShadowFilterTaps) break;
+    /* Where the first taps agree the rest have nothing to add, as for a lamp. See LAMP_RING_TAPS. */
+    if (i == ${LAMP_RING_TAPS} && highest - lowest < ${TAPS_AGREE}) break;
     vec2 disk = PCF_OFFSETS[i];
     vec2 turned = vec2(disk.x * ca - disk.y * sa, disk.x * sa + disk.y * ca);
     vec3 sampleDir = toFrag + alongX * (turned.x * widthX) + alongY * (turned.y * widthY);
     float stored = textureLod(maps, vec3(octEncode(sampleDir), layer), 0.0).r;
-    if (stored >= 0.9999) {
-      /* Beyond the far plane nothing was rendered: treat as lit. */
-      lit += 1.0;
-      continue;
-    }
+    /* Beyond the far plane nothing was rendered: lit. */
+    float tap = 1.0;
     float storedDistance = stored * far;
-    if (dist - bias > storedDistance) {
+    if (stored < 0.9999 && dist - bias > storedDistance) {
       /* An area light's occlusion cannot outlive the map that carries it either. */
       float reach = shadowReach(max(dist - storedDistance, 0.0), far);
       /* The narrower half extent, for the reason in the header: it is what keeps a strip's
          umbra. Per tap, for the reason \`tapStrength\` gives. */
-      lit += 1.0 - reach * tapStrength(dist, storedDistance, min(halfX, halfY));
-    } else {
-      lit += 1.0;
+      tap = 1.0 - reach * tapStrength(dist, storedDistance, min(halfX, halfY));
     }
+    lit += tap;
+    taken += 1.0;
+    lowest = min(lowest, tap);
+    highest = max(highest, tap);
   }
-  return lit / float(max(uShadowFilterTaps, 1));
+  return lit / max(taken, 1.0);
 }
 ${LAMP_GLASS_GLSL}
 #endif

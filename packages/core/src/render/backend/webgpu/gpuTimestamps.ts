@@ -56,20 +56,52 @@ const USAGE_COPY_DST = 0x0008;
 const USAGE_MAP_READ = 0x0001;
 const MAP_MODE_READ = 0x0001;
 
+/**
+ * How much longer than the wall clock a frame's GPU time may read before it is not believed, and how many such frames in a
+ * row before the timer stops. A frame's passes all ran between the frame being begun and its timestamps coming back, so
+ * more than that is a browser inventing numbers: one on one laptop read 3,300 ms of GPU time for frames of 170. What it
+ * gives up is a frame whose readback was quick and whose passes overlapped a great deal, which the slack allows for.
+ */
+const PLAUSIBLE_FACTOR = 1.25;
+const PLAUSIBLE_SLACK_MS = 5;
+const IMPLAUSIBLE_IN_A_ROW = 3;
+
+/** The platform's clock, for how long a frame's readback took: a measurement of the device, never of a simulation. */
+// platform: browser default — a profiler compares the GPU's clock with the wall's, which only the platform keeps
+const wallNow = (): number => performance.now();
+
 /** Slot to index, so a frame's attribution is a `Uint8Array` and costs no allocation. */
 const SLOT_INDEX: Readonly<Record<GpuSlot, number>> = { shadows: 0, reflection: 1, rest: 2 };
 
 export class GpuTimestamps implements FrameTimer {
-  /** False where the adapter withheld `timestamp-query`, which is a normal state. */
-  readonly available: boolean;
+  /** Whether the adapter offered `timestamp-query` and a consumer asked for it. */
+  private readonly capable: boolean;
+  /** Whether what it reads is believable: see `PLAUSIBLE_FACTOR`. */
+  private trusted = true;
+  private implausibleInARow = 0;
+  /** Frames whose GPU time could not have happened in the time they took. Reported, never silently dropped. */
+  implausibleDrops = 0;
+
+  /**
+   * False where the adapter withheld `timestamp-query`, which is a normal state, and from the moment its timestamps proved
+   * not believable here: no number is a better answer than an invented one.
+   */
+  get available(): boolean {
+    return this.capable && this.trusted;
+  }
 
   private readonly querySet: GPUQuerySet | null = null;
   private readonly resolveBuffer: GPUBuffer | null = null;
   private readonly readBuffer: GPUBuffer | null = null;
   private readonly sampleEvery: number;
 
-  /** Which slot each timed pass of the frame being recorded belongs to. */
+  /** Which slot each timed pass of the frame being recorded belongs to, and the name it was drawn under. */
   private readonly passSlots = new Uint8Array(MAX_TIMED_PASSES);
+  private readonly passNames: string[] = new Array<string>(MAX_TIMED_PASSES).fill('unnamed');
+  private readonly inFlightNames: string[] = new Array<string>(MAX_TIMED_PASSES).fill('unnamed');
+  /** When the frame being recorded began, and when the one in flight did, on the wall clock. */
+  private began = 0;
+  private inFlightBegan = 0;
   /** The same, for the frame whose readback is in flight; the recorder reuses the other. */
   private readonly inFlightSlots = new Uint8Array(MAX_TIMED_PASSES);
   private passCount = 0;
@@ -90,7 +122,12 @@ export class GpuTimestamps implements FrameTimer {
     return this.measuring;
   }
 
-  constructor(device: GPUDevice, enabled = false, sampleEvery = 8) {
+  constructor(
+    device: GPUDevice,
+    enabled = false,
+    sampleEvery = 8,
+    private readonly now: () => number = wallNow,
+  ) {
     this.sampleEvery = Math.max(1, Math.floor(sampleEvery));
     /*
      * Both halves, and `enabled` is the one that matters. A timer costs two queries a pass and
@@ -98,10 +135,10 @@ export class GpuTimestamps implements FrameTimer {
      * disagrees about any of it invalidates the command buffer and the frame draws nothing.
      * That risk belongs to whoever asked to measure, never to every consumer by default.
      */
-    this.available = enabled && (device.features?.has('timestamp-query') ?? false);
-    this.brackets = new FrameBrackets(this.available);
-    if (enabled && !this.available) warnNoTimings('`timestamp-query`');
-    if (!this.available) return;
+    this.capable = enabled && (device.features?.has('timestamp-query') ?? false);
+    this.brackets = new FrameBrackets(this.capable);
+    if (enabled && !this.capable) warnNoTimings('`timestamp-query`');
+    if (!this.capable) return;
 
     const count = MAX_TIMED_PASSES * QUERIES_PER_PASS;
     const bytes = count * BYTES_PER_QUERY;
@@ -130,7 +167,7 @@ export class GpuTimestamps implements FrameTimer {
    * validation error rather than a slow frame.
    */
   beginFrame(): boolean {
-    if (this.querySet === null) return false;
+    if (this.querySet === null || !this.trusted) return false;
     if (!this.brackets.takes()) {
       this.measuring = false;
       return false;
@@ -142,6 +179,7 @@ export class GpuTimestamps implements FrameTimer {
       this.passCount = 0;
       this.resolved = false;
       this.openSlot = null;
+      this.began = this.now();
     }
     return this.measuring;
   }
@@ -164,12 +202,13 @@ export class GpuTimestamps implements FrameTimer {
    * Undefined is a legal value for `timestampWrites`, so a caller passes this straight into
    * the descriptor without branching, and an unmeasured frame costs one property write.
    */
-  writesFor(): GPURenderPassTimestampWrites | undefined {
+  writesFor(name?: string): GPURenderPassTimestampWrites | undefined {
     this.brackets.drawing(this);
     if (!this.measuring || this.resolved || this.querySet === null) return undefined;
     if (this.passCount >= MAX_TIMED_PASSES) return undefined;
     const index = this.passCount;
     this.passSlots[index] = SLOT_INDEX[this.openSlot ?? 'rest'];
+    this.passNames[index] = name ?? 'unnamed';
     this.passCount++;
     return {
       querySet: this.querySet,
@@ -211,7 +250,9 @@ export class GpuTimestamps implements FrameTimer {
     if (!this.resolved || this.readbackBusy) return;
 
     this.inFlightSlots.set(this.passSlots);
+    for (let i = 0; i < this.passCount; i++) this.inFlightNames[i] = this.passNames[i] ?? 'unnamed';
     this.inFlightCount = this.passCount;
+    this.inFlightBegan = this.began;
     this.readbackBusy = true;
     this.readBack();
   }
@@ -223,7 +264,10 @@ export class GpuTimestamps implements FrameTimer {
       () => {
         const stamps = new BigUint64Array(buffer.getMappedRange());
         const parts = { shadows: 0, reflection: 0, rest: 0 };
+        const passes: Record<string, number> = {};
         let written = false;
+        let first = 0n;
+        let last = 0n;
         for (let i = 0; i < this.inFlightCount; i++) {
           const started = stamps[i * QUERIES_PER_PASS] ?? 0n;
           const finished = stamps[i * QUERIES_PER_PASS + 1] ?? 0n;
@@ -237,19 +281,42 @@ export class GpuTimestamps implements FrameTimer {
            */
           if (finished <= started) continue;
           const slot = GPU_SLOTS[this.inFlightSlots[i] ?? 2] ?? 'rest';
-          parts[slot] += Number(finished - started) / NS_PER_MS;
+          const ms = Number(finished - started) / NS_PER_MS;
+          parts[slot] += ms;
+          const name = this.inFlightNames[i] ?? 'unnamed';
+          passes[name] = (passes[name] ?? 0) + ms;
+          if (first === 0n || started < first) first = started;
+          if (finished > last) last = finished;
         }
         buffer.unmap();
-        if (written) {
-          this.lastSample = parts;
-          if (this.pending.length < POOL_DEPTH) this.pending.push(parts);
-        }
+        if (written) this.weigh({ ...parts, passes }, Number(last - first) / NS_PER_MS);
         this.readbackBusy = false;
       },
       () => {
         /* A lost device or a cancelled mapping is not a reason to stop drawing. */
         this.readbackBusy = false;
       },
+    );
+  }
+
+  /** Keep a sample if it could have happened in the time it took, and stop believing a browser that keeps saying otherwise. */
+  private weigh(sample: GpuSample, spanMs: number): void {
+    const allowed = (this.now() - this.inFlightBegan) * PLAUSIBLE_FACTOR + PLAUSIBLE_SLACK_MS;
+    const total = sample.shadows + sample.reflection + sample.rest;
+    if (spanMs <= allowed && total <= allowed * 4) {
+      this.implausibleInARow = 0;
+      this.lastSample = sample;
+      if (this.pending.length < POOL_DEPTH) this.pending.push(sample);
+      return;
+    }
+    this.implausibleDrops++;
+    this.implausibleInARow++;
+    if (this.implausibleInARow < IMPLAUSIBLE_IN_A_ROW || !this.trusted) return;
+    this.trusted = false;
+    this.lastSample = null;
+    this.pending.length = 0;
+    console.warn(
+      `[driftengine] This browser's GPU timestamps are not believable here: a frame read ${Math.round(total)} ms of GPU time within ${Math.round(allowed)} ms. No GPU times are reported from now on, rather than invented ones.`,
     );
   }
 
@@ -265,7 +332,7 @@ export class GpuTimestamps implements FrameTimer {
    * the same arithmetic `GpuTimer.lastFrameMs` does over the same three names.
    */
   lastFrameMs(): number | null {
-    if (this.lastSample === null) return null;
+    if (this.lastSample === null || !this.trusted) return null;
     return this.lastSample.shadows + this.lastSample.reflection + this.lastSample.rest;
   }
 

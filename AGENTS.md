@@ -471,9 +471,14 @@ Four rules examples exist to demonstrate, and that engine-facing advice must res
 2. **Nothing allocates per frame.** Size buffers once, rewrite in place, reuse nodes.
 3. **Interpolate on `alpha`.** The simulation is fixed-step and the display is not; anything that
    moves and ignores `alpha` judders on most refresh rates.
-4. **Quality options are construction-time.** `bloom`, `ambientOcclusion`, `sceneSamples`, `hdrScene`
-   and the rest are chosen when the renderer is built. Only `setBloom`, `setCameraMotionBlur` and
-   `setOutputExposure` move within a frame.
+4. **Quality options are a profile, chosen when the renderer is built and changed with `setQuality`.**
+   `createRenderer(canvas, quality)` takes `bloom`, `ambientOcclusion`, `sceneSamples`, `hdrScene` and the
+   rest; `renderer.setQuality(options)` changes any of them while the game runs, at the next frame,
+   rebuilding only what the change touches while the old pipelines draw until the new are compiled. The one
+   field that stays as built is WebGL2's `transparentCanvas`, which the browser fixes with the context.
+   Within a frame, the dials are `setBloom`, `setCameraMotionBlur` and `setOutputExposure`.
+   **This rule said "construction-time" until 2026-12-21**, when every field was made live: a game that
+   rebuilt its renderer to change a setting can drop the rebuild.
 
 Two traps that look like engine bugs and are not:
 
@@ -1294,11 +1299,11 @@ intents cross it as data.
   which is the failure `docs/README.md` opens by describing: a claim nothing asserts drifts.
   WebGL2 remains the floor and is not deprecated; it is what runs where there is no usable
   device, which is still most phones.
-- GPU quality controls enter through construction-time `RenderQualityOptions`.
-  Resolution, shadows, water and procedural-effect detail must not grow
-  independent flags or magic literals in consumer code. Changing
-  allocation-sized options recreates the renderer rather than mutating a live
-  hot path.
+- GPU quality controls enter through `RenderQualityOptions`, given at construction and changed with
+  `setQuality`. Resolution, shadows, water and procedural-effect detail must not grow independent
+  flags or magic literals in consumer code. A change is recorded and applied at the next frame
+  boundary, rebuilding what it touches there rather than mutating a hot path, and `liveQuality.test.ts`
+  holds every field to having a backend that takes it.
 
 ### Per-draw GPU state on WebGPU is a ring, never one resource rewritten — hard rule (2026-08-27)
 
@@ -1508,7 +1513,9 @@ stems; the payload budget applies to audio too.
   `electron`, `electron-builder`, `esbuild` and `tsx`. **And the studio's alone, since 2026-12-14**, in
   `editor/package.json` and in no package: eight `@codemirror/*` and `@lezer/highlight`, `lucide` (ISC),
   `typescript` 6 (Apache-2.0, nested, since 7 has no library a page can run) and
-  `@anthropic-ai/sdk` (Apache-2.0).
+  `@anthropic-ai/sdk` (Apache-2.0). **`typescript` 6 is also `@driftengine/editor`'s, since its `publish` command**,
+  pinned exactly to the application's: the studio's review page compiles a game's code again with that version and
+  compares, so a test holds the two pins together.
   - **One copyleft package reaches the tree, transitively, and it must never be bundled.**
     `ogg-opus-decoder` depends on `codec-parser`, which is **LGPL-3.0-or-later** — the only
     copyleft package in the non-dev graph. `packages/package/src/nativeLicenses.ts` names every
@@ -1654,7 +1661,7 @@ still announcing that the composite did not exist. Every one compiled, validated
 picture.
 
 So a feature is done when something has _turned it on_ and the result has been compared. If no scene
-will, the harness gets a way to — a query flag where the option is construction-time, and a page under
+will, the harness gets a way to — a query flag where the option belongs to the profile, and a page under
 `demo/dev/` where it is a per-frame dial. Writing that instrument is part of the work.
 
 Because consumers bundle this source directly, **a change here is live in every consumer the

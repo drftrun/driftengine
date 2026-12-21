@@ -116,8 +116,17 @@ export class Mirrors {
 
   constructor(
     private readonly renderer: RendererApi,
-    private readonly care: MirrorCare,
+    private care: MirrorCare,
   ) {}
+
+  /** How many and how fine, as a new grade says: the mirrors made at another resolution go, to be made again when drawn. */
+  setCare(care: MirrorCare): void {
+    if (care.resolution !== this.care.resolution) {
+      for (const one of this.kept) this.renderer.disposeMirror(one);
+      this.kept.length = 0;
+    }
+    this.care = care;
+  }
 
   /** Whether there are any at all on this device, before anybody works out where theirs would be. */
   get any(): boolean {

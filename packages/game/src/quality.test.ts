@@ -5,7 +5,16 @@ import { createProject } from './project/create.ts';
 import { PICTURE_FIELDS } from './project/pictureTable.ts';
 import type { Field } from './project/fields.ts';
 import type { FieldValue } from './project/types.ts';
-import { EVERYTHING, LEFT_OUT, cloudsFor, contentsOf, qualityFor } from './quality.ts';
+import {
+  EVERYTHING,
+  LEFT_OUT,
+  cloudsFor,
+  contentsOf,
+  detailFrom,
+  mirrorsFor,
+  nextDetail,
+  qualityFor,
+} from './quality.ts';
 
 /** What a maker could set a field to instead of what it is. */
 const others = (one: Field): readonly FieldValue[] =>
@@ -178,5 +187,42 @@ describe('the picture a maker chooses', () => {
         true,
       ]);
     }
+  });
+});
+
+describe('the detail a player chooses', () => {
+  it('EXTRA HIGH ASKS FOR MORE THAN HIGH, AND NEVER LESS, of everything a grade decides', () => {
+    const high = resolveRenderQuality(qualityFor('high', EVERYTHING));
+    const extra = resolveRenderQuality(qualityFor('extra', EVERYTHING));
+    const more: (keyof typeof high)[] = [
+      'directionalShadowMapSize',
+      'pointShadowFaceSize',
+      'waterResolution',
+      'lightVolumeSamples',
+      'globalMediumSteps',
+    ];
+    for (const field of more)
+      expect(extra[field] as number, field).toBeGreaterThan(high[field] as number);
+    for (const field of Object.keys(high) as (keyof typeof high)[]) {
+      if (typeof high[field] === 'number' && !more.includes(field))
+        expect(extra[field], field).toBe(high[field]);
+    }
+    expect(mirrorsFor('extra').most).toBeGreaterThan(mirrorsFor('high').most);
+    expect(cloudsFor('extra')).toEqual(cloudsFor('high'));
+  });
+
+  it('A BUTTON STEPS THROUGH EVERY CHOICE AND ROUND AGAIN, and what was kept is read back or taken as auto', () => {
+    const seen = ['auto'];
+    for (let detail = nextDetail('auto'); detail !== 'auto'; detail = nextDetail(detail))
+      seen.push(detail);
+    expect(seen).toEqual(['auto', 'low', 'medium', 'high', 'extra']);
+    expect(detailFrom('medium')).toBe('medium');
+    expect(detailFrom(null)).toBe('auto');
+    expect(detailFrom('ultra')).toBe('auto');
+  });
+
+  it('A GRADE WITH NO MIRRORS ASKS THE RENDERER FOR NONE, so their second drawing of the world goes', () => {
+    expect(resolveRenderQuality(qualityFor('low', EVERYTHING)).surfaceMirrors).toBe(false);
+    expect(resolveRenderQuality(qualityFor('medium', EVERYTHING)).surfaceMirrors).toBe(true);
   });
 });

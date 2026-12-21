@@ -1,9 +1,9 @@
 /**
  * The post chain: ambient occlusion, bloom, and the grade that makes bloom mean anything.
  *
- * Ambient occlusion is chosen when the renderer is built, because it decides what is allocated,
- * so its switch builds a new renderer in place and the lamp carries on circling. Bloom has a
- * ceiling chosen at build time and a dial that moves per frame, so its switch is the dial.
+ * Ambient occlusion is a quality option, because it decides what is allocated, so its switch
+ * changes the profile while the lamp carries on circling. Bloom has a ceiling in the profile and a
+ * dial that moves per frame, so its switch is the dial.
  *
  * **Bloom and `hdrScene` belong together.** `hdrScene` keeps the scene's real brightness to
  * the end of the frame instead of clipping it into 0..1 as each surface is shaded, and bloom
@@ -50,7 +50,7 @@ let bloomShare = flag('bloom', 'off') === 'on' ? 1 : 0;
 
 // #region quality
 /**
- * Ambient occlusion decides what the renderer allocates, so its switch builds a new renderer.
+ * Ambient occlusion decides what the renderer allocates, so its switch changes the profile.
  * Bloom's ceiling is set once with the range it needs, and its switch moves the dial.
  */
 const quality = (ao: string) => ({
@@ -119,7 +119,7 @@ controls([
     label: 'ambient occlusion',
     value: flag('ao', 'off'),
     options: onOff,
-    change: (value) => scene.rebuild(quality(value)),
+    change: (value) => scene.setQuality(quality(value)),
   },
   {
     key: 'bloom',

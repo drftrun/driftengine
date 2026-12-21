@@ -28,6 +28,11 @@ export const RENDER_MODULE = 'drift/render';
  * it cannot see, and two machines running the same script would draw different pictures for
  * reasons the script did not choose. So this module binds the dials and none of the ceilings.
  *
+ * **And a profile that changes while the game runs is still the host's** (`RendererApi.setQuality`, 2026-12-21). What
+ * moved is when the application may decide, not who decides: a game's detail levels are the player's to offer, as
+ * `@driftengine/game`'s Detail button does, and the host moves the profile when the player picks one. A script that
+ * wanted a lower level for a crowded moment would be guessing at a device it cannot see, which is the argument above.
+ *
  * ## Writes only, and the reason is the same one
  *
  * There is no `render.bloomOf` here, and nothing reads a dial back. Every one of these is **clamped

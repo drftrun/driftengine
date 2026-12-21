@@ -33,12 +33,27 @@ export class GpuMirror {
 
   constructor(
     private readonly device: GPUDevice,
-    private readonly pipelines: MipPipelines,
-    private readonly format: GPUTextureFormat,
+    private pipelines: MipPipelines,
+    private format: GPUTextureFormat,
     readonly resolution: number,
   ) {}
 
   /** Whether its texels are light as it stands, rather than bytes on the sRGB curve. */
+  /** Drawn by these pipelines into this format from the next fit, after a quality changed while the game runs. */
+  retarget(
+    pipelines: MipPipelines,
+    format: GPUTextureFormat,
+    retire: (texture: GPUTexture) => void,
+  ): void {
+    this.pipelines = pipelines;
+    if (format === this.format) return;
+    this.format = format;
+    if (this.texture !== null) retire(this.texture);
+    this.texture = null;
+    this.size.width = 0;
+    this.size.height = 0;
+  }
+
   get float(): boolean {
     return this.format === 'rgba16float';
   }

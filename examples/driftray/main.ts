@@ -5,8 +5,8 @@
  * With DriftRay on, probes are traced against distance fields every frame, so the far wall
  * follows the repaint over the next few sweeps of the grid. With it off, the probes keep the bounce
  * they were baked with, the colour the room was when it loaded. DriftRay runs on WebGPU; on
- * WebGL2 this page shows the baked bounce. The switch builds a new renderer in place, and the
- * clock carries on.
+ * WebGL2 this page shows the baked bounce. The switch changes the profile while the room runs,
+ * and the clock carries on.
  */
 import { bakeObjectSdf } from '@driftengine/assets';
 import {
@@ -135,7 +135,7 @@ function build(renderer: RendererApi): SceneHooks {
 // #region quality
 /**
  * Indirect light only where it runs, and a probe array for it to write into. Turning it on or off
- * changes what the renderer is built with, so the switch builds a new one in place.
+ * is a quality option, so the switch changes the profile while the room runs.
  */
 const quality = (traced: string) => (backend: string) => ({
   indirectLight: traced === 'on' && backend === 'webgpu',
@@ -156,6 +156,6 @@ controls([
       { text: 'on', value: 'on' },
       { text: 'off', value: 'off' },
     ],
-    change: (value) => scene.rebuild(quality(value)),
+    change: (value) => scene.setQuality(quality(value)),
   },
 ]);

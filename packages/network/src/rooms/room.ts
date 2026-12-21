@@ -17,7 +17,7 @@ import { signalIn } from './direct.ts';
 import type { Line } from './line.ts';
 import { lineOver } from './line.ts';
 import { whenPageGoes } from './page.ts';
-import { AWAY_FOR, roomCode } from './relay.ts';
+import { AWAY_FOR, LONGEST_TEXT, roomCode } from './relay.ts';
 import type { RelayHello, RelayPerson, RelayRefusal, RelaySaid } from './relay.ts';
 import { RoomTransport } from './roomTransport.ts';
 import type { Peer } from './roomTransport.ts';
@@ -119,6 +119,13 @@ export interface Coming {
   readonly watch?: boolean;
   readonly match?: { readonly id: string; readonly seat: number };
 }
+
+/**
+ * The most a message to the room may be, as JSON: what the room's server passes on, less the envelope it travels in. The
+ * server drops anything longer without telling anybody, so `say` refuses it where it is said instead, and the same holds
+ * when two computers talk straight to each other, so that a message does not work on one line and fail on the other.
+ */
+export const LONGEST_SAID = LONGEST_TEXT - 64;
 
 /** A room with whoever else is in it: `make` one, `join` one by its code or `watch` it, and play through `transport`. */
 export class Room {
@@ -470,11 +477,16 @@ export class Room {
    */
   say(to: number, message: unknown): void {
     if (this.over) return;
+    const said = JSON.stringify(message) ?? 'null';
+    if (said.length > LONGEST_SAID)
+      throw new RangeError(
+        `A message to a room is at most 64 KB as JSON, and this one is ${Math.ceil(said.length / 1024)} KB. Send what makes it in parts, or what it is made from: the inputs of a game since its start are usually far smaller than its state.`,
+      );
     if (!this.without) {
       this.write({ t: 'to', id: to, say: { said: message } });
       return;
     }
-    const words = new TextEncoder().encode(JSON.stringify(message));
+    const words = new TextEncoder().encode(said);
     for (const [id, { ways }] of this.meetings)
       if (to === 0 || to === id) ways.straight?.sure.send(BROADCAST, words);
   }

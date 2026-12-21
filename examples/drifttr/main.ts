@@ -91,7 +91,7 @@ function build(renderer: RendererApi, canvas: HTMLCanvasElement): SceneHooks {
 // #region quality
 /**
  * How many output pixels each drawn pixel stands for, on each axis; 0 is off. It decides how every
- * target is sized, so the switch builds a new renderer in place.
+ * target is sized: a quality option, which the renderer changes while it runs.
  */
 const quality = (ratio: string) => (backend: string) => ({
   reconstruction: backend === 'webgpu' ? Number(ratio) : 0,
@@ -107,6 +107,6 @@ controls([
     label: 'reconstruction',
     value: flag('ratio', '1.5'),
     options: ['0', '1.3', '1.5', '2'].map((r) => ({ text: r === '0' ? 'off' : r, value: r })),
-    change: (value) => scene.rebuild(quality(value)),
+    change: (value) => scene.setQuality(quality(value)),
   },
 ]);

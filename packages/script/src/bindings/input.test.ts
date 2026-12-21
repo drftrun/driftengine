@@ -97,6 +97,41 @@ describe('the input binding', () => {
     expect(tapped(touch)).toBe(false);
   });
 
+  it('reads touch buttons: held, a press claimed once, the floating stick, and whether the screen was touched', async () => {
+    const module = await run(
+      'import { buttonHeld, buttonPressed, buttonsTouched, buttonsX, buttonsY } from "drift/input"\n' +
+        '\n' +
+        'fn stick(buttons: Buttons) -> f32 {\n' +
+        '    return input.buttonsX(buttons) * 10 + input.buttonsY(buttons)\n' +
+        '}\n' +
+        '\n' +
+        'fn guarding(buttons: Buttons) -> bool {\n' +
+        '    return input.buttonsTouched(buttons) && input.buttonHeld(buttons, 1) && !input.buttonHeld(buttons, 0)\n' +
+        '}\n' +
+        '\n' +
+        'fn struck(buttons: Buttons) -> bool {\n' +
+        '    return input.buttonPressed(buttons, 2)\n' +
+        '}\n',
+    );
+    let pressed = true;
+    const buttons = {
+      moveX: -1,
+      moveY: 0.5,
+      touched: true,
+      held: new Uint8Array([0, 1, 0]),
+      consumePress: (button: number) => {
+        const was = button === 2 && pressed;
+        if (was) pressed = false;
+        return was;
+      },
+    };
+    expect((module.exports.stick as (b: unknown) => number)(buttons)).toBeCloseTo(-9.5, 6);
+    expect((module.exports.guarding as (b: unknown) => boolean)(buttons)).toBe(true);
+    const struck = module.exports.struck as (b: unknown) => boolean;
+    expect(struck(buttons)).toBe(true);
+    expect(struck(buttons)).toBe(false);
+  });
+
   it('keeps touch out of a deterministic function, as it keeps every other device', () => {
     const result = compile(
       'import { touchX } from "drift/input"\n\n@deterministic\nfn lean(touch: Touch) -> f32 {\n    return input.touchX(touch)\n}\n',
