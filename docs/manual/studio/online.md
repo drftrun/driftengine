@@ -51,6 +51,9 @@ Whoever has nobody to send a link to presses **Quick match**. They wait, see how
 many play, and are in a game with somebody who was looking too. Every game for several has it. Turn it
 off under **Online** for a game that is meant for friends.
 
+The first screen says how many others are there before anybody presses it, so two who come at the same
+moment know that they are not alone. A player who has gone to another tab is not counted until they are back.
+
 ## Matches that count
 
 **Ranked**, in the same settings, is for two players who play in step. Who wins goes up, who loses goes

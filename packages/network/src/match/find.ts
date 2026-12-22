@@ -7,6 +7,7 @@
  */
 import { whenPageGoes } from '../rooms/page.ts';
 import { Room } from '../rooms/room.ts';
+import { PING_EVERY, crowdOf } from './attend.ts';
 import type { Crowd, LobbyRefusal, LobbySaid, MatchKind, Opponent } from './lobby.ts';
 import { asked, socketAt } from './place.ts';
 import type { OnlinePlace, PlayerPass } from './place.ts';
@@ -30,7 +31,7 @@ export interface FindOptions {
   readonly tags?: Readonly<Record<string, string>>;
   /** The longest way there and back to look for at first, in milliseconds. */
   readonly far?: number;
-  /** How many wait and how many play, whenever that changes. */
+  /** How many wait, how many play and how many are there, whenever that changes. */
   readonly heard?: (crowd: Crowd) => void;
   /** Stops the search. */
   readonly signal?: AbortSignal;
@@ -81,7 +82,6 @@ const REASONS: Readonly<Record<LobbyRefusal | 'away' | 'stopped', string>> = {
 const no = (why: keyof typeof REASONS, until?: number): NoMatch =>
   new NoMatch(why, REASONS[why], until ?? null);
 
-const PING_EVERY = 20_000;
 /** How long to wait before each try to be in line again, after the line was lost. */
 const TRIES = [300, 1000, 2500, 5000, 8000];
 /** How long the others may take to be seen in the room once the service says that they are. */
@@ -181,7 +181,7 @@ class InLine {
         const said = JSON.parse(data) as LobbySaid;
         if (said.t === 'here') {
           this.stood = true;
-          options.heard?.({ waiting: said.waiting, playing: said.playing });
+          options.heard?.(crowdOf(said));
         } else if (said.t === 'no') end(() => reject(no(said.why, said.until)));
         else if (said.t === 'match') {
           given = said;
@@ -266,6 +266,6 @@ class InLine {
   }
 }
 
-/** How many look for a match in this game and how many are in a room of it, for a menu. */
-export const crowd = (place: OnlinePlace): Promise<Crowd> =>
-  asked(place, `find/${encodeURIComponent(place.game)}`);
+/** How many look for a match in this game, how many are in a room of it and how many are there, asked once. */
+export const crowd = async (place: OnlinePlace): Promise<Crowd> =>
+  crowdOf(await asked<Crowd>(place, `find/${encodeURIComponent(place.game)}`));

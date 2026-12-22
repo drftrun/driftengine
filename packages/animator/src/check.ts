@@ -4,6 +4,7 @@
  * Each limit is one somebody watching sees the moment it is passed, and was measured on recorded people. What it cannot tell is
  * whether a movement is any good: one that passes all of this may still say nothing.
  */
+import { asideOf, reversedOf, rolledOf } from './aside.ts';
 import { armInside } from './clear.ts';
 import { foldable, foldsOf } from './knees.ts';
 import type { Movement } from './movement.ts';
@@ -18,7 +19,17 @@ import { DEG, back, dot, joined, long, minus, twistOf, unit, vec } from './turns
 
 /** What a body cannot do, by name: see `checkMovement` for what each is. */
 export type Wrong =
-  'under-the-floor' | 'slides' | 'back-to-front' | 'bent' | 'jumps' | 'through' | 'folded' | 'late';
+  | 'under-the-floor'
+  | 'slides'
+  | 'back-to-front'
+  | 'bent'
+  | 'jumps'
+  | 'through'
+  | 'folded'
+  | 'late'
+  | 'reversed'
+  | 'rolled'
+  | 'sideways';
 /** One thing a body could not do, where it is worst and what to do about it. */
 export interface Finding {
   readonly wrong: Wrong;
@@ -45,6 +56,12 @@ export interface Checking {
 const INTO = 0.045;
 /** What evening a movement and standing it on the floor may add to a knee after it was opened, in degrees. */
 const ADDED = 14;
+/**
+ * How far a knee is bent the wrong way, a sole rolled to a side and a hand bent aside at its wrist before it is said, in degrees.
+ * On 207,501 frames of recorded people no knee is past 21 the wrong way, and fewer than one foot or hand in ten thousand past 48.
+ * All three are well past where a joint stops, since a marker sits a little wrong on everybody: what is between is let by.
+ */
+const [REVERSED, ROLLED, ASIDE] = [25, 50, 50];
 /** How far whoever is knocked down has moved their head by the fourth frame. */
 const TAKEN = 0.14;
 
@@ -121,6 +138,37 @@ export function checkMovement(
       (_, f) =>
         `The ${SIDE[side]} knee is folded ${(folds[f] as number).toFixed(0)} degrees at frame ${f}, farther than one goes. Raise the hips, or put that ankle farther from them.`,
     );
+    const sideways: readonly (readonly [Wrong, string, number, Float64Array, string])[] = [
+      [
+        'reversed',
+        `${SIDE[side]} leg`,
+        REVERSED,
+        reversedOf(m, side),
+        `The ${SIDE[side]} knee is bent # degrees the wrong way at frame @. A knee only folds back: point it the other way, or turn the pelvis.`,
+      ],
+      [
+        'rolled',
+        name,
+        ROLLED,
+        rolledOf(m, side).map(Math.abs),
+        `The sole of the ${name} is rolled # degrees to a side at frame @, farther than an ankle goes. Turn that foot the way its knee points, or raise the knee over it.`,
+      ],
+      [
+        'sideways',
+        `${SIDE[side]} hand`,
+        ASIDE,
+        asideOf(m, side),
+        `The ${SIDE[side]} hand is bent # degrees to a side at its wrist at frame @, farther than one goes. Move that elbow so the forearm points where the hand does.`,
+      ],
+    ];
+    for (const [wrong, what, most, much, says] of sideways)
+      worst(
+        wrong,
+        what,
+        most,
+        (f) => much[f] as number,
+        (x, f) => says.replace('#', x.toFixed(0)).replace('@', `${f}`),
+      );
     const arm = armInside(m, side, p);
     const lent = landing?.side === side && (landing.limb === 'hand' || landing.limb === 'elbow');
     worst(

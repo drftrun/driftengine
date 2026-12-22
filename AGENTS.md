@@ -1536,9 +1536,11 @@ stems; the payload budget applies to audio too.
     alerts had piled up with nothing proposing a fix; `.github/dependabot.yml` says what is proposed
     and why, and why a merge button is the wrong way in. **Every package is at its fix since
     2026-12-14, and the root's `overrides` are what holds it there**: `tar` 8, `glob` 15, `node-gyp`
-    13, `@electron/asar` 4 and `minimatch` 11, none of which the tools that use them ask for yet. They
+    13, `@electron/asar` 4, `minimatch` 11 and, since 2026-12-22, `plist` 5, none of which the tools that use them ask for yet. They
     were each tried and not only installed: `glob` 15 under `@electron/asar` 3 makes `createPackage`
-    wait for ever, which only a universal macOS app would have found, so the two go together. The
+    wait for ever, which only a universal macOS app would have found, so the two go together. `plist` 5 writes and
+    reads what 3 did to the byte, on every property list of a macOS app built here; signing with Apple's own tools and
+    joining a universal app run on a Mac alone, and were not run. The
     native bindings pipe a release into `Tar.extract`, which `tar` 8 answers with a promise, so those
     two are given `tools/tar-stream`, by a path from _their_ folder because npm resolves it from there.
     **Overrides reach this checkout and no consumer's**: whoever installs the packager or the native

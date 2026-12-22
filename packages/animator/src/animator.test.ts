@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { checkMovement } from './check.ts';
+import { rolledOf, solesKept } from './aside.ts';
 import { armInside, armsCleared } from './clear.ts';
 import { kneesOpened } from './knees.ts';
 import { Crowd } from './crowd.ts';
 import { embodied } from './embody.ts';
 import { smoothEnds } from './ends.ts';
 import { faceCleared } from './face.ts';
+import { sharedLegs } from './legs.ts';
 import { keysOf, livelier, makeMovement } from './make.ts';
-import { copied, ownTurns, placeOf, placesOf, setTurn, turnAt } from './movement.ts';
+import { copied, ownTurns, placeOf, placesOf, setTurn, still, turnAt } from './movement.ts';
 import type { Movement } from './movement.ts';
 import type { PersonPose } from './pose.ts';
 import { mirroredPose } from './pose.ts';
@@ -33,6 +35,7 @@ import {
   plus,
   RAD,
   turned,
+  twistOf,
   unit,
 } from './turns.ts';
 
@@ -719,6 +722,11 @@ describe('what a body cannot do is said', () => {
     ...new Set(checkMovement(m, more).map((one) => `${one.wrong} ${one.part}`)),
   ];
 
+  const turnedBy = (m: Movement, f: number, parts: readonly Part[], axis: V, by: number): void => {
+    for (const one of parts)
+      setTurn(m, f, rig.part[one], joined(about(axis, by * RAD), turnAt(m, f, rig.part[one])));
+  };
+
   it('standing is nothing to say anything about', () => expect(wrongs(stood())).toEqual([]));
 
   it('A FOOT UNDER THE FLOOR, ONE THAT SLIDES, A LEG BACK TO FRONT AND A HAND THAT JUMPS', () => {
@@ -750,16 +758,6 @@ describe('what a body cannot do is said', () => {
   });
 
   it('LEGS THROUGH EACH OTHER, A KNEE FOLDED TOO FAR, AN ARM IN THE TRUNK AND A FALL THAT TAKES ITS TIME', () => {
-    const turnedBy = (
-      m: Movement,
-      f: number,
-      parts: readonly Part[],
-      axis: V,
-      by: number,
-    ): void => {
-      for (const one of parts)
-        setTurn(m, f, rig.part[one], joined(about(axis, by * RAD), turnAt(m, f, rig.part[one])));
-    };
     const crossed = stood();
     turnedBy(crossed, 5, ['thigh.L', 'shin.L', 'foot.L', 'toe.L'], [0, 0, 1], -14);
     expect(wrongs(crossed)).toContain('through legs');
@@ -771,6 +769,171 @@ describe('what a body cannot do is said', () => {
     expect(wrongs(in_)).toContain('through right arm');
     expect(wrongs(stood(), { falls: true })).toEqual([]);
     expect(wrongs(stood(), { falls: true, struck: true })).toEqual(['late head']);
+  });
+});
+
+describe('joints that go only where joints go', () => {
+  const rig = somebody();
+  const LEFT = ['thigh.L', 'shin.L', 'foot.L', 'toe.L'] as const;
+  /** The left leg, or the end of one, turned by `by` on every frame, in a body standing as it was built. */
+  const turnedBy = (parts: readonly Part[], by: (f: number) => Q, frames = 12): Movement => {
+    const m = still(rig, frames);
+    for (let f = 0; f < frames; f += 1)
+      for (const one of parts)
+        setTurn(m, f, rig.part[one], joined(by(f), turnAt(m, f, rig.part[one])));
+    return m;
+  };
+  const said = (m: Movement): string[] => [
+    ...new Set(checkMovement(m, { falls: true }).map((one) => `${one.wrong} ${one.part}`)),
+  ];
+  const way = (a: Part, b: Part): V =>
+    unit(minus(at(still(rig, 1), 0, b), at(still(rig, 1), 0, a)));
+
+  it('A LEG THAT HAS GONE RIGHT ROUND IS HELD AS IT WAS BEFORE IT DID, and not turned by a turn too many', () => {
+    /* Ten degrees round itself is nothing to put right, on either side of a whole turn that nobody can see afterwards. */
+    const own = about(way('thigh.L', 'shin.L'), 10 * RAD);
+    const round = (f: number): number => 2 * Math.PI * Math.min(1, Math.max(0, (f - 15) / 20));
+    const m = turnedBy(LEFT, (f) => joined(about([1, 0, 0], round(f)), own), 80);
+    const out = sharedLegs(m);
+    for (const f of [0, 5, 10, 40, 60, 79])
+      for (const one of LEFT)
+        expect(
+          turnsApart(turnAt(out, f, rig.part[one]), turnAt(m, f, rig.part[one])) / RAD,
+          `${one} at ${f}`,
+        ).toBeLessThan(0.1);
+  });
+
+  it('AND ONE THAT GOES ROUND IN A SWEEP is as it was before it, and never back to front on its way', () => {
+    /* The right hip of a crouched sweep, in degrees round its own thigh: from 15 on it is a whole turn farther than it looks. */
+    const went = [
+      35, 33, 29, 23, 18, 14, 10, 8, 7, 7, 6, 6, 14, 37, 91, 190, 251, 275, 288, 298, 309, 322, 337,
+      333, 334, 339, 346, 352, 355, 354, 347, 333, 319, 310, 307, 313, 327, 343, 355, 363, 367, 369,
+      370, 371, 372, 373, 375, 376, 376, 377,
+    ];
+    const axis = way('thigh.L', 'shin.L');
+    const round = (m: Movement, f: number): number =>
+      twistOf(turnAt(m, f, rig.part['thigh.L']), axis) / RAD;
+    /* Low down on both legs, and the left one's ankle stays where it is: the knee goes round it, and the foot with the knee. */
+    const spun = (f: number): Q => about(axis, (went[f] as number) * RAD);
+    const m = turnedBy(['foot.L', 'toe.L'], spun, went.length);
+    for (let f = 0; f < went.length; f += 1)
+      for (const [side, by] of [
+        ['L', spun(f)],
+        ['R', [0, 0, 0, 1]],
+      ] as const) {
+        setTurn(m, f, rig.part[`thigh.${side}`], joined(by as Q, about([1, 0, 0], -70 * RAD)));
+        setTurn(m, f, rig.part[`shin.${side}`], joined(by as Q, about([1, 0, 0], 70 * RAD)));
+      }
+    /* Down on their feet, where a sole is kept flat whatever its shin does. */
+    const high = at(m, 0, 'toe.L')[1] - at(still(rig, 1), 0, 'toe.L')[1];
+    for (let f = 0; f < went.length; f += 1) m.hips[f * 3 + 1] = (rig.at[1] as number) - high;
+    const out = sharedLegs(m);
+    for (let f = 0; f < 11; f += 1)
+      for (const one of LEFT)
+        expect(
+          turnsApart(turnAt(out, f, rig.part[one]), turnAt(m, f, rig.part[one])) / RAD,
+          `${one} at ${f}`,
+        ).toBeLessThan(1);
+    for (let f = 0; f < went.length; f += 1) {
+      expect(Math.abs(round(out, f)), `at ${f}`).toBeLessThan(60);
+      if (f > 0) expect(Math.abs(round(out, f) - round(out, f - 1)), `into ${f}`).toBeLessThan(30);
+    }
+    /* And its foot comes back with it, which was on it as it should be. What else a leg thrown round does is not asked here. */
+    const wrong = livelier(m, {}).findings.map((one) => `${one.wrong} ${one.part}`);
+    expect(wrong).not.toContain('rolled left foot');
+  });
+
+  it('A KNEE BENT THE WRONG WAY IS SAID, and one that is a little past straight is not', () => {
+    const shin = LEFT.slice(1);
+    expect(said(turnedBy(shin, () => about([1, 0, 0], -50 * RAD)))).toEqual(['reversed left leg']);
+    expect(said(turnedBy(shin, () => about([1, 0, 0], -20 * RAD)))).toEqual([]);
+    expect(said(turnedBy(shin, () => about([1, 0, 0], 50 * RAD)))).toEqual([]);
+    /* Whichever way they face, and whatever the thigh does. */
+    const away = joined(about([0, 1, 0], 2), about([1, 0, 0], -70 * RAD));
+    const m = turnedBy(shin, () => about([1, 0, 0], -50 * RAD));
+    for (let f = 0; f < m.frames; f += 1)
+      rig.joints.forEach((_, j) => setTurn(m, f, j, joined(away, turnAt(m, f, j))));
+    expect(said(m)).toContain('reversed left leg');
+  });
+
+  it('A SOLE ROLLED TO A SIDE IS SAID, either way and right over, and one that is pointed or turned out is not', () => {
+    const foot = ['foot.L', 'toe.L'] as const;
+    const ahead = unit([way('foot.L', 'toe.L')[0], 0, way('foot.L', 'toe.L')[2]]);
+    for (const by of [90, -90, 180])
+      expect(said(turnedBy(foot, () => about(ahead, by * RAD))), `${by}`).toContain(
+        'rolled left foot',
+      );
+    expect(said(turnedBy(foot, () => about(ahead, 30 * RAD)))).toEqual([]);
+    const side: V = [ahead[2], 0, -ahead[0]];
+    const pointed = joined(about([0, 1, 0], 30 * RAD), about(side, 50 * RAD));
+    expect(said(turnedBy(foot, () => pointed)).filter((one) => one.includes('rolled'))).toEqual([]);
+  });
+
+  it('A HAND BENT ASIDE AT ITS WRIST IS SAID, and one bent back, or turned over with its palm, is not', () => {
+    const hand = ['hand.L', 'knuckle.L'] as const;
+    const along = way('hand.L', 'knuckle.L');
+    /* The way a hand is wide, which with an arm that hangs is ahead, and the way out of its palm. */
+    const wide = unit(minus([0, 0, 1], plus([0, 0, 0], along, along[2])));
+    const palm: V = [
+      along[1] * wide[2] - along[2] * wide[1],
+      along[2] * wide[0] - along[0] * wide[2],
+      along[0] * wide[1] - along[1] * wide[0],
+    ];
+    for (const by of [85, -85])
+      expect(said(turnedBy(hand, () => about(palm, by * RAD))), `${by}`).toEqual([
+        'sideways left hand',
+      ]);
+    for (const by of [70, -70])
+      expect(said(turnedBy(hand, () => about(wide, by * RAD))), `${by}`).toEqual([]);
+    /* Which way is aside goes round with the palm: the forearm alone does not know it. */
+    const over = about(way('forearm.L', 'hand.L'), 85 * RAD);
+    expect(said(turnedBy(hand, () => joined(over, about(wide, 70 * RAD))))).toEqual([]);
+    expect(said(turnedBy(hand, () => joined(over, about(palm, 85 * RAD))))).toEqual([
+      'sideways left hand',
+    ]);
+  });
+
+  it('A FOOT UNDER A SHIN THAT LIES DOWN GOES OVER WITH IT, and neither its ankle nor its ball moves for it', () => {
+    /* Both of them lean, and the left foot stays flat under a shin that is nearly on the floor. */
+    const lean = (f: number): Q => about([0, 0, 1], -85 * RAD * Math.sin((Math.PI * f) / 40));
+    const m = turnedBy(LEFT.slice(0, 2), lean, 41);
+    expect(Math.max(...rolledOf(m, 'L').map(Math.abs))).toBeGreaterThan(80);
+    const out = solesKept(m);
+    expect(Math.max(...rolledOf(out, 'L').map(Math.abs))).toBeLessThan(40);
+    for (let f = 0; f < 41; f += 1) {
+      for (const one of ['foot.L', 'toe.L', 'foot.R', 'toe.R'] as const)
+        expect(long(minus(at(out, f, one), at(m, f, one)))).toBeLessThan(1e-9);
+      expect(
+        turnsApart(turnAt(out, f, rig.part['toe.L']), turnAt(out, f, rig.part['foot.L'])),
+      ).toBeLessThan(1e-6);
+      if (f > 0)
+        expect(
+          turnsApart(turnAt(out, f, rig.part['foot.L']), turnAt(out, f - 1, rig.part['foot.L'])) /
+            RAD,
+        ).toBeLessThan(12);
+    }
+    const fine = turnedBy(LEFT.slice(0, 2), () => about([0, 0, 1], -20 * RAD));
+    expect(solesKept(fine)).toBe(fine);
+  });
+
+  it.each(bodies)('and a sweep, low on one leg, of %s is made with its feet on', (_, body) => {
+    const low = {
+      hips: [0.02, 0.34, 0],
+      pelvis: [60, 20, 0],
+      leftFoot: { at: [0.05, 0.1], turn: 0, heel: 40, knee: [1, 0, 0.1] },
+      rightFoot: { air: [-0.1, 0.1, 0.8], knee: [0, 1, 0.2] },
+    } as const;
+    const { findings } = makeMovement({
+      rig: body,
+      poses: [
+        { at: 0, pose: guard },
+        { at: 16, pose: low },
+        { at: 26, pose: {} },
+        { at: 50, pose: guard },
+      ],
+      landing: { limb: 'foot', side: 'R', frame: 16 },
+    });
+    expect(findings.filter((one) => one.wrong === 'rolled')).toEqual([]);
   });
 });
 

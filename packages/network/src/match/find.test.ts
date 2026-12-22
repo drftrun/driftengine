@@ -47,7 +47,7 @@ it('TWO WHO LOOK FIND EACH OTHER AND CAN PLAY AT ONCE, with nothing pressed in b
   const crowds: Crowd[] = [];
   const ana = held(findMatch(place, as('Ana', { key: 'fox', heard: (one) => crowds.push(one) })));
   await wait();
-  expect(crowds.at(-1)).toEqual({ waiting: 1, playing: 0 });
+  expect(crowds.at(-1)).toEqual({ waiting: 1, playing: 0, here: 1 });
   const bo = held(findMatch(place, as('Bo', { key: 'owl' })));
   await wait();
   const [a, b] = [ana.got, bo.got];
@@ -69,7 +69,7 @@ it('TWO WHO LOOK FIND EACH OTHER AND CAN PLAY AT ONCE, with nothing pressed in b
   /* The next one to look is told that two play. */
   held(findMatch(place, as('Cy', { heard: (one) => crowds.push(one) })));
   await wait();
-  expect(crowds.at(-1)).toEqual({ waiting: 1, playing: 2 });
+  expect(crowds.at(-1)).toEqual({ waiting: 1, playing: 2, here: 3 });
   await expect(a.report({ winner: 0, log: new Uint8Array(), digest: '' })).resolves.toMatchObject({
     state: 'void',
   });
@@ -115,7 +115,7 @@ it('a search that is stopped is out of the line', async () => {
   const crowds: Crowd[] = [];
   held(findMatch(place, as('Bo', { heard: (one) => crowds.push(one) })));
   await wait(20_000);
-  expect(crowds.at(-1)).toEqual({ waiting: 1, playing: 0 });
+  expect(crowds.at(-1)).toEqual({ waiting: 1, playing: 0, here: 1 });
 });
 
 it('why there is no match is said for a program and for a person', async () => {

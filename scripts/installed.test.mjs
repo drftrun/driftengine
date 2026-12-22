@@ -31,6 +31,7 @@ test('EVERY PACKAGE WITH A PUBLISHED HOLE IS PAST IT, and is there', () => {
     ['glob', 15],
     ['node-gyp', 13],
     ['@electron/asar', 4],
+    ['plist', 5],
   ]) {
     const versions = held(name);
     assert.ok(versions.length > 0, `${name} is not in the lockfile, which its parents need`);
@@ -43,6 +44,7 @@ test('and so is every version of the ones whose fix is a patch, whichever major 
   const least = {
     vite: { 8: [8, 3, 7] },
     semver: { 5: [5, 7, 3], 7: [7, 8, 6] },
+    'http-cache-semantics': { 4: [4, 3, 0] },
   };
   for (const [name, fixed] of Object.entries(least)) {
     const versions = held(name);

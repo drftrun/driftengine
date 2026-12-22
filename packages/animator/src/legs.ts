@@ -40,6 +40,9 @@ import {
 /** Degrees a hip turns a straight leg round itself, and an ankle a foot, before somebody is hurt. */
 const HIP = 48;
 const ANKLE = 38;
+/** And this far round a hip is not strained but wrong: a knee that went by way of behind them, or a marker that was lost. The foot
+ * was wrong with it, so it is not a foot that stands and is to be left as it is. */
+const LOST = HIP + 40;
 /** How bent a knee still is when a kick is all the way out, and the least a standing one is. Measured on real kicks: half of
  * them are under 7 degrees and nine in ten under 24. */
 const OUT = 9;
@@ -163,16 +166,40 @@ export function anklesOf(m: Movement, side: Side, most = ANKLE * 0.6): (f: numbe
   };
 }
 
-/** A joint's turn round its own bone, frame by frame in degrees, followed without a jump. */
+/** A joint's turn round its own bone on each frame, in degrees, always the short way. */
 function twists(m: Movement, j: number, axis: V): Float64Array {
   const own = ownTurns(m);
   const n = m.rig.joints.length;
-  const a = unwound(
-    Float64Array.from({ length: m.frames }, (_, f) => twistOf(quat(own, (f * n + j) * 4), axis)),
+  return Float64Array.from(
+    { length: m.frames },
+    (_, f) => DEG * twistOf(quat(own, (f * n + j) * 4), axis),
   );
-  const middle = [...a].sort((x, y) => x - y)[a.length >> 1] as number;
-  const whole = 2 * Math.PI * Math.round(middle / (2 * Math.PI));
-  return a.map((x) => (x - whole) * DEG);
+}
+
+/** How far round a hip is to be on each frame, in radians, and the frames where how it was is wrong and not only too far. */
+function hipGoes(
+  m: Movement,
+  side: Side,
+  hips: Float64Array,
+  ankle: Float64Array,
+  believed: Float64Array,
+): { readonly goes: Float64Array; readonly lost: ReadonlySet<number> } {
+  const { rig, frames } = m;
+  const [parent, hip] = [rig.part.hips, rig.part[`thigh.${side}`]];
+  const thighWay = restWay(rig, hip, rig.part[`shin.${side}`]);
+  const lost = new Set<number>();
+  const goes = Float64Array.from({ length: frames }, (_, f) => {
+    const [a, h] = [ankle[f] as number, hips[f] as number];
+    const over = (a - clamp(a, -ANKLE, ANKLE)) * (believed[f] as number);
+    /* Folded right up against the chest, a thigh has no round to measure. */
+    const q = joined(back(turnAt(m, f, parent)), turnAt(m, f, hip));
+    const folded =
+      2 * DEG * Math.acos(clamp(Math.hypot(dot([q[0], q[1], q[2]], thighWay), q[3]), 0, 1));
+    const told = clamp((135 - folded) / 25, 0, 1);
+    if (told > 0 && Math.abs(h) > LOST) lost.add(f);
+    return (h + (clamp(h + over, -HIP, HIP) - h) * told) * RAD;
+  });
+  return { goes, lost };
 }
 
 /** What an ankle cannot turn its hip does, as far as a hip goes; what is left over the foot gives up. */
@@ -189,29 +216,35 @@ function shared(m: Movement, side: Side): Movement {
   const hips = twists(m, hip, thighWay);
   const size = (x: Float64Array): number => x.reduce((a, b) => Math.max(a, Math.abs(b)), 0);
   if (size(ankle) < ANKLE && size(hips) < HIP) return m;
-  const parent = rig.part.hips;
   /* Past a right angle it is not a leg that has been left behind: the foot is on back to front, and it is the foot that gives. */
   const believed = ankle.map((a) => clamp((115 - Math.abs(a)) / 25, 0, 1));
+  const { goes, lost } = hipGoes(m, side, hips, ankle, believed);
+  /*
+   * How the hip was and how it is to be, each followed the short way, and what is between them made even. A limb that goes right
+   * round in a sweep or a somersault is a whole turn farther in the one and not in the other, which nobody sees. To take one count
+   * of turns off all of it held such a leg at its limit for as long as it was on the other side of that turn; and to even out what is
+   * between them told the short way has it halfway to back to front where the two sides meet.
+   */
+  const was = unwound(hips.map((x) => x * RAD));
   const by = soften(
-    Float64Array.from({ length: frames }, (_, f) => {
-      const [a, h] = [ankle[f] as number, hips[f] as number];
-      const over = (a - clamp(a, -ANKLE, ANKLE)) * (believed[f] as number);
-      /* Folded right up against the chest, a thigh has no round to measure. */
-      const q = joined(back(turnAt(m, f, parent)), turnAt(m, f, hip));
-      const folded =
-        2 * DEG * Math.acos(clamp(Math.hypot(dot([q[0], q[1], q[2]], thighWay), q[3]), 0, 1));
-      return (clamp(h + over, -HIP, HIP) - h) * clamp((135 - folded) / 25, 0, 1);
-    }),
+    unwound(goes).map((x, f) => x - (was[f] as number)),
     1.2,
+  );
+  const along = soften(
+    Float64Array.from({ length: frames }, (_, f) => (lost.has(f) ? 1 : 0)),
+    0.6,
   );
   const p = placesOf(m);
   const out = copied(m);
   for (let f = 0; f < frames; f += 1) {
-    const roll = about(
-      unit(minus(placeOf(p, m, f, foot), placeOf(p, m, f, hip))),
-      (by[f] as number) * RAD,
-    );
+    const roll = about(unit(minus(placeOf(p, m, f, foot), placeOf(p, m, f, hip))), by[f] as number);
     for (const j of [hip, knee]) setTurn(out, f, j, joined(roll, turnAt(m, f, j)));
+    /* A foot stays as it stands while its leg is put right over it, but one that went round with a leg comes back with it. */
+    if ((along[f] as number) > 0.001)
+      for (const j of [foot, toe]) {
+        const stood = turnAt(m, f, j);
+        setTurn(out, f, j, between(stood, joined(roll, stood), along[f] as number));
+      }
   }
   const left = twists(out, foot, shinWay);
   const hung = anklesOf(out, side, ANKLE);

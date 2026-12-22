@@ -199,7 +199,7 @@ export async function quickMatch(name: string, stop: AbortSignal): Promise<Found
   }
 }
 
-/** The same two numbers for a menu, with nobody in line for them. */
+/** The same numbers asked once, with nobody in line for them. */
 export const crowdNow = (): ReturnType<typeof crowd> => crowd(place);
 ```
 
@@ -210,7 +210,41 @@ seconds is let go and the other waits on.
 Who fits whom gets less strict with time. At first two are brought together when their `rating` is
 within 100 of each other, and after forty seconds anybody will do. `far` is the longest way there and
 back to look for at first, 120 ms unless you say otherwise. `heard` and `crowd` tell how many are
-looking and how many play, so that a menu can say it as it is.
+looking, how many play and how many are there, so that a menu can say it as it is.
+
+## Who else is here
+
+Two people open your page for playing with others at the same moment. Neither is in line yet, so each
+reads that nobody is looking, and both leave. `attend` tells the service that somebody is on that page:
+
+```ts sample=snippets/meeting.ts#attend
+/** Call it when your page for playing with others opens, and what it answers when they leave it. */
+export function lobbyOpens(): () => void {
+  const left = new AbortController();
+  attend(place, {
+    heard: (now) => {
+      if (now === null) show('The service cannot be reached.');
+      else show(`${now.here - 1} others here, ${now.waiting} looking, ${now.playing} playing`);
+    },
+    signal: left.signal,
+  });
+  return () => left.abort();
+}
+```
+
+`here` is everybody: whoever has the page open, whoever looks and whoever plays. The player is one of
+them while they attend, so the others are one fewer. News of who is there is up to a second old, and in
+return somebody who goes from the page into line is not seen to leave.
+
+- **Stop it when they go into line or into a room.** They are counted there from then on, and would be
+  counted twice.
+- **It says nothing about them**, neither a name nor what they play, and brings nobody together with them.
+- **A page that is open behind another counts too.** Stop it on `visibilitychange` if you want only
+  those who are looking at it.
+- **It comes back by itself** after a line that broke, and `heard` is told `null` until then.
+- **A game made of files does it by itself**, on its first screen, wherever somebody can be found there.
+- **A server of your own has to be 4.26.0 or newer.** An older one turns `attend` away, and there `here`
+  is those who look and those who play.
 
 ## A match that counts
 

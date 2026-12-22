@@ -109,13 +109,17 @@ export const HUD_CSS = `
 .door .code { text-transform: uppercase; letter-spacing: .3em; font-weight: 700; }
 .door .choice { width: 100%; }
 .door .join { display: flex; gap: 8px; }
+.door .crowd { margin: 0; min-height: 1.4em; font-size: 14px; line-height: 1.4; text-align: center; color: #c9cfdb; font-variant-numeric: tabular-nums; }
 .door .join .choice { width: auto; min-width: 96px; padding-inline: 18px; background: #ffffff22; color: #fff; }
 /* A game in a frame on a page is seldom as tall as a screen: the buttons stand beside each other, and all of them can be seen. */
-@media (max-height: 700px) {
+@media (max-height: 740px) {
   .card.door { width: min(34rem, 90vw); margin-top: 0; gap: 8px; }
   .card .door { grid-template-columns: 1fr 1fr; width: 100%; margin-top: 8px; gap: 10px; }
-  .card .door > :is(label, .join, .wrong, .is-wide) { grid-column: 1 / -1; }
+  .card .door > :is(label, .crowd, .join, .wrong, .is-wide) { grid-column: 1 / -1; }
   .card.door > :is(.note, .small) { margin-inline: 0; max-width: none; }
+  /* Beside the word over the name, where there is room and it takes no height. */
+  .card .door > label, .card .door > .crowd { grid-row: 1; }
+  .card .door > .crowd { justify-self: end; align-self: start; text-align: end; }
   .card.door h1 { margin-bottom: 4px; }
 }
 @media (max-height: 400px) {
@@ -123,6 +127,7 @@ export const HUD_CSS = `
   .card.door h1 { font-size: 22px; }
   .card .door { gap: 7px; margin-top: 0; }
   .card .door label { grid-template-columns: auto 1fr; align-items: center; }
+  .card .door > .crowd { grid-row: 2; justify-self: center; font-size: 13px; }
   .card .door input { padding: 6px 10px; font-size: 16px; }
   .card .door .choice { padding-block: 8px; font-size: 15px; }
 }

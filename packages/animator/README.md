@@ -2,7 +2,7 @@
 
 DriftAnimator: a person's movement from a few poses, done the way recorded people do it, with every joint looked after.
 
-**23,431 bytes gzipped**, measured by `scripts/size-gate.test.mjs` against `scripts/fixtures/size/animator-only.ts`. Nothing
+**24,301 bytes gzipped**, measured by `scripts/size-gate.test.mjs` against `scripts/fixtures/size/animator-only.ts`. Nothing
 else in the engine imports it, and a game does not need it to play what it made: it is for whoever makes movements, in a tool, a
 build step or an editor. The editor and its agent use it for `make_motion`.
 
@@ -47,14 +47,15 @@ and a movement after that about a second, so keep the `Crowd` and make it in a w
 
 No knee folds farther than a dressed one does, a leg goes round the other and not through it, and forearms and hands stay out of the
 trunk. How thick somebody is goes by the length of their legs, or by a `girth` given to `personRig`. A foot that lands with `stamps`
-comes down on a level sole. A movement that is done to somebody, a blow they take or a fall, says `struck` and does not ease out of
-their stance.
+comes down on a level sole, and a sole goes over with a shin that lies down rather than stay flat under it. A movement that is done
+to somebody, a blow they take or a fall, says `struck` and does not ease out of their stance.
 
 ## What a body cannot do
 
 `checkMovement` takes any movement and says what nobody could do of it, with the frame and what to change: a foot under the floor, one
-that slides, a leg turned too far, a knee still bent as a kick lands or folded too far, legs or an arm through the body, a hand that jumps, a fall that begins late. `makeMovement` puts right what it can and
-returns the rest.
+that slides, a leg turned too far, a knee still bent as a kick lands, folded too far or bent the wrong way, a sole rolled to a side, a
+hand bent aside at its wrist, legs or an arm through the body, a hand that jumps, a fall that begins late. `makeMovement` puts right
+what it can and returns the rest.
 
 ## What it is not
 

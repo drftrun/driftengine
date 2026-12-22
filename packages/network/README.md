@@ -7,7 +7,7 @@ in one game: rooms, matches and ranks.
 drifts more than 3% — the number comes from the same floors that gate asserts, so a README quoting
 a stale one is a red suite rather than a thing somebody notices.
 
-That is the rewind core. With rooms, matches and a lockstep session on top it is 11.8 KB, which a game that
+That is the rewind core. With rooms, matches and a lockstep session on top it is 12.2 KB, which a game that
 brings its own server does not pay.
 
 **Standalone, and the raw figure is the claim.** 6,901 bytes raw against core's 2.79 MB: no
@@ -29,6 +29,7 @@ what an authoritative host runs"_ — and this is the second package it applies 
 | `StateInterpolator`                            | Remote bodies drawn between two states the authority sent                                                         |
 | `Room`                                         | Meet by a code, play, watch. `transport()` is everybody in it, over the quickest way there is                     |
 | `findMatch`, `crowd`                           | Somebody who looks for a match too, and how many do                                                               |
+| `attend`                                       | Counted while a game's online page is open, before anybody looks, and told how many are there                     |
 | `FoundMatch.report`, `board`, `standing`       | Matches that count, on DriftEngine Studio                                                                         |
 | `RelayRoom`, `Lobby`, `RoomsKept`, `RoomsHere` | The server halves with no server in them, and the same inside a page                                              |
 | `Fingerprint`                                  | A hash of state, so a desync has a tick number                                                                    |

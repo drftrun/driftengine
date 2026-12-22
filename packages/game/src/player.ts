@@ -38,6 +38,7 @@ import type {
   Settled,
 } from '@driftengine/network';
 import { InStep } from './online/instep.ts';
+import { Standing } from './online/standing.ts';
 import { Table } from './online/table.ts';
 import type { MakePlay } from './online/table.ts';
 import { TALK } from './online/talk.ts';
@@ -222,6 +223,8 @@ export class GamePlayer {
     said: boolean;
   } | null = null;
   private looking: AbortController | null = null;
+  /** Counts this player as there while they are at the first screen, or null where nobody else can be. */
+  private readonly standing: Standing | null;
 
   private constructor(
     private readonly options: GamePlayerOptions,
@@ -241,6 +244,15 @@ export class GamePlayer {
     this.sceneId = options.scene ?? options.project.game.start;
     view.replay.expect(replayIn(options.project));
     this.online = onlineOf(options.project.game);
+    const place = placeOf(options);
+    this.standing =
+      this.online === null || place === null
+        ? null
+        : new Standing(
+            place,
+            (crowd) => this.overlay.showHere(crowd),
+            () => document.visibilityState !== 'hidden',
+          );
     this.stages = options.scene === undefined ? stagesIn(options.project) : [];
     const { canvas } = options;
     this.controls = new Controls(canvas, inputsOf(options.project));
@@ -259,6 +271,7 @@ export class GamePlayer {
       ...(this.ownsView ? { detail: (detail: Detail) => this.setDetail(detail) } : {}),
       image: (path) => this.address(path),
       ...(this.stages.length === 0 ? {} : { stages: () => this.pickStage() }),
+      door: (open) => this.standing?.at(open),
       own: (asked) => this.ownScreen(asked),
       ownGone: () => this.screenOfTheirs?.remove(),
       ...(this.online === null || options.rooms == null
@@ -861,6 +874,9 @@ export class GamePlayer {
       target.addEventListener(name, act as EventListener);
       this.listeners.push(() => target.removeEventListener(name, act as EventListener));
     };
+    const look = (): void => this.standing?.look();
+    document.addEventListener('visibilitychange', look);
+    this.listeners.push(() => document.removeEventListener('visibilitychange', look));
     on(window, 'resize', () => {
       this.view.renderer.resize();
       this.measureEdges();

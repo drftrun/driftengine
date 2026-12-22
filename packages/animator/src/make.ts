@@ -4,9 +4,10 @@
  * The order the stages are in was learned the hard way. What somebody real did comes before the purpose it is put to, and its ends go
  * over into the pose before a kick is made to open. A knee is given its room before the hip and the ankle share what is left. Then
  * the body is kept out of itself. Tremor is evened out before the feet are put on the floor, since evening takes them off it again,
- * and a face is kept clear of its shoulder in between. Both of those can bring two legs together once more, so the legs have the
- * last word.
+ * and a face is kept clear of its shoulder in between. Both of those can bring two legs together once more, so the legs come after
+ * them. A sole is rolled back last of all: that moves no joint, and every stage before it may lay a shin down over a flat foot.
  */
+import { solesKept } from './aside.ts';
 import { calmed } from './calm.ts';
 import type { Finding } from './check.ts';
 import { checkMovement } from './check.ts';
@@ -139,6 +140,7 @@ function finished(
     lies: falls,
   });
   now = kept(now, loop, landing, legsCleared);
+  now = kept(now, loop, landing, solesKept);
   return { movement: now, findings: checkMovement(now, { landing, falls, struck, loop }) };
 }
 

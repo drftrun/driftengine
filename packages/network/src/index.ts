@@ -127,9 +127,11 @@ export type {
   RelaySocket,
 } from './rooms/relay.ts';
 
+export { attend } from './match/attend.ts';
+export type { AttendOptions } from './match/attend.ts';
 export { NoMatch, crowd, findMatch } from './match/find.ts';
 export type { FindOptions, FoundMatch } from './match/find.ts';
-export { Lobby, readSeek, tripBetween } from './match/lobby.ts';
+export { Lobby, readAttend, readSeek, tripBetween } from './match/lobby.ts';
 export type {
   Crowd,
   Known,

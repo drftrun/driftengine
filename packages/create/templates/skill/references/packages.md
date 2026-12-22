@@ -1,7 +1,7 @@
 # The packages
 
 Every package is published to npm under `@driftengine/`. A release publishes only the packages that
-changed, so they need not carry the same version: ask for each with a caret (`^4.25.1`) and npm
+changed, so they need not carry the same version: ask for each with a caret (`^4.26.0`) and npm
 installs the newest that fits. `@driftengine/core` is the one every game needs.
 Generated from the packages' own manifests.
 

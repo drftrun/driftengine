@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { Lobby, readSeek, tripBetween } from './lobby.ts';
+import { Lobby, readAttend, readSeek, tripBetween } from './lobby.ts';
 import type { Known, LobbySaid, Seek, Seeker } from './lobby.ts';
 
 let now = 0;
@@ -39,6 +39,22 @@ const come = (more: Partial<Seek> = {}, known: Partial<Known> = {}): Somebody =>
   );
   one.id = kept?.id ?? 0;
   return one;
+};
+/** Somebody who has the game's page for playing with others open, and does nothing there. */
+const stand = (): Somebody => {
+  const heard: LobbySaid[] = [];
+  const one = { id: 0, heard, closed: null as string | null, match: () => undefined };
+  one.id = lobby.attend({
+    send: (said) => heard.push(JSON.parse(String(said)) as LobbySaid),
+    close: (_, why) => (one.closed = why),
+  });
+  return one;
+};
+/** Asked now and once more when that says, as whoever keeps it does. */
+const later = (ms: number): void => {
+  lobby.tick();
+  now += ms;
+  lobby.tick();
 };
 const inside = (...all: Somebody[]): void => {
   for (const one of all) lobby.text(one.id, '{"t":"in"}');
@@ -214,12 +230,82 @@ describe('what is told', () => {
     lobby.room('FGHJK', 3);
     come({ made: 'b' });
     lobby.tick();
-    expect(ana.heard.at(-1)).toEqual({ t: 'here', waiting: 2, playing: 5 });
+    expect(ana.heard.at(-1)).toEqual({ t: 'here', waiting: 2, playing: 5, here: 7 });
     const before = ana.heard.length;
     lobby.tick();
     expect(ana.heard).toHaveLength(before);
     lobby.room('ABCDE', 0);
-    expect(lobby.crowd).toEqual({ waiting: 2, playing: 3 });
+    expect(lobby.crowd).toEqual({ waiting: 2, playing: 3, here: 5 });
+  });
+
+  it('SOMEBODY WHO ONLY STANDS THERE IS SEEN BY EVERYBODY, and is brought together with nobody', () => {
+    const ana = stand();
+    expect(ana.heard).toEqual([{ t: 'here', waiting: 0, playing: 0, here: 1 }]);
+    lobby.tick();
+    const bo = stand();
+    expect(bo.heard).toEqual([{ t: 'here', waiting: 0, playing: 0, here: 2 }]);
+    later(1000);
+    expect(ana.heard.at(-1)).toEqual({ t: 'here', waiting: 0, playing: 0, here: 2 });
+    const cy = come();
+    later(1000);
+    for (const one of [ana, bo, cy])
+      expect(one.heard.at(-1)).toEqual({ t: 'here', waiting: 1, playing: 0, here: 3 });
+    expect(lobby.waiting.map((one) => one.id)).toEqual([cy.id]);
+    lobby.leave(ana.id);
+    later(1000);
+    expect([bo, cy].map((one) => one.heard.at(-1))).toEqual(
+      Array(2).fill({ t: 'here', waiting: 1, playing: 0, here: 2 }),
+    );
+    later(60_000);
+    expect(lobby.tick()).toEqual({ made: [], off: [], next: null });
+  });
+
+  it('ONE WHO GOES FROM STANDING THERE INTO LINE IS NOT SEEN TO LEAVE, nor are ten who come at once told ten times', () => {
+    const ana = stand();
+    const bo = stand();
+    later(1000);
+    const before = ana.heard.length;
+    lobby.leave(bo.id);
+    lobby.tick();
+    now += 200;
+    come({ name: 'Bo' });
+    for (let i = 0; i < 10; i += 1) {
+      stand();
+      expect(lobby.tick().next).toBe(800);
+    }
+    expect(ana.heard).toHaveLength(before);
+    later(800);
+    expect(ana.heard.slice(before)).toEqual([{ t: 'here', waiting: 1, playing: 0, here: 12 }]);
+  });
+
+  it('two who are called to a room are here on their way to it', () => {
+    const ana = stand();
+    const [bo, cy] = [come(), come()];
+    lobby.tick();
+    expect(lobby.crowd).toEqual({ waiting: 0, playing: 0, here: 3 });
+    lobby.room(bo.match()?.code ?? '', 1);
+    inside(bo);
+    expect(lobby.crowd).toEqual({ waiting: 0, playing: 1, here: 3 });
+    lobby.room(cy.match()?.code ?? '', 2);
+    inside(cy);
+    later(1000);
+    expect(ana.heard.at(-1)).toEqual({ t: 'here', waiting: 0, playing: 2, here: 3 });
+  });
+
+  it('who stands there is answered, is found again after a sleep, and is turned away from a place that is full', () => {
+    const ana = stand();
+    lobby.text(ana.id, '{"t":"ping"}');
+    expect(ana.heard.at(-1)).toEqual({ t: 'pong' });
+    expect([lobby.attends(ana.id), lobby.about(ana.id)]).toEqual([true, null]);
+    const other = new Lobby({ now: () => now, chance: () => 0.5 });
+    other.restoreStanding(ana.id, { send: () => undefined, close: () => undefined });
+    expect(other.crowd.here).toBe(1);
+    expect(other.attend({ send: () => undefined, close: () => undefined })).toBe(ana.id + 1);
+    for (let i = 1; i < 2000; i += 1) stand();
+    const late = stand();
+    expect([late.id, late.closed, late.heard]).toEqual([0, 'full', [{ t: 'no', why: 'full' }]]);
+    expect(lobby.crowd.here).toBe(2000);
+    expect(come().closed).toBeNull();
   });
 
   it('takes nothing for what it is not', () => {
@@ -231,7 +317,8 @@ describe('what is told', () => {
       '{"t":"find"}',
       '{"t":"find","made":"a","kind":"other"}',
     ])
-      expect(readSeek(wrong)).toBeNull();
+      expect([readSeek(wrong), readAttend(wrong)]).toEqual([null, false]);
+    expect([readSeek('{"t":"attend"}'), readAttend('{"t":"attend"}')]).toEqual([null, true]);
     const odd = {
       t: 'find',
       made: 'a',

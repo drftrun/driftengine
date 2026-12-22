@@ -85,6 +85,18 @@ export const WORD_FIELDS: readonly Field[] = [
     '{waiting} looking, {playing} playing.',
     'Under that, with you among them.',
   ),
+  word(
+    'wordNobodyHere',
+    'Nobody else is here',
+    'Nobody else is here just now.',
+    'On the first screen, where somebody can be found to play with.',
+  ),
+  word(
+    'wordOthersHere',
+    'Who else is here',
+    '{others} more here: {waiting} looking, {playing} playing.',
+    'The same, once somebody else has the game open. The player is in none of the three.',
+  ),
   word('wordStop', 'Stop looking', 'Stop looking', 'Back to the first screen.'),
   word('wordFound', 'Found somebody', 'You play {name}.', 'Just before a match begins.'),
   word(

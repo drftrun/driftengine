@@ -157,8 +157,9 @@ says so. From the second frame on they are somebody who was hit, with only their
 ## What a body cannot do
 
 `findings` is what was left wrong, worst frame first in each part, with a sentence that says what to change: `under-the-floor`,
-`slides`, `back-to-front`, `bent`, `jumps`, `through` for legs in each other or an arm in the trunk, `folded` for a knee, and `late`
-for a fall that takes its time. `checkMovement` says the same of any movement, from wherever it came. It cannot tell whether
+`slides`, `back-to-front`, `bent`, `jumps`, `through` for legs in each other or an arm in the trunk, `folded` for a knee, `reversed`
+for one bent the wrong way, `rolled` for a sole over to a side, `sideways` for a hand at its wrist, and `late` for a fall that takes
+its time. `checkMovement` says the same of any movement, from wherever it came. It cannot tell whether
 a movement is any good, only that a body could do it.
 
 ## Playing it

@@ -11,6 +11,7 @@ import {
   NotLetIn,
   RewindLoop,
   Room,
+  attend,
   board,
   crowd,
   findMatch,
@@ -159,8 +160,23 @@ export async function quickMatch(name: string, stop: AbortSignal): Promise<Found
   }
 }
 
-/** The same two numbers for a menu, with nobody in line for them. */
+/** The same numbers asked once, with nobody in line for them. */
 export const crowdNow = (): ReturnType<typeof crowd> => crowd(place);
+// #endregion
+
+// #region attend
+/** Call it when your page for playing with others opens, and what it answers when they leave it. */
+export function lobbyOpens(): () => void {
+  const left = new AbortController();
+  attend(place, {
+    heard: (now) => {
+      if (now === null) show('The service cannot be reached.');
+      else show(`${now.here - 1} others here, ${now.waiting} looking, ${now.playing} playing`);
+    },
+    signal: left.signal,
+  });
+  return () => left.abort();
+}
 // #endregion
 
 // #region ranked

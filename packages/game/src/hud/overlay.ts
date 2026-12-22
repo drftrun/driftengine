@@ -47,6 +47,8 @@ export interface OverlayCalls {
   readonly image: (path: string) => string | null;
   /** Choose another stage. Absent where a game has none to choose between. */
   readonly stages?: () => void;
+  /** The first screen of a game for several has opened where somebody can be found, or has gone. */
+  readonly door?: (open: boolean) => void;
   /** The game's own code may draw a screen itself. Answers whether it did. */
   readonly own?: (asked: ScreenAsked) => boolean;
   /** And takes its own away again. */
@@ -508,6 +510,9 @@ export class HudOverlay {
 
   /** Whether a screen of the game's own is up in place of one of these. */
   private theirs = false;
+  /** How many there are, while somebody is at the door, and the game's own door that wants to know. */
+  private crowd: Crowd | null = null;
+  private counted: ((crowd: Crowd | null) => void) | null = null;
 
   /** One of our screens, or the game's own of the same. `more` is what else that one is about. */
   private screen(
@@ -517,6 +522,7 @@ export class HudOverlay {
     buttons: readonly (readonly [string, () => void])[],
     more: Partial<ScreenAsked> = {},
   ): void {
+    this.atDoor(more.counts !== undefined);
     this.theirs =
       this.calls.own?.({
         screen: name,
@@ -541,6 +547,29 @@ export class HudOverlay {
     this.edition.hidden = this.edition.textContent === '';
     this.shade.hidden = this.theirs;
     (row.firstElementChild as HTMLElement | null)?.focus({ preventScroll: true });
+  }
+
+  /** Somebody is at the door, or is no more, and then what they were told of the others is old. */
+  private atDoor(open: boolean): void {
+    this.counted = null;
+    if (!open) this.crowd = null;
+    this.calls.door?.(open);
+  }
+
+  /** How many there are, for whoever is at the door. */
+  showHere(crowd: Crowd | null): void {
+    this.crowd = crowd;
+    this.counted?.(crowd);
+    const line = this.card.querySelector('.door .crowd');
+    if (line !== null) line.textContent = this.hereWords();
+  }
+
+  private hereWords(): string {
+    if (this.crowd === null) return '';
+    const { waiting, playing, here } = this.crowd;
+    return here > 1
+      ? this.word('wordOthersHere', { others: here - 1, waiting, playing })
+      : this.word('wordNobodyHere');
   }
 
   /** The first screen: what the game is called, how it is played, and a press that lets it be heard. */
@@ -575,12 +604,18 @@ export class HudOverlay {
     if (rooms === undefined) return this.showStart();
     const { game } = this.project;
     const inviting = code !== null;
+    /* Whoever was invited came for somebody, and has no use for whoever else there is. */
+    const finding = inviting ? [] : this.finding(rooms.find);
+    const counts = (heard: (crowd: Crowd | null) => void): void => {
+      this.counted = heard;
+      heard(this.crowd);
+    };
     this.screen(
       'door',
       game.name,
       inviting ? this.word('wordInvited') : game.description,
       [[this.word('wordAlone'), this.calls.start]],
-      { rooms, code },
+      { rooms, code, ...(finding.length === 0 ? {} : { counts }) },
     );
     this.logoOver();
     /* Ours has it among the rest, below. */
@@ -620,12 +655,17 @@ export class HudOverlay {
       door.append(go, said, button(this.word('wordAlone'), this.calls.start));
     } else {
       const ways = [
-        ...this.finding(rooms.find).map(([label, find]) => button(label, () => find(who.value))),
+        ...finding.map(([label, find]) => button(label, () => find(who.value))),
         button(this.word('wordMakeRoom'), () => rooms.make(who.value)),
         button(this.word('wordAlone'), this.calls.start),
       ];
       /* Two beside each other in a low frame, and one that is left over has the width of both. */
       if (ways.length % 2 === 1) ways.at(-1)?.classList.add('is-wide');
+      if (finding.length > 0) {
+        const line = make('p', 'crowd', this.hereWords());
+        line.setAttribute('role', 'status');
+        door.append(line);
+      }
       door.append(...ways, row, said);
     }
     door.addEventListener('keydown', (event) => {
@@ -923,6 +963,7 @@ export class HudOverlay {
   }
 
   hideScreens(): void {
+    this.atDoor(false);
     this.shade.hidden = true;
     if (this.theirs) this.calls.ownGone?.();
     this.theirs = false;
@@ -933,6 +974,7 @@ export class HudOverlay {
   }
 
   dispose(): void {
+    this.atDoor(false);
     this.host.remove();
   }
 }

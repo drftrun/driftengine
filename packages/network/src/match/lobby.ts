@@ -74,10 +74,17 @@ export interface Opponent {
   readonly trip: number;
 }
 
-/** How many look for a match in a game, and how many are in a room of it. */
+/** How many people of one game its service knows of. */
 export interface Crowd {
+  /** How many look for a match. */
   readonly waiting: number;
+  /** How many are in a room, to play. */
   readonly playing: number;
+  /**
+   * Everybody: those two, and whoever `attend` says is only there. Whoever asks is one of them while they attend, wait or
+   * play, so the others are one fewer then.
+   */
+  readonly here: number;
 }
 
 /** What a lobby says to somebody in it. */
@@ -122,6 +129,13 @@ export interface LobbyNews {
 
 /** More than this are not looked through at each arrival. */
 const MOST_WAITING = 500;
+/** Nor are more than this told how many there are: each who comes is news to all of the others. */
+const MOST_STANDING = 2000;
+/**
+ * How long news of who is only there is gathered. Whoever goes from there into line leaves the one before they are in the
+ * other, and should not be seen to go. What it costs is that somebody who comes is seen a second later.
+ */
+const GATHERED = 1000;
 const LONGEST = 4096;
 /** How far apart two ratings may be at once, and how much further with each second. After the last, anybody will do. */
 const BAND = 100;
@@ -179,6 +193,15 @@ export function readSeek(said: string): Seek | null {
   };
 }
 
+/** Whether somebody says that they are only there, and look for nobody yet. */
+export function readAttend(said: string): boolean {
+  try {
+    return said.length <= LONGEST && (JSON.parse(said) as { t?: unknown } | null)?.t === 'attend';
+  } catch {
+    return false;
+  }
+}
+
 /** There and back between two places, in milliseconds, as light goes in glass and lines go round corners. Or -1. */
 export function tripBetween(a: Known['at'], b: Known['at']): number {
   if (a === null || b === null) return -1;
@@ -194,6 +217,8 @@ export function tripBetween(a: Known['at'], b: Known['at']): number {
 /** The line of those who look for a match in one game, for whoever keeps a server. */
 export class Lobby {
   private readonly seekers = new Map<number, { about: Seeker; readonly socket: RelaySocket }>();
+  /** Those who are only there. */
+  private readonly standing = new Map<number, RelaySocket>();
   /** Matches whose rooms are being gone into: until when, and how many they are for. */
   private readonly calls = new Map<
     string,
@@ -201,7 +226,10 @@ export class Lobby {
   >();
   private readonly rooms = new Map<string, number>();
   private off: string[] = [];
+  /** What those in line were last told, and those who are only there, and when there is news for them. */
   private told = '';
+  private toldStanding = '';
+  private tellAt = Infinity;
   private last = 0;
 
   constructor(
@@ -225,7 +253,35 @@ export class Lobby {
   get crowd(): Crowd {
     let playing = 0;
     for (const n of this.rooms.values()) playing += n;
-    return { waiting: this.waiting.length, playing };
+    /* Who is on the way to a room is in neither of the two for a moment. */
+    let coming = 0;
+    for (const { about } of this.seekers.values())
+      if (about.called !== '' && !about.inside) coming += 1;
+    const waiting = this.waiting.length;
+    return { waiting, playing, here: this.standing.size + waiting + coming + playing };
+  }
+
+  /** Whether this number is of somebody who is only there. */
+  attends(id: number): boolean {
+    return this.standing.has(id);
+  }
+
+  /** Somebody is there and looks for nobody yet. Answers their number, or 0 where there is no room for more. */
+  attend(socket: RelaySocket): number {
+    if (this.standing.size >= MOST_STANDING) {
+      this.refuse(socket, 'full');
+      return 0;
+    }
+    const id = (this.last += 1);
+    this.standing.set(id, socket);
+    this.say(id, { t: 'here', ...this.crowd });
+    return id;
+  }
+
+  /** Put back somebody who was only there before the server slept. */
+  restoreStanding(id: number, socket: RelaySocket): void {
+    this.standing.set(id, socket);
+    this.last = Math.max(this.last, id);
   }
 
   /** So many play in a room of this game. None is a room that is gone. */
@@ -274,28 +330,33 @@ export class Lobby {
     socket.close(4000, why);
   }
 
-  /** Say something to somebody who waits. */
+  /** Say something to somebody here. */
   say(id: number, said: LobbySaid): void {
-    this.seekers.get(id)?.socket.send(JSON.stringify(said));
+    this.socketOf(id)?.send(JSON.stringify(said));
+  }
+
+  private socketOf(id: number): RelaySocket | undefined {
+    return this.seekers.get(id)?.socket ?? this.standing.get(id);
   }
 
   /** Words from somebody here. Answers them as they are now, where something about them changed. */
   text(id: number, said: string): Seeker | null {
-    const one = this.seekers.get(id);
-    if (one === undefined || said.length > LONGEST) return null;
+    if (said.length > LONGEST) return null;
     let message: { t?: unknown };
     try {
       message = JSON.parse(said) as typeof message;
     } catch {
       return null;
     }
-    if (message?.t === 'ping') one.socket.send('{"t":"pong"}');
-    if (message?.t !== 'in' || one.about.called === '') return null;
+    if (message?.t === 'ping') this.socketOf(id)?.send('{"t":"pong"}');
+    const one = this.seekers.get(id);
+    if (message?.t !== 'in' || one === undefined || one.about.called === '') return null;
     return (one.about = { ...one.about, inside: true });
   }
 
-  /** Somebody stopped looking, or is in their match. */
+  /** Somebody stopped looking, or is in their match, or is there no more. */
   leave(id: number): void {
+    this.standing.delete(id);
     const one = this.seekers.get(id);
     if (one === undefined) return;
     this.seekers.delete(id);
@@ -382,15 +443,36 @@ export class Lobby {
       next = Math.min(next, now + COME_WITHIN);
     }
 
-    const { crowd } = this;
-    const words = `${crowd.waiting}/${crowd.playing}`;
-    if (words !== this.told) {
-      this.told = words;
-      for (const { id } of this.waiting) this.say(id, { t: 'here', ...crowd });
-    }
+    next = Math.min(next, this.tell(now));
     const { off } = this;
     this.off = [];
     return { made, off, next: next === Infinity ? null : Math.max(0, next - now) };
+  }
+
+  /**
+   * Tell everybody how many there are, where that is news to them. Those in line hear at once of others in line and of who
+   * plays. The rest is gathered. Answers when to ask again.
+   */
+  private tell(now: number): number {
+    const { crowd, waiting } = this;
+    const match = `${crowd.waiting}/${crowd.playing}/`;
+    const words = `${match}${crowd.here}`;
+    const said: LobbySaid = { t: 'here', ...crowd };
+    const line = (): void => {
+      this.told = words;
+      for (const { id } of waiting) this.say(id, said);
+    };
+    if (!this.told.startsWith(match)) line();
+    const news =
+      (waiting.length > 0 && this.told !== words) ||
+      (this.standing.size > 0 && this.toldStanding !== words);
+    if (!news) return (this.tellAt = Infinity);
+    if (this.tellAt === Infinity) this.tellAt = now + GATHERED;
+    if (this.tellAt > now) return this.tellAt;
+    if (this.told !== words) line();
+    this.toldStanding = words;
+    for (const id of this.standing.keys()) this.say(id, said);
+    return (this.tellAt = Infinity);
   }
 
   private call(group: readonly Seeker[], now: number): MadeMatch {

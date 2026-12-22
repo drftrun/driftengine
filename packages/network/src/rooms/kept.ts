@@ -3,7 +3,7 @@
  * `@driftengine/game` on Node, and the one inside a page that a game is tried in. Matches here are for fun: a rank needs
  * somebody who knows who is who.
  */
-import { Lobby, readSeek } from '../match/lobby.ts';
+import { Lobby, readAttend, readSeek } from '../match/lobby.ts';
 import type { Crowd } from '../match/lobby.ts';
 import { RelayRoom, readCode } from './relay.ts';
 import type { RelaySocket } from './relay.ts';
@@ -46,12 +46,12 @@ export class RoomsKept {
     return looked === undefined ? null : this.line(looked);
   }
 
-  /** How many look for a match in a game and how many play it, by the address that asks, or null for any other. */
+  /** How many look for a match in a game, how many play it and how many are there, by the address that asks, or null for any other. */
   crowd(path: string): Crowd | null {
     const [, game] = FIND.exec(path) ?? [];
-    return game === undefined
-      ? null
-      : (this.lobbies.get(game)?.crowd ?? { waiting: 0, playing: this.playing(game) });
+    if (game === undefined) return null;
+    const playing = this.playing(game);
+    return this.lobbies.get(game)?.crowd ?? { waiting: 0, playing, here: playing };
   }
 
   private playing(game: string): number {
@@ -106,6 +106,11 @@ export class RoomsKept {
     const tick = (): void => this.later(lobby, lobby.tick().next, tick);
     return {
       enter: (said, socket) => {
+        if (readAttend(said)) {
+          const id = lobby.attend(socket);
+          tick();
+          return id;
+        }
         const seek = readSeek(said);
         if (seek === null || seek.kind !== 'quick') {
           lobby.refuse(socket, seek === null ? 'rude' : 'off');

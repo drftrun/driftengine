@@ -1300,8 +1300,11 @@ export const FLOORS = {
    *
    * Raised from 19,482 by 3.8 KB the same day, for a body kept out of itself: how far a knee folds, one leg going round the other,
    * forearms and hands out of the trunk, the sole of a stamp, and the same limits looked for by `checkMovement`.
+   *
+   * Raised from 23,431 by 0.9 KB on 2026-12-21, for joints that go only where joints go: a knee bent the wrong way, a sole rolled to a
+   * side and a hand bent aside are said, a sole is rolled back, and a leg that goes right round is followed there and back.
    */
-  'animator-only': 23431,
+  'animator-only': 24301,
   /*
    * **The whole argument of Wave 5B Task 7, as a number.** The inspector, the console, the
    * profiler and the network panel, plus the command stack that makes their edits undoable — the
@@ -1823,8 +1826,11 @@ export const FLOORS = {
    *
    * **12,221 after 4.23.1**: a message too long for the room is refused where it is said, with a sentence saying what to
    * send instead, where the server used to drop it without a word.
+   *
+   * **12,500 with 4.26.0**: `attend`, which counts somebody whose page is open before they look for a match, and the third
+   * number of `Crowd`.
    */
-  'network-rooms': 12221,
+  'network-rooms': 12500,
   /**
    * **The scene editor, 2026-09-03: 10,523 bytes, which is 10.28 KB gzipped, standing alone.**
    *

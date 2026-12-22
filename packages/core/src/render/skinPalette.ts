@@ -142,6 +142,18 @@ export const MAX_ACTIVE_MORPHS = 16;
 export const ACTIVE_MORPH_FLOATS = MAX_ACTIVE_MORPHS * 2;
 
 /**
+ * The least a target leans before it is not worn at all.
+ *
+ * A weight of nothing ends the list, and a device reads nothing in any number under 1.2e-38, which a
+ * processor still tells from zero. A weight eased out by a share of itself every frame gets there in
+ * seconds, and every target after it was then dropped in one frame. This is far above that number, so
+ * a fading weight stops costing a texture read as well. **What it gives up** is a target that moves a
+ * vertex by a metre leaning under a thousandth of a millimetre; one whose deltas are in the thousands
+ * is what would make it wrong.
+ */
+const LEAST_LEAN = 1e-6;
+
+/**
  * Which of a mesh's targets lean, packed for the shader: pairs of a weight and the target's number,
  * ended by a weight of zero where fewer than all the places are taken.
  *
@@ -161,8 +173,8 @@ export function activeMorphs(
   let taken = 0;
   for (let target = 0; target < given; target++) {
     const weight = weights?.[target] ?? 0;
-    /* Not a number leans nowhere: added in, it would take the whole mesh with it. */
-    if (weight === 0 || Number.isNaN(weight)) continue;
+    /* Not a number leans nowhere either: added in, it would take the whole mesh with it. */
+    if (Math.abs(weight) < LEAST_LEAN || Number.isNaN(weight)) continue;
     let place = taken;
     if (taken < MAX_ACTIVE_MORPHS) taken++;
     else {

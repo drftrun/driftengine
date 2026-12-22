@@ -81,6 +81,13 @@ export interface ViewCode {
   dispose?(): void;
 }
 
+/** How many people of this game there are: who looks for a match, who plays, and everybody, whoever is told among them. */
+export interface ScreenCrowd {
+  readonly waiting: number;
+  readonly playing: number;
+  readonly here: number;
+}
+
 /** A screen over the game, for code that draws it instead of us. */
 export interface ScreenAsked {
   /**
@@ -117,8 +124,13 @@ export interface ScreenAsked {
       readonly ranked?: (name: string) => void;
     };
   };
-  /** How many look for a match and how many play, while somebody is looked for. */
-  readonly crowd?: { readonly waiting: number; readonly playing: number };
+  /** How many look for a match, how many play and how many are there, while somebody is looked for. */
+  readonly crowd?: ScreenCrowd;
+  /**
+   * On a `door` where somebody can be found: give it a function, which is told the same now and whenever it changes, or null
+   * while it is not known. The player is one of those who are there. A screen that is asked for again has to give it again.
+   */
+  readonly counts?: (heard: (crowd: ScreenCrowd | null) => void) => void;
   /** The code of the room somebody was invited to, or is in. */
   readonly code?: string | null;
   readonly people?: readonly { readonly id: number; readonly name: string; readonly me: boolean }[];

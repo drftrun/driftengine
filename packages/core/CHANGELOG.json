@@ -1,5 +1,50 @@
 [
   {
+    "version": "4.26.0",
+    "date": "2026-12-22",
+    "packages": [
+      "@driftengine/animator",
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/mcp",
+      "@driftengine/network"
+    ],
+    "entries": [
+      {
+        "kind": "added",
+        "short": "`attend` counts whoever has a game's online page open, and `Crowd.here` says how many are there, so two who open it see each other before either looks for a match.",
+        "text": "The service behind `findMatch` knew of somebody only once they waited in line or were in a room, so two people who opened a game's page for playing with others each read that nobody was there, and both left. `attend(place, { heard, signal })` keeps a light line open for as long as that page is: it says nothing about who they are and brings nobody together with them. `Crowd`, which `heard` and `crowd()` give, has a third number, `here`: whoever attends, waits or plays, the one who asks among them while they do any of the three. News of who is only there is gathered for a second, so somebody who goes from the page into line is not seen to leave. Stop it when they go into line or into a room, or they are counted twice. It comes back by itself after a line that broke, and `heard` is told `null` until then. DriftEngine Studio counts them, and so does a server of your own from this version of the package; an older one turns `attend` away, and there `here` is those who wait and those who play. Whoever writes a server on `Lobby` answers `readAttend` with `lobby.attend`."
+      },
+      {
+        "kind": "added",
+        "short": "The first screen of a game made of files says how many others are there, wherever somebody can be found to play with.",
+        "text": "A game made of files whose settings let strangers meet had the same gap as any other: two people at its first screen each saw a Quick match button and no sign of the other. The screen says now that nobody else is here, or how many are and how many of them look and play, and it changes as they come and go. Whoever goes to another tab is not counted until they are back, and somebody who came by an invitation is told nothing of strangers. The two sentences are words of the game's own, `wordNobodyHere` and `wordOthersHere`, so a game can say them its way or, left empty, not at all. A door that a game draws itself with `screen` is given `counts`, which tells it the same. The first screen also takes its low layout from 740 points of height instead of 700, so that all of it can be seen in a window of 1280 by 720."
+      },
+      {
+        "kind": "fixed",
+        "short": "A morph weight that fades to next to nothing no longer switches off every morph after it.",
+        "text": "The targets a draw leans toward are a list ended by a weight of zero, and a device reads zero in any number under 1.2e-38, which JavaScript still tells from it. A weight eased out by a share of itself every frame gets there in seconds, and a face then lost every shape after that one in a single frame, on both backends. A target leaning less than a millionth is left out of the list now."
+      },
+      {
+        "kind": "fixed",
+        "short": "A made movement's leg that goes right round, as in a sweep, is no longer held at its limit for the rest of the movement.",
+        "text": "`makeMovement` and `livelier` took one count of whole turns off all of a movement when they limited how far a hip turns, so where a leg went right round, every frame on one side of that turn was a turn too far and was held at 48 degrees: a crouched sweep began with its knee some 80 degrees from where it was asked to be. How the hip was and how it is to be are each followed the short way now, and a foot that went round with its leg comes back with it."
+      },
+      {
+        "kind": "added",
+        "short": "`checkMovement` says when a knee bends the wrong way, a sole rolls onto its side and a hand bends aside at its wrist.",
+        "text": "Three findings more, `reversed`, `rolled` and `sideways`, each with the frame and what to change. Their limits were set from 207,501 recorded frames of people moving. Code that switches over every `Wrong` has three cases more to answer."
+      },
+      {
+        "kind": "changed",
+        "short": "A made movement's foot goes over with a shin that lies down, instead of staying flat under it.",
+        "text": "A foot low under somebody was kept flat on the floor whatever its shin did, up to 120 degrees over at the ankle. It is rolled back to 35 about the line from its ankle to its ball, so neither of the two moves. What it costs is the edge of the sole, which can touch the floor where somebody is very low."
+      }
+    ]
+  },
+  {
     "version": "4.25.1",
     "date": "2026-12-21",
     "packages": [

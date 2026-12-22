@@ -175,6 +175,9 @@ is shown. The choices are the ones ours would have, so a screen of your own cann
 accident. The names are `start`, `door`, `waiting`, `room`, `stages`, `pause`, `menu`, `won`, `lost` and
 `trouble`.
 
+A `door` where somebody can be found is given `counts` as well. Hand it a function, and that is told how many
+are looking, playing and there, at once and whenever it changes, or null while it is not known.
+
 ## The whole page
 
 With `run`, the game is a program. It is given a canvas nobody has asked for a context, an element over

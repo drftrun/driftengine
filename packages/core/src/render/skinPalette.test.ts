@@ -148,4 +148,17 @@ describe('THE TARGETS THAT LEAN', () => {
   it('leave out a weight that is not a number, which would take every vertex with it', () => {
     expect(leaning(new Float32Array([NaN, 0.5]), 2).slice(0, 2)).toEqual([[0.5, 1], ended]);
   });
+
+  /*
+   * 1e-40 is a number to a processor and nothing to a device, which has no use for one under the smallest
+   * it keeps whole, 1.2e-38. A weight eased out by a share of itself a frame comes to it in seconds.
+   */
+  it('LEAVE OUT ONE THAT HAS FADED TO NEXT TO NOTHING, which a device reads as the end of the list', () => {
+    const faded = new Float32Array([1e-40, 0.5, -1e-40, 1e-7, 0.25]);
+    expect(faded[0]).not.toBe(0);
+    expect(leaning(faded, 5).slice(0, 3)).toEqual([[0.5, 1], [0.25, 4], ended]);
+    /* And one that is only slight still leans. */
+    const slight = new Float32Array([1e-4, -1e-4]);
+    expect(leaning(slight, 2).slice(0, 3)).toEqual([[slight[0], 0], [slight[1], 1], ended]);
+  });
 });

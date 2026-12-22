@@ -1347,6 +1347,8 @@ In `settings` of `game.json`.
 | `wordRanked` | text | `"Ranked match"` | The same, for a place on the board. |
 | `wordLooking` | text | `"Looking for somebody to play with…"` | While nobody is found yet. |
 | `wordCrowd` | text | `"{waiting} looking, {playing} playing."` | Under that, with you among them. |
+| `wordNobodyHere` | text | `"Nobody else is here just now."` | On the first screen, where somebody can be found to play with. |
+| `wordOthersHere` | text | `"{others} more here: {waiting} looking, {playing} playing."` | The same, once somebody else has the game open. The player is in none of the three. |
 | `wordStop` | text | `"Stop looking"` | Back to the first screen. |
 | `wordFound` | text | `"You play {name}."` | Just before a match begins. |
 | `wordLeavesMatch` | text | `"Leaving now loses this match."` | In the menu of a ranked one. |
