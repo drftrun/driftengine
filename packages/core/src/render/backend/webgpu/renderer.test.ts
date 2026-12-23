@@ -7497,9 +7497,12 @@ describe('a cloth binding', () => {
     const viewOf = new Map(
       particleViews(stub).map((entry) => [entry.texture, entry.views[0]] as const),
     );
-    const bindingView = stub.device.createTexture.mock.results
-      .map((result) => result.value)
-      .find((texture) => texture.label === 'cloth.binding')?.createView.mock.results[0]?.value;
+    const [bindingView, restView] = ['cloth.binding', 'cloth.rest'].map(
+      (label) =>
+        stub.device.createTexture.mock.results
+          .map((result) => result.value)
+          .find((texture) => texture.label === label)?.createView.mock.results[0]?.value,
+    );
 
     const frame = (update: boolean) => {
       let written: unknown = null;
@@ -7539,8 +7542,9 @@ describe('a cloth binding', () => {
     expect(last.drawn, 'a second update moved them').toBe(true);
     const other = [...viewOf.values()].find((view) => view !== last.written);
     /* By identity: two views of one label are deep-equal stubs, and the order is the point. */
-    const expected = [bindingView, last.written, other];
-    expect(last.views.map((view, k) => view === expected[k])).toEqual([true, true, true]);
+    const expected = [bindingView, last.written, other, restView];
+    expect(restView).toBeDefined();
+    expect(last.views.map((view, k) => view === expected[k])).toEqual([true, true, true, true]);
     expect(frame(false).drawn, 'a frame that did not update them did not move them').toBe(false);
   });
 

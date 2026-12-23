@@ -48,6 +48,8 @@ export interface Look {
   readonly topColor: string;
   readonly bottoms: (typeof BOTTOMS)[number];
   readonly bottomsColor: string;
+  /** What a long coat or a skirt is made of, which hangs then as that cloth does, or `legs` where it is moved with them. See `drape.ts`. */
+  readonly hangs: string;
   readonly shoes: (typeof SHOES)[number];
   readonly shoesColor: string;
   readonly hands: (typeof HANDS)[number];
@@ -82,6 +84,7 @@ export const ORDINARY: Look = {
   topColor: '#3f6ea8',
   bottoms: 'trousers',
   bottomsColor: '#2d3340',
+  hangs: 'legs',
   shoes: 'trainers',
   shoesColor: '#e8e6e0',
   hands: 'bare',

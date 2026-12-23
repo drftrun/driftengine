@@ -13,11 +13,14 @@ import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
-/** Every `.ps1` this repository ships, wherever it lives. */
+/**
+ * Every `.ps1` this repository ships, wherever it lives. Not under `dist`, which is written from what is read here, and
+ * which another gate writes again while this one runs: a file was there when it was listed and gone when it was looked at.
+ */
 function shippedScripts(dir, out = []) {
   if (!existsSync(dir)) return out;
   for (const entry of readdirSync(dir)) {
-    if (entry === 'node_modules' || entry === '.git') continue;
+    if (entry === 'node_modules' || entry === '.git' || entry === 'dist') continue;
     const full = path.join(dir, entry);
     if (statSync(full).isDirectory()) shippedScripts(full, out);
     else if (full.endsWith('.ps1')) out.push(full);

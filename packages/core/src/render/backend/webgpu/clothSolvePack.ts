@@ -155,7 +155,7 @@ export function packCloth(setup: SkinnedClothSetup): PackedCloth {
       (limits.frontstop !== undefined ? CLOTH_LIMIT_FRONT : 0),
     joints: rigged ? (setup.inverseBind?.length ?? 0) / 16 : 1,
     rigged,
-    colliders: setup.colliders?.length ?? 0,
+    colliders: (setup.colliders?.length ?? 0) + (setup.obstacles ?? 0),
   };
 }
 

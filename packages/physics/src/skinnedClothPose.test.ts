@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { SkinnedCloth } from './skinnedCloth.ts';
+import { clothFloor } from './skinnedClothSetup.ts';
 import type { ClothCollider, SkinnedClothSetup } from './skinnedClothSetup.ts';
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -220,6 +221,156 @@ describe('a skinned cloth posed by a skeleton', () => {
     near(at(cloth, 0), [0, 3.55, 0]);
     near(at(cloth, 1), [0.8, 0, 1]);
     near(at(cloth, 2), [5.55, 0, 0]);
+  });
+
+  /*
+   * **A floor is the world's.** At height 1, under a body that has fallen onto its side a metre up and four along: a particle a hand
+   * under it comes up to it and its thickness of 0.05, one far below does too, however deep, and one above stays.
+   */
+  it('A FLOOR STAYS LEVEL WHERE IT IS WHILE THE BODY LIES DOWN ON IT, and lets nothing be under it', () => {
+    const cloth = new SkinnedCloth(
+      particles([0, 0, 0, 0, 0, 0, 0, 0, 0], [1, 1, 1], {
+        colliders: [clothFloor(1)],
+        limits: { thickness: new Float32Array([0.05, 0.05, 0.05]) },
+      }),
+    );
+    const fallen = Float32Array.from([0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 4, 1, 0, 1]);
+    cloth.setPose(joints(8), fallen);
+    cloth.positions.set([4, 0.9, 0, -30, -50, 7, 4, 1.2, 0]);
+    cloth.advance(1 / 60);
+    near(at(cloth, 0), [4, 1.05, 0]);
+    near(at(cloth, 1), [-30, 1.05, 7]);
+    near(at(cloth, 2), [4, 1.2, 0]);
+  });
+
+  /*
+   * **And a plane on a joint goes with it**: a board on a back, facing +z of joint 1, which is moved to z = 2. What is before it stays
+   * and what is behind it comes to its face. A sphere that names no joint is in the world, wherever the body goes.
+   */
+  it('A PLANE THAT NAMES A JOINT RIDES IT, AND ANY COLLIDER THAT NAMES NONE STANDS IN THE WORLD', () => {
+    const cloth = new SkinnedCloth(
+      particles([0, 0, 0, 0, 0, 0, 0, 0, 0], [1, 1, 1], {
+        colliders: [
+          { joint: 1, plane: true },
+          { radius: 0.5, frame: translation(0, 0, 9) },
+        ],
+      }),
+    );
+    cloth.setPose(joints(8, { 1: [0, 0, 2] }), translation(5, 0, 0));
+    cloth.positions.set([1, 1, 1.5, 1, 1, 2.5, 0.2, 0, 9]);
+    cloth.advance(1 / 60);
+    near(at(cloth, 0), [1, 1, 2]);
+    near(at(cloth, 1), [1, 1, 2.5]);
+    near(at(cloth, 2), [0.5, 0, 9]);
+  });
+
+  it('IS HELD ABOVE A FLOOR THAT COMES LAST though a leg would press it through', () => {
+    const cloth = new SkinnedCloth(
+      particles([0, 0, 0], [1], { colliders: [{ joint: 0, radius: 0.3 }, clothFloor()] }),
+    );
+    cloth.setPose(joints(8), translation(0, 0.25, 0));
+    cloth.positions.set([0, 0.1, 0]);
+    cloth.advance(1 / 60);
+    expect(at(cloth, 0)[1]).toBeCloseTo(0, 6);
+  });
+
+  /** One particle on a floor, sliding at a metre a second, for `seconds` under gravity. */
+  const slid = (friction: number, seconds: number): number => {
+    const cloth = new SkinnedCloth(
+      particles([0, 0, 0], [1], {
+        colliders: [clothFloor()],
+        parameters: { substeps: 2, friction },
+      }),
+    );
+    cloth.setPose(joints(8), translation(0, 0, 0));
+    cloth.velocities.set([1, 0, 0]);
+    for (let t = 0; t < seconds * 60; t += 1) cloth.advance(1 / 60);
+    return at(cloth, 0)[0] as number;
+  };
+
+  /* **Coulomb's law, by hand**: at a metre a second with a coefficient of 0.5 it stops after v² / 2μg, 0.102 m, and stays there. */
+  it('CLOTH ON A FLOOR STOPS WHERE ITS FRICTION HAS IT STOP, and slides on where it has none', () => {
+    expect(slid(0.5, 1)).toBeCloseTo(0.102, 2);
+    expect(slid(0.5, 3)).toBeCloseTo(slid(0.5, 1), 4);
+    expect(slid(0.25, 2)).toBeCloseTo(0.204, 2);
+    expect(slid(0, 1)).toBeCloseTo(1, 4);
+  });
+
+  /* On a slope of 30 degrees, whose tangent is 0.577: more than that holds, and less lets it go. A collider's own is taken over the garment's. */
+  it('holds on a slope by the coefficient of what it lies on', () => {
+    const lies = (own: number | undefined, garment: number): number => {
+      const [c, s] = [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)];
+      const frame = Float32Array.from([1, 0, 0, 0, 0, s, -c, 0, 0, c, s, 0, 0, 0, 0, 1]);
+      const cloth = new SkinnedCloth(
+        particles([0, 0, 0], [1], {
+          colliders: [{ plane: true, frame, ...(own === undefined ? {} : { friction: own }) }],
+          parameters: { substeps: 2, friction: garment },
+        }),
+      );
+      cloth.setPose(joints(8), translation(0, 0, 0));
+      for (let t = 0; t < 60; t += 1) cloth.advance(1 / 60);
+      return Math.hypot(...at(cloth, 0));
+    };
+    expect(lies(undefined, 0.7)).toBeLessThan(0.002);
+    expect(lies(0.7, 0)).toBeLessThan(0.002);
+    expect(lies(undefined, 0.4)).toBeGreaterThan(0.5);
+    expect(lies(0.4, 0.9)).toBeGreaterThan(0.5);
+  });
+
+  it('A LEG THAT SWINGS TAKES THE CLOTH ON IT ALONG, as fast as it goes itself', () => {
+    const taken = (friction: number, steps: number): number => {
+      const cloth = new SkinnedCloth(
+        particles([0, 0, 0], [1], {
+          colliders: [{ joint: 1, plane: true, frame: clothFloor().frame as Float32Array }],
+          parameters: { substeps: 2, friction },
+        }),
+      );
+      cloth.setPose(joints(8), translation(0, 0, 0));
+      for (let t = 1; t <= 60; t += 1) {
+        if (t % steps === 0)
+          cloth.setPose(joints(8, { 1: [t * 0.01, 0, 0] }), translation(0, 0, 0));
+        if (t % steps === 0) cloth.advance(steps / 60);
+      }
+      return at(cloth, 0)[0] as number;
+    };
+    /* It has to be got up to speed first, 0.6 m/s at 0.6 g, in which it falls behind by three centimetres. */
+    expect(taken(0.6, 1)).toBeCloseTo(0.569, 2);
+    expect(taken(0.6, 2)).toBeCloseTo(0.569, 2);
+    expect(taken(0, 1)).toBeCloseTo(0, 5);
+  });
+
+  it('IS NOT HELD BY WHAT IT LIES ON where its seam pulls it off', () => {
+    const cloth = new SkinnedCloth(
+      particles([0, 0, 0], [1], {
+        colliders: [clothFloor()],
+        limits: { maxDistance: new Float32Array([0.1]) },
+        parameters: { friction: 5 },
+      }),
+    );
+    cloth.setPose(joints(8), translation(0, 0, 0));
+    cloth.advance(1 / 60);
+    for (let t = 1; t <= 30; t += 1) {
+      cloth.setPose(joints(8, { 0: [t * 0.02, 0, 0] }), translation(0, 0, 0));
+      cloth.advance(1 / 60);
+      expect(t * 0.02 - (at(cloth, 0)[0] as number)).toBeLessThan(0.1001);
+    }
+  });
+
+  it('refuses friction below nothing', () => {
+    const made = (extra: Partial<SkinnedClothSetup>) => () =>
+      new SkinnedCloth(particles([0, 0, 0], [1], extra));
+    expect(made({ parameters: { friction: -1 } })).toThrow(/friction is -1/);
+    expect(made({ colliders: [{ ...clothFloor(), friction: -0.1 }] })).toThrow(
+      /collider 0 has friction -0.1/,
+    );
+  });
+
+  it('refuses a collider with neither a radius nor a plane, and one on a joint there is not', () => {
+    const made = (collider: ClothCollider) => () =>
+      new SkinnedCloth(particles([0, 0, 0], [1], { colliders: [collider] }));
+    expect(made({ joint: 0 })).toThrow(/collider 0 has radius undefined/);
+    expect(made({ joint: 8, plane: true })).toThrow(/collider 0 is on joint 8 of 8/);
+    expect(made(clothFloor())).not.toThrow();
   });
 
   /*

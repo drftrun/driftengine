@@ -86,7 +86,8 @@ export const TAPS_AGREE = 0.0039;
  * ground round the camera then has texels of a centimetre where one map over the whole scene has ten. Inside its square it is
  * read in the static layer's place rather than beside it, and towards its border the two are mixed, so there is no line where
  * one ends. A frame has `dynamic` or `near` and not both, since they are one layer. What it gives up is the second occluder the
- * peel keeps, which is read outside that square only, and glass, whose tint comes from the static pass everywhere.
+ * peel keeps, which is read outside that square only, and glass, whose tint comes from the static pass everywhere. It is of the
+ * frame whose `static` pass it follows: where that is drawn again without it, nothing near is read. See `SunLayersFilled`.
  */
 export type SunShadowLayer = 'static' | 'static-peel' | 'dynamic' | 'near';
 

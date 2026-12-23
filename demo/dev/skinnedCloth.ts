@@ -19,6 +19,11 @@
  *     /skinnedCloth.html?pull=400&weights=ramp   weighed from the whole pull at the shoulders to
  *                                          none at the hem; &weights=one weighs every particle 1,
  *                                          the control, which must draw what no weights draw
+ *     /skinnedCloth.html?floor=0.75       a floor at that height, which the hem comes to lie on
+ *     /skinnedCloth.html?floor=0.75&friction=0.5   and is held by, as it is by the body that turns
+ *     /skinnedCloth.html?white=1          a white cape with no stripes, on which light shows every edge
+ *     /skinnedCloth.html?crate=1          a crate that turns as it comes into the cape from behind, gone at
+ *                                          frame 120, and a ball rolled into its side: `setObstacles`
  *
  * A body on joint 0 swaying and turning, and a cape hanging from joint 1 — its shoulders — which
  * nods. The cape is a coarse simulation, 14 by 18 particles by default with its top row kinematic,
@@ -54,13 +59,14 @@ import type {
   ShadowCasters,
   Vec3,
 } from '../../packages/core/src/index';
-import { SkinnedCloth } from '../../packages/physics/src/index';
-import type { SkinnedClothSetup } from '../../packages/physics/src/index';
+import { SkinnedCloth, clothFloor } from '../../packages/physics/src/index';
+import type { ClothObstacle, SkinnedClothSetup } from '../../packages/physics/src/index';
 import { DEV_RENDERER, askedQuality } from './askedQuality';
 
 const CLEAR: Vec3 = [0.55, 0.6, 0.7];
 /** The simulation grid, and the render grid bound to it. */
 const ASKED = new URLSearchParams(location.search);
+const FLOOR = ASKED.has('floor') ? Number(ASKED.get('floor')) : null;
 /** `WxH` from the query, or the default. */
 function gridOf(name: string, w: number, h: number): [number, number] {
   const match = /^(\d+)x(\d+)$/.exec(ASKED.get(name) ?? '');
@@ -69,6 +75,14 @@ function gridOf(name: string, w: number, h: number): [number, number] {
 const [SX, SY] = gridOf('sim', 14, 18);
 /** `SkinnedClothParameters.pull`: none unless asked for. */
 const PULL = Number(ASKED.get('pull') ?? 0);
+const FRICTION = Number(ASKED.get('friction') ?? 0);
+const CRATE = ASKED.has('crate');
+const WHITE = ASKED.has('white');
+/** The cape drawn so many times over in a frame, for what its vertices cost: `?times=`, with `?gputiming=1`. */
+const TIMES = Number(ASKED.get('times') ?? 1);
+/** How far the control is nudged every frame, in metres: `?nudge=`. */
+const NUDGE = Number(ASKED.get('nudge') ?? 1e-7);
+const CRATE_HALVES = [0.3, 0.22, 0.16] as const;
 /** `SkinnedClothSetup.pullWeights`: `ramp` from 1 at the shoulders to 0 at the hem, `one`, or none. */
 const WEIGHTS = ASKED.get('weights');
 const [RX, RY] = gridOf('mesh', 40, 52);
@@ -80,6 +94,7 @@ const BACK = -0.36;
 const SHOULDERS = 1.55;
 
 const IDENTITY = mat4.create() as Float32Array;
+const GROUND = mat4.fromTranslation(mat4.create(), [0, FLOOR ?? 0, 0]) as Float32Array;
 
 /** Where the cape's grid point (u across, w down, both 0 to 1) is at rest, model space. */
 function capeAt(u: number, w: number, into: Float32Array, at: number): void {
@@ -183,6 +198,7 @@ function capeCloth(): SkinnedClothSetup {
       drag: Math.log(0.6),
       wind: [0.6, 0, -0.4],
       pull: PULL,
+      friction: FRICTION,
     },
     normals,
     joints,
@@ -195,7 +211,11 @@ function capeCloth(): SkinnedClothSetup {
       backstop: capeBackstop(),
       thickness: new Float32Array(count).fill(0.02),
     },
-    colliders: [{ joint: 0, radius: 0.3, length: 1.1, frame: frame as Float32Array }],
+    ...(CRATE ? { obstacles: 3 } : {}),
+    colliders: [
+      { joint: 0, radius: 0.3, length: 1.1, frame: frame as Float32Array },
+      ...(FLOOR === null ? [] : [clothFloor(FLOOR)]),
+    ],
   };
 }
 
@@ -251,7 +271,7 @@ function capeMesh(): MeshData {
       normals[v * 3 + 2] = -1;
       /* A stripe every few rows, so a fold reads as a fold and not as shading. */
       const stripe = Math.floor(w * 9) % 2 === 0 ? 1 : 0.82;
-      colors.set([0.62 * stripe, 0.12 * stripe, 0.14 * stripe], v * 3);
+      colors.set(WHITE ? [0.8, 0.8, 0.8] : [0.62 * stripe, 0.12 * stripe, 0.14 * stripe], v * 3);
       joints[v * 4] = 1;
       weights[v * 4] = 1;
     }
@@ -314,6 +334,27 @@ function pose(t: number, globals: Float32Array): void {
   mat4.rotateX(shoulders, shoulders, 0.25 * Math.sin(1.7 * t));
   globals.set(root, 0);
   globals.set(shoulders, 16);
+}
+
+/** What of the world the cape meets at frame `f`, `aside` metres along x: see `?crate=1`. */
+function around(f: number, aside: number): ClothObstacle[] {
+  const t = f / 60;
+  const crate = mat4.fromTranslation(new Float32Array(16), [
+    aside + 0.25 * Math.sin(1.3 * t),
+    0.75,
+    -1.3 + Math.min(0.75, 0.45 * t),
+  ]) as Float32Array;
+  mat4.rotateY(crate, crate, 0.9 * t);
+  mat4.rotateX(crate, crate, 0.4 * t);
+  const ball = mat4.fromTranslation(new Float32Array(16), [
+    aside + 1.2 - 0.5 * t,
+    0.5,
+    -0.45,
+  ]) as Float32Array;
+  return [
+    { id: 9, radius: 0.24, frame: ball },
+    ...(f < 120 ? [{ id: 4, box: CRATE_HALVES, radius: 0.01, frame: crate }] : []),
+  ];
 }
 
 /** Each joint's skinning matrix: its global times its inverse bind, as `Skeleton.palette` gives. */
@@ -405,6 +446,13 @@ async function main(): Promise<void> {
   }));
   const garmentSet = setCount > 0 ? createSkinnedClothSet(renderer, setSetups) : null;
   const setReferences = setSetups.map((each) => new SkinnedCloth(each));
+  /** And each garment's own control, nudged as `nudged` is. */
+  const setNudged = setSetups.map((each) => new SkinnedCloth(each));
+  const nudge = (cloth: SkinnedCloth): void => {
+    for (let i = 0; i < count; i++)
+      if ((setup.inverseMass[i] as number) > 0)
+        cloth.positions[i * 3] += (((i * 7 + frame * 13) % 2) * 2 - 1) * NUDGE;
+  };
   const setGlobals = new Float32Array(32);
   const setModels = setSetups.map((_, g) =>
     mat4.fromTranslation(new Float32Array(16), [g * 1.5, 0, 0]),
@@ -415,6 +463,12 @@ async function main(): Promise<void> {
   const body = renderer.createMesh(
     new MeshBuilder().addCapsule([0, 0.9, 0], 0.28, 0.55, [0.7, 0.68, 0.62]).build(),
   );
+  const crate = renderer.createMesh(
+    new MeshBuilder().addBox([0, 0, 0], [...CRATE_HALVES], [0.6, 0.42, 0.25]).build(),
+  );
+  const ball = renderer.createMesh(
+    new MeshBuilder().addCapsule([0, 0, 0], 0.24, 0.001, [0.75, 0.3, 0.25]).build(),
+  );
   const ground = renderer.createMesh(
     new MeshBuilder()
       .addGroundQuad([-3, 0, -3], [3, 0, -3], [3, 0, 3], [-3, 0, 3], [0.46, 0.5, 0.44])
@@ -422,6 +476,8 @@ async function main(): Promise<void> {
   );
   const capeMover = createMover();
   const bodyMover = createMover();
+  const crateMover = createMover();
+  const ballMover = createMover();
 
   const globals = new Float32Array(32);
   const skin = new Float32Array(32);
@@ -436,6 +492,7 @@ async function main(): Promise<void> {
   const parityLines: string[] = [];
   let frame = 0;
   let solving = 0;
+  let gpu = 0;
   const draw = async (): Promise<void> => {
     pose(frame / 60, globals);
     palette(globals, inverseBind, skin);
@@ -443,7 +500,9 @@ async function main(): Promise<void> {
     const t = frame / 60;
     const windX = 0.6 + 0.9 * Math.sin(0.8 * t);
     const windZ = -0.4 + 0.3 * Math.sin(1.9 * t);
+    const near = CRATE ? around(frame, 0) : [];
     const started = performance.now();
+    if (CRATE) for (const each of [solved, reference, nudged]) each?.setObstacles(near);
     if (solved !== null) {
       solved.setWind(windX, 0, windZ);
       solved.step(globals, IDENTITY, 1 / 60);
@@ -456,28 +515,32 @@ async function main(): Promise<void> {
     if (garmentSet !== null) {
       for (let g = 0; g < setCount; g++) {
         const model = setModels[g] as Float32Array;
-        const reference = setReferences[g] as SkinnedCloth;
+        const both = [setReferences[g] as SkinnedCloth, setNudged[g] as SkinnedCloth];
         pose(t + g * 0.37, setGlobals);
         garmentSet.setWind(g, windX, 0, windZ);
+        if (CRATE) {
+          const beside = around(frame, g * 1.5);
+          garmentSet.setObstacles(g, beside);
+          for (const each of both) each.setObstacles(beside);
+        }
         garmentSet.setPose(g, setGlobals, model);
-        reference.setWind(windX, 0, windZ);
-        reference.setPose(setGlobals, model);
+        for (const each of both) {
+          each.setWind(windX, 0, windZ);
+          each.setPose(setGlobals, model);
+        }
         if (frame === 50 && g === setCount - 1) {
           garmentSet.reset(g);
-          reference.reset();
+          for (const each of both) each.reset();
         }
+        nudge(both[1] as SkinnedCloth);
       }
       garmentSet.step(1 / 60);
-      for (const reference of setReferences) reference.advance(1 / 60);
+      for (const each of [...setReferences, ...setNudged]) each.advance(1 / 60);
     }
     if (nudged !== null) {
       nudged.setWind(windX, 0, windZ);
       nudged.setPose(globals, IDENTITY);
-      for (let i = 0; i < count; i++) {
-        if ((setup.inverseMass[i] as number) > 0) {
-          nudged.positions[i * 3] += (((i * 7 + frame * 13) % 2) * 2 - 1) * 1e-7;
-        }
-      }
+      nudge(nudged);
       nudged.advance(1 / 60);
     }
     if (onCpu && reference !== null) {
@@ -497,13 +560,18 @@ async function main(): Promise<void> {
           await read.call(garmentSet, g),
           (setReferences[g] as SkinnedCloth).positions,
         );
+        const own = deviation(
+          (setNudged[g] as SkinnedCloth).positions,
+          (setReferences[g] as SkinnedCloth).positions,
+        );
         parityLines.push(
-          `${frame + 1}: set garment ${g} max ${(apart.max * 1000).toFixed(3)} mm, rms ${(apart.rms * 1000).toFixed(3)} mm`,
+          `${frame + 1}: set garment ${g} max ${(apart.max * 1000).toFixed(3)} mm, rms ${(apart.rms * 1000).toFixed(3)} mm` +
+            ` · CPU nudged ${(NUDGE * 1e6).toFixed(1)} µm a frame max ${(own.max * 1000).toFixed(3)} mm, rms ${(own.rms * 1000).toFixed(3)} mm`,
         );
       }
       parityLines.push(
         `${frame + 1}: device max ${(max * 1000).toFixed(3)} mm, rms ${(rms * 1000).toFixed(3)} mm` +
-          ` · CPU nudged 0.1 µm a frame max ${(control.max * 1000).toFixed(3)} mm, rms ${(control.rms * 1000).toFixed(3)} mm`,
+          ` · CPU nudged ${(NUDGE * 1e6).toFixed(1)} µm a frame max ${(control.max * 1000).toFixed(3)} mm, rms ${(control.rms * 1000).toFixed(3)} mm`,
       );
     }
 
@@ -522,14 +590,22 @@ async function main(): Promise<void> {
 
     renderer.beginFrame(CLEAR);
     renderer.bindMeshPass(camera, env);
-    renderer.drawMesh(ground, IDENTITY);
+    renderer.drawMesh(ground, GROUND);
     renderer.drawMesh(body, globals.subarray(0, 16), 0, null, bodyMover);
+    for (const one of near) {
+      const isBall = one.box === undefined;
+      const [mesh, mover] = isBall ? [ball, ballMover] : [crate, crateMover];
+      renderer.drawMesh(mesh, one.frame as Float32Array, 0, null, mover);
+    }
     renderer.setSkinPalette(skin);
     if (clothOn) renderer.setCloth(binding, particles);
     renderer.drawMesh(cape, IDENTITY, 0, null, capeMover);
+    for (let k = 1; k < TIMES; k++) renderer.drawMesh(cape, IDENTITY);
     renderer.setCloth(null);
     renderer.setSkinPalette(null);
     renderer.endFrame();
+    const took = renderer.gpuTimer.poll();
+    if (took !== null) gpu = gpu === 0 ? took.rest : gpu * 0.9 + took.rest * 0.1;
     frame += 1;
     if (frame < frames) {
       requestAnimationFrame(() => void draw().catch(fail));
@@ -591,6 +667,7 @@ async function main(): Promise<void> {
       `cloth ${clothOn ? 'on' : 'off'} · pull ${PULL}${WEIGHTS === null ? '' : ` weighed ${WEIGHTS}`} · ` +
       `${solved === null ? 'CPU' : solved.runsOn} solve ` +
       `${(solving / frames).toFixed(3)} ms a frame${timing}` +
+      (TIMES > 1 ? ` · GPU ${gpu.toFixed(2)} ms` : '') +
       (parityLines.length > 0 ? `\n${parityLines.join('\n')}` : '');
     (window as unknown as { __skinnedClothReady: boolean }).__skinnedClothReady = true;
   };

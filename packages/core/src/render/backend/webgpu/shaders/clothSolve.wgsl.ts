@@ -82,6 +82,7 @@ struct Pace {
   turn1: vec4<f32>,
   turn2: vec4<f32>,
   origin: vec4<f32>,
+  /* shift.w: how much of a collider's way since the last steps falls in a substep of this one. */
   shift: vec4<f32>,
   /* The frame's wind: one wind, sampled once a frame, so a step's rather than the set-up's. */
   wind: vec4<f32>,
@@ -430,6 +431,89 @@ fn pushOut(p: vec3<f32>, centre: vec3<f32>, radius: f32) -> vec3<f32> {
   return centre + d * (radius / sqrt(d2));
 }
 
+/* turned: v by a quaternion; its xyz the other way is back by it. */
+fn turned(q: vec4<f32>, v: vec3<f32>) -> vec3<f32> {
+  let t = 2.0 * cross(q.xyz, v);
+  return v + q.w * t + cross(q.xyz, t);
+}
+
+/* How box k is turned now (was 0), and was when the last steps ran (was 1). */
+fn turnOf(k: u32, was: u32) -> vec4<f32> {
+  let at = c.joints * 16u + c.colliders * (15u + 4u * was) + k * 4u;
+  return vec4<f32>(frame[at], frame[at + 1u], frame[at + 2u], frame[at + 3u]);
+}
+
+/* boxOut: out of a box grown larger every way and round at its edges for it, by its nearest side. */
+fn boxOut(p: vec3<f32>, middle: vec3<f32>, halves: vec3<f32>, turn: vec4<f32>, grown: f32) -> vec3<f32> {
+  let local = turned(vec4<f32>(-turn.xyz, turn.w), p - middle);
+  let past = abs(local) - halves;
+  let most = max(past.x, max(past.y, past.z));
+  if (most >= grown) {
+    return p;
+  }
+  var n = vec3<f32>(0.0);
+  var depth = grown - most;
+  if (most <= 0.0) {
+    if (past.x == most) {
+      n.x = 1.0;
+    } else if (past.y == most) {
+      n.y = 1.0;
+    } else {
+      n.z = 1.0;
+    }
+  } else {
+    n = max(vec3<f32>(0.0), past);
+    let far = length(n);
+    if (far >= grown) {
+      return p;
+    }
+    n = n / far;
+    depth = grown - far;
+  }
+  return p + turned(turn, select(n, -n, local < vec3<f32>(0.0))) * depth;
+}
+
+/* hold: friction on a particle pressed from p to q out of collider k, t of the way along it. */
+fn hold(i: u32, g: u32, k: u32, t: f32, p: vec3<f32>, q: vec3<f32>) -> vec3<f32> {
+  let ends = c.joints * 16u;
+  let past = ends + c.colliders * 8u;
+  let press = q - p;
+  let depth = length(press);
+  /* Pressed by twice its weight at the most: see MOST_PRESSED in clothLimits.ts. */
+  let most = frame[past + c.colliders * 6u + k] * min(depth, 20.0 * c.h * c.h);
+  if (!(most > 0.0)) {
+    return q;
+  }
+  let n = press / depth;
+  let a = k * 6u;
+  let first = vec3<f32>(frame[ends + a], frame[ends + a + 1u], frame[ends + a + 2u])
+    - vec3<f32>(frame[past + a], frame[past + a + 1u], frame[past + a + 2u]);
+  let second = vec3<f32>(frame[ends + a + 3u], frame[ends + a + 4u], frame[ends + a + 5u])
+    - vec3<f32>(frame[past + a + 3u], frame[past + a + 4u], frame[past + a + 5u]);
+  var moved = mix(first, second, t);
+  /* A box: what of it is here now, and where that was. */
+  if (frame[ends + c.colliders * 6u + k * 2u] == -2.0) {
+    let turn = turnOf(k, 0u);
+    let middle = vec3<f32>(frame[ends + a], frame[ends + a + 1u], frame[ends + a + 2u]);
+    let local = turned(vec4<f32>(-turn.xyz, turn.w), q - middle);
+    moved = q - turned(turnOf(k, 1u), local)
+      - vec3<f32>(frame[past + a], frame[past + a + 1u], frame[past + a + 2u]);
+  }
+  var s = q - load(stateAt(PREVIOUS, i)) - moved * paces[g].shift.w;
+  s -= n * dot(s, n);
+  let slid = length(s);
+  if (slid == 0.0) {
+    return q;
+  }
+  let r = q - s * min(1.0, most / slid);
+  /* Not past its max distance, or a thigh would keep what its own seam pulls away. */
+  let maxDistance = statics[c.count + i];
+  if (maxDistance >= 0.0 && distance(r, skinnedAt(i, g)) > maxDistance * paces[g].maxDistanceScale) {
+    return q;
+  }
+  return r;
+}
+
 /* applyPull, applyMaxDistance, applyStops (back, then front) and applyColliders, in that order. */
 @compute @workgroup_size(64)
 fn clothLimit(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -480,15 +564,45 @@ fn clothLimit(@builtin(global_invocation_id) id: vec3<u32>) {
   let first = paces[g].colliderBase;
   for (var k = first; k < first + paces[g].colliders; k++) {
     let a = vec3<f32>(frame[ends + k * 6u], frame[ends + k * 6u + 1u], frame[ends + k * 6u + 2u]);
-    let e = vec3<f32>(frame[ends + k * 6u + 3u], frame[ends + k * 6u + 4u], frame[ends + k * 6u + 5u]) - a;
+    let b = vec3<f32>(frame[ends + k * 6u + 3u], frame[ends + k * 6u + 4u], frame[ends + k * 6u + 5u]);
+    let r0 = frame[radii + k * 2u];
+    /* A place for an obstacle with nothing in it, and a box: NO_RADIUS and BOX_RADIUS. */
+    if (r0 == -3.0) {
+      continue;
+    }
+    if (r0 == -2.0) {
+      let q = boxOut(p, a, b, turnOf(k, 0u), frame[radii + k * 2u + 1u] + pad);
+      p = hold(i, g, k, 0.0, p, q);
+      continue;
+    }
+    /* A plane: a point on it, and which way it faces. */
+    if (r0 < 0.0) {
+      let q = p - b * min(0.0, dot(p - a, b) - pad);
+      p = hold(i, g, k, 0.0, p, q);
+      continue;
+    }
+    let e = b - a;
     let e2 = dot(e, e);
     var s = 0.0;
     if (e2 > 1e-18) {
       s = clamp(dot(p - a, e) / e2, 0.0, 1.0);
     }
-    let r0 = frame[radii + k * 2u];
     let r1 = frame[radii + k * 2u + 1u];
-    p = pushOut(p, a + e * s, r0 + (r1 - r0) * s + pad);
+    let centre = a + e * s;
+    let radius = r0 + (r1 - r0) * s + pad;
+    /* One that only pushes to a side: in the level, as far as its surface is at that height. */
+    if (frame[radii + c.colliders * 8u + k] < 0.0) {
+      let d = p - centre;
+      let wide2 = radius * radius - d.y * d.y;
+      let d2 = d.x * d.x + d.z * d.z;
+      if (wide2 > 0.0 && d2 < wide2 && d2 >= 1e-12) {
+        let out = sqrt(wide2 / d2);
+        p = vec3<f32>(centre.x + d.x * out, p.y, centre.z + d.z * out);
+      }
+      continue;
+    }
+    let q = pushOut(p, centre, radius);
+    p = hold(i, g, k, s, p, q);
   }
   store(at, p);
 }

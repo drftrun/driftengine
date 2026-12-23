@@ -11,7 +11,13 @@
  * `clothStandIn` is what a skinned pipeline binds where no cloth is set: its layout declares the
  * three textures whatever the draw, and WebGPU binds every declared texture.
  */
-import { clothTextureSize, packClothBinding, packClothParticles } from '../../clothBindingData.ts';
+import {
+  clothTextureSize,
+  packClothBinding,
+  packClothParticles,
+  packClothRest,
+} from '../../clothBindingData.ts';
+import { CLOTH_BINDING_FLOATS, CLOTH_REST_FLOATS, clothRest } from '../../clothPlacement.ts';
 import type { ClothBindingData } from '../../clothBindingData.ts';
 
 const USAGE = 0x4 | 0x2; // TEXTURE_BINDING | COPY_DST
@@ -56,7 +62,7 @@ export function clothStandIn(device: GPUDevice): { texture: GPUTexture; views: C
   return { texture, views: { binding: view, particles: view, rest: view } };
 }
 
-/** A mesh's binding and its particles at rest. */
+/** A mesh's binding and the net it is bound to at rest. */
 export class GpuClothBinding {
   readonly binding: GPUTexture;
   readonly rest: GPUTexture;
@@ -65,19 +71,24 @@ export class GpuClothBinding {
   readonly particles: number;
 
   constructor(device: GPUDevice, data: ClothBindingData) {
-    const size = clothTextureSize(data.weights.length * 2);
+    const frames = clothRest(data);
+    const size = clothTextureSize(data.weights.length * (CLOTH_BINDING_FLOATS / 4));
     this.binding = floatTexture(
       device,
       'cloth.binding',
       size.width,
       size.height,
-      packClothBinding(data),
+      packClothBinding(data, frames),
     );
     this.particles = data.rest.length / 3;
-    const rest = clothTextureSize(this.particles);
-    const texels = new Float32Array(rest.width * rest.height * 4);
-    packClothParticles(data.rest, texels);
-    this.rest = floatTexture(device, 'cloth.rest', rest.width, rest.height, texels);
+    const rest = clothTextureSize(this.particles * (CLOTH_REST_FLOATS / 4));
+    this.rest = floatTexture(
+      device,
+      'cloth.rest',
+      rest.width,
+      rest.height,
+      packClothRest(data, frames),
+    );
     this.bindingView = this.binding.createView();
     this.restView = this.rest.createView();
   }

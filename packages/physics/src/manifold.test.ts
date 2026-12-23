@@ -24,6 +24,46 @@ const turned = (x: number, y: number, z: number, radians: number): ShapePose => 
 });
 const M = createManifold();
 
+/** The names of what one box meets another in, in order of their size. */
+const names = (a: ShapePose, b: ShapePose): number[] => {
+  collideShapes(boxShape(0.5, 0.5, 0.5), a, boxShape(0.5, 0.5, 0.5), b, 0.02, M);
+  return Array.from(M.featureIds.subarray(0, M.count)).sort((x, y) => x - y);
+};
+
+describe('what a contact is called from one tick to the next', () => {
+  it('IS THE SAME WHEN ROUNDING MOVES A BOX SET SQUARELY ON ANOTHER, whose corners are all on its edges', () => {
+    const still = names(at(0, 0, 0), at(0, 0.999, 0));
+    expect(still).toHaveLength(4);
+    for (const [x, y, z] of [
+      [1e-6, 0, 0],
+      [-1e-6, 0, 1e-6],
+      [0, 1e-6, -1e-6],
+      [-1e-6, -1e-6, -1e-6],
+    ] as const)
+      expect(names(at(0, 0, 0), at(x, 0.999 + y, z))).toEqual(still);
+  });
+
+  it('IS NEVER THAT OF ONE ON THE FACE OF THE OTHER, though both faces have one number', () => {
+    /*
+     * The upper is turned over about a diagonal and moved along the other, so each has the corner of its own number seven inside the other,
+     * on the face of its own number two. Then the lower leans, which has it cut to the upper's face, and then the upper does.
+     */
+    const over = { ...at(0.1, 0.98, 0.1), qx: Math.SQRT1_2, qz: -Math.SQRT1_2, qw: 0 };
+    const [c, l] = [Math.cos(0.015), Math.sin(0.015)];
+    const second = names(turned(0, 0, 0, 0.03), over);
+    const first = names(at(0, 0, 0), {
+      ...over,
+      qx: c * over.qx,
+      qy: l * over.qx,
+      qz: c * over.qz,
+      qw: -l * over.qz,
+    });
+    expect(first.length).toBeGreaterThan(0);
+    expect(second.length).toBeGreaterThan(0);
+    expect(first.filter((one) => second.includes(one))).toEqual([]);
+  });
+});
+
 describe('polytope against polytope', () => {
   it('separates two overlapping boxes along the shallow axis', () => {
     // Unit half-extents, centres 1.9 apart in x: 0.1 of overlap.

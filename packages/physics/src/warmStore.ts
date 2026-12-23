@@ -6,12 +6,15 @@
  *
  * **A pair can have several manifolds**, one for each plane of a mesh it touches or each part of a compound, and they are one list in the order
  * they were added: `load` finds a contact in it by its feature id, never by how near it is, since a tolerance would depend on the order.
+ *
+ * **An id is a whole number of thirty-two bits and is kept as one.** It was a float beside the impulses, which holds twenty-four, and a point cut
+ * from an edge is named past that: it began every tick from nothing, or from what its neighbour bore, and a tower of ten boxes fell in seconds.
  */
 import type { Manifold } from './manifold.ts';
 import type { ContactConstraints } from './solver.ts';
 
-/** Numbers a contact: its feature, and what it bore along the normal and the two ways across. */
-const EACH = 4;
+/** Numbers a contact: what it bore along the normal and the two ways across. */
+const EACH = 3;
 
 export class WarmStore {
   private manifolds = 0;
@@ -24,6 +27,7 @@ export class WarmStore {
   private last = new Int32Array(128);
   private start = new Int32Array(128);
   private count = new Int32Array(128);
+  private feature = new Int32Array(512);
   private bore = new Float32Array(512 * EACH);
 
   clear(): void {
@@ -36,7 +40,7 @@ export class WarmStore {
   keep(c: ContactConstraints): void {
     this.reserve(c.count, c.points);
     this.clear();
-    const { bodyA, bodyB, next, last, start, count, bore } = this;
+    const { bodyA, bodyB, next, last, start, count, feature, bore } = this;
     for (let k = 0; k < c.count; k += 1) {
       const a = c.bodyA[k] as number;
       const b = c.bodyB[k] as number;
@@ -50,10 +54,10 @@ export class WarmStore {
       count[k] = n;
       for (let i = 0; i < n; i += 1) {
         const at = this.contacts * EACH;
-        bore[at] = c.featureId[from + i] as number;
-        bore[at + 1] = c.normalImpulse[from + i] as number;
-        bore[at + 2] = c.tangent1Impulse[from + i] as number;
-        bore[at + 3] = c.tangent2Impulse[from + i] as number;
+        feature[this.contacts] = c.featureId[from + i] as number;
+        bore[at] = c.normalImpulse[from + i] as number;
+        bore[at + 1] = c.tangent1Impulse[from + i] as number;
+        bore[at + 2] = c.tangent2Impulse[from + i] as number;
         this.contacts += 1;
       }
       this.manifolds += 1;
@@ -76,22 +80,22 @@ export class WarmStore {
     tangent1: Float32Array,
     tangent2: Float32Array,
   ): void {
-    const { next, start, count, bore } = this;
+    const { next, start, count, feature, bore } = this;
     const first = (this.table[this.slotOf(a, b)] as number) - 1;
     for (let i = 0; i < m.count; i += 1) {
       normal[i] = 0;
       tangent1[i] = 0;
       tangent2[i] = 0;
-      const feature = m.featureIds[i] as number;
+      const id = m.featureIds[i] as number;
       let isFound = false;
       for (let k = first; k >= 0 && !isFound; k = next[k] as number) {
-        const from = (start[k] as number) * EACH;
-        const to = from + (count[k] as number) * EACH;
-        for (let at = from; at < to; at += EACH) {
-          if (bore[at] !== feature) continue;
-          normal[i] = bore[at + 1] as number;
-          tangent1[i] = bore[at + 2] as number;
-          tangent2[i] = bore[at + 3] as number;
+        const from = start[k] as number;
+        const to = from + (count[k] as number);
+        for (let one = from; one < to; one += 1) {
+          if (feature[one] !== id) continue;
+          normal[i] = bore[one * EACH] as number;
+          tangent1[i] = bore[one * EACH + 1] as number;
+          tangent2[i] = bore[one * EACH + 2] as number;
           isFound = true;
           break;
         }
@@ -110,7 +114,10 @@ export class WarmStore {
   }
 
   private reserve(manifolds: number, contacts: number): void {
-    if (contacts * EACH > this.bore.length) this.bore = new Float32Array(contacts * EACH * 2);
+    if (contacts > this.feature.length) {
+      this.feature = new Int32Array(contacts * 2);
+      this.bore = new Float32Array(contacts * EACH * 2);
+    }
     if (manifolds <= this.next.length) return;
     const size = manifolds * 2;
     this.bodyA = new Int32Array(size);

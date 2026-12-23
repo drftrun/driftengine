@@ -527,9 +527,9 @@ import {
   SUN_GLASS_STATIC_LAYER,
   SUN_PEELED_LAYER,
   SUN_STATIC_LAYER,
-  sunLayersRead,
   type SunShadowLayer,
 } from '../../shadowMap.ts';
+import { SunLayersFilled } from '../../sunLayersFilled.ts';
 import type { SceneCasterMaterial, ShadowCasterSink, ShadowCasters } from '../../shadowCasters.ts';
 import {
   VERTEX_LAYOUT,
@@ -6926,12 +6926,8 @@ export class WebGPURenderer implements RendererApi {
         at('uMovingLightViewProj'),
         env === undefined ? NO_LIGHT_MATRIX : (this.movingLightFor(env) as Float32Array),
       );
-      /* Sampled only where a pass filled it — see `peelFilled` for why existing is not enough. */
-      ring.writeInt(
-        fragmentSlot,
-        at('uSunLayers'),
-        sunLayersRead(this.peelFilled, this.moversFilled, this.nearWhole),
-      );
+      /* Sampled only where a pass filled it — see `SunLayersFilled` for why existing is not enough. */
+      ring.writeInt(fragmentSlot, at('uSunLayers'), this.sunFilled.read());
     }
 
     const key = `lightVolume|${this.lightVolumeVariant}|${resolved.inside ? 'front' : 'back'}|${
@@ -7795,9 +7791,8 @@ export class WebGPURenderer implements RendererApi {
   private drawingGlassDepth = false;
   /** Whether the open sun pass is the movers' layer, whose glass goes to the moving glass layer. */
   private shadowLayerIsDynamic = false;
-  /** Whether the open pass holds everything near the camera, and whether the last one to fill that layer did. */
+  /** Whether the open pass holds everything near the camera. */
   private shadowLayerIsNear = false;
-  private nearWhole = false;
   /** The glass tints' sampler: filtering, and between levels, for frost's coarser reads. */
   private readonly tintSampler: GPUSampler;
   /** The light a tint pass is drawn for: xyz a direction (w 0) or a position (w 1). */
@@ -7868,18 +7863,8 @@ export class WebGPURenderer implements RendererApi {
   private scatterDepthPeelBindGroup: GPUBindGroup | null;
   /** Which layer the open pass is writing, so the sink picks the bindings that match it. */
   private shadowLayerIsPeel = false;
-  /**
-   * Whether a peel pass has filled the map, which is what the frame may sample it on.
-   *
-   * **Not whether the map exists.** `renderer.ts` asked that question, on the belief that a GL
-   * texture is born reading as the far plane, and it is born zeroed: a scene that built a peel
-   * map and never opened the layer had no sun at all under ANGLE's GL backend. It holds this
-   * rule now as well. Cleared when the static layer opens and set when a peel pass ends, which
-   * is per frame because every scene that peels does so every frame.
-   */
-  private peelFilled = false;
-  /** Whether a pass has ever drawn the moving layer: `moversFilled` on the other backend, and its reason. */
-  private moversFilled = false;
+  /** Which of the sun's layers this frame may read: see `SunLayersFilled`. */
+  private readonly sunFilled = new SunLayersFilled();
   /** One slot per caster, the same trick `perDraw` uses and for the same reason. */
   private readonly shadowDraws: UniformRing;
   private shadowEncoder: GPUCommandEncoder | null = null;
@@ -11298,8 +11283,8 @@ export class WebGPURenderer implements RendererApi {
       f[at('uMovingShadowDepthSpan')] = orthographicDepthSpan(moving);
       f[at('uShadowMaxDistance')] = this.quality.directionalShadowMaxDistance;
       f[at('uShadowMaxSlope')] = this.quality.directionalShadowMaxSlope;
-      /* Sampled only where a pass filled it — see `peelFilled` for why existing is not enough. */
-      i[at('uSunLayers')] = sunLayersRead(this.peelFilled, this.moversFilled, this.nearWhole);
+      /* Sampled only where a pass filled it — see `SunLayersFilled` for why existing is not enough. */
+      i[at('uSunLayers')] = this.sunFilled.read();
     }
 
     /*
@@ -11933,8 +11918,10 @@ export class WebGPURenderer implements RendererApi {
         const skinned = mesh.isSkinned;
         const eight = skinned && mesh.isSkinnedEight;
         for (const morphed of mesh.morph === null ? NOT_MORPHED : MORPHED_OR_NOT) {
-          this.meshShape(mesh, blend, PREPARED_DRAW, skinned, morphed, eight, false);
-          this.meshPipeline(blend, false, skinned, morphed, eight, false, into);
+          for (const clothed of skinned && options.cloth === true ? MORPHED_OR_NOT : NOT_MORPHED) {
+            this.meshShape(mesh, blend, PREPARED_DRAW, skinned, morphed, eight, clothed);
+            this.meshPipeline(blend, false, skinned, morphed, eight, clothed, into);
+          }
         }
       },
       options,
@@ -13323,7 +13310,7 @@ export class WebGPURenderer implements RendererApi {
      * it. That is a one-word difference between "the mover's shadow arrived" and "the mover's
      * shadow arrived and the second static occluder left".
      */
-    if (layer === 'static') this.peelFilled = false;
+    this.sunFilled.opened(layer);
     this.shadowDraws.reset();
     this.casterInstances?.reset();
     this.scatterDepthDraws.reset();
@@ -14163,12 +14150,16 @@ export class WebGPURenderer implements RendererApi {
     /* A growth's old texture, copied out of by what was just submitted and needed no longer. */
     this.retiredSunTexture?.destroy();
     this.retiredSunTexture = null;
-    /* The map now holds a rendered peel rather than whatever it was created with. */
-    if (this.shadowLayerIsPeel) this.peelFilled = true;
-    if (this.shadowLayerIsDynamic) {
-      this.moversFilled = true;
-      this.nearWhole = this.shadowLayerIsNear;
-    }
+    /* The map now holds what was rendered rather than whatever it was created with. */
+    this.sunFilled.closed(
+      this.shadowLayerIsPeel
+        ? 'static-peel'
+        : this.shadowLayerIsNear
+          ? 'near'
+          : this.shadowLayerIsDynamic
+            ? 'dynamic'
+            : 'static',
+    );
     this.shadowLayerIsPeel = false;
     this.shadowPass = null;
     this.shadowEncoder = null;
@@ -15998,7 +15989,7 @@ export class WebGPURenderer implements RendererApi {
       wasModel,
       now,
       was,
-      cloth.binding.bindingView,
+      cloth.binding,
       cloth.particles.current,
       particlesWas,
     );
@@ -16768,11 +16759,7 @@ export class WebGPURenderer implements RendererApi {
       (env === null ? this.mediumIdentity : this.movingLightFor(env)) as Float32Array,
       at('uMovingLightViewProj'),
     );
-    ints[at('uSunLayers')] = sunLayersRead(
-      this.peelView !== null && this.peelFilled,
-      this.moversFilled,
-      this.nearWhole,
-    );
+    ints[at('uSunLayers')] = this.sunFilled.read(this.peelView !== null);
     /* The lit stage's lamps and the shadows it resolved for them, this frame's. */
     const lamps = resolveMediumLamps(
       options,
@@ -18946,7 +18933,7 @@ export class WebGPURenderer implements RendererApi {
     const sun = this.passSun;
     sun.view = this.sunArrayView;
     sun.side = this.quality.directionalShadowMapSize;
-    sun.layers = sunLayersRead(this.peelFilled, this.moversFilled, this.nearWhole);
+    sun.layers = this.sunFilled.read();
     this.prepareContext.sunShadow =
       this.quality.directionalShadows && sun.strength > 0 ? (sun as PassSunShadow) : null;
     /* Settled for the frame: `ensureComposite` has run, so the view stays until the pass draws. */

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { BODY_DYNAMIC, BODY_STATIC } from './bodies.ts';
+import type { BodyDesc } from './bodies.ts';
 import { ClothBody, makeClothGrid } from './cloth.ts';
 import type { ClothOptions } from './cloth.ts';
+import type { QueryFilter } from './query.ts';
 import { boxShape, sphereShape } from './shape.ts';
 import { PhysicsWorld } from './world.ts';
 
@@ -176,6 +178,30 @@ describe('cloth against the world', () => {
     for (let i = 0; i < cloth.count; i++) {
       expect(cloth.position[i * 3 + 1] ?? 0).toBeGreaterThan(-1.05);
     }
+  });
+
+  it('falls through a sensor and through what its filter does not admit, and lies on the rest', () => {
+    const lies = (body: Partial<BodyDesc>, filter?: QueryFilter): boolean => {
+      const world = new PhysicsWorld();
+      world.addBody({
+        type: BODY_STATIC,
+        shape: boxShape(5, 0.5, 5),
+        x: 0,
+        y: -0.5,
+        z: 0,
+        ...body,
+      });
+      const grid = makeClothGrid(6, 6, 0.1);
+      for (let i = 1; i < grid.positions.length; i += 3) grid.positions[i] = 0.3 + i * 1e-4;
+      const cloth = new ClothBody(grid.positions, grid.links, grid.bendLinks, { filter });
+      for (let t = 0; t < 60; t++) cloth.step(world, 1 / 60);
+      return (cloth.position[1] ?? -9) > -0.1;
+    };
+    expect(lies({})).toBe(true);
+    expect(lies({ sensor: true })).toBe(false);
+    expect(lies({ layer: 4 })).toBe(true);
+    expect(lies({ layer: 4 }, { mask: 1 | 2 })).toBe(false);
+    expect(lies({ layer: 2 }, { mask: 1 | 2 })).toBe(true);
   });
 
   it('leaves the bodies it touches alone, because the coupling is one way', () => {

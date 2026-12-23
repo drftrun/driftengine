@@ -144,13 +144,19 @@ export function skinParticles(
   }
 }
 
+/** The frame of what stands in the world where it says none. */
+const WORLD = Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+
 /**
  * Each collider's two ends in the world, six floats a collider: `model × global × frame` applied to
- * the frame's origin and to `length` along its +Z. A sphere's two ends are one point.
+ * the frame's origin and to `length` along its +Z. A sphere's two ends are one point, and a plane's are a point on it and which way it faces.
+ * What names no joint has its frame in the world.
  */
 export function placeColliders(
   colliders: readonly {
-    readonly joint: number;
+    readonly joint?: number;
+    readonly plane?: boolean;
+    readonly box?: ArrayLike<number>;
     readonly length?: number;
     readonly frame?: Float32Array;
   }[],
@@ -158,21 +164,63 @@ export function placeColliders(
   model: Float32Array,
   scratch: Float32Array,
   ends: Float32Array,
+  turn: Float32Array,
 ): void {
-  for (let k = 0; k < colliders.length; k++) {
-    const collider = colliders[k] as (typeof colliders)[number];
-    multiply4(model, 0, globals, collider.joint * 16, scratch, 0);
-    const frame = collider.frame;
+  for (let k = 0; k < colliders.length; k++)
+    placeCollider(
+      colliders[k] as (typeof colliders)[number],
+      k,
+      globals,
+      model,
+      scratch,
+      ends,
+      turn,
+    );
+}
+
+/** One of them. A box has its middle and its halves for ends, and which way it is turned in `turn`. */
+export function placeCollider(
+  collider: Parameters<typeof placeColliders>[0][number],
+  k: number,
+  globals: Float32Array,
+  model: Float32Array,
+  scratch: Float32Array,
+  ends: Float32Array,
+  turn: Float32Array,
+): void {
+  const { joint, frame } = collider;
+  if (joint === undefined) scratch.set(frame ?? WORLD);
+  else {
+    multiply4(model, 0, globals, joint * 16, scratch, 0);
     if (frame !== undefined) {
       multiply4(scratch, 0, frame, 0, scratch, 16);
       scratch.copyWithin(0, 16, 32);
     }
-    const length = collider.length ?? 0;
+  }
+  if (collider.plane === true) {
+    const x = scratch[8] as number;
+    const y = scratch[9] as number;
+    const z = scratch[10] as number;
+    const long = Math.sqrt(x * x + y * y + z * z);
     for (let c = 0; c < 3; c++) {
-      const origin = scratch[12 + c] as number;
-      ends[k * 6 + c] = origin;
-      ends[k * 6 + 3 + c] = origin + (scratch[8 + c] as number) * length;
+      ends[k * 6 + c] = scratch[12 + c] as number;
+      ends[k * 6 + 3 + c] = (scratch[8 + c] as number) / long;
     }
+    return;
+  }
+  if (collider.box !== undefined) {
+    for (let c = 0; c < 3; c++) {
+      ends[k * 6 + c] = scratch[12 + c] as number;
+      ends[k * 6 + 3 + c] = collider.box[c] as number;
+    }
+    turnOf(scratch, turn, k * 4);
+    return;
+  }
+  const length = collider.length ?? 0;
+  for (let c = 0; c < 3; c++) {
+    const origin = scratch[12 + c] as number;
+    ends[k * 6 + c] = origin;
+    ends[k * 6 + 3 + c] = origin + (scratch[8 + c] as number) * length;
   }
 }
 
@@ -269,4 +317,31 @@ export function jumped(
       trace += (next[k * 4 + d] as number) * (previous[k * 4 + d] as number);
   }
   return (trace - 1) / 2 < exactCos(angle);
+}
+
+/** How a frame is turned, as a quaternion: by the largest of its four parts, since the others are divided by it. */
+function turnOf(m: Float32Array, out: Float32Array, at: number): void {
+  const x = m[0] as number;
+  const y = m[5] as number;
+  const z = m[10] as number;
+  const yz = (m[6] as number) - (m[9] as number);
+  const zx = (m[8] as number) - (m[2] as number);
+  const xy = (m[1] as number) - (m[4] as number);
+  if (x + y + z > 0) {
+    const w = Math.sqrt(1 + x + y + z) / 2;
+    out[at] = yz / (4 * w);
+    out[at + 1] = zx / (4 * w);
+    out[at + 2] = xy / (4 * w);
+    out[at + 3] = w;
+    return;
+  }
+  const a = x >= y && x >= z ? 0 : y >= z ? 1 : 2;
+  const b = (a + 1) % 3;
+  const c = (a + 2) % 3;
+  const of = (column: number, row: number): number => m[column * 4 + row] as number;
+  const big = Math.sqrt(Math.max(1e-12, 1 + of(a, a) - of(b, b) - of(c, c))) / 2;
+  out[at + a] = big;
+  out[at + b] = (of(a, b) + of(b, a)) / (4 * big);
+  out[at + c] = (of(a, c) + of(c, a)) / (4 * big);
+  out[at + 3] = (of(b, c) - of(c, b)) / (4 * big);
 }

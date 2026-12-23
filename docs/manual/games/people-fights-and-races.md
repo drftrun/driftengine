@@ -31,6 +31,20 @@ camera, for the three nearest who ask for it, with WebGPU and a detail of High o
 goes over into the other. Long hair and a ponytail swing by themselves. `hairSwing`, from 0 to 1, lets short hair swing as well. [Hair](../rendering/hair.md)
 says what each way costs.
 
+### Coats and skirts that hang
+
+A coat and a skirt bend with the legs. `"hangs"` says what cloth they are made of instead, `raincoat`, `wool`, `denim`, `drill`,
+`shirt`, `silk` or `leather`, and they hang and swing: over a raised knee, on the floor when somebody lies there, round a crate or a wall
+that is solid, and off the legs of whoever stands close.
+
+```json
+{ "person": { "body": "real", "top": "coat", "topColor": "#d8d2c4", "hangs": "raincoat" } }
+```
+
+The five nearest within some fifteen metres are cloth, two of them where the browser has no WebGPU, and none at a Low detail; everybody
+else's bends with the legs. Of a coat worn over a skirt the coat hangs. Two people's coats go through each other. A flag or a curtain
+takes the same names in its `made`.
+
 ### How far they go
 
 `joints` keeps their joints where joints go, `hard` or `soft`, whatever they are animated into and however two motions are mixed. Left out,

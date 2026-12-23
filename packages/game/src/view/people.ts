@@ -26,6 +26,8 @@ import type {
   Rest,
 } from '@driftengine/animation';
 import { hairModel, skinModel } from '@driftengine/core';
+import { createRayHit } from '@driftengine/physics';
+import type { ClothCollider, ClothObstacles, QueryFilter } from '@driftengine/physics';
 import type {
   Environment,
   MeshHandle,
@@ -40,7 +42,9 @@ import type { Fineness } from '../people/real/hair.ts';
 import { hairLight } from '../people/real/light.ts';
 import { KnockedOut } from './knockedOut.ts';
 import { PERSON_PARTS, bodyLimits, jointsGo, keepBut, restOfRig } from '../people/limits.ts';
-import { lookFrom } from '../people/look.ts';
+import { barsOf } from '../people/doll.ts';
+import { clothOf } from '../people/drape.ts';
+import { ORDINARY, lookFrom } from '../people/look.ts';
 import type { Look } from '../people/look.ts';
 import { MOTIONS, motionNamed, sampleMotion } from '../people/motions.ts';
 import type { Motion } from '../people/motions.ts';
@@ -83,6 +87,9 @@ import { armsOf } from './held.ts';
 import type { Holder } from './held.ts';
 import { Alive } from './alive.ts';
 import type { Posed } from './alive.ts';
+import type { Drapes, Hung, Part } from './drapes.ts';
+import type { Drape } from '../people/drape.ts';
+import { SEEN, SOLID } from '../runtime/solids.ts';
 import { Strands } from './strands.ts';
 import type { Combed } from './strands.ts';
 import { between, carriedOver, putElsewhere } from './placing.ts';
@@ -103,6 +110,10 @@ interface Made {
   pieces: readonly Piece[] | null;
   /** Them as something solid, once a hand is kept out of them or laid on them. */
   solid: BodySolid | null;
+  /** What hangs of a coat or a skirt of theirs, where it is of some cloth. */
+  readonly drape: Drape | null;
+  /** What of them somebody else's clothes are kept out of, once somebody is near whose hang. */
+  bars: readonly ClothCollider[] | null;
   /** Its skin and all the rest of it, so the skin is drawn as skin: light that goes into it and comes out red. */
   readonly skin: MeshHandle | null;
   readonly rest: MeshHandle | null;
@@ -121,6 +132,30 @@ interface Made {
   } | null;
   /** The last frame somebody wore it. */
   used: number;
+}
+
+/** How near something is to somebody to be in the way of what they wear, from their hips, and how tall anybody is. */
+const CLOSE = 1.3;
+const TALLEST = 2.2;
+/** What the bones of those who are near are known by, past what any body is. */
+const SOMEBODY = 1 << 30;
+const BONES = 64;
+const UNDER = createRayHit();
+/** What stops somebody's clothes: what is solid, and not themselves or their own body on the ground, whose bones admit nobody who looks. */
+const solidTo = ({ body }: Thing): QueryFilter => ({
+  mask: SOLID,
+  layer: SEEN,
+  ...(body < 0 ? {} : { ignore: body }),
+});
+
+/** Where somebody's hips are in the world. */
+function hipsOf({ at, skeleton: { world } }: Body): readonly [number, number, number] {
+  const row = (r: number): number =>
+    (at[r] as number) * (world[12] as number) +
+    (at[4 + r] as number) * (world[13] as number) +
+    (at[8 + r] as number) * (world[14] as number) +
+    (at[12 + r] as number);
+  return [row(0), row(1), row(2)];
 }
 
 /** As many looks as are kept whether or not anybody has them. */
@@ -168,8 +203,13 @@ interface Body {
   worn: number;
 }
 
-function lookOf(data: Readonly<ComponentData>): { readonly key: string; readonly look: Look } {
-  const look = lookFrom(data);
+/** A look and its name. Nothing hangs that is not to: whoever wears no coat is the same person whatever it would be of. */
+function lookOf(
+  data: Readonly<ComponentData>,
+  canHang: boolean,
+): { readonly key: string; readonly look: Look } {
+  const said = lookFrom(data);
+  const look = canHang && clothOf(said) !== null ? said : { ...said, hangs: ORDINARY.hangs };
   return { key: JSON.stringify(look), look };
 }
 
@@ -215,6 +255,12 @@ export class People {
   private readonly hardening = new Map<string, Promise<void>>();
   private readonly combed = new Map<string, Promise<void>>();
   private readonly combs: Combed[] = [];
+  private readonly hanging: Hung[] = [];
+  /** Coats and skirts as cloth, for whoever is near. */
+  /** Null until somebody's coat is to hang, and where the detail is too low for it. */
+  private drapes: Drapes | null = null;
+  private weaving: Promise<void> | null = null;
+  private readonly canHang: boolean;
   /** Hair by hair, for whoever is near. */
   readonly byHair: Strands;
   /** Whether what is drawn now is what the frame is for, and not a mirror's or a photograph's. */
@@ -274,6 +320,7 @@ export class People {
     private readonly fineness: Fineness = 0,
   ) {
     this.byHair = new Strands(renderer, fineness === 0);
+    this.canHang = fineness !== 2;
     this.lamps = fineness === 2 ? LAMPS_AT_LOW : undefined;
     if (this.lamps !== undefined) this.plain.lampLimit = this.skinned.lampLimit = this.lamps;
   }
@@ -289,10 +336,11 @@ export class People {
     const rested = Object.values(project.animations).some(({ rests }) => rests !== undefined);
     await Promise.all(
       all.map(async (data) => {
-        const wanted = lookOf(data);
+        const wanted = lookOf(data, this.canHang);
         /* Both at once where both are wanted: they are made out of the same body. */
         const solid = data['solid'] === true || rested;
         await this.ask(wanted, solid);
+        if (clothOf(wanted.look) !== null) await this.weave();
         if (solid) await this.harden(wanted.key);
         if (partsOf(data['wears']).size > 0) await this.cut(wanted.key);
         if (this.byHair.can && data['hairDrawn'] === 'strands') await this.combing(wanted.key);
@@ -366,6 +414,90 @@ export class People {
     this.byHair.update(this.combs, eye, env, this.renderer.sceneHeight, dt, blows);
   }
 
+  /** Coats and skirts as cloth for whoever is near, before the frame begins: `update` has to have been. */
+  hang(
+    play: Play,
+    eye: ArrayLike<number>,
+    dt: number,
+    blows: readonly [x: number, z: number],
+  ): void {
+    if (!this.canHang) return;
+    this.hanging.length = 0;
+    this.seen.forEach((body, i) => {
+      const thing = this.whose[i] as Thing;
+      const { drape, mesh, rest, pieces, real } = body.made;
+      if (drape === null) return;
+      this.hanging.push({
+        who: thing,
+        drape,
+        meshes: {
+          whole: real === null ? mesh : null,
+          rest,
+          piece: pieces?.find(({ zone }) => zone === drape.zone)?.own ?? null,
+          shade: real === null ? null : mesh,
+        },
+        at: body.at,
+        joints: body.skeleton.world,
+        floor: this.floorUnder(play, thing, body),
+        round: (found) => this.roundOf(found, play, thing, body),
+      });
+    });
+    if (this.hanging.length > 0) void this.weave();
+    this.drapes?.update(this.hanging, eye, dt, blows);
+  }
+
+  /** Fetch what has coats hang, which a game without one never asks for. Where it does not come they bend with the legs. */
+  private weave(): Promise<void> {
+    this.weaving ??= import('./drapes.ts').then(
+      ({ Drapes: Made }) => {
+        if (!this.disposed) this.drapes = new Made(this.renderer);
+      },
+      () => undefined,
+    );
+    return this.weaving;
+  }
+
+  /** How high what they stand or lie on is, from their hips down. Far below where there is nothing. */
+  private floorUnder(play: Play, thing: Thing, body: Body): number {
+    const [x, y, z] = hipsOf(body);
+    const isThere = play.solids.world.raycast(x, y + 0.1, z, 0, -1, 0, 4.1, UNDER, solidTo(thing));
+    return isThere ? UNDER.y : y - 100;
+  }
+
+  /** What is round somebody that their clothes are kept out of: what is solid, and whoever else is as near. */
+  private roundOf(found: ClothObstacles, play: Play, thing: Thing, body: Body): void {
+    const [x, y, z] = hipsOf(body);
+    found.gather(play.solids.world, x, y, z, CLOSE, solidTo(thing));
+    this.seen.forEach((other, i) => {
+      if (other === body) return;
+      const far = Math.hypot(
+        (other.at[12] as number) - x,
+        (other.at[13] as number) - y,
+        (other.at[14] as number) - z,
+      );
+      if (far > CLOSE + TALLEST) return;
+      other.made.bars ??= barsOf(other.made.rig);
+      found.addRig(
+        other.made.bars,
+        other.skeleton.world,
+        other.at,
+        SOMEBODY + i * BONES,
+        x,
+        y,
+        z,
+        CLOSE,
+      );
+    });
+  }
+
+  /** Draw with what a part of somebody hangs by, where it does. */
+  private hung(thing: Thing, part: Part, draw: () => void): void {
+    const cloth = this.drapes?.over(thing, part) ?? null;
+    if (cloth !== null) this.renderer.setCloth(cloth.binding, cloth.particles);
+    draw();
+    if (cloth !== null) this.renderer.setCloth(null);
+  }
+
   /** Cut a body into what can be dressed by itself. It is made again for that: what was drawn is on the device and not here. */
   private cut(key: string): Promise<void> {
     const known = this.cutting.get(key);
@@ -431,7 +563,7 @@ export class People {
     const known = this.asked.get(key);
     if (known !== undefined) return known;
     const asked = this.during('Making a person', this.make(look, solid)).then(
-      async ({ rig, mesh, zones, real, solid: hard }) => {
+      async ({ rig, mesh, zones, real, solid: hard, drape }) => {
         if (real !== undefined) await this.strands();
         if (this.disposed) return;
         const skin = zonesMesh(mesh, zones, (zone) => zone === 'skin');
@@ -443,6 +575,8 @@ export class People {
           mesh: this.renderer.createMesh(real?.shade ?? mesh),
           pieces: null,
           solid: hard ?? null,
+          drape: drape ?? null,
+          bars: null,
           skin: skin === null || rest === null ? null : this.renderer.createMesh(skin),
           rest: skin === null || rest === null ? null : this.renderer.createMesh(rest),
           real:
@@ -524,7 +658,7 @@ export class People {
   }
 
   private bodyOf(thing: Thing): Body | undefined {
-    const wanted = lookOf(thing.components.get('person') ?? {});
+    const wanted = lookOf(thing.components.get('person') ?? {}, this.canHang);
     let known = this.bodies.get(thing) ?? this.named.get(thing.id);
     /* One nobody wore for long enough may have been given back. */
     if (known !== undefined && this.made.get(known.key) !== known.made) known = undefined;
@@ -958,7 +1092,11 @@ export class People {
   cast(sink: ShadowCasterSink): void {
     for (const body of this.shadows) {
       const palette = paletteOf(body);
-      sink.skinnedMesh(body.made.mesh, body.at, palette, this.plain);
+      const cloth = this.drapes?.over(
+        this.whose[this.seen.indexOf(body)] as Thing,
+        body.made.real === null ? 'whole' : 'shade',
+      );
+      sink.skinnedMesh(body.made.mesh, body.at, palette, this.plain, cloth ?? undefined);
       const hair = body.made.real?.hair ?? null;
       if (hair !== null && this.close !== null)
         sink.skinnedMesh(hair, body.at, palette, this.close.hair);
@@ -989,11 +1127,15 @@ export class People {
           this.wearing(this.skinOf(body), thing);
           this.renderer.drawMesh(skin, body.at, 0, null, moverOf(thing, 'person skin'));
           this.wearing(this.plain, thing);
-          this.renderer.drawMesh(rest, body.at, 0, null, moverOf(thing, 'person'));
+          this.hung(thing, 'rest', () =>
+            this.renderer.drawMesh(rest, body.at, 0, null, moverOf(thing, 'person')),
+          );
           return;
         }
         this.wearing(this.plain, thing);
-        this.renderer.drawMesh(body.made.mesh, body.at, 0, null, moverOf(thing, 'person'));
+        this.hung(thing, 'whole', () =>
+          this.renderer.drawMesh(body.made.mesh, body.at, 0, null, moverOf(thing, 'person')),
+        );
         return;
       }
       for (const piece of pieces) {
@@ -1007,13 +1149,16 @@ export class People {
           thing,
         );
         this.renderer.setSurfaceReflectivity(over?.reflectivity ?? 0.04);
-        this.renderer.drawMesh(
-          over === undefined ? piece.own : piece.bare,
-          body.at,
-          0,
-          over?.color ?? null,
-          moverOf(thing, `person ${piece.zone}`),
-        );
+        const draw = (): void =>
+          this.renderer.drawMesh(
+            over === undefined ? piece.own : piece.bare,
+            body.at,
+            0,
+            over?.color ?? null,
+            moverOf(thing, `person ${piece.zone}`),
+          );
+        if (piece.zone === body.made.drape?.zone) this.hung(thing, 'piece', draw);
+        else draw();
       }
     });
     this.renderer.setSkinPalette(null);
@@ -1042,6 +1187,7 @@ export class People {
   }
 
   private give(one: Made): void {
+    if (one.drape !== null) this.drapes?.forget(one.drape);
     this.renderer.disposeMesh(one.mesh);
     if (one.real?.hair != null) this.renderer.disposeMesh(one.real.hair);
     if (one.skin !== null) this.renderer.disposeMesh(one.skin);
@@ -1055,6 +1201,7 @@ export class People {
   dispose(): void {
     this.disposed = true;
     this.byHair.dispose();
+    this.drapes?.dispose();
     this.maker.dispose();
     for (const one of this.made.values()) this.give(one);
     for (const one of this.close?.textures ?? []) this.renderer.disposeSurfaceTexture(one);

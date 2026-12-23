@@ -23,6 +23,9 @@ patrol
 It can chase, flee, patrol, wander, go home or stand, and wait on whether it sees somebody, is hurt, has them near or
 far, or it is night, joined by `and`, each perhaps with `not`. A plan it cannot follow is said under **Problems**.
 
+A coat or a skirt moves with the legs. **Coat and skirt** says what cloth it is instead, a raincoat or wool, and it hangs
+and swings: over a raised knee, on the floor under somebody who fell, and round whatever is solid beside them.
+
 ### A real body
 
 Under **Person**, **Made of** says which of two kinds somebody is. **Simple shapes** is light, suits any style and is

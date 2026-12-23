@@ -27,7 +27,8 @@ change what you like:
 
 **Birds**, under **Add**, is a flock circling over where it stands, as many as you like, as wide, high and
 fast as you say. A **Flag** or a **Curtain** is cloth the thing holds by its side, its top or two
-corners, hanging from where it stands and blown by the same wind as everything else.
+corners, hanging from where it stands and blown by the same wind as everything else. **Made of** says which cloth:
+silk goes with every breath and leather hardly stirs. Whoever walks into it pushes it aside.
 
 Something that **Burns** is made of oak, pine, straw, paper, cotton, leather, petrol or spirit, and burns by the
 chemistry of that stuff: laid in a **Fire**, it warms, catches when its stuff would and burns while the fire keeps

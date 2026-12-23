@@ -1,5 +1,74 @@
 [
   {
+    "version": "4.27.2",
+    "date": "2026-12-23",
+    "packages": [
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/mcp",
+      "@driftengine/physics"
+    ],
+    "entries": [
+      {
+        "kind": "added",
+        "short": "A garment meets the world and other people: walls, crates, stairs, somebody else's legs. `ClothObstacles` finds what is near in a physics world, and `setObstacles` hands it to the cloth.",
+        "text": "A skinned cloth knew whoever wears it and nothing else, so a coat went through the wall behind them. `obstacles` in its set-up keeps places for what is near, and `setObstacles` fills them in every frame. `ClothObstacles` finds it: `gather` in a `PhysicsWorld`, the nearest first, and `addRig` for somebody else by what their own clothes are kept out of. A box, a ball, a capsule and a post are met as what they are. A mesh, a hull and a disc are felt for along lines out from whoever wears it. A collider can be a `box` as well, on a joint or in the world, turned as its frame is. It is the same on the device and on the CPU: with a turning crate driven into a cape they part by 3 mm, which is what the CPU parts from itself by when it is nudged by a tenth of a micrometre."
+      },
+      {
+        "kind": "added",
+        "short": "Cloth has friction: a hem lies where it came to lie, and goes along with what it lies on. `friction` in the set-up, or on one collider, and `isAside` for one that cloth slides off.",
+        "text": "Nothing held a garment but its damping, so a coat on the floor crept, and a cape on a cart stayed behind as the cart left. `friction` is Coulomb's, against how far the collider itself went and turned in that step, and it never takes a point past its max distance. It holds by no more than twice what the cloth weighs, however hard it is pressed: a hem drawn tight round a thigh was held there as by a vice. 0, which is the default, is cloth as it was. A collider with `isAside` only pushes to a side, for a forearm that a coat was thrown over."
+      },
+      {
+        "kind": "added",
+        "short": "A garment out of where it lies and what it is: `clothSheet` takes a grid of points and a cloth such as `CLOTHS.raincoat`, in kilos and newtons, and makes all that a solver wants of it.",
+        "text": "A solver wants a mass for every point, a give for every tie and a share of speed for every second. `clothSheet` works them out of a grid from a garment's seam to its hem and a `ClothMaterial`: weight in kilos a square metre, stiffness, thickness, swing and friction. `CLOTHS` has seven to begin from. `limbColliders` measures whoever wears it, capsules as thick as their mesh is in what they have on, in the middle of a calf as well. `clothFitted` leaves no thread shorter than it takes to go round them, without which a tight skirt is a drum that a leg goes through. `bindToSheet` binds any mesh that lies on the sheet. And `setMaxDistanceScale` says how far a garment may stray while it runs, which is how one that was thrown over somebody's shoulders is brought home."
+      },
+      {
+        "kind": "fixed",
+        "short": "Cloth is lit without steps: on a light coat every triangle of the net showed as a grey stair. The light, and what is sewn on, go by the net round a vertex now and not by its one triangle.",
+        "text": "A mesh bound to a simulation took its turn from the one triangle each vertex follows, so where two triangles met at an angle the light jumped, and slits opened beside what lies off the net, such as a pocket. Each particle has a turn of its own now, by the four of its neighbours that span the widest piece of the net, and a vertex takes the turns of its three particles by how near it is to each. It lies on the round of the net as well, and not on its flats. At rest everything is where it was modelled. Nothing has to be changed for it: the neighbours are read from the triangles a binding names, which are one surface where they name the same particles. It holds for both backends, for the shadow, for DriftTR and for particles somebody uploads themselves. Forty-one capes of 40,000 vertices each take a quarter of a millisecond more on a desktop GPU."
+      },
+      {
+        "kind": "fixed",
+        "short": "The sun's fine shadows near the camera are of this frame or none: where they were not drawn again, as from far off, the last ones lay on the ground, even those of a scene that was open before.",
+        "text": "A sun may have a second map for what is near, and a scene that has it draws it only while the camera is near enough. The layer was read all the same, on both backends, with whatever was last in it: a camera that pulled away from somebody left their old shadow behind and hid the new one, and a studio that had opened another scene first showed squares and a disc on the ground where that one's boxes and ball had stood. What is near counts for the frame whose static pass it follows now, and where nobody drew it the first map is all there is, which is what it was meant to be. A world that draws its movers only when something moved keeps them, as before."
+      },
+      {
+        "kind": "added",
+        "short": "In a game of files a coat or a skirt can hang: `hangs` on a person says what cloth it is, over knees, floors, crates and other people's legs. Flags and curtains say what they are `made` of.",
+        "text": "A coat bent with the legs, which opened it like a book in a walk and stood it in the air behind whoever fell. With `hangs` set to one of seven cloths what is below the hips is cloth, laid through the coat where it was modelled, cut to who wears it, and a skirt a little wider at its hem. The five nearest within some fifteen metres have it, two without WebGPU, and none at a Low detail; the rest bend with the legs as before, and so does everybody who does not say. After a fall or a high kick it is drawn home as they stand up. In the Studio it is **Coat and skirt** under Person, and **Made of** under Cloth. `prepareMesh` takes `{ cloth: true }`, so nobody's coat waits for its pipelines."
+      },
+      {
+        "kind": "added",
+        "short": "Cloth has a floor: `clothFloor(height)` keeps a coat above it when whoever wears it falls. Any collider can be a plane, and one that names no joint stands in the world.",
+        "text": "The colliders of a skinned cloth were spheres and capsules that ride joints, so nothing kept a coat out of the ground: a very large sphere on a joint made for it did, and sagged at its edges. A collider can be a `plane` now, behind which all is solid, on a joint or, as any collider that names none, in the world, and its frame may be written to while the cloth runs. `clothFloor` makes the usual one. They are applied in their order, so the floor goes last and a leg cannot press cloth through it. The device and the CPU agree on a cape that lies on one to about a hundredth of a millimetre. `radius` and `joint` of a `ClothCollider` are optional in the types now, since a plane has no radius and the world no joint."
+      },
+      {
+        "kind": "fixed",
+        "short": "A flag or a curtain went round zones: cloth met every body of a world, those that stop nothing among them. `ClothBody` passes through sensors now, and takes a `filter` for what else it meets.",
+        "text": "`ClothBody` pushed its particles out of every body there is, a sensor too, and had no way to be told otherwise. In a game of files each thing that is seen and not solid has a zone to be touched by, so a curtain hung round things that nobody can bump into. It passes through a sensor, and `filter` in its options is what a query takes: a mask of what it meets, and a layer it is met by."
+      },
+      {
+        "kind": "fixed",
+        "short": "Stacks stand: ten boxes on each other fell over after some six seconds with nobody touching them. Ten and fifteen stand now for as long as they are left, and are asleep sooner.",
+        "text": "A contact is found again in the next tick by its name, and starts from the force it bore. The name is a whole number of thirty-two bits and was kept as a float, which holds twenty-four, so every point that is cut from an edge began each tick from nothing, or from what its neighbour bore. A tower of ten boxes fell after six and a half seconds. Names are kept whole now, and they are steady: of two boxes that lie flat on each other the first one's face stays the one the other is cut to, unless the other's is ahead by half a millimetre, and a corner that is on an edge is a corner within as much, where rounding used to decide both anew in each tick. A name also says whose face it is on. A box that hangs half over an edge moved at 17 mm a second for as long as it lay there, and is still. It costs no time that could be measured. It was so in every release before."
+      },
+      {
+        "kind": "fixed",
+        "short": "A box that is turned on the one below it stands on all of it. Where two flat faces met in more than four points the first four were kept, which are on one side, and it tipped over.",
+        "text": "Two level boxes, one turned on the other, meet in eight points that are all as deep, and a manifold holds four. The deepest four were kept, which among equals were the first four, along one side: the upper box stood on half of what was under it. The ones that are spread widest are kept now, from the deepest on, and the same ones when rounding has another a hair deeper. Ten boxes each turned on the one below stand. Cylinders, and cylinders on boxes, are kept in the same way, so six of them stacked sway by a tenth of what they did."
+      },
+      {
+        "kind": "changed",
+        "short": "Where flat shapes touch, a simulation ends differently than in earlier releases: a replay, a fingerprint or an online match made with one of those does not agree with this one.",
+        "text": "The same inputs give the same result on every machine, as before, and it is another result than 4.27.1 gave wherever boxes, hulls, cylinders or capsules touch something. Balls, and joints between bodies that touch nothing, are as they were to the last bit. Whoever keeps replays made of inputs should keep the engine's version with them, and two players of one match have to be on the same release. The manual says so now."
+      }
+    ]
+  },
+  {
     "version": "4.27.1",
     "date": "2026-12-23",
     "packages": [

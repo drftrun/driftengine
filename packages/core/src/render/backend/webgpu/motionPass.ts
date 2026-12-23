@@ -15,6 +15,7 @@ import {
 } from '../../shaders/recon/motion.wgsl.ts';
 import { INSTANCE_STRIDE } from '../../instances.ts';
 import type { GpuMesh } from './buffers.ts';
+import type { GpuClothBinding } from './clothTextures.ts';
 
 /** What a record is, which decides the vertex stage and what else it binds. */
 const RIGID = 0;
@@ -25,6 +26,9 @@ const CLOTH = 4;
 
 /** An instanced record's per-draw matrices are not read; this fills their slot. */
 const IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+
+/** What a mesh is bound to a cloth by: `GpuClothBinding`'s two views. */
+type ClothBound = Pick<GpuClothBinding, 'bindingView' | 'restView'>;
 
 export class MotionPass {
   private readonly device: GPUDevice;
@@ -39,7 +43,7 @@ export class MotionPass {
   private readonly paletteNow: (GPUTextureView | null)[] = [];
   private readonly paletteWas: (GPUTextureView | null)[] = [];
   /** A cloth record's binding and its particles now and last frame, by record index. */
-  private readonly clothBinding: (GPUTextureView | null)[] = [];
+  private readonly clothBinding: (ClothBound | null)[] = [];
   private readonly clothNow: (GPUTextureView | null)[] = [];
   private readonly clothWas: (GPUTextureView | null)[] = [];
   private clothLayout: GPUBindGroupLayout | null = null;
@@ -122,7 +126,7 @@ export class MotionPass {
     previousModel: ArrayLike<number>,
     palette: GPUTextureView,
     previousPalette: GPUTextureView,
-    binding: GPUTextureView,
+    binding: ClothBound,
     particles: GPUTextureView,
     previousParticles: GPUTextureView,
   ): void {
@@ -227,10 +231,10 @@ export class MotionPass {
     this.skinnedLayout = this.device.createPipelineLayout({
       bindGroupLayouts: [this.layout, this.paletteLayout],
     });
-    /* The binding and the two particle textures, read with `textureLoad` as the palettes are. */
+    /* The binding, the two particle textures and the net at rest, read with `textureLoad` as the palettes are. */
     this.clothLayout = this.device.createBindGroupLayout({
       label: 'recon.motion.cloth',
-      entries: [0, 1, 2].map((binding) => ({
+      entries: [0, 1, 2, 3].map((binding) => ({
         binding,
         visibility: 0x1,
         texture: { sampleType: 'unfilterable-float' as const },
@@ -429,7 +433,7 @@ export class MotionPass {
 
   /** The bind group holding a cloth's binding and its two particle textures, built on first sight. */
   private clothGroup(
-    binding: GPUTextureView,
+    { bindingView: binding, restView: rest }: ClothBound,
     now: GPUTextureView,
     was: GPUTextureView,
   ): GPUBindGroup | null {
@@ -454,6 +458,7 @@ export class MotionPass {
           { binding: 0, resource: binding },
           { binding: 1, resource: now },
           { binding: 2, resource: was },
+          { binding: 3, resource: rest },
         ],
       });
       byBinding.set(binding, group);

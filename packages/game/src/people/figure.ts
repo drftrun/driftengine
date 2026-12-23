@@ -7,6 +7,7 @@ import { distanceTo, surfaceOf } from './field.ts';
 import { JOINTS, indexOf, makeRig } from './rig.ts';
 import type { Rig } from './rig.ts';
 import type { Look } from './look.ts';
+import type { Drape } from './drape.ts';
 import { supportOf } from './support.ts';
 import type { ZoneRun } from './zones.ts';
 
@@ -29,6 +30,8 @@ export interface Figure {
   readonly zones: readonly ZoneRun[];
   /** Them as something solid, where that was asked for. */
   readonly solid?: BodySolid;
+  /** What hangs of a coat or a skirt of theirs, where it is of some cloth: see `Look.hangs`. */
+  readonly drape?: Drape;
   /** What a real person has and a simple one has not (`real/figure.ts`). */
   readonly real?: {
     /** Every joint of theirs: the ones everybody has, then their fingers' ends, their eyes, their lids and their hair. */

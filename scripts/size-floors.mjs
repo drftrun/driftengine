@@ -2173,7 +2173,13 @@ export const FLOORS = {
    * Raised from 1,452,435 by 67,507 on 2026-12-22. 38,445 of it was there at 4.26.0, under the old floor from the releases between. The 29,062 of this
    * one are a person's body kept to its joints and out of itself, which is 22 KB of it as `core-and-body` counts it, and a ragdoll within them.
    */
-  'core-and-game-player': 1519942,
+  /*
+   * Raised from 1,519,942 by 75,950 on 2026-12-23. 42,288 of it was there at 4.27.1, under the old floor. The 33,662 of this release are coats and skirts
+   * that hang: the garment's solver on the device and on the CPU, what is found round it, and the sheet that is laid through it. This gate builds one
+   * file. Split as Vite splits it 18.7 KB of that is a file of its own, which only a game with a coat that hangs fetches, and what every game waits
+   * for first went from 619,881 to 632,314.
+   */
+  'core-and-game-player': 1595892,
 };
 
 /** The data of the real people of `@driftengine/game`, gzipped as it is served. See `size-gate.test.mjs`. */

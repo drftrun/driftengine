@@ -229,6 +229,10 @@ could round differently.
 same inputs reach the same one tick for tick: it is how a replay or a rollback session checks that
 two machines agree. `fingerprintColliders` does the same for a `ColliderSet`.
 
+The same inputs give the same result on every machine that runs the same version of the engine. A
+release that improves how bodies stack changes it, as 4.27.2 did, so keep the engine's version with a
+stored replay, and have players of one match on the same version.
+
 ## From DriftScript
 
 `drift/physics` reads and moves bodies of a world a script is handed:

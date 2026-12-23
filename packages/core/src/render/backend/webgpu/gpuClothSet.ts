@@ -29,7 +29,7 @@
  * CPU.
  */
 import { ClothControl, exactExp, validateClothSetup } from '@driftengine/physics';
-import type { ClothDevice, SkinnedClothSetup } from '@driftengine/physics';
+import type { ClothDevice, ClothObstacle, SkinnedClothSetup } from '@driftengine/physics';
 
 import { clothKernelsFor } from './clothKernels.ts';
 import type { ClothEntry, ClothKernels } from './clothKernels.ts';
@@ -61,6 +61,8 @@ const COPY_DST = 0x8;
 const COPY_SRC = 0x4;
 const MAP_READ = 0x1;
 
+/** A collider in the frame's data: two ends, two radii, where it was, how it is slid on, and how a box is turned now and was. */
+const CLOTH_COLLIDER_FLOATS = 6 + 2 + 6 + 1 + 4 + 4;
 /** Rounds a submit holds before it is sent and the slots start again. */
 const ROUNDS = 64;
 const KINDS = [CLOTH_OP_POSE, CLOTH_OP_REST, CLOTH_OP_STEP] as const;
@@ -152,7 +154,7 @@ export class GpuClothSet {
     const lambda = buffer('lambda', (packed.distances + packed.bendings) * 4, STORAGE);
     this.frameData = buffer(
       'frame',
-      (packed.joints * 16 + packed.colliders * 8) * 4,
+      (packed.joints * 16 + packed.colliders * CLOTH_COLLIDER_FLOATS) * 4,
       STORAGE | COPY_DST,
     );
 
@@ -215,6 +217,16 @@ export class GpuClothSet {
   /** Garment `g`'s rig for the steps to come; see `ClothControl.setPose`. */
   setPose(g: number, globals: Float32Array, model: Float32Array): void {
     this.at(g).control.setPose(globals, model);
+  }
+
+  /** How far garment `g` may stray from its next step on. See `SkinnedCloth.setMaxDistanceScale`. */
+  setMaxDistanceScale(g: number, scale: number): void {
+    this.at(g).control.maxDistanceScale = scale;
+  }
+
+  /** What of the world is near garment `g`, before the pose it goes with. See `SkinnedCloth.setObstacles`. */
+  setObstacles(g: number, list: readonly ClothObstacle[], count: number): void {
+    this.at(g).control.targets.setObstacles(list, count);
   }
 
   /** The frame's sample of the scene's wind for garment `g`. See `SkinnedCloth.setWind`. */
@@ -301,7 +313,7 @@ export class GpuClothSet {
     const solver: ClothDevice = {
       targetsChanged: (change) => this.targetsChanged(garment, change),
       rest: () => this.queueOp(garment, CLOTH_OP_REST),
-      step: (fraction, blend) => this.queueStep(garment, fraction, blend),
+      step: (fraction, blend, share) => this.queueStep(garment, fraction, blend, share),
     };
     const control = new ClothControl(setup, solver, false);
     const output = (k: number): GPUBindGroup =>
@@ -341,7 +353,7 @@ export class GpuClothSet {
     f[base + 35] = p.pull * h * h;
     f[base + 36] = exactExp(p.damping * h);
     f[base + 37] = exactExp(p.drag * h);
-    f[base + 38] = p.maxDistanceScale;
+    f[base + 38] = garment.control.maxDistanceScale;
     f[base + 39] = p.margin;
     f.set(p.gravity, base + 40);
   }
@@ -390,7 +402,7 @@ export class GpuClothSet {
     return at;
   }
 
-  private queueStep(garment: Garment, fraction: number, blend: number): void {
+  private queueStep(garment: Garment, fraction: number, blend: number, share: number): void {
     const at = this.queueOp(garment, CLOTH_OP_STEP);
     const f = garment.ops.headFloats;
     f[at] = fraction;
@@ -404,6 +416,7 @@ export class GpuClothSet {
       f,
       at,
     );
+    f[at + 27] = share;
   }
 
   /** Every op every garment is waiting on, a round of one kind at a time, in each garment's order. */
@@ -560,6 +573,37 @@ export class GpuClothSet {
       targets.colliderRadii as Float32Array<ArrayBuffer>,
       0,
       colliders * 2,
+    );
+    if (!targets.isRough) return;
+    const from = radii + this.packed.colliders * 2;
+    queue.writeBuffer(
+      this.frameData,
+      (from + colliderBase * 6) * 4,
+      targets.colliderFrom as Float32Array<ArrayBuffer>,
+      0,
+      colliders * 6,
+    );
+    queue.writeBuffer(
+      this.frameData,
+      (from + this.packed.colliders * 6 + colliderBase) * 4,
+      targets.colliderFriction as Float32Array<ArrayBuffer>,
+      0,
+      colliders,
+    );
+    const turn = from + this.packed.colliders * 7;
+    queue.writeBuffer(
+      this.frameData,
+      (turn + colliderBase * 4) * 4,
+      targets.colliderTurn as Float32Array<ArrayBuffer>,
+      0,
+      colliders * 4,
+    );
+    queue.writeBuffer(
+      this.frameData,
+      (turn + (this.packed.colliders + colliderBase) * 4) * 4,
+      targets.colliderTurnFrom as Float32Array<ArrayBuffer>,
+      0,
+      colliders * 4,
     );
   }
 }

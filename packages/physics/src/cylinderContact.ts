@@ -6,6 +6,7 @@ import {
   readCylinder,
 } from './cylinder.ts';
 import { faceCount, faceVertices } from './faces.ts';
+import { DEPTH, keepSpread } from './keepSpread.ts';
 import type { Manifold, ShapePose } from './manifold.ts';
 import type { ConvexShape } from './shape.ts';
 
@@ -627,7 +628,7 @@ function sideAgainstSide(countA: number, countB: number, radii: number): number 
 /* ---------- shared ---------- */
 
 /**
- * Write the clipped points into the manifold, keeping the deepest where there are too many.
+ * Write the clipped points into the manifold, those that are spread widest where there are too many.
  *
  * `radii` is the uniform rounding both shapes may carry on top of their own geometry — a
  * Minkowski sum with a ball, which shifts every separation by a constant and nothing else. That is
@@ -645,36 +646,12 @@ function emit(
   curvedCylinder: boolean,
   curvedOther: boolean,
 ): boolean {
-  const capacity = out.separations.length;
-  let kept = 0;
-  for (let i = 0; i < count; i++) {
-    const separation = (SEPARATION[i] ?? 0) - radii;
-    if (separation > margin) continue;
-    if (kept < capacity) {
-      out.points[kept * 3] = CLIP_IN[i * 3] ?? 0;
-      out.points[kept * 3 + 1] = CLIP_IN[i * 3 + 1] ?? 0;
-      out.points[kept * 3 + 2] = CLIP_IN[i * 3 + 2] ?? 0;
-      out.separations[kept] = separation;
-      out.featureIds[kept] = CLIP_IN_ID[i] ?? 0;
-      kept++;
-      continue;
-    }
-    let worst = 0;
-    for (let k = 1; k < capacity; k++) {
-      if ((out.separations[k] ?? 0) > (out.separations[worst] ?? 0)) worst = k;
-    }
-    if (separation < (out.separations[worst] ?? 0)) {
-      out.points[worst * 3] = CLIP_IN[i * 3] ?? 0;
-      out.points[worst * 3 + 1] = CLIP_IN[i * 3 + 1] ?? 0;
-      out.points[worst * 3 + 2] = CLIP_IN[i * 3 + 2] ?? 0;
-      out.separations[worst] = separation;
-      out.featureIds[worst] = CLIP_IN_ID[i] ?? 0;
-    }
-  }
-  if (kept === 0) return false;
+  for (let i = 0; i < count; i++) DEPTH[i] = (SEPARATION[i] ?? 0) - radii;
   out.nx = flipped ? -nx : nx;
   out.ny = flipped ? -ny : ny;
   out.nz = flipped ? -nz : nz;
+  const kept = keepSpread(count, margin, CLIP_IN, CLIP_IN_ID, out);
+  if (kept === 0) return false;
   out.curvedA = flipped ? curvedOther : curvedCylinder;
   out.curvedB = flipped ? curvedCylinder : curvedOther;
   out.count = kept;

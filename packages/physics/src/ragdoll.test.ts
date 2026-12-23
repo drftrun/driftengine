@@ -588,15 +588,19 @@ describe('joint limits per joint', () => {
 
   /**
    * The measured consequence, as an assertion: a body with the reported loose limits folds through
-   * itself and one with a tight knee does not. Read as the distance between the head and the hips
-   * once everything has settled, which is what a knotted body loses.
+   * itself and one with a tight knee does not. Read as the distance between its two ends, which is
+   * what a folded body loses.
+   *
+   * **It is dropped across a bar.** On level ground both came to lie straight, within a millimetre of
+   * each other, and this passed or failed on that millimetre.
    */
   it('holds a landed body further from itself when the knees are tight', () => {
     const settle = (options: RagdollOptions): number => {
       const world = ground();
-      const { parents, world: matrices } = chain(4, 4, 0.5, 0.35);
+      world.addBody({ type: BODY_STATIC, shape: boxShape(0.05, 0.6, 2), x: 1.25, y: 0.6 });
+      const { parents, world: matrices } = chain(4, 1.5, 0, 0.5);
       const doll = ragdollFromBones(world, parents, matrices, options);
-      run(world, 600);
+      run(world, 60);
       const hips = doll.bodyOf[1] ?? 0;
       const tip = doll.bodyOf[4] ?? 0;
       const dx = (world.bodies.posX[tip] ?? 0) - (world.bodies.posX[hips] ?? 0);
@@ -611,7 +615,7 @@ describe('joint limits per joint', () => {
       swingCos: [0, 0.2, 0.97, 0.97, 0.2],
       twistSin: [0, 0.6, 0.02, 0.02, 0.6],
     });
-    expect(kneed).toBeGreaterThan(loose);
+    expect(kneed).toBeGreaterThan(loose + 0.1);
   });
 });
 

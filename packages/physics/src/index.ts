@@ -145,6 +145,15 @@ export { validateClothSetup } from './skinnedClothSetup.ts';
 export { exactAcos, exactCos, exactExp, exactLog, exactSin } from './exact.ts';
 export { batchesOf, colourConstraints } from './clothBatches.ts';
 export type { ClothBatches } from './clothBatches.ts';
+export { clothFloor } from './skinnedClothSetup.ts';
+export { CLOTHS, bindToSheet, clothSheet } from './clothSheet.ts';
+export type { ClothGrid, ClothMaterial, ClothSheet, SheetBinding } from './clothSheet.ts';
+export { ClothObstacles } from './clothObstacles.ts';
+export type { ClothObstacle } from './skinnedClothSetup.ts';
+export { clothFitted } from './clothFitted.ts';
+export { limbColliders } from './limbColliders.ts';
+export type { WornOver } from './limbColliders.ts';
+export type { Limb, LimbMesh } from './limbColliders.ts';
 export type {
   BendingConstraints,
   ClothCollider,

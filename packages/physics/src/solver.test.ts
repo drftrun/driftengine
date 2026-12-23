@@ -165,6 +165,42 @@ describe('a stack', () => {
     expect(top).toBeLessThan(9.7);
   });
 
+  it('HOLDS TEN BOXES THAT ARE SET DOWN TOUCHING, for thirty seconds and with nobody asleep', () => {
+    const world = new PhysicsWorld({ allowSleep: false });
+    world.addBody({ type: BODY_STATIC, shape: boxShape(20, 1, 20), y: -1, friction: 0.7 });
+    const boxes = Array.from({ length: 10 }, (_, i) =>
+      world.addBody({
+        type: BODY_DYNAMIC,
+        shape: boxShape(0.5, 0.5, 0.5),
+        x: (i % 2) * 0.05,
+        y: 0.5 + i,
+        friction: 0.6,
+      }),
+    );
+    run(world, 1800);
+    boxes.forEach((b, i) => {
+      expect(world.bodies.posY[b] ?? 0).toBeGreaterThan(0.4 + i * 0.98);
+      expect(Math.abs((world.bodies.posX[b] ?? 9) - (i % 2) * 0.05)).toBeLessThan(0.03);
+    });
+  });
+
+  it('HOLDS TEN BOXES OF WHICH EACH IS TURNED ON THE ONE BELOW, which meet in eight points and are borne by four', () => {
+    const world = new PhysicsWorld({ allowSleep: false });
+    world.addBody({ type: BODY_STATIC, shape: boxShape(20, 1, 20), y: -1, friction: 0.7 });
+    let top = 0;
+    for (let i = 0; i < 10; i += 1)
+      top = world.addBody({
+        type: BODY_DYNAMIC,
+        shape: boxShape(0.5, 0.5, 0.5),
+        y: 0.5 + i,
+        qy: Math.sin(i * 0.175),
+        qw: Math.cos(i * 0.175),
+        friction: 0.6,
+      });
+    run(world, 1800);
+    expect(world.bodies.posY[top] ?? 0).toBeGreaterThan(9.3);
+  });
+
   it('does not let a stack sink into the ground', () => {
     const { world, boxes } = stack(10);
     run(world, 600);

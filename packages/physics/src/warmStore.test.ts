@@ -55,6 +55,14 @@ it('ONE PAIR HAS ALL OF ITS MANIFOLDS, as a body in the corner of a room has two
   expect(asked(store, 2, 1, 7)[0]).toEqual([0]);
 });
 
+it('TELLS APART TWO FEATURES THAT ARE ONE TO A FLOAT, as every point cut from an edge is named past what one holds', () => {
+  const [cut, next] = [0x40000000 | 1, 0x40000000 | 2];
+  expect(Math.fround(cut)).toBe(Math.fround(next));
+  const store = new WarmStore();
+  store.keep(bore([[1, 2, [cut, 4], [next, 6], [-(2 ** 31) + 5, 8]]]));
+  expect(asked(store, 1, 2, next, cut, -(2 ** 31) + 5, 0x40000000)[0]).toEqual([6, 4, 8, 0]);
+});
+
 it('keeps the last tick and nothing of the one before it, and grows for a tick with more in it', () => {
   const store = new WarmStore();
   store.keep(bore([[1, 2, [7, 4]]]));

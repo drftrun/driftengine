@@ -239,8 +239,10 @@ float shadowFactor(float directionalNdl, float tolerance) {
   if (peel) {
     coarse *= directionalVisibility(p.z, coarseCompare, textureLod(uSunShadows, vec3(p.xy, ${SUN_PEELED_LAYER}.0), 0.0).r);
   }
+  /* Read where a pass of this frame has filled it, at its own place as at the static one's: a map nobody drew again holds
+     another place's shadows, which lay on the ground of whatever was looked at next. */
   if (MOVING_SUN) {
-    coarse = mix(coarse, 1.0, near) * movingSunCoarse(pm, movingSunSpan());
+    if (movers) coarse = mix(coarse, 1.0, near) * movingSunCoarse(pm, movingSunSpan());
   } else if (movers) {
     coarse *=
       directionalVisibility(p.z, coarseCompare, textureLod(uSunShadows, vec3(p.xy, ${SUN_DYNAMIC_LAYER}.0), 0.0).r);
@@ -334,9 +336,14 @@ float shadowFactor(float directionalNdl, float tolerance) {
   staticLit /= tapCount;
   peeledLit /= tapCount;
   /* A map with texels of a centimetre may stand closer to what casts: fourteen of them is a gap under a foot. */
-  dynamicLit = MOVING_SUN
-    ? movingSunFiltered(pm, movingGradient, movingSunSpan(), near > 0.0 ? min(tolerance, 0.045) : tolerance)
-    : dynamicLit / tapCount;
+  if (MOVING_SUN) {
+    dynamicLit = 1.0;
+    if (movers) {
+      dynamicLit = movingSunFiltered(pm, movingGradient, movingSunSpan(), near > 0.0 ? min(tolerance, 0.045) : tolerance);
+    }
+  } else {
+    dynamicLit = dynamicLit / tapCount;
+  }
 
   // Independent layers preserve every recorded fact at an overlap: each
   // caster keeps its own distance fade, and their transmissions compose

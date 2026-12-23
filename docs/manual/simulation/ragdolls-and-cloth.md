@@ -197,7 +197,8 @@ function dropSheet(): ClothBody {
 `links`, stretch and shear constraints, and `bendLinks`, constraints that skip a particle and so
 resist folding. `new ClothBody(positions, links, bendLinks, options)` makes cloth of them, and
 `step(world, dt)` advances it after the world, colliding its particles with the world's bodies;
-pass `null` for cloth in empty space. `pin(index)` holds a particle where it is, as the flag's
+pass `null` for cloth in empty space. It meets everything but sensors, or what a `filter` in its options
+admits. `pin(index)` holds a particle where it is, as the flag's
 edge is held to its pole, and `pin(index, false)` lets it go.
 
 The cloth is solved by XPBD, so its stiffness is a compliance and means the same at any iteration
@@ -238,13 +239,17 @@ The simulation is a `SkinnedClothSetup` from `@driftengine/physics`: particles i
 their inverse masses, 0 for one that follows its skinning exactly; up to eight bone influences a
 particle with the inverse binds; stretch and bending constraints, each with a compliance in metres
 per newton, the inverse of a stiffness; tethers to fixed particles; limits that keep a particle
-within a sphere of its skinned place, or behind or in front of one; spheres and tapered capsules on
-bones for it to collide with; and parameters, every one with a default. `validateClothSetup`
+within a sphere of its skinned place, or behind or in front of one; what it collides with; and
+parameters, every one with a default. `validateClothSetup`
 refuses a malformed set-up by name. A garment with variations has a set-up for each.
 
 The mesh is an ordinary skinned mesh with a `ClothBindingData`: for every vertex, the triangle it
 follows, where on it, how far off it along its normal, and how much, from 0 for skinned to 1 for
-cloth. `renderer.createClothBinding(mesh, data)` checks it against the mesh.
+cloth. `renderer.createClothBinding(mesh, data)` checks it against the mesh. A vertex is lit and set off by
+the net round it and not by its one triangle: each particle turns by its neighbours, and a vertex by its
+three particles, so a coarse net draws as a smooth sheet. Triangles are joined where they name the same
+particles, so two particles at one place, as along a seam, are an edge in the light.
+`renderer.prepareMesh(mesh, material, { cloth: true })` has its pipelines ready before it is first drawn so.
 
 `createSkinnedCloth(renderer, setup)`, from `@driftengine/core`, builds the solver. On WebGPU it runs
 on the device, and under WebGL2 the CPU solver it is checked against runs instead; `runsOn` says
@@ -260,6 +265,129 @@ cloth.step(globals, model, dt);
 frame. It advances in whole fixed steps and draws on the remainder, as the rest of the simulation
 does. A jump past the set-up's teleport distance or angle resets the cloth by itself; a cut in a
 cinematic is `reset()`. The wind is the scene's one wind, sampled once and handed over.
+
+The joints have to agree with the inverse binds: at rest, each joint's global times its inverse bind is
+the identity. Where a rig was turned on its way in and its inverse binds were not, every limit is turned
+with it and a coat stands out behind like a tail.
+
+### What a garment is made of
+
+A solver wants a mass for every particle, a compliance for every constraint and a damping. `clothSheet`
+makes all of them out of where a garment lies and what it is: a grid of points from its seam to its hem, and
+a material in units that can be weighed and measured. `CLOTHS` has silk, shirt cotton, drill, wool, denim, a
+raincoat and leather, and a `ClothMaterial` of your own says its `weight` in kilos a square metre, its
+`stiffness` in newtons a metre, which is how large its folds are, its `thickness`, how much of a `swing` is
+left after a second, and its `friction`.
+
+```ts sample=snippets/cloth.ts#coat
+/** The skirt of a coat, out of where it lies on somebody as they were modelled, row by row from its seam to its hem. */
+export function coatSkirt(
+  grid: ClothGrid,
+  body: LimbMesh,
+  inverseBind: Float32Array,
+  hips: number,
+  legs: readonly (readonly [from: number, to: number])[],
+): SkinnedClothSetup {
+  const sheet = clothSheet(grid, CLOTHS.raincoat);
+  const points = sheet.inverseMass.length;
+  /* Every point rides the hips: where it is held, and where it would be if it did not hang. */
+  const onHips = (one: number): Float32Array =>
+    new Float32Array(points * 4).map((_, i) => (i % 4 === 0 ? one : 0));
+  /* The legs as thick as they are in what they have on, and no thicker at the hip than the coat leaves room for. */
+  const over = {
+    positions: sheet.positions.slice(grid.across * 3),
+    gap: sheet.limits.thickness[0] ?? 0,
+  };
+  const limbs = legs.map(([from, to]) => ({ from, to, isHalved: true }));
+  return clothFitted({
+    ...sheet,
+    joints: onHips(hips),
+    weights: onHips(1),
+    inverseBind,
+    colliders: [...limbColliders(body, inverseBind, limbs, over), clothFloor()],
+  });
+}
+```
+
+- `limbColliders(mesh, inverseBind, limbs)` measures whoever wears it: capsules along their bones, as thick
+  as the mesh those bones move, trousers and all. A limb that `isHalved` is measured in its middle as well,
+  since a calf is thicker than a line from the knee to the ankle, and one with `isBall` is a seat, which
+  stays on the hips when a leg goes up. Told what is worn over them, they begin no thicker than it leaves
+  room for.
+- `clothFitted(setup)` cuts it to them: no thread shorter than it takes to go round what is in it. A tight
+  skirt whose threads are not is stretched like a drum before anybody moves, and a leg goes through it.
+- `bindToSheet(positions, sheet, weights)` is the `ClothBindingData` of any mesh that lies on the sheet,
+  with how much of each of its vertices hangs.
+
+A skirt that somebody moves in is cut wider at its hem than at its seam. A straight tube goes up to the waist
+in a wide stance, since lower down it is not long enough to go round both legs.
+
+### What a garment is kept out of
+
+Its `colliders` are spheres, tapered capsules, boxes and planes, behind which all is solid. Each rides the
+joint it names, and one that names none stands in the world, which is what a floor does. `clothFloor(height)`
+is a level one, for a coat on somebody who falls:
+
+```ts sample=snippets/cloth.ts#floor
+/** A garment and the floor whoever wears it may come to lie on. It goes last: the last collider has the last word. */
+export function overFloor(setup: SkinnedClothSetup, height: number): SkinnedClothSetup {
+  return { ...setup, colliders: [...(setup.colliders ?? []), clothFloor(height)] };
+}
+```
+
+They are applied in their order, after the max distances, so a floor goes after the legs that lie on it.
+
+`friction`, in the set-up's parameters and on a collider that differs, is how hard cloth slides on what it
+lies on, and takes it along where that moves: about 0.4 for cloth on cloth, and 0 where nothing is said. It
+holds by no more than twice what the cloth weighs, so a hem that is drawn tight round a thigh still comes
+down. A collider with `isAside` only pushes to a side: a skirt thrown over a forearm slides off it again.
+
+### What is round whoever wears it
+
+A coat meets walls, crates and other people as well. `obstacles` in the set-up is how many of them there is
+room for, and `setObstacles` hands them over in every frame, before the step. `ClothObstacles` finds them:
+
+```ts sample=snippets/cloth.ts#round
+/** Somebody else who may be near: what their own clothes are kept out of, and their pose. */
+interface Other {
+  readonly colliders: readonly ClothCollider[];
+  readonly globals: Float32Array;
+  readonly model: Float32Array;
+}
+
+/** As many as the set-up has `obstacles`. One for each garment, kept from frame to frame. */
+const round = new ClothObstacles(10);
+
+/** Once a frame: what is within a stride of the hips, then the step. */
+export function stepAmong(
+  cloth: SkinnedClothSolver,
+  world: PhysicsWorld,
+  hips: readonly [number, number, number],
+  others: readonly Other[],
+  pose: { readonly globals: Float32Array; readonly model: Float32Array },
+  dt: number,
+): void {
+  const [x, y, z] = hips;
+  round.gather(world, x, y, z, 1.3);
+  others.forEach(({ colliders, globals, model }, i) => {
+    /* Each limb is known by a number that no body of the world has, the same in every frame. */
+    round.addRig(colliders, globals, model, (1 << 30) + i * 64, x, y, z, 1.3);
+  });
+  cloth.setObstacles(round.list, round.count);
+  cloth.step(pose.globals, pose.model, dt);
+}
+```
+
+`gather` has what is within reach of a point, the nearest first, as what it is: a box, a ball, a capsule, a
+post. A mesh, a hull and a disc are felt for along lines out from that point, and there is a slab turned as
+each is where a line meets it, so cloth is kept off a wall it is beside and not off a corner no line met. It
+takes a `QueryFilter`, for whoever has a body in that world themselves. `addRig` adds somebody else by what
+their own clothes are kept out of. Each has an `id`, by which it is known from frame to frame: that is how
+friction knows that a cart went on with the hem that lies on it. Two garments go through each other.
+
+A garment that ended over somebody's shoulders may stay there. `setMaxDistanceScale(scale)` says while it
+runs how far from its skinned place it may be, as a share of its max distances: taken from 1 to nearly 0 and
+back over half a second once they stand again, it comes home, whatever held it.
 
 Every whole step `dt` holds is run, so a slow frame hands the next one more steps to take and can
 make it slower in turn. A caller handing the cloth each frame's time sets `maxSteps` in the set-up's

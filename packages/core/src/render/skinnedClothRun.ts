@@ -17,7 +17,7 @@
  * own dispatches each. They must share a step, substeps, iterations and most steps a frame.
  */
 import { SkinnedCloth } from '@driftengine/physics';
-import type { SkinnedClothSetup } from '@driftengine/physics';
+import type { ClothObstacle, SkinnedClothSetup } from '@driftengine/physics';
 
 import type { ClothParticlesHandle, RendererApi } from './backend/api.ts';
 import { computeHostOf } from './backend/webgpu/computeHost.ts';
@@ -42,6 +42,16 @@ export interface SkinnedClothSolver {
    * sample of the scene's one `WindField`, so a garment moves with everything else in the air.
    */
   setWind(x: number, y: number, z: number): void;
+  /**
+   * What of the world is near in this frame, before its `step`: `count` of `list`, as many as `SkinnedClothSetup.obstacles` has room for, which
+   * `ClothObstacles` finds in a `PhysicsWorld`. One that is not handed again is gone.
+   */
+  setObstacles(list: readonly ClothObstacle[], count?: number): void;
+  /**
+   * How far from its skinned place the cloth may be from the next step on, as a share of its max distance: 1 is all of it, and near 0 it is drawn
+   * home. See `SkinnedCloth.setMaxDistanceScale`.
+   */
+  setMaxDistanceScale(scale: number): void;
   /** Back to the skinned pose, settled, as a teleport resets it. */
   reset(): void;
   dispose(): void;
@@ -60,6 +70,10 @@ export interface SkinnedClothSet {
   setPose(g: number, globals: Float32Array, model: Float32Array): void;
   /** The air garment `g` drags toward from its next step: the frame's sample of the one wind. */
   setWind(g: number, x: number, y: number, z: number): void;
+  /** What of the world is near garment `g` in this frame, before its `setPose`: see `SkinnedClothSolver.setObstacles`. */
+  setObstacles(g: number, list: readonly ClothObstacle[], count?: number): void;
+  /** How far garment `g` may stray: see `SkinnedClothSolver.setMaxDistanceScale`. */
+  setMaxDistanceScale(g: number, scale: number): void;
   /** Garment `g` back to its skinned pose, settled, as a teleport resets it. */
   reset(g: number): void;
   /**
@@ -98,6 +112,14 @@ class OneGarment implements SkinnedClothSolver {
 
   setWind(x: number, y: number, z: number): void {
     this.set.setWind(0, x, y, z);
+  }
+
+  setObstacles(list: readonly ClothObstacle[], count = list.length): void {
+    this.set.setObstacles(0, list, count);
+  }
+
+  setMaxDistanceScale(scale: number): void {
+    this.set.setMaxDistanceScale(0, scale);
   }
 
   reset(): void {
@@ -151,6 +173,14 @@ class DeviceClothSet implements SkinnedClothSet {
     this.set.setWind(g, x, y, z);
   }
 
+  setObstacles(g: number, list: readonly ClothObstacle[], count = list.length): void {
+    this.set.setObstacles(g, list, count);
+  }
+
+  setMaxDistanceScale(g: number, scale: number): void {
+    this.set.setMaxDistanceScale(g, scale);
+  }
+
   reset(g: number): void {
     if (this.host.lost()) return;
     this.set.reset(g);
@@ -195,6 +225,14 @@ class CpuClothSet implements SkinnedClothSet {
 
   setWind(g: number, x: number, y: number, z: number): void {
     this.at(g).setWind(x, y, z);
+  }
+
+  setObstacles(g: number, list: readonly ClothObstacle[], count = list.length): void {
+    this.at(g).setObstacles(list, count);
+  }
+
+  setMaxDistanceScale(g: number, scale: number): void {
+    this.at(g).setMaxDistanceScale(scale);
   }
 
   reset(g: number): void {

@@ -352,6 +352,7 @@ export class GameView {
     this.lamps.update(play, air.env, camera, seconds, air.night);
     if (this.shot) this.people.byHair.cut();
     this.people.comb(camera, air.env, frameDt, [air.wind.velocityX, air.wind.velocityZ]);
+    this.people.hang(play, camera.position, frameDt, [air.wind.velocityX, air.wind.velocityZ]);
     this.sparks.update(play, frameDt, air.wind.velocityX, air.wind.velocityZ, camera.position);
     this.cloths.update(play, frameDt, air.wind.velocityX, air.wind.velocityZ, seconds);
     this.shading.update(play, camera, air.env, seconds, renderer.cssWidth, renderer.cssHeight);

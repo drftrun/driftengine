@@ -64,20 +64,57 @@ export interface ClothLimits {
 }
 
 /**
- * A collider on a joint: a sphere, or a tapered capsule along its frame's +Z.
+ * What cloth is kept out of: a sphere, a tapered capsule along its frame's +Z, a box, or a plane that faces along it, behind which all is solid.
  *
- * Its frame is in the joint's own space, so it rides the joint whatever the animation does.
+ * Its frame is in its joint's own space, so it rides the joint whatever the animation does; or in the world, where it names no joint. They
+ * are applied in their order and the last has the last word, so a floor goes after the legs that lie on it.
  */
 export interface ClothCollider {
-  readonly joint: number;
-  readonly radius: number;
+  /** The joint it rides. Absent, it stands in the world. */
+  readonly joint?: number;
+  /** What a sphere or a capsule has to have, in metres. A plane has none. */
+  readonly radius?: number;
+  /** Everything behind the frame's X and Y, on the side its +Z faces away from. */
+  readonly plane?: boolean;
+  /** A box round its frame's origin, by half of how wide, high and deep it is; `radius` rounds it off where it is given. */
+  readonly box?: ArrayLike<number>;
+  /** How hard cloth slides on it: the garment's `friction` where absent. */
+  readonly friction?: number;
+  /**
+   * That a round one only pushes cloth to a side, in the level, and neither holds it nor bears it. **For an arm, and for hips under a coat
+   * thrown up over them**: what lies on either would stay there for good while it is at rest, and slides off somebody who lives.
+   */
+  readonly isAside?: boolean;
   /** The radius at the far end; the same as `radius` where absent. */
   readonly radius2?: number;
   /** Metres along the frame's +Z; zero or absent is a sphere. */
   readonly length?: number;
-  /** Sixteen floats, column-major, in the joint's space; identity where absent. */
+  /** Sixteen floats, column-major, in the joint's space or the world; identity where absent. Read at every pose, so it may be written to. */
   readonly frame?: Float32Array;
 }
+
+/** A level floor in the world, at a height in metres. The last of a garment's colliders, so nothing that lies on it presses cloth through. */
+export function clothFloor(height = 0): ClothCollider {
+  return {
+    plane: true,
+    frame: Float32Array.from([1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, height, 0, 1]),
+  };
+}
+
+/**
+ * One of the things of the world that come near a garment and go: see `SkinnedClothSetup.obstacles`. It names no joint. `id` is what it is known by
+ * from frame to frame, which is how far it has moved since.
+ */
+export interface ClothObstacle extends Omit<ClothCollider, 'joint'> {
+  readonly id: number;
+}
+
+/** What stands for the radius of what is not round, where a solver tells them apart: a plane, a box, and a place with nothing in it. */
+export const PLANE_RADIUS = -1;
+export const BOX_RADIUS = -2;
+export const NO_RADIUS = -3;
+/** What stands for the friction of one that only pushes to a side. */
+export const ASIDE = -1;
 
 /** What the solver runs at. Every field has a default; the defaults are a garment's, not a sheet's. */
 export interface SkinnedClothParameters {
@@ -142,6 +179,15 @@ export interface SkinnedClothParameters {
   readonly maxDistanceScale?: number;
   /** Metres added to every collider's radius, beyond a particle's own thickness. Default 0. */
   readonly margin?: number;
+  /**
+   * How hard it slides on what it lies on, as a coefficient: what holds it is at most so many times what presses it. Cloth on cloth is about
+   * 0.4. Default 0, on which it slides as on ice.
+   *
+   * **Against how the collider moves**, so a leg that swings takes with it what lies on it. It never holds a particle
+   * farther from its skinned place than its max distance, or a thigh would keep what its own seam pulls away. What it gives up: a limb that turns about its own
+   * length does not wind cloth up, since a collider's movement is that of its two ends.
+   */
+  readonly friction?: number;
   /** A move of the character's origin past this, between two poses, resets the cloth. Default none. */
   readonly teleportDistance?: number;
   /** A turn past this many radians between two poses resets it too. Default none. */
@@ -174,6 +220,11 @@ export interface SkinnedClothSetup {
   readonly limits?: ClothLimits;
   readonly colliders?: readonly ClothCollider[];
   /**
+   * How many things of the world the solver has room for beside those, handed to it anew in every frame by `setObstacles`: crates, walls, and
+   * whoever else is near. They come after `colliders`, so they have the last word. Default 0. Each costs what a collider does, there or not.
+   */
+  readonly obstacles?: number;
+  /**
    * One a particle, 0 to 1: how much of the garment's `pull` draws it toward its skinned place,
    * each substep keeping `1 / (1 + w · pull · h²)` of its offset. Absent, every particle takes the
    * whole pull. **For a garment held unevenly**: a strap held at its root and free at its tip, a
@@ -198,6 +249,7 @@ export interface ResolvedClothParameters {
   readonly angularInertia: number;
   readonly maxDistanceScale: number;
   readonly margin: number;
+  readonly friction: number;
   readonly teleportDistance: number;
   readonly teleportAngle: number;
   readonly settleSteps: number;
@@ -221,6 +273,7 @@ export function resolveClothParameters(
     angularInertia: Math.min(1, Math.max(0, parameters.angularInertia ?? 1)),
     maxDistanceScale: parameters.maxDistanceScale ?? 1,
     margin: parameters.margin ?? 0,
+    friction: parameters.friction ?? 0,
     teleportDistance: parameters.teleportDistance ?? Infinity,
     teleportAngle: parameters.teleportAngle ?? Infinity,
     settleSteps: Math.max(0, Math.floor(parameters.settleSteps ?? 0)),
@@ -315,9 +368,16 @@ export function validateClothSetup(setup: SkinnedClothSetup): void {
       if ((set[i] as number) >= bones) fail(`a particle names joint ${set[i]} of ${bones}`);
     }
   }
+  if ((setup.parameters.friction ?? 0) < 0) fail(`friction is ${setup.parameters.friction}`);
   (setup.colliders ?? []).forEach((collider, k) => {
-    if (collider.joint >= bones) fail(`collider ${k} is on joint ${collider.joint} of ${bones}`);
-    if (!(collider.radius > 0)) fail(`collider ${k} has radius ${collider.radius}`);
+    const { joint, radius, plane, box } = collider;
+    if (joint !== undefined && joint >= bones)
+      fail(`collider ${k} is on joint ${joint} of ${bones}`);
+    if (plane !== true && box === undefined && !((radius ?? 0) > 0))
+      fail(`collider ${k} has radius ${radius}`);
+    if (box !== undefined && !(box.length === 3 && [0, 1, 2].every((c) => (box[c] as number) > 0)))
+      fail(`collider ${k} is a box of ${Array.from(box).join(' by ')}`);
+    if ((collider.friction ?? 0) < 0) fail(`collider ${k} has friction ${collider.friction}`);
     if (collider.frame !== undefined && collider.frame.length !== 16)
       fail(`collider ${k}'s frame is not sixteen floats`);
   });

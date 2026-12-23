@@ -10,6 +10,7 @@ import type { MeshData } from '@driftengine/drft';
 import { linearColor } from '../../runtime/math.ts';
 import { JOINTS } from '../rig.ts';
 import type { Figure } from '../figure.ts';
+import { clothOf } from '../drape.ts';
 import type { Look } from '../look.ts';
 import { supportOf } from '../support.ts';
 import type { Zone, ZoneRun } from '../zones.ts';
@@ -257,6 +258,10 @@ export function realFigureOf(
   const count = points.length / 3;
   const origin = (i: number): number => (i < count ? i : (copies[i - count] as number));
   const normals = facing(points, Array.from(file.whole('tri'), origin));
+  /* Where a coat or a skirt that hangs is held, and which piece that is. */
+  const held = (stance.at[0] as readonly [number, number, number])[1];
+  const hangs = clothOf(look) === null ? null : look.top === 'coat' ? 'coat' : 'skirt';
+  const isLoose = (piece: string): boolean => piece === hangs;
   /* Everything they wear, where it lies on them, and what of each lies under what is worn over it. */
   const worn = wardrobe(look).map((one) => {
     const own = file.whole(`${one.piece}.joints`);
@@ -276,8 +281,13 @@ export function realFigureOf(
   });
   worn.forEach((under, i) => {
     for (const over of worn.slice(i + 1))
-      if (over.zone === 'top' || over.piece === 'plates' || over.piece === 'tshirt')
+      if (over.zone === 'top' || over.piece === 'plates' || over.piece === 'tshirt') {
+        const before = isLoose(over.piece) ? under.covered.slice() : null;
         coveredBy(under.points, over, under.covered);
+        /* What hangs swings away from what is under it, so all of that is there below where it is held. */
+        for (let i = 0; before !== null && i < before.length; i += 1)
+          if ((under.points[i * 3 + 1] as number) < held) under.covered[i] = before[i] as number;
+      }
   });
 
   /* ------------------------------------------------------------------ skin */
@@ -321,7 +331,11 @@ export function realFigureOf(
   for (const { piece } of worn) {
     const bits = file.whole(`${piece}.hides`);
     for (let i = 0; i < hidden.length; i += 1)
-      if ((((bits[i >> 3] as number) >> (i & 7)) & 1) === 1) hidden[i] = 1;
+      if (
+        (((bits[i >> 3] as number) >> (i & 7)) & 1) === 1 &&
+        !(isLoose(piece) && (points[i * 3 + 1] as number) < held)
+      )
+        hidden[i] = 1;
   }
   /* Under the hairs of a brow it is darker, as far from the line of it as they grow. */
   const brows = [17, 18, 19, 20, 21, 22, 23, 24, 25, 26].map((k) => {

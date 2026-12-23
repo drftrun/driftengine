@@ -336,12 +336,13 @@ describe("a character's body", () => {
     body.fall(world);
     tick(world, body, IDENTITY, 60);
     body.rise(0.2);
-    tick(world, body, IDENTITY, 90);
+    /* Until it hangs still: sooner than this it is somewhere in its swing. */
+    tick(world, body, IDENTITY, 240);
     expect(body.state).toBe('hanging');
     expect(placeOf(body, 'head')[1]).toBeCloseTo(1.7, 4);
     expect(
       (placeOf(body, 'forearm')[1] as number) - (placeOf(body, 'hand')[1] as number),
-    ).toBeGreaterThan(0.2);
+    ).toBeGreaterThan(0.29);
     states.set(world, at('forearm'), 'whole');
     body.rise(0);
     tick(world, body);

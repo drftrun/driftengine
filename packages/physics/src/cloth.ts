@@ -1,7 +1,9 @@
-import { BODY_STATIC } from './bodies.ts';
+import { BODY_SENSOR, BODY_STATIC } from './bodies.ts';
 import { LOCAL_POSE, closestOnCylinder, isCylinder, readCylinder } from './cylinder.ts';
 import { faceCount } from './faces.ts';
 import type { ShapePose } from './manifold.ts';
+import { admits } from './query.ts';
+import type { QueryFilter } from './query.ts';
 import type { ConvexShape } from './shape.ts';
 import type { PhysicsWorld } from './world.ts';
 
@@ -89,6 +91,8 @@ export interface ClothOptions {
    * metre. A consumer building a tarpaulin or a chainmail cape sets it.
    */
   particleMass?: number;
+  /** Which bodies it meets, as a query is told. Everything by default but a sensor, which is there to be found and stops nothing. */
+  filter?: QueryFilter;
   gravityX?: number;
   gravityY?: number;
   gravityZ?: number;
@@ -115,6 +119,7 @@ export class ClothBody {
   readonly iterations: number;
   readonly damping: number;
   readonly thickness: number;
+  private readonly filter: QueryFilter | undefined;
   /** See `ClothOptions.coupling`. 0 is one-way, which is the default. */
   readonly coupling: number;
   /** See `ClothOptions.particleMass`. Kilograms, read only by the coupling. */
@@ -167,6 +172,7 @@ export class ClothBody {
     this.iterations = Math.max(1, options.iterations ?? 8);
     this.damping = options.damping ?? 0.02;
     this.thickness = options.thickness ?? 0.02;
+    this.filter = options.filter;
     this.coupling = Math.min(1, Math.max(0, options.coupling ?? 0));
     this.particleMass = Math.max(0, options.particleMass ?? 0.05);
     this.selfDistance = Math.max(0, options.selfDistance ?? 0);
@@ -480,6 +486,8 @@ export class ClothBody {
         const dz = pz - bz;
         const reach = shape.boundRadius + this.thickness;
         if (dx * dx + dy * dy + dz * dz > reach * reach) continue;
+        if (((bodies.flags[b] ?? 0) & BODY_SENSOR) !== 0 || !admits(bodies, b, this.filter))
+          continue;
 
         POSE.x = bx;
         POSE.y = by;

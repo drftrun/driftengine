@@ -58,6 +58,17 @@ const SHARE = { min: 0, max: 1, step: 0.01 } as const;
 /** A count of the steps of a fight, sixty to a second, as the moves count theirs. */
 const STEPS = { min: 0, max: 600, unit: '1/60 s' } as const;
 
+/** The cloths something can be made of, by the names of `CLOTHS` in the physics package. */
+export const CLOTH_NAMES = {
+  silk: 'Silk',
+  shirt: 'Shirt cotton',
+  drill: 'Heavy cotton',
+  wool: 'Wool',
+  denim: 'Denim',
+  raincoat: 'Raincoat',
+  leather: 'Leather',
+} as const;
+
 /** Every component a thing can have. The editor, the checks, the guide and the player all read this one table. */
 export const COMPONENTS: readonly ComponentKind[] = [
   {
@@ -295,6 +306,13 @@ export const COMPONENTS: readonly ComponentKind[] = [
         '#2d3340',
         'Of the cloth.',
         when('bottoms', 'trousers', 'loose', 'shorts', 'skirt'),
+      ),
+      choice(
+        'hangs',
+        'Coat and skirt',
+        { legs: 'Move with the legs', ...CLOTH_NAMES },
+        'legs',
+        'What a long coat or a skirt is made of. It hangs, swings and folds then as that cloth does, over their legs and on the floor they fall on, for the few people nearest to the camera. Moved with the legs it is stiff and costs nothing. Not at Low detail.',
       ),
       choice(
         'shoes',
@@ -763,6 +781,13 @@ export const COMPONENTS: readonly ComponentKind[] = [
         { flag: 'Flag', banner: 'Banner', curtain: 'Curtain', sheet: 'Sheet' },
         'flag',
         'Held along its side, along its top, along its top and heavy, or by its two top corners.',
+      ),
+      choice(
+        'made',
+        'Made of',
+        { any: 'Any cloth', ...CLOTH_NAMES },
+        'any',
+        'What it is made of: silk flies in the least wind and folds small, and leather hardly moves.',
       ),
       number('width', 'Width', 1.5, 'How wide it is.', {
         min: 0.1,

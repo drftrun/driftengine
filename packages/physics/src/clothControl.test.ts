@@ -19,14 +19,19 @@ function setup(parameters: SkinnedClothSetup['parameters']): SkinnedClothSetup {
 }
 
 /** A device that writes down what it was asked, in order. */
-function recorder(): { device: ClothDevice; calls: string[] } {
+function recorder(): { device: ClothDevice; calls: string[]; shares: number[] } {
   const calls: string[] = [];
+  const shares: number[] = [];
   return {
     calls,
+    shares,
     device: {
       targetsChanged: (change) => calls.push(change),
       rest: () => calls.push('rest'),
-      step: (fraction, blend) => calls.push(`step ${fraction} ${blend}`),
+      step: (fraction, blend, share) => {
+        calls.push(`step ${fraction} ${blend}`);
+        shares.push(share);
+      },
     },
   };
 }
@@ -70,6 +75,29 @@ it('TELLS ITS DEVICE EACH POSE, RESET, STEP AND BLEND, IN ORDER', () => {
 
   control.setPose(IDENTITY, moved(20));
   expect(calls.splice(0)).toEqual(['posed', 'settled', 'rest', 'step 1 0', 'step 1 0']);
+});
+
+/*
+ * **What a collider moved is shared out over the substeps that follow it**: all of it in one step's two, a quarter each in two steps', and none
+ * of it once it has been, nor while a reset settles, when nothing moved.
+ */
+it("SHARES A COLLIDER'S WAY OUT OVER THE SUBSTEPS OF A FRAME, once", () => {
+  const { device, shares } = recorder();
+  const control = new ClothControl(
+    setup({ step: 0.25, substeps: 2, settleSteps: 1 }),
+    device,
+    false,
+  );
+  control.setPose(IDENTITY, IDENTITY);
+  expect(shares.splice(0)).toEqual([0]);
+  control.setPose(IDENTITY, moved(1));
+  control.advance(0.25);
+  expect(shares.splice(0)).toEqual([0.5]);
+  control.setPose(IDENTITY, moved(2));
+  control.advance(0.5);
+  expect(shares.splice(0)).toEqual([0.25, 0.25]);
+  control.advance(0.25);
+  expect(shares.splice(0)).toEqual([0]);
 });
 
 /*

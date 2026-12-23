@@ -3,22 +3,31 @@
  * one wind and falling over what is solid.
  *
  * In the picture and not in the run, because nothing a game decides waits on where a flag's corner is: it is stepped a
- * sixtieth at a time from the frame's clock, meets the world's bodies and pushes none of them back. What that gives up is a
+ * sixtieth at a time from the frame's clock, meets whatever is solid and whoever walks there, and pushes none of them back. What that gives up is a
  * cloth that moves what it lies on, which the engine can do and a game made here has not asked for.
  */
-import { ClothBody, makeClothGrid } from '@driftengine/physics';
+import { CLOTHS, ClothBody, makeClothGrid } from '@driftengine/physics';
 import type { PhysicsWorld } from '@driftengine/physics';
 import type { MeshData, MeshHandle, RendererApi, ShadowCasterSink } from '@driftengine/core';
 import { hashToUnit } from '@driftengine/core';
+import { isCloth } from '../people/drape.ts';
 import { linearColor } from '../runtime/math.ts';
 import type { Play } from '../runtime/play.ts';
+import { CHARACTER, SOLID } from '../runtime/solids.ts';
 import type { Thing } from '../runtime/thing.ts';
 
 const STEP = 1 / 60;
+/** What air takes from cloth in kilos a square metre a second, and how much of the wind any cloth takes on in one. */
+const AIR = 0.22;
+const LIGHT = 1.4;
+/** How much a stiffness of one newton a metre gives here. */
+const BENDS = 0.0015;
 const IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
 interface Sheet {
   readonly key: string;
+  /** How much of the wind it takes on in a second. */
+  readonly light: number;
   readonly cloth: ClothBody;
   readonly columns: number;
   readonly rows: number;
@@ -50,7 +59,7 @@ export class Cloths {
       const catches = thing.number('cloth', 'catches');
       while (sheet.owed >= STEP) {
         sheet.owed -= STEP;
-        this.blow(sheet.cloth, windX * catches, windZ * catches, seconds);
+        this.blow(sheet, windX * catches, windZ * catches, seconds);
         sheet.cloth.step(world, STEP);
         this.hold(sheet, thing);
       }
@@ -82,7 +91,9 @@ export class Cloths {
     const width = Math.max(0.1, thing.number('cloth', 'width'));
     const height = Math.max(0.1, thing.number('cloth', 'height'));
     const color = thing.text('cloth', 'color');
-    const key = `${kind}|${width}|${height}|${color}`;
+    const made = thing.text('cloth', 'made');
+    const of = isCloth(made) ? CLOTHS[made] : null;
+    const key = `${kind}|${made}|${width}|${height}|${color}`;
     const known = this.sheets.get(thing.id);
     if (known !== undefined && known.key === key) return known;
     if (known !== undefined) this.renderer.disposeMesh(known.mesh);
@@ -102,7 +113,9 @@ export class Cloths {
     for (let i = 0; i < columns * rows; i += 1) place(m, rest, i, grid.positions, i * 3);
     const cloth = new ClothBody(grid.positions, grid.links, grid.bendLinks, {
       damping: kind === 'curtain' ? 1.2 : 0.08,
-      bendCompliance: kind === 'curtain' ? 0.002 : 0.0005,
+      bendCompliance: of === null ? (kind === 'curtain' ? 0.002 : 0.0005) : BENDS / of.stiffness,
+      /* A zone is a place and stops nothing. */
+      filter: { mask: SOLID | CHARACTER },
     });
     const held: number[] = [];
     for (let r = 0; r < rows; r += 1)
@@ -137,6 +150,7 @@ export class Cloths {
     };
     const sheet: Sheet = {
       key,
+      light: of === null ? LIGHT : AIR / of.weight,
       cloth,
       columns,
       rows,
@@ -162,15 +176,16 @@ export class Cloths {
   }
 
   /** The wind on every particle that is free, a little more or less on each and from moment to moment, which is a flutter. */
-  private blow(cloth: ClothBody, x: number, z: number, seconds: number): void {
+  private blow({ cloth, light }: Sheet, x: number, z: number, seconds: number): void {
     const beat = Math.floor(seconds * 7);
     for (let i = 0; i < cloth.count; i += 1) {
       if (cloth.invMass[i] === 0) continue;
       const gust = 0.6 + hashToUnit(i * 31 + beat) * 0.8;
-      cloth.velocity[i * 3] = (cloth.velocity[i * 3] as number) + x * gust * STEP * 1.4;
+      cloth.velocity[i * 3] = (cloth.velocity[i * 3] as number) + x * gust * STEP * light;
       cloth.velocity[i * 3 + 1] =
-        (cloth.velocity[i * 3 + 1] as number) + (hashToUnit(i + beat * 13) - 0.5) * STEP * 2;
-      cloth.velocity[i * 3 + 2] = (cloth.velocity[i * 3 + 2] as number) + z * gust * STEP * 1.4;
+        (cloth.velocity[i * 3 + 1] as number) +
+        (hashToUnit(i + beat * 13) - 0.5) * STEP * 2 * (light / LIGHT);
+      cloth.velocity[i * 3 + 2] = (cloth.velocity[i * 3 + 2] as number) + z * gust * STEP * light;
     }
   }
 

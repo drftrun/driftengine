@@ -1,6 +1,7 @@
 import { isCylinder } from './cylinder.ts';
 import { collideCylinder } from './cylinderContact.ts';
 import { faceCount, faceVertices } from './faces.ts';
+import { DEPTH, keepSpread } from './keepSpread.ts';
 import type { ConvexShape } from './shape.ts';
 
 /**
@@ -391,6 +392,22 @@ function roundPolytope(
 
 /* ---------- polytope against polytope ---------- */
 
+/**
+ * How much farther out a face of the second shape has to be than the best of the first to be what the others are clipped to, in metres.
+ *
+ * Two boxes that lie flat on each other are as far apart along the one's face as along the other's, but for rounding. Whichever was ahead by a
+ * hair had it, so it changed from tick to tick, every contact was named anew with it, and a stack at rest began again from nothing. What this
+ * gives up is half a millimetre of which face is the truer one, a tenth of what is let sink in anyway.
+ */
+const SECOND_AHEAD = 0.0005;
+/**
+ * How far past the edge of the reference face a corner still counts as being on it, in metres. Boxes of one size set one on another have every
+ * corner on an edge, and rounding had each a corner in one tick and a cut in the next, which are two names.
+ */
+const ON_THE_EDGE = 0.0005;
+/** What the names of contacts on a face of the second shape have that those on a face of the first have not. */
+const OF_THE_SECOND = 1 << 29;
+
 function polytopePolytope(
   a: ConvexShape,
   b: ConvexShape,
@@ -406,6 +423,7 @@ function polytopePolytope(
   let best = -Infinity;
   let bestFace = -1;
   let bestFromA = true;
+  let ahead = 0;
   for (let f = 0; f < facesA; f++) {
     separationAlong(planesA, f, 1, na, nb);
     const s = AWAY[0];
@@ -415,19 +433,22 @@ function polytopePolytope(
       bestFromA = true;
     }
   }
+  ahead = SECOND_AHEAD;
   for (let f = 0; f < facesB; f++) {
     // B's outward normal points from B to A, so negate it to keep every axis A-to-B.
     separationAlong(planesB, f, -1, na, nb);
     const s = AWAY[0];
-    if (s > best) {
+    if (s > best + ahead) {
       best = s;
       bestFace = f;
       bestFromA = false;
+      ahead = 0;
     }
   }
   if (best - radii > margin) return false;
 
   const sign = bestFromA ? 1 : -1;
+  const side = bestFromA ? 0 : OF_THE_SECOND;
   const rp = bestFromA ? planesA : planesB;
   const nx = sign * (rp[bestFace * 4] ?? 0);
   const ny = sign * (rp[bestFace * 4 + 1] ?? 0);
@@ -463,7 +484,7 @@ function polytopePolytope(
     clipIn[i * 3] = incWorld[v] ?? 0;
     clipIn[i * 3 + 1] = incWorld[v + 1] ?? 0;
     clipIn[i * 3 + 2] = incWorld[v + 2] ?? 0;
-    clipInId[i] = featureId(0, bestFace, incFace, loop[i] ?? 0);
+    clipInId[i] = featureId(side, bestFace, incFace, loop[i] ?? 0);
   }
 
   const refCount = faceVertices(refShape, bestFace, loop);
@@ -491,46 +512,21 @@ function polytopePolytope(
     CUT[0] = sx;
     CUT[1] = sy;
     CUT[2] = sz;
-    CUT[3] = sd;
-    count = clipAgainst(count, e, incFace);
+    CUT[3] = sd + ON_THE_EDGE;
+    count = clipAgainst(count, e, incFace, side);
   }
 
-  // Keep what is close enough to the reference plane, at most four, deepest first.
-  let kept = 0;
   for (let i = 0; i < count; i++) {
     const px = clipIn[i * 3] ?? 0;
     const py = clipIn[i * 3 + 1] ?? 0;
     const pz = clipIn[i * 3 + 2] ?? 0;
-    const separation = px * rnx + py * rny + pz * rnz - rd - radii;
-    if (separation > margin) continue;
-    if (kept < MAX_CONTACTS) {
-      const at = kept * 3;
-      out.points[at] = px;
-      out.points[at + 1] = py;
-      out.points[at + 2] = pz;
-      out.separations[kept] = separation;
-      out.featureIds[kept] = clipInId[i] ?? 0;
-      kept++;
-    } else {
-      // Replace the shallowest, so four points describe the deepest corners of the overlap.
-      let worst = 0;
-      for (let k = 1; k < MAX_CONTACTS; k++) {
-        if ((out.separations[k] ?? 0) > (out.separations[worst] ?? 0)) worst = k;
-      }
-      if (separation < (out.separations[worst] ?? 0)) {
-        const at = worst * 3;
-        out.points[at] = px;
-        out.points[at + 1] = py;
-        out.points[at + 2] = pz;
-        out.separations[worst] = separation;
-        out.featureIds[worst] = clipInId[i] ?? 0;
-      }
-    }
+    DEPTH[i] = px * rnx + py * rny + pz * rnz - rd - radii;
   }
-  if (kept === 0) return false;
   out.nx = nx;
   out.ny = ny;
   out.nz = nz;
+  const kept = keepSpread(count, margin, clipIn, clipInId, out);
+  if (kept === 0) return false;
   out.count = kept;
   return true;
 }
@@ -545,13 +541,15 @@ function polytopePolytope(
  * and its own index.
  */
 function featureId(kind: number, refIndex: number, incFace: number, incVertex: number): number {
-  return (kind << 30) | ((refIndex & 0xff) << 16) | ((incFace & 0xff) << 8) | (incVertex & 0xff);
+  return kind | ((refIndex & 0xff) << 16) | ((incFace & 0xff) << 8) | (incVertex & 0xff);
 }
+
+const CUT_POINT = 1 << 30;
 
 /** The plane `clipAgainst` cuts by. */
 const CUT = new Float64Array(4);
 /** Sutherland-Hodgman against `CUT`, in place. Returns the surviving count. */
-function clipAgainst(count: number, refEdge: number, incFace: number): number {
+function clipAgainst(count: number, refEdge: number, incFace: number, side: number): number {
   const nx = CUT[0];
   const ny = CUT[1];
   const nz = CUT[2];
@@ -580,7 +578,7 @@ function clipAgainst(count: number, refEdge: number, incFace: number): number {
       clipOut[out * 3 + 1] = ay + (by - ay) * t;
       clipOut[out * 3 + 2] = az + (bz - az) * t;
       // Named by the reference edge that cut it and the incident edge it sat on, not by a vertex.
-      clipOutId[out] = featureId(1, refEdge, incFace, (clipInId[i] ?? 0) & 0xff);
+      clipOutId[out] = featureId(CUT_POINT | side, refEdge, incFace, (clipInId[i] ?? 0) & 0xff);
       out++;
     }
   }

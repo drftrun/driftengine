@@ -255,6 +255,11 @@ export interface PrepareOptions {
    * Off by default: an opaque surface would pay a compile it never draws with.
    */
   readonly translucent?: boolean;
+  /**
+   * And as it is drawn while a cloth places it, for a mesh that has a `createClothBinding`: a garment that is skinned until somebody comes
+   * near is otherwise left out of the first frames in which it hangs, under `pipelineCompile: 'skip'`. WebGL2 has its programs from the binding.
+   */
+  readonly cloth?: boolean;
 }
 
 /** What a mesh needs to be told at creation that its geometry cannot say. */

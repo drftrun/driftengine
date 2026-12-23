@@ -9,7 +9,13 @@
  * **Two particle textures that swap on each update**, so last frame's positions are still there for
  * a motion vector without a copy: an update writes the older of the two and makes it current.
  */
-import { clothTextureSize, packClothBinding, packClothParticles } from '../../clothBindingData.ts';
+import {
+  clothTextureSize,
+  packClothBinding,
+  packClothParticles,
+  packClothRest,
+} from '../../clothBindingData.ts';
+import { CLOTH_BINDING_FLOATS, CLOTH_REST_FLOATS, clothRest } from '../../clothPlacement.ts';
 import type { ClothBindingData } from '../../clothBindingData.ts';
 
 function floatTexture(
@@ -33,7 +39,7 @@ function floatTexture(
   return texture;
 }
 
-/** A mesh's binding and its particles at rest. Validated by the renderer against the mesh. */
+/** A mesh's binding and the net it is bound to at rest. Validated by the renderer against the mesh. */
 export class GlClothBinding {
   readonly binding: WebGLTexture;
   readonly rest: WebGLTexture;
@@ -42,13 +48,12 @@ export class GlClothBinding {
 
   constructor(gl: WebGL2RenderingContext, data: ClothBindingData) {
     const vertices = data.weights.length;
-    const size = clothTextureSize(vertices * 2);
-    this.binding = floatTexture(gl, size.width, size.height, packClothBinding(data));
+    const frames = clothRest(data);
+    const size = clothTextureSize(vertices * (CLOTH_BINDING_FLOATS / 4));
+    this.binding = floatTexture(gl, size.width, size.height, packClothBinding(data, frames));
     this.particles = data.rest.length / 3;
-    const rest = clothTextureSize(this.particles);
-    const texels = new Float32Array(rest.width * rest.height * 4);
-    packClothParticles(data.rest, texels);
-    this.rest = floatTexture(gl, rest.width, rest.height, texels);
+    const rest = clothTextureSize(this.particles * (CLOTH_REST_FLOATS / 4));
+    this.rest = floatTexture(gl, rest.width, rest.height, packClothRest(data, frames));
   }
 
   dispose(gl: WebGL2RenderingContext): void {

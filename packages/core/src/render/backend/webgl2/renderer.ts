@@ -334,7 +334,8 @@ import {
   DEPTH_VERT,
 } from '../../shaders/depth.ts';
 import { OCTAHEDRAL_EDGE, PointShadowArray, strideLayers } from '../../pointShadowArray.ts';
-import { SunShadowArray, sunLayersRead, type SunShadowLayer } from '../../shadowMap.ts';
+import { SunShadowArray, type SunShadowLayer } from '../../shadowMap.ts';
+import { SunLayersFilled } from '../../sunLayersFilled.ts';
 import { POINT_SHADOW_SAMPLER, PointShadowSystem } from '../../pointShadowSystem.ts';
 import type { ShadowLight } from '../../pointShadowSystem.ts';
 import { castsDepth, glassOf } from '../../shadowCasters.ts';
@@ -1996,24 +1997,8 @@ export class WebGL2Renderer implements RendererApi {
    */
   private activeDepthViewProj: ReadonlyMat4 = IDENTITY_MAT4;
   private activeDepthPeel = false;
-  /**
-   * Whether a peel pass has filled the second layer since the first one last opened, which is
-   * what the frame samples it on: the rule the other backend's `peelFilled` states, held here too.
-   *
-   * **Not whether the map exists.** That was the test here, on the belief that a GL texture is
-   * born reading as the far plane; it is born zeroed, and a scene that built the layer and never
-   * peeled it sampled an occluder at the light. `SunShadowArray` clears itself at birth, so an
-   * unfilled layer would read as lit either way — this is what keeps the two backends one
-   * decision, and a frame that does not peel from paying a fetch per tap for nothing.
-   */
-  private peelFilled = false;
-  /**
-   * Whether a pass has ever drawn the moving layer. Never cleared: what one drew stays in the map and is
-   * read until the next, so only a world that never opened the layer is spared it. See `sunLayersRead`.
-   */
-  private moversFilled = false;
-  /** Whether that pass was drawn with everything near the camera: `SUN_HAS_NEAR`. */
-  private nearWhole = false;
+  /** Which of the sun's layers this frame may read: see `SunLayersFilled`. */
+  private readonly sunFilled = new SunLayersFilled();
   /**
    * Whether the depth pass this scatter draw interrupts wants back-face culling.
    *
@@ -7703,7 +7688,7 @@ export class WebGL2Renderer implements RendererApi {
     this.sunShadows?.dispose(gl);
     this.sunGlassTint?.dispose(gl);
     this.sunGlassTint = null;
-    this.peelFilled = false;
+    this.sunFilled.remade();
     this.sunShadows = on
       ? new SunShadowArray(
           gl,
@@ -7884,7 +7869,7 @@ export class WebGL2Renderer implements RendererApi {
     old.dispose(gl);
     this.sunGlassTint?.dispose(gl);
     this.sunGlassTint = null;
-    this.peelFilled = false;
+    this.sunFilled.remade();
     this.sunShadows = new SunShadowArray(
       gl,
       this.quality.directionalShadowMapSize,
@@ -8193,8 +8178,7 @@ export class WebGL2Renderer implements RendererApi {
       this.movingLightViewProj.set(lightViewProj as Float32Array);
       this.movingLightKnown = true;
     }
-    /* The static layer opens first, so a frame's peel counts from here. See `peelFilled`. */
-    if (layer === 'static') this.peelFilled = false;
+    this.sunFilled.opened(layer);
     /*
      * **Range-corrected but not reversed.** `EXT_clip_control` is context state, so a light matrix
      * that still emits OpenGL's `[-1, 1]` loses everything below zero the moment it is on. See
@@ -8578,13 +8562,10 @@ export class WebGL2Renderer implements RendererApi {
     const layer = this.activeSunLayer;
     if (!this.shadowPassActive || sun === null || layer === null) return;
     sun.end(this.gl);
-    if (layer === 'dynamic' || layer === 'near') {
-      this.moversFilled = true;
-      this.nearWhole = layer === 'near';
-    }
-    if (layer === 'static-peel') this.peelFilled = true;
+    this.sunFilled.closed(layer);
     /* The peel keeps no glass: its layer is the second opaque occluder and nothing else. */
-    else if (layer !== 'near') this.flushSunGlass(layer === 'dynamic' ? 'dynamic' : 'static');
+    if (layer !== 'near' && layer !== 'static-peel')
+      this.flushSunGlass(layer === 'dynamic' ? 'dynamic' : 'static');
     /* Back to the frame's sense; see `beginShadowPass` for why it left it. */
     this.gl.depthFunc(this.reversedDepth ? this.gl.GEQUAL : this.gl.LEQUAL);
     this.gl.clearDepth(this.depthClear);
@@ -10666,7 +10647,7 @@ export class WebGL2Renderer implements RendererApi {
                `emptyTexture.ts` gives. It is black, which as a depth is an occluder at the light,
                so it is safe only because `sunShadow` is 0 whenever these maps do not exist. */
             sunShadows: this.sunShadows?.texture ?? this.emptyTexture2DArray,
-            sunLayers: sunLayersRead(this.peelFilled, this.moversFilled, this.nearWhole),
+            sunLayers: this.sunFilled.read(),
             /* The lit stage's lamps and the shadows it resolved for them, this frame's. */
             lamps: resolveMediumLamps(
               this.mediumOptions,
@@ -11300,10 +11281,7 @@ export class WebGL2Renderer implements RendererApi {
     gl.uniformMatrix4fv(u['uMovingLightViewProj'] ?? null, false, moving);
     gl.uniform1f(u['uMovingShadowDepthSpan'] ?? null, orthographicDepthSpan(moving));
     gl.uniform1f(u['uShadowMaxDistance'] ?? null, this.quality.directionalShadowMaxDistance);
-    gl.uniform1i(
-      u['uSunLayers'] ?? null,
-      sunLayersRead(this.peelFilled, this.moversFilled, this.nearWhole),
-    );
+    gl.uniform1i(u['uSunLayers'] ?? null, this.sunFilled.read());
     gl.uniform1f(u['uShadowMaxSlope'] ?? null, this.quality.directionalShadowMaxSlope);
     gl.uniform1i(u['uShadowFilterTaps'] ?? null, this.quality.shadowFilterTaps);
     /* The near corner, and in its w the frame the cutout dither moves with. See `uHighlightMin`.
@@ -12919,10 +12897,7 @@ export class WebGL2Renderer implements RendererApi {
            lookup does its own `* 0.5 + 0.5` and correcting the matrix as well doubles it. */
         gl.uniformMatrix4fv(u['uLightViewProj'] ?? null, false, env.lightViewProj);
         gl.uniformMatrix4fv(u['uMovingLightViewProj'] ?? null, false, this.movingLightFor(env));
-        gl.uniform1i(
-          u['uSunLayers'] ?? null,
-          sunLayersRead(this.peelFilled, this.moversFilled, this.nearWhole),
-        );
+        gl.uniform1i(u['uSunLayers'] ?? null, this.sunFilled.read());
 
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.sunShadows?.texture ?? this.emptyTexture2DArray);

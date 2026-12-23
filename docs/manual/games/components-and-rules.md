@@ -98,6 +98,7 @@ Somebody, made from numbers: a body, what they wear, and how they move. Stands o
 | `topColor` | `#rrggbb` | `"#3f6ea8"` | Of the cloth. |
 | `bottoms` | `trousers`, `loose`, `shorts`, `skirt`, `none` | `"trousers"` | What is worn below it. |
 | `bottomsColor` | `#rrggbb` | `"#2d3340"` | Of the cloth. |
+| `hangs` | `legs`, `silk`, `shirt`, `drill`, `wool`, `denim`, `raincoat`, `leather` | `"legs"` | What a long coat or a skirt is made of. It hangs, swings and folds then as that cloth does, over their legs and on the floor they fall on, for the few people nearest to the camera. Moved with the legs it is stiff and costs nothing. Not at Low detail. |
 | `shoes` | `trainers`, `boots`, `none` | `"trainers"` | What is on the feet. |
 | `shoesColor` | `#rrggbb` | `"#e8e6e0"` | Of the upper. |
 | `hands` | `bare`, `gloves`, `mitts` | `"bare"` | What is on them. |
@@ -259,6 +260,7 @@ Cloth it holds and the wind blows: a flag by its pole, a banner or a curtain by 
 | Field | Holds | Starts as | What it does |
 |---|---|---|---|
 | `kind` | `flag`, `banner`, `curtain`, `sheet` | `"flag"` | Held along its side, along its top, along its top and heavy, or by its two top corners. |
+| `made` | `any`, `silk`, `shirt`, `drill`, `wool`, `denim`, `raincoat`, `leather` | `"any"` | What it is made of: silk flies in the least wind and folds small, and leather hardly moves. |
 | `width` | number, 0.1 to 30 (m) | `1.5` | How wide it is. |
 | `height` | number, 0.1 to 30 (m) | `1` | How far it hangs. |
 | `color` | `#rrggbb` | `"#c8322b"` | What it is dyed. |

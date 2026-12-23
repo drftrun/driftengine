@@ -92,9 +92,12 @@ describe('the solver baseline', () => {
    * body. The visible half of the second is that the sphere rests at **exactly 0.4000**, its own
    * radius, where it used to rest at 0.3916 — eight and a half millimetres of sink that were an
    * artefact of the anchor and not of the contact.
+   *
+   * And in 4.27.2: contacts are found again by their whole name, which a float had cut short, and of more
+   * than four the ones spread widest are kept.
    */
   it('produces the state frozen when the solver was built', () => {
-    expect(fingerprintBodies(run(build(scene())).bodies)).toBe('0882e17a473cd8c8');
+    expect(fingerprintBodies(run(build(scene())).bodies)).toBe('c0bf8e3cd961111a');
   });
 
   it('is a scene that actually moved', () => {

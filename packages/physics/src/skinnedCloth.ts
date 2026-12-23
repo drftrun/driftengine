@@ -18,7 +18,14 @@
 import { batchesOf } from './clothBatches.ts';
 import { ClothControl } from './clothControl.ts';
 import type { ClothDevice } from './clothControl.ts';
-import { applyColliders, applyMaxDistance, applyPull, applyStops } from './clothLimits.ts';
+import {
+  MOST_PRESSED,
+  applyColliders,
+  applyMaxDistance,
+  applyPull,
+  applyStops,
+} from './clothLimits.ts';
+import type { Rub } from './clothLimits.ts';
 import { carryParticles } from './clothPose.ts';
 import type { ClothTargets } from './clothTargets.ts';
 import { exactExp } from './exact.ts';
@@ -32,6 +39,7 @@ import {
 } from './skinnedClothSolve.ts';
 import { validateClothSetup } from './skinnedClothSetup.ts';
 import type {
+  ClothObstacle,
   ClothLimits,
   ResolvedClothParameters,
   SkinnedClothSetup,
@@ -88,6 +96,8 @@ export class SkinnedCloth {
   private readonly limits: ClothLimits;
   private readonly pullWeights: Float32Array | null;
   private readonly colliders: number;
+  /** What friction is worked out from, where anything has any. */
+  private readonly rub: Rub | null = null;
   /** The air the cloth drags toward, metres a second: the set-up's until `setWind` says otherwise. */
   private readonly wind: [number, number, number];
 
@@ -124,21 +134,55 @@ export class SkinnedCloth {
     this.tethers = setup.tethers ?? null;
     this.limits = setup.limits ?? {};
     this.pullWeights = setup.pullWeights ?? null;
-    this.colliders = setup.colliders?.length ?? 0;
+    this.colliders = (setup.colliders?.length ?? 0) + (setup.obstacles ?? 0);
     /* Made once, so a step builds nothing: the control calls back into the private step. */
     const device: ClothDevice = {
       targetsChanged: () => {},
       rest: () => {
         this.rest();
       },
-      step: (fraction, blend) => {
-        this.stepAt(fraction, blend);
+      step: (fraction, blend, share) => {
+        this.stepAt(fraction, blend, share);
       },
     };
     this.control = new ClothControl(setup, device);
     this.parameters = this.control.parameters;
     this.targets = this.control.targets;
+    const h = this.parameters.step / this.parameters.substeps;
+    const { targets } = this;
+    if (targets.isRough)
+      this.rub = {
+        before: this.substepStart,
+        from: targets.colliderFrom,
+        ends: targets.colliderEnds,
+        turn: targets.colliderTurn,
+        turnFrom: targets.colliderTurnFrom,
+        radii: targets.colliderRadii,
+        friction: targets.colliderFriction,
+        target: this.targets.position,
+        maxDistance: this.limits.maxDistance ?? null,
+        scale: this.parameters.maxDistanceScale,
+        press: MOST_PRESSED * h * h,
+        share: 0,
+      };
     this.wind = [...this.parameters.wind];
+  }
+
+  /**
+   * How far from its skinned place every particle may be from the next step on, as a share of its max distance: `maxDistanceScale`, while it runs.
+   * Drawn down to a tenth and let go again over half a second, a coat that was thrown over somebody's shoulders comes home, whatever held it.
+   */
+  setMaxDistanceScale(scale: number): void {
+    this.control.maxDistanceScale = scale;
+    if (this.rub !== null) this.rub.scale = scale;
+  }
+
+  /**
+   * What of the world is near in this frame, before its pose: `count` of `list`, as many as `SkinnedClothSetup.obstacles` has room for. What was
+   * near and is not in it is gone. See `ClothObstacles`, which finds them in a `PhysicsWorld`.
+   */
+  setObstacles(list: readonly ClothObstacle[], count = list.length): void {
+    this.targets.setObstacles(list, count);
   }
 
   /**
@@ -199,7 +243,7 @@ export class SkinnedCloth {
    * the character's motion it does not keep, its kinematic particles placed, then its substeps —
    * each predicted, constrained, limited and turned into velocities.
    */
-  private stepAt(fraction: number, blend: number): void {
+  private stepAt(fraction: number, blend: number, share: number): void {
     /* Where the last step ended, kinematic particles included, before this one moves anything. */
     this.stepStart.set(this.positions);
     const { step, substeps, iterations, damping, drag, gravity } = this.parameters;
@@ -222,6 +266,7 @@ export class SkinnedCloth {
     const dragKeep = exactExp(drag * h);
     /* A compliant constraint's step toward the skinned place: see `SkinnedClothParameters.pull`. */
     const pullStep = this.parameters.pull * h * h;
+    if (this.rub !== null) this.rub.share = share;
     for (let s = 0; s < substeps; s++) {
       predictParticles(
         this.positions,
@@ -256,7 +301,8 @@ export class SkinnedCloth {
    */
   private limit(pullStep: number): void {
     const { positions, inverseMass, targets, limits } = this;
-    const { maxDistanceScale, margin } = this.parameters;
+    const { maxDistanceScale } = this.control;
+    const { margin } = this.parameters;
     if (pullStep > 0) {
       applyPull(positions, inverseMass, targets.position, this.pullWeights, pullStep);
     }
@@ -283,7 +329,9 @@ export class SkinnedCloth {
         margin,
         targets.colliderEnds,
         targets.colliderRadii,
+        targets.colliderTurn,
         this.colliders,
+        this.rub,
       );
     }
   }

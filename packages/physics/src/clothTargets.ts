@@ -16,8 +16,9 @@
  * matrices, the skin matrices and the colliders' ends — and `position`, `normal` and `latest` then
  * hold the rest pose and are not to be read.
  */
-import { placeColliders, skinMatrices, skinParticles } from './clothPose.ts';
-import type { ClothCollider, SkinnedClothSetup } from './skinnedClothSetup.ts';
+import { placeCollider, placeColliders, skinMatrices, skinParticles } from './clothPose.ts';
+import { ASIDE, BOX_RADIUS, NO_RADIUS, PLANE_RADIUS } from './skinnedClothSetup.ts';
+import type { ClothCollider, ClothObstacle, SkinnedClothSetup } from './skinnedClothSetup.ts';
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
@@ -34,6 +35,14 @@ export class ClothTargets {
   readonly colliderEnds: Float32Array;
   /** Each collider's two radii. */
   readonly colliderRadii: Float32Array;
+  /** Where each was when the last steps ran, and how hard cloth slides on it. */
+  readonly colliderFrom: Float32Array;
+  readonly colliderFriction: Float32Array;
+  /** How each box is turned, now and when the last steps ran: a quaternion each. */
+  readonly colliderTurn: Float32Array;
+  readonly colliderTurnFrom: Float32Array;
+  /** Whether any of them is more than a ball, a capsule or a plane on which cloth slides freely. */
+  readonly isRough: boolean;
   /** Whether a pose has been given at all. */
   posed = false;
 
@@ -46,6 +55,10 @@ export class ClothTargets {
   private readonly modelTo = new Float32Array(IDENTITY);
   private readonly scratch = new Float32Array(32);
   private readonly colliders: readonly ClothCollider[];
+  /** What is in each place for an obstacle, by its name, or -1. */
+  private readonly known: Int32Array;
+  private readonly found: Uint8Array;
+  private readonly garmentFriction: number;
 
   constructor(
     private readonly setup: SkinnedClothSetup,
@@ -59,12 +72,24 @@ export class ClothTargets {
     const bones = (setup.inverseBind?.length ?? 0) / 16;
     this.skin = setup.joints === undefined || bones === 0 ? null : new Float32Array(bones * 16);
     this.colliders = setup.colliders ?? [];
-    this.colliderEnds = new Float32Array(this.colliders.length * 6);
-    this.colliderRadii = new Float32Array(this.colliders.length * 2);
+    const places = setup.obstacles ?? 0;
+    const all = this.colliders.length + places;
+    this.known = new Int32Array(places).fill(-1);
+    this.found = new Uint8Array(places);
+    this.garmentFriction = setup.parameters.friction ?? 0;
+    this.colliderEnds = new Float32Array(all * 6);
+    this.colliderRadii = new Float32Array(all * 2).fill(NO_RADIUS);
+    this.colliderFrom = new Float32Array(all * 6);
+    this.colliderFriction = new Float32Array(all);
+    this.colliderTurn = new Float32Array(all * 4);
+    this.colliderTurnFrom = new Float32Array(all * 4);
     this.colliders.forEach((collider, k) => {
-      this.colliderRadii[k * 2] = collider.radius;
-      this.colliderRadii[k * 2 + 1] = collider.radius2 ?? collider.radius;
+      this.describe(collider, k);
     });
+    this.isRough =
+      places > 0 ||
+      this.colliderFriction.some((one) => one !== 0) ||
+      this.colliders.some(({ box }) => box !== undefined);
     this.skinAt(new Float32Array(Math.max(16, bones * 16)), this.modelTo);
   }
 
@@ -80,9 +105,69 @@ export class ClothTargets {
     this.modelTo.set(model);
     this.skinAt(globals, model);
     if (this.colliders.length > 0) {
-      placeColliders(this.colliders, globals, model, this.scratch, this.colliderEnds);
+      placeColliders(
+        this.colliders,
+        globals,
+        model,
+        this.scratch,
+        this.colliderEnds,
+        this.colliderTurn,
+      );
     }
     this.posed = true;
+  }
+
+  /**
+   * What of the world is near in this frame: `count` of `list`, before the pose they go with. One that was there keeps its place, and with it where
+   * it was when cloth last moved, which is what it takes cloth along by. One that is new has not moved.
+   */
+  setObstacles(list: readonly ClothObstacle[], count: number): void {
+    const { known, found } = this;
+    if (count > known.length)
+      throw new Error(`skinned cloth: ${count} obstacles for ${known.length} places`);
+    found.fill(0);
+    for (let i = 0; i < count; i++) {
+      const at = known.indexOf((list[i] as ClothObstacle).id);
+      if (at >= 0) found[at] = 1;
+    }
+    for (let k = 0; k < known.length; k++)
+      if (found[k] === 0) {
+        known[k] = -1;
+        this.colliderRadii[(this.colliders.length + k) * 2] = NO_RADIUS;
+      }
+    for (let i = 0; i < count; i++) {
+      const one = list[i] as ClothObstacle;
+      let place = known.indexOf(one.id);
+      const isNew = place < 0;
+      if (isNew) place = known.indexOf(-1);
+      if (place < 0) continue;
+      known[place] = one.id;
+      const k = this.colliders.length + place;
+      this.describe(one, k);
+      placeCollider(
+        one,
+        k,
+        this.modelTo,
+        this.modelTo,
+        this.scratch,
+        this.colliderEnds,
+        this.colliderTurn,
+      );
+      if (!isNew) continue;
+      for (let c = k * 6; c < k * 6 + 6; c++) this.colliderFrom[c] = this.colliderEnds[c] as number;
+      for (let c = k * 4; c < k * 4 + 4; c++)
+        this.colliderTurnFrom[c] = this.colliderTurn[c] as number;
+    }
+  }
+
+  /** What a collider is, but where. */
+  private describe(one: ClothCollider | ClothObstacle, k: number): void {
+    const radius = one.radius ?? 0;
+    this.colliderRadii[k * 2] =
+      one.plane === true ? PLANE_RADIUS : one.box !== undefined ? BOX_RADIUS : radius;
+    this.colliderRadii[k * 2 + 1] = one.radius2 ?? radius;
+    this.colliderFriction[k] =
+      one.isAside === true ? ASIDE : (one.friction ?? this.garmentFriction);
   }
 
   /** Forget the pose before the latest: steps start where the latest one is. */
@@ -92,6 +177,8 @@ export class ClothTargets {
     this.modelFrom.set(this.modelTo);
     this.modelNow.set(this.modelTo);
     this.modelBefore.set(this.modelTo);
+    this.colliderFrom.set(this.colliderEnds);
+    this.colliderTurnFrom.set(this.colliderTurn);
   }
 
   /**
@@ -101,6 +188,8 @@ export class ClothTargets {
   consume(): void {
     this.from.set(this.to);
     this.modelFrom.set(this.modelTo);
+    this.colliderFrom.set(this.colliderEnds);
+    this.colliderTurnFrom.set(this.colliderTurn);
   }
 
   /** The skinned positions and the model matrix `fraction` of the way from the last pose to this one. */

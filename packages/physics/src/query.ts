@@ -114,7 +114,8 @@ function copyManifold(from: typeof manifold, to: typeof manifold): void {
   to.featureIds.set(from.featureIds);
 }
 
-function admits(bodies: BodySet, i: number, filter: QueryFilter | undefined): boolean {
+/** Whether a query with this filter has to do with a body. */
+export function admits(bodies: BodySet, i: number, filter: QueryFilter | undefined): boolean {
   if (!filter) return true;
   if (filter.ignore === i) return false;
   const layer = filter.layer ?? 0xffffffff;

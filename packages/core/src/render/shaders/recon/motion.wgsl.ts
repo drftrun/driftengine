@@ -221,44 +221,86 @@ fn motionSkinnedEightVert(
 }
 
 /*
- * The cloth-bound stage: a skinned vertex moved toward its simulation triangle by its painted
- * weight, as shaders/clothBinding.ts moves it in the scene, once with this frame's particles and
- * once with last frame's. **The same arithmetic in the same order**, or the depth this stage writes
- * is not the scene's and the equal test admits none of the garment. The binding's turn is not
- * needed: a motion is where a point went, not which way it faces.
+ * The cloth-bound stage: a skinned vertex moved toward its place on the simulation's net by its
+ * painted weight, as shaders/clothBinding.ts moves it in the scene, once with this frame's particles
+ * and once with last frame's. **The same arithmetic in the same order**, or the depth this stage
+ * writes is not the scene's and the equal test admits none of the garment. The turn is worked out
+ * for what the vertex is off the net, and goes no further: a motion is where a point went, not
+ * which way it faces.
  */
 @group(2) @binding(0) var clothBinding: texture_2d<f32>;
 @group(2) @binding(1) var clothParticles: texture_2d<f32>;
 @group(2) @binding(2) var previousClothParticles: texture_2d<f32>;
+@group(2) @binding(3) var clothRest: texture_2d<f32>;
 
 fn clothTexel(i: i32, width: i32) -> vec2<i32> {
   return vec2<i32>(i % width, i / width);
 }
 
-fn clothPoint(particles: texture_2d<f32>, indices: vec4<f32>, at: vec4<f32>) -> vec3<f32> {
-  let width = i32(textureDimensions(particles, 0).x);
+fn clothParticle(particles: texture_2d<f32>, i: i32) -> vec3<f32> {
+  return textureLoad(particles, clothTexel(i, i32(textureDimensions(particles, 0).x)), 0).xyz;
+}
+
+fn clothLean(
+  particles: texture_2d<f32>,
+  i: i32,
+  at: vec3<f32>,
+  p: vec3<f32>,
+  share: f32,
+  turn: ptr<function, mat3x3<f32>>,
+  drawn: ptr<function, vec3<f32>>,
+) -> f32 {
+  let width = i32(textureDimensions(clothRest, 0).x);
+  let four = textureLoad(clothRest, clothTexel(i * 3, width), 0);
+  let past = textureLoad(clothRest, clothTexel(i * 3 + 1, width), 0);
+  let faced = textureLoad(clothRest, clothTexel(i * 3 + 2, width), 0).xyz;
+  let edge = clothParticle(particles, i32(four.z)) - clothParticle(particles, i32(four.x));
+  var n = cross(edge, clothParticle(particles, i32(four.w)) - clothParticle(particles, i32(four.y)));
+  let size = length(n);
+  let say = share * min(1.0, size * past.w);
+  n = n / max(size, 1e-12);
+  let t = edge / max(length(edge), 1e-12);
+  *turn = *turn + (mat3x3<f32>(t, cross(n, t), n)
+    * transpose(mat3x3<f32>(past.xyz, cross(faced, past.xyz), faced))) * say;
+  *drawn = *drawn + n * (dot(at - p, n) * say);
+  return say;
+}
+
+fn clothPoint(particles: texture_2d<f32>, indices: vec4<f32>, at: vec2<f32>, off: vec3<f32>) -> vec3<f32> {
   let a = i32(indices.x);
   let b = i32(indices.y);
   let c = i32(indices.z);
-  let pa = textureLoad(particles, clothTexel(a, width), 0).xyz;
+  let pa = clothParticle(particles, a);
   if (a == b && b == c) {
     return pa;
   }
-  let pb = textureLoad(particles, clothTexel(b, width), 0).xyz;
-  let pc = textureLoad(particles, clothTexel(c, width), 0).xyz;
-  let n = normalize(cross(pb - pa, pc - pa));
-  return pa * (1.0 - at.x - at.y) + pb * at.x + pc * at.y + n * at.z;
+  let pb = clothParticle(particles, b);
+  let pc = clothParticle(particles, c);
+  let by = vec3<f32>(1.0 - at.x - at.y, at.x, at.y);
+  let p = pa * by.x + pb * by.y + pc * by.z;
+  var share = max(by, vec3<f32>(0.0));
+  share = share / (share.x + share.y + share.z);
+  var leaned = mat3x3<f32>();
+  var drawn = vec3<f32>(0.0);
+  var say = clothLean(particles, a, pa, p, share.x, &leaned, &drawn);
+  say = say + clothLean(particles, b, pb, p, share.y, &leaned, &drawn);
+  say = say + clothLean(particles, c, pc, p, share.z, &leaned, &drawn);
+  let whole = 1.0 / max(say, 1e-6);
+  let turn = leaned * whole;
+  return p + drawn * (whole * 0.5) + turn * off;
 }
 
 /* A skinned point now and last frame, carried to the cloth by the vertex's own weight. */
 fn clothVaryings(vertex: u32, world: vec4<f32>, wasWorld: vec4<f32>) -> Varyings {
   let width = i32(textureDimensions(clothBinding, 0).x);
-  let indices = textureLoad(clothBinding, clothTexel(i32(vertex) * 2, width), 0);
-  let at = textureLoad(clothBinding, clothTexel(i32(vertex) * 2 + 1, width), 0);
+  let indices = textureLoad(clothBinding, clothTexel(i32(vertex) * 3, width), 0);
+  let at = textureLoad(clothBinding, clothTexel(i32(vertex) * 3 + 1, width), 0).xy;
+  let off = textureLoad(clothBinding, clothTexel(i32(vertex) * 3 + 2, width), 0).xyz;
   let follow = indices.w;
-  let placed = vec4<f32>(mix(world.xyz, clothPoint(clothParticles, indices, at), follow), world.w);
+  let placed =
+    vec4<f32>(mix(world.xyz, clothPoint(clothParticles, indices, at, off), follow), world.w);
   let wasPlaced = vec4<f32>(
-    mix(wasWorld.xyz, clothPoint(previousClothParticles, indices, at), follow),
+    mix(wasWorld.xyz, clothPoint(previousClothParticles, indices, at, off), follow),
     wasWorld.w);
   var out: Varyings;
   out.clip = frame.raster * placed;

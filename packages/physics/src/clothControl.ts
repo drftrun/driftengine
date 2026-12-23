@@ -30,18 +30,23 @@ export interface ClothDevice {
   /**
    * One fixed step, `fraction` of the way from the last pose to the latest. `blend` is the share of
    * the simulation kept against the skinned pose after it, or 0 for no blend at all — not 1, which
-   * is a real last step of a blend and is applied.
+   * is a real last step of a blend and is applied. `share` is how much of what a collider moved since the
+   * last steps it moves in each substep of this one, which is what friction is against.
    */
-  step(fraction: number, blend: number): void;
+  step(fraction: number, blend: number, share: number): void;
 }
 
 /** A skinned cloth's schedule, over one device. */
 export class ClothControl {
   readonly parameters: ResolvedClothParameters;
+  /** `SkinnedClothParameters.maxDistanceScale`, and what it is changed to while it runs. */
+  maxDistanceScale: number;
   readonly targets: ClothTargets;
   private accumulator = 0;
   /** Steps left in the blend from the skinned pose after a reset. */
   private blendLeft = 0;
+  /** Whether a pose has come since steps last ran, so that colliders have moved. */
+  private isPosed = false;
 
   /**
    * `particlesOnCpu` false leaves the skinned particle positions to the device: the targets keep
@@ -53,6 +58,7 @@ export class ClothControl {
     particlesOnCpu = true,
   ) {
     this.parameters = resolveClothParameters(setup.parameters);
+    this.maxDistanceScale = this.parameters.maxDistanceScale;
     this.targets = new ClothTargets(setup, particlesOnCpu);
   }
 
@@ -66,6 +72,7 @@ export class ClothControl {
     const first = !this.targets.posed;
     const jump = !first && jumped(this.targets.model, model, teleportDistance, teleportAngle);
     this.targets.pose(globals, model);
+    this.isPosed = true;
     this.device.targetsChanged('posed');
     if (first || jump) this.reset();
   }
@@ -80,7 +87,8 @@ export class ClothControl {
     this.device.rest();
     this.accumulator = 0;
     this.blendLeft = 0;
-    for (let s = 0; s < this.parameters.settleSteps; s++) this.stepAt(1);
+    this.isPosed = false;
+    for (let s = 0; s < this.parameters.settleSteps; s++) this.stepAt(1, 1);
     this.blendLeft = this.parameters.blendSteps;
   }
 
@@ -99,7 +107,7 @@ export class ClothControl {
     if (whole > steps) this.accumulator -= (whole - steps) * step;
     for (let k = 0; k < steps; k++) {
       this.accumulator -= step;
-      this.stepAt((k + 1) / steps);
+      this.stepAt((k + 1) / steps, steps);
     }
     if (steps > 0) this.consume();
     if (this.accumulator < 0) this.accumulator = 0;
@@ -113,23 +121,24 @@ export class ClothControl {
 
   /** One fixed step, all the way to the latest pose: for a caller in the engine's fixed-step loop. */
   step(): void {
-    this.stepAt(1);
+    this.stepAt(1, 1);
     this.consume();
   }
 
   private consume(): void {
+    this.isPosed = false;
     this.targets.consume();
     this.device.targetsChanged('consumed');
   }
 
-  /** The targets moved to `fraction`, the share a blend keeps, then the device's step. */
-  private stepAt(fraction: number): void {
+  /** The targets moved to `fraction`, the share a blend keeps, then the device's step, one of `steps`. */
+  private stepAt(fraction: number, steps: number): void {
     this.targets.at(fraction);
     let blend = 0;
     if (this.blendLeft > 0) {
       blend = (this.parameters.blendSteps - this.blendLeft + 1) / this.parameters.blendSteps;
       this.blendLeft--;
     }
-    this.device.step(fraction, blend);
+    this.device.step(fraction, blend, this.isPosed ? 1 / (steps * this.parameters.substeps) : 0);
   }
 }
