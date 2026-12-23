@@ -6,6 +6,9 @@
  *
  * **And where a limb begins no thicker than what is worn over it leaves room for**, where that is told: a thigh begins inside a hip, whose skin
  * is far out behind, and a capsule as thick as that is round. A coat was pushed 5 cm off its own hips by it before anybody moved.
+ *
+ * **It lies where the flesh is and not on the bone.** A thigh hangs behind its bone at the hip and round it at the knee, and a capsule on the bone has
+ * to be as thick as the farther side of it, which holds a coat off the nearer.
  */
 import { lengthOf } from './lengthOf.ts';
 import type { ClothCollider } from './skinnedClothSetup.ts';
@@ -19,6 +22,8 @@ export interface Limb {
   readonly on?: number;
   /** A ball at `from` instead: broader than it is deep, as a seat is, so a little less than it measures. */
   readonly isBall?: boolean;
+  /** And drawn out to the one at the beginning of another limb: a seat is a bar from hip to hip, and two balls leave a hole between them. */
+  readonly across?: { readonly from: number; readonly to: number };
   /** Two of them, met in the middle, and measured there as well: a thigh in trousers and a calf are thicker than a line between their ends. */
   readonly isHalved?: boolean;
   /** How thick it is where too little of the mesh is on it to measure. */
@@ -56,44 +61,72 @@ export function limbColliders(
   limbs: readonly Limb[],
   over?: WornOver,
 ): ClothCollider[] {
-  return limbs.flatMap((limb) => {
-    const { from, to, on = from, isBall = false, isHalved = false } = limb;
+  const boneOf = (from: number, to: number): { a: V; line: V; long: number } => {
     const a = placeOf(inverseBind, from);
     const line = less(placeOf(inverseBind, to), a);
-    const long = lengthOf(...line);
-    const [first, middle, last] = measured(mesh, from, a, line, long, isHalved);
-    const near = first ?? limb.radius;
-    if (near === undefined)
+    return { a, line, long: lengthOf(...line) };
+  };
+  return limbs.flatMap((limb) => {
+    const { from, to, on = from, isBall = false, isHalved = false, across } = limb;
+    const { a, line, long } = boneOf(from, to);
+    const told = (joint: number, found: Flesh | undefined): Flesh => {
+      if (found !== undefined) return found;
+      if (limb.radius !== undefined) return { off: [0, 0, 0], radius: limb.radius };
       throw new Error(
-        `limb colliders: joint ${from} moves too little of the mesh to measure, and has no radius`,
+        `limb colliders: joint ${joint} moves too little of the mesh to measure, and has no radius`,
       );
-    const z: V = long > 0 ? [line[0] / long, line[1] / long, line[2] / long] : [0, 0, 1];
-    const across: V = Math.abs(z[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
-    const x = unit(cross(across, z));
-    const frame = framed(inverseBind, on, x, cross(z, x), z, a);
+    };
+    const [first, middle, last] = measured(mesh, from, a, line, long, isHalved);
+    const near = told(from, first);
+    const begins = plus(a, near.off);
     const slides = {
       ...(limb.friction === undefined ? {} : { friction: limb.friction }),
       ...(limb.isAside === true ? { isAside: true } : {}),
     };
+    /** From one place to another: a capsule along the line between them. */
+    const bar = (at: V, radius: number, end: V, radius2: number): ClothCollider => {
+      const way = less(end, at);
+      const length = lengthOf(...way);
+      const z: V = length > 0 ? [way[0] / length, way[1] / length, way[2] / length] : [0, 0, 1];
+      const x = unit(cross(Math.abs(z[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0], z));
+      const frame = framed(inverseBind, on, x, cross(z, x), z, at);
+      return { joint: on, radius, radius2, length, frame, ...slides };
+    };
     if (isBall) {
-      const ball = near * BALL;
-      const radius = over === undefined ? ball : under(over, a, [0, 0, 0], ball, ball, BALL_KEEPS);
-      return [{ joint: on, radius, frame, ...slides }];
+      const thick = (at: V, radius: number): number =>
+        over === undefined
+          ? radius * BALL
+          : under(over, at, [0, 0, 0], radius * BALL, radius * BALL, BALL_KEEPS);
+      if (across !== undefined) {
+        const other = boneOf(across.from, across.to);
+        const [found] = measured(mesh, across.from, other.a, other.line, other.long, false);
+        const beside = told(across.from, found);
+        const end = plus(other.a, beside.off);
+        return [bar(begins, thick(begins, near.radius), end, thick(end, beside.radius))];
+      }
+      const { frame } = bar(begins, 0, plus(begins, line), 0);
+      return [{ joint: on, radius: thick(begins, near.radius), frame, ...slides }];
     }
-    const radius2 = last ?? near;
+    const far = last ?? near;
+    const ends = plus(plus(a, line), last === undefined ? near.off : far.off);
     if (!isHalved) {
-      const radius = over === undefined ? near : under(over, a, line, near, radius2, LIMB_KEEPS);
-      return [{ joint: on, radius, radius2, length: long, frame, ...slides }];
+      const way = less(ends, begins);
+      const radius =
+        over === undefined
+          ? near.radius
+          : under(over, begins, way, near.radius, far.radius, LIMB_KEEPS);
+      return [bar(begins, radius, ends, far.radius)];
     }
-    const half: V = [line[0] / 2, line[1] / 2, line[2] / 2];
-    const waist = middle ?? (near + radius2) / 2;
-    const radius = over === undefined ? near : under(over, a, half, near, waist, LIMB_KEEPS);
-    const there: V = [a[0] + half[0], a[1] + half[1], a[2] + half[2]];
-    const second = framed(inverseBind, on, x, cross(z, x), z, there);
-    return [
-      { joint: on, radius, radius2: waist, length: long / 2, frame, ...slides },
-      { joint: on, radius: waist, radius2, length: long / 2, frame: second, ...slides },
-    ];
+    const waist = middle ?? {
+      off: half(plus(near.off, far.off)),
+      radius: (near.radius + far.radius) / 2,
+    };
+    const there = plus(plus(a, half(line)), waist.off);
+    const radius =
+      over === undefined
+        ? near.radius
+        : under(over, begins, less(there, begins), near.radius, waist.radius, LIMB_KEEPS);
+    return [bar(begins, radius, there, waist.radius), bar(there, waist.radius, ends, far.radius)];
   });
 }
 
@@ -130,7 +163,13 @@ function under(
   return Math.max(near * keeps, radius);
 }
 
-/** How far from the bone its skin is: toward its beginning, in its middle where that is asked for, and toward its end. */
+/** The flesh of a bone at one place along it: how far its middle is from the bone, and how thick it is round that. */
+interface Flesh {
+  readonly off: V;
+  readonly radius: number;
+}
+
+/** The flesh toward a bone's beginning, in its middle where that is asked for, and toward its end. */
 function measured(
   { positions, joints, weights }: LimbMesh,
   joint: number,
@@ -138,10 +177,10 @@ function measured(
   line: V,
   long: number,
   isHalved: boolean,
-): [number | undefined, number | undefined, number | undefined] {
-  const near: number[] = [];
-  const middle: number[] = [];
-  const far: number[] = [];
+): [Flesh | undefined, Flesh | undefined, Flesh | undefined] {
+  const near: V[] = [];
+  const middle: V[] = [];
+  const far: V[] = [];
   if (long === 0) return [undefined, undefined, undefined];
   const begins = isHalved ? 0.25 : 0.4;
   for (let v = 0; v < positions.length / 3; v += 1) {
@@ -154,20 +193,33 @@ function measured(
       a,
     );
     const t = (o[0] * line[0] + o[1] * line[1] + o[2] * line[2]) / (long * long);
-    const off = lengthOf(o[0] - line[0] * t, o[1] - line[1] * t, o[2] - line[2] * t);
+    const off: V = [o[0] - line[0] * t, o[1] - line[1] * t, o[2] - line[2] * t];
     if (t > 0.02 && t < begins) near.push(off);
     else if (t > 0.35 && t < 0.65) middle.push(off);
     if (t > 0.7 && t < 1) far.push(off);
   }
-  return [most(near), most(middle), most(far)];
+  const u = unit(cross(Math.abs(line[1]) > 0.9 * long ? [1, 0, 0] : [0, 1, 0], line));
+  const v = unit(cross(line, u));
+  return [flesh(near, u, v), flesh(middle, u, v), flesh(far, u, v)];
 }
 
-function most(all: number[]): number | undefined {
+/** The middle of some points round a bone, both ways across it and but for the farthest twentieth, and how thick they are round it. */
+function flesh(all: readonly V[], u: V, v: V): Flesh | undefined {
   if (all.length < FEWEST) return undefined;
-  all.sort((m, n) => m - n);
-  return all[Math.floor(all.length * KEPT)];
+  const middle = (way: V): number => {
+    const sorted = all.map((one) => dot(one, way)).sort((m, n) => m - n);
+    const out = Math.floor(sorted.length * (1 - KEPT));
+    return ((sorted[out] as number) + (sorted[sorted.length - 1 - out] as number)) / 2;
+  };
+  const [x, y] = [middle(u), middle(v)];
+  const off: V = [u[0] * x + v[0] * y, u[1] * x + v[1] * y, u[2] * x + v[2] * y];
+  const far = all.map((one) => lengthOf(...less(one, off))).sort((m, n) => m - n);
+  return { off, radius: far[Math.floor(far.length * KEPT)] as number };
 }
 
+const plus = (a: V, b: V): V => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const half = (a: V): V => [a[0] / 2, a[1] / 2, a[2] / 2];
+const dot = (a: V, b: V): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const less = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const cross = (a: V, b: V): V => [
   a[1] * b[2] - a[2] * b[1],

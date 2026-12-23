@@ -1,5 +1,39 @@
 [
   {
+    "version": "4.27.3",
+    "date": "2026-12-23",
+    "packages": [
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/mcp",
+      "@driftengine/physics"
+    ],
+    "entries": [
+      {
+        "kind": "fixed",
+        "short": "Cloth is drawn where its body is. It was up to a step behind, 5 cm on somebody who goes 3 m a second, so a shirt came through the coat over it in a quick turn.",
+        "text": "A garment steps sixty times a second and was drawn between the ends of its last step, while the body it hangs on was drawn at its newest pose. At sixty pictures a second that is a whole step apart, in every garment since skinned cloth came in 4.8.4. Each particle is carried on now by how far its skin has gone since the moment that is drawn, as far as it went along with it in that step: what is held to the body is on it to the last bit, at any rate of pictures and any length of step, and a hem that lies on the floor lies there still while whoever wears it falls on. Nothing is drawn farther from its skin than its max distance. It is the same on the device and on the CPU, in shadows and in what DriftTR reads. Who steps a `SkinnedCloth` with `step()` in a loop of their own, and draws the body between two steps, has the cloth between them as before."
+      },
+      {
+        "kind": "fixed",
+        "short": "`setMaxDistanceScale` reaches the device. In 4.27.2 it did nothing on WebGPU, so a coat caught over a hip came home as somebody stood up on WebGL2 and stayed where it was on WebGPU.",
+        "text": "How far a garment may stray is a number in the record that every step on the device reads, and that record was written once, as the garment was made. The CPU solver had the change and the device did not. It is written now when it changes, and a garment that is told to stay near does so in the next picture. In games made of files it is what draws a coat or a skirt home once whoever wears it stands again after a fall or a high kick."
+      },
+      {
+        "kind": "changed",
+        "short": "`limbColliders` lies where the flesh is and not on the bone, at each place it measures, and `across` makes a seat one bar from hip to hip. Coats in games made of files are kept out of both.",
+        "text": "A thigh hangs behind its bone at the hip and is round it at the knee, so a capsule on the bone had to be as thick as its farther side, which held a coat off the nearer. The middle of what is measured is worked out as well now, both ways across the bone, and the capsule goes from one middle to the next. `across` on a limb with `isBall` draws the ball out to the one at the beginning of another limb: two balls for a seat left a hole between them. The worst coat after a flying kick, which stood 21 cm up on one side, is 2 cm up."
+      },
+      {
+        "kind": "added",
+        "short": "`ClothObstacles.clear()` empties what was found, for who has other people round a garment and no physics world: `clear`, then `addRig` for each of them.",
+        "text": "`addRig` adds somebody else's limbs to what `gather` found in a `PhysicsWorld`, and only `gather` began a frame with nothing in the list. A game with physics of its own had to keep an empty world for it."
+      }
+    ]
+  },
+  {
     "version": "4.27.2",
     "date": "2026-12-23",
     "packages": [

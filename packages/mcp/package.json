@@ -1,6 +1,6 @@
 {
   "name": "@driftengine/mcp",
-  "version": "4.27.2",
+  "version": "4.27.3",
   "description": "A local MCP server for a coding agent working on a DriftEngine game: the manual and the API of the installed version, and the game itself to look at, play and measure",
   "license": "Apache-2.0",
   "type": "module",
@@ -52,10 +52,10 @@
     "prepack": "node ../../scripts/build.mjs @driftengine/mcp"
   },
   "peerDependencies": {
-    "@driftengine/core": "^4.27.2"
+    "@driftengine/core": "^4.27.3"
   },
   "devDependencies": {
-    "@driftengine/game": "^4.27.2"
+    "@driftengine/game": "^4.27.3"
   },
   "publishConfig": {
     "access": "public"

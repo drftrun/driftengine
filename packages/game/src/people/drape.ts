@@ -197,19 +197,21 @@ const limb = (from: JointName, to: JointName, radius: number): Limb => ({
  */
 const aside = (one: Limb): Limb => ({ ...one, isAside: true });
 
-/** What pushes a coat about: the seat, which stays where it is when a leg goes up, the legs, and an arm as far as its fingers. */
+/** What pushes a coat about: the seat, a bar from hip to hip that stays where it is when a leg goes up, the legs, and an arm as far as its fingers. */
 function limbsOf(unit: number): Limb[] {
-  return (['left', 'right'] as const).flatMap((side) => [
-    aside({
-      ...limb(`${side}UpperLeg`, `${side}LowerLeg`, 0.05 * unit),
-      on: indexOf('hips'),
-      isBall: true,
-    }),
+  const seat = aside({
+    ...limb('leftUpperLeg', 'leftLowerLeg', 0.05 * unit),
+    on: indexOf('hips'),
+    isBall: true,
+    across: { from: indexOf('rightUpperLeg'), to: indexOf('rightLowerLeg') },
+  });
+  const sides = (['left', 'right'] as const).flatMap((side) => [
     { ...limb(`${side}UpperLeg`, `${side}LowerLeg`, 0.05 * unit), isHalved: true },
     { ...limb(`${side}LowerLeg`, `${side}Foot`, 0.035 * unit), isHalved: true },
     aside(limb(`${side}LowerArm`, `${side}Hand`, 0.026 * unit)),
     aside(limb(`${side}Hand`, `${side}Fingers`, 0.026 * unit)),
   ]);
+  return [seat, ...sides];
 }
 
 /** Where a joint is on the body as it was modelled: every joint of these is turned by nothing there. */

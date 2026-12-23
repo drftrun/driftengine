@@ -64,6 +64,12 @@ export class ClothObstacles {
     this.list = this.places as unknown as readonly ClothObstacle[];
   }
 
+  /** Forget what was found, for who has other people round them and no world: `gather` begins with it. */
+  clear(): void {
+    this.count = 0;
+    for (const place of this.places) place.far = Infinity;
+  }
+
   /** Find what is within `reach` of a place, the nearest where there is more than there is room for. How many there are. */
   gather(
     world: PhysicsWorld,
@@ -73,8 +79,7 @@ export class ClothObstacles {
     reach: number,
     filter?: QueryFilter,
   ): number {
-    this.count = 0;
-    for (const place of this.places) place.far = Infinity;
+    this.clear();
     if (reach !== this.reach) {
       this.ball = sphereShape(reach);
       this.reach = reach;

@@ -24,8 +24,8 @@
  * 67 mm, which is the instrument seeing a real difference.
  *
  * **Every particle's state in a few buffers of sections**, because WebGPU grants eight storage
- * buffers to a stage: `state` is the positions, the substep's start, the velocities and the step's
- * start; `pose` the two skinned poses a step interpolates between and the latest skinned normals;
+ * buffers to a stage: `state` is the positions, the substep's start, the velocities, the step's
+ * start, and where skinning had each particle as the step began and as it ended; `pose` the two skinned poses a step interpolates between and the latest skinned normals;
  * `statics` everything per particle that never changes. A section's offset is a multiple of the
  * particle count, which the constants carry — so no offset is a uniform to keep in step.
  *
@@ -147,6 +147,8 @@ const POSITION = 0u;
 const PREVIOUS = 1u;
 const VELOCITY = 2u;
 const START = 3u;
+const SKIN_START = 4u;
+const SKIN_END = 5u;
 
 fn inverseMass(i: u32) -> f32 {
   return statics[i];
@@ -224,6 +226,8 @@ fn clothRest(@builtin(global_invocation_id) id: vec3<u32>) {
   let p = poseOf(paces[g].toAt + i * 3u);
   store(stateAt(POSITION, i), p);
   store(stateAt(START, i), p);
+  store(stateAt(SKIN_START, i), p);
+  store(stateAt(SKIN_END, i), p);
   store(stateAt(VELOCITY, i), vec3<f32>(0.0));
 }
 
@@ -241,8 +245,11 @@ fn clothBegin(@builtin(global_invocation_id) id: vec3<u32>) {
   let at = stateAt(POSITION, i);
   let p = load(at);
   store(stateAt(START, i), p);
+  let skin = skinnedAt(i, g);
+  store(stateAt(SKIN_START, i), load(stateAt(SKIN_END, i)));
+  store(stateAt(SKIN_END, i), skin);
   if (inverseMass(i) == 0.0) {
-    store(at, skinnedAt(i, g));
+    store(at, skin);
     return;
   }
   if (paces[g].carry == 0u) {
@@ -647,7 +654,7 @@ fn clothBlend(@builtin(global_invocation_id) id: vec3<u32>) {
 
 @group(1) @binding(0) var output: texture_storage_2d<rgba32float, write>;
 
-/* SkinnedCloth.interpolate, into the particle texture the vertex stage reads: one garment's, whose
+/* SkinnedCloth.interpolate after advance, into the particle texture the vertex stage reads: one garment's, whose
    particles are batch.begin to batch.end and whose record is batch.first's. */
 @compute @workgroup_size(64)
 fn clothPublish(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -656,8 +663,29 @@ fn clothPublish(@builtin(global_invocation_id) id: vec3<u32>) {
     return;
   }
   let g = round.at + batch.first;
+  /* drawCarried: between the last step's ends, and on with its skin to the newest pose. */
   let a = load(stateAt(START, i));
-  let p = a + (load(stateAt(POSITION, i)) - a) * paces[g].alpha;
+  let moved = load(stateAt(POSITION, i)) - a;
+  let skin = load(stateAt(SKIN_START, i));
+  let went = load(stateAt(SKIN_END, i)) - skin;
+  let now = poseOf(paces[g].toAt + i * 3u);
+  var along = 1.0;
+  if (inverseMass(i) != 0.0) {
+    along = clamp(2.0 * dot(moved, went) / (dot(went, went) + 1e-8), 0.0, 1.0);
+  }
+  let alpha = paces[g].alpha;
+  var off = a + moved * alpha + (now - skin - went * alpha) * along - now;
+  /* No farther from its skin than its max distance, where the step ended so. Below zero is none: see clothLimit. */
+  let maxDistance = statics[c.count + i];
+  if ((paces[g].limits & 1u) != 0u && maxDistance >= 0.0) {
+    let limit = maxDistance * paces[g].maxDistanceScale;
+    let far2 = dot(off, off);
+    let ended = moved + a - went - skin;
+    if (far2 > limit * limit && dot(ended, ended) <= limit * limit * 1.001 + 1e-8) {
+      off = off * (limit / sqrt(far2));
+    }
+  }
+  let p = now + off;
   let local = id.x;
   let width = paces[g].width;
   textureStore(output, vec2<u32>(local % width, local / width), vec4<f32>(p, 0.0));

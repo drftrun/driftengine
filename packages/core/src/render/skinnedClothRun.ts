@@ -32,8 +32,8 @@ export interface SkinnedClothSolver {
   readonly runsOn: 'device' | 'cpu';
   /**
    * One frame: the rig's pose — each joint's global matrix, model space, sixteen floats a joint,
-   * and the model matrix — and `dt` seconds, run as whole fixed steps; the particles at the frame's
-   * `alpha` are then what the frame draws. **Once a frame, before the draws**, as
+   * and the model matrix — and `dt` seconds, run as whole fixed steps; the particles, carried on to
+   * this pose, are then what the frame draws. **Once a frame, before the draws**, as
    * `updateClothParticles` is: a second in one frame would reach every draw of it on WebGPU.
    */
   step(globals: Float32Array, model: Float32Array, dt: number): void;
@@ -77,8 +77,8 @@ export interface SkinnedClothSet {
   /** Garment `g` back to its skinned pose, settled, as a teleport resets it. */
   reset(g: number): void;
   /**
-   * `dt` seconds for every garment, run as whole fixed steps; each garment's particles at its
-   * `alpha` are then what the frame draws. **Once a frame, before the draws**, as a solver's `step`.
+   * `dt` seconds for every garment, run as whole fixed steps; each garment's particles, carried on
+   * to its pose, are then what the frame draws. **Once a frame, before the draws**, as a solver's `step`.
    */
   step(dt: number): void;
   dispose(): void;

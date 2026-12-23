@@ -1,6 +1,6 @@
 {
   "name": "@driftengine/editor",
-  "version": "4.27.2",
+  "version": "4.27.3",
   "description": "The DriftEngine editor on your own computer: `npx @driftengine/editor@latest <folder>` opens it in any browser on a folder of games. And the model of a scene editor beside it: a tree, an inspector, play-in-editor",
   "license": "Apache-2.0",
   "type": "module",
@@ -32,7 +32,7 @@
   ],
   "sideEffects": false,
   "peerDependencies": {
-    "@driftengine/core": "^4.27.2",
+    "@driftengine/core": "^4.27.3",
     "@driftengine/entities": "^4.20.0",
     "@driftengine/ui2d": "^4.25.1"
   },

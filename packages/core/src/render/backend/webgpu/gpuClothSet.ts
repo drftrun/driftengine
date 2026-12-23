@@ -61,6 +61,10 @@ const COPY_DST = 0x8;
 const COPY_SRC = 0x4;
 const MAP_READ = 0x1;
 
+/** Six sections of three floats a particle: see `clothSolve.wgsl.ts`. */
+const CLOTH_STATE_FLOATS = 18;
+/** Where a garment's record has how far it may stray, among its own words. */
+const PACE_MAX_DISTANCE_SCALE = 38;
 /** A collider in the frame's data: two ends, two radii, where it was, how it is slid on, and how a box is turned now and was. */
 const CLOTH_COLLIDER_FLOATS = 6 + 2 + 6 + 1 + 4 + 4;
 /** Rounds a submit holds before it is sent and the slots start again. */
@@ -147,7 +151,7 @@ export class GpuClothSet {
     this.paces = buffer('paces', ROUNDS * this.staging.byteLength, STORAGE | COPY_DST);
     const batchWords = clothBatchSlots(packed);
     const batches = buffer('batches', batchWords.byteLength, UNIFORM | COPY_DST);
-    this.state = buffer('state', n * 12 * 4, STORAGE | COPY_DST | COPY_SRC);
+    this.state = buffer('state', n * CLOTH_STATE_FLOATS * 4, STORAGE | COPY_DST | COPY_SRC);
     const pose = buffer('pose', n * 9 * 4, STORAGE);
     const statics = buffer('statics', packed.statics.byteLength, STORAGE | COPY_DST);
     const constraints = buffer('constraints', packed.constraints.byteLength, STORAGE | COPY_DST);
@@ -167,11 +171,12 @@ export class GpuClothSet {
       queue.writeBuffer(constraints, 0, packed.constraints as Uint32Array<ArrayBuffer>);
     }
     /* The rest pose until the first pose, which resets each garment to its own. */
-    const state = new Float32Array(n * 12);
+    const state = new Float32Array(n * CLOTH_STATE_FLOATS);
     setups.forEach((setup, g) => {
       const base = (this.garments[g] as Garment).range.particleBase * 3;
       state.set(setup.positions, base);
-      state.set(setup.positions, n * 9 + base);
+      /* The step's start, and where the skin was at both ends of it. */
+      for (const section of [3, 4, 5]) state.set(setup.positions, n * 3 * section + base);
     });
     queue.writeBuffer(this.state, 0, state);
 
@@ -222,6 +227,8 @@ export class GpuClothSet {
   /** How far garment `g` may stray from its next step on. See `SkinnedCloth.setMaxDistanceScale`. */
   setMaxDistanceScale(g: number, scale: number): void {
     this.at(g).control.maxDistanceScale = scale;
+    /* Its own words are written once and carried by every round after, so what changes is written where they stay. */
+    this.stagingFloats[g * PACE_WORDS + PACE_MAX_DISTANCE_SCALE] = scale;
   }
 
   /** What of the world is near garment `g`, before the pose it goes with. See `SkinnedCloth.setObstacles`. */
@@ -256,6 +263,8 @@ export class GpuClothSet {
       const garment = garments[g] as Garment;
       this.stagingWords.fill(0, base, base + PACE_HEAD_WORDS);
       this.stagingFloats[base + 2] = garment.control.alpha;
+      this.stagingWords[base + 5] = garment.toAt;
+      this.stagingWords[base + 7] = garment.range.limits;
       this.stagingFloats.set(garment.wind, base + 28);
     }
     this.device.queue.writeBuffer(this.paces, this.paceOffset(at), this.staging);
@@ -353,7 +362,7 @@ export class GpuClothSet {
     f[base + 35] = p.pull * h * h;
     f[base + 36] = exactExp(p.damping * h);
     f[base + 37] = exactExp(p.drag * h);
-    f[base + 38] = garment.control.maxDistanceScale;
+    f[base + PACE_MAX_DISTANCE_SCALE] = garment.control.maxDistanceScale;
     f[base + 39] = p.margin;
     f.set(p.gravity, base + 40);
   }

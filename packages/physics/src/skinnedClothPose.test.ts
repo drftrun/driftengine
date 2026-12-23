@@ -425,23 +425,22 @@ describe('a skinned cloth posed by a skeleton', () => {
   });
 
   /*
-   * **A frame's steps reach its pose step by step, and drawing on alpha falls between them.** The
-   * model moves 2 m along x and the frame runs two steps: the kinematic particle is 1 m along after
-   * the first and 2 m after the second, so the last step drawn at alpha 0 shows 1 and at 0.5 shows
-   * 1.5. And a frame of two more steps given no new pose leaves it at 2 throughout, rather than
-   * reaching back for the old pose and walking it forward again.
+   * **A held particle is drawn at the frame's pose, whatever is left of a step.** The model moves
+   * 2 m along x and the frame runs two steps, which `clothControl.test.ts` holds to even fractions of
+   * the way: the kinematic particle is 2 m along at any alpha, where its body is drawn. And a frame of
+   * two more steps given no new pose leaves it there, rather than reaching back for the old pose and
+   * walking it forward again.
    */
-  it('A FRAME REACHES ITS POSE STEP BY STEP, AND A FRAME WITH NO NEW POSE STAYS PUT', () => {
+  it("A HELD PARTICLE IS DRAWN AT THE FRAME'S POSE, AND A FRAME WITH NO NEW POSE STAYS PUT", () => {
     const cloth = new SkinnedCloth(particles([0, 0, 0], [0]));
     cloth.setPose(joints(8), translation(0, 0, 0));
     cloth.setPose(joints(8), translation(2, 0, 0));
     expect(cloth.advance(1 / 30)).toBe(2);
     const drawn = new Float32Array(3);
-    cloth.interpolate(0, drawn);
-    near(Array.from(drawn), [1, 0, 0]);
-    cloth.interpolate(0.5, drawn);
-    near(Array.from(drawn), [1.5, 0, 0]);
-    /* Two more steps with no new pose: both at 2, so the last one starts there too. */
+    for (const alpha of [0, 0.5, 1]) {
+      cloth.interpolate(alpha, drawn);
+      near(Array.from(drawn), [2, 0, 0]);
+    }
     cloth.advance(1 / 30);
     cloth.interpolate(0, drawn);
     near(Array.from(drawn), [2, 0, 0]);

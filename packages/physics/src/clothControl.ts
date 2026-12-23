@@ -41,6 +41,8 @@ export class ClothControl {
   readonly parameters: ResolvedClothParameters;
   /** `SkinnedClothParameters.maxDistanceScale`, and what it is changed to while it runs. */
   maxDistanceScale: number;
+  /** Whether a picture has the body at its latest pose, which it has where the cloth is given a picture's time: see `drawCarried`. */
+  isOfThePicture = false;
   readonly targets: ClothTargets;
   private accumulator = 0;
   /** Steps left in the blend from the skinned pose after a reset. */
@@ -98,6 +100,7 @@ export class ClothControl {
    * `maxSteps` run, reaching the latest pose all the same; the whole steps past them are dropped.
    */
   advance(dt: number): number {
+    this.isOfThePicture = true;
     this.accumulator += dt;
     const step = this.parameters.step;
     /* A millionth of a step of slack, so 1/30 is two steps of 1/60 and not one and a remainder. */
@@ -121,6 +124,7 @@ export class ClothControl {
 
   /** One fixed step, all the way to the latest pose: for a caller in the engine's fixed-step loop. */
   step(): void {
+    this.isOfThePicture = false;
     this.stepAt(1, 1);
     this.consume();
   }

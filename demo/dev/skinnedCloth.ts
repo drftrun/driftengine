@@ -21,6 +21,7 @@
  *                                          the control, which must draw what no weights draw
  *     /skinnedCloth.html?floor=0.75       a floor at that height, which the hem comes to lie on
  *     /skinnedCloth.html?floor=0.75&friction=0.5   and is held by, as it is by the body that turns
+ *     /skinnedCloth.html?rate=144        at another rate of pictures than of steps, as `advance` is given it
  *     /skinnedCloth.html?white=1          a white cape with no stripes, on which light shows every edge
  *     /skinnedCloth.html?crate=1          a crate that turns as it comes into the cape from behind, gone at
  *                                          frame 120, and a ball rolled into its side: `setObstacles`
@@ -78,6 +79,8 @@ const PULL = Number(ASKED.get('pull') ?? 0);
 const FRICTION = Number(ASKED.get('friction') ?? 0);
 const CRATE = ASKED.has('crate');
 const WHITE = ASKED.has('white');
+/** Pictures a second: cloth of sixty steps is drawn between them at any other. */
+const RATE = Number(ASKED.get('rate') ?? 60);
 /** The cape drawn so many times over in a frame, for what its vertices cost: `?times=`, with `?gputiming=1`. */
 const TIMES = Number(ASKED.get('times') ?? 1);
 /** How far the control is nudged every frame, in metres: `?nudge=`. */
@@ -494,23 +497,23 @@ async function main(): Promise<void> {
   let solving = 0;
   let gpu = 0;
   const draw = async (): Promise<void> => {
-    pose(frame / 60, globals);
+    pose(frame / RATE, globals);
     palette(globals, inverseBind, skin);
     /* The frame's wind, gusting: what a scene's WindField would hand every solver alike. */
-    const t = frame / 60;
+    const t = frame / RATE;
     const windX = 0.6 + 0.9 * Math.sin(0.8 * t);
     const windZ = -0.4 + 0.3 * Math.sin(1.9 * t);
-    const near = CRATE ? around(frame, 0) : [];
+    const near = CRATE ? around((frame * 60) / RATE, 0) : [];
     const started = performance.now();
     if (CRATE) for (const each of [solved, reference, nudged]) each?.setObstacles(near);
     if (solved !== null) {
       solved.setWind(windX, 0, windZ);
-      solved.step(globals, IDENTITY, 1 / 60);
+      solved.step(globals, IDENTITY, 1 / RATE);
     }
     if (reference !== null) {
       reference.setWind(windX, 0, windZ);
       reference.setPose(globals, IDENTITY);
-      reference.advance(1 / 60);
+      reference.advance(1 / RATE);
     }
     if (garmentSet !== null) {
       for (let g = 0; g < setCount; g++) {
@@ -519,7 +522,7 @@ async function main(): Promise<void> {
         pose(t + g * 0.37, setGlobals);
         garmentSet.setWind(g, windX, 0, windZ);
         if (CRATE) {
-          const beside = around(frame, g * 1.5);
+          const beside = around((frame * 60) / RATE, g * 1.5);
           garmentSet.setObstacles(g, beside);
           for (const each of both) each.setObstacles(beside);
         }
@@ -534,14 +537,14 @@ async function main(): Promise<void> {
         }
         nudge(both[1] as SkinnedCloth);
       }
-      garmentSet.step(1 / 60);
-      for (const each of [...setReferences, ...setNudged]) each.advance(1 / 60);
+      garmentSet.step(1 / RATE);
+      for (const each of [...setReferences, ...setNudged]) each.advance(1 / RATE);
     }
     if (nudged !== null) {
       nudged.setWind(windX, 0, windZ);
       nudged.setPose(globals, IDENTITY);
       nudge(nudged);
-      nudged.advance(1 / 60);
+      nudged.advance(1 / RATE);
     }
     if (onCpu && reference !== null) {
       reference.interpolate(reference.alpha, placed);

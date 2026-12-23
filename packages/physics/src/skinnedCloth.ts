@@ -16,6 +16,8 @@
  * to this one by a parity check on the device.
  */
 import { batchesOf } from './clothBatches.ts';
+import { drawCarried } from './clothDrawn.ts';
+import type { ClothDrawn } from './clothDrawn.ts';
 import { ClothControl } from './clothControl.ts';
 import type { ClothDevice } from './clothControl.ts';
 import {
@@ -86,6 +88,8 @@ export class SkinnedCloth {
 
   /** Where each particle was when the last step began, for drawing on `alpha`. */
   private readonly stepStart: Float32Array;
+  /** That and where skinning had each then and as the step ended, which is what a picture is drawn from. */
+  private readonly drawn: ClothDrawn;
   /** Where each particle was when the current substep began, for its velocity. */
   private readonly substepStart: Float32Array;
   private readonly distance: Solvable;
@@ -107,6 +111,12 @@ export class SkinnedCloth {
     this.positions = new Float32Array(setup.positions);
     this.velocities = new Float32Array(setup.positions.length);
     this.stepStart = new Float32Array(setup.positions);
+    this.drawn = {
+      start: this.stepStart,
+      end: this.positions,
+      skinStart: new Float32Array(setup.positions),
+      skinEnd: new Float32Array(setup.positions),
+    };
     this.substepStart = new Float32Array(setup.positions.length);
     this.inverseMass = new Float32Array(setup.inverseMass);
     const { distance, bending } = setup;
@@ -216,8 +226,23 @@ export class SkinnedCloth {
     return this.control.alpha;
   }
 
-  /** Each particle between the start and the end of the last step, at `alpha`, into `out`. */
+  /**
+   * Each particle as a picture has it, into `out`: between the start and the end of the last step at `alpha`, and after `advance` carried on with
+   * its skin to the latest pose, which is where the body is drawn. See `drawCarried`.
+   */
   interpolate(alpha: number, out: Float32Array): void {
+    if (this.control.isOfThePicture) {
+      drawCarried(
+        this.drawn,
+        this.targets.latest,
+        this.inverseMass,
+        this.limits.maxDistance ?? null,
+        this.control.maxDistanceScale,
+        alpha,
+        out,
+      );
+      return;
+    }
     const from = this.stepStart;
     const to = this.positions;
     for (let i = 0; i < to.length; i++) {
@@ -226,7 +251,7 @@ export class SkinnedCloth {
     }
   }
 
-  /** One fixed step, all the way to the latest pose: for a caller in the engine's fixed-step loop. */
+  /** One fixed step, all the way to the latest pose: for a caller in the engine's fixed-step loop, who draws the body between its steps as well. */
   step(): void {
     this.control.step();
   }
@@ -235,6 +260,8 @@ export class SkinnedCloth {
   private rest(): void {
     this.positions.set(this.targets.latest);
     this.stepStart.set(this.positions);
+    this.drawn.skinStart.set(this.positions);
+    this.drawn.skinEnd.set(this.positions);
     this.velocities.fill(0);
   }
 
@@ -246,6 +273,8 @@ export class SkinnedCloth {
   private stepAt(fraction: number, blend: number, share: number): void {
     /* Where the last step ended, kinematic particles included, before this one moves anything. */
     this.stepStart.set(this.positions);
+    this.drawn.skinStart.set(this.drawn.skinEnd);
+    this.drawn.skinEnd.set(this.targets.position);
     const { step, substeps, iterations, damping, drag, gravity } = this.parameters;
     const wind = this.wind;
     const targets = this.targets;

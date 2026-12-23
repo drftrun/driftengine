@@ -1,6 +1,6 @@
 {
   "name": "@driftengine/core",
-  "version": "4.27.2",
+  "version": "4.27.3",
   "description": "The runtime of DriftEngine, a WebGPU game engine with a WebGL2 fallback: renderer, loop, input, cameras, scene graph and physics",
   "license": "Apache-2.0",
   "type": "module",
@@ -35,7 +35,7 @@
   "sideEffects": false,
   "dependencies": {
     "@driftengine/drft": "^4.27.1",
-    "@driftengine/physics": "^4.27.2",
+    "@driftengine/physics": "^4.27.3",
     "gl-matrix": "^3.4.3"
   },
   "author": "Drift Technologies",

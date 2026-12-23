@@ -179,6 +179,22 @@ describe('what is near', () => {
     near(cloth.positions, 0, [0.3 - 0.08, 0.5, 0]);
   });
 
+  it('is emptied by itself for who has other people round them and no world', () => {
+    const found = new ClothObstacles(4);
+    const limb = [{ joint: 0, radius: 0.1, length: 0.3 }];
+    for (let frame = 0; frame < 3; frame += 1) {
+      found.clear();
+      expect(found.count).toBe(0);
+      expect(found.addRig(limb, IDENTITY, IDENTITY, 9, 0.2, 0, 0, 1)).toBe(1);
+    }
+    found.clear();
+    const cloth = new SkinnedCloth(points([0.05, 0, 0]));
+    cloth.setObstacles(found.list, found.count);
+    cloth.setPose(IDENTITY, IDENTITY);
+    cloth.advance(1 / 60);
+    near(cloth.positions, 0, [0.05, 0, 0]);
+  });
+
   it('has the nearest where there are more than there is room for, and none of what is told apart', () => {
     const world = new PhysicsWorld();
     const all = [3, 1, 2, 0.8].map((x) =>

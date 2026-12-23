@@ -262,8 +262,10 @@ cloth.step(globals, model, dt);
 ```
 
 `step` takes the joints' global matrices, not the palette, because a collider sits on a joint's own
-frame. It advances in whole fixed steps and draws on the remainder, as the rest of the simulation
-does. A jump past the set-up's teleport distance or angle resets the cloth by itself; a cut in a
+frame. It advances in whole fixed steps, and what is drawn goes with the body to the pose of this
+picture, whatever the rate of pictures: what is held to the body is on it, and what lies on the floor
+lies there. Whoever steps a `SkinnedCloth` with `step()` in a loop of their own, and draws the body
+between two steps, has the cloth between them as well. A jump past the set-up's teleport distance or angle resets the cloth by itself; a cut in a
 cinematic is `reset()`. The wind is the scene's one wind, sampled once and handed over.
 
 The joints have to agree with the inverse binds: at rest, each joint's global times its inverse bind is
@@ -311,8 +313,9 @@ export function coatSkirt(
 
 - `limbColliders(mesh, inverseBind, limbs)` measures whoever wears it: capsules along their bones, as thick
   as the mesh those bones move, trousers and all. A limb that `isHalved` is measured in its middle as well,
-  since a calf is thicker than a line from the knee to the ankle, and one with `isBall` is a seat, which
-  stays on the hips when a leg goes up. Told what is worn over them, they begin no thicker than it leaves
+  since a calf is thicker than a line from the knee to the ankle. Each lies where its flesh is and not on
+  the bone. One with `isBall` is a seat, which stays on the hips when a leg goes up, and with `across` it is
+  one bar from hip to hip. Told what is worn over them, they begin no thicker than it leaves
   room for.
 - `clothFitted(setup)` cuts it to them: no thread shorter than it takes to go round what is in it. A tight
   skirt whose threads are not is stretched like a drum before anybody moves, and a leg goes through it.
@@ -382,7 +385,8 @@ export function stepAmong(
 post. A mesh, a hull and a disc are felt for along lines out from that point, and there is a slab turned as
 each is where a line meets it, so cloth is kept off a wall it is beside and not off a corner no line met. It
 takes a `QueryFilter`, for whoever has a body in that world themselves. `addRig` adds somebody else by what
-their own clothes are kept out of. Each has an `id`, by which it is known from frame to frame: that is how
+their own clothes are kept out of, and who has no `PhysicsWorld` begins a frame with `clear()` in place of
+`gather`. Each has an `id`, by which it is known from frame to frame: that is how
 friction knows that a cart went on with the hem that lies on it. Two garments go through each other.
 
 A garment that ended over somebody's shoulders may stay there. `setMaxDistanceScale(scale)` says while it

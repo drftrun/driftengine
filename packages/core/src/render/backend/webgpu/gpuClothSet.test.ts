@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 
+import { PACE_WORDS } from './clothOps.ts';
 import { GpuClothSet } from './gpuClothSet.ts';
 import type { SkinnedClothSetup } from '@driftengine/physics';
 
@@ -223,6 +224,53 @@ it("CARRIES A PULL AS A SUBSTEP'S STIFFNESS, AND NONE WHERE THERE IS NONE", () =
     const words = new Float32Array(entry.data as ArrayBuffer);
     expect(words[35]).toBe(1);
     expect(words[44 + 35]).toBe(0);
+  }
+});
+
+/*
+ * **How far a garment may stray changes while it runs**, in the record every step of it reads: 4.27.2
+ * told the CPU solver and wrote the device's record once, as it was made, so a coat caught over
+ * somebody's hip was drawn home in one backend and stayed there in the other.
+ */
+it('TELLS THE STEPS TO COME HOW FAR A GARMENT MAY STRAY, and no other garment', () => {
+  const { device, log } = recordingDevice();
+  const set = new GpuClothSet(device, [chain({}), chain({ maxDistanceScale: 0.5 })]);
+  const scales = (): number[][] => {
+    log.length = 0;
+    for (const g of [0, 1]) set.setPose(g, IDENTITY, IDENTITY);
+    set.step(1 / 60, 1);
+    return log
+      .filter(({ op, label }) => op === 'write' && label === 'cloth.paces')
+      .map(({ data }) => {
+        const words = new Float32Array((data as Uint8Array).buffer ?? (data as ArrayBuffer));
+        return [words[38] as number, words[PACE_WORDS + 38] as number];
+      });
+  };
+  for (const written of scales()) expect(written).toEqual([1, 0.5]);
+  set.setMaxDistanceScale(0, 0.25);
+  const after = scales();
+  expect(after.length).toBeGreaterThan(1);
+  for (const written of after) expect(written).toEqual([0.25, 0.5]);
+});
+
+/*
+ * **A picture is drawn from the newest pose**, so the record publishing reads says where that is,
+ * how far into a step it is, and how far a garment may stray from it.
+ */
+it('PUBLISHES AGAINST THE NEWEST POSE, in frames with a step in them and in those without', () => {
+  const { device, log } = recordingDevice();
+  const set = new GpuClothSet(device, [chain({})]);
+  let posed = -1;
+  for (const dt of [1 / 60, 1 / 240, 1 / 240, 1 / 60]) {
+    log.length = 0;
+    set.setPose(0, IDENTITY, IDENTITY);
+    set.step(dt, 1);
+    const records = log
+      .filter(({ op, label }) => op === 'write' && label === 'cloth.paces')
+      .map(({ data }) => new Uint32Array((data as Uint8Array).buffer ?? (data as ArrayBuffer)));
+    /* The first round of a frame poses, into the place its record names; the last one publishes. */
+    posed = records[0]?.[5] as number;
+    expect(records.at(-1)?.[5]).toBe(posed);
   }
 });
 
