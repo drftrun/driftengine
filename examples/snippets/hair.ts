@@ -4,13 +4,20 @@
  * A snippet, typechecked with the examples and quoted by the manual's hair chapter.
  */
 import type { MeshData, RendererApi } from '@driftengine/core';
-import { Hair, HairCards } from '@driftengine/hair';
+import { Hair, HairCards, withHairDepth } from '@driftengine/hair';
 import type { HairLocks, HairMotion, HairSolids } from '@driftengine/hair';
 
 // #region swing
 /** A crop that moves as its wearer does, and not only stands there. */
 export function crop(locks: HairLocks): Hair {
   return new Hair(locks, { motion: { swing: 0.5 } });
+}
+// #endregion
+
+// #region depth
+/** Cards that are darker where other hair lies over them, whoever made them. */
+export function headOfCards(renderer: RendererApi, cards: MeshData) {
+  return renderer.createMesh(withHairDepth(cards), { label: 'hair' });
 }
 // #endregion
 

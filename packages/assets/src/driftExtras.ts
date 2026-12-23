@@ -61,6 +61,8 @@ export interface MeshRecord {
    */
   readonly ordinal: number;
   readonly attributes: readonly EngineAttribute[];
+  /** The last so many of its targets are ways round, and which target each is of: `MeshData.morphArcs`. */
+  readonly arcs?: readonly number[];
 }
 
 /** A node the export made up, which is no `NODE` entry and is left out of the hierarchy read back. */

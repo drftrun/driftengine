@@ -21,6 +21,8 @@ import { readRests, readSolid } from './drftTouch.ts';
 import type { DrftRests, DrftSolid } from './drftTouch.ts';
 import type { AnimationClip, DrftSkin } from './animationData.ts';
 import type { DrftNode } from './drftSkin.ts';
+import { readMorphArcs, readMorphTurns, withMorphParts } from './drftMorph.ts';
+import type { DrftMorphArcs, DrftMorphTurns } from './drftMorph.ts';
 import type { DrftMorph, DrftMorphNames } from './drftSkin.ts';
 import {
   readClip,
@@ -90,7 +92,9 @@ import {
   CHUNK_NGRF,
   CHUNK_SDFV,
   CHUNK_SUBS,
+  CHUNK_MARC,
   CHUNK_MNAM,
+  CHUNK_MNRM,
   CHUNK_COLL,
 } from './drftFormat.ts';
 import type {
@@ -461,6 +465,8 @@ export function readDrft(buffer: ArrayBuffer): DrftAsset {
   const clips: AnimationClip[] = [];
   const morphs: DrftMorph[] = [];
   const morphNames: DrftMorphNames[] = [];
+  const morphArcs: DrftMorphArcs[] = [];
+  const morphTurns: DrftMorphTurns[] = [];
   let subs: DrftSubs | null = null;
   let fields: DrftSdfv | null = null;
   let nnet: DrftNnet | null = null;
@@ -563,6 +569,10 @@ export function readDrft(buffer: ArrayBuffer): DrftAsset {
       morphNames.push(readMorphNames(buffer, chunk.offset, chunk.byteLength));
     else if (chunk.code === CHUNK_MORP)
       morphs.push(readMorph(buffer, chunk.offset, chunk.byteLength));
+    else if (chunk.code === CHUNK_MARC)
+      morphArcs.push(readMorphArcs(buffer, chunk.offset, chunk.byteLength));
+    else if (chunk.code === CHUNK_MNRM)
+      morphTurns.push(readMorphTurns(buffer, chunk.offset, chunk.byteLength));
     else if (chunk.code === CHUNK_SUBS) subs = readSubs(buffer, chunk.offset, chunk.byteLength);
     else if (chunk.code === CHUNK_SDFV) fields = readSdfv(buffer, chunk.offset, chunk.byteLength);
     else if (chunk.code === CHUNK_NNET) nnet = readNnet(buffer, chunk.offset, chunk.byteLength);
@@ -639,12 +649,17 @@ export function readDrft(buffer: ArrayBuffer): DrftAsset {
       throw new DrftError(`MORP names mesh ${morph.mesh}, and this file has ${meshes.length}`);
     }
     const named = morphNames.find((one) => one.mesh === morph.mesh);
-    meshes[morph.mesh] = {
-      ...mesh,
-      morphTargets: morph.deltas,
-      morphTargetCount: morph.targetCount,
-      ...(named === undefined ? {} : { morphNames: named.names }),
-    };
+    const its = ({ mesh: ordinal }: { readonly mesh: number }): boolean => ordinal === morph.mesh;
+    meshes[morph.mesh] = withMorphParts(
+      {
+        ...mesh,
+        morphTargets: morph.deltas,
+        morphTargetCount: morph.targetCount,
+        ...(named === undefined ? {} : { morphNames: named.names }),
+      },
+      morphArcs.find(its),
+      morphTurns.find(its),
+    );
   }
 
   const kit =

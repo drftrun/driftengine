@@ -230,8 +230,6 @@ export function prepareContact(
 
   bodies.worldInverseInertia(a, invIA);
   bodies.worldInverseInertia(b, invIB);
-  const imA = bodies.invMass[a] ?? 0;
-  const imB = bodies.invMass[b] ?? 0;
 
   c.pointStart[k] = c.points;
   c.pointCount[k] = m.count;
@@ -246,6 +244,12 @@ export function prepareContact(
     const rbx = px - (bodies.posX[b] ?? 0);
     const rby = py - (bodies.posY[b] ?? 0);
     const rbz = pz - (bodies.posZ[b] ?? 0);
+    ANCHOR[0] = rax;
+    ANCHOR[1] = ray;
+    ANCHOR[2] = raz;
+    ANCHOR[3] = rbx;
+    ANCHOR[4] = rby;
+    ANCHOR[5] = rbz;
     /*
      * A flat anchor is stored in its body's frame and turned forward with it; a curved one is
      * stored in world frame and left alone. Both are read back by `worldAnchors`, which reads the
@@ -258,14 +262,14 @@ export function prepareContact(
       c.localA[p * 3 + 1] = ray;
       c.localA[p * 3 + 2] = raz;
     } else {
-      unrotate(bodies, a, rax, ray, raz, c.localA, p * 3);
+      storeAnchor(bodies, a, 0, c.localA, p * 3);
     }
     if (m.curvedB) {
       c.localB[p * 3] = rbx;
       c.localB[p * 3 + 1] = rby;
       c.localB[p * 3 + 2] = rbz;
     } else {
-      unrotate(bodies, b, rbx, rby, rbz, c.localB, p * 3);
+      storeAnchor(bodies, b, 3, c.localB, p * 3);
     }
 
     /*
@@ -281,23 +285,20 @@ export function prepareContact(
       ((bodies.posZ[b] ?? 0) + rbz - (bodies.posZ[a] ?? 0) - raz) * nz;
     c.sBase[p] = (m.separations[i] ?? 0) - now;
 
-    c.normalMass[p] = effectiveMass(imA, imB, rax, ray, raz, rbx, rby, rbz, nx, ny, nz);
-    c.tangent1Mass[p] = effectiveMass(imA, imB, rax, ray, raz, rbx, rby, rbz, t1x, t1y, t1z);
-    c.tangent2Mass[p] = effectiveMass(
-      imA,
-      imB,
-      rax,
-      ray,
-      raz,
-      rbx,
-      rby,
-      rbz,
-      c.t2x[k] ?? 0,
-      c.t2y[k] ?? 0,
-      c.t2z[k] ?? 0,
-    );
+    WAY[0] = nx;
+    WAY[1] = ny;
+    WAY[2] = nz;
+    storeMass(bodies, a, b, c.normalMass, p);
+    WAY[0] = t1x;
+    WAY[1] = t1y;
+    WAY[2] = t1z;
+    storeMass(bodies, a, b, c.tangent1Mass, p);
+    WAY[0] = c.t2x[k] ?? 0;
+    WAY[1] = c.t2y[k] ?? 0;
+    WAY[2] = c.t2z[k] ?? 0;
+    storeMass(bodies, a, b, c.tangent2Mass, p);
 
-    relativeVelocity(bodies, a, b, rax, ray, raz, rbx, rby, rbz);
+    relativeVelocity(bodies, a, b);
     c.approach[p] = REL[0] * nx + REL[1] * ny + REL[2] * nz;
     c.featureId[p] = m.featureIds[i] ?? 0;
     c.normalImpulse[p] = warmNormal ? (warmNormal[i] ?? 0) : 0;
@@ -324,19 +325,19 @@ export function warmStart(
     const end = start + (c.pointCount[k] ?? 0);
     for (let p = start; p < end; p++) {
       worldAnchors(bodies, a, b, c, p);
-      const px =
+      IMPULSE[0] =
         (c.nx[k] ?? 0) * (c.normalImpulse[p] ?? 0) +
         (c.t1x[k] ?? 0) * (c.tangent1Impulse[p] ?? 0) +
         (c.t2x[k] ?? 0) * (c.tangent2Impulse[p] ?? 0);
-      const py =
+      IMPULSE[1] =
         (c.ny[k] ?? 0) * (c.normalImpulse[p] ?? 0) +
         (c.t1y[k] ?? 0) * (c.tangent1Impulse[p] ?? 0) +
         (c.t2y[k] ?? 0) * (c.tangent2Impulse[p] ?? 0);
-      const pz =
+      IMPULSE[2] =
         (c.nz[k] ?? 0) * (c.normalImpulse[p] ?? 0) +
         (c.t1z[k] ?? 0) * (c.tangent1Impulse[p] ?? 0) +
         (c.t2z[k] ?? 0) * (c.tangent2Impulse[p] ?? 0);
-      applyImpulse(bodies, a, b, ANCHOR, px, py, pz);
+      applyImpulse(bodies, a, b);
     }
   }
 }
@@ -418,56 +419,14 @@ export function solveContacts(
      */
     for (let p = start; p < end; p++) {
       worldAnchors(bodies, a, b, c, p);
-      relativeVelocity(
-        bodies,
-        a,
-        b,
-        ANCHOR[0],
-        ANCHOR[1],
-        ANCHOR[2],
-        ANCHOR[3],
-        ANCHOR[4],
-        ANCHOR[5],
-      );
-      const maxF = mu * (c.normalImpulse[p] ?? 0);
+      relativeVelocity(bodies, a, b);
+      BOUND[0] = mu * (c.normalImpulse[p] ?? 0);
       if (friction === 'elliptical') {
-        solveFrictionCone(bodies, a, b, k, p, c, maxF);
+        solveFrictionCone(bodies, a, b, k, p, c);
       } else {
-        solveTangent(
-          bodies,
-          a,
-          b,
-          p,
-          c.t1x[k] ?? 0,
-          c.t1y[k] ?? 0,
-          c.t1z[k] ?? 0,
-          c.tangent1Mass,
-          c.tangent1Impulse,
-          maxF,
-        );
-        relativeVelocity(
-          bodies,
-          a,
-          b,
-          ANCHOR[0],
-          ANCHOR[1],
-          ANCHOR[2],
-          ANCHOR[3],
-          ANCHOR[4],
-          ANCHOR[5],
-        );
-        solveTangent(
-          bodies,
-          a,
-          b,
-          p,
-          c.t2x[k] ?? 0,
-          c.t2y[k] ?? 0,
-          c.t2z[k] ?? 0,
-          c.tangent2Mass,
-          c.tangent2Impulse,
-          maxF,
-        );
+        solveTangent(bodies, a, b, k, p, c.t1x, c.t1y, c.t1z, c.tangent1Mass, c.tangent1Impulse);
+        relativeVelocity(bodies, a, b);
+        solveTangent(bodies, a, b, k, p, c.t2x, c.t2y, c.t2z, c.tangent2Mass, c.tangent2Impulse);
       }
     }
 
@@ -479,17 +438,7 @@ export function solveContacts(
         ((bodies.posY[b] ?? 0) + ANCHOR[4] - (bodies.posY[a] ?? 0) - ANCHOR[1]) * ny +
         ((bodies.posZ[b] ?? 0) + ANCHOR[5] - (bodies.posZ[a] ?? 0) - ANCHOR[2]) * nz;
 
-      relativeVelocity(
-        bodies,
-        a,
-        b,
-        ANCHOR[0],
-        ANCHOR[1],
-        ANCHOR[2],
-        ANCHOR[3],
-        ANCHOR[4],
-        ANCHOR[5],
-      );
+      relativeVelocity(bodies, a, b);
       const vn = REL[0] * nx + REL[1] * ny + REL[2] * nz;
 
       let bias = 0;
@@ -510,7 +459,10 @@ export function solveContacts(
       const next = old + impulse > 0 ? old + impulse : 0;
       impulse = next - old;
       c.normalImpulse[p] = next;
-      applyImpulse(bodies, a, b, ANCHOR, nx * impulse, ny * impulse, nz * impulse);
+      IMPULSE[0] = nx * impulse;
+      IMPULSE[1] = ny * impulse;
+      IMPULSE[2] = nz * impulse;
+      applyImpulse(bodies, a, b);
     }
   }
 }
@@ -546,32 +498,41 @@ export function applyRestitution(
       const approach = c.approach[p] ?? 0;
       if (approach > -RESTITUTION_THRESHOLD || (c.normalImpulse[p] ?? 0) === 0) continue;
       worldAnchors(bodies, a, b, c, p);
-      relativeVelocity(
-        bodies,
-        a,
-        b,
-        ANCHOR[0],
-        ANCHOR[1],
-        ANCHOR[2],
-        ANCHOR[3],
-        ANCHOR[4],
-        ANCHOR[5],
-      );
+      relativeVelocity(bodies, a, b);
       const vn = REL[0] * nx + REL[1] * ny + REL[2] * nz;
       const old = c.normalImpulse[p] ?? 0;
       let impulse = -(c.normalMass[p] ?? 0) * (vn + e * approach);
       const next = old + impulse > 0 ? old + impulse : 0;
       impulse = next - old;
       c.normalImpulse[p] = next;
-      applyImpulse(bodies, a, b, ANCHOR, nx * impulse, ny * impulse, nz * impulse);
+      IMPULSE[0] = nx * impulse;
+      IMPULSE[1] = ny * impulse;
+      IMPULSE[2] = nz * impulse;
+      applyImpulse(bodies, a, b);
     }
   }
 }
 
 /* ---------- shared scratch, so nothing allocates per contact ---------- */
 
+/*
+ * **What one function here has for another goes through these and not through its arguments, and nothing is answered with a number.**
+ *
+ * A number handed to a function, or back from one, that the engine under this does not fold into its caller is an object made for the
+ * purpose: six for an impulse, three times for each of its six products, several times a contact in each of dozens of passes. Sixty boxes in
+ * a heap left 1.45 MB behind a step that way, 87 MB a second, for the collector to stop a phone over. It was believed that nothing here
+ * allocated, since nothing here says `new`, and `heapUsed` before and after hid it; what shows it is the sampling profiler with collected
+ * objects included. **What it gives up** is a signature that says what a function needs. What would make it wrong is a second solver on one
+ * thread in the middle of the first, which nothing here can be: an island runs to its end.
+ */
+/** Where a contact is from each of its two bodies, in the world. */
 const ANCHOR = new Float64Array(6);
+/** How fast the two are going past each other there. */
 const REL = new Float64Array(3);
+/** What `applyImpulse` applies, which way `storeMass` measures, and the most friction there may be. */
+const IMPULSE = new Float64Array(3);
+const WAY = new Float64Array(3);
+const BOUND = new Float64Array(1);
 
 /**
  * One friction axis, solved against the anchors and relative velocity already in scratch.
@@ -590,14 +551,18 @@ function solveTangent(
   bodies: BodySet,
   a: number,
   b: number,
+  k: number,
   p: number,
-  tx: number,
-  ty: number,
-  tz: number,
+  alongX: Float32Array,
+  alongY: Float32Array,
+  alongZ: Float32Array,
   massArray: Float32Array,
   impulseArray: Float32Array,
-  maxF: number,
 ): void {
+  const tx = alongX[k] ?? 0;
+  const ty = alongY[k] ?? 0;
+  const tz = alongZ[k] ?? 0;
+  const maxF = BOUND[0] as number;
   const vt = REL[0] * tx + REL[1] * ty + REL[2] * tz;
   const old = impulseArray[p] ?? 0;
   let impulse = -(massArray[p] ?? 0) * vt;
@@ -606,7 +571,10 @@ function solveTangent(
   else if (next < -maxF) next = -maxF;
   impulse = next - old;
   impulseArray[p] = next;
-  applyImpulse(bodies, a, b, ANCHOR, tx * impulse, ty * impulse, tz * impulse);
+  IMPULSE[0] = tx * impulse;
+  IMPULSE[1] = ty * impulse;
+  IMPULSE[2] = tz * impulse;
+  applyImpulse(bodies, a, b);
 }
 
 /**
@@ -631,8 +599,8 @@ function solveFrictionCone(
   k: number,
   p: number,
   c: ContactConstraints,
-  maxF: number,
 ): void {
+  const maxF = BOUND[0] as number;
   const t1x = c.t1x[k] ?? 0;
   const t1y = c.t1y[k] ?? 0;
   const t1z = c.t1z[k] ?? 0;
@@ -661,49 +629,36 @@ function solveFrictionCone(
   const delta2 = next2 - old2;
   c.tangent1Impulse[p] = next1;
   c.tangent2Impulse[p] = next2;
-  applyImpulse(
-    bodies,
-    a,
-    b,
-    ANCHOR,
-    t1x * delta1 + t2x * delta2,
-    t1y * delta1 + t2y * delta2,
-    t1z * delta1 + t2z * delta2,
-  );
+  IMPULSE[0] = t1x * delta1 + t2x * delta2;
+  IMPULSE[1] = t1y * delta1 + t2y * delta2;
+  IMPULSE[2] = t1z * delta1 + t2z * delta2;
+  applyImpulse(bodies, a, b);
 }
 
-/** `1 / (mA + mB + (rA×n)ᵀ IA (rA×n) + (rB×n)ᵀ IB (rB×n))`, or zero where nothing can move. */
-function effectiveMass(
-  imA: number,
-  imB: number,
-  rax: number,
-  ray: number,
-  raz: number,
-  rbx: number,
-  rby: number,
-  rbz: number,
-  nx: number,
-  ny: number,
-  nz: number,
-): number {
-  const ax = ray * nz - raz * ny;
-  const ay = raz * nx - rax * nz;
-  const az = rax * ny - ray * nx;
-  const bx = rby * nz - rbz * ny;
-  const by = rbz * nx - rbx * nz;
-  const bz = rbx * ny - rby * nx;
-  const k = imA + imB + quadratic(invIA, ax, ay, az) + quadratic(invIB, bx, by, bz);
-  return k > 0 ? 1 / k : 0;
-}
-
-/** `vᵀ M v` for a symmetric M stored as six terms. */
-function quadratic(m: Float32Array, x: number, y: number, z: number): number {
-  return (
-    (m[0] ?? 0) * x * x +
-    (m[1] ?? 0) * y * y +
-    (m[2] ?? 0) * z * z +
-    2 * ((m[3] ?? 0) * x * y + (m[4] ?? 0) * x * z + (m[5] ?? 0) * y * z)
-  );
+/** `1 / (mA + mB + (rA×n)ᵀ IA (rA×n) + (rB×n)ᵀ IB (rB×n))` into `out[p]`, or zero where nothing can move. `n` is `WAY`. */
+function storeMass(bodies: BodySet, a: number, b: number, out: Float32Array, p: number): void {
+  const nx = WAY[0];
+  const ny = WAY[1];
+  const nz = WAY[2];
+  const ax = ANCHOR[1] * nz - ANCHOR[2] * ny;
+  const ay = ANCHOR[2] * nx - ANCHOR[0] * nz;
+  const az = ANCHOR[0] * ny - ANCHOR[1] * nx;
+  const bx = ANCHOR[4] * nz - ANCHOR[5] * ny;
+  const by = ANCHOR[5] * nx - ANCHOR[3] * nz;
+  const bz = ANCHOR[3] * ny - ANCHOR[4] * nx;
+  /* `vᵀ M v` for a symmetric M stored as six terms, once for each side. */
+  const turnsA =
+    (invIA[0] ?? 0) * ax * ax +
+    (invIA[1] ?? 0) * ay * ay +
+    (invIA[2] ?? 0) * az * az +
+    2 * ((invIA[3] ?? 0) * ax * ay + (invIA[4] ?? 0) * ax * az + (invIA[5] ?? 0) * ay * az);
+  const turnsB =
+    (invIB[0] ?? 0) * bx * bx +
+    (invIB[1] ?? 0) * by * by +
+    (invIB[2] ?? 0) * bz * bz +
+    2 * ((invIB[3] ?? 0) * bx * by + (invIB[4] ?? 0) * bx * bz + (invIB[5] ?? 0) * by * bz);
+  const k = (bodies.invMass[a] ?? 0) + (bodies.invMass[b] ?? 0) + turnsA + turnsB;
+  out[p] = k > 0 ? 1 / k : 0;
 }
 
 /** Rotate the stored local anchors into world, into `ANCHOR[0..5]`. */
@@ -719,45 +674,25 @@ function worldAnchors(
     ANCHOR[1] = c.localA[p * 3 + 1] ?? 0;
     ANCHOR[2] = c.localA[p * 3 + 2] ?? 0;
   } else {
-    rotate(
-      bodies,
-      a,
-      c.localA[p * 3] ?? 0,
-      c.localA[p * 3 + 1] ?? 0,
-      c.localA[p * 3 + 2] ?? 0,
-      ANCHOR,
-      0,
-    );
+    turnAnchor(bodies, a, c.localA, p * 3, 0);
   }
   if (c.curvedB[p]) {
     ANCHOR[3] = c.localB[p * 3] ?? 0;
     ANCHOR[4] = c.localB[p * 3 + 1] ?? 0;
     ANCHOR[5] = c.localB[p * 3 + 2] ?? 0;
   } else {
-    rotate(
-      bodies,
-      b,
-      c.localB[p * 3] ?? 0,
-      c.localB[p * 3 + 1] ?? 0,
-      c.localB[p * 3 + 2] ?? 0,
-      ANCHOR,
-      3,
-    );
+    turnAnchor(bodies, b, c.localB, p * 3, 3);
   }
 }
 
-/** `(vB + wB × rB) − (vA + wA × rA)`, into `REL`. */
-function relativeVelocity(
-  bodies: BodySet,
-  a: number,
-  b: number,
-  rax: number,
-  ray: number,
-  raz: number,
-  rbx: number,
-  rby: number,
-  rbz: number,
-): void {
+/** `(vB + wB × rB) − (vA + wA × rA)`, into `REL`, at the anchors. */
+function relativeVelocity(bodies: BodySet, a: number, b: number): void {
+  const rax = ANCHOR[0];
+  const ray = ANCHOR[1];
+  const raz = ANCHOR[2];
+  const rbx = ANCHOR[3];
+  const rby = ANCHOR[4];
+  const rbz = ANCHOR[5];
   const wax = bodies.angX[a] ?? 0;
   const way = bodies.angY[a] ?? 0;
   const waz = bodies.angZ[a] ?? 0;
@@ -781,58 +716,55 @@ function relativeVelocity(
     (wax * ray - way * rax);
 }
 
-/** Apply `+P` to B at `rB` and `−P` to A at `rA`. */
-function applyImpulse(
-  bodies: BodySet,
-  a: number,
-  b: number,
-  anchors: Float64Array,
-  px: number,
-  py: number,
-  pz: number,
-): void {
+/** Apply `+P` to B at `rB` and `−P` to A at `rA`: `P` is `IMPULSE` and the two are `ANCHOR`. */
+function applyImpulse(bodies: BodySet, a: number, b: number): void {
+  const px = IMPULSE[0];
+  const py = IMPULSE[1];
+  const pz = IMPULSE[2];
   const imA = bodies.invMass[a] ?? 0;
   if (imA > 0) {
     bodies.velX[a] = (bodies.velX[a] ?? 0) - px * imA;
     bodies.velY[a] = (bodies.velY[a] ?? 0) - py * imA;
     bodies.velZ[a] = (bodies.velZ[a] ?? 0) - pz * imA;
-    const tx = anchors[1] * pz - anchors[2] * py;
-    const ty = anchors[2] * px - anchors[0] * pz;
-    const tz = anchors[0] * py - anchors[1] * px;
-    bodies.angX[a] = (bodies.angX[a] ?? 0) - multiply(invIA, tx, ty, tz, 0);
-    bodies.angY[a] = (bodies.angY[a] ?? 0) - multiply(invIA, tx, ty, tz, 1);
-    bodies.angZ[a] = (bodies.angZ[a] ?? 0) - multiply(invIA, tx, ty, tz, 2);
+    const tx = ANCHOR[1] * pz - ANCHOR[2] * py;
+    const ty = ANCHOR[2] * px - ANCHOR[0] * pz;
+    const tz = ANCHOR[0] * py - ANCHOR[1] * px;
+    /* `M v` for a symmetric M stored as six terms, a row at a time. */
+    bodies.angX[a] =
+      (bodies.angX[a] ?? 0) - ((invIA[0] ?? 0) * tx + (invIA[3] ?? 0) * ty + (invIA[4] ?? 0) * tz);
+    bodies.angY[a] =
+      (bodies.angY[a] ?? 0) - ((invIA[3] ?? 0) * tx + (invIA[1] ?? 0) * ty + (invIA[5] ?? 0) * tz);
+    bodies.angZ[a] =
+      (bodies.angZ[a] ?? 0) - ((invIA[4] ?? 0) * tx + (invIA[5] ?? 0) * ty + (invIA[2] ?? 0) * tz);
   }
   const imB = bodies.invMass[b] ?? 0;
   if (imB > 0) {
     bodies.velX[b] = (bodies.velX[b] ?? 0) + px * imB;
     bodies.velY[b] = (bodies.velY[b] ?? 0) + py * imB;
     bodies.velZ[b] = (bodies.velZ[b] ?? 0) + pz * imB;
-    const tx = anchors[4] * pz - anchors[5] * py;
-    const ty = anchors[5] * px - anchors[3] * pz;
-    const tz = anchors[3] * py - anchors[4] * px;
-    bodies.angX[b] = (bodies.angX[b] ?? 0) + multiply(invIB, tx, ty, tz, 0);
-    bodies.angY[b] = (bodies.angY[b] ?? 0) + multiply(invIB, tx, ty, tz, 1);
-    bodies.angZ[b] = (bodies.angZ[b] ?? 0) + multiply(invIB, tx, ty, tz, 2);
+    const tx = ANCHOR[4] * pz - ANCHOR[5] * py;
+    const ty = ANCHOR[5] * px - ANCHOR[3] * pz;
+    const tz = ANCHOR[3] * py - ANCHOR[4] * px;
+    bodies.angX[b] =
+      (bodies.angX[b] ?? 0) + ((invIB[0] ?? 0) * tx + (invIB[3] ?? 0) * ty + (invIB[4] ?? 0) * tz);
+    bodies.angY[b] =
+      (bodies.angY[b] ?? 0) + ((invIB[3] ?? 0) * tx + (invIB[1] ?? 0) * ty + (invIB[5] ?? 0) * tz);
+    bodies.angZ[b] =
+      (bodies.angZ[b] ?? 0) + ((invIB[4] ?? 0) * tx + (invIB[5] ?? 0) * ty + (invIB[2] ?? 0) * tz);
   }
 }
 
-/** Row `row` of `M v`, for a symmetric M stored as six terms. */
-function multiply(m: Float32Array, x: number, y: number, z: number, row: number): number {
-  if (row === 0) return (m[0] ?? 0) * x + (m[3] ?? 0) * y + (m[4] ?? 0) * z;
-  if (row === 1) return (m[3] ?? 0) * x + (m[1] ?? 0) * y + (m[5] ?? 0) * z;
-  return (m[4] ?? 0) * x + (m[5] ?? 0) * y + (m[2] ?? 0) * z;
-}
-
-function rotate(
+/** A stored anchor turned with its body, into `ANCHOR[at..]`. */
+function turnAnchor(
   bodies: BodySet,
   i: number,
-  x: number,
-  y: number,
-  z: number,
-  out: Float64Array,
+  local: Float32Array,
+  from: number,
   at: number,
 ): void {
+  const x = local[from] ?? 0;
+  const y = local[from + 1] ?? 0;
+  const z = local[from + 2] ?? 0;
   const qx = bodies.rotX[i] ?? 0;
   const qy = bodies.rotY[i] ?? 0;
   const qz = bodies.rotZ[i] ?? 0;
@@ -841,20 +773,22 @@ function rotate(
   const tx = 2 * (qy * z - qz * y);
   const ty = 2 * (qz * x - qx * z);
   const tz = 2 * (qx * y - qy * x);
-  out[at] = x + qw * tx + (qy * tz - qz * ty);
-  out[at + 1] = y + qw * ty + (qz * tx - qx * tz);
-  out[at + 2] = z + qw * tz + (qx * ty - qy * tx);
+  ANCHOR[at] = x + qw * tx + (qy * tz - qz * ty);
+  ANCHOR[at + 1] = y + qw * ty + (qz * tx - qx * tz);
+  ANCHOR[at + 2] = z + qw * tz + (qx * ty - qy * tx);
 }
 
-function unrotate(
+/** And one of `ANCHOR`, from `from` on, as its body has it, to be stored. */
+function storeAnchor(
   bodies: BodySet,
   i: number,
-  x: number,
-  y: number,
-  z: number,
+  from: number,
   out: Float32Array,
   at: number,
 ): void {
+  const x = ANCHOR[from] ?? 0;
+  const y = ANCHOR[from + 1] ?? 0;
+  const z = ANCHOR[from + 2] ?? 0;
   const qx = -(bodies.rotX[i] ?? 0);
   const qy = -(bodies.rotY[i] ?? 0);
   const qz = -(bodies.rotZ[i] ?? 0);

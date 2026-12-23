@@ -19,6 +19,8 @@
  *     /skinning.html?phase=0            the rest pose: both columns straight and identical
  *     /skinning.html?phase=1            fully bent
  *     /skinning.html?morph=1            a bulge at the middle, from the mesh's one target
+ *     /skinning.html?morph=1&turn=0     the same bulge, lit as if nothing had moved
+ *     /skinning.html?ball=1&morph=1     a cheek raised on a ball, whose light has to go with it (`&turn=0` for one whose does not)
  *     /skinning.html?morph=1&shapes=64&share=8   the same bulge among sixty-four targets, the last
  *                                       eight carrying an eighth of it each: the same picture exactly
  *     /skinning.html?see=0.5            the left bar blended over a striped board: it must bend too
@@ -156,6 +158,44 @@ function manyTargets(positions: Float32Array, shapes: number, share: number): Fl
   return deltas;
 }
 
+/** A ball of a metre with one target, a cheek raised on the side that is seen, and a joint that holds all of it. */
+function cheek(): MeshData {
+  const [rings, round] = [48, 96];
+  const at: number[] = [];
+  const indices: number[] = [];
+  const deltas: number[] = [];
+  for (let i = 0; i <= rings; i++)
+    for (let k = 0; k <= round; k++) {
+      const [down, turn] = [(i / rings) * Math.PI, ((k % round) / round) * Math.PI * 2];
+      const [x, y, z] = [
+        i === 0 || i === rings ? 0 : Math.sin(down) * Math.cos(turn),
+        Math.cos(down),
+        i === 0 || i === rings ? 0 : Math.sin(down) * Math.sin(turn),
+      ];
+      at.push(x, y, z);
+      const near = Math.max(0, 1 - Math.hypot(x - 0.2, y - 0.1, z - 0.97) / 0.5);
+      const up = near * near * (3 - 2 * near) * 0.32;
+      deltas.push(x * up, y * up, z * up);
+      if (i === rings || k === round) continue;
+      const a = i * (round + 1) + k;
+      indices.push(a, a + 1, a + round + 1, a + 1, a + round + 2, a + round + 1);
+    }
+  const vertices = at.length / 3;
+  const four = Array.from({ length: vertices }, () => [1, 0, 0, 0]).flat();
+  return {
+    positions: new Float32Array(at),
+    normals: new Float32Array(at),
+    colors: new Float32Array(at.length).fill(0.72),
+    emissive: new Float32Array(vertices),
+    roughness: new Float32Array(vertices).fill(0.4),
+    joints: new Float32Array(vertices * 4),
+    weights: new Float32Array(four),
+    indices: new Uint32Array(indices),
+    morphTargets: new Float32Array(deltas),
+    morphTargetCount: 1,
+  };
+}
+
 function riggedBar(): MeshData {
   const data = bar();
   const vertices = data.positions.length / 3;
@@ -255,11 +295,13 @@ async function main(): Promise<void> {
   const shapes = Math.max(1, Number(query.get('shapes') ?? '1') || 1);
   const share = Math.min(shapes, Math.max(1, Number(query.get('share') ?? '1') || 1));
 
-  const rigged = riggedBar();
+  const rigged = query.get('ball') === '1' ? cheek() : riggedBar();
   const skinned: MeshHandle = renderer.createMesh({
-    ...rigged,
     morphTargets: manyTargets(rigged.positions, shapes, share),
     morphTargetCount: shapes,
+    ...rigged,
+    /* `?turn=0`: the skin goes where the target says and goes on looking as it did. */
+    ...(query.get('turn') === '0' ? { morphNormals: null } : {}),
   });
   const plain: MeshHandle = renderer.createMesh(bar());
   const skinnedAt = at(-1.8, 0, 0);

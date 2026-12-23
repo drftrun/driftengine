@@ -19,6 +19,7 @@
  */
 
 import type { DrftNode, MeshData } from '@driftengine/drft';
+import { placedMorphs } from './morphs.ts';
 
 /** Column-major 4x4 from a node's TRS, matching what a caller hands a renderer. */
 function compose(node: DrftNode): Float32Array {
@@ -268,7 +269,19 @@ export function localiseNodes(meshes: readonly MeshData[], nodes: readonly DrftN
       normals[at + 2] = nz / length;
     }
 
-    parts[node.mesh] = { ...mesh, positions, normals };
+    const m = (r: number, c: number): number => inverse[c * 4 + r] as number;
+    const each = [0, 1, 2] as const;
+    parts[node.mesh] = {
+      ...mesh,
+      positions,
+      normals,
+      ...placedMorphs(
+        mesh,
+        each.flatMap((r) => each.map((c) => m(r, c))),
+        /* Its transpose for the normals: what they are taken through above. */
+        each.flatMap((r) => each.map((c) => m(c, r))),
+      ),
+    };
   }
 
   return { parts, world, warnings };

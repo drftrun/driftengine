@@ -43,6 +43,7 @@ type Worn = keyof typeof WORN;
 interface Vertex {
   readonly worn: Partial<Record<Worn, number[]>>;
   readonly morph: number[];
+  readonly turn: number[];
   readonly held: ReadonlyMap<number, number>;
 }
 
@@ -238,11 +239,15 @@ function vertexOf(mesh: MeshData, v: number): Vertex {
     if (all !== undefined) worn[name] = [...all.subarray(v * size, (v + 1) * size)];
   }
   const lanes = (mesh.morphTargetCount ?? 0) * 3;
+  const its = (all: Float32Array | null | undefined): number[] => [
+    ...(all?.subarray(v * lanes, (v + 1) * lanes) ?? []),
+  ];
   const held = new Map<number, number>();
   for (const [j, w] of holders(mesh, v)) held.set(j, (held.get(j) ?? 0) + w);
   return {
     worn,
-    morph: [...(mesh.morphTargets?.subarray(v * lanes, (v + 1) * lanes) ?? [])],
+    morph: its(mesh.morphTargets),
+    turn: its(mesh.morphNormals),
     held,
   };
 }
@@ -265,7 +270,12 @@ function mixed(of: readonly Vertex[], shares: readonly number[]): Vertex {
   of.forEach((vertex, i) => {
     for (const [j, w] of vertex.held) held.set(j, (held.get(j) ?? 0) + w * (shares[i] ?? 0));
   });
-  return { worn, morph: sum((vertex) => vertex.morph), held };
+  return {
+    worn,
+    morph: sum((vertex) => vertex.morph),
+    turn: sum((vertex) => vertex.turn),
+    held,
+  };
 }
 
 /** What holds a vertex, of one side alone, and all of it. */
@@ -311,6 +321,12 @@ function meshOf(
       like.morphTargets,
       (like.morphTargetCount ?? 0) * 3,
       (vertex) => vertex.morph,
+    );
+  if (like.morphNormals != null)
+    out.morphNormals = grown(
+      like.morphNormals,
+      (like.morphTargetCount ?? 0) * 3,
+      (vertex) => vertex.turn,
     );
   added.forEach((vertex, i) => hold(out, kept + i, vertex.held));
   return out;

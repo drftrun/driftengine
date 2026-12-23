@@ -36,7 +36,7 @@ export const MAX_BODY_PARTS = 32;
  *
  * **This fills a set of manifolds where an ordinary pair fills one**, which is the shape
  * `meshContact.ts` established: `prepareContact` appends a constraint rather than replacing one and
- * `storeWarm` accumulates by pair, so the solver needed nothing new.
+ * `WarmStore` keeps them all by pair, so the solver needed nothing new.
  */
 
 /**

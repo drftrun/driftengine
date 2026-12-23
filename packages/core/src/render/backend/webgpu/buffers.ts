@@ -562,15 +562,7 @@ export function createGpuMeshIncremental(
     hasUvs: data.uvs !== undefined,
     skinOffsets: streams === null ? skinOffsetsOf(fields) : null,
     hasChannel: data.channel !== undefined,
-    morph:
-      data.morphTargets === undefined || data.morphTargetCount === undefined
-        ? null
-        : new MorphTexture(
-            device,
-            data.morphTargets,
-            data.positions.length / 3,
-            data.morphTargetCount,
-          ),
+    morph: MorphTexture.of(device, data),
     update:
       streams === null
         ? null

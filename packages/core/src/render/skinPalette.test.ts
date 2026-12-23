@@ -145,6 +145,19 @@ describe('THE TARGETS THAT LEAN', () => {
     for (const [weight, target] of worn) expect(weight).toBe(weights[target ?? -1]);
   });
 
+  it('WEAR THE WAY ROUND of one that has it, by how much of the way is left and is done', () => {
+    const out = new Float32Array(ACTIVE_MORPH_FLOATS);
+    const worn = (...weights: number[]): number[] => {
+      activeMorphs(new Float32Array(weights), 3, out, [1]);
+      return Array.from(out.subarray(0, 6));
+    };
+    expect(worn(0.5, 0.25)).toEqual([0.5, 0, 0.25, 1, 0.75, 2]);
+    /* Nothing of it at either end, or past one, and a weight given for it is not read. */
+    expect(worn(0, 1, 9)).toEqual([1, 1, 0, 0, 0, 0]);
+    expect(worn(0, 1.5)).toEqual([1.5, 1, 0, 0, 0, 0]);
+    expect(worn(0, -0.5)).toEqual([-0.5, 1, 0, 0, 0, 0]);
+  });
+
   it('leave out a weight that is not a number, which would take every vertex with it', () => {
     expect(leaning(new Float32Array([NaN, 0.5]), 2).slice(0, 2)).toEqual([[0.5, 1], ended]);
   });

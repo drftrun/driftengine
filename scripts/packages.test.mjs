@@ -561,10 +561,13 @@ test('a package ships every file it tracks', () => {
      * `JSON.parse` on the lot fails with `Unexpected token '@'`. The document starts at the first
      * `[`, which is unambiguous: nothing the build prints contains one.
      */
-    const out = execFileSync('npm', ['pack', '--dry-run', '--json'], {
-      cwd: root,
-      encoding: 'utf8',
-    });
+    let out;
+    try {
+      out = execFileSync('npm', ['pack', '--dry-run', '--json'], { cwd: root, encoding: 'utf8' });
+    } catch (error) {
+      /* What the builder said went to the output that is caught here, so a build that fails said nothing at all: seen once in CI, and never why. */
+      assert.fail(`npm pack failed for ${dir}:\n${error.stdout ?? ''}\n${error.stderr ?? error}`);
+    }
     const start = out.indexOf('[');
     assert.notEqual(start, -1, `npm pack printed no JSON for ${dir}:\n${out}`);
     const packed = new Set(JSON.parse(out.slice(start))[0].files.map((f) => f.path));

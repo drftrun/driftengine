@@ -8,6 +8,7 @@
  * its arms down has no skin between the arm and the side to lift.
  */
 import type { Joint } from '@driftengine/drft';
+import type { Support } from './support.ts';
 
 /** The bones every made person has, by name, each after the one it hangs from. */
 export const JOINTS = [
@@ -105,6 +106,8 @@ export interface Rig {
     readonly tip: number;
     readonly heel: number;
   };
+  /** What of them can touch the ground besides their feet, where the body on these joints was made: see `support.ts`. */
+  readonly support?: Support | undefined;
 }
 
 const RAD = Math.PI / 180;

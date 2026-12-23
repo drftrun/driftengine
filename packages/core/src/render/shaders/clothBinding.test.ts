@@ -16,7 +16,7 @@ test('THE COLOUR PASS AND THE SHADOW CASTER MOVE A BOUND VERTEX THE SAME WAY', (
   const colour = flat(true);
   expect(colour).toContain('if (CLOTH_BOUND) {');
   expect(colour).toContain('world = vec4(mix(world.xyz, clothPosition, follow), world.w);');
-  expect(colour).toContain('worldNormal = normalize(mix(worldNormal, turn * aNormal, follow));');
+  expect(colour).toContain('worldNormal = normalize(mix(worldNormal, turn * baseNormal, follow));');
   /* After the cloth has moved it, so lighting and the shadow lookup read where it is drawn. */
   expect(colour.indexOf('vWorldPos = world.xyz;')).toBeGreaterThan(
     colour.indexOf('CLOTH_BOUND) {'),

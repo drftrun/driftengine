@@ -109,7 +109,14 @@ export function meshRecord(extras: unknown, index: number): MeshRecord | undefin
   if (!Number.isInteger(ordinal) || (ordinal as number) < 0) {
     throw malformed(where, 'its ordinal is not one');
   }
-  return { ordinal: ordinal as number, attributes: listed as EngineAttribute[] };
+  const arcs = raw['arcs'];
+  if (arcs !== undefined && !(Array.isArray(arcs) && arcs.every((one) => Number.isInteger(one))))
+    throw malformed(where, 'its ways round are not of targets');
+  return {
+    ordinal: ordinal as number,
+    attributes: listed as EngineAttribute[],
+    ...(arcs === undefined ? {} : { arcs: arcs as number[] }),
+  };
 }
 
 /**

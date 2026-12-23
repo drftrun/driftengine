@@ -15,6 +15,7 @@ import { MAX_BODIES, PairSet, pairA, pairB, pairKey } from './pairs.ts';
 import { ContactConstraints, prepareContact } from './solver.ts';
 import type { FrictionModel } from './solver.ts';
 import { DynamicTree } from './tree.ts';
+import { WarmStore } from './warmStore.ts';
 import { overlapWorld, raycastWorld, shapecastWorld } from './query.ts';
 import type { QueryFilter, RayHit } from './query.ts';
 import type { ConvexShape } from './shape.ts';
@@ -240,8 +241,7 @@ export class PhysicsWorld implements IslandSolver {
     { length: MAX_MESH_MANIFOLDS },
     () => createManifold(),
   );
-  private warm = new Map<number, Float32Array>();
-  private nextWarm = new Map<number, Float32Array>();
+  private readonly warm = new WarmStore();
   private warmN = new Float32Array(4);
   private warmT1 = new Float32Array(4);
   private warmT2 = new Float32Array(4);
@@ -468,7 +468,6 @@ export class PhysicsWorld implements IslandSolver {
 
     const pairCount = this.pairs.build(bodies, this.tree, this.leafOf, this.ignoredPairs);
     this.constraints.clear();
-    this.nextWarm.clear();
     this.events.begin();
     let awake = 0;
     for (let i = 0; i < pairCount; i++) {
@@ -497,7 +496,7 @@ export class PhysicsWorld implements IslandSolver {
        * **A mesh pair fills a set of manifolds where every other pair fills one.** A body in the
        * corner of a mesh room has two or three contact planes, and reducing them to one picks a
        * wall and lets the body through the others. The solver already supports it: `prepareContact`
-       * appends a constraint rather than replacing one, and `storeWarm` accumulates by pair.
+       * appends a constraint rather than replacing one, and `WarmStore` keeps them all by pair.
        */
       /*
        * **A compound pair fills a set too, for the same reason and by the same machinery.** One
@@ -553,10 +552,9 @@ export class PhysicsWorld implements IslandSolver {
        * thing it is meant to notice, which is the whole of what a sensor is not.
        */
       if ((bodies.flags[a] ?? 0) & BODY_SENSOR || (bodies.flags[b] ?? 0) & BODY_SENSOR) continue;
-      const stored = this.warm.get(key);
       for (let m = 0; m < manifolds; m++) {
         const manifold = compoundPair || meshPair ? (set[m] as Manifold) : this.manifold;
-        this.loadWarm(stored, manifold);
+        this.warm.load(a, b, manifold, this.warmN, this.warmT1, this.warmT2);
         prepareContact(
           bodies,
           a,
@@ -602,7 +600,7 @@ export class PhysicsWorld implements IslandSolver {
       this.parallelism.reason = failure;
     }
     this.events.end(pairA, pairB);
-    this.storeWarm();
+    this.warm.keep(this.constraints);
     this.updateSleep();
     void awake;
   }
@@ -702,54 +700,6 @@ export class PhysicsWorld implements IslandSolver {
     out.qy = this.bodies.rotY[i] ?? 0;
     out.qz = this.bodies.rotZ[i] ?? 0;
     out.qw = this.bodies.rotW[i] ?? 1;
-  }
-
-  private loadWarm(stored: Float32Array | undefined, m: Manifold): void {
-    for (let i = 0; i < m.count; i++) {
-      this.warmN[i] = 0;
-      this.warmT1[i] = 0;
-      this.warmT2[i] = 0;
-      if (!stored) continue;
-      // Matched by feature id, never by proximity: a tolerance would be order-dependent.
-      for (let k = 0; k + 3 < stored.length; k += 4) {
-        if (stored[k] === (m.featureIds[i] ?? 0)) {
-          this.warmN[i] = stored[k + 1] ?? 0;
-          this.warmT1[i] = stored[k + 2] ?? 0;
-          this.warmT2[i] = stored[k + 3] ?? 0;
-          break;
-        }
-      }
-    }
-  }
-
-  private storeWarm(): void {
-    const c = this.constraints;
-    for (let k = 0; k < c.count; k++) {
-      const key = (c.bodyA[k] ?? 0) * MAX_BODIES + (c.bodyB[k] ?? 0);
-      const start = c.pointStart[k] ?? 0;
-      const n = c.pointCount[k] ?? 0;
-      /*
-       * **Appended rather than replaced, because a mesh pair produces several constraints.** Every
-       * other pair produces one and the two are the same code path; a `set` here would keep the
-       * last of a mesh pair's planes and throw the rest away, which is a floor that warm-starts
-       * and a wall that does not. `loadWarm` matches by feature id and `meshContact.ts` folds the
-       * triangle into every id, so one array per pair stays unambiguous.
-       */
-      const before = this.nextWarm.get(key);
-      const at = before?.length ?? 0;
-      const store = new Float32Array(at + n * 4);
-      if (before) store.set(before);
-      for (let i = 0; i < n; i++) {
-        store[at + i * 4] = c.featureId[start + i] ?? 0;
-        store[at + i * 4 + 1] = c.normalImpulse[start + i] ?? 0;
-        store[at + i * 4 + 2] = c.tangent1Impulse[start + i] ?? 0;
-        store[at + i * 4 + 3] = c.tangent2Impulse[start + i] ?? 0;
-      }
-      this.nextWarm.set(key, store);
-    }
-    const swap = this.warm;
-    this.warm = this.nextWarm;
-    this.nextWarm = swap;
   }
 
   /**

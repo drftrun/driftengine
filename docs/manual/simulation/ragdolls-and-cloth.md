@@ -93,6 +93,12 @@ jointed to one another at the head they share. The options:
 
 - `radiusRatio`, a capsule's radius as a fraction of its bone's length (0.22), with `minRadius` as
   a floor, and `minLength`, below which a bone gets no body, which skips a rig's leaf tips.
+- `radii`, how thick each bone is in metres, by the joint it ends at as `bodyOf` is. A pelvis is three short
+  bones and the widest of anybody, so a doll told only by `radiusRatio` lies with its hips in the floor. And
+  `sides`, how much wider than that a bone is to both sides of it, for a chest.
+- `tips`, bones for the joints that end in none: `{ joint: head, at: [0, 0.1, 0.03], radius: 0.1 }` is a skull,
+  without which a head goes through the floor, since the skeleton's last bone there is the neck. Each is one
+  more in `bodyOf`, after the skeleton's own, of which there are `joints`.
 - `density`.
 - `swingCos` and `twistSin`, the cone each joint may swing in and how far it may twist, as one number
   for every joint or one per joint, indexed as `parents` is. A knee is nearly a hinge and a shoulder

@@ -143,7 +143,9 @@ Either way, a loading screen can prepare a scene: draw what the scene will use o
 `prepareMesh(mesh, material)` and `prepareInstanced(batch, material)` compile every shader a draw of
 that mesh in that material will ask for, its surface model, its two-sided and cut-out variants and
 its lit switches, and `ready()` waits for those too. Under `'skip'` that is what keeps a figure
-brought on screen from missing its skin and hair for the frames they take. `{ translucent: true }`
+brought on screen from missing its skin and hair for the frames they take. A mesh that was there for a
+second and more and is then missing when it is first drawn, teeth behind lips that were shut, is named in the
+console with how long it was missing: give meshes a `label`, and prepare whatever it names. `{ translucent: true }`
 prepares the blended draws as well. Call them between frames. On WebGL2 only a surface model's
 program compiles at a draw, and `'skip'` helps there only where the browser offers parallel shader
 compiling, which ANGLE on OpenGL does and ANGLE on Vulkan does not.

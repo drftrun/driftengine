@@ -429,7 +429,11 @@ export const FLOORS = {
    * Raised 2026-12-22 by 1,395: `LIMT`, how far joints go and which follow others, and `SOLD` and `RSTS`, a body that is solid and what
    * rests on it. Readers and their refusals, which `readDrft` has to have.
    */
-  'drft-only': 19621,
+  /*
+   * Raised 2026-12-23 by 632: `MNRM` and `MARC`, how far a mesh's morph targets turn it and which of them go round something, and what puts
+   * both to the mesh they are of.
+   */
+  'drft-only': 20253,
   /*
    * Raised 2026-08-22 by the normal map, and again the same day by the ORM map. Both splits are
    * measured rather than assumed.
@@ -1798,7 +1802,11 @@ export const FLOORS = {
    * Raised 2026-12-22 by 4,975: a socket whose room is its own each way and whose twist is a grid, a ragdoll built from the limits of a
    * skeleton, one that is carried by an animation and let go, and joints of it that break or come off.
    */
-  'physics-only': 53191,
+  /*
+   * Raised 2026-12-23 by 2,064: a ragdoll as thick and as wide as whoever it is of, with bones for the joints that end in none, and the
+   * solver's arithmetic written out where it was handed to a function a number at a time, which is what it left for the collector.
+   */
+  'physics-only': 55255,
   /**
    * **821 bytes, 2026-09-03, up from 633 when the rewind snapshot landed.**
    *

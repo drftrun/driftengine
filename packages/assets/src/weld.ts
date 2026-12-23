@@ -15,6 +15,7 @@
  * Offline work, so it may allocate. Nothing here runs per frame.
  */
 
+import { MORPH_ARRAYS, morphsSaid } from './morphs.ts';
 import type { MeshData } from '@driftengine/drft';
 
 /**
@@ -209,8 +210,9 @@ export function weldMesh(mesh: MeshData): MeshData {
   for (const name of present) {
     sources.push({ array: mesh[name] as Float32Array, stride: ATTRIBUTES[name] });
   }
-  if (mesh.morphTargets !== undefined && morphStride > 0) {
-    sources.push({ array: mesh.morphTargets, stride: morphStride });
+  for (const name of MORPH_ARRAYS) {
+    const array = mesh[name];
+    if (array != null && morphStride > 0) sources.push({ array, stride: morphStride });
   }
   let lanes = 0;
   for (const source of sources) lanes += source.stride;
@@ -259,7 +261,10 @@ export function weldMesh(mesh: MeshData): MeshData {
   const emissive = new Float32Array(unique);
   const copies: Partial<Record<PerVertexAttribute, Float32Array>> = {};
   for (const name of present) copies[name] = new Float32Array(unique * ATTRIBUTES[name]);
-  const morphTargets = morphStride === 0 ? undefined : new Float32Array(unique * morphStride);
+  const morphs: { [K in (typeof MORPH_ARRAYS)[number]]?: Float32Array } = {};
+  for (const name of MORPH_ARRAYS)
+    if (morphStride > 0 && mesh[name] != null)
+      morphs[name] = new Float32Array(unique * morphStride);
 
   const written = new Uint8Array(unique);
   for (let i = 0; i < vertices; i++) {
@@ -278,11 +283,11 @@ export function weldMesh(mesh: MeshData): MeshData {
       const stride = ATTRIBUTES[name];
       for (let c = 0; c < stride; c++) into[to * stride + c] = from[i * stride + c] as number;
     }
-    if (morphTargets !== undefined) {
-      for (let c = 0; c < morphStride; c++) {
-        morphTargets[to * morphStride + c] = mesh.morphTargets?.[i * morphStride + c] as number;
-      }
-    }
+    for (const name of MORPH_ARRAYS)
+      morphs[name]?.set(
+        (mesh[name] as Float32Array).subarray(i * morphStride, (i + 1) * morphStride),
+        to * morphStride,
+      );
   }
 
   const indices = new Uint32Array(mesh.indices.length);
@@ -299,9 +304,8 @@ export function weldMesh(mesh: MeshData): MeshData {
     ...copies,
     /* Both or neither: an array of deltas with no count moves nothing, and a count with no
        array is a promise about a buffer that is not there. */
-    ...(morphTargets === undefined
-      ? {}
-      : { morphTargets, morphTargetCount: mesh.morphTargetCount }),
+    ...morphsSaid(mesh),
+    ...morphs,
   };
 }
 
@@ -326,7 +330,9 @@ export function keepVertices(
   const emissive = new Float32Array(count);
   const copies: Partial<Record<PerVertexAttribute, Float32Array>> = {};
   for (const name of present) copies[name] = new Float32Array(count * ATTRIBUTES[name]);
-  const morphTargets = morphStride === 0 ? undefined : new Float32Array(count * morphStride);
+  const morphs: { [K in (typeof MORPH_ARRAYS)[number]]?: Float32Array } = {};
+  for (const name of MORPH_ARRAYS)
+    if (morphStride > 0 && mesh[name] != null) morphs[name] = new Float32Array(count * morphStride);
   for (let i = 0; i < keep.length; i++) {
     const to = keep[i] as number;
     if (to < 0) continue;
@@ -342,11 +348,11 @@ export function keepVertices(
       const stride = ATTRIBUTES[name];
       for (let c = 0; c < stride; c++) into[to * stride + c] = from[i * stride + c] as number;
     }
-    if (morphTargets !== undefined) {
-      for (let c = 0; c < morphStride; c++) {
-        morphTargets[to * morphStride + c] = mesh.morphTargets?.[i * morphStride + c] as number;
-      }
-    }
+    for (const name of MORPH_ARRAYS)
+      morphs[name]?.set(
+        (mesh[name] as Float32Array).subarray(i * morphStride, (i + 1) * morphStride),
+        to * morphStride,
+      );
   }
   return {
     positions,
@@ -355,9 +361,8 @@ export function keepVertices(
     emissive,
     indices,
     ...copies,
-    ...(morphTargets === undefined
-      ? {}
-      : { morphTargets, morphTargetCount: mesh.morphTargetCount }),
+    ...morphsSaid(mesh),
+    ...morphs,
   };
 }
 

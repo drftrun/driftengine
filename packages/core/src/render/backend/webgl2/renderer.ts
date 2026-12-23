@@ -289,6 +289,7 @@ import type { ClothBindingData } from '../../clothBindingData.ts';
 import { GlClothBinding, GlClothParticles } from './clothTextures.ts';
 import { ACTIVE_MORPH_FLOATS, activeMorphs } from '../../skinPalette.ts';
 import type { SkinBlend } from '../../skinPalette.ts';
+import { SkippedDraws } from '../../skippedDraws.ts';
 
 /** The targets one draw leans toward, refilled per morphed draw. See `activeMorphs`. */
 const LEANING = new Float32Array(ACTIVE_MORPH_FLOATS);
@@ -4028,19 +4029,24 @@ export class WebGL2Renderer implements RendererApi {
      */
     const drawn = withLightmapUvs(data);
     this.warmVariants(drawn);
-    return new Mesh(
+    const mesh = new Mesh(
       this.gl,
       drawn,
       options.dynamic === true,
       false,
       options.dynamicColors === true,
     );
+    this.skipped.made(mesh, options.label);
+    return mesh;
   }
 
   /** Meshes already on the device as one, copied there. See `RendererApi.joinMeshes`. */
   joinMeshes(members: readonly Mesh[], data: readonly MeshData[]): Mesh | null {
     this.releaseRun();
-    return Mesh.joinable(members) ? new Mesh(this.gl, { members, data }) : null;
+    if (!Mesh.joinable(members)) return null;
+    const joined = new Mesh(this.gl, { members, data });
+    this.skipped.madeOf(joined, members[0]);
+    return joined;
   }
 
   /**
@@ -4062,6 +4068,7 @@ export class WebGL2Renderer implements RendererApi {
       options.dynamic === true,
       options.dynamicColors === true,
     );
+    this.skipped.made(mesh, options.label);
     return {
       mesh,
       upload: {
@@ -6058,7 +6065,9 @@ export class WebGL2Renderer implements RendererApi {
     }
     this.ensureInstancedProgram();
     if (animation !== null) this.ensureAnimatedProgram();
-    return new InstancedBatch(this.gl, mesh, capacity, options.cull ?? false, animation);
+    const batch = new InstancedBatch(this.gl, mesh, capacity, options.cull ?? false, animation);
+    this.skipped.madeOf(batch, mesh);
+    return batch;
   }
 
   /**
@@ -6228,7 +6237,10 @@ export class WebGL2Renderer implements RendererApi {
         ? null
         : this.modelProgram(clip === null ? 'instanced' : 'animated', modelKind);
     /* Its model's program still compiling, where draws skip a compile: left out until it lands. */
-    if (modelKind !== null && modelled === null) return;
+    if (modelKind !== null && modelled === null) {
+      this.skipped.leftOut(batch);
+      return;
+    }
     const lean =
       blend || clip !== null ? null : this.leanProgram('instanced', mesh, !batch.untinted);
     const program =
@@ -9972,6 +9984,8 @@ export class WebGL2Renderer implements RendererApi {
    */
   private readonly budget = new FrameBudget();
   private readonly drawBudget = this.budget.line('draws', null);
+  /** Names a mesh that was missing because its program had not compiled. See `skippedDraws.ts`. */
+  private readonly skipped = new SkippedDraws();
   /**
    * Every line the other backend declares, in its order and with none of its ceilings.
    *
@@ -10233,6 +10247,7 @@ export class WebGL2Renderer implements RendererApi {
    */
   endFrame(): void {
     this.releaseRun();
+    this.skipped.endFrame();
     if (this.contextLost) return;
     /* A view model left open would squeeze every pass after the world, the composite included. */
     if (this.viewModelActive) this.endViewModel();
@@ -12134,7 +12149,10 @@ export class WebGL2Renderer implements RendererApi {
     if (modelKind !== null) {
       const modelled = this.modelProgram(drawn.name, modelKind, half);
       /* Still compiling, where draws skip a compile: left out until it lands. */
-      if (modelled === null) return null;
+      if (modelled === null) {
+        this.skipped.leftOut(mesh);
+        return null;
+      }
       drawn.program = modelled.program;
       drawn.uniforms = modelled.uniforms;
     }
@@ -12153,8 +12171,9 @@ export class WebGL2Renderer implements RendererApi {
       gl.uniform1i(u['uMorphDeltas'] ?? null, MORPH_DELTA_TEXTURE_UNIT);
       gl.uniform1i(u['uMorphTargetCount'] ?? null, mesh.morph.targetCount);
       gl.uniform1i(u['uMorphTextureWidth'] ?? null, mesh.morph.width);
+      gl.uniform1f(u['uMorphTurnStep'] ?? null, mesh.morph.turnStep);
       /* None set leans nowhere, which a cloth-bound draw of a morphing mesh asks for. */
-      activeMorphs(this.morphWeights, mesh.morph.targetCount, LEANING);
+      activeMorphs(this.morphWeights, mesh.morph.targetCount, LEANING, mesh.morph.arcs);
       gl.uniform4fv(u['uMorphActive'] ?? null, LEANING);
     }
     if (clothed !== undefined && cloth !== null) this.bindCloth(u, cloth);

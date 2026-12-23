@@ -27,6 +27,7 @@ import { MAX_MORPH_TARGETS } from '@driftengine/core';
 import { accessorFloats } from './gltfAccessor.ts';
 import { place, sharedPlacement } from './gltfPlacement.ts';
 import { interleave, placeDirections, placePoints } from './gltfSpace.ts';
+import { placedMorphs, saidOfTargets } from './morphs.ts';
 import { unpackGltf } from './gltfUnpack.ts';
 import type { MeshoptFilter, MeshoptMode } from '@driftengine/drft';
 import type { GltfSkin } from './gltfSkin.ts';
@@ -418,6 +419,18 @@ export function localMatrix(node: GltfNode): number[] {
  * as lighting sliding across a face, which is exactly the kind of fault that gets blamed
  * on a renderer.
  */
+function transformPoint(
+  m: readonly number[],
+  [x, y, z]: readonly [number, number, number],
+): readonly [number, number, number] {
+  const at = (r: number): number =>
+    (m[r] as number) * x +
+    (m[r + 4] as number) * y +
+    (m[r + 8] as number) * z +
+    (m[r + 12] as number);
+  return [at(0), at(1), at(2)];
+}
+
 function normalMatrix(m: readonly number[]): number[] {
   const a = m[0] as number;
   const b = m[1] as number;
@@ -1078,6 +1091,7 @@ export function gltfToMeshes(
       const skin = node.skin !== undefined ? skins[node.skin] : undefined;
       const placement = skin === undefined ? world : IDENTITY;
       const record = meshRecord(mesh.extras, node.mesh);
+      const firstOfMesh = meshes.length;
       for (const primitive of mesh.primitives) {
         const built = buildPrimitive(
           doc,
@@ -1101,7 +1115,7 @@ export function gltfToMeshes(
             substances.push({ material: materials.length, substance: built.substance });
           }
           const at = meshes.length;
-          meshes.push(withTargetNames(built.mesh, mesh.extras));
+          meshes.push(built.mesh);
           materials.push(built.material);
           ordinals.push(record?.ordinal);
           /*
@@ -1131,6 +1145,13 @@ export function gltfToMeshes(
           }
         }
       }
+      saidOfTargets(meshes.slice(firstOfMesh), mesh.extras, {
+        place: (point) => transformPoint(placement, point),
+        label: mesh.name ?? `mesh ${node.mesh}`,
+        warnings,
+        /* One this engine wrote says all it had, and gets nothing put to it. */
+        works: record === undefined,
+      }).forEach((made, i) => (meshes[firstOfMesh + i] = made));
     }
     for (const child of node.children ?? []) walk(child, world, entry);
     seen.delete(nodeIndex);
@@ -1203,19 +1224,6 @@ function placeLight(
   };
 }
 
-/**
- * A mesh's morph targets with the names its document gives them, in `extras.targetNames`, which is where Blender and the
- * three.js exporter put them. Read as `unknown` and checked, as every `extras` is; as many as the mesh kept.
- */
-function withTargetNames(mesh: MeshData, extras: Record<string, unknown> | undefined): MeshData {
-  const names = extras?.['targetNames'];
-  if (mesh.morphTargetCount === undefined || !Array.isArray(names)) return mesh;
-  const kept = names
-    .slice(0, mesh.morphTargetCount)
-    .map((one) => (typeof one === 'string' ? one : ''));
-  return kept.some((one) => one !== '') ? { ...mesh, morphNames: kept } : mesh;
-}
-
 function buildPrimitive(
   doc: GltfDocument,
   buffers: readonly Uint8Array[],
@@ -1264,6 +1272,8 @@ function buildPrimitive(
    */
   const nm = normalMatrix(world);
   const verbatim = carried !== undefined && isIdentity(world);
+  /* As they were, for a target that says how far it turns them. */
+  const asRead = primitive.targets === undefined ? undefined : normals.slice();
   if (!verbatim) {
     placePoints(positions, world);
     placeDirections(normals, 3, nm);
@@ -1428,10 +1438,14 @@ function buildPrimitive(
    * vertex's targets together. glTF stores them the other way round, one accessor per target, so
    * this transposes on the way in rather than making the shader stride across the whole mesh.
    *
-   * **Positions only, and a `NORMAL` target is dropped rather than refused.** The engine morphs
-   * positions and not normals, so a file carrying both is a file this reader can serve most of.
+   * **And how far each turns the normals, where every one of them says it.** Where one does not, all of
+   * them are worked out from the triangles once the whole mesh is read: see `saidOfTargets`.
+   *
+   * Turned and scaled with the mesh, which they were not until 4.27.1: a face under a turned node with no
+   * skin on it raised its brows to one side.
    */
   let morphTargets: Float32Array | undefined;
+  let morphNormals: Float32Array | undefined;
   let morphTargetCount: number | undefined;
   const targets = primitive.targets ?? [];
   if (targets.length > 0) {
@@ -1460,6 +1474,35 @@ function buildPrimitive(
       );
       interleave(deltas, morphTargets, t, used);
     }
+    const kept = targets.slice(0, used);
+    if (kept.every((one) => one['NORMAL'] !== undefined || one['POSITION'] === undefined)) {
+      morphNormals = new Float32Array(vertices * used * 3);
+      for (const [t, one] of kept.entries()) {
+        if (one['NORMAL'] === undefined) continue;
+        const turns = accessorFloats(
+          doc,
+          buffers,
+          one['NORMAL'],
+          `${label} morph target ${t} NORMAL`,
+        );
+        interleave(turns, morphNormals, t, used);
+      }
+    }
+    if (!isIdentity(world))
+      ({ morphTargets = morphTargets, morphNormals } = placedMorphs(
+        {
+          normals: asRead ?? normals,
+          morphTargets,
+          morphTargetCount,
+          ...(morphNormals && { morphNormals }),
+        },
+        [0, 1, 2].flatMap((r) => [
+          world[r] as number,
+          world[r + 4] as number,
+          world[r + 8] as number,
+        ]),
+        [0, 1, 2].flatMap((r) => [nm[r] as number, nm[r + 3] as number, nm[r + 6] as number]),
+      ) as { morphTargets?: Float32Array; morphNormals?: Float32Array });
   }
 
   let joints: Float32Array | undefined;
@@ -1578,7 +1621,14 @@ function buildPrimitive(
       ...(joints2 === undefined || weights2 === undefined ? {} : { joints2, weights2 }),
       ...(morphTargets === undefined || morphTargetCount === undefined
         ? {}
-        : { morphTargets, morphTargetCount }),
+        : {
+            morphTargets,
+            morphTargetCount,
+            ...(morphNormals === undefined ? {} : { morphNormals }),
+            ...(carried?.arcs === undefined || carried.arcs.length >= morphTargetCount
+              ? {}
+              : { morphArcs: carried.arcs }),
+          }),
     },
     /*
      * The colour map's *texture* index, not its image index. A material names a texture and

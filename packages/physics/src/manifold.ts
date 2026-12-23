@@ -153,22 +153,7 @@ export function collideShapes(
 /* ---------- sphere or capsule against sphere or capsule ---------- */
 
 function roundRound(a: ConvexShape, b: ConvexShape, margin: number, out: Manifold): boolean {
-  const na = a.vertices.length / 3;
-  const nb = b.vertices.length / 3;
-  const ax = worldA[0] ?? 0;
-  const ay = worldA[1] ?? 0;
-  const az = worldA[2] ?? 0;
-  const bx = na > 1 ? (worldA[3] ?? 0) : ax;
-  const by = na > 1 ? (worldA[4] ?? 0) : ay;
-  const bz = na > 1 ? (worldA[5] ?? 0) : az;
-  const cx = worldB[0] ?? 0;
-  const cy = worldB[1] ?? 0;
-  const cz = worldB[2] ?? 0;
-  const dx = nb > 1 ? (worldB[3] ?? 0) : cx;
-  const dy = nb > 1 ? (worldB[4] ?? 0) : cy;
-  const dz = nb > 1 ? (worldB[5] ?? 0) : cz;
-
-  segmentClosest(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz);
+  segmentClosest(a.vertices.length > 3 ? 3 : 0, b.vertices.length > 3 ? 3 : 0);
   let ux = CLOSEST[3] - CLOSEST[0];
   let uy = CLOSEST[4] - CLOSEST[1];
   let uz = CLOSEST[5] - CLOSEST[2];
@@ -213,6 +198,22 @@ const INV_PHI = 0.6180339887498949;
 /** Each end's direction away from the polytope, and its separation, read by the segment search. */
 const END_DIR = new Float64Array(9);
 const END_SEP = new Float64Array(2);
+/*
+ * Which point is asked about, and how far it is: handed over here and not as arguments and an answer, for the
+ * reason `solver.ts` gives beside its own. The segment search below asks thirty-two times a contact.
+ */
+const POINT = new Float64Array(3);
+const AWAY = new Float64Array(1);
+/** How far along the two points are that the search has inside of its ends. */
+const INNER = new Float64Array(2);
+/** `POINT` some way along the segment `SPAN` holds, from its first end: three numbers for that and three for all of it. */
+const SPAN = new Float64Array(6);
+function pointAlong(at: Float64Array, which: number): void {
+  const m = at[which] as number;
+  POINT[0] = SPAN[0] + SPAN[3] * m;
+  POINT[1] = SPAN[1] + SPAN[4] * m;
+  POINT[2] = SPAN[2] + SPAN[5] * m;
+}
 /** The manifold being filled by `roundPolytope`, kept here so adding a contact allocates nothing. */
 const ROUND = { count: 0, bestSep: Infinity, nx: 0, ny: 1, nz: 0, margin: 0, flipped: false };
 
@@ -239,22 +240,19 @@ function emitRound(out: Manifold, slot: number, separation: number, feature: num
 }
 
 /**
- * The signed distance from a point to the polytope, with the direction away from it left in
+ * The signed distance from `POINT` to the polytope into `AWAY`, with the direction away from it left in
  * `END_DIR[slot]`: positive outside, the deepest face's plane distance inside.
  */
 function signedDistance(
   poly: ConvexShape,
   polyWorld: Float32Array,
   faces: number,
-  px: number,
-  py: number,
-  pz: number,
   slot: number,
-): number {
-  closestOnPolytope(poly, polyWorld, planesB, faces, px, py, pz);
-  let ux = px - CLOSEST[0];
-  let uy = py - CLOSEST[1];
-  let uz = pz - CLOSEST[2];
+): void {
+  closestOnPolytope(poly, polyWorld, planesB, faces);
+  let ux = POINT[0] - CLOSEST[0];
+  let uy = POINT[1] - CLOSEST[1];
+  let uz = POINT[2] - CLOSEST[2];
   let d = Math.sqrt(ux * ux + uy * uy + uz * uz);
   if (CLOSEST[6] < 0) {
     // Inside: the closest face's outward normal is the direction, and depth is its plane distance.
@@ -274,7 +272,7 @@ function signedDistance(
   END_DIR[slot * 3] = ux;
   END_DIR[slot * 3 + 1] = uy;
   END_DIR[slot * 3 + 2] = uz;
-  return d;
+  AWAY[0] = d;
 }
 
 function roundPolytope(
@@ -302,16 +300,11 @@ function roundPolytope(
   ROUND.flipped = flipped;
 
   for (let p = 0; p < points && p < 2; p++) {
-    const separation =
-      signedDistance(
-        poly,
-        polyWorld,
-        faces,
-        roundWorld[p * 3] ?? 0,
-        roundWorld[p * 3 + 1] ?? 0,
-        roundWorld[p * 3 + 2] ?? 0,
-        p,
-      ) - radii;
+    POINT[0] = roundWorld[p * 3] ?? 0;
+    POINT[1] = roundWorld[p * 3 + 1] ?? 0;
+    POINT[2] = roundWorld[p * 3 + 2] ?? 0;
+    signedDistance(poly, polyWorld, faces, p);
+    const separation = AWAY[0] - radii;
     END_SEP[p] = separation;
     // The endpoint that produced it, which is stable while the capsule keeps its orientation.
     emitRound(out, p, separation, 0x40000000 | p);
@@ -343,30 +336,45 @@ function roundPolytope(
       sz * (END_DIR[5] ?? 0)
     );
     if (leavesFirst < 0 && leavesSecond < 0) {
+      SPAN[0] = ax;
+      SPAN[1] = ay;
+      SPAN[2] = az;
+      SPAN[3] = sx;
+      SPAN[4] = sy;
+      SPAN[5] = sz;
       let lo = 0;
       let hi = 1;
-      let m1 = hi - (hi - lo) * INV_PHI;
-      let m2 = lo + (hi - lo) * INV_PHI;
-      let f1 = signedDistance(poly, polyWorld, faces, ax + sx * m1, ay + sy * m1, az + sz * m1, 2);
-      let f2 = signedDistance(poly, polyWorld, faces, ax + sx * m2, ay + sy * m2, az + sz * m2, 2);
+      INNER[0] = hi - (hi - lo) * INV_PHI;
+      INNER[1] = lo + (hi - lo) * INV_PHI;
+      pointAlong(INNER, 0);
+      signedDistance(poly, polyWorld, faces, 2);
+      let f1 = AWAY[0];
+      pointAlong(INNER, 1);
+      signedDistance(poly, polyWorld, faces, 2);
+      let f2 = AWAY[0];
       for (let step = 0; step < SEGMENT_STEPS; step++) {
         if (f1 <= f2) {
-          hi = m2;
-          m2 = m1;
+          hi = INNER[1];
+          INNER[1] = INNER[0];
           f2 = f1;
-          m1 = hi - (hi - lo) * INV_PHI;
-          f1 = signedDistance(poly, polyWorld, faces, ax + sx * m1, ay + sy * m1, az + sz * m1, 2);
+          INNER[0] = hi - (hi - lo) * INV_PHI;
+          pointAlong(INNER, 0);
+          signedDistance(poly, polyWorld, faces, 2);
+          f1 = AWAY[0];
         } else {
-          lo = m1;
-          m1 = m2;
+          lo = INNER[0];
+          INNER[0] = INNER[1];
           f1 = f2;
-          m2 = lo + (hi - lo) * INV_PHI;
-          f2 = signedDistance(poly, polyWorld, faces, ax + sx * m2, ay + sy * m2, az + sz * m2, 2);
+          INNER[1] = lo + (hi - lo) * INV_PHI;
+          pointAlong(INNER, 1);
+          signedDistance(poly, polyWorld, faces, 2);
+          f2 = AWAY[0];
         }
       }
-      const at = (lo + hi) / 2;
-      const separation =
-        signedDistance(poly, polyWorld, faces, ax + sx * at, ay + sy * at, az + sz * at, 2) - radii;
+      INNER[0] = (lo + hi) / 2;
+      pointAlong(INNER, 0);
+      signedDistance(poly, polyWorld, faces, 2);
+      const separation = AWAY[0] - radii;
       if (separation < Math.min(END_SEP[0] ?? Infinity, END_SEP[1] ?? Infinity) - 1e-7) {
         emitRound(out, 2, separation, 0x40000000 | 2);
       }
@@ -399,13 +407,8 @@ function polytopePolytope(
   let bestFace = -1;
   let bestFromA = true;
   for (let f = 0; f < facesA; f++) {
-    const s = separationAlong(
-      planesA[f * 4] ?? 0,
-      planesA[f * 4 + 1] ?? 0,
-      planesA[f * 4 + 2] ?? 0,
-      na,
-      nb,
-    );
+    separationAlong(planesA, f, 1, na, nb);
+    const s = AWAY[0];
     if (s > best) {
       best = s;
       bestFace = f;
@@ -414,13 +417,8 @@ function polytopePolytope(
   }
   for (let f = 0; f < facesB; f++) {
     // B's outward normal points from B to A, so negate it to keep every axis A-to-B.
-    const s = separationAlong(
-      -(planesB[f * 4] ?? 0),
-      -(planesB[f * 4 + 1] ?? 0),
-      -(planesB[f * 4 + 2] ?? 0),
-      na,
-      nb,
-    );
+    separationAlong(planesB, f, -1, na, nb);
+    const s = AWAY[0];
     if (s > best) {
       best = s;
       bestFace = f;
@@ -490,7 +488,11 @@ function polytopePolytope(
     sz /= len;
     const sd =
       sx * (refWorld[v0] ?? 0) + sy * (refWorld[v0 + 1] ?? 0) + sz * (refWorld[v0 + 2] ?? 0);
-    count = clipAgainst(sx, sy, sz, sd, count, e, incFace);
+    CUT[0] = sx;
+    CUT[1] = sy;
+    CUT[2] = sz;
+    CUT[3] = sd;
+    count = clipAgainst(count, e, incFace);
   }
 
   // Keep what is close enough to the reference plane, at most four, deepest first.
@@ -546,16 +548,14 @@ function featureId(kind: number, refIndex: number, incFace: number, incVertex: n
   return (kind << 30) | ((refIndex & 0xff) << 16) | ((incFace & 0xff) << 8) | (incVertex & 0xff);
 }
 
-/** Sutherland-Hodgman against one plane, in place. Returns the surviving count. */
-function clipAgainst(
-  nx: number,
-  ny: number,
-  nz: number,
-  d: number,
-  count: number,
-  refEdge: number,
-  incFace: number,
-): number {
+/** The plane `clipAgainst` cuts by. */
+const CUT = new Float64Array(4);
+/** Sutherland-Hodgman against `CUT`, in place. Returns the surviving count. */
+function clipAgainst(count: number, refEdge: number, incFace: number): number {
+  const nx = CUT[0];
+  const ny = CUT[1];
+  const nz = CUT[2];
+  const d = CUT[3];
   let out = 0;
   for (let i = 0; i < count; i++) {
     const j = (i + 1) % count;
@@ -589,8 +589,20 @@ function clipAgainst(
   return out;
 }
 
-/** Support separation of B beyond A along one axis, both shapes already in world. */
-function separationAlong(nx: number, ny: number, nz: number, na: number, nb: number): number {
+/**
+ * Support separation of B beyond A along one face's normal, or against it where `side` is -1, both shapes already in world:
+ * into `AWAY`.
+ */
+function separationAlong(
+  planes: Float32Array,
+  face: number,
+  side: 1 | -1,
+  na: number,
+  nb: number,
+): void {
+  const nx = side * (planes[face * 4] ?? 0);
+  const ny = side * (planes[face * 4 + 1] ?? 0);
+  const nz = side * (planes[face * 4 + 2] ?? 0);
   let maxA = -Infinity;
   for (let i = 0; i < na; i++) {
     const d =
@@ -603,7 +615,7 @@ function separationAlong(nx: number, ny: number, nz: number, na: number, nb: num
       (worldB[i * 3] ?? 0) * nx + (worldB[i * 3 + 1] ?? 0) * ny + (worldB[i * 3 + 2] ?? 0) * nz;
     if (d < minB) minB = d;
   }
-  return minB - maxA;
+  AWAY[0] = minB - maxA;
 }
 
 /* ---------- geometry helpers, all of them allocation-free ---------- */
@@ -612,7 +624,7 @@ function separationAlong(nx: number, ny: number, nz: number, na: number, nb: num
 const CLOSEST = new Float64Array(7);
 
 /**
- * The closest point on a convex polytope to `p`, exactly.
+ * The closest point on a convex polytope to `POINT`, exactly.
  *
  * Inside every face plane means the point is inside the solid, and the answer is then the least
  * penetrating face rather than a surface point: `CLOSEST[6]` comes back negative to say so.
@@ -622,10 +634,10 @@ function closestOnPolytope(
   world: Float32Array,
   planes: Float32Array,
   faces: number,
-  px: number,
-  py: number,
-  pz: number,
 ): void {
+  const px = POINT[0];
+  const py = POINT[1];
+  const pz = POINT[2];
   let inside = true;
   let bestPlane = 0;
   let bestPlaneDist = -Infinity;
@@ -651,11 +663,7 @@ function closestOnPolytope(
    * and the mesh's one-sided rule then sorts. Behind the triangle and over it is still inside, which
    * is what holds a sphere that has dipped a little through a floor.
    */
-  if (
-    inside &&
-    faces === 1 &&
-    !projectsOntoFace(shape, world, planes, px, py, pz, bestPlane, bestPlaneDist)
-  ) {
+  if (inside && faces === 1 && !projectsOntoFace(shape, world, planes, bestPlane)) {
     inside = false;
   }
   if (inside) {
@@ -672,6 +680,9 @@ function closestOnPolytope(
     return;
   }
 
+  AT[0] = px;
+  AT[1] = py;
+  AT[2] = pz;
   let bestD2 = Infinity;
   for (let f = 0; f < faces; f++) {
     const n = faceVertices(shape, f, loop);
@@ -679,20 +690,7 @@ function closestOnPolytope(
     for (let i = 1; i + 1 < n; i++) {
       const b = (loop[i] ?? 0) * 3;
       const c = (loop[i + 1] ?? 0) * 3;
-      closestOnTriangle(
-        px,
-        py,
-        pz,
-        world[a] ?? 0,
-        world[a + 1] ?? 0,
-        world[a + 2] ?? 0,
-        world[b] ?? 0,
-        world[b + 1] ?? 0,
-        world[b + 2] ?? 0,
-        world[c] ?? 0,
-        world[c + 1] ?? 0,
-        world[c + 2] ?? 0,
-      );
+      closestOnTriangle(world, a, b, c);
       const dx = px - TRI[0];
       const dy = py - TRI[1];
       const dz = pz - TRI[2];
@@ -714,45 +712,35 @@ function closestOnPolytope(
 const TRI = new Float64Array(3);
 
 /**
- * Whether `p`, `distance` from face `face`'s plane along its normal, projects inside that face: the
+ * Whether `POINT` projects inside face `face` along its normal: the
  * closest point on the face to its projection is the projection itself.
  */
 function projectsOntoFace(
   shape: ConvexShape,
   world: Float32Array,
   planes: Float32Array,
-  px: number,
-  py: number,
-  pz: number,
   face: number,
-  distance: number,
 ): boolean {
+  const px = POINT[0];
+  const py = POINT[1];
+  const pz = POINT[2];
   const n = faceVertices(shape, face, loop);
   /* The world plane the distance was measured against, so a rotated mesh projects correctly. */
   const nx = planes[face * 4] ?? 0;
   const ny = planes[face * 4 + 1] ?? 0;
   const nz = planes[face * 4 + 2] ?? 0;
+  const distance = px * nx + py * ny + pz * nz - (planes[face * 4 + 3] ?? 0);
   const qx = px - nx * distance;
   const qy = py - ny * distance;
   const qz = pz - nz * distance;
+  AT[0] = qx;
+  AT[1] = qy;
+  AT[2] = qz;
   const a = (loop[0] ?? 0) * 3;
   for (let i = 1; i + 1 < n; i++) {
     const b = (loop[i] ?? 0) * 3;
     const c = (loop[i + 1] ?? 0) * 3;
-    closestOnTriangle(
-      qx,
-      qy,
-      qz,
-      world[a] ?? 0,
-      world[a + 1] ?? 0,
-      world[a + 2] ?? 0,
-      world[b] ?? 0,
-      world[b + 1] ?? 0,
-      world[b + 2] ?? 0,
-      world[c] ?? 0,
-      world[c + 1] ?? 0,
-      world[c + 2] ?? 0,
-    );
+    closestOnTriangle(world, a, b, c);
     const dx = qx - TRI[0];
     const dy = qy - TRI[1];
     const dz = qz - TRI[2];
@@ -761,21 +749,22 @@ function projectsOntoFace(
   return false;
 }
 
-/** Closest point on a triangle to `p`, by the standard barycentric region test. */
-function closestOnTriangle(
-  px: number,
-  py: number,
-  pz: number,
-  ax: number,
-  ay: number,
-  az: number,
-  bx: number,
-  by: number,
-  bz: number,
-  cx: number,
-  cy: number,
-  cz: number,
-): void {
+/** Which point a triangle is asked about. */
+const AT = new Float64Array(3);
+/** Closest point to `AT` on the triangle of three points of `world`, by the standard barycentric region test. */
+function closestOnTriangle(world: Float32Array, a: number, b: number, c: number): void {
+  const px = AT[0];
+  const py = AT[1];
+  const pz = AT[2];
+  const ax = world[a] ?? 0;
+  const ay = world[a + 1] ?? 0;
+  const az = world[a + 2] ?? 0;
+  const bx = world[b] ?? 0;
+  const by = world[b + 1] ?? 0;
+  const bz = world[b + 2] ?? 0;
+  const cx = world[c] ?? 0;
+  const cy = world[c + 1] ?? 0;
+  const cz = world[c + 2] ?? 0;
   const abx = bx - ax;
   const aby = by - ay;
   const abz = bz - az;
@@ -847,21 +836,23 @@ function closestOnTriangle(
   TRI[2] = az + abz * v + acz * w;
 }
 
-/** Closest points of two segments, written into `CLOSEST[0..5]`. */
-function segmentClosest(
-  p0x: number,
-  p0y: number,
-  p0z: number,
-  p1x: number,
-  p1y: number,
-  p1z: number,
-  q0x: number,
-  q0y: number,
-  q0z: number,
-  q1x: number,
-  q1y: number,
-  q1z: number,
-): void {
+/**
+ * Closest points of two segments, written into `CLOSEST[0..5]`: from the first point of `worldA` to the one at `endA`, and of `worldB`
+ * to the one at `endB`, each of which is the first again for a ball.
+ */
+function segmentClosest(endA: number, endB: number): void {
+  const p0x = worldA[0] ?? 0;
+  const p0y = worldA[1] ?? 0;
+  const p0z = worldA[2] ?? 0;
+  const p1x = worldA[endA] ?? 0;
+  const p1y = worldA[endA + 1] ?? 0;
+  const p1z = worldA[endA + 2] ?? 0;
+  const q0x = worldB[0] ?? 0;
+  const q0y = worldB[1] ?? 0;
+  const q0z = worldB[2] ?? 0;
+  const q1x = worldB[endB] ?? 0;
+  const q1y = worldB[endB + 1] ?? 0;
+  const q1z = worldB[endB + 2] ?? 0;
   const dx = p1x - p0x;
   const dy = p1y - p0y;
   const dz = p1z - p0z;

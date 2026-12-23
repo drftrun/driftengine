@@ -1734,6 +1734,7 @@ export const MAIN_GLSL = `void main() {
          */
         if (modelled) {
           modelLight(toLight / max(dist, 1e-4), lightSourceRadius, dist);
+          if (MODEL_HAIR) hairUnder();
           vec3 lampModelLight = lightColor * shape * lightWeight;
           lampOpen += (mDiffuse + mSpecular) * lampModelLight;
 #if POINT_SHADOWS

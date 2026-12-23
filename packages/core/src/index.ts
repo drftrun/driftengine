@@ -181,6 +181,10 @@ export {
 } from './math/frustum.ts';
 export type { Frustum, FrustumPlanes } from './math/frustum.ts';
 export { boundsVisible } from './render/visibility.ts';
+export { morphNormals } from './geometry/morphNormals.ts';
+export type { Morphing } from './geometry/morphNormals.ts';
+export { withMorphArc } from './geometry/morphArc.ts';
+export type { MorphArc } from './geometry/morphArc.ts';
 export { apparentSize, lodForBounds } from './render/lod.ts';
 /* A transform hierarchy. Additive: nothing in the renderer knows a node exists. */
 export { SceneNode } from './scene/node.ts';

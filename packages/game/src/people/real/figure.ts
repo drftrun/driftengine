@@ -11,6 +11,7 @@ import { linearColor } from '../../runtime/math.ts';
 import { JOINTS } from '../rig.ts';
 import type { Figure } from '../figure.ts';
 import type { Look } from '../look.ts';
+import { supportOf } from '../support.ts';
 import type { Zone, ZoneRun } from '../zones.ts';
 import { coveredBy, insideOf, turnedIn } from './cloth.ts';
 import { ROOTS } from './cut.ts';
@@ -509,7 +510,8 @@ export function realFigureOf(
     cut,
     beard: look.beard,
     /* A strand gives back a third of what falls on it, so the colour somebody chose is a strand's own times that. */
-    color: hair.map((one) => Math.min(0.9, one * 1.75 + 0.004)),
+    /* Paler all at once, so that it is the colour it was: cut off at white one by one, gold went green. */
+    color: hair.map((one) => (one + 0.0023) * Math.min(1.75, 0.8 / Math.max(...hair))),
     tips: look.hairTips,
     fullness: covered ? look.hairFullness : look.hairFullness * 0.6,
     length: look.hairLength,
@@ -536,7 +538,7 @@ export function realFigureOf(
   const mesh = made.mesh();
   mesh.tangents = tangentsOf(mesh);
   return {
-    rig: stance.rig,
+    rig: { ...stance.rig, support: supportOf(mesh, stance.rig.at, stance.names) },
     mesh,
     zones: made.zones,
     real: {

@@ -543,6 +543,7 @@ import {
 import type { GpuSurface } from './device.ts';
 import { ACTIVE_MORPH_FLOATS, activeMorphs } from '../../skinPalette.ts';
 import type { SkinBlend } from '../../skinPalette.ts';
+import { SkippedDraws } from '../../skippedDraws.ts';
 import { SkinPaletteRing } from './skinPaletteRing.ts';
 import {
   DEPTH_FORMAT,
@@ -2804,6 +2805,8 @@ export class WebGPURenderer implements RendererApi {
    */
   private readonly budget = new FrameBudget();
   private readonly drawBudget = this.budget.line('draws', null);
+  /** Names a mesh that was missing because its pipeline had not compiled. See `skippedDraws.ts`. */
+  private readonly skipped = new SkippedDraws();
   /**
    * Distinct materials a frame may set: `materialChangesPerFrame`, 1,024 unless a consumer asks.
    *
@@ -10543,10 +10546,12 @@ export class WebGPURenderer implements RendererApi {
     const dynamic = options.dynamic === true;
     const dynamicColors = options.dynamicColors === true;
     const fullKey = this.warmFlatPipelines(data, dynamic, dynamicColors);
-    return this.keyed(
+    const mesh = this.keyed(
       createGpuMesh(this.surface.device, data, dynamic, dynamicColors, options.label),
       fullKey,
     );
+    this.skipped.made(mesh, options.label);
+    return mesh;
   }
 
   /** Meshes already on the device as one, copied there. See `RendererApi.joinMeshes`. */
@@ -10557,7 +10562,9 @@ export class WebGPURenderer implements RendererApi {
     const joined = joinGpuMeshes(this.surface.device, members, data, (buffers) =>
       this.submit(buffers),
     );
-    return joined === null ? null : this.keyed(joined, key);
+    if (joined === null) return null;
+    this.skipped.madeOf(joined, members[0]);
+    return this.keyed(joined, key);
   }
 
   /**
@@ -10582,6 +10589,7 @@ export class WebGPURenderer implements RendererApi {
       options.label,
     );
     const surface = this.surface;
+    this.skipped.made(mesh, options.label);
     return {
       mesh: this.keyed(mesh, fullKey),
       upload: {
@@ -12313,10 +12321,11 @@ export class WebGPURenderer implements RendererApi {
     if (morphed && mesh.morph !== null && this.morphWeights !== null) {
       const fields = flatVertexBindings(skinned, true).fields;
       /* Two targets to a row of the block, each a weight and its number: see `activeMorphs`. */
-      activeMorphs(this.morphWeights, mesh.morph.targetCount, LEANING);
+      activeMorphs(this.morphWeights, mesh.morph.targetCount, LEANING, mesh.morph.arcs);
       scatterIntoRing(this.perDraw, slot, fields.uMorphActive, LEANING, 4);
       this.perDraw.writeInt(slot, fields.uMorphTargetCount.offset, mesh.morph.targetCount);
       this.perDraw.writeInt(slot, fields.uMorphTextureWidth.offset, mesh.morph.width);
+      this.perDraw.writeFloat(slot, fields.uMorphTurnStep.offset, mesh.morph.turnStep);
     }
     /* Its pipeline, by the key a prepared draw compiled too: see `meshShape`. */
     const { base, key, layer, depthWrite, splits } = this.meshShape(
@@ -12347,6 +12356,7 @@ export class WebGPURenderer implements RendererApi {
      * label handles and the sparkles are even counted.
      */
     /* A draw whose pipeline is still compiling is left out, its state restored all the same. */
+    if (pipeline === null) this.skipped.leftOut(mesh);
     const material = pipeline === null ? null : this.materialSlotForDraw();
     if (pipeline !== null && material !== null) {
       /*
@@ -12525,6 +12535,7 @@ export class WebGPURenderer implements RendererApi {
       options.cull ?? false,
       animation,
     );
+    this.skipped.madeOf(batch, mesh);
     return batch;
   }
 
@@ -13012,6 +13023,7 @@ export class WebGPURenderer implements RendererApi {
     const { base, key, modelKind } = this.drawShape;
 
     /* A batch whose pipeline is still compiling is left out, as a mesh is. */
+    if (pipeline === null) this.skipped.leftOut(batch);
     const material = pipeline === null ? null : this.materialSlotForDraw();
     if (pipeline !== null && material !== null) {
       const command = blend
@@ -18256,6 +18268,7 @@ export class WebGPURenderer implements RendererApi {
     /* A view model left open would squeeze every pass after the world, the composite included. */
     if (this.viewModelActive) this.endViewModel();
     this.inFrame = false;
+    this.skipped.endFrame();
     if (this.surface.lost || this.encoder === null) return;
     /*
      * Anything still recorded goes now.

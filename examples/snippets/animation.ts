@@ -19,6 +19,7 @@ import {
   stripRootMotion,
 } from '@driftengine/animation';
 import type { AnimationClip, Pose, Skeleton, SpringLink } from '@driftengine/animation';
+import { withMorphArc } from '@driftengine/core';
 import type {
   MeshData,
   MeshHandle,
@@ -191,6 +192,13 @@ export function drawFace(
   renderer.setMorphWeights(weights);
   renderer.drawMesh(mesh, model);
   renderer.setMorphWeights(null);
+}
+// #endregion
+
+// #region morphArc
+/** A blink that goes round the eye it shuts over: the middle of the ball, where the head was built. */
+export function roundTheEye(head: MeshData, eye: readonly [number, number, number]): MeshData {
+  return withMorphArc(head, { target: 'blink', about: eye });
 }
 // #endregion
 

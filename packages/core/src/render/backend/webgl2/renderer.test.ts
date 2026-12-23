@@ -1,3 +1,4 @@
+import { THERE_FOR_FRAMES } from '../../skippedDraws.ts';
 import { expect, test, vi } from 'vitest';
 import { mat4 } from 'gl-matrix';
 
@@ -1507,6 +1508,38 @@ test('LEAVES OUT A DRAW WHOSE MODEL PROGRAM IS COMPILING WHERE DRAWS SKIP, AND D
   calls.length = 0;
   renderer.drawMesh(mesh, mat4.create());
   expect(calls.filter((call) => call.name === 'drawElements').length).toBe(1);
+});
+
+/* As its twin on WebGPU: a face made at load, whose own material is first drawn when somebody comes near. */
+test('NAMES A MESH THAT WAS THERE ALL ALONG AND WAS MISSING THE FIRST TIME IT WAS DRAWN', () => {
+  const said = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const driver = { done: false };
+  const { canvas } = recordingGl({
+    extensions: ['KHR_parallel_shader_compile'],
+    compiling: driver,
+  });
+  const renderer = new Renderer(canvas, resolveRenderQuality({ pipelineCompile: 'skip' }));
+  const face = renderer.createMesh(GEOMETRY, { label: 'face' });
+  const camera = new Camera();
+  camera.updateMatrices(16 / 9);
+  const frame = (isNear: boolean): void => {
+    renderer.beginFrame([0, 0, 0]);
+    renderer.bindMeshPass(camera, createEnvironment());
+    renderer.setMaterial(isNear ? { model: skinModel() } : null);
+    renderer.drawMesh(face, mat4.create());
+    renderer.endFrame();
+  };
+  for (let i = 0; i < THERE_FOR_FRAMES; i++) frame(false);
+  frame(true);
+  frame(true);
+  driver.done = true;
+  frame(true);
+  const words = said.mock.calls
+    .map(([first]) => String(first))
+    .filter((one) => /not drawn/.test(one));
+  said.mockRestore();
+  expect(words).toHaveLength(1);
+  expect(words[0]).toMatch(/not drawn for 2 frames while.*: face\. prepareMesh/);
 });
 
 /**

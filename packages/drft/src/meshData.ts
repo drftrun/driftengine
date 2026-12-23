@@ -228,15 +228,31 @@ export interface MeshData {
    * apply at once by weight, and a weight of zero contributes nothing rather than dragging the
    * vertex toward some other shape.
    *
-   * **Positions only.** A target that also moved normals would double this array and add a second
-   * fetch per target in the vertex stage; what it gives up is shading that lags a strongly morphed
-   * surface. What would make it wrong is a face rig, where the lighting is most of the effect.
+   * Where they leave the surface looking is `morphNormals`, which a mesh works out from these where nobody
+   * says it.
    */
   morphTargets?: Float32Array;
   /** How many targets `morphTargets` holds. Absent means none, whatever the array says. */
   morphTargetCount?: number;
   /** What each target is called, as its maker named it: `smile`, `blink`. Absent where the file said nothing. */
   morphNames?: readonly string[];
+  /**
+   * How far each target turns each normal, added to it by the same weight: laid out as `morphTargets` is.
+   *
+   * **Worked out when the mesh is made where this is absent**, from what each target does to the triangles (`morphNormals` of
+   * `@driftengine/core`, which a file is baked with so that nothing is worked out while a game loads). Null has a target move the skin and
+   * leave it looking the way it did, which is what every target did before 4.27.1 and is right for one that slides a surface along itself.
+   *
+   * What it costs is nothing on WebGPU, whose texture had the room, and four bytes a target of each vertex on WebGL2.
+   */
+  morphNormals?: Float32Array | null;
+  /**
+   * The last so many targets are no shapes of their own and have no weight: each is how far another goes out of the straight way, half way
+   * along. Which one, by its number. See `withMorphArc`.
+   *
+   * A target takes a point to where it goes in a straight line, and a lid that shuts over an eye in a straight line goes through the ball.
+   */
+  morphArcs?: readonly number[];
   indices: Uint32Array;
 }
 
@@ -364,6 +380,17 @@ export function validateMeshData(data: MeshData): void {
           `${count} targets; expected ${expected} (3 per vertex per target).`,
       );
     }
+    if (data.morphNormals != null && data.morphNormals.length !== expected)
+      throw new Error(
+        `Mesh: morphNormals has ${data.morphNormals.length} floats and morphTargets ${expected}; ` +
+          `they are laid out alike, three to a target of each vertex.`,
+      );
+    const arcs = data.morphArcs ?? [];
+    for (const target of arcs)
+      if (!(target >= 0 && target < count - arcs.length))
+        throw new Error(
+          `Mesh: morphArcs names target ${target}, and there are ${count - arcs.length} that have a weight`,
+        );
   }
 
   if ((data.joints === undefined) !== (data.weights === undefined)) {

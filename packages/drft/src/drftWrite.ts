@@ -9,6 +9,7 @@
  * Runs offline in the baker, so it may allocate freely. Nothing here is on a frame path.
  */
 
+import { buildMorphArcs, buildMorphTurns, partedMorphs } from './drftMorph.ts';
 import { buildLimits } from './drftLimits.ts';
 import { buildRests, buildSolid } from './drftTouch.ts';
 import type { AnimationClip, DrftSkin } from './animationData.ts';
@@ -70,7 +71,9 @@ import {
   CHUNK_NGRF,
   CHUNK_SDFV,
   CHUNK_SUBS,
+  CHUNK_MARC,
   CHUNK_MNAM,
+  CHUNK_MNRM,
   CHUNK_TEXS,
   FINISH_FOLLOWS,
   FINISH_READS_COAT,
@@ -912,15 +915,24 @@ export function writeDrft(source: DrftSource): ArrayBuffer {
       return;
     }
     if (mesh.morphTargets !== undefined && mesh.morphTargetCount !== undefined) {
+      const { own, count, round } = partedMorphs(mesh);
       chunks.push({
         code: CHUNK_MORP,
         flags: 0,
-        bytes: buildMorph({
-          mesh: ordinal,
-          targetCount: mesh.morphTargetCount,
-          deltas: mesh.morphTargets,
-        }),
+        bytes: buildMorph({ mesh: ordinal, targetCount: count, deltas: own }),
       });
+      if (round !== null)
+        chunks.push({
+          code: CHUNK_MARC,
+          flags: 0,
+          bytes: buildMorphArcs({ mesh: ordinal, of: mesh.morphArcs ?? [], deltas: round }),
+        });
+      if (mesh.morphNormals !== undefined)
+        chunks.push({
+          code: CHUNK_MNRM,
+          flags: 0,
+          bytes: buildMorphTurns({ mesh: ordinal, turns: mesh.morphNormals }),
+        });
       if (mesh.morphNames !== undefined && mesh.morphNames.length > 0)
         chunks.push({
           code: CHUNK_MNAM,

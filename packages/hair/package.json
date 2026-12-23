@@ -1,6 +1,6 @@
 {
   "name": "@driftengine/hair",
-  "version": "4.27.0",
+  "version": "4.27.1",
   "description": "Hair drawn hair by hair with WebGPU: grown out of locks, swinging, shaded by itself, fewer and thicker as it is farther",
   "license": "Apache-2.0",
   "type": "module",
@@ -30,7 +30,7 @@
     "gl-matrix": "^3.4.3"
   },
   "peerDependencies": {
-    "@driftengine/core": "^4.27.0"
+    "@driftengine/core": "^4.27.1"
   },
   "author": "Drift Technologies",
   "repository": {

@@ -1,47 +1,49 @@
-import { morphTextureRows, morphTextureWidth } from '../../skinPalette.ts';
+import type { MeshData } from '@driftengine/drft';
+import { MORPH_TURN_STEPS, morphTexels } from '../../morphTexels.ts';
+import type { MorphTexels } from '../../morphTexels.ts';
 
 /**
  * A mesh's morph deltas as an `rgba32float` texture, on WebGPU.
  *
- * The twin of the WebGL2 module of this name, and **`rgba` where that one is `rgb`**: WebGPU has
- * no three-channel float format at all, so the fourth channel is padding the shader ignores. That
- * is a quarter of the texture holding nothing, and it is the format list rather than a choice —
- * naming it here so the difference between the two files is not read as an oversight.
+ * The twin of the WebGL2 module of this name, and **`rgba` where that one may be `rgb`**: WebGPU has no three-channel float
+ * format at all. The fourth channel is how far each target turns the surface, and nothing where it turns none.
  */
 export class MorphTexture {
   private texture: GPUTexture | null = null;
   private cachedView: GPUTextureView | null = null;
   readonly width: number;
-  readonly rows: number;
   readonly targetCount: number;
+  /** The targets that are a way round, and what each goes round with. See `MeshData.morphArcs`. */
+  readonly arcs: readonly number[];
+  /** How far one step of a turn is: see `uMorphTurnStep`. */
+  readonly turnStep: number;
 
-  constructor(device: GPUDevice, deltas: Float32Array, vertices: number, targets: number) {
-    this.targetCount = targets;
-    this.width = morphTextureWidth(vertices, targets);
-    this.rows = morphTextureRows(vertices, targets, device.limits?.maxTextureDimension2D);
+  constructor(device: GPUDevice, made: MorphTexels) {
+    const { width, rows, texels } = made;
+    this.targetCount = made.targetCount;
+    this.arcs = made.arcs;
+    this.width = width;
+    this.turnStep = made.normalScale / MORPH_TURN_STEPS;
 
     this.texture = device.createTexture({
-      label: `morph.deltas:${targets}x${vertices}`,
-      size: { width: this.width, height: this.rows },
+      label: `morph.deltas:${made.targetCount}`,
+      size: { width, height: rows },
       format: 'rgba32float',
       usage: TEXTURE_USAGE.TEXTURE_BINDING | TEXTURE_USAGE.COPY_DST,
     });
-
-    /* Three floats a delta widened to four, and padded to the full rectangle for the reason the
-       WebGL2 twin gives: a short last row is what an upload walks off the end of. */
-    const padded = new Float32Array(this.width * this.rows * 4);
-    const count = Math.min(deltas.length / 3, this.width * this.rows);
-    for (let i = 0; i < count; i++) {
-      padded[i * 4] = deltas[i * 3] as number;
-      padded[i * 4 + 1] = deltas[i * 3 + 1] as number;
-      padded[i * 4 + 2] = deltas[i * 3 + 2] as number;
-    }
     device.queue.writeTexture(
       { texture: this.texture },
-      padded,
-      { bytesPerRow: this.width * 16, rowsPerImage: this.rows },
-      { width: this.width, height: this.rows },
+      texels,
+      { bytesPerRow: width * 16, rowsPerImage: rows },
+      { width, height: rows },
     );
+  }
+
+  /** A mesh's, or null for one that has none. */
+  static of(device: GPUDevice, data: MeshData): MorphTexture | null {
+    if (data.morphTargets === undefined) return null;
+    const made = morphTexels(data, 4, device.limits?.maxTextureDimension2D);
+    return made === null ? null : new MorphTexture(device, made);
   }
 
   view(): GPUTextureView | null {

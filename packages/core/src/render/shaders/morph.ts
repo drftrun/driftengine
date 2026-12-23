@@ -1,3 +1,4 @@
+import { MORPH_TURN_BASE, MORPH_TURN_STEPS } from '../morphTexels.ts';
 import { MAX_ACTIVE_MORPHS } from '../skinPalette.ts';
 
 /**
@@ -20,10 +21,10 @@ import { MAX_ACTIVE_MORPHS } from '../skinPalette.ts';
  * temporaries, its entry-point parameters, and the uniform block that grows with the flag. Simulate
  * a permutation to learn its *order of magnitude* and regenerate to learn its cost.
  *
- * **Positions only.** A morph target that also moved normals would need a second delta set and a
- * second fetch per target; what this gives up is correct shading on a strongly morphed surface,
- * which shows as lighting that lags the shape. What would make it wrong is a face rig, where it
- * would be the whole point — the fix is a second texture, not a different mechanism.
+ * **Normals come with the positions, in the number a position leaves over** (`morphTexels.ts`), so a target that
+ * turns the skin costs no second read. They were not moved at all until 4.27.1, on the ground that what it gave up was lighting
+ * that lags the shape; a face rig is where that is the whole of it, and one that shipped had to work its normals out on the
+ * processor and send them every time a face moved. What it costs is ten bits a way: see `morphTexels.ts`.
  */
 export const MORPH_GLSL = `
 /**
@@ -43,17 +44,29 @@ uniform vec4 uMorphActive[${MAX_ACTIVE_MORPHS / 2}];
 uniform int uMorphTargetCount;
 /** The texture's width, so the shader can turn a texel index into a row and a column. */
 uniform int uMorphTextureWidth;
+/** How far one step of a target's turn is, or nought where this mesh's targets turn nothing. */
+uniform float uMorphTurnStep;
+
+/** One target's turn of the normal, in steps: ten bits each way, counted from a float every device takes for a number. */
+vec3 morphTurn(float word) {
+  uint bits = floatBitsToUint(word) - ${MORPH_TURN_BASE}u;
+  return vec3(
+    float(int(bits & 1023u) - ${MORPH_TURN_STEPS}),
+    float(int((bits >> 10) & 1023u) - ${MORPH_TURN_STEPS}),
+    float(int((bits >> 20) & 1023u) - ${MORPH_TURN_STEPS}));
+}
 
 /**
- * The weighted sum of every leaning target's delta for this vertex.
+ * The weighted sum of every leaning target's delta for this vertex, and the normal turned by the same.
  *
  * The loop bound is the compile-time maximum and the *break* is on the uniform, because GLSL ES
  * 3.00 requires a constant bound. A mesh with fifty targets and two of them leaning costs two reads
  * — and the branch is uniform across the draw, so nothing here falls foul of the 2026-08-07 rule
  * even before the observation that a vertex stage computes no derivatives.
  */
-vec3 morphOffset() {
+vec3 morphOffset(inout vec3 normal) {
   vec3 offset = vec3(0.0);
+  vec3 turn = vec3(0.0);
   int first = gl_VertexID * uMorphTargetCount;
   for (int k = 0; k < ${MAX_ACTIVE_MORPHS}; k++) {
     vec4 pair = uMorphActive[k >> 1];
@@ -61,7 +74,15 @@ vec3 morphOffset() {
     if (leaning.x == 0.0) break;
     int texel = first + int(leaning.y);
     ivec2 at = ivec2(texel % uMorphTextureWidth, texel / uMorphTextureWidth);
-    offset += texelFetch(uMorphDeltas, at, 0).xyz * leaning.x;
+    vec4 delta = texelFetch(uMorphDeltas, at, 0);
+    offset += delta.xyz * leaning.x;
+    if (uMorphTurnStep > 0.0) turn += morphTurn(delta.w) * leaning.x;
+  }
+  if (uMorphTurnStep > 0.0) {
+    vec3 turned = normal + turn * uMorphTurnStep;
+    float size = dot(turned, turned);
+    /* Turned right over there is no telling which way, and it stays as it was. */
+    if (size > 1e-8) normal = turned * inversesqrt(size);
   }
   return offset;
 }

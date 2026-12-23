@@ -9,7 +9,15 @@
  * order: a swing far outside a narrow room is not told exactly where its nearest edge is, and has it as it comes nearer.
  */
 import type { BodySet } from './bodies.ts';
-import { angularAxisMass, applyAngular, relativeRotation } from './joints.ts';
+import {
+  MASS,
+  PUSH,
+  SOFT,
+  WAY,
+  angularAxisMass,
+  applyAngular,
+  relativeRotation,
+} from './joints.ts';
 import type { JointSet } from './joints.ts';
 
 /** How far a socket goes. Every end is the sine of half its angle: 1 is right round. */
@@ -96,26 +104,21 @@ export function solveSocket(
   j: number,
   a: number,
   b: number,
-  biasRate: number,
-  massScale: number,
-  impulseScale: number,
 ): void {
   const s = joints.socket;
   const o = j * SOCKET_STRIDE;
   /* conj(FA) conj(qA) qB FB: how B is turned from the middle of the room, in the socket's own axes. */
   relativeRotation(bodies, a, b, REL, 0);
-  product(
-    Q,
-    -(s[o] ?? 0),
-    -(s[o + 1] ?? 0),
-    -(s[o + 2] ?? 0),
-    s[o + 3] ?? 1,
-    REL[0],
-    REL[1],
-    REL[2],
-    REL[3],
-  );
-  product(Q, Q[0], Q[1], Q[2], Q[3], s[o + 4] ?? 0, s[o + 5] ?? 0, s[o + 6] ?? 0, s[o + 7] ?? 1);
+  LEFT[0] = -(s[o] ?? 0);
+  LEFT[1] = -(s[o + 1] ?? 0);
+  LEFT[2] = -(s[o + 2] ?? 0);
+  LEFT[3] = s[o + 3] ?? 1;
+  product(Q, LEFT, REL);
+  RIGHT[0] = s[o + 4] ?? 0;
+  RIGHT[1] = s[o + 5] ?? 0;
+  RIGHT[2] = s[o + 6] ?? 0;
+  RIGHT[3] = s[o + 7] ?? 1;
+  product(Q, Q, RIGHT);
   const sign = Q[3] < 0 ? -1 : 1;
   const x = Q[0] * sign;
   const y = Q[1] * sign;
@@ -129,17 +132,15 @@ export function solveSocket(
   const sz = y * ts + z * tc;
 
   /* The axes of the socket as A holds them now, in the world. */
-  product(
-    FRAME,
-    bodies.rotX[a] ?? 0,
-    bodies.rotY[a] ?? 0,
-    bodies.rotZ[a] ?? 0,
-    bodies.rotW[a] ?? 1,
-    s[o] ?? 0,
-    s[o + 1] ?? 0,
-    s[o + 2] ?? 0,
-    s[o + 3] ?? 1,
-  );
+  LEFT[0] = bodies.rotX[a] ?? 0;
+  LEFT[1] = bodies.rotY[a] ?? 0;
+  LEFT[2] = bodies.rotZ[a] ?? 0;
+  LEFT[3] = bodies.rotW[a] ?? 1;
+  RIGHT[0] = s[o] ?? 0;
+  RIGHT[1] = s[o + 1] ?? 0;
+  RIGHT[2] = s[o + 2] ?? 0;
+  RIGHT[3] = s[o + 3] ?? 1;
+  product(FRAME, LEFT, RIGHT);
   const toY = (sz > 0 ? s[o + 8] : s[o + 9]) ?? 1;
   const toZ = (sy < 0 ? s[o + 10] : s[o + 11]) ?? 1;
   const reach = Math.sqrt((sz / toY) * (sz / toY) + (sy / toZ) * (sy / toZ));
@@ -148,10 +149,13 @@ export function solveSocket(
     const gy = sy / (toZ * toZ);
     const gz = sz / (toY * toY);
     const steep = Math.sqrt(gy * gy + gz * gz);
-    direction(FRAME, 0, gy / steep, gz / steep);
+    N[0] = 0;
+    N[1] = gy / steep;
+    N[2] = gz / steep;
+    direction(FRAME);
     /* A turn moves a sine of half an angle by half its cosine, which is made good so that a joint far over is not pushed softly. */
-    const over = (2 * ((reach - 1) * reach)) / steep / Math.max(c, 0.2);
-    row(bodies, joints, a, b, at, over, 1, biasRate, massScale, impulseScale);
+    OVER[0] = (2 * ((reach - 1) * reach)) / steep / Math.max(c, 0.2);
+    row(bodies, joints, a, b, at, 1);
   } else {
     joints.impulse[at] = 0;
   }
@@ -165,29 +169,40 @@ export function solveSocket(
   const high = ENDS[1];
   if (ts > high || ts < low) {
     /* About the bone where the swing has taken it, which is what turns it and does not swing it. */
-    product(FRAME, FRAME[0], FRAME[1], FRAME[2], FRAME[3], 0, sy, sz, c);
-    direction(FRAME, 1, 0, 0);
-    const over = (2 * (ts > high ? ts - high : ts - low)) / Math.max(tc, 0.2);
-    row(bodies, joints, a, b, at + 1, over, ts > high ? 1 : -1, biasRate, massScale, impulseScale);
+    RIGHT[0] = 0;
+    RIGHT[1] = sy;
+    RIGHT[2] = sz;
+    RIGHT[3] = c;
+    product(FRAME, FRAME, RIGHT);
+    N[0] = 1;
+    N[1] = 0;
+    N[2] = 0;
+    direction(FRAME);
+    OVER[0] = (2 * (ts > high ? ts - high : ts - low)) / Math.max(tc, 0.2);
+    row(bodies, joints, a, b, at + 1, ts > high ? 1 : -1);
   } else {
     joints.impulse[at + 1] = 0;
   }
 }
 
-/** One row about `N`: what is `over` is taken back, and never more than taken back, since an edge pushes and does not pull. */
+/** One row about `N`: what is `OVER` is taken back, and never more than taken back, since an edge pushes and does not pull. */
 function row(
   bodies: BodySet,
   joints: JointSet,
   a: number,
   b: number,
   at: number,
-  over: number,
   side: 1 | -1,
-  biasRate: number,
-  massScale: number,
-  impulseScale: number,
 ): void {
-  const mass = angularAxisMass(N[0], N[1], N[2]);
+  const over = OVER[0];
+  const biasRate = SOFT[0];
+  const massScale = SOFT[1];
+  const impulseScale = SOFT[2];
+  WAY[0] = N[0];
+  WAY[1] = N[1];
+  WAY[2] = N[2];
+  angularAxisMass();
+  const mass = MASS[0];
   const wx = (bodies.angX[b] ?? 0) - (bodies.angX[a] ?? 0);
   const wy = (bodies.angY[b] ?? 0) - (bodies.angY[a] ?? 0);
   const wz = (bodies.angZ[b] ?? 0) - (bodies.angZ[a] ?? 0);
@@ -197,28 +212,33 @@ function row(
   if (next * side > 0) next = 0;
   const p = next - old;
   joints.impulse[at] = next;
-  applyAngular(bodies, a, b, N[0] * p, N[1] * p, N[2] * p);
+  PUSH[0] = N[0] * p;
+  PUSH[1] = N[1] * p;
+  PUSH[2] = N[2] * p;
+  applyAngular(bodies, a, b);
 }
 
-function product(
-  out: Four,
-  ax: number,
-  ay: number,
-  az: number,
-  aw: number,
-  bx: number,
-  by: number,
-  bz: number,
-  bw: number,
-): void {
+/** One turn and then another, which may be written over either. */
+function product(out: Four, a: Four, b: Four): void {
+  const ax = a[0];
+  const ay = a[1];
+  const az = a[2];
+  const aw = a[3];
+  const bx = b[0];
+  const by = b[1];
+  const bz = b[2];
+  const bw = b[3];
   out[0] = aw * bx + ax * bw + ay * bz - az * by;
   out[1] = aw * by - ax * bz + ay * bw + az * bx;
   out[2] = aw * bz + ax * by - ay * bx + az * bw;
   out[3] = aw * bw - ax * bx - ay * by - az * bz;
 }
 
-/** A direction in a frame, in the world, into `N`. */
-function direction(q: Four, x: number, y: number, z: number): void {
+/** `N`, a direction in a frame, as it is in the world. */
+function direction(q: Four): void {
+  const x = N[0];
+  const y = N[1];
+  const z = N[2];
   const tx = 2 * (q[1] * z - q[2] * y);
   const ty = 2 * (q[2] * x - q[0] * z);
   const tz = 2 * (q[0] * y - q[1] * x);
@@ -230,6 +250,10 @@ function direction(q: Four, x: number, y: number, z: number): void {
 type Four = Float64Array & [number, number, number, number];
 const REL = new Float64Array(4) as Four;
 const Q = new Float64Array(4) as Four;
+const LEFT = new Float64Array(4) as Four;
+const RIGHT = new Float64Array(4) as Four;
+/** How far past its room a row is. */
+const OVER = new Float64Array(1) as Float64Array & [number];
 const FRAME = new Float64Array(4) as Four;
 const ENDS = new Float64Array(2) as Float64Array & [number, number];
 const N = new Float64Array(3) as Float64Array & [number, number, number];

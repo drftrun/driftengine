@@ -366,6 +366,17 @@ export function resetJointImpulses(joints: JointSet): void {
 /** So the motor refusal above is said once per process rather than once per joint. */
 let warnedSixDofMotor = false;
 
+/*
+ * What a row has for another function goes through these, and so does what it is answered: `solver.ts` says why beside its own.
+ */
+/** How soft the joints are this pass: how fast an error is taken back, how much of the mass and of the last impulse count, and the whole tick. */
+export const SOFT = new Float64Array(4) as Float64Array & [number, number, number, number];
+/** Which way a row goes, how heavy the two bodies are that way, and what is applied to them. */
+export const WAY = new Float64Array(3) as Float64Array & [number, number, number];
+export const MASS = new Float64Array(1) as Float64Array & [number];
+export const PUSH = new Float64Array(3) as Float64Array & [number, number, number];
+/** How far B is turned about a joint's axis: `turnedAbout`. */
+const TURN = new Float64Array(1) as Float64Array & [number];
 const iA = new Float32Array(6);
 const iB = new Float32Array(6);
 const rA = new Float64Array(3);
@@ -424,6 +435,10 @@ export function solveJoints(
   const biasRate = useBias ? omega / a1 : 0;
   const massScale = useBias ? a2 * a3 : 1;
   const impulseScale = useBias ? a3 : 0;
+  SOFT[0] = biasRate;
+  SOFT[1] = massScale;
+  SOFT[2] = impulseScale;
+  SOFT[3] = dt;
 
   for (let oi = from; oi < to; oi++) {
     const j = order[oi] ?? 0;
@@ -436,31 +451,32 @@ export function solveJoints(
     rotateLocal(bodies, b, joints.localB, j * 3, rB);
     AHEAD.fill(0);
     if (left > 0) {
-      ahead(bodies, a, rA, -left);
-      ahead(bodies, b, rB, left);
+      /* Only for a body that is carried, which few are: a number is not handed to a function for nothing. */
+      if (bodies.type[a] === BODY_KINEMATIC) ahead(bodies, a, rA, -left);
+      if (bodies.type[b] === BODY_KINEMATIC) ahead(bodies, b, rB, left);
     }
 
     const type = joints.type[j];
     if (type === JOINT_DISTANCE) {
-      solveDistance(bodies, joints, j, a, b, biasRate, massScale, impulseScale);
+      solveDistance(bodies, joints, j, a, b);
     } else if (type === JOINT_SIX_DOF) {
       /* Its own arm above the chain rather than inside it: a six-DOF joint owns all six rows and
          must not also take `solvePoint`, which is the three linear rows locked outright. */
-      solveSixDof(bodies, joints, j, a, b, biasRate, massScale, impulseScale);
+      solveSixDof(bodies, joints, j, a, b);
     } else {
       if (type !== JOINT_PRISMATIC) {
-        solvePoint(bodies, joints, j, a, b, biasRate, massScale, impulseScale);
+        solvePoint(bodies, joints, j, a, b);
       }
       if (type === JOINT_FIXED) {
-        solveAngularLock(bodies, joints, j, a, b, biasRate, massScale, impulseScale);
+        solveAngularLock(bodies, joints, j, a, b);
       } else if (type === JOINT_REVOLUTE) {
-        solveRevolute(bodies, joints, j, a, b, dt, biasRate, massScale, impulseScale);
+        solveRevolute(bodies, joints, j, a, b);
       } else if (type === JOINT_PRISMATIC) {
-        solvePrismatic(bodies, joints, j, a, b, dt, biasRate, massScale, impulseScale);
+        solvePrismatic(bodies, joints, j, a, b);
       } else if (type === JOINT_CONE_TWIST) {
-        solveConeTwist(bodies, joints, j, a, b, biasRate, massScale, impulseScale);
+        solveConeTwist(bodies, joints, j, a, b);
       } else if (type === JOINT_SOCKET) {
-        solveSocket(bodies, joints, j, a, b, biasRate, massScale, impulseScale);
+        solveSocket(bodies, joints, j, a, b);
       }
     }
 
@@ -475,29 +491,26 @@ export function solveJoints(
 }
 
 /** How much farther apart the two ends of a joint are than they are by now, for bodies already where the tick will leave them. */
-const AHEAD: [number, number, number] = [0, 0, 0];
+const AHEAD = new Float64Array(3) as Float64Array & [number, number, number];
 
 /** Add how far a kinematic body's end of a joint still has to go, or nothing for one that is solved. */
 function ahead(bodies: BodySet, i: number, r: ArrayLike<number>, seconds: number): void {
-  if (bodies.type[i] !== BODY_KINEMATIC) return;
-  const [x, y, z] = [r[0] ?? 0, r[1] ?? 0, r[2] ?? 0];
-  const [wx, wy, wz] = [bodies.angX[i] ?? 0, bodies.angY[i] ?? 0, bodies.angZ[i] ?? 0];
+  const x = r[0] ?? 0;
+  const y = r[1] ?? 0;
+  const z = r[2] ?? 0;
+  const wx = bodies.angX[i] ?? 0;
+  const wy = bodies.angY[i] ?? 0;
+  const wz = bodies.angZ[i] ?? 0;
   AHEAD[0] += seconds * ((bodies.velX[i] ?? 0) + wy * z - wz * y);
   AHEAD[1] += seconds * ((bodies.velY[i] ?? 0) + wz * x - wx * z);
   AHEAD[2] += seconds * ((bodies.velZ[i] ?? 0) + wx * y - wy * x);
 }
 
 /** Three linear rows, solved together through the inverse of the 3×3 effective mass. */
-function solvePoint(
-  bodies: BodySet,
-  joints: JointSet,
-  j: number,
-  a: number,
-  b: number,
-  biasRate: number,
-  massScale: number,
-  impulseScale: number,
-): void {
+function solvePoint(bodies: BodySet, joints: JointSet, j: number, a: number, b: number): void {
+  const biasRate = SOFT[0];
+  const massScale = SOFT[1];
+  const impulseScale = SOFT[2];
   pointMass(bodies, a, b);
   invertSymmetric3(K, KINV);
   // C, the positional error the bias answers to.
@@ -512,13 +525,16 @@ function solvePoint(
   const ox = joints.impulse[at] ?? 0;
   const oy = joints.impulse[at + 1] ?? 0;
   const oz = joints.impulse[at + 2] ?? 0;
-  const px = -massScale * multiply3(KINV, dx, dy, dz, 0) - impulseScale * ox;
-  const py = -massScale * multiply3(KINV, dx, dy, dz, 1) - impulseScale * oy;
-  const pz = -massScale * multiply3(KINV, dx, dy, dz, 2) - impulseScale * oz;
+  const px = -massScale * (KINV[0] * dx + KINV[3] * dy + KINV[4] * dz) - impulseScale * ox;
+  const py = -massScale * (KINV[3] * dx + KINV[1] * dy + KINV[5] * dz) - impulseScale * oy;
+  const pz = -massScale * (KINV[4] * dx + KINV[5] * dy + KINV[2] * dz) - impulseScale * oz;
   joints.impulse[at] = ox + px;
   joints.impulse[at + 1] = oy + py;
   joints.impulse[at + 2] = oz + pz;
-  applyLinear(bodies, a, b, px, py, pz);
+  PUSH[0] = px;
+  PUSH[1] = py;
+  PUSH[2] = pz;
+  applyLinear(bodies, a, b);
 }
 
 /** Three angular rows: hold the relative rotation the joint was made at. */
@@ -528,10 +544,10 @@ function solveAngularLock(
   j: number,
   a: number,
   b: number,
-  biasRate: number,
-  massScale: number,
-  impulseScale: number,
 ): void {
+  const biasRate = SOFT[0];
+  const massScale = SOFT[1];
+  const impulseScale = SOFT[2];
   angularMass();
   invertSymmetric3(K, KINV);
   orientationError(bodies, joints, j, a, b);
@@ -542,13 +558,16 @@ function solveAngularLock(
   const ox = joints.impulse[at] ?? 0;
   const oy = joints.impulse[at + 1] ?? 0;
   const oz = joints.impulse[at + 2] ?? 0;
-  const px = -massScale * multiply3(KINV, wx, wy, wz, 0) - impulseScale * ox;
-  const py = -massScale * multiply3(KINV, wx, wy, wz, 1) - impulseScale * oy;
-  const pz = -massScale * multiply3(KINV, wx, wy, wz, 2) - impulseScale * oz;
+  const px = -massScale * (KINV[0] * wx + KINV[3] * wy + KINV[4] * wz) - impulseScale * ox;
+  const py = -massScale * (KINV[3] * wx + KINV[1] * wy + KINV[5] * wz) - impulseScale * oy;
+  const pz = -massScale * (KINV[4] * wx + KINV[5] * wy + KINV[2] * wz) - impulseScale * oz;
   joints.impulse[at] = ox + px;
   joints.impulse[at + 1] = oy + py;
   joints.impulse[at + 2] = oz + pz;
-  applyAngular(bodies, a, b, px, py, pz);
+  PUSH[0] = px;
+  PUSH[1] = py;
+  PUSH[2] = pz;
+  applyAngular(bodies, a, b);
 }
 
 /**
@@ -560,16 +579,10 @@ function solveAngularLock(
  * to the side the limit can push, or the row would pull the body back off the limit it is resting
  * against on the following iteration.
  */
-function solveDistance(
-  bodies: BodySet,
-  joints: JointSet,
-  j: number,
-  a: number,
-  b: number,
-  biasRate: number,
-  massScale: number,
-  impulseScale: number,
-): void {
+function solveDistance(bodies: BodySet, joints: JointSet, j: number, a: number, b: number): void {
+  const biasRate = SOFT[0];
+  const massScale = SOFT[1];
+  const impulseScale = SOFT[2];
   let ux = (bodies.posX[b] ?? 0) + rB[0] - (bodies.posX[a] ?? 0) - rA[0] - AHEAD[0];
   let uy = (bodies.posY[b] ?? 0) + rB[1] - (bodies.posY[a] ?? 0) - rA[1] - AHEAD[1];
   let uz = (bodies.posZ[b] ?? 0) + rB[2] - (bodies.posZ[a] ?? 0) - rA[2] - AHEAD[2];
@@ -602,7 +615,11 @@ function solveDistance(
     c = len - (joints.length[j] ?? 1);
   }
 
-  const mass = axisMass(bodies, a, b, ux, uy, uz);
+  WAY[0] = ux;
+  WAY[1] = uy;
+  WAY[2] = uz;
+  axisMass(bodies, a, b);
+  const mass = MASS[0];
   pointVelocity(bodies, a, b);
   const cdot = V[0] * ux + V[1] * uy + V[2] * uz;
   const old = joints.impulse[at] ?? 0;
@@ -613,45 +630,32 @@ function solveDistance(
   joints.impulse[at] = next;
   joints.impulse[at + 1] = 0;
   joints.impulse[at + 2] = 0;
-  applyLinear(bodies, a, b, ux * p, uy * p, uz * p);
+  PUSH[0] = ux * p;
+  PUSH[1] = uy * p;
+  PUSH[2] = uz * p;
+  applyLinear(bodies, a, b);
 }
 
 /** Point-to-point plus two angular rows locking everything but the axis, then limit and motor. */
-function solveRevolute(
-  bodies: BodySet,
-  joints: JointSet,
-  j: number,
-  a: number,
-  b: number,
-  dt: number,
-  biasRate: number,
-  massScale: number,
-  impulseScale: number,
-): void {
+function solveRevolute(bodies: BodySet, joints: JointSet, j: number, a: number, b: number): void {
   worldAxis(bodies, joints, j, a);
-  perpendicularPair(AXIS[0], AXIS[1], AXIS[2]);
-  lockAboutTwoAxes(bodies, joints, j, a, b, biasRate, massScale, impulseScale);
-  motorAndLimit(bodies, joints, j, a, b, dt, biasRate, massScale, impulseScale, true);
+  perpendicularPair();
+  lockAboutTwoAxes(bodies, joints, j, a, b);
+  motorAndLimit(bodies, joints, j, a, b);
 }
 
 /** Three angular rows plus two linear rows perpendicular to the axis, then limit and motor. */
-function solvePrismatic(
-  bodies: BodySet,
-  joints: JointSet,
-  j: number,
-  a: number,
-  b: number,
-  dt: number,
-  biasRate: number,
-  massScale: number,
-  impulseScale: number,
-): void {
-  solveAngularLock(bodies, joints, j, a, b, biasRate, massScale, impulseScale);
+function solvePrismatic(bodies: BodySet, joints: JointSet, j: number, a: number, b: number): void {
+  const biasRate = SOFT[0];
+  const massScale = SOFT[1];
+  const impulseScale = SOFT[2];
+  const dt = SOFT[3];
+  solveAngularLock(bodies, joints, j, a, b);
   worldAxis(bodies, joints, j, a);
   const ax = AXIS[0];
   const ay = AXIS[1];
   const az = AXIS[2];
-  perpendicularPair(ax, ay, az);
+  perpendicularPair();
   const p1x = PERP[0];
   const p1y = PERP[1];
   const p1z = PERP[2];
@@ -666,14 +670,21 @@ function solvePrismatic(
     const ny = row === 0 ? p1y : p2y;
     const nz = row === 0 ? p1z : p2z;
     const c = cx * nx + cy * ny + cz * nz;
-    const mass = axisMass(bodies, a, b, nx, ny, nz);
+    WAY[0] = nx;
+    WAY[1] = ny;
+    WAY[2] = nz;
+    axisMass(bodies, a, b);
+    const mass = MASS[0];
     pointVelocity(bodies, a, b);
     const cdot = V[0] * nx + V[1] * ny + V[2] * nz;
     const at = j * 6 + row;
     const old = joints.impulse[at] ?? 0;
     const p = -mass * massScale * (cdot + biasRate * c) - impulseScale * old;
     joints.impulse[at] = old + p;
-    applyLinear(bodies, a, b, nx * p, ny * p, nz * p);
+    PUSH[0] = nx * p;
+    PUSH[1] = ny * p;
+    PUSH[2] = nz * p;
+    applyLinear(bodies, a, b);
   }
   // The travel along the axis: one-sided at each end, free between them.
   const travel = cx * ax + cy * ay + cz * az;
@@ -683,7 +694,11 @@ function solvePrismatic(
   if (travel < lower || travel > upper) {
     const low = travel < lower;
     const c = low ? travel - lower : travel - upper;
-    const mass = axisMass(bodies, a, b, ax, ay, az);
+    WAY[0] = ax;
+    WAY[1] = ay;
+    WAY[2] = az;
+    axisMass(bodies, a, b);
+    const mass = MASS[0];
     pointVelocity(bodies, a, b);
     const cdot = V[0] * ax + V[1] * ay + V[2] * az;
     const old = joints.impulse[at2] ?? 0;
@@ -692,13 +707,20 @@ function solvePrismatic(
     if (!low && next > 0) next = 0;
     const p = next - old;
     joints.impulse[at2] = next;
-    applyLinear(bodies, a, b, ax * p, ay * p, az * p);
+    PUSH[0] = ax * p;
+    PUSH[1] = ay * p;
+    PUSH[2] = az * p;
+    applyLinear(bodies, a, b);
   } else {
     joints.impulse[at2] = 0;
   }
   const maxF = joints.motorMaxForce[j] ?? 0;
   if (maxF > 0) {
-    const mass = axisMass(bodies, a, b, ax, ay, az);
+    WAY[0] = ax;
+    WAY[1] = ay;
+    WAY[2] = az;
+    axisMass(bodies, a, b);
+    const mass = MASS[0];
     pointVelocity(bodies, a, b);
     const cdot = V[0] * ax + V[1] * ay + V[2] * az;
     const old = joints.motorImpulse[j] ?? 0;
@@ -708,21 +730,18 @@ function solvePrismatic(
     else if (next < -bound) next = -bound;
     const p = next - old;
     joints.motorImpulse[j] = next;
-    applyLinear(bodies, a, b, ax * p, ay * p, az * p);
+    PUSH[0] = ax * p;
+    PUSH[1] = ay * p;
+    PUSH[2] = az * p;
+    applyLinear(bodies, a, b);
   }
 }
 
 /** A swing cone and a twist limit, both as comparisons rather than as angles. */
-function solveConeTwist(
-  bodies: BodySet,
-  joints: JointSet,
-  j: number,
-  a: number,
-  b: number,
-  biasRate: number,
-  massScale: number,
-  impulseScale: number,
-): void {
+function solveConeTwist(bodies: BodySet, joints: JointSet, j: number, a: number, b: number): void {
+  const biasRate = SOFT[0];
+  const massScale = SOFT[1];
+  const impulseScale = SOFT[2];
   // The rest frame's axis, and where B has taken it.
   worldAxis(bodies, joints, j, a);
   const ax = AXIS[0];
@@ -745,7 +764,11 @@ function solveConeTwist(
       nx /= len;
       ny /= len;
       nz /= len;
-      const mass = angularAxisMass(nx, ny, nz);
+      WAY[0] = nx;
+      WAY[1] = ny;
+      WAY[2] = nz;
+      angularAxisMass();
+      const mass = MASS[0];
       const wx = (bodies.angX[b] ?? 0) - (bodies.angX[a] ?? 0);
       const wy = (bodies.angY[b] ?? 0) - (bodies.angY[a] ?? 0);
       const wz = (bodies.angZ[b] ?? 0) - (bodies.angZ[a] ?? 0);
@@ -754,14 +777,22 @@ function solveConeTwist(
       const old = joints.impulse[at] ?? 0;
       const p = -mass * massScale * (cdot + biasRate * (limit - cos)) - impulseScale * old;
       joints.impulse[at] = old + p;
-      applyAngular(bodies, a, b, nx * p, ny * p, nz * p);
+      PUSH[0] = nx * p;
+      PUSH[1] = ny * p;
+      PUSH[2] = nz * p;
+      applyAngular(bodies, a, b);
     }
   }
-  const twist = turnedAbout(bodies, joints, j, a, b);
+  turnedAbout(bodies, joints, j, a, b);
+  const twist = TURN[0];
   const bound = joints.twistSin[j] ?? 1;
   if (Math.abs(twist) > bound) {
     const over = twist > 0 ? twist - bound : twist + bound;
-    const mass = angularAxisMass(ax, ay, az);
+    WAY[0] = ax;
+    WAY[1] = ay;
+    WAY[2] = az;
+    angularAxisMass();
+    const mass = MASS[0];
     const wx = (bodies.angX[b] ?? 0) - (bodies.angX[a] ?? 0);
     const wy = (bodies.angY[b] ?? 0) - (bodies.angY[a] ?? 0);
     const wz = (bodies.angZ[b] ?? 0) - (bodies.angZ[a] ?? 0);
@@ -770,7 +801,10 @@ function solveConeTwist(
     const old = joints.impulse[at] ?? 0;
     const p = -mass * massScale * (cdot + biasRate * 2 * over) - impulseScale * old;
     joints.impulse[at] = old + p;
-    applyAngular(bodies, a, b, ax * p, ay * p, az * p);
+    PUSH[0] = ax * p;
+    PUSH[1] = ay * p;
+    PUSH[2] = az * p;
+    applyAngular(bodies, a, b);
   }
 }
 
@@ -787,16 +821,10 @@ function solveConeTwist(
  * with `C = 0` still removes all velocity along its axis, so a body that should fall would be held
  * exactly where it is — the distinction `solveDistance` draws between its bounds, one dimension up.
  */
-function solveSixDof(
-  bodies: BodySet,
-  joints: JointSet,
-  j: number,
-  a: number,
-  b: number,
-  biasRate: number,
-  massScale: number,
-  impulseScale: number,
-): void {
+function solveSixDof(bodies: BodySet, joints: JointSet, j: number, a: number, b: number): void {
+  const biasRate = SOFT[0];
+  const massScale = SOFT[1];
+  const impulseScale = SOFT[2];
   bodyFrame(bodies, a);
   const base = j * DOF_COUNT;
 
@@ -836,7 +864,11 @@ function solveSixDof(
       }
     }
 
-    const mass = axisMass(bodies, a, b, nx, ny, nz);
+    WAY[0] = nx;
+    WAY[1] = ny;
+    WAY[2] = nz;
+    axisMass(bodies, a, b);
+    const mass = MASS[0];
     pointVelocity(bodies, a, b);
     const cdot = V[0] * nx + V[1] * ny + V[2] * nz;
     const old = joints.impulse[at] ?? 0;
@@ -845,7 +877,10 @@ function solveSixDof(
     else if (next > maxP) next = maxP;
     const p = next - old;
     joints.impulse[at] = next;
-    applyLinear(bodies, a, b, nx * p, ny * p, nz * p);
+    PUSH[0] = nx * p;
+    PUSH[1] = ny * p;
+    PUSH[2] = nz * p;
+    applyLinear(bodies, a, b);
   }
 
   /*
@@ -891,7 +926,11 @@ function solveSixDof(
       }
     }
 
-    const mass = angularAxisMass(nx, ny, nz);
+    WAY[0] = nx;
+    WAY[1] = ny;
+    WAY[2] = nz;
+    angularAxisMass();
+    const mass = MASS[0];
     const wx = (bodies.angX[b] ?? 0) - (bodies.angX[a] ?? 0);
     const wy = (bodies.angY[b] ?? 0) - (bodies.angY[a] ?? 0);
     const wz = (bodies.angZ[b] ?? 0) - (bodies.angZ[a] ?? 0);
@@ -902,7 +941,10 @@ function solveSixDof(
     else if (next > maxP) next = maxP;
     const p = next - old;
     joints.impulse[at] = next;
-    applyAngular(bodies, a, b, nx * p, ny * p, nz * p);
+    PUSH[0] = nx * p;
+    PUSH[1] = ny * p;
+    PUSH[2] = nz * p;
+    applyAngular(bodies, a, b);
   }
 }
 
@@ -936,8 +978,11 @@ function bodyFrame(bodies: BodySet, i: number): void {
 
 const PERP = new Float64Array(6);
 
-/** Two unit vectors perpendicular to `n` and to each other, without a trig call. */
-function perpendicularPair(nx: number, ny: number, nz: number): void {
+/** Two unit vectors perpendicular to `AXIS` and to each other, without a trig call. */
+function perpendicularPair(): void {
+  const nx = AXIS[0];
+  const ny = AXIS[1];
+  const nz = AXIS[2];
   let t1x: number;
   let t1y: number;
   let t1z: number;
@@ -966,10 +1011,10 @@ function lockAboutTwoAxes(
   j: number,
   a: number,
   b: number,
-  biasRate: number,
-  massScale: number,
-  impulseScale: number,
 ): void {
+  const biasRate = SOFT[0];
+  const massScale = SOFT[1];
+  const impulseScale = SOFT[2];
   orientationError(bodies, joints, j, a, b);
   const ex = V[0];
   const ey = V[1];
@@ -979,7 +1024,11 @@ function lockAboutTwoAxes(
     const ny = PERP[row * 3 + 1];
     const nz = PERP[row * 3 + 2];
     const c = ex * nx + ey * ny + ez * nz;
-    const mass = angularAxisMass(nx, ny, nz);
+    WAY[0] = nx;
+    WAY[1] = ny;
+    WAY[2] = nz;
+    angularAxisMass();
+    const mass = MASS[0];
     const wx = (bodies.angX[b] ?? 0) - (bodies.angX[a] ?? 0);
     const wy = (bodies.angY[b] ?? 0) - (bodies.angY[a] ?? 0);
     const wz = (bodies.angZ[b] ?? 0) - (bodies.angZ[a] ?? 0);
@@ -988,35 +1037,36 @@ function lockAboutTwoAxes(
     const old = joints.impulse[at] ?? 0;
     const p = -mass * massScale * (cdot + biasRate * c) - impulseScale * old;
     joints.impulse[at] = old + p;
-    applyAngular(bodies, a, b, nx * p, ny * p, nz * p);
+    PUSH[0] = nx * p;
+    PUSH[1] = ny * p;
+    PUSH[2] = nz * p;
+    applyAngular(bodies, a, b);
   }
 }
 
 /** A hinge's rotation limit and its motor, both about the free axis. */
-function motorAndLimit(
-  bodies: BodySet,
-  joints: JointSet,
-  j: number,
-  a: number,
-  b: number,
-  dt: number,
-  biasRate: number,
-  massScale: number,
-  impulseScale: number,
-  angular: boolean,
-): void {
+function motorAndLimit(bodies: BodySet, joints: JointSet, j: number, a: number, b: number): void {
+  const biasRate = SOFT[0];
+  const massScale = SOFT[1];
+  const impulseScale = SOFT[2];
+  const dt = SOFT[3];
   const ax = AXIS[0];
   const ay = AXIS[1];
   const az = AXIS[2];
   const lower = joints.lower[j] ?? -Infinity;
   const upper = joints.upper[j] ?? Infinity;
   if (lower !== -Infinity || upper !== Infinity) {
-    const s = turnedAbout(bodies, joints, j, a, b);
+    turnedAbout(bodies, joints, j, a, b);
+    const s = TURN[0];
     const at = j * 6 + 5;
     if (s < lower || s > upper) {
       const low = s < lower;
       const c = low ? s - lower : s - upper;
-      const mass = angularAxisMass(ax, ay, az);
+      WAY[0] = ax;
+      WAY[1] = ay;
+      WAY[2] = az;
+      angularAxisMass();
+      const mass = MASS[0];
       const wx = (bodies.angX[b] ?? 0) - (bodies.angX[a] ?? 0);
       const wy = (bodies.angY[b] ?? 0) - (bodies.angY[a] ?? 0);
       const wz = (bodies.angZ[b] ?? 0) - (bodies.angZ[a] ?? 0);
@@ -1027,14 +1077,21 @@ function motorAndLimit(
       if (!low && next > 0) next = 0;
       const p = next - old;
       joints.impulse[at] = next;
-      applyAngular(bodies, a, b, ax * p, ay * p, az * p);
+      PUSH[0] = ax * p;
+      PUSH[1] = ay * p;
+      PUSH[2] = az * p;
+      applyAngular(bodies, a, b);
     } else {
       joints.impulse[at] = 0;
     }
   }
   const maxF = joints.motorMaxForce[j] ?? 0;
-  if (maxF > 0 && angular) {
-    const mass = angularAxisMass(ax, ay, az);
+  if (maxF > 0) {
+    WAY[0] = ax;
+    WAY[1] = ay;
+    WAY[2] = az;
+    angularAxisMass();
+    const mass = MASS[0];
     const wx = (bodies.angX[b] ?? 0) - (bodies.angX[a] ?? 0);
     const wy = (bodies.angY[b] ?? 0) - (bodies.angY[a] ?? 0);
     const wz = (bodies.angZ[b] ?? 0) - (bodies.angZ[a] ?? 0);
@@ -1046,7 +1103,10 @@ function motorAndLimit(
     else if (next < -bound) next = -bound;
     const p = next - old;
     joints.motorImpulse[j] = next;
-    applyAngular(bodies, a, b, ax * p, ay * p, az * p);
+    PUSH[0] = ax * p;
+    PUSH[1] = ay * p;
+    PUSH[2] = az * p;
+    applyAngular(bodies, a, b);
   }
 }
 
@@ -1127,46 +1187,46 @@ function angularMass(): void {
   for (let k = 0; k < 6; k++) K[k] = (iA[k] ?? 0) + (iB[k] ?? 0);
 }
 
-export function angularAxisMass(nx: number, ny: number, nz: number): number {
-  const k = quad(iA, nx, ny, nz) + quad(iB, nx, ny, nz);
-  return k > 0 ? 1 / k : 0;
+/** How heavy the two are about `WAY` together, as one over it, into `MASS`: nought where neither turns. */
+export function angularAxisMass(): void {
+  const x = WAY[0];
+  const y = WAY[1];
+  const z = WAY[2];
+  const k =
+    (iA[0] ?? 0) * x * x +
+    (iA[1] ?? 0) * y * y +
+    (iA[2] ?? 0) * z * z +
+    2 * ((iA[3] ?? 0) * x * y + (iA[4] ?? 0) * x * z + (iA[5] ?? 0) * y * z) +
+    ((iB[0] ?? 0) * x * x +
+      (iB[1] ?? 0) * y * y +
+      (iB[2] ?? 0) * z * z +
+      2 * ((iB[3] ?? 0) * x * y + (iB[4] ?? 0) * x * z + (iB[5] ?? 0) * y * z));
+  MASS[0] = k > 0 ? 1 / k : 0;
 }
 
-function axisMass(
-  bodies: BodySet,
-  a: number,
-  b: number,
-  nx: number,
-  ny: number,
-  nz: number,
-): number {
+/** And how heavy they are along `WAY` at the joint, as one over it, into `MASS`. */
+function axisMass(bodies: BodySet, a: number, b: number): void {
+  const nx = WAY[0];
+  const ny = WAY[1];
+  const nz = WAY[2];
   const cax = rA[1] * nz - rA[2] * ny;
   const cay = rA[2] * nx - rA[0] * nz;
   const caz = rA[0] * ny - rA[1] * nx;
   const cbx = rB[1] * nz - rB[2] * ny;
   const cby = rB[2] * nx - rB[0] * nz;
   const cbz = rB[0] * ny - rB[1] * nx;
-  const k =
-    (bodies.invMass[a] ?? 0) +
-    (bodies.invMass[b] ?? 0) +
-    quad(iA, cax, cay, caz) +
-    quad(iB, cbx, cby, cbz);
-  return k > 0 ? 1 / k : 0;
-}
-
-function quad(m: Float32Array, x: number, y: number, z: number): number {
-  return (
-    (m[0] ?? 0) * x * x +
-    (m[1] ?? 0) * y * y +
-    (m[2] ?? 0) * z * z +
-    2 * ((m[3] ?? 0) * x * y + (m[4] ?? 0) * x * z + (m[5] ?? 0) * y * z)
-  );
-}
-
-function multiply3(m: Float64Array, x: number, y: number, z: number, row: number): number {
-  if (row === 0) return m[0] * x + m[3] * y + m[4] * z;
-  if (row === 1) return m[3] * x + m[1] * y + m[5] * z;
-  return m[4] * x + m[5] * y + m[2] * z;
+  const turnsA =
+    (iA[0] ?? 0) * cax * cax +
+    (iA[1] ?? 0) * cay * cay +
+    (iA[2] ?? 0) * caz * caz +
+    2 * ((iA[3] ?? 0) * cax * cay + (iA[4] ?? 0) * cax * caz + (iA[5] ?? 0) * cay * caz);
+  const turnsB =
+    (iB[0] ?? 0) * cbx * cbx +
+    (iB[1] ?? 0) * cby * cby +
+    (iB[2] ?? 0) * cbz * cbz +
+    2 * ((iB[3] ?? 0) * cbx * cby + (iB[4] ?? 0) * cbx * cbz + (iB[5] ?? 0) * cby * cbz);
+  const k = (bodies.invMass[a] ?? 0) + (bodies.invMass[b] ?? 0) + turnsA + turnsB;
+  MASS[0] = k > 0 ? 1 / k : 0;
 }
 
 /** Invert a symmetric 3×3 held as six terms. A singular matrix inverts to zero, never to NaN. */
@@ -1212,69 +1272,52 @@ function pointVelocity(bodies: BodySet, a: number, b: number): void {
     (wax * rA[1] - way * rA[0]);
 }
 
-function applyLinear(
-  bodies: BodySet,
-  a: number,
-  b: number,
-  px: number,
-  py: number,
-  pz: number,
-): void {
+/** Push B by `PUSH` where the joint is and A back by as much. */
+function applyLinear(bodies: BodySet, a: number, b: number): void {
+  const px = PUSH[0];
+  const py = PUSH[1];
+  const pz = PUSH[2];
   const imA = bodies.invMass[a] ?? 0;
   if (imA > 0) {
     bodies.velX[a] = (bodies.velX[a] ?? 0) - px * imA;
     bodies.velY[a] = (bodies.velY[a] ?? 0) - py * imA;
     bodies.velZ[a] = (bodies.velZ[a] ?? 0) - pz * imA;
-    torque(
-      bodies,
-      a,
-      iA,
-      rA[1] * pz - rA[2] * py,
-      rA[2] * px - rA[0] * pz,
-      rA[0] * py - rA[1] * px,
-      -1,
-    );
+    TORQUE[0] = rA[1] * pz - rA[2] * py;
+    TORQUE[1] = rA[2] * px - rA[0] * pz;
+    TORQUE[2] = rA[0] * py - rA[1] * px;
+    torque(bodies, a, iA, TORQUE, -1);
   }
   const imB = bodies.invMass[b] ?? 0;
   if (imB > 0) {
     bodies.velX[b] = (bodies.velX[b] ?? 0) + px * imB;
     bodies.velY[b] = (bodies.velY[b] ?? 0) + py * imB;
     bodies.velZ[b] = (bodies.velZ[b] ?? 0) + pz * imB;
-    torque(
-      bodies,
-      b,
-      iB,
-      rB[1] * pz - rB[2] * py,
-      rB[2] * px - rB[0] * pz,
-      rB[0] * py - rB[1] * px,
-      1,
-    );
+    TORQUE[0] = rB[1] * pz - rB[2] * py;
+    TORQUE[1] = rB[2] * px - rB[0] * pz;
+    TORQUE[2] = rB[0] * py - rB[1] * px;
+    torque(bodies, b, iB, TORQUE, 1);
   }
 }
+const TORQUE = new Float64Array(3) as Float64Array & [number, number, number];
 
-export function applyAngular(
-  bodies: BodySet,
-  a: number,
-  b: number,
-  px: number,
-  py: number,
-  pz: number,
-): void {
+/** Turn B by `PUSH` and A back by as much. */
+export function applyAngular(bodies: BodySet, a: number, b: number): void {
   if ((bodies.invMass[a] ?? 0) > 0 || bodies.type[a] === BODY_DYNAMIC)
-    torque(bodies, a, iA, px, py, pz, -1);
+    torque(bodies, a, iA, PUSH, -1);
   if ((bodies.invMass[b] ?? 0) > 0 || bodies.type[b] === BODY_DYNAMIC)
-    torque(bodies, b, iB, px, py, pz, 1);
+    torque(bodies, b, iB, PUSH, 1);
 }
 
 function torque(
   bodies: BodySet,
   i: number,
   inv: Float32Array,
-  tx: number,
-  ty: number,
-  tz: number,
-  sign: number,
+  by: Float64Array,
+  sign: 1 | -1,
 ): void {
+  const tx = by[0] as number;
+  const ty = by[1] as number;
+  const tz = by[2] as number;
   bodies.angX[i] =
     (bodies.angX[i] ?? 0) + sign * ((inv[0] ?? 0) * tx + (inv[3] ?? 0) * ty + (inv[4] ?? 0) * tz);
   bodies.angY[i] =
@@ -1364,13 +1407,13 @@ export function relativeRotation(
 }
 
 /**
- * How far B is turned about the joint's free axis from how the joint was made, as the sine of half the angle.
+ * How far B is turned about the joint's free axis from how the joint was made, as the sine of half the angle, into `TURN`.
  *
  * **Both are told in A's own frame**, the turn and the axis, which is what makes it the same however A is turned. Until 4.27.0 the axis
  * was the world's, so a limit held where A happened to be unturned and nowhere else, and it was counted from A and not from how the two
  * were made. The nearer way round, since a body put somewhere by hand may come with either of the two quaternions its turn has.
  */
-function turnedAbout(bodies: BodySet, joints: JointSet, j: number, a: number, b: number): number {
+function turnedAbout(bodies: BodySet, joints: JointSet, j: number, a: number, b: number): void {
   relativeRotation(bodies, a, b, REL, 0);
   const r = joints.restRel;
   const at = j * 4;
@@ -1385,7 +1428,7 @@ function turnedAbout(bodies: BodySet, joints: JointSet, j: number, a: number, b:
   const o = j * 3;
   const along =
     ex * (joints.axis[o] ?? 0) + ey * (joints.axis[o + 1] ?? 0) + ez * (joints.axis[o + 2] ?? 0);
-  return ew < 0 ? -along : along;
+  TURN[0] = ew < 0 ? -along : along;
 }
 
 /**

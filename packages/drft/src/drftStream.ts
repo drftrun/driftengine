@@ -4,6 +4,8 @@ import { readLimits, withLimits } from './drftLimits.ts';
 import type { DrftLimits } from './drftLimits.ts';
 import { readRests, readSolid } from './drftTouch.ts';
 import type { BodySolid, ClipRest } from './animationData.ts';
+import { readMorphArcs, readMorphTurns } from './drftMorph.ts';
+import type { DrftMorphArcs, DrftMorphTurns } from './drftMorph.ts';
 import type { DrftMorphNames } from './drftSkin.ts';
 import type { MeshData } from './meshData.ts';
 import {
@@ -41,7 +43,9 @@ import {
   CHUNK_RSTS,
   CHUNK_SOLD,
   CHUNK_MORP,
+  CHUNK_MARC,
   CHUNK_MNAM,
+  CHUNK_MNRM,
 } from './drftFormat.ts';
 import type { DrftChunk, DrftHead, DrftMaterial, DrftSplatBlock } from './drftFormat.ts';
 import { readHead, readMaterials, readMesh, readSplatBlock, readTexture } from './drftRead.ts';
@@ -190,6 +194,9 @@ export interface DrftStreamHandlers {
   readonly onMorph?: (morph: DrftMorph) => void;
   /** What one mesh's morph targets are called, where the file says. */
   readonly onMorphNames?: (names: DrftMorphNames) => void;
+  /** Which of one mesh's targets go round something, and how far one mesh's targets turn it: `withMorphParts` puts both to it. */
+  readonly onMorphArcs?: (arcs: DrftMorphArcs) => void;
+  readonly onMorphTurns?: (turns: DrftMorphTurns) => void;
   /** One skin, as its `SKIN` chunk lands. Several arrive for an asset with several. */
   readonly onSkin?: (skin: DrftSkin, ordinal: number) => void;
   /**
@@ -539,6 +546,10 @@ export class DrftStream {
       this.handlers.onSplats?.(readSplatBlock(buffer, chunk), chunk.index);
     } else if (chunk.code === CHUNK_MNAM) {
       this.handlers.onMorphNames?.(readMorphNames(buffer, chunk.offset, chunk.byteLength));
+    } else if (chunk.code === CHUNK_MARC) {
+      this.handlers.onMorphArcs?.(readMorphArcs(buffer, chunk.offset, chunk.byteLength));
+    } else if (chunk.code === CHUNK_MNRM) {
+      this.handlers.onMorphTurns?.(readMorphTurns(buffer, chunk.offset, chunk.byteLength));
     } else if (chunk.code === CHUNK_MORP) {
       /*
        * Reported as its own event rather than folded into the mesh, because a `MORP` chunk can

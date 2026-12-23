@@ -17,6 +17,8 @@ export { ORDINARY_HAIR } from './frame.ts';
 export type { HairDetail } from './detail.ts';
 export { detailOf } from './detail.ts';
 export { hairShell, moveShell } from './shell.ts';
+export type { DeepCards, DeepOptions } from './deep.ts';
+export { hairDepth, withHairDepth } from './deep.ts';
 export type { CardMesh } from './cards.ts';
 export { HairCards } from './cards.ts';
 export type { HairOptions } from './hair.ts';

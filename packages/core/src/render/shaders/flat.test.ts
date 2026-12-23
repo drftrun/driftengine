@@ -1184,10 +1184,12 @@ test('the skin matrix is applied in model space, before the placement', () => {
  */
 test('a morph offset is added to the bind pose, before skinning', () => {
   const both = flatVert({ skinned: true, morphed: true, instanced: false }).replace(/\s+/g, ' ');
-  const morphAt = both.indexOf('basePosition = aPosition + morphOffset()');
+  const morphAt = both.indexOf('basePosition = aPosition + morphOffset(baseNormal)');
   const skinAt = both.indexOf('vec4 local = skin * vec4(basePosition, 1.0);');
   expect(morphAt).toBeGreaterThan(-1);
   expect(skinAt).toBeGreaterThan(morphAt);
+  /* And the normal with it: turned by the target first, then by the skeleton. */
+  expect(both.indexOf('vec3 localNormal = mat3(skin) * baseNormal;')).toBeGreaterThan(skinAt);
 });
 
 test('the unmorphed variants carry no morph code at all', () => {

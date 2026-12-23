@@ -2,22 +2,22 @@
 
 exports[`all sixteen fragment permutations are stable, by hash 1`] = `
 {
-  "directionalShadows": "8316bf00:339588",
-  "directionalShadows+environmentProbe": "850c11f5:366144",
-  "directionalShadows+environmentProbe+nightEmissive": "479592e1:368630",
-  "directionalShadows+nightEmissive": "5f3eb570:342074",
-  "environmentProbe": "63dc9db1:338736",
-  "environmentProbe+nightEmissive": "47ccbc6f:341222",
-  "nightEmissive": "46cb1b1c:314666",
-  "none": "d50f7e86:312180",
-  "pointShadows": "6564550d:353088",
-  "pointShadows+directionalShadows": "3de0fb2f:380496",
-  "pointShadows+directionalShadows+environmentProbe": "ddb71c9a:407052",
-  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "b6f87416:409538",
-  "pointShadows+directionalShadows+nightEmissive": "44b81c0f:382982",
-  "pointShadows+environmentProbe": "bff0b8d6:379644",
-  "pointShadows+environmentProbe+nightEmissive": "f9f10b4c:382130",
-  "pointShadows+nightEmissive": "21357ed3:355574",
+  "directionalShadows": "51e71fbf:339896",
+  "directionalShadows+environmentProbe": "0fe7b052:366452",
+  "directionalShadows+environmentProbe+nightEmissive": "c5336b7e:368938",
+  "directionalShadows+nightEmissive": "0bd271eb:342382",
+  "environmentProbe": "5cf640c8:339044",
+  "environmentProbe+nightEmissive": "0d537f6e:341530",
+  "nightEmissive": "f74c2ba9:314974",
+  "none": "b2670447:312488",
+  "pointShadows": "1c21d73e:353396",
+  "pointShadows+directionalShadows": "86336fa6:380804",
+  "pointShadows+directionalShadows+environmentProbe": "db2a0a7b:407360",
+  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "af57d2cb:409846",
+  "pointShadows+directionalShadows+nightEmissive": "1447e2c6:383290",
+  "pointShadows+environmentProbe": "eaa763e1:379952",
+  "pointShadows+environmentProbe+nightEmissive": "ddee8cab:382438",
+  "pointShadows+nightEmissive": "8b2d7f9c:355882",
 }
 `;
 
@@ -3794,7 +3794,13 @@ void hairSurface(vec3 at) {
 
 /** Light from every side, through the lobes, under the map's occlusion: as much of it as gets in, and what came through hair in its colour. */
 vec3 hairAround(vec3 light) {
-  return hAround * hairShade(mMap.b) * light;
+  return hAround * hairShade(mMap.b * vSkyDirect) * light;
+}
+
+/** What a lamp left of itself where other hair is over this: the sun is under it already, by the lane that says how open a point is. */
+void hairUnder() {
+  mSpecular *= vSkyDirect;
+  mDiffuse *= hairShade(vSkyDirect);
 }
 
 
@@ -5560,6 +5566,7 @@ void areaLightAdd(
   if (modelled && !overStandard) {
     vec3 areaL = normalize(centre - vWorldPos);
     modelLight(areaL, 0.0, 0.0);
+    if (MODEL_HAIR) hairUnder();
     vec3 areaModel = (mDiffuse * (form / max(dot(n, areaL), 1e-3)) + mSpecular * form) * color;
     lampOpen += areaModel;
     lampShadowed += areaModel * occl * glass;
@@ -7305,6 +7312,7 @@ void main() {
          */
         if (modelled) {
           modelLight(toLight / max(dist, 1e-4), lightSourceRadius, dist);
+          if (MODEL_HAIR) hairUnder();
           vec3 lampModelLight = lightColor * shape * lightWeight;
           lampOpen += (mDiffuse + mSpecular) * lampModelLight;
           lampShadowed += (mDiffuse * modelShade(shaded) + mSpecular * shaded) * lampModelLight * lampGlass;
@@ -8111,9 +8119,10 @@ void main() {
    * shape wherever the joint goes. Skinning first would deform the posed vertex, so an expression
    * would drift as a limb moved.
    */
+  vec3 baseNormal = aNormal;
   vec3 basePosition = aPosition;
   vec4 local = vec4(basePosition, 1.0);
-  vec3 localNormal = aNormal;
+  vec3 localNormal = baseNormal;
   vec3 localTangent = aTangent.xyz;
   /* Three rows of an affine placement, and the texture cell beside them: \`INSTANCE_FLOATS\`. */
   mat4 model = mat4(
@@ -8367,9 +8376,10 @@ void main() {
    * shape wherever the joint goes. Skinning first would deform the posed vertex, so an expression
    * would drift as a limb moved.
    */
+  vec3 baseNormal = aNormal;
   vec3 basePosition = aPosition;
   vec4 local = vec4(basePosition, 1.0);
-  vec3 localNormal = aNormal;
+  vec3 localNormal = baseNormal;
   vec3 localTangent = aTangent.xyz;
   mat4 model = uModel;
   vec3 tint = uTint;
@@ -8799,6 +8809,7 @@ void main() {
    * shape wherever the joint goes. Skinning first would deform the posed vertex, so an expression
    * would drift as a limb moved.
    */
+  vec3 baseNormal = aNormal;
   vec3 basePosition = aPosition;
   /*
    * The skin matrix is applied in model space, before uModel, because a palette entry already
@@ -8812,7 +8823,7 @@ void main() {
    */
   mat4 skin = skinMatrix();
   vec4 local = skin * vec4(basePosition, 1.0);
-  vec3 localNormal = mat3(skin) * aNormal;
+  vec3 localNormal = mat3(skin) * baseNormal;
   vec3 localTangent = mat3(skin) * aTangent.xyz;
   mat4 model = uModel;
   vec3 tint = uTint;
@@ -8843,7 +8854,7 @@ void main() {
     mat3 turn;
     float follow = clothPlace(clothPosition, turn);
     world = vec4(mix(world.xyz, clothPosition, follow), world.w);
-    worldNormal = normalize(mix(worldNormal, turn * aNormal, follow));
+    worldNormal = normalize(mix(worldNormal, turn * baseNormal, follow));
     worldTangent = mix(worldTangent, turn * aTangent.xyz, follow);
   }
   vWorldPos = world.xyz;
@@ -9020,17 +9031,29 @@ uniform vec4 uMorphActive[8];
 uniform int uMorphTargetCount;
 /** The texture's width, so the shader can turn a texel index into a row and a column. */
 uniform int uMorphTextureWidth;
+/** How far one step of a target's turn is, or nought where this mesh's targets turn nothing. */
+uniform float uMorphTurnStep;
+
+/** One target's turn of the normal, in steps: ten bits each way, counted from a float every device takes for a number. */
+vec3 morphTurn(float word) {
+  uint bits = floatBitsToUint(word) - 8388608u;
+  return vec3(
+    float(int(bits & 1023u) - 511),
+    float(int((bits >> 10) & 1023u) - 511),
+    float(int((bits >> 20) & 1023u) - 511));
+}
 
 /**
- * The weighted sum of every leaning target's delta for this vertex.
+ * The weighted sum of every leaning target's delta for this vertex, and the normal turned by the same.
  *
  * The loop bound is the compile-time maximum and the *break* is on the uniform, because GLSL ES
  * 3.00 requires a constant bound. A mesh with fifty targets and two of them leaning costs two reads
  * — and the branch is uniform across the draw, so nothing here falls foul of the 2026-08-07 rule
  * even before the observation that a vertex stage computes no derivatives.
  */
-vec3 morphOffset() {
+vec3 morphOffset(inout vec3 normal) {
   vec3 offset = vec3(0.0);
+  vec3 turn = vec3(0.0);
   int first = gl_VertexID * uMorphTargetCount;
   for (int k = 0; k < 16; k++) {
     vec4 pair = uMorphActive[k >> 1];
@@ -9038,7 +9061,15 @@ vec3 morphOffset() {
     if (leaning.x == 0.0) break;
     int texel = first + int(leaning.y);
     ivec2 at = ivec2(texel % uMorphTextureWidth, texel / uMorphTextureWidth);
-    offset += texelFetch(uMorphDeltas, at, 0).xyz * leaning.x;
+    vec4 delta = texelFetch(uMorphDeltas, at, 0);
+    offset += delta.xyz * leaning.x;
+    if (uMorphTurnStep > 0.0) turn += morphTurn(delta.w) * leaning.x;
+  }
+  if (uMorphTurnStep > 0.0) {
+    vec3 turned = normal + turn * uMorphTurnStep;
+    float size = dot(turned, turned);
+    /* Turned right over there is no telling which way, and it stays as it was. */
+    if (size > 1e-8) normal = turned * inversesqrt(size);
   }
   return offset;
 }
@@ -9097,9 +9128,10 @@ void main() {
    * shape wherever the joint goes. Skinning first would deform the posed vertex, so an expression
    * would drift as a limb moved.
    */
-  vec3 basePosition = aPosition + morphOffset();
+  vec3 baseNormal = aNormal;
+  vec3 basePosition = aPosition + morphOffset(baseNormal);
   vec4 local = vec4(basePosition, 1.0);
-  vec3 localNormal = aNormal;
+  vec3 localNormal = baseNormal;
   vec3 localTangent = aTangent.xyz;
   mat4 model = uModel;
   vec3 tint = uTint;
@@ -9439,17 +9471,29 @@ uniform vec4 uMorphActive[8];
 uniform int uMorphTargetCount;
 /** The texture's width, so the shader can turn a texel index into a row and a column. */
 uniform int uMorphTextureWidth;
+/** How far one step of a target's turn is, or nought where this mesh's targets turn nothing. */
+uniform float uMorphTurnStep;
+
+/** One target's turn of the normal, in steps: ten bits each way, counted from a float every device takes for a number. */
+vec3 morphTurn(float word) {
+  uint bits = floatBitsToUint(word) - 8388608u;
+  return vec3(
+    float(int(bits & 1023u) - 511),
+    float(int((bits >> 10) & 1023u) - 511),
+    float(int((bits >> 20) & 1023u) - 511));
+}
 
 /**
- * The weighted sum of every leaning target's delta for this vertex.
+ * The weighted sum of every leaning target's delta for this vertex, and the normal turned by the same.
  *
  * The loop bound is the compile-time maximum and the *break* is on the uniform, because GLSL ES
  * 3.00 requires a constant bound. A mesh with fifty targets and two of them leaning costs two reads
  * — and the branch is uniform across the draw, so nothing here falls foul of the 2026-08-07 rule
  * even before the observation that a vertex stage computes no derivatives.
  */
-vec3 morphOffset() {
+vec3 morphOffset(inout vec3 normal) {
   vec3 offset = vec3(0.0);
+  vec3 turn = vec3(0.0);
   int first = gl_VertexID * uMorphTargetCount;
   for (int k = 0; k < 16; k++) {
     vec4 pair = uMorphActive[k >> 1];
@@ -9457,7 +9501,15 @@ vec3 morphOffset() {
     if (leaning.x == 0.0) break;
     int texel = first + int(leaning.y);
     ivec2 at = ivec2(texel % uMorphTextureWidth, texel / uMorphTextureWidth);
-    offset += texelFetch(uMorphDeltas, at, 0).xyz * leaning.x;
+    vec4 delta = texelFetch(uMorphDeltas, at, 0);
+    offset += delta.xyz * leaning.x;
+    if (uMorphTurnStep > 0.0) turn += morphTurn(delta.w) * leaning.x;
+  }
+  if (uMorphTurnStep > 0.0) {
+    vec3 turned = normal + turn * uMorphTurnStep;
+    float size = dot(turned, turned);
+    /* Turned right over there is no telling which way, and it stays as it was. */
+    if (size > 1e-8) normal = turned * inversesqrt(size);
   }
   return offset;
 }
@@ -9570,7 +9622,8 @@ void main() {
    * shape wherever the joint goes. Skinning first would deform the posed vertex, so an expression
    * would drift as a limb moved.
    */
-  vec3 basePosition = aPosition + morphOffset();
+  vec3 baseNormal = aNormal;
+  vec3 basePosition = aPosition + morphOffset(baseNormal);
   /*
    * The skin matrix is applied in model space, before uModel, because a palette entry already
    * carries the joint's inverse bind — it takes a vertex from the model's bind pose to where the
@@ -9583,7 +9636,7 @@ void main() {
    */
   mat4 skin = skinMatrix();
   vec4 local = skin * vec4(basePosition, 1.0);
-  vec3 localNormal = mat3(skin) * aNormal;
+  vec3 localNormal = mat3(skin) * baseNormal;
   vec3 localTangent = mat3(skin) * aTangent.xyz;
   mat4 model = uModel;
   vec3 tint = uTint;
@@ -9614,7 +9667,7 @@ void main() {
     mat3 turn;
     float follow = clothPlace(clothPosition, turn);
     world = vec4(mix(world.xyz, clothPosition, follow), world.w);
-    worldNormal = normalize(mix(worldNormal, turn * aNormal, follow));
+    worldNormal = normalize(mix(worldNormal, turn * baseNormal, follow));
     worldTangent = mix(worldTangent, turn * aTangent.xyz, follow);
   }
   vWorldPos = world.xyz;

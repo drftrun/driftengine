@@ -730,5 +730,25 @@ have a weight the sixteen leaning furthest are drawn. Having a shape costs memor
 on WebGPU and twelve on WebGL2, so a head of ten thousand vertices with fifty-two shapes takes about
 8 MB; make the part that changes shape a mesh of its own when the rest of the body is large.
 
-Targets move positions and leave normals alone, which costs some shading accuracy on a strongly morphed
-surface. glTF morph targets import into the same fields.
+**A target turns the skin it moves**, so a cheek that comes up catches the light. How far is worked out from
+the triangles when the mesh is made, or taken from a file that says it: a glTF with `NORMAL` targets, or a
+`.drft` baked from one of either kind. A head of 31,000 points with fifty-two shapes takes a fifth of a second to work
+out, so bake it rather than have a player wait. `morphNormals: null` leaves the surface looking the way it
+did, for a target that slides it along itself. Pieces of one head that meet are given together, to
+`morphNormals(pieces)`, or there is a line where they do; an import does that for the pieces of one mesh.
+
+A target goes in a straight line, and a lid that shuts in a straight line goes through the eye. Say what it
+goes round:
+
+```ts sample=snippets/animation.ts#morphArc
+/** A blink that goes round the eye it shuts over: the middle of the ball, where the head was built. */
+export function roundTheEye(head: MeshData, eye: readonly [number, number, number]): MeshData {
+  return withMorphArc(head, { target: 'blink', about: eye });
+}
+```
+
+`about` can be several places, for one blink that shuts both eyes: each point goes round the nearest. Weights are
+given as before. In a glTF the mesh's `extras` say the same,
+`"morphArcs": { "blink": [0.03, 1.62, 0.08] }`, which Blender writes from a custom property.
+
+glTF morph targets import into the same fields, with the names in `extras.targetNames`.

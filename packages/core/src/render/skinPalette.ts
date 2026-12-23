@@ -153,6 +153,17 @@ export const ACTIVE_MORPH_FLOATS = MAX_ACTIVE_MORPHS * 2;
  */
 const LEAST_LEAN = 1e-6;
 
+/** The targets no mesh goes round with. See `MeshData.morphArcs`. */
+const NO_ARCS: readonly number[] = [];
+
+/**
+ * How much of the way round is worn with this much of the target it is of: none at either end and all of it half way. None past the ends
+ * either, where a target goes on in a straight line.
+ */
+export function arcWeight(weight: number): number {
+  return weight > 0 && weight < 1 ? 4 * weight * (1 - weight) : 0;
+}
+
 /**
  * Which of a mesh's targets lean, packed for the shader: pairs of a weight and the target's number,
  * ended by a weight of zero where fewer than all the places are taken.
@@ -162,17 +173,21 @@ const LEAST_LEAN = 1e-6;
  * far and not by which way: **what that gives up** is the slightest of them, and a target passing
  * another for the last place arrives in one frame, at the weight the other left at.
  *
+ * The last targets are ways round, one for each of `arcs`, and lean by what those lean. A weight given for one is not read.
+ *
  * Per draw and into an array the caller keeps, so nothing is allocated.
  */
 export function activeMorphs(
   weights: Float32Array | null,
   targetCount: number,
   out: Float32Array,
+  arcs: readonly number[] = NO_ARCS,
 ): void {
-  const given = weights === null ? 0 : Math.min(targetCount, weights.length);
+  const own = targetCount - arcs.length;
   let taken = 0;
-  for (let target = 0; target < given; target++) {
-    const weight = weights?.[target] ?? 0;
+  for (let target = 0; weights !== null && target < targetCount; target++) {
+    const weight =
+      target < own ? (weights[target] ?? 0) : arcWeight(weights[arcs[target - own] as number] ?? 0);
     /* Not a number leans nowhere either: added in, it would take the whole mesh with it. */
     if (Math.abs(weight) < LEAST_LEAN || Number.isNaN(weight)) continue;
     let place = taken;

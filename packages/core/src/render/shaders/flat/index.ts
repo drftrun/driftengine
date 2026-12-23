@@ -248,8 +248,9 @@ void main() {
    * shape wherever the joint goes. Skinning first would deform the posed vertex, so an expression
    * would drift as a limb moved.
    */
+  vec3 baseNormal = aNormal;
 #if MORPHED
-  vec3 basePosition = aPosition + morphOffset();
+  vec3 basePosition = aPosition + morphOffset(baseNormal);
 #else
   vec3 basePosition = aPosition;
 #endif
@@ -266,11 +267,11 @@ void main() {
    */
   mat4 skin = skinMatrix();
   vec4 local = skin * vec4(basePosition, 1.0);
-  vec3 localNormal = mat3(skin) * aNormal;
+  vec3 localNormal = mat3(skin) * baseNormal;
   vec3 localTangent = mat3(skin) * aTangent.xyz;
 #else
   vec4 local = vec4(basePosition, 1.0);
-  vec3 localNormal = aNormal;
+  vec3 localNormal = baseNormal;
   vec3 localTangent = aTangent.xyz;
 #endif
 #if ANIMATED
@@ -322,7 +323,7 @@ void main() {
     mat3 turn;
     float follow = clothPlace(clothPosition, turn);
     world = vec4(mix(world.xyz, clothPosition, follow), world.w);
-    worldNormal = normalize(mix(worldNormal, turn * aNormal, follow));
+    worldNormal = normalize(mix(worldNormal, turn * baseNormal, follow));
     worldTangent = mix(worldTangent, turn * aTangent.xyz, follow);
   }
 #endif

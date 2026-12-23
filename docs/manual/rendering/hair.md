@@ -196,6 +196,22 @@ takes no tangents.
 Lay the scalp itself, a third of a millimetre out and in the colour of the hair, under the cards and into the same mesh. Cards lean
 apart at a parting, and what is seen between them is then hair.
 
+## Cards that have an inside
+
+A card lit by itself is as light as the one under it, and a head of them is flat. `withHairDepth` counts how much hair lies over each
+point, once, when the cards are made: what is inside is darker, warmer and has no sheen, as with strands. A frame pays nothing for it.
+
+```ts sample=snippets/hair.ts#depth
+/** Cards that are darker where other hair lies over them, whoever made them. */
+export function headOfCards(renderer: RendererApi, cards: MeshData) {
+  return renderer.createMesh(withHairDepth(cards), { label: 'hair' });
+}
+```
+
+It is for cards of any making. Their normals have to say which way is out of the hair, which is how `hairModel` wants them as well.
+Forty thousand points take some fifty milliseconds. `keeps` is how much of the light a card keeps, 0.5 where absent, less for a thin
+picture; `least` is what is left at the very inside. The engine's own people have it already.
+
 ## Its shadow
 
 Strands do not cast into a shadow map by themselves: some millions of triangles in every lamp's map is no way to darken a neck.

@@ -34,7 +34,6 @@ import { personBytes } from '../../packages/game/src/people/real/bytes.ts';
 import { hairLight } from '../../packages/game/src/people/real/light.ts';
 import { madeReal } from '../../packages/game/src/people/real/made.ts';
 import { pores, strands } from '../../packages/game/src/people/real/pictures.ts';
-import { linearColor } from '../../packages/game/src/runtime/math.ts';
 import { DEV_RENDERER, askedQuality } from './askedQuality';
 import { Hair } from '../../packages/hair/src/index.ts';
 
@@ -209,12 +208,10 @@ async function main(): Promise<void> {
   if (asStrands) {
     const comb = madeReal(look, 0, await personBytes(), true).real?.comb;
     if (comb === undefined) throw new Error(`hairClose: there is no cut called ${look.hair}`);
-    const own = [0, 0, 0] as [number, number, number];
-    linearColor(color, own);
     hairs = new Hair(comb.locks, {
       hairs: number('count', 60000),
       look: {
-        color: own.map((one) => Math.min(0.9, one * 1.75 + 0.004)) as [number, number, number],
+        color: comb.color as [number, number, number],
         roughness: number('rough', 0.36),
         ...hairLight(color),
       },

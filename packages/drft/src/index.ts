@@ -39,6 +39,14 @@ export type {
 /* The hierarchy `NODE` carries, and the three chunk codecs that read and write a rig. */
 export type { DrftMorph, DrftNode } from './drftSkin.ts';
 export type { DrftMorphNames } from './drftSkin.ts';
+export {
+  buildMorphArcs,
+  buildMorphTurns,
+  readMorphArcs,
+  readMorphTurns,
+  withMorphParts,
+} from './drftMorph.ts';
+export type { DrftMorphArcs, DrftMorphTurns } from './drftMorph.ts';
 export type { DrftSubs, DrftSubstanceEntry } from './drftSubs.ts';
 export { buildSubs, readSubs } from './drftSubs.ts';
 export type { DrftSdfv, DrftSdfvEntry } from './sdfv.ts';

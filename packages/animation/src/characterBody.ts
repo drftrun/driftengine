@@ -141,10 +141,8 @@ export class CharacterBody<Limb extends string = string> {
         asked: false,
       };
     }
-    if (doll !== undefined && doll.bodyOf.length !== n)
-      throw new Error(
-        `CharacterBody: a ragdoll of ${doll.bodyOf.length} joints on a skeleton of ${n}`,
-      );
+    if (doll !== undefined && doll.joints !== n)
+      throw new Error(`CharacterBody: a ragdoll of ${doll.joints} joints on a skeleton of ${n}`);
     const bone = doll?.bodyOf.findIndex((body) => body >= 0) ?? -1;
     this.first = bone < 0 ? -1 : (skeleton.joints[bone]?.parent ?? -1);
     this.pose = createPose(n);
@@ -335,8 +333,9 @@ export class CharacterBody<Limb extends string = string> {
 
   /** Which joint a body of the world is the bone of, by the joint that turns it, or −1 where it is not theirs: what a ray hit. */
   jointHit(body: number): number {
-    const bone = this.options.doll?.bodyOf.indexOf(body) ?? -1;
-    return body < 0 || bone < 0 ? -1 : (this.skeleton.joints[bone]?.parent ?? -1);
+    const { doll } = this.options;
+    const bone = doll?.bodyOf.indexOf(body) ?? -1;
+    return body < 0 || bone < 0 ? -1 : (doll?.parents[bone] ?? -1);
   }
 
   private isAnyLoose(): boolean {
@@ -367,10 +366,11 @@ export class CharacterBody<Limb extends string = string> {
     doll.carry(world, this.before, 0, this.loose);
     doll.carry(world, this.now, this.lastSec, this.loose);
     this.isAway = false;
-    for (let j = 0; j < this.count; j += 1) {
-      if (joint >= 0 && !this.hangs(j, joint)) continue;
-      const bone = doll.bodyOf[j] ?? -1;
-      if (push !== undefined && bone >= 0 && (joint < 0 || j !== joint)) {
+    if (push !== undefined)
+      for (let j = 0; j < doll.bodyOf.length; j += 1) {
+        const bone = doll.bodyOf[j] ?? -1;
+        /* By the joint that turns it, which a tip has as every other bone has. */
+        if (bone < 0 || (joint >= 0 && !this.hangs(doll.parents[j] ?? -1, joint))) continue;
         const { velX, velY, velZ } = world.bodies;
         world.setVelocity(
           bone,
@@ -379,6 +379,8 @@ export class CharacterBody<Limb extends string = string> {
           (velZ[bone] ?? 0) + (push[2] ?? 0),
         );
       }
+    for (let j = 0; j < this.count; j += 1) {
+      if (joint >= 0 && !this.hangs(j, joint)) continue;
       this.loose[j] = 1;
       this.held[j] = 0;
       this.rate[j] = 0;

@@ -4,7 +4,7 @@ import type { Carried } from './dollCarry.ts';
 import { back, four, joined, limited, times, weighed } from './dollJoints.ts';
 import type { BoneLimit } from './dollJoints.ts';
 import { JOINT_CONE_TWIST } from './joints.ts';
-import { capsuleShape } from './shape.ts';
+import { boneShape, intoBone, lengthOf, squaredBetween } from './dollShape.ts';
 import type { PhysicsWorld } from './world.ts';
 
 /**
@@ -32,7 +32,35 @@ export interface PoseTarget {
   readonly scale: Float32Array;
 }
 
+/** Where a bone ends that no joint ends: the crown of a head, the tips of somebody's fingers. */
+export interface RagdollTip {
+  /** The joint it begins at, which has nothing below it to be a bone to. */
+  readonly joint: number;
+  /** Where it ends, in that joint's own frame. */
+  readonly at: readonly [x: number, y: number, z: number];
+  /** How thick it is. As thick as a bone of its length where absent. */
+  readonly radius?: number;
+}
+
 export interface RagdollOptions {
+  /**
+   * How thick each bone is, in metres, by the joint it ends at as `bodyOf` is. One that is absent, or no more than nothing, takes `radiusRatio`.
+   *
+   * A bone's length says little of how thick a body is there: a pelvis is three short bones and the widest of anybody, so a doll left to the
+   * ratio lies with its hips and its back in the floor. With these, or with `tips`, two bones that are in each other as they are built never
+   * collide, since nothing could part them.
+   */
+  radii?: ArrayLike<number>;
+  /**
+   * How much wider than thick a bone is, by the joint it ends at: which way and how far to each side of it, in the frame of the joint it begins
+   * at. A chest is twice as wide as it is deep, and a round one lies on its side with half its ribs in the floor.
+   */
+  sides?: readonly (readonly [x: number, y: number, z: number] | undefined)[];
+  /**
+   * Bones for the joints that end in none, so that what is there is held off the ground as well and turns by itself: without one a head is only
+   * as long as its neck, and the skull goes through the floor. Each is a bone more in `bodyOf`, after the skeleton's own (`Ragdoll.joints`).
+   */
+  tips?: readonly RagdollTip[];
   /** Capsule radius, as a fraction of the bone's length. */
   radiusRatio?: number;
   /** A floor under the radius, so a short bone is not a needle. */
@@ -109,8 +137,10 @@ export interface RagdollOptions {
 }
 
 export interface Ragdoll extends Carried {
-  /** Body index per joint, or −1 where the joint has no bone. */
+  /** Body index per joint, or −1 where the joint has no bone; and after the skeleton's joints, one for each of `tips`. */
   readonly bodyOf: Int32Array;
+  /** How many of those are the skeleton's: all of them where no `tips` were given. */
+  readonly joints: number;
   /** How many bones were built. */
   readonly boneCount: number;
   /**
@@ -118,7 +148,7 @@ export interface Ragdoll extends Carried {
    * Bones that begin at one joint and are held to each other have −1 but the first, so that what is cut is the limb and not the body.
    */
   readonly jointAt: Int32Array;
-  /** The joint each hangs from, as it was given. */
+  /** The joint each hangs from, as it was given, and each tip's after them. */
   readonly parents: ArrayLike<number>;
   /** Whether a joint has come off, which is where `writePose` puts what hangs from it: where its body is and not where it hung. */
   readonly severed: Uint8Array;
@@ -174,6 +204,12 @@ export interface Ragdoll extends Carried {
 
 const TMP = new Float64Array(4);
 const PLACE = new Float64Array(7);
+const NOWHERE = [0, 0, 0] as const;
+/** The two ends of a bone, and of another. */
+const HEAD = new Float64Array(3);
+const END = new Float64Array(3);
+const OTHER_HEAD = new Float64Array(3);
+const OTHER_END = new Float64Array(3);
 
 /**
  * Build one.
@@ -183,11 +219,31 @@ const PLACE = new Float64Array(7);
  */
 export function ragdollFromBones(
   world: PhysicsWorld,
-  parents: ArrayLike<number>,
+  bones: ArrayLike<number>,
   worldMatrices: Float32Array,
   options: RagdollOptions = {},
 ): Ragdoll {
-  const jointCount = parents.length;
+  const { radii, tips = [] } = options;
+  /* A tip is a joint of the doll's that the skeleton has not: it hangs from the one it begins at, and turns with it. */
+  const joints = bones.length;
+  const jointCount = joints + tips.length;
+  const parents =
+    tips.length === 0 ? bones : [...Array.from(bones), ...tips.map(({ joint }) => joint)];
+  for (const { joint } of tips)
+    if (!(joint >= 0 && joint < joints))
+      throw new Error(`ragdollFromBones: a tip of joint ${joint}, and the skeleton has ${joints}`);
+  /** Where a joint is, by the skeleton's matrices: its own, or for a tip that far along in the one it hangs from. */
+  const standsAt = (matrices: Float32Array, j: number, out: Float64Array): void => {
+    const tip = tips[j - joints];
+    const m = (tip?.joint ?? j) * 16;
+    const [x, y, z] = tip?.at ?? NOWHERE;
+    for (let c = 0; c < 3; c++)
+      out[c] =
+        (matrices[m + 12 + c] ?? 0) +
+        (matrices[m + c] ?? 0) * x +
+        (matrices[m + 4 + c] ?? 0) * y +
+        (matrices[m + 8 + c] ?? 0) * z;
+  };
   const radiusRatio = options.radiusRatio ?? 0.22;
   const minRadius = options.minRadius ?? 0.03;
   const density = options.density ?? 1000;
@@ -266,6 +322,8 @@ export function ragdollFromBones(
    * metres back into the parent's own units where the rig is scaled.
    */
   const restScale = new Float32Array(jointCount).fill(1);
+  /** How thick each was built, for which of them are in each other. */
+  const thick = new Float32Array(jointCount);
   let boneCount = 0;
   let firstBone = -1;
   /** Half the first bone's length, which is how far its head sits from the body's centre. */
@@ -273,15 +331,16 @@ export function ragdollFromBones(
 
   for (let j = 0; j < jointCount; j++) {
     const p = parents[j] ?? -1;
-    matrixRotation(worldMatrices, j, restRotation, j * 4);
+    matrixRotation(worldMatrices, j < joints ? j : p, restRotation, j * 4);
     if (p < 0) continue;
 
     const hx = worldMatrices[p * 16 + 12] ?? 0;
     const hy = worldMatrices[p * 16 + 13] ?? 0;
     const hz = worldMatrices[p * 16 + 14] ?? 0;
-    const tx = worldMatrices[j * 16 + 12] ?? 0;
-    const ty = worldMatrices[j * 16 + 13] ?? 0;
-    const tz = worldMatrices[j * 16 + 14] ?? 0;
+    standsAt(worldMatrices, j, END);
+    const tx = END[0] ?? 0;
+    const ty = END[1] ?? 0;
+    const tz = END[2] ?? 0;
     intoParentFrame(worldMatrices, p, tx - hx, ty - hy, tz - hz, localRest, j * 3);
 
     const dx = tx - hx;
@@ -290,12 +349,19 @@ export function ragdollFromBones(
     const length = Math.sqrt(dx * dx + dy * dy + dz * dz);
     if (length < minLength) continue;
 
-    const radius = Math.max(minRadius, length * radiusRatio);
+    const said = (j < joints ? radii?.[j] : tips[j - joints]?.radius) ?? 0;
+    const radius = said > 0 ? said : Math.max(minRadius, length * radiusRatio);
+    const side = options.sides?.[j];
+    thick[j] = radius + (side === undefined ? 0 : Math.sqrt(lengthOf(side)));
     // A capsule stands along y, so the body is turned to put its y along the bone.
     alignYTo(dx / length, dy / length, dz / length, TMP);
     const body = world.addBody({
       type: BODY_DYNAMIC,
-      shape: capsuleShape(radius, Math.max(minLength, length / 2)),
+      shape: boneShape(
+        radius,
+        Math.max(minLength, length / 2),
+        side === undefined ? undefined : intoBone(side, restRotation, p * 4, TMP),
+      ),
       x: (hx + tx) / 2,
       y: (hy + ty) / 2,
       z: (hz + tz) / 2,
@@ -515,6 +581,16 @@ export function ragdollFromBones(
     });
   }
 
+  /** Whether two bones are in each other as they were built, thick as they are. */
+  const isInside = (j: number, k: number): boolean => {
+    standsAt(worldMatrices, parents[j] ?? 0, HEAD);
+    standsAt(worldMatrices, j, END);
+    standsAt(worldMatrices, parents[k] ?? 0, OTHER_HEAD);
+    standsAt(worldMatrices, k, OTHER_END);
+    const reach = (thick[j] ?? 0) + (thick[k] ?? 0);
+    return squaredBetween(HEAD, END, OTHER_HEAD, OTHER_END) < reach * reach;
+  };
+
   /*
    * **Bones that share an end must not collide, and it cannot be said with layers.**
    *
@@ -539,6 +615,8 @@ export function ragdollFromBones(
       /* Jointed, either way round, or two bones hanging off the same parent joint: siblings share
          a head the way a parent and child share a point, so they overlap there too. */
       if (pk === j || pj === k || (pj === pk && pj >= 0)) world.ignorePair(body, other);
+      else if ((radii !== undefined || tips.length > 0) && isInside(j, k))
+        world.ignorePair(body, other);
     }
   }
 
@@ -566,7 +644,7 @@ export function ragdollFromBones(
    * of the forearm and no more at the end of the upper arm, whose skin is held by its shoulder and stays.
    */
   const apart = (out: PoseTarget): void => {
-    for (let j = 0; j < jointCount; j++) {
+    for (let j = 0; j < joints; j++) {
       const p = parents[j] ?? -1;
       const at = j * 3;
       if (p < 0) {
@@ -597,9 +675,10 @@ export function ragdollFromBones(
     const hx = worldMatrices[p * 16 + 12] ?? 0;
     const hy = worldMatrices[p * 16 + 13] ?? 0;
     const hz = worldMatrices[p * 16 + 14] ?? 0;
-    const tx = worldMatrices[j * 16 + 12] ?? 0;
-    const ty = worldMatrices[j * 16 + 13] ?? 0;
-    const tz = worldMatrices[j * 16 + 14] ?? 0;
+    standsAt(worldMatrices, j, END);
+    const tx = END[0] ?? 0;
+    const ty = END[1] ?? 0;
+    const tz = END[2] ?? 0;
 
     out[0] = (hx + tx) / 2;
     out[1] = (hy + ty) / 2;
@@ -629,6 +708,7 @@ export function ragdollFromBones(
   return {
     ...carriedBones(world, { bodyOf, parents, place }),
     bodyOf,
+    joints,
     boneCount,
     jointAt,
     parents,
@@ -638,9 +718,8 @@ export function ragdollFromBones(
        * Two passes, because a joint's local rotation needs its parent's world rotation and a rig
        * is not obliged to list parents first. The first recovers every joint a body speaks for.
        */
-      for (let j = 0; j < jointCount; j++)
-        KNOWN[j] = recoverJoint(world, j, WORLD_ROT, j * 4) ? 1 : 0;
-      for (let j = 0; j < jointCount; j++) {
+      for (let j = 0; j < joints; j++) KNOWN[j] = recoverJoint(world, j, WORLD_ROT, j * 4) ? 1 : 0;
+      for (let j = 0; j < joints; j++) {
         if (KNOWN[j] !== 1) {
           // No bone at either end: leave the joint as the pose already had it.
           continue;

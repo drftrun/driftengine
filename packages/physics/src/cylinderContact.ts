@@ -2,8 +2,6 @@ import {
   CAP_POINTS,
   closestOnCylinder,
   cylinderFeature,
-  cylinderMin,
-  cylinderSupport,
   isCylinder,
   readCylinder,
 } from './cylinder.ts';
@@ -66,11 +64,13 @@ const CLIP_OUT = new Float64Array(32 * 3);
 const CLIP_IN_ID = new Int32Array(32);
 const CLIP_OUT_ID = new Int32Array(32);
 
-/** The winning separating axis of the last test, and its separation. */
-let satSep = 0;
-let satNx = 0;
-let satNy = 1;
-let satNz = 0;
+/** The separation along the winning axis of the last test, and that axis. */
+const SAT = new Float64Array(4) as Float64Array & [number, number, number, number];
+/** The axis `fold` and `foldPair` are to try, of any length: `solver.ts` says why it is not handed to them. */
+const TRY = new Float64Array(3) as Float64Array & [number, number, number];
+/** How low and how high something reaches along an axis. */
+const SPAN_A = new Float64Array(2) as Float64Array & [number, number];
+const SPAN_B = new Float64Array(2) as Float64Array & [number, number];
 /** How many world points and planes the polytope currently in `POLY_W` has. */
 let polyPoints = 0;
 let polyFaces = 0;
@@ -174,14 +174,20 @@ function cylinderPolytope(
   toWorld(poly, pose);
   toWorldPlanes(poly, pose);
 
-  satSep = -Infinity;
+  SAT[0] = -Infinity;
   const ax = CYL_A[3] ?? 0;
   const ay = CYL_A[4] ?? 0;
   const az = CYL_A[5] ?? 0;
   for (let f = 0; f < polyFaces; f++) {
-    fold(POLY_P[f * 4] ?? 0, POLY_P[f * 4 + 1] ?? 0, POLY_P[f * 4 + 2] ?? 0);
+    TRY[0] = POLY_P[f * 4] ?? 0;
+    TRY[1] = POLY_P[f * 4 + 1] ?? 0;
+    TRY[2] = POLY_P[f * 4 + 2] ?? 0;
+    fold();
   }
-  fold(ax, ay, az);
+  TRY[0] = ax;
+  TRY[1] = ay;
+  TRY[2] = az;
+  fold();
 
   // Every edge of the polytope crossed with the axis: the edge-against-side case.
   for (let f = 0; f < polyFaces; f++) {
@@ -192,7 +198,10 @@ function cylinderPolytope(
       const ex = (POLY_W[v1] ?? 0) - (POLY_W[v0] ?? 0);
       const ey = (POLY_W[v1 + 1] ?? 0) - (POLY_W[v0 + 1] ?? 0);
       const ez = (POLY_W[v1 + 2] ?? 0) - (POLY_W[v0 + 2] ?? 0);
-      fold(ey * az - ez * ay, ez * ax - ex * az, ex * ay - ey * ax);
+      TRY[0] = ey * az - ez * ay;
+      TRY[1] = ez * ax - ex * az;
+      TRY[2] = ex * ay - ey * ax;
+      fold();
     }
   }
 
@@ -210,18 +219,20 @@ function cylinderPolytope(
     const wx = dx - ax * t;
     const wy = dy - ay * t;
     const wz = dz - az * t;
-    fold(wx, wy, wz);
+    TRY[0] = wx;
+    TRY[1] = wy;
+    TRY[2] = wz;
+    fold();
     const rho = Math.sqrt(wx * wx + wy * wy + wz * wz);
     if (rho < 1e-9) continue;
     const side = t >= 0 ? h : -h;
-    fold(
-      dx - (ax * side + (wx / rho) * r),
-      dy - (ay * side + (wy / rho) * r),
-      dz - (az * side + (wz / rho) * r),
-    );
+    TRY[0] = dx - (ax * side + (wx / rho) * r);
+    TRY[1] = dy - (ay * side + (wy / rho) * r);
+    TRY[2] = dz - (az * side + (wz / rho) * r);
+    fold();
   }
 
-  if (satSep - radii > margin) return false;
+  if (SAT[0] - radii > margin) return false;
   return polytopeContacts(poly, margin, radii, out, flipped);
 }
 
@@ -241,9 +252,9 @@ function polytopeContacts(
   out: Manifold,
   flipped: boolean,
 ): boolean {
-  const nx = satNx;
-  const ny = satNy;
-  const nz = satNz;
+  const nx = SAT[1];
+  const ny = SAT[2];
+  const nz = SAT[3];
   const cylCount = cylinderFeature(CYL_A, nx, ny, nz, FEAT_A, FEAT_A_ID);
 
   let face = 0;
@@ -432,23 +443,35 @@ function clipPolygon(count: number, nx: number, ny: number, nz: number, d: numbe
 /* ---------- against another cylinder ---------- */
 
 function cylinderCylinder(margin: number, radii: number, out: Manifold): boolean {
-  satSep = -Infinity;
+  SAT[0] = -Infinity;
   const ax = CYL_A[3] ?? 0;
   const ay = CYL_A[4] ?? 0;
   const az = CYL_A[5] ?? 0;
   const bx = CYL_B[3] ?? 0;
   const by = CYL_B[4] ?? 0;
   const bz = CYL_B[5] ?? 0;
-  foldPair(ax, ay, az);
-  foldPair(bx, by, bz);
-  foldPair(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx);
+  TRY[0] = ax;
+  TRY[1] = ay;
+  TRY[2] = az;
+  foldPair();
+  TRY[0] = bx;
+  TRY[1] = by;
+  TRY[2] = bz;
+  foldPair();
+  TRY[0] = ay * bz - az * by;
+  TRY[1] = az * bx - ax * bz;
+  TRY[2] = ax * by - ay * bx;
+  foldPair();
   axisClosest();
-  foldPair(SEG[3] - SEG[0], SEG[4] - SEG[1], SEG[5] - SEG[2]);
-  if (satSep - radii > margin) return false;
+  TRY[0] = SEG[3] - SEG[0];
+  TRY[1] = SEG[4] - SEG[1];
+  TRY[2] = SEG[5] - SEG[2];
+  foldPair();
+  if (SAT[0] - radii > margin) return false;
 
-  const nx = satNx;
-  const ny = satNy;
-  const nz = satNz;
+  const nx = SAT[1];
+  const ny = SAT[2];
+  const nz = SAT[3];
   const countA = cylinderFeature(CYL_A, nx, ny, nz, FEAT_A, FEAT_A_ID);
   const countB = cylinderFeature(CYL_B, -nx, -ny, -nz, FEAT_B, FEAT_B_ID);
   const alignA = countA === CAP_POINTS ? Math.abs(ax * nx + ay * ny + az * nz) : -1;
@@ -549,7 +572,7 @@ function clampIntoCap(
  * invent a stability the geometry does not have.
  */
 function sideAgainstSide(countA: number, countB: number, radii: number): number {
-  const sep = satSep - radii;
+  const sep = SAT[0] - radii;
   if (countA === 2 && countB === 2) {
     let ex = (FEAT_A[3] ?? 0) - (FEAT_A[0] ?? 0);
     let ey = (FEAT_A[4] ?? 0) - (FEAT_A[1] ?? 0);
@@ -659,69 +682,78 @@ function emit(
 }
 
 /** Fold one candidate axis, both ways round, into the best separation seen. */
-function fold(x: number, y: number, z: number): void {
-  const len = Math.sqrt(x * x + y * y + z * z);
-  if (len < 1e-9) return;
-  const nx = x / len;
-  const ny = y / len;
-  const nz = z / len;
-  let sep = polyMin(nx, ny, nz) - cylinderSupport(CYL_A, nx, ny, nz);
-  if (sep > satSep) {
-    satSep = sep;
-    satNx = nx;
-    satNy = ny;
-    satNz = nz;
-  }
-  sep = cylinderMin(CYL_A, nx, ny, nz) - polyMax(nx, ny, nz);
-  if (sep > satSep) {
-    satSep = sep;
-    satNx = -nx;
-    satNy = -ny;
-    satNz = -nz;
-  }
+function fold(): void {
+  if (!isTried()) return;
+  polySpan();
+  cylinderSpan(CYL_A, SPAN_A);
+  best();
 }
 
 /** The same, for two cylinders. */
-function foldPair(x: number, y: number, z: number): void {
-  const len = Math.sqrt(x * x + y * y + z * z);
-  if (len < 1e-9) return;
-  const nx = x / len;
-  const ny = y / len;
-  const nz = z / len;
-  let sep = cylinderMin(CYL_B, nx, ny, nz) - cylinderSupport(CYL_A, nx, ny, nz);
-  if (sep > satSep) {
-    satSep = sep;
-    satNx = nx;
-    satNy = ny;
-    satNz = nz;
+function foldPair(): void {
+  if (!isTried()) return;
+  cylinderSpan(CYL_A, SPAN_A);
+  cylinderSpan(CYL_B, SPAN_B);
+  best();
+}
+
+/** `TRY` made one long, where it is any way at all. */
+function isTried(): boolean {
+  const len = Math.sqrt(TRY[0] * TRY[0] + TRY[1] * TRY[1] + TRY[2] * TRY[2]);
+  if (len < 1e-9) return false;
+  TRY[0] /= len;
+  TRY[1] /= len;
+  TRY[2] /= len;
+  return true;
+}
+
+/** Keep `TRY` where B is farther beyond A along it than along any before, and the way back where A is beyond B. */
+function best(): void {
+  let sep = SPAN_B[0] - SPAN_A[1];
+  if (sep > SAT[0]) {
+    SAT[0] = sep;
+    SAT[1] = TRY[0];
+    SAT[2] = TRY[1];
+    SAT[3] = TRY[2];
   }
-  sep = cylinderMin(CYL_A, nx, ny, nz) - cylinderSupport(CYL_B, nx, ny, nz);
-  if (sep > satSep) {
-    satSep = sep;
-    satNx = -nx;
-    satNy = -ny;
-    satNz = -nz;
+  sep = SPAN_A[0] - SPAN_B[1];
+  if (sep > SAT[0]) {
+    SAT[0] = sep;
+    SAT[1] = -TRY[0];
+    SAT[2] = -TRY[1];
+    SAT[3] = -TRY[2];
   }
 }
 
-function polyMin(nx: number, ny: number, nz: number): number {
+/** The lowest and the highest of the polytope's points along `TRY`, into `SPAN_B`. */
+function polySpan(): void {
+  const nx = TRY[0];
+  const ny = TRY[1];
+  const nz = TRY[2];
   let lo = Infinity;
-  for (let i = 0; i < polyPoints; i++) {
-    const d =
-      (POLY_W[i * 3] ?? 0) * nx + (POLY_W[i * 3 + 1] ?? 0) * ny + (POLY_W[i * 3 + 2] ?? 0) * nz;
-    if (d < lo) lo = d;
-  }
-  return lo;
-}
-
-function polyMax(nx: number, ny: number, nz: number): number {
   let hi = -Infinity;
   for (let i = 0; i < polyPoints; i++) {
     const d =
       (POLY_W[i * 3] ?? 0) * nx + (POLY_W[i * 3 + 1] ?? 0) * ny + (POLY_W[i * 3 + 2] ?? 0) * nz;
+    if (d < lo) lo = d;
     if (d > hi) hi = d;
   }
-  return hi;
+  SPAN_B[0] = lo;
+  SPAN_B[1] = hi;
+}
+
+/** The same of a cylinder: `cylinderMin` and `cylinderSupport` at once, since half of each is the other's. */
+function cylinderSpan(cyl: Float64Array, out: Float64Array): void {
+  const nx = TRY[0];
+  const ny = TRY[1];
+  const nz = TRY[2];
+  const along = (cyl[3] ?? 0) * nx + (cyl[4] ?? 0) * ny + (cyl[5] ?? 0) * nz;
+  const across = Math.sqrt(Math.max(0, 1 - along * along));
+  const middle = (cyl[0] ?? 0) * nx + (cyl[1] ?? 0) * ny + (cyl[2] ?? 0) * nz;
+  const half = (cyl[6] ?? 0) * Math.abs(along);
+  const round = (cyl[7] ?? 0) * across;
+  out[0] = middle - half - round;
+  out[1] = middle + half + round;
 }
 
 /** The two closest points of the cylinders' axis segments, written into `SEG`. */

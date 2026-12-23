@@ -17,6 +17,11 @@
  * **What it gives up** is the frame's own precision: eight bits a component turns a strand in
  * steps of about half a degree, which the lobes, a few degrees wide, do not resolve.
  *
+ * **How deep a point is in the rest of the hair** is the mesh's to say, in the lane that says how much of the sun
+ * reaches it (\`MeshData.channel\`'s y): hair takes that for every light there is, lamps and the sky as well, since what is
+ * over it is hair whichever way the light comes. Sheen goes with it, which a colour painted dark leaves standing: a head
+ * of cards was one flat grey for that. \`@driftengine/hair\` works it out for any mesh of cards (\`withHairDepth\`).
+ *
  * **Light from every side** — the sky, the probes, DriftLight — goes through the lobes rather than
  * past them: they are evaluated once, for a light along the eye flattened across the strand, every
  * lobe widened by \`HAIR_AREA\` as a source that large would widen it, and their sum taken as the
@@ -149,6 +154,12 @@ void hairSurface(vec3 at) {
 
 /** Light from every side, through the lobes, under the map's occlusion: as much of it as gets in, and what came through hair in its colour. */
 vec3 hairAround(vec3 light) {
-  return hAround * hairShade(mMap.b) * light;
+  return hAround * hairShade(mMap.b * vSkyDirect) * light;
+}
+
+/** What a lamp left of itself where other hair is over this: the sun is under it already, by the lane that says how open a point is. */
+void hairUnder() {
+  mSpecular *= vSkyDirect;
+  mDiffuse *= hairShade(vSkyDirect);
 }
 `;

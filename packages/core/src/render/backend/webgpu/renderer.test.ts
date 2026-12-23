@@ -1,3 +1,4 @@
+import { THERE_FOR_FRAMES } from '../../skippedDraws.ts';
 import { DEPTH_FORMAT, REVERSED_DEPTH } from '../../depthConvention.ts';
 import { describe, expect, it, vi } from 'vitest';
 import { mat4, vec4 } from 'gl-matrix';
@@ -406,14 +407,17 @@ function variantFor(quality: ReturnType<typeof resolveRenderQuality>): string {
  * `createMesh` is what builds it, and a draw of geometry that never went through it is a bug
  * rather than a case to handle. So a test that draws has to create.
  */
-function stubMesh(renderer: WebGPURenderer) {
-  return renderer.createMesh({
-    positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
-    normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]),
-    colors: new Float32Array([1, 1, 1, 1, 1, 1, 1, 1, 1]),
-    emissive: new Float32Array([0, 0, 0]),
-    indices: new Uint32Array([0, 1, 2]),
-  } as never);
+function stubMesh(renderer: WebGPURenderer, label?: string) {
+  return renderer.createMesh(
+    {
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]),
+      colors: new Float32Array([1, 1, 1, 1, 1, 1, 1, 1, 1]),
+      emissive: new Float32Array([0, 0, 0]),
+      indices: new Uint32Array([0, 1, 2]),
+    } as never,
+    label === undefined ? {} : { label },
+  );
 }
 
 /** One live particle, which is all `drawParticles` needs to record a draw. */
@@ -3911,6 +3915,37 @@ describe('the webgpu renderer', () => {
         pipelineCompile === 'wait' ? [1, 1] : [0, 1],
       );
     }
+  });
+
+  /* Teeth behind lips that are shut: made with the head, and first drawn when a mouth opens. */
+  it('NAMES A MESH THAT WAS THERE ALL ALONG AND WAS MISSING THE FIRST TIME IT WAS DRAWN', async () => {
+    const said = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const stub = stubSurface();
+    const quality = resolveRenderQuality({ pipelineCompile: 'skip' });
+    const renderer = new WebGPURenderer(stub.surface, quality);
+    const { camera, env } = stubScene();
+    const head = stubMesh(renderer, 'head');
+    const teeth = stubMesh(renderer, 'teeth');
+    await renderer.ready();
+    const frame = (...meshes: (typeof head)[]): void => {
+      renderer.beginFrame([0, 0, 0]);
+      renderer.bindMeshPass(camera, env);
+      for (const mesh of meshes) {
+        renderer.setMaterial(mesh === teeth ? { doubleSided: true } : null);
+        renderer.drawMesh(mesh, mat4.create());
+      }
+      renderer.endFrame();
+    };
+    for (let i = 0; i < THERE_FOR_FRAMES; i++) frame(head);
+    frame(head, teeth);
+    await renderer.ready();
+    frame(head, teeth);
+    const words = said.mock.calls
+      .map(([first]) => String(first))
+      .filter((one) => /not drawn/.test(one));
+    said.mockRestore();
+    expect(words).toHaveLength(1);
+    expect(words[0]).toMatch(/not drawn for 1 frame while.*: teeth\. prepareMesh/);
   });
 
   /*

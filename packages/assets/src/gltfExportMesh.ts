@@ -92,9 +92,17 @@ export function writeMesh(
     ...(material === undefined ? {} : { material: ordinal }),
     ...morphTargets(parts, mesh, vertices),
   };
-  const record: MeshRecord = { ordinal, attributes: carried };
+  const record: MeshRecord = {
+    ordinal,
+    attributes: carried,
+    ...(mesh.morphArcs === undefined ? {} : { arcs: mesh.morphArcs }),
+  };
   return {
-    json: { name, primitives: [primitive], extras: recordExtras(record) },
+    json: {
+      name,
+      primitives: [primitive],
+      extras: { ...targetNames(mesh), ...recordExtras(record) },
+    },
     vertexColours,
   };
 }
@@ -142,7 +150,7 @@ export function largestJoint(mesh: MeshData): number {
 }
 
 /**
- * Morph deltas, one `POSITION` accessor a target as glTF stores them.
+ * Morph deltas, one `POSITION` accessor a target as glTF stores them, and a `NORMAL` beside it where the mesh says how far each turns it.
  *
  * `MeshData` interleaves them by vertex, every target of one vertex adjacent, because the shader
  * fetches them together; glTF keeps one array a target. This is the transposition `gltf.ts` undoes.
@@ -155,15 +163,31 @@ function morphTargets(
   const count = mesh.morphTargetCount ?? 0;
   if (mesh.morphTargets === undefined || count === 0) return {};
   const targets: Record<string, number>[] = [];
-  for (let t = 0; t < count; t++) {
+  const one = (from: Float32Array, t: number): number => {
     const deltas = new Float32Array(vertices * 3);
-    for (let v = 0; v < vertices; v++) {
-      const from = (v * count + t) * 3;
-      deltas[v * 3] = mesh.morphTargets[from] as number;
-      deltas[v * 3 + 1] = mesh.morphTargets[from + 1] as number;
-      deltas[v * 3 + 2] = mesh.morphTargets[from + 2] as number;
-    }
-    targets.push({ POSITION: addAccessor(parts, deltas, 'VEC3', FLOAT, 'vertex', true) });
-  }
+    for (let v = 0; v < vertices; v++)
+      for (let c = 0; c < 3; c++) deltas[v * 3 + c] = from[(v * count + t) * 3 + c] as number;
+    return addAccessor(parts, deltas, 'VEC3', FLOAT, 'vertex', true);
+  };
+  for (let t = 0; t < count; t++)
+    targets.push({
+      POSITION: one(mesh.morphTargets, t),
+      ...(mesh.morphNormals == null ? {} : { NORMAL: one(mesh.morphNormals, t) }),
+    });
   return { targets };
+}
+
+/** What every other program calls the targets, a way round by what it goes round with: a target without a name is one nobody can find. */
+function targetNames({ morphTargetCount = 0, morphNames = [], morphArcs = [] }: MeshData): {
+  targetNames?: string[];
+} {
+  if (morphNames.length === 0) return {};
+  const own = morphTargetCount - morphArcs.length;
+  return {
+    targetNames: Array.from({ length: morphTargetCount }, (_, t) =>
+      t < own
+        ? (morphNames[t] ?? '')
+        : `${morphNames[morphArcs[t - own] as number] ?? ''} (way round)`,
+    ),
+  };
 }

@@ -1,4 +1,6 @@
-import { morphTextureRows, morphTextureWidth } from '../../skinPalette.ts';
+import type { MeshData } from '@driftengine/drft';
+import { MORPH_TURN_STEPS, morphTexels } from '../../morphTexels.ts';
+import type { MorphTexels } from '../../morphTexels.ts';
 
 /**
  * A mesh's morph deltas as an `RGB32F` texture, on WebGL2.
@@ -8,41 +10,44 @@ import { morphTextureRows, morphTextureWidth } from '../../skinPalette.ts';
  * geometry and never change, so they are uploaded once with the vertex buffers and bound by the
  * draw that uses them. Only the weights are per-draw state.
  *
- * `RGB32F` rather than `RGBA32F`: a delta is three floats and the fourth would be a quarter of the
- * texture holding nothing. Both are colour-renderable-optional in WebGL2 core and neither is
- * filtered here, so the narrower one costs nothing and saves a third.
+ * `RGB32F` where its targets turn nothing, since a delta is then three floats and the fourth would be a quarter of
+ * the texture holding nothing; `RGBA32F` where they do, with the turn in it. Both are colour-renderable-optional in WebGL2
+ * core and neither is filtered here.
  */
 export class MorphTexture {
   private texture: WebGLTexture | null = null;
   readonly width: number;
-  readonly rows: number;
   readonly targetCount: number;
+  /** The targets that are a way round, and what each goes round with. See `MeshData.morphArcs`. */
+  readonly arcs: readonly number[];
+  /** How far one step of a turn is: see `uMorphTurnStep`. */
+  readonly turnStep: number;
 
-  constructor(gl: WebGL2RenderingContext, deltas: Float32Array, vertices: number, targets: number) {
-    this.targetCount = targets;
-    this.width = morphTextureWidth(vertices, targets);
-    this.rows = morphTextureRows(vertices, targets, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number);
+  constructor(gl: WebGL2RenderingContext, made: MorphTexels) {
+    const { width, rows, lanes, texels } = made;
+    this.targetCount = made.targetCount;
+    this.arcs = made.arcs;
+    this.width = width;
+    this.turnStep = made.normalScale / MORPH_TURN_STEPS;
 
     const created = gl.createTexture();
     if (created === null) throw new Error('morph targets: failed to create the delta texture');
     this.texture = created;
     gl.bindTexture(gl.TEXTURE_2D, created);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGB32F, this.width, this.rows);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, lanes === 4 ? gl.RGBA32F : gl.RGB32F, width, rows);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const format = lanes === 4 ? gl.RGBA : gl.RGB;
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, rows, format, gl.FLOAT, texels);
+  }
 
-    /*
-     * The last row is usually short, and `texSubImage2D` reads a full row's worth whatever it is
-     * told — so uploading the whole rectangle from a source that stops early walks off the end.
-     * Padded to the rectangle once, here, rather than uploaded row by row: this runs at mesh
-     * construction and the padding is at most one row of zeroes. The splat streaming path found
-     * the row-by-row version of this the hard way, on one backend only.
-     */
-    const padded = new Float32Array(this.width * this.rows * 3);
-    padded.set(deltas.subarray(0, Math.min(deltas.length, padded.length)));
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.width, this.rows, gl.RGB, gl.FLOAT, padded);
+  /** A mesh's, or null for one that has none. */
+  static of(gl: WebGL2RenderingContext, data: MeshData): MorphTexture | null {
+    if (data.morphTargets === undefined) return null;
+    const made = morphTexels(data, 3, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number);
+    return made === null ? null : new MorphTexture(gl, made);
   }
 
   bind(gl: WebGL2RenderingContext, unit: number): void {

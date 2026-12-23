@@ -1,5 +1,68 @@
 [
   {
+    "version": "4.27.1",
+    "date": "2026-12-23",
+    "packages": [
+      "@driftengine/animation",
+      "@driftengine/assets",
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/drft",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/hair",
+      "@driftengine/mcp",
+      "@driftengine/physics"
+    ],
+    "entries": [
+      {
+        "kind": "added",
+        "short": "Morph targets turn the skin they move, so a smile catches the light. Worked out from the triangles, or read from a file that says it, and drawn in the same number of reads as before.",
+        "text": "A morph target moved positions and left the surface looking the way it did, so a cheek came up and stayed flat. Now each target turns the normals as well, on both backends, skinned or not. How far is taken from a glTF's `NORMAL` targets or a `.drft` that carries it, and worked out from what each target does to the triangles where nobody says it: when a model is imported or baked, over all the pieces of one mesh at once so that no line shows where two meet, or when `createMesh` is given a mesh with none. It rides in the number a position left over, so a draw reads no more than it did; on WebGL2 it takes four bytes more a target of each vertex. Working out fifty-two shapes of a 31,000-point head takes a fifth of a second, so bake it. `morphNormals: null` on a mesh is how it was, and whoever turned the normals of a morphing mesh themselves, with `updateMesh`, has to say that or stop doing it, or they are turned twice."
+      },
+      {
+        "kind": "added",
+        "short": "A morph target can go round something: `withMorphArc` has a blink go round the eye where a straight line went through it, and a glTF can say the same.",
+        "text": "A target takes every point in a straight line, and half way along the edge of a lid that shuts is inside the eye. `withMorphArc(mesh, { target: 'blink', about: [x, y, z] })` keeps every point as far from that middle as it is at both ends. Give several middles for one blink that shuts both eyes. A quarter turn round a ball of twelve millimetres stays within a tenth of one of its way, where the straight line was three and a half inside. Weights are given as before; it takes one more of the sixteen shapes a draw can lean toward, and only while the target is on its way. A glTF mesh says it in `extras.morphArcs`, a custom property in Blender, and `.drft` 1.30 keeps it, along with how far targets turn the skin. A 1.29 reader opens such a file and draws it as before."
+      },
+      {
+        "kind": "added",
+        "short": "A mesh that was there all along and is missing the first time it is drawn, since its shaders were still compiling, is named in the console with how long it was gone.",
+        "text": "Under `pipelineCompile: 'skip'` a draw whose pipeline has not compiled is left out for a few frames, and for something that was hidden until then, teeth behind lips that were shut, that is a hole one sees through and that is over before anybody can look. Now it is said once it is over: which meshes by their `label`, for how many frames, and that `prepareMesh` while the scene loads has them ready. Not for a mesh drawn as it is made, as a world that arrives is, and no more than four times."
+      },
+      {
+        "kind": "added",
+        "short": "Cards of hair have an inside: `withHairDepth` counts the hair over each point once, and what lies under other hair is darker, warmer and without a sheen, as strands are. No frame pays for it.",
+        "text": "A card was as light as the one under it, so a head of them was flat, and the white sheen on every one of them made dark hair grey. `withHairDepth(mesh)` works out how much of the light reaches each point through the rest of the hair and puts it where `hairModel` now reads it for every light, the sun, lamps and the sky, and for the sheen as well as the colour. It is for cards of any making and takes some fifty milliseconds for forty thousand points, when they are made. The engine's own people have it, with a narrower sheen. A mesh with a sky lane in its `channel` and `hairModel` on it was shaded by that under the sun alone and is now under lamps and the sky too."
+      },
+      {
+        "kind": "added",
+        "short": "A ragdoll can be as thick as whoever it is of, with a skull: `radii`, `sides` and `tips` of `ragdollFromBones`. A head no longer goes through the floor.",
+        "text": "A bone's length says little of how thick a body is there, and a skeleton's last bone in a head is the neck. `radii` is how thick each bone is, `sides` how much wider than that it is to both sides, for a chest, and `tips` are bones for the joints that end in none, a skull or the end of a hand, each with a body and a joint of its own. Bones that are in each other as they are built do not collide then. A ragdoll made without them is the one it was, to the last bit. `Ragdoll.joints` says how many of `bodyOf` are the skeleton's."
+      },
+      {
+        "kind": "changed",
+        "short": "Physics leaves next to nothing for the garbage collector: 60 boxes in a heap left 1.4 MB a step and now 3 KB. Steps are some 10 to 20% faster, the slowest shorter, every result the same.",
+        "text": "Every number that the solver's functions handed to each other became an object where the engine under it did not fold them into one, several thousand times a step. They pass through memory of their own now, in the contacts, the joints, the shapes' meeting and what is kept from step to step. Measured over 400 steps on a desktop: sixty boxes went from 64 collections to one, their slowest steps from 4.0 ms to 2.8 and the ordinary one from 2.8 to 2.3; thirty bodies on a mesh from 1.9 to 1.5; four ragdolls from 1.2 to 1.05. It is fewer small stutters, on phones above all, more than it is frames. Nine kinds of scene end in the same state as before to the last bit, so recorded replays hold."
+      },
+      {
+        "kind": "fixed",
+        "short": "In games made of files, whoever lies on the ground lies on it: fighters who were down hovered some 9 cm over it, and one knocked out had his head in the floor.",
+        "text": "Somebody on their back was rested on thicknesses guessed for everybody, 9 cm too much at the hips, with the feet 19 cm up and the head 24. A body rests on its own skin now, whatever its build, and lies with its head, its back, an arm and both feet on the ground. A fighter who falls limp has a skull and his real thickness, where the head went up to 16 cm into the floor. Everybody who stands, walks, sits or strikes is as they were: of the 54 motions, only those that fall, lie, get up, kneel in defeat or sweep the floor changed."
+      },
+      {
+        "kind": "fixed",
+        "short": "Fair hair on the engine's people is gold and no longer greenish, in cards and in strands.",
+        "text": "A strand is drawn paler than a head of hair, and pale colours were cut off at white one channel at a time, which took the red out of gold first. The colour is made paler as a whole now."
+      },
+      {
+        "kind": "fixed",
+        "short": "A face with shapes and no skeleton goes where its node has it go: under a node that was turned or scaled, its morph targets went another way than the mesh. Merging vertices keeps the shapes' names.",
+        "text": "The points of such a mesh were placed by its node and its targets were not, so brows were raised to one side; the same for a model stood up with `--up` when it was baked, and for a part moved into its node's own space. Welding a mesh dropped what its targets are called, and an export to glTF never wrote it."
+      }
+    ]
+  },
+  {
     "version": "4.27.0",
     "date": "2026-12-23",
     "packages": [

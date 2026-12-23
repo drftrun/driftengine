@@ -115,6 +115,7 @@ void areaLightAdd(
   if (modelled && !overStandard) {
     vec3 areaL = normalize(centre - vWorldPos);
     modelLight(areaL, 0.0, 0.0);
+    if (MODEL_HAIR) hairUnder();
     vec3 areaModel = (mDiffuse * (form / max(dot(n, areaL), 1e-3)) + mSpecular * form) * color;
     lampOpen += areaModel;
     lampShadowed += areaModel * occl * glass;

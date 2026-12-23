@@ -44,6 +44,7 @@ function turned(uvs: Float32Array): Float32Array {
 /** Its shape, how it bends and where a picture lies, and white. It can glow, and does where its material says so. */
 export function bare(mesh: MeshData, from?: readonly [number, number, number]): MeshData {
   const { positions, normals, indices, joints, weights, morphTargets, morphTargetCount } = mesh;
+  const { morphNormals, morphArcs } = mesh;
   return {
     positions,
     normals,
@@ -54,7 +55,12 @@ export function bare(mesh: MeshData, from?: readonly [number, number, number]): 
     ...(joints === undefined || weights === undefined ? {} : { joints, weights }),
     ...(morphTargets === undefined || morphTargetCount === undefined
       ? {}
-      : { morphTargets, morphTargetCount }),
+      : {
+          morphTargets,
+          morphTargetCount,
+          ...(morphNormals === undefined ? {} : { morphNormals }),
+          ...(morphArcs === undefined ? {} : { morphArcs }),
+        }),
   };
 }
 

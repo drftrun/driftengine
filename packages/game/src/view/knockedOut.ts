@@ -11,6 +11,7 @@ import type { Pose } from '@driftengine/animation';
 import { BODY_STATIC, PhysicsWorld, boxShape, ragdollFromBones } from '@driftengine/physics';
 import type { Ragdoll } from '@driftengine/physics';
 import { fighterOf } from '../fight/fighter.ts';
+import { shapeOfDoll } from '../people/doll.ts';
 import { limitsOfRig, restOfRig } from '../people/limits.ts';
 import { PARENT, SKELETON_JOINTS } from '../people/rig.ts';
 import type { Rig } from '../people/rig.ts';
@@ -48,6 +49,7 @@ export class KnockedOut {
     this.doll = ragdollFromBones(this.world, PARENT, built.world, {
       density: 985,
       limits: limitsOfRig(rig),
+      ...shapeOfDoll(rig),
     });
     this.body = new CharacterBody(new Skeleton(SKELETON_JOINTS, rig.inverseBind), {
       rest,

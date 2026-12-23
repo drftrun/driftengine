@@ -26,6 +26,7 @@
  * untouched.
  */
 
+import { placedMorphs } from './morphs.ts';
 import type { DrftLight, DrftNode, MeshData } from '@driftengine/drft';
 import { DrftError } from '@driftengine/drft';
 
@@ -117,6 +118,8 @@ export function orientMeshes(meshes: readonly MeshData[], assetUp: UpAxis): Mesh
      * tangents in the file's axes and lit its normal maps from the wrong side.
      */
     ...(mesh.tangents === undefined ? {} : { tangents: turnTriples(mesh.tangents, m, 4) }),
+    /* And where its targets take it, and how far they turn it, which until 4.27.1 they did not. */
+    ...placedMorphs(mesh, m, m),
   }));
 }
 

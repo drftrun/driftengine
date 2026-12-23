@@ -28,7 +28,7 @@ import type { Etc2Encoder } from './etc2Load.ts';
 import type { BcDecoder, BcWorker } from './bcLoad.ts';
 import { decodeBc } from './bcDecode.ts';
 import { isCompressedSource, uploadsCompressed } from '@driftengine/core';
-import { CODEC_BC, codecName, readBcPayload } from '@driftengine/drft';
+import { CODEC_BC, codecName, readBcPayload, withMorphParts } from '@driftengine/drft';
 import type { BcImage } from '@driftengine/drft';
 import { drawKeyOf, resolveDrawGrouping } from './drawKey.ts';
 import type { DrawGrouping, DrawSurfaceOverride } from './drawKey.ts';
@@ -41,7 +41,15 @@ import {
   DrftError,
   expandAssembly,
 } from '@driftengine/drft';
-import type { AnimationClip, DrftLight, DrftMorph, DrftNode, DrftSkin } from '@driftengine/drft';
+import type {
+  AnimationClip,
+  DrftLight,
+  DrftMorph,
+  DrftMorphArcs,
+  DrftMorphTurns,
+  DrftNode,
+  DrftSkin,
+} from '@driftengine/drft';
 import type { DrftLightVolume, EntsScene, NavPolyMesh } from '@driftengine/drft';
 import type { DrftLoadProgress, DrftPart } from './loadProgress.ts';
 import { RegionStore, fitCopies } from './regionStore.ts';
@@ -422,6 +430,9 @@ export class DrftLoader {
   private readonly loadedMorphs: DrftMorph[] = [];
   /** What each mesh's targets are called, by its ordinal, where the file said. */
   private readonly loadedMorphNames = new Map<number, readonly string[]>();
+  /** And which of them go round something, and how far they turn the skin. */
+  private readonly loadedMorphArcs = new Map<number, DrftMorphArcs>();
+  private readonly loadedMorphTurns = new Map<number, DrftMorphTurns>();
   private textureSet: TextureSet<SurfaceTextureHandle> | null = null;
   private fit: { scale: number; x: number; y: number; z: number } | null = null;
   private bounds: readonly number[] = [];
@@ -545,12 +556,16 @@ export class DrftLoader {
     const withMorph =
       morph === undefined
         ? mesh
-        : {
-            ...mesh,
-            morphTargets: morph.deltas,
-            morphTargetCount: morph.targetCount,
-            morphNames: this.loadedMorphNames.get(ordinal) ?? mesh.morphNames ?? [],
-          };
+        : withMorphParts(
+            {
+              ...mesh,
+              morphTargets: morph.deltas,
+              morphTargetCount: morph.targetCount,
+              morphNames: this.loadedMorphNames.get(ordinal) ?? mesh.morphNames ?? [],
+            },
+            this.loadedMorphArcs.get(ordinal),
+            this.loadedMorphTurns.get(ordinal),
+          );
     this.queue.push({
       mesh: withMorph,
       ordinal,
@@ -819,6 +834,12 @@ export class DrftLoader {
       await streamDrft(response, {
         onMorph: (morph) => {
           this.loadedMorphs.push(morph);
+        },
+        onMorphArcs: (arcs) => {
+          this.loadedMorphArcs.set(arcs.mesh, arcs);
+        },
+        onMorphTurns: (turns) => {
+          this.loadedMorphTurns.set(turns.mesh, turns);
         },
         onMorphNames: ({ mesh, names }) => {
           this.loadedMorphNames.set(mesh, names);
@@ -1433,6 +1454,8 @@ export class DrftLoader {
     const merged = this.options.named === true ? `${alike}|${name}` : alike;
     const key = dressed.morphTargets === undefined ? merged : `${merged}|morph:${ordinal}`;
     let group = this.groups.get(key);
+    /* Those that have a weight: a way round goes along with the target it is of. */
+    const weighed = (dressed.morphTargetCount ?? 0) - (dressed.morphArcs?.length ?? 0);
     if (group === undefined) {
       group = {
         name,
@@ -1456,11 +1479,8 @@ export class DrftLoader {
           ? {}
           : {
               morph: {
-                count: dressed.morphTargetCount,
-                names: Array.from(
-                  { length: dressed.morphTargetCount },
-                  (_, i) => dressed.morphNames?.[i] ?? '',
-                ),
+                count: weighed,
+                names: Array.from({ length: weighed }, (_, i) => dressed.morphNames?.[i] ?? ''),
               },
             }),
       };
@@ -1478,6 +1498,9 @@ export class DrftLoader {
               ...placed,
               morphTargets: dressed.morphTargets.map((delta) => delta * fit.scale),
               morphTargetCount: dressed.morphTargetCount,
+              ...(dressed.morphArcs === undefined ? {} : { morphArcs: dressed.morphArcs }),
+              /* A turn has no size, so the fit leaves it. */
+              ...(dressed.morphNormals === undefined ? {} : { morphNormals: dressed.morphNormals }),
             }
           : placed;
       const uploaded = this.renderer.createMesh(morphable, labelled(material));

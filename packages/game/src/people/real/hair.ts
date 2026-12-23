@@ -6,6 +6,7 @@
  * cut. Fewer cards are wider, so a head is as covered either way. What a phone gives up is single hairs at the edge of it.
  */
 import type { MeshData } from '@driftengine/drft';
+import { withHairDepth } from '@driftengine/hair';
 import { indexOf } from '../rig.ts';
 import { capOf, cutOf } from './cut.ts';
 import type { PersonFile } from './file.ts';
@@ -65,6 +66,11 @@ const unit = (a: V): V => {
 };
 const along = (a: ArrayLike<number>, b: ArrayLike<number>, t: number): V =>
   [0, 1, 2].map((k) => (a[k] as number) + ((b[k] as number) - (a[k] as number)) * t) as V;
+
+/** How rough a hair is, and how much paler one is than a head of them, whose inside is dark: as those that are drawn hair by hair have it. */
+const SHEEN = 0.38;
+const FIBRE = 1.25;
+const PALEST = 0.8;
 
 /** Cards laid one after another into one mesh. */
 class Cards {
@@ -197,7 +203,8 @@ class Cards {
       normals: new Float32Array(this.normals),
       colors: new Float32Array(this.colors),
       emissive: new Float32Array(this.positions.length / 3),
-      roughness: new Float32Array(this.positions.length / 3).fill(0.52),
+      /* As narrow a sheen as a hair by itself has, or a dark head is a grey one. */
+      roughness: new Float32Array(this.positions.length / 3).fill(SHEEN),
       tangents: new Float32Array(this.tangents),
       uvs: new Float32Array(this.uvs),
       joints: new Float32Array(this.joints),
@@ -335,7 +342,7 @@ export function hairOf(
     const full = cut === 'beard' ? 1 : look.fullness;
     const long = cut === 'beard' ? 1 : look.length;
     const roll = dice(17);
-    const { on, normal, wide, shade, swings, cards: many } = lines;
+    const { on, normal, wide, swings, cards: many } = lines;
     const skin = skinUnder(lines, points, normals, size);
     const lies = layOn(lines, steps, points, skin);
     if (cut !== 'beard') {
@@ -430,9 +437,8 @@ export function hairOf(
           const side = unit(cross(less(guide[i + 1] as V, guide[i] as V), n));
           return unit([0, 1, 2].map((q) => (n[q] as number) + (side[q] as number) * x * 0.5) as V);
         });
-        /* What lies deep in it has little light, and what has been out in the sun the longest is the lightest. */
-        const deep =
-          ((shade[k] as number) * (0.74 + 0.26 * (y * 0.5 + 0.5)) * (0.92 + roll() * 0.16)) ** 1.35;
+        /* No two locks are quite of one colour. How deep each lies in the rest is told once all of them are there. */
+        const own = 0.9 + roll() * 0.2;
         const column =
           (many[k] as number) < 0.5
             ? roll() < 0.66
@@ -447,10 +453,13 @@ export function hairOf(
           column as number,
           (t) => {
             const grown = Math.min(1, Math.max(0, (t - 0.1) / 0.6));
-            const lit = deep * (0.7 + 0.3 * Math.min(1, t * 3));
-            return look.color.map(
-              (one) => (one + (Math.min(1, one * 2.6 + 0.06) - one) * look.tips * grown) * lit,
+            const lit = own * (0.8 + 0.2 * Math.min(1, t * 3));
+            const paler = look.color.map(
+              (one) => one + (Math.min(1, one * 2.6 + 0.06) - one) * look.tips * grown,
             );
+            /* As much paler as leaves the colour what it is: cut off at white one by one, gold goes green and then grey. */
+            const by = Math.min(FIBRE, PALEST / Math.max(...paler));
+            return paler.map((one) => one * lit * by);
           },
           (s) =>
             holds(
@@ -545,5 +554,6 @@ export function hairOf(
       );
     }
   }
-  return { mesh: cards.mesh(), from };
+  const mesh = cards.mesh();
+  return { mesh: mesh === null ? null : withHairDepth(mesh), from };
 }

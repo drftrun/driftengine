@@ -421,10 +421,7 @@ export class Mesh {
      */
     this.isSkinned = data.joints !== undefined;
     this.vertexCount = data.positions.length / 3;
-    this.morph =
-      data.morphTargets === undefined || data.morphTargetCount === undefined
-        ? null
-        : new MorphTexture(gl, data.morphTargets, data.positions.length / 3, data.morphTargetCount);
+    this.morph = MorphTexture.of(gl, data);
     if (data.joints === undefined || data.weights === undefined) {
       this.constants.push({ location: ATTR_JOINTS, value: ABSENT_ATTRIBUTE['joints'] });
       this.constants.push({ location: ATTR_WEIGHTS, value: ABSENT_ATTRIBUTE['weights'] });

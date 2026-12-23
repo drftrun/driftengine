@@ -7,6 +7,7 @@ import { distanceTo, surfaceOf } from './field.ts';
 import { JOINTS, indexOf, makeRig } from './rig.ts';
 import type { Rig } from './rig.ts';
 import type { Look } from './look.ts';
+import { supportOf } from './support.ts';
 import type { ZoneRun } from './zones.ts';
 
 /** What it takes to draw somebody's hair hair by hair, in the space their body stands in. */
@@ -180,18 +181,15 @@ export function figureOf(look: Look): Figure {
   }
 
   zones.push({ zone: 'eyes', from: seeing, count: indices.length - seeing });
-  return {
-    rig,
-    zones,
-    mesh: {
-      positions: new Float32Array(positions),
-      normals: new Float32Array(normals),
-      colors: new Float32Array(colors),
-      emissive: new Float32Array(positions.length / 3),
-      roughness: new Float32Array(roughness),
-      joints: new Float32Array(joints),
-      weights: new Float32Array(weights),
-      indices: new Uint32Array(indices),
-    },
+  const mesh = {
+    positions: new Float32Array(positions),
+    normals: new Float32Array(normals),
+    colors: new Float32Array(colors),
+    emissive: new Float32Array(positions.length / 3),
+    roughness: new Float32Array(roughness),
+    joints: new Float32Array(joints),
+    weights: new Float32Array(weights),
+    indices: new Uint32Array(indices),
   };
+  return { rig: { ...rig, support: supportOf(mesh, rig.at) }, zones, mesh };
 }

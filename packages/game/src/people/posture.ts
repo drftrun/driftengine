@@ -12,6 +12,7 @@
 import type { Pose } from '@driftengine/animation';
 import { ARM_OUT, JOINTS, LEG_OUT, PARENT, indexOf } from './rig.ts';
 import type { JointName, Rig } from './rig.ts';
+import { lowestSkin } from './support.ts';
 
 const FIELDS = [
   /* The whole body: moved in metres of an ordinary person, and leant forward, turned left, tilted left. */
@@ -223,19 +224,29 @@ const moved = (
   ];
 };
 
-/** How far the ground has to stay from the middle of each part that can touch it, for a body as tall as one unit. */
-const THICK: readonly (readonly [JointName, number])[] = [
-  ['hips', 0.115],
-  ['spine', 0.11],
-  ['chest', 0.12],
-  ['head', 0.07],
-  ['leftLowerArm', 0.04],
-  ['rightLowerArm', 0.04],
+/** How far the ground has to stay from the middle of a hand, for a body as tall as one unit. */
+const HANDS: readonly (readonly [JointName, number])[] = [
   ['leftHand', 0.03],
   ['rightHand', 0.03],
+];
+/** And from each other part that can touch it, where nobody knows what skin is there: somebody slight, seen from behind. */
+const THICK: readonly (readonly [JointName, number])[] = [
+  ['hips', 0.07],
+  ['spine', 0.065],
+  ['chest', 0.07],
+  ['head', 0.05],
+  ['leftLowerArm', 0.03],
+  ['rightLowerArm', 0.03],
   ['leftLowerLeg', 0.05],
   ['rightLowerLeg', 0.05],
 ];
+
+function lowestPart(parts: typeof THICK, { at }: Placed, unit: number): number {
+  let low = Infinity;
+  for (const [name, thick] of parts)
+    low = Math.min(low, (at[indexOf(name) * 3 + 1] as number) - thick * unit);
+  return low;
+}
 
 /** The lowest point of a foot: the back of the heel, the ball or the tip of the toes. */
 function lowestOf(rig: Rig, { at, turn }: Placed, name: 'left' | 'right'): number {
@@ -450,11 +461,13 @@ function restOnGround(
   root: [number, number, number],
   out: Placed,
 ): void {
-  const { unit } = rig;
+  const { unit, support } = rig;
   const { pose } = out;
-  let under = 0;
-  for (const [name, thick] of THICK)
-    under = Math.min(under, (out.at[indexOf(name) * 3 + 1] as number) - thick * unit);
+  let under = Math.min(0, lowestPart(HANDS, out, unit));
+  under =
+    support === undefined
+      ? Math.min(under, lowestPart(THICK, out, unit))
+      : lowestSkin(support, out.at, out.turn, under);
   if (under < 0) {
     root[1] -= under;
     placeJoints(rig, own, root, out);

@@ -23,7 +23,7 @@ export const DRFT_VERSION_MAJOR = 1;
  * Additive revisions within a generation: new optional chunks, new attribute bits, new
  * enum values with a defined fallback. Never a changed meaning.
  */
-export const DRFT_VERSION_MINOR = 29;
+export const DRFT_VERSION_MINOR = 30;
 
 /** Bytes before the chunk table. */
 export const HEADER_BYTES = 32;
@@ -194,6 +194,13 @@ export const CHUNK_MORP = fourCC('MORP');
  * `MORP` does. See `buildMorphNames` for the layout.
  */
 export const CHUNK_MNAM = fourCC('MNAM');
+
+/**
+ * How far one mesh's morph targets turn its normals, and which of them go round something. Optional both, one a mesh that has any, ahead of
+ * its mesh as `MORP` is. See `drftMorph.ts`. Added in 1.30.
+ */
+export const CHUNK_MNRM = fourCC('MNRM');
+export const CHUNK_MARC = fourCC('MARC');
 
 /**
  * Which substance each material is made of. Optional, one chunk per file, added in 1.8.
@@ -369,6 +376,8 @@ export const KNOWN_CHUNKS: ReadonlySet<number> = new Set([
   CHUNK_ANIM,
   CHUNK_MORP,
   CHUNK_MNAM,
+  CHUNK_MNRM,
+  CHUNK_MARC,
   CHUNK_SUBS,
   CHUNK_MSHL,
   CHUNK_DTEX,

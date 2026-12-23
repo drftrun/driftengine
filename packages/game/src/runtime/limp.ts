@@ -9,6 +9,7 @@
 import { ragdollFromBones } from '@driftengine/physics';
 import type { Ragdoll } from '@driftengine/physics';
 import { rigOfLook } from '../people/figure.ts';
+import { shapeOfDoll } from '../people/doll.ts';
 import { jointsGo, limitsOfRig } from '../people/limits.ts';
 import { lookFrom } from '../people/look.ts';
 import { PARENT } from '../people/rig.ts';
@@ -61,6 +62,7 @@ export function goLimp(play: Play, thing: Thing, push: readonly [number, number,
   const { world } = play.solids;
   const doll = ragdollFromBones(world, PARENT, matrices, {
     density: 985,
+    ...shapeOfDoll(rig),
     /* What other bodies meet, and not each other: a body crumpling into itself is what shakes. */
     layer: 1,
     mask: 1,
