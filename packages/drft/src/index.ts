@@ -21,7 +21,21 @@ export { packChunk } from './drftPacked.ts';
 export type { ChunkPacker } from './drftPacked.ts';
 
 /* What a rig and its clips are. Here because `SKIN` and `ANIM` are chunks — see the module. */
-export type { AnimationClip, DrftSkin, Joint, JointTrack, TrackPath } from './animationData.ts';
+export type {
+  AnimationClip,
+  BallLimit,
+  DrftSkin,
+  HingeLimit,
+  Joint,
+  JointDirection,
+  BodySolid,
+  ClipRest,
+  JointFollow,
+  JointLimit,
+  JointTrack,
+  TrackPath,
+  TwistGrid,
+} from './animationData.ts';
 /* The hierarchy `NODE` carries, and the three chunk codecs that read and write a rig. */
 export type { DrftMorph, DrftNode } from './drftSkin.ts';
 export type { DrftMorphNames } from './drftSkin.ts';

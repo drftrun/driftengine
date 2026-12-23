@@ -233,6 +233,14 @@ export type PrepareContext =
        */
       readonly distanceField: PassDistanceField | null;
       /**
+       * The sun's shadow maps and what turns a place into them, or null where the last frame's sun cast none: no
+       * `directionalShadows`, no environment bound yet, or a `shadowStrength` of 0.
+       *
+       * **One frame behind, as the field above**, because a frame says what its sun is after this has run. A pass that is lit by
+       * the sun and does not read it draws in full light inside a house.
+       */
+      readonly sunShadow?: PassSunShadow | null;
+      /**
        * The offset the renderer's own verbs are drawn with this frame, as a fraction of the clip
        * square — x rightward and y upward, the camera's own convention — and zero on a frame that
        * is not reconstructed. Two floats, the same array every frame.
@@ -288,6 +296,31 @@ export type PrepareContext =
     };
 
 /**
+ * The sun's shadow maps, as the lit pass reads them.
+ *
+ * A place `p` in the world is at `(matrix * p).xyz * 0.5 + 0.5` in a map: across, down and how far from the sun, all from 0 to 1.
+ * It is in shade where that is farther than what is stored there, by more than a bias of the pass's own: a step of 1 is `depthSpan`
+ * metres. What gives nothing of itself to compare is a `texture_depth_2d_array`, read with `textureLoad`.
+ */
+export interface PassSunShadow {
+  /** Layer 0 is what stands still and layer 1 what moves. */
+  readonly view: GPUTextureView;
+  readonly matrix: Float32Array;
+  /** The same for layer 1, which is the one above unless the moving map has a place of its own. */
+  readonly moving: Float32Array;
+  /**
+   * Which layers were drawn into, as bits: 2 for the moving one, and 4 where that one holds everything that casts near the camera,
+   * still or not. A layer nothing was drawn into is lit everywhere.
+   */
+  readonly layers: number;
+  readonly depthSpan: number;
+  /** Texels along a side. */
+  readonly side: number;
+  /** How much of the sun a shadow takes, from the environment. */
+  readonly strength: number;
+}
+
+/**
  * The world's distance field on the device, as the two buffers and four numbers that address it.
  *
  * **Cascades rather than one grid.** A single grid fine enough to resolve a doorway and large
@@ -305,6 +338,9 @@ export interface PassDistanceField {
    * **A union loses which instance won**, and a ray that lands on a wall needs to know what colour
    * it is: what leaves a surface is the light arriving times its albedo, and a distance alone
    * cannot say. `GlobalFieldCascade.albedo` is the reference's own copy of this.
+   *
+   * **And after every cascade's colours, as many again for what those surfaces give off**, in the same order: from float
+   * `levels * side^3 * 3` on. Behind them and not among them, so that whoever reads colours alone reads what they always did.
    */
   readonly albedo: GPUBuffer;
   /** Six bounds and a step per cascade, as `sampleField.wgsl.ts` reads them. */

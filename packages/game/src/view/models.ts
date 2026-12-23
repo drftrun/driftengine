@@ -6,8 +6,15 @@
  */
 import { chooseRegions, drawRegions, worldOf } from './regions.ts';
 import type { World } from './regions.ts';
-import { Skeleton, blendPoses, createPose, sampleClip } from '@driftengine/animation';
-import type { AnimationClip, Pose } from '@driftengine/animation';
+import {
+  JointFollowers,
+  Skeleton,
+  blendPoses,
+  createPose,
+  sampleClip,
+} from '@driftengine/animation';
+import type { AnimationClip, JointLimits, Pose } from '@driftengine/animation';
+import { jointsGo, keepBut, limitsOfModel } from '../people/limits.ts';
 import { DrftLoader, extensionOf, readerFor, writePartMaterial } from '@driftengine/assets';
 import type { DrftPart } from '@driftengine/assets';
 import { createMeshInstances } from '@driftengine/core';
@@ -138,6 +145,9 @@ interface Rig {
   readonly placed: Placed | null;
   readonly row: Row;
   readonly flipped: Row;
+  /** How far its joints go, where that is known, and those that go along with others. */
+  readonly limits: JointLimits | null;
+  readonly followers: JointFollowers | null;
   /** How it was bound, and its joints' names, for an animation made by hand for its bones. */
   readonly rest: Pose;
   readonly names: readonly string[];
@@ -525,6 +535,14 @@ export class Models {
           one.human !== null && 'rig' in one.human ? createPlaced(createPose(JOINTS.length)) : null,
         row: new Float32Array(CHANNELS),
         flipped: new Float32Array(CHANNELS),
+        limits: limitsOfModel(
+          skin.joints,
+          rest,
+          skin.limits,
+          one.human !== null && 'rig' in one.human ? one.human : null,
+        ),
+        followers:
+          skin.follows === undefined ? null : new JointFollowers(skin.joints, rest, skin.follows),
         rest,
         names: skin.joints.map((joint) => joint.name),
         turns: noTurns(JOINTS.length),
@@ -761,6 +779,12 @@ export class Models {
     else
       for (const key of ['translation', 'rotation', 'scale'] as const)
         rig.now[key].set(rig.pose[key]);
+    const mode = jointsGo(thing.text('model', 'joints'));
+    if (mode !== null && rig.limits !== null) {
+      keepBut(rig.limits, mode, handMade?.free);
+      rig.limits.apply(rig.now);
+    }
+    rig.followers?.apply(rig.now);
     rig.skeleton.applyPose((rig.shown = rig.now));
   }
 

@@ -33,6 +33,23 @@ const cornersOf = (zones: ReturnType<typeof made>['zones'], zone: string): numbe
     .flatMap((one) => Array.from({ length: one.count }, (_, i) => one.from + i));
 
 describe('a real person', () => {
+  it('WEARS NOTHING OF A TOP ON THEIR HEAD, and has the whole of it to be seen', () => {
+    /* A vest was once cut out of the ears as well: its neck opens out as it goes up, and that far out it had nothing left to open. */
+    const above = ({ mesh, zones }: ReturnType<typeof made>, zone: string): number =>
+      cornersOf(zones, zone).filter(
+        (i) => (mesh.positions[(mesh.indices?.[i] ?? i) * 3 + 1] as number) > 1.6,
+      ).length;
+    const bald = { hair: 'none', height: 1.75 } as const;
+    const head = above(made({ ...bald, figure: 0, top: 'none' }), 'skin');
+    expect(head).toBeGreaterThan(1000);
+    for (const figure of [0, 1])
+      for (const top of ['none', 'vest', 'tshirt', 'shirt', 'jacket', 'coat'] as const) {
+        const one = made({ ...bald, figure, top });
+        expect([top, figure, above(one, 'top')]).toEqual([top, figure, 0]);
+      }
+    expect(above(made({ ...bald, figure: 0, top: 'vest' }), 'skin')).toBe(head);
+  });
+
   it('STANDS ON THE GROUND AS TALL AS THEY ARE SAID TO BE, on the skeleton every motion is made for', () => {
     for (const height of [1.2, 1.75, 2.1]) {
       const { mesh, rig, real } = made({ height, hair: 'none', shoes: 'none' });

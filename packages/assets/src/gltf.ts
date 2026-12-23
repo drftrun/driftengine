@@ -17,6 +17,7 @@
  * world matrix on the way through, and the graph does not survive into the engine.
  */
 
+import { refuseMixed, saidRigid } from './rigidParts.ts';
 import type { DrftLight, DrftNode, MeshData } from '@driftengine/drft';
 import { DrftError } from '@driftengine/drft';
 import type { DrftFinish, DrftMaterial } from '@driftengine/drft';
@@ -1090,6 +1091,12 @@ export function gltfToMeshes(
           record,
         );
         if (built !== null) {
+          if (skin !== undefined && (saidRigid(node.extras) || saidRigid(mesh.extras)))
+            refuseMixed(
+              built.mesh,
+              skin.joints.map((joint) => joint.name),
+              `gltf: "${node.name ?? mesh.name ?? `node ${nodeIndex}`}"`,
+            );
           if (built.substance !== undefined) {
             substances.push({ material: materials.length, substance: built.substance });
           }

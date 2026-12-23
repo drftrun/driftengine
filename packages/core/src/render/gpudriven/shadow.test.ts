@@ -212,7 +212,33 @@ test('THE RECEIVER PLANE IS SOLVED, and refused where it cannot be', () => {
   expect(Array.from(out)).toEqual([0, 0]);
 });
 
-test('the taps are a Poisson disc, inside the unit circle and not clustered on an axis', () => {
+test('A SHADOW’S EDGE IS EVEN ACROSS ITS TEXELS, and not a pile of squares', () => {
+  /* Everything left of the middle is behind something. Across the edge a texel's hundredth at a time. */
+  const half = (u: number): number => (u < 0.5 ? 0.2 : 1);
+  for (const taps of [4, 8, 12, 16]) {
+    const settings = { ...SETTINGS, taps };
+    let before = 0;
+    let most = 0;
+    let [darkest, lightest] = [1, 0];
+    for (let i = 0; i <= 600; i += 1) {
+      const u = 0.5 + (i / 100 - 3) / settings.mapSize;
+      const lit = shadowFactor(clipAt(u, 0.5, 0.6), [0, 0], 1, settings, half);
+      if (i > 0) {
+        most = Math.max(most, Math.abs(lit - before));
+        /* And it only gets lighter as the shadow is left. */
+        expect(lit).toBeGreaterThanOrEqual(before - 1e-6);
+      }
+      before = lit;
+      [darkest, lightest] = [Math.min(darkest, lit), Math.max(lightest, lit)];
+    }
+    /* From picked places the least step there was is a twelfth, all of it at a texel's edge. */
+    expect([taps, most < 0.02]).toEqual([taps, true]);
+    expect(lightest).toBeCloseTo(1, 5);
+    expect(darkest).toBeLessThan(0.3);
+  }
+});
+
+test('the places the panes are read at are a Poisson disc, inside the unit circle and not clustered on an axis', () => {
   expect(SHADOW_PCF_OFFSETS).toHaveLength(12);
   let onAxis = 0;
   for (const [x, y] of SHADOW_PCF_OFFSETS) {
@@ -229,7 +255,7 @@ test('THE PLANE COMPENSATION IS CLAMPED, or one tap swings a whole map of depth'
    * bounded.** A tap lands at most a couple of texels from the receiver, so a gradient that has
    * blown up turns a fraction of a texel into a depth swing of whole map units — and what draws is
    * hard straight stripes lying along the map's texel grid, oblique on screen because that grid is
-   * turned by the sun rather than by the camera. The clamp is 9.1 texels' worth.
+   * turned by the sun rather than by the camera. The clamp is 13.9 texels' worth.
    */
   const wild = shadowFactor(clipAt(0.5, 0.5, 0.6), [1e6, 1e6], 1, SETTINGS, occludedAt(0.2));
   const calm = shadowFactor(clipAt(0.5, 0.5, 0.6), [0, 0], 1, SETTINGS, occludedAt(0.2));

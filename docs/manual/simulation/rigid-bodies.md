@@ -10,7 +10,7 @@ areas: ['physics']
 `@driftengine/physics` is a rigid-body world stepped on the fixed clock. It imports no other engine
 package, so a deterministic simulation runs with no renderer in its module graph: in Node, in a
 worker, or on a server holding the authoritative copy of a game. Core re-exports every name in it,
-so reaching for physics through the core barrel works as well. It costs 47.0 KB gzipped on its own.
+so reaching for physics through the core barrel works as well. It costs 51.9 KB gzipped on its own.
 
 The example is a wall of crates, a ramp with wheels, a capsule, a ball and a rock rolling down it,
 and a cannon firing at the wall. The cannon is a DriftScript module. The readout's fingerprint is
@@ -130,7 +130,8 @@ after the tick, so nothing samples a substep's state.
 
 - `type`: `BODY_STATIC`, never moving; `BODY_DYNAMIC`, moved by forces and contacts;
   `BODY_KINEMATIC`, never pushed and never integrated: you move it with `setPosition` each tick, and
-  `setVelocity` tells contacts how fast it is moving.
+  `setVelocity` tells contacts and joints how fast it is moving: what hangs from a hook that says so stays
+  on it, and lags behind one that does not.
 - `shape`, one convex shape, or `shapes`, up to `MAX_BODY_PARTS` (32) of them as one body.
 - `density`, 1,000 kilograms a cubic metre unless stated, which is water. The example's crates are
   120 and its cannon ball 3,000.

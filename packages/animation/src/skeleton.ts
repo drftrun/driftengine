@@ -48,7 +48,8 @@ export class Skeleton {
    */
   readonly world: Float32Array;
 
-  private readonly inverseBind: Float32Array;
+  /** What takes a place in the mesh into each joint as it was bound, sixteen floats a joint: how a joint stood then is this undone. */
+  readonly inverseBind: Float32Array;
 
   /*
    * One 16-float view per joint into each of the three arrays, built once at construction.

@@ -20,6 +20,7 @@
  * export makes the joints up from the inverse binds, which is the bind pose by definition.
  */
 
+import { jointExtras } from './jointExtras.ts';
 import type { DrftLight, DrftNode, DrftSkin } from '@driftengine/drft';
 import { DrftError } from '@driftengine/drft';
 import { invert, multiply } from './blendMatrix.ts';
@@ -99,8 +100,17 @@ export function buildNodeGraph(
 
   const joints = skins.map((skin) => {
     const onEntries = jointsOnEntries(skin, entries);
-    if (onEntries !== null) return onEntries.map((k) => offset + k);
-    return inventJoints(skin, nodes, roots, warnings);
+    const at =
+      onEntries !== null
+        ? onEntries.map((k) => offset + k)
+        : inventJoints(skin, nodes, roots, warnings);
+    /* How far each goes and whom it follows, where `gltfSkin.ts` looks for it. Over what was written there: it is the same said again. */
+    at.forEach((node, j) => {
+      const said = jointExtras(skin, j);
+      const one = nodes[node] as Json;
+      if (said !== undefined) one['extras'] = { ...(one['extras'] as Json | undefined), ...said };
+    });
+    return at;
   });
   placeLights(lights, entries, nodes, roots, offset, depthFirst);
   return { nodes, roots, joints };

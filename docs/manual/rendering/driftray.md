@@ -68,11 +68,23 @@ voxel reads as sealed.
 Baking is offline work in a real game. The `.drft` format carries a model's fields as an `SDFV`
 chunk, and `streamDrft` hands them over through `onFields`.
 
-`addDistanceField(field, model, albedo)` declares a field for this frame: where it stands, by a
-matrix with uniform scale only, and what colour its surface is, which is what a bounce off it
-carries. Declarations are cleared at every `beginFrame`, so a scene declares its fields every frame,
+`addDistanceField(field, model, albedo, emissive)` declares a field for this frame: where it stands,
+by a matrix with uniform scale only, what colour its surface is, which is what a bounce off it
+carries, and what it gives off by itself. Declarations are cleared at every `beginFrame`, so a scene declares its fields every frame,
 and a field it stops declaring stops lighting. The renderer composes them into one world field around
 the camera at `endFrame`.
+
+### What glows
+
+`emissive` is one linear colour for the placement: its mesh's emissive colour times how much of it. The
+environment's `emissiveGain` and `nightFactor` apply to it as they do to what is drawn, so a panel
+lights the room by what it is seen to show. Left out, it is black, and a surface that glows is seen to
+and lights nothing.
+
+- A surface that glows in one place and not in another is two placements, or its average.
+- A flame or a bulb is smaller than the field's cells, and few of a probe's rays find it. Light the room
+  with a [lamp](lights.md) there, which bounces as well.
+- What has both a lamp and an `emissive` sends both. Declare the one that is meant.
 
 ## The probes
 
@@ -123,7 +135,11 @@ sun's. Rays that escape read the sky the frame drew.
 Measured against a path tracer of the example's kind of room, the far wall's red comes out at 187.7
 where the reference says 194.6 to 218.0. A hit takes the colour of its field cell's nearest surface,
 and the world field's finest cells are 17 centimetres, so a corner where two colours meet bounces a
-little of each.
+little of each. The same room with no sun, lit by that wall giving light off, reads 77.5 of red and
+24.1 of green where the reference says 82.1 to 89.5 and 24.6 to 26.5.
+
+Ask for `hdrScene` with it. Without it the probes are eight bits a channel: light over one is cut off,
+and a probe stops some levels short of a faint light that comes on or goes out.
 
 ## Baked bounce, without DriftRay
 

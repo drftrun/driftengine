@@ -1,8 +1,10 @@
-import { BODY_DYNAMIC } from './bodies.ts';
+import { BODY_DYNAMIC, BODY_KINEMATIC } from './bodies.ts';
 import type { BodySet } from './bodies.ts';
+import { SOCKET_STRIDE, putSocket, solveSocket, withGrid } from './socket.ts';
+import type { SocketRoom } from './socket.ts';
 
 /**
- * Joints: seven types, each solved with its own rows unrolled.
+ * Joints: eight types, each solved with its own rows unrolled.
  *
  * **This file refused a configurable 6-DOF joint until 2026-08-27, and the refusal was narrower
  * than it read.** What it argued against was replacing the six unrolled types with *one* joint
@@ -46,7 +48,9 @@ export const JOINT_PRISMATIC = 3;
 export const JOINT_FIXED = 4;
 export const JOINT_CONE_TWIST = 5;
 export const JOINT_SIX_DOF = 6;
-export type JointType = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+/** A ball that goes farther one way than another, and is told how far each: see `socket.ts`. */
+export const JOINT_SOCKET = 7;
+export type JointType = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 /**
  * What one degree of freedom does, for `JOINT_SIX_DOF`.
@@ -85,7 +89,7 @@ export interface JointDesc {
   readonly axisZ?: number;
   /** Distance joints: the length held. Others: unused. */
   readonly length?: number;
-  /** Limits, as a cosine for a cone and as metres or a sine of a half-angle otherwise. */
+  /** Limits, as metres or as the sine of a half-angle, a turn counted from `rest`. */
   readonly lower?: number;
   readonly upper?: number;
   /** A cone half-angle's cosine, and a twist half-angle's sine. Cone-twist only. */
@@ -119,6 +123,14 @@ export interface JointDesc {
   readonly dofLower?: readonly number[];
   /** Upper bounds, in the same units and the same order. */
   readonly dofUpper?: readonly number[];
+  /**
+   * How B is turned in A where nothing is wrong, as four numbers: what a hinge is locked to and what every turn is counted from. How the
+   * two are when the joint is made where absent, which is right for whatever is jointed as it stands. Something that is jointed in the
+   * middle of a movement says its rest here, or its limits are counted from where it happened to be.
+   */
+  readonly rest?: ArrayLike<number>;
+  /** A socket's room, and nothing to any other type. */
+  readonly socket?: SocketRoom;
 }
 
 export class JointSet {
@@ -147,8 +159,14 @@ export class JointSet {
   dofMode: Uint8Array;
   dofLower: Float32Array;
   dofUpper: Float32Array;
+  /** Sockets only: their axes and how far they go. */
+  socket: Float32Array;
+  /** Where in `grids` a socket's twists are, or -1. A grid is kept once however many sockets were made from the same one. */
+  gridAt: Int32Array;
+  grids: Float32Array = new Float32Array(1);
 
   private cap: number;
+  private readonly known = new WeakMap<object, number>();
 
   constructor(capacity = 32) {
     this.cap = capacity;
@@ -174,6 +192,8 @@ export class JointSet {
     this.dofMode = new Uint8Array(this.cap * DOF_COUNT);
     this.dofLower = new Float32Array(this.cap * DOF_COUNT);
     this.dofUpper = new Float32Array(this.cap * DOF_COUNT);
+    this.socket = new Float32Array(this.cap * SOCKET_STRIDE);
+    this.gridAt = new Int32Array(this.cap).fill(-1);
   }
 
   add(bodies: BodySet, d: JointDesc): number {
@@ -248,6 +268,19 @@ export class JointSet {
       this.dofLower[j * DOF_COUNT + k] = d.dofLower?.[k] ?? 0;
       this.dofUpper[j * DOF_COUNT + k] = d.dofUpper?.[k] ?? 0;
     }
+    this.gridAt[j] = -1;
+    if (d.type === JOINT_SOCKET) {
+      putSocket(d.socket, this.socket, j * SOCKET_STRIDE);
+      const twists = d.socket?.twists;
+      if (twists !== undefined) {
+        let at = this.known.get(twists);
+        if (at === undefined) {
+          [this.grids, at] = withGrid(this.grids, twists);
+          this.known.set(twists, at);
+        }
+        this.gridAt[j] = at;
+      }
+    }
     /*
      * A motor asked for and not delivered is a silent no-op: nothing throws, the axis never
      * drives, and it reads as a broken motor rather than as an unsupported one. Said out loud
@@ -266,12 +299,13 @@ export class JointSet {
     }
 
     /*
-     * The relative rotation now becomes the one the joint holds. Capturing it here rather than
-     * taking it as a parameter is what lets a caller pose a rig and then joint it, which is how
+     * The relative rotation now becomes the one the joint holds, unless the caller says another. Capturing it
+     * here is what lets a caller pose a rig and then joint it, which is how
      * `ragdollFromSkeleton` will build one — and it is the only sane default, since any other
      * choice would snap the bodies on the first tick.
      */
-    relativeRotation(bodies, d.bodyA, d.bodyB, this.restRel, j * 4);
+    if (d.rest === undefined) relativeRotation(bodies, d.bodyA, d.bodyB, this.restRel, j * 4);
+    else for (let k = 0; k < 4; k++) this.restRel[j * 4 + k] = d.rest[k] ?? 0;
     return j;
   }
 
@@ -303,6 +337,8 @@ export class JointSet {
     this.dofMode = g(this.dofMode, DOF_COUNT);
     this.dofLower = g(this.dofLower, DOF_COUNT);
     this.dofUpper = g(this.dofUpper, DOF_COUNT);
+    this.socket = g(this.socket, SOCKET_STRIDE);
+    this.gridAt = g(this.gridAt);
   }
 }
 
@@ -372,6 +408,14 @@ export function solveJoints(
   useBias: boolean,
   hertz: number,
   damping: number,
+  /**
+   * How much of the tick is still to go, in seconds, as this substep begins.
+   *
+   * A kinematic body is put where it ends the tick before the tick is stepped, and says how fast it goes. Held to that place from the first
+   * substep and going at that speed too, whatever hung from it went twice over and ran ahead: 27 mm at three metres a second and 89 at ten.
+   * So its end of a joint is taken to be where it is by now. One that says no speed is there already, as it always was.
+   */
+  left = 0,
 ): void {
   const omega = 2 * Math.PI * hertz;
   const a1 = 2 * damping + h * omega;
@@ -390,6 +434,11 @@ export function solveJoints(
     bodies.worldInverseInertia(b, iB);
     rotateLocal(bodies, a, joints.localA, j * 3, rA);
     rotateLocal(bodies, b, joints.localB, j * 3, rB);
+    AHEAD.fill(0);
+    if (left > 0) {
+      ahead(bodies, a, rA, -left);
+      ahead(bodies, b, rB, left);
+    }
 
     const type = joints.type[j];
     if (type === JOINT_DISTANCE) {
@@ -410,6 +459,8 @@ export function solveJoints(
         solvePrismatic(bodies, joints, j, a, b, dt, biasRate, massScale, impulseScale);
       } else if (type === JOINT_CONE_TWIST) {
         solveConeTwist(bodies, joints, j, a, b, biasRate, massScale, impulseScale);
+      } else if (type === JOINT_SOCKET) {
+        solveSocket(bodies, joints, j, a, b, biasRate, massScale, impulseScale);
       }
     }
 
@@ -421,6 +472,19 @@ export function solveJoints(
     const mag = Math.sqrt(px * px + py * py + pz * pz);
     if (mag > (joints.breakImpulse[j] ?? Infinity)) joints.broken[j] = 1;
   }
+}
+
+/** How much farther apart the two ends of a joint are than they are by now, for bodies already where the tick will leave them. */
+const AHEAD: [number, number, number] = [0, 0, 0];
+
+/** Add how far a kinematic body's end of a joint still has to go, or nothing for one that is solved. */
+function ahead(bodies: BodySet, i: number, r: ArrayLike<number>, seconds: number): void {
+  if (bodies.type[i] !== BODY_KINEMATIC) return;
+  const [x, y, z] = [r[0] ?? 0, r[1] ?? 0, r[2] ?? 0];
+  const [wx, wy, wz] = [bodies.angX[i] ?? 0, bodies.angY[i] ?? 0, bodies.angZ[i] ?? 0];
+  AHEAD[0] += seconds * ((bodies.velX[i] ?? 0) + wy * z - wz * y);
+  AHEAD[1] += seconds * ((bodies.velY[i] ?? 0) + wz * x - wx * z);
+  AHEAD[2] += seconds * ((bodies.velZ[i] ?? 0) + wx * y - wy * x);
 }
 
 /** Three linear rows, solved together through the inverse of the 3×3 effective mass. */
@@ -437,9 +501,9 @@ function solvePoint(
   pointMass(bodies, a, b);
   invertSymmetric3(K, KINV);
   // C, the positional error the bias answers to.
-  const cx = (bodies.posX[b] ?? 0) + rB[0] - (bodies.posX[a] ?? 0) - rA[0];
-  const cy = (bodies.posY[b] ?? 0) + rB[1] - (bodies.posY[a] ?? 0) - rA[1];
-  const cz = (bodies.posZ[b] ?? 0) + rB[2] - (bodies.posZ[a] ?? 0) - rA[2];
+  const cx = (bodies.posX[b] ?? 0) + rB[0] - (bodies.posX[a] ?? 0) - rA[0] - AHEAD[0];
+  const cy = (bodies.posY[b] ?? 0) + rB[1] - (bodies.posY[a] ?? 0) - rA[1] - AHEAD[1];
+  const cz = (bodies.posZ[b] ?? 0) + rB[2] - (bodies.posZ[a] ?? 0) - rA[2] - AHEAD[2];
   pointVelocity(bodies, a, b);
   const dx = V[0] + biasRate * cx;
   const dy = V[1] + biasRate * cy;
@@ -506,9 +570,9 @@ function solveDistance(
   massScale: number,
   impulseScale: number,
 ): void {
-  let ux = (bodies.posX[b] ?? 0) + rB[0] - (bodies.posX[a] ?? 0) - rA[0];
-  let uy = (bodies.posY[b] ?? 0) + rB[1] - (bodies.posY[a] ?? 0) - rA[1];
-  let uz = (bodies.posZ[b] ?? 0) + rB[2] - (bodies.posZ[a] ?? 0) - rA[2];
+  let ux = (bodies.posX[b] ?? 0) + rB[0] - (bodies.posX[a] ?? 0) - rA[0] - AHEAD[0];
+  let uy = (bodies.posY[b] ?? 0) + rB[1] - (bodies.posY[a] ?? 0) - rA[1] - AHEAD[1];
+  let uz = (bodies.posZ[b] ?? 0) + rB[2] - (bodies.posZ[a] ?? 0) - rA[2] - AHEAD[2];
   const len = Math.sqrt(ux * ux + uy * uy + uz * uz);
   if (len < 1e-9) return;
   ux /= len;
@@ -594,9 +658,9 @@ function solvePrismatic(
   const p2x = PERP[3];
   const p2y = PERP[4];
   const p2z = PERP[5];
-  const cx = (bodies.posX[b] ?? 0) + rB[0] - (bodies.posX[a] ?? 0) - rA[0];
-  const cy = (bodies.posY[b] ?? 0) + rB[1] - (bodies.posY[a] ?? 0) - rA[1];
-  const cz = (bodies.posZ[b] ?? 0) + rB[2] - (bodies.posZ[a] ?? 0) - rA[2];
+  const cx = (bodies.posX[b] ?? 0) + rB[0] - (bodies.posX[a] ?? 0) - rA[0] - AHEAD[0];
+  const cy = (bodies.posY[b] ?? 0) + rB[1] - (bodies.posY[a] ?? 0) - rA[1] - AHEAD[1];
+  const cz = (bodies.posZ[b] ?? 0) + rB[2] - (bodies.posZ[a] ?? 0) - rA[2] - AHEAD[2];
   for (let row = 0; row < 2; row++) {
     const nx = row === 0 ? p1x : p2x;
     const ny = row === 0 ? p1y : p2y;
@@ -659,7 +723,6 @@ function solveConeTwist(
   massScale: number,
   impulseScale: number,
 ): void {
-  relativeRotation(bodies, a, b, REL, 0);
   // The rest frame's axis, and where B has taken it.
   worldAxis(bodies, joints, j, a);
   const ax = AXIS[0];
@@ -694,8 +757,7 @@ function solveConeTwist(
       applyAngular(bodies, a, b, nx * p, ny * p, nz * p);
     }
   }
-  // The twist about the axis, as the relative quaternion's component along it.
-  const twist = REL[0] * ax + REL[1] * ay + REL[2] * az;
+  const twist = turnedAbout(bodies, joints, j, a, b);
   const bound = joints.twistSin[j] ?? 1;
   if (Math.abs(twist) > bound) {
     const over = twist > 0 ? twist - bound : twist + bound;
@@ -739,9 +801,9 @@ function solveSixDof(
   const base = j * DOF_COUNT;
 
   /* The offset between the two anchors, which every linear row projects onto its own axis. */
-  const cx = (bodies.posX[b] ?? 0) + rB[0] - (bodies.posX[a] ?? 0) - rA[0];
-  const cy = (bodies.posY[b] ?? 0) + rB[1] - (bodies.posY[a] ?? 0) - rA[1];
-  const cz = (bodies.posZ[b] ?? 0) + rB[2] - (bodies.posZ[a] ?? 0) - rA[2];
+  const cx = (bodies.posX[b] ?? 0) + rB[0] - (bodies.posX[a] ?? 0) - rA[0] - AHEAD[0];
+  const cy = (bodies.posY[b] ?? 0) + rB[1] - (bodies.posY[a] ?? 0) - rA[1] - AHEAD[1];
+  const cz = (bodies.posZ[b] ?? 0) + rB[2] - (bodies.posZ[a] ?? 0) - rA[2] - AHEAD[2];
 
   for (let k = 0; k < 3; k++) {
     const mode = joints.dofMode[base + k] ?? DOF_LOCKED;
@@ -949,9 +1011,7 @@ function motorAndLimit(
   const lower = joints.lower[j] ?? -Infinity;
   const upper = joints.upper[j] ?? Infinity;
   if (lower !== -Infinity || upper !== Infinity) {
-    relativeRotation(bodies, a, b, REL, 0);
-    // The rotation about the axis, as the relative quaternion's component along it.
-    const s = REL[0] * ax + REL[1] * ay + REL[2] * az;
+    const s = turnedAbout(bodies, joints, j, a, b);
     const at = j * 6 + 5;
     if (s < lower || s > upper) {
       const low = s < lower;
@@ -1067,7 +1127,7 @@ function angularMass(): void {
   for (let k = 0; k < 6; k++) K[k] = (iA[k] ?? 0) + (iB[k] ?? 0);
 }
 
-function angularAxisMass(nx: number, ny: number, nz: number): number {
+export function angularAxisMass(nx: number, ny: number, nz: number): number {
   const k = quad(iA, nx, ny, nz) + quad(iB, nx, ny, nz);
   return k > 0 ? 1 / k : 0;
 }
@@ -1192,7 +1252,7 @@ function applyLinear(
   }
 }
 
-function applyAngular(
+export function applyAngular(
   bodies: BodySet,
   a: number,
   b: number,
@@ -1301,6 +1361,31 @@ export function relativeRotation(
   out[at + 1] = aw * by - ax * bz + ay * bw + az * bx;
   out[at + 2] = aw * bz + ax * by - ay * bx + az * bw;
   out[at + 3] = aw * bw - ax * bx - ay * by - az * bz;
+}
+
+/**
+ * How far B is turned about the joint's free axis from how the joint was made, as the sine of half the angle.
+ *
+ * **Both are told in A's own frame**, the turn and the axis, which is what makes it the same however A is turned. Until 4.27.0 the axis
+ * was the world's, so a limit held where A happened to be unturned and nowhere else, and it was counted from A and not from how the two
+ * were made. The nearer way round, since a body put somewhere by hand may come with either of the two quaternions its turn has.
+ */
+function turnedAbout(bodies: BodySet, joints: JointSet, j: number, a: number, b: number): number {
+  relativeRotation(bodies, a, b, REL, 0);
+  const r = joints.restRel;
+  const at = j * 4;
+  const rx = -(r[at] ?? 0);
+  const ry = -(r[at + 1] ?? 0);
+  const rz = -(r[at + 2] ?? 0);
+  const rw = r[at + 3] ?? 1;
+  const ex = REL[3] * rx + REL[0] * rw + REL[1] * rz - REL[2] * ry;
+  const ey = REL[3] * ry - REL[0] * rz + REL[1] * rw + REL[2] * rx;
+  const ez = REL[3] * rz + REL[0] * ry - REL[1] * rx + REL[2] * rw;
+  const ew = REL[3] * rw - REL[0] * rx - REL[1] * ry - REL[2] * rz;
+  const o = j * 3;
+  const along =
+    ex * (joints.axis[o] ?? 0) + ey * (joints.axis[o + 1] ?? 0) + ez * (joints.axis[o + 2] ?? 0);
+  return ew < 0 ? -along : along;
 }
 
 /**

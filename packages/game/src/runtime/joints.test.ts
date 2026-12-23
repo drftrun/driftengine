@@ -1,8 +1,10 @@
+import { JOINT_REVOLUTE } from '@driftengine/physics';
 import { describe, expect, it } from 'vitest';
 import { createProject } from '../project/create.ts';
 import type { EntityData, ProjectData, SceneData } from '../project/types.ts';
 import { damage } from './harm.ts';
 import { NO_INPUT } from './input.ts';
+import { walkerOf } from './character.ts';
 import { limpOf } from './limp.ts';
 import { Play } from './play.ts';
 
@@ -109,7 +111,50 @@ describe('a joint', () => {
 });
 
 describe('somebody who falls limp', () => {
-  it('LIES ON THE GROUND WHERE THEY FELL, and takes every bone of it away with them', () => {
+  it.each([
+    ['as they always have', {}, 0],
+    ['with joints that go only as far as they do', { joints: 'hard' }, 2],
+  ] as const)(
+    'LIES ON THE GROUND WHERE THEY FELL, and takes every bone of it away with them, %s',
+    (_, person, hinges) => {
+      const play = new Play({
+        project: game({
+          who: {
+            name: 'Who',
+            position: [0, 0, -4],
+            components: { person, character: { control: 'none' }, health: { atZero: 'falls' } },
+          },
+        }),
+        scene: 'main',
+      });
+      run(play, 0.5);
+      const before = play.solids.world.bodies.count;
+      const who = play.find('who');
+      if (who === undefined) throw new Error('nobody');
+      damage(play, who, 1000);
+      run(play, 0.05);
+      const doll = limpOf(who)?.doll;
+      if (doll === undefined) throw new Error('not limp');
+      /* Two knees are hinges, or none of them is. */
+      const { joints } = play.solids.world;
+      const types = [...joints.type.subarray(0, joints.count)];
+      expect(types.filter((type) => type === JOINT_REVOLUTE).length >= hinges).toBe(true);
+      expect(types.includes(JOINT_REVOLUTE)).toBe(hinges > 0);
+      /* Their hips start where standing put them, most of a metre up, and end a hand or two off the ground. */
+      expect(doll.rootY()).toBeGreaterThan(0.7);
+      run(play, 3);
+      expect(doll.rootY()).toBeLessThan(0.4);
+      expect(doll.rootY()).toBeGreaterThan(0);
+      expect(Math.hypot(doll.rootX(), doll.rootZ() + 4)).toBeLessThan(1.5);
+      expect(who.y, 'and the thing is where they lie').toBeCloseTo(doll.rootY(), 3);
+      expect(play.solids.world.bodies.count).toBeGreaterThan(before + 8);
+      play.destroy(who);
+      run(play, 0.1);
+      expect(play.solids.world.bodies.count).toBeLessThan(before);
+    },
+  );
+
+  it('FALLS THE WAY THEY RAN, with the push on top of it', () => {
     const play = new Play({
       project: game({
         who: {
@@ -121,23 +166,16 @@ describe('somebody who falls limp', () => {
       scene: 'main',
     });
     run(play, 0.5);
-    const before = play.solids.world.bodies.count;
     const who = play.find('who');
     if (who === undefined) throw new Error('nobody');
+    walkerOf(play, who).controller.velX = 6;
     damage(play, who, 1000);
-    run(play, 0.05);
     const doll = limpOf(who)?.doll;
-    if (doll === undefined) throw new Error('not limp');
-    /* Their hips start where standing put them, most of a metre up, and end a hand or two off the ground. */
-    expect(doll.rootY()).toBeGreaterThan(0.7);
-    run(play, 3);
-    expect(doll.rootY()).toBeLessThan(0.4);
-    expect(doll.rootY()).toBeGreaterThan(0);
-    expect(Math.hypot(doll.rootX(), doll.rootZ() + 4)).toBeLessThan(1.5);
-    expect(who.y, 'and the thing is where they lie').toBeCloseTo(doll.rootY(), 3);
-    expect(play.solids.world.bodies.count).toBeGreaterThan(before + 8);
-    play.destroy(who);
-    run(play, 0.1);
-    expect(play.solids.world.bodies.count).toBeLessThan(before);
+    const { velX, velY } = play.solids.world.bodies;
+    for (const body of doll?.bodyOf ?? []) {
+      if (body < 0) continue;
+      expect(velX[body]).toBeCloseTo(6, 5);
+      expect(velY[body]).toBeCloseTo(0.5, 1);
+    }
   });
 });

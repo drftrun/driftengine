@@ -34,7 +34,7 @@ function argOf(name, fallback) {
 
 const base = argOf('base', 'http://localhost:5199').replace(/\/$/, '');
 
-async function read(indirect, seed = '1') {
+async function read(indirect, seed = '1', more = '') {
   const browser = await launch();
   const client = await connect(browser.port);
   /*
@@ -43,7 +43,7 @@ async function read(indirect, seed = '1') {
    * not zero, so the page reports -1 and this prints "unmeasured" rather than a number.
    */
   const page = await client.page(
-    `${base}/bounce.html?backend=webgpu&indirect=${indirect}&seed=${seed}&gputiming=1`,
+    `${base}/bounce.html?backend=webgpu&indirect=${indirect}&seed=${seed}&gputiming=1${more}`,
     1280,
     720,
   );
@@ -216,6 +216,37 @@ check(
   'and follows the wall that changed colour without one either',
   unseeded.followed > off.followed * 1.5,
   `blue over red, rasterised ${off.followed.toFixed(3)} against unseeded ${unseeded.followed.toFixed(3)}`,
+);
+
+/*
+ * **And the same room with no sun, lit by a wall that gives light off by itself.** Until 4.27.0 the trace returned nothing for it,
+ * so a room of screens went dark as it was turned on. Held to the path tracer of the same room on its two channels with enough
+ * light in them to be read; halved by the night factor, which is what the frame draws the wall by; and out once the wall is.
+ *
+ * **With `hdr=1`, so that the probes keep their range.** In eight bits a probe that averages its refreshes stops where a fifth of what
+ * is left is under half a level: five levels short of a light that comes on, and five over one that has gone.
+ */
+const glowing = (await read('1', '0', '&hdr=1&glow=1')).result;
+const half = (await read('1', '0', '&hdr=1&glow=1&night=0.5')).result;
+const glow = farWallRange(60000, true);
+for (const [k, name] of [
+  [0, 'r'],
+  [1, 'g'],
+])
+  check(
+    `a wall that glows lights the room as a path tracer says, ${name === 'r' ? 'red' : 'green'}`,
+    glowing.wall[name] >= glow.low[k] * 0.9 && glowing.wall[name] <= glow.high[k] * 1.1,
+    `${glowing.wall[name].toFixed(1)} against ${glow.low[k].toFixed(1)} to ${glow.high[k].toFixed(1)}`,
+  );
+check(
+  'and by half as much at half the night factor, as it is drawn',
+  Math.abs(half.wall.r / glowing.wall.r - 0.5) < 0.03,
+  `${half.wall.r.toFixed(1)} against ${glowing.wall.r.toFixed(1)}`,
+);
+check(
+  'and the room is dark once it goes out',
+  glowing.repainted.r < glowing.wall.r * 0.1,
+  `${glowing.repainted.r.toFixed(1)} against ${glowing.wall.r.toFixed(1)}`,
 );
 
 process.exit(failed === 0 ? 0 : 1);

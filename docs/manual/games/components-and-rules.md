@@ -47,6 +47,7 @@ A simple solid with a colour or a picture on it.
 | `glowMap` | a path under `assets/` | nothing | Where it gives off light, and in what colour, times its Glow. |
 | `glow` | number, 0 to 10 | `0` | Light the surface gives off by itself. It has a halo where that outshines what is lit around it: from about 1.2 at night, 3 indoors and 6 in the sun. |
 | `opacity` | number, 0 to 1 | `1` | Below 1 it can be seen through. |
+| `joints` | `any`, `soft`, `hard` | `"any"` | Anywhere is as it is posed. Kept, its joints go as far as its file says they do, or as a person’s do where its skeleton is one. |
 | `shadow` | true or false | `true` | Whether it stands in the way of light. |
 
 ### 3D model (`model`)
@@ -90,6 +91,8 @@ Somebody, made from numbers: a body, what they wear, and how they move. Stands o
 | `hairFullness` | number, 0.4 to 1.8 | `1` | How much hair there is. |
 | `hairLength` | number, 0.5 to 1.5 | `1` | For its cut: half as long, or half as long again. |
 | `hairTips` | number, 0 to 1 | `0.25` | How much lighter it is at its ends. |
+| `hairSwing` | number, 0 to 1 | `0` | How freely all of their hair swings, short hair as well. At 0 it is as the cut has it: long hair and a ponytail swing, and short hair stays put. |
+| `hairDrawn` | `cards`, `strands` | `"cards"` | Hair by hair, each of some sixty thousand is drawn by itself and swings, for the two or three people nearest to the camera. It takes WebGPU and a detail of High or more; everybody else’s, and theirs from a few steps away, is cards. |
 | `beard` | true or false | `false` | A short one. |
 | `top` | `none`, `vest`, `tshirt`, `shirt`, `jacket`, `coat`, `plates` | `"tshirt"` | What is worn above the waist. |
 | `topColor` | `#rrggbb` | `"#3f6ea8"` | Of the cloth. |
@@ -109,6 +112,8 @@ Somebody, made from numbers: a body, what they wear, and how they move. Stands o
 | `weight` | number, 0 to 2 | `1` | How far the head and the limbs are left behind as the body turns, and go on past it as it stops. 0 is none and 2 is somebody worn out. Only drawn. |
 | `awake` | number, 0 to 1.5 | `0.7` | How much the head does by itself, and how far it turns to whom it looks at. 0 is still. Only drawn. |
 | `watches` | a thing by id | nothing | What the head turns to. Empty is whoever they fight, or somebody near. |
+| `joints` | `any`, `soft`, `hard` | `"any"` | Anywhere is as they are posed. Kept, no movement and no two of them blended bends a knee backwards or turns a chest right round, and somebody who falls falls like a body. An animation lets go of the bones it names as `free`. |
+| `solid` | true or false | `false` | Their hands and forearms are kept out of their own body and what they wear, whatever they are animated into. A hand that an animation says `rests` is laid on them whether this is on or not. Takes a second a person to make ready. |
 | `shadow` | true or false | `true` | Whether they stand in the way of light. |
 
 ### Animator (`animator`)
@@ -427,6 +432,9 @@ Somebody who fights: faces the other one, walks, steps, crouches, guards by hold
 | `speed` | number, 0 to 4 | `1` | How fast they walk. |
 | `team` | text | nothing | Two of one team leave each other alone. Empty is on nobody’s side. |
 | `shows` | a variable by name | nothing | A variable for a bar to follow. A match fills health1 and health2 by itself. |
+| `opens` | motion | nothing | What they do while it is counted in. Empty is the engine’s own. |
+| `wins` | motion | nothing | What they do once a round is theirs. Empty is the engine’s own. |
+| `knockedOut` | `made`, `limp` | `"made"` | The blow that ends a round. Limp, no two of them are alike, and they lie as they landed. It is for the picture alone: where they are for the fight is the same. |
 | `swingSound` | sound | `"swing"` | As one is thrown, whether or not it lands. |
 | `hitSound` | sound | `"punch"` | On whoever is hit. |
 | `heavySound` | sound | `"slam"` | On whoever is hit hard, or thrown. |

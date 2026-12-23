@@ -202,6 +202,7 @@ Each is added when a game reaches for it, and a game that never imports one carr
 | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `@driftengine/animation`                              | Skeletons, clips, blend trees and IK. [Guide](https://driftengine.dev/docs/simulation/animation)                           |
 | `@driftengine/animator`                               | Movements for people out of a few poses. [Guide](https://driftengine.dev/docs/simulation/driftanimator)                    |
+| `@driftengine/hair`                                   | Hair drawn hair by hair, and cards that swing the same way. [Guide](https://driftengine.dev/docs/rendering/hair)           |
 | `@driftengine/nav`                                    | Navigation meshes and routes. [Guide](https://driftengine.dev/docs/simulation/navigation)                                  |
 | `@driftengine/entities`                               | Entities, components, systems and prefabs, with rewind. [Guide](https://driftengine.dev/docs/simulation/entities)          |
 | `@driftengine/chemistry`                              | Heat, burning, phase changes and smoke. [Guide](https://driftengine.dev/docs/simulation/chemistry)                         |

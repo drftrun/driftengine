@@ -7,6 +7,7 @@ import {
   COMPOSE_INSTANCE_FLOATS,
   COMPOSE_PARAM_STRIDE,
   INSTANCE_DIMS,
+  INSTANCE_EMISSIVE,
   INSTANCE_OFFSET,
   INSTANCE_SCALE,
 } from '../../shaders/gi/composeField.wgsl.ts';
@@ -236,6 +237,33 @@ test('AN INSTANCE CARRIES ITS SOURCE OFFSET, so two fields do not read one field
   /* The scale the shader divides by, read off the matrix rather than asked for separately. */
   expect(instances[INSTANCE_SCALE]).toBeCloseTo(1, 6);
   expect(instances[COMPOSE_INSTANCE_FLOATS + INSTANCE_SCALE]).toBeCloseTo(2, 6);
+});
+
+test('WHAT GLOWS IS WRITTEN BEHIND EVERY CASCADE OF COLOURS, in a buffer with room for both', () => {
+  const gpu = recordingDevice();
+  const composer = new FieldComposer(gpu.device, OPTIONS);
+  const scene = new DistanceFieldScene();
+  const box = sphere(4);
+  scene.record(box, at(0), [0.5, 0.5, 0.5], [3, 2, 1]);
+  scene.record(box, at(3), [0.25, 0.5, 0.75]);
+  composer.compose(gpu.encoder, scene, [0, 0, 0]);
+
+  const instances = new Float32Array(gpu.bufferFor('gi-field instances').bytes.buffer);
+  const glows = (i: number): number[] => [
+    ...instances.subarray(
+      i * COMPOSE_INSTANCE_FLOATS + INSTANCE_EMISSIVE,
+      i * COMPOSE_INSTANCE_FLOATS + INSTANCE_EMISSIVE + 3,
+    ),
+  ];
+  expect([glows(0), glows(1)]).toEqual([
+    [3, 2, 1],
+    [0, 0, 0],
+  ]);
+  /* Four cubed samples in each of three cascades, three floats of colour each: 576, and as many again. */
+  const params = new Float32Array(gpu.bufferFor('gi-field params').bytes.buffer);
+  for (let level = 0; level < 3; level += 1)
+    expect(params[(level * COMPOSE_PARAM_STRIDE) / 4 + 10]).toBe(576);
+  expect(gpu.bufferFor('gi-field albedo').bytes.length).toBe(576 * 2 * 4);
 });
 
 test('THE SAMPLES ARE NOT RE-UPLOADED TO SAY WHAT THEY SAID LAST FRAME', () => {

@@ -6,7 +6,6 @@ import {
   SHADOW_PCF_OFFSETS,
   SHADOW_SLOPE_TEXELS,
   SHADOW_TERMINATOR_BAND,
-  SHADOW_TEXEL_SCALE,
 } from '../../gpudriven/shadow.ts';
 import { DIRECTIONAL_SHADOW_FADE_START, POINT_SHADOW_FADE_START } from '../../renderQuality.ts';
 
@@ -160,30 +159,38 @@ fn shadowFactor(
     return 1.0;
   }
 
-  let texel = ${SHADOW_TEXEL_SCALE.toFixed(2)} / settings.mapSize;
   let slopeLimit = ${SHADOW_SLOPE_TEXELS.toFixed(1)} / settings.mapSize;
-  let taps = u32(clamp(settings.taps, 1.0, ${SHADOW_PCF_OFFSETS.length}.0));
+  /* Every texel within reach, each by how near it is: see shadowTapsAside in gpudriven/shadow.ts. */
+  var aside = 2u;
+  if (settings.taps >= 16.0) {
+    aside = 4u;
+  } else if (settings.taps >= 8.0) {
+    aside = 3u;
+  }
+  let reach = f32(aside) * 0.5;
+  let cell = p.xy * settings.mapSize - 0.5;
+  let low = floor(cell - reach) + 1.0;
 
   var lit = 0.0;
-  for (var tap = 0u; tap < taps; tap = tap + 1u) {
-    let offset = SHADOW_TAPS[tap] * texel;
-    let u = p.x + offset.x;
-    let v = p.y + offset.y;
+  var taken = 0.0;
+  for (var tap = 0u; tap < aside * aside; tap = tap + 1u) {
+    let texel = low + vec2<f32>(f32(tap % aside), f32(tap / aside));
+    let nearness = max(vec2<f32>(reach) - abs(texel - cell), vec2<f32>(0.0));
+    let weight = nearness.x * nearness.y;
     /*
-     * The fetched depth belongs to the centre of the containing texel, not to the continuous
-     * coordinate — so the plane compensation is measured to that centre. Following the continuous
-     * one leaves half a texel of uncompensated slope, which is the repeating ribs a grazing face
-     * shows.
+     * The fetched depth belongs to the centre of the texel, so the plane compensation is measured to
+     * that centre. Following anything else leaves half a texel of uncompensated slope, which is the
+     * repeating ribs a grazing face shows.
      */
-    let centreU = (floor(u * settings.mapSize) + 0.5) / settings.mapSize;
-    let centreV = (floor(v * settings.mapSize) + 0.5) / settings.mapSize;
-    let raw = depthGradient.x * (centreU - p.x) + depthGradient.y * (centreV - p.y);
+    let centre = (texel + 0.5) / settings.mapSize;
+    let raw = dot(depthGradient, centre - p.xy);
     let slopeOffset = clamp(raw, -slopeLimit, slopeLimit);
     let receiverDepth = p.z + slopeOffset;
     let compare = receiverDepth - ${SHADOW_DEPTH_BIAS.toFixed(2)} / settings.depthSpan;
-    lit = lit + directionalVisibility(receiverDepth, compare, shadowDepthAt(u, v), settings);
+    lit = lit + weight * directionalVisibility(receiverDepth, compare, shadowDepthAt(centre.x, centre.y), settings);
+    taken = taken + weight;
   }
-  lit = lit / f32(taps);
+  lit = lit / max(taken, 1e-4);
 
   let amount = settings.strength * edgeFade * lowElevationFade * receiverFade;
   return 1.0 + (lit - 1.0) * amount;

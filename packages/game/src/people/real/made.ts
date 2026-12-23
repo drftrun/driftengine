@@ -9,7 +9,12 @@ import type { Fineness } from './hair.ts';
 /** Read once by each thread that makes anybody. */
 let file: PersonFile | null = null;
 
-export function madeReal(look: Look, fineness: Fineness, person: Uint8Array<ArrayBuffer>): Figure {
+export function madeReal(
+  look: Look,
+  fineness: Fineness,
+  person: Uint8Array<ArrayBuffer>,
+  combed = false,
+): Figure {
   file ??= readPerson(person);
-  return realFigureOf(file, look, fineness);
+  return realFigureOf(file, look, fineness, combed);
 }

@@ -8,7 +8,12 @@ import { describe, expect, it } from 'vitest';
 import type { MeshHandle, RendererApi } from '@driftengine/core';
 import { createProject } from '../project/create.ts';
 import type { ComponentData, ProjectData } from '../project/types.ts';
+import { BodyTouch, Skeleton, personHands } from '@driftengine/animation';
+import { PERSON_PARTS, bodyLimits, restOfRig } from '../people/limits.ts';
+import { solidOf } from '../people/solid.ts';
 import { MOTIONS } from '../people/motions.ts';
+import { JOINTS, PARENT } from '../people/rig.ts';
+import { ordinaryRig } from '../people/rig.ts';
 import { NO_INPUT } from '../runtime/input.ts';
 import { Play } from '../runtime/play.ts';
 import type { Thing } from '../runtime/thing.ts';
@@ -187,4 +192,119 @@ describe('people', () => {
     expect(Math.min(...up)).toBeLessThan(0);
     expect(Math.max(...up)).toBeGreaterThan(0);
   }, 30_000);
+});
+
+describe('how far their joints go', () => {
+  /** A knee folded forward by 60 degrees and a head right round, held there. */
+  const wrong = (free?: string[]): ProjectData['animations'][string] => ({
+    name: 'Wrong',
+    length: 1,
+    loop: true,
+    skeleton: 'person',
+    ...(free === undefined ? {} : { free }),
+    bones: {
+      leftLowerLeg: { turn: [{ at: 0, value: [-60, 0, 0] }] },
+      head: { turn: [{ at: 0, value: [0, 150, 0] }] },
+    },
+  });
+  /** How far each joint of somebody is past its end as they are drawn, by its name, where it is at all. */
+  const drawn = async (person: ComponentData, free?: string[]): Promise<Record<string, number>> => {
+    const { renderer } = counting();
+    const people = new People(renderer, noFiles, noImages);
+    const project: ProjectData = {
+      ...withPerson({ motion: 'wrong', steady: false, weight: 0, awake: 0, ...person }),
+      animations: { wrong: wrong(free) },
+    };
+    await people.prepare(project);
+    const play = new Play({ project, scene: project.game.start, model: () => undefined });
+    play.settle();
+    for (let i = 0; i < 30; i += 1) people.update(play, 1, 1 / 60);
+    const pose = people.posed(play.find('ana') as Thing)?.shown;
+    if (pose === undefined) throw new Error('Ana is drawn');
+    const limits = bodyLimits(ordinaryRig(), 'report');
+    limits.apply({ ...pose, rotation: pose.rotation.slice() });
+    return Object.fromEntries(
+      JOINTS.flatMap((name, j) => {
+        const past = Math.round(limits.past[j] as number);
+        return past > 0 ? [[name, past]] : [];
+      }),
+    );
+  };
+
+  it('IS ANYWHERE UNLESS THEY ARE KEPT, and then no motion puts one past its end', async () => {
+    const plain = await drawn({});
+    expect(plain['leftLowerLeg']).toBeGreaterThan(40);
+    expect(plain['head']).toBeGreaterThan(80);
+    expect(await drawn({ joints: 'hard' })).toEqual({});
+    expect(await drawn({ joints: 'soft' })).toEqual({});
+  });
+
+  it('but for the bones an animation lets go of', async () => {
+    const broken = await drawn({ joints: 'hard' }, ['leftLowerLeg']);
+    expect(Object.keys(broken)).toEqual(['leftLowerLeg']);
+    expect(broken['leftLowerLeg']).toBeGreaterThan(40);
+  });
+});
+
+describe('what of them touches them', () => {
+  /** An arm brought down and in, so that its hand is in their thigh, and what is said to rest. */
+  const into = (
+    rests?: ProjectData['animations'][string]['rests'],
+    degrees = -58,
+  ): ProjectData['animations'][string] => ({
+    name: 'In',
+    length: 1,
+    loop: true,
+    skeleton: 'person',
+    ...(rests === undefined ? {} : { rests }),
+    bones: { leftUpperArm: { turn: [{ at: 0, value: [0, 0, degrees] }] } },
+  });
+  /** How deep their left hand is in them as they are drawn, and how much of its palm is on their thigh and hips. */
+  const drawn = async (
+    person: ComponentData,
+    animation = into(),
+  ): Promise<{ readonly deep: number; readonly share: number }> => {
+    const people = new People(counting().renderer, noFiles, noImages);
+    const project: ProjectData = {
+      ...withPerson({ motion: 'in', steady: false, weight: 0, awake: 0, ...person }),
+      animations: { in: animation },
+    };
+    await people.prepare(project);
+    const play = new Play({ project, scene: project.game.start, model: () => undefined });
+    play.settle();
+    for (let i = 0; i < 30; i += 1) people.update(play, 1, 1 / 60);
+    const pose = people.posed(play.find('ana') as Thing)?.shown;
+    if (pose === undefined) throw new Error('Ana is drawn');
+    /* Asked of a body of its own, made here. */
+    const figure = figureOf(ORDINARY);
+    const { rig } = figure;
+    const joints = JOINTS.map((name, j) => ({ name, parent: PARENT[j] as number }));
+    const skeleton = new Skeleton(joints, rig.inverseBind);
+    const touch = new BodyTouch(
+      skeleton,
+      solidOf(figure),
+      personHands(joints, restOfRig(rig), PERSON_PARTS),
+    );
+    skeleton.applyPose(pose);
+    people.dispose();
+    return {
+      deep: touch.deepest('left').depth,
+      share: touch.share('left', ['leftUpperLeg', 'hips']),
+    };
+  };
+
+  it('IS WHAT THEY ARE ANIMATED INTO, UNLESS THEIR HANDS ARE KEPT OUT OF THEM', async () => {
+    expect((await drawn({})).deep).toBeGreaterThan(0.03);
+    expect((await drawn({ solid: true })).deep).toBeLessThan(0.012);
+    expect((await drawn({ solid: true, joints: 'hard' })).deep).toBeLessThan(0.012);
+  }, 60_000);
+
+  it('AND A HAND LIES WHERE AN ANIMATION SAYS IT RESTS, with nothing turned on for it', async () => {
+    const rests = [{ hand: 'left' as const, on: ['leftUpperLeg', 'hips'], from: 0, to: 1 }];
+    const air = await drawn({}, into(undefined, -35));
+    expect(air.share).toBe(0);
+    const laid = await drawn({}, into(rests, -35));
+    expect(laid.share).toBeGreaterThan(0.55);
+    expect(laid.deep).toBeLessThan(0.012);
+  }, 60_000);
 });

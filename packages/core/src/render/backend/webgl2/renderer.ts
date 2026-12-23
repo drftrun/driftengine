@@ -463,7 +463,7 @@ import type { InstancedOptions, MeshInstances } from '../../instances.ts';
 import { cutoutOf } from '../../cutoutCaster.ts';
 import { CasterGather } from '../../casterGather.ts';
 import type { CasterKind } from '../../casterGather.ts';
-import { CUTOUT_RESOLVE_CODE, resolveCutout } from '../../cutoutDither.ts';
+import { cutoutCode, resolveCutout } from '../../cutoutDither.ts';
 import type { CutoutResolve } from '../../cutoutDither.ts';
 import type { CutoutCaster } from '../../cutoutCaster.ts';
 import type { SurfaceTextureHandle } from '../api.ts';
@@ -2651,7 +2651,12 @@ export class WebGL2Renderer implements RendererApi {
    * The field is in the model matrix's own space and the matrix must carry uniform scale only.
    * `composeGlobalField` gives the reason: a distance is not preserved by a non-uniform scale.
    */
-  addDistanceField(_field: FieldSource, _model: ReadonlyMat4, _albedo?: ArrayLike<number>): void {
+  addDistanceField(
+    _field: FieldSource,
+    _model: ReadonlyMat4,
+    _albedo?: ArrayLike<number>,
+    _emissive?: ArrayLike<number>,
+  ): void {
     this.releaseRun();
     /* Deliberately nothing. See the comment above. */
   }
@@ -4948,18 +4953,19 @@ export class WebGL2Renderer implements RendererApi {
    */
   private cutoutResolveNow(material: SurfaceMaterial | null, translucent: boolean): CutoutResolve {
     if (translucent || material === null) return 'hard';
-    return resolveCutout(
-      material.cutoutMode ?? 'hard',
-      this.temporalJittering,
-      this.sceneTarget?.sampleCount ?? this.canvasSamples,
-    );
+    return resolveCutout(material.cutoutMode ?? 'hard', this.temporalJittering, this.samplesNow());
+  }
+
+  /** How many samples a pixel has where the world is drawn. */
+  private samplesNow(): number {
+    return this.sceneTarget?.sampleCount ?? this.canvasSamples;
   }
 
   /** The lit pass's `uCutout` for a material this frame, into scratch. See `uCutout`. */
   private cutoutUniform(material: SurfaceMaterial | null, translucent: boolean): Float32Array {
     const v = this.cutoutVector;
     v[0] = material?.cutout ?? 0;
-    v[1] = CUTOUT_RESOLVE_CODE[this.cutoutResolveNow(material, translucent)];
+    v[1] = cutoutCode(this.cutoutResolveNow(material, translucent), this.samplesNow());
     /* How many of the frame's lamps light it, 0 for all of them. See `uCutout`. */
     v[2] = lampLimitOf(material?.lampLimit);
     /* The material's lighting channels, which the lamps' are compared with. See `uCutout`. */

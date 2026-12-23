@@ -19,6 +19,8 @@
  * **The room is `bounce.ts`'s**, restated here because a browser module cannot be imported by a
  * script: 2 × 1.5 × 2 half-extents less 0.2 m slabs, open on +z where the camera stands, the -x wall
  * red and the rest white, the sun toward (0.75, 0.2, 0.63). A change there wants a change here.
+ *
+ * **`glow` is the page's `?glow=1`**: no sun, and that wall gives `GLOW` off by itself, beside what it reflects.
  */
 
 const LOW = [-1.8, -1.3, -1.8];
@@ -27,6 +29,8 @@ const WHITE = [0.82, 0.82, 0.82];
 const RED = [0.9, 0.06, 0.06];
 const SUN = [4, 3.88, 3.68];
 const SKY = [0.01, 0.01, 0.012];
+const GLOW = [0.8, 0.3, 0.1];
+const NONE = [0, 0, 0];
 const SUN_DIR = (() => {
   const d = [0.75, 0.2, 0.63];
   const l = Math.hypot(...d);
@@ -79,7 +83,7 @@ function cosineAbout(n, random) {
 }
 
 /** What arrives at `p` along `-d`: the radiance of whatever the ray from `p` along `d` strikes. */
-function radiance(p, d, depth, random) {
+function radiance(p, d, depth, random, glow) {
   const { axis, t } = exit(p, d);
   if (axis === 2 && d[2] > 0) return SKY;
   if (depth === 0) return [0, 0, 0];
@@ -90,16 +94,18 @@ function radiance(p, d, depth, random) {
   const cosine = Math.max(0, n[0] * SUN_DIR[0] + n[1] * SUN_DIR[1] + n[2] * SUN_DIR[2]);
   const toSun = cosine > 0 ? exit(q, SUN_DIR) : { axis: -1, t: 0 };
   const visible = toSun.axis === 2 && SUN_DIR[2] > 0 ? 1 : 0;
-  const bounced = radiance(q, cosineAbout(n, random), depth - 1, random);
-  return [0, 1, 2].map((k) => albedo[k] * (SUN[k] * cosine * visible + bounced[k]));
+  const bounced = radiance(q, cosineAbout(n, random), depth - 1, random, glow);
+  const sun = glow ? NONE : SUN;
+  const given = glow && albedo === RED ? GLOW : NONE;
+  return [0, 1, 2].map((k) => given[k] + albedo[k] * (sun[k] * cosine * visible + bounced[k]));
 }
 
 /** The cosine-weighted mean radiance at `p` about `n`, over `paths` paths. */
-export function meanRadiance(p, n, paths, seed) {
+export function meanRadiance(p, n, paths, seed, glow = false) {
   const random = generator(seed);
   const sum = [0, 0, 0];
   for (let i = 0; i < paths; i++) {
-    const l = radiance(p, cosineAbout(n, random), BOUNCES, random);
+    const l = radiance(p, cosineAbout(n, random), BOUNCES, random, glow);
     for (let k = 0; k < 3; k++) sum[k] += l[k];
   }
   return sum.map((v) => v / paths);
@@ -113,13 +119,13 @@ export function meanRadiance(p, n, paths, seed) {
  * a blend of the four probes at x = 1.6, y in {-0.3, 0.9} and z in {-0.8, 0.4}, facing -x, times the
  * white wall's albedo: whatever the blend's weights, it lies between the least and the most of them.
  */
-export function farWallRange(paths = 60000) {
+export function farWallRange(paths = 60000, glow = false) {
   const low = [Infinity, Infinity, Infinity];
   const high = [-Infinity, -Infinity, -Infinity];
   let seed = 1;
   for (const y of [-0.3, 0.9]) {
     for (const z of [-0.8, 0.4]) {
-      const e = meanRadiance([1.6, y, z], [-1, 0, 0], paths, seed++);
+      const e = meanRadiance([1.6, y, z], [-1, 0, 0], paths, seed++, glow);
       for (let k = 0; k < 3; k++) {
         const level = Math.min(255, WHITE[k] * e[k] * 255);
         low[k] = Math.min(low[k], level);

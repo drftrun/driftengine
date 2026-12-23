@@ -36,7 +36,7 @@ export const SHADOW_TEXEL_SCALE = 1.35;
  * shadow texels, and what draws is hard straight stripes along the map's texel grid — oblique on
  * screen, because that grid is turned by the sun rather than by the camera.
  */
-export const SHADOW_SLOPE_TEXELS = 9.1;
+export const SHADOW_SLOPE_TEXELS = 13.9;
 
 /** Subtracted from every comparison, in depth-span units. The contact bias. */
 export const SHADOW_DEPTH_BIAS = 0.14;
@@ -55,7 +55,15 @@ export const SHADOW_TERMINATOR_BAND: readonly [number, number] = [0.08, 0.2];
 export const SHADOW_DEPTH_FADE: readonly [number, number] = [0.9, 1];
 
 /**
- * The twelve taps, transcribed from `flat/pointShadow.ts`.
+ * How many texels aside a square of them is, of which every one answers by how near it is to the point: four at sixteen taps, three from eight and two below.
+ * `flat/directionalShadow.ts` says why a square weighed so and not places picked about the point: those had a shadow's edge come out as a pile of squares.
+ */
+export function shadowTapsAside(taps: number): 2 | 3 | 4 {
+  return taps >= 16 ? 4 : taps >= 8 ? 3 : 2;
+}
+
+/**
+ * The twelve places the panes' own maps are read at (`sunGlass.ts`), transcribed from `flat/pointShadow.ts`.
  *
  * A Poisson set rather than a grid: a grid filters along its own axes and bands across them, and
  * the sun turns the map's grid relative to the screen, so the banding arrives at an angle nobody
@@ -260,25 +268,31 @@ export function shadowFactor(
     1 - smoothstep(settings.maxSlope * DIRECTIONAL_SHADOW_FADE_START, settings.maxSlope, slope);
   if (lowElevationFade <= 0) return 1;
 
-  const texel = SHADOW_TEXEL_SCALE / settings.mapSize;
   const slopeLimit = SHADOW_SLOPE_TEXELS / settings.mapSize;
-  const taps = Math.max(1, Math.min(Math.trunc(settings.taps), SHADOW_PCF_OFFSETS.length));
+  const aside = shadowTapsAside(settings.taps);
+  const reach = aside / 2;
+  const [cellU, cellV] = [px * settings.mapSize - 0.5, py * settings.mapSize - 0.5];
+  const [lowU, lowV] = [Math.floor(cellU - reach) + 1, Math.floor(cellV - reach) + 1];
 
   let lit = 0;
-  for (let tap = 0; tap < taps; tap += 1) {
-    const offset = SHADOW_PCF_OFFSETS[tap] as readonly [number, number];
-    const u = px + offset[0] * texel;
-    const v = py + offset[1] * texel;
-    const centreU = (Math.floor(u * settings.mapSize) + 0.5) / settings.mapSize;
-    const centreV = (Math.floor(v * settings.mapSize) + 0.5) / settings.mapSize;
+  let taken = 0;
+  for (let tap = 0; tap < aside * aside; tap += 1) {
+    const texelU = lowU + (tap % aside);
+    const texelV = lowV + Math.floor(tap / aside);
+    const weight =
+      Math.max(reach - Math.abs(texelU - cellU), 0) * Math.max(reach - Math.abs(texelV - cellV), 0);
+    const centreU = (texelU + 0.5) / settings.mapSize;
+    const centreV = (texelV + 0.5) / settings.mapSize;
     const raw =
       (depthGradient[0] as number) * (centreU - px) + (depthGradient[1] as number) * (centreV - py);
     const slopeOffset = Math.min(Math.max(raw, -slopeLimit), slopeLimit);
     const receiverDepth = pz + slopeOffset;
     const compare = receiverDepth - SHADOW_DEPTH_BIAS / settings.depthSpan;
-    lit += directionalVisibility(receiverDepth, compare, depthAt(u, v), settings);
+    lit +=
+      weight * directionalVisibility(receiverDepth, compare, depthAt(centreU, centreV), settings);
+    taken += weight;
   }
-  lit /= taps;
+  lit /= Math.max(taken, 1e-4);
 
   const amount = settings.strength * edgeFade * lowElevationFade * receiverFade;
   return 1 + (lit - 1) * amount;

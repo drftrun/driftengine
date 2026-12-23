@@ -12,7 +12,16 @@ import { ofLeg } from './embody.ts';
 import type { Lands } from './legs.ts';
 import { anklesOf, flatten, kneeOf, roomFor } from './legs.ts';
 import type { Movement } from './movement.ts';
-import { below, blendJoint, copied, placeOf, placesOf, setTurn, turnAt } from './movement.ts';
+import {
+  below,
+  blendJoint,
+  copied,
+  fingersOf,
+  placeOf,
+  placesOf,
+  setTurn,
+  turnAt,
+} from './movement.ts';
 import type { Paired, PersonRig, Side } from './person.ts';
 import { SIDES } from './person.ts';
 import { handOf, reachArm, reachLeg } from './reach.ts';
@@ -107,8 +116,9 @@ function meant(asked: Movement, real: Movement, trunk: number, hands: number): M
   const { rig, frames } = real;
   const { part } = rig;
   let out = copied(real);
-  for (const j of [part.hips, ...rig.spine.map(([one]) => one), part.chest])
-    blendJoint(out, j, real, asked, trunk);
+  blendJoint(out, part.hips, real, asked, trunk);
+  for (const j of [...rig.spine.map(([one]) => one), part.chest])
+    blendJoint(out, j, real, asked, trunk, part.hips);
   const above = below(rig, part.chest);
   for (let f = 0; f < frames; f += 1) {
     const went = joined(turnAt(out, f, part.chest), back(turnAt(real, f, part.chest)));
@@ -118,7 +128,7 @@ function meant(asked: Movement, real: Movement, trunk: number, hands: number): M
   for (const side of SIDES) {
     const collar = part[`clavicle.${side}`];
     const before = copied(out);
-    blendJoint(out, collar, before, asked, trunk * 0.5);
+    blendJoint(out, collar, before, asked, trunk * 0.5, part.chest);
     const p = placesOf(out);
     const wrist = part[`hand.${side}`];
     const [mine, theirs] = [bendOf(out, p, ARM, side), bendOf(asked, want, ARM, side)];
@@ -139,7 +149,8 @@ function meant(asked: Movement, real: Movement, trunk: number, hands: number): M
     );
     if (hands > 0.8) {
       const reached = copied(out);
-      for (const j of handOf(rig, side)) blendJoint(out, j, reached, asked, hands);
+      const on = fingersOf(rig);
+      for (const j of handOf(rig, side)) blendJoint(out, j, reached, asked, hands, on[j]);
     }
   }
   return out;

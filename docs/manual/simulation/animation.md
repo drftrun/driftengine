@@ -8,7 +8,7 @@ areas: ['animation']
 
 # Animation
 
-`@driftengine/animation` is skeletons, clips, poses and the graphs over them, for 11.6 KB gzipped on
+`@driftengine/animation` is skeletons, clips, poses and the graphs over them, for 11.7 KB gzipped on
 top of core. Everything in it is a function of a time you hand it, and nothing in it reads a clock,
 so an animated character replays exactly and a playhead can scrub it backwards. It never touches
 the GPU either: it produces a palette, sixteen floats a joint, and core's renderer skins a mesh by
@@ -357,8 +357,16 @@ reach; one out of reach straightens the chain toward it, as an arm reaching too 
 
 The pole is a point the middle joint leans toward. A straight chain has no plane to bend in, and
 without a pole the elbow would flip as the character turned; the example's points down and behind
-the shoulder. The solve is closed form, so its answer does not depend on an iteration count. Limits
-and twist are left to the game, which knows how far its knees may bend.
+the shoulder. The solve is closed form, so its answer does not depend on an iteration count.
+
+Options follow the pole. `limits` keeps the bend to its own line and swings the limb round until its
+first joint allows it, so the hand still arrives. `weight` does part of it, `tipTurn` says how what
+is at the end is turned, a sole flat on a slope, and `ease` slows a limb down before it is straight.
+`solveChain` does the same for more than two bones, a spine or a tail, and `solveAim` turns a chain
+to look at something, each joint a share of it.
+
+How far joints go, hands kept out of a body, and falling and getting up again are in
+[A character's body](bodies.md), which runs all of it in one object.
 
 ## A body that is alive
 

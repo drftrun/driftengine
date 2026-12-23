@@ -15,6 +15,7 @@ import { BODY_STATIC } from '@driftengine/physics';
 import type { Fighter } from '../fight/fighter.ts';
 import { knownFighter } from '../fight/pair.ts';
 import { noTurns } from '../people/handMade.ts';
+import { PERSON_PARTS } from '../people/limits.ts';
 import type { Motion } from '../people/motions.ts';
 import { applyRow, applyTurns, createPlaced } from '../people/posture.ts';
 import type { Placed, Row } from '../people/posture.ts';
@@ -27,16 +28,6 @@ import type { Thing } from '../runtime/thing.ts';
 import { ARMS, attend, firmOf, looseness, onFeet, whoOf } from './bearing.ts';
 import { between } from './placing.ts';
 
-const sideOf = (side: 'left' | 'right') => ({
-  upperArm: `${side}UpperArm`,
-  forearm: `${side}LowerArm`,
-  hand: `${side}Hand`,
-  thigh: `${side}UpperLeg`,
-  shin: `${side}LowerLeg`,
-  foot: `${side}Foot`,
-  toe: `${side}Toe`,
-});
-const PARTS = { neck: 'neck', head: 'head', left: sideOf('left'), right: sideOf('right') };
 const LEGS = (['left', 'right'] as const).flatMap((side) =>
   (['UpperLeg', 'LowerLeg', 'Foot', 'Toe'] as const).map((one) => indexOf(`${side}${one}`)),
 );
@@ -190,9 +181,9 @@ export class Alive {
     const told = createPlaced(createPose(JOINTS.length));
     applyTurns(rig, STILL, [0, 0, 0], told);
     const own: Own = {
-      feet: new SteadyFeet(SKELETON_JOINTS, PARTS, told.pose),
-      weight: new LimbWeight(SKELETON_JOINTS, PARTS),
-      head: new AwakeHead(SKELETON_JOINTS, PARTS, thing.serial),
+      feet: new SteadyFeet(SKELETON_JOINTS, PERSON_PARTS, told.pose),
+      weight: new LimbWeight(SKELETON_JOINTS, PERSON_PARTS),
+      head: new AwakeHead(SKELETON_JOINTS, PERSON_PARTS, thing.serial),
       pose: createPose(JOINTS.length),
       told,
       last: new Float32Array(JOINTS.length * 4),

@@ -25,9 +25,11 @@ const { CASCADE_FLOATS, SAMPLE_FIELD_PARITY_WGSL, SAMPLE_PARAM_FLOATS } = await 
   `${ROOT}packages/core/src/render/shaders/gi/sampleField.wgsl.ts`
 );
 const {
+  COMPOSE_EMISSIVE_BASE,
   COMPOSE_FIELD_WGSL,
   COMPOSE_INSTANCE_FLOATS,
   INSTANCE_ALBEDO,
+  INSTANCE_EMISSIVE,
   COMPOSE_PARAM_FLOATS,
   COMPOSE_WORKGROUP,
   INSTANCE_BOUNDS,
@@ -158,6 +160,8 @@ try {
        * last one's. Values well apart so a wrong instance is a visibly wrong number.
        */
       albedo: [0.05 + (i % 7) * 0.13, 0.9 - (i % 5) * 0.17, 0.2 + (i % 3) * 0.29],
+      /* And every other one gives light off, over one as a lamp's glass does, and no two alike. */
+      ...(i % 2 === 0 ? { emissive: [0.5 + i * 0.25, 7 - i * 0.125, (i % 4) * 0.75] } : {}),
       transform: placement(
         Math.cos(angle) * 2.5,
         (random() - 0.5) * 3,
@@ -204,6 +208,7 @@ try {
     packedInstances[at + INSTANCE_ALBEDO] = albedo[0];
     packedInstances[at + INSTANCE_ALBEDO + 1] = albedo[1];
     packedInstances[at + INSTANCE_ALBEDO + 2] = albedo[2];
+    packedInstances.set(instance.emissive ?? [0, 0, 0], at + INSTANCE_EMISSIVE);
   }
 
   for (let level = 0; level < CASCADES; level += 1) {
@@ -220,6 +225,8 @@ try {
     /* The reach is the cascade's half-extent, which is what the reference fills with. */
     params[7] = (cascade.bounds[3] - cascade.bounds[0]) / 2;
     params[8] = instances.length;
+    /* One cascade a run here, so what glows is behind this one's colours. */
+    params[COMPOSE_EMISSIVE_BASE] = samples * 3;
 
     const out = await gpu.run({
       wgsl: COMPOSE_FIELD_WGSL,
@@ -229,7 +236,7 @@ try {
         { type: 'f32', values: packedInstances, readOnly: true },
         { type: 'f32', values: sourceBuffer, readOnly: true },
         { type: 'f32', length: samples, read: true },
-        { type: 'f32', length: samples * 3, read: true },
+        { type: 'f32', length: samples * 3 * 2, read: true },
       ],
     });
 
@@ -257,6 +264,13 @@ try {
           at * 3 + c,
           cascade.albedo[at * 3 + c],
           out[4][at * 3 + c],
+          0,
+        );
+        check(
+          `cascade ${level} glow`,
+          at * 3 + c,
+          cascade.emissive[at * 3 + c],
+          out[4][samples * 3 + at * 3 + c],
           0,
         );
       }

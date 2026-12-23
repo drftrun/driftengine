@@ -1,6 +1,18 @@
-import { mat3, quat, vec3 } from 'gl-matrix';
+import { quat, vec3 } from 'gl-matrix';
 
-import type { Pose } from './pose.ts';
+import { foldTo, keepTip, swingClear, weighed } from './ikKept.ts';
+import {
+  EPSILON,
+  angleBetween,
+  applyWorldRotation,
+  clampCosine,
+  onto,
+  projectOntoPlane,
+  rotateJointAboutWorldAxis,
+  worldPosition,
+} from './ikMath.ts';
+import type { JointLimits } from './limits.ts';
+import type { Numbers, Pose } from './pose.ts';
 import type { Skeleton } from './skeleton.ts';
 
 /**
@@ -12,10 +24,28 @@ import type { Skeleton } from './skeleton.ts';
  * solution buys nothing and makes the result depend on how many were run, which a replay cannot
  * tolerate.
  *
- * What it does not do is limits, twist or more than two bones. A knee that should not hyperextend
- * is a constraint this does not know about, and it is a game's decision rather than the engine's —
- * the same line the state machine draws about a character's verbs.
+ * **It knows nothing of what a knee may do until it is told**: with `limits` the middle joint folds about its own line and no
+ * other, and which way it points is looked for among those its first joint allows, from the pole outwards. That is chosen
+ * before the limb is put there and not clamped after, since a clamped limb is one whose hand is somewhere else.
+ *
+ * More than two bones is `solveChain`, which has to go round and round for it.
  */
+
+/** How a limb reaches, beyond where to. */
+export interface ReachOptions {
+  /** What its joints are kept to while it is worked out. One whose mode is `off` or `report` is free, as one with no limit is. */
+  readonly limits?: JointLimits;
+  /** How much of it is done: 0 leaves the pose as it was, 1 is all the way there. Each joint goes over in the one above it. */
+  readonly weight?: number;
+  /** How whatever is at the end of the limb is to be turned in the model, four numbers: a sole flat on a slope. Else it goes along. */
+  readonly tipTurn?: ArrayLike<number>;
+  /**
+   * How much of its full length it is slow to give, 0 to 0.5. A limb pulled straight stops dead at its last millimetre and its
+   * joint snaps for it; with 0.05 it only ever comes near, and the end of it stays short of a target that is that far.
+   */
+  readonly ease?: number;
+}
+const PLAIN: ReachOptions = {};
 
 /**
  * Reach `target` with the chain `root` → `mid` → `tip`, writing the two rotations into `pose`.
@@ -38,7 +68,9 @@ export function solveTwoBone(
   tip: number,
   target: ArrayLike<number>,
   poleHint: ArrayLike<number>,
+  options: ReachOptions = PLAIN,
 ): boolean {
+  const { limits, weight = 1, tipTurn, ease = 0 } = options;
   const joints = skeleton.joints;
   if (joints[mid]?.parent !== root || joints[tip]?.parent !== mid) {
     throw new Error(
@@ -72,8 +104,12 @@ export function solveTwoBone(
    */
   const longest = upper + lower;
   const shortest = Math.abs(upper - lower);
-  const reachable = reach <= longest && reach >= shortest;
-  const distance = Math.min(Math.max(reach, shortest + EPSILON), longest - EPSILON);
+  let reachable = reach <= longest && reach >= shortest;
+  const distance = Math.min(
+    Math.max(slowed(reach, longest, ease), shortest + EPSILON),
+    longest - EPSILON,
+  );
+  if (weight < 1) weighed.keep(pose, root, mid, tip);
 
   /*
    * **The mid joint first, and the order is the whole of it.** Rotating the root turns its entire
@@ -82,14 +118,16 @@ export function solveTwoBone(
    * suggests, leaves the tip at whatever length the pose already had and the aim step then puts it
    * on the wrong point of the right ray. Measured as a tip 1.22 units out where 1.00 was wanted.
    */
-  vec3.subtract(TO_ROOT, ROOT_POS, MID_POS);
-  vec3.subtract(TO_TIP, TIP_POS, MID_POS);
-  const midNow = angleBetween(TO_ROOT, TO_TIP);
-  const midWanted = Math.acos(
-    clampCosine((upper * upper + lower * lower - distance * distance) / (2 * upper * lower)),
-  );
-  bendAxis(TO_ROOT, TO_TIP, poleHint, ROOT_POS, AXIS);
-  rotateJointAboutWorldAxis(skeleton, pose, mid, AXIS, midWanted - midNow);
+  if (!foldTo(limits, pose, mid, tip, distance / upper)) {
+    vec3.subtract(TO_ROOT, ROOT_POS, MID_POS);
+    vec3.subtract(TO_TIP, TIP_POS, MID_POS);
+    const midNow = angleBetween(TO_ROOT, TO_TIP);
+    const midWanted = Math.acos(
+      clampCosine((upper * upper + lower * lower - distance * distance) / (2 * upper * lower)),
+    );
+    bendAxis(TO_ROOT, TO_TIP, poleHint, ROOT_POS, AXIS);
+    rotateJointAboutWorldAxis(skeleton, pose, mid, AXIS, midWanted - midNow);
+  }
   skeleton.applyPose(pose);
 
   /*
@@ -103,7 +141,7 @@ export function solveTwoBone(
   if (vec3.length(CHAIN_DIR) > EPSILON && vec3.length(TO_TARGET) > EPSILON) {
     vec3.normalize(CHAIN_DIR, CHAIN_DIR);
     vec3.normalize(TO_TARGET, TO_TARGET);
-    quat.rotationTo(AIM, CHAIN_DIR, TO_TARGET);
+    onto(AIM, CHAIN_DIR, TO_TARGET);
     applyWorldRotation(skeleton, pose, root, AIM);
     skeleton.applyPose(pose);
   }
@@ -116,8 +154,59 @@ export function solveTwoBone(
    */
   rollTowardPole(skeleton, pose, root, mid, poleHint);
   skeleton.applyPose(pose);
-
+  if (limits !== undefined) {
+    swingClear(limits, skeleton, pose, root, TO_TARGET);
+    skeleton.applyPose(pose);
+    worldPosition(skeleton, tip, TIP_POS);
+    /* What a joint would not do is told as a hand that is not there. */
+    if (vec3.distance(TIP_POS, TARGET) > longest * SHORT) reachable = false;
+  }
+  if (tipTurn !== undefined || limits !== undefined) keepTip(limits, skeleton, pose, tip, tipTurn);
+  if (weight < 1) weighed.back(pose, weight);
+  if (weight < 1 || tipTurn !== undefined || limits !== undefined) skeleton.applyPose(pose);
   return reachable;
+}
+
+/** Under this share of its length from its target, a limb is there: half a millimetre of an arm, and ten times what swinging it round loses. */
+const SHORT = 1e-3;
+
+/** A distance as a limb goes it that is slow to give the last of its length. */
+function slowed(reach: number, longest: number, ease: number): number {
+  const last = longest * Math.min(ease, 0.5);
+  const free = longest - last;
+  return last <= 0 || reach <= free ? reach : free + last * (1 - Math.exp((free - reach) / last));
+}
+
+/**
+ * The other way about: where a limb's end is and where its middle points, from a skeleton that is posed. What `solveTwoBone` is
+ * given to have the same limb again, for going over from joints that are turned to a hand that is held without a jump.
+ *
+ * False where the limb is straight, and so lies in no plane: the pole is then only where its middle is.
+ */
+export function readTwoBone(
+  skeleton: Skeleton,
+  root: number,
+  mid: number,
+  tip: number,
+  target: Numbers,
+  pole: Numbers,
+): boolean {
+  worldPosition(skeleton, root, ROOT_POS);
+  worldPosition(skeleton, mid, MID_POS);
+  worldPosition(skeleton, tip, TIP_POS);
+  vec3.subtract(CHAIN_DIR, TIP_POS, ROOT_POS);
+  vec3.normalize(CHAIN_DIR, CHAIN_DIR);
+  vec3.subtract(UPPER_DIR, MID_POS, ROOT_POS);
+  projectOntoPlane(UPPER_DIR, CHAIN_DIR, ELBOW_FLAT);
+  const out = vec3.length(ELBOW_FLAT);
+  const long = vec3.distance(ROOT_POS, MID_POS) + vec3.distance(MID_POS, TIP_POS);
+  const bent = out > long * 1e-4;
+  for (let c = 0; c < 3; c += 1) {
+    target[c] = TIP_POS[c] as number;
+    /* As far out again as the limb is long, so that a target that moves does not run past it. */
+    pole[c] = (MID_POS[c] as number) + (bent ? ((ELBOW_FLAT[c] as number) / out) * long : 0);
+  }
+  return bent;
 }
 
 /**
@@ -215,165 +304,6 @@ function tipOf(skeleton: Skeleton, joint: number): number {
   return joint;
 }
 
-/** The part of `v` with its component along `normal` removed. */
-function projectOntoPlane(v: vec3, normal: vec3, out: vec3): void {
-  const along = vec3.dot(v, normal);
-  vec3.scaleAndAdd(out, v, normal, -along);
-}
-
-/** A joint's world position: the translation column of its world matrix. */
-function worldPosition(skeleton: Skeleton, joint: number, out: vec3): void {
-  const at = joint * 16 + 12;
-  vec3.set(
-    out,
-    skeleton.world[at] as number,
-    skeleton.world[at + 1] as number,
-    skeleton.world[at + 2] as number,
-  );
-}
-
-/**
- * `acos` answers NaN a hair outside its domain, and a NaN rotation reaches the palette.
- *
- * **Defence in depth rather than the guard that matters**, which is worth saying because the
- * comment here claimed otherwise until it was perturbed: `distance` is already clamped into the
- * reachable band above, so every argument reaching this is inside [-1, 1] by construction and
- * removing the clamp leaves every test green. What it defends against is floating point on the
- * boundary of that band, which no deterministic test can reliably reach. Kept because the cost is
- * a comparison and the failure it prevents is a limb full of NaN.
- */
-function clampCosine(value: number): number {
-  return value < -1 ? -1 : value > 1 ? 1 : value;
-}
-
-function angleBetween(a: vec3, b: vec3): number {
-  const lengths = vec3.length(a) * vec3.length(b);
-  if (lengths <= EPSILON) return 0;
-  return Math.acos(clampCosine(vec3.dot(a, b) / lengths));
-}
-
-/**
- * Turn a joint by `angle` about a **world-space** axis, by writing its local rotation.
- *
- * A joint's world rotation is its parent's times its own, so a world-space delta `Q` gives
- * `local' = inverse(parentWorld) · Q · parentWorld · local` — and conjugating a rotation about an
- * axis is the same rotation about the transformed axis. So the axis is taken into the parent's
- * frame and the delta applied there, which is one vector transform instead of three quaternion
- * products.
- */
-function rotateJointAboutWorldAxis(
-  skeleton: Skeleton,
-  pose: Pose,
-  joint: number,
-  axis: vec3,
-  angle: number,
-): void {
-  if (!Number.isFinite(angle) || Math.abs(angle) <= EPSILON) return;
-  parentFrame(skeleton, joint, PARENT_ROT);
-  mat3.invert(PARENT_ROT, PARENT_ROT);
-  vec3.transformMat3(LOCAL_AXIS, axis, PARENT_ROT);
-  vec3.normalize(LOCAL_AXIS, LOCAL_AXIS);
-  quat.setAxisAngle(DELTA, LOCAL_AXIS, angle);
-  composeInto(pose, joint, DELTA);
-}
-
-/** The same, for a delta already expressed as a world-space quaternion. */
-function applyWorldRotation(skeleton: Skeleton, pose: Pose, joint: number, world: quat): void {
-  parentFrame(skeleton, joint, PARENT_ROT);
-  mat3.invert(INVERSE_PARENT, PARENT_ROT);
-  quat.fromMat3(PARENT_QUAT, PARENT_ROT);
-  quat.fromMat3(INVERSE_QUAT, INVERSE_PARENT);
-  quat.multiply(DELTA, INVERSE_QUAT, world);
-  quat.multiply(DELTA, DELTA, PARENT_QUAT);
-  composeInto(pose, joint, DELTA);
-}
-
-/**
- * The rotation part of a joint's parent's world matrix, or identity for a root.
- *
- * **The columns are normalised, and without that a scaled rig is solved wrong.** A world matrix's
- * upper 3x3 carries the scale as well as the rotation, and one of this function's two callers reads
- * *quaternions* out of it: `quat.fromMat3` recovers a rotation from the matrix trace by way of
- * `sqrt(trace + 1)`, so scaling the matrix scales the trace while that `+ 1` stays put. What comes
- * back is not the original rotation at a different length — it is a **different rotation**, and
- * normalising the quaternion afterwards only fixes the length of something already pointing the
- * wrong way.
- *
- * Measured against `gl-matrix` alone, a known rotation scaled and read back: 13.98 degrees out at
- * scale 0.5, 61.59 at 0.007132, 22.89 at 140.2. Neither direction is safe and nothing but exactly 1
- * is close. Reported from outside against an animal 46 mm long whose model is authored in metres —
- * the chain came out the right length to a part in ten million and pointed 108.8 degrees wrong,
- * with `solveTwoBone` returning `true` while doing it.
- *
- * **Why no test here saw it**: a rig authored at the scale it is played at has determinant 1, where
- * `quat.fromMat3` is exact. A scale in the hierarchy is the ordinary way to reuse one rig at two
- * sizes, and every skeleton in this package's suite was built without one until that report.
- *
- * The bend step is unaffected either way — it transforms an *axis* through this frame and
- * normalises the result, so a uniform scale divides out — but it is normalised for both callers
- * rather than for one, because a frame that means "rotation" should not sometimes mean something
- * else depending on who asked.
- *
- * **Uniform scale is what this makes exact.** A non-uniform one leaves shear that no per-column
- * normalise can remove, and a zero-length column is a collapsed joint with no frame to recover;
- * both keep the axis they had rather than dividing by zero. A hierarchy at unit scale divides by 1
- * and gets precisely what it got before.
- */
-function parentFrame(skeleton: Skeleton, joint: number, out: mat3): void {
-  const parent = skeleton.joints[joint]?.parent ?? -1;
-  if (parent < 0) {
-    mat3.identity(out);
-    return;
-  }
-  const at = parent * 16;
-  mat3.set(
-    out,
-    skeleton.world[at] as number,
-    skeleton.world[at + 1] as number,
-    skeleton.world[at + 2] as number,
-    skeleton.world[at + 4] as number,
-    skeleton.world[at + 5] as number,
-    skeleton.world[at + 6] as number,
-    skeleton.world[at + 8] as number,
-    skeleton.world[at + 9] as number,
-    skeleton.world[at + 10] as number,
-  );
-  for (let column = 0; column < 3; column++) {
-    const c = column * 3;
-    const x = out[c] as number;
-    const y = out[c + 1] as number;
-    const z = out[c + 2] as number;
-    const length = Math.hypot(x, y, z);
-    if (length <= EPSILON) continue;
-    out[c] = x / length;
-    out[c + 1] = y / length;
-    out[c + 2] = z / length;
-  }
-}
-
-/** `pose.rotation[joint] = delta · pose.rotation[joint]`, normalised. */
-function composeInto(pose: Pose, joint: number, delta: quat): void {
-  const at = joint * 4;
-  quat.set(
-    CURRENT,
-    pose.rotation[at] as number,
-    pose.rotation[at + 1] as number,
-    pose.rotation[at + 2] as number,
-    pose.rotation[at + 3] as number,
-  );
-  quat.multiply(CURRENT, delta, CURRENT);
-  quat.normalize(CURRENT, CURRENT);
-  for (let c = 0; c < 4; c++) pose.rotation[at + c] = CURRENT[c] as number;
-}
-
-/**
- * Below this a length is zero and an angle is nothing.
- *
- * Not a tuning constant: it is the width of the band where the arithmetic above stops being
- * defined. Every use of it guards a division or an `acos` domain.
- */
-const EPSILON = 1e-6;
-
 /* Module scope, claimed once: a solve runs per chain per frame. */
 const ROOT_POS = vec3.create();
 const MID_POS = vec3.create();
@@ -388,14 +318,7 @@ const AXIS = vec3.create();
 const POLE = vec3.create();
 const ELBOW_FLAT = vec3.create();
 const POLE_FLAT = vec3.create();
-const LOCAL_AXIS = vec3.create();
-const DELTA = quat.create();
 const AIM = quat.create();
-const CURRENT = quat.create();
-const PARENT_ROT = mat3.create();
-const INVERSE_PARENT = mat3.create();
-const PARENT_QUAT = quat.create();
-const INVERSE_QUAT = quat.create();
 /* Two non-parallel axes, so a target parallel to one is not parallel to the other. */
 const FALLBACK_POLE = vec3.fromValues(0, 0, 1);
 const SECOND_FALLBACK = vec3.fromValues(1, 0, 0);

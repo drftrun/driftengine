@@ -99,6 +99,10 @@ jointed to one another at the head they share. The options:
   nearly a ball, so one number for a whole body is wrong somewhere: too loose, and a landing body
   folds a limb through its torso. Write the numbers out, since `Math.cos` may differ by a last digit
   between two engines and a limit is compared every tick.
+- `limits`, how far each joint goes in degrees, the same data a pose is kept to, in place of the two
+  numbers above: a knee is then a hinge, and a shoulder reaches farther ahead than behind. See
+  [A character's body](bodies.md#how-far-joints-go). Where the body is built in another pose than the
+  one its limits are told from, `rest` says that one.
 - `selfCollision`, on by default: bones collide with the rest of their own doll, except bones that
   share an end, which overlap there by construction. Off is cheaper and lets a foot reach inside a
   ribcage, so keep it for a crowd nobody looks at closely.
@@ -112,9 +116,13 @@ The `Ragdoll` it returns has `bodyOf`, the body each joint's bone is or −1, an
   is built once, so between reactions its bodies sit where the last one left them; a reaction
   starts with `sync`, from the pose the character is in now.
 - `drive(world, pose, weight)` steers the bodies toward an animated pose: 1 tracks it, 0 goes limp,
-  and between is a hit reaction, a body knocked off its pose that tries to return. The pose is
+  and between is a hit reaction, a body knocked off its pose that tries to return. The weight may be
+  one a joint, for an arm that hangs from somebody who still tries to stand. The pose is
   anything with `translation`, `rotation` and `scale` per joint, relative to its parent, which an
   animation `Pose` is.
+- `carry(world, worldMatrices, dt, loose)` has an animation move the bones, all of them but those
+  that are `loose`, and `release(world)` lets them go at the speed they were carried, so a body that
+  is felled in a run goes on along it. `away(world)` takes the doll out of the way until it is needed.
 - `writePose(out)` writes the ragdoll's shape back into a pose, so the skinned character is drawn
   where the bodies are. Each joint is turned by the bone that starts at it, the one a skinned limb
   follows: the forearm's body turns the elbow. Each joint is placed along its own bone as that bone's
@@ -125,6 +133,9 @@ The `Ragdoll` it returns has `bodyOf`, the body each joint's bone is or −1, an
   there. A root's rotation is
   written in the frame of the node placed at `rootX`, `rootY` and `rootZ`, so that node carries no
   rotation of its own.
+
+`CharacterBody` does all of this for a character that walks, is hit, falls and gets up, and
+`DollStates` has joints of it break or come off: see [A character's body](bodies.md).
 
 ## Cloth
 

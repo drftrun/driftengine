@@ -258,6 +258,18 @@ export interface BoneTrack {
  * A motion made in the editor. One made for `person` is done by every person and by every model whose skeleton is a
  * person's; one made for a model's file is done by that model, bone by bone.
  */
+/** A hand that rests on whoever has it for part of an animation. */
+export interface RestData {
+  hand: 'left' | 'right';
+  /** The bones whose part of them it may lie on, the one it is meant for first. */
+  on: string[];
+  /** From when to when it is there, in seconds. It comes and goes over a quarter of a second at either end. */
+  from: number;
+  to: number;
+  /** Which way its fingers point, to their left, up and ahead, turning with the first of `on`. The way they are animated unless said. */
+  fingers?: Triple;
+}
+
 export interface AnimationData {
   name: string;
   /** Seconds. */
@@ -266,6 +278,16 @@ export interface AnimationData {
   loop?: boolean;
   /** Seconds into it when its blow lands, where it has one: a fighter's move is stretched so that this is when it can hit. */
   lands?: number;
+  /**
+   * Bones that go farther in it than their joints do, on purpose: an arm that is broken. Whoever's joints are kept to how far they go
+   * has these let be for as long as it plays.
+   */
+  free?: string[];
+  /**
+   * What of whoever does it rests on them, and when: arms that are crossed, a hand on a hip. Said, since how near a hand is does not tell
+   * whether it is on something or on its way past. A person's only, for now.
+   */
+  rests?: RestData[];
   /** `person`, or the path of a model under `assets/`. */
   skeleton: string;
   /** Keys by the name of the bone. */

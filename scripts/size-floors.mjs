@@ -425,7 +425,11 @@ export const FLOORS = {
    * decoder is here now, which was `@driftengine/assets`' until then. It is spent once and a packed character
    * is fifteen megabytes less.
    */
-  'drft-only': 18226,
+  /*
+   * Raised 2026-12-22 by 1,395: `LIMT`, how far joints go and which follow others, and `SOLD` and `RSTS`, a body that is solid and what
+   * rests on it. Readers and their refusals, which `readDrft` has to have.
+   */
+  'drft-only': 19621,
   /*
    * Raised 2026-08-22 by the normal map, and again the same day by the ORM map. Both splits are
    * measured rather than assumed.
@@ -1159,6 +1163,13 @@ export const FLOORS = {
    */
   'core-and-animation': 820436,
   /*
+   * A character's whole body, over what an animated one costs (2026-12-22): limits, reaching within them, joints that follow, a body made
+   * solid and its hands laid on it, a skin that is cut, and the object that runs all of it. 22,078 more than `core-and-animation`, measured as two
+   * fixtures on one tree and added to that floor and to what it had moved by itself, and in a fixture of its own because a
+   * game that plays clips carries none of it.
+   */
+  'core-and-body': 845384,
+  /*
    * **The four floors below moved with core rather than on their own account, 2026-08-25.** Each
    * is that bundle plus a package, so core's +5,342 for Track A is in every one of them — and each
    * had drifted to about 2.3%, inside the tolerance and one commit from outside it. Left alone
@@ -1304,7 +1315,8 @@ export const FLOORS = {
    * Raised from 23,431 by 0.9 KB on 2026-12-21, for joints that go only where joints go: a knee bent the wrong way, a sole rolled to a
    * side and a hand bent aside are said, a sole is rolled back, and a leg that goes right round is followed there and back.
    */
-  'animator-only': 24301,
+  /* Raised from 24,301 by 1.8 KB on 2026-12-22: every joint kept to its limits as a movement is made, with its hands and feet where they were. */
+  'animator-only': 26173,
   /*
    * **The whole argument of Wave 5B Task 7, as a number.** The inspector, the console, the
    * profiler and the network panel, plus the command stack that makes their edits undoable — the
@@ -1432,6 +1444,11 @@ export const FLOORS = {
   /* Raised 2026-10-12 with `core-only`, for 4.13.4. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.5. */
   'core-and-splats': 825500,
+  /*
+   * **`@driftengine/hair`, measured on the day it was made (2026-12-23)**: what it is over core alone is the package, half of it the seven
+   * compute shaders and the two that draw. A game fetches it only when somebody's hair is drawn hair by hair.
+   */
+  'core-and-hair': 832015,
   /*
    * **Measured 2026-09-02, on the commit that published `@driftengine/terrain`.** Core alone is
    * 629,614 and this is the first number beside it, so the difference is the whole package: a
@@ -1777,7 +1794,11 @@ export const FLOORS = {
    * 48,153 with a bone too short for a body made transparent to jointing and collision, the
    * resolution table and the exact rest anchors (+371).
    */
-  'physics-only': 48216,
+  /*
+   * Raised 2026-12-22 by 4,975: a socket whose room is its own each way and whose twist is a grid, a ragdoll built from the limits of a
+   * skeleton, one that is carried by an animation and let go, and joints of it that break or come off.
+   */
+  'physics-only': 53191,
   /**
    * **821 bytes, 2026-09-03, up from 633 when the rewind snapshot landed.**
    *
@@ -2128,7 +2149,11 @@ export const FLOORS = {
    * engine draws, and what every game waits for first went from 945,992 to 954,180. The rest of both raises is what the
    * people and the first picture of the same release added under the old floors.
    */
-  'game-only': 170099,
+  /*
+   * Raised from 170,099 by 9,050 on 2026-12-22, 1,185 of it there at 4.26.0 already. The rest: the limits of a person's joints and of a model's, a body that falls within them, and what an animation says
+   * rests, with the physics and the animation under them.
+   */
+  'game-only': 179149,
   /*
    * Raised 2026-12-20 by 11.1 KB, measured before and after: every page that plays a game keeps its people alive. Half of it is
    * what `core-and-animation` grew by, and the rest is what a game says of a body and the place of one that was put somewhere.
@@ -2136,7 +2161,11 @@ export const FLOORS = {
    * Raised again the same day from 1,387,328, by 34.0 KB: 19.5 are the renderer's relief, mirrors and pictures, with what
    * picks which of a scene's flat things are worth a mirror, and the rest had gathered under the floor with the people.
    */
-  'core-and-game-player': 1452435,
+  /*
+   * Raised from 1,452,435 by 67,507 on 2026-12-22. 38,445 of it was there at 4.26.0, under the old floor from the releases between. The 29,062 of this
+   * one are a person's body kept to its joints and out of itself, which is 22 KB of it as `core-and-body` counts it, and a ragdoll within them.
+   */
+  'core-and-game-player': 1519942,
 };
 
 /** The data of the real people of `@driftengine/game`, gzipped as it is served. See `size-gate.test.mjs`. */

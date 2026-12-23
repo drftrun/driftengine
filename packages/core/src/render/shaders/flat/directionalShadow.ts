@@ -8,7 +8,6 @@ import {
   SUN_HAS_NEAR,
   SUN_HAS_PEEL,
   SUN_PEELED_LAYER,
-  SUN_RING_TAPS,
   TAPS_AGREE,
   SUN_STATIC_LAYER,
 } from '../../shadowMap.ts';
@@ -63,6 +62,32 @@ float sunMapFade(vec3 p) {
     (1.0 - smoothstep(0.90, 1.0, p.z));
 }
 
+/* The order a square of texels is read in, four and three aside: its corners and its middle first, which is where they would differ. */
+const vec2 SUN_TAPS_4[16] = vec2[16](vec2(0.0, 0.0), vec2(3.0, 0.0), vec2(0.0, 3.0), vec2(3.0, 3.0), vec2(1.0, 1.0), vec2(2.0, 1.0), vec2(1.0, 2.0), vec2(2.0, 2.0), vec2(1.0, 0.0), vec2(2.0, 0.0), vec2(0.0, 1.0), vec2(3.0, 1.0), vec2(0.0, 2.0), vec2(3.0, 2.0), vec2(1.0, 3.0), vec2(2.0, 3.0));
+const vec2 SUN_TAPS_3[9] = vec2[9](vec2(0.0, 0.0), vec2(2.0, 0.0), vec2(0.0, 2.0), vec2(2.0, 2.0), vec2(1.0, 1.0), vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(2.0, 1.0), vec2(1.0, 2.0));
+const vec2 SUN_TAPS_2[4] = vec2[4](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(1.0, 1.0));
+
+/*
+ * **Every texel within reach, each by how near it is, and not twelve places picked about the point.** A picked place answers for
+ * the whole texel it falls in, so its answer changes at that texel's edge at once, and where a texel is a centimetre and what is
+ * looked at is a neck, a shadow's edge was a pile of squares: reported from every game there is. Weighed by a tent that is nought
+ * where a texel comes in and where it goes out, the edge is as even as the light is.
+ *
+ * Four aside where every texel is asked for (\`shadowFilterTaps: 16\`), three for twelve and for eight, two for four: 16 reads, 9 or 4. All of
+ * them, always: stopping where the first of them agreed saved a few and gave the squares back, one at a time, wherever a lock of hair or a wire was
+ * narrower than the square and lay between those. What it gives up is half a texel of sharpness.
+ */
+int sunTapsAside() {
+  return uShadowFilterTaps >= 16 ? 4 : uShadowFilterTaps >= 8 ? 3 : 2;
+}
+/* The texel read at step i of them, of a square whose first one is low. From a table and not worked out: a row found by dividing by three came back
+   wrong from a GPU, for one step in nine, and drew the squares this is here to be rid of. */
+vec2 sunTexel(int i, int aside, vec2 low) {
+  if (aside == 4) return low + SUN_TAPS_4[i];
+  if (aside == 3) return low + SUN_TAPS_3[min(i, 8)];
+  return low + SUN_TAPS_2[min(i, 3)];
+}
+
 /*
  * The moving layer at its own place, where it has a matrix of its own (movingSun.ts): the coarse
  * test of shadowFactor, and its filter, each against the moving map's own depth span, and lit by
@@ -78,30 +103,31 @@ float movingSunCoarse(vec3 pm, float span) {
 float movingSunFiltered(vec3 pm, vec2 gradient, float span, float tolerance) {
   float inside = sunMapFade(pm);
   if (inside <= 0.0) return 1.0;
-  float texel = 1.35 / uShadowMapSize;
-  float slopeLimit = 9.1 / uShadowMapSize;
+  int aside = sunTapsAside();
+  float reach = float(aside) * 0.5;
+  vec2 cell = pm.xy * uShadowMapSize - 0.5;
+  vec2 low = floor(cell - reach) + 1.0;
+  float slopeLimit = 13.9 / uShadowMapSize;
   float lit = 0.0;
   float taken = 0.0;
-  float lowest = 1.0;
-  float highest = 0.0;
-  for (int i = 0; i < ${MAX_SHADOW_FILTER_TAPS}; i++) {
-    if (i >= uShadowFilterTaps) break;
-    if (i == ${SUN_RING_TAPS} && highest - lowest < TAPS_AGREE) break;
-    vec2 sampleUv = pm.xy + DIRECTIONAL_PCF_OFFSETS[i] * texel;
-    vec2 texelCentre = (floor(sampleUv * uShadowMapSize) + 0.5) / uShadowMapSize;
+  for (int i = 0; i < 16; i++) {
+    if (i >= aside * aside) break;
+    vec2 texel = sunTexel(i, aside, low);
+    vec2 near = reach - abs(texel - cell);
+    vec2 texelCentre = (texel + 0.5) / uShadowMapSize;
     float slopeOffset = clamp(dot(gradient, texelCentre - pm.xy), -slopeLimit, slopeLimit);
     float tapReceiverDepth = pm.z + slopeOffset;
-    float stored = textureLod(uSunShadows, vec3(sampleUv, ${SUN_DYNAMIC_LAYER}.0), 0.0).r;
+    float stored = textureLod(uSunShadows, vec3(texelCentre, ${SUN_DYNAMIC_LAYER}.0), 0.0).r;
     float tap = directionalVisibilityAt(tapReceiverDepth, tapReceiverDepth - tolerance / span, stored, span);
-    lit += tap;
-    taken += 1.0;
-    lowest = min(lowest, tap);
-    highest = max(highest, tap);
+    float weight = max(near.x, 0.0) * max(near.y, 0.0);
+    lit += tap * weight;
+    taken += weight;
   }
-  return mix(1.0, lit / max(taken, 1.0), inside);
+  return mix(1.0, lit / max(taken, 1e-4), inside);
 }
 
-float shadowFactor(float directionalNdl) {
+/* \`tolerance\` is how much nearer the sun what shadows a point has to be, in metres: 14 cm for a surface (see the filter below). */
+float shadowFactor(float directionalNdl, float tolerance) {
   if (uShadowStrength <= 0.0) return 1.0;
 
   /*
@@ -222,13 +248,16 @@ float shadowFactor(float directionalNdl) {
   float strength = uShadowStrength * edgeFade * lowElevationFade;
   if (receiverFade <= 0.0) return mix(1.0, coarse, strength);
 
-  float texel = 1.35 / uShadowMapSize;
+  int aside = sunTapsAside();
+  float reach = float(aside) * 0.5;
+  vec2 cell = p.xy * uShadowMapSize - 0.5;
+  vec2 low = floor(cell - reach) + 1.0;
   /*
    * How far the plane compensation below may carry a tap's depth, in the map's own units.
    *
    * **The compensation is a product of an unbounded gradient and a bounded offset, and only one
-   * of the two was ever bounded.** A tap lands at most 1.85 texels from the receiver — the
-   * filter radius plus the texel-centre snap — so a gradient that has blown up turns a fraction
+   * of the two was ever bounded.** A tap lands at most two texels each way from the receiver,
+   * 2.83 across a corner, so a gradient that has blown up turns a fraction
    * of a texel into a depth swing of whole map units. The comparison then flips on alternate
    * shadow texels, and what draws is a run of hard straight stripes lying along the map's texel
    * grid: oblique on screen, because that grid is turned by the sun rather than by the camera,
@@ -236,14 +265,14 @@ float shadowFactor(float directionalNdl) {
    * lit whatever depth it compares against. Reported exactly that way — bands near the shadows,
    * not everywhere, and only at some hours of the day.
    *
-   * Nine texels' worth of depth, which is not a taste. The receiver fade above already gives up
+   * Fourteen texels' worth of depth, which is not a taste. The receiver fade above already gives up
    * below a directional n·l of 0.20, a surface 78 degrees off the sun, whose plane climbs 4.9
-   * units of depth per unit across the map. Over the 1.85 texels a tap can reach that is 9.1, so
+   * units of depth per unit across the map. Over the 2.83 texels a tap can reach that is 13.9, so
    * this bound sits above every slope the shader still draws a shadow on and below the ones it
    * cannot represent. Stated against uShadowMapSize rather than in metres so it tracks the texel
    * it is derived from: a 1024 map has texels twice as long and gets twice the allowance.
    */
-  float slopeLimit = 9.1 / uShadowMapSize;
+  float slopeLimit = 13.9 / uShadowMapSize;
   // Each PCF tap lands at a different point on the receiving plane. Following
   // that plane's depth removes the striped self-shadowing a single constant
   // comparison creates on large grazing surfaces, without increasing the
@@ -252,26 +281,20 @@ float shadowFactor(float directionalNdl) {
   float staticLit = 0.0;
   float peeledLit = 0.0;
   float dynamicLit = 0.0;
-  /* How many taps were taken, and the darkest and lightest of them: see SUN_RING_TAPS. */
   float taken = 0.0;
-  float lowest = 1.0;
-  float highest = 0.0;
-  for (int i = 0; i < ${MAX_SHADOW_FILTER_TAPS}; i++) {
-    if (i >= uShadowFilterTaps || near >= 1.0) break;
-    if (i == ${SUN_RING_TAPS} && highest - lowest < TAPS_AGREE) break;
-    vec2 offset = DIRECTIONAL_PCF_OFFSETS[i] * texel;
-    vec2 sampleUv = p.xy + offset;
-    // Depth textures use NEAREST filtering, so the fetched depth belongs to
-    // the centre of the containing texel, not to the continuous Poisson UV.
-    // Following the continuous UV leaves up to half a texel of uncompensated
-    // plane slope; on a grazing face that becomes the repeating light/dark
-    // ribs seen as the receiver crosses shadow texels.
-    vec2 texelCentre = (floor(sampleUv * uShadowMapSize) + 0.5) / uShadowMapSize;
+  for (int i = 0; i < 16; i++) {
+    if (i >= aside * aside || near >= 1.0) break;
+    vec2 texel = sunTexel(i, aside, low);
+    vec2 nearness = max(reach - abs(texel - cell), 0.0);
+    float weight = nearness.x * nearness.y;
+    /* The plane's depth is followed to the texel's own middle, since that is where the depth that is read was drawn. Followed to
+       anywhere else in it, up to half a texel of slope goes uncompensated, and a grazing face shows it as ribs. */
+    vec2 texelCentre = (texel + 0.5) / uShadowMapSize;
     /* Clamped, not the raw product: see slopeLimit above. Compensation this large is already past
        the slope the receiver fade draws anything on, so the clamp costs no picture. */
     float slopeOffset = clamp(dot(depthGradient, texelCentre - p.xy), -slopeLimit, slopeLimit);
     float tapReceiverDepth = p.z + slopeOffset;
-    float compare = tapReceiverDepth - 0.14 / uShadowDepthSpan;
+    float compare = tapReceiverDepth - tolerance / uShadowDepthSpan;
     /*
      * \`textureLod\` rather than \`texture\`, by the rule \`AGENTS.md\` records on 2026-08-07:
      * this loop is reached through a branch on \`vLightPos\`, which is not uniform, and an
@@ -283,38 +306,36 @@ float shadowFactor(float directionalNdl) {
      * \`shadowMap.ts\` allocates these with one storage level and \`NEAREST\` filtering, so
      * there is no mip to select and level zero is the only thing \`texture\` could have read.
      */
-    float staticDepth = textureLod(uSunShadows, vec3(sampleUv, ${SUN_STATIC_LAYER}.0), 0.0).r;
+    float staticDepth = textureLod(uSunShadows, vec3(texelCentre, ${SUN_STATIC_LAYER}.0), 0.0).r;
     float tap = directionalVisibility(tapReceiverDepth, compare, staticDepth);
-    staticLit += tap;
+    staticLit += tap * weight;
     if (peel) {
-      float peeledDepth = textureLod(uSunShadows, vec3(sampleUv, ${SUN_PEELED_LAYER}.0), 0.0).r;
+      float peeledDepth = textureLod(uSunShadows, vec3(texelCentre, ${SUN_PEELED_LAYER}.0), 0.0).r;
       float peeledTap = directionalVisibility(tapReceiverDepth, compare, peeledDepth);
-      peeledLit += peeledTap;
+      peeledLit += peeledTap * weight;
       tap *= peeledTap;
     } else {
-      peeledLit += 1.0;
+      peeledLit += weight;
     }
     /* The moving layer here where it shares the static one's place; at its own below otherwise.
        Branched on the switch itself, never its negation: see overridableConstants in transform.mjs. */
     if (MOVING_SUN) {
     } else if (movers) {
-      float dynamicDepth = textureLod(uSunShadows, vec3(sampleUv, ${SUN_DYNAMIC_LAYER}.0), 0.0).r;
+      float dynamicDepth = textureLod(uSunShadows, vec3(texelCentre, ${SUN_DYNAMIC_LAYER}.0), 0.0).r;
       float dynamicTap = directionalVisibility(tapReceiverDepth, compare, dynamicDepth);
-      dynamicLit += dynamicTap;
+      dynamicLit += dynamicTap * weight;
       tap *= dynamicTap;
     } else {
-      dynamicLit += 1.0;
+      dynamicLit += weight;
     }
-    taken += 1.0;
-    lowest = min(lowest, tap);
-    highest = max(highest, tap);
+    taken += weight;
   }
-  float tapCount = max(taken, 1.0);
+  float tapCount = max(taken, 1e-4);
   staticLit /= tapCount;
   peeledLit /= tapCount;
   /* A map with texels of a centimetre may stand closer to what casts: fourteen of them is a gap under a foot. */
   dynamicLit = MOVING_SUN
-    ? movingSunFiltered(pm, movingGradient, movingSunSpan(), near > 0.0 ? 0.045 : 0.14)
+    ? movingSunFiltered(pm, movingGradient, movingSunSpan(), near > 0.0 ? min(tolerance, 0.045) : tolerance)
     : dynamicLit / tapCount;
 
   // Independent layers preserve every recorded fact at an overlap: each
@@ -361,7 +382,7 @@ vec3 sunGlassLayer(vec3 p, float paneLayer, float tintLayer, float bias, float t
     colour += pane.rgb * pane.a;
     found += pane.a;
   }
-  float taps = float(max(uShadowFilterTaps, 1));
+  float taps = float(clamp(uShadowFilterTaps, 1, ${MAX_SHADOW_FILTER_TAPS}));
   return mix(vec3(1.0), found > 0.0 ? colour / found : vec3(1.0), cover / taps);
 }
 

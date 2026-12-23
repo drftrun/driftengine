@@ -1,4 +1,8 @@
 import { BODY_DYNAMIC } from './bodies.ts';
+import { carriedBones } from './dollCarry.ts';
+import type { Carried } from './dollCarry.ts';
+import { back, four, joined, limited, times, weighed } from './dollJoints.ts';
+import type { BoneLimit } from './dollJoints.ts';
 import { JOINT_CONE_TWIST } from './joints.ts';
 import { capsuleShape } from './shape.ts';
 import type { PhysicsWorld } from './world.ts';
@@ -68,6 +72,20 @@ export interface RagdollOptions {
   swingCos?: number | ArrayLike<number>;
   /** Sine of the half-angle of twist allowed: one number for every joint, or one per joint. */
   twistSin?: number | ArrayLike<number>;
+  /**
+   * How far each joint goes, as a skeleton's own limits say it: a knee is then a hinge with a from and a to, a shoulder goes farther up
+   * than back, and an animation kept to them and a body on the floor obey one list. `limitsOfRig` of a game's person, `personLimits`
+   * of any other, or whatever a file carries with its skeleton.
+   *
+   * With them, bones that begin at one joint are one piece, as a chest is with its collar bones and its neck. A joint that has none
+   * gets the cone above. Without them everything is as it was before there were any.
+   */
+  limits?: readonly BoneLimit[];
+  /**
+   * How each joint is turned in the one above it at rest, four numbers a joint, which is what limits are counted from. As the matrices
+   * have them where absent, so a doll built from a pose and not from a body at rest has to say it.
+   */
+  rest?: ArrayLike<number>;
   /** Bones shorter than this get no body, which is how a rig's leaf tips are skipped. */
   minLength?: number;
   layer?: number;
@@ -90,11 +108,20 @@ export interface RagdollOptions {
   selfCollision?: boolean;
 }
 
-export interface Ragdoll {
+export interface Ragdoll extends Carried {
   /** Body index per joint, or −1 where the joint has no bone. */
   readonly bodyOf: Int32Array;
   /** How many bones were built. */
   readonly boneCount: number;
+  /**
+   * The physics joint at the head of each bone, by the joint the bone ends at as `bodyOf` is, or −1: what holds a forearm to its upper arm.
+   * Bones that begin at one joint and are held to each other have −1 but the first, so that what is cut is the limb and not the body.
+   */
+  readonly jointAt: Int32Array;
+  /** The joint each hangs from, as it was given. */
+  readonly parents: ArrayLike<number>;
+  /** Whether a joint has come off, which is where `writePose` puts what hangs from it: where its body is and not where it hung. */
+  readonly severed: Uint8Array;
   /**
    * Write the ragdoll's current shape into a pose.
    *
@@ -105,8 +132,11 @@ export interface Ragdoll {
    * no rotation of its own; a joint no bone reaches is left as the pose had it.
    */
   writePose(out: PoseTarget): void;
-  /** Steer the bodies toward a pose. Weight 1 tracks it, weight 0 goes limp. */
-  drive(world: PhysicsWorld, pose: PoseTarget, weight: number): void;
+  /**
+   * Steer the bodies toward a pose. Weight 1 tracks it, weight 0 goes limp. One number for all of it, or one a joint, by the joint that
+   * turns: an arm that hangs from somebody who still stands, a neck that is held while the rest gives.
+   */
+  drive(world: PhysicsWorld, pose: PoseTarget, weight: number | ArrayLike<number>): void;
   /**
    * Put every body back on its bone and clear its velocity.
    *
@@ -143,6 +173,7 @@ export interface Ragdoll {
 }
 
 const TMP = new Float64Array(4);
+const PLACE = new Float64Array(7);
 
 /**
  * Build one.
@@ -348,15 +379,69 @@ export function ragdollFromBones(
     REST_ANCHOR[2] = dz + 2 * (w * cz + (ux * cy - uy * cx));
   };
 
+  /** Joint `at`'s rest position in the bodies of two bones. */
+  const meeting = (a: number, b: number, at: number) => {
+    restAnchor(a, at);
+    const [anchorAX, anchorAY, anchorAZ] = [REST_ANCHOR[0], REST_ANCHOR[1], REST_ANCHOR[2]];
+    restAnchor(b, at);
+    const [anchorBX, anchorBY, anchorBZ] = [REST_ANCHOR[0], REST_ANCHOR[1], REST_ANCHOR[2]];
+    return { anchorAX, anchorAY, anchorAZ, anchorBX, anchorBY, anchorBZ };
+  };
+  /**
+   * The joint of a bone as the skeleton's limits have it, or false where they say nothing of it. A bone turns with the joint it begins at,
+   * so that is whose limit it is, told against whatever turns with the joint above: the bone that ends here, or where that is too
+   * short for a body another that begins where it does.
+   */
+  const limitOf = new Map((options.limits ?? []).map((limit) => [limit.joint, limit] as const));
+  const byLimit = (j: number): boolean => {
+    const p = parents[j] ?? -1;
+    if (options.limits === undefined || p < 0) return false;
+    const body = bodyOf[j] ?? -1;
+    const first = startBone[p] ?? -1;
+    if (first !== j) {
+      const other = bodyOf[first] ?? -1;
+      world.addJoint(joined(other, body, meeting(first, j, p)));
+      world.ignorePair(other, body);
+      return true;
+    }
+    const up = parents[p] ?? -1;
+    const limit = limitOf.get(p);
+    if (up < 0 || limit === undefined) return false;
+    const from = (bodyOf[p] ?? -1) >= 0 ? p : (startBone[up] ?? -1);
+    if (from < 0) return false;
+    const rest =
+      options.rest === undefined
+        ? times(back(four(restRotation, up * 4)), four(restRotation, p * 4))
+        : four(options.rest, p * 4);
+    const bodyA = bodyOf[from] ?? -1;
+    jointAt[j] = world.addJoint(
+      limited(limit, {
+        bodyA,
+        bodyB: body,
+        anchors: meeting(from, j, p),
+        above: four(bodyToStart, from * 4),
+        turns: four(bodyToStart, j * 4),
+        rest,
+      }),
+    );
+    world.ignorePair(bodyA, body);
+    return true;
+  };
+  if (options.limits !== undefined) weighed(world.bodies, parents, bodyOf);
+  const jointAt = new Int32Array(jointCount).fill(-1);
+  const severed = new Uint8Array(jointCount);
+  const told = new Uint8Array(jointCount);
+  for (let j = 0; j < jointCount; j++) if ((bodyOf[j] ?? -1) >= 0 && byLimit(j)) told[j] = 1;
+
   // Joint each bone to its parent's bone, at the shared end.
   for (let j = 0; j < jointCount; j++) {
     const body = bodyOf[j] ?? -1;
-    if (body < 0) continue;
+    if (body < 0 || told[j] === 1) continue;
     const p = hangsFrom(j);
     const parentBody = p >= 0 ? (bodyOf[p] ?? -1) : -1;
     if (parentBody < 0) continue;
     restAnchor(j, p);
-    world.addJoint({
+    jointAt[j] = world.addJoint({
       type: JOINT_CONE_TWIST,
       bodyA: parentBody,
       bodyB: body,
@@ -408,6 +493,7 @@ export function ragdollFromBones(
       firstUnder[p] = j;
       continue;
     }
+    if (told[j] === 1) continue;
     restAnchor(first, p);
     const ax = REST_ANCHOR[0];
     const ay = REST_ANCHOR[1];
@@ -475,10 +561,78 @@ export function ragdollFromBones(
     return true;
   };
 
+  /**
+   * Whatever has come off put where its body is. A joint says where its own bone begins, so the elbow of an arm that is off is at the head
+   * of the forearm and no more at the end of the upper arm, whose skin is held by its shoulder and stays.
+   */
+  const apart = (out: PoseTarget): void => {
+    for (let j = 0; j < jointCount; j++) {
+      const p = parents[j] ?? -1;
+      const at = j * 3;
+      if (p < 0) {
+        PLACES[at] = 0;
+        PLACES[at + 1] = 0;
+        PLACES[at + 2] = 0;
+        if (firstBone >= 0) boneHead(world, bodyOf[firstBone] ?? 0, firstBoneHalf, PLACES, at);
+        continue;
+      }
+      const first = startBone[j] ?? -1;
+      if (severed[j] === 1 && first >= 0 && KNOWN[p] === 1) {
+        boneHead(world, bodyOf[first] ?? 0, halfOf[first] ?? 0, PLACES, at);
+        const x = (PLACES[at] ?? 0) - (PLACES[p * 3] ?? 0);
+        const y = (PLACES[at + 1] ?? 0) - (PLACES[p * 3 + 1] ?? 0);
+        const z = (PLACES[at + 2] ?? 0) - (PLACES[p * 3 + 2] ?? 0);
+        turnedBack(WORLD_ROT, p * 4, x, y, z, out.translation, at);
+        continue;
+      }
+      turnedOn(WORLD_ROT, p * 4, out.translation, at, PLACES, at);
+      for (let c = 0; c < 3; c++) PLACES[at + c] = (PLACES[at + c] ?? 0) + (PLACES[p * 3 + c] ?? 0);
+    }
+  };
+
+  /** Where a bone is in a pose, as a place and a turn. */
+  const place = (j: number, worldMatrices: Float32Array, out: Float64Array): void => {
+    const p = parents[j] ?? -1;
+    if (p < 0) return;
+    const hx = worldMatrices[p * 16 + 12] ?? 0;
+    const hy = worldMatrices[p * 16 + 13] ?? 0;
+    const hz = worldMatrices[p * 16 + 14] ?? 0;
+    const tx = worldMatrices[j * 16 + 12] ?? 0;
+    const ty = worldMatrices[j * 16 + 13] ?? 0;
+    const tz = worldMatrices[j * 16 + 14] ?? 0;
+
+    out[0] = (hx + tx) / 2;
+    out[1] = (hy + ty) / 2;
+    out[2] = (hz + tz) / 2;
+
+    /*
+     * **The rotation is the start joint's, carried through the relation captured at rest**,
+     * which is the inverse of what `writePose` reads: `jointRotation · conj(bodyToStart)`.
+     *
+     * It was the shortest arc from +y onto the bone, which points the capsule correctly and
+     * throws away the bone's twist about its own length — so a joint with two bones below it, a
+     * wrist with a thumb beside the fingers, came back turned about the first and put the
+     * second somewhere else. The joint's world matrix alone would be wrong too, wherever a
+     * rig's bind orientation is not the bone direction, which is most rigs; the captured
+     * relation is what absorbs that. **What would make it wrong** is a pose that stretches a
+     * bone, which a ragdoll's rigid bones cannot follow either way.
+     */
+    matrixRotation(worldMatrices, p, START_ROT, 0);
+    multiplyByConjugate(START_ROT, bodyToStart, j * 4, TMP);
+    out[3] = TMP[0] ?? 0;
+    out[4] = TMP[1] ?? 0;
+    out[5] = TMP[2] ?? 0;
+    out[6] = TMP[3] ?? 1;
+  };
+
   const root = firstBone;
   return {
+    ...carriedBones(world, { bodyOf, parents, place }),
     bodyOf,
     boneCount,
+    jointAt,
+    parents,
+    severed,
     writePose(out: PoseTarget): void {
       /*
        * Two passes, because a joint's local rotation needs its parent's world rotation and a rig
@@ -530,13 +684,13 @@ export function ragdollFromBones(
         out.scale[j * 3 + 1] = 1;
         out.scale[j * 3 + 2] = 1;
       }
+      if (severed.includes(1)) apart(out);
     },
-    drive(w: PhysicsWorld, pose: PoseTarget, weight: number): void {
-      if (weight <= 0) return;
-      const k = weight > 1 ? 1 : weight;
+    drive(w: PhysicsWorld, pose: PoseTarget, weight: number | ArrayLike<number>): void {
       for (let c = 0; c < jointCount; c++) {
         const body = bodyOf[c] ?? -1;
-        if (body < 0) continue;
+        /* Nor one that an animation carries, which is where the pose has it already. */
+        if (body < 0 || w.bodies.type[body] !== BODY_DYNAMIC) continue;
         /*
          * **A bone is steered by the joint it starts at**, the one whose rotation points it — the
          * forearm by the elbow — which is the same joint `writePose` reads it back as. Steered by
@@ -544,6 +698,9 @@ export function ragdollFromBones(
          */
         const j = parents[c] ?? -1;
         if (j < 0) continue;
+        const asked = typeof weight === 'number' ? weight : (weight[j] ?? 0);
+        if (!(asked > 0)) continue;
+        const k = asked > 1 ? 1 : asked;
         /*
          * The target is the pose's local rotation composed onto the parent's *current* world
          * rotation, so a driven limb follows the animation relative to a body that may itself have
@@ -578,38 +735,14 @@ export function ragdollFromBones(
       for (let j = 0; j < jointCount; j++) {
         const body = bodyOf[j] ?? -1;
         if (body < 0) continue;
-        const p = parents[j] ?? -1;
-        if (p < 0) continue;
-
-        const hx = worldMatrices[p * 16 + 12] ?? 0;
-        const hy = worldMatrices[p * 16 + 13] ?? 0;
-        const hz = worldMatrices[p * 16 + 14] ?? 0;
-        const tx = worldMatrices[j * 16 + 12] ?? 0;
-        const ty = worldMatrices[j * 16 + 13] ?? 0;
-        const tz = worldMatrices[j * 16 + 14] ?? 0;
-
-        w.bodies.posX[body] = (hx + tx) / 2;
-        w.bodies.posY[body] = (hy + ty) / 2;
-        w.bodies.posZ[body] = (hz + tz) / 2;
-
-        /*
-         * **The rotation is the start joint's, carried through the relation captured at rest**,
-         * which is the inverse of what `writePose` reads: `jointRotation · conj(bodyToStart)`.
-         *
-         * It was the shortest arc from +y onto the bone, which points the capsule correctly and
-         * throws away the bone's twist about its own length — so a joint with two bones below it, a
-         * wrist with a thumb beside the fingers, came back turned about the first and put the
-         * second somewhere else. The joint's world matrix alone would be wrong too, wherever a
-         * rig's bind orientation is not the bone direction, which is most rigs; the captured
-         * relation is what absorbs that. **What would make it wrong** is a pose that stretches a
-         * bone, which a ragdoll's rigid bones cannot follow either way.
-         */
-        matrixRotation(worldMatrices, p, START_ROT, 0);
-        multiplyByConjugate(START_ROT, bodyToStart, j * 4, TMP);
-        w.bodies.rotX[body] = TMP[0] ?? 0;
-        w.bodies.rotY[body] = TMP[1] ?? 0;
-        w.bodies.rotZ[body] = TMP[2] ?? 0;
-        w.bodies.rotW[body] = TMP[3] ?? 1;
+        place(j, worldMatrices, PLACE);
+        w.bodies.posX[body] = PLACE[0] ?? 0;
+        w.bodies.posY[body] = PLACE[1] ?? 0;
+        w.bodies.posZ[body] = PLACE[2] ?? 0;
+        w.bodies.rotX[body] = PLACE[3] ?? 0;
+        w.bodies.rotY[body] = PLACE[4] ?? 0;
+        w.bodies.rotZ[body] = PLACE[5] ?? 0;
+        w.bodies.rotW[body] = PLACE[6] ?? 1;
 
         /* At rest, which is the half that makes it a reaction rather than a continuation: a body
            carrying the speed of a two-second fall is thrown across the character the instant it
@@ -635,9 +768,11 @@ export function ragdollFromBones(
   };
 }
 
-const WORLD_ROT = new Float32Array(256 * 4);
+const WORLD_ROT = new Float32Array(512 * 4);
 /** Whether `writePose` recovered each joint's rotation this call: 1 if a body speaks for it. */
-const KNOWN = new Uint8Array(256);
+const KNOWN = new Uint8Array(512);
+/** Where each joint is in the world as it is drawn, for a doll that is in pieces. */
+const PLACES = new Float64Array(512 * 3);
 const START_ROT = new Float32Array(4);
 /** One joint anchor in a body's own frame, filled by `restAnchor` and read at once. */
 const REST_ANCHOR = new Float64Array(3);
@@ -850,6 +985,82 @@ function boneInParentFrame(
   out[outAt] = vx + 2 * (w * cx + (uy * cz - uz * cy));
   out[outAt + 1] = vy + 2 * (w * cy + (uz * cx - ux * cz));
   out[outAt + 2] = vz + 2 * (w * cz + (ux * cy - uy * cx));
+}
+
+/** Where a bone begins: half of it back along its body's own +y. */
+function boneHead(
+  world: PhysicsWorld,
+  body: number,
+  half: number,
+  out: Float64Array,
+  at: number,
+): void {
+  const b = world.bodies;
+  const [x, y, z, w] = [b.rotX[body] ?? 0, b.rotY[body] ?? 0, b.rotZ[body] ?? 0, b.rotW[body] ?? 1];
+  out[at] = (b.posX[body] ?? 0) - half * 2 * (x * y - w * z);
+  out[at + 1] = (b.posY[body] ?? 0) - half * (1 - 2 * (x * x + z * z));
+  out[at + 2] = (b.posZ[body] ?? 0) - half * 2 * (y * z + w * x);
+}
+
+/** A direction of `from` turned by a quaternion of `q`, and one told in the world turned back into it. */
+function turnedOn(
+  q: Float32Array,
+  qAt: number,
+  from: Float32Array,
+  at: number,
+  out: Float64Array,
+  to: number,
+): void {
+  turnInto(
+    q[qAt] ?? 0,
+    q[qAt + 1] ?? 0,
+    q[qAt + 2] ?? 0,
+    q[qAt + 3] ?? 1,
+    from[at] ?? 0,
+    from[at + 1] ?? 0,
+    from[at + 2] ?? 0,
+    out,
+    to,
+  );
+}
+function turnedBack(
+  q: Float32Array,
+  qAt: number,
+  x: number,
+  y: number,
+  z: number,
+  out: Float32Array,
+  to: number,
+): void {
+  turnInto(
+    -(q[qAt] ?? 0),
+    -(q[qAt + 1] ?? 0),
+    -(q[qAt + 2] ?? 0),
+    q[qAt + 3] ?? 1,
+    x,
+    y,
+    z,
+    out,
+    to,
+  );
+}
+function turnInto(
+  qx: number,
+  qy: number,
+  qz: number,
+  qw: number,
+  x: number,
+  y: number,
+  z: number,
+  out: Float32Array | Float64Array,
+  at: number,
+): void {
+  const tx = 2 * (qy * z - qz * y);
+  const ty = 2 * (qz * x - qx * z);
+  const tz = 2 * (qx * y - qy * x);
+  out[at] = x + qw * tx + (qy * tz - qz * ty);
+  out[at + 1] = y + qw * ty + (qz * tx - qx * tz);
+  out[at + 2] = z + qw * tz + (qx * ty - qy * tx);
 }
 
 /** `conj(a) · b` into `out`. */

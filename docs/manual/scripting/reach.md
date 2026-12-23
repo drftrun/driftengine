@@ -19,7 +19,7 @@ The page links each module to the chapters whose examples import it. The languag
 types, records and the rest, is at [script.driftengine.dev](https://script.driftengine.dev/docs).
 
 <!-- generated script-reach -->
-26 modules and 404 functions, written from `capabilities.json` by `npm run manual:sync`.
+26 modules and 419 functions, written from `capabilities.json` by `npm run manual:sync`.
 
 | Module | Functions | Deterministic | Bound from |
 |---|---|---|---|
@@ -27,7 +27,7 @@ types, records and the rest, is at [script.driftengine.dev](https://script.drift
 | [`std/time`](#stdtime) | 3 | 3 | the language |
 | [`drift/2d`](#drift2d) | 12 | 7 | arguments |
 | [`drift/ai`](#driftai) | 9 | 7 | `services.ai` |
-| [`drift/animation`](#driftanimation) | 26 | 12 | arguments |
+| [`drift/animation`](#driftanimation) | 41 | 17 | arguments |
 | [`drift/audio`](#driftaudio) | 15 | 3 | `services.audio` |
 | [`drift/behavior`](#driftbehavior) | 8 | 4 | `services.behavior` |
 | [`drift/camera`](#driftcamera) | 2 | 1 | arguments |
@@ -117,7 +117,7 @@ Bound when the host passes `services.ai` to `bindModule`; without it, an import 
 
 ### drift/animation
 
-Bound always: what each function acts on arrives as an argument the host passes in. Effects: `animation.write`, `pure`. Used by [Animation](../simulation/animation.md).
+Bound always: what each function acts on arrives as an argument the host passes in. Effects: `animation.write`, `physics.write`, `pure`. Used by [Animation](../simulation/animation.md).
 
 | Function | Signature | Deterministic | What it does |
 |---|---|---|---|
@@ -147,6 +147,21 @@ Bound always: what each function acts on arrives as an argument the host passes 
 | `beginFeet` | `fn(feet: Feet) -> void` | no | Say that another movement begins with the next `steadyFeet`, so that the feet go over to it by their place and are not dragged. |
 | `limbWeight` | `fn(weight: Weight, pose: Pose, x: f32, y: f32, z: f32, heading: f32, dt: f32, amount: f32, loose: f32, firm: u32) -> bool` | no | Leave the head and the limbs of a pose behind as its body turns, and bring them on past it as it stops. |
 | `awakeHead` | `fn(head: Head, pose: Pose, x: f32, y: f32, z: f32, heading: f32, dt: f32, awake: f32, follows: f32, toX: f32, toY: f32, toZ: f32) -> bool` | no | Give a head small looks of its own, as much as `awake` says, and turn it towards a place as much as `follows` says: 0 looks at nothing. |
+| `holdJoints` | `fn(limits: Limits, pose: Pose) -> u32` | no | Bring every joint of a pose that is past its end back to it. |
+| `bodyPose` | `fn(body: Body) -> Pose` | yes | The pose a body is animated by: write it every frame, before `bodyShow`. |
+| `bodyReach` | `fn(body: Body, limb: String, x: f32, y: f32, z: f32, weight: f32) -> void` | no | Have a limb reach for a place in the world in the next `bodyShow`, and in that one alone. |
+| `bodyRest` | `fn(body: Body, limb: String, on: String, weight: f32) -> void` | no | Lay a hand on them in the next `bodyShow`, and in that one alone. |
+| `bodyShow` | `fn(body: Body, x: f32, y: f32, z: f32, heading: f32, dt: f32) -> void` | no | Put a body in the pose that was written, with its limbs reaching, its joints held, its hands kept out of it, and whatever is loose as it lies. |
+| `bodyBefore` | `fn(body: Body, world: PhysicsWorld, dt: f32) -> void` | no | What a body does in the world before it is stepped. |
+| `bodyAfter` | `fn(body: Body, world: PhysicsWorld) -> void` | no | Have any joint that bore more than it bears give, after the world was stepped. |
+| `bodyFall` | `fn(body: Body, world: PhysicsWorld, pushX: f32, pushY: f32, pushZ: f32, strength: f32) -> void` | no | Let go of all of a body: it falls the way it was going, and is pushed as fast as that in metres a second. |
+| `bodyLoosen` | `fn(body: Body, world: PhysicsWorld, joint: String, strength: f32) -> void` | no | Let go of one joint and all that hangs from it: an arm that hangs from somebody who walks on. |
+| `bodyRise` | `fn(body: Body, seconds: f32) -> void` | no | Take back everything of a body that is loose, over so many seconds, from how it lies into what it is animated by. |
+| `bodyState` | `fn(body: Body) -> String` | yes | Whether a body is `up`, has something `hanging`, is `down`, or is `rising`. |
+| `bodyLies` | `fn(body: Body, head: String) -> bool` | no | Find out how a body lies, for `bodyLiesX`, `bodyLiesZ` and `bodyLiesFacing` to say. |
+| `bodyLiesX` | `fn(body: Body) -> f32` | yes | Where the hips of a body were when `bodyLies` looked, along x. |
+| `bodyLiesZ` | `fn(body: Body) -> f32` | yes | Where the hips of a body were when `bodyLies` looked, along z. |
+| `bodyLiesFacing` | `fn(body: Body) -> f32` | yes | Which way a body will face once it is up, by how it lay when `bodyLies` looked, in radians to its left. |
 
 ### drift/audio
 

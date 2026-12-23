@@ -26,7 +26,7 @@
  */
 
 /** Floats per instance in the `instances` buffer. See `INSTANCE_*` below for what they are. */
-export const COMPOSE_INSTANCE_FLOATS = 32;
+export const COMPOSE_INSTANCE_FLOATS = 36;
 
 /** Where each field of an instance record starts, in floats. */
 export const INSTANCE_INVERSE = 0;
@@ -36,6 +36,8 @@ export const INSTANCE_DIMS = 23;
 export const INSTANCE_OFFSET = 26;
 /** The instance's own colour, three floats. White where a consumer declared none. */
 export const INSTANCE_ALBEDO = 28;
+/** What it gives off by itself, three floats after its colour. */
+export const INSTANCE_EMISSIVE = 31;
 
 /**
  * Floats in the `params` buffer: cascade origin, step, dims, reach, instance count, output base.
@@ -49,6 +51,9 @@ export const COMPOSE_PARAM_FLOATS = 12;
 
 /** Where a cascade's samples start in the shared output, in floats. `params[9]`. */
 export const COMPOSE_OUTPUT_BASE = 9;
+
+/** Where what the surfaces give off starts in the buffer of their colours, in floats: behind all of them. `params[10]`. */
+export const COMPOSE_EMISSIVE_BASE = 10;
 
 /**
  * Bytes between one cascade's params and the next.
@@ -81,7 +86,8 @@ struct Params {
 @group(0) @binding(1) var<storage, read> instances: array<f32>;
 @group(0) @binding(2) var<storage, read> sources: array<f32>;
 @group(0) @binding(3) var<storage, read_write> field: array<f32>;
-/* The colour of whatever won the union at each sample, three floats. See GlobalFieldCascade. */
+/* The colour of whatever won the union at each sample, three floats, and behind all of those what it gives off.
+   One buffer for both, because a stage may bind eight and the trace has seven. See GlobalFieldCascade. */
 @group(0) @binding(4) var<storage, read_write> albedo: array<f32>;
 
 /*
@@ -152,6 +158,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   var best = params[7];
   /* White, so a sample no instance reached is neutral rather than a light that vanishes. */
   var bestAlbedo = vec3<f32>(1.0, 1.0, 1.0);
+  var bestEmissive = vec3<f32>(0.0, 0.0, 0.0);
   let instanceCount = u32(params[8]);
 
   for (var i = 0u; i < instanceCount; i = i + 1u) {
@@ -222,6 +229,11 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         instances[base + ${INSTANCE_ALBEDO}u + 1u],
         instances[base + ${INSTANCE_ALBEDO}u + 2u],
       );
+      bestEmissive = vec3<f32>(
+        instances[base + ${INSTANCE_EMISSIVE}u],
+        instances[base + ${INSTANCE_EMISSIVE}u + 1u],
+        instances[base + ${INSTANCE_EMISSIVE}u + 2u],
+      );
     }
   }
 
@@ -235,5 +247,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   albedo[colourAt] = bestAlbedo.x;
   albedo[colourAt + 1u] = bestAlbedo.y;
   albedo[colourAt + 2u] = bestAlbedo.z;
+  let glowAt = u32(params[${COMPOSE_EMISSIVE_BASE}]) + colourAt;
+  albedo[glowAt] = bestEmissive.x;
+  albedo[glowAt + 1u] = bestEmissive.y;
+  albedo[glowAt + 2u] = bestEmissive.z;
 }
 `;

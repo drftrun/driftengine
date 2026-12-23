@@ -33,6 +33,8 @@ export interface GlobalFieldInstance {
    * written before the trace needed a colour is unchanged.
    */
   readonly albedo?: Vec3;
+  /** What this instance's surface gives off by itself, linear, or nothing where it did not say. */
+  readonly emissive?: Vec3;
   /**
    * World from object.
    *
@@ -62,6 +64,11 @@ export interface GlobalFieldCascade {
    * instead of a picture that is obviously wrong.
    */
   readonly albedo: Float32Array;
+  /**
+   * What the same surface gives off by itself, in the same order: a screen, a flame, lava. Black where no instance
+   * reached and where none was said to glow, so a field nobody told of glow is traced as it always was.
+   */
+  readonly emissive: Float32Array;
   readonly dims: readonly [number, number, number];
   /** Where this cascade stands, written by `composeGlobalField`. Six floats. */
   readonly bounds: Float32Array;
@@ -116,6 +123,7 @@ export function createGlobalField(resolution: number, cascades: number): GlobalF
     out.push({
       field: new Float32Array(samples ** 3),
       albedo: new Float32Array(samples ** 3 * 3),
+      emissive: new Float32Array(samples ** 3 * 3),
       dims: [samples, samples, samples],
       bounds: new Float32Array(6),
       step: 0,
@@ -207,6 +215,7 @@ export function composeGlobalField(
     cascade.field.fill(half);
     /* White, so a sample no instance reached is neutral. See `GlobalFieldCascade.albedo`. */
     cascade.albedo.fill(1);
+    cascade.emissive.fill(0);
 
     const ox = cascade.bounds[0] as number;
     const oy = cascade.bounds[1] as number;
@@ -217,6 +226,9 @@ export function composeGlobalField(
       const ar = albedo === undefined ? 1 : (albedo[0] ?? 1);
       const ag = albedo === undefined ? 1 : (albedo[1] ?? 1);
       const ab = albedo === undefined ? 1 : (albedo[2] ?? 1);
+      const er = instance.emissive?.[0] ?? 0;
+      const eg = instance.emissive?.[1] ?? 0;
+      const eb = instance.emissive?.[2] ?? 0;
       const scale = uniformScaleOf(instance.transform);
       if (mat4.invert(INVERSE, instance.transform) === null) continue;
       /*
@@ -263,6 +275,9 @@ export function composeGlobalField(
               cascade.albedo[index * 3] = ar;
               cascade.albedo[index * 3 + 1] = ag;
               cascade.albedo[index * 3 + 2] = ab;
+              cascade.emissive[index * 3] = er;
+              cascade.emissive[index * 3 + 1] = eg;
+              cascade.emissive[index * 3 + 2] = eb;
             }
           }
         }

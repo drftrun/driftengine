@@ -26,6 +26,8 @@ Shoulders are 1.4 high, eyes 1.65, the belt 1.0.
 - loop: true for what goes round, as a walk. Its last pose is its first again: give its frame with an empty pose. A walk stays in one place and its feet go back under it.
 - looks: the place they look at, [0, 1.6, 2] for somebody in front.
 - carried: for a fighter's move with a \`step\`, which the fight itself moves them by: { ahead: step, over: startup + active }. Tell the poses where things really are, with the lead foot stepping and the other standing, and begin again from the stance so much further on. Metres in a pose are for legs of 0.8, and \`ahead\` is the game's own.
+- free: bones that go farther than one does on purpose, ["leftLowerArm"] for an arm that is broken in it. Every other joint is kept to how far it goes: an elbow or a knee is swung round so that the hand or the foot stays where you put it.
+- rests: a hand that lies on them for part of it, [{ "hand": "left", "on": "hip", "from": 40, "to": 200 }], on one of hip, thigh, belly, chest, head, arm (their other arm). Say it and never leave it to the pose: a hand put near a hip is in the air or in the hip, and one that is said to rest is laid down, palm and fingers, for whatever body they have. Still put it within a hand's length of there in the pose, with its elbow out. \`fingers\` is which way they point, to their left, up, ahead: [-0.4, -0.8, 0.4] for a left hand on a hip. Arms that are crossed are two of them, each on the other arm.
 - natural: 1 unless said, as recorded people did it; 0.5 nearer to the poses, for a dance or a gesture nobody would do in a dojo; 0 the poses alone.
 
 A jab from a guard:
@@ -37,7 +39,7 @@ A jab from a guard:
 
 ## What comes back
 
-What a body could not do, with the frame and what to change: a foot under the floor, one that slides, a leg turned too far, a knee still bent as a kick lands or folded farther than knees fold, legs that go through each other, a forearm in the trunk, a jump in a hand. Put each right and make it again under the same id. Then look at it on somebody: from the side, at two or three moments.
+What a body could not do, with the frame and what to change: a foot under the floor, one that slides, a leg turned too far, a knee still bent as a kick lands or folded farther than knees fold, legs that go through each other, a forearm in the trunk, a jump in a hand, a joint turned farther than it goes where nothing would keep it. Put each right and make it again under the same id. Then look at it on somebody: from the side, at two or three moments.
 
 Use it by its id: a person's motion, a model's animation where the skeleton is a person's, the motion of a fighter's move, whose frame of lands is the move's own startup. With from instead of poses, an animation that is there already is done again the way somebody would.
 `;

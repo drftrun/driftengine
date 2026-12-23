@@ -21,6 +21,12 @@ export interface Pose {
   readonly scale: Float32Array;
 }
 
+/** Numbers that are written into where they are: a typed array, a plain one, or a vector of gl-matrix's. */
+export interface Numbers {
+  readonly length: number;
+  [index: number]: number;
+}
+
 /**
  * A pose sized for `jointCount` joints, already at rest.
  *

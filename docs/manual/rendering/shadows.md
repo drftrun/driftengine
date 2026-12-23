@@ -266,21 +266,46 @@ meshes](translucency.md) describes.
 
 ## Quality
 
-| Option                         | Default  | What it does                                                                                            |
-| ------------------------------ | -------- | ------------------------------------------------------------------------------------------------------- |
-| `directionalShadows`           | `true`   | Whether the sun casts at all.                                                                           |
-| `directionalShadowMapSize`     | 2048     | The map's side, in texels. `renderer.shadowMapSize` reports it.                                         |
-| `shadowFilterTaps`             | 12       | Filter taps per shadow lookup, 4, 8 or 12, shared with point lights.                                    |
-| `directionalShadowDepthLayers` | 2        | 2 keeps the peel, 1 drops it.                                                                           |
-| `directionalShadowMaxDistance` | 1000     | How far a shadow may reach along the ground from its caster before it dissolves. Not a camera distance. |
-| `directionalShadowMaxSlope`    | 60       | How low the sun may stand, as horizontal metres per vertical metre, before shadows fade: 60 is 1°.      |
-| `glassShadows`                 | `'full'` | Coloured light through glass: `'full'`, `'half'` or `'off'`.                                            |
+| Option                         | Default  | What it does                                                                                                              |
+| ------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `directionalShadows`           | `true`   | Whether the sun casts at all.                                                                                             |
+| `directionalShadowMapSize`     | 2048     | The map's side, in texels. `renderer.shadowMapSize` reports it.                                                           |
+| `shadowFilterTaps`             | 12       | How much an edge is looked at to soften it: 4, 8, 12 or 16. The sun reads 4, 9, 9 or 16 texels, a lamp 4, 8 or 12 places. |
+| `directionalShadowDepthLayers` | 2        | 2 keeps the peel, 1 drops it.                                                                                             |
+| `directionalShadowMaxDistance` | 1000     | How far a shadow may reach along the ground from its caster before it dissolves. Not a camera distance.                   |
+| `directionalShadowMaxSlope`    | 60       | How low the sun may stand, as horizontal metres per vertical metre, before shadows fade: 60 is 1°.                        |
+| `glassShadows`                 | `'full'` | Coloured light through glass: `'full'`, `'half'` or `'off'`.                                                              |
 
 The defaults keep a shadow to the edge of its map, which fades it there, and keep shadows until the
 sun is about a degree above the horizon. Until 4.13.0 they were 6 and 3, which dissolved any shadow
 longer than six metres, so a building's walls cast nothing on its floor, and dropped every shadow
 below about 18° of sun. A scene whose long shadows streak at a low sun lowers
 `directionalShadowMaxSlope`, and gives up the evening's last shadows for it.
+
+### Shadows at full resolution
+
+`FULL_SHADOWS` is all there is, as one thing to hand over. It can be switched on and off while the game runs:
+
+```ts sample=snippets/shadows.ts#full
+/** Everything the shadows have, or what the game had before: at any time, and from the next frame. */
+export function showFullShadows(renderer: RendererApi, isFull: boolean): Promise<void> {
+  return renderer.setQuality(
+    isFull ? FULL_SHADOWS : { shadowFilterTaps: 8, directionalShadowMapSize: 2048 },
+  );
+}
+```
+
+It asks for a map of the sun of 4096 texels a side with both of its layers, lamps' maps of 1024, all sixteen texels of an edge, and
+glass in full colour. The price is memory first, 64 MB for each layer of the sun's map, and then the casters drawn into maps that large. The sixteen
+texels alone are cheap: on a desktop card the difference from nine did not show in any of the demo scenes at 2560 by 1440. Any one
+of the four can be set by itself.
+
+In a game made of files the same is under **Detail**, as Shadows of the sun, Finest, and Edges, Softest, and a player can be given the choice.
+
+### Edges
+
+Every texel within reach answers by how near it is, so an edge fades evenly however large a texel is on what it lands on. Until 4.27.0
+places were picked about the point instead, and near by an edge came out as a pile of small squares.
 
 There is no bias to tune. The filter follows the plane of the surface it lands on, so a grazing
 surface does not stripe itself, and a small fixed tolerance keeps contact shadows attached.

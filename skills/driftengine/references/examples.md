@@ -47,6 +47,8 @@ so what it says matches the code the project runs.
 - `character/`: A character controller in a valley of steps, a slab, a bridge and a pond.
 - `vehicle/`: A raycast car on a ring of cones, driven by a DriftScript driver or by you, on tarmac or ice.
 - `ragdoll/`: A ragdoll shoved down the stairs, a flag in a gusting wind, and a sheet dropped over a crate.
+- `body/`: A person with their hands on their hips who is knocked down, gets up, and has an arm hang or come off.
+- `hair/`: One head of hair, drawn hair by hair and as cards out of the same locks, turning in a gusting wind.
 - `garment/`: A figure walking a circle in a cape: skinned cloth on the device, and a finer mesh bound to it.
 - `animation/`: A figure walking a circle on a blend tree, reaching for a lantern, its pace set in DriftScript.
 - `driftanimator/`: Two people of two sizes doing what a few poses say, as recorded people did it or not.

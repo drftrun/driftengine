@@ -214,6 +214,7 @@ export type { UpAxis } from './orient.ts';
 
 /* Skins and clips out of a glTF document. See the module for why it is not part of `gltf.ts`. */
 export { readGltfSkins } from './gltfSkin.ts';
+export { mixedPieces, refuseMixed } from './rigidParts.ts';
 export type { GltfAnimated, GltfSkin } from './gltfSkin.ts';
 
 /*

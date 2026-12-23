@@ -15,6 +15,10 @@
  * optional chunks are skipped in silence, unknown *required* chunks are a refusal.
  */
 
+import { readLimits, withLimits } from './drftLimits.ts';
+import type { DrftLimits } from './drftLimits.ts';
+import { readRests, readSolid } from './drftTouch.ts';
+import type { DrftRests, DrftSolid } from './drftTouch.ts';
 import type { AnimationClip, DrftSkin } from './animationData.ts';
 import type { DrftNode } from './drftSkin.ts';
 import type { DrftMorph, DrftMorphNames } from './drftSkin.ts';
@@ -78,6 +82,9 @@ import {
   CHUNK_KITS,
   CHUNK_MSHC,
   CHUNK_SKIN,
+  CHUNK_LIMT,
+  CHUNK_RSTS,
+  CHUNK_SOLD,
   CHUNK_MORP,
   CHUNK_NNET,
   CHUNK_NGRF,
@@ -448,6 +455,9 @@ export function readDrft(buffer: ArrayBuffer): DrftAsset {
   let nodes: DrftNode[] = [];
   let nodeProps: ReturnType<typeof readNodeProps> | null = null;
   const skins: DrftSkin[] = [];
+  const limits: DrftLimits[] = [];
+  const solids: DrftSolid[] = [];
+  const rests: DrftRests[] = [];
   const clips: AnimationClip[] = [];
   const morphs: DrftMorph[] = [];
   const morphNames: DrftMorphNames[] = [];
@@ -539,6 +549,12 @@ export function readDrft(buffer: ArrayBuffer): DrftAsset {
     else if (chunk.code === CHUNK_LVOL)
       lightVolume = readLightVolume(buffer, chunk.offset, chunk.byteLength);
     else if (chunk.code === CHUNK_LITE) lights = readLights(buffer, chunk.offset, chunk.byteLength);
+    else if (chunk.code === CHUNK_LIMT)
+      limits.push(readLimits(buffer, chunk.offset, chunk.byteLength));
+    else if (chunk.code === CHUNK_SOLD)
+      solids.push(readSolid(buffer, chunk.offset, chunk.byteLength));
+    else if (chunk.code === CHUNK_RSTS)
+      rests.push(readRests(buffer, chunk.offset, chunk.byteLength));
     else if (chunk.code === CHUNK_SKIN)
       skins.push(readSkin(buffer, chunk.offset, chunk.byteLength));
     else if (chunk.code === CHUNK_ANIM)
@@ -676,8 +692,18 @@ export function readDrft(buffer: ArrayBuffer): DrftAsset {
     nodes: nodeProps === null ? nodes : withProps(nodes, nodeProps),
     instances,
     lights,
-    skins,
-    clips,
+    skins: skins.map((skin, i) => {
+      const solid = solids.find((one) => one.skin === i)?.solid;
+      const held = withLimits(
+        skin,
+        limits.find((one) => one.skin === i),
+      );
+      return solid === undefined ? held : { ...held, solid };
+    }),
+    clips: clips.map((clip, i) => {
+      const its = rests.find((one) => one.clip === i)?.rests;
+      return its === undefined ? clip : { ...clip, rests: its };
+    }),
     materials,
     textures,
     substances: subs?.entries ?? [],

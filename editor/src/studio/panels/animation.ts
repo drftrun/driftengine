@@ -8,6 +8,9 @@ import {
   JOINTS,
   LIMBS,
   PARENT,
+  bodyLimits,
+  keepBut,
+  ordinaryRig,
   degreesFrom,
   idFrom,
   lookAt,
@@ -21,6 +24,7 @@ import {
   turnsAt,
 } from '@driftengine/game';
 import type { AnimationData, Ease, EditPath, Placed, Triple } from '@driftengine/game';
+import type { JointLimits } from '@driftengine/animation';
 import {
   cutAfter,
   cutBefore,
@@ -36,6 +40,8 @@ import {
   withPose,
   withoutKey,
 } from '../animating/keys.ts';
+import { PLACES, placeOf, restAt, withRest, withRestAs } from '../animating/rests.ts';
+import type { Place } from '../animating/rests.ts';
 import type { Side } from '../animating/keys.ts';
 import type { Limb, MotionAsked, MotionMade } from '../animating/animator.ts';
 import { LIMBS_THAT_LAND } from '../animating/animator.ts';
@@ -86,6 +92,18 @@ const EASES: readonly { readonly value: Ease; readonly label: string }[] = [
   { value: 'hold', label: 'Not at all, then at once' },
 ];
 
+/** A person's limits, made the first time a pose is looked at, and what was found of the last one. */
+let limits: JointLimits | null = null;
+let pastOf: {
+  readonly data: AnimationData | null;
+  readonly at: number;
+  readonly degrees: number[];
+} = {
+  data: null,
+  at: 0,
+  degrees: [],
+};
+
 /** How deep a bone is from the hips, for the list. */
 const depthOf = (j: number): number => (PARENT[j] === -1 ? 0 : 1 + depthOf(PARENT[j] as number));
 const SAID = (name: string): string =>
@@ -114,6 +132,8 @@ export function animationPanel(
   let open = false;
   const scale = 160;
   let copied: Record<string, Triple> | null = null;
+  /** Whether a limb that is dragged keeps to how far its joints go. */
+  let keeps = true;
 
   const data = (): AnimationData | undefined =>
     id === null ? undefined : session.project.animations[id];
@@ -161,6 +181,27 @@ export function animationPanel(
     calls.bones(bone, data()?.skeleton === 'person' ? boneCalls : null);
   };
 
+  /** How far a person's joints go, but for those this animation lets go of. */
+  const ends = (one: AnimationData): JointLimits => {
+    limits ??= bodyLimits(ordinaryRig(), 'hard');
+    keepBut(limits, 'hard', one.free);
+    return limits;
+  };
+  /** How far past its end a bone is at the playhead, in degrees, or nought. */
+  const pastEnd = (one: AnimationData, name: string): number => {
+    const j = (JOINTS as readonly string[]).indexOf(name);
+    if (j < 0 || one.skeleton !== 'person' || one.free?.includes(name) === true) return 0;
+    if (pastOf.data !== one || pastOf.at !== at) {
+      const own = noTurns(JOINTS.length);
+      turnsAt(one, at, JOINTS, own, [0, 0, 0]);
+      const kept = ends(one);
+      pastOf = { data: one, at, degrees: own.map((q, k) => kept.pastOf(k, q)) };
+    }
+    const far = pastOf.degrees[j] as number;
+    /* What evening a movement leaves of it is nothing anybody sees. */
+    return far > 3 ? far : 0;
+  };
+
   /** A joint dragged in the view: the limb it ends reaches for it, a head looks at it. */
   const boneCalls: BonesCalls = {
     seen: () => {
@@ -185,6 +226,10 @@ export function animationPanel(
       draw();
     },
     drags: (name) => LIMBS[name] !== undefined || name === 'head' || name === 'neck',
+    past: (name) => {
+      const one = data();
+      return one === undefined ? 0 : pastEnd(one, name);
+    },
     drag: (name, to, done) => {
       const one = data();
       const thing = target();
@@ -195,9 +240,12 @@ export function animationPanel(
       turnsAt(one, at, JOINTS, own, move);
       const where = outOfWorld(seen.world, to);
       const limb = LIMBS[name];
-      const moved = limb === undefined ? [name] : [...limb];
-      if (limb === undefined) lookAt(seen.placed, own, name, where);
-      else reach(seen.placed, own, limb[0], limb[1], name, where);
+      const within = keeps ? ends(one) : undefined;
+      /* A hand is turned as well where its wrist would not go the way it was. */
+      const moved =
+        limb === undefined ? [name] : within === undefined ? [...limb] : [...limb, name];
+      if (limb === undefined) lookAt(seen.placed, own, name, where, within);
+      else reach(seen.placed, own, limb[0], limb[1], name, where, within);
       let made = one;
       for (const each of moved) {
         const j = (JOINTS as readonly string[]).indexOf(each);
@@ -845,6 +893,35 @@ export function animationPanel(
       const turn = turnsNow(one, at, [bone])[bone] ?? [0, 0, 0];
       const name = bone;
       parts.push(h('h3', null, SAID(name)));
+      const past = pastEnd(one, name);
+      if (past > 0)
+        parts.push(
+          h(
+            'p',
+            { class: 'past-end', attrs: { role: 'status' } },
+            `${Math.round(past)}° farther than it goes.`,
+          ),
+          h(
+            'button',
+            {
+              class: 'button is-small',
+              on: {
+                click: () => {
+                  const own = noTurns(JOINTS.length);
+                  turnsAt(one, at, JOINTS, own, [0, 0, 0]);
+                  const j = (JOINTS as readonly string[]).indexOf(name);
+                  const q = own[j] as [number, number, number, number];
+                  ends(one).hold(j, q, 0, 'hard');
+                  save(
+                    `Bring ${SAID(name).toLowerCase()} back`,
+                    withKey(one, name, 'turn', at, degreesFrom(q)),
+                  );
+                },
+              },
+            },
+            'Bring it back',
+          ),
+        );
       ['Across', 'Round', 'Tilt'].forEach((label, axis) =>
         parts.push(
           row(
@@ -890,7 +967,97 @@ export function animationPanel(
           ),
         );
       }
+      if (one.skeleton === 'person')
+        parts.push(
+          row(
+            {
+              label: 'Goes farther',
+              help: 'Let this bone go farther than one does in this animation, as a broken one would',
+            },
+            toggleField(one.free?.includes(name) === true, 'Goes farther than it does', (on) => {
+              const { free = [], ...rest } = one;
+              const next = on ? [...free, name] : free.filter((each) => each !== name);
+              save(
+                on ? `Let ${SAID(name).toLowerCase()} go` : `Keep ${SAID(name).toLowerCase()}`,
+                next.length === 0 ? rest : { ...rest, free: next },
+              );
+            }),
+          ),
+        );
+      const hand =
+        one.skeleton !== 'person'
+          ? null
+          : name === 'leftHand'
+            ? 'left'
+            : name === 'rightHand'
+              ? 'right'
+              : null;
+      if (hand !== null) {
+        const known = restAt(one, hand, at);
+        parts.push(
+          row(
+            {
+              label: 'Rests on',
+              help: 'Lay it down on them from here on: its palm turns to what is under it and comes down on it, its fingers close, and its elbow goes round. It is laid when they are drawn, so its keys only say about where it is',
+            },
+            choiceField(
+              known === null ? 'nothing' : (placeOf(known.rest) ?? 'other'),
+              [
+                { value: 'nothing', label: 'Nothing' },
+                ...Object.entries(PLACES).map(([value, { label }]) => ({ value, label })),
+              ],
+              'What it rests on',
+              (place) =>
+                save(
+                  place === 'nothing'
+                    ? `Take the ${hand} hand off them`
+                    : `Rest the ${hand} hand on them`,
+                  withRest(one, hand, at, place === 'nothing' ? null : (place as Place)),
+                ),
+            ),
+          ),
+        );
+        if (known !== null)
+          for (const end of ['from', 'to'] as const)
+            parts.push(
+              row(
+                {
+                  label: end === 'from' ? 'It is there from' : 'And until',
+                  help: 'It comes on over the quarter of a second before, and goes over the one after',
+                  unit: 's',
+                },
+                numberField(
+                  known.rest[end],
+                  {
+                    min: 0,
+                    max: one.length,
+                    step: 0.05,
+                    unit: 's',
+                    label: end === 'from' ? 'It is there from' : 'And until',
+                  },
+                  (value, live) => {
+                    save(
+                      'Change when it rests',
+                      withRestAs(one, known.index, { [end]: value }),
+                      `animation/${id}/rests/${known.index}`,
+                    );
+                    if (!live) session.doc.seal();
+                  },
+                ),
+              ),
+            );
+      }
     } else parts.push(h('p', { class: 'empty' }, 'Pick a bone to turn it.'));
+    if (one.skeleton === 'person')
+      parts.push(
+        row(
+          {
+            label: 'Joints keep to their ends',
+            help: 'A hand or a foot that is dragged takes its arm or its leg only where one goes',
+          },
+          toggleField(keeps, 'Joints keep to their ends', (on) => (keeps = on)),
+        ),
+      );
     if (picked !== null) {
       const { bone: keyBone, side, index } = picked;
       const key = one.bones[keyBone]?.[side]?.[index];

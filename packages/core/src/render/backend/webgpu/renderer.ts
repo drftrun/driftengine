@@ -718,7 +718,7 @@ import { DEFAULT_FIELD_COMPOSE, FieldComposer, MAX_FIELD_CASCADES } from './fiel
 import { cascadesForGrid } from '../../gi/fieldReach.ts';
 import { ProbeBaker } from './probeBake.ts';
 import type { ProbeBakeLightField } from './probeBake.ts';
-import { createBounceLights, resolveBounceLights } from '../../gi/bounceLights.ts';
+import { createBounceLights, probeGlow, resolveBounceLights } from '../../gi/bounceLights.ts';
 import { ProbeTargets } from './probeTargets.ts';
 import { distanceFieldBounds } from '../../gi/fieldScene.ts';
 import { fitProbeGrid } from '../../gi/probeGridFit.ts';
@@ -804,6 +804,7 @@ import type {
   PassEnvironment,
   PassHandle,
   PassRegistry,
+  PassSunShadow,
   PrepareContext,
 } from '../../pass.ts';
 import type { Arena, FlushSchedule, ScheduledPass } from '../../frame/index.ts';
@@ -814,7 +815,7 @@ import type { InstancedOptions, MeshInstances } from '../../instances.ts';
 import { cutoutOf } from '../../cutoutCaster.ts';
 import { CasterGather } from '../../casterGather.ts';
 import type { CasterKind } from '../../casterGather.ts';
-import { CUTOUT_RESOLVE_CODE, resolveCutout } from '../../cutoutDither.ts';
+import { cutoutCode, resolveCutout } from '../../cutoutDither.ts';
 import type { CutoutResolve } from '../../cutoutDither.ts';
 import type { CutoutCaster } from '../../cutoutCaster.ts';
 import { FIELD_REFRESH_BRICKS, LightField } from '../../driftLight/lightField.ts';
@@ -4805,7 +4806,7 @@ export class WebGPURenderer implements RendererApi {
           : 'hard';
       const cut = this.materialField('uCutout');
       f[cut] = cutoff;
-      f[cut + 1] = CUTOUT_RESOLVE_CODE[this.cutoutResolveStaged];
+      f[cut + 1] = cutoutCode(this.cutoutResolveStaged, this.samples);
       /* How many of the frame's lamps light it, 0 for all of them. See `uCutout`. */
       f[cut + 2] = lampLimitOf(material?.lampLimit);
       /* The material's lighting channels, which the lamps' are compared with. See `uCutout`. */
@@ -10779,6 +10780,9 @@ export class WebGPURenderer implements RendererApi {
     if (this.surface.lost) return;
     /* The matrix every receiver projects through: the environment's, as WebGL2's. See the field. */
     this.receiverLightViewProj.set(env.lightViewProj as Float32Array);
+    this.passSun.moving.set(this.movingLightFor(env) as Float32Array);
+    this.passSun.depthSpan = env.shadowDepthSpan;
+    this.passSun.strength = env.shadowStrength;
 
     /* Rectangles past the fixed arm's are the froxel table's, and without it nobody shades them. */
     if (
@@ -12447,8 +12451,10 @@ export class WebGPURenderer implements RendererApi {
       this.perFrameInts[this.materialField('uOutputTransform')] = this.passGrade();
     }
     if (ditheredBlend) {
-      this.perFrameFloats[this.materialField('uCutout') + 1] =
-        CUTOUT_RESOLVE_CODE[this.cutoutResolveStaged];
+      this.perFrameFloats[this.materialField('uCutout') + 1] = cutoutCode(
+        this.cutoutResolveStaged,
+        this.samples,
+      );
     }
     if (own) this.materials.dirty();
   }
@@ -13091,8 +13097,10 @@ export class WebGPURenderer implements RendererApi {
     }
     if (refracting) this.releaseSeeThrough();
     if (ditheredBlend) {
-      this.perFrameFloats[this.materialField('uCutout') + 1] =
-        CUTOUT_RESOLVE_CODE[this.cutoutResolveStaged];
+      this.perFrameFloats[this.materialField('uCutout') + 1] = cutoutCode(
+        this.cutoutResolveStaged,
+        this.samples,
+      );
     }
     if (own) this.materials.dirty();
   }
@@ -18451,9 +18459,21 @@ export class WebGPURenderer implements RendererApi {
    * on `demo/dev/bounce.html` before this argument existed. It is a placement's rather than a
    * field's, because the same baked shape is placed many times and two pillars cut from one mould
    * may be painted differently. White where it is left out, so every existing caller is unchanged.
+   *
+   * **`emissive` is what the surface gives off by itself**, linear, as its mesh is given it: its emissive colour times how much
+   * of it. The environment's `emissiveGain` and `nightFactor` apply to it as they do to what is drawn, so a panel sends on
+   * the light it is seen to show, and at a night factor of 0 none. Black where it is left out. One for the whole placement,
+   * on a field some 17 cm fine at its finest: a screen, a window, a floor of lava. What is smaller than that and
+   * very bright, a flame or a bulb, is found by a few rays of 256 or by none, and is a lamp. **What has both sends both**: a
+   * lamp that stands in something that glows lights the room already, and declaring its glow as well is more light.
    */
-  addDistanceField(field: FieldSource, model: ReadonlyMat4, albedo?: ArrayLike<number>): void {
-    this.distanceFields.record(field, model, albedo);
+  addDistanceField(
+    field: FieldSource,
+    model: ReadonlyMat4,
+    albedo?: ArrayLike<number>,
+    emissive?: ArrayLike<number>,
+  ): void {
+    this.distanceFields.record(field, model, albedo, emissive);
   }
 
   /** Forget the fields declared this frame, for a consumer that rebuilds its list mid-frame. */
@@ -18604,6 +18624,7 @@ export class WebGPURenderer implements RendererApi {
       {
         direction: env?.directionalDir ?? NO_SUN,
         colour: env?.directionalColor ?? NO_SUN,
+        glow: probeGlow(env),
         /* What a ray that left the world finds: the sky this frame drew, or its ambient. */
         ambient: env?.ambient ?? NO_SUN,
         sky: this.frameSky,
@@ -18781,12 +18802,25 @@ export class WebGPURenderer implements RendererApi {
    * step is exactly the per-frame work the house rules are about.
    */
   private preparingPasses = 0;
+  /** What a pass is told of the sun, written over in every frame: see `PrepareContext.sunShadow`. */
+  private readonly passSun: {
+    -readonly [K in keyof PassSunShadow]: PassSunShadow[K] | (K extends 'view' ? null : never);
+  } = {
+    view: null,
+    matrix: this.receiverLightViewProj,
+    moving: new Float32Array(16),
+    layers: 0,
+    depthSpan: 1,
+    side: 0,
+    strength: 0,
+  };
   /** Mutated in place, because `beginFrame` is a per-frame path. See `PassDefinition.prepare`. */
   private readonly prepareContext: {
     backend: 'webgpu';
     encoder: GPUCommandEncoder | null;
     environment: PassEnvironment | null;
     distanceField: ComposedField | null;
+    sunShadow: PassSunShadow | null;
     jitter: Float32Array;
     sceneDepth: GPUTextureView | null;
     sceneColor: GPUTextureView | null;
@@ -18795,6 +18829,7 @@ export class WebGPURenderer implements RendererApi {
     encoder: null,
     environment: null,
     distanceField: null,
+    sunShadow: null,
     jitter: this.passJitter,
     sceneDepth: null,
     sceneColor: null,
@@ -18895,6 +18930,12 @@ export class WebGPURenderer implements RendererApi {
      * than merely what happens.
      */
     this.prepareContext.distanceField = this.fieldComposer?.field ?? null;
+    const sun = this.passSun;
+    sun.view = this.sunArrayView;
+    sun.side = this.quality.directionalShadowMapSize;
+    sun.layers = sunLayersRead(this.peelFilled, this.moversFilled, this.nearWhole);
+    this.prepareContext.sunShadow =
+      this.quality.directionalShadows && sun.strength > 0 ? (sun as PassSunShadow) : null;
     /* Settled for the frame: `ensureComposite` has run, so the view stays until the pass draws. */
     this.prepareContext.sceneDepth = this.resolvedDepthView;
     /*

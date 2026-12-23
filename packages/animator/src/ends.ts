@@ -1,8 +1,8 @@
 /** The beginnings and the ends of movements, so that one goes over into the next without anybody sliding. */
 import { planted } from './legs.ts';
 import type { Movement } from './movement.ts';
-import { copied, placeOf, placesOf, setTurn, turnAt } from './movement.ts';
-import { between, vec } from './turns.ts';
+import { blendBody, copied, placeOf, placesOf } from './movement.ts';
+import { vec } from './turns.ts';
 
 /** How many frames an end takes to go over. */
 const OVER = 7;
@@ -49,8 +49,7 @@ export function smoothEnds(
     const w = turns[f] as number;
     if (w === 0) continue;
     const g = source[f] as number;
-    for (let j = 0; j < rig.joints.length; j += 1)
-      setTurn(out, f, j, between(turnAt(m, f, j), turnAt(told, g, j), w));
+    blendBody(out, f, [m, f], [told, g], w);
     for (let c = 0; c < 3; c += 1)
       out.hips[f * 3 + c] =
         (m.hips[f * 3 + c] as number) * (1 - w) + (told.hips[g * 3 + c] as number) * w;

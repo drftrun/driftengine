@@ -2,7 +2,7 @@
 
 Skeletons, clips, poses, and the graphs over them.
 
-**Cost: 11.7 KB gzipped on top of core.** Measured by `scripts/size-gate.test.mjs`, which fails if it
+**Cost: 11.7 KB gzipped on top of core, and 21.6 KB more for a whole character's body.** Measured by `scripts/size-gate.test.mjs`, which fails if it
 drifts more than 3% — the number is derived from the same floors that gate asserts, so a README
 quoting a stale one is a red suite rather than a thing somebody notices.
 
@@ -48,6 +48,28 @@ skeleton.applyPose(pose);
 
 About 10 microseconds a person a frame for all three. **They belong to the picture**: what a simulation asks of a pose it asks before
 them. On a lift, the matrix is the body's from the lift, or the feet are left behind by it.
+
+## A body that does what bodies do
+
+- **`JointLimits`** keeps a pose to how far joints go: a hinge for a knee, and for a shoulder a room that is its own each way and a twist that depends on
+  where it points. The numbers are data, worked out for a person by `personLimits`, carried by a skin in its container, and the same ones a
+  ragdoll and `solveTwoBone` take.
+- **`BodyTouch`** keeps hands out of a body and lays them on it, palm, fingers and elbow, on a grid that `bakeSolid` makes once of the meshes somebody is
+  dressed in. That a hand rests is said, by a clip or by the game, and never guessed.
+- **`JointFollowers`** has one joint go a share of another's turn, a pad with half of an arm, with none of the shrinking that two weights give it.
+- **`cutSkin`** cuts a skin where a limb came off into two closed pieces on the same skeleton.
+- **`CharacterBody`** runs all of these and a ragdoll in the one order in which none undoes another.
+
+```ts
+const body = new CharacterBody(skeleton, { rest, limits, touch, doll, limbs });
+sampleClip(walk, seconds, body.pose);
+body.reach('right', handle);
+body.rest('left', { on: ['hips', 'thigh.L'] });
+body.show(worldMatrix, dt);
+```
+
+`checkClip`, `checkTouch` and `checkSkin` find what no body could do, for a build, and `settleClip` mends what a hand does wrong. The manual's page is
+[A character's body](../../docs/manual/simulation/bodies.md), and its example `examples/body/`.
 
 ## Things that cost time before they were written down
 

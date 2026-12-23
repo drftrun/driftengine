@@ -22,6 +22,7 @@ const MARA: Look = {
   muscle: 0.5,
   skin: '#d9a07a',
   hair: 'ponytail',
+  hairDrawn: 'strands',
   hairColor: '#2a1712',
   eyes: '#3d6b4a',
   top: 'vest',
@@ -62,6 +63,7 @@ const VALE: Look = {
   muscle: 0.6,
   skin: '#e8bd9b',
   hair: 'swept',
+  hairDrawn: 'strands',
   hairColor: '#c9c3b8',
   eyes: '#54708f',
   top: 'jacket',
@@ -83,6 +85,7 @@ const ISKRA: Look = {
   muscle: 0.75,
   skin: '#6f4530',
   hair: 'short',
+  hairDrawn: 'strands',
   hairColor: '#e6e0d2',
   eyes: '#b8762c',
   top: 'plates',
@@ -258,6 +261,11 @@ const ALL_ROUND: MovesData = {
   ),
 };
 
+/** What a body does in a fight: no blow and no two of them mixed bend a joint back, and no guard goes through a chest. */
+const FIGHTS: ComponentData = { joints: 'hard', solid: true };
+/** And how one ends: the last blow has them fall as they were hit. */
+const FALLS: ComponentData = { knockedOut: 'limp' };
+
 interface Fight {
   readonly name: string;
   readonly foe: string;
@@ -352,10 +360,18 @@ function arena({ name, foe, look, fighter, hour, world, next }: Fight): Partial<
     player: thing(
       'Mara',
       [-1.2, 0, 0],
-      { person: MARA, fighter: { moves: 'all-round' } },
+      {
+        person: { ...MARA, ...FIGHTS },
+        fighter: { ...FALLS, moves: 'all-round', wins: 'wins-hips' },
+      },
       { tags: ['player'], rotation: [0, 90, 0] },
     ),
-    foe: thing(foe, [1.2, 0, 0], { person: look, fighter }, { rotation: [0, -90, 0] }),
+    foe: thing(
+      foe,
+      [1.2, 0, 0],
+      { person: { ...look, ...FIGHTS }, fighter: { ...FALLS, ...fighter } },
+      { rotation: [0, -90, 0] },
+    ),
     match: thing(
       'Match',
       [0, 0, 0],
@@ -523,7 +539,7 @@ export function dusk(): ProjectData {
         name: 'Oso, at dusk',
         foe: 'Oso',
         look: OSO,
-        fighter: { control: 'computer', level: 1, moves: 'brawler' },
+        fighter: { control: 'computer', level: 1, moves: 'brawler', wins: 'wins-crossed' },
         hour: 18.4,
         world: { stage: true, stageWords: 'Against Oso, who hits hard and slow' },
         next: 'second',
@@ -532,7 +548,7 @@ export function dusk(): ProjectData {
         name: 'Vale, as the lamps are lit',
         foe: 'Vale',
         look: VALE,
-        fighter: { control: 'computer', level: 3, moves: 'all-round' },
+        fighter: { control: 'computer', level: 3, moves: 'all-round', wins: 'wins-bow' },
         hour: 19.4,
         world: {
           exposure: 1.3,
@@ -546,7 +562,13 @@ export function dusk(): ProjectData {
         name: 'Iskra, in the dark',
         foe: 'Iskra',
         look: ISKRA,
-        fighter: { control: 'computer', level: 4, power: 1.1, moves: 'all-round' },
+        fighter: {
+          control: 'computer',
+          level: 4,
+          power: 1.1,
+          moves: 'all-round',
+          wins: 'wins-fist',
+        },
         hour: 22.5,
         world: {
           exposure: 1.8,

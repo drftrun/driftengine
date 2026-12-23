@@ -57,16 +57,6 @@ export function sunLayersRead(
 }
 
 /**
- * How many of the filter's taps are enough where they agree.
- *
- * **The first six ring the receiver near the filter's edge**, so a shadow's edge crossing the twelve crosses
- * these first: whichever way a straight one lies, with the six agreeing at most one tap of the twelve
- * answers otherwise. `flat.test.ts` holds the list's order to that. Most of a frame is well inside light or well inside shade, where the
- * other six told it nothing, at a fetch and a comparison each.
- */
-export const SUN_RING_TAPS = 6;
-
-/**
  * How many of a lamp's filter taps are enough where they agree, for a lamp and for a rectangle alike.
  *
  * **Most of a frame lit by many lamps is well inside each lamp's light or well inside its shade**, where the taps after the

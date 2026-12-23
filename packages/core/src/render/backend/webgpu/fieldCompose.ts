@@ -23,6 +23,7 @@ import { timingAsked } from './deviceTiming.ts';
 import { placeCascade } from '../../gi/globalField.ts';
 import { MAX_DISTANCE_FIELDS } from '../../gi/fieldScene.ts';
 import {
+  COMPOSE_EMISSIVE_BASE,
   COMPOSE_FIELD_WGSL,
   COMPOSE_INSTANCE_FLOATS,
   COMPOSE_OUTPUT_BASE,
@@ -32,6 +33,7 @@ import {
   INSTANCE_ALBEDO,
   INSTANCE_BOUNDS,
   INSTANCE_DIMS,
+  INSTANCE_EMISSIVE,
   INSTANCE_OFFSET,
   INSTANCE_SCALE,
 } from '../../shaders/gi/composeField.wgsl.ts';
@@ -104,7 +106,7 @@ export class FieldComposer {
   private readonly paramBuffer: GPUBuffer;
   private readonly instanceBuffer: GPUBuffer;
   private readonly fieldBuffer: GPUBuffer;
-  /** The colour of whatever won the union at each sample, three floats. */
+  /** The colour of whatever won the union at each sample, three floats, and behind them all what each gives off. */
   private readonly albedoBuffer: GPUBuffer;
   /**
    * Where each cascade stands, as the field's readers see it: moved by a copy encoded after the
@@ -185,6 +187,7 @@ export class FieldComposer {
         /* Empty on the CPU: the samples live on the device and are never read back. */
         field: new Float32Array(0),
         albedo: new Float32Array(0),
+        emissive: new Float32Array(0),
         dims: [options.resolution, options.resolution, options.resolution],
         bounds: new Float32Array(6),
         step: 0,
@@ -203,7 +206,7 @@ export class FieldComposer {
     });
     this.paramBuffer = this.storage('params', this.cascades.length * COMPOSE_PARAM_STRIDE);
     this.fieldBuffer = this.storage('samples', this.samples * this.cascades.length * 4);
-    this.albedoBuffer = this.storage('albedo', this.samples * this.cascades.length * 3 * 4);
+    this.albedoBuffer = this.storage('albedo', this.samples * this.cascades.length * 3 * 2 * 4);
 
     const module = device.createShaderModule({ label: 'gi compose', code: COMPOSE_FIELD_WGSL });
     this.pipeline = device.createComputePipeline({
@@ -344,6 +347,8 @@ export class FieldComposer {
       this.instanceScratch[base + INSTANCE_ALBEDO] = instance.albedo[0] as number;
       this.instanceScratch[base + INSTANCE_ALBEDO + 1] = instance.albedo[1] as number;
       this.instanceScratch[base + INSTANCE_ALBEDO + 2] = instance.albedo[2] as number;
+      for (let c = 0; c < 3; c += 1)
+        this.instanceScratch[base + INSTANCE_EMISSIVE + c] = instance.emissive?.[c] ?? 0;
       at += 1;
     });
     queue.writeBuffer(
@@ -384,6 +389,7 @@ export class FieldComposer {
       this.paramScratch[7] = ((cascade.bounds[3] as number) - (cascade.bounds[0] as number)) / 2;
       this.paramScratch[8] = at;
       this.paramScratch[COMPOSE_OUTPUT_BASE] = level * this.samples;
+      this.paramScratch[COMPOSE_EMISSIVE_BASE] = this.cascades.length * this.samples * 3;
       queue.writeBuffer(this.paramBuffer, level * COMPOSE_PARAM_STRIDE, this.paramScratch);
     }
 

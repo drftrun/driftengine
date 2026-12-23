@@ -21,6 +21,7 @@ import {
   between,
   clamp,
   cross,
+  dot,
   joined,
   long,
   minus,
@@ -37,6 +38,11 @@ import {
 const FARTHEST = 0.34;
 const LIFTED = 0.3;
 
+/** How far to a side of the other a leg has to be to be on that side of it. */
+const NEAR = 0.09;
+/** And how many frames before and after they meet that is looked at. */
+const BESIDE = 6;
+
 /** What two legs may still share after that before all of the leg is asked, and not only its foot. */
 const ENOUGH = 0.042;
 
@@ -52,15 +58,28 @@ interface Passing {
   readonly sizes: Float64Array;
 }
 
-/** Which way one leg goes by the other over these frames: out of it, and not along the way it is `went` anyway. */
-function roundWay({ deep, way }: Meeting, from: number, to: number, went: V, k: number): V {
+/**
+ * Which way one leg goes by the other over these frames: out of it, and not along the way it is `went` anyway. One that comes from
+ * one side of the other and goes to the same side goes by on that one, however much nearer the way out on the far side is: `sides` is
+ * where it is from the other before and after. By depth alone, somebody who runs crosses their legs at every stride.
+ */
+function roundWay(
+  { deep, way }: Meeting,
+  from: number,
+  to: number,
+  went: V,
+  sides: readonly [V, V],
+  k: number,
+): V {
   let lean: V = [0, 0, 0];
   for (let i = from; i < to; i += 1)
     lean = plus(lean, way[i] as V, Math.max((deep[i] as number) - GIVES * k, 0.002 * k));
   lean[1] *= 0.15;
   const along = unit(plus(went, [1e-9, 1e-9, 1e-9]));
   const out = long(went) > 0.15 * k ? across(lean, along) : lean;
-  return unit(long(out) < 1e-3 * k * k ? cross(along, [0, 1, 0]) : out);
+  const round = unit(long(out) < 1e-3 * k * k ? cross(along, [0, 1, 0]) : out);
+  const [before, after] = sides.map((one) => dot(one, round)) as [number, number];
+  return before < -NEAR * k && after < -NEAR * k ? times(round, -1) : round;
 }
 
 /** How far a foot has to go that way on one frame, its shin along with it and its knee left out of it. */
@@ -155,11 +174,14 @@ function passings(
     if (lands?.side === side && Math.abs((from + to) / 2 - lands.frame) < 4) side = otherOf(side);
     const other = otherOf(side);
     const [a, b] = [Math.max(0, from - 2), Math.min(frames - 1, to + 1)];
-    const went = minus(
-      minus(at(b, 'foot', side), at(a, 'foot', side)),
-      minus(at(b, 'shin', other), at(a, 'shin', other)),
-    );
-    const way = roundWay(pair[side], from, to, went, k);
+    /** Where one's foot is from the other's knee. */
+    const off = (g: number): V => minus(at(g, 'foot', side), at(g, 'shin', other));
+    /* Its side is looked for a little before and after, where it is not yet beside the other. */
+    const sides = [
+      off(Math.max(0, from - BESIDE)),
+      off(Math.min(frames - 1, to + BESIDE)),
+    ] as const;
+    const way = roundWay(pair[side], from, to, minus(off(b), off(a)), sides, k);
     const sizes = Float64Array.from({ length: to - from }, (_, i) => {
       const [one, two] = [legOf(m, p, from + i, side), legOf(m, p, from + i, other)];
       return careful ? byLeg(one, two, way, rig, side) : byFoot(one, two, way, rig);

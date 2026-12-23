@@ -10,7 +10,9 @@
  * - **A temporal resolve (TAA or DriftTR)**: the pixel is kept against a threshold that moves every
  *   frame, and the resolve integrates the pattern over its history into coverage.
  * - **A multisampled frame**: the share goes to the GPU as alpha-to-coverage, which turns it into
- *   that many of the pixel's samples.
+ *   that many of the pixel's samples. It is put to a whole number of them first, because what a device does with a share
+ *   between two is its own: many alternate the two from pixel to pixel, and a lock of hair at portrait distance ends in a
+ *   checker. See `coverageAlpha`.
  * - **Neither**: the hard test, because a dither nothing resolves is grain on the screen.
  *
  * **What it gives up**: a dithered edge under a temporal resolve is soft by one history's worth of
@@ -23,15 +25,14 @@
 /** What a material asks for. `'hard'` is every cutout that shipped before this. */
 export type CutoutMode = 'hard' | 'dithered';
 
-/** What the frame does with it: 0, 1 and 2 in the shader's `uCutout.y`. */
+/** What the frame does with it. */
 export type CutoutResolve = 'hard' | 'dither' | 'coverage';
 
-/** The shader's number for a resolve. */
-export const CUTOUT_RESOLVE_CODE: Readonly<Record<CutoutResolve, number>> = Object.freeze({
-  hard: 0,
-  dither: 1,
-  coverage: 2,
-});
+/** The shader's number for a resolve, its `uCutout.y`: 0 the hard test, 1 the dither, and from 2 the samples a share is a share of. */
+export function cutoutCode(resolve: CutoutResolve, samples: number): number {
+  if (resolve === 'hard') return 0;
+  return resolve === 'dither' ? 1 : Math.max(2, samples);
+}
 
 /**
  * How a cutout is drawn this frame. A temporal resolve is preferred over multisampling when a frame
@@ -51,6 +52,22 @@ export function resolveCutout(mode: CutoutMode, temporal: boolean, samples: numb
 export function cutoutShare(alpha: number, cutoff: number): number {
   const band = Math.max(2 * Math.min(cutoff, 1 - cutoff), 1e-4);
   return Math.min(Math.max((alpha - cutoff) / band + 0.5, 0), 1);
+}
+
+/** How far past a whole number of samples an alpha is put, in samples, so that no rounding on the way takes one off. */
+const PAST = 0.03;
+
+/**
+ * A share as the alpha that keeps the same number of samples in every pixel: the nearest whole number of them.
+ *
+ * **Measured against a frame three times as large, on a head of hair at portrait distance**: an eighth nearer to it than the share as it
+ * is, and with a quarter less of what alternates from pixel to pixel, on a light head and on a dark one. A sample mask written by
+ * the shader comes to the same picture and needs an extension on WebGL2; turning that mask by the strand, so that two cards over
+ * each other keep different samples, was tried and is farther from it. What this gives up is what the alternating was for: a wide slow
+ * fade is five steps at four samples, and shows them.
+ */
+export function coverageAlpha(share: number, samples: number): number {
+  return (Math.floor(share * samples + 0.5) + PAST) / samples;
 }
 
 /**
@@ -79,16 +96,19 @@ export function ditherThreshold(x: number, y: number, frame: number): number {
 }
 
 /**
- * The two functions in GLSL, for the lit pass and every caster that keeps the same pixels.
+ * The functions in GLSL, for the lit pass and every caster that keeps the same pixels.
  *
- * `cutoutKeeps(share, pixel, frame)` is the dithered test; `cutoutShare(alpha, cutoff)` is also what
- * a coverage frame writes as alpha. Frame is a float the renderer counts and wraps, so the noise's
+ * `cutoutKeeps(share, pixel, frame)` is the dithered test, and `coverageAlpha(share, samples)` what a coverage frame writes as alpha. Frame is a float the renderer counts and wraps, so the noise's
  * argument stays small enough for a half-precision device.
  */
 export const CUTOUT_DITHER_GLSL = `
 float cutoutShare(float alpha, float cutoff) {
   float band = max(2.0 * min(cutoff, 1.0 - cutoff), 1e-4);
   return clamp((alpha - cutoff) / band + 0.5, 0.0, 1.0);
+}
+
+float coverageAlpha(float share, float samples) {
+  return (floor(share * samples + 0.5) + ${PAST}) / samples;
 }
 
 bool cutoutKeeps(float share, vec2 pixel, float frame) {

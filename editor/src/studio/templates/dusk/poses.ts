@@ -17,6 +17,8 @@ export interface Told {
   readonly carried?: { readonly ahead: number; readonly over: number };
   /** How much of it is as people do it, where that is less than all. */
   readonly natural?: number;
+  /** What of them lies on them, and in which frames. */
+  readonly rests?: MotionAsked['rests'];
 }
 
 /** The stance everybody here fights from, `z` metres on from where they began. */
@@ -45,6 +47,67 @@ const low = (z = 0): Pose => ({
 const LEFT = 'left hand';
 const RIGHT = 'right hand';
 const on = (ahead: number, over: number): Pick<Told, 'carried'> => ({ carried: { ahead, over } });
+
+// ---------------------------------------------------------------- once a round is theirs
+
+/** Out of the stance and into a pose that is held, breathing in it, to the end of the time it is said who won. */
+const wins = (held: Pose, breathes: Pose, rests: Told['rests'], by = 36): Told => ({
+  natural: 0.4,
+  rests,
+  poses: [
+    { at: 0, pose: guard() },
+    { at: by, pose: held },
+    { at: 88, pose: breathes },
+    { at: 132, pose: held },
+    { at: 176, pose: breathes },
+  ],
+});
+const FEET: Pose = {
+  leftFoot: { at: [0.14, 0.14], turn: 14, heel: 0, knee: [0.15, 0, 1] },
+  rightFoot: { at: [-0.13, 0.04], turn: -22, heel: 0, knee: [-0.2, 0, 1] },
+};
+/** Both hands on her hips, her weight on one leg, and her chin up. */
+const HANDS_ON_HIPS: Pose = {
+  ...FEET,
+  hips: [-0.045, 0.89, 0],
+  pelvis: [-10, 0, 5],
+  chest: [-4, -3, -4],
+  head: [12, -8, 3],
+  leftHand: { at: [0.25, 1.03, -0.06], elbow: [1, 0.2, -0.7], palm: 10, grip: 0.1, held: 0 },
+  rightHand: { at: [-0.29, 1.03, -0.06], elbow: [-1, 0.2, -0.7], palm: 10, grip: 0.1, held: 0 },
+};
+/** Arms crossed, square, and looking down at whoever that was. */
+const ARMS_CROSSED: Pose = {
+  leftFoot: { at: [0.2, 0.1], turn: 18, heel: 0, knee: [0.2, 0, 1] },
+  rightFoot: { at: [-0.2, 0.08], turn: -18, heel: 0, knee: [-0.2, 0, 1] },
+  hips: [0, 0.87, 0],
+  pelvis: [0, -2, 0],
+  chest: [0, -4, 0],
+  head: [0, 12, 0],
+  leftHand: { at: [-0.13, 1.2, 0.25], elbow: [1, -0.5, 0.5], palm: 40, grip: 0.4, held: 0 },
+  rightHand: { at: [0.13, 1.13, 0.23], elbow: [-1, -0.5, 0.5], palm: 40, grip: 0.4, held: 0 },
+};
+/** A hand on his chest, and a small bow over it. */
+const BOWS: Pose = {
+  leftFoot: { at: [0.07, 0.08], turn: 12, heel: 0, knee: [0.1, 0, 1] },
+  rightFoot: { at: [-0.09, 0.02], turn: -16, heel: 0, knee: [-0.1, 0, 1] },
+  hips: [0, 0.9, -0.05],
+  pelvis: [0, 12, 0],
+  chest: [0, 24, 0],
+  head: [0, 28, 0],
+  rightHand: { at: [0.04, 1.28, 0.24], elbow: [-1, -0.4, 0.1], palm: 10, grip: 0.1, held: 0 },
+  leftHand: { fromShoulder: [0.09, -0.52, -0.04], palm: 0, grip: 0.2, held: 0 },
+};
+/** One fist up over her head, and the other hand on her hip. */
+const FIST_UP: Pose = {
+  ...FEET,
+  hips: [0.03, 0.89, 0],
+  pelvis: [6, -2, -3],
+  chest: [4, -9, -5],
+  head: [-10, -14, 0],
+  rightHand: { at: [-0.24, 1.98, 0.08], elbow: [-1, 0, 0.4], palm: 0, grip: 1, held: 0.6 },
+  leftHand: { at: [0.25, 1.03, -0.05], elbow: [1, 0.2, -0.7], palm: 10, grip: 0.1, held: 0 },
+};
 
 // ---------------------------------------------------------------- everybody's set
 
@@ -944,4 +1007,28 @@ export const MOVEMENTS: Readonly<Record<string, Told>> = {
   boot: frontKick(0.2, 18, 21, 46, 'right foot', 1.04),
   'heavy-knee': knee(0.6, 18, 21, 44),
   'heavy-throw': grab(0.3, 12, 14, 41),
+  /* And what each of the four does with a round that is theirs. */
+  'wins-hips': wins(
+    HANDS_ON_HIPS,
+    { hips: [-0.045, 0.892, 0], chest: [-3, -5, -4], head: [16, -7, 3] },
+    [
+      { hand: 'left', on: 'hip', from: 32, to: 176, fingers: [-0.45, -0.75, 0.5] },
+      { hand: 'right', on: 'hip', from: 32, to: 176, fingers: [0.45, -0.75, 0.5] },
+    ],
+  ),
+  'wins-crossed': wins(
+    ARMS_CROSSED,
+    { hips: [0, 0.872, 0], chest: [0, -6, 0], head: [4, 10, 0] },
+    [
+      { hand: 'right', on: 'arm', from: 38, to: 176 },
+      { hand: 'left', on: 'arm', from: 44, to: 176 },
+    ],
+    42,
+  ),
+  'wins-bow': wins(BOWS, { hips: [0, 0.9, -0.05], chest: [0, 22, 0], head: [0, 20, 0] }, [
+    { hand: 'right', on: 'chest', from: 34, to: 176, fingers: [1, 0.25, 0] },
+  ]),
+  'wins-fist': wins(FIST_UP, { hips: [0.03, 0.892, 0], chest: [4, -11, -5], head: [-12, -12, 0] }, [
+    { hand: 'left', on: 'hip', from: 32, to: 176, fingers: [-0.45, -0.75, 0.5] },
+  ]),
 };

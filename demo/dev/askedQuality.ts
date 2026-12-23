@@ -471,9 +471,9 @@ export function askedQuality(search: string = location.search): RenderQualityOpt
     ...(asked.get('hdr') === '1' ? { hdrScene: true } : {}),
     /* `?halfbeams=1`: light volumes marched at half size. See `RenderQuality.lightVolumeHalfResolution`. */
     ...(asked.get('halfbeams') === '1' ? { lightVolumeHalfResolution: true } : {}),
-    /* `?taps=4|8|12`: how many taps a shadow is filtered with. See `RenderQuality.shadowFilterTaps`. */
+    /* `?taps=4|8|12|16`: how many taps a shadow is filtered with. See `RenderQuality.shadowFilterTaps`. */
     ...(['4', '8', '12'].includes(asked.get('taps') ?? '')
-      ? { shadowFilterTaps: Number(asked.get('taps')) as 4 | 8 | 12 }
+      ? { shadowFilterTaps: Number(asked.get('taps')) as 4 | 8 | 12 | 16 }
       : {}),
     /* `?lean=0`: every lit draw takes the whole program, and no lean one is compiled. See `RenderQuality.leanShaders`. */
     ...(asked.get('lean') === '0' ? { leanShaders: false } : {}),

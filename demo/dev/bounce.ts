@@ -47,6 +47,9 @@
  * seconds to converge is a different feature from one that takes four frames, and a millisecond
  * figure alone does not say which this is.
  *
+ * **`?glow=1` is the same room with no sun, lit by that wall giving light off by itself**, and halfway through it goes out. The
+ * path tracer has the same room. Until 4.27.0 a surface that glowed was seen to and lit nothing that was traced.
+ *
  * `scripts/bounce-check.mjs` reads `__bounceCheck`. Nothing here is engine API and nothing under
  * `packages/<name>/src` may import it.
  */
@@ -66,6 +69,9 @@ const CLEAR: Vec3 = [0, 0, 0];
 
 /** Half-extents of the room, in metres. Four by three by four is a room rather than a corridor. */
 const ROOM: [number, number, number] = [2, 1.5, 2];
+
+/** What the wall gives off with `?glow=1`: under one, so that a capture of eight bits holds it as well. */
+const GLOW: Vec3 = [0.8, 0.3, 0.1];
 
 /** How thick a wall is. Thin enough to be a wall, thick enough for its field to resolve. */
 const WALL = 0.2;
@@ -199,7 +205,8 @@ async function main(): Promise<void> {
    * feedback loop. A grid that reads its own output back has a fixed point; a texture nobody
    * wrote has a value. Only the first of the two goes dark when the light is switched off.
    */
-  const sun = asked.get('sun') !== '0';
+  const glows = asked.get('glow') === '1';
+  const sun = asked.get('sun') !== '0' && !glows;
 
   /*
    * **A probe array is what the traced light is written into**, so the profile has to have one —
@@ -208,7 +215,9 @@ async function main(): Promise<void> {
    */
   const created = await createRenderer(
     canvas,
-    { reflectionProbeSize: 64, ...askedQuality() },
+    /* The light as it is and not as a display is told it: what is read here is held to a path tracer's numbers, which are light.
+       From 4.13.0, when a frame came to be encoded unless told otherwise, to 4.27.0 this read the one against the other. */
+    { reflectionProbeSize: 64, outputTransform: 'none', ...askedQuality() },
     /*
      * **`preferWebGpu` explicitly, because `DEV_RENDERER` does not set it and the default is not
      * enough.** `createRenderer` only *attempts* WebGPU when the option is `true` or the query
@@ -247,7 +256,9 @@ async function main(): Promise<void> {
   /* The wall behind the camera is left out, so the room can be looked into. */
   builder.addBox([0, 0, -ROOM[2]], [ROOM[0], ROOM[1], WALL], white);
   /* The bright wall, on the left, facing the sun. */
-  builder.addBox([-ROOM[0], 0, 0], [WALL, ROOM[1], ROOM[2]], red);
+  if (glows) builder.setEmissiveColor(GLOW);
+  builder.addBox([-ROOM[0], 0, 0], [WALL, ROOM[1], ROOM[2]], red, glows ? 1 : 0);
+  builder.setEmissiveColor(null);
   /* And the far wall, on the right, whose normal points away from the sun. */
   builder.addBox([ROOM[0], 0, 0], [WALL, ROOM[1], ROOM[2]], white);
   const room: MeshHandle = renderer.createMesh(builder.build());
@@ -283,15 +294,20 @@ async function main(): Promise<void> {
    * times its albedo. The repaint below changes this list's one red entry to blue, exactly as it
    * changes the mesh.
    */
-  const fields = (wall: Vec3): { source: FieldSource; model: Float32Array; albedo: Vec3 }[] => [
+  const fields = (
+    wall: Vec3,
+    emissive?: Vec3,
+  ): { source: FieldSource; model: Float32Array; albedo: Vec3; emissive?: Vec3 | undefined }[] => [
     { source: deck, model: at(0, -ROOM[1], 0), albedo: white },
     { source: deck, model: at(0, ROOM[1], 0), albedo: white },
     { source: wallZ, model: at(0, 0, -ROOM[2]), albedo: white },
-    { source: wallX, model: at(-ROOM[0], 0, 0), albedo: wall },
+    { source: wallX, model: at(-ROOM[0], 0, 0), albedo: wall, emissive },
     { source: wallX, model: at(ROOM[0], 0, 0), albedo: white },
   ];
 
   const env = createEnvironment();
+  /* `night=0.5`: what is drawn and what is traced of a glow are both by the environment's gain and night factor. */
+  env.nightFactor = glows ? Number(asked.get('night') ?? 1) : 0;
   /*
    * **Almost no ambient, which is the whole point of the page.** The engine's default hemispheric
    * ambient would light the far wall grey whatever the indirect light did, and the difference this
@@ -419,7 +435,7 @@ async function main(): Promise<void> {
     });
   }
 
-  const redFields = fields(red);
+  const redFields = fields(red, glows ? GLOW : undefined);
   const blueFields = fields(blue);
 
   let frame = 0;
@@ -469,7 +485,7 @@ async function main(): Promise<void> {
     /* Redeclared every frame, because the queue is emptied at every `beginFrame`; and as the profile says now. */
     if (renderer.quality.indirectLight) {
       for (const field of frame < REPAINT_AT ? redFields : blueFields) {
-        renderer.addDistanceField(field.source, field.model, field.albedo);
+        renderer.addDistanceField(field.source, field.model, field.albedo, field.emissive);
       }
     }
     renderer.drawMesh(frame < REPAINT_AT ? room : repainted, model);

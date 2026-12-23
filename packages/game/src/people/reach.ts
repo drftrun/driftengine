@@ -3,11 +3,15 @@
  * how the body was built, as an animation keeps them.
  *
  * Two bones reach as a person's arm or leg does: the elbow or the knee bends on the side it already bends to, and each
- * joint turns the least that brings its bone where it has to go, so nothing twists that was not twisted. What it gives up:
- * there are no limits, so a knee can be bent the wrong way if the target asks for it; the bend side is kept from the pose,
- * which is what a person animating expects.
+ * joint turns the least that brings its bone where it has to go, so nothing twists that was not twisted. The bend side is kept
+ * from the pose, which is what a person animating expects.
+ *
+ * With limits a limb does what one does: its elbow or knee folds about its own line, and is swung round until the shoulder or the hip
+ * lets it. Without them it goes anywhere, a knee the wrong way too, which is what somebody who breaks one is after.
  */
-import { JOINTS, PARENT } from './rig.ts';
+import { Skeleton, createPose, solveTwoBone } from '@driftengine/animation';
+import type { JointLimits } from '@driftengine/animation';
+import { JOINTS, PARENT, SKELETON_JOINTS } from './rig.ts';
 import type { Placed } from './posture.ts';
 
 type Q = [number, number, number, number];
@@ -84,8 +88,10 @@ export function reach(
   lower: string,
   end: string,
   target: V,
+  limits?: JointLimits,
 ): boolean {
   const [u, m, e] = [index(upper), index(lower), index(end)];
+  if (limits !== undefined) return within(placed, own, [u, m, e], target, limits);
   const [pu, pm, pe] = [pointOf(placed, u), pointOf(placed, m), pointOf(placed, e)];
   const a = length(sub(pm, pu));
   const b = length(sub(pe, pm));
@@ -117,12 +123,56 @@ export function reach(
   return reached;
 }
 
-/** The turn of `bone` that points its front, +z as the body was built, at `target`: a head that looks. */
-export function lookAt(placed: Placed, own: Q[], bone: string, target: V): void {
+/** The same with limits, by the engine's own solver: the elbow stays on the side it is on, as near to there as it may be. */
+function within(
+  placed: Placed,
+  own: Q[],
+  [u, m, e]: readonly [number, number, number],
+  target: V,
+  limits: JointLimits,
+): boolean {
+  solved ??= {
+    skeleton: new Skeleton(SKELETON_JOINTS, new Float32Array(JOINTS.length * 16)),
+    pose: createPose(JOINTS.length),
+  };
+  const { skeleton, pose } = solved;
+  pose.translation.set(placed.pose.translation);
+  own.forEach((q, j) => pose.rotation.set(q, j * 4));
+  const [from, middle, tip] = [pointOf(placed, u), pointOf(placed, m), pointOf(placed, e)];
+  const along = unit(sub(tip, from));
+  const out = sub(middle, from);
+  const off = sub(out, [
+    along[0] * dot(out, along),
+    along[1] * dot(out, along),
+    along[2] * dot(out, along),
+  ]);
+  /* One that is straight is on neither side: an elbow is then behind it and a knee ahead. */
+  const straight = length(off) < 1e-3 * length(out);
+  const way = straight
+    ? rotate(turnOf(placed, u), [0, 0, SKELETON_JOINTS[u]?.name.endsWith('Arm') ? -1 : 1])
+    : unit(off);
+  const pole = [middle[0] + way[0], middle[1] + way[1], middle[2] + way[2]];
+  const reached = solveTwoBone(skeleton, pose, u, m, e, target, pole, { limits });
+  for (const j of [u, m, e]) own[j] = [...pose.rotation.subarray(j * 4, j * 4 + 4)] as Q;
+  return reached;
+}
+let solved:
+  { readonly skeleton: Skeleton; readonly pose: ReturnType<typeof createPose> } | undefined;
+
+/** The turn of `bone` that points its front, +z as the body was built, at `target`: a head that looks, as far as it goes where there are limits. */
+export function lookAt(
+  placed: Placed,
+  own: Q[],
+  bone: string,
+  target: V,
+  limits?: JointLimits,
+): void {
   const j = index(bone);
   const now = turnOf(placed, j);
   const front = rotate(now, [0, 0, 1]);
-  own[j] = ownFrom(placed, j, times(between(front, sub(target, pointOf(placed, j))), now));
+  const turned = ownFrom(placed, j, times(between(front, sub(target, pointOf(placed, j))), now));
+  if (limits !== undefined) limits.hold(j, turned, 0, 'hard');
+  own[j] = turned;
 }
 
 /** The limbs that reach, by the joint at their end: what a drag of it moves. */

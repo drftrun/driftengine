@@ -75,3 +75,10 @@ export function resolveBounceLights(lights: PointLightSet | null, out: Float32Ar
   }
   return count;
 }
+
+/** What the frame multiplies everything that glows by, as the lit shader does with `uEmission`: nothing for a frame that said nothing of its light. */
+export function probeGlow(
+  env: { readonly emissiveGain: number; readonly nightFactor: number } | null,
+): number {
+  return env === null ? 0 : env.emissiveGain * env.nightFactor;
+}

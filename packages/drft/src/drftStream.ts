@@ -1,5 +1,9 @@
 /** Reading a `.drft` while it is still arriving, chunk by chunk. */
 
+import { readLimits, withLimits } from './drftLimits.ts';
+import type { DrftLimits } from './drftLimits.ts';
+import { readRests, readSolid } from './drftTouch.ts';
+import type { BodySolid, ClipRest } from './animationData.ts';
 import type { DrftMorphNames } from './drftSkin.ts';
 import type { MeshData } from './meshData.ts';
 import {
@@ -33,6 +37,9 @@ import {
   CHUNK_MSHC,
   isMeshChunk,
   CHUNK_SKIN,
+  CHUNK_LIMT,
+  CHUNK_RSTS,
+  CHUNK_SOLD,
   CHUNK_MORP,
   CHUNK_MNAM,
 } from './drftFormat.ts';
@@ -264,6 +271,10 @@ export class DrftStream {
   private versionMinor = 0;
   /** What is written on the nodes, held until the nodes land. */
   private nodeProps: ReturnType<typeof readNodeProps> | null = null;
+  /** What was said of a skin that has not landed yet, by its ordinal. */
+  private readonly limits = new Map<number, DrftLimits>();
+  private readonly solids = new Map<number, BodySolid>();
+  private readonly rests = new Map<number, readonly ClipRest[]>();
   private ended = false;
 
   constructor(handlers: DrftStreamHandlers = {}) {
@@ -560,10 +571,24 @@ export class DrftStream {
       this.handlers.onLights?.(readLights(buffer, chunk.offset, chunk.byteLength));
     } else if (chunk.code === CHUNK_SDFV) {
       this.handlers.onFields?.(readSdfv(buffer, chunk.offset, chunk.byteLength).entries);
+    } else if (chunk.code === CHUNK_LIMT) {
+      const limits = readLimits(buffer, chunk.offset, chunk.byteLength);
+      this.limits.set(limits.skin, limits);
+    } else if (chunk.code === CHUNK_SOLD) {
+      const { skin, solid } = readSolid(buffer, chunk.offset, chunk.byteLength);
+      this.solids.set(skin, solid);
+    } else if (chunk.code === CHUNK_RSTS) {
+      const { clip, rests } = readRests(buffer, chunk.offset, chunk.byteLength);
+      this.rests.set(clip, rests);
     } else if (chunk.code === CHUNK_SKIN) {
-      this.handlers.onSkin?.(readSkin(buffer, chunk.offset, chunk.byteLength), chunk.index);
+      const skin = readSkin(buffer, chunk.offset, chunk.byteLength);
+      const solid = this.solids.get(chunk.index);
+      const held = withLimits(skin, this.limits.get(chunk.index));
+      this.handlers.onSkin?.(solid === undefined ? held : { ...held, solid }, chunk.index);
     } else if (chunk.code === CHUNK_ANIM) {
-      this.handlers.onClip?.(readClip(buffer, chunk.offset, chunk.byteLength), chunk.index);
+      const clip = readClip(buffer, chunk.offset, chunk.byteLength);
+      const rests = this.rests.get(chunk.index);
+      this.handlers.onClip?.(rests === undefined ? clip : { ...clip, rests }, chunk.index);
     } else if (chunk.code === CHUNK_LODM) {
       /* The level the file gave it, not the order it happened to arrive in. */
       this.handlers.onLod?.(readMesh(buffer, chunk), chunk.index);

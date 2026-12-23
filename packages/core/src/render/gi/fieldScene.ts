@@ -66,13 +66,23 @@ export interface DistanceFieldInstance {
    * two pillars cut from one mould may be painted differently.
    */
   readonly albedo: Float32Array;
+  /**
+   * What this placement's surface gives off by itself, copied like its colour. Black where nobody said.
+   *
+   * One for all of it: a surface that glows in one place and not in another is two placements, or its average.
+   */
+  readonly emissive?: Float32Array;
 }
 
-function newRecord(): DistanceFieldInstance {
+/** A record of this queue's, which has room for all of it. */
+type Recorded = DistanceFieldInstance & { readonly emissive: Float32Array };
+
+function newRecord(): Recorded {
   return {
     source: EMPTY_SOURCE,
     transform: new Float32Array(16),
     albedo: Float32Array.from([1, 1, 1]),
+    emissive: new Float32Array(3),
   };
 }
 
@@ -84,7 +94,7 @@ const EMPTY_SOURCE: FieldSource = {
 };
 
 export class DistanceFieldScene {
-  private readonly pool: DistanceFieldInstance[] = [];
+  private readonly pool: Recorded[] = [];
   private count = 0;
 
   /** The distinct sources of this frame, in the order they were first declared. */
@@ -148,7 +158,12 @@ export class DistanceFieldScene {
    * that composes as surfaces that are not there — the failure Wave 4A already paid for once, where
    * a phantom surface passed 111,907 parity samples and was found by looking at a picture.
    */
-  record(source: FieldSource, model: ReadonlyMat4, albedo?: ArrayLike<number>): void {
+  record(
+    source: FieldSource,
+    model: ReadonlyMat4,
+    albedo?: ArrayLike<number>,
+    emissive?: ArrayLike<number>,
+  ): void {
     /*
      * **Before anything else, because a malformed source is not a budget.** The two warnings below
      * are a frame asking for more than it can carry and dropping the surplus is the honest answer;
@@ -194,7 +209,10 @@ export class DistanceFieldScene {
     record.source = source;
     for (let at = 0; at < 16; at += 1) record.transform[at] = model[at] ?? 0;
     /* Copied like the transform, and white where none was declared. */
-    for (let at = 0; at < 3; at += 1) record.albedo[at] = (albedo?.[at] as number | undefined) ?? 1;
+    for (let at = 0; at < 3; at += 1) {
+      record.albedo[at] = (albedo?.[at] as number | undefined) ?? 1;
+      record.emissive[at] = (emissive?.[at] as number | undefined) ?? 0;
+    }
     this.count += 1;
   }
 

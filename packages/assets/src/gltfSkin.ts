@@ -1,4 +1,4 @@
-import type { AnimationClip, Joint, JointTrack, TrackPath } from '@driftengine/drft';
+import type { AnimationClip, DrftSkin, Joint, JointTrack, TrackPath } from '@driftengine/drft';
 import { DrftError } from '@driftengine/drft';
 
 import type { GltfDocument } from './gltf.ts';
@@ -7,6 +7,7 @@ import type { Above } from './gltfAbove.ts';
 import { accessorFloats } from './gltfAccessor.ts';
 import { unpackGltf } from './gltfUnpack.ts';
 import { restoreDuration } from './gltfCarried.ts';
+import { jointRules } from './jointExtras.ts';
 
 /**
  * Skins and animations out of a glTF document, sorted into the order a palette can be resolved in.
@@ -21,10 +22,8 @@ import { restoreDuration } from './gltfCarried.ts';
  * that plays one meet over data rather than over each other.
  */
 
-export interface GltfSkin {
-  readonly joints: readonly Joint[];
-  /** Sixteen floats a joint, column-major, in the same order as `joints`. */
-  readonly inverseBind: Float32Array;
+/** A skin as a `.drft` keeps it, with what its joints say of themselves in their `extras`: see `jointExtras.ts`. */
+export interface GltfSkin extends DrftSkin {
   /**
    * glTF joint index to sorted joint index.
    *
@@ -74,7 +73,8 @@ export function readGltfSkins(source: GltfDocument, packed: readonly Uint8Array[
     });
 
     const inverseBind = readInverseBind(doc, buffers, definition, order);
-    skins.push({ joints, inverseBind, remap });
+    const rules = jointRules(joints, (j) => doc.nodes?.[order[j] as number]?.extras);
+    skins.push({ joints, inverseBind, ...rules, remap });
     /* A joint's track is the last skin's that has it, as `jointOfNode` is, and so is what it hangs from. */
     above = readAbove(doc, parentOf, order, inverseBind);
     order.forEach((node, at) => jointOfNode.set(node, at));

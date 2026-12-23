@@ -14,7 +14,6 @@
  */
 import { expect, test } from 'vitest';
 import { flatFrag, flatVert } from './flat/index.ts';
-import { SUN_RING_TAPS } from '../shadowMap.ts';
 import { DEPTH_INSTANCED_VERT, DEPTH_SKINNED_VERT, DEPTH_VERT } from './depth.ts';
 
 /** Everything switched on, which is the variant these behavioural terms belong to. */
@@ -199,7 +198,8 @@ test('the sky shadow reaching emissive geometry keeps every cap', () => {
    * edge fades. `sunShade` has to *be* that function's result rather than anything
    * re-derived, or the emissive path grows its own uncapped copy of the shadow.
    */
-  expect(source).toContain('float sunShade = shadowFactor(max(surfaceNdl, 0.0));');
+  expect(source).toContain('float shadeNdl = max(surfaceNdl, 0.0);');
+  expect(source).toContain('float sunShade = shadowFactor(shadeNdl, shadeTolerance);');
   expect(source, 'and the direct term still uses the same value').toContain(
     'float direct = ndl * sunShade * sunFacing;',
   );
@@ -1591,7 +1591,8 @@ test("A SURFACE TURNED FROM THE SUN STAYS IN ITS ROOF'S SHADOW, whatever its nor
     nightEmissive: false,
   });
   expect(source).toContain('float surfaceNdl = dot(surfaceN, uDirectionalDir);');
-  expect(source).toContain('float sunShade = shadowFactor(max(surfaceNdl, 0.0));');
+  expect(source).toContain('float shadeNdl = max(surfaceNdl, 0.0);');
+  expect(source).toContain('float sunShade = shadowFactor(shadeNdl, shadeTolerance);');
   expect(source).toContain('float sunFacing = smoothstep(0.0, 0.02, surfaceNdl);');
   /* The band where the fine filter cannot hold still takes the coarse test, not full sun. */
   expect(source).toContain('if (receiverFade <= 0.0) return mix(1.0, coarse, strength);');
@@ -1600,6 +1601,31 @@ test("A SURFACE TURNED FROM THE SUN STAYS IN ITS ROOF'S SHADOW, whatever its nor
   expect(source).toContain('probeGridOutside(surfaceN, vWorldPos)');
   /* Never for a single probe, which lights the whole scene from where it stands. */
   expect(source).toContain('beyond *= step(vec3(1.5), uProbeGridCounts);');
+});
+
+/*
+ * The shadow's shortcut for a surface turned from the light holds for what takes no light from behind. Hair does: read so, the
+ * half of a head of cards away from the sun had all of it, through the skull, and dark hair came out blonde beside a face in shade.
+ */
+test('HAIR IS SHADOWED WHICHEVER WAY ITS CARD FACES, by a head no thicker than a wall may be off by', () => {
+  const source = flatFrag({
+    pointShadows: true,
+    directionalShadows: true,
+    environmentProbe: false,
+    nightEmissive: false,
+  }).replace(/\s+/g, ' ');
+  expect(source).toContain(
+    'float shadeTolerance = 0.14; if (MODEL_HAIR) { shadeNdl = 1.0; shadeTolerance = HAIR_OFFSET; }',
+  );
+  const offset = Number(/const float HAIR_OFFSET = ([0-9.]+);/.exec(source)?.[1]);
+  /* A child's head is some twelve centimetres through at the brow, and a lock lies a centimetre or two off it. */
+  expect(offset).toBeGreaterThan(0.02);
+  expect(offset).toBeLessThan(0.06);
+  expect(source).toContain('float compare = tapReceiverDepth - tolerance / uShadowDepthSpan;');
+  /* And a lamp's, where the card is turned from it. */
+  expect(source).toContain(
+    'if (MODEL_HAIR) { if (ndl <= 0.0) receiverPoint = vWorldPos + toLight / max(dist, 1e-4) * HAIR_OFFSET; }',
+  );
 });
 
 /*
@@ -1746,32 +1772,27 @@ test('ADDED LIGHT FADES IN THE MEDIUM, a surface still recedes into it', () => {
   expect(source).toContain('if (uFogEnabled == 1) { glow = mediumGlow(');
 });
 
-/*
- * The sun's filter stops at its first six taps where they agree, which is most of a frame. That is right as
- * far as the six see whatever edge the twelve would: a straight shadow edge, at any angle, that all six
- * stand on one side of may have at most one of the other six beyond it.
- */
-test('THE TAPS THE SUN MAY STOP AT RING THE ONES IT SKIPS, for a shadow edge at any angle', () => {
+test('THE SUN’S FILTER READS EVERY TEXEL OF ITS SQUARE ONCE, at each size, and is never cut short', () => {
   const source = flatFrag({
     pointShadows: false,
     directionalShadows: true,
     environmentProbe: false,
     nightEmissive: false,
   });
-  const list = /const vec2 DIRECTIONAL_PCF_OFFSETS\[12\] = vec2\[12\]\(([\s\S]*?)\n\);/.exec(
-    source,
-  );
-  const taps = [...(list?.[1] ?? '').matchAll(/vec2\(\s*(-?[\d.]+),\s*(-?[\d.]+)\)/g)].map(
-    ([, x, y]) => [Number(x), Number(y)] as const,
-  );
-  expect(taps).toHaveLength(12);
-  for (let degrees = 0; degrees < 360; degrees++) {
-    const [x, y] = [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)];
-    const along = taps.map(([tapX, tapY]) => tapX * x + tapY * y);
-    const ring = Math.max(...along.slice(0, SUN_RING_TAPS));
-    const missed = along.slice(SUN_RING_TAPS).filter((at) => at > ring);
-    expect(missed.length, `an edge facing ${degrees} degrees`).toBeLessThanOrEqual(1);
+  for (const aside of [2, 3, 4]) {
+    const count = aside * aside;
+    const list = new RegExp(
+      `const vec2 SUN_TAPS_${aside}\\[${count}\\] = vec2\\[${count}\\]\\((.+)\\);`,
+    ).exec(source);
+    const read = [...(list?.[1] ?? '').matchAll(/vec2\((\d)\.0, (\d)\.0\)/g)].map(
+      ([, x, y]) => Number(x) + Number(y) * aside,
+    );
+    expect(read.sort((a, b) => a - b)).toEqual(Array.from({ length: count }, (_, i) => i));
   }
+  const from = source.indexOf('float shadowFactor(');
+  const filter = source.slice(from, source.indexOf('\n}\n', from));
+  expect(filter).toContain('if (i >= aside * aside || near >= 1.0) break;');
+  expect(filter.match(/\bbreak;/g)).toHaveLength(1);
 });
 
 test('READS WHAT A SURFACE IS INSIDE THE TRIANGLE, where an edge pixel’s middle is not', () => {

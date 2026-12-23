@@ -15,6 +15,7 @@ import type { PersonPose } from './pose.ts';
 import { mirroredPose } from './pose.ts';
 import { legsCleared } from './passing.ts';
 import { posed } from './posed.ts';
+import { purposed } from './purpose.ts';
 import type { Part, PersonRig } from './person.ts';
 import { PARTS, personRig } from './person.ts';
 import type { Recordings } from './recordings.ts';
@@ -375,6 +376,24 @@ describe.each(bodies)('kept out of itself, %s', (_, rig) => {
     }
   });
 
+  it('BY THE SIDE IT CAME FROM AND GOES TO, where it was asked for so far across that the other side is nearer', () => {
+    const wide = [
+      { at: 0, pose: { rightFoot: { at: [-0.14, -0.34] } } },
+      { at: 10, pose: { rightFoot: { air: [0.17, 0.2, 0.02], knee: [0.1, 0, 1] } } },
+      { at: 20, pose: { rightFoot: { at: [-0.14, 0.42] } } },
+      { at: 30, pose: {} },
+    ] as const;
+    const asked = made(rig, wide);
+    expect(through(asked)).toBeGreaterThan(0.05);
+    const m = legsCleared(asked);
+    expect(through(m)).toBeLessThan(0.045);
+    /* Whenever the two are beside each other the right one is to the right. */
+    for (let f = 1; f < 20; f += 1) {
+      const [foot, shin] = [at(m, f, 'foot.R'), at(m, f, 'shin.L')];
+      if (Math.abs(foot[2] - shin[2]) < 0.08) expect(foot[0], `frame ${f}`).toBeLessThan(shin[0]);
+    }
+  });
+
   it('AND LOW DOWN, where it is a knee that is in the way and not a foot', () => {
     /* Out to the left ahead of them, and home under the leg they are down on. */
     const under = [
@@ -537,6 +556,87 @@ describe('what is done to somebody', () => {
     ) as [number, number];
     expect(struck).toBeGreaterThan(0.02);
     expect(eased).toBeLessThan(struck * 0.4);
+  });
+});
+
+describe('two movements that face nearly opposite ways', () => {
+  /** How far the chest is turned round the hips, in degrees. */
+  const wrung = (m: Movement, f: number): number =>
+    Math.abs(
+      twistOf(
+        joined(back(turnAt(m, f, m.rig.part.hips)), turnAt(m, f, m.rig.part.chest)),
+        [0, 1, 0],
+      ),
+    ) / RAD;
+  /** Somebody standing with their hips turned so far and the chest so far, their feet with their hips. */
+  const facing = (rig: PersonRig, hips: number, chest: number): Movement => {
+    const m = still(rig, 24);
+    const { part } = rig;
+    const above = new Set([
+      part.chest,
+      ...rig.joints.flatMap((_, j) => (hangs(rig, j, part.chest) ? [j] : [])),
+    ]);
+    const spine = new Map(rig.spine);
+    for (let f = 0; f < m.frames; f += 1)
+      for (let j = 0; j < rig.joints.length; j += 1) {
+        const share = above.has(j) ? 1 : (spine.get(j) ?? 0);
+        setTurn(m, f, j, about([0, 1, 0], (hips + (chest - hips) * share) * RAD));
+      }
+    return m;
+  };
+  const hangs = (rig: PersonRig, j: number, from: number): boolean => {
+    let up = rig.joints[j]?.parent ?? -1;
+    while (up >= 0 && up !== from) up = rig.joints[up]?.parent ?? -1;
+    return up === from;
+  };
+
+  it('GO OVER INTO EACH OTHER WITH THE CHEST ON ITS HIPS, and it is never wrung round them', () => {
+    const rig = somebody();
+    /* The short way for these hips is to the left and for this chest to the right. */
+    const [from, to] = [facing(rig, 0, 0), facing(rig, 170, 195)];
+    const m = smoothEnds(from, to);
+    for (let f = 0; f < m.frames; f += 1) expect(wrung(m, f), `frame ${f}`).toBeLessThan(25.5);
+    expect(wrung(m, 0)).toBeCloseTo(25, 6);
+  });
+
+  it('nor is a trunk that is partly as it was posed and partly as somebody real had it', () => {
+    const rig = somebody();
+    const m = purposed(facing(rig, 170, 195), facing(rig, 0, 0), undefined, { trunk: 0.5 });
+    expect(wrung(m, 12)).toBeCloseTo(12.5, 3);
+    /* And a collar bone is on that chest as it is in both of them, which is not turned at all. */
+    const { part } = rig;
+    for (const side of ['clavicle.L', 'clavicle.R'] as const)
+      expect(turnsApart(turnAt(m, 12, part[side]), turnAt(m, 12, part.chest))).toBeLessThan(1e-6);
+  });
+
+  it('AND A FIST OPENS THE WAY IT CLOSED, however far the arm it is on has gone meanwhile', () => {
+    const rig = somebody();
+    const { part } = rig;
+    /** A hand turned so far about x, and its fingers so much farther. */
+    const hand = (over: number, closed: number): Movement => {
+      const m = still(rig, 24);
+      for (let f = 0; f < m.frames; f += 1) {
+        setTurn(m, f, part['hand.L'], about([1, 0, 0], over * RAD));
+        setTurn(m, f, part['knuckle.L'], about([1, 0, 0], (over + closed) * RAD));
+      }
+      return m;
+    };
+    /* In the body the fingers have 230 to go, and the short way for that is 130 back through the hand. */
+    const m = smoothEnds(hand(0, 0), hand(80, 150));
+    for (let f = 0; f < 8; f += 1) {
+      const own = joined(back(turnAt(m, f, part['hand.L'])), turnAt(m, f, part['knuckle.L']));
+      const closed = twistOf(own, [1, 0, 0]) / RAD;
+      expect(closed, `frame ${f}`).toBeGreaterThan(-0.01);
+      expect(closed, `frame ${f}`).toBeLessThan(150.01);
+    }
+  });
+
+  it('and a sole that is flat in both is flat all the way', () => {
+    const rig = somebody();
+    const [from, to] = [facing(rig, 0, 0), facing(rig, 170, 195)];
+    const m = smoothEnds(from, to);
+    for (let f = 0; f < 8; f += 1)
+      expect(turned(turnAt(m, f, rig.part['foot.L']), [0, 1, 0])[1]).toBeGreaterThan(0.999);
   });
 });
 

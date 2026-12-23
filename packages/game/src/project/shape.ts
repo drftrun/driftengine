@@ -13,6 +13,7 @@ import type {
   GameData,
   MaterialData,
   AnimationData,
+  RestData,
   BoneKey,
   Triple,
   MoveData,
@@ -117,12 +118,33 @@ function boneKeys(value: unknown, where: string): BoneKey[] {
   });
 }
 
+function rest(held: unknown, at: string): RestData {
+  const made = object(held, at);
+  const { hand, on, fingers } = made;
+  if (hand !== 'left' && hand !== 'right') refuse(`${at}.hand`, 'has to be left or right');
+  if (!Array.isArray(on) || on.length === 0)
+    refuse(`${at}.on`, 'has to be a list of bones it rests on');
+  if (fingers !== undefined && !isTriple(fingers))
+    refuse(`${at}.fingers`, 'has to be three numbers');
+  return {
+    hand: hand as RestData['hand'],
+    on: (on as unknown[]).map((bone, i) => words(bone, `${at}.on.${i}`)),
+    from: finite(made['from'], `${at}.from`),
+    to: finite(made['to'], `${at}.to`),
+    ...(fingers === undefined ? {} : { fingers: fingers as Triple }),
+  };
+}
+
 function animation(held: unknown, at: string, id: string): AnimationData {
   const made = object(held, at);
   const bones = object(made['bones'] ?? {}, `${at}.bones`);
   if (Object.keys(bones).length > MOST.bones) refuse(`${at}.bones`, `has more than ${MOST.bones}`);
   const events = made['events'];
   if (events !== undefined && !Array.isArray(events)) refuse(`${at}.events`, 'has to be a list');
+  const free = made['free'];
+  if (free !== undefined && !Array.isArray(free)) refuse(`${at}.free`, 'has to be a list of bones');
+  const rests = made['rests'];
+  if (rests !== undefined && !Array.isArray(rests)) refuse(`${at}.rests`, 'has to be a list');
   const morphs = object(made['morphs'] ?? {}, `${at}.morphs`);
   const poses = object(made['poses'] ?? {}, `${at}.poses`);
   return {
@@ -130,6 +152,12 @@ function animation(held: unknown, at: string, id: string): AnimationData {
     length: Math.max(0.01, finite(made['length'] ?? 1, `${at}.length`)),
     ...(made['loop'] === undefined ? {} : { loop: made['loop'] === true }),
     ...(made['lands'] === undefined ? {} : { lands: finite(made['lands'], `${at}.lands`) }),
+    ...(free === undefined
+      ? {}
+      : { free: (free as unknown[]).map((bone, i) => words(bone, `${at}.free.${i}`)) }),
+    ...(rests === undefined
+      ? {}
+      : { rests: (rests as unknown[]).map((one, i) => rest(one, `${at}.rests.${i}`)) }),
     skeleton: words(made['skeleton'] ?? 'person', `${at}.skeleton`, 400),
     bones: Object.fromEntries(
       Object.entries(bones).map(([bone, track]) => {

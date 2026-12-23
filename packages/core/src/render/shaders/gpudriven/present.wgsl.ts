@@ -27,14 +27,17 @@ import { HELD_LIGHT_WGSL, LIGHT_MOST } from '../heldLight.ts';
  * one curve**, held together by `present.test.ts`, which reads every constant out of both and asks
  * that they be the same numbers in the same order. Code 4, the filmic curve, never arrives here: a
  * forward grade is never the composite's own (`forwardTransformCode`).
+ *
+ * **For a pass written in WGSL by hand as well**, which is why it is exported: `applyOutputTransform(colour)` at the end of its
+ * fragment stage, with `PassContext.outputTransform` as an i32 and `outputExposure` as an f32 in the uniform it binds there.
  */
-export const GRADE_WGSL = `
+export const outputTransformWgsl = (group: number, binding: number): string => `
 struct Grade {
   transform: i32,
   exposure: f32,
 }
 
-@group(0) @binding(2) var<uniform> grade: Grade;
+@group(${String(group)}) @binding(${String(binding)}) var<uniform> grade: Grade;
 
 fn rrtAndOdtFit(v: vec3<f32>) -> vec3<f32> {
   let a = v * (v + 0.0245786) - 0.000090537;
@@ -122,6 +125,9 @@ fn graded(texel: vec4<f32>) -> vec4<f32> {
   return vec4<f32>(applyOutputTransform(texel.rgb / texel.a) * texel.a, texel.a);
 }
 `;
+
+/** The curve where the blits below have it. */
+export const GRADE_WGSL = outputTransformWgsl(0, 2);
 
 export const GPU_DRIVEN_BLIT_WGSL = `
 struct Varying {

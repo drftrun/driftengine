@@ -9,6 +9,8 @@
  * Runs offline in the baker, so it may allocate freely. Nothing here is on a frame path.
  */
 
+import { buildLimits } from './drftLimits.ts';
+import { buildRests, buildSolid } from './drftTouch.ts';
 import type { AnimationClip, DrftSkin } from './animationData.ts';
 import type { DrftNode } from './drftSkin.ts';
 import {
@@ -55,6 +57,9 @@ import {
   CHUNK_KITS,
   CHUNK_MSHC,
   CHUNK_SKIN,
+  CHUNK_LIMT,
+  CHUNK_RSTS,
+  CHUNK_SOLD,
   CHUNK_SPLT,
   SPLAT_BLOCK_PREFIX,
   CHUNK_MATL,
@@ -847,10 +852,16 @@ export function writeDrft(source: DrftSource): ArrayBuffer {
   if ((source.lights?.length ?? 0) > 0) {
     chunks.push({ code: CHUNK_LITE, flags: 0, bytes: buildLights(source.lights ?? []) });
   }
-  for (const skin of source.skins ?? []) {
+  for (const [ordinal, skin] of (source.skins ?? []).entries()) {
+    const limits = buildLimits(skin, ordinal);
+    if (limits !== null) chunks.push({ code: CHUNK_LIMT, flags: 0, bytes: limits });
+    const solid = buildSolid(skin, ordinal);
+    if (solid !== null) chunks.push({ code: CHUNK_SOLD, flags: 0, bytes: solid });
     chunks.push({ code: CHUNK_SKIN, flags: 0, bytes: buildSkin(skin) });
   }
-  for (const clip of source.clips ?? []) {
+  for (const [ordinal, clip] of (source.clips ?? []).entries()) {
+    const rests = buildRests(clip, ordinal);
+    if (rests !== null) chunks.push({ code: CHUNK_RSTS, flags: 0, bytes: rests });
     chunks.push({ code: CHUNK_ANIM, flags: 0, bytes: buildClip(clip) });
   }
   for (const entry of source.dtex ?? []) {

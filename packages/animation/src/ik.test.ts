@@ -405,3 +405,18 @@ const reject = (v: readonly number[], n: readonly number[]): number[] => {
     (v[2] as number) - (n[2] as number) * along,
   ];
 };
+
+describe('two-bone IK that is nearly there', () => {
+  /*
+   * `quat.rotationTo` calls two directions the same when they are within a twelfth of a degree, so a leg that had only to be aimed by
+   * that was not aimed: 0.05 degrees over 1.5 is 1.3 mm, and it was all still there when this returned true.
+   */
+  it('AIMS BY THE LAST HUNDREDTH OF A DEGREE', () => {
+    const skeleton = armSkeleton();
+    const pose = armPose();
+    solveTwoBone(skeleton, pose, 0, 1, 2, [0, 1.5, 0], [0, 0, 5]);
+    const [x, y] = [1.5 * Math.sin(0.05 / 57.2958), 1.5 * Math.cos(0.05 / 57.2958)];
+    expect(solveTwoBone(skeleton, pose, 0, 1, 2, [x, y, 0], [0, 0, 5])).toBe(true);
+    expect(worldOf(skeleton, 2)[0]).toBeCloseTo(x, 5);
+  });
+});

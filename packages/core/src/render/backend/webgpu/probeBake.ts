@@ -53,6 +53,7 @@ import {
   BAKE_DRIFT_ORIGIN,
   BAKE_EDGE,
   BAKE_FALLOFF,
+  BAKE_GLOW,
   BAKE_LIGHT_COUNT,
   BOUNCE_LIGHT_ROWS,
   BAKE_FRAME,
@@ -520,6 +521,8 @@ export class ProbeBaker {
     sun: {
       readonly direction: ArrayLike<number>;
       readonly colour: ArrayLike<number>;
+      /** What the frame draws everything that glows by. See `probeGlow`. */
+      readonly glow: number;
       /** Outside, flat, for a frame that drew no sky: the environment's ambient. */
       readonly ambient: ArrayLike<number>;
       /** The sky the frame drew, which an escaping ray reads when there is one. */
@@ -610,6 +613,7 @@ export class ProbeBaker {
     /* And the frame's exact lights, which light what a ray strikes as they light the frame. */
     this.bakeScratch[BAKE_LIGHT_COUNT] = lamps.count;
     this.bakeScratch[BAKE_FALLOFF] = lamps.falloff;
+    this.bakeScratch[BAKE_GLOW] = sun.glow;
     if (lamps.count > 0) {
       queue.writeBuffer(this.lampBuffer, 0, lamps.data, 0, lamps.count * BOUNCE_LIGHT_FLOATS);
     }

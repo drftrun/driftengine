@@ -71,6 +71,25 @@ test('THE TRANSFORM IS COPIED, so moving it after the call does not move the fie
   expect(seen).toEqual([7]);
 });
 
+test('WHAT A PLACEMENT GIVES OFF IS COPIED WITH ITS COLOUR, and is nothing where nobody said', () => {
+  const scene = new DistanceFieldScene();
+  const glow = [2, 0.5, 0.1];
+  const lamp = source(8);
+  scene.record(lamp, at(0), [1, 0, 0], glow);
+  glow[0] = 9;
+  scene.record(lamp, at(1), [0, 1, 0]);
+  const seen: number[][] = [];
+  scene.replay((instance) => seen.push([...instance.albedo, ...(instance.emissive ?? [])]));
+  expect(seen).toEqual([
+    [1, 0, 0, 2, 0.5, Math.fround(0.1)],
+    [0, 1, 0, 0, 0, 0],
+  ]);
+  /* And a record that is used again in another frame has not kept what glowed there. */
+  scene.reset();
+  scene.record(lamp, at(0));
+  scene.replay((instance) => expect([...(instance.emissive ?? [])]).toEqual([0, 0, 0]));
+});
+
 test('two fields keep their own placements rather than sharing the last one', () => {
   const scene = new DistanceFieldScene();
   scene.record(source(8), at(1));

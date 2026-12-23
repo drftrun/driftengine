@@ -197,7 +197,9 @@ for (const entry of selected) {
   } catch (error) {
     failed++;
     console.log('FAILED');
-    process.stdout.write(String(error.stdout ?? '') + String(error.stderr ?? ''));
+    /* The compiler's words, and where it was a step of ours that failed, its own: one of those said nothing but FAILED. */
+    const said = String(error.stdout ?? '') + String(error.stderr ?? '');
+    process.stdout.write(said === '' ? `${error.stack ?? error}\n` : said);
   }
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type {
+  DrftSkin,
   AnimationClip,
   DrftLight,
   DrftMaterial,
@@ -756,6 +757,35 @@ describe('the exported glTF, read by the glTF reader', () => {
     expect(skins).toHaveLength(1);
     expect(skins[0]?.joints).toEqual(JOINTS.map((j) => ({ name: j.name, parent: j.parent })));
     expect(clips.map((c) => c.name)).toEqual(['idle', 'wave']);
+  });
+
+  it('KEEPS HOW FAR ITS JOINTS GO AND WHOM THEY FOLLOW, on entries and on joints it had to make up', () => {
+    const said = {
+      limits: [
+        { joint: 1, kind: 'hinge', axis: [1, 0, 0], from: -5, to: 140, play: 7.5 },
+        {
+          joint: 2,
+          kind: 'ball',
+          axis: [0, -1, 0],
+          about: [0.5, -0.5, 0.75],
+          toward: [0, 0, 1],
+          swing: [90, 45, 30, 60],
+          twist: [-60, 75],
+          twists: { side: 2, from: [-10, -20, -30, -40], to: [10, 20, 30, 40] },
+        },
+      ],
+      follows: [{ joint: 2, of: 1, share: 0.25, turn: 'twist', axis: [0, 1, 0] }],
+    } as const satisfies Pick<DrftSkin, 'limits' | 'follows'>;
+    for (const entries of [true, false]) {
+      const source = character(entries);
+      const skins = (source.skins ?? []).map((skin) => ({ ...skin, ...said }));
+      const { nodes: _, ...bare } = source;
+      const bytes = writeDrft({ ...(entries ? source : bare), skins });
+      const { json, binary } = readGlb(drftToGlb(readDrft(bytes)).glb.slice().buffer);
+      const [skin] = readGltfSkins(json, [binary as Uint8Array]).skins;
+      expect(skin?.limits).toEqual(said.limits);
+      expect(skin?.follows).toEqual(said.follows);
+    }
   });
 
   it('hangs the attachment point from the joint it follows, and keeps the hierarchy as entries', () => {

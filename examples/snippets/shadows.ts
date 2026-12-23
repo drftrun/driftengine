@@ -3,7 +3,7 @@
  *
  * A snippet, typechecked with the examples and quoted by the manual's shadows chapter.
  */
-import { computeLightMatrix } from '@driftengine/core';
+import { FULL_SHADOWS, computeLightMatrix } from '@driftengine/core';
 import type {
   Environment,
   InstancedHandle,
@@ -128,4 +128,13 @@ export function sharpNearby(
 }
 
 const nearMatrix = new Float32Array(16);
+// #endregion
+
+// #region full
+/** Everything the shadows have, or what the game had before: at any time, and from the next frame. */
+export function showFullShadows(renderer: RendererApi, isFull: boolean): Promise<void> {
+  return renderer.setQuality(
+    isFull ? FULL_SHADOWS : { shadowFilterTaps: 8, directionalShadowMapSize: 2048 },
+  );
+}
 // #endregion

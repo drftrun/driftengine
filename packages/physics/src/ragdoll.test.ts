@@ -329,6 +329,23 @@ describe('driving a ragdoll toward a pose', () => {
     expect(upright(1)).toBeGreaterThan(upright(0) + 0.12);
   });
 
+  it('steers with a strength for each joint, by the joint that turns', () => {
+    const steered = (weight: number | Float32Array): number[] => {
+      const world = new PhysicsWorld({ gravityY: 0, allowSleep: false });
+      const { parents, world: matrices } = chain(3);
+      const doll = ragdollFromBones(world, parents, matrices);
+      const target = pose(4);
+      for (let j = 0; j < 3; j++) target.rotation.set([0, 0, Math.sin(0.2), Math.cos(0.2)], j * 4);
+      doll.drive(world, target, weight);
+      /* The bone that begins at each joint: joint 0's is the one that ends at joint 1. */
+      return [1, 2, 3].map((bone) => world.bodies.angZ[doll.bodyOf[bone] ?? 0] ?? 0);
+    };
+    const all = steered(1);
+    for (const one of all) expect(one).toBeGreaterThan(1);
+    expect(steered(Float32Array.of(0, 1, 0, 0))).toEqual([0, all[1], 0]);
+    expect(steered(Float32Array.of(1, 0, 0.5, 0))[2]).toBeCloseTo((all[2] as number) / 2, 5);
+  });
+
   it('does nothing at all at weight zero', () => {
     const world = ground();
     const { parents, world: matrices } = chain(3);

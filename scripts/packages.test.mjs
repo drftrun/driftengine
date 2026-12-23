@@ -243,6 +243,7 @@ const QUOTED = {
   texture: { fixture: 'texture-only', over: null },
   nav: { fixture: 'nav-only', over: null },
   animator: { fixture: 'animator-only', over: null },
+  hair: { fixture: 'core-and-hair', over: 'core-only' },
   tools: { fixture: 'tools-only', over: null },
   capture: { fixture: 'capture-only', over: null },
 };
@@ -327,6 +328,7 @@ const COLUMN = {
   texture: { fixture: 'texture-only' },
   nav: { fixture: 'nav-only' },
   animator: { fixture: 'animator-only' },
+  hair: { fixture: 'core-and-hair', over: 'core-only' },
   tools: { fixture: 'tools-only' },
   capture: { fixture: 'capture-only' },
   xr: { fixture: 'xr-only' },

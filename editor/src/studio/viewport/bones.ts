@@ -32,6 +32,8 @@ export interface BonesCalls {
   readonly drag: (bone: string, to: Triple, done: boolean) => void;
   /** Whether a joint can be dragged, and not only picked. */
   readonly drags: (bone: string) => boolean;
+  /** How many degrees past where it goes a joint is, or nought: it is marked, and says so. */
+  readonly past?: (bone: string) => number;
 }
 
 /** A point of a body's space carried into the world by a column-major matrix. */
@@ -139,6 +141,9 @@ export class Bones {
       if (point !== null) dot.style.transform = `translate(${point[0]}px, ${point[1]}px)`;
       dot.classList.toggle('is-picked', name === this.picked);
       dot.classList.toggle('drags', this.calls.drags(name));
+      const past = Math.round(this.calls.past?.(name) ?? 0);
+      if (dot.classList.toggle('is-past', past > 0) || dot.title !== name)
+        dot.title = past > 0 ? `${name}: ${past}° farther than it goes` : name;
     }
     for (let j = 0; j < names.length; j += 1) {
       const line = this.lines.children[j] as SVGLineElement;

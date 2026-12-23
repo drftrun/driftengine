@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/@driftengine/core"><img alt="npm" src="https://img.shields.io/npm/v/@driftengine/core?logo=npm&label=%40driftengine%2Fcore"></a>
   <a href="https://www.npmjs.com/package/@driftengine/core"><img alt="Downloads" src="https://img.shields.io/npm/dm/@driftengine/core?label=downloads"></a>
-  <a href="https://www.npmjs.com/org/driftengine"><img alt="Packages" src="https://img.shields.io/badge/packages-27-blue"></a>
+  <a href="https://www.npmjs.com/org/driftengine"><img alt="Packages" src="https://img.shields.io/badge/packages-28-blue"></a>
   <a href="packages/core/README.md"><img alt="Core size" src="https://img.shields.io/badge/core%20gzipped-789.5%20KB-blue"></a>
   <a href="LICENSE"><img alt="Licence" src="https://img.shields.io/npm/l/@driftengine/core?label=licence"></a>
   <a href="https://github.com/drftrun/driftengine/actions/workflows/test.yml"><img alt="Tests" src="https://github.com/drftrun/driftengine/actions/workflows/test.yml/badge.svg"></a>
@@ -118,6 +118,8 @@ These three are procedural and ship with the repository: `npm run demo` opens th
 - **Gaussian splats** drawn among meshes, **DriftTexture** materials decoded on the device, and
   **DriftCapture**, which turns a video clip into a walkable surface with colliders on the player's
   own machine.
+- **Hair** as cards on every browser or hair by hair with WebGPU, some sixty thousand on a head, out of the same few hundred
+  locks, so a game picks for each person and each distance.
 - **DriftAnimator**, which makes a person's movement from a few poses, done the way recorded people move,
   and says what no body could do of it.
 - **The DriftEngine editor**, for games made of files: scenes, rules in words, timelines, scripts and an
@@ -130,17 +132,18 @@ These three are procedural and ship with the repository: `npm run demo` opens th
 
 ## Packages
 
-**Twenty-seven packages, and a consumer takes only what it uses:**
+**Twenty-eight packages, and a consumer takes only what it uses:**
 
 | Package                                                      | What it is                                                                                                                                              | Gzipped               |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
 | [`@driftengine/core`](packages/core/README.md)               | The runtime: loop, both renderers, cameras, input, scene graph, geometry and text. Re-exports physics                                                   | **789.5 KB**          |
-| [`@driftengine/physics`](packages/physics/README.md)         | Rigid bodies, joints, queries, a character controller, a vehicle, ragdolls and cloth. Imports nothing else                                              | **47.1 KB**           |
+| [`@driftengine/physics`](packages/physics/README.md)         | Rigid bodies, joints, queries, a character controller, a vehicle, ragdolls and cloth. Imports nothing else                                              | **51.9 KB**           |
 | [`@driftengine/animation`](packages/animation/README.md)     | Skeletons, clips sampled at a time you supply, blend trees, IK, morph targets, springs, and feet, limbs and a head that are alive                       | **11.7 KB over core** |
-| [`@driftengine/animator`](packages/animator/README.md)       | DriftAnimator: a person's movement from a few poses, done the way recorded people do it, and a check of what no body can do                             | **23.7 KB**           |
+| [`@driftengine/animator`](packages/animator/README.md)       | DriftAnimator: a person's movement from a few poses, done the way recorded people do it, and a check of what no body can do                             | **25.6 KB**           |
+| [`@driftengine/hair`](packages/hair/README.md)               | Hair drawn hair by hair out of a few hundred locks, swinging and shaded by itself, and cards that swing by the same locks                               | **23.0 KB over core** |
 | [`@driftengine/audio`](packages/audio/README.md)             | Buses and stems, placed sounds, rooms, synthesis and rhythm analysis                                                                                    | **10.4 KB over core** |
 | [`@driftengine/assets`](packages/assets/README.md)           | Model readers, the streaming loader, KTX2, and ETC2 encoding for phones                                                                                 | **32.8 KB over core** |
-| [`@driftengine/drft`](packages/drft/README.md)               | The `.drft` container. Declares no runtime dependency                                                                                                   | **17.8 KB**           |
+| [`@driftengine/drft`](packages/drft/README.md)               | The `.drft` container. Declares no runtime dependency                                                                                                   | **19.2 KB**           |
 | [`@driftengine/splats`](packages/splats/README.md)           | Gaussian splat captures: readers, view-dependent colour, an off-frame sort and a pass among meshes                                                      | **16.6 KB over core** |
 | [`@driftengine/texture`](packages/texture/README.md)         | DriftTexture: a material as a latent and a decode program sampled on the device, in content-addressed tiles                                             | **2.3 KB**            |
 | [`@driftengine/capture`](packages/capture/README.md)         | DriftCapture: a video to a surface, colliders, a navigation mesh and proposed entities, on the player's device                                          | **72.3 KB**           |
@@ -154,7 +157,7 @@ These three are procedural and ship with the repository: `npm run demo` opens th
 | [`@driftengine/ai`](packages/ai/README.md)                   | Provider-neutral agent sessions, typed tools and budgets, with a loop that never waits on a provider                                                    | **1.7 KB**            |
 | [`@driftengine/xr`](packages/xr/README.md)                   | WebXR sessions, eye views and projections, controllers and hand joints                                                                                  | **10.6 KB**           |
 | [`@driftengine/editor`](packages/editor/README.md)           | The editor for games made of files, as `npx @driftengine/editor@latest <folder>`; and the model of a scene editor: a tree, an inspector, play-in-editor | **10.4 KB**           |
-| [`@driftengine/game`](packages/game/README.md)               | A game as files: scenes, components, rules and timelines, editing with undo, and the player that runs them                                              | **166.1 KB**          |
+| [`@driftengine/game`](packages/game/README.md)               | A game as files: scenes, components, rules and timelines, editing with undo, and the player that runs them                                              | **175.0 KB**          |
 | [`@driftengine/tools`](packages/tools/README.md)             | The inspector, console, profiler and network panel a shipped game can carry, over an undo stack                                                         | **5.6 KB**            |
 | [`@driftengine/media`](packages/media/README.md)             | Clip encoding and frame delivery. Carries `mp4-muxer` so core does not                                                                                  | **11.3 KB**           |
 | [`@driftengine/package`](packages/package/README.md)         | Turns a built game into an installable Linux, Windows, macOS, Android or iOS application                                                                | **a build tool**      |

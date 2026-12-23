@@ -95,7 +95,9 @@ for you. A light's intensity is an amount rather than a look, and stays as it is
 
 - `directionalShadows` with `directionalShadowMapSize`, and the reach and slope limits beside them.
 - `pointShadows` with `pointShadowFaceSize` and the per-frame bake budgets.
-- `shadowFilterTaps`, the softening budget shared by both kinds.
+- `shadowFilterTaps`, the softening budget shared by both kinds: 4, 8, 12 or 16.
+- `FULL_SHADOWS`, all of those at their finest, to hand to `setQuality` whenever a player asks for it. See
+  [Shadows](../rendering/shadows.md#shadows-at-full-resolution).
 - `maxLights` and `maxAreaLights` size the lit shader. They are ceilings, and the renderer lowers
   them on its own when a device cannot link a shader that large.
 - `clusteredLights` lights each part of the view from the lights near it, instead of one set for the

@@ -665,6 +665,27 @@ export function checkAnimation(
       message: `It lands at ${one.lands} s, which is not inside the ${one.length} s it lasts.`,
       path: [...path, 'lands'],
     });
+  for (const [i, bone] of (one.free ?? []).entries())
+    if (person && !BONES_OF_A_PERSON.has(bone))
+      problems.push({
+        severity: 'warning',
+        message: `A person has no bone called ${bone}, so there is none to let go farther.`,
+        path: [...path, 'free', i],
+      });
+  for (const [i, rest] of (one.rests ?? []).entries()) {
+    const at = [...path, 'rests', i];
+    const say = (message: string): void => {
+      problems.push({ severity: 'warning', message, path: at });
+    };
+    if (!person) say('Only a person rests a hand on themselves, so this does nothing for a model.');
+    for (const bone of rest.on)
+      if (person && !BONES_OF_A_PERSON.has(bone))
+        say(`A person has no bone called ${bone}, so nothing rests on it.`);
+    if (rest.to <= rest.from || rest.from >= one.length)
+      say(
+        `Its ${rest.hand} hand rests from ${rest.from} s to ${rest.to} s, which is no part of the ${one.length} s it lasts.`,
+      );
+  }
   for (const [bone, track] of Object.entries(one.bones)) {
     if (person && !BONES_OF_A_PERSON.has(bone))
       problems.push({

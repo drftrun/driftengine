@@ -548,6 +548,25 @@ describe('the albedo beside the distance', () => {
     expect(Array.from(albedoAt(field, 0, 0, 0))).toEqual([1, 0, 0]);
   });
 
+  test('WHAT IT GIVES OFF GOES WITH THE COLOUR OF WHAT WON, and is black for the rest', () => {
+    const source = unitBox(9);
+    const field = createGlobalField(17, 1);
+    composeGlobalField(
+      [
+        { source, transform: at(-3), albedo: [1, 0, 0], emissive: [4, 2, 1] },
+        { source, transform: at(3), albedo: [0, 0, 1] },
+      ],
+      [0, 0, 0],
+      8,
+      field,
+    );
+    expect(Array.from(albedoAt(field, -3, 0, 0, 'emissive'))).toEqual([4, 2, 1]);
+    expect(Array.from(albedoAt(field, 3, 0, 0, 'emissive'))).toEqual([0, 0, 0]);
+    /* And composed again with nothing that glows, nothing does. */
+    composeGlobalField([{ source, transform: at(-3) }], [0, 0, 0], 8, field);
+    expect(field.cascades[0]?.emissive.every((one) => one === 0)).toBe(true);
+  });
+
   test('a sample no instance reached is white rather than black', () => {
     /*
      * White, because an unreached sample's colour is never read — a ray reads albedo where it hit
@@ -567,8 +586,14 @@ describe('the albedo beside the distance', () => {
   });
 });
 
-/** The albedo at a world point of the innermost cascade, by nearest sample. */
-function albedoAt(field: GlobalField, x: number, y: number, z: number): Float32Array {
+/** The albedo at a world point of the innermost cascade, by nearest sample, or what it gives off. */
+function albedoAt(
+  field: GlobalField,
+  x: number,
+  y: number,
+  z: number,
+  which: 'albedo' | 'emissive' = 'albedo',
+): Float32Array {
   const cascade = field.cascades[0] as GlobalFieldCascade;
   const step = cascade.step;
   const index = [x, y, z].map((v, axis) =>
@@ -582,7 +607,7 @@ function albedoAt(field: GlobalField, x: number, y: number, z: number): Float32A
       (cascade.dims[0] as number) *
         ((index[1] as number) + (cascade.dims[1] as number) * (index[2] as number))) *
     3;
-  return cascade.albedo.slice(at, at + 3);
+  return cascade[which].slice(at, at + 3);
 }
 
 /**

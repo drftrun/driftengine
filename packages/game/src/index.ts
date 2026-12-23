@@ -172,6 +172,15 @@ export type { RoadLine } from './road/line.ts';
 export type { Move } from './fight/fighter.ts';
 export { readCommand } from './fight/commands.ts';
 export { MOTIONS, motionNamed } from './people/motions.ts';
+export { playMotion } from './people/playMotion.ts';
+/*
+ * A person made out of nothing, as a game's `person` is: their mesh, held by the joints below, and what they are as something solid.
+ */
+export { figureOf } from './people/figure.ts';
+export type { Figure } from './people/figure.ts';
+export { personLook } from './people/look.ts';
+export type { Look as PersonLook } from './people/look.ts';
+export { solidOf } from './people/solid.ts';
 /*
  * Animations made by hand: read at a moment, a person posed by them, and a limb or a head moved by a drag, as an editor does.
  */
@@ -187,7 +196,8 @@ export {
 export { applyTurns, createPlaced } from './people/posture.ts';
 export type { Placed } from './people/posture.ts';
 export { LIMBS, lookAt, mirroredTurns, reach } from './people/reach.ts';
-export { JOINTS, PARENT, ordinaryRig } from './people/rig.ts';
+export { JOINTS, PARENT, SKELETON_JOINTS, ordinaryRig } from './people/rig.ts';
+export { PERSON_PARTS, bodyLimits, keepBut, limitsOfRig, restOfRig } from './people/limits.ts';
 export { checkAnimation } from './project/validate.ts';
 export { understand } from './people/retarget.ts';
 export type { Human } from './people/retarget.ts';

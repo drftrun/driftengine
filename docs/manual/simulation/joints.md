@@ -43,15 +43,19 @@ clears what the solver carried from the last tick.
 
 ## The kinds
 
-| Type               | What it holds                                                                |
-| ------------------ | ---------------------------------------------------------------------------- |
-| `JOINT_DISTANCE`   | The two anchors `length` apart: a rope that does not slacken, or a strut     |
-| `JOINT_SPHERICAL`  | The two anchors together, any rotation free: a ball and socket               |
-| `JOINT_REVOLUTE`   | A hinge about the axis, with a limit and a motor                             |
-| `JOINT_PRISMATIC`  | A slider along the axis, rotation locked, with a limit in metres and a motor |
-| `JOINT_FIXED`      | Everything locked, solved as two coupled blocks                              |
-| `JOINT_CONE_TWIST` | A shoulder: swing within a cone (`swingCos`), twist within `twistSin`        |
-| `JOINT_SIX_DOF`    | Each of the six axes free, limited or locked, as you say                     |
+| Type               | What it holds                                                                                                         |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| `JOINT_DISTANCE`   | The two anchors `length` apart: a rope that does not slacken, or a strut                                              |
+| `JOINT_SPHERICAL`  | The two anchors together, any rotation free: a ball and socket                                                        |
+| `JOINT_REVOLUTE`   | A hinge about the axis, with a limit and a motor                                                                      |
+| `JOINT_PRISMATIC`  | A slider along the axis, rotation locked, with a limit in metres and a motor                                          |
+| `JOINT_FIXED`      | Everything locked, solved as two coupled blocks                                                                       |
+| `JOINT_CONE_TWIST` | A shoulder: swing within a cone (`swingCos`), twist within `twistSin`                                                 |
+| `JOINT_SOCKET`     | A shoulder that goes farther ahead than back: a room of its own each way, and a twist that depends on where it points |
+| `JOINT_SIX_DOF`    | Each of the six axes free, limited or locked, as you say                                                              |
+
+A joint may hang from a body the game moves itself, a hook on a crane. Give that body its speed with
+`setVelocity` as well as its place, and what hangs from it stays on it however fast it goes.
 
 ### A bridge of hinges
 

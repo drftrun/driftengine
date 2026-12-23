@@ -48,6 +48,12 @@ export interface ComponentKind extends Kind {
   readonly group: 'Look' | 'Physics' | 'Play' | 'Light and sound' | 'World' | 'Yours';
 }
 
+/** How far the joints of somebody, or of a model, may be turned. Anywhere is as it has always been, and what a game that breaks bones wants. */
+const JOINTS_GO = {
+  any: 'Anywhere',
+  soft: 'As far as they do, gently',
+  hard: 'As far as they do',
+} as const;
 const SHARE = { min: 0, max: 1, step: 0.01 } as const;
 /** A count of the steps of a fight, sixty to a second, as the moves count theirs. */
 const STEPS = { min: 0, max: 600, unit: '1/60 s' } as const;
@@ -88,6 +94,13 @@ export const COMPONENTS: readonly ComponentKind[] = [
         'One of the project’s own. With one, its surface is the material’s, and what it says itself waits until it is taken off.',
       ),
       ...SURFACE.map((one) => ({ ...one, without: 'material' })),
+      choice(
+        'joints',
+        'Joints go',
+        JOINTS_GO,
+        'any',
+        'Anywhere is as it is posed. Kept, its joints go as far as its file says they do, or as a person’s do where its skeleton is one.',
+      ),
       toggle('shadow', 'Casts a shadow', true, 'Whether it stands in the way of light.'),
     ],
   },
@@ -225,6 +238,21 @@ export const COMPONENTS: readonly ComponentKind[] = [
         step: 0.05,
         ...when('body', 'real'),
       }),
+      number(
+        'hairSwing',
+        'Swing',
+        0,
+        'How freely all of their hair swings, short hair as well. At 0 it is as the cut has it: long hair and a ponytail swing, and short hair stays put.',
+        { min: 0, max: 1, step: 0.05, ...when('body', 'real') },
+      ),
+      choice(
+        'hairDrawn',
+        'Hair is drawn',
+        { cards: 'As cards', strands: 'Hair by hair, near by' },
+        'cards',
+        'Hair by hair, each of some sixty thousand is drawn by itself and swings, for the two or three people nearest to the camera. It takes WebGPU and a detail of High or more; everybody else’s, and theirs from a few steps away, is cards.',
+        { ...when('body', 'real') },
+      ),
       toggle('beard', 'Beard', false, 'A short one.'),
       choice(
         'top',
@@ -356,6 +384,21 @@ export const COMPONENTS: readonly ComponentKind[] = [
         'Looks at',
         null,
         'What the head turns to. Empty is whoever they fight, or somebody near.',
+        { fold: 'Alive' },
+      ),
+      choice(
+        'joints',
+        'Joints go',
+        JOINTS_GO,
+        'any',
+        'Anywhere is as they are posed. Kept, no movement and no two of them blended bends a knee backwards or turns a chest right round, and somebody who falls falls like a body. An animation lets go of the bones it names as `free`.',
+        { fold: 'Alive' },
+      ),
+      toggle(
+        'solid',
+        'Hands stay out of them',
+        false,
+        'Their hands and forearms are kept out of their own body and what they wear, whatever they are animated into. A hand that an animation says `rests` is laid on them whether this is on or not. Takes a second a person to make ready.',
         { fold: 'Alive' },
       ),
       toggle('shadow', 'Casts a shadow', true, 'Whether they stand in the way of light.'),
@@ -1331,6 +1374,35 @@ export const COMPONENTS: readonly ComponentKind[] = [
         'Health goes into',
         '',
         'A variable for a bar to follow. A match fills health1 and health2 by itself.',
+      ),
+      motion(
+        'opens',
+        'Before a round',
+        '',
+        'What they do while it is counted in. Empty is the engine’s own.',
+        {
+          fold: 'How they move',
+        },
+      ),
+      motion(
+        'wins',
+        'When they win',
+        '',
+        'What they do once a round is theirs. Empty is the engine’s own.',
+        {
+          fold: 'How they move',
+        },
+      ),
+      choice(
+        'knockedOut',
+        'Knocked out',
+        {
+          made: 'Falls as every fall of a fight is made',
+          limp: 'Falls as a body falls, from how they were hit',
+        },
+        'made',
+        'The blow that ends a round. Limp, no two of them are alike, and they lie as they landed. It is for the picture alone: where they are for the fight is the same.',
+        { fold: 'How they move' },
       ),
       noise('swingSound', 'Blows', 'swing', 'As one is thrown, whether or not it lands.'),
       noise('hitSound', 'Blows that land', 'punch', 'On whoever is hit.'),

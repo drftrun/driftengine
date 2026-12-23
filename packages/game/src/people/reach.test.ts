@@ -1,6 +1,7 @@
 import { createPose } from '@driftengine/animation';
 import { describe, expect, it } from 'vitest';
 import { noTurns } from './handMade.ts';
+import { bodyLimits } from './limits.ts';
 import { applyTurns, createPlaced } from './posture.ts';
 import { LIMBS, lookAt, mirroredTurns, reach } from './reach.ts';
 import { JOINTS, makeRig } from './rig.ts';
@@ -76,5 +77,41 @@ describe('a limb dragged and a head turned', () => {
       rightUpperArm: [10, -20, -30],
       head: [0, -15, 0],
     });
+  });
+});
+
+describe('a limb dragged by somebody who keeps to how far joints go', () => {
+  const limits = bodyLimits(rig, 'hard');
+  const past = (own: ReturnType<typeof noTurns>): string[] =>
+    JOINTS.filter((_, j) => limits.pastOf(j, own[j] as number[]) > 0.05);
+
+  it('PUTS THE HAND WHERE IT IS DRAGGED WITH AN ARM THAT IS ONE, wherever that is about them', () => {
+    for (const target of [
+      [0.1, 1.5, 0.35],
+      [-0.15, 1.2, 0.3],
+      [0.45, 1.75, 0.1],
+      [0.2, 0.95, -0.12],
+    ] as [number, number, number][]) {
+      const own = noTurns(JOINTS.length);
+      const [upper, lower] = LIMBS['leftHand'] ?? ['', ''];
+      expect(reach(posed(own), own, upper, lower, 'leftHand', target, limits), `${target}`).toBe(
+        true,
+      );
+      const hand = at(posed(own), 'leftHand');
+      for (let k = 0; k < 3; k += 1) expect(hand[k]).toBeCloseTo(target[k] as number, 2);
+      expect(past(own), `${target}`).toEqual([]);
+    }
+  });
+
+  it('bends a knee ahead where the leg was straight, and turns a head no farther than one goes', () => {
+    const own = noTurns(JOINTS.length);
+    const [upper, lower] = LIMBS['leftFoot'] ?? ['', ''];
+    const foot = at(posed(own), 'leftFoot');
+    reach(posed(own), own, upper, lower, 'leftFoot', [foot[0], foot[1] + 0.3, foot[2]], limits);
+    expect(at(posed(own), 'leftLowerLeg')[2]).toBeGreaterThan(0.1);
+    lookAt(posed(own), own, 'head', [0.2, 1.7, -4], limits);
+    expect(past(own)).toEqual([]);
+    const [, y, , w] = own[(JOINTS as readonly string[]).indexOf('head')] as number[];
+    expect(Math.abs(2 * Math.atan2(y as number, w as number))).toBeGreaterThan(0.5);
   });
 });

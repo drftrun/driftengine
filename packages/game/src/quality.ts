@@ -128,7 +128,7 @@ const one = <T>(table: Readonly<Record<string, T>>, said: FieldValue): T | undef
 
 const SUN_MAP = { off: 0, low: 1024, medium: 1536, high: 2048, finest: 4096 } as const;
 const LAMP_MAP = { off: 0, low: 256, medium: 512, high: 1024 } as const;
-const EDGE = { quick: 4, soft: 8, softest: 12 } as const;
+const EDGE = { quick: 4, soft: 8, softest: 16 } as const;
 const CORNERS = { off: 0, light: 0.25, medium: 0.45, strong: 0.8 } as const;
 const PROBE = { off: 0, low: 64, medium: 128, high: 256 } as const;
 const PROBE_SAMPLES = { low: 16, medium: 32, high: 128 } as const;
@@ -247,9 +247,8 @@ export function qualityFor(
     pointShadowRebakeDistance: number('lampDrift'),
     pointShadowFacesPerFrame: number('lampShadowPace'),
     liveShadowFacesPerFrame: number('moverShadowPace'),
-    /* Eight at High: on the engine's shadow page twelve and eight differ by at most 13 levels of 255 along an edge, which
-       three times larger still could not be told apart, and each tap is a read for every shadowed pixel. */
-    shadowFilterTaps: level(EDGE, 'shadowEdge', extra ? 12 : low ? 4 : 8) as 4 | 8 | 12,
+    /* Nine of the sun's texels for each shadowed pixel at High, and at Extra all sixteen that are within reach. */
+    shadowFilterTaps: level(EDGE, 'shadowEdge', extra ? 16 : low ? 4 : 8) as 4 | 8 | 16,
     glassShadows: one(GLASS, ask('glassShadows')) ?? 'full',
     ambientOcclusion: effects ? level(CORNERS, 'occlusion', high ? 0.45 : 0) : 0,
     ambientOcclusionRadius: number('occlusionReach'),

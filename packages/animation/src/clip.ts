@@ -31,8 +31,11 @@ export type { AnimationClip, JointTrack, TrackPath } from '@driftengine/drft';
  * silently overwrite whatever it was layered onto.
  */
 export function sampleClip(clip: AnimationClip, timeSec: number, out: Pose): void {
-  const time = wrapTime(timeSec, clip.durationSec);
+  sampleHeld(clip, wrapTime(timeSec, clip.durationSec), out);
+}
 
+/** The same at a time that is not wrapped: its end is its last pose and not its first, which is what whoever looks a clip over wants. */
+export function sampleHeld(clip: AnimationClip, time: number, out: Pose): void {
   for (const track of clip.tracks) {
     const width = track.path === 'rotation' ? 4 : 3;
     const target =

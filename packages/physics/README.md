@@ -5,7 +5,7 @@ kinematic sweep that resolves a moving body against a static world one axis at a
 
 **It imports no other engine package.** Together with `@driftengine/entities` that makes a
 deterministic simulation you can run with no renderer in its module graph — in Node, in a worker,
-or on a server, which is what an authoritative host needs. **47.1 KB gzipped** standalone, measured
+or on a server, which is what an authoritative host needs. **51.9 KB gzipped** standalone, measured
 by `scripts/size-gate.test.mjs` against `scripts/fixtures/size/physics-only.ts`.
 
 **`@driftengine/core` re-exports every name here**, so reaching for collision through the core
@@ -166,6 +166,11 @@ every body back on its bones and clears its velocities**, which is what a hit re
 what nothing had: a ragdoll is built once, so between reactions its bodies sit where the last one
 left them while the character keeps moving — and blending toward _that_ snaps the character to a
 stale shape somewhere else, carrying the speed of however long the bodies had been falling.
+
+**Give it `limits` and it bends where a body does.** They are the data a pose is kept to, in degrees: a knee becomes a hinge, and a shoulder a
+`JOINT_SOCKET`, whose room is its own each way and whose twist depends on where it points. `carry` has an animation move its bones, all of
+them or all but a limb that hangs, and `release` lets go of them at the speed they had. `DollStates` breaks a joint or takes it off at what
+data says it bears, and never where nothing does, in two bits a joint.
 
 ## When the geometry has stopped cooperating
 

@@ -77,6 +77,8 @@ export const BAKE_DRIFT_ORIGIN = 44;
  */
 export const BAKE_LIGHT_COUNT = 48;
 export const BAKE_FALLOFF = 49;
+/** What the frame multiplies everything that glows by: `probeGlow`. */
+export const BAKE_GLOW = 50;
 
 /** Rounded up to the struct's own sixteen-byte alignment: the lattice, five vec3 rows, three vec4. */
 export const PROBE_BAKE_FLOATS = 52;
@@ -124,6 +126,8 @@ struct ProbeBake {
   /* How many of the frame's exact lights bounceLights holds, and 1 for inverse-square falloff. */
   lightCount: f32,
   falloff: f32,
+  /* The environment's gain and its night factor, which the frame draws every glow by. */
+  glow: f32,
 }
 `;
 
@@ -504,7 +508,8 @@ ${PROBE_VOLUME_STRUCT_WGSL}
 @group(0) @binding(7) var<uniform> volume: ProbeVolume;
 @group(0) @binding(8) var probeArray: texture_2d_array<f32>;
 @group(0) @binding(9) var probeSampler: sampler;
-/* The colour of whatever won the union at each sample, three floats, same layout as the field. */
+/* The colour of whatever won the union at each sample, three floats, same layout as the field, and behind
+   every cascade's what each of those surfaces gives off. */
 @group(0) @binding(10) var<storage, read> albedoField: array<f32>;
 /* DriftLight's brick index and atlas, or one-texel stand-ins while driftLight.x is zero. */
 @group(0) @binding(11) var driftIndex: texture_3d<u32>;
@@ -521,7 +526,8 @@ fn probeHistory(layer: u32, u: u32, v: u32) -> vec3<f32> {
 }
 
 /*
- * The albedo at a world point, from the finest cascade that holds it, by nearest sample.
+ * The albedo at a world point, from the finest cascade that holds it, by nearest sample, or what is given off there:
+ * "behind" is how far after the colours to read.
  *
  * **Nearest and not trilinear, which the distance beside it is.** A distance is continuous and
  * interpolating it is the whole reason a field works; a colour is not. Blending across the seam
@@ -529,7 +535,7 @@ fn probeHistory(layer: u32, u: u32, v: u32) -> vec3<f32> {
  * produces it in exactly the band a bounce is most visible in. The nearest sample is a colour some
  * surface actually has.
  */
-fn probeAlbedoAt(p: vec3<f32>) -> vec3<f32> {
+fn probeSurfaceAt(p: vec3<f32>, behind: u32) -> vec3<f32> {
   let last = march.levels - 1u;
   var level = last;
   for (var i = 0u; i <= last; i = i + 1u) {
@@ -549,7 +555,7 @@ fn probeAlbedoAt(p: vec3<f32>) -> vec3<f32> {
     index[axis] = u32(clamp(round(local), 0.0, count - 1.0));
   }
   let samples = side * side * side;
-  let at = (level * samples + index.x + side * (index.y + side * index.z)) * 3u;
+  let at = behind + (level * samples + index.x + side * (index.y + side * index.z)) * 3u;
   return vec3<f32>(albedoField[at], albedoField[at + 1u], albedoField[at + 2u]);
 }
 
@@ -625,7 +631,7 @@ fn probeSunVisible(p: vec3<f32>, n: vec3<f32>) -> f32 {
  */
 fn probeSurfaceRadiance(p: vec3<f32>, towards: vec3<f32>) -> vec3<f32> {
   let n = probeFieldNormal(p);
-  let albedo = probeAlbedoAt(p);
+  let albedo = probeSurfaceAt(p, 0u);
   let facing = max(0.0, dot(n, bake.sunDir));
   let direct = bake.sunColour * facing * probeSunVisible(p, n);
   /*
@@ -649,7 +655,13 @@ fn probeSurfaceRadiance(p: vec3<f32>, towards: vec3<f32>) -> vec3<f32> {
    * the volume (driftLight/uniforms.ts).
    */
   let summed = driftLightIrradiance(p, n, bake.driftOrigin) * (bake.driftLight.x * bake.driftLight.w);
-  return albedo * (direct + bounced + summed + probeLampsAt(p, n));
+  /*
+   * And what it gives off by itself, beside what it reflects and not under its colour: a black screen shows its picture.
+   * At the gain and the night factor the frame draws a glow with, so a panel sends on what it is seen to show. A surface
+   * nobody said glows gives off nothing, and what is returned is then the number it always was.
+   */
+  let given = probeSurfaceAt(p, march.levels * march.side * march.side * march.side * 3u);
+  return albedo * (direct + bounced + summed + probeLampsAt(p, n)) + given * bake.glow;
 }
 
 /*

@@ -20,6 +20,8 @@ import { faceCleared } from './face.ts';
 import { soleHeld } from './knees.ts';
 import { grounded, sharedLegs, unfolded } from './legs.ts';
 import type { Movement } from './movement.ts';
+import { heldTo } from './held.ts';
+import type { Limits } from './held.ts';
 import { legsCleared } from './passing.ts';
 import type { PersonRig } from './person.ts';
 import type { Key, PersonPose, Told } from './pose.ts';
@@ -52,6 +54,12 @@ export interface MovementAsked {
    * the frame after the first is somebody hit already. Only their feet go over from where they stood, and in a fall not those.
    */
   readonly struck?: boolean;
+  /**
+   * How far each joint goes: every one is kept to it, its elbows and knees swung round first so that hands and feet stay where they are, and
+   * what could not be is found. Without it a body is as this package alone knows one. `JointLimits` of `@driftengine/animation` is one,
+   * made for these joints with none of them turned at rest; one that is off, as a broken arm's is, is left alone.
+   */
+  readonly limits?: Limits | undefined;
 }
 
 /** A movement and what is wrong with it. */
@@ -79,6 +87,7 @@ export function makeMovement({
   meant,
   falls = false,
   struck = false,
+  limits,
 }: MovementAsked): MovementMade {
   const keys = keysOf(rig, poses, loop);
   const frames = (keys[keys.length - 1] as Key).frame + 1;
@@ -95,13 +104,13 @@ export function makeMovement({
     looks: target,
     leads: loop ? 0 : 1,
   });
-  return finished(asked, wide, { loop, landing, crowd, meant, falls, struck });
+  return finished(asked, wide, { loop, landing, crowd, meant, falls, struck, limits });
 }
 
 /** What `livelier` is told: all of `MovementAsked` that is not about poses. */
 export interface Livelier extends Pick<
   MovementAsked,
-  'loop' | 'landing' | 'crowd' | 'meant' | 'falls' | 'struck'
+  'loop' | 'landing' | 'crowd' | 'meant' | 'falls' | 'struck' | 'limits'
 > {}
 
 /**
@@ -117,7 +126,7 @@ export function livelier(m: Movement, how: Livelier): MovementMade {
 function finished(
   asked: Movement,
   wide: number,
-  { loop = false, landing, crowd, meant, falls = false, struck = false }: Livelier,
+  { loop = false, landing, crowd, meant, falls = false, struck = false, limits }: Livelier,
 ): MovementMade {
   const lands = landing === undefined ? undefined : { ...landing, frame: landing.frame + wide };
   let now =
@@ -134,14 +143,23 @@ function finished(
   now = kept(now, loop, landing, (one, at) => cleared(one, at, falls));
   if (crowd !== undefined) now = calmed(now, loop, landing);
   now = faceCleared(now);
-  now = grounded(now, {
-    sweeps: landing?.limb === 'foot' ? landing : undefined,
-    loop,
-    lies: falls,
-  });
+  const onTheFloor = (one: Movement): Movement =>
+    grounded(one, {
+      sweeps: landing?.limb === 'foot' ? landing : undefined,
+      loop,
+      lies: falls,
+    });
+  now = onTheFloor(now);
   now = kept(now, loop, landing, legsCleared);
   now = kept(now, loop, landing, solesKept);
-  return { movement: now, findings: checkMovement(now, { landing, falls, struck, loop }) };
+  if (limits !== undefined)
+    for (let go = 0; go < 3; go += 1) {
+      /* An ankle that is stopped takes its foot along, and a knee that is swung round may be in the other leg: both are met again, and what that did to a joint is looked at once more. */
+      const held = kept(now, loop, landing, (one) => heldTo(one, limits));
+      if (held === now) break;
+      now = kept(onTheFloor(held), loop, landing, legsCleared);
+    }
+  return { movement: now, findings: checkMovement(now, { landing, falls, struck, loop, limits }) };
 }
 
 /** A stage that begins before it is needed and is let go of after, done to a loop as it goes round and not from end to end. */

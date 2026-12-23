@@ -1,5 +1,185 @@
 [
   {
+    "version": "4.27.0",
+    "date": "2026-12-23",
+    "packages": [
+      "@driftengine/animation",
+      "@driftengine/animator",
+      "@driftengine/assets",
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/drft",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/hair",
+      "@driftengine/mcp",
+      "@driftengine/physics",
+      "@driftengine/script"
+    ],
+    "entries": [
+      {
+        "kind": "added",
+        "short": "Hair can be drawn hair by hair: `@driftengine/hair` grows some sixty thousand out of a few hundred locks with WebGPU, swings and shades them, near by for about what cards cost.",
+        "text": "`@driftengine/hair` is a package of its own, and one cut is both ways of drawing hair. A cut is a few hundred locks, each a line from root to tip. `Hair` grows every hair out of them on the device before the frame, works out how thick the hair lies in a volume about the head and how much of the sun and of the three strongest lamps comes through it, leaves out what other hair hides, and draws the rest by themselves, never thinner than a pixel. `HairMotion` swings the locks on the processor in fixed steps, `HairCards` moves a mesh of cards by the same locks on either backend, and `hairShell` is what they cast their shadow with. Measured at 2560 by 1440 on a desktop card, a head filling the picture under six lamps: cards 0.5 to 1.8 ms, strands 0.7 to 1.8. It takes WebGPU, and `hairRefusal` says so in words where there is none, so a game keeps its cards there. Only locks that swing cost the processor anything: a millisecond for shoulder-length hair, nothing for short hair unless `swing` asks for it. Hairs do not collide with each other, and fog and traced light reach them only as ambient."
+      },
+      {
+        "kind": "added",
+        "short": "In games made of files, a real person's hair is cards or strands, whichever is chosen: `hairDrawn` has it hair by hair within three metres, and `hairSwing` lets short hair swing.",
+        "text": "Cards stay what everybody has, and what this gives way to. With `hairDrawn` at `strands` whoever comes within three metres of the camera has their hair grown over their cards in a third of a second, for the three nearest who ask for it, and it goes back to cards as they leave. It takes WebGPU and a detail of High or more; on any other browser or detail nothing has to be done, they keep the cards. `hairSwing`, from 0 to 1, is how freely every lock swings at the least, for short hair that is to move: at 0 it is as the cut has it, and a ponytail swings and a crop does not. The Dusk Ring starter's people wear strands."
+      },
+      {
+        "kind": "added",
+        "short": "`FULL_SHADOWS` is shadows at all the resolution there is, as one thing to hand to `setQuality` while a game runs, and `shadowFilterTaps` takes 16.",
+        "text": "`renderer.setQuality(FULL_SHADOWS)` asks for a map of the sun of 4096 texels a side with both of its layers, lamps' maps of 1024, all sixteen texels of an edge and glass in full colour, and handing back a profile of your own undoes it, both in the running game. The price is memory first, 64 MB for each layer of the sun's map. `shadowFilterTaps: 16` can be had by itself and is cheap. In games made of files it is under Detail, as Finest and Softest, and a detail of Extra has it."
+      },
+      {
+        "kind": "added",
+        "short": "`CharacterBody` runs a character's body in one object: limbs that reach, joints held, hands that touch, falling, an arm that hangs, and getting up again.",
+        "text": "Everything a body does beyond its clip was a module of its own, and the order between them was left to whoever used them: a limb that reaches after its joints were held is past them again. `CharacterBody` in `@driftengine/animation` has the order. Write the animation into `body.pose`, say what reaches with `reach` and what rests with `rest`, and `show` does the limbs, the limits, the hands, the joints that follow others and whatever is loose. `fall` lets go of all of it at the speed it was going, `loosen` of one limb and what hangs from it, `lies` says where they are and which way up, and `rise` takes them back into any movement. Whatever is left out of its options is not done."
+      },
+      {
+        "kind": "added",
+        "short": "How far joints go is data: `JointLimits` keeps a pose to it, hard, soft or only reported, and `personLimits` works out a person's from where their joints are.",
+        "text": "A hinge turns about one line between two ends; a ball swings its bone into a room of four quarters and twists about it, and how far it twists may depend on where it points, since a shoulder twists less behind a back than in front of a chest. `new JointLimits(joints, rest, limits, mode)` keeps a pose to them in place, with a mode for all of it or one a joint: `hard`, `soft`, `report` or `off`. A joint that is past is brought to the nearest place it could be. `personLimits` makes all of them for a person once it is said which joint is which part, from numbers measured on recorded people, and they are passed in fewer than one frame in a hundred of what other recorded people did. A joint nobody said a limit of goes anywhere, as before."
+      },
+      {
+        "kind": "added",
+        "short": "`BodyTouch` keeps hands and forearms out of a body, dressed as it is, and lays a hand on what it is said to rest on: palm flat, fingers closed, elbow out.",
+        "text": "`bakeSolid(meshes)` makes somebody solid once, in a second or two, and answers in any pose how deep a place is and which part of them it goes with. `BodyTouch` brings a hand or a forearm that is too deep out along the surface, from a little before it is needed, and lets it go slowly. A hand that rests is said and never guessed from how near it is: its palm turns to what is under it, goes round until its fingers point as told, comes down, and each finger closes until it touches. It can rest on somebody else too. Both arms cost 0.04 ms a frame on a desktop while nothing touches, and a hand that rests about half a millisecond. For a clip that plays often, `settleClip` works it out once and gives back a clip with the hands there already."
+      },
+      {
+        "kind": "added",
+        "short": "`solveTwoBone` takes a joint's limits, a weight, how the end is turned and a soft end; `solveChain` and `solveAim` do longer chains, and `readTwoBone` reads a limb back.",
+        "text": "With `limits`, the middle joint folds about its own line and the limb is swung round until its first joint allows it, before it is put there and not clamped after, so the hand still arrives. `weight` does part of it, `tipTurn` says how whatever is at the end is turned, as a sole on a slope, and `ease` slows a limb before it is straight, so that a knee does not snap. `solveChain` reaches with a spine or a tail of any length, `solveAim` turns a chain to look at something with a share for each joint, and `readTwoBone` gives the target and the pole a posed limb already has, to go from turned joints to a held hand without a jump. Called as before, `solveTwoBone` does what it did."
+      },
+      {
+        "kind": "added",
+        "short": "A ragdoll is built from the same limits as a pose: knees that are hinges, shoulders that reach farther one way than another, and a strength for each joint.",
+        "text": "`ragdollFromBones` takes `limits`, and `rest` where the body is built in another pose than they are told from. A knee is then a hinge, and a shoulder, a hip or a neck a new joint type, `JOINT_SOCKET`, which has a room of its own each way and a twist that may depend on where it points. It is solved with no inverse cosine, so it gives the same bits everywhere. The weight a doll tries for its animation with may be one number a joint, for an arm that hangs from somebody who still tries to stand. Without `limits` a doll has the cone and the twist it had."
+      },
+      {
+        "kind": "added",
+        "short": "A ragdoll can be carried by an animation, all of it or all but a limb that hangs, and let go at the speed it was going.",
+        "text": "`Ragdoll.carry(world, worldMatrices, dt, loose)` has an animation move the doll's bodies, except those of joints that are `loose`; `release(world)` lets all of them go at the speed they were carried, so somebody felled in a run goes on along it; and `away(world)` takes the doll out of the way until it is needed. While it is carried it is in the world, so a ray finds the bone it hits and other bodies meet it."
+      },
+      {
+        "kind": "added",
+        "short": "`DollStates` has a ragdoll's joints break or come off, at what data says each bears or never, and keeps it in two bits a joint.",
+        "text": "Each joint is `whole`, `broken` or `severed`. A broken one hangs by its socket and goes anywhere; a severed one holds nothing, and what hung from it is a body of its own. None ever gives unless it is told what it bears: `breaks` and `severs` as a pull and a turn within one tick, and `wears` for a joint that is worn down. `step` tells which joint gave, how hard and where, for a sound and a rule of your own, `set` does it outright, and `save` and `load` carry all of it to another machine. Nothing counts while a joint is carried by an animation."
+      },
+      {
+        "kind": "added",
+        "short": "`cutSkin` cuts a skinned mesh where a joint came off into two closed pieces on the same skeleton, with what closes them as a mesh of its own.",
+        "text": "The cut follows the line where either side holds half of the skin, through the middle of triangles, so it is smooth however coarse the mesh is. One palette still draws both pieces wherever they lie, and each is held by its own side alone. `caps` closes both and is a mesh apart, for a material of its own. A person is cut in about 50 ms, which is for loading and not for a frame."
+      },
+      {
+        "kind": "added",
+        "short": "`checkClip`, `checkTouch` and `checkSkin` find a clip no body could do and hard parts that shrink, and `refuseClips` stops a build with all of it.",
+        "text": "`checkClip` says which joint is past its end, by how much and in which frame. `checkTouch` finds a hand that is inside the body, one that should rest and is in the air, and one that jumps between two frames. `checkSkin` finds how much of a model its skinning loses, as where a hard part is shared by two joints and shrinks as they turn. `JointFollowers` has a joint go along with a share of another's turn, as half a forearm's twist or a pad on a shoulder. How much each lets by is a number you can give it."
+      },
+      {
+        "kind": "added",
+        "short": "`bake --limits body.json` holds every clip to how far a model's joints go and what its hands do, stops for one that no body does, or puts it right.",
+        "text": "The file beside the model says which bones are which parts of a person, or limits of its own, whether the model is made solid, what rests on it in which clip, how far a hand may give, and with `mend` that hands are put right and written that way. A bone's custom properties in Blender say the same: `drift_limit`, `drift_follows` and `drift_rigid`, the last for a hard part that is to be held by one bone, which the importer sees to. Without the file a bake does what it did."
+      },
+      {
+        "kind": "added",
+        "short": "The container is at 1.29: `LIMT` carries how far joints go and whom they follow, `SOLD` a body as something solid, and `RSTS` what rests on it in a clip.",
+        "text": "All three are optional and ahead of what they belong to, so an older reader skips them and loses only them. glTF carries `LIMT` as the custom properties the baker reads. The other two are made again by the bake."
+      },
+      {
+        "kind": "added",
+        "short": "DriftAnimator makes a movement within a body's `limits`: elbows and knees are swung round first, and hands and feet stay where their poses put them.",
+        "text": "`makeMovement` takes `limits`, and `heldTo` keeps a movement that exists to them. A trunk and a neck turn no farther than one does, and what is left is eased toward its end from before it is needed, so nothing stops dead. `checkMovement` given the same limits has one finding more, `past`, which names the joint and what to change; whoever switches over `Wrong` has a case more to answer. A joint that is let go, one of an arm that hangs wrong on purpose, is left as it was posed."
+      },
+      {
+        "kind": "added",
+        "short": "In games made of files, `joints` keeps a person's or a model's joints to where joints go, in every movement, between two of them and as they fall.",
+        "text": "It is Anywhere, as it was, until it is set to As far as they do, gently or not. A person's come from where their joints are, and a model's from its file, or from a person's where its skeleton is one. Kept, no movement, and no two of them blended, bends a knee backwards, and somebody whose health is gone falls with knees that fold as knees do. An animation names the bones that go farther in it on purpose as `free`."
+      },
+      {
+        "kind": "added",
+        "short": "In games made of files, an animation says what hand `rests` where and when, and `solid` keeps a person's hands out of their own body and clothes.",
+        "text": "The keys only have to bring the hand near. It is laid down as it is drawn, on whatever body and clothes somebody has, so one animation of arms that cross fits everybody in the game. `on` is the bones it may lie on, the one it is meant for first. `solid` is off until it is set and takes a second a person to make ready, in a worker. Both are for people that are made in the game, for now: a model has what its file was baked with."
+      },
+      {
+        "kind": "added",
+        "short": "In fights, each fighter may have their own way to open a round and to win one, and a last blow that knocks them down as a body falls.",
+        "text": "`opens` and `wins` on a fighter are an animation of the game's or a motion of the engine's, and left empty they are what they were. `knockedOut` set to `limp` has the blow that ends a round push a ragdoll from how they were hit, so that no two falls are alike. It is stepped with the run, slows down with it, and is for the picture alone: where both are for the fight is the same with it, online as well."
+      },
+      {
+        "kind": "added",
+        "short": "The editor poses with joints that go only where joints go, says which are past and by how much, and has a hand rest on a hip, a chest or the other arm.",
+        "text": "While somebody's joints are kept, a limb that is dragged in the Animation panel keeps to them, a bone that is past shows by how much, with a button that brings it back, and Goes farther lets one bone go for that animation. With a hand picked, Rests on says what it lies on and from when to when. The agent has both: `free` and `rests` in `make_motion`."
+      },
+      {
+        "kind": "added",
+        "short": "DriftScript holds joints to their limits and runs a `Body`: it reaches, rests a hand, falls, hangs an arm and gets up.",
+        "text": "`Limits` and `Body` are given to a script by its host, as a skeleton is. `holdJoints` keeps a pose and answers how many joints were past, and `bodyReach`, `bodyRest`, `bodyShow`, `bodyFall`, `bodyLoosen`, `bodyRise`, `bodyLies` and the rest are the calls of `CharacterBody` under names of their own."
+      },
+      {
+        "kind": "added",
+        "short": "`@driftengine/game` gives its made people to any program: `figureOf` and `personLook` for the mesh and the rig, `limitsOfRig`, `solidOf` and `playMotion` for the rest.",
+        "text": "Somebody to try a body with had to be a model of your own. `figureOf(personLook({ ... }))` is a person made from numbers, dressed as said, with the joints of the engine's people; `restOfRig`, `limitsOfRig` and `solidOf` are what `CharacterBody` is made from; and `playMotion` poses them in any of the engine's motions. The new example, `examples/body`, is all of it on one page, and the manual has a chapter, A character's body."
+      },
+      {
+        "kind": "added",
+        "short": "A surface that glows lights what DriftRay traces: `addDistanceField` takes what a placement gives off by itself, and a game's glowing shapes do it by themselves.",
+        "text": "The trace shaded what a ray struck with the sun, the lamps and what had bounced, and with nothing the surface gave off, so a room lit by screens or lava went darker as tracing was turned on. `addDistanceField(field, model, albedo, emissive)` takes one linear colour for the placement, and the environment's `emissiveGain` and `nightFactor` apply to it as they do to what is drawn. Held to a path tracer, a room with no sun and one glowing wall reads 77.5 of red and 24.1 of green where the reference says 82.1 to 89.5 and 24.6 to 26.5. Left out it is black, and a scene that declares none is the same bit for bit. In games made of files, a shape with `glow` gives its light where bounced light is traced, except where a picture says what of it glows. What is smaller than the field's cells and very bright, a flame or a bulb, is still a lamp's to light, and what has both sends both. Contributed passes find it behind the colours in the buffer they already read."
+      },
+      {
+        "kind": "added",
+        "short": "A pass of your own is told the sun's shadow maps before the frame, and `outputTransformWgsl` gives it the engine's own grading, so what it draws is lit and coloured as the rest is.",
+        "text": "`PrepareContext.sunShadow` has the view of the sun's maps, the matrices of the still and the moving layer, how deep they go in metres and how strong the shadow is, or null where the sun casts none, for a pass that works out its light in a compute step. `outputTransformWgsl(group, binding)` is the output transform as WGSL for such a pass to call at the end of its own shader, the same curves in the same order as every other pass."
+      },
+      {
+        "kind": "changed",
+        "short": "In games made of files, somebody who falls limp goes on the way they were running, where they used to drop on the spot.",
+        "text": "The body that takes over from the animation begins at the speed they walked or ran at, on top of whatever knocked them down. It lies somewhere else than it used to, and it is part of the run, so a recording from an older version in which somebody falls limp plays on differently from there."
+      },
+      {
+        "kind": "changed",
+        "short": "The Dusk Ring starter ends a round with a real fall and a winner who has a way of winning, and nobody's joints or hands go where they do not.",
+        "text": "Each of its fighters opens and wins in their own way: hands on hips, arms crossed, a bow, and a fist held up. The last blow knocks the other down limp. Joints are kept and hands stay out of clothes for all of them, and its movements were made again within the limits. A game begun from the starter before now keeps what it has."
+      },
+      {
+        "kind": "fixed",
+        "short": "The sun's shadows end evenly: near by, an edge came out as a pile of small squares. Every texel within reach now answers by how near it is, at no cost that could be measured.",
+        "text": "The filter picked places about a point and each answered for the whole texel it fell in, so its answer changed all at once at that texel's edge. Where a texel is a centimetre and what is looked at is a neck or a hand, that is a pile of squares, and it was so in every game since the filter was written. It now weighs every texel within reach by a tent that is nought where a texel comes in and where it goes out: 4, 9, 9 and 16 of them for `shadowFilterTaps` of 4, 8, 12 and 16. Still and moving layers, both backends and the GPU-driven pipeline. Measured over seven demo scenes at 2560 by 1440 on a desktop card, the frame takes what it took. Pictures with a shadow's edge in them differ from before by a little along it."
+      },
+      {
+        "kind": "fixed",
+        "short": "A hinge's stop and a cone's twist hold however the body they are told in is turned, and are counted from how the joint was made.",
+        "text": "The turn between the two bodies was read in the first one's frame and its axis in the world's, so a limit held while that body was as it began and drifted as it turned: a door on a turned frame stopped somewhere else, and a ragdoll's limbs twisted past their ends once it lay down. Both are told in the first body's own frame now, and `rest` says what is counted from where a joint is made in the middle of a movement. **Worlds with such joints step to other numbers than before**: a replay recorded with an older version that has them does not reproduce, and one without them does."
+      },
+      {
+        "kind": "fixed",
+        "short": "What hangs by a joint from a body that is moved and not pushed stays on it: it ran 3 cm ahead at three metres a second, and 9 at ten.",
+        "text": "A kinematic body is put where it ends a tick before the tick is stepped, and says how fast it goes. A joint was held to that place from the first substep and went at that speed too, so whatever hung from it went twice over. Its end of the joint is taken to be where it is by each substep now, and the gap is nothing at either speed. A moved body that is told no speed is as it was. Like the fix above, it changes the numbers of worlds with such joints."
+      },
+      {
+        "kind": "fixed",
+        "short": "DriftAnimator takes a body from one facing to the opposite on its hips, opens a fist the way it closed, and has a leg pass on the side it came from.",
+        "text": "Each joint went over to the next pose by its own short way. Where two poses faced nearly opposite ways the hips could take one and the chest the other, which wrung the body round between them; a fist opened backwards through its hand, since that was shorter by its fingertips; and a leg that went by the other took the nearer side, so somebody who ran could cross their legs. A trunk goes over on its hips now, fingers on their hand, and a leg that comes from one side and goes to the same one goes by on it."
+      },
+      {
+        "kind": "fixed",
+        "short": "Hair, lashes and leaves drawn with a dithered cutout in a multisampled frame end smoothly, where their edges were a checker of alternate pixels.",
+        "text": "A dithered cutout hands the share of a pixel that is covered to the device, which turns it into samples. What a device does with a share between two steps is its own, and many alternate the two from pixel to pixel, so a lock of hair at portrait distance ended in a checker. The share is put to a whole number of samples first now, on both backends. Measured on a head of hair against a frame three times as large, it is an eighth nearer to it, with a quarter less of what alternates. A texel that no sample would keep is not lit any more, which took 8 % off a close head of hair under twelve lamps and 2 % under four. A wide slow fade shows its five steps at four samples. Frames with a temporal resolve, and cutouts that are hard, are as they were."
+      },
+      {
+        "kind": "fixed",
+        "short": "Hair as cards stands in the shadow of the head it is on. A card turned from the sun had all of it, through the skull, so dark hair came out blonde and fair hair white.",
+        "text": "A surface turned from the sun has nothing to shade, and the shadow's lookup said so and stopped. Hair takes light from behind as well, so every card of `hairModel` on the side of a head away from the sun was lit as if there were no head. The shadow is now asked for whichever way a card faces, by what stands three centimetres before it and not fourteen, and a lamp's likewise. Light from the sky takes the hair's own colour on its way in, by the occlusion in the model's map. Hair seen against the sun is darker than it was, and its colour is the one it was given."
+      },
+      {
+        "kind": "fixed",
+        "short": "Real people have hair everywhere it grows: no bare patches at a parting or along the hairline, none of it under the skin on any face, and it casts its shadow.",
+        "text": "The locks of a cut took root a centimetre and more apart and leaned away from a parting, and on a head other than the one they were made on some ran three millimetres under the skin. What was left was scalp, painted dark. Short locks now grow in every gap and along the very edge of the scalp, going both ways at a parting, every lock is lifted out of the skin of whoever has it, and a cap of hair lies under the cards. A crest's sides stay shaved. Their hair is in the shadow they cast. And a vest no longer has two scraps of itself on the ears, nor an undershirt."
+      }
+    ]
+  },
+  {
     "version": "4.26.0",
     "date": "2026-12-22",
     "packages": [

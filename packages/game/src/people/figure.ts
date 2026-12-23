@@ -1,5 +1,6 @@
 /** A body as one mesh: its layers cut into triangles, coloured, and tied to the joints that carry them. */
-import type { MeshData } from '@driftengine/drft';
+import type { HairLocks } from '@driftengine/hair';
+import type { BodySolid, MeshData } from '@driftengine/drft';
 import { linearColor } from '../runtime/math.ts';
 import { bodyOf, eyesOf } from './body.ts';
 import { distanceTo, surfaceOf } from './field.ts';
@@ -8,11 +9,25 @@ import type { Rig } from './rig.ts';
 import type { Look } from './look.ts';
 import type { ZoneRun } from './zones.ts';
 
+/** What it takes to draw somebody's hair hair by hair, in the space their body stands in. */
+export interface Comb {
+  readonly locks: HairLocks;
+  /** The brows, the lashes and a beard, which stay what they are. */
+  readonly brows: MeshData | null;
+  /** The middle of their skull and how far its skin is from there. */
+  readonly skull: readonly [x: number, y: number, z: number, reach: number];
+  /** What a hair of theirs is coloured, in light. */
+  readonly color: readonly [number, number, number];
+}
+
+/** A person that was made: where their joints are, and their mesh, held by them. */
 export interface Figure {
   readonly rig: Rig;
   readonly mesh: MeshData;
   /** Which of its triangles are skin, which are shirt: see `zones.ts`. */
   readonly zones: readonly ZoneRun[];
+  /** Them as something solid, where that was asked for. */
+  readonly solid?: BodySolid;
   /** What a real person has and a simple one has not (`real/figure.ts`). */
   readonly real?: {
     /** Every joint of theirs: the ones everybody has, then their fingers' ends, their eyes, their lids and their hair. */
@@ -22,6 +37,8 @@ export interface Figure {
     readonly hair: MeshData | null;
     /** What casts their shadow: the lightest of them, a little inside the rest. */
     readonly shade: MeshData;
+    /** What their hair is grown from, where that was asked for and they have any. */
+    readonly comb?: Comb;
   };
 }
 
@@ -40,6 +57,7 @@ export function rigOfLook(look: Look): Rig {
   });
 }
 
+/** Make a person who looks so, out of nothing: half a second of arithmetic, so make them before they are needed. */
 export function figureOf(look: Look): Figure {
   const rig = rigOfLook(look);
   const body = bodyOf(rig, look);

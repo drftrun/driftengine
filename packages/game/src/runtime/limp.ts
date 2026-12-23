@@ -1,6 +1,6 @@
 /**
- * Somebody who falls as a body falls: a ragdoll built from their joints as they stand, given the push that felled them,
- * and left to the world. What their health says at nothing, where it says they fall.
+ * Somebody who falls as a body falls: a ragdoll built from their joints as they stand, going as they were going
+ * and given the push that felled them, and left to the world. What their health says at nothing, where it says they fall.
  *
  * Built from the rig standing, not from the motion they were in, because the motion is the view's and the ragdoll is the
  * world's: the run makes it, the same for every computer and for a game played again, and the picture only reads it. What
@@ -9,8 +9,10 @@
 import { ragdollFromBones } from '@driftengine/physics';
 import type { Ragdoll } from '@driftengine/physics';
 import { rigOfLook } from '../people/figure.ts';
+import { jointsGo, limitsOfRig } from '../people/limits.ts';
 import { lookFrom } from '../people/look.ts';
 import { PARENT } from '../people/rig.ts';
+import { walkerOf } from './character.ts';
 import type { Play } from './play.ts';
 import type { Thing } from './thing.ts';
 
@@ -52,6 +54,9 @@ export function goLimp(play: Play, thing: Thing, push: readonly [number, number,
       j * 16,
     );
   });
+  /* On as fast as they were going, which is what has somebody shot in a run go down along it. */
+  const going = thing.memory.has('walker') ? walkerOf(play, thing).controller : null;
+  const [vx, vy, vz] = [going?.velX ?? 0, going?.velY ?? 0, going?.velZ ?? 0];
   play.solids.remove(thing);
   const { world } = play.solids;
   const doll = ragdollFromBones(world, PARENT, matrices, {
@@ -59,10 +64,12 @@ export function goLimp(play: Play, thing: Thing, push: readonly [number, number,
     /* What other bodies meet, and not each other: a body crumpling into itself is what shakes. */
     layer: 1,
     mask: 1,
+    /* Whoever's joints are kept to how far they go falls as a body does, with knees that are hinges. */
+    ...(jointsGo(thing.text('person', 'joints')) === null ? {} : { limits: limitsOfRig(rig) }),
   });
   for (const [j, body] of doll.bodyOf.entries()) {
     if (body < 0) continue;
-    world.setVelocity(body, push[0], push[1], push[2]);
+    world.setVelocity(body, vx + push[0], vy + push[1], vz + push[2]);
     play.solids.track(body, (moved) => {
       doll.bodyOf[j] = moved;
     });

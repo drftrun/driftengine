@@ -89,5 +89,7 @@ test('A SURFACE A PROBE STRIKES IS LIT BY THE SUMMED LIGHT AS WELL AS THE SUN, w
   expect(bake).toContain(
     'let summed = driftLightIrradiance(p, n, bake.driftOrigin) * (bake.driftLight.x * bake.driftLight.w);',
   );
-  expect(bake).toContain('return albedo * (direct + bounced + summed + probeLampsAt(p, n));');
+  expect(bake).toContain(
+    'return albedo * (direct + bounced + summed + probeLampsAt(p, n)) + given * bake.glow;',
+  );
 });

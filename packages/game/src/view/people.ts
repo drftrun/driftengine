@@ -8,20 +8,38 @@
  * built again, where everybody in it is a new object: an editor builds it again at every step of a slider.
  */
 import { limpOf } from '../runtime/limp.ts';
-import { Skeleton, blendPoses, createPose, sampleClip } from '@driftengine/animation';
-import type { AnimationClip, Pose } from '@driftengine/animation';
+import {
+  BodyTouch,
+  Skeleton,
+  blendPoses,
+  createPose,
+  personHands,
+  restWeight,
+  sampleClip,
+} from '@driftengine/animation';
+import type {
+  AnimationClip,
+  BodySolid,
+  JointLimits,
+  LimitMode,
+  Pose,
+  Rest,
+} from '@driftengine/animation';
 import { hairModel, skinModel } from '@driftengine/core';
 import type {
+  Environment,
   MeshHandle,
   RendererApi,
   ShadowCasterSink,
   SurfaceMaterial,
   SurfaceTextureHandle,
 } from '@driftengine/core';
-import type { Figure } from '../people/figure.ts';
+import type { Comb, Figure } from '../people/figure.ts';
 import { figureMaker } from '../people/maker.ts';
 import type { Fineness } from '../people/real/hair.ts';
 import { hairLight } from '../people/real/light.ts';
+import { KnockedOut } from './knockedOut.ts';
+import { PERSON_PARTS, bodyLimits, jointsGo, keepBut, restOfRig } from '../people/limits.ts';
 import { lookFrom } from '../people/look.ts';
 import type { Look } from '../people/look.ts';
 import { MOTIONS, motionNamed, sampleMotion } from '../people/motions.ts';
@@ -65,6 +83,8 @@ import { armsOf } from './held.ts';
 import type { Holder } from './held.ts';
 import { Alive } from './alive.ts';
 import type { Posed } from './alive.ts';
+import { Strands } from './strands.ts';
+import type { Combed } from './strands.ts';
 import { between, carriedOver, putElsewhere } from './placing.ts';
 import { moverOf } from './movers.ts';
 import type { PastPose, Posed as Drawn } from './replay.ts';
@@ -81,6 +101,8 @@ interface Made {
   readonly mesh: MeshHandle;
   /** The same body in pieces, each as it is and with nothing on it, for who wears a material on one of them. */
   pieces: readonly Piece[] | null;
+  /** Them as something solid, once a hand is kept out of them or laid on them. */
+  solid: BodySolid | null;
   /** Its skin and all the rest of it, so the skin is drawn as skin: light that goes into it and comes out red. */
   readonly skin: MeshHandle | null;
   readonly rest: MeshHandle | null;
@@ -94,6 +116,8 @@ interface Made {
     readonly hairColor: string;
     /** Whether any of it hangs free of the head. */
     readonly swings: boolean;
+    /** What it is grown from hair by hair, once somebody who looks so has it drawn that way. */
+    comb: Comb | null;
   } | null;
   /** The last frame somebody wore it. */
   used: number;
@@ -128,6 +152,13 @@ interface Body {
   readonly move: [number, number, number];
   readonly last: Pose;
   readonly shown: Pose;
+  /** What keeps their joints to how far they go, and the pose it keeps, where they are kept. */
+  limits: JointLimits | null;
+  kept: Pose | null;
+  /** What keeps their hands out of them and lays them on them, once they are solid. */
+  touch: BodyTouch | null;
+  /** How they fall when they are knocked out, where that is as a body does. */
+  out: KnockedOut | null;
   /** The pose they were drawn in: the one shown, with the feet kept and the weight and the head's look in it. */
   drawn: Pose;
   /** The pose a picture of them has them in, and where they stand while it is in the place of that. */
@@ -169,6 +200,9 @@ const seedOf = (name: string): number => {
   for (let i = 0; i < name.length; i += 1) n = (n * 31 + name.charCodeAt(i)) % 1000003;
   return n;
 };
+/** What an animation says of one hand, handed on: written over for each, since a body keeps none of it but what is in it. */
+const RESTS: { -readonly [K in keyof Rest]: Rest[K] } = { on: [], fingers: undefined, weight: 1 };
+const NO_RESTS: readonly never[] = [];
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const eased = (left: number): number => left * left * (3 - 2 * left);
 /** How long one motion takes to become another. */
@@ -178,6 +212,13 @@ export class People {
   private readonly made = new Map<string, Made>();
   private readonly asked = new Map<string, Promise<void>>();
   private readonly cutting = new Map<string, Promise<void>>();
+  private readonly hardening = new Map<string, Promise<void>>();
+  private readonly combed = new Map<string, Promise<void>>();
+  private readonly combs: Combed[] = [];
+  /** Hair by hair, for whoever is near. */
+  readonly byHair: Strands;
+  /** Whether what is drawn now is what the frame is for, and not a mirror's or a photograph's. */
+  isForEye = true;
   private readonly worn = new Map<string, ReadonlyMap<string, Dressed>>();
   private wornOf: unknown = null;
   /** How much of a night it is, from 0 to 1. */
@@ -232,6 +273,7 @@ export class People {
     /** How finely real people are made. See `finenessFor` in `quality.ts`. */
     private readonly fineness: Fineness = 0,
   ) {
+    this.byHair = new Strands(renderer, fineness === 0);
     this.lamps = fineness === 2 ? LAMPS_AT_LOW : undefined;
     if (this.lamps !== undefined) this.plain.lampLimit = this.skinned.lampLimit = this.lamps;
   }
@@ -243,13 +285,85 @@ export class People {
       .flatMap((one) =>
         one.components?.['person'] === undefined ? [] : [one.components['person']],
       );
+    /* Which of them does what is not known before it is played, so where a hand rests at all everybody is made ready for it. */
+    const rested = Object.values(project.animations).some(({ rests }) => rests !== undefined);
     await Promise.all(
       all.map(async (data) => {
         const wanted = lookOf(data);
-        await this.ask(wanted);
+        /* Both at once where both are wanted: they are made out of the same body. */
+        const solid = data['solid'] === true || rested;
+        await this.ask(wanted, solid);
+        if (solid) await this.harden(wanted.key);
         if (partsOf(data['wears']).size > 0) await this.cut(wanted.key);
+        if (this.byHair.can && data['hairDrawn'] === 'strands') await this.combing(wanted.key);
       }),
     );
+  }
+
+  /** Make a body solid. Made again for that, as it is to be dressed, and only where a hand is kept out of one or laid on it. */
+  private harden(key: string): Promise<void> {
+    const known = this.hardening.get(key);
+    if (known !== undefined) return known;
+    if (this.made.get(key)?.solid != null) return Promise.resolve();
+    const hardening = this.during(
+      'Making a person solid',
+      this.make(JSON.parse(key) as Look, true),
+    ).then(({ solid }) => {
+      const made = this.made.get(key);
+      if (made !== undefined && solid !== undefined) made.solid = solid;
+    });
+    this.hardening.set(key, hardening);
+    return hardening;
+  }
+
+  /** Have what somebody's hair is grown from. Made again for that, and only for who has it drawn hair by hair. */
+  private combing(key: string): Promise<void> {
+    const known = this.combed.get(key);
+    if (known !== undefined) return known;
+    const look = JSON.parse(key) as Look;
+    if (look.body !== 'real') return Promise.resolve();
+    const combing = this.during('Combing somebody', this.make(look, false, true)).then(
+      ({ real }) => {
+        const made = this.made.get(key);
+        if (made?.real != null) made.real.comb = real?.comb ?? null;
+      },
+    );
+    this.combed.set(key, combing);
+    return combing;
+  }
+
+  /**
+   * Hair by hair for whoever is near, before the frame begins: `update` has to have been. `blows` is the wind, across and ahead.
+   */
+  comb(
+    eye: Parameters<Strands['update']>[1],
+    env: Environment,
+    dt: number,
+    blows: readonly [x: number, z: number],
+  ): void {
+    if (!this.byHair.can) return;
+    this.combs.length = 0;
+    this.seen.forEach((body, i) => {
+      const thing = this.whose[i] as Thing;
+      const { real } = body.made;
+      if (real === null || body.ends === null || thing.text('person', 'hairDrawn') !== 'strands')
+        return;
+      if (real.comb === null) {
+        void this.combing(body.key);
+        return;
+      }
+      this.combs.push({
+        who: thing,
+        comb: real.comb,
+        at: body.at,
+        joints: body.skeleton.world,
+        palette: body.ends.palette,
+        tips: thing.number('person', 'hairTips'),
+        swing: thing.number('person', 'hairSwing'),
+        color: real.hairColor,
+      });
+    });
+    this.byHair.update(this.combs, eye, env, this.renderer.sceneHeight, dt, blows);
   }
 
   /** Cut a body into what can be dressed by itself. It is made again for that: what was drawn is on the device and not here. */
@@ -310,11 +424,14 @@ export class People {
     return worn.size === 0 ? null : worn;
   }
 
-  private ask({ key, look }: { readonly key: string; readonly look: Look }): Promise<void> {
+  private ask(
+    { key, look }: { readonly key: string; readonly look: Look },
+    solid = false,
+  ): Promise<void> {
     const known = this.asked.get(key);
     if (known !== undefined) return known;
-    const asked = this.during('Making a person', this.make(look)).then(
-      async ({ rig, mesh, zones, real }) => {
+    const asked = this.during('Making a person', this.make(look, solid)).then(
+      async ({ rig, mesh, zones, real, solid: hard }) => {
         if (real !== undefined) await this.strands();
         if (this.disposed) return;
         const skin = zonesMesh(mesh, zones, (zone) => zone === 'skin');
@@ -325,6 +442,7 @@ export class People {
           /* A real person is drawn in two parts, and the whole of them is only their shadow. */
           mesh: this.renderer.createMesh(real?.shade ?? mesh),
           pieces: null,
+          solid: hard ?? null,
           skin: skin === null || rest === null ? null : this.renderer.createMesh(skin),
           rest: skin === null || rest === null ? null : this.renderer.createMesh(rest),
           real:
@@ -336,7 +454,9 @@ export class People {
                   hair: real.hair === null ? null : this.renderer.createMesh(real.hair),
                   strands: null,
                   hairColor: look.hairColor,
-                  swings: look.hair === 'long' || look.hair === 'ponytail',
+                  swings:
+                    look.hair === 'long' || look.hair === 'ponytail' || (look.hairSwing ?? 0) > 0,
+                  comb: null,
                 },
           used: this.frame,
         });
@@ -347,8 +467,8 @@ export class People {
   }
 
   /** A figure, with what real people are made of where it is one. */
-  private async make(look: Look): Promise<Figure> {
-    const wanted = { look, fineness: this.fineness };
+  private async make(look: Look, solid = false, combed = false): Promise<Figure> {
+    const wanted = { look, fineness: this.fineness, solid, combed };
     if (look.body !== 'real') return this.maker.make(wanted);
     const { personBytes } = await import('../people/real/bytes.ts');
     return this.maker.make({ ...wanted, person: await personBytes() });
@@ -464,6 +584,10 @@ export class People {
       move: [0, 0, 0],
       last: createPose(JOINTS.length),
       shown,
+      limits: null,
+      kept: null,
+      touch: null,
+      out: null,
       drawn: shown,
       past: null,
       carried: 0,
@@ -487,6 +611,7 @@ export class People {
       this.made.delete(key);
       this.asked.delete(key);
       this.cutting.delete(key);
+      this.hardening.delete(key);
     }
   }
 
@@ -542,13 +667,14 @@ export class People {
         /* Fallen limp: drawn as the world holds the body, its middle where the hips lie and no motion of its own. */
         limp.doll.writePose(body.shown);
         body.shown.translation.fill(0, 0, 3);
-        body.drawn = body.shown;
-        body.skeleton.applyPose(body.shown);
+        /* The floor wins over a joint for a frame or two where a hand comes down on it, and is not drawn doing so. */
+        body.drawn = this.within(thing, body, body.shown, undefined, 'hard');
+        body.skeleton.applyPose(body.drawn);
         body.at.set(IDENTITY);
         body.at[12] = limp.doll.rootX();
         body.at[13] = limp.doll.rootY();
         body.at[14] = limp.doll.rootZ();
-        body.ends?.update(body.skeleton.palette, body.shown, body.at, dt);
+        body.ends?.update(body.skeleton.palette, body.drawn, body.at, dt);
         this.seen.push(body);
         this.whose.push(thing);
         if (thing.on('person', 'shadow')) this.shadows.push(body);
@@ -695,14 +821,87 @@ export class People {
       posed.pose = body.placed.pose;
       posed.shown = body.shown;
       posed.at = body.at;
-      const lively = this.alive.step(play, thing, body.made.rig, body.skeleton, posed, alpha, dt);
+      const lively = this.within(
+        thing,
+        body,
+        this.alive.step(play, thing, body.made.rig, body.skeleton, posed, alpha, dt),
+        handMade?.free,
+        undefined,
+        dt,
+      );
       body.drawn = lively;
-      body.skeleton.applyPose(lively);
-      body.ends?.update(body.skeleton.palette, lively, body.at, dt);
+      if (thing.components.has('fighter') && thing.text('fighter', 'knockedOut') === 'limp')
+        body.drawn = (body.out ??= new KnockedOut(body.made.rig)).follow(
+          play,
+          thing,
+          lively,
+          body.at,
+        );
+      body.skeleton.applyPose(body.drawn);
+      body.ends?.update(body.skeleton.palette, body.drawn, body.at, dt);
       this.seen.push(body);
       this.whose.push(thing);
       if (thing.on('person', 'shadow')) this.shadows.push(body);
     }
+  }
+
+  /** A pose with its joints where joints go, where whoever has it is kept to that: a pose of its own, since the one it is made from is gone on from. */
+  private within(
+    thing: Thing,
+    body: Body,
+    pose: Pose,
+    free: readonly string[] | undefined,
+    how?: LimitMode,
+    dt = 0,
+  ): Pose {
+    const mode = jointsGo(thing.text('person', 'joints'));
+    /* Nobody who has fallen rests a hand on themselves: they lie as the world has them. */
+    const rests = how === undefined ? body.handMade?.rests : undefined;
+    const isSolid = how === undefined && (rests !== undefined || thing.on('person', 'solid'));
+    if (mode === null && !isSolid) return pose;
+    const kept = (body.kept ??= createPose(JOINTS.length));
+    kept.translation.set(pose.translation);
+    kept.rotation.set(pose.rotation);
+    kept.scale.set(pose.scale);
+    if (mode !== null) {
+      body.limits ??= bodyLimits(body.made.rig);
+      keepBut(body.limits, how ?? mode, free);
+      body.limits.apply(kept);
+    }
+    if (isSolid) this.touching(body, mode !== null, rests, kept, dt);
+    return kept;
+  }
+
+  /** Lay on them what their animation says rests, and keep their hands out of the rest of them. Nothing until they are solid, which takes a second. */
+  private touching(
+    body: Body,
+    isHeld: boolean,
+    rests: AnimationData['rests'],
+    pose: Pose,
+    dt: number,
+  ): void {
+    const { solid, rig } = body.made;
+    if (solid === null) {
+      void this.harden(body.key);
+      return;
+    }
+    body.touch ??= new BodyTouch(
+      body.skeleton,
+      solid,
+      personHands(body.skeleton.joints, restOfRig(rig), PERSON_PARTS),
+      isHeld && body.limits !== null ? { limits: body.limits } : {},
+    );
+    const long = body.handMade?.length ?? 1;
+    const now = ((body.seconds % long) + long) % long;
+    for (const { hand, on, from, to, fingers } of rests ?? NO_RESTS) {
+      const weight = restWeight(from, to, now) * (1 - eased(Math.max(body.carried, body.left)));
+      if (weight <= 0) continue;
+      RESTS.on = on;
+      RESTS.fingers = fingers;
+      RESTS.weight = weight;
+      body.touch.rest(hand, RESTS);
+    }
+    body.touch.settle(pose, dt);
   }
 
   /** Somebody as they were drawn this frame, for whoever keeps pictures of it. Null for who was not. */
@@ -832,9 +1031,14 @@ export class People {
       ...this.close.hair,
       model: hairModel({ shift: 0.07, ...hairLight(real.hairColor) }),
     };
+    /* To the eye the frame is for, and to no mirror. All of it there, what is left of the cards is the brows. */
+    const grown = this.isForEye ? this.byHair.of(thing) : 0;
+    if (grown > 0) this.byHair.draw(thing);
+    const cards = grown < 1 ? hair : this.byHair.browsOf(thing);
+    if (cards === null) return;
     this.renderer.setSurfaceReflectivity(0.04);
     this.wearing(real.strands, thing);
-    this.renderer.drawMesh(hair, body.at, 0, null, moverOf(thing, 'person hair'));
+    this.renderer.drawMesh(cards, body.at, 0, null, moverOf(thing, 'person hair'));
   }
 
   private give(one: Made): void {
@@ -850,6 +1054,7 @@ export class People {
 
   dispose(): void {
     this.disposed = true;
+    this.byHair.dispose();
     this.maker.dispose();
     for (const one of this.made.values()) this.give(one);
     for (const one of this.close?.textures ?? []) this.renderer.disposeSurfaceTexture(one);

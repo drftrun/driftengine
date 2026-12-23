@@ -8863,6 +8863,35 @@ describe('the distance fields a frame declares', () => {
     expect(seen[1]).toMatchObject({ levels: 3, side: 49 });
   });
 
+  it('OFFERS A PASS THE MAP OF THE SUN THE LAST FRAME WAS SHADED BY, and null where there is none', () => {
+    const stub = stubSurface();
+    const renderer = freshRenderer(stub, resolveRenderQuality({ directionalShadows: true }));
+    const { camera } = stubScene();
+    const env = createEnvironment();
+    const seen: unknown[] = [];
+    renderer.registerPass({
+      label: 'reader',
+      prepare: (ctx) => {
+        const sun = ctx.backend === 'webgpu' ? (ctx.sunShadow ?? null) : null;
+        seen.push(sun === null ? null : [sun.strength, sun.depthSpan, sun.matrix[12], sun.layers]);
+      },
+      draw: () => undefined,
+    });
+    const frame = (strength: number): void => {
+      env.shadowStrength = strength;
+      env.shadowDepthSpan = 40;
+      (env.lightViewProj as Float32Array)[12] = 0.25;
+      renderer.beginFrame([0, 0, 0]);
+      renderer.bindMeshPass(camera, env);
+      renderer.endFrame();
+    };
+    frame(0.8);
+    frame(0);
+    frame(0.8);
+    /* Nobody has said what the sun is before the first; then the first's; and none for one that casts nothing. */
+    expect(seen).toEqual([null, [0.8, 40, 0.25, 0], null]);
+  });
+
   it('forgets what a frame declared, so a field nobody redeclares stops lighting', () => {
     const stub = stubSurface();
     const renderer = freshRenderer(stub, resolveRenderQuality({ indirectLight: true }));

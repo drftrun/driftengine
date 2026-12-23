@@ -1,6 +1,6 @@
 {
   "name": "@driftengine/animator",
-  "version": "4.26.0",
+  "version": "4.27.0",
   "description": "DriftAnimator: a person’s movement from a few poses, done the way recorded people do it, with every joint looked after",
   "license": "Apache-2.0",
   "type": "module",

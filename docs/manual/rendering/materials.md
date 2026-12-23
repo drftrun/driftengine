@@ -218,7 +218,7 @@ The rest of the fields:
   shapes the shadow the surface casts. `cutoutMode: 'dithered'` keeps a pixel by the share of it the
   texture covers rather than by a line through it, so a strand of hair, a lash or a fringe of leaves
   has a soft edge instead of a stair of pixels. The frame decides how the dither becomes coverage:
-  a temporal resolve averages it over time, a multisampled frame turns it into samples, and a frame
+  a temporal resolve averages it over time, a multisampled frame turns it into whole samples, and a frame
   with neither tests hard, because a dither nothing averages is grain. A translucent draw tests hard
   whatever this says.
 - `doubleSided` draws both faces, for a curtain or a leaf card.

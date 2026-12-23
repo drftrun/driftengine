@@ -207,6 +207,7 @@ export type {
   PassContext,
   PassDefinition,
   PassDevice,
+  PassSunShadow,
   PassHandle,
   PrepareContext,
 } from './render/pass.ts';
@@ -644,7 +645,11 @@ export type {
  */
 export { createImageTexelDecoder } from './render/imageTexels.ts';
 export type { ImageTexelDecoder, ImageTexels } from './render/imageTexels.ts';
-export { DEFAULT_RENDER_QUALITY, resolveRenderQuality } from './render/renderQuality.ts';
+export {
+  DEFAULT_RENDER_QUALITY,
+  FULL_SHADOWS,
+  resolveRenderQuality,
+} from './render/renderQuality.ts';
 /**
  * The global medium's own arithmetic, so a consumer can clamp its numbers the way the engine will.
  *
@@ -838,6 +843,8 @@ export type { ShellStation, ShellFillOptions } from './geometry/shellFill.ts';
  * this line the only way for it to comply was to copy, which is what the rule forbids.
  */
 export { OUTPUT_TRANSFORM_GLSL } from './render/shaders/outputTransform.ts';
+/** The same curve for a pass whose WGSL is written by hand: the text, with its uniform at the group and binding given. */
+export { outputTransformWgsl } from './render/shaders/gpudriven/present.wgsl.ts';
 export { interfaceGrade } from './render/passGrade.ts';
 export { PLUME_VERT, FIRE_FRAG } from './render/shaders/fire.ts';
 export { ARCANE_FRAG } from './render/shaders/arcane.ts';

@@ -25,7 +25,10 @@ import {
   type AnimationClip,
   type AwakeHead,
   type BlendTree,
+  type CharacterBody,
+  type JointLimits,
   type LimbWeight,
+  type Lying,
   type Pose,
   type RootMotion,
   Skeleton,
@@ -42,7 +45,7 @@ import {
   stripRootMotion,
   unpackPose,
 } from '@driftengine/animation';
-import { Reel, exactCos, exactSin, type ReelTrack } from '@driftengine/core';
+import { type PhysicsWorld, Reel, exactCos, exactSin, type ReelTrack } from '@driftengine/core';
 import { type CapabilityDefinition, type OpaqueType, defineCapability } from 'driftscript';
 
 export const ANIMATION_MODULE = 'drift/animation';
@@ -60,6 +63,12 @@ export const ANIMATION_TYPES: readonly OpaqueType[] = [
   { module: ANIMATION_MODULE, name: 'Feet', doc: 'The feet of one body, and where they stand.' },
   { module: ANIMATION_MODULE, name: 'Weight', doc: 'The weight of one body’s head and limbs.' },
   { module: ANIMATION_MODULE, name: 'Head', doc: 'The head of one body, and what it looks at.' },
+  { module: ANIMATION_MODULE, name: 'Limits', doc: 'How far the joints of one skeleton go.' },
+  {
+    module: ANIMATION_MODULE,
+    name: 'Body',
+    doc: 'One character’s body: its pose, and all that is done to it.',
+  },
   { module: ANIMATION_MODULE, name: 'Reel', doc: 'The last poses somebody was drawn in, by when.' },
 ];
 
@@ -429,6 +438,170 @@ export const ANIMATION_CAPABILITIES: readonly CapabilityDefinition[] = [
     false,
     'Give a head small looks of its own, as much as `awake` says, and turn it towards a place as much as `follows` says: 0 looks at nothing. Answers whether the pose changed.',
   ),
+  define(
+    'holdJoints',
+    [
+      { name: 'limits', type: 'Limits' },
+      { name: 'pose', type: 'Pose' },
+    ],
+    'u32',
+    ['animation.write'],
+    false,
+    'Bring every joint of a pose that is past its end back to it. Answers how many were.',
+  ),
+  /*
+   * A body is built by its host, for the reason a blend tree is. What TypeScript leaves out is said here: a reach has its weight and a joint
+   * that is let go its strength, since a script author meets a limp arm before the page that says why.
+   */
+  define(
+    'bodyPose',
+    [{ name: 'body', type: 'Body' }],
+    'Pose',
+    ['pure'],
+    true,
+    'The pose a body is animated by: write it every frame, before `bodyShow`.',
+  ),
+  define(
+    'bodyReach',
+    [
+      { name: 'body', type: 'Body' },
+      { name: 'limb', type: 'String' },
+      { name: 'x', type: 'f32' },
+      { name: 'y', type: 'f32' },
+      { name: 'z', type: 'f32' },
+      { name: 'weight', type: 'f32' },
+    ],
+    'void',
+    ['animation.write'],
+    false,
+    'Have a limb reach for a place in the world in the next `bodyShow`, and in that one alone. `limb` is what its host calls it, and `weight` how much of it is done, 1 for all.',
+  ),
+  define(
+    'bodyRest',
+    [
+      { name: 'body', type: 'Body' },
+      { name: 'limb', type: 'String' },
+      { name: 'on', type: 'String' },
+      { name: 'weight', type: 'f32' },
+    ],
+    'void',
+    ['animation.write'],
+    false,
+    'Lay a hand on them in the next `bodyShow`, and in that one alone. `on` names the joints whose part of them it may lie on, with a space between, the one it is meant for first. Let `weight` come and go over a quarter of a second.',
+  ),
+  define(
+    'bodyShow',
+    [{ name: 'body', type: 'Body' }, ...STANDS],
+    'void',
+    ['animation.write'],
+    false,
+    'Put a body in the pose that was written, with its limbs reaching, its joints held, its hands kept out of it, and whatever is loose as it lies. Once a frame, where it stands.',
+  ),
+  define(
+    'bodyBefore',
+    [
+      { name: 'body', type: 'Body' },
+      { name: 'world', type: 'PhysicsWorld' },
+      { name: 'dt', type: 'f32' },
+    ],
+    'void',
+    ['physics.write'],
+    false,
+    'What a body does in the world before it is stepped. Call it every tick, and `bodyAfter` once the world was.',
+  ),
+  define(
+    'bodyAfter',
+    [
+      { name: 'body', type: 'Body' },
+      { name: 'world', type: 'PhysicsWorld' },
+    ],
+    'void',
+    ['physics.write'],
+    false,
+    'Have any joint that bore more than it bears give, after the world was stepped.',
+  ),
+  define(
+    'bodyFall',
+    [
+      { name: 'body', type: 'Body' },
+      { name: 'world', type: 'PhysicsWorld' },
+      { name: 'pushX', type: 'f32' },
+      { name: 'pushY', type: 'f32' },
+      { name: 'pushZ', type: 'f32' },
+      { name: 'strength', type: 'f32' },
+    ],
+    'void',
+    ['physics.write'],
+    false,
+    'Let go of all of a body: it falls the way it was going, and is pushed as fast as that in metres a second. `strength` is how hard it still tries for its pose, limp at 0 and staggering at 0.2.',
+  ),
+  define(
+    'bodyLoosen',
+    [
+      { name: 'body', type: 'Body' },
+      { name: 'world', type: 'PhysicsWorld' },
+      { name: 'joint', type: 'String' },
+      { name: 'strength', type: 'f32' },
+    ],
+    'void',
+    ['physics.write'],
+    false,
+    'Let go of one joint and all that hangs from it: an arm that hangs from somebody who walks on.',
+  ),
+  define(
+    'bodyRise',
+    [
+      { name: 'body', type: 'Body' },
+      { name: 'seconds', type: 'f32' },
+    ],
+    'void',
+    ['animation.write'],
+    false,
+    'Take back everything of a body that is loose, over so many seconds, from how it lies into what it is animated by. Put it where it is to stand first, by `bodyLies`.',
+  ),
+  define(
+    'bodyState',
+    [{ name: 'body', type: 'Body' }],
+    'String',
+    ['pure'],
+    true,
+    'Whether a body is `up`, has something `hanging`, is `down`, or is `rising`.',
+  ),
+  define(
+    'bodyLies',
+    [
+      { name: 'body', type: 'Body' },
+      { name: 'head', type: 'String' },
+    ],
+    'bool',
+    ['animation.write'],
+    false,
+    'Find out how a body lies, for `bodyLiesX`, `bodyLiesZ` and `bodyLiesFacing` to say. `head` is the joint its head is. Answers whether it is on its back.',
+  ),
+  define(
+    'bodyLiesX',
+    [{ name: 'body', type: 'Body' }],
+    'f32',
+    ['pure'],
+    true,
+    'Where the hips of a body were when `bodyLies` looked, along x.',
+  ),
+  define(
+    'bodyLiesZ',
+    [{ name: 'body', type: 'Body' }],
+    'f32',
+    ['pure'],
+    true,
+    'Where the hips of a body were when `bodyLies` looked, along z.',
+  ),
+  define(
+    'bodyLiesFacing',
+    [{ name: 'body', type: 'Body' }],
+    'f32',
+    ['pure'],
+    true,
+    'Which way a body will face once it is up, by how it lay when `bodyLies` looked, in radians to its left.',
+  ),
 ];
 
 /** One body's poses, with the room a picture of it is written out in. */
@@ -464,6 +637,19 @@ export function animationImplementation(): Record<string, unknown> {
   const weightNow = { amount: 1, loose: 0, firm: 0 };
   const to = new Float64Array(3);
   const headNow = { awake: 1, follows: 1, to };
+  const place: [number, number, number] = [0, 0, 0];
+  const reachNow = { weight: 1 };
+  const restNow = { on: [] as readonly string[], weight: 1 };
+  const letGo = { strength: 0, push: [0, 0, 0] as [number, number, number] };
+  /* How each body lay when it was last asked: a script cannot be handed the record, as it cannot a ray's hit. */
+  const lay = new WeakMap<CharacterBody, Lying>();
+  const layOf = (body: CharacterBody): Lying => {
+    let known = lay.get(body);
+    if (known === undefined) lay.set(body, (known = { x: 0, y: 0, z: 0, yaw: 0, faceUp: false }));
+    return known;
+  };
+  /* The joints a hand rests on, by how a script says them: the same few words every frame. */
+  const named = new Map<string, readonly string[]>();
   return {
     steadyFeet: (
       feet: SteadyFeet,
@@ -521,6 +707,57 @@ export function animationImplementation(): Record<string, unknown> {
       to[2] = toZ;
       return head.step(pose, stand(x, y, z, heading), dt, headNow);
     },
+    holdJoints: (limits: JointLimits, pose: Pose) => limits.apply(pose),
+    bodyPose: (body: CharacterBody) => body.pose,
+    bodyReach: (
+      body: CharacterBody,
+      limb: string,
+      x: number,
+      y: number,
+      z: number,
+      weight: number,
+    ) => {
+      place[0] = x;
+      place[1] = y;
+      place[2] = z;
+      reachNow.weight = weight;
+      body.reach(limb, place, reachNow);
+    },
+    bodyRest: (body: CharacterBody, limb: string, on: string, weight: number) => {
+      let joints = named.get(on);
+      if (joints === undefined)
+        named.set(on, (joints = on.split(/\s+/).filter((one) => one !== '')));
+      restNow.on = joints;
+      restNow.weight = weight;
+      body.rest(limb, restNow);
+    },
+    bodyShow: (body: CharacterBody, x: number, y: number, z: number, heading: number, dt: number) =>
+      body.show(stand(x, y, z, heading), dt),
+    bodyBefore: (body: CharacterBody, world: PhysicsWorld, dt: number) =>
+      body.beforeStep(world, dt),
+    bodyAfter: (body: CharacterBody, world: PhysicsWorld) => body.afterStep(world),
+    bodyFall: (
+      body: CharacterBody,
+      world: PhysicsWorld,
+      x: number,
+      y: number,
+      z: number,
+      strength: number,
+    ) => {
+      letGo.push[0] = x;
+      letGo.push[1] = y;
+      letGo.push[2] = z;
+      letGo.strength = strength;
+      body.fall(world, letGo);
+    },
+    bodyLoosen: (body: CharacterBody, world: PhysicsWorld, joint: string, strength: number) =>
+      body.loosen(world, joint, { strength }),
+    bodyRise: (body: CharacterBody, seconds: number) => body.rise(seconds),
+    bodyState: (body: CharacterBody) => body.state,
+    bodyLies: (body: CharacterBody, head: string) => body.lies(head, layOf(body)).faceUp,
+    bodyLiesX: (body: CharacterBody) => layOf(body).x,
+    bodyLiesZ: (body: CharacterBody) => layOf(body).z,
+    bodyLiesFacing: (body: CharacterBody) => layOf(body).yaw,
     pose: (jointCount: number) => createPose(jointCount),
     toRest: (pose: Pose, jointCount: number) => restPose(jointCount, pose),
     sample: (clip: AnimationClip, at: number, into: Pose) => sampleClip(clip, at, into),

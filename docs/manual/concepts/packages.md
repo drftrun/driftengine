@@ -64,6 +64,7 @@ time.
 | Music, sound effects, positional audio                         | `@driftengine/audio`       |
 | Skeletal animation, blending, IK                               | `@driftengine/animation`   |
 | A person's movement made out of a few poses                    | `@driftengine/animator`    |
+| Hair drawn hair by hair, or cards that swing as it does        | `@driftengine/hair`        |
 | Sprites, tilemaps and an interface tree                        | `@driftengine/ui2d`        |
 | Entities, components and systems                               | `@driftengine/entities`    |
 | Multiplayer: rollback, prediction, rooms, quick matches        | `@driftengine/network`     |

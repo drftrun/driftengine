@@ -38,6 +38,8 @@ export const HAIR_GLSL = /* glsl */ `
 const float HAIR_F0 = ${HAIR_F0.toFixed(9)};
 const float HAIR_MIN_BETA = ${HAIR_MIN_BETA.toFixed(3)};
 const float HAIR_AREA = ${HAIR_AREA.toFixed(3)};
+/* How much nearer a lamp its shadow is looked for, in metres, where a card is turned from it. */
+const float HAIR_OFFSET = 0.030;
 
 /* This texel's tilt, its specular, and the share of light from every side it returns: gathered
    with the surface. */
@@ -145,8 +147,8 @@ void hairSurface(vec3 at) {
   hAround = hairIndirect();
 }
 
-/** Light from every side, through the lobes, under the map's occlusion. */
+/** Light from every side, through the lobes, under the map's occlusion: as much of it as gets in, and what came through hair in its colour. */
 vec3 hairAround(vec3 light) {
-  return hAround * (mMap.b * light);
+  return hAround * hairShade(mMap.b) * light;
 }
 `;

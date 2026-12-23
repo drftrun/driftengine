@@ -68,6 +68,11 @@ export { solveIslandInto } from './islandSolve.ts';
 export type { LanePlan, StagePlan } from './stage.ts';
 export type { PoolOutcome, PoolRequest, PoolWorker } from './workerPool.ts';
 export type { DofMode, JointDesc, JointType } from './joints.ts';
+export type { SocketRoom } from './socket.ts';
+export type { Carried } from './dollCarry.ts';
+export type { BoneLimit } from './dollJoints.ts';
+export type { DollJointState, Force, JointGave, JointStrength } from './dollStates.ts';
+export { DollStates } from './dollStates.ts';
 export {
   DOF_COUNT,
   DOF_FREE,
@@ -79,6 +84,7 @@ export {
   JOINT_PRISMATIC,
   JOINT_REVOLUTE,
   JOINT_SIX_DOF,
+  JOINT_SOCKET,
   JOINT_SPHERICAL,
   JointSet,
   resetJointImpulses,

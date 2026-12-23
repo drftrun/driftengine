@@ -7,7 +7,9 @@
  */
 import type { MeshData } from '@driftengine/drft';
 import { indexOf } from '../rig.ts';
+import { capOf, cutOf } from './cut.ts';
 import type { PersonFile } from './file.ts';
+import { layOn, liftCards, skinUnder } from './lie.ts';
 import { dice } from './shape.ts';
 import type { Stance } from './shape.ts';
 
@@ -35,6 +37,8 @@ const STRANDS: readonly Strands[] = [
 /** The picture of strands has four columns, from a full lock to a few stray hairs, and the strands end this far up it. */
 const [FULL, LOCK, THIN, STRAY] = [0, 1, 2, 3];
 const TIPS = 0.9;
+/** How far over the skin what is under the cards lies, in metres, and how much of the colour a hair has at its root, down among the rest. */
+const [CAP, ROOTED] = [0.0003, 0.42];
 
 export interface HairLook {
   readonly cut: string;
@@ -44,6 +48,8 @@ export interface HairLook {
   readonly tips: number;
   readonly fullness: number;
   readonly length: number;
+  /** How freely the tip of every lock swings at the least, from 0 to 1. */
+  readonly swing?: number;
 }
 
 const less = (a: ArrayLike<number>, b: ArrayLike<number>): V =>
@@ -147,6 +153,43 @@ class Cards {
     }
   }
 
+  /**
+   * What a wig is sewn to: the scalp itself, a hair's breadth over the skin, as hair and in its colour. Cards lean apart at a parting and wherever two locks go
+   * two ways, and what is between them then is hair in the same light, where it was skin in the dark.
+   *
+   * It is one flat tone, so what it gives up is a parting with skin in it. Every hair it stands for is over it nearly everywhere.
+   */
+  cap(
+    corners: ArrayLike<number>,
+    points: Float32Array,
+    normals: Float32Array,
+    way: (i: number) => V,
+    over: number,
+    color: readonly number[],
+    joint: number,
+  ): void {
+    const made = new Map<number, number>();
+    for (let t = 0; t < corners.length; t += 1) {
+      const i = corners[t] as number;
+      let at = made.get(i);
+      if (at === undefined) {
+        made.set(i, (at = this.positions.length / 3));
+        for (let k = 0; k < 3; k += 1) {
+          this.positions.push(
+            (points[i * 3 + k] as number) + (normals[i * 3 + k] as number) * over,
+          );
+          this.normals.push(normals[i * 3 + k] as number);
+        }
+        this.tangents.push(...way(i), 1);
+        this.colors.push(...color);
+        this.uvs.push(0.5, 0.022);
+        this.joints.push(joint, 0, 0, 0);
+        this.weights.push(1, 0, 0, 0);
+      }
+      this.indices.push(at);
+    }
+  }
+
   mesh(): MeshData | null {
     if (this.indices.length === 0) return null;
     return {
@@ -177,14 +220,102 @@ function drawn(line: readonly V[], pieces: number, long: number): V[] {
   });
 }
 
+/** What carries a place of a lock: the head, the two joints hair swings by, and below the shoulders' line the chest. */
+type Holds = (
+  swings: Float32Array,
+  lock: number,
+  steps: number,
+  /** Where along the lock, in steps of it, and the same from 0 to 1. */
+  place: number,
+  swing: number,
+  t: number,
+  height: number,
+) => readonly (readonly [joint: number, share: number])[];
+
+function holdsOn(stance: Stance): Holds {
+  const { names } = stance;
+  const head = names.indexOf('head');
+  const [chest, hair, end] = [indexOf('chest'), names.length, names.length + 1];
+  const size = stance.takes[head * 12] as number;
+  const neck = (stance.at[indexOf('neck')] as V)[1];
+  return (swings, lock, steps, place, swing, t, height) => {
+    const i = Math.min(steps - 1, Math.floor(place));
+    const own = (j: number): number => swings[lock * (steps + 1) + j] as number;
+    const w = Math.max(own(i) + (own(i + 1) - own(i)) * (place - i), swing * t ** 1.5);
+    /* Below the shoulders' line it lies on them, and goes with them more than with the head. */
+    const low = Math.min(0.7, Math.max(0, (neck - height) / (0.16 * size)));
+    return [
+      [head, (1 - w) * (1 - low)],
+      [hair, w * (1 - w * 0.6) * (1 - low)],
+      [end, w * w * 0.6 * (1 - low)],
+      [chest, low],
+    ];
+  };
+}
+
+/** Of so many pieces is a lock that is only there for its shadow. */
+const SHELL = 4;
+
 /**
- * The hair of somebody whose points are `points`, standing as `stance` says, with their brows and lashes: one mesh, or null.
+ * What the hair of somebody casts: one ribbon a lock, as wide as the lock and in a few pieces, for shadow maps and nothing else. Null for who has none.
+ *
+ * The cards themselves would be ten times the triangles in every map there is, and strands a thousand times. What it gives up is light through a thin
+ * fringe, since a ribbon is solid.
+ */
+export function shellOf(
+  file: PersonFile,
+  look: HairLook,
+  points: Float32Array,
+  normals: Float32Array,
+  stance: Stance,
+): MeshData | null {
+  const lines = cutOf(file, look.cut);
+  if (lines === null) return null;
+  const cards = new Cards();
+  const { steps } = file.head;
+  const size = stance.takes[stance.names.indexOf('head') * 12] as number;
+  const lies = layOn(lines, steps, points, skinUnder(lines, points, normals, size));
+  const holds = holdsOn(stance);
+  for (let k = 0; k < lines.own; k += 1) {
+    if ((lines.cards[k] as number) < 0.5) continue;
+    const places = (of: Float32Array): V[] =>
+      Array.from({ length: steps + 1 }, (_, s) => {
+        const o = (k * (steps + 1) + s) * 3;
+        return [of[o] as number, of[o + 1] as number, of[o + 2] as number];
+      });
+    const line = drawn(places(lies), SHELL, look.length);
+    const [root, tip] = [lines.wide[k * 2] as number, lines.wide[k * 2 + 1] as number];
+    cards.card(
+      line,
+      drawn(places(lines.normal), SHELL, Math.min(1, look.length)).map(unit),
+      (t) => (root + (tip - root) * t) * size,
+      FULL,
+      () => [0, 0, 0],
+      (s) =>
+        holds(
+          lines.swings,
+          k,
+          steps,
+          (s / SHELL) * steps,
+          look.swing ?? 0,
+          s / SHELL,
+          (line[s] as V)[1],
+        ),
+      0,
+    );
+  }
+  return cards.mesh();
+}
+
+/**
+ * The hair of somebody whose points are `points` and face as `normals` say, standing as `stance` says, with their brows and lashes: one mesh, or null.
  * `swing` is where it hangs from, for the joints it swings by.
  */
 export function hairOf(
   file: PersonFile,
   look: HairLook,
   points: Float32Array,
+  normals: Float32Array,
   stance: Stance,
   fineness: Fineness,
   lashes: { readonly much: number },
@@ -192,39 +323,46 @@ export function hairOf(
   const cards = new Cards();
   const { names } = stance;
   const head = names.indexOf('head');
-  const [chest, hair, end] = [indexOf('chest'), names.length, names.length + 1];
   const size = stance.takes[head * 12] as number;
-  const neck = stance.at[indexOf('neck')] as V;
   const from: V = [0, 0, 0];
   let hangs = 0;
   const strands = STRANDS[fineness] as Strands;
+  const holds = holdsOn(stance);
   const { steps } = file.head;
   for (const cut of [look.cut, ...(look.beard ? ['beard'] : [])]) {
-    const name = `hair.${cut}`;
-    if (!file.has(`${name}.at`)) continue;
+    const lines = cutOf(file, cut);
+    if (lines === null) continue;
     const full = cut === 'beard' ? 1 : look.fullness;
     const long = cut === 'beard' ? 1 : look.length;
     const roll = dice(17);
-    const [at, normal] = [file.real(`${name}.at`), file.real(`${name}.normal`)];
-    const [on, wide] = [file.whole(`${name}.on`), file.real(`${name}.wide`)];
-    const [shade, swings, many] = [
-      file.real(`${name}.shade`),
-      file.real(`${name}.swings`),
-      file.real(`${name}.cards`),
-    ];
+    const { on, normal, wide, shade, swings, cards: many } = lines;
+    const skin = skinUnder(lines, points, normals, size);
+    const lies = layOn(lines, steps, points, skin);
+    if (cut !== 'beard') {
+      const under = capOf(file, lines, fineness);
+      cards.cap(
+        under.corners,
+        points,
+        normals,
+        (i) => {
+          const o = (under.like.get(i) as number) * (steps + 1) * 3;
+          return unit(less(lies.subarray(o + 3, o + 6), lies.subarray(o, o + 3)));
+        },
+        CAP * size,
+        look.color.map((one) => one * ROOTED),
+        head,
+      );
+    }
+    const before = cards.positions.length;
     for (let k = 0; k < on.length; k += 1) {
       const skip = roll() > strands.keep;
-      const root = (on[k] as number) * 3;
       const first = k * (steps + 1) * 3;
-      const place = (s: number): V =>
-        [0, 1, 2].map(
-          (c) => (points[root + c] as number) + (at[first + s * 3 + c] as number) * size,
-        ) as V;
+      const place = (s: number): V => [0, 1, 2].map((c) => lies[first + s * 3 + c] as number) as V;
       const facing = (s: number): V =>
         unit([0, 1, 2].map((c) => normal[first + s * 3 + c] as number) as V);
       const whole = Array.from({ length: steps + 1 }, (_, s) => place(s));
       const free = swings[(k + 1) * (steps + 1) - 1] as number;
-      if (free > 0.5) {
+      if (free > 0.5 || (look.swing ?? 0) > 0) {
         for (let c = 0; c < 3; c += 1)
           from[c] = (from[c] as number) + ((whole[0] as V)[c] as number);
         hangs += 1;
@@ -254,7 +392,11 @@ export function hairOf(
         }
         continue;
       }
-      const pieces = Math.max(2, Math.min(steps, strands.pieces));
+      /* What grows between the others is short, and lies on a head. */
+      const pieces = Math.max(
+        2,
+        Math.min(steps, k < lines.own ? strands.pieces : Math.ceil(strands.pieces / 2)),
+      );
       const guide = drawn(whole, pieces, long);
       const faces = drawn(
         Array.from({ length: steps + 1 }, (_, s) => facing(s)),
@@ -310,27 +452,21 @@ export function hairOf(
               (one) => (one + (Math.min(1, one * 2.6 + 0.06) - one) * look.tips * grown) * lit,
             );
           },
-          (s) => {
-            const t = (s / pieces) * steps;
-            const i = Math.min(steps - 1, Math.floor(t));
-            const own = (j: number): number => swings[k * (steps + 1) + j] as number;
-            const w = own(i) + (own(i + 1) - own(i)) * (t - i);
-            /* Below the shoulders' line it lies on them, and goes with them more than with the head. */
-            const low = Math.min(
-              0.7,
-              Math.max(0, ((neck[1] as number) - ((line[s] as V)[1] as number)) / (0.16 * size)),
-            );
-            return [
-              [head, (1 - w) * (1 - low)],
-              [hair, w * (1 - w * 0.6) * (1 - low)],
-              [end, w * w * 0.6 * (1 - low)],
-              [chest, low],
-            ];
-          },
+          (s) =>
+            holds(
+              swings,
+              k,
+              steps,
+              (s / pieces) * steps,
+              look.swing ?? 0,
+              s / pieces,
+              (line[s] as V)[1],
+            ),
           (roll() + roll() - 1) * 0.45,
         );
       }
     }
+    if (cut !== 'beard') liftCards(cards.positions, before, skin);
   }
   if (hangs > 0) for (let c = 0; c < 3; c += 1) from[c] = (from[c] as number) / hangs;
 

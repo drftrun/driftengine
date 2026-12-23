@@ -41,6 +41,8 @@ export interface Look {
   readonly hairFullness: number;
   readonly hairLength: number;
   readonly hairTips: number;
+  /** How freely every lock swings at the least, from 0, which is as the cut has it. */
+  readonly hairSwing: number;
   readonly beard: boolean;
   readonly top: (typeof TOPS)[number];
   readonly topColor: string;
@@ -74,6 +76,7 @@ export const ORDINARY: Look = {
   hairFullness: 1,
   hairLength: 1,
   hairTips: 0.25,
+  hairSwing: 0,
   beard: false,
   top: 'tshirt',
   topColor: '#3f6ea8',
@@ -94,3 +97,6 @@ export function lookFrom(data: Readonly<Record<string, unknown>>): Look {
     Object.keys(ORDINARY).map((name) => [name, data[name] ?? ORDINARY[name as keyof Look]]),
   ) as unknown as Look;
 }
+
+/** How a person looks, from whatever of it is said: the rest of them is ordinary. The fields are those of a game's `person`. */
+export const personLook = (said: Partial<Look> = {}): Look => lookFrom(said);

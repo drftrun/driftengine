@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { probeGlow } from '../../gi/bounceLights.ts';
 import { flatFrag } from '../flat/index.ts';
 import { SKY_FRAG } from '../sky.ts';
 import { probeBakeWgsl } from './probeBake.wgsl.ts';
@@ -42,7 +43,22 @@ test('A SUNLIT WALL SENDS A PROBE WHAT THE FRAME DRAWS IT AS, the sun at the sca
    * one open side measured 66 of 255 against a path-traced 200.
    */
   expect(bake).toContain('let direct = bake.sunColour * facing * probeSunVisible(p, n);');
-  expect(bake).toContain('return albedo * (direct + bounced + summed + probeLampsAt(p, n));');
+  expect(bake).toContain(
+    'return albedo * (direct + bounced + summed + probeLampsAt(p, n)) + given * bake.glow;',
+  );
+});
+
+test('A SURFACE THAT GLOWS SENDS A PROBE WHAT THE FRAME DRAWS IT GIVING OFF, whatever its colour is', () => {
+  /* The frame adds it beside what is reflected and not under the albedo: a black screen that shows a picture still shows it. */
+  expect(frame).toContain(
+    'lit += emissiveTint * emissiveMapped * uEmission.x * vEmissive * uEmission.y',
+  );
+  expect(bake).toContain(
+    'let given = probeSurfaceAt(p, march.levels * march.side * march.side * march.side * 3u);',
+  );
+  /* `uEmission` is the environment's gain and its night factor, and the bake is given the two multiplied. */
+  expect(probeGlow({ emissiveGain: 0.5, nightFactor: 0.4 })).toBeCloseTo(0.2, 9);
+  expect(probeGlow(null), 'a frame that said nothing of its light').toBe(0);
 });
 
 test('A RAY THAT LEAVES THE WORLD SEES THE SKY THE FRAME DRAWS, its gradient and its sunset bands', () => {

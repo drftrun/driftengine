@@ -161,7 +161,7 @@ vec3 lampGlassTint(
   if (cover <= 0.0) return vec3(1.0);
   vec3 frost = lampGlassFrost(tintLayer, centreUv, dist, paneDistance, max(widthX, widthY));
   vec3 colour = lampGlassColour(tintLayer, toFrag, tu, tv, frost.x, frost.y, frost.z, ca, sa);
-  return mix(vec3(1.0), colour, cover / float(max(uShadowFilterTaps, 1)));
+  return mix(vec3(1.0), colour, cover / float(clamp(uShadowFilterTaps, 1, ${MAX_SHADOW_FILTER_TAPS})));
 }
 
 /* The two ways in, each asking first whether this build reads glass at all (GLASS_SHADOWS). */

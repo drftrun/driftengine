@@ -83,6 +83,7 @@ Everything that puts pixels on the screen: meshes and materials, lights and shad
 - `rendering/instancing.md`: **Instancing.** Thousands of copies of one mesh in one call, culled, moved every frame or played as a crowd, still draws recorded once, and foliage in the wind.
 - `rendering/splines-and-lines.md`: **Splines, ribbons and lines.** Curves sampled by arc length, banked surfaces swept along them with gaps and colliders, the exact ground on a route, and world-space strokes with real width.
 - `rendering/translucency.md`: **Translucent and additive meshes.** Glass that colours the light through it, refraction, light that adds instead of covering, untoned draws, and transparency in any order.
+- `rendering/hair.md`: **Hair.** A head of hair drawn as cards or hair by hair out of the same locks, how it swings, what each way costs, and which to pick for whom.
 - `rendering/decals.md`: **Decals.** Marks on surfaces two ways: baked into a mesh once from its own triangles, or projected every frame onto whatever was drawn.
 - `rendering/lights.md`: **Lights.** Point lights, spots, rectangular lights, measured photometric profiles and cookies, how a frame picks the lights it shades, and thousands of them.
 - `rendering/shadows.md`: **Shadows.** The sun's shadow map focused around the player, its static, peeled and moving layers, one caster list for every pass, and the quality dials.
@@ -130,6 +131,7 @@ Everything that moves on the fixed clock: rigid bodies and their queries, charac
 - `simulation/vehicles.md`: **Vehicles.** A raycast vehicle of a chassis body and wheels that are rays on springs, gripping by tyre curves you supply, on bodies or an analytic road.
 - `simulation/ragdolls-and-cloth.md`: **Ragdolls and cloth.** Ragdolls built from a skeleton's joints and driven toward an animated pose, and cloth that hangs, blows, drapes and pushes what it lands on.
 - `simulation/animation.md`: **Animation.** Skeletons, clips sampled at a time you supply, blend trees, state machines, two-bone IK, retargeting, root motion, springs and morph targets.
+- `simulation/bodies.md`: **A character's body.** How far joints go, limbs that reach, hands kept out of a body and laid on it, falling and getting up again, and joints that break, all in one object.
 - `simulation/driftanimator.md`: **DriftAnimator.** A person's movement made out of a few poses, done the way recorded people do it, with every joint looked after and what no body could do said.
 - `simulation/navigation.md`: **Navigation.** Routes over a graph of lanes and roads, and over a navigation mesh built from a level's geometry, with the following of a route in DriftScript.
 - `simulation/entities.md`: **Entities.** Generational handles, components as typed columns, systems that declare what they touch, prefabs, saved scenes and rewinds, from DriftScript and TypeScript.

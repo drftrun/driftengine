@@ -23,8 +23,34 @@ them something to do.
 ```
 
 `"body": "real"` gives them a real body, a measured face that is the one of its number (`"face": 12`), fingers, and hair
-of strands (`hairFullness`, `hairLength`, `hairTips`). It is for a few people seen near, and costs about four times the
+(`hairFullness`, `hairLength`, `hairTips`). It is for a few people seen near, and costs about four times the
 drawing of a simple one.
+
+Their hair is cards, which every browser draws. `"hairDrawn": "strands"` has it drawn hair by hair while they are within three metres of the
+camera, for the three nearest who ask for it, with WebGPU and a detail of High or more; everywhere else they keep the cards, and one
+goes over into the other. Long hair and a ponytail swing by themselves. `hairSwing`, from 0 to 1, lets short hair swing as well. [Hair](../rendering/hair.md)
+says what each way costs.
+
+### How far they go
+
+`joints` keeps their joints where joints go, `hard` or `soft`, whatever they are animated into and however two motions are mixed. Left out,
+they go anywhere, as they are posed. `"solid": true` keeps their hands and forearms out of their own body and clothes. A model has
+`joints` too, for a skeleton that is a person's or a file that says its own limits.
+
+An animation says what is different in it. `free` names bones that go farther in this one, on purpose. `rests` lays a hand on them:
+
+```json
+{ "name": "Waiting", "length": 4, "loop": true, "skeleton": "person",
+  "rests": [{ "hand": "left", "on": ["hips", "leftUpperLeg", "spine"], "from": 0, "to": 4, "fingers": [-0.4, -0.8, 0.4] }],
+  "bones": { "leftUpperArm": { "turn": [{ "at": 0, "value": [50, -20, 0] }] } } }
+```
+
+The keys only have to bring the hand near. It is laid down when it is drawn, on whatever body and clothes they have: palm flat, fingers
+closed, elbow out. `on` is the bones it may lie on, the one it is meant for first. In the editor, pick a hand in the Animation
+panel and choose what it rests on.
+
+Whoever's health falls to nothing with `atZero` set to `falls` goes down as a body does, along the way they were running, and with their joints
+kept their knees fold as knees do. All of this in TypeScript is [A character's body](../simulation/bodies.md).
 
 An entity with a person, a model or a car stands on its place: its `position` is the ground under it.
 
@@ -120,6 +146,10 @@ may hit; the studio draws the reach for that reason.
 A match writes `health1`, `health2`, `wins1`, `wins2`, `clock`, `round`, `combo1`, `combo2` and
 `announce`, for bars and words to show. Without a match, fighters go for the nearest one of another
 `team`, which with a following camera is a brawl through a level.
+
+Each fighter may have a way of their own. `opens` is what they do while a round is counted in and `wins` what they do once one is theirs: an animation of the
+game, or a motion of the engine's by its name. `"knockedOut": "limp"` has the blow that ends a round knock them down as a body falls, from how they were
+hit, so that no two of them are alike. It is for the picture alone, and everything the fight goes by is the same with it, online as well. The Dusk Ring starter does all of it.
 
 ## A race
 

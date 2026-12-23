@@ -2636,16 +2636,27 @@ button.link {
   cursor: grab;
 }
 /* The ends of hands and feet, under the joints that move them. */
-.bone-dot[title$='Fingers'],
-.bone-dot[title$='Toe'] {
+.bone-dot[aria-label$='Fingers'],
+.bone-dot[aria-label$='Toe'] {
   width: 8px;
   height: 8px;
   top: -4px;
   left: -4px;
 }
+/* Farther than its joint goes. */
+.bone-dot.is-past {
+  border-color: var(--bad);
+  background: color-mix(in oklab, var(--bad) 70%, transparent);
+}
+.bone-edit .past-end {
+  color: var(--bad);
+}
 .bone-dot.is-picked {
   border-color: var(--accent);
   background: var(--accent);
+}
+.bone-dot.is-picked.is-past {
+  background: var(--bad);
 }
 .clock {
   min-width: 52px;

@@ -362,7 +362,7 @@ ${LIT_OUTPUT_TRANSFORM_GLSL}
  * is an octahedral projection of the whole sphere, not because one is a lower
  * quality tier.
  *
- * The first six come first on purpose: they ring the rest. See SUN_RING_TAPS in shadowMap.ts.
+ * The first six come first on purpose: they ring the rest. See the ring in LAMP_RING_TAPS, shadowMap.ts.
  */
 #if DIRECTIONAL_SHADOWS
 const vec2 DIRECTIONAL_PCF_OFFSETS[${MAX_SHADOW_FILTER_TAPS}] = vec2[${MAX_SHADOW_FILTER_TAPS}](

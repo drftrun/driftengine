@@ -59,7 +59,8 @@ optional or required. Most of what a container can carry is optional:
   `COLL`, the hulls it collides as; `NAVM`, a [navigation mesh](../simulation/navigation.md);
   `ENTS`, its [entities](../simulation/entities.md).
 - Motion: `SKIN`, `ANIM` and `MORP`, a rig, its clips and its morph targets, the last two also packed, as
-  `ANMP` and `MRPP`.
+  `ANMP` and `MRPP`; `LIMT`, how far a rig's joints go and which follow others; `SOLD`, its body as something
+  solid; and `RSTS`, [what rests on it](../simulation/bodies.md) in a clip.
 - A streamed world's `REGN` regions, a [splat capture](../worlds/splats.md)'s `SPLT` blocks, and
   the weights of small networks the engine evaluates.
 

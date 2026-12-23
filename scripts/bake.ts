@@ -5,6 +5,14 @@
  *   npx tsx scripts/bake.ts ./tomb-props -o tomb-props.drft
  *   npx tsx scripts/bake.ts ./tomb-props --from obj
  *
+ *   npx tsx scripts/bake.ts person.glb --limits body.json
+ *
+ * **`--limits body.json` is how far its joints go**, and every clip in the model held to that before a byte is written. `person` names which
+ * joint is which part of a person, and their limits are worked out from where the joints are; `limits`, `follows` and `rigid` say
+ * what a bone's own `drift_limit`, `drift_follows` and `drift_rigid` say in the model. A clip that goes where no joint does stops the bake with
+ * the clip, the joint, the frame and by how much, unless its joint is `free` in it. With `solid` a hand that is inside of the body, or is said to rest
+ * on it in `rests` and is in the air, stops it too, unless `mend` puts them right. See `scripts/bakeLimits.ts` for all it may hold.
+ *
  * **A bought asset is a bundle, not a file.** A download is typically the source the
  * artist worked in plus conversions — glb, gltf, obj, fbx, usdz — every one of them the
  * same model, exactly one of them the best thing to read. So a directory is a valid input
@@ -23,6 +31,7 @@
  * the container it came from, with what glTF has no field for read from the records it left.
  */
 
+import { readRules, withRules } from './bakeLimits.ts';
 import { readFileSync, statSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { MODEL_FORMATS, bakeModel, readModel, readerFor } from '@driftengine/assets';
@@ -720,7 +729,17 @@ async function main(): Promise<void> {
     ...(simplifyError === undefined ? {} : { simplify: simplifyError }),
     ...(sdfVoxel === undefined ? {} : { sdf: sdfVoxel }),
   };
-  const source = await bakeModel(imported, options, {
+  /* `--limits body.json`: how far its joints go, whom they follow and what of it is rigid, and every clip held to that. See `bakeLimits.ts`. */
+  const limitsIndex = args.indexOf('--limits');
+  const rules = limitsIndex === -1 ? undefined : readRules(args[limitsIndex + 1] ?? '');
+  const { skins, clips } = withRules(
+    imported.skins ?? [],
+    imported.clips ?? [],
+    imported.meshes,
+    rules,
+    (line) => console.warn(line),
+  );
+  const source = await bakeModel({ ...imported, skins, clips }, options, {
     log: (line) => console.log(line),
     warn: (line) => console.warn(line),
     textures: (refs, materials, warnings) =>

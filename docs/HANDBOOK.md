@@ -93,6 +93,7 @@ push. `scripts/` has its own `tsconfig.scripts.json` because those files need `@
 | `--max-texture <px>`   | Halve every image over this until its longer side fits.                                                                                                   |
 | `--texture-codec jpeg` | Re-encode opaque colour maps as JPEG; normal and alpha maps stay lossless. `jpeg-all` takes those too.                                                    |
 | `--blend-as-cutout`    | Draw blended materials as cutouts at 0.5. Foliage exported as `BLEND` wants this; glass does not. Each one converted is printed.                          |
+| `--limits <file>`      | How far joints go, what is solid and what rests, and every clip held to it. See §11.                                                                      |
 | `--sdf <m>`            | Bake one distance field over the static geometry at `m` metres a voxel, for traced indirect light. 0.25 m is ~5 MB a courtyard.                           |
 | `--normals-directx`    | Turn every normal map's green over: for maps written DirectX's way, green down. See _Normal maps_ for the tell.                                           |
 | `--decode-dds`         | Decode a DDS to PNG rather than keep its BC blocks and mip chain (1.24), for a consumer whose reader is older than 1.24.                                  |
@@ -1346,6 +1347,22 @@ a flat, unsaturated map is a base built for tinting.
 For the finish rather than the colour, `reflectivity` is what separates a metallic flake from a matte
 wrap, and `roughness` is the width of the highlight that sells it. Both come across from the source
 material and both are per-material, so a repaint can change them alongside the map.
+
+## 11. A character's joints and hands
+
+What a body can do is told beside the model and checked as it is baked, by `--limits body.json`. The page to read is
+[A character's body](manual/simulation/bodies.md#told-when-it-is-made); what follows is what trips people up.
+
+- **Name the parts, not the limits.** `person` says which joint is which part, and the numbers come from where the joints are. Write a limit
+  of your own only for what is not a person: a tail, a jaw, a landing leg.
+- **A clip that is refused is usually right about itself.** The message names the joint, the frame and how far. Under two degrees or three
+  frames is let by. A pose that is meant to be wrong goes under `free`, for that clip.
+- **`solid` takes the meshes as they are dressed.** Leave hair out by listing the others under `solid.meshes`, or a hand cannot go to a
+  head. A loose coat is where it hangs at rest.
+- **Say what rests.** A hand near a hip is not taken to be on it. Put it within a hand's length of there with its elbow out, and say `rests`.
+- **A pad held by two joints shrinks as they turn.** `rigid` refuses it. Give it one joint, or a joint of its own that `follows` half of the
+  arm.
+- **A bone's custom properties say the same in Blender**: `drift_limit`, `drift_follows`, `drift_rigid`.
 
 ## 11. A garment: cooked cloth onto a skinned cloth
 

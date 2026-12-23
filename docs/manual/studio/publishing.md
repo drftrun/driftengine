@@ -56,6 +56,17 @@ else, with its votes and comments kept, and it comes back as it was when you mak
 - A game there can be 60 MB, so that it loads for anybody. A web build has no such limit.
 - You can take it down again at any time.
 
+## Going back to an earlier version
+
+Where something in the last one is wrong, put an earlier one back while you mend it. **Choose version** is on the game's page, under your name, and in the
+studio where you publish. It changes at once, for everybody who can open the game, and nobody has to look at it
+again, because it was looked at when it first went up. The newer one can be chosen again in the same way.
+
+- Its name, its description and everything people said stay as they are. Only what is played goes back.
+- The files of a version are cleared a week after it was replaced or last opened, and then it cannot be put back.
+- What somebody saved in a newer version may not work in an older one.
+- The next version you send still needs a number higher than any that was up.
+
 ## From a folder, with its key
 
 A game kept in a folder, made with the editor on your computer or by hand, is sent with a key of its own and no

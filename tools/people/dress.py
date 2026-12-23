@@ -430,6 +430,8 @@ on_arm = c.w[:, [names.index("leftUpperArm"), names.index("rightUpperArm")]].sum
 keep("tshirt", c.hemmed(), g)
 scoop = np.where(z > -0.01, 1.350 + 0.10 * np.clip(ax / 0.072, 0, 1.6) ** 4, 1.405 + 0.06 * np.clip(ax / 0.075, 0, 1.6) ** 4) - y
 hole = np.interp(y, (1.20, 1.30, 1.36, 1.47), (0.40, 0.170, 0.140, 0.122)) - ax
+# The neck opens out as it goes up, and past the ears it would have nothing left to open: no top of this kind is anything above the neck.
+scoop = np.minimum(scoop, 1.56 - y)
 g = np.minimum.reduce([scoop, hole, y - 0.925, 0.45 - arms])
 c = cut(g).finer()
 c.drawn(0.0048 + 0.0072 * ramp((1.12 - c.points()[:, 1]) / 0.09), 12)

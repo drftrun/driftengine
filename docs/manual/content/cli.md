@@ -56,6 +56,9 @@ step it took and every warning is printed.
 | `--direct`                    | Read a `.blend` with the engine's own reader, whatever it has to approximate.                                                                                                                                                              |
 | `--via-blender`               | Export a `.blend` through an installed Blender, found on the path or named by the `BLENDER` environment variable.                                                                                                                          |
 
+`--limits body.json` says how far a character's joints go and what its hands do, and stops the bake for a clip no body
+could do, naming the joint, the frame and how far: see [A character's body](../simulation/bodies.md#told-when-it-is-made).
+
 A `.blend` is read directly first. When it holds something only Blender can evaluate, a rig, a
 constraint or a modifier, the baker hands it to Blender's own glTF exporter, and says which route it
 took and why. Without Blender installed, the direct read stands and the approximations are listed.

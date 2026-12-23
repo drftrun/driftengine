@@ -26,3 +26,5 @@ export type { MovementClip, MovementTrack } from './clip.ts';
 export { movementClip } from './clip.ts';
 export type { Checking, Finding, Wrong } from './check.ts';
 export { checkMovement } from './check.ts';
+export type { Limits } from './held.ts';
+export { heldTo } from './held.ts';

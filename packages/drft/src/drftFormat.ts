@@ -23,7 +23,7 @@ export const DRFT_VERSION_MAJOR = 1;
  * Additive revisions within a generation: new optional chunks, new attribute bits, new
  * enum values with a defined fallback. Never a changed meaning.
  */
-export const DRFT_VERSION_MINOR = 27;
+export const DRFT_VERSION_MINOR = 29;
 
 /** Bytes before the chunk table. */
 export const HEADER_BYTES = 32;
@@ -323,6 +323,19 @@ export const CHUNK_MSHP = fourCC('MSHP');
 export const CHUNK_MRPP = fourCC('MRPP');
 export const CHUNK_ANMP = fourCC('ANMP');
 
+/**
+ * How far one skin's joints go and which go along with others. Optional, one per skin that has any, ahead of its `SKIN`. See
+ * `drftLimits.ts`. Added in 1.28.
+ */
+export const CHUNK_LIMT = fourCC('LIMT');
+
+/**
+ * One skin's body as something solid, ahead of its `SKIN`, and what rests on a body in one clip, ahead of its `ANIM`. Both optional. See
+ * `drftTouch.ts`. Added in 1.29.
+ */
+export const CHUNK_SOLD = fourCC('SOLD');
+export const CHUNK_RSTS = fourCC('RSTS');
+
 /** Whether a chunk is a mesh in the ordinal sequence: plain, quantised, packed or assembled. */
 export function isMeshChunk(code: number): boolean {
   return code === CHUNK_MESH || code === CHUNK_MSHQ || code === CHUNK_MSHP || code === CHUNK_MSHC;
@@ -350,6 +363,9 @@ export const KNOWN_CHUNKS: ReadonlySet<number> = new Set([
   CHUNK_LODF,
   CHUNK_SPLT,
   CHUNK_SKIN,
+  CHUNK_LIMT,
+  CHUNK_SOLD,
+  CHUNK_RSTS,
   CHUNK_ANIM,
   CHUNK_MORP,
   CHUNK_MNAM,

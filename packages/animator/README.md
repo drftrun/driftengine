@@ -2,7 +2,7 @@
 
 DriftAnimator: a person's movement from a few poses, done the way recorded people do it, with every joint looked after.
 
-**24,301 bytes gzipped**, measured by `scripts/size-gate.test.mjs` against `scripts/fixtures/size/animator-only.ts`. Nothing
+**26,173 bytes gzipped**, measured by `scripts/size-gate.test.mjs` against `scripts/fixtures/size/animator-only.ts`. Nothing
 else in the engine imports it, and a game does not need it to play what it made: it is for whoever makes movements, in a tool, a
 build step or an editor. The editor and its agent use it for `make_motion`.
 

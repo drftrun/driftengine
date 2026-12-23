@@ -161,8 +161,8 @@ LINE = np.array([(-0.10, 0.056), (0.020, 0.056), (0.046, 0.044), (0.064, 0.014),
 temple = 0.013 * ramp((ax - 0.022) / 0.026) * ramp((0.050 - back) / 0.03) - 0.004 * ramp((0.012 - ax) / 0.012) * ramp((0.03 - back) / 0.02)
 uneven = even(np.random.default_rng(2).normal(0, 1, len(P)), 1) * 0.0060
 over = P[:, 1] - eye[1] - np.interp(back, LINE[:, 0], LINE[:, 1]) - temple - uneven
-ears = np.clip(1 - np.linalg.norm((np.stack([ax, P[:, 1], P[:, 2]], 1) - [0.092, eye[1] - 0.018, eye[2] - 0.102]) / [0.018, 0.036, 0.028], axis=1), 0, 1)
-scalp = ramp((over + 0.008) / 0.024) * (of("head", "neck") > 0.6) * (1 - np.clip(ears * 5, 0, 1))
+ears = np.clip(1 - np.linalg.norm((np.stack([ax, P[:, 1], P[:, 2]], 1) - [0.092, eye[1] - 0.018, eye[2] - 0.102]) / [0.021, 0.040, 0.032], axis=1), 0, 1)
+scalp = ramp((over + 0.008) / 0.024) * (of("head", "neck") > 0.6) * (1 - np.clip(ears * 12, 0, 1))
 G["scalp"], G["over"] = scalp, np.where(of("head", "neck") > 0.6, over, -1.0)
 # A beard: from the sideburns along the jaw, round the mouth and under the chin.
 low = ramp((F[30, 1] - 0.012 - y - 0.55 * np.clip(ax - 0.028, 0, None) * 0 + np.clip(ax - 0.040, 0, None) * 1.1) / 0.012)

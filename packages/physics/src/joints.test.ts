@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { BODY_DYNAMIC, BODY_STATIC } from './bodies.ts';
+import { BODY_DYNAMIC, BODY_KINEMATIC, BODY_STATIC } from './bodies.ts';
 import {
   JOINT_CONE_TWIST,
   JOINT_DISTANCE,
   JOINT_FIXED,
   JOINT_PRISMATIC,
   JOINT_REVOLUTE,
+  JOINT_SIX_DOF,
   JOINT_SPHERICAL,
 } from './joints.ts';
+import type { JointType } from './joints.ts';
 import { boxShape, sphereShape } from './shape.ts';
 import { PhysicsWorld } from './world.ts';
 
@@ -519,5 +521,146 @@ describe('a joint whose body is taken away', () => {
     run(world, 240);
     /* The lamp, now at index 0, still hangs two metres from its post. */
     expect(dist(world, post, hook)).toBeCloseTo(2, 1);
+  });
+});
+
+/**
+ * A limit is told in body A's own frame, so it is the same limit however A is turned. Until 4.27.0 the turn was read in A's frame and
+ * the axis in the world's, and the two are one only while A is not turned at all: a door in a wall that faced east went right
+ * through its stop, and a doll's twist was held to nothing from the moment it began to fall.
+ */
+describe('a limit on a turn', () => {
+  const RAD = Math.PI / 180;
+  type Four = readonly [number, number, number, number];
+  const turn = (x: number, y: number, z: number, degrees: number): Four => {
+    const s = Math.sin((degrees * RAD) / 2);
+    return [x * s, y * s, z * s, Math.cos((degrees * RAD) / 2)];
+  };
+  const times = (a: Four, b: Four): Four => [
+    a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+    a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+    a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+  ];
+  const back = ([x, y, z, w]: Four): Four => [-x, -y, -z, w];
+  /** Turned about A's own x for two seconds, limited to 30 degrees either way, and the farthest it got from where it was made. */
+  const pushed = (
+    type: 2 | 5,
+    parent: Four,
+    child: Four,
+    way: 1 | -1,
+    { rest, begins = child }: { rest?: Four; begins?: Four } = {},
+  ): number => {
+    const world = new PhysicsWorld({ gravityY: 0, allowSleep: false });
+    const as = (q: Four) => ({ qx: q[0], qy: q[1], qz: q[2], qw: q[3] });
+    const shape = boxShape(0.1, 0.1, 0.1);
+    const a = world.addBody({ type: BODY_STATIC, shape, ...as(parent), ...A_ONLY });
+    const made = times(parent, begins);
+    const b = world.addBody({ type: BODY_DYNAMIC, shape, density: 100, ...as(made), ...B_ONLY });
+    const half = Math.sin(15 * RAD);
+    const at = { anchorAX: 0, anchorAY: 0, anchorAZ: 0, anchorBX: 0, anchorBY: 0, anchorBZ: 0 };
+    world.addJoint({
+      type,
+      bodyA: a,
+      bodyB: b,
+      axisX: 1,
+      axisY: 0,
+      axisZ: 0,
+      lower: -half,
+      upper: half,
+      twistSin: half,
+      ...(rest === undefined ? {} : { rest }),
+      ...at,
+    });
+    const [x, y, z] = times(times(parent, [1, 0, 0, 0]), back(parent));
+    let most = 0;
+    for (let i = 0; i < 120; i++) {
+      const { angX, angY, angZ, rotX, rotY, rotZ, rotW } = world.bodies;
+      angX[b] = (angX[b] ?? 0) + x * 0.2 * way;
+      angY[b] = (angY[b] ?? 0) + y * 0.2 * way;
+      angZ[b] = (angZ[b] ?? 0) + z * 0.2 * way;
+      run(world, 1);
+      const now: Four = [rotX[b] ?? 0, rotY[b] ?? 0, rotZ[b] ?? 0, rotW[b] ?? 1];
+      const from = times(times(back(parent), now), back(child));
+      most = Math.max(most, (2 * Math.acos(Math.min(1, Math.abs(from[3])))) / RAD);
+    }
+    return most;
+  };
+  const NONE: Four = [0, 0, 0, 1];
+  const parents: readonly (readonly [string, Four])[] = [
+    ['not turned', NONE],
+    ['turned a quarter about y', turn(0, 1, 0, 90)],
+    ['turned right round', turn(0, 1, 0, 180)],
+    ['turned a quarter about z', turn(0, 0, 1, 90)],
+    ['turned every way at once', times(turn(0, 1, 0, 130), turn(0.6, 0, 0.8, 75))],
+  ];
+  const kinds = [
+    ['a hinge', JOINT_REVOLUTE],
+    ['a cone with a twist', JOINT_CONE_TWIST],
+  ] as const;
+
+  for (const [kind, type] of kinds)
+    it(`HOLDS HOWEVER THE BODY IT IS TOLD IN IS TURNED, ${kind}`, () => {
+      for (const [name, parent] of parents)
+        for (const way of [1, -1] as const) {
+          const most = pushed(type, parent, NONE, way);
+          expect(most, `${name}, ${way}`).toBeGreaterThan(25);
+          expect(most, `${name}, ${way}`).toBeLessThan(33);
+        }
+    });
+
+  it('and is counted from how the two were made, where one was made turned in the other', () => {
+    for (const way of [1, -1] as const) {
+      const most = pushed(JOINT_REVOLUTE, turn(0, 1, 0, 90), turn(1, 0, 0, 70), way);
+      expect(most).toBeGreaterThan(25);
+      expect(most).toBeLessThan(33);
+    }
+  });
+
+  it('or from how they are said to be at rest, for something that is jointed as it moves', () => {
+    /* Made 40 round and told that it rests at 50: 30 from there either way, and not from where it was. */
+    const [rest, begins] = [turn(1, 0, 0, 50), turn(1, 0, 0, 40)];
+    for (const way of [1, -1] as const) {
+      const most = pushed(JOINT_REVOLUTE, turn(0, 0, 1, 90), rest, way, { rest, begins });
+      expect(most).toBeGreaterThan(25);
+      expect(most).toBeLessThan(33);
+    }
+  });
+});
+
+describe('a joint on something that is moved and not pushed', () => {
+  /** How far a weight has come from the hook it hangs by, after four seconds of the hook going at so many metres a second. */
+  const gapAt = (speed: number, type: JointType): number => {
+    const world = new PhysicsWorld({ allowSleep: false });
+    const hook = world.addBody({ type: BODY_KINEMATIC, shape: boxShape(0.1, 0.1, 0.1), y: 3 });
+    const weight = world.addBody({
+      type: BODY_DYNAMIC,
+      shape: boxShape(0.05, 0.25, 0.05),
+      y: 2.65,
+      density: 900,
+    });
+    world.ignorePair(hook, weight);
+    world.addJoint({
+      type,
+      bodyA: hook,
+      bodyB: weight,
+      anchorAY: -0.1,
+      anchorBY: 0.25,
+    });
+    for (let i = 1; i <= 240; i += 1) {
+      world.setPosition(hook, (speed * i) / 60, 3, 0);
+      world.setVelocity(hook, speed, 0, 0);
+      world.step(1 / 60);
+    }
+    const b = world.bodies;
+    const [x, y, w] = [b.rotX[weight] ?? 0, b.rotY[weight] ?? 0, b.rotW[weight] ?? 1];
+    const z = b.rotZ[weight] ?? 0;
+    const end = (b.posX[weight] ?? 0) + 2 * 0.25 * (x * y - w * z);
+    return Math.abs(end - (b.posX[hook] ?? 0));
+  };
+
+  it('STAYS ON IT HOWEVER FAST IT GOES, where it has said how fast that is', () => {
+    for (const type of [JOINT_SPHERICAL, JOINT_FIXED, JOINT_REVOLUTE, JOINT_SIX_DOF] as const)
+      expect(gapAt(10, type), `joint ${type}`).toBeLessThan(0.002);
   });
 });

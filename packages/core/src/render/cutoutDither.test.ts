@@ -1,6 +1,12 @@
 import { expect, test } from 'vitest';
 
-import { cutoutShare, ditherThreshold, resolveCutout } from './cutoutDither.ts';
+import {
+  coverageAlpha,
+  cutoutCode,
+  cutoutShare,
+  ditherThreshold,
+  resolveCutout,
+} from './cutoutDither.ts';
 
 /*
  * What a dithered cutout does is decided per frame from what the frame can resolve, and the three
@@ -32,6 +38,33 @@ test('the kept share is half at the cutoff, and alpha itself at a cutoff of a ha
   expect(cutoutShare(0, 0.25)).toBeCloseTo(0, 6);
   expect(cutoutShare(0.5, 0.25)).toBeCloseTo(1, 6);
   expect(cutoutShare(0.8, 0.25)).toBeCloseTo(1, 6);
+});
+
+/*
+ * A device turns alpha into samples as `floor(alpha * samples + d)`, and some change `d` from pixel to pixel over a two by two
+ * tile: 0, 1/4, 1/2 and 3/4 on the card this was seen on. A share between two steps is then a checker of both.
+ */
+test('A SHARE IS AS MANY SAMPLES IN EVERY PIXEL, whatever the device adds to it before it counts', () => {
+  for (const samples of [2, 4, 8]) {
+    for (let i = 0; i <= 100; i++) {
+      const share = i / 100;
+      const alpha = coverageAlpha(share, samples);
+      const kept = new Set(
+        [0, 0.25, 0.5, 0.75, 0.9375].map((d) => Math.floor(alpha * samples + d)),
+      );
+      expect([...kept], `${share} of ${samples}`).toHaveLength(1);
+      /* The nearest step to it, so no edge is moved: never more than half a sample out. */
+      const [count = -1] = kept;
+      expect(Math.abs(count / samples - share)).toBeLessThanOrEqual(0.5 / samples + 1e-9);
+    }
+    expect(coverageAlpha(0, samples)).toBeLessThan(1 / 16 / samples);
+  }
+});
+
+test('the shader is told how many samples there are where they are what resolves an edge', () => {
+  expect(cutoutCode('hard', 4)).toBe(0);
+  expect(cutoutCode('dither', 4)).toBe(1);
+  expect([2, 4, 8].map((samples) => cutoutCode('coverage', samples))).toEqual([2, 4, 8]);
 });
 
 /*
@@ -85,7 +118,12 @@ test('THE SURFACE AND ITS CASTERS KEEP A DITHERED PIXEL BY THE SAME TEST', async
     nightEmissive: true,
   }).replace(/\s+/g, ' ');
   expect(lit).toContain('if (!cutoutKeeps(share, gl_FragCoord.xy, uHighlightMin.w)) discard;');
-  expect(lit, 'a coverage frame hands the share on as alpha').toContain('kept = share;');
+  expect(lit, 'a coverage frame hands the share on in whole samples').toContain(
+    'kept = coverageAlpha(share, uCutout.y);',
+  );
+  expect(lit, 'and lights nothing that no sample keeps').toContain(
+    'if (share * uCutout.y < 0.5) discard;',
+  );
   for (const caster of [DEPTH_CUTOUT_FRAG, GLASS_TINT_CUTOUT_FRAG]) {
     const source = caster.replace(/\s+/g, ' ');
     expect(source).toContain(

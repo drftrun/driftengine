@@ -9,7 +9,7 @@ import { noise } from '../runtime/noises.ts';
 import type { Play } from '../runtime/play.ts';
 import type { Thing } from '../runtime/thing.ts';
 import { headingOf } from '../runtime/math.ts';
-import { enter, fighterOf, show, stand } from './fighter.ts';
+import { enter, fighterOf, show, showChosen, stand } from './fighter.ts';
 import type { Fighter } from './fighter.ts';
 import { pairOf } from './pair.ts';
 
@@ -59,7 +59,7 @@ function reset(play: Play, match: Match, thing: Thing, both: readonly Fighter[])
     one.crouched = false;
     one.presses.clear();
     enter(one, 'still');
-    show(one, 'ready', 0.01);
+    showChosen(play, one, 'opens', 'ready', 0.01);
     stand(one, home[0] as number, home[1] as number, home[2] as number);
     one.floor = home[1] as number;
     one.thing.jump();
@@ -147,7 +147,8 @@ export function stepMatch(play: Play, thing: Thing): void {
       for (const [i, one] of both.entries())
         if (one.health > 0) {
           enter(one, 'still');
-          show(one, winner === i ? 'win' : 'lose', 0.25);
+          if (winner === i) showChosen(play, one, 'wins', 'win', 0.25);
+          else show(one, 'lose', 0.25);
         }
       match.stage = 'result';
       match.since = 0;

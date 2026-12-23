@@ -4,6 +4,9 @@
  * The tracer walks through distance fields, so each shape has one made of it the first time it is wanted, one a frame at
  * most. It takes thirty-two at once, and they are the ones that fill most of what is seen: large things near by, before
  * small ones and far ones. Shapes are what it knows. Models, people and land catch the bounced light and give none back.
+ *
+ * What glows gives its light as well, one amount for all of a shape. One whose glow is a picture gives none: how much of it that is
+ * nobody has counted, and a wall with one small screen on it is no wall of light.
  */
 import { bakeObjectSdf } from '@driftengine/assets';
 import type { RendererApi } from '@driftengine/core';
@@ -31,6 +34,7 @@ export class Bounce {
   private readonly chosen: Placed[] = [];
   private readonly at = new Float32Array(16);
   private readonly color: [number, number, number] = [1, 1, 1];
+  private readonly given: [number, number, number] = [0, 0, 0];
 
   constructor(private readonly renderer: RendererApi) {}
 
@@ -68,7 +72,9 @@ export class Bounce {
       if (field === null) continue;
       between(thing, alpha, this.at, 0);
       linearColor(thing.text('shape', 'color'), this.color);
-      this.renderer.addDistanceField(field, this.at, this.color);
+      const glow = thing.text('shape', 'glowMap') === '' ? thing.number('shape', 'glow') : 0;
+      for (let c = 0; c < 3; c += 1) this.given[c] = (this.color[c] as number) * glow;
+      this.renderer.addDistanceField(field, this.at, this.color, this.given);
     }
   }
 

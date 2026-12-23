@@ -1,7 +1,7 @@
 # The packages
 
 Every package is published to npm under `@driftengine/`. A release publishes only the packages that
-changed, so they need not carry the same version: ask for each with a caret (`^4.26.0`) and npm
+changed, so they need not carry the same version: ask for each with a caret (`^4.27.0`) and npm
 installs the newest that fits. `@driftengine/core` is the one every game needs.
 Generated from the packages' own manifests.
 
@@ -18,6 +18,7 @@ Generated from the packages' own manifests.
 - `@driftengine/editor`: The DriftEngine editor on your own computer: `npx @driftengine/editor@latest <folder>` opens it in any browser on a folder of games. And the model of a scene editor beside it: a tree, an inspector, play-in-editor.
 - `@driftengine/entities`: Entities with generational identity, component storage, systems and scenes.
 - `@driftengine/game`: A game as files, and the player that runs them: scenes, components, rules, scripts and timelines.
+- `@driftengine/hair`: Hair drawn hair by hair with WebGPU: grown out of locks, swinging, shaded by itself, fewer and thicker as it is farther.
 - `@driftengine/mcp`: A local MCP server for a coding agent working on a DriftEngine game: the manual and the API of the installed version, and the game itself to look at, play and measure.
 - `@driftengine/media`: Clip encoding and frame delivery for recording what the engine draws.
 - `@driftengine/native-host`: The engine on a native window and a native WebGPU device, with no browser between them.

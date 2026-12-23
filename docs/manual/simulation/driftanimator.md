@@ -12,7 +12,7 @@ An animation of a person is usually hundreds of joint angles somebody set or som
 DriftAnimator makes one from a few poses that say where things are: the hips here, the left hand there on frame ten, the right foot in
 the air. What happens between them comes from recorded people, so the knee leads a kick and the weight goes before the step.
 
-It is a tool for making movements, `@driftengine/animator`, 22.9 KB gzipped. A game plays the result as any clip and carries nothing
+It is a tool for making movements, `@driftengine/animator`, 25.6 KB gzipped. A game plays the result as any clip and carries nothing
 of it. In [DriftEngine Studio](/docs/studio/people-and-models) the agent makes movements with it, and **Do it like a person** runs an
 animation through it.
 
@@ -148,6 +148,10 @@ every movement is this:
 How thick somebody is comes from the length of their legs. A body that is stout, or thin, or goes without trousers, gives
 `personRig` a `girth` of its own: the trunk, the legs, the hands, and how far the knees fold.
 
+Give `makeMovement` a body's `limits` and every joint is kept to them as the movement is made: an elbow or a knee is swung round so that
+the hand or the foot stays where its pose put it. A joint that is let go there, one of an arm that hangs wrong, is left as it was posed.
+See [A character's body](bodies.md#how-far-joints-go).
+
 ## What is done to somebody
 
 A blow that is taken, a guard that is hit, being knocked down: whoever it happens to does not ease out of how they stood. `struck`
@@ -158,7 +162,7 @@ says so. From the second frame on they are somebody who was hit, with only their
 
 `findings` is what was left wrong, worst frame first in each part, with a sentence that says what to change: `under-the-floor`,
 `slides`, `back-to-front`, `bent`, `jumps`, `through` for legs in each other or an arm in the trunk, `folded` for a knee, `reversed`
-for one bent the wrong way, `rolled` for a sole over to a side, `sideways` for a hand at its wrist, and `late` for a fall that takes
+for one bent the wrong way, `past` for a joint farther than its limit, `rolled` for a sole over to a side, `sideways` for a hand at its wrist, and `late` for a fall that takes
 its time. `checkMovement` says the same of any movement, from wherever it came. It cannot tell whether
 a movement is any good, only that a body could do it.
 

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 
-import { resolveRenderQuality } from './renderQuality.ts';
+import { FULL_SHADOWS, resolveRenderQuality } from './renderQuality.ts';
 
 test('the planar reflection stays at full scale by default', () => {
   /*
@@ -200,4 +200,18 @@ test('SKIN SCATTERING DEFAULTS TO PRE-INTEGRATED AND REFUSES A MODE IT DOES NOT 
   expect(() => resolveRenderQuality({ skinScattering: 'ray-traced' as never })).toThrow(
     /skinScattering/,
   );
+});
+
+test('FULL SHADOWS ARE ALL THERE IS, over any profile, and take nothing else with them', () => {
+  const plain = resolveRenderQuality({
+    shadowFilterTaps: 4,
+    directionalShadowMapSize: 1024,
+    bloom: 0.3,
+  });
+  const full = resolveRenderQuality({ ...plain, ...FULL_SHADOWS });
+  expect(full.shadowFilterTaps).toBe(16);
+  expect(full.directionalShadowMapSize).toBe(4096);
+  expect(full.bloom).toBe(0.3);
+  /* And what is no number of places at all is still refused. */
+  expect(() => resolveRenderQuality({ shadowFilterTaps: 14 as 12 })).toThrow(/4, 8, 12 or 16/);
 });

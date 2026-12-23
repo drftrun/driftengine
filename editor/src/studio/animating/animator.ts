@@ -23,8 +23,19 @@ import type {
   PersonPose,
   PersonRig,
 } from '@driftengine/animator';
-import { JOINTS, PARENT, degreesFrom, noTurns, ordinaryRig, turnsAt } from '@driftengine/game';
-import type { AnimationData, BoneKey, BoneTrack, Triple } from '@driftengine/game';
+import type { JointLimits } from '@driftengine/animation';
+import {
+  JOINTS,
+  PARENT,
+  bodyLimits,
+  degreesFrom,
+  noTurns,
+  ordinaryRig,
+  turnsAt,
+} from '@driftengine/game';
+import type { AnimationData, BoneKey, BoneTrack, RestData, Triple } from '@driftengine/game';
+import { PLACES } from './rests.ts';
+import type { Hand, Place } from './rests.ts';
 
 export type Limb = `${'left' | 'right'} ${Landing['limb']}`;
 export const LIMBS_THAT_LAND: readonly Limb[] = (
@@ -49,6 +60,20 @@ export interface MotionAsked {
   readonly falls?: boolean | undefined;
   /** It is done to them: a blow they take, a guard that is hit, a fall. It has hold of them from its second frame. */
   readonly struck?: boolean | undefined;
+  /**
+   * Bones that go farther than one does, on purpose: a broken arm's. Every other is kept to how far a person's joints go. `'all'` keeps none.
+   */
+  readonly free?: readonly string[] | 'all' | undefined;
+  /** Hands that lie on them for part of it, by frame. They are laid down when it is played, so its poses only say about where they are. */
+  readonly rests?:
+    | readonly {
+        readonly hand: Hand;
+        readonly on: Place;
+        readonly from: number;
+        readonly to?: number;
+        readonly fingers?: readonly [number, number, number];
+      }[]
+    | undefined;
   /**
    * How far ahead the game itself takes them while they do it, in metres, and over how many frames, as a fight does with a
    * move's step. The poses say where things really are, and this is taken off what is kept, so that a foot that stands does.
@@ -94,6 +119,14 @@ export function person(): PersonRig {
   return known;
 }
 
+/** How far a person's joints go, but for those that are free: what a movement of theirs is kept to, and looked at against. */
+export function limitsBut(free: MotionAsked['free'] = []): JointLimits | undefined {
+  if (free === 'all') return undefined;
+  const limits = bodyLimits(ordinaryRig(), 'hard');
+  for (const bone of free) limits.setMode('off', bone);
+  return limits;
+}
+
 const landing = (lands: Lands | undefined): Landing | undefined => {
   if (lands === undefined) return undefined;
   const [side, limb] = lands.limb.split(' ') as ['left' | 'right', Landing['limb']];
@@ -115,6 +148,7 @@ export function makeMotion(asked: MotionAsked, crowd?: Crowd): MotionMade {
     crowd: who,
     falls: asked.falls ?? false,
     struck: asked.struck ?? false,
+    limits: limitsBut(asked.free ?? asked.from?.free),
     /* Half as natural is half of the way back to the pose, in everything a pose says. */
     meant:
       natural < 1 ? { trunk: 1, hands: 1 - natural * 0.4, air: 1 - natural * 0.65 } : undefined,
@@ -140,10 +174,31 @@ export function makeMotion(asked: MotionAsked, crowd?: Crowd): MotionMade {
       ...animationFrom(made.movement, asked.name, how.loop),
       ...kept(asked.from),
       ...(lands === undefined ? {} : { lands: thousandth(lands.frame / RATE) }),
+      ...(Array.isArray(asked.free) && asked.free.length > 0 ? { free: [...asked.free] } : {}),
+      ...(asked.rests === undefined || asked.rests.length === 0
+        ? {}
+        : { rests: asked.rests.map((one) => restFrom(one, made.movement.frames)) }),
     },
     frames: made.movement.frames,
     findings: made.findings,
     real: who !== undefined,
+  };
+}
+
+/** One that rests as an animation says it: by bones and seconds. Throws for a place there is not, which is what whoever asked can put right. */
+function restFrom(
+  { hand, on, from, to, fingers }: NonNullable<MotionAsked['rests']>[number],
+  frames: number,
+): RestData {
+  const place = PLACES[on];
+  if (place === undefined)
+    throw new Error(`A hand rests on one of ${Object.keys(PLACES).join(', ')}, and not on "${on}"`);
+  return {
+    hand,
+    on: place.on(hand),
+    from: thousandth(from / RATE),
+    to: thousandth((to ?? frames - 1) / RATE),
+    ...(fingers === undefined ? {} : { fingers: [...fingers] }),
   };
 }
 
@@ -155,6 +210,8 @@ const kept = (from: AnimationData | undefined): Partial<AnimationData> =>
         ...(from.poses === undefined ? {} : { poses: from.poses }),
         ...(from.events === undefined ? {} : { events: from.events }),
         ...(from.lands === undefined ? {} : { lands: from.lands }),
+        ...(from.free === undefined ? {} : { free: from.free }),
+        ...(from.rests === undefined ? {} : { rests: from.rests }),
       };
 
 const tenth = (x: number): number => Math.round(x * 10) / 10 || 0;
@@ -229,5 +286,13 @@ function product(
 }
 
 /** What is wrong with an animation as it is. */
-export const findingsOf = (data: AnimationData, lands?: Lands): readonly Finding[] =>
-  checkMovement(movementOf(data), { landing: landing(lands), loop: data.loop === true });
+export const findingsOf = (
+  data: AnimationData,
+  lands?: Lands,
+  free?: MotionAsked['free'],
+): readonly Finding[] =>
+  checkMovement(movementOf(data), {
+    landing: landing(lands),
+    loop: data.loop === true,
+    limits: limitsBut(free ?? data.free),
+  });

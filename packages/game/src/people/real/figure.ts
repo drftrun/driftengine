@@ -13,7 +13,9 @@ import type { Figure } from '../figure.ts';
 import type { Look } from '../look.ts';
 import type { Zone, ZoneRun } from '../zones.ts';
 import { coveredBy, insideOf, turnedIn } from './cloth.ts';
-import { HAIR_JOINTS, hairOf } from './hair.ts';
+import { ROOTS } from './cut.ts';
+import { HAIR_JOINTS, hairOf, shellOf } from './hair.ts';
+import { locksOf, skullOf } from './locks.ts';
 import type { Fineness } from './hair.ts';
 import type { PersonFile } from './file.ts';
 import { amountsOf, dice, facing, mixed, stanceOf, stood } from './shape.ts';
@@ -111,11 +113,64 @@ class Made {
 const UNDER: Readonly<Record<string, number>> = { none: 0, buzz: 0.8, crest: 0.22 };
 const IRIS = 0.415;
 
+/**
+ * How dark the skin is under hair, from how far inside the scalp it is: 0 at its edge, 1 a couple of centimetres in.
+ *
+ * It begins where hair takes root and is as dark as it gets half a centimetre farther in, under the first of it: what ends a head of hair is its hairs, and
+ * not a line drawn on the skin, which is no finer than the mesh.
+ */
+function rooted(scalp: number): number {
+  const t = Math.min(1, Math.max(0, (scalp - ROOTS + 0.06) / 0.26));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Skin that is so much covered by hair: each part of it that much of the way in proportion, and not in amount.
+ *
+ * In amount, black hair over half of a fair skin is a light brown, and a twentieth of the skin left under a full head of it still outshines the hair
+ * itself. Both showed as brown patches wherever the hair parted.
+ */
+const haired = (skin: Colour, hair: Colour, t: number): Colour =>
+  skin.map((v, c) => v ** (1 - t) * Math.max(1e-4, hair[c] as number) ** t) as unknown as Colour;
+
 interface Worn {
   readonly piece: string;
   readonly zone: Zone;
   readonly color: string;
   readonly rough: number;
+}
+
+/** One mesh of two, for the shadow they cast together: what a shadow map reads of each, and nothing of how they look. */
+function withHair(body: MeshData, hair: MeshData | null): MeshData {
+  if (hair === null) return body;
+  const first = body.positions.length / 3;
+  const both = (
+    of:
+      'positions' | 'normals' | 'colors' | 'emissive' | 'roughness' | 'uvs' | 'joints' | 'weights',
+  ): Float32Array => {
+    const [a, b] = [body[of] as Float32Array, hair[of] as Float32Array];
+    const joined = new Float32Array(a.length + b.length);
+    joined.set(a);
+    joined.set(b, a.length);
+    return joined;
+  };
+  const [a, b] = [body.indices as Uint32Array, hair.indices as Uint32Array];
+  const indices = new Uint32Array(a.length + b.length);
+  indices.set(a);
+  b.forEach((i, k) => {
+    indices[a.length + k] = i + first;
+  });
+  return {
+    positions: both('positions'),
+    normals: both('normals'),
+    colors: both('colors'),
+    emissive: both('emissive'),
+    roughness: both('roughness'),
+    ...(body.uvs === undefined || hair.uvs === undefined ? {} : { uvs: both('uvs') }),
+    joints: both('joints'),
+    weights: both('weights'),
+    indices,
+  };
 }
 
 /** Plain, and of no colour anybody chose. */
@@ -186,7 +241,12 @@ function tangentsOf(mesh: MeshData): Float32Array {
 const drawnIn = (points: Float32Array, normals: Float32Array, by: number): Float32Array =>
   by === 0 ? points : points.map((one, i) => one - (normals[i] as number) * by);
 
-export function realFigureOf(file: PersonFile, look: Look, fineness: Fineness): Figure {
+export function realFigureOf(
+  file: PersonFile,
+  look: Look,
+  fineness: Fineness,
+  combed = false,
+): Figure {
   const amounts = amountsOf(look, file.head.ways);
   const stance = stanceOf(file, look, amounts);
   const [joints, weights] = [file.whole('joints'), file.whole('weights')];
@@ -255,7 +315,7 @@ export function realFigureOf(file: PersonFile, look: Look, fineness: Fineness): 
     skin[2] * (0.64 - 0.12 * light),
   ];
   const made_up = Math.min(1, Math.max(0, look.figure * 1.4 - 0.3));
-  const under = UNDER[look.hair] ?? 0.96;
+  const under = UNDER[look.hair] ?? 1;
   const hidden = new Uint8Array(open.length);
   for (const { piece } of worn) {
     const bits = file.whole(`${piece}.hides`);
@@ -311,14 +371,14 @@ export function realFigureOf(file: PersonFile, look: Look, fineness: Fineness): 
         c = mix(c, hair, stubble);
         c = mix(c, hair, browed(i) * 0.5);
         /* Between the hairs there is little light. */
-        c = mix(c, shaded, (scalp[i] as number) * under);
+        c = haired(c, shaded, rooted(scalp[i] as number) * under);
         c = mix(c, [0.03, 0.006, 0.005], (inside[i] as number) * 0.92);
         const shut = 0.34 + 0.66 * (open[i] as number) ** 0.9;
         const own = shut * (1 + (grain[i] as number) * 0.05);
         const rough =
           0.56 -
           0.2 * lip +
-          0.3 * Math.max(stubble, (scalp[i] as number) * under) +
+          0.44 * Math.max(stubble * 0.68, rooted(scalp[i] as number) * under) +
           0.3 * (inside[i] as number);
         /* What light goes into comes back redder where it is shut in, and never grey. */
         return [[c[0] * own ** 0.8, c[1] * own ** 1.08, c[2] * own ** 1.12], rough];
@@ -445,22 +505,29 @@ export function realFigureOf(file: PersonFile, look: Look, fineness: Fineness): 
       : look.hair === 'none'
         ? 'none'
         : 'buzz';
-  const { mesh: cards, from } = hairOf(
-    file,
-    {
-      cut,
-      beard: look.beard,
-      /* A strand gives back a third of what falls on it, so the colour somebody chose is a strand's own times that. */
-      color: hair.map((one) => Math.min(0.9, one * 1.75 + 0.004)),
-      tips: look.hairTips,
-      fullness: covered ? look.hairFullness : look.hairFullness * 0.6,
-      length: look.hairLength,
-    },
-    points,
-    stance,
-    fineness,
-    { much: 0.62 + 0.5 * made_up },
-  );
+  const grown = {
+    cut,
+    beard: look.beard,
+    /* A strand gives back a third of what falls on it, so the colour somebody chose is a strand's own times that. */
+    color: hair.map((one) => Math.min(0.9, one * 1.75 + 0.004)),
+    tips: look.hairTips,
+    fullness: covered ? look.hairFullness : look.hairFullness * 0.6,
+    length: look.hairLength,
+    swing: look.hairSwing,
+  };
+  const lashes = { much: 0.62 + 0.5 * made_up };
+  const { mesh: cards, from } = hairOf(file, grown, points, normals, stance, fineness, lashes);
+  const locks = combed ? locksOf(file, grown, points, normals, stance) : null;
+  const comb =
+    locks === null
+      ? null
+      : {
+          locks,
+          brows: hairOf(file, { ...grown, cut: 'none' }, points, normals, stance, fineness, lashes)
+            .mesh,
+          skull: skullOf(locks, size),
+          color: grown.color as [number, number, number],
+        };
   const bound = [...stance.at, from, [from[0], from[1] - 0.12 * size, from[2] - 0.02] as const];
   const inverseBind = new Float32Array(bound.length * 16);
   bound.forEach(([x, y, z], j) => {
@@ -477,7 +544,8 @@ export function realFigureOf(file: PersonFile, look: Look, fineness: Fineness): 
       inverseBind,
       hair: cards,
       /* As light as there is, and a little inside: a cheek's own flat sides would otherwise lie in patches on it. */
-      shade: body(2, 0.004 * size).mesh(),
+      shade: withHair(body(2, 0.004 * size).mesh(), shellOf(file, grown, points, normals, stance)),
+      ...(comb === null ? {} : { comb }),
     },
   };
 }

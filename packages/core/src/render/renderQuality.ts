@@ -53,7 +53,7 @@ export type OutputTransform = 'none' | 'srgb' | 'aces' | 'shoulder' | 'filmic' |
  *
  * Exported so a consumer building a quality profile can name the type of the field it is filling.
  */
-export type ShadowFilterTaps = 4 | 8 | 12;
+export type ShadowFilterTaps = 4 | 8 | 12 | 16;
 export type DirectionalShadowDepthLayers = 1 | 2;
 export type WaterReflectionFilterTaps = 1 | 5 | 9;
 
@@ -207,7 +207,11 @@ export interface RenderQuality {
   /** Side length of each of the six point-shadow cubemap faces. */
   readonly pointShadowFaceSize: number;
   /**
-   * Shared PCF budget for directional and point-light shadows.
+   * How much a shadow's edge is looked at to soften it, for the sun and for lamps.
+   *
+   * **For the sun, how many of the map's texels answer, each by how near it is**: the four about the point at 4, nine at 8 and at 12, and all sixteen
+   * within two texels at 16. For a lamp that many places about the direction, and twelve at the most. 16 is for whoever wants all a shadow map has,
+   * and costs seven reads more for each layer of the sun's map in every pixel the sun can reach. See `FULL_SHADOWS`.
    *
    * A closed set written as one, so a value outside it is a red squiggle rather than a blank
    * page. **Reported from outside**: `shadowFilterTaps: 9` type-checked and then threw at
@@ -1135,7 +1139,23 @@ export const LIT_FEATURES: readonly LitFeature[] = [
   'overlay',
 ];
 
+/** The most places about its direction a lamp's shadow, or a pane's colour, is looked for in: what `shadowFilterTaps` over it adds is the sun's alone. */
 export const MAX_SHADOW_FILTER_TAPS = 12;
+
+/**
+ * Shadows at all the resolution there is, for whoever wants it over the frame time it takes: `renderer.setQuality(FULL_SHADOWS)`, while the game runs or before.
+ *
+ * A map of the sun with four times the default's texels and both of its layers, lamps' maps with four times theirs, every texel of an edge weighed, and
+ * glass in full colour. **What it costs is memory first**, 64 MB for each layer of the sun's map and up to three of them, then casters drawn into maps
+ * that large, and seven more reads for each layer in every pixel the sun can reach. A device whose textures stop at a smaller side refuses it, in words.
+ */
+export const FULL_SHADOWS = Object.freeze({
+  directionalShadowMapSize: 4096,
+  directionalShadowDepthLayers: 2,
+  pointShadowFaceSize: 1024,
+  shadowFilterTaps: 16,
+  glassShadows: 'full',
+} as const) satisfies RenderQualityOptions;
 /** The most material changes a frame may be built to hold. See `materialChangesPerFrame`. */
 export const MAX_MATERIAL_CHANGES_PER_FRAME = 8192;
 /** The most draws a frame may be built to hold. See `drawsPerFrame`. */
@@ -1532,10 +1552,11 @@ export function resolveRenderQuality(options: RenderQualityOptions = {}): Readon
   if (
     quality.shadowFilterTaps !== 4 &&
     quality.shadowFilterTaps !== 8 &&
-    quality.shadowFilterTaps !== MAX_SHADOW_FILTER_TAPS
+    quality.shadowFilterTaps !== MAX_SHADOW_FILTER_TAPS &&
+    quality.shadowFilterTaps !== 16
   ) {
     throw new Error(
-      `RenderQuality.shadowFilterTaps must be 4, 8 or ${MAX_SHADOW_FILTER_TAPS}, got ${quality.shadowFilterTaps}`,
+      `RenderQuality.shadowFilterTaps must be 4, 8, ${MAX_SHADOW_FILTER_TAPS} or 16, got ${quality.shadowFilterTaps}`,
     );
   }
   if (quality.directionalShadowDepthLayers !== 1 && quality.directionalShadowDepthLayers !== 2) {

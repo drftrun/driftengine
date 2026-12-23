@@ -475,3 +475,61 @@ describe('a primitive with eight influences', () => {
     ]);
   });
 });
+
+describe('what a bone says of itself', () => {
+  const doc = (
+    child: Record<string, unknown>,
+    root: Record<string, unknown> = {},
+  ): GltfDocument => {
+    const made = skinnedDoc();
+    const nodes = made.nodes as { extras?: Record<string, unknown> }[];
+    (nodes[0] as { extras?: object }).extras = child;
+    (nodes[1] as { extras?: object }).extras = root;
+    return made;
+  };
+  const skinOf = (made: GltfDocument) => readGltfSkins(made, [identityMatrices(2)]).skins[0];
+
+  it('IS HOW FAR IT GOES AND WHOM IT FOLLOWS, by its place once the joints are sorted, as an object or as text', () => {
+    const hinge = { kind: 'hinge', axis: [1, 0, 0], from: -5, to: 140, play: 6 };
+    const ball = {
+      kind: 'ball',
+      axis: [0, 1, 0],
+      toward: [0, 0, 1],
+      swing: [1, 2, 3, 4],
+      twist: [-5, 6],
+    };
+    /* The first node of the file is the child, and the second of the skeleton. */
+    const skin = skinOf(
+      doc(
+        { drift_limit: hinge, drift_follows: { of: 'root', share: 0.25 } },
+        { drift_limit: JSON.stringify(ball) },
+      ),
+    );
+    expect(skin?.limits).toEqual([
+      { joint: 0, ...ball },
+      { joint: 1, ...hinge },
+    ]);
+    expect(skin?.follows).toEqual([{ joint: 1, of: 0, share: 0.25 }]);
+    const plain = skinOf(doc({ colour: 'red', limit: 3, follows: 'the leader' }));
+    expect(plain !== undefined && ('limits' in plain || 'follows' in plain)).toBe(false);
+  });
+
+  it('and is refused where it cannot be understood, by the bone that said it', () => {
+    for (const [said, why] of [
+      [{ drift_limit: 'none' }, /limit of "child" is no JSON/],
+      [{ drift_limit: { kind: 'socket' } }, /limit of "child" is a "socket"/],
+      [
+        { drift_limit: { kind: 'hinge', axis: [1, 0], from: 0, to: 1 } },
+        /axis.*"child".*3 numbers/,
+      ],
+      [
+        { drift_limit: { kind: 'hinge', axis: [1, 0, 0], from: 'low', to: 1 } },
+        /from.*"child".*number/,
+      ],
+      [{ drift_follows: { of: 'nobody' } }, /"child" follows "nobody"/],
+      [{ drift_follows: { share: 1 } }, /"child".*of/],
+      [{ drift_follows: { of: 'root', turn: 'twist' } }, /axis of "child"/],
+    ] as const)
+      expect(() => skinOf(doc(said))).toThrow(why);
+  });
+});

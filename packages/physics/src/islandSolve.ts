@@ -195,6 +195,7 @@ export function solveIslandInto(state: IslandSolveState, island: number): void {
         true,
         jointHertz,
         jointDamping,
+        dt - s * h,
       );
       solveContacts(bodies, c, order, from, to, h, true, contactHertz, contactDamping, friction);
     }

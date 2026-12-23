@@ -10,8 +10,10 @@ import { foldable, foldsOf } from './knees.ts';
 import type { Movement } from './movement.ts';
 import { placeOf, placesOf, turnAt } from './movement.ts';
 import type { Landing } from './embody.ts';
-import type { Side } from './person.ts';
+import type { Paired, PersonRig, Side } from './person.ts';
 import { SIDES } from './person.ts';
+import type { Limits } from './held.ts';
+import { LET_BY, pastEnds } from './held.ts';
 import { legsMeet } from './rods.ts';
 import { LEG } from './shape.ts';
 import type { V } from './turns.ts';
@@ -29,7 +31,8 @@ export type Wrong =
   | 'late'
   | 'reversed'
   | 'rolled'
-  | 'sideways';
+  | 'sideways'
+  | 'past';
 /** One thing a body could not do, where it is worst and what to do about it. */
 export interface Finding {
   readonly wrong: Wrong;
@@ -50,6 +53,8 @@ export interface Checking {
   /** It is done to them, as a blow that is taken is. With `falls`, it is seen to have hold of them at once. */
   readonly struck?: boolean;
   readonly loop?: boolean;
+  /** How far each joint goes, where that is known: every one that is past it is said. */
+  readonly limits?: Limits | undefined;
 }
 
 /** How far into each other two legs are before it is seen, and an arm into the trunk, in metres for legs of 0.8. */
@@ -67,10 +72,46 @@ const TAKEN = 0.14;
 
 const SIDE: Readonly<Record<Side, string>> = { L: 'left', R: 'right' };
 
+/** What a joint is called by whoever has one, and what to do where it is past its end. */
+const CALLED: readonly (readonly [Paired | 'chest' | 'head', string, string])[] = [
+  [
+    'clavicle',
+    'collar bone',
+    'Bring that hand nearer to its shoulder, or turn the chest after it.',
+  ],
+  ['upperArm', 'shoulder', 'Point that elbow another way, or turn the chest toward the hand.'],
+  ['forearm', 'elbow', 'Point that elbow another way.'],
+  [
+    'hand',
+    'wrist',
+    'Turn that palm less, or move its elbow so the forearm points where the hand does.',
+  ],
+  ['knuckle', 'fingers', 'Close that hand less.'],
+  ['thigh', 'hip', 'Turn the pelvis with that leg, or point its knee another way.'],
+  ['shin', 'knee', 'Point that knee another way, or put its foot farther from the hips.'],
+  ['foot', 'ankle', 'Turn that foot the way its knee points, or raise its heel.'],
+  ['toe', 'toes', 'Raise that heel less.'],
+  ['head', 'neck', 'Turn the chest toward where they look.'],
+  ['chest', 'trunk', 'Turn or lean the pelvis with the chest.'],
+];
+function calledOf(rig: PersonRig, joint: number): readonly [string, string] {
+  for (let j = joint; j >= 0; j = rig.joints[j]?.parent ?? -1)
+    for (const [part, called, advice] of CALLED) {
+      if (part === 'chest' || part === 'head') {
+        if (rig.part[part] === j || (part === 'head' && rig.part.neck === j))
+          return [called, advice];
+        continue;
+      }
+      for (const side of SIDES)
+        if (rig.part[`${part}.${side}`] === j) return [`${SIDE[side]} ${called}`, advice];
+    }
+  return ['trunk', 'Turn or lean the pelvis with the chest.'];
+}
+
 /** What nobody could do of a movement: each part that is past what a body does, with the frame where it is worst. Empty is a movement a body can do, and not yet a good one. */
 export function checkMovement(
   m: Movement,
-  { landing, falls = false, struck = false }: Checking = {},
+  { landing, falls = false, struck = false, limits }: Checking = {},
 ): Finding[] {
   const { rig, frames } = m;
   const { part } = rig;
@@ -250,6 +291,21 @@ export function checkMovement(
           `The ${SIDE[side]} ${one} jumps at frame ${f}. Give the two poses about it more frames between them.`,
       );
     }
+  }
+  if (limits !== undefined) {
+    const past = pastEnds(m, limits);
+    const n = rig.joints.length;
+    rig.joints.forEach(({ name }, j) => {
+      const [what, advice] = calledOf(rig, j);
+      worst(
+        'past',
+        what,
+        LET_BY * 2,
+        (f) => past[f * n + j] as number,
+        (x, f) =>
+          `The ${what} is turned ${x.toFixed(0)} degrees farther than one goes at frame ${f} (${name}). ${advice}`,
+      );
+    });
   }
   return found;
 }

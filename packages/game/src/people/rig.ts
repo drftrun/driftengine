@@ -69,6 +69,7 @@ export const PARENT: readonly number[] = JOINTS.map((name) => {
   const up = PARENTS[name];
   return up === null ? -1 : JOINTS.indexOf(up);
 });
+/** A person's joints as a skeleton takes them: each with its name and what it hangs from. */
 export const SKELETON_JOINTS: readonly Joint[] = JOINTS.map((name, i) => ({
   name,
   parent: PARENT[i] as number,

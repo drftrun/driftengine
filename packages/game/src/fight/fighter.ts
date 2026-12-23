@@ -267,6 +267,28 @@ export function show(
   };
   fighter.thing.memory.set('acting', acting);
 }
+/** And have them do what their maker chose for a moment, `opens` or `wins`: an animation of the game's own, or a motion of the engine's by its name. */
+export function showChosen(
+  play: Play,
+  fighter: Fighter,
+  field: 'opens' | 'wins',
+  otherwise: MotionName,
+  blend: number,
+): void {
+  const named = fighter.thing.text('fighter', field);
+  const own = play.project.animations[named];
+  if (own === undefined) {
+    show(fighter, motionNamed(named) ?? otherwise, blend);
+    return;
+  }
+  show(
+    fighter,
+    { ...MOTIONS.ready, seconds: own.length, loop: own.loop === true },
+    blend,
+    false,
+    named,
+  );
+}
 const acting = (fighter: Fighter): Acting | undefined =>
   fighter.thing.memory.get('acting') as Acting | undefined;
 

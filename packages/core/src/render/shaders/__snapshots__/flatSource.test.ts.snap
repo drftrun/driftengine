@@ -2,22 +2,22 @@
 
 exports[`all sixteen fragment permutations are stable, by hash 1`] = `
 {
-  "directionalShadows": "60b3da45:336356",
-  "directionalShadows+environmentProbe": "f1ba23e2:362912",
-  "directionalShadows+environmentProbe+nightEmissive": "2c9cda34:365398",
-  "directionalShadows+nightEmissive": "eca11cff:338842",
-  "environmentProbe": "2fed88d2:338224",
-  "environmentProbe+nightEmissive": "17891fee:340710",
-  "nightEmissive": "b5ff3431:314154",
-  "none": "d69c8ae1:311668",
-  "pointShadows": "1430ed37:352208",
-  "pointShadows+directionalShadows": "1d216cf3:376896",
-  "pointShadows+directionalShadows+environmentProbe": "af1cf848:403452",
-  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "e05172de:405938",
-  "pointShadows+directionalShadows+nightEmissive": "829b68b9:379382",
-  "pointShadows+environmentProbe": "41644134:378764",
-  "pointShadows+environmentProbe+nightEmissive": "334f8218:381250",
-  "pointShadows+nightEmissive": "4b3cc487:354694",
+  "directionalShadows": "8316bf00:339588",
+  "directionalShadows+environmentProbe": "850c11f5:366144",
+  "directionalShadows+environmentProbe+nightEmissive": "479592e1:368630",
+  "directionalShadows+nightEmissive": "5f3eb570:342074",
+  "environmentProbe": "63dc9db1:338736",
+  "environmentProbe+nightEmissive": "47ccbc6f:341222",
+  "nightEmissive": "46cb1b1c:314666",
+  "none": "d50f7e86:312180",
+  "pointShadows": "6564550d:353088",
+  "pointShadows+directionalShadows": "3de0fb2f:380496",
+  "pointShadows+directionalShadows+environmentProbe": "ddb71c9a:407052",
+  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "b6f87416:409538",
+  "pointShadows+directionalShadows+nightEmissive": "44b81c0f:382982",
+  "pointShadows+environmentProbe": "bff0b8d6:379644",
+  "pointShadows+environmentProbe+nightEmissive": "f9f10b4c:382130",
+  "pointShadows+nightEmissive": "21357ed3:355574",
 }
 `;
 
@@ -176,7 +176,8 @@ uniform ivec4 uMaterialFlags; // wgsl:material
  * else changes.
  *
  * **Four numbers in one row**: x is the cutoff, y how this frame resolves the edge (0 the hard test,
- * 1 a dither the temporal resolve averages, 2 alpha-to-coverage; see \`cutoutDither.ts\`), z how many of
+ * 1 a dither the temporal resolve averages, from 2 alpha-to-coverage and how many samples it covers; see
+ * \`cutoutDither.ts\`), z how many of
  * the frame's lamps light it, 0 for all (\`SurfaceMaterial.lampLimit\`, which leaves the lamp loop early), w the
  * material's lighting channels — a mask a light shades it only where its own shares a bit
  * with (\`SurfaceMaterial.lightChannels\`, 1 unless a material names others). One vector rather than
@@ -2200,7 +2201,7 @@ vec3 lampGlassTint(
   if (cover <= 0.0) return vec3(1.0);
   vec3 frost = lampGlassFrost(tintLayer, centreUv, dist, paneDistance, max(widthX, widthY));
   vec3 colour = lampGlassColour(tintLayer, toFrag, tu, tv, frost.x, frost.y, frost.z, ca, sa);
-  return mix(vec3(1.0), colour, cover / float(max(uShadowFilterTaps, 1)));
+  return mix(vec3(1.0), colour, cover / float(clamp(uShadowFilterTaps, 1, 12)));
 }
 
 /* The two ways in, each asking first whether this build reads glass at all (GLASS_SHADOWS). */
@@ -2361,7 +2362,7 @@ vec3 applyOutputTransform(vec3 c) {
  * is an octahedral projection of the whole sphere, not because one is a lower
  * quality tier.
  *
- * The first six come first on purpose: they ring the rest. See SUN_RING_TAPS in shadowMap.ts.
+ * The first six come first on purpose: they ring the rest. See the ring in LAMP_RING_TAPS, shadowMap.ts.
  */
 const vec2 DIRECTIONAL_PCF_OFFSETS[12] = vec2[12](
   vec2(-0.326, -0.406), vec2( 0.519,  0.767), vec2( 0.962, -0.195), vec2(-0.696,  0.457),
@@ -2419,6 +2420,32 @@ float sunMapFade(vec3 p) {
     (1.0 - smoothstep(0.90, 1.0, p.z));
 }
 
+/* The order a square of texels is read in, four and three aside: its corners and its middle first, which is where they would differ. */
+const vec2 SUN_TAPS_4[16] = vec2[16](vec2(0.0, 0.0), vec2(3.0, 0.0), vec2(0.0, 3.0), vec2(3.0, 3.0), vec2(1.0, 1.0), vec2(2.0, 1.0), vec2(1.0, 2.0), vec2(2.0, 2.0), vec2(1.0, 0.0), vec2(2.0, 0.0), vec2(0.0, 1.0), vec2(3.0, 1.0), vec2(0.0, 2.0), vec2(3.0, 2.0), vec2(1.0, 3.0), vec2(2.0, 3.0));
+const vec2 SUN_TAPS_3[9] = vec2[9](vec2(0.0, 0.0), vec2(2.0, 0.0), vec2(0.0, 2.0), vec2(2.0, 2.0), vec2(1.0, 1.0), vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(2.0, 1.0), vec2(1.0, 2.0));
+const vec2 SUN_TAPS_2[4] = vec2[4](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(1.0, 1.0));
+
+/*
+ * **Every texel within reach, each by how near it is, and not twelve places picked about the point.** A picked place answers for
+ * the whole texel it falls in, so its answer changes at that texel's edge at once, and where a texel is a centimetre and what is
+ * looked at is a neck, a shadow's edge was a pile of squares: reported from every game there is. Weighed by a tent that is nought
+ * where a texel comes in and where it goes out, the edge is as even as the light is.
+ *
+ * Four aside where every texel is asked for (\`shadowFilterTaps: 16\`), three for twelve and for eight, two for four: 16 reads, 9 or 4. All of
+ * them, always: stopping where the first of them agreed saved a few and gave the squares back, one at a time, wherever a lock of hair or a wire was
+ * narrower than the square and lay between those. What it gives up is half a texel of sharpness.
+ */
+int sunTapsAside() {
+  return uShadowFilterTaps >= 16 ? 4 : uShadowFilterTaps >= 8 ? 3 : 2;
+}
+/* The texel read at step i of them, of a square whose first one is low. From a table and not worked out: a row found by dividing by three came back
+   wrong from a GPU, for one step in nine, and drew the squares this is here to be rid of. */
+vec2 sunTexel(int i, int aside, vec2 low) {
+  if (aside == 4) return low + SUN_TAPS_4[i];
+  if (aside == 3) return low + SUN_TAPS_3[min(i, 8)];
+  return low + SUN_TAPS_2[min(i, 3)];
+}
+
 /*
  * The moving layer at its own place, where it has a matrix of its own (movingSun.ts): the coarse
  * test of shadowFactor, and its filter, each against the moving map's own depth span, and lit by
@@ -2434,30 +2461,31 @@ float movingSunCoarse(vec3 pm, float span) {
 float movingSunFiltered(vec3 pm, vec2 gradient, float span, float tolerance) {
   float inside = sunMapFade(pm);
   if (inside <= 0.0) return 1.0;
-  float texel = 1.35 / uShadowMapSize;
-  float slopeLimit = 9.1 / uShadowMapSize;
+  int aside = sunTapsAside();
+  float reach = float(aside) * 0.5;
+  vec2 cell = pm.xy * uShadowMapSize - 0.5;
+  vec2 low = floor(cell - reach) + 1.0;
+  float slopeLimit = 13.9 / uShadowMapSize;
   float lit = 0.0;
   float taken = 0.0;
-  float lowest = 1.0;
-  float highest = 0.0;
-  for (int i = 0; i < 12; i++) {
-    if (i >= uShadowFilterTaps) break;
-    if (i == 6 && highest - lowest < TAPS_AGREE) break;
-    vec2 sampleUv = pm.xy + DIRECTIONAL_PCF_OFFSETS[i] * texel;
-    vec2 texelCentre = (floor(sampleUv * uShadowMapSize) + 0.5) / uShadowMapSize;
+  for (int i = 0; i < 16; i++) {
+    if (i >= aside * aside) break;
+    vec2 texel = sunTexel(i, aside, low);
+    vec2 near = reach - abs(texel - cell);
+    vec2 texelCentre = (texel + 0.5) / uShadowMapSize;
     float slopeOffset = clamp(dot(gradient, texelCentre - pm.xy), -slopeLimit, slopeLimit);
     float tapReceiverDepth = pm.z + slopeOffset;
-    float stored = textureLod(uSunShadows, vec3(sampleUv, 1.0), 0.0).r;
+    float stored = textureLod(uSunShadows, vec3(texelCentre, 1.0), 0.0).r;
     float tap = directionalVisibilityAt(tapReceiverDepth, tapReceiverDepth - tolerance / span, stored, span);
-    lit += tap;
-    taken += 1.0;
-    lowest = min(lowest, tap);
-    highest = max(highest, tap);
+    float weight = max(near.x, 0.0) * max(near.y, 0.0);
+    lit += tap * weight;
+    taken += weight;
   }
-  return mix(1.0, lit / max(taken, 1.0), inside);
+  return mix(1.0, lit / max(taken, 1e-4), inside);
 }
 
-float shadowFactor(float directionalNdl) {
+/* \`tolerance\` is how much nearer the sun what shadows a point has to be, in metres: 14 cm for a surface (see the filter below). */
+float shadowFactor(float directionalNdl, float tolerance) {
   if (uShadowStrength <= 0.0) return 1.0;
 
   /*
@@ -2578,13 +2606,16 @@ float shadowFactor(float directionalNdl) {
   float strength = uShadowStrength * edgeFade * lowElevationFade;
   if (receiverFade <= 0.0) return mix(1.0, coarse, strength);
 
-  float texel = 1.35 / uShadowMapSize;
+  int aside = sunTapsAside();
+  float reach = float(aside) * 0.5;
+  vec2 cell = p.xy * uShadowMapSize - 0.5;
+  vec2 low = floor(cell - reach) + 1.0;
   /*
    * How far the plane compensation below may carry a tap's depth, in the map's own units.
    *
    * **The compensation is a product of an unbounded gradient and a bounded offset, and only one
-   * of the two was ever bounded.** A tap lands at most 1.85 texels from the receiver — the
-   * filter radius plus the texel-centre snap — so a gradient that has blown up turns a fraction
+   * of the two was ever bounded.** A tap lands at most two texels each way from the receiver,
+   * 2.83 across a corner, so a gradient that has blown up turns a fraction
    * of a texel into a depth swing of whole map units. The comparison then flips on alternate
    * shadow texels, and what draws is a run of hard straight stripes lying along the map's texel
    * grid: oblique on screen, because that grid is turned by the sun rather than by the camera,
@@ -2592,14 +2623,14 @@ float shadowFactor(float directionalNdl) {
    * lit whatever depth it compares against. Reported exactly that way — bands near the shadows,
    * not everywhere, and only at some hours of the day.
    *
-   * Nine texels' worth of depth, which is not a taste. The receiver fade above already gives up
+   * Fourteen texels' worth of depth, which is not a taste. The receiver fade above already gives up
    * below a directional n·l of 0.20, a surface 78 degrees off the sun, whose plane climbs 4.9
-   * units of depth per unit across the map. Over the 1.85 texels a tap can reach that is 9.1, so
+   * units of depth per unit across the map. Over the 2.83 texels a tap can reach that is 13.9, so
    * this bound sits above every slope the shader still draws a shadow on and below the ones it
    * cannot represent. Stated against uShadowMapSize rather than in metres so it tracks the texel
    * it is derived from: a 1024 map has texels twice as long and gets twice the allowance.
    */
-  float slopeLimit = 9.1 / uShadowMapSize;
+  float slopeLimit = 13.9 / uShadowMapSize;
   // Each PCF tap lands at a different point on the receiving plane. Following
   // that plane's depth removes the striped self-shadowing a single constant
   // comparison creates on large grazing surfaces, without increasing the
@@ -2608,26 +2639,20 @@ float shadowFactor(float directionalNdl) {
   float staticLit = 0.0;
   float peeledLit = 0.0;
   float dynamicLit = 0.0;
-  /* How many taps were taken, and the darkest and lightest of them: see SUN_RING_TAPS. */
   float taken = 0.0;
-  float lowest = 1.0;
-  float highest = 0.0;
-  for (int i = 0; i < 12; i++) {
-    if (i >= uShadowFilterTaps || near >= 1.0) break;
-    if (i == 6 && highest - lowest < TAPS_AGREE) break;
-    vec2 offset = DIRECTIONAL_PCF_OFFSETS[i] * texel;
-    vec2 sampleUv = p.xy + offset;
-    // Depth textures use NEAREST filtering, so the fetched depth belongs to
-    // the centre of the containing texel, not to the continuous Poisson UV.
-    // Following the continuous UV leaves up to half a texel of uncompensated
-    // plane slope; on a grazing face that becomes the repeating light/dark
-    // ribs seen as the receiver crosses shadow texels.
-    vec2 texelCentre = (floor(sampleUv * uShadowMapSize) + 0.5) / uShadowMapSize;
+  for (int i = 0; i < 16; i++) {
+    if (i >= aside * aside || near >= 1.0) break;
+    vec2 texel = sunTexel(i, aside, low);
+    vec2 nearness = max(reach - abs(texel - cell), 0.0);
+    float weight = nearness.x * nearness.y;
+    /* The plane's depth is followed to the texel's own middle, since that is where the depth that is read was drawn. Followed to
+       anywhere else in it, up to half a texel of slope goes uncompensated, and a grazing face shows it as ribs. */
+    vec2 texelCentre = (texel + 0.5) / uShadowMapSize;
     /* Clamped, not the raw product: see slopeLimit above. Compensation this large is already past
        the slope the receiver fade draws anything on, so the clamp costs no picture. */
     float slopeOffset = clamp(dot(depthGradient, texelCentre - p.xy), -slopeLimit, slopeLimit);
     float tapReceiverDepth = p.z + slopeOffset;
-    float compare = tapReceiverDepth - 0.14 / uShadowDepthSpan;
+    float compare = tapReceiverDepth - tolerance / uShadowDepthSpan;
     /*
      * \`textureLod\` rather than \`texture\`, by the rule \`AGENTS.md\` records on 2026-08-07:
      * this loop is reached through a branch on \`vLightPos\`, which is not uniform, and an
@@ -2639,38 +2664,36 @@ float shadowFactor(float directionalNdl) {
      * \`shadowMap.ts\` allocates these with one storage level and \`NEAREST\` filtering, so
      * there is no mip to select and level zero is the only thing \`texture\` could have read.
      */
-    float staticDepth = textureLod(uSunShadows, vec3(sampleUv, 0.0), 0.0).r;
+    float staticDepth = textureLod(uSunShadows, vec3(texelCentre, 0.0), 0.0).r;
     float tap = directionalVisibility(tapReceiverDepth, compare, staticDepth);
-    staticLit += tap;
+    staticLit += tap * weight;
     if (peel) {
-      float peeledDepth = textureLod(uSunShadows, vec3(sampleUv, 2.0), 0.0).r;
+      float peeledDepth = textureLod(uSunShadows, vec3(texelCentre, 2.0), 0.0).r;
       float peeledTap = directionalVisibility(tapReceiverDepth, compare, peeledDepth);
-      peeledLit += peeledTap;
+      peeledLit += peeledTap * weight;
       tap *= peeledTap;
     } else {
-      peeledLit += 1.0;
+      peeledLit += weight;
     }
     /* The moving layer here where it shares the static one's place; at its own below otherwise.
        Branched on the switch itself, never its negation: see overridableConstants in transform.mjs. */
     if (MOVING_SUN) {
     } else if (movers) {
-      float dynamicDepth = textureLod(uSunShadows, vec3(sampleUv, 1.0), 0.0).r;
+      float dynamicDepth = textureLod(uSunShadows, vec3(texelCentre, 1.0), 0.0).r;
       float dynamicTap = directionalVisibility(tapReceiverDepth, compare, dynamicDepth);
-      dynamicLit += dynamicTap;
+      dynamicLit += dynamicTap * weight;
       tap *= dynamicTap;
     } else {
-      dynamicLit += 1.0;
+      dynamicLit += weight;
     }
-    taken += 1.0;
-    lowest = min(lowest, tap);
-    highest = max(highest, tap);
+    taken += weight;
   }
-  float tapCount = max(taken, 1.0);
+  float tapCount = max(taken, 1e-4);
   staticLit /= tapCount;
   peeledLit /= tapCount;
   /* A map with texels of a centimetre may stand closer to what casts: fourteen of them is a gap under a foot. */
   dynamicLit = MOVING_SUN
-    ? movingSunFiltered(pm, movingGradient, movingSunSpan(), near > 0.0 ? 0.045 : 0.14)
+    ? movingSunFiltered(pm, movingGradient, movingSunSpan(), near > 0.0 ? min(tolerance, 0.045) : tolerance)
     : dynamicLit / tapCount;
 
   // Independent layers preserve every recorded fact at an overlap: each
@@ -2717,7 +2740,7 @@ vec3 sunGlassLayer(vec3 p, float paneLayer, float tintLayer, float bias, float t
     colour += pane.rgb * pane.a;
     found += pane.a;
   }
-  float taps = float(max(uShadowFilterTaps, 1));
+  float taps = float(clamp(uShadowFilterTaps, 1, 12));
   return mix(vec3(1.0), found > 0.0 ? colour / found : vec3(1.0), cover / taps);
 }
 
@@ -3156,6 +3179,10 @@ float cutoutAlpha(float alpha, vec2 texels) {
 float cutoutShare(float alpha, float cutoff) {
   float band = max(2.0 * min(cutoff, 1.0 - cutoff), 1e-4);
   return clamp((alpha - cutoff) / band + 0.5, 0.0, 1.0);
+}
+
+float coverageAlpha(float share, float samples) {
+  return (floor(share * samples + 0.5) + 0.03) / samples;
 }
 
 bool cutoutKeeps(float share, vec2 pixel, float frame) {
@@ -3656,6 +3683,8 @@ vec3 anisotropicReflectNormal(vec3 n) {
 const float HAIR_F0 = 0.046520569;
 const float HAIR_MIN_BETA = 0.050;
 const float HAIR_AREA = 0.200;
+/* How much nearer a lamp its shadow is looked for, in metres, where a card is turned from it. */
+const float HAIR_OFFSET = 0.030;
 
 /* This texel's tilt, its specular, and the share of light from every side it returns: gathered
    with the surface. */
@@ -3763,9 +3792,9 @@ void hairSurface(vec3 at) {
   hAround = hairIndirect();
 }
 
-/** Light from every side, through the lobes, under the map's occlusion. */
+/** Light from every side, through the lobes, under the map's occlusion: as much of it as gets in, and what came through hair in its colour. */
 vec3 hairAround(vec3 light) {
-  return hAround * (mMap.b * light);
+  return hAround * hairShade(mMap.b) * light;
 }
 
 
@@ -5668,15 +5697,16 @@ void main() {
           /*
            * A dithered edge: the pixel is kept by the share of it the texture covers. Under a
            * temporal resolve the test is against noise that moves every frame, and a kept pixel is
-           * whole; multisampled, the share is the alpha the GPU turns into coverage. See
-           * cutoutDither.ts.
+           * whole; multisampled, the share is the alpha the GPU turns into coverage, and a pixel
+           * that would keep none of its samples is not lit for it. See cutoutDither.ts.
            */
           float share = cutoutShare(tested, uCutout.x);
           if (uCutout.y == 1.0) {
             if (!cutoutKeeps(share, gl_FragCoord.xy, uHighlightMin.w)) discard;
             kept = 1.0;
           } else {
-            kept = share;
+            if (share * uCutout.y < 0.5) discard;
+            kept = coverageAlpha(share, uCutout.y);
           }
         }
       }
@@ -6058,7 +6088,17 @@ void main() {
     vec3 surfaceN = normalize(vNormal);
     if (backFace) surfaceN = -surfaceN;
     float surfaceNdl = dot(surfaceN, uDirectionalDir);
-    float sunShade = shadowFactor(max(surfaceNdl, 0.0));
+    /* Hair takes the sun from behind as well, and the plane of a card is not where a strand faces: whatever stands between the
+       two is asked for, whichever way it is turned. Taken as a face turned from the light, which has nothing to shade, half a head
+       of hair had the whole of the sun through the skull. */
+    float shadeNdl = max(surfaceNdl, 0.0);
+    /* And by what is a few centimetres before it: a wall wants more than that to stay out of its own shadow, and a head is no thicker. */
+    float shadeTolerance = 0.14;
+    if (MODEL_HAIR) {
+      shadeNdl = 1.0;
+      shadeTolerance = HAIR_OFFSET;
+    }
+    float sunShade = shadowFactor(shadeNdl, shadeTolerance);
     /* What the sun keeps through any glass on its way here: see sunGlassLookup. */
     vec3 sunGlass = sunGlassTint(max(surfaceNdl, 0.0));
     vec3 sunColor = uDirectionalColor * sunGlass;
@@ -7015,6 +7055,11 @@ void main() {
         /* Toward a lamp behind a thin surface, which is in the map itself: away from it, the surface
            would stand in its own shadow. A pane is in no map, so glass keeps the usual side. */
         vec3 receiverPoint = vWorldPos + (thin > 0.0 && ndl <= 0.0 ? -n : n) * normalOffset;
+        /* A card of hair turned from the lamp still has its light, so its shadow is looked for where it is: a little nearer the
+           lamp, past the cards beside it, and not the offset's quarter of a metre round the head. */
+        if (MODEL_HAIR) {
+          if (ndl <= 0.0) receiverPoint = vWorldPos + toLight / max(dist, 1e-4) * HAIR_OFFSET;
+        }
 
         /*
          * uPointShadowWeight is how present the cubemap is, and it is the difference

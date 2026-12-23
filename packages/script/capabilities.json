@@ -1219,6 +1219,384 @@
       "implementation": "drift/animation.awakeHead"
     },
     {
+      "module": "drift/animation",
+      "name": "holdJoints",
+      "signature": "fn(limits: Limits, pose: Pose) -> u32",
+      "params": [
+        {
+          "name": "limits",
+          "type": "Limits"
+        },
+        {
+          "name": "pose",
+          "type": "Pose"
+        }
+      ],
+      "returns": "u32",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Bring every joint of a pose that is past its end back to it. Answers how many were.",
+      "implementation": "drift/animation.holdJoints"
+    },
+    {
+      "module": "drift/animation",
+      "name": "bodyPose",
+      "signature": "fn(body: Body) -> Pose",
+      "params": [
+        {
+          "name": "body",
+          "type": "Body"
+        }
+      ],
+      "returns": "Pose",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": true,
+      "doc": "The pose a body is animated by: write it every frame, before `bodyShow`.",
+      "implementation": "drift/animation.bodyPose"
+    },
+    {
+      "module": "drift/animation",
+      "name": "bodyReach",
+      "signature": "fn(body: Body, limb: String, x: f32, y: f32, z: f32, weight: f32) -> void",
+      "params": [
+        {
+          "name": "body",
+          "type": "Body"
+        },
+        {
+          "name": "limb",
+          "type": "String"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        },
+        {
+          "name": "weight",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Have a limb reach for a place in the world in the next `bodyShow`, and in that one alone. `limb` is what its host calls it, and `weight` how much of it is done, 1 for all.",
+      "implementation": "drift/animation.bodyReach"
+    },
+    {
+      "module": "drift/animation",
+      "name": "bodyRest",
+      "signature": "fn(body: Body, limb: String, on: String, weight: f32) -> void",
+      "params": [
+        {
+          "name": "body",
+          "type": "Body"
+        },
+        {
+          "name": "limb",
+          "type": "String"
+        },
+        {
+          "name": "on",
+          "type": "String"
+        },
+        {
+          "name": "weight",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Lay a hand on them in the next `bodyShow`, and in that one alone. `on` names the joints whose part of them it may lie on, with a space between, the one it is meant for first. Let `weight` come and go over a quarter of a second.",
+      "implementation": "drift/animation.bodyRest"
+    },
+    {
+      "module": "drift/animation",
+      "name": "bodyShow",
+      "signature": "fn(body: Body, x: f32, y: f32, z: f32, heading: f32, dt: f32) -> void",
+      "params": [
+        {
+          "name": "body",
+          "type": "Body"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        },
+        {
+          "name": "heading",
+          "type": "f32"
+        },
+        {
+          "name": "dt",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Put a body in the pose that was written, with its limbs reaching, its joints held, its hands kept out of it, and whatever is loose as it lies. Once a frame, where it stands.",
+      "implementation": "drift/animation.bodyShow"
+    },
+    {
+      "module": "drift/animation",
+      "name": "bodyBefore",
+      "signature": "fn(body: Body, world: PhysicsWorld, dt: f32) -> void",
+      "params": [
+        {
+          "name": "body",
+          "type": "Body"
+        },
+        {
+          "name": "world",
+          "type": "PhysicsWorld"
+        },
+        {
+          "name": "dt",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "physics.write"
+      ],
+      "deterministic": false,
+      "doc": "What a body does in the world before it is stepped. Call it every tick, and `bodyAfter` once the world was.",
+      "implementation": "drift/animation.bodyBefore"
+    },
+    {
+      "module": "drift/animation",
+      "name": "bodyAfter",
+      "signature": "fn(body: Body, world: PhysicsWorld) -> void",
+      "params": [
+        {
+          "name": "body",
+          "type": "Body"
+        },
+        {
+          "name": "world",
+          "type": "PhysicsWorld"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "physics.write"
+      ],
+      "deterministic": false,
+      "doc": "Have any joint that bore more than it bears give, after the world was stepped.",
+      "implementation": "drift/animation.bodyAfter"
+    },
+    {
+      "module": "drift/animation",
+      "name": "bodyFall",
+      "signature": "fn(body: Body, world: PhysicsWorld, pushX: f32, pushY: f32, pushZ: f32, strength: f32) -> void",
+      "params": [
+        {
+          "name": "body",
+          "type": "Body"
+        },
+        {
+          "name": "world",
+          "type": "PhysicsWorld"
+        },
+        {
+          "name": "pushX",
+          "type": "f32"
+        },
+        {
+          "name": "pushY",
+          "type": "f32"
+        },
+        {
+          "name": "pushZ",
+          "type": "f32"
+        },
+        {
+          "name": "strength",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "physics.write"
+      ],
+      "deterministic": false,
+      "doc": "Let go of all of a body: it falls the way it was going, and is pushed as fast as that in metres a second. `strength` is how hard it still tries for its pose, limp at 0 and staggering at 0.2.",
+      "implementation": "drift/animation.bodyFall"
+    },
+    {
+      "module": "drift/animation",
+      "name": "bodyLoosen",
+      "signature": "fn(body: Body, world: PhysicsWorld, joint: String, strength: f32) -> void",
+      "params": [
+        {
+          "name": "body",
+          "type": "Body"
+        },
+        {
+          "name": "world",
+          "type": "PhysicsWorld"
+        },
+        {
+          "name": "joint",
+          "type": "String"
+        },
+        {
+          "name": "strength",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "physics.write"
+      ],
+      "deterministic": false,
+      "doc": "Let go of one joint and all that hangs from it: an arm that hangs from somebody who walks on.",
+      "implementation": "drift/animation.bodyLoosen"
+    },
+    {
+      "module": "drift/animation",
+      "name": "bodyRise",
+      "signature": "fn(body: Body, seconds: f32) -> void",
+      "params": [
+        {
+          "name": "body",
+          "type": "Body"
+        },
+        {
+          "name": "seconds",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Take back everything of a body that is loose, over so many seconds, from how it lies into what it is animated by. Put it where it is to stand first, by `bodyLies`.",
+      "implementation": "drift/animation.bodyRise"
+    },
+    {
+      "module": "drift/animation",
+      "name": "bodyState",
+      "signature": "fn(body: Body) -> String",
+      "params": [
+        {
+          "name": "body",
+          "type": "Body"
+        }
+      ],
+      "returns": "String",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": true,
+      "doc": "Whether a body is `up`, has something `hanging`, is `down`, or is `rising`.",
+      "implementation": "drift/animation.bodyState"
+    },
+    {
+      "module": "drift/animation",
+      "name": "bodyLies",
+      "signature": "fn(body: Body, head: String) -> bool",
+      "params": [
+        {
+          "name": "body",
+          "type": "Body"
+        },
+        {
+          "name": "head",
+          "type": "String"
+        }
+      ],
+      "returns": "bool",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Find out how a body lies, for `bodyLiesX`, `bodyLiesZ` and `bodyLiesFacing` to say. `head` is the joint its head is. Answers whether it is on its back.",
+      "implementation": "drift/animation.bodyLies"
+    },
+    {
+      "module": "drift/animation",
+      "name": "bodyLiesX",
+      "signature": "fn(body: Body) -> f32",
+      "params": [
+        {
+          "name": "body",
+          "type": "Body"
+        }
+      ],
+      "returns": "f32",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": true,
+      "doc": "Where the hips of a body were when `bodyLies` looked, along x.",
+      "implementation": "drift/animation.bodyLiesX"
+    },
+    {
+      "module": "drift/animation",
+      "name": "bodyLiesZ",
+      "signature": "fn(body: Body) -> f32",
+      "params": [
+        {
+          "name": "body",
+          "type": "Body"
+        }
+      ],
+      "returns": "f32",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": true,
+      "doc": "Where the hips of a body were when `bodyLies` looked, along z.",
+      "implementation": "drift/animation.bodyLiesZ"
+    },
+    {
+      "module": "drift/animation",
+      "name": "bodyLiesFacing",
+      "signature": "fn(body: Body) -> f32",
+      "params": [
+        {
+          "name": "body",
+          "type": "Body"
+        }
+      ],
+      "returns": "f32",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": true,
+      "doc": "Which way a body will face once it is up, by how it lay when `bodyLies` looked, in radians to its left.",
+      "implementation": "drift/animation.bodyLiesFacing"
+    },
+    {
       "module": "drift/audio",
       "name": "sound",
       "signature": "fn(slot: String) -> Sound?",
@@ -9212,6 +9590,16 @@
       "module": "drift/animation",
       "name": "Head",
       "doc": "The head of one body, and what it looks at."
+    },
+    {
+      "module": "drift/animation",
+      "name": "Limits",
+      "doc": "How far the joints of one skeleton go."
+    },
+    {
+      "module": "drift/animation",
+      "name": "Body",
+      "doc": "One character’s body: its pose, and all that is done to it."
     },
     {
       "module": "drift/animation",

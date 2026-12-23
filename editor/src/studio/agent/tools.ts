@@ -38,6 +38,7 @@ import type { SeenAt } from '../viewport/frames.ts';
 import type { MotionAsked, MotionMade } from '../animating/animator.ts';
 import { LIMBS_THAT_LAND } from '../animating/animator.ts';
 import { motionGuide } from '../animating/motionGuide.ts';
+import { PLACES } from '../animating/rests.ts';
 
 export interface ToolSpec {
   readonly name: string;
@@ -294,6 +295,34 @@ export const TOOLS: readonly ToolSpec[] = [
             'It is done to them: a blow they take, a guard that is hit, being knocked down. It has hold of them at once',
         },
         carried: object({ ahead: number, over: number }, ['ahead', 'over']),
+        free: {
+          type: 'array',
+          items: text,
+          description:
+            'Bones that go farther in it than one does, on purpose, as leftLowerArm for an arm that is broken. Every other joint is kept to how far it goes',
+        },
+        rests: {
+          type: 'array',
+          description:
+            'Hands that lie on them for part of it, laid down exactly when it is played: a hand on a hip, arms crossed, a chin on a fist',
+          items: object(
+            {
+              hand: { type: 'string', enum: ['left', 'right'] },
+              on: {
+                type: 'string',
+                enum: Object.keys(PLACES),
+                description: 'arm is their other arm',
+              },
+              from: { ...number, description: 'The frame it is there' },
+              to: { ...number, description: 'The last frame it is, its end where absent' },
+              fingers: {
+                ...place,
+                description: 'Which way its fingers point: to their left, up, ahead',
+              },
+            },
+            ['hand', 'on', 'from'],
+          ),
+        },
       },
       ['id'],
     ),
@@ -581,6 +610,8 @@ async function motion(host: ToolHost, args: Args): Promise<ToolResult> {
     struck: args['struck'] as boolean | undefined,
     carried: args['carried'] as MotionAsked['carried'],
     natural: typeof args['natural'] === 'number' ? args['natural'] : undefined,
+    free: Array.isArray(args['free']) ? args['free'].map(String) : undefined,
+    rests: Array.isArray(args['rests']) ? (args['rests'] as MotionAsked['rests']) : undefined,
   });
   session.change({
     label: animations[id] === undefined ? `Make ${name}` : `Make ${name} again`,

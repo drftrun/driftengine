@@ -350,6 +350,8 @@ export class GameView {
     air.update(play, seconds, frameDt, this.panorama.sky);
     air.prepare(play, camera, seconds, frameDt, this.clouds);
     this.lamps.update(play, air.env, camera, seconds, air.night);
+    if (this.shot) this.people.byHair.cut();
+    this.people.comb(camera, air.env, frameDt, [air.wind.velocityX, air.wind.velocityZ]);
     this.sparks.update(play, frameDt, air.wind.velocityX, air.wind.velocityZ, camera.position);
     this.cloths.update(play, frameDt, air.wind.velocityX, air.wind.velocityZ, seconds);
     this.shading.update(play, camera, air.env, seconds, renderer.cssWidth, renderer.cssHeight);
@@ -486,6 +488,7 @@ export class GameView {
     const { renderer, air, playing: play, seconds } = this;
     const { env } = air;
     renderer.bindMeshPass(eye, env);
+    this.people.isForEye = eye === this.camera;
     this.shapes.draw(casting);
     if (casting === 'all') {
       this.models.draw(play, false);

@@ -105,15 +105,16 @@ export const MAIN_GLSL = `void main() {
           /*
            * A dithered edge: the pixel is kept by the share of it the texture covers. Under a
            * temporal resolve the test is against noise that moves every frame, and a kept pixel is
-           * whole; multisampled, the share is the alpha the GPU turns into coverage. See
-           * cutoutDither.ts.
+           * whole; multisampled, the share is the alpha the GPU turns into coverage, and a pixel
+           * that would keep none of its samples is not lit for it. See cutoutDither.ts.
            */
           float share = cutoutShare(tested, uCutout.x);
           if (uCutout.y == 1.0) {
             if (!cutoutKeeps(share, gl_FragCoord.xy, uHighlightMin.w)) discard;
             kept = 1.0;
           } else {
-            kept = share;
+            if (share * uCutout.y < 0.5) discard;
+            kept = coverageAlpha(share, uCutout.y);
           }
         }
       }
@@ -496,7 +497,17 @@ export const MAIN_GLSL = `void main() {
     if (backFace) surfaceN = -surfaceN;
     float surfaceNdl = dot(surfaceN, uDirectionalDir);
 #if DIRECTIONAL_SHADOWS
-    float sunShade = shadowFactor(max(surfaceNdl, 0.0));
+    /* Hair takes the sun from behind as well, and the plane of a card is not where a strand faces: whatever stands between the
+       two is asked for, whichever way it is turned. Taken as a face turned from the light, which has nothing to shade, half a head
+       of hair had the whole of the sun through the skull. */
+    float shadeNdl = max(surfaceNdl, 0.0);
+    /* And by what is a few centimetres before it: a wall wants more than that to stay out of its own shadow, and a head is no thicker. */
+    float shadeTolerance = 0.14;
+    if (MODEL_HAIR) {
+      shadeNdl = 1.0;
+      shadeTolerance = HAIR_OFFSET;
+    }
+    float sunShade = shadowFactor(shadeNdl, shadeTolerance);
     /* What the sun keeps through any glass on its way here: see sunGlassLookup. */
     vec3 sunGlass = sunGlassTint(max(surfaceNdl, 0.0));
 #else
@@ -1469,6 +1480,11 @@ export const MAIN_GLSL = `void main() {
         /* Toward a lamp behind a thin surface, which is in the map itself: away from it, the surface
            would stand in its own shadow. A pane is in no map, so glass keeps the usual side. */
         vec3 receiverPoint = vWorldPos + (thin > 0.0 && ndl <= 0.0 ? -n : n) * normalOffset;
+        /* A card of hair turned from the lamp still has its light, so its shadow is looked for where it is: a little nearer the
+           lamp, past the cards beside it, and not the offset's quarter of a metre round the head. */
+        if (MODEL_HAIR) {
+          if (ndl <= 0.0) receiverPoint = vWorldPos + toLight / max(dist, 1e-4) * HAIR_OFFSET;
+        }
 
         /*
          * uPointShadowWeight is how present the cubemap is, and it is the difference

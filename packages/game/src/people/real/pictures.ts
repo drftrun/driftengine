@@ -13,7 +13,7 @@ export interface Picture {
 /**
  * Strands in four columns, from a full lock to a few stray hairs, roots at the foot: how light each is and where there is one,
  * and beside it how each takes light. Red is how much of it comes straight back, green how far the strand leans out of the way
- * the rest go, and blue how deep it lies. Without the second every strand shines alike, and dark hair against the sun is blonde.
+ * the rest go, and blue how much of the sky gets to it, which is less than half in among the rest. Without the second every strand shines alike, and dark hair against the sun is blonde.
  */
 export function strands(size = 512): { readonly color: Picture; readonly way: Picture } {
   const roll = dice(3);
@@ -32,7 +32,7 @@ export function strands(size = 512): { readonly color: Picture; readonly way: Pi
   ).entries())
     for (let i = 0; i < count; i += 1) {
       const [home, end] = [0.07 + roll() * 0.86, least + roll() * (1 - least)];
-      const [starts, bend, at] = [roll() ** 2 * 0.09, 1.5 + roll() * 2.5, roll() * 6];
+      const [starts, bend, at] = [roll() ** 1.6 * 0.13, 1.5 + roll() * 2.5, roll() * 6];
       const tone = Math.min(1, Math.max(0.42, 0.8 + (roll() + roll() - 1) * 0.36));
       const own = roll();
       const wide = thick * (0.7 + roll() * 0.65) * fine * 2;
@@ -70,7 +70,7 @@ export function strands(size = 512): { readonly color: Picture; readonly way: Pi
       data[to + 3] = (cover[from] as number) * 255;
       way[to] = 26 + light * 0.2;
       way[to + 1] = (lean[from] as number) * 255;
-      way[to + 2] = 92 + light * 0.64;
+      way[to + 2] = 34 + light * 0.5;
       way[to + 3] = 255;
     }
   return {
