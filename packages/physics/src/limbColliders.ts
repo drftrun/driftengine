@@ -12,6 +12,8 @@
  */
 import { lengthOf } from './lengthOf.ts';
 import type { ClothCollider } from './skinnedClothSetup.ts';
+import { cross, dot, half, less, placeOf, plus, unit } from './threes.ts';
+import type { V } from './threes.ts';
 
 /** One of them: along a bone, or a ball at the beginning of it. */
 export interface Limb {
@@ -52,7 +54,6 @@ const KEPT = 0.95;
 /** So few points say nothing. */
 const FEWEST = 20;
 const BALL = 0.9;
-type V = readonly [number, number, number];
 
 /** Capsules along somebody's bones, and balls at them, as thick as their mesh is there: what cloth on them is kept out of. */
 export function limbColliders(
@@ -215,27 +216,6 @@ function flesh(all: readonly V[], u: V, v: V): Flesh | undefined {
   const off: V = [u[0] * x + v[0] * y, u[1] * x + v[1] * y, u[2] * x + v[2] * y];
   const far = all.map((one) => lengthOf(...less(one, off))).sort((m, n) => m - n);
   return { off, radius: far[Math.floor(far.length * KEPT)] as number };
-}
-
-const plus = (a: V, b: V): V => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const half = (a: V): V => [a[0] / 2, a[1] / 2, a[2] / 2];
-const dot = (a: V, b: V): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const less = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const cross = (a: V, b: V): V => [
-  a[1] * b[2] - a[2] * b[1],
-  a[2] * b[0] - a[0] * b[2],
-  a[0] * b[1] - a[1] * b[0],
-];
-const unit = (a: V): V => {
-  const long = lengthOf(...a) || 1;
-  return [a[0] / long, a[1] / long, a[2] / long];
-};
-
-/** Where a joint is on the body as it was modelled, which is what its inverse bind undoes: a turn and a place, and no other shape. */
-function placeOf(inverseBind: Float32Array, joint: number): V {
-  const m = (c: number, r: number): number => inverseBind[joint * 16 + c * 4 + r] as number;
-  const back = (r: number): number => -(m(r, 0) * m(3, 0) + m(r, 1) * m(3, 1) + m(r, 2) * m(3, 2));
-  return [back(0), back(1), back(2)];
 }
 
 /** Three ways and a place of the body as it was modelled, as a joint has them. */

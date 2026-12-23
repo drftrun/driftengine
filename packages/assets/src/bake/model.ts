@@ -41,6 +41,7 @@ import {
   sceneFieldOf,
   simplified,
   upsideDownWarning,
+  windingWarning,
   withTangentsIfMapped,
 } from './steps.ts';
 import { describeDropped, embedCarried, reachableTextures } from './textures.ts';
@@ -190,6 +191,8 @@ export async function bakeModel(
   }
   const upsideDown = upsideDownWarning(meshes);
   if (upsideDown !== null) warn(upsideDown);
+  const inside = windingWarning(meshes, materials);
+  if (inside !== null) warn(inside);
 
   /* Textures last, because a reference is only worth resolving once the meshes that name it have
      survived the read. */

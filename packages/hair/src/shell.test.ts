@@ -28,4 +28,26 @@ describe('what stands in for hair in a shadow map', () => {
     expect(mesh.positions).toBe(kept);
     expect(mesh.positions[7 * 3 + 2]).toBeCloseTo(0.15, 6);
   });
+
+  it('IS OF A FEW OF THEM WHERE THERE ARE THOUSANDS, each wider for those it stands for', () => {
+    const locks = hanging(16, 0.3, 4);
+    const [all, few] = [hairShell(locks), hairShell(locks, [0, 0, 0], [2, 9, 10, 15])];
+    expect(few.indices.length).toBe(all.indices.length / 4);
+    const corner = (mesh: typeof all, i: number): number[] => [
+      ...mesh.positions.subarray(i * 3, i * 3 + 3),
+    ];
+    /* The second of them is the tenth of the locks: round the same line, and as wide as two, for the four it stands for lie over one another. */
+    const [a, b] = [corner(few, 8), corner(few, 9)] as [number[], number[]];
+    const [c, d] = [corner(all, 9 * 8), corner(all, 9 * 8 + 1)] as [number[], number[]];
+    expect(((a[0] as number) + (b[0] as number)) / 2).toBeCloseTo(0.09, 6);
+    expect((b[0] as number) - (a[0] as number)).toBeCloseTo(
+      2 * ((d[0] as number) - (c[0] as number)),
+      6,
+    );
+    const line = locks.line.slice();
+    for (let s = 0; s < 4; s += 1) line[(9 * 4 + s) * 3 + 2] = 0.2;
+    moveShell(few, locks, { line, out: locks.out }, [2, 9, 10, 15]);
+    expect(corner(few, 8)[2]).toBeCloseTo(0.2, 6);
+    expect(corner(few, 0)[2]).toBeCloseTo(0, 6);
+  });
 });

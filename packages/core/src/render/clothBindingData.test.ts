@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   clothTextureSize,
@@ -61,4 +61,40 @@ it('refuses a binding that disagrees with its mesh or names a particle it does n
   bad.triangles.set([0, 1, 3, 0, 1, 2]);
   expect(() => validateClothBinding(bad, 2)).toThrow(/particle 3 of 3/);
   expect(() => validateClothBinding(binding(2), 2)).not.toThrow();
+});
+
+describe('a mesh that does not lie on its net', () => {
+  /* A net of triangles ten centimetres a side or so, and a hundred vertices bound to one of them. */
+  const lying = (off: (v: number) => number, weight = 1): ClothBindingData => {
+    const data: ClothBindingData = {
+      ...binding(100),
+      rest: Float32Array.from([0, 0, 0, 0.1, 0, 0, 0, 0.1, 0]),
+      offsets: Float32Array.from({ length: 100 }, (_, v) => off(v)),
+      weights: new Float32Array(100).fill(weight),
+    };
+    for (let v = 0; v < 100; v += 1) data.triangles.set([0, 1, 2], v * 3);
+    return data;
+  };
+  const saidOf = (data: ClothBindingData): string[] => {
+    const said = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      validateClothBinding(data, 100);
+      return said.mock.calls.map(([words]) => String(words));
+    } finally {
+      said.mockRestore();
+    }
+  };
+
+  it('IS TOLD SO, with how much of it and how far, since it fans out wherever the net folds and nothing else says why', () => {
+    const said = saidOf(lying((v) => (v < 30 ? -0.07 : 0.001)));
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(/30%/);
+    expect(said[0]).toMatch(/7\.0 cm/);
+  });
+
+  it('and is not where it lies near, or a buckle stands off it, or what is far off it does not hang', () => {
+    expect(saidOf(lying(() => 0.03))).toEqual([]);
+    expect(saidOf(lying((v) => (v < 4 ? 0.09 : 0)))).toEqual([]);
+    expect(saidOf(lying(() => 0.09, 0))).toEqual([]);
+  });
 });

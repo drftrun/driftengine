@@ -279,6 +279,18 @@ describe('how far a person goes', () => {
     }
   });
 
+  it('TOES BEND UP AS FAR AS A FOOT THAT PUSHES OFF BENDS THEM, on whatever bones, and not to the shin', () => {
+    for (const [, { past }] of kinds)
+      for (const side of ['L', 'R']) {
+        const toe = `toe.${side}`;
+        /* Somebody who runs, as they were recorded, has 91 as their foot leaves the ground. */
+        expect(past({ [toe]: [LEFT, -91] }), 'pushing off').toEqual({});
+        expect(past({ [toe]: [LEFT, -115] })[toe], 'to the shin').toBeCloseTo(20, 0);
+        expect(past({ [toe]: [LEFT, 35] }), 'curled').toEqual({});
+        expect(past({ [toe]: [LEFT, 60] })[toe], 'under the sole').toBeCloseTo(20, 0);
+      }
+  });
+
   it('is somebody else where a part is told in other degrees', () => {
     const { joints, rest } = kinds[0][1];
     const made = personLimits(joints, rest, PARTS, {

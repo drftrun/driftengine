@@ -49,7 +49,10 @@ export interface TetherConstraints {
 export interface ClothLimits {
   /** Metres from the skinned position a particle may not leave: a sphere around it. */
   readonly maxDistance?: Float32Array;
-  /** A distance and a radius a particle: a sphere behind the skinned position, along its normal. */
+  /**
+   * A distance and a radius a particle: a sphere behind the skinned position, along its normal, which has to face away from the body.
+   * A garment that faces it is told so as it is made.
+   */
   readonly backstop?: Float32Array;
   /** The same in front. */
   readonly frontstop?: Float32Array;
@@ -281,6 +284,44 @@ export function resolveClothParameters(
   };
 }
 
+/** How plainly a garment has to face its own middle to be told so: 1 is all of it, and a flat sheet is at nothing. */
+const FACES_IN = -0.5;
+
+/**
+ * Say that a garment with back stops faces the body it is worn on.
+ *
+ * A back stop is a ball behind a particle, against its normal, so on cloth whose triangles were wound the other way it is a ball in front, and
+ * pushes the cloth into whoever wears it. Nothing else minds which way they are wound, so nothing else says so. Known by whether its normals
+ * point away from its middle: they do on whatever goes round somebody, an open coat or a cape as well.
+ *
+ * What it gives up is a garment made of several pieces of which one faces in, and it is said and not refused, since a sheet that is bowed in on
+ * purpose is a set-up too.
+ */
+function sayFacesIn({ positions, normals, limits }: SkinnedClothSetup): void {
+  const stops = limits?.backstop;
+  if (stops === undefined || normals === undefined) return;
+  const count = positions.length / 3;
+  const middle = [0, 0, 0];
+  for (let i = 0; i < positions.length; i++)
+    middle[i % 3] = (middle[i % 3] as number) + (positions[i] as number) / count;
+  let out = 0;
+  let all = 0;
+  for (let i = 0; i < count; i++) {
+    if (!((stops[i * 2 + 1] as number) > 0)) continue;
+    let away = 0;
+    for (let c = 0; c < 3; c++)
+      away +=
+        ((positions[i * 3 + c] as number) - (middle[c] as number)) * (normals[i * 3 + c] as number);
+    out += away;
+    all += Math.abs(away);
+  }
+  if (all === 0 || out > FACES_IN * all) return;
+  console.warn(
+    '[driftengine] skinned cloth: this garment faces in, toward whoever wears it, and it has back stops. A back stop pushes ' +
+      'against the normals, so these push the cloth into the body. Wind its triangles the other way, or turn its normals round.',
+  );
+}
+
 /** Refuse a set-up whose arrays disagree, naming the array and both lengths. */
 export function validateClothSetup(setup: SkinnedClothSetup): void {
   const count = setup.positions.length / 3;
@@ -368,6 +409,7 @@ export function validateClothSetup(setup: SkinnedClothSetup): void {
       if ((set[i] as number) >= bones) fail(`a particle names joint ${set[i]} of ${bones}`);
     }
   }
+  sayFacesIn(setup);
   if ((setup.parameters.friction ?? 0) < 0) fail(`friction is ${setup.parameters.friction}`);
   (setup.colliders ?? []).forEach((collider, k) => {
     const { joint, radius, plane, box } = collider;

@@ -11,6 +11,9 @@
  * `gputiming=1` it goes on drawing and `window.__hairCloseMs` is the median time of its last hundred frames on the device.
  *
  * `as=strands` draws the same cut hair by hair and not as cards (`@driftengine/hair`), 60,000 of them or `count=`. WebGPU alone.
+ * `full=8` combs it into eight times as many locks, a few millimetres beside one another, and `guides=400` works out so many of them and has the rest go
+ * after these. `sway=1` turns the head, by frames and not by the clock, so two pictures at one `frames=` are of one moment. `window.__hairMoveMs` is the
+ * median time the locks took on the processor.
  *
  * Nothing under `src/` may import this.
  */
@@ -36,6 +39,7 @@ import { madeReal } from '../../packages/game/src/people/real/made.ts';
 import { pores, strands } from '../../packages/game/src/people/real/pictures.ts';
 import { DEV_RENDERER, askedQuality } from './askedQuality';
 import { Hair } from '../../packages/hair/src/index.ts';
+import type { HairLocks } from '../../packages/hair/src/index.ts';
 
 const asked = new URLSearchParams(location.search);
 const number = (name: string, or: number): number => Number(asked.get(name) ?? or);
@@ -48,6 +52,34 @@ function turnTo(m: Float32Array, turn: number): Float32Array {
   const [c, s] = [Math.cos(turn), Math.sin(turn)];
   m.set([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1]);
   return m;
+}
+/** A cut combed into so many times as many locks, each a few millimetres beside the one it was made of and as much narrower. */
+function fuller(cut: HairLocks, times: number): HairLocks {
+  if (times <= 1) return cut;
+  const each = cut.steps * 3;
+  const count = cut.wide.length / 2;
+  const again = (from: Float32Array): Float32Array => {
+    const all = new Float32Array(from.length * times);
+    for (let t = 0; t < times; t += 1) all.set(from, t * from.length);
+    return all;
+  };
+  const line = again(cut.line);
+  for (let k = count; k < count * times; k += 1) {
+    const round = k * 2.4;
+    const far = 0.002 + 0.004 * ((k * 0.618) % 1);
+    for (let i = 0; i < each; i += 3) {
+      line[k * each + i] = (line[k * each + i] as number) + Math.cos(round) * far;
+      line[k * each + i + 2] = (line[k * each + i + 2] as number) + Math.sin(round) * far;
+    }
+  }
+  return {
+    steps: cut.steps,
+    line,
+    out: again(cut.out),
+    wide: again(cut.wide).map((w) => w / Math.sqrt(times)),
+    ...(cut.free === undefined ? {} : { free: again(cut.free) }),
+    ...(cut.share === undefined ? {} : { share: again(cut.share) }),
+  };
 }
 /** What hair is kept out of, told in the world. */
 function placed(solids: readonly number[], m: Float32Array): number[] {
@@ -208,7 +240,9 @@ async function main(): Promise<void> {
   if (asStrands) {
     const comb = madeReal(look, 0, await personBytes(), true).real?.comb;
     if (comb === undefined) throw new Error(`hairClose: there is no cut called ${look.hair}`);
-    hairs = new Hair(comb.locks, {
+    const guides = number('guides', 0);
+    hairs = new Hair(fuller(comb.locks, number('full', 1)), {
+      ...(guides > 0 ? { motion: { guides } } : {}),
       hairs: number('count', 60000),
       look: {
         color: comb.color as [number, number, number],
@@ -236,13 +270,16 @@ async function main(): Promise<void> {
   }
 
   let frames = 0;
+  const moved: number[] = [];
   const last = number('frames', 60);
   const isTimed = asked.get('gputiming') === '1';
   const took = new Array<number>(101).fill(0);
   const frame = (): void => {
     /* `sway=1`: the head turning from side to side, there and back in two seconds, for how it swings. */
     if (sways) turnTo(model, turn + 0.6 * Math.sin((frames / 60) * Math.PI));
+    const began = performance.now();
     hairs?.move(model, 1 / 60, placed(solidsHere, model));
+    moved.push(performance.now() - began);
     hairs?.see(camera, env, canvas.height);
     renderer.beginFrame([0.2, 0.2, 0.24]);
     renderer.bindMeshPass(camera, env);
@@ -265,6 +302,8 @@ async function main(): Promise<void> {
     if (frames === last) {
       (document.getElementById('stats') as HTMLElement).textContent =
         `${renderer.backend}, ${hairInfo}`;
+      (window as unknown as { __hairMoveMs: number }).__hairMoveMs =
+        [...moved].sort((a, b) => a - b)[moved.length >> 1] ?? 0;
       (window as unknown as { __hairCloseReady: boolean }).__hairCloseReady = true;
     }
     const spent = renderer.gpuTimer.lastFrameMs();

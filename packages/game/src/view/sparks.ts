@@ -288,10 +288,12 @@ const CONFETTI = ['#f5a524', '#e5484d', '#30a46c', '#3e63dd', '#d6409f', '#ffe62
 interface Pool {
   readonly look: Look;
   readonly pool: ParticlePool;
-  readonly batch: ParticleHandle;
+  batch: ParticleHandle;
 }
 
 const CAPACITY = 900;
+/** Wider than half of any puff, which is as far as one fades: see `ParticleBatchOptions.softDepth`. */
+const SOFT = 8;
 const STILL = [0, 0, 0] as const;
 const white: [number, number, number] = [1, 1, 1];
 
@@ -314,8 +316,22 @@ export class Sparks {
   private readonly pools = new Map<string, Pool>();
   private readonly owed = new WeakMap<Thing, number>();
   private seed = 1;
+  /** Whether the frame keeps the depth a soft edge reads. */
+  private soft: boolean;
 
-  constructor(private readonly renderer: RendererApi) {}
+  constructor(private readonly renderer: RendererApi) {
+    this.soft = renderer.quality.screenEffects;
+  }
+
+  private batchOf(look: Look): ParticleHandle {
+    return this.renderer.createParticles(CAPACITY, {
+      material: look.material,
+      blend: look.blend,
+      ...(look.erosion === undefined ? {} : { erosion: look.erosion }),
+      ...(look.material === 'spark' ? { stretchSec: 0.05, coreGain: 2 } : {}),
+      ...(look.material === 'smoke' && this.soft ? { softDepth: SOFT } : {}),
+    });
+  }
 
   /** One pool for each kind and colour, shared by everything that wants it. */
   private poolFor(kind: string, color: string): Pool {
@@ -337,12 +353,7 @@ export class Sparks {
         colorEnd: dyed(look.pool.colorEnd),
         capacity: CAPACITY,
       }),
-      batch: this.renderer.createParticles(CAPACITY, {
-        material: look.material,
-        blend: look.blend,
-        ...(look.erosion === undefined ? {} : { erosion: look.erosion }),
-        ...(look.material === 'spark' ? { stretchSec: 0.05, coreGain: 2 } : {}),
-      }),
+      batch: this.batchOf(look),
     };
     this.pools.set(key, made);
     return made;
@@ -492,7 +503,20 @@ export class Sparks {
     }
   }
 
+  /** Puffs meet the ground softly while the frame keeps its depth, which whoever plays can switch off and on. */
+  private follow(): void {
+    const soft = this.renderer.quality.screenEffects;
+    if (soft === this.soft) return;
+    this.soft = soft;
+    for (const one of this.pools.values()) {
+      if (one.look.material !== 'smoke') continue;
+      this.renderer.disposeParticles(one.batch);
+      one.batch = this.batchOf(one.look);
+    }
+  }
+
   draw(camera: Camera, env: Environment, seconds: number): void {
+    this.follow();
     for (const blend of ['alpha', 'additive'] as const)
       for (const one of this.pools.values())
         if (one.look.blend === blend && one.pool.particles.count > 0)

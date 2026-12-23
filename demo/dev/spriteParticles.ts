@@ -4,6 +4,8 @@
  *     /spriteParticles.html                 sixteen sprites half sunk into a floor, hard-edged
  *     /spriteParticles.html?soft=0.4        the same with a 40 cm soft edge: the straight line
  *                                           each card draws where it cuts the floor fades out
+ *     /spriteParticles.html?material=smoke  the same sixteen as puffs of smoke, `?soft` with it: each fades
+ *                                           over no more than half its own width
  *     /spriteParticles.html?blendcells=1    frames between cells blended, not stepped
  *     /spriteParticles.html?sort=1          alpha sprites drawn farthest first
  *     /spriteParticles.html?blend=additive  added rather than laid over
@@ -29,6 +31,7 @@ import type {
   ParticleBlend,
   ParticleFacing,
   ParticleInstances,
+  ParticleMaterial,
   RendererApi,
   Vec3,
 } from '../../packages/core/src/index';
@@ -186,7 +189,8 @@ async function main(): Promise<void> {
   const texture = renderer.createSurfaceTexture(flipbook(), { colorSpace: 'srgb' });
   const blend = (ASKED.get('blend') ?? 'alpha') as ParticleBlend;
   const batch = renderer.createParticles(COUNT, {
-    material: 'sprite',
+    material: (ASKED.get('material') ?? 'sprite') as ParticleMaterial,
+    erosion: 0.5,
     blend,
     texture,
     cells: [4, 4],
@@ -218,7 +222,7 @@ async function main(): Promise<void> {
     requestAnimationFrame(frame);
   };
   frame();
-  stats.textContent = `${created.backend} · ${COUNT} sprites · ${location.search || 'defaults'}`;
+  stats.textContent = `${created.backend} · ${COUNT} ${ASKED.get('material') ?? 'sprite'} · ${location.search || 'defaults'}`;
 }
 
 void main();

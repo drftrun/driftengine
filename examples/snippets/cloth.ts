@@ -14,6 +14,7 @@ import {
   clothFloor,
   clothSheet,
   limbColliders,
+  wornSheet,
 } from '@driftengine/physics';
 import type {
   ClothCollider,
@@ -56,15 +57,22 @@ export function overFloor(setup: SkinnedClothSetup, height: number): SkinnedClot
 export function coatSkirt(
   grid: ClothGrid,
   body: LimbMesh,
+  coat: LimbMesh,
   inverseBind: Float32Array,
   hips: number,
-  legs: readonly (readonly [from: number, to: number])[],
+  legs: readonly [
+    left: readonly [thigh: number, knee: number],
+    right: readonly [thigh: number, knee: number],
+  ],
 ): SkinnedClothSetup {
   const sheet = clothSheet(grid, CLOTHS.raincoat);
-  const points = sheet.inverseMass.length;
-  /* Every point rides the hips: where it is held, and where it would be if it did not hang. */
-  const onHips = (one: number): Float32Array =>
-    new Float32Array(points * 4).map((_, i) => (i % 4 === 0 ? one : 0));
+  /* What of them each point goes with: its seam as the coat it is laid in, its front with the thighs, its back with the hips. */
+  const worn = wornSheet(sheet, {
+    inverseBind,
+    hips,
+    thighs: [legs[0][0], legs[1][0]],
+    garment: coat,
+  });
   /* The legs as thick as they are in what they have on, and no thicker at the hip than the coat leaves room for. */
   const over = {
     positions: sheet.positions.slice(grid.across * 3),
@@ -73,9 +81,7 @@ export function coatSkirt(
   const limbs = legs.map(([from, to]) => ({ from, to, isHalved: true }));
   return clothFitted({
     ...sheet,
-    joints: onHips(hips),
-    weights: onHips(1),
-    inverseBind,
+    ...worn,
     colliders: [...limbColliders(body, inverseBind, limbs, over), clothFloor()],
   });
 }

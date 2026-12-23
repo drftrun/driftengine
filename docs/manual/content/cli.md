@@ -30,7 +30,8 @@ On the way it welds the mesh to one vertex per distinct corner, drops attributes
 the same value of, derives tangents where a material has a normal map, finds copies an export merged
 into one mesh and writes them as one mesh drawn many times, quantises the geometry, embeds the
 pictures the model names, and builds the coarse outline a loader draws while the rest arrives. Every
-step it took and every warning is printed.
+step it took and every warning is printed. One to act on: a piece whose triangles are wound against what they
+join shows its inside, so it is dark or not there. The baker says how large it is, what it is made of and where.
 
 | Option                        | What it does                                                                                                                                                                                                                               |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

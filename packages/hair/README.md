@@ -26,7 +26,8 @@ if (hairRefusal(renderer.backend) === null) {
 - **`Hair`**: a head of hair, hair by hair. It takes WebGPU. Near by it costs about what good cards do; from farther off fewer and
   wider hairs are drawn, and `most` draws fewer still for a weaker card.
 - **`HairMotion`**: how locks swing, on the processor, for either way of drawing them. Only the locks that swing are stepped, so a
-  short cut costs nothing, and `swing` lets one move that would not.
+  short cut costs nothing, and `swing` lets one move that would not. A cut of thousands of wisps has `guides`: a few hundred are worked
+  out and the rest go after these.
 - **`HairCards`**: a mesh of cards moved by the locks, on either backend.
 - **`hairShell`** and **`moveShell`**: what the hair casts its shadow with.
 - **`growHairs`** and **`placeOfHair`**: where each hair is, in plain arithmetic, for a tool or a test.

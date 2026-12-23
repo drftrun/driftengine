@@ -24,6 +24,9 @@ interface Place {
   radius2: number;
   length: number;
   box: Float32Array | undefined;
+  /** A limb's own, where it was told; what is found in a world has the garment's. */
+  friction: number | undefined;
+  isAside: boolean;
   readonly halves: Float32Array;
   readonly frame: Float32Array;
 }
@@ -108,7 +111,8 @@ export class ClothObstacles {
 
   /**
    * Somebody else, by what their own cloth is kept out of or anything like it: capsules and balls on their joints, posed as `setPose` is told. Added
-   * to what `gather` found, whatever is within `reach`, each known by `id` and its place in the list from there. How many there are now.
+   * to what `gather` found, whatever is within `reach`, each known by `id` and its place in the list from there, with the `friction` and `isAside` it
+   * was given. How many there are now.
    */
   addRig(
     colliders: readonly ClothCollider[],
@@ -130,6 +134,8 @@ export class ClothObstacles {
       place.box = undefined;
       place.radius = one.radius ?? 0;
       place.radius2 = one.radius2 ?? place.radius;
+      place.friction = one.friction;
+      place.isAside = one.isAside === true;
       this.line(
         place,
         ends[0] as number,
@@ -206,6 +212,8 @@ export class ClothObstacles {
     const place = this.spare;
     const { frame, halves } = place;
     place.id = body * NAMES + part;
+    place.friction = undefined;
+    place.isAside = false;
     place.radius = shape.radius + shape.sideRadius;
     place.radius2 = place.radius;
     turnedBy(
@@ -299,6 +307,8 @@ export class ClothObstacles {
       const far = hit.fraction * reach;
       if (far === 0 || !isFeltFor(world, hit.body)) continue;
       const place = this.spare;
+      place.friction = undefined;
+      place.isAside = false;
       /* It faces whoever felt it, and a mesh may be wound either way. */
       const side = hit.nx * dx + hit.ny * dy + hit.nz * dz > 0 ? -1 : 1;
       const nx = hit.nx * side;
@@ -348,6 +358,8 @@ const placeOf = (): Place => ({
   radius2: 0,
   length: 0,
   box: undefined,
+  friction: undefined,
+  isAside: false,
   halves: new Float32Array(3),
   frame: new Float32Array(16),
 });

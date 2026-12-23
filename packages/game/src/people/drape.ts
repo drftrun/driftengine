@@ -15,8 +15,9 @@ import {
   clothFloor,
   clothSheet,
   limbColliders,
+  wornSheet,
 } from '@driftengine/physics';
-import type { ClothCollider, Limb, SheetBinding, SkinnedClothSetup } from '@driftengine/physics';
+import type { Limb, LimbMesh, SheetBinding, SkinnedClothSetup } from '@driftengine/physics';
 import type { MeshData } from '@driftengine/drft';
 import type { Figure } from './figure.ts';
 import type { Look } from './look.ts';
@@ -74,11 +75,6 @@ export function drapeOf(
   if (laid === null) return null;
   const sheet = clothSheet(laid, CLOTHS[cloth]);
 
-  const count = sheet.positions.length / 3;
-  const hips = indexOf('hips');
-  const joints = new Float32Array(count * 4).map((_, i) => (i % 4 === 0 ? hips : 0));
-  const held = new Float32Array(count * 4).map((_, i) => (i % 4 === 0 ? 1 : 0));
-
   /* How much of each point hangs, and the body without what does, which is what it hangs over. */
   const points = mesh.positions.length / 3;
   const hangs = new Float32Array(points);
@@ -96,26 +92,16 @@ export function drapeOf(
     positions: sheet.positions.filter((_, i) => sheet.inverseMass[Math.floor(i / 3)] !== 0),
     gap: sheet.limits.thickness?.[0] ?? 0,
   };
-  const setup = clothFitted({
-    positions: sheet.positions,
-    normals: sheet.normals,
-    inverseMass: sheet.inverseMass,
-    distance: sheet.distance,
-    tethers: sheet.tethers,
-    limits: { ...sheet.limits, backstop: kept(sheet.positions, middle) },
-    parameters: sheet.parameters,
-    joints,
-    weights: held,
+  const worn = wornSheet(sheet, {
     inverseBind: rig.inverseBind,
+    hips: indexOf('hips'),
+    thighs: [indexOf('leftUpperLeg'), indexOf('rightUpperLeg')],
+    garment: pointsOf(mesh, corners),
+  });
+  const setup = clothFitted({
+    ...sheet,
+    ...worn,
     colliders: [
-      ceiling(middle, laid.top + LEVEL * rig.unit),
-      /* A trunk is broader than it is deep, so it is told and not measured. */
-      ...limbColliders(
-        NOBODY,
-        rig.inverseBind,
-        [aside(limb('hips', 'spine', 0.064 * rig.unit))],
-        over,
-      ),
       ...limbColliders(body, rig.inverseBind, limbsOf(rig.unit), over),
       clothFloor(-1000),
     ],
@@ -127,14 +113,39 @@ export function drapeOf(
   const bound = (some: MeshData | null): SheetBinding | null =>
     some === null
       ? null
-      : bindToSheet(wide(some.positions), sheet, some.roughness ?? new Float32Array(0));
+      : lined(bindToSheet(wide(some.positions), sheet, some.roughness ?? new Float32Array(0)));
   return {
     setup,
-    whole: bindToSheet(wide(mesh.positions), sheet, hangs),
+    whole: lined(bindToSheet(wide(mesh.positions), sheet, hangs)),
     rest: bound(zonesMesh(told, zones, (one) => one !== 'skin')),
     piece: bound(zonesMesh(told, zones, (one) => one === zone)),
     zone,
     shade: real === undefined ? null : shadeOf(wide(real.shade.positions), sheet, laid.top),
+  };
+}
+
+/**
+ * A garment that is no thicker than cloth. A simple one was modelled as a slab three centimetres through, whose inside is that far off the sheet:
+ * it went through itself wherever that folded, and through the legs it hangs over.
+ */
+const LINING = 0.006;
+const lined = (bound: SheetBinding): SheetBinding => ({
+  ...bound,
+  offsets: bound.offsets.map((off) => Math.max(off, -LINING)),
+});
+
+/** The points of some corners by themselves, and what holds them. */
+function pointsOf(mesh: MeshData, corners: readonly number[]): LimbMesh {
+  const points = [...new Set(corners)];
+  const pick = (from: ArrayLike<number>, wide: number): Float32Array =>
+    Float32Array.from(
+      { length: points.length * wide },
+      (_, i) => from[(points[Math.floor(i / wide)] as number) * wide + (i % wide)] as number,
+    );
+  return {
+    positions: pick(mesh.positions, 3),
+    joints: pick(mesh.joints ?? [], 4),
+    weights: pick(mesh.weights ?? [], 4),
   };
 }
 
@@ -156,63 +167,17 @@ function widened(
   return out;
 }
 
-/** So large a ball is flat over the width of anybody. */
-const FLAT = 3;
-/**
- * What keeps each point on its own side of who wears it: a wall through their middle, which it is before. A throw turned somebody over and the
- * front of their skirt went between their legs to the back, where it stayed.
- */
-function kept(positions: Float32Array, [x, , z]: readonly [number, number, number]): Float32Array {
-  const out = new Float32Array((positions.length / 3) * 2);
-  for (let v = 0; v < out.length / 2; v += 1)
-    out.set(
-      [Math.hypot((positions[v * 3] as number) - x, (positions[v * 3 + 2] as number) - z), FLAT],
-      v * 2,
-    );
-  return out;
-}
-
-/** How far above where it is held a skirt may be, as a share of how tall they are: over a thigh that is up in front, and no higher. */
-const LEVEL = 0;
-/**
- * What a skirt does not go up past, wherever the hips are turned: it flies out level. Thrown up like an umbrella it stayed round the waist, where
- * its rings are narrower than what they would have to come down over. The first of them all, so a leg that goes higher takes it along.
- */
-const ceiling = (hips: readonly [number, number, number], height: number): ClothCollider => ({
-  joint: indexOf('hips'),
-  plane: true,
-  friction: 0,
-  frame: Float32Array.from([1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, height - hips[1], 0, 1]),
-});
-
-const NOBODY = { positions: new Float32Array(0), joints: [], weights: [] };
 const limb = (from: JointName, to: JointName, radius: number): Limb => ({
   from: indexOf(from),
   to: indexOf(to),
   radius,
 });
-/**
- * What only pushes it to a side. A coat thrown over a forearm or up onto its own hips slides off again, and borne there it stayed: 40 cm up
- * after a fall, on whoever had long stood up.
- */
-const aside = (one: Limb): Limb => ({ ...one, isAside: true });
-
-/** What pushes a coat about: the seat, a bar from hip to hip that stays where it is when a leg goes up, the legs, and an arm as far as its fingers. */
-function limbsOf(unit: number): Limb[] {
-  const seat = aside({
-    ...limb('leftUpperLeg', 'leftLowerLeg', 0.05 * unit),
-    on: indexOf('hips'),
-    isBall: true,
-    across: { from: indexOf('rightUpperLeg'), to: indexOf('rightLowerLeg') },
-  });
-  const sides = (['left', 'right'] as const).flatMap((side) => [
+/** What pushes a coat about: the legs. An arm beside it pushed it into their hip and tore it there, and hangs in front of it well enough. */
+const limbsOf = (unit: number): Limb[] =>
+  (['left', 'right'] as const).flatMap((side) => [
     { ...limb(`${side}UpperLeg`, `${side}LowerLeg`, 0.05 * unit), isHalved: true },
     { ...limb(`${side}LowerLeg`, `${side}Foot`, 0.035 * unit), isHalved: true },
-    aside(limb(`${side}LowerArm`, `${side}Hand`, 0.026 * unit)),
-    aside(limb(`${side}Hand`, `${side}Fingers`, 0.026 * unit)),
   ]);
-  return [seat, ...sides];
-}
 
 /** Where a joint is on the body as it was modelled: every joint of these is turned by nothing there. */
 const placeOf = (rig: Rig, joint: JointName): readonly [number, number, number] => {

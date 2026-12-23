@@ -13,6 +13,7 @@ import type { ModelImport } from '../readModel.ts';
 import { componentCount, findRepeats } from '../repeats.ts';
 import type { Repeats } from '../repeats.ts';
 import { deriveTangentsFor } from '../tangentOrder.ts';
+import { woundAgainst } from '../winding.ts';
 import { bakeSceneField } from './sceneField.ts';
 import { simplifyMesh } from './simplify.ts';
 
@@ -77,6 +78,28 @@ export function upsideDownWarning(meshes: readonly MeshData[]): string | null {
   return (
     `  warning: this model spans y=${minY.toFixed(2)}..${maxY.toFixed(2)}, so it sits below its ` +
     `origin.\n           If it looks upside down, try --up -y.`
+  );
+}
+
+/**
+ * Say so when a piece of a model was wound the other way from what it joins: seen from its inside, or lit from behind, or not there at all.
+ *
+ * What is drawn from both sides is left out, since there it changes nothing. A warning and not a repair: a piece can be turned round, and which of two
+ * that meet is the wrong one is a guess by how large they are.
+ */
+export function windingWarning(
+  meshes: readonly MeshData[],
+  materials: readonly DrftMaterial[] | undefined,
+): string | null {
+  const one = meshes.flatMap((_, m) => (materials?.[m]?.doubleSided === true ? [] : [m]));
+  const found = woundAgainst(one.map((m) => meshes[m] as MeshData));
+  if (found === null) return null;
+  const mesh = one[found.mesh] as number;
+  const name = materials?.[mesh]?.name;
+  return (
+    `  warning: ${found.triangles} triangles are wound against what they join, at ${found.edges} of ${found.shared} edges, and show their ` +
+    `inside.\n           The largest piece is of mesh ${mesh}${name === undefined || name === '' ? '' : ` "${name}"`} near ` +
+    `(${found.at.map((v) => v.toFixed(2)).join(', ')}). Turn its faces round where it was modelled.`
   );
 }
 

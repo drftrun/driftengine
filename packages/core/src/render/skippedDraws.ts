@@ -7,14 +7,15 @@
  * here, by name, with what would have had it ready.
  *
  * What it gives up is a mesh made and first drawn within the second it was made in, since a world that arrives while one plays is all of
- * those. And it is said of a mesh once, and of no more than a few at a time: it is a word to whoever builds the game and not a log.
+ * those. And it is said of a mesh once, and stops after a while: it is a word to whoever builds the game and not a log. That while was four
+ * times and six names, which a game used up behind its loading screen, where nobody sees a hole, and then heard nothing of the ones in play.
  */
 
 /** How many frames a mesh has to have been there undrawn, or drawn otherwise, for its absence to be a hole. */
 export const THERE_FOR_FRAMES = 60;
 /** How many times it speaks, and how many it names each time. */
-const TIMES = 4;
-const NAMED = 6;
+const TIMES = 24;
+const NAMED = 24;
 
 interface Known {
   readonly label: string | undefined;

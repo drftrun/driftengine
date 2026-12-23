@@ -286,15 +286,22 @@ left after a second, and its `friction`.
 export function coatSkirt(
   grid: ClothGrid,
   body: LimbMesh,
+  coat: LimbMesh,
   inverseBind: Float32Array,
   hips: number,
-  legs: readonly (readonly [from: number, to: number])[],
+  legs: readonly [
+    left: readonly [thigh: number, knee: number],
+    right: readonly [thigh: number, knee: number],
+  ],
 ): SkinnedClothSetup {
   const sheet = clothSheet(grid, CLOTHS.raincoat);
-  const points = sheet.inverseMass.length;
-  /* Every point rides the hips: where it is held, and where it would be if it did not hang. */
-  const onHips = (one: number): Float32Array =>
-    new Float32Array(points * 4).map((_, i) => (i % 4 === 0 ? one : 0));
+  /* What of them each point goes with: its seam as the coat it is laid in, its front with the thighs, its back with the hips. */
+  const worn = wornSheet(sheet, {
+    inverseBind,
+    hips,
+    thighs: [legs[0][0], legs[1][0]],
+    garment: coat,
+  });
   /* The legs as thick as they are in what they have on, and no thicker at the hip than the coat leaves room for. */
   const over = {
     positions: sheet.positions.slice(grid.across * 3),
@@ -303,14 +310,18 @@ export function coatSkirt(
   const limbs = legs.map(([from, to]) => ({ from, to, isHalved: true }));
   return clothFitted({
     ...sheet,
-    joints: onHips(hips),
-    weights: onHips(1),
-    inverseBind,
+    ...worn,
     colliders: [...limbColliders(body, inverseBind, limbs, over), clothFloor()],
   });
 }
 ```
 
+- `wornSheet(sheet, who)` ties it to whoever wears it. Its front goes with their thighs, its sides with them by
+  more than half and the middle of its back with their hips, so somebody who sits down has it over their lap.
+  A back stop behind each point keeps their trunk out, and below the trunk it lets go. `garment` is the mesh the
+  sheet is laid in: its seam is held by the joints that hold the garment there, or the two come apart above it
+  whenever a leg goes up. It takes the place of a sheet's max distances and has the cloth keep 0.4 of the way
+  they go.
 - `limbColliders(mesh, inverseBind, limbs)` measures whoever wears it: capsules along their bones, as thick
   as the mesh those bones move, trousers and all. A limb that `isHalved` is measured in its middle as well,
   since a calf is thicker than a line from the knee to the ankle. Each lies where its flesh is and not on
@@ -320,7 +331,12 @@ export function coatSkirt(
 - `clothFitted(setup)` cuts it to them: no thread shorter than it takes to go round what is in it. A tight
   skirt whose threads are not is stretched like a drum before anybody moves, and a leg goes through it.
 - `bindToSheet(positions, sheet, weights)` is the `ClothBindingData` of any mesh that lies on the sheet,
-  with how much of each of its vertices hangs.
+  with how much of each of its vertices hangs. Lay the sheet in what is drawn: a vertex farther from it than
+  half a triangle is long opens like a fan where the sheet folds, and `createClothBinding` says so. A coat
+  modelled as a slab has an inside that far off, whose `offsets` can be drawn in to a few millimetres.
+
+Only the legs are solid here. A seat, a ball or a hand between two points of a coat parts them to its two sides,
+and they stay parted, so a trunk is kept out by the back stops and an arm hangs in front.
 
 A skirt that somebody moves in is cut wider at its hem than at its seam. A straight tube goes up to the waist
 in a wide stance, since lower down it is not long enough to go round both legs.

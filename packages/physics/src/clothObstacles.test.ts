@@ -179,6 +179,26 @@ describe('what is near', () => {
     near(cloth.positions, 0, [0.3 - 0.08, 0.5, 0]);
   });
 
+  it('TAKES SOMEBODY ELSE AS THEY WERE DESCRIBED: how hard cloth slides on a limb, and that one only pushes to a side', () => {
+    const found = new ClothObstacles(2);
+    const arm = { joint: 0, radius: 0.1, friction: 0.7, isAside: true };
+    found.clear();
+    found.addRig([arm], IDENTITY, IDENTITY, 5, 0, 0, 0, 1);
+    expect(found.list[0]).toMatchObject({ friction: 0.7, isAside: true });
+    /* High on its shoulder, cloth goes out in the level, where a ball that bears it would lift it. */
+    const cloth = new SkinnedCloth(points([0.03, 0.06, 0]));
+    cloth.setObstacles(found.list, found.count);
+    cloth.setPose(IDENTITY, IDENTITY);
+    cloth.advance(1 / 60);
+    near(cloth.positions, 0, [0.08, 0.06, 0]);
+    /* And whatever is found next in that place is nobody's arm. */
+    const world = new PhysicsWorld();
+    world.addBody({ type: BODY_STATIC, shape: sphereShape(0.2), x: 0.5 });
+    expect(found.gather(world, 0, 0, 0, 1)).toBe(1);
+    expect(found.list[0]?.isAside ?? false).toBe(false);
+    expect(found.list[0]?.friction).toBeUndefined();
+  });
+
   it('is emptied by itself for who has other people round them and no world', () => {
     const found = new ClothObstacles(4);
     const limb = [{ joint: 0, radius: 0.1, length: 0.3 }];

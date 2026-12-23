@@ -169,6 +169,45 @@ export function crop(locks: HairLocks): Hair {
 
 `swing` is how freely every tip swings at the least, from 0 to 1.
 
+What springs and what slows it are numbers of `motion` as well. `loose`, 25 where absent, is how hard what hangs is drawn back to
+its shape: a loose head wants that, and a ponytail fans out by it and stays fanned after a turn. With `loose: 64` and `drag: 5.5` it
+has fallen together again in a third of a second. Hair that lies on a head goes with it and hangs by little: a `free` of about 0.15 at
+its tips is enough to see it move. What is under some 4 cm should not swing at all, or a crop waves like grass, and where `free`
+is left out it does not.
+
+### A cut of thousands
+
+A few hundred locks are ropes, seen near by, and wider ones are fluff. Hair that stands a close look is combed into wisps, every
+ribbon of its cards a lock of its own, and that is five or ten thousand to a head. Working each of them out takes ten milliseconds,
+for wisps that lie a millimetre from one another. `guides` is how many are:
+
+```ts sample=snippets/hair.ts#guides
+/** Thousands of wisps, of which a few hundred are worked out. The rest go after these, and only these cast a shadow. */
+export function fullHead(renderer: RendererApi, wisps: HairLocks) {
+  const hair = new Hair(wisps, { motion: { guides: 400 } });
+  const { motion } = hair;
+  const shade = hairShell(wisps, [0, 0, 0], motion.guides);
+  const caster = renderer.createMesh(shade, { dynamic: true });
+  return {
+    hair,
+    caster,
+    /** In each frame, before it begins. */
+    step(head: Float32Array, dtSec: number, solids: HairSolids): void {
+      hair.move(head, dtSec, solids);
+      if (!motion.hasMoved) return;
+      moveShell(shade, wisps, motion, motion.guides);
+      renderer.updateMesh(caster, shade.positions, shade.normals);
+    },
+  };
+}
+```
+
+The guides are spread over the cut by how its locks lie, and each other lock goes after the three it lies nearest to, so what falls
+to one side of a parting stays with that side and no gap opens between two guides. A head of 3,760 wisps that swing takes 1.9 ms
+with 400 guides where it took 7, and a tip is one to three millimetres from where it would be by itself, in a swing of one to five
+centimetres. Choosing them takes about a tenth of a second for a cut that large, once, as the hair is made. What it gives up is a wisp
+that is kept out of a shoulder by itself: it goes past by as much as it lies beside its guides.
+
 ## Cards that swing the same
 
 Cards can hang from a skeleton's joints, as most do. `HairCards` moves them by the locks, so that both ways of drawing somebody

@@ -1,5 +1,72 @@
 [
   {
+    "version": "4.28.0",
+    "date": "2026-12-23",
+    "packages": [
+      "@driftengine/animation",
+      "@driftengine/assets",
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/hair",
+      "@driftengine/mcp",
+      "@driftengine/physics"
+    ],
+    "entries": [
+      {
+        "kind": "fixed",
+        "short": "Coats and skirts in games made of files hold together, cover who wears them and stay on them. A seated skirt lies over the lap, and a coat no longer tears at the hip as a leg goes up.",
+        "text": "Coats and skirts in games made of files tore at the hip, let a leg through and fell behind whoever sat down. What hangs was held by the hips alone, while the garment drawn just above it bends with the thighs as well, so the two came apart whenever a leg went up: nearly all that tore in a coat tore in those five centimetres. The sheet begins now by the joints the garment is held by there. Its front goes with the thighs and the middle of its back with the hips, so whoever sits down has it over their lap and not behind them. The trunk is kept out by back stops and no longer by a solid, which parted two points of cloth to its two sides for good, and a hand beside the hip no longer pushes a coat into it. The inside of a coat that was modelled as a thick slab is drawn close behind its outside. Over sixteen movements, falls and lying down among them, what is torn of a simple coat went from 93 triangles a picture to 18 and what is seen of a leg through it from 19 square centimetres to 0.7; a realistic skirt from 29 to 10 and from 12.6 to 1.1. It takes a fifth less of the processor where the cloth runs there. A test holds coats and skirts to this in movement."
+      },
+      {
+        "kind": "added",
+        "short": "`wornSheet` ties the skirt of a coat to whoever wears it: what each point goes with, how near it may come to them and how far it may stray. The rest is `clothSheet`'s.",
+        "text": "A sheet of cloth knows nobody, so everybody who made a coat had to say by which joints each of its points is held, and the manual said the hips. `wornSheet(sheet, { inverseBind, hips, thighs, garment })` answers with joints, weights, back stops, max distances and how much of a run the cloth has to catch up with, for whoever's two thighs those are and however tall they are. `garment` is the mesh the sheet is laid in, whose own joints hold the seam. Spread over the sheet it is a set-up: `clothFitted({ ...sheet, ...wornSheet(sheet, who), colliders })`, with the legs as its only solids. The manual has the whole of it."
+      },
+      {
+        "kind": "added",
+        "short": "`guides` for hair of thousands of wisps: a few hundred are worked out and each other one goes after the three it lies nearest to. 3,760 that swing take 1.9 ms and not 7.",
+        "text": "What a lock costs is the same however thin it is, so a head combed into five thousand wisps took ten milliseconds of the processor a picture, for wisps that lie a millimetre from one another. `new Hair(locks, { motion: { guides: 400 } })`, or the same for a `HairMotion` that moves cards, spreads that many guides over the cut by how its locks lie and has the rest go after them, so nothing goes across a parting and no gap opens between two guides. A tip is one to three millimetres from where it would be by itself, in a swing of one to five centimetres. Choosing them takes about a tenth of a second, once. `HairMotion.guides` says which they are, and `hairShell` and `moveShell` take them as `only`, for a shadow of a few hundred ribbons and not of thousands. Left out, every lock is worked out as before. The manual says what springs a ponytail and a crop want."
+      },
+      {
+        "kind": "fixed",
+        "short": "Puffs of dust, smoke and fire in games made of files meet the ground and whoever they pass softly. They were flat cards, and ended in a straight line there.",
+        "text": "Puffs of dust, smoke and fire in games made of files ended in a straight line along the floor and down whoever they passed. A puff is a card that faces the camera, and where it went into the floor it was cut along it. The particle material `'smoke'` fades near what is behind it now, over no more than half of its own width, by `softDepth` and `cameraFade`, which until now only `'sprite'` had. Games made of files use it wherever they draw their effects. On WebGL2 that depth is copied once a picture for all cards with a soft edge and no longer once a batch. On a desktop card it costs nothing that can be measured, on either backend."
+      },
+      {
+        "kind": "fixed",
+        "short": "`await renderer.setQuality(...)` before the first picture comes back. It waited for a frame that nobody was going to draw, on both backends, so a page that awaited it never began.",
+        "text": "`await renderer.setQuality(...)` never came back where it was awaited before the first picture, on both backends. A change of quality is made at the next frame's beginning, and the promise was kept there. Before there are frames there is nothing to wait for, so it is made at once now, and on WebGPU once the pipelines that are being compiled are there. Whoever awaited it while loading had to hand the options to `createRenderer`, which works as before."
+      },
+      {
+        "kind": "fixed",
+        "short": "`ClothObstacles.addRig` keeps the `friction` and the `isAside` of the limbs it is given. Somebody else's arm bore cloth that their own let slide off.",
+        "text": "`ClothObstacles.addRig` keeps the `friction` and the `isAside` of what it is given. Limbs that `limbColliders` made for somebody are handed on as what other people's clothes are kept out of, and only their shape came through. A hand that pushes a coat to the side held it up as soon as it was somebody else's."
+      },
+      {
+        "kind": "added",
+        "short": "`woundAgainst` finds the pieces of a model that show their inside, such as the lining of a mouth, and the baker says which, how large and where.",
+        "text": "A modelling tool that turns faces outward has no answer for a body that is not closed, and draws both sides, so nobody sees it there; here the piece is dark or gone. Two triangles that meet along an edge go along it in opposite ways unless one of them is inside out, and that is asked by where corners are, since pieces of two materials share none. What has two sides on purpose is left alone, and so is what is drawn from both. `drft bake` asks it of every model; `woundAgainst(meshes)` in `@driftengine/assets` is for an importer of your own, a fifth of a second for 150,000 triangles."
+      },
+      {
+        "kind": "added",
+        "short": "Two faults of a garment are said as it is made: a mesh that lies off its net, which opens like a fan at every fold, and back stops on cloth that faces the body it is on.",
+        "text": "`createClothBinding` says how much of what hangs is farther off its net than half a triangle of it is long, and by how much. A set-up with back stops whose normals point at whoever wears it is told so too: a back stop is a ball behind the cloth, and on cloth that was wound the other way it is a ball in front, which pushes it into them. Neither had a word before, and both look like a fault of the solver."
+      },
+      {
+        "kind": "changed",
+        "short": "Toes may bend up 95 degrees and not 65 in `personLimits`, as far as a foot that pushes off bends them. `checkClip` named them where a foot was only up on its ball.",
+        "text": "In `personLimits` a toe goes 95 degrees up, where it went 65, which is as far as somebody lifts one by itself. A foot up on its ball has its toes bent as far as it stands, and a recorded run had 91 degrees of it, so `checkClip` named clips that were right. A clip whose toes go farther than any do is still found, and a rig that asks for less can say so."
+      },
+      {
+        "kind": "changed",
+        "short": "The word about meshes that are not drawn while their pipelines compile is said up to 24 times and names 24, where it stopped after four and named six.",
+        "text": "The word in the console about what is left out is said up to 24 times and names as many meshes. A mesh whose pipelines were not made ready with `prepareMesh` is left out for the frames they take, and the console says which. Four times were used up behind a loading screen, where nobody is looking, and the ones that mattered came after it."
+      }
+    ]
+  },
+  {
     "version": "4.27.3",
     "date": "2026-12-23",
     "packages": [

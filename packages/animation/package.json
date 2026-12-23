@@ -1,6 +1,6 @@
 {
   "name": "@driftengine/animation",
-  "version": "4.27.1",
+  "version": "4.28.0",
   "description": "Skeletons, clips, poses and the graphs over them: sampling as a pure function of a caller-supplied time",
   "license": "Apache-2.0",
   "type": "module",
@@ -31,7 +31,7 @@
     "gl-matrix": "^3.4.3"
   },
   "peerDependencies": {
-    "@driftengine/core": "^4.27.1"
+    "@driftengine/core": "^4.28.0"
   },
   "author": "Drift Technologies",
   "repository": {

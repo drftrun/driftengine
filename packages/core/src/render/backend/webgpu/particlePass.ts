@@ -1,5 +1,5 @@
 import { DEPTH_COMPARE } from '../../depthConvention.ts';
-import { particleShaders, type ParticleMaterial } from '../../particleMaterial.ts';
+import { fadesAsCard, particleShaders, type ParticleMaterial } from '../../particleMaterial.ts';
 import { PARTICLE_WGSL } from './particleShaders.ts';
 import { PARTICLE_BINDINGS } from '../../shaders/generated/particle.wgsl.ts';
 import { PARTICLE_BLADES, PARTICLE_INDICES, PARTICLE_VERTS } from '../../particleQuad.ts';
@@ -117,9 +117,9 @@ export interface GpuParticles {
   readonly cameraOffset: number;
   /** Room to draw farthest first, where the batch asked. See `particleSort.ts`. */
   readonly order: ParticleSort | null;
-  /** A sprite's bind group, which holds the frame's depth copy and is rebuilt when that moves. */
-  spriteGroup: GPUBindGroup | null;
-  spriteGroupDepth: GPUTextureView | null;
+  /** The bind group of a material that fades, which holds the frame's depth copy and is rebuilt when that moves. */
+  fadeGroup: GPUBindGroup | null;
+  fadeGroupDepth: GPUTextureView | null;
   /** Reused every frame; see `packInstances`. */
   readonly staging: Float32Array;
   /** The sprite stream, two floats a particle, before it is woven into `staging`. */
@@ -138,7 +138,7 @@ export interface GpuParticles {
   readonly fragFloats: Float32Array;
   readonly fragInts: Int32Array;
   readonly fields: UniformFields;
-  /** The procedural materials' group; a sprite's holds the depth copy, so it is `spriteGroup`. */
+  /** The group of a material that does not fade; one that does holds the depth copy, so it is `fadeGroup`. */
   readonly bindGroup: GPUBindGroup | null;
   /**
    * The encoder this batch was last drawn into, by the renderer's count, or -1.
@@ -265,8 +265,8 @@ export function createGpuParticles(
     cameraFade: sprite?.cameraFade ?? 0,
     cameraOffset: sprite?.cameraOffset ?? 0,
     order: sprite?.sort === true ? createParticleSort(capacity) : null,
-    spriteGroup: null,
-    spriteGroupDepth: null,
+    fadeGroup: null,
+    fadeGroupDepth: null,
     staging: new Float32Array(capacity * INSTANCE_FLOATS),
     spriteStaging: new Float32Array(capacity * 2),
     vertUniforms,
@@ -277,10 +277,9 @@ export function createGpuParticles(
     fragFloats: new Float32Array(fragStaging),
     fragInts: new Int32Array(fragStaging),
     fields: fragFields,
-    bindGroup:
-      material === 'sprite'
-        ? null
-        : createParticleBindGroup(device, layout, vertUniforms, fragUniforms, fragSize),
+    bindGroup: fadesAsCard(material)
+      ? null
+      : createParticleBindGroup(device, layout, vertUniforms, fragUniforms, fragSize),
     dispose(): void {
       cornerBuffer.destroy();
       instances.destroy();
@@ -342,11 +341,11 @@ export interface SpriteOptions {
 export function createParticleBindGroupLayout(
   device: GPUDevice,
   fragSize: number,
-  sprite = false,
+  material: ParticleMaterial,
 ): GPUBindGroupLayout {
-  const textures = PARTICLE_BINDINGS.PARTICLE_SPRITE_FRAG.textures;
+  const { uSprite } = PARTICLE_BINDINGS.PARTICLE_SPRITE_FRAG.textures;
   return device.createBindGroupLayout({
-    label: sprite ? 'particle.layout:sprite' : 'particle.layout',
+    label: `particle.layout:${material}`,
     entries: [
       {
         binding: VERT_BINDING,
@@ -358,26 +357,31 @@ export function createParticleBindGroupLayout(
         visibility: VISIBILITY_FRAGMENT,
         buffer: { type: 'uniform', minBindingSize: fragSize },
       },
-      /* The image, filtered, and the frame's depth copy, read texel for texel. */
-      ...(sprite
+      /* The image, filtered. */
+      ...(material === 'sprite'
         ? [
             {
-              binding: textures.uSprite.texture,
+              binding: uSprite.texture,
               visibility: VISIBILITY_FRAGMENT,
               texture: { sampleType: 'float' as const, viewDimension: '2d-array' as const },
             },
             {
-              binding: textures.uSprite.sampler,
+              binding: uSprite.sampler,
               visibility: VISIBILITY_FRAGMENT,
               sampler: { type: 'filtering' as const },
             },
+          ]
+        : []),
+      /* And the frame's depth copy, read texel for texel. */
+      ...(fadesAsCard(material)
+        ? [
             {
-              binding: textures.uDepth.texture,
+              binding: depthBinding(material).texture,
               visibility: VISIBILITY_FRAGMENT,
               texture: { sampleType: 'unfilterable-float' as const },
             },
             {
-              binding: textures.uDepth.sampler,
+              binding: depthBinding(material).sampler,
               visibility: VISIBILITY_FRAGMENT,
               sampler: { type: 'non-filtering' as const },
             },
@@ -387,11 +391,20 @@ export function createParticleBindGroupLayout(
   });
 }
 
+/** Where a material that fades binds the frame's depth: each stage numbers its own. */
+function depthBinding(material: ParticleMaterial): { texture: number; sampler: number } {
+  const stage =
+    material === 'sprite'
+      ? PARTICLE_BINDINGS.PARTICLE_SPRITE_FRAG
+      : PARTICLE_BINDINGS.PARTICLE_SMOKE_FRAG;
+  return stage.textures.uDepth;
+}
+
 /**
- * A sprite batch's bind group: its uniforms, its image, and the frame's depth copy — or any
+ * The bind group of a batch that fades: its uniforms, a sprite's image, and the frame's depth copy — or any
  * single-sample float texture standing in, where the batch asks for no soft edge.
  */
-export function createSpriteBindGroup(
+export function createFadingBindGroup(
   device: GPUDevice,
   layout: GPUBindGroupLayout,
   batch: GpuParticles,
@@ -400,17 +413,23 @@ export function createSpriteBindGroup(
   linear: GPUSampler,
   nearest: GPUSampler,
 ): GPUBindGroup {
-  const textures = PARTICLE_BINDINGS.PARTICLE_SPRITE_FRAG.textures;
+  const { uSprite } = PARTICLE_BINDINGS.PARTICLE_SPRITE_FRAG.textures;
+  const at = depthBinding(batch.material);
   return device.createBindGroup({
-    label: 'particle.bindGroup:sprite',
+    label: `particle.bindGroup:${batch.material}`,
     layout,
     entries: [
       { binding: VERT_BINDING, resource: { buffer: batch.vertUniforms, size: PARTICLE_VERT_SIZE } },
       { binding: FRAG_BINDING, resource: { buffer: batch.fragUniforms, size: fragSize } },
-      { binding: textures.uSprite.texture, resource: batch.texture as GPUTextureView },
-      { binding: textures.uSprite.sampler, resource: linear },
-      { binding: textures.uDepth.texture, resource: depth },
-      { binding: textures.uDepth.sampler, resource: nearest },
+      /* By the material and not by whether there is one: smoke that was given an image ignores it. */
+      ...(batch.material === 'sprite'
+        ? [
+            { binding: uSprite.texture, resource: batch.texture as GPUTextureView },
+            { binding: uSprite.sampler, resource: linear },
+          ]
+        : []),
+      { binding: at.texture, resource: depth },
+      { binding: at.sampler, resource: nearest },
     ],
   });
 }

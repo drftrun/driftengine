@@ -12,9 +12,10 @@
  * **In steps of the same length**, so that a frame that took long is some steps more and a film rendered twice is the same twice.
  * The picture's alone: nothing here may be what a game goes by.
  *
- * On the processor and not on the device: six hundred locks of twelve places are under half a millisecond, a test can ask what
- * it did, and what it hands on is a hundred kilobytes.
+ * On the processor and not on the device: six hundred locks of twelve places are a millisecond, a test can ask what it did, and what it hands on is a
+ * hundred kilobytes. A cut of thousands has `guides`, and the rest go after them: see `follow.ts`.
  */
+import { Followers } from './follow.ts';
 import type { HairLocks } from './locks.ts';
 import { atLeast, countLocks, freedomOf, outOf } from './locks.ts';
 
@@ -34,6 +35,11 @@ export interface HairMotionOptions {
   /** How much of its speed is lost to the air, a second. */
   readonly drag?: number;
   readonly gravity?: number;
+  /**
+   * Of all that swing, so many at the most are worked out, spread over the cut, and each of the others goes after the three it lies nearest to. For a cut
+   * of thousands of wisps: 400 to a head are enough that nobody can tell. Left out, every lock is worked out.
+   */
+  readonly guides?: number;
 }
 
 /** What hair is kept out of: seven numbers each, two ends of a line and how far about it. In the world. */
@@ -61,8 +67,12 @@ export class HairMotion {
 
   private readonly count: number;
   private readonly free: Float32Array;
-  /** The locks that go anywhere at all. The rest lie where they were modelled, on a head that is told where it is, and cost nothing. */
-  private readonly swings: Uint32Array;
+  /**
+   * The locks that are worked out: all that go anywhere at all, or `guides` of them. The rest lie where they were modelled, on a head that is told where it
+   * is, and cost nothing, or go after these.
+   */
+  readonly guides: Uint32Array;
+  private readonly followers: Followers | null;
   /** How much of the way back to its shape each place is drawn in one step. */
   private readonly back: Float32Array;
   /** How far each place is from the one before it. */
@@ -86,9 +96,14 @@ export class HairMotion {
     this.count = countLocks(locks);
     const { steps } = locks;
     this.free = atLeast(freedomOf(locks), steps, options.swing ?? 0);
-    this.swings = Uint32Array.from({ length: this.count }, (_, k) => k).filter((k) =>
+    const swings = Uint32Array.from({ length: this.count }, (_, k) => k).filter((k) =>
       this.free.subarray(k * steps + 2, (k + 1) * steps).some((one) => one > LEAST),
     );
+    const { guides = Infinity } = options;
+    if (!(guides >= 1)) throw new Error(`hair: ${guides} guides are none to go after`);
+    const many = Math.floor(guides);
+    this.followers = many < swings.length ? new Followers(locks, swings, this.free, many) : null;
+    this.guides = this.followers?.guides ?? swings;
     const n = this.count * locks.steps;
     this.line = locks.line.slice();
     this.out = locks.out.slice();
@@ -215,8 +230,8 @@ export class HairMotion {
       at4(head, 13),
       at4(head, 14),
     ];
-    for (let q = 0; q < this.swings.length; q += 1) {
-      const k = this.swings[q] as number;
+    for (let q = 0; q < this.guides.length; q += 1) {
+      const k = this.guides[q] as number;
       const first = k * steps;
       const thick = Math.min(0.006, (wide[k * 2] as number) * 0.4 * size);
       for (let s = 0; s < steps; s += 1) {
@@ -326,8 +341,8 @@ export class HairMotion {
     const [c0, c1, c2] = [at4(head, 8) / scale, at4(head, 9) / scale, at4(head, 10) / scale];
     const [ox, oy, oz] = [at4(head, 12), at4(head, 13), at4(head, 14)];
     const { steps } = this.locks;
-    for (let q = 0; q < this.swings.length * steps; q += 1) {
-      const i = ((this.swings[Math.floor(q / steps)] as number) * steps + (q % steps)) * 3;
+    for (let q = 0; q < this.guides.length * steps; q += 1) {
+      const i = ((this.guides[Math.floor(q / steps)] as number) * steps + (q % steps)) * 3;
       const x = (now[i] as number) - ox;
       const y = (now[i + 1] as number) - oy;
       const z = (now[i + 2] as number) - oz;
@@ -345,7 +360,9 @@ export class HairMotion {
     }
     /* A twentieth of a millimetre a frame is hair that hangs still. */
     this.hasMoved = most > 5e-5;
-    if (this.hasMoved) outOf(this.locks, line, this.out, this.swings);
+    if (!this.hasMoved) return;
+    outOf(this.locks, line, this.out, this.guides);
+    this.followers?.follow(line, this.out);
   }
 }
 

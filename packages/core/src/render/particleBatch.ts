@@ -28,7 +28,10 @@ const PARTICLE_UNIFORMS: readonly string[] = [
   'uCameraOffset',
   'uCells',
   'uCoreGain',
+  'uDepth',
+  'uDepthToViewZ',
   'uErosion',
+  'uFade',
   'uFogEnabled',
   'uSprite',
   'uStretchSec',
@@ -42,6 +45,7 @@ const PARTICLE_UNIFORMS: readonly string[] = [
   'uOutputTransform',
   'uTime',
   'uViewProj',
+  'uViewport',
   ...ATMOSPHERE_UNIFORMS,
   ...POINT_LIGHT_UNIFORMS,
 ];
@@ -155,13 +159,17 @@ export interface ParticleBatchOptions {
    */
   blendCells?: boolean;
   /**
-   * Metres over which a `'sprite'` fades where it meets the opaque scene: the hard line a flat card
-   * draws where it cuts a floor or a body, softened. **0, the default, is a hard edge.** It reads a
-   * copy of the frame's depth, which needs `screenEffects`; without one the edge stays hard and
-   * the renderer says so once.
+   * Metres over which a `'sprite'` or a `'smoke'` fades where it meets the opaque scene: the hard line
+   * a flat card draws where it cuts a floor or a body, softened. **0, the default, is a hard edge.** It
+   * reads a copy of the frame's depth, which needs `screenEffects`; without one the edge stays hard and
+   * the renderer says so once. The copy is one a frame however many batches read it.
+   *
+   * **A puff of `'smoke'` fades over no more than half its own width**, so one distance serves dust that
+   * begins small on the floor and the cloud it grows into. Ignored by the spark and the mote, which are
+   * too small for the line to be seen.
    */
   softDepth?: number;
-  /** Metres in front of the eye over which a `'sprite'` fades in. 0, the default, is no fade. */
+  /** Metres in front of the eye over which a `'sprite'` or a `'smoke'` fades in. 0, the default, is no fade. */
   cameraFade?: number;
   /**
    * Metres each particle is moved toward the eye before it is drawn, so a sprite born inside a

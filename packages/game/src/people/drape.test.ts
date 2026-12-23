@@ -56,20 +56,23 @@ describe.each(['simple coat', 'simple skirt', 'real coat', 'real skirt'])('a %s'
   const of = (): { figure: Figure; drape: Drape } =>
     made.get(name) as { figure: Figure; drape: Drape };
 
-  it('IS LAID WHERE IT WAS MODELLED, so that until it moves nothing of it has', () => {
+  it('IS LAID IN THE OUTSIDE OF WHAT WAS MODELLED, with an inside no farther in than cloth is thick', () => {
     const { figure, drape } = of();
     expect(() => validateClothSetup(drape.setup)).not.toThrow();
     const { positions } = figure.mesh;
     let hanging = 0;
-    let worst = 0;
+    let [out, inside] = [0, 0];
     for (let v = 0; v < drape.whole.weights.length; v += 1) {
       if (drape.whole.weights[v] === 0) continue;
       hanging += 1;
-      worst = Math.max(worst, Math.abs(drape.whole.offsets[v] as number));
+      out = Math.max(out, drape.whole.offsets[v] as number);
+      inside = Math.min(inside, drape.whole.offsets[v] as number);
       expect(positions[v * 3 + 1] as number).toBeLessThan(1.03);
     }
     expect(hanging).toBeGreaterThan(400);
-    expect(worst).toBeLessThan(0.045);
+    /* Half of how far apart the points of the net are, past which it would open like a fan. */
+    expect(out).toBeLessThan(0.028);
+    expect(inside).toBeGreaterThan(-0.0061);
   });
 
   it('is bound the same in every mesh they are drawn with', () => {

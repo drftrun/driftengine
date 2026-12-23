@@ -1,6 +1,6 @@
 {
   "name": "@driftengine/assets",
-  "version": "4.27.1",
+  "version": "4.28.0",
   "description": "Model readers and the streaming loader for the .drft container",
   "license": "Apache-2.0",
   "type": "module",
@@ -40,7 +40,7 @@
     "@driftengine/texture": "^4.21.0"
   },
   "peerDependencies": {
-    "@driftengine/core": "^4.27.1"
+    "@driftengine/core": "^4.28.0"
   },
   "author": "Drift Technologies",
   "repository": {

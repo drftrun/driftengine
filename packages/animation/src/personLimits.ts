@@ -77,7 +77,12 @@ const PERSON: Readonly<Record<PersonPart, PersonDegrees>> = {
   knee: { swing: [155, 8, 15, 15], twist: [0, 0] },
   /* From a foot flat under its shin: pointed, drawn up, and turned out and in. Rolled over is its twist. */
   ankle: { swing: [60, 40, 45, 50], twist: [-35, 35] },
-  toes: { swing: [40, 65, 0, 0], twist: [0, 0] },
+  /*
+   * Curled under, and up. **Up as far as somebody's weight bends them and not as far as they lift them by themselves**, which is 65 and was the
+   * limit: a foot up on its ball is past that, so walks and runs of people who were recorded were said to be past what anybody can do. The
+   * farthest of those runs has 91.
+   */
+  toes: { swing: [40, 95, 0, 0], twist: [0, 0] },
 };
 /** Where the middle of a shoulder's room is, and of a hip's: out from the body, up, ahead. */
 const REACHES: V = [0.62, -0.35, 0.7];

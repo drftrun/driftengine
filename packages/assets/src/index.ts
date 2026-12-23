@@ -176,6 +176,8 @@ export type { AsyncInflate } from './fbxInflate.ts';
  * on a real asset is roughly six times more than the model has.
  */
 export { weldMesh, dropDefaultAttributes } from './weld.ts';
+export { woundAgainst } from './winding.ts';
+export type { WoundAgainst } from './winding.ts';
 export { simplifyMesh } from './bake/simplify.ts';
 export type { SimplifyOptions } from './bake/simplify.ts';
 /*

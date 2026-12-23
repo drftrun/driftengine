@@ -414,6 +414,7 @@ import type { Atmosphere } from '../../atmosphere.ts';
 import { PlanarReflection } from '../../planarReflection.ts';
 import { InstancedMesh } from '../../instancedMesh.ts';
 import { ParticleBatch } from '../../particleBatch.ts';
+import { fadesAsCard } from '../../particleMaterial.ts';
 import type { ParticleBatchOptions } from '../../particleBatch.ts';
 import type { DeviceParticles, ParticleInstances } from '../../particlePool.ts';
 import { BoltBatch } from '../../boltBatch.ts';
@@ -1488,9 +1489,15 @@ export class WebGL2Renderer implements RendererApi {
   /** The draw's own ambient, as `packAmbientSH` writes it; zeros are the frame's. */
   private readonly ambientSH = new Float32Array(AMBIENT_SH_FLOATS);
   /** Scratch for a sprite's depth conversion, so a particle draw allocates nothing. */
-  private readonly spriteInverseProjection = mat4.create();
-  /** Said once: a sprite asked for a soft edge where no depth copy could be had. */
-  private warnedSpriteDepth = false;
+  private readonly cardInverseProjection = mat4.create();
+  /**
+   * Whether this frame has copied its depth for a card: the first takes it as the world stands then, and the rest read that
+   * one. A game with fire, smoke and dust in it took three. **What it gives up** is what is drawn opaque between two of
+   * them, which the second does not meet, as on WebGPU.
+   */
+  private cardDepthTaken = false;
+  /** Said once: a sprite or a puff of smoke asked for a soft edge where no depth copy could be had. */
+  private warnedCardDepth = false;
   /** Said once: more rectangles than the fixed arm shades, and no froxel table for the rest. */
   private warnedAreaOverflow = false;
   /**
@@ -6863,7 +6870,7 @@ export class WebGL2Renderer implements RendererApi {
     gl.useProgram(batch.program);
     batch.upload(gl, data, camera.position);
     batch.bindMaterial(gl);
-    if (batch.material === 'sprite') this.bindSpriteFades(batch, camera);
+    if (fadesAsCard(batch.material)) this.bindCardFades(batch, camera);
     gl.uniformMatrix4fv(u['uViewProj'] ?? null, false, this.viewProjFor(camera));
     gl.uniform3fv(u['uCameraPos'] ?? null, camera.position);
     gl.uniform1f(u['uTime'] ?? null, timeSeconds);
@@ -6890,12 +6897,12 @@ export class WebGL2Renderer implements RendererApi {
   }
 
   /**
-   * A sprite's two fades and the depth copy the soft one reads. The copy is the frame's opaque
+   * A card's two fades, a sprite's or a puff of smoke's, and the depth copy the soft one reads. The copy is the frame's opaque
    * depth, so it is taken only in the frame's own picture: in a mirror or a probe's face it would
    * be another view's, and the edge stays hard there. Without a scene target there is no copy at
    * all, and the renderer says so once rather than drawing a hard edge that was asked to be soft.
    */
-  private bindSpriteFades(batch: ParticleBatch, camera: Camera): void {
+  private bindCardFades(batch: ParticleBatch, camera: Camera): void {
     const { gl } = this;
     const u = batch.uniforms;
     const scene = this.sceneTarget;
@@ -6906,11 +6913,12 @@ export class WebGL2Renderer implements RendererApi {
       !this.probePassActive &&
       !this.capturePassActive
     ) {
-      depth = scene?.snapshotDepth(true) ?? null;
-      if (depth === null && !this.warnedSpriteDepth) {
-        this.warnedSpriteDepth = true;
+      depth = scene?.snapshotDepth(!this.cardDepthTaken) ?? null;
+      this.cardDepthTaken = depth !== null;
+      if (depth === null && !this.warnedCardDepth) {
+        this.warnedCardDepth = true;
         console.warn(
-          "WebGL2: a 'sprite' asked for a soft edge, which reads a copy of the frame's depth, and " +
+          `WebGL2: a '${batch.material}' asked for a soft edge, which reads a copy of the frame's depth, and ` +
             'this profile keeps none — screenEffects is off, or the driver refused the copy. The ' +
             'edge is hard.',
         );
@@ -6920,8 +6928,8 @@ export class WebGL2Renderer implements RendererApi {
     gl.bindTexture(gl.TEXTURE_2D, depth ?? this.emptyTexture2D);
     gl.uniform1i(u['uDepth'] ?? null, PARTICLE_DEPTH_UNIT);
     gl.uniform4f(u['uFade'] ?? null, batch.softDepth, batch.cameraFade, depth === null ? 0 : 1, 0);
-    mat4.invert(this.spriteInverseProjection, camera.projection);
-    const inverse = this.spriteInverseProjection;
+    mat4.invert(this.cardInverseProjection, camera.projection);
+    const inverse = this.cardInverseProjection;
     gl.uniform4f(
       u['uDepthToViewZ'] ?? null,
       inverse[10] ?? 0,
@@ -7610,14 +7618,28 @@ export class WebGL2Renderer implements RendererApi {
    * Change the quality while drawing: the fields given move, and the rest stay as they are.
    *
    * Applied where the next frame begins, so no frame is drawn half in one profile and half in the other, and what a field's
-   * change touches is rebuilt there and nothing else. The promise resolves once that frame has begun with it. A field this
-   * backend cannot change while it runs keeps its value and is said once in the console, with why; see `liveQuality.ts`.
+   * change touches is rebuilt there and nothing else. The promise resolves once that frame has begun with it, so the loop that
+   * begins frames may not wait for it. **Before the first frame there is none to wait for**, and it is applied at once: a game
+   * can await its player's settings behind its loading screen. A field this backend cannot change while it runs keeps its
+   * value and is said once in the console, with why; see `liveQuality.ts`.
    */
   setQuality(options: RenderQualityOptions): Promise<void> {
     this.releaseRun();
     this.askedQuality = resolveRenderQuality({ ...this.askedQuality, ...options });
     this.qualityPending = true;
+    this.applyBeforeFrames();
     return new Promise((resolve) => this.qualityWaiters.push(resolve));
+  }
+
+  /** Whether a frame was ever begun. Until one is, nobody is there to begin the one a change waits for. */
+  private hasBegun = false;
+
+  /** A change asked for before there are frames, once whoever asks has asked for all of it. */
+  private applyBeforeFrames(): void {
+    if (this.hasBegun) return;
+    void Promise.resolve().then(() => {
+      if (this.qualityPending && !this.hasBegun && !this.contextLost) this.applyAskedQuality();
+    });
   }
 
   private applyAskedQuality(): void {
@@ -10126,6 +10148,7 @@ export class WebGL2Renderer implements RendererApi {
     if (this.contextLost) return;
     /* Before anything of the frame is decided, so the whole frame is drawn with one profile. */
     if (this.qualityPending) this.applyAskedQuality();
+    this.hasBegun = true;
     this.gpuTimer.drawing();
     this.leans.countFrame();
     /* One frame of the jitter's sequence however many times the frame binds its camera. */
@@ -10204,6 +10227,7 @@ export class WebGL2Renderer implements RendererApi {
     }
 
     this.sceneTarget?.begin(this.canvas.width, this.canvas.height);
+    this.cardDepthTaken = false;
     /* The materials' maps on the scene's framebuffer, cleared and disabled: `reflectionKeeps`. */
     this.reflectionTargets?.begin(this.canvas.width, this.canvas.height);
     /* The page is the background where it shows, so nothing is painted over it. */

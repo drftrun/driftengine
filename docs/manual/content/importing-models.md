@@ -126,6 +126,15 @@ baked file would. The container it writes is larger than a baked one too, since 
 vertices nor finds the meshes a model repeats: a 154 MB glTF scene comes to 197 MB this way and
 bakes to 80 MB.
 
+### A piece that shows its inside
+
+A modelling tool that turns faces outward has no answer for a body that is not closed, and leaves the lining of a mouth or a pocket
+the wrong way round. It draws both sides, so nobody sees it there; here the piece is dark, or gone. `woundAgainst(meshes)` finds it
+by its neighbours: two triangles that meet along an edge go along it in opposite ways, unless one of them is inside out. It answers
+with how many triangles that is, which mesh the largest piece belongs to and where it is, or `null`. The baker asks it for
+every model whose materials have one side. An importer of your own can ask it once as a model comes in: it is a fifth of a second for
+150,000 triangles, so not at every load.
+
 ## Onto the screen
 
 ```ts sample=models/main.ts#load

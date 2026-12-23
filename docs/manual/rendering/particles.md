@@ -258,7 +258,9 @@ size, for one that is not square.
 Three options keep a flat card from looking like one. `softDepth` fades a sprite over that many
 metres where it meets the opaque scene, instead of cutting a hard line through the floor; it reads
 the frame's depth, which needs `screenEffects`. `cameraFade` fades it out over that many metres in
-front of the eye, so a puff the camera walks through does not fill the screen. And `sort` draws a
+front of the eye, so a puff the camera walks through does not fill the screen. **A `'smoke'` takes both
+as well**, and fades over no more than half its own width, so one distance serves dust that begins small
+on the floor and the cloud it grows into. And `sort` draws a
 blended batch farthest first, the order an alpha blend assumes; additive light needs no order.
 
 ## Particles from your own plan

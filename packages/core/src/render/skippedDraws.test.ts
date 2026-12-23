@@ -43,25 +43,26 @@ describe('a mesh whose first draw was left out', () => {
     expect(said).toEqual([]);
   });
 
-  it('is said to have no name where it has none, and stops being said', () => {
+  it('is said to have no name where it has none, and stops being said, well after a loading screen has had its share', () => {
     const { said, frames, mesh } = watched();
-    const all = Array.from({ length: 7 }, () => mesh());
+    const all = Array.from({ length: 30 }, () => mesh());
     frames(THERE_FOR_FRAMES);
     for (const one of all) {
       frames(1, one);
       frames(1);
     }
-    expect(said).toHaveLength(4);
+    expect(said).toHaveLength(24);
     expect(said[0]).toMatch(/not drawn for 1 frame while.*MeshOptions\.label/);
-    expect(said[3]).toMatch(/No more of this is said/);
+    expect(said[22]).not.toMatch(/No more/);
+    expect(said[23]).toMatch(/No more of this is said/);
   });
 
-  it('names six and counts the rest', () => {
+  it('names two dozen and counts the rest', () => {
     const { said, frames, mesh } = watched();
-    const all = Array.from({ length: 9 }, (_, i) => mesh(`part ${i}`));
+    const all = Array.from({ length: 27 }, (_, i) => mesh(`part ${i}`));
     frames(THERE_FOR_FRAMES);
     frames(1, ...all);
     frames(1);
-    expect(said[0]).toMatch(/part 0, .*part 5 and 3 more/);
+    expect(said[0]).toMatch(/part 0, .*part 23 and 3 more/);
   });
 });

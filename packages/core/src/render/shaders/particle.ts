@@ -63,6 +63,47 @@ float billow(vec2 p, float t, int octaves) {
 }
 `;
 
+/**
+ * What keeps a flat card from looking like one, for the materials that ask: a sprite and a puff of smoke.
+ *
+ * **Two fades, each 0 for off.** A soft edge where the card meets the scene, by how far in front of the opaque depth it is
+ * over `uFade.x` metres — the hard line it draws where it cuts a floor or a leg — and a fade over `uFade.y` metres in front
+ * of the eye, so a card the camera passes through does not fill the screen and vanish. The first reads a copy of the
+ * frame's depth, which is `uFade.z` at 1; where no copy can be had it is 0 and the edge stays hard.
+ *
+ * **What it gives up:** the fade is measured along the view, so a card a little in front of a wall it never touches is
+ * fainter for it as well. That is right for a puff, which has a thickness its card does not, and it is why the distance is
+ * the caller's to say.
+ */
+const PARTICLE_FADES = `
+/** The frame's opaque depth, copied, for the soft edge. highp for the reason depth always is. */
+uniform highp sampler2D uDepth;
+/** The soft edge's distance, the eye fade's, and whether the depth copy is there to read. */
+uniform vec4 uFade;
+/** A depth sample to view-space metres, as the skin blur takes it. */
+uniform vec4 uDepthToViewZ;
+/** The target's size in pixels, so a fragment finds its own texel of the depth copy. */
+uniform vec2 uViewport;
+
+float viewZ(float depth) {
+  float ndc = ${glslSceneDepthToNdc('depth')};
+  return (uDepthToViewZ.x * ndc + uDepthToViewZ.y) / (uDepthToViewZ.z * ndc + uDepthToViewZ.w);
+}
+
+/** Both fades for a fragment this deep, the soft one over \`over\` metres. */
+float cardFade(float viewDepth, float over) {
+  float fade = 1.0;
+  if (uFade.z > 0.5 && over > 0.0) {
+    float depth = textureLod(uDepth, gl_FragCoord.xy / uViewport, 0.0).r;
+    if (!(${glslIsFarDepth('depth')})) {
+      fade = clamp((abs(viewZ(depth)) - viewDepth) / over, 0.0, 1.0);
+    }
+  }
+  if (uFade.y > 0.0) fade *= clamp(viewDepth / uFade.y, 0.0, 1.0);
+  return fade;
+}
+`;
+
 export const PARTICLE_VERT = `#version 300 es
 /** Per-vertex: the quad corner, and which blade of the cross it belongs to. */
 layout(location = 0) in vec2 aCorner;
@@ -134,6 +175,8 @@ out vec3 vNormal;
 /** The flipbook frame, for the sprite material; and the depth from the eye, for its fades. */
 out float vFrame;
 out float vViewDepth;
+/** Half its width in metres: a puff fades where it meets something over no more than that. */
+out float vHalfWidth;
 
 void main() {
   float s = sin(aSpin);
@@ -213,6 +256,7 @@ void main() {
   world += viewer * uCameraOffset * bladeGain;
   vUv = aCorner;
   vFrame = aSprite.x;
+  vHalfWidth = aSize;
   vColor = aColor;
   vAlpha = aAlpha;
   vAge = aAge;
@@ -244,10 +288,15 @@ void main() {
  * grit whatever the brazier was doing, because grass has no point-light term —
  * and unlit smoke in a world lit by fires is the tell that gives an effect away
  * fastest. A puff catching a flame's colour is most of what makes it belong.
+ *
+ * **And soft where it meets something**, where the batch asks (`PARTICLE_FADES`): a puff let off at somebody's feet had a
+ * flat bottom along the floor and a straight line down each leg. Over no more than half its own width, because dust begins
+ * small and on the ground, and a distance made for the cloud it grows into would leave nothing of it there.
  */
 export const PARTICLE_SMOKE_FRAG = `#version 300 es
 precision highp float;
 
+/* Every output of the vertex stage, in its order, read or not: see the sprite's. */
 in vec2 vUv;
 in vec3 vColor;
 in float vAlpha;
@@ -255,6 +304,9 @@ in float vAge;
 in float vSeed;
 in vec3 vWorldPos;
 in vec3 vNormal;
+in float vFrame;
+in float vViewDepth;
+in float vHalfWidth;
 
 uniform float uTime;
 uniform vec3 uDirectionalDir;
@@ -264,7 +316,7 @@ uniform vec3 uCameraPos;
 uniform int uNoiseOctaves;
 /** How strongly the noise eats into the puff. 0 is a plain soft ball. */
 uniform float uErosion;
-
+${PARTICLE_FADES}
 ${LAMP_SLOTS_GLSL}
 
 ${FOG_GLSL}
@@ -294,6 +346,7 @@ void main() {
   float mask = clamp(body * erode, 0.0, 1.0);
   // Feather the last of it out rather than letting a noise threshold flicker.
   mask *= smoothstep(0.0, 0.25, mask);
+  mask *= cardFade(vViewDepth, min(uFade.x, vHalfWidth));
   if (mask <= 0.002) discard;
 
   vec3 n3 = normalize(vNormal);
@@ -471,11 +524,7 @@ void main() {
  * a particle's frame naming one; with `uCells.z` at 1 the frame's fraction blends toward the next,
  * so a slow flipbook does not step.
  *
- * **Two fades, each 0 for off.** A soft edge where the sprite meets the scene, by how far in front
- * of the opaque depth it is over `uFade.x` metres — the hard line a flat card draws where it cuts
- * a floor — and a fade over `uFade.y` metres in front of the eye, so a card the camera passes
- * through does not fill the screen and vanish. The first reads a copy of the frame's depth, which
- * is `uFade.z` at 1; where no copy can be had it is 0 and the edge stays hard.
+ * **Two fades**, a soft edge and one in front of the eye: `PARTICLE_FADES`.
  */
 export const PARTICLE_SPRITE_FRAG = `#version 300 es
 precision highp float;
@@ -494,17 +543,9 @@ in float vViewDepth;
 
 /** The image, a surface texture: its first layer. */
 uniform mediump sampler2DArray uSprite;
-/** The frame's opaque depth, copied, for the soft edge. highp for the reason depth always is. */
-uniform highp sampler2D uDepth;
 /** Columns, rows, and 1 to blend between cells. */
 uniform vec4 uCells;
-/** The soft edge's distance, the eye fade's, and whether the depth copy is there to read. */
-uniform vec4 uFade;
-/** A depth sample to view-space metres, as the skin blur takes it. */
-uniform vec4 uDepthToViewZ;
-/** The target's size in pixels, so a fragment finds its own texel of the depth copy. */
-uniform vec2 uViewport;
-uniform vec3 uCameraPos;
+${PARTICLE_FADES}uniform vec3 uCameraPos;
 /** Whether the colour recedes into the medium: \`ParticleBatchOptions.fog\`. */
 uniform int uFogEnabled;
 ${FOG_GLSL}
@@ -522,11 +563,6 @@ vec2 cellUv(int cell, vec2 uv) {
   return (vec2(float(column), float(row)) + uv) / vec2(float(columns), float(rows));
 }
 
-float viewZ(float depth) {
-  float ndc = ${glslSceneDepthToNdc('depth')};
-  return (uDepthToViewZ.x * ndc + uDepthToViewZ.y) / (uDepthToViewZ.z * ndc + uDepthToViewZ.w);
-}
-
 void main() {
   /* The corner's square to the image's: v runs down an image, and up a quad. */
   vec2 uv = vec2(vUv.x * 0.5 + 0.5, 0.5 - vUv.y * 0.5);
@@ -538,16 +574,7 @@ void main() {
     image = mix(image, next, fract(frame));
   }
 
-  float fade = 1.0;
-  if (uFade.z > 0.5 && uFade.x > 0.0) {
-    float depth = textureLod(uDepth, gl_FragCoord.xy / uViewport, 0.0).r;
-    if (!(${glslIsFarDepth('depth')})) {
-      fade = clamp((abs(viewZ(depth)) - vViewDepth) / uFade.x, 0.0, 1.0);
-    }
-  }
-  if (uFade.y > 0.0) fade *= clamp(vViewDepth / uFade.y, 0.0, 1.0);
-
-  float alpha = vAlpha * image.a * fade;
+  float alpha = vAlpha * image.a * cardFade(vViewDepth, uFade.x);
   if (alpha <= 0.001) discard;
   vec3 color = vColor * image.rgb;
   if (uFogEnabled != 0) {

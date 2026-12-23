@@ -9,6 +9,7 @@ import { BloomPass } from '../../bloomPass.ts';
 import { createEnvironment } from '../../environment.ts';
 import { computeLightMatrix } from '../../lightMatrix.ts';
 import { Camera } from '../../camera.ts';
+import { ParticlePool } from '../../particlePool.ts';
 import { MeshBuilder } from '../../../geometry/meshBuilder.ts';
 import { LIGHT_RECORD, LIGHT_TEXELS } from '../../clusteredLights.ts';
 import { resolveRenderQuality } from '../../renderQuality.ts';
@@ -2803,6 +2804,46 @@ test('A REGISTERED PASS READS THE FRAME’S COLOUR AND DEPTH ON WEBGL2, AND ONLY
  * **Particles a compute shader wrote are WebGPU's alone**, since this backend has no compute stage
  * to have written them: asked twice, it says so once and issues no draw either time.
  */
+test('PUFFS OF SMOKE SHARE ONE COPY OF THE DEPTH A FRAME, and one that asks for no soft edge takes none', () => {
+  const { gl, canvas, calls } = recordingGl();
+  const renderer = new Renderer(canvas, resolveRenderQuality({ screenEffects: true }));
+  const camera = new Camera();
+  camera.updateMatrices(16 / 9);
+  const env = createEnvironment();
+  const one = new ParticlePool({
+    capacity: 1,
+    lifeSec: 1,
+    sizeStart: 1,
+    sizeEnd: 1,
+    colorStart: [1, 1, 1],
+    colorEnd: [1, 1, 1],
+    gravity: 0,
+    drag: 0,
+    rise: 0,
+  });
+  one.emit(0, 0, 0, 0, 0, 0, 1, 1);
+  one.update(0);
+  const copies = (softDepth: number): number => {
+    const puffs = [0, 1, 2].map(() =>
+      renderer.createParticles(1, { material: 'smoke', blend: 'alpha', softDepth }),
+    );
+    renderer.beginFrame([0, 0, 0]);
+    const before = calls.length;
+    for (const puff of puffs) renderer.drawParticles(puff, one.particles, camera, env, 0);
+    const drawn = calls.slice(before);
+    renderer.endFrame();
+    expect(drawn.filter((call) => call.name.startsWith('draw'))).toHaveLength(3);
+    return drawn.filter(
+      (call) => call.name === 'blitFramebuffer' && call.args[8] === gl.DEPTH_BUFFER_BIT,
+    ).length;
+  };
+  expect(one.particles.count).toBe(1);
+  expect(copies(0.5)).toBe(1);
+  /* And again in the next, since what stands in front of it has moved. */
+  expect(copies(0.5)).toBe(1);
+  expect(copies(0)).toBe(0);
+});
+
 test('DEVICE PARTICLES ARE REFUSED ONCE IN WORDS ON WEBGL2, AND NOTHING IS DRAWN', () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const { canvas, calls } = recordingGl();

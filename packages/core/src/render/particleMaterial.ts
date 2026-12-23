@@ -15,6 +15,11 @@
  */
 export type ParticleMaterial = 'smoke' | 'spark' | 'mote' | 'sprite';
 
+/** The two drawn as cards large enough to be seen cutting a floor, which fade there. See `ParticleBatchOptions.softDepth`. */
+export function fadesAsCard(material: ParticleMaterial): boolean {
+  return material === 'smoke' || material === 'sprite';
+}
+
 /**
  * A material's shaders from one backend's table of them, or say which names exist. Two tables, each
  * with every name, for the reason `plumeShaders` gives.

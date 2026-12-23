@@ -66,6 +66,50 @@ export function validateClothBinding(data: ClothBindingData, vertices: number): 
       fail(`vertex ${Math.floor(i / 3)} names particle ${data.triangles[i]} of ${particles}`);
     }
   }
+  sayOffNet(data);
+}
+
+/** So far off its triangle, by how long the sides of that are, a vertex is off the net, and so much of a mesh has to be for it to be told. */
+const OFF_NET = 0.5;
+const MANY = 0.05;
+
+/**
+ * Say that a mesh does not lie on the net that moves it.
+ *
+ * A vertex is held off its triangle as a stick is, so where the net folds two sticks go apart, by the more the longer they are: a coat laid four
+ * centimetres outside its net opened into a fan at every fold, and it was looked for in the solver. What this gives up is a word about a garment
+ * that is bound so on purpose, such as one that was modelled thick, whose inside no cloth can follow; its offsets can be drawn in.
+ */
+function sayOffNet({ triangles, offsets, weights, rest }: ClothBindingData): void {
+  const side = (a: number, b: number): number =>
+    Math.hypot(
+      (rest[a * 3] as number) - (rest[b * 3] as number),
+      (rest[a * 3 + 1] as number) - (rest[b * 3 + 1] as number),
+      (rest[a * 3 + 2] as number) - (rest[b * 3 + 2] as number),
+    );
+  let hangs = 0;
+  let off = 0;
+  let most = 0;
+  for (let v = 0; v < weights.length; v++) {
+    if ((weights[v] as number) < 0.5) continue;
+    const [a, b, c] = [triangles[v * 3], triangles[v * 3 + 1], triangles[v * 3 + 2]] as [
+      number,
+      number,
+      number,
+    ];
+    if (a === b && b === c) continue;
+    hangs++;
+    const far = Math.abs(offsets[v] as number);
+    if (far <= (OFF_NET * (side(a, b) + side(b, c) + side(c, a))) / 3) continue;
+    off++;
+    most = Math.max(most, far);
+  }
+  if (off <= hangs * MANY) return;
+  console.warn(
+    `[driftengine] cloth binding: ${Math.round((100 * off) / hangs)}% of what hangs is farther off its net than half a triangle ` +
+      `of it is long, by up to ${(most * 100).toFixed(1)} cm, and opens like a fan wherever the net folds. Lay the net in what is ` +
+      'drawn, or draw the offsets in.',
+  );
 }
 
 /** What a mesh is bound to at rest as RGBA float texels, three a particle, padded to whole rows: see `clothRest`. */

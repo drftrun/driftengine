@@ -482,7 +482,7 @@ import {
 import type { BoltSegments } from '../../boltPool.ts';
 import type { LineSegments } from '../../linePoints.ts';
 import { buildPlumeGeometry } from '../../plumeGeometry.ts';
-import type { ParticleMaterial } from '../../particleMaterial.ts';
+import { fadesAsCard, type ParticleMaterial } from '../../particleMaterial.ts';
 import { facingCode, type ParticleBatchOptions } from '../../particleBatch.ts';
 import type { DeviceParticles, ParticleInstances } from '../../particlePool.ts';
 import { PARTICLE_INDICES } from '../../particleQuad.ts';
@@ -648,7 +648,7 @@ import {
   PARTICLE_VERT_FIELDS,
   createGpuParticles,
   createParticleBindGroupLayout,
-  createSpriteBindGroup,
+  createFadingBindGroup,
   packInstances,
   particleFragBindings,
   particlePipeline,
@@ -1785,13 +1785,27 @@ export class WebGPURenderer implements RendererApi {
    * Change the quality while drawing: the fields given move, and the rest stay as they are.
    *
    * Applied where the next frame begins, so no frame is drawn half in one profile and half in the other, and what a field's
-   * change touches is rebuilt there and nothing else. The promise resolves once that frame has begun with it. A field this
-   * backend cannot change while it runs keeps its value and is said once in the console, with why; see `liveQuality.ts`.
+   * change touches is rebuilt there and nothing else. The promise resolves once that frame has begun with it, so the loop that
+   * begins frames may not wait for it. **Before the first frame there is none to wait for**, and it is applied at once: a game
+   * can await its player's settings behind its loading screen. A field this backend cannot change while it runs keeps its
+   * value and is said once in the console, with why; see `liveQuality.ts`.
    */
   setQuality(options: RenderQualityOptions): Promise<void> {
     this.askedQuality = resolveRenderQuality({ ...this.askedQuality, ...options });
     this.qualityPending = true;
+    this.applyBeforeFrames();
     return new Promise((resolve) => this.qualityWaiters.push(resolve));
+  }
+
+  /** Whether a frame was ever begun. Until one is, nobody is there to begin the one a change waits for. */
+  private hasBegun = false;
+
+  /** A change asked for before there are frames, once whoever asks has asked for all of it. */
+  private applyBeforeFrames(): void {
+    if (this.hasBegun) return;
+    void Promise.resolve().then(() => {
+      if (this.qualityPending && !this.hasBegun) this.applyAskedQuality();
+    });
   }
 
   private applyAskedQuality(): void {
@@ -2186,6 +2200,7 @@ export class WebGPURenderer implements RendererApi {
       if (this.staged !== staged) return;
       staged.ready = true;
       this.qualityPending = true;
+      this.applyBeforeFrames();
     });
   }
 
@@ -3137,15 +3152,15 @@ export class WebGPURenderer implements RendererApi {
   /** Whether this frame has spread its skin: once, at its first blended draw or before its end. */
   private skinScattered = false;
   private readonly skinInverseProjection = mat4.create();
-  /** Scratch for a sprite's depth conversion, so a particle draw allocates nothing. */
-  private readonly spriteInverseProjection = mat4.create();
-  /** Said once: a sprite asked for a soft edge where no depth copy could be had. */
-  private warnedSpriteDepth = false;
+  /** Scratch for a card's depth conversion, so a particle draw allocates nothing. */
+  private readonly cardInverseProjection = mat4.create();
+  /** Said once: a sprite or a puff of smoke asked for a soft edge where no depth copy could be had. */
+  private warnedCardDepth = false;
   /** Said once: more rectangles than the fixed arm shades, and no froxel table for the rest. */
   private warnedAreaOverflow = false;
-  /** What a sprite's depth binding holds where no copy was taken. See `spriteDepthStandIn`. */
-  private spriteDepthEmpty: GPUTextureView | null = null;
-  /** The samplers every sprite batch binds: its image filtered, the depth copy texel for texel. */
+  /** What a card's depth binding holds where no copy was taken. See `cardDepthStandIn`. */
+  private cardDepthEmpty: GPUTextureView | null = null;
+  /** The samplers a batch that fades binds: a sprite's image filtered, the depth copy texel for texel. */
   private spriteLinearSampler: GPUSampler | null = null;
   private spriteNearestSampler: GPUSampler | null = null;
   private sceneColorView: GPUTextureView | null = null;
@@ -6053,12 +6068,12 @@ export class WebGPURenderer implements RendererApi {
     i[atF('uOutputTransform')] = this.passGrade();
     f[atF('uOutputExposure')] = this.passGradeExposure();
 
-    const spriteGroup = batch.material === 'sprite' ? this.spriteFades(batch, camera, f) : null;
+    const fading = fadesAsCard(batch.material) ? this.cardFades(batch, camera, f) : null;
 
     device.queue.writeBuffer(batch.vertUniforms, 0, batch.vertStaging);
     device.queue.writeBuffer(batch.fragUniforms, 0, batch.fragStaging);
 
-    const group = spriteGroup ?? batch.bindGroup;
+    const group = fading ?? batch.bindGroup;
     if (group === null) return;
     const layout = this.particleLayoutFor(batch.material).layout;
     const particlePipe = particlePipeline(
@@ -6092,15 +6107,16 @@ export class WebGPURenderer implements RendererApi {
   }
 
   /**
-   * A sprite's flipbook and fades into its fragment block `f`, and the bind group holding the
-   * frame's depth copy its soft edge reads — built again only when that copy is replaced.
+   * The two fades of a card, a sprite's or a puff of smoke's, into its fragment block `f`, with a sprite's
+   * flipbook, and the bind group holding the frame's depth copy the soft edge reads — built again only when
+   * that copy is replaced.
    *
    * **The copy is the volume's**: `takeVolumeDepth` ends the frame's pass, resolves the opaque
    * depth and reopens, once a frame whoever asks. Only in the frame's own picture: in a mirror or
    * a probe's face it would be another view's depth, and the edge stays hard there, as on WebGL2.
    * Without a composite there is no copy, and the renderer says so once.
    */
-  private spriteFades(batch: GpuParticles, camera: Camera, f: Float32Array): GPUBindGroup | null {
+  private cardFades(batch: GpuParticles, camera: Camera, f: Float32Array): GPUBindGroup | null {
     const fields = batch.fields;
     const atF = (name: string): number => (fields[name]?.offset ?? -4) / 4;
     let depth: GPUTextureView | null = null;
@@ -6111,22 +6127,24 @@ export class WebGPURenderer implements RendererApi {
       !this.capturePassActive
     ) {
       if (this.openPass() !== null && this.takeVolumeDepth()) depth = this.resolvedDepthView;
-      if (depth === null && !this.warnedSpriteDepth) {
-        this.warnedSpriteDepth = true;
+      if (depth === null && !this.warnedCardDepth) {
+        this.warnedCardDepth = true;
         console.warn(
-          "WebGPU: a 'sprite' asked for a soft edge, which reads a copy of the frame's depth, and " +
+          `WebGPU: a '${batch.material}' asked for a soft edge, which reads a copy of the frame's depth, and ` +
             'this profile keeps none — screenEffects is off. The edge is hard.',
         );
       }
     }
-    f[atF('uCells')] = batch.cells[0];
-    f[atF('uCells') + 1] = batch.cells[1];
-    f[atF('uCells') + 2] = batch.blendCells ? 1 : 0;
+    if (fields['uCells'] !== undefined) {
+      f[atF('uCells')] = batch.cells[0];
+      f[atF('uCells') + 1] = batch.cells[1];
+      f[atF('uCells') + 2] = batch.blendCells ? 1 : 0;
+    }
     f[atF('uFade')] = batch.softDepth;
     f[atF('uFade') + 1] = batch.cameraFade;
     f[atF('uFade') + 2] = depth === null ? 0 : 1;
-    mat4.invert(this.spriteInverseProjection, camera.projection);
-    const inverse = this.spriteInverseProjection;
+    mat4.invert(this.cardInverseProjection, camera.projection);
+    const inverse = this.cardInverseProjection;
     f[atF('uDepthToViewZ')] = inverse[10] ?? 0;
     f[atF('uDepthToViewZ') + 1] = inverse[14] ?? 0;
     f[atF('uDepthToViewZ') + 2] = inverse[11] ?? 0;
@@ -6145,20 +6163,20 @@ export class WebGPURenderer implements RendererApi {
     f[atF('uViewport') + 1] = ratio > 1 ? Math.max(1, Math.ceil(height / ratio)) : height;
 
     /* Something single-sampled and unfilterable stands in where there is no copy to read. */
-    const bound = depth ?? this.spriteDepthStandIn();
-    if (batch.spriteGroup === null || batch.spriteGroupDepth !== bound) {
-      batch.spriteGroup = createSpriteBindGroup(
+    const bound = depth ?? this.cardDepthStandIn();
+    if (batch.fadeGroup === null || batch.fadeGroupDepth !== bound) {
+      batch.fadeGroup = createFadingBindGroup(
         this.surface.device,
-        this.particleLayoutFor('sprite').layout,
+        this.particleLayoutFor(batch.material).layout,
         batch,
-        this.particleLayoutFor('sprite').fragSize,
+        this.particleLayoutFor(batch.material).fragSize,
         bound,
         this.spriteSampler(true),
         this.spriteSampler(false),
       );
-      batch.spriteGroupDepth = bound;
+      batch.fadeGroupDepth = bound;
     }
-    return batch.spriteGroup;
+    return batch.fadeGroup;
   }
 
   /** A sprite's image sampler, repeating nothing and filtered, or its depth's, nearest. */
@@ -6179,18 +6197,18 @@ export class WebGPURenderer implements RendererApi {
     return this.spriteNearestSampler;
   }
 
-  /** A one-texel `r32float` for a sprite's depth binding where no copy was taken. */
-  private spriteDepthStandIn(): GPUTextureView {
-    if (this.spriteDepthEmpty === null) {
+  /** A one-texel `r32float` for a card's depth binding where no copy was taken. */
+  private cardDepthStandIn(): GPUTextureView {
+    if (this.cardDepthEmpty === null) {
       const texture = this.surface.device.createTexture({
         label: 'particle.depthStandIn',
         size: [1, 1],
         format: 'r32float',
         usage: 0x04 | 0x02,
       });
-      this.spriteDepthEmpty = texture.createView();
+      this.cardDepthEmpty = texture.createView();
     }
-    return this.spriteDepthEmpty;
+    return this.cardDepthEmpty;
   }
 
   /**
@@ -6209,7 +6227,7 @@ export class WebGPURenderer implements RendererApi {
     const device = this.surface.device;
     const frag = particleFragBindings(material);
     const built: ParticleLayout = {
-      layout: createParticleBindGroupLayout(device, frag.size, material === 'sprite'),
+      layout: createParticleBindGroupLayout(device, frag.size, material),
       fields: frag.fields,
       fragSize: frag.size,
     };
@@ -10096,6 +10114,7 @@ export class WebGPURenderer implements RendererApi {
   beginFrame(clearColor: Vec3): void {
     /* Before anything of the frame is decided, so the whole frame is drawn with one profile. */
     if (this.qualityPending) this.applyAskedQuality();
+    this.hasBegun = true;
     this.cullFrame += 1;
     for (const cache of this.pipelineTargets) cache.countFrame();
     this.latePipelines?.countFrame();

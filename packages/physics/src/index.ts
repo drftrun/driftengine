@@ -148,6 +148,8 @@ export type { ClothBatches } from './clothBatches.ts';
 export { clothFloor } from './skinnedClothSetup.ts';
 export { CLOTHS, bindToSheet, clothSheet } from './clothSheet.ts';
 export type { ClothGrid, ClothMaterial, ClothSheet, SheetBinding } from './clothSheet.ts';
+export { wornSheet } from './clothWorn.ts';
+export type { SheetWearer, WornSheet } from './clothWorn.ts';
 export { ClothObstacles } from './clothObstacles.ts';
 export type { ClothObstacle } from './skinnedClothSetup.ts';
 export { clothFitted } from './clothFitted.ts';

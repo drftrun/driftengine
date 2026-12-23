@@ -5341,6 +5341,76 @@ describe('particle batches', () => {
     expect(near.bindGroup).not.toBe(far.bindGroup);
   });
 
+  it("A PUFF OF SMOKE HAS THE SOFT EDGE IT ASKS FOR: it is given the frame's depth, once a frame, and only where it asked", () => {
+    const drawn = (softDepth: number | undefined, screenEffects = true) => {
+      const stub = stubSurface();
+      const renderer = freshRenderer(stub, resolveRenderQuality({ screenEffects }));
+      const scene = stubScene();
+      const puffs = [0, 1].map(() =>
+        renderer.createParticles(4, {
+          material: 'smoke',
+          blend: 'alpha',
+          ...(softDepth === undefined ? {} : { softDepth }),
+        }),
+      );
+      renderer.beginFrame([0, 0, 0]);
+      stub.encoder.beginRenderPass.mockClear();
+      for (const puff of puffs)
+        renderer.drawParticles(puff, oneParticle(), scene.camera, scene.env, 0);
+      const passes = stub.encoder.beginRenderPass.mock.calls.map((call) => String(call[0]?.label));
+      renderer.endFrame();
+      const [puff] = puffs as [(typeof puffs)[number]];
+      const at = (puff.fields['uFade']?.offset ?? -4) / 4;
+      return { fade: Array.from(puff.fragFloats.subarray(at, at + 3)), passes };
+    };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const soft = drawn(0.5);
+      expect(soft.fade).toEqual([0.5, 0, 1]);
+      /* The depth is copied for the first and is there for the second. */
+      expect(soft.passes.filter((label) => label === 'post.depthResolve')).toHaveLength(1);
+      const hard = drawn(undefined);
+      expect(hard.fade).toEqual([0, 0, 0]);
+      expect(hard.passes).not.toContain('post.depthResolve');
+      expect(warn.mock.calls.filter((call) => /soft edge/.test(String(call[0])))).toHaveLength(0);
+      /* And where the profile keeps no depth it is hard, and says so once. */
+      expect(drawn(0.5, false).fade).toEqual([0.5, 0, 0]);
+      expect(warn.mock.calls.filter((call) => /soft edge/.test(String(call[0])))).toHaveLength(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('a puff given an image ignores it: every group binds what its layout names and no more', () => {
+    const stub = stubSurface();
+    const renderer = freshRenderer(stub);
+    const scene = stubScene();
+    const texture = { view: {} } as never;
+    for (const material of ['smoke', 'sprite'] as const) {
+      const batch = renderer.createParticles(4, { material, blend: 'alpha', texture });
+      stub.device.createBindGroup.mockClear();
+      renderer.beginFrame([0, 0, 0]);
+      renderer.drawParticles(batch, oneParticle(), scene.camera, scene.env, 0);
+      renderer.endFrame();
+      const bindings = (all: readonly { readonly label?: string }[]) =>
+        all
+          .filter(({ label }) => label?.endsWith(`:${material}`))
+          .map((one) =>
+            (one as unknown as { entries: { binding: number }[] }).entries.map((e) => e.binding),
+          );
+      const groups = stub.device.createBindGroup.mock.calls as unknown as { label?: string }[][];
+      const [bound] = bindings(groups.flat());
+      const layouts = stub.device.createBindGroupLayout.mock.calls as unknown as {
+        label?: string;
+      }[][];
+      const [named] = bindings(
+        layouts.flat().filter(({ label }) => label?.startsWith('particle.') === true),
+      );
+      expect(named, material).toHaveLength(material === 'sprite' ? 6 : 4);
+      expect(bound, material).toEqual(named);
+    }
+  });
+
   it('A BATCH DRAWN TWICE IN ONE ENCODER IS REFUSED BY NAME, not drawn twice with its last data', () => {
     /*
      * **A batch's instances and uniforms are its own buffers, written at each draw.** Queue writes
@@ -8478,6 +8548,47 @@ describe('static draws', () => {
     }
     expect(named(gpu)).toEqual([true, true, true]);
     expect(named(glOn)).toEqual([true, true, true]);
+  });
+
+  /*
+   * The promise came back where the next frame began, and whoever waits for it before drawing at all is who would have begun one:
+   * a game that awaited its player's settings behind its loading screen never came out from behind it.
+   */
+  it('COMES BACK FROM A CHANGE THAT IS AWAITED BEFORE THE FIRST FRAME, ON BOTH BACKENDS, with what it has to compile for it too', async () => {
+    const soon = (one: Promise<void>): Promise<string> =>
+      Promise.race([
+        one.then(() => 'back'),
+        new Promise<string>((resolve) => setTimeout(() => resolve('never'), 200)),
+      ]);
+    for (const change of [{ outputExposure: 1.5 }, { sceneSamples: 4 }] as const) {
+      const gpu = freshRenderer(stubSurface(), resolveRenderQuality({ screenEffects: true }));
+      const gl = new WebGL2Renderer(
+        recordingGl().canvas,
+        resolveRenderQuality({ screenEffects: true }),
+      );
+      for (const one of [gpu, gl]) {
+        expect(await soon(one.setQuality(change)), `${one.backend} ${JSON.stringify(change)}`).toBe(
+          'back',
+        );
+        expect(one.quality).toMatchObject(change);
+        one.beginFrame([0, 0, 0]);
+        one.endFrame();
+      }
+      /* Once a game draws, a change is its next frame's again and no frame is drawn half in each. */
+      for (const one of [gpu, gl]) {
+        const later = one.setQuality({ outputExposure: 0.5 });
+        expect(await soon(later), one.backend).toBe('never');
+        expect(one.quality.outputExposure).not.toBe(0.5);
+        /* At the next, or the one after where it had something to compile. */
+        for (let frame = 0; frame < 2; frame += 1) {
+          one.beginFrame([0, 0, 0]);
+          one.endFrame();
+          await new Promise((resolve) => setTimeout(resolve));
+        }
+        expect(await soon(later), one.backend).toBe('back');
+        expect(one.quality.outputExposure).toBe(0.5);
+      }
+    }
   });
 
   /* Switched on while the game runs, timing found a device created without it; now the device carries the feature. */

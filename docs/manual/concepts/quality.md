@@ -181,7 +181,9 @@ where things are added and removed all the time, as an editor's is.
 the next frame, rebuilding only what the change touches: a shadow map at another size, the lit shader
 with another set of features, the scene target at another range or sample count. Where it needs new
 shaders, the old ones go on drawing until the new are compiled, so a settings screen that applies a
-profile never shows an empty frame. The promise it returns resolves when the new profile draws.
+profile never shows an empty frame. The promise it returns resolves when the new profile draws, so the
+loop that draws may not wait for it. Before the first frame it is applied at once: a game can await its
+player's settings while it loads.
 
 ```ts sample=snippets/quality.ts#live
 /**
