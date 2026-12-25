@@ -514,12 +514,14 @@ barrel is: nothing in them is written twice, and nothing in them is a claim no t
   `examples/starter`, `examples/first-game`, `examples/README.md`, the manual's pages or a package's
   description and `npm run create:templates` rewrites them; `scripts/create-templates.test.mjs`
   fails until it has. Edit `skills/driftengine/SKILL.md` by hand, and only there.
-- **Two skills, and `skills/` is also the plugin for Claude** (2026-12-25). `make-a-game` is chosen when somebody asks for a game and names no
-  engine, and `driftengine` is the reference it sends an agent to. `.claude-plugin/marketplace.json` at the root offers `skills/` as a plugin, so what
-  is in that folder is all that is copied to whoever installs it: keep it to skills, the manifest and its `README.md`, which is what
-  Anthropic's directory shows of it. Its version is the release's, which `scripts/release.mjs` writes, because nobody is given a new copy until that
-  number moves; it starts `@driftengine/mcp` at the exact version npm has, since the directory refuses a range. The directory follows `main`, and
-  `claude plugin validate ./skills --profile directory --strict` is the part of its checks that runs here. **A change to `make-a-game` is tried by
+- **Two skills, and a plugin for Claude in two builds** (2026-12-25). `make-a-game` is chosen when somebody asks for a game and names no
+  engine, and `driftengine` is the reference it sends an agent to. **Anthropic's directory follows `skills/` on `main`**, so what is in that folder is
+  all it shows and copies: keep it to skills, the manifest and the `README.md` that is its page. It takes nothing that starts a program from who is
+  not verified there, nor a manifest field it does not know, so that build has the skills alone. **Our own marketplace, `.claude-plugin/marketplace.json`,
+  has the tools as well**: its entry points at `packages/create/templates`, which carries the same skills and has no manifest, since an entry's server
+  is left out where there is one. Both have the release's version, which `scripts/release.mjs` writes, because nobody is given a new copy until that
+  number moves. `claude plugin validate ./skills --profile directory --strict` is the part of the directory's checks that runs here.
+  **A change to `make-a-game` is tried by
   having an agent that has read nothing else make a game with it**: the gates check that what it names is there and cannot tell whether it helps.
 - **Every name the skill gives an agent is checked against the source**, and its frontmatter
   against the Agent Skills format. An invented function in a skill is an agent's afternoon.

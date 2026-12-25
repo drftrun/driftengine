@@ -227,8 +227,8 @@ test('THE PLUGIN FOR CLAUDE TAKES THE NUMBER OF THE RELEASE, and starts the tool
       .replace('"version": "4.29.0"', '"version": "4.31.0"')
       .replace('mcp@4.29.0', 'mcp@4.30.0'),
   );
-  assert.throws(
-    () => pluginReleased('{ "version": "4.29.0" }', { version: '4.31.0', tools: '4.30.0' }),
-    /names no @driftengine\/mcp/,
+  assert.equal(
+    pluginReleased('{ "version": "4.29.0" }', { version: '4.31.0', tools: '4.30.0' }),
+    '{ "version": "4.31.0" }',
   );
 });

@@ -2,14 +2,31 @@
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "driftengine",
   "description": "DriftEngine for Claude: make games by asking for them.",
-  "owner": { "name": "Drift Technologies", "url": "https://driftengine.dev" },
+  "owner": {
+    "name": "Drift Technologies",
+    "url": "https://driftengine.dev"
+  },
   "plugins": [
     {
       "name": "driftengine",
-      "source": "./skills",
-      "description": "Make games by asking for them, with DriftEngine: from a request to a game that has been played, on the web, the desktop or Android.",
+      "displayName": "DriftEngine",
+      "version": "4.29.0",
+      "source": "./packages/create/templates",
+      "description": "Make games by asking for them, with DriftEngine: from a request to a game that has been played, on the web, the desktop or Android. Two skills, with a local server that reads the engine's manual and looks at, plays and measures the game.",
+      "author": {
+        "name": "Drift Technologies",
+        "url": "https://driftengine.dev"
+      },
       "category": "development",
-      "homepage": "https://driftengine.dev/docs/start/with-an-agent"
+      "homepage": "https://driftengine.dev/docs/start/with-an-agent",
+      "repository": "https://github.com/drftrun/driftengine",
+      "license": "Apache-2.0",
+      "mcpServers": {
+        "driftengine": {
+          "command": "npx",
+          "args": ["-y", "@driftengine/mcp@4.29.0", "--follow"]
+        }
+      }
     }
   ]
 }

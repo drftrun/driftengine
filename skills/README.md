@@ -8,45 +8,47 @@ Open Claude in an empty folder and say what you want:
 
 > Make me a little game where a snowplough clears a village square before the sun comes up.
 
-## Install
-
-```sh
-claude plugin install driftengine --marketplace drftrun/driftengine
-```
-
 ## What is in it
 
 - **A skill that makes games**, [`make-a-game`](make-a-game/SKILL.md). It takes a request to a finished game: it settles the design,
   starts a project, builds it in an order that works, and plays it to see that a round can be won and lost.
 - **A skill that knows the engine**, [`driftengine`](driftengine/SKILL.md): the shape of a program, the mistakes a compiler does not
   catch, and where each page of the manual and each example is.
-- **Tools for the game**, a server on your own computer. Claude searches the manual with it and looks up a function in the engine
-  your project has installed. It also photographs the game, plays it with keys and clicks, and measures what a frame costs.
 
-The skills wait until a game is asked for, and leave a project that already has another engine alone.
+They wait until a game is asked for, and leave a project that already has another engine alone.
 
 ## What it runs, fetches and sends
 
-- **It fetches packages from npm**, at `registry.npmjs.org`. The tools are
-  [`@driftengine/mcp`](https://www.npmjs.com/package/@driftengine/mcp), started with `npx` at the exact version this plugin names, and
-  that package depends on no other. A new game is started with `@driftengine/create`, and its project installs the engine, Vite,
-  TypeScript and Vitest.
+The plugin is text. It starts no program, has no server and no hook, and nothing happens until you ask for a game. Then Claude does this, with
+the permissions you give it:
+
+- **It fetches packages from npm**, at `registry.npmjs.org`. `@driftengine/create` starts the project, and the project installs the
+  engine, Vite, TypeScript and Vitest.
 - **It reads pages of the manual and examples** of the engine at `raw.githubusercontent.com`, from this repository, or at
-  `driftengine.dev`, when there is no project yet that has the tools.
-- **It runs your game** when Claude looks at it, plays it or measures it. That starts the project's own development server, reached
-  from your computer only, and Chrome or Edge without a window. Keys and clicks go to that page and never to your keyboard or mouse.
-  Both are closed again after each look.
-- **It writes in the folder of your game**, where Claude writes the program. The tools themselves write nothing there. Their pictures go
-  to a temporary folder that is deleted.
-- **It sends nothing about you, your prompts or your game to us.** It has no account, no key and no statistics.
+  `driftengine.dev`.
+- **It runs your game** to see whether it works, with commands the project has: its own development server, reached from your
+  computer only, and Chrome or Edge without a window. Keys and clicks go to that page and never to your keyboard or mouse.
+- **It writes in the folder of your game**: the program, and pictures of it.
+- **It sends nothing about you, your prompts or your game to us.** There is no account, no key and no statistics.
+
+A project it starts names a local server of the engine's tools in its `.mcp.json`, `@driftengine/mcp`. Claude Code asks you before it
+starts that one.
 
 ## What you need
 
 - Node 22.12 or later.
-- Chrome or Edge, and a graphics card, for the tools that look at the game. Without them Claude can still write a game and test its
-  rules, and you are the first to see it.
+- Chrome or Edge, and a graphics card, for Claude to look at the game. Without them it can still write a game and test its rules, and
+  you are the first to see it.
 
-The plugin has been used on Linux. It is made for Windows and macOS too and has not been tried there.
+The skills have been used on Linux. They are made for Windows and macOS too and have not been tried there.
+
+## From this repository
+
+The engine's own marketplace has the same two skills together with those tools, for whoever wants them before there is a project:
+
+```sh
+claude plugin install driftengine --marketplace drftrun/driftengine
+```
 
 ## Help
 

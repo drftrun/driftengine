@@ -2,7 +2,7 @@
   "name": "driftengine",
   "displayName": "DriftEngine",
   "version": "4.29.0",
-  "description": "Make games by asking for them. Two skills, one that takes a request to a finished game and one that knows the engine, with a local server that reads the engine's manual and looks at, plays and measures the game.",
+  "description": "Make games by asking for them. Two skills: one takes a request to a finished game that has been played, and the other knows the engine it is made with.",
   "author": { "name": "Drift Technologies", "url": "https://driftengine.dev" },
   "homepage": "https://driftengine.dev/docs/start/with-an-agent",
   "repository": "https://github.com/drftrun/driftengine",
@@ -13,9 +13,5 @@
   "supportUrl": "https://github.com/drftrun/driftengine/issues",
   "privacyPolicyUrl": "https://driftengine.dev/privacy",
   "termsOfServiceUrl": "https://driftengine.dev/terms",
-  "network": { "hosts": ["registry.npmjs.org", "raw.githubusercontent.com", "driftengine.dev"] },
-  "skills": ["./make-a-game", "./driftengine"],
-  "mcpServers": {
-    "driftengine": { "command": "npx", "args": ["-y", "@driftengine/mcp@4.29.0", "--follow"] }
-  }
+  "skills": ["./make-a-game", "./driftengine"]
 }

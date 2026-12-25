@@ -146,47 +146,49 @@ test('EVERY PAGE, EXAMPLE, TOOL AND FILE THE SKILLS SEND AN AGENT TO IS THERE', 
 });
 
 /**
- * The plugin for Claude: this repository is its marketplace and `skills/` is all that is copied to whoever installs it.
+ * The plugin for Claude, twice, since Anthropic's directory takes nothing that starts a program from who is not verified there.
  *
+ * Ours is `.claude-plugin/marketplace.json`: the skills as `create` carries them, a folder with no manifest, so that the entry is
+ * the manifest and may name the server. The directory's is `skills/`, with a manifest of its own and nothing that runs.
  * `claude plugin validate . --strict` says the same of the files' shape, on a machine that has it.
  */
-test('THE PLUGIN HAS EVERY SKILL, starts the tools of this release and no other, and has its version', () => {
-  const read = (file) => JSON.parse(readFileSync(path.join(ROOT, file), 'utf8'));
-  const [entry] = read('.claude-plugin/marketplace.json').plugins;
-  assert.equal(entry.source, './skills');
-  const plugin = read('skills/.claude-plugin/plugin.json');
-  assert.equal(plugin.name, entry.name);
-  assert.deepEqual(plugin.skills.map((one) => path.posix.join('skills', one)).sort(), SKILLS);
-  assert.equal(plugin.version, read('package.json').version, 'scripts/release.mjs writes it');
-  /* Exact, as Anthropic's directory asks of whatever a plugin fetches, and the version the tools have here, which is the one on npm. */
-  const tools = read('packages/mcp/package.json').version;
-  assert.deepEqual(plugin.mcpServers.driftengine, {
-    command: 'npx',
-    args: ['-y', `@driftengine/mcp@${tools}`, '--follow'],
+const manifest = (file) => JSON.parse(readFileSync(path.join(ROOT, file), 'utf8'));
+
+test('OUR OWN MARKETPLACE HAS EVERY SKILL AND THE TOOLS, at the versions of this release', () => {
+  const [entry] = manifest('.claude-plugin/marketplace.json').plugins;
+  assert.equal(entry.version, manifest('package.json').version, 'scripts/release.mjs writes it');
+  assert.ok(
+    !existsSync(path.join(ROOT, entry.source, '.claude-plugin/plugin.json')),
+    'a manifest there would have the server of this entry left out',
+  );
+  assert.deepEqual(
+    readdirSync(path.join(ROOT, entry.source, 'skills')).sort(),
+    SKILLS.map((skill) => path.basename(skill)),
+  );
+  /* Exact, and the version the tools have here, which is the one on npm. */
+  const tools = manifest('packages/mcp/package.json').version;
+  assert.deepEqual(entry.mcpServers, {
+    driftengine: { command: 'npx', args: ['-y', `@driftengine/mcp@${tools}`, '--follow'] },
   });
   assert.match(readFileSync(path.join(ROOT, 'packages/mcp/src/cli.ts'), 'utf8'), /'--follow'/);
 });
 
+test("THE DIRECTORY'S PLUGIN HAS EVERY SKILL AND STARTS NOTHING, which is all it takes from us", () => {
+  const plugin = manifest('skills/.claude-plugin/plugin.json');
+  assert.equal(plugin.name, 'driftengine');
+  assert.equal(plugin.version, manifest('package.json').version, 'scripts/release.mjs writes it');
+  assert.deepEqual(plugin.skills.map((one) => path.posix.join('skills', one)).sort(), SKILLS);
+  for (const starts of ['mcpServers', 'lspServers', 'hooks', 'network'])
+    assert.ok(!(starts in plugin), `the directory refuses ${starts}`);
+  assert.ok(existsSync(path.join(ROOT, 'skills', plugin.icon)), plugin.icon);
+});
+
 /**
  * The directory shows the plugin's README as its page, and the engine's own stands in for one that is missing: thirty screens about
- * something else. What the plugin fetches and runs has to be said there, since whoever installs it is not asked again.
+ * something else. Where the skills send an agent has to be said there.
  */
-test("THE PLUGIN'S PAGE IS ITS OWN, and says what is fetched and what is run", () => {
-  const plugin = JSON.parse(
-    readFileSync(path.join(ROOT, 'skills/.claude-plugin/plugin.json'), 'utf8'),
-  );
+test("THE DIRECTORY'S PAGE IS ITS OWN, and says every host the skills send an agent to", () => {
   const page = readFileSync(path.join(ROOT, 'skills/README.md'), 'utf8');
-  const prose = page.replace(/```[\s\S]*?```/g, '');
-  assert.ok(prose.split(/\s+/).length > 40);
-  for (const said of [
-    'claude plugin install driftengine --marketplace drftrun/driftengine',
-    '@driftengine/mcp',
-    '@driftengine/create',
-    ...plugin.network.hosts,
-    ...SKILLS.map((skill) => `${path.basename(skill)}/SKILL.md`),
-  ])
-    assert.ok(page.includes(said), `skills/README.md does not say ${said}`);
-  assert.ok(existsSync(path.join(ROOT, 'skills', plugin.icon)), plugin.icon);
   /* The two that are links for a person: the repository's page, and the editor. */
   const forPeople = ['github.com', 'studio.driftengine.dev'];
   const named = SKILLS.flatMap((skill) =>
@@ -197,11 +199,16 @@ test("THE PLUGIN'S PAGE IS ITS OWN, and says what is fetched and what is run", (
       ])
       .map(([, host]) => host),
   );
-  assert.deepEqual(
-    [...new Set(named)].filter((host) => ![...plugin.network.hosts, ...forPeople].includes(host)),
-    [],
-    'a skill sends an agent to a host the plugin does not declare',
-  );
+  const hosts = [...new Set(named)].filter((host) => !forPeople.includes(host));
+  for (const said of [
+    'claude plugin install driftengine --marketplace drftrun/driftengine',
+    '@driftengine/create',
+    '@driftengine/mcp',
+    '`registry.npmjs.org`',
+    ...hosts.map((host) => `\`${host}\``),
+    ...SKILLS.map((skill) => `${path.basename(skill)}/SKILL.md`),
+  ])
+    assert.ok(page.includes(said), `skills/README.md does not say ${said}`);
 });
 
 test("a project's page loses the index's link, gains an icon, and finds its program in src", () => {

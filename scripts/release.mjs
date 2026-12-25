@@ -158,16 +158,15 @@ export function planRelease({ workspaces, changed, version, published = new Map(
 }
 
 /**
- * The plugin's manifest as a release leaves it: the release's own number, and its tools at the version `@driftengine/mcp` has on npm.
+ * A manifest of the plugin as a release leaves it: the release's own number, and its tools at the version `@driftengine/mcp` has on npm.
  *
  * The two differ whenever a release leaves the tools alone, and the number of the release would then name a package that does not exist.
+ * The directory's plugin has no tools, and gets the number alone.
  */
 export function pluginReleased(manifest, { version, tools }) {
-  const pinned = /@driftengine\/mcp@[\d.]+/;
-  if (!pinned.test(manifest)) throw new Error('the plugin names no @driftengine/mcp at a version');
   return manifest
     .replace(/("version": )"[^"]*"/, `$1"${version}"`)
-    .replace(pinned, `@driftengine/mcp@${tools}`);
+    .replace(/@driftengine\/mcp@[\d.]+/, `@driftengine/mcp@${tools}`);
 }
 
 /** The workspace root and every workspace it declares, with their manifests. */
@@ -253,11 +252,13 @@ function main(args) {
   for (const [relative, manifest] of plan.manifests)
     writeFileSync(path.join(ROOT, relative), `${JSON.stringify(manifest, null, 2)}\n`);
   /* The plugin for Claude is no package and is offered from this repository, so whoever has it is given a new one when this number moves. */
-  const plugin = path.join(ROOT, 'skills/.claude-plugin/plugin.json');
   const tools = JSON.parse(
     readFileSync(path.join(ROOT, 'packages/mcp/package.json'), 'utf8'),
   ).version;
-  writeFileSync(plugin, pluginReleased(readFileSync(plugin, 'utf8'), { version: args[0], tools }));
+  for (const file of ['skills/.claude-plugin/plugin.json', '.claude-plugin/marketplace.json']) {
+    const at = path.join(ROOT, file);
+    writeFileSync(at, pluginReleased(readFileSync(at, 'utf8'), { version: args[0], tools }));
+  }
   /* The changelog's head says what it published, if it is this release: the entries are written by hand, the list is not. */
   const changelog = path.join(ROOT, 'packages/core/CHANGELOG.json');
   const releases = JSON.parse(readFileSync(changelog, 'utf8'));
