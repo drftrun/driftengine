@@ -18,11 +18,39 @@ import type { JointRef } from '../alive/standing.ts';
 import { jointOf } from '../alive/standing.ts';
 import { bindPose } from '../bindPose.ts';
 import { readTwoBone, solveTwoBone } from '../ik.ts';
-import { placedTurn } from '../ikMath.ts';
+import { onto, placedTurn } from '../ikMath.ts';
 import type { JointLimits } from '../limits.ts';
 import type { Pose } from '../pose.ts';
 import type { Skeleton } from '../skeleton.ts';
-import { FAR, PART, farInto } from './solid.ts';
+import { crossed } from './crossed.ts';
+import {
+  BEYOND,
+  around,
+  ask,
+  boundAt,
+  boundTurn,
+  fromSkin,
+  groundOf,
+  pointsOf,
+  rotated,
+  spreadOut,
+  turnIn,
+} from './ground.ts';
+import type { Ground, Points } from './ground.ts';
+import {
+  OFF,
+  WRONGS,
+  again,
+  better,
+  createLaying,
+  follow,
+  forget,
+  movedTo,
+  offer,
+  rests,
+} from './laying.ts';
+import type { Laying } from './laying.ts';
+import { FAR, PART } from './solid.ts';
 
 /** A limb that is kept out of a body and may be laid on one. */
 export interface TouchLimb {
@@ -107,9 +135,50 @@ interface Limb {
   /** And how fast that was changing, in metres a second. */
   readonly movedRate: vec3;
   readonly bentRate: vec3;
+  /** The parts of a body that are its first bone. */
+  readonly upper: Uint8Array;
+  /** The limb it is crossed with, whether it is on top of that, and how its joints are turned for either, once that is found. */
+  crossed: Limb | null;
+  isTop: boolean;
+  /** Which of all that was ever said to rest this was. */
+  said: number;
+  readonly folded: { top: Float32Array | null; below: Float32Array | null };
+  /** The joint it hangs from that is its own, or −1: a collarbone, which goes with an arm that is crossed, and how that is turned for it. */
+  readonly collar: number;
+  readonly collarFolded: Float32Array;
+  /** Whether it can be: arms that are not a person's are laid on each other as any limb is. */
+  isFoldable: boolean;
+  /** Where it lay as it began to be crossed, or as it ceased to be, and how much of the way from there it has gone. */
+  readonly begun: Float32Array;
+  folds: number;
+  /** Whether the way it lies is that of one that is crossed. */
+  isFolded: boolean;
   /** What it is said to rest on in this frame, which is `laid`, or null. */
   rest: Laid | null;
   readonly laid: Laid;
+  /** How much of a rest there was in the frame before, and whether what is left of one is on its way off. */
+  goes: number;
+  isLeaving: boolean;
+  /** Where it lies on that, from frame to frame; how its joints were animated in this one, and how they were left in the one before. */
+  readonly laying: Laying;
+  /** Another place that is looked at beside it, and how far that has come. */
+  readonly other: Laying;
+  /** Where it is while somebody else keeps it off themselves, and what of them does: see `keepOff`. */
+  readonly fending: Laying;
+  readonly stops: {
+    whose: BodySolid | null;
+    by: readonly JointRef[] | undefined;
+    parts: Uint8Array;
+  };
+  looked: number;
+  /** Its hand and its elbow on that, and how the hand is turned: see `remember`. */
+  readonly lies: vec3;
+  readonly elbow: vec3;
+  readonly turned: quat;
+  /** For every place that is asked of it, whether it is beyond the limb's end joint. */
+  readonly isEnd: Uint8Array;
+  readonly raw: Float32Array;
+  readonly last: Float32Array;
 }
 /** What a limb rests on, found: kept from one frame to the next. */
 interface Laid {
@@ -122,6 +191,12 @@ interface Laid {
   fingers: ArrayLike<number> | undefined;
   weight: number;
 }
+/** What of a body is no limb below its bend, by places on it, and which of its parts are that, and which are no limb at all. */
+interface Trunk {
+  readonly points: Points;
+  readonly parts: Uint8Array;
+  readonly bare: Uint8Array;
+}
 interface Finger {
   readonly joints: readonly number[];
   /** How each is turned at rest from the one above it, and the line it closes about told as it is then, for one that no limit says it of. */
@@ -129,20 +204,6 @@ interface Finger {
   readonly lines: readonly vec3[];
   readonly points: Points;
   closed: number;
-}
-interface Points {
-  readonly at: Float32Array;
-  readonly joints: Uint16Array;
-  readonly count: number;
-}
-/** A body to ask, and for each of its parts what takes a place in the model into how that part is at rest. */
-interface Ground {
-  readonly solid: BodySolid;
-  readonly into: readonly mat4[];
-  /** What each part is within, at rest, six numbers each; where its joint is; and which part it hangs from. */
-  readonly boxes: Float32Array;
-  readonly places: Float32Array;
-  readonly up: Int32Array;
 }
 
 /** How long something that rests takes to come on and to go, in seconds. */
@@ -160,8 +221,6 @@ export const TOUCHING_SHARE = 0.55;
 /** How far before it is needed a push begins, and how long it takes to let go, in metres and seconds. */
 const AHEAD = 0.008;
 const LET_GO = 0.2;
-/** How far past what gives is what anybody would see: a hand that was laid is moved off for it, and for nothing less. */
-const WRONG = 0.006;
 
 /**
  * Keeps the limbs of one body out of the rest of it, and lays them on what they are said to rest on. Once a frame, after the joints are held: `rest` for
@@ -173,6 +232,11 @@ export class BodyTouch<Name extends string = string> {
   private readonly gives: number;
   private readonly press: number;
   private readonly limits: JointLimits | undefined;
+  private isThorough = false;
+  private said = 0;
+  private isFound = false;
+  /** What is no limb below its bend: places on it, and which parts it is. Found when it is first asked for. */
+  private trunkFound: Trunk | null = null;
   /** What takes a place in this model into whoever was rested on last. */
   private theirs: { readonly of: Ground; readonly seen: Ground } | null = null;
 
@@ -188,6 +252,29 @@ export class BodyTouch<Name extends string = string> {
     this.ground = groundOf(solid, skeleton);
     for (const [name, limb] of Object.entries<TouchLimb>(limbs))
       this.limbs.set(name, this.limbOf(name, limb));
+  }
+
+  private get trunk(): Points {
+    return this.trunkOf().points;
+  }
+  private get trunkParts(): Uint8Array {
+    return this.trunkOf().parts;
+  }
+  private trunkOf(): Trunk {
+    if (this.trunkFound !== null) return this.trunkFound;
+    const { joints } = this.skeleton;
+    const isBelow = (joint: number, from: 'root' | 'mid'): boolean => {
+      for (let up = joint; up >= 0; up = joints[up]?.parent ?? -1)
+        for (const limb of this.limbs.values()) if (up === limb[from]) return true;
+      return false;
+    };
+    const mine = this.solid.joints.filter((joint) => !isBelow(joint, 'mid'));
+    this.trunkFound = {
+      points: pointsOf(this.solid, new Set(mine), TRUNK),
+      parts: Uint8Array.from(this.solid.joints, (joint) => (mine.includes(joint) ? 1 : 0)),
+      bare: Uint8Array.from(this.solid.joints, (joint) => (isBelow(joint, 'root') ? 0 : 1)),
+    };
+    return this.trunkFound;
   }
 
   /** Have a limb lie on something in the next `settle`, and in that one alone. */
@@ -206,11 +293,14 @@ export class BodyTouch<Name extends string = string> {
       laid.rider = joints[0] ?? 0;
       laid.on.splice(0, Infinity, ...rest.on);
       laid.whose = solid;
+      limb.laying.isKnown = false;
     }
     laid.of = rest.of;
     laid.fingers = rest.fingers;
     laid.weight = rest.weight ?? 1;
     limb.rest = laid;
+    this.said += 1;
+    limb.said = this.said;
   }
 
   /** Have everything rest that a clip says does at a moment of it, in the next `settle`: each comes and goes over a quarter of a second. */
@@ -224,6 +314,25 @@ export class BodyTouch<Name extends string = string> {
       for (const limb of this.limbs.values())
         if (limb.tip === joint) this.rest(limb.name as Name, SAID);
     }
+  }
+
+  /** Whether a clip has a limb crossed with another at a moment of it: each rests on the other then, its first joint among what it rests on. */
+  areCrossed(clip: AnimationClip, name: Name, seconds: number): boolean {
+    const isOn = (one: Limb, other: Limb): boolean =>
+      (clip.rests ?? NONE).some(
+        ({ joint, on, from, to }) =>
+          joint === one.tip && on.includes(other.root) && restWeight(from, to, seconds) > 0,
+      );
+    const limb = this.named(name);
+    for (const other of this.limbs.values())
+      if (other !== limb && isOn(limb, other) && isOn(other, limb)) return true;
+    return false;
+  }
+
+  /** Whether any of them lies on something, or is on its way off it: for who asks for `settle` only while there is something to settle. */
+  get isLaid(): boolean {
+    for (const limb of this.limbs.values()) if (limb.rest !== null || limb.goes > 0) return true;
+    return false;
   }
 
   /** The limbs there are, by name. */
@@ -247,15 +356,44 @@ export class BodyTouch<Name extends string = string> {
   /**
    * Lay what rests and bring out what is too deep, one limb after another, in a pose whose joints are held already. The skeleton is left in that
    * pose. One after another and not all at once, because two arms that rest on each other would each go after where the other was.
+   *
+   * `isThorough` looks for the best place there is in every frame, for a clip that is put right once and played often: ten times as long, which is
+   * nothing before a game and too much in one.
    */
-  settle(pose: Pose, dtSec: number): void {
+  settle(pose: Pose, dtSec: number, isThorough = false): void {
+    this.isThorough = isThorough;
     const { skeleton } = this;
+    /* Whatever else rests is where it lay in the frame before while the first of them is laid: of two arms that are crossed each lies on the other. */
+    for (const limb of this.limbs.values()) {
+      if (limb.rest === null) continue;
+      read(limb, pose, limb.raw);
+      if (limb.laying.isKnown) write(limb, pose, limb.last);
+    }
     skeleton.applyPose(pose);
+    for (const limb of this.limbs.values()) this.crossing(limb);
+    /* How they lie may have been found just now, in a pose of its own. */
+    if (this.isFound) skeleton.applyPose(pose);
+    this.isFound = false;
     for (const limb of this.limbs.values()) {
       const { rest } = limb;
       const weight = rest === null ? 0 : Math.max(0, Math.min(1, rest.weight));
-      if (rest !== null && weight > 0) this.lay(limb, rest, pose, dtSec, weight);
-      this.keepOut(limb, pose, dtSec, (1 - weight) ** 2);
+      const goes = Math.max(0, limb.goes - dtSec / COMES);
+      let much = weight;
+      if (rest !== null && weight > 0) {
+        /* Told to rest again while it was on its way off, it goes on from there. */
+        if (limb.isLeaving) much = Math.max(weight, goes);
+        limb.isLeaving = limb.isLeaving && goes > weight;
+        if (limb.crossed === null) this.lay(limb, rest, pose, dtSec, much);
+        else this.cross(limb, pose, dtSec, much);
+        limb.goes = much;
+      } else {
+        much = goes;
+        limb.goes = goes;
+        limb.isLeaving = goes > 0;
+        if (goes > 0) this.leave(limb, pose, goes * goes * (3 - 2 * goes));
+        else limb.laying.isKnown = limb.isFolded = false;
+      }
+      this.keepOut(limb, pose, dtSec, (1 - much) ** 2);
       limb.rest = null;
     }
   }
@@ -347,6 +485,102 @@ export class BodyTouch<Name extends string = string> {
       const o = (this.solid.joints[k] ?? 0) * 16;
       for (let i = 0; i < 16; i += 1) into[i] = palette[o + i] ?? 0;
       mat4.invert(into, into);
+    }
+  }
+
+  /**
+   * Whether a limb is crossed with another: each is said to rest on the other, on its first bone among what is said. **The one that comes to rest last is
+   * on top**, and of two that do at once the one that was said last.
+   */
+  private crossing(limb: Limb): void {
+    const was = limb.crossed;
+    limb.crossed = null;
+    for (const other of this.limbs.values())
+      if (other !== limb && liesOn(limb, other) && liesOn(other, limb)) limb.crossed = other;
+    const { crossed: other } = limb;
+    if (other === null || was === other) return;
+    limb.isTop = limb.goes > 0 === other.goes > 0 ? limb.said > other.said : other.goes > 0;
+    const [top, below] = limb.isTop ? [limb, other] : [other, limb];
+    if (top.folded.top === null) this.findFolded(top, below);
+    if (!limb.isFoldable) limb.crossed = null;
+  }
+
+  /**
+   * Find now how two limbs lie that are crossed, `top` over `below`, and not as they first are: it takes some hundredths of a second, once for each way
+   * round, which is a frame that is late in the middle of a game and nothing before one.
+   */
+  foresee(top: Name, below: Name): void {
+    const [over, under] = [this.named(top), this.named(below)];
+    if (over.folded.top === null) this.findFolded(over, under);
+  }
+
+  /** A limb that is crossed with another, as far as `weight` says: as it was found to be for that, in the joints above it as those are now. */
+  private cross(limb: Limb, pose: Pose, dtSec: number, weight: number): void {
+    /* One that lay there some other way goes over into it, and is not there at once. */
+    if (!limb.isFolded) {
+      limb.begun.set(limb.last);
+      limb.folds = limb.laying.isKnown ? 0 : 1;
+      limb.isFolded = true;
+      limb.laying.isKnown = false;
+    }
+    write(limb, pose, limb.raw);
+    keep(limb, pose);
+    write(limb, pose, limb.folded[limb.isTop ? 'top' : 'below'] as Float32Array);
+    if (limb.folds < 1) {
+      limb.folds = Math.min(1, limb.folds + dtSec / COMES);
+      towards(limb, pose, limb.begun, 1 - limb.folds ** 2 * (3 - 2 * limb.folds));
+    }
+    read(limb, pose, limb.last);
+    blend(limb, pose, weight);
+    this.carriesCollar(limb, pose, weight);
+    this.skeleton.applyPose(pose);
+  }
+  /** A collarbone as it is under an arm that is crossed, so much of the way: an arm that was found on one that lies still is off by what this one moves. */
+  private carriesCollar({ collar, collarFolded: to }: Limb, pose: Pose, much: number): void {
+    if (collar < 0) return;
+    const o = collar * 4;
+    const r = pose.rotation;
+    quat.set(NOW, r[o] ?? 0, r[o + 1] ?? 0, r[o + 2] ?? 0, r[o + 3] ?? 1);
+    quat.set(NEXT, to[0] ?? 0, to[1] ?? 0, to[2] ?? 0, to[3] ?? 1);
+    quat.slerp(NOW, NOW, NEXT, much);
+    for (let c = 0; c < 4; c += 1) r[o + c] = NOW[c] as number;
+  }
+
+  /** One that was crossed and rests on alone, since the other has gone: from where it is, and not from nowhere. */
+  private unfolds(limb: Limb, rider: mat4): void {
+    const { laying } = limb;
+    const { pose } = LAID as Required<Trying>;
+    forget(laying);
+    write(limb, pose, limb.last);
+    this.readOff(laying.at);
+    this.skeleton.applyPose(pose);
+    this.stands(limb, rider);
+    laying.shown.set(laying.at);
+    laying.wrong = Infinity;
+    laying.isKnown = true;
+    limb.isFolded = false;
+  }
+
+  /** Find how two limbs of this body are when they are crossed, once. */
+  private findFolded(top: Limb, below: Limb): void {
+    const { skeleton, ground, limits } = this;
+    const { bare } = this.trunkOf();
+    const hands = (pose: Pose): void => {
+      this.gathered(top, pose);
+      this.gathered(below, pose);
+    };
+    this.isFound = true;
+    const { pose, wrong } = crossed({ skeleton, ground, bare, limits, hands }, top, below);
+    for (const [limb, which] of [
+      [top, 'top'],
+      [below, 'below'],
+    ] as const) {
+      const found = new Float32Array(limb.joints.length * 4);
+      read(limb, pose, found);
+      limb.folded[which] = found;
+      const { collar } = limb;
+      if (collar >= 0) limb.collarFolded.set(pose.rotation.subarray(collar * 4, collar * 4 + 4));
+      limb.isFoldable = wrong < NO_WAY;
     }
   }
 
@@ -495,137 +729,739 @@ export class BodyTouch<Name extends string = string> {
   }
 
   /**
-   * Lay a hand down, as much of it as `weight` says. The palm first, and then the arm behind it is brought round whatever it is in, its elbow out; where
-   * that has the hand slide, it is laid down again where it slid to. They take turns, since each undoes a little of the other.
+   * Lay a hand down, as much of it as `weight` says: from where it lay in the frame before, a little better, and shown as it gets there. What is
+   * better is one number (`wrongAt`), since a palm that is laid first and an arm that is brought out after it undo each other for ever.
    */
   private lay(limb: Limb, rest: Laid, pose: Pose, dtSec: number, weight: number): void {
-    const { palm } = limb;
+    const { palm, laying } = limb;
     if (palm === null) return;
+    write(limb, pose, limb.raw);
     keep(limb, pose);
-    const ground = this.under(rest.of);
-    if (rest.fingers !== undefined) this.pointing(rest, rest.fingers, GO);
-    let best = -Infinity;
-    for (let turn = 0; turn < 4; turn += 1) {
-      this.palmDown(limb, rest, palm, ground, pose);
-      const isSlid = this.goRound(limb, pose);
-      /* As much of the palm on it as there is, less whatever of the arm is where anybody would see it is wrong. The best is kept, and not the last. */
-      this.refresh();
-      const deep = this.pressed(limb, WAY).depth;
-      const worth = this.touching(palm, ground, rest.parts) - Math.max(0, deep - WRONG) * 20;
-      if (worth > best) {
-        best = worth;
-        limb.joints.forEach((joint, k) => {
-          for (let c = 0; c < 4; c += 1) BEST[k * 4 + c] = pose.rotation[joint * 4 + c] ?? 0;
-        });
-      }
-      if (!isSlid) break;
-    }
-    limb.joints.forEach((joint, k) => {
-      for (let c = 0; c < 4; c += 1) pose.rotation[joint * 4 + c] = BEST[k * 4 + c] ?? 0;
-    });
     this.skeleton.applyPose(pose);
+    const ground = this.under(rest.of);
+    this.refresh();
+    if (rest.fingers !== undefined) this.pointing(rest, rest.fingers, GO);
+    this.bends(limb, POLE);
+    vec3.copy(ELBOW, POLE);
+    this.whereIs(limb.tip, FROM);
+    vec3.add(PLACE, FROM, vec3.transformQuat(A, limb.middle, turnIn(this.skeleton, limb.tip, NOW)));
+    /* That looks at the palm: from inside of them the nearest of all may be on another side than the one it is meant for. */
+    vec3.transformQuat(LOOKS, limb.looks, NOW);
+    if (!fromSkin(ground, rest.parts, PLACE, ASKED, LOOKS))
+      fromSkin(ground, rest.parts, PLACE, ASKED);
+    for (let c = 0; c < 3; c += 1)
+      NEAREST[c] = (PLACE[c] as number) - (ASKED[c] as number) * (ASKED[FAR] as number);
+
+    LAID.limb = limb;
+    LAID.rest = rest;
+    LAID.palm = palm;
+    LAID.ground = ground;
+    LAID.pose = pose;
+    /*
+     * All of the looking at once only where all of it is seen at once. One that comes on over a quarter of a second has that long to be found in, and
+     * a frame that did it all would be one that is late.
+     */
+    const rider = this.riding(rest, ground);
+    if (limb.isFolded) this.unfolds(limb, rider);
+    const isNew = !laying.isKnown;
+    if (isNew) {
+      forget(laying);
+      forget(limb.other);
+      limb.looked = 0;
+      laying.wrong = Infinity;
+    } else this.carried(limb, laying, rider);
+    const isAll = this.isThorough || (isNew && weight > 0.2);
+    /* What was a good place as it came on may be a bad one by the time all of it is there. */
+    if (this.isThorough) limb.looked = 0;
+    WAS_AT.set(laying.at);
+    if (again(laying, this.wrongAt)) {
+      /* All at once it lies badly, since what it lies on is somewhere else: it is looked for all round, as at first. */
+      if (laying.seconds === 0) limb.looked = 0;
+      const was = laying.wrong;
+      this.proposed(laying, isNew ? LANDINGS : 1);
+      better(laying, this.wrongAt);
+      if (laying.wrong === was) rests(laying);
+    }
+    this.look(limb, isAll ? LOOKS_AT * STEPS : A_FRAME);
+    for (let k = 0; isAll && k < STEPS; k += 1) better(laying, this.wrongAt);
+    if (isNew || laying.at.some(isMoved)) this.remember(limb, rider);
+    follow(laying, dtSec);
+    this.placeAt(laying.shown);
     this.close(limb, rest, ground, pose, dtSec);
     blend(limb, pose, weight);
+    read(limb, pose, limb.last);
     this.skeleton.applyPose(pose);
   }
 
-  /** Turn an arm's bend out of what it is in, with its hand where it is, or as near to there as lets it. Says whether the hand was moved. */
-  private goRound(limb: Limb, pose: Pose): boolean {
-    this.whereIs(limb.tip, FROM);
-    const was = turnIn(this.skeleton, limb.tip, WAS);
-    vec3.set(NEED, 0, 0, 0);
-    vec3.set(BEND, 0, 0, 0);
-    let isSlid = false;
-    for (let round = 0; round < 6; round += 1) {
-      this.refresh();
-      const deep = this.pressed(limb, WAY);
-      if (!(deep.depth > 0.0015)) break;
-      const by = Math.min(deep.depth, 0.12);
-      if (deep.isBend) vec3.scaleAndAdd(BEND, BEND, WAY, by);
-      /* An arm that is straight has no bend to turn out, and one that has gone round and is in it still needs more: its hand comes up toward the shoulder. */
-      if (deep.isBend && round > 0) {
-        this.whereIs(limb.root, A);
-        vec3.subtract(A, A, FROM);
-        vec3.scaleAndAdd(NEED, NEED, vec3.normalize(A, A), Math.max(0.004, by));
-        isSlid = true;
+  /**
+   * Keep the limbs of whoever this is out of somebody else's body, from the bend of each to its end, in a pose that is settled already: a fist stops at
+   * whom it hits. The skeleton is left in that pose. Whether any limb was moved.
+   *
+   * **It goes on from where it was last outside**, and is drawn from there to where it is animated for as far as they let it. A fist is animated through
+   * a body in two frames, and from past its middle the shortest way out is out of its back.
+   *
+   * `stoppedBy` says of a limb what of them stops it, by joint, where that is not all of them: a kick to a belly goes past a knee that is in its way, and
+   * the knee has to give.
+   */
+  keepOff(
+    pose: Pose,
+    another: Another,
+    stoppedBy?: Readonly<Partial<Record<Name, readonly JointRef[]>>>,
+  ): boolean {
+    const { skeleton } = this;
+    skeleton.applyPose(pose);
+    const ground = this.under(another);
+    this.refresh();
+    let isAny = false;
+    for (const limb of this.limbs.values()) {
+      read(limb, pose, limb.raw);
+      LAID.limb = limb;
+      LAID.pose = pose;
+      LAID.ground = ground;
+      this.stopped(limb, another.touch, stoppedBy?.[limb.name as Name]);
+      const { fending } = limb;
+      /* Where it was is told by whoever has it: held to whom it meets, an arm is swung about by somebody who falls. */
+      const rider = AS_IT_IS;
+      const isIn = this.deepIn(limb, ground, EVERY) > this.gives;
+      if (!isIn && !fending.isKnown) {
+        this.stands(limb, rider);
+        continue;
       }
-      if (!deep.isBend || (round > 3 && deep.depth > WRONG)) {
-        vec3.scaleAndAdd(NEED, NEED, WAY, by);
-        isSlid = isSlid || deep.depth > WRONG;
-      }
-      this.move(limb, pose, was);
+      keep(limb, pose);
+      this.whereIs(limb.tip, FROM);
+      this.bends(limb, ELBOW);
+      if (!fending.isKnown) forget(fending);
+      vec3.copy(STOOD, limb.lies);
+      this.carried(limb, fending, rider, 2);
+      this.nearly(limb, ground);
+      fending.wrong = Infinity;
+      fending.seconds = 0;
+      again(fending, this.wrongOff);
+      /* Where it is animated, at once, where nothing is between: it is let go of, or they have come over the place it was kept at. */
+      if (isIn && this.drawnBack(limb, ground, LANDS)) offer(fending, LANDS, this.wrongOff);
+      const isHome = !isIn && this.homeward(fending);
+      if (!isIn && !isHome && this.isClear(limb, ground)) offer(fending, ZERO, this.wrongOff);
+      for (let k = 0; !isHome && k < FENDS; k += 1)
+        if (!better(fending, this.wrongOff, SMALL, this.doesOff)) break;
+      this.placeAt(fending.at, false);
+      this.stands(limb, rider);
+      /* Back where it is animated, it is let go of. */
+      let off = 0;
+      for (let k = 0; k < OFF; k += 1) off = Math.max(off, Math.abs(fending.at[k] as number));
+      fending.isKnown = isIn || off > 0.02;
+      if (!fending.isKnown) {
+        unkeep(limb, pose);
+        skeleton.applyPose(pose);
+      } else isAny = true;
     }
-    return isSlid;
+    return isAny;
   }
 
-  /** The palm of a hand turned to what is under it, round until its fingers point as they were said to, and down on it. */
-  private palmDown(limb: Limb, rest: Laid, palm: Points, ground: Ground, pose: Pose): void {
-    const { skeleton } = this;
-    for (let round = 0; round < 10; round += 1) {
-      /* What is under the palm, by the places of it that are nearest to it. */
-      if (rest.of === undefined) this.refresh();
-      let near = Infinity;
-      const parts = this.nearHand(palm, ground, rest.parts);
-      for (let i = 0; i < palm.count; i += 1) {
-        this.put(palm, i, PLACE);
-        const isNear = ask(ground, parts, PLACE, ASKED);
-        FARS[i] = isNear ? (ASKED[FAR] as number) : BEYOND;
-        for (let c = 0; c < 3; c += 1) OUTS[i * 3 + c] = isNear ? (ASKED[c] as number) : 0;
-        if (isNear) near = Math.min(near, ASKED[FAR] as number);
-      }
-      /* All of it farther off than the grid tells of: by the middle of it, from the nearest place on them. */
-      if (near === Infinity) {
-        this.whereIs(limb.tip, PLACE);
-        vec3.add(PLACE, PLACE, vec3.transformQuat(A, limb.middle, turnIn(skeleton, limb.tip, NOW)));
-        fromSkin(ground, rest.parts, PLACE, ASKED);
-        near = ASKED[FAR] as number;
-        for (let i = 0; i < palm.count; i += 1) {
-          FARS[i] = near;
-          for (let c = 0; c < 3; c += 1) OUTS[i * 3 + c] = ASKED[c] as number;
-        }
-      }
-      const turn = turnIn(skeleton, limb.tip, NOW);
-      vec3.transformQuat(LOOKS, limb.looks, turn);
-      vec3.set(UP, 0, 0, 0);
-      for (let i = 0; i < palm.count; i += 1) {
-        const w = Math.exp((near - (FARS[i] ?? 0)) / 0.015);
-        for (let c = 0; c < 3; c += 1) UP[c] = (UP[c] ?? 0) + w * (OUTS[i * 3 + c] ?? 0);
-      }
-      /*
-       * From deep inside of them the nearest way out may be another side of them than the one it is meant for, and its own back says which that is:
-       * unless its palm looks the other way altogether, and then it says nothing.
-       */
-      if (near < -TOO_DEEP && vec3.dot(UP, LOOKS) < 0.2 * vec3.length(UP)) vec3.negate(UP, LOOKS);
-      vec3.normalize(UP, UP);
-      /* The palm to it, and then round on it. */
-      vec3.negate(DOWN, UP);
-      quat.rotationTo(BY, LOOKS, DOWN);
-      const off = Math.acos(Math.max(-1, Math.min(1, vec3.dot(LOOKS, DOWN))));
-      quat.multiply(NEXT, BY, turn);
-      let round_ = 0;
-      if (rest.fingers !== undefined) {
-        vec3.transformQuat(A, limb.points, NEXT);
-        flatten(A, UP);
-        vec3.copy(C, GO);
-        if (flatten(C, UP)) {
-          vec3.cross(B, A, C);
-          round_ = Math.atan2(vec3.dot(B, UP), vec3.dot(A, C));
-          quat.setAxisAngle(BY, UP, round_);
-          quat.multiply(NEXT, BY, NEXT);
-        }
-      }
-      quat.normalize(NEXT, NEXT);
-      const gap = down(palm.count, this.press, this.gives);
-      this.whereIs(limb.tip, FROM);
-      vec3.transformQuat(A, limb.middle, turn);
-      vec3.add(TARGET, FROM, A);
-      vec3.scaleAndAdd(TARGET, TARGET, UP, -gap);
-      vec3.transformQuat(A, limb.middle, NEXT);
-      vec3.subtract(TARGET, TARGET, A);
-      this.bends(limb, POLE);
-      this.solve(limb, pose, NEXT);
-      if (Math.abs(gap) < 0.0005 && off < 0.01 && Math.abs(round_) < 0.01) break;
+  /**
+   * How deep somebody's trunk is in another's, by its second deepest place, in metres and less than 0 where the two are apart: all of either but what is
+   * below the bends of their limbs, which `keepOff` sees to. In the poses the two skeletons are in.
+   */
+  overlaps(another: Another): number {
+    const ground = this.under(another);
+    const theirs = another.touch.trunkParts;
+    let [first, second] = [-1, -1];
+    for (let i = 0; i < this.trunk.count; i += 1) {
+      this.put(this.trunk, i, PLACE);
+      if (!ask(ground, theirs, PLACE, ASKED)) continue;
+      const deep = -(ASKED[FAR] as number);
+      if (deep > first) [first, second] = [deep, first];
+      else if (deep > second) second = deep;
     }
+    return second;
+  }
+
+  /** How deep a limb is in somebody else, by its deepest place, in metres; −1 where it is near nothing. In the poses the two skeletons are in. */
+  deepestIn(name: Name, another: Another): number {
+    const limb = this.named(name);
+    this.stopped(limb, another.touch, undefined);
+    return this.deepIn(limb, this.under(another));
+  }
+
+  /** How deep a limb is in somebody, by its deepest place. */
+  private deepIn(limb: Limb, ground: Ground, every = 1): number {
+    let most = -1;
+    const parts = this.nearIn(limb, ground);
+    for (let i = 0; i < limb.asks.count; i += every) {
+      this.put(limb.asks, i, PLACE);
+      if (ask(ground, parts, PLACE, ASKED)) most = Math.max(most, -(ASKED[FAR] as number));
+    }
+    return most;
+  }
+
+  /** Which parts of somebody stop a limb. Found once for as long as the same are named. */
+  private stopped(limb: Limb, whose: BodyTouch, by: readonly JointRef[] | undefined): void {
+    const { stops } = limb;
+    if (stops.whose === whose.solid && stops.by === by) return;
+    stops.whose = whose.solid;
+    stops.by = by;
+    if (by === undefined) stops.parts = ANY;
+    else
+      stops.parts = partsOf(
+        whose.solid,
+        by.map((ref) => jointOf(whose.skeleton.joints, ref)),
+      );
+  }
+
+  /** The parts of somebody else that what is below a limb's bend could be in: any that stop it. */
+  private nearIn(limb: Limb, ground: Ground): Uint8Array {
+    this.whereIs(limb.mid, A);
+    this.whereIs(limb.tip, B);
+    vec3.lerp(A, A, B, 0.7);
+    return around(ground, limb.stops.parts, A, limb.long);
+  }
+
+  /**
+   * A limb as it is animated, and drawn in toward where it hangs until the end of it is out of them: where a blow meets somebody on its way. The way it
+   * came is not always that. A foot that goes up under a knee is stopped by it, and the belly it was meant for is hit all the same.
+   */
+  private drawnBack(limb: Limb, ground: Ground, out: Float64Array): boolean {
+    const { fending } = limb;
+    this.placeAt(ZERO, false);
+    this.whereIs(limb.root, A);
+    vec3.subtract(A, A, FROM);
+    const long = vec3.length(A);
+    if (long < 1e-3) return false;
+    vec3.scale(A, A, BACKS / long);
+    const parts = limb.stops.parts;
+    let by = 0;
+    for (; by < BACK_MOST; by += 1) {
+      let isOut = true;
+      for (let i = 0; isOut && i < limb.asks.count; i += 2) {
+        if (limb.isEnd[i] !== 1) continue;
+        this.put(limb.asks, i, PLACE);
+        vec3.scaleAndAdd(PLACE, PLACE, A, by);
+        if (ask(ground, parts, PLACE, ASKED) && -(ASKED[FAR] as number) > this.gives) isOut = false;
+      }
+      if (isOut) break;
+    }
+    if (by === 0 || by === BACK_MOST) return false;
+    vec3.scaleAndAdd(HELD_AT, FROM, A, by);
+    turnIn(this.skeleton, limb.tip, HELD_TURN);
+    this.whereIs(limb.mid, HELD_BEND);
+    forget(CARRIED);
+    CARRIED.wrong = Infinity;
+    again(CARRIED, this.wrongHeld);
+    for (let k = 0; k < CARRIES && CARRIED.wrong > HOLDS; k += 1)
+      if (!better(CARRIED, this.wrongHeld, undefined, this.doesHeld)) break;
+    out.set(CARRIED.at);
+    /* Which places are asked of is known for both now, and how wrong it is where it was by the same. */
+    this.nearlyAt(limb, ground, out, fending.at);
+    fending.wrong = Infinity;
+    again(fending, this.wrongOff);
+    return true;
+  }
+
+  /** Bring a limb that is animated where nobody is some of the way back to that, where that takes it into nobody. Whether it did. */
+  private homeward(fending: Laying): boolean {
+    this.wrongOff(fending.at, SPARE);
+    const was = this.inSome();
+    for (let k = 0; k < OFF; k += 1) LANDS[k] = (fending.at[k] as number) * HOMEWARD;
+    this.wrongOff(LANDS, SPARE);
+    if (this.inSome() > Math.max(0, was)) return false;
+    fending.at.set(LANDS);
+    return true;
+  }
+  /** How deep the deepest place of a limb was that `wrongOff` told of last. */
+  private inSome(): number {
+    let most = -1;
+    for (let n = 0; n < LAID.some; n += 1) most = Math.max(most, DEEPS[n] as number);
+    return most;
+  }
+
+  /** Whether nothing of somebody is between where the end of a limb was and where it is animated; or it was in them already, and there is nothing to keep. */
+  private isClear(limb: Limb, ground: Ground): boolean {
+    for (let k = 0; k <= WAYS; k += 1) {
+      vec3.lerp(PLACE, STOOD, FROM, k / WAYS);
+      const deep = ask(ground, limb.stops.parts, PLACE, ASKED) ? -(ASKED[FAR] as number) : -1;
+      if (k === 0 && deep > 0.02) return true;
+      if (deep > 0) return false;
+    }
+    return true;
+  }
+
+  /** Which places of a limb are in somebody or could be by the time it is looked for: the others are not asked of again in this frame. */
+  private nearly(limb: Limb, ground: Ground): void {
+    this.nearlyAt(limb, ground, limb.fending.at);
+  }
+  private nearlyAt(limb: Limb, ground: Ground, one: Float64Array, other?: Float64Array): void {
+    ISNEAR.fill(0);
+    for (let k = 0; k < (other === undefined ? 1 : 2); k += 1) {
+      this.placeAt(k === 0 ? one : (other as Float64Array), false);
+      const parts = this.nearIn(limb, ground);
+      for (let i = 0; i < limb.asks.count; i += EVERY) {
+        if (ISNEAR[i] === 1) continue;
+        this.put(limb.asks, i, PLACE);
+        if (ask(ground, parts, PLACE, ASKED)) ISNEAR[i] = 1;
+      }
+    }
+    LAID.some = 0;
+    for (let i = 0; i < limb.asks.count; i += 1)
+      if (ISNEAR[i] === 1) {
+        SOME[LAID.some] = i;
+        LAID.some += 1;
+      }
+  }
+
+  /** What is wrong with a limb that is so far off how it is animated: each place of it that is in them, or in whoever has it, and how far off that is. */
+  private readonly wrongOff = (off: Float64Array, out: Float64Array): number => {
+    const { limb, ground, some } = LAID as Required<Trying>;
+    this.placeAt(off, false);
+    let n = 0;
+    const theirs = this.nearIn(limb, ground);
+    for (; n < some; n += 1) {
+      this.put(limb.asks, SOME[n] as number, PLACE);
+      const deep = ask(ground, theirs, PLACE, ASKED) ? -(ASKED[FAR] as number) - this.gives : 0;
+      /* It is felt a little before it is in, or what only touches would be nothing until the step that takes it in, and no way along them found. */
+      out[n] = eased(deep) * DEEP;
+      DEEPS[n] = deep;
+      for (let c = 0; c < 3; c += 1) {
+        AT[n * 3 + c] = PLACE[c] as number;
+        WAYS_OUT[n * 3 + c] = ASKED[c] as number;
+      }
+    }
+    /* To where it is animated, and for less to where it was: from the one it goes to the other over a few frames, and in none of them all at once. */
+    this.whereIs(limb.tip, A);
+    for (let c = 0; c < 3; c += 1) {
+      out[n + c] = ((A[c] as number) - (FROM[c] as number)) * AWAY;
+      out[n + 3 + c] = ((A[c] as number) - (STOOD[c] as number)) * STAYS;
+    }
+    n += 6;
+    for (let k = 0; k < OFF; k += 1) out[n + k] = (off[k] as number) * TURNED;
+    return n + OFF;
+  };
+
+  /** What a little of each turn of a limb does to all that `wrongOff` told of it last: by how each joint goes, with its limits in it, and which way out is. */
+  private readonly doesOff = (off: Float64Array, out: Float64Array): void => {
+    const { limb, some } = LAID as Required<Trying>;
+    this.whereIs(limb.tip, TARGET);
+    for (let k = 0; k < 3; k += 1) {
+      const joint = k === 0 ? limb.root : k === 1 ? limb.mid : limb.tip;
+      this.whereIs(joint, C);
+      for (let c = 0; c < 3; c += 1) {
+        const col = (k * 3 + c) * WRONGS;
+        this.wayOf(off, k, c, B);
+        for (let n = 0; n < some; n += 1) {
+          const i = SOME[n] as number;
+          let does = 0;
+          const deep = DEEPS[n] as number;
+          if (deep > -AHEAD && (k < 2 || limb.isEnd[i] === 1)) {
+            const o = n * 3;
+            const x = (AT[o] as number) - C[0];
+            const y = (AT[o + 1] as number) - C[1];
+            const z = (AT[o + 2] as number) - C[2];
+            does =
+              (B[1] * z - B[2] * y) * (WAYS_OUT[o] as number) +
+              (B[2] * x - B[0] * z) * (WAYS_OUT[o + 1] as number) +
+              (B[0] * y - B[1] * x) * (WAYS_OUT[o + 2] as number);
+          }
+          out[col + n] = -does * DEEP * Math.min(1, (deep + AHEAD) / (2 * AHEAD));
+        }
+        vec3.subtract(A, TARGET, C);
+        vec3.cross(A, B, A);
+        for (let d = 0; d < 3; d += 1) {
+          out[col + some + d] = (A[d] as number) * AWAY;
+          out[col + some + 3 + d] = (A[d] as number) * STAYS;
+        }
+        for (let j = 0; j < OFF; j += 1) out[col + some + 6 + j] = j === k * 3 + c ? TURNED : 0;
+      }
+    }
+  };
+
+  /** Which way one of the three joints of a limb goes for a little more of one of its turns, in the model, by the radian and with its limits in it. */
+  private wayOf(off: Float64Array, k: number, c: number, out: vec3): void {
+    const { limb } = LAID as Required<Trying>;
+    const joint = k === 0 ? limb.root : k === 1 ? limb.mid : limb.tip;
+    this.turnedBy(off, k, NOW);
+    quat.conjugate(NOW, NOW);
+    const was = off[k * 3 + c] as number;
+    off[k * 3 + c] = was + LITTLE;
+    this.turnedBy(off, k, NEXT);
+    off[k * 3 + c] = was;
+    quat.multiply(NEXT, NOW, NEXT);
+    const by = (2 / LITTLE) * (NEXT[3] < 0 ? -1 : 1);
+    vec3.set(out, NEXT[0] * by, NEXT[1] * by, NEXT[2] * by);
+    rotated(out, this.skeleton.world, joint * 16);
+  }
+
+  /** What a little of each turn of an arm does to all that `wrongHeld` told of it last. */
+  private readonly doesHeld = (off: Float64Array, out: Float64Array): void => {
+    const { limb } = LAID as Required<Trying>;
+    quat.conjugate(BACK, HELD_TURN);
+    for (let k = 0; k < 3; k += 1) {
+      this.whereIs(k === 0 ? limb.root : k === 1 ? limb.mid : limb.tip, C);
+      this.whereIs(limb.tip, TARGET);
+      vec3.subtract(TARGET, TARGET, C);
+      this.whereIs(limb.mid, POLE);
+      vec3.subtract(POLE, POLE, C);
+      for (let c = 0; c < 3; c += 1) {
+        const col = (k * 3 + c) * WRONGS;
+        this.wayOf(off, k, c, B);
+        vec3.cross(A, B, TARGET);
+        for (let d = 0; d < 3; d += 1) out[col + d] = (A[d] as number) * 20;
+        vec3.cross(A, B, POLE);
+        for (let d = 0; d < 3; d += 1) out[col + 3 + d] = k === 0 ? (A[d] as number) * 4 : 0;
+        vec3.transformQuat(A, B, BACK);
+        for (let d = 0; d < 3; d += 1) out[col + 6 + d] = (A[d] as number) * 2;
+      }
+    }
+  };
+
+  /** Take a hand off what it lay on that is not said to rest any more: so much of how it lay is left over how it is animated. */
+  private leave(limb: Limb, pose: Pose, much: number): void {
+    keep(limb, pose);
+    if (limb.isFolded) {
+      write(limb, pose, limb.last);
+      blend(limb, pose, much);
+      this.carriesCollar(limb, pose, much);
+      this.skeleton.applyPose(pose);
+      return;
+    }
+    LAID.limb = limb;
+    LAID.pose = pose;
+    this.placeAt(limb.laying.shown);
+    for (const finger of limb.fingers) this.fold(finger, Math.max(0, finger.closed), pose);
+    blend(limb, pose, much);
+    this.skeleton.applyPose(pose);
+  }
+
+  /**
+   * What a hand holds its place on: the part it lies on, as what takes a place into how that is at rest. **The trunk where that part is their own other
+   * arm**, since of two arms that are crossed each would be carried off by the other.
+   */
+  private riding(rest: Laid, ground: Ground): mat4 {
+    if (rest.of !== undefined)
+      return ground.into[Math.max(0, rest.whose?.joints.indexOf(rest.rider) ?? 0)] as mat4;
+    let joint = rest.rider;
+    for (const limb of this.limbs.values())
+      for (let up = joint; up >= 0; up = this.skeleton.joints[up]?.parent ?? -1)
+        if (up === limb.root) joint = limb.beside;
+    const { palette } = this.skeleton;
+    for (let i = 0; i < 16; i += 1) RIDER[i] = palette[joint * 16 + i] ?? 0;
+    return mat4.invert(RIDER, RIDER) ?? RIDER;
+  }
+
+  /** Where the hand lies on what it lies on, and where its elbow is from there: told by the part it is on, `rider`, as that is at rest. */
+  private remember(limb: Limb, rider: mat4): void {
+    this.placeAt(limb.laying.at);
+    /* As far as its joints went, and not as far as they were asked to: past the end of a joint more of it does nothing, until it is told from there. */
+    this.readOff(limb.laying.at);
+    this.stands(limb, rider);
+  }
+  private stands(limb: Limb, rider: mat4): void {
+    this.whereIs(limb.tip, A);
+    vec3.transformMat4(limb.lies, A, rider);
+    this.whereIs(limb.mid, A);
+    vec3.transformMat4(limb.elbow, A, rider);
+    quat.multiply(limb.turned, placedTurn(BY, rider), turnIn(this.skeleton, limb.tip, NOW));
+  }
+
+  /**
+   * The hand where it lies, though its arm is animated somewhere else by now: it is on the hip that it holds and not on the way of an arm. Whether that
+   * is still right is asked after.
+   */
+  private carried(limb: Limb, laying: Laying, rider: mat4, times = CARRIES): void {
+    if (mat4.invert(MINE, rider) === null) return;
+    vec3.transformMat4(HELD_AT, limb.lies, MINE);
+    vec3.transformMat4(HELD_BEND, limb.elbow, MINE);
+    quat.multiply(HELD_TURN, placedTurn(BY, MINE), limb.turned);
+    quat.normalize(HELD_TURN, HELD_TURN);
+    /*
+     * On from how the arm was, by little steps, and not worked out anew: an arm that is out straight has no bend to say how it is rolled, and may come
+     * back rolled half round with its hand turned back by as much. That is the same arm to look at, and nothing that can be gone to smoothly.
+     */
+    forget(CARRIED);
+    CARRIED.at.set(laying.at);
+    CARRIED.wrong = Infinity;
+    again(CARRIED, this.wrongHeld);
+    for (let k = 0; k < times && CARRIED.wrong > HOLDS; k += 1)
+      if (!better(CARRIED, this.wrongHeld, undefined, this.doesHeld)) break;
+    if (laying === limb.laying) {
+      this.placeAt(CARRIED.at, false);
+      this.readOff(CARRIED.at);
+    }
+    movedTo(laying, CARRIED.at);
+  }
+
+  /** How far an arm that is so far off how it is animated has its hand from where it is held, how that is turned, and for less its elbow. */
+  private readonly wrongHeld = (off: Float64Array, out: Float64Array): number => {
+    const { limb } = LAID as Required<Trying>;
+    this.placeAt(off, false);
+    this.whereIs(limb.tip, A);
+    this.whereIs(limb.mid, B);
+    for (let c = 0; c < 3; c += 1) {
+      out[c] = ((A[c] as number) - (HELD_AT[c] as number)) * 20;
+      out[3 + c] = ((B[c] as number) - (HELD_BEND[c] as number)) * 4;
+    }
+    turnIn(this.skeleton, limb.tip, NOW);
+    quat.conjugate(BY, HELD_TURN);
+    quat.multiply(BY, BY, NOW);
+    const side = BY[3] < 0 ? -4 : 4;
+    for (let c = 0; c < 3; c += 1) out[6 + c] = (BY[c] as number) * side;
+    return 9;
+  };
+
+  /**
+   * Look elsewhere as well, for so many steps: from one place of what it is to lie on after another, each bettered for a while, and taken where that
+   * comes to be better than where it lies. In a frame it is a few steps of that, while the hand is still on its way.
+   */
+  private look(limb: Limb, steps: number): void {
+    const { laying, other } = limb;
+    for (let k = 0; k < steps && limb.looked < LOOKS_AT * STEPS; k += 1) {
+      if (limb.looked % STEPS === 0) {
+        forget(other);
+        other.wrong = Infinity;
+        if (this.startAt(LANDS, limb.looked / STEPS)) offer(other, LANDS, this.wrongAt);
+      } else better(other, this.wrongAt);
+      limb.looked += 1;
+      if (limb.looked % STEPS === 0) offer(laying, other.at, this.wrongAt);
+    }
+  }
+
+  /** Places that are likely better than where it lies: its palm to what is under it and down on that, so many times over. */
+  private proposed(laying: Laying, landings: number): void {
+    LANDS.set(laying.at);
+    this.wrongAt(LANDS, SPARE);
+    for (let round = 0; round < landings; round += 1) {
+      this.landing(LANDS);
+      offer(laying, LANDS, this.wrongAt);
+    }
+  }
+
+  /** Turn the arm that is being laid so far off how it was animated, its shoulder, its elbow and its wrist, each as far as it goes. */
+  private placeAt(off: Float64Array, isOpen = true): void {
+    const { limb, pose } = LAID as Required<Trying>;
+    unkeep(limb, pose);
+    /* Its fingers open, which is what they close from: judged as they lie, they close, the hand gives way to them, and they close again. */
+    if (isOpen) for (const finger of limb.fingers) this.fold(finger, 0, pose);
+    for (let k = 0; k < 3; k += 1) {
+      const joint = k === 0 ? limb.root : k === 1 ? limb.mid : limb.tip;
+      this.turnedBy(off, k, NEXT);
+      for (let c = 0; c < 4; c += 1) pose.rotation[joint * 4 + c] = NEXT[c] as number;
+    }
+    this.skeleton.applyPose(pose);
+  }
+
+  /** One of the three joints of the limb that is being laid, turned so far off how it was animated and as far as it goes. */
+  private turnedBy(off: Float64Array, k: number, out: quat): void {
+    const { limb } = LAID as Required<Trying>;
+    const joint = k === 0 ? limb.root : k === 1 ? limb.mid : limb.tip;
+    const x = off[k * 3] as number;
+    const y = off[k * 3 + 1] as number;
+    const z = off[k * 3 + 2] as number;
+    const angle = Math.sqrt(x * x + y * y + z * z);
+    const s = angle > 1e-9 ? Math.sin(angle / 2) / angle : 0.5;
+    quat.set(BY, x * s, y * s, z * s, Math.cos(angle / 2));
+    /* The first three of a limb's joints are these, as `limbOf` lists them. */
+    for (let c = 0; c < 4; c += 1) TURN[c] = KEPT[k * 4 + c] as number;
+    quat.multiply(out, TURN, BY);
+    quat.normalize(out, out);
+    if (this.limits === undefined) return;
+    for (let c = 0; c < 4; c += 1) ONE[c] = out[c] as number;
+    this.limits.hold(joint, ONE, 0);
+    for (let c = 0; c < 4; c += 1) out[c] = ONE[c] as number;
+  }
+
+  /** How far off how it was animated an arm is as it is in the pose now: what `placeAt` takes, read back. */
+  private readOff(off: Float64Array): void {
+    const { limb, pose } = LAID as Required<Trying>;
+    for (let k = 0; k < 3; k += 1) {
+      const joint = k === 0 ? limb.root : k === 1 ? limb.mid : limb.tip;
+      const o = joint * 4;
+      const r = pose.rotation;
+      /* The first three of a limb's joints are these, as `limbOf` lists them. */
+      quat.set(
+        BY,
+        -(KEPT[k * 4] as number),
+        -(KEPT[k * 4 + 1] as number),
+        -(KEPT[k * 4 + 2] as number),
+        KEPT[k * 4 + 3] as number,
+      );
+      quat.set(NEXT, r[o] as number, r[o + 1] as number, r[o + 2] as number, r[o + 3] as number);
+      quat.multiply(BY, BY, NEXT);
+      quat.normalize(BY, BY);
+      if (BY[3] < 0) quat.scale(BY, BY, -1);
+      const sin = Math.sqrt(Math.max(0, 1 - BY[3] * BY[3]));
+      const by = sin > 1e-9 ? (2 * Math.atan2(sin, BY[3])) / sin : 2;
+      for (let c = 0; c < 3; c += 1) off[k * 3 + c] = (BY[c] as number) * by;
+    }
+  }
+
+  /**
+   * What is wrong with a hand that lies so far off how it was animated, each thing of its own into `out`: every place of its palm that is in the air or
+   * in them, every place of the arm that is deeper in them than anybody sees, where its fingers point and were said to, and, for less, how far all
+   * of that is from how it was animated. What `landing` goes by is left in `FARS` and `OUTS`. Made once, since it is handed
+   * on in every frame.
+   */
+  private readonly wrongAt = (off: Float64Array, out: Float64Array): number => {
+    const { limb, rest, palm, ground } = LAID as Required<Trying>;
+    this.placeAt(off);
+    const { skeleton, gives, press } = this;
+    this.measure(palm, ground, rest.parts, limb);
+    let n = 0;
+    const each = Math.sqrt(1 / palm.count);
+    for (let i = 0; i < palm.count; i += 1) {
+      const far = (FARS[i] as number) + press;
+      /* Whoever is far off counts for hardly more than one that is a little: much of a palm lies on a round hip, and the rest of it does not. */
+      const by = far > 0 ? far / HALF : Math.min(0, far + SINKS) / DENT;
+      out[n] = Math.sqrt(Math.log(1 + by * by)) * each;
+      n += 1;
+    }
+    const parts = this.nearArm(limb);
+    for (let i = 0; i < limb.asks.count; i += 1) {
+      this.put(limb.asks, i, PLACE);
+      const deep = ask(this.ground, parts, PLACE, ASKED) ? -(ASKED[FAR] as number) - gives : 0;
+      out[n] = Math.max(0, deep - UNSEEN) * DEEP;
+      n += 1;
+    }
+    if (rest.fingers !== undefined) {
+      vec3.transformQuat(A, limb.points, turnIn(skeleton, limb.tip, NOW));
+      for (let c = 0; c < 3; c += 1) out[n + c] = ((A[c] as number) - (GO[c] as number)) * POINTS;
+      n += 3;
+    }
+    /* From the place on them that is nearest to where its palm was animated: a hand in the air has to come down, and not to go along them as well. */
+    this.whereIs(limb.tip, A);
+    vec3.add(A, A, vec3.transformQuat(B, limb.middle, turnIn(skeleton, limb.tip, NOW)));
+    for (let c = 0; c < 3; c += 1)
+      out[n + c] = ((A[c] as number) - (NEAREST[c] as number)) * NEARBY;
+    n += 3;
+    for (let k = 0; k < OFF; k += 1) out[n + k] = (off[k] as number) * AS_WAS;
+    return n + OFF;
+  };
+
+  /** How far each place of a palm is from what is under it, and which way out that is. Whether the grid told of any of them, or only the skin did. */
+  private measure(palm: Points, ground: Ground, all: Uint8Array, limb: Limb): boolean {
+    let isAny = false;
+    const parts = this.nearHand(palm, ground, all);
+    for (let i = 0; i < palm.count; i += 1) {
+      this.put(palm, i, PLACE);
+      const isNear = ask(ground, parts, PLACE, ASKED);
+      FARS[i] = isNear ? (ASKED[FAR] as number) : BEYOND;
+      for (let c = 0; c < 3; c += 1) OUTS[i * 3 + c] = isNear ? (ASKED[c] as number) : 0;
+      isAny = isAny || isNear;
+    }
+    if (isAny) return true;
+    /* All of it farther off than the grid tells of: by the middle of it, from the nearest place on them. */
+    this.whereIs(limb.tip, PLACE);
+    vec3.add(
+      PLACE,
+      PLACE,
+      vec3.transformQuat(A, limb.middle, turnIn(this.skeleton, limb.tip, NOW)),
+    );
+    fromSkin(ground, all, PLACE, ASKED);
+    for (let i = 0; i < palm.count; i += 1) {
+      FARS[i] = ASKED[FAR] as number;
+      for (let c = 0; c < 3; c += 1) OUTS[i * 3 + c] = ASKED[c] as number;
+    }
+    return false;
+  }
+
+  /** From how the hand was tried last: its palm turned to what is under it, round until its fingers point as they were said to, and down on it. */
+  private landing(off: Float64Array): void {
+    const { limb, rest, palm } = LAID as Required<Trying>;
+    let near = Infinity;
+    for (let i = 0; i < palm.count; i += 1) near = Math.min(near, FARS[i] as number);
+    const turn = turnIn(this.skeleton, limb.tip, NOW);
+    vec3.transformQuat(LOOKS, limb.looks, turn);
+    vec3.set(UP, 0, 0, 0);
+    for (let i = 0; i < palm.count; i += 1) {
+      const w = Math.exp((near - (FARS[i] ?? 0)) / 0.015);
+      for (let c = 0; c < 3; c += 1) UP[c] = (UP[c] ?? 0) + w * (OUTS[i * 3 + c] ?? 0);
+    }
+    /*
+     * From deep inside of them the nearest way out may be another side of them than the one it is meant for, and its own back says which that is:
+     * unless its palm looks the other way altogether, and then it says nothing.
+     */
+    if (near < -TOO_DEEP && vec3.dot(UP, LOOKS) < 0.2 * vec3.length(UP)) vec3.negate(UP, LOOKS);
+    if (vec3.length(UP) < 1e-9) return;
+    vec3.normalize(UP, UP);
+    vec3.negate(DOWN, UP);
+    quat.rotationTo(BY, LOOKS, DOWN);
+    quat.multiply(NEXT, BY, turn);
+    if (rest.fingers !== undefined) {
+      vec3.transformQuat(A, limb.points, NEXT);
+      flatten(A, UP);
+      vec3.copy(C, GO);
+      if (flatten(C, UP)) {
+        vec3.cross(B, A, C);
+        quat.setAxisAngle(BY, UP, Math.atan2(vec3.dot(B, UP), vec3.dot(A, C)));
+        quat.multiply(NEXT, BY, NEXT);
+      }
+    }
+    /* Its palm goes down from where it is. */
+    this.whereIs(limb.tip, TARGET);
+    vec3.add(TARGET, TARGET, vec3.transformQuat(B, limb.middle, turn));
+    vec3.scaleAndAdd(TARGET, TARGET, UP, -down(palm.count, this.press, this.gives));
+    vec3.subtract(TARGET, TARGET, vec3.transformQuat(B, limb.middle, NEXT));
+    this.reach(off);
+  }
+
+  /** The arm that is being laid, with its hand at `TARGET` and turned as `NEXT` is, as near to that as it goes: what `placeAt` takes for it. */
+  private reach(off: Float64Array): void {
+    const { limb, pose } = LAID as Required<Trying>;
+    unkeep(limb, pose);
+    quat.normalize(NOW, NEXT);
+    quat.copy(WAS, NOW);
+    this.solve(limb, pose, WAS);
+    this.readOff(off);
+  }
+
+  /**
+   * The palm laid flat on one place of the outside of what it is to lie on, as `which` picks it among those that are not far from where it was
+   * animated. What is best near one of them is seldom best near another, so a few are looked at.
+   */
+  private startAt(off: Float64Array, which: number): boolean {
+    const { limb, rest, ground } = LAID as Required<Trying>;
+    const { skin, skinPart } = ground.solid;
+    const many = skinPart.length;
+    vec3.set(C, 0, 0, 0);
+    let best = Infinity;
+    let taken = -1;
+    /* A dozen places by a stride that comes to all of them, and of those the nearest: near is likely, and never always the same one. */
+    for (let i = 0, k = 0; i < many && k < PICKS; i += 1) {
+      const p = (which * 7919 + i * 104729) % many;
+      const part = skinPart[p] as number;
+      if (rest.parts[part] !== 1) continue;
+      k += 1;
+      const o = p * 6;
+      const m = ground.into[part] as mat4;
+      mat4.invert(MINE, m);
+      vec3.set(A, skin[o] as number, skin[o + 1] as number, skin[o + 2] as number);
+      vec3.transformMat4(A, A, MINE);
+      const d = vec3.squaredDistance(A, FROM);
+      if (d >= best) continue;
+      best = d;
+      taken = p;
+      vec3.copy(DOWN, A);
+      vec3.set(UP, skin[o + 3] as number, skin[o + 4] as number, skin[o + 5] as number);
+      rotated(UP, MINE, 0);
+    }
+    if (taken < 0) return false;
+    vec3.normalize(UP, UP);
+    vec3.copy(C, DOWN);
+    this.placeAt(ZERO);
+    const turn = turnIn(this.skeleton, limb.tip, NOW);
+    vec3.transformQuat(LOOKS, limb.looks, turn);
+    vec3.negate(DOWN, UP);
+    onto(BY, LOOKS, DOWN);
+    quat.multiply(NEXT, BY, turn);
+    if (rest.fingers !== undefined) {
+      vec3.transformQuat(A, limb.points, NEXT);
+      flatten(A, UP);
+      vec3.copy(LOCAL, GO);
+      if (flatten(LOCAL, UP)) {
+        vec3.cross(B, A, LOCAL);
+        quat.setAxisAngle(BY, UP, Math.atan2(vec3.dot(B, UP), vec3.dot(A, LOCAL)));
+        quat.multiply(NEXT, BY, NEXT);
+      }
+    }
+    vec3.subtract(TARGET, C, vec3.transformQuat(B, limb.middle, NEXT));
+    this.reach(off);
+    return true;
   }
 
   /** Which way the fingers were said to point, in the model: told as what they lie on is at rest, and turned with it. */
@@ -641,24 +1477,60 @@ export class BodyTouch<Name extends string = string> {
     vec3.normalize(out, out);
   }
 
+  /** A finger closed so far, from open at 0 to a fist at 1. */
+  private fold(finger: Finger, closed: number, pose: Pose): void {
+    const { limits } = this;
+    for (let k = 0; k < finger.joints.length; k += 1) {
+      const joint = finger.joints[k] as number;
+      if (limits === undefined || !limits.has(joint)) {
+        quat.setAxisAngle(BY, finger.lines[k] as vec3, closed * CLOSES);
+        quat.multiply(BY, finger.rests[k] as quat, BY);
+        for (let c = 0; c < 4; c += 1) pose.rotation[joint * 4 + c] = BY[c] ?? 0;
+        continue;
+      }
+      const [from, to] = [limits.foldsFrom(joint), limits.foldsTo(joint)];
+      /* Open is flat, or as near to it as it goes, and a fist is not quite all the way. */
+      const [open, shut] =
+        Math.abs(to) > Math.abs(from) ? [Math.max(0, from), to] : [Math.min(0, to), from];
+      limits.fold(joint, open + (shut - open) * closed * 0.9, pose.rotation, joint * 4);
+    }
+  }
+
+  /** The fingers of a hand that has nothing in it: hardly closed, and side by side, where they were built spread. */
+  private gathered(limb: Limb, pose: Pose): void {
+    const { skeleton } = this;
+    for (const finger of limb.fingers) this.fold(finger, EASY, pose);
+    skeleton.applyPose(pose);
+    const turn = turnIn(skeleton, limb.tip, NOW);
+    vec3.transformQuat(LOOKS, limb.looks, turn);
+    vec3.transformQuat(GO, limb.points, turn);
+    if (!flatten(GO, LOOKS)) return;
+    for (const { joints } of limb.fingers) {
+      const [first, next] = joints;
+      if (first === undefined || next === undefined) continue;
+      this.whereIs(first, A);
+      this.whereIs(next, B);
+      vec3.subtract(C, B, A);
+      /* A thumb is not one of them. */
+      if (!flatten(C, LOOKS) || vec3.dot(C, GO) < BESIDE) continue;
+      const by = Math.atan2(vec3.dot(vec3.cross(A, C, GO), LOOKS), vec3.dot(C, GO));
+      /* About the way the palm looks, told in the joint the finger hangs from. */
+      quat.setAxisAngle(BY, limb.looks, by * GATHERS);
+      const o = first * 4;
+      const r = pose.rotation;
+      quat.set(NEXT, r[o] ?? 0, r[o + 1] ?? 0, r[o + 2] ?? 0, r[o + 3] ?? 1);
+      quat.multiply(NEXT, BY, NEXT);
+      for (let c = 0; c < 4; c += 1) r[o + c] = NEXT[c] as number;
+    }
+    skeleton.applyPose(pose);
+  }
+
   /** Close every finger as far as it goes before it touches, each by itself. */
   private close(limb: Limb, rest: Laid, ground: Ground, pose: Pose, dtSec: number): void {
-    const { limits, skeleton } = this;
+    const { skeleton } = this;
     for (const finger of limb.fingers) {
       const folded = (closed: number): number => {
-        finger.joints.forEach((joint, k) => {
-          if (limits === undefined || !limits.has(joint)) {
-            quat.setAxisAngle(BY, finger.lines[k] as vec3, closed * CLOSES);
-            quat.multiply(BY, finger.rests[k] as quat, BY);
-            for (let c = 0; c < 4; c += 1) pose.rotation[joint * 4 + c] = BY[c] ?? 0;
-            return;
-          }
-          const [from, to] = [limits.foldsFrom(joint), limits.foldsTo(joint)];
-          /* Open is flat, or as near to it as it goes, and a fist is not quite all the way. */
-          const [open, shut] =
-            Math.abs(to) > Math.abs(from) ? [Math.max(0, from), to] : [Math.min(0, to), from];
-          limits.fold(joint, open + (shut - open) * closed * 0.9, pose.rotation, joint * 4);
-        });
+        this.fold(finger, closed, pose);
         skeleton.applyPose(pose);
         if (rest.of === undefined) this.refresh();
         return this.nearestOf(finger.points, ground, rest.parts);
@@ -778,13 +1650,14 @@ export class BodyTouch<Name extends string = string> {
     const inBind = quat.invert(quat.create(), boundTurn(skeleton, tip));
     for (const v of [middle, looks, points]) vec3.transformQuat(v, v, inBind);
     const asks = joined(arm, hand);
+    const moved = [...new Set([root, mid, tip, ...fingers.flatMap((finger) => finger.joints)])];
     return {
       name,
       root,
       mid,
       tip,
       beside: own === root ? Math.max(0, joints[root]?.parent ?? 0) : own,
-      joints: [...new Set([root, mid, tip, ...fingers.flatMap((finger) => finger.joints)])],
+      joints: moved,
       pole: told.pole,
       asks,
       long: farthest(asks, vec3.lerp(vec3.create(), boundAt(skeleton, mid), place, 0.7)),
@@ -794,11 +1667,39 @@ export class BodyTouch<Name extends string = string> {
       points,
       fingers,
       asked: Uint8Array.from(solid.joints, (joint) => (hangs(joint, own) ? 0 : 1)),
+      upper: Uint8Array.from(solid.joints, (joint) =>
+        hangs(joint, root) && !hangs(joint, mid) ? 1 : 0,
+      ),
+      crossed: null,
+      isTop: false,
+      said: 0,
+      folded: { top: null, below: null },
+      collar: own === root ? -1 : own,
+      collarFolded: new Float32Array(4),
+      isFoldable: true,
+      begun: new Float32Array(moved.length * 4),
+      folds: 1,
+      isFolded: false,
       moved: vec3.create(),
       bent: vec3.create(),
       movedRate: vec3.create(),
       bentRate: vec3.create(),
       rest: null,
+      goes: 0,
+      isLeaving: false,
+      laying: createLaying(),
+      other: createLaying(),
+      fending: createLaying(),
+      stops: { whose: null, by: undefined, parts: ANY },
+      looked: 0,
+      lies: vec3.create(),
+      elbow: vec3.create(),
+      turned: quat.create(),
+      isEnd: Uint8Array.from({ length: asks.count }, (_, i) =>
+        hangs(asks.joints[i] ?? 0, tip) ? 1 : 0,
+      ),
+      raw: new Float32Array(moved.length * 4),
+      last: new Float32Array(moved.length * 4),
       laid: {
         on: [],
         whose: null,
@@ -812,19 +1713,104 @@ export class BodyTouch<Name extends string = string> {
   }
 }
 
-/** What of a palm is farther from what it lies on than the grid tells is taken to be this far off it. */
-const BEYOND = 0.03;
-const AROUND = new Uint8Array(256);
 /** From how deep the nearest way out says nothing any more, in metres: a hand that is laid down comes out by its own back, and an arm on its own side. */
 const TOO_DEEP = 0.04;
 /** How far one place of a hand is from any other of it at most, in metres. */
 const HAND = 0.25;
+/** How wrong two that are crossed are where they cannot be: see `crossed`. */
+const NO_WAY = 30;
+/** How far closed the fingers of a hand are that has nothing in it. */
+const EASY = 0.18;
+/** And how much of the way they are brought together, of those that point as the hand does by this cosine. */
+const GATHERS = 0.8;
+const BESIDE = 0.8;
 /** How far each joint of a finger closes that no limit says it of, in radians. */
 const CLOSES = 1.35;
-/** How near the joint between two parts a place still is of both, since each is told by the other's outside where they meet. */
-const MEET = 0.1;
+/** How often a palm is turned to what is under it and put down on that, at first. */
+const LANDINGS = 4;
+/**
+ * What is wrong with a hand that rests, each so that 1 is much: a place of its palm so far off them and so far in them, in metres, and how much deeper
+ * than it is pressed it may be; a place of the arm for every metre that it is in them, past what nobody sees; its fingers pointing square to where they
+ * were said to; and, so that it comes to lie near where it was animated, every metre along them from the place that is nearest to that, and every radian
+ * its joints are.
+ */
+const HALF = 0.01;
+const DENT = 0.005;
+const SINKS = 0.002;
+const UNSEEN = 0.002;
+const DEEP = 60;
+const POINTS = 0.8;
+const NEARBY = 12;
+const AS_WAS = 0.25;
+/** And with a limb that is kept off somebody: every metre it is from where it is animated, and every radian. */
+const AWAY = 3;
+const TURNED = 0.12;
+/** So many other places, each bettered so many times, and so many of those steps in a frame. */
+const LOOKS_AT = 8;
+const STEPS = 8;
+const A_FRAME = 4;
+/** Out of so many places the nearest is the one to begin from. */
+const PICKS = 5;
+/** What is being laid now, for `wrongAt`, which is asked of it over and over. */
+interface Trying {
+  limb?: Limb;
+  rest?: Laid;
+  palm?: Points;
+  ground?: Ground;
+  pose?: Pose;
+  /** How many of its places are asked of: see `nearly`. */
+  some: number;
+}
+const LAID: Trying = { some: 0 };
+
+const SPARE = new Float64Array(WRONGS);
+const LANDS = new Float64Array(OFF);
+const ZERO = new Float64Array(OFF);
+const ANY = new Uint8Array(256).fill(1);
+/** How often a limb that is kept off somebody is looked for in a frame. */
+const FENDS = 2;
+/** One in so many of a limb's places is asked of where it is kept off somebody: they are a centimetre and a half apart, and a blow is a moment. */
+const EVERY = 2;
+/** How far a joint of it goes in one of those at the most, in radians, and at how many places the way it goes by itself is looked at. */
+const SMALL = 0.16;
+const WAYS = 6;
+const AS_IT_IS = mat4.create();
+const STOOD = vec3.create();
+/** Where a hand is held, its elbow, and how it is turned; and an arm on its way to that. */
+const HELD_AT = vec3.create();
+const HELD_BEND = vec3.create();
+const HELD_TURN = quat.create();
+const BACK = quat.create();
+const CARRIED = createLaying();
+/** In so many steps at the most, and until it is this near: a twentieth of a millimetre. */
+const CARRIES = 4;
+const HOLDS = 1e-6;
+const NEAREST = vec3.create();
+/** How much of where it was in the frame before there is in where a limb goes that is kept off somebody, beside `AWAY`. */
+const STAYS = 4;
+/** What a frame leaves of how far off a limb is that is on its way back. */
+const HOMEWARD = 0.72;
+const SOME = new Uint16Array(256);
+const ISNEAR = new Uint8Array(256);
+/** A limb is drawn back by so much at a time, in metres, and so often at the most. */
+const BACKS = 0.045;
+const BACK_MOST = 10;
+/** Of those, how deep each is, where, and which way out, as `wrongOff` found them last. */
+const DEEPS = new Float64Array(256);
+const AT = new Float64Array(256 * 3);
+const WAYS_OUT = new Float64Array(256 * 3);
+/** So much of a turn, in radians, tells which way a joint goes for it. */
+const LITTLE = 1e-3;
+const TURN = quat.create();
+const ONE = new Float32Array(4);
+/** So many places on a trunk are asked how deep they are in another. */
+const TRUNK = 120;
+const WAS_AT = new Float64Array(OFF);
+const isMoved = (x: number, k: number): boolean => x !== WAS_AT[k];
 
 const PLACE = vec3.create();
+/** Where the elbow was animated. */
+const ELBOW = vec3.create();
 const LOCAL = vec3.create();
 const FROM = vec3.create();
 const TARGET = vec3.create();
@@ -844,6 +1830,7 @@ const NOW = quat.create();
 const NEXT = quat.create();
 const BY = quat.create();
 const THEIRS = mat4.create();
+const RIDER = mat4.create();
 const MINE = mat4.create();
 /** What a clip says of one hand, handed on. `rest` keeps none of it but what is in it. */
 const SAID: { -readonly [K in keyof Rest]: Rest[K] } = { on: [], fingers: undefined, weight: 1 };
@@ -852,199 +1839,10 @@ const FARS = new Float64Array(256);
 const SORTED = new Float64Array(256);
 const OUTS = new Float64Array(256 * 3);
 const KEPT = new Float32Array(256);
-const BEST = new Float32Array(256);
 /** An answer as `farInto` gives one: its way out in three numbers, then how far it is and whose. */
 const ASKED = new Float64Array(5);
-const FOUND = new Float64Array(5);
-/** A place in one part, as that is at rest. */
-const INSIDE = new Float64Array(3);
 const PRESSED = { depth: 0, isBend: false };
 const HOW: { limits?: JointLimits; tipTurn?: ArrayLike<number> } = {};
-
-/** Which of some parts a limb could be anywhere near, from the middle of it and how far it goes from there: two or three of them, and the rest are not asked. */
-function around(
-  { into, boxes }: Ground,
-  parts: Uint8Array,
-  middle: vec3,
-  reach: number,
-): Uint8Array {
-  for (let k = 0; k < into.length; k += 1) {
-    AROUND[k] = 0;
-    if (parts[k] !== 1) continue;
-    vec3.transformMat4(LOCAL, middle, into[k] as mat4);
-    let isNear = true;
-    for (let c = 0; c < 3; c += 1) {
-      const x = LOCAL[c] ?? 0;
-      if (x + reach < (boxes[k * 6 + c] ?? 0) || x - reach > (boxes[k * 6 + 3 + c] ?? 0))
-        isNear = false;
-    }
-    if (isNear) AROUND[k] = 1;
-  }
-  return AROUND;
-}
-
-/** Of every part that is asked, the one a place is deepest in or nearest to. The place is in the model as it is posed, and so is its way out. */
-function ask(ground: Ground, parts: Uint8Array, at: vec3, hit: Float64Array): boolean {
-  const { solid, into, boxes, places, up } = ground;
-  const x = at[0];
-  const y = at[1];
-  const z = at[2];
-  let isAny = false;
-  for (let k = 0; k < into.length; k += 1) {
-    if (parts[k] !== 1) continue;
-    const m = into[k] as mat4;
-    const px = m[0] * x + m[4] * y + m[8] * z + m[12];
-    const py = m[1] * x + m[5] * y + m[9] * z + m[13];
-    const pz = m[2] * x + m[6] * y + m[10] * z + m[14];
-    const b = k * 6;
-    if (px < (boxes[b] ?? 0) || py < (boxes[b + 1] ?? 0) || pz < (boxes[b + 2] ?? 0)) continue;
-    if (px > (boxes[b + 3] ?? 0) || py > (boxes[b + 4] ?? 0) || pz > (boxes[b + 5] ?? 0)) continue;
-    INSIDE[0] = px;
-    INSIDE[1] = py;
-    INSIDE[2] = pz;
-    if (!farInto(solid, INSIDE, FOUND)) continue;
-    const joint = solid.joints[k] ?? -1;
-    if (FOUND[PART] !== joint) {
-      /* Of the part beside it, where the two of them meet: bent there, a place is outside of what either has for its own. */
-      const other = solid.joints.indexOf(FOUND[PART] as number);
-      const at_ = up[other] === k ? other : up[k] === other ? k : -1;
-      if (at_ < 0) continue;
-      const dx = px - (places[at_ * 3] ?? 0);
-      const dy = py - (places[at_ * 3 + 1] ?? 0);
-      const dz = pz - (places[at_ * 3 + 2] ?? 0);
-      if (dx * dx + dy * dy + dz * dz > MEET * MEET) continue;
-    }
-    if (isAny && (FOUND[FAR] as number) >= (hit[FAR] as number)) continue;
-    isAny = true;
-    hit[FAR] = FOUND[FAR] as number;
-    hit[PART] = joint;
-    back(m, FOUND, hit);
-  }
-  return isAny;
-}
-
-/** The nearest place on some parts, from however far off, as `ask` tells it. */
-function fromSkin({ solid, into }: Ground, parts: Uint8Array, at: vec3, hit: Float64Array): void {
-  const { skin, skinPart } = solid;
-  let near = Infinity;
-  hit.fill(0);
-  hit[FAR] = BEYOND;
-  hit[PART] = -1;
-  for (let k = 0; k < into.length; k += 1) {
-    if (parts[k] !== 1) continue;
-    const m = into[k] as mat4;
-    vec3.transformMat4(LOCAL, at, m);
-    const x = LOCAL[0];
-    const y = LOCAL[1];
-    const z = LOCAL[2];
-    let nearest = -1;
-    for (let i = 0; i < skinPart.length; i += 1) {
-      if (skinPart[i] !== k) continue;
-      const dx = x - (skin[i * 6] as number);
-      const dy = y - (skin[i * 6 + 1] as number);
-      const dz = z - (skin[i * 6 + 2] as number);
-      const d = dx * dx + dy * dy + dz * dz;
-      if (d >= near) continue;
-      near = d;
-      nearest = i * 6;
-    }
-    if (nearest < 0) continue;
-    const long = Math.sqrt(near) || 1;
-    hit[FAR] = long;
-    hit[PART] = solid.joints[k] ?? -1;
-    FOUND[0] = (x - (skin[nearest] as number)) / long;
-    FOUND[1] = (y - (skin[nearest + 1] as number)) / long;
-    FOUND[2] = (z - (skin[nearest + 2] as number)) / long;
-    back(m, FOUND, hit);
-  }
-}
-
-/** A direction in how a part was at rest, as it is posed: turned back by what brought it there. The first three numbers of each. */
-function back(m: mat4, from: Float64Array, out: Float64Array): void {
-  const x = from[0] as number;
-  const y = from[1] as number;
-  const z = from[2] as number;
-  const ox = m[0] * x + m[1] * y + m[2] * z;
-  const oy = m[4] * x + m[5] * y + m[6] * z;
-  const oz = m[8] * x + m[9] * y + m[10] * z;
-  const long = Math.sqrt(ox * ox + oy * oy + oz * oz) || 1;
-  out[0] = ox / long;
-  out[1] = oy / long;
-  out[2] = oz / long;
-}
-
-function groundOf(solid: BodySolid, skeleton: Skeleton): Ground {
-  const n = solid.joints.length;
-  const boxes = new Float32Array(n * 6);
-  for (let k = 0; k < n; k += 1)
-    boxes.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], k * 6);
-  const { cubes, cell, low, at, part } = solid;
-  at.forEach((cube, i) => {
-    if (cube < 0) return;
-    const [cx, cy, cz] = [
-      i % cubes[0],
-      Math.floor(i / cubes[0]) % cubes[1],
-      Math.floor(i / (cubes[0] * cubes[1])),
-    ];
-    for (let o = 0; o < 512; o += 1) {
-      const k = part[cube * 512 + o] ?? 255;
-      if (k === 255) continue;
-      const p = [cx * 8 + (o & 7), cy * 8 + ((o >> 3) & 7), cz * 8 + (o >> 6)];
-      for (let c = 0; c < 3; c += 1) {
-        const x = (low[c] ?? 0) + (p[c] ?? 0) * cell;
-        boxes[k * 6 + c] = Math.min(boxes[k * 6 + c] ?? 0, x);
-        boxes[k * 6 + 3 + c] = Math.max(boxes[k * 6 + 3 + c] ?? 0, x + cell);
-      }
-    }
-  });
-  const up = Int32Array.from(solid.joints, (joint) => {
-    for (
-      let j = skeleton.joints[joint]?.parent ?? -1;
-      j >= 0;
-      j = skeleton.joints[j]?.parent ?? -1
-    ) {
-      const k = solid.joints.indexOf(j);
-      if (k >= 0) return k;
-    }
-    return -1;
-  });
-  const places = new Float32Array(solid.joints.flatMap((joint) => [...boundAt(skeleton, joint)]));
-  /* And round the joint of any two that meet, where either is asked for what is the other's. */
-  up.forEach((from, k) => {
-    for (const part of from < 0 ? [] : [k, from])
-      for (let c = 0; c < 3; c += 1) {
-        const x = places[k * 3 + c] ?? 0;
-        boxes[part * 6 + c] = Math.min(boxes[part * 6 + c] ?? 0, x - MEET);
-        boxes[part * 6 + 3 + c] = Math.max(boxes[part * 6 + 3 + c] ?? 0, x + MEET);
-      }
-  });
-  return { solid, into: solid.joints.map(() => mat4.create()), boxes, places, up };
-}
-
-/** Where a joint was as the mesh was bound to it, and how it was turned. */
-function boundOf(skeleton: Skeleton, joint: number): mat4 {
-  const m = mat4.create();
-  for (let i = 0; i < 16; i += 1) m[i] = skeleton.inverseBind[joint * 16 + i] ?? 0;
-  return mat4.invert(m, m) ?? mat4.create();
-}
-const boundAt = (skeleton: Skeleton, joint: number): vec3 =>
-  mat4.getTranslation(vec3.create(), boundOf(skeleton, joint));
-const boundTurn = (skeleton: Skeleton, joint: number): quat => {
-  const turn = mat4.getRotation(quat.create(), boundOf(skeleton, joint));
-  return quat.normalize(turn, turn);
-};
-
-/** How a joint is turned in the model. */
-function turnIn(skeleton: Skeleton, joint: number, out: quat): quat {
-  for (let i = 0; i < 16; i += 1) MINE[i] = skeleton.world[joint * 16 + i] ?? 0;
-  return placedTurn(out, MINE);
-}
-
-function rotated(v: vec3, m: ArrayLike<number>, o: number): void {
-  const [x, y, z] = [v[0], v[1], v[2]];
-  for (let c = 0; c < 3; c += 1)
-    v[c] = (m[o + c] ?? 0) * x + (m[o + 4 + c] ?? 0) * y + (m[o + 8 + c] ?? 0) * z;
-}
 
 /** A direction along a surface, and whether there is any of it that is. */
 function flatten(v: vec3, up: vec3): boolean {
@@ -1108,6 +1906,13 @@ function down(count: number, press: number, gives: number): number {
   return Math.max((SORTED[to] ?? 0) - reach, Math.min((SORTED[from] ?? 0) + gives, wish));
 }
 
+/** Whether a limb is said to rest on the first bone of another of the same body. */
+function liesOn({ rest }: Limb, { upper }: Limb): boolean {
+  if (rest === null || rest.of !== undefined) return false;
+  for (let k = 0; k < upper.length; k += 1) if (upper[k] === 1 && rest.parts[k] === 1) return true;
+  return false;
+}
+
 /** Whether two lists name the same joints in the same order. */
 function isSame(a: readonly JointRef[], b: readonly JointRef[]): boolean {
   if (a.length !== b.length) return false;
@@ -1122,36 +1927,6 @@ function partsOf(solid: BodySolid, joints: readonly number[]): Uint8Array {
       'BodyTouch: none of what is to be rested on is a part of them that has an outside',
     );
   return parts;
-}
-
-/** Places on what some joints hold, as far apart as so many of them are. */
-const pointsOf = (solid: BodySolid, joints: ReadonlySet<number>, most: number): Points =>
-  spreadOut(
-    solid,
-    [...solid.skinPart.keys()].filter((i) =>
-      joints.has(solid.joints[solid.skinPart[i] ?? 255] ?? -1),
-    ),
-    most,
-  );
-
-/** So many of some places, each as far as there is from those before it. */
-function spreadOut(solid: BodySolid, mine: readonly number[], most: number): Points {
-  const far = new Float64Array(mine.length).fill(Infinity);
-  const taken: number[] = [];
-  for (let next = 0; taken.length < Math.min(most, mine.length);) {
-    taken.push(mine[next] as number);
-    const o = (mine[next] as number) * 6;
-    let best = -1;
-    mine.forEach((i, k) => {
-      const d = [0, 1, 2].reduce(
-        (sum, c) => sum + ((solid.skin[i * 6 + c] ?? 0) - (solid.skin[o + c] ?? 0)) ** 2,
-        0,
-      );
-      far[k] = Math.min(far[k] ?? 0, d);
-      if ((far[k] ?? 0) > best) [best, next] = [far[k] ?? 0, k];
-    });
-  }
-  return listed(solid, taken);
 }
 
 /** The places on a hand that look the way its palm does. `looks` is set to how the flat of the hand really faces, where that is near what was said. */
@@ -1184,11 +1959,6 @@ function palmOf(solid: BodySolid, hand: number, looks: vec3): Points {
   return spreadOut(solid, all, 56);
 }
 
-const listed = (solid: BodySolid, which: readonly number[]): Points => ({
-  at: new Float32Array(which.flatMap((i) => [...solid.skin.subarray(i * 6, i * 6 + 3)])),
-  joints: Uint16Array.from(which, (i) => solid.joints[solid.skinPart[i] ?? 255] ?? 0),
-  count: which.length,
-});
 /** How far the farthest of some places is from one, and a little for the hand that is bent another way than it was built. */
 function farthest({ at, count }: Points, from: vec3): number {
   let far = 0;
@@ -1204,6 +1974,18 @@ const joined = (a: Points, b: Points): Points => ({
   joints: Uint16Array.from([...a.joints, ...b.joints]),
   count: a.count + b.count,
 });
+
+/** How a limb is turned, out of a pose and into one. */
+function read({ joints }: Limb, pose: Pose, out: Float32Array): void {
+  for (let k = 0; k < joints.length; k += 1)
+    for (let c = 0; c < 4; c += 1)
+      out[k * 4 + c] = pose.rotation[(joints[k] as number) * 4 + c] as number;
+}
+function write({ joints }: Limb, pose: Pose, from: Float32Array): void {
+  for (let k = 0; k < joints.length; k += 1)
+    for (let c = 0; c < 4; c += 1)
+      pose.rotation[(joints[k] as number) * 4 + c] = from[k * 4 + c] as number;
+}
 
 /** Remember how a limb is turned, put it back, or leave it so much of the way from there to where it is. */
 function keep(limb: Limb, pose: Pose): void {
@@ -1237,4 +2019,15 @@ function blend(limb: Limb, pose: Pose, weight: number): void {
     }
     for (let c = 0; c < 4; c += 1) pose.rotation[joint * 4 + c] = NOW[c] ?? 0;
   });
+}
+/** A limb as it is in a pose, so much of the way from there to how it was. */
+function towards({ joints }: Limb, pose: Pose, was: Float32Array, much: number): void {
+  for (let k = 0; k < joints.length; k += 1) {
+    const o = (joints[k] as number) * 4;
+    const r = pose.rotation;
+    quat.set(NOW, r[o] ?? 0, r[o + 1] ?? 0, r[o + 2] ?? 0, r[o + 3] ?? 1);
+    quat.set(NEXT, was[k * 4] ?? 0, was[k * 4 + 1] ?? 0, was[k * 4 + 2] ?? 0, was[k * 4 + 3] ?? 1);
+    quat.slerp(NOW, NOW, NEXT, much);
+    for (let c = 0; c < 4; c += 1) r[o + c] = NOW[c] as number;
+  }
 }

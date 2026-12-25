@@ -71,7 +71,7 @@ const listen = (): void => {
   fire.start();
   cart.start();
 };
-addEventListener('pointerdown', listen);
+addEventListener('pointerup', listen);
 addEventListener('keydown', listen);
 ```
 

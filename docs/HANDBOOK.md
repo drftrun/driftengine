@@ -1393,8 +1393,9 @@ Both map onto the engine one array for one array; `examples/garment/` builds eac
 **Compliance is metres per newton**, the inverse of a stiffness: a cooked stiffness `k` is
 `1 / k`, and 0 is inextensible. **"None" may be written as `Infinity`** — a max distance or a stop
 distance — exactly as cooked data writes it; the device solver is handed something else and that is
-its business. **Self-collision flags are accepted and not simulated**: a garment its colliders and
-backstops hold looks right without them, and one that relies on them folds through itself.
+its business. **Cooked self-collision flags are accepted and not simulated** (`limits.selfCollision`): what
+keeps a garment out of itself here is `selfCollision` on the set-up, which names the pieces that
+are kept apart. A coat its colliders and backstops hold looks right without; the sleeve and the side of a sweater do not.
 
 A garment with **variations** — a longer coat, an open one — has a set-up for each. Pick one and
 build a solver from it; switching is disposing one and creating the other, which starts settled.

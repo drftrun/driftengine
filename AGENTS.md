@@ -441,6 +441,7 @@ served by `npm run examples`.
 | Ragdolls from a skeleton, and cloth                      | `examples/ragdoll/`                                               |
 | A character's body: limits, reach, hits, falls, touching | `examples/body/`                                                  |
 | A garment: skinned cloth and the mesh bound to it        | `examples/garment/`                                               |
+| A closed garment with sleeves, and folds where squeezed  | `examples/sweater/`                                               |
 | Hair, as cards and hair by hair out of the same locks    | `examples/hair/`                                                  |
 | Skeletons, blend trees, clocks and two-bone IK           | `examples/animation/`                                             |
 | A person's movement made from a few poses                | `examples/driftanimator/`                                         |
@@ -513,6 +514,11 @@ barrel is: nothing in them is written twice, and nothing in them is a claim no t
   `examples/starter`, `examples/first-game`, `examples/README.md`, the manual's pages or a package's
   description and `npm run create:templates` rewrites them; `scripts/create-templates.test.mjs`
   fails until it has. Edit `skills/driftengine/SKILL.md` by hand, and only there.
+- **Two skills, and `skills/` is also the plugin for Claude** (2026-12-25). `make-a-game` is chosen when somebody asks for a game and names no
+  engine, and `driftengine` is the reference it sends an agent to. `.claude-plugin/marketplace.json` at the root offers `skills/` as a plugin, so what
+  is in that folder is all that is copied to whoever installs it: keep it to skills, the manifest and `server.mjs`. Its version is the release's,
+  which `scripts/release.mjs` writes, because nobody is given a new copy until that number moves. **A change to `make-a-game` is tried by
+  having an agent that has read nothing else make a game with it**: the gates check that what it names is there and cannot tell whether it helps.
 - **Every name the skill gives an agent is checked against the source**, and its frontmatter
   against the Agent Skills format. An invented function in a skill is an agent's afternoon.
 - **`npm run cleanroom` starts every template from the packed tarballs** and typechecks, tests and

@@ -112,9 +112,11 @@ Somebody, made from numbers: a body, what they wear, and how they move. Stands o
 | `steady` | true or false | `true` | A foot that stands stays where it is while the rest of them turns or is pushed, and steps when it has to. Only drawn: nothing a rule can measure changes. |
 | `weight` | number, 0 to 2 | `1` | How far the head and the limbs are left behind as the body turns, and go on past it as it stops. 0 is none and 2 is somebody worn out. Only drawn. |
 | `awake` | number, 0 to 1.5 | `0.7` | How much the head does by itself, and how far it turns to whom it looks at. 0 is still. Only drawn. |
+| `breathes` | number, 0 to 2 | `1` | How much they breathe, shift their weight and stir where they stand, sit or lie, and never while they are busy with something. 0 is a statue. Only drawn. |
+| `eases` | number, 0 to 1 | `1` | How much they put their weight on one leg where they stand with nothing to do, and after a while on the other. Whoever has won a round does it sooner. 0 is on both feet alike, as a guard stands. Only drawn. |
 | `watches` | a thing by id | nothing | What the head turns to. Empty is whoever they fight, or somebody near. |
 | `joints` | `any`, `soft`, `hard` | `"any"` | Anywhere is as they are posed. Kept, no movement and no two of them blended bends a knee backwards or turns a chest right round, and somebody who falls falls like a body. An animation lets go of the bones it names as `free`. |
-| `solid` | true or false | `false` | Their hands and forearms are kept out of their own body and what they wear, whatever they are animated into. A hand that an animation says `rests` is laid on them whether this is on or not. Takes a second a person to make ready. |
+| `solid` | true or false | `false` | Their hands and forearms are kept out of their own body and what they wear, whatever they are animated into. Of two who fight and are both solid, a blow stops at whom it hits. A hand that an animation says `rests` is laid on them whether this is on or not. Takes a second a person to make ready. |
 | `shadow` | true or false | `true` | Whether they stand in the way of light. |
 
 ### Animator (`animator`)

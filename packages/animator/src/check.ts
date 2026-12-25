@@ -14,6 +14,7 @@ import type { Paired, PersonRig, Side } from './person.ts';
 import { SIDES } from './person.ts';
 import type { Limits } from './held.ts';
 import { LET_BY, pastEnds } from './held.ts';
+import { meetsFloor, trunkPace } from './pace.ts';
 import { legsMeet } from './rods.ts';
 import { LEG } from './shape.ts';
 import type { V } from './turns.ts';
@@ -32,7 +33,8 @@ export type Wrong =
   | 'reversed'
   | 'rolled'
   | 'sideways'
-  | 'past';
+  | 'past'
+  | 'snaps';
 /** One thing a body could not do, where it is worst and what to do about it. */
 export interface Finding {
   readonly wrong: Wrong;
@@ -70,6 +72,14 @@ const [REVERSED, ROLLED, ASIDE] = [25, 50, 50];
 /** How far whoever is knocked down has moved their head by the fourth frame. */
 const TAKEN = 0.14;
 
+/**
+ * How much the pace of a trunk changes from one frame to the next before it is said, in degrees: on its way into something that lands, and anywhere
+ * else. Of 180,000 frames of recorded people one in ten thousand is past the first, and those are at a fighting art.
+ */
+const [STRIKES, SNAPS] = [13, 8.5];
+/** For how many frames before it lands somebody is on their way into it, and how many about it, or about the floor, are the blow itself. */
+const [INTO_IT, ABOUT] = [14, 5];
+
 const SIDE: Readonly<Record<Side, string>> = { L: 'left', R: 'right' };
 
 /** What a joint is called by whoever has one, and what to do where it is past its end. */
@@ -106,6 +116,40 @@ function calledOf(rig: PersonRig, joint: number): readonly [string, string] {
         if (rig.part[`${part}.${side}`] === j) return [`${SIDE[side]} ${called}`, advice];
     }
   return ['trunk', 'Turn or lean the pelvis with the chest.'];
+}
+
+/**
+ * Where all of a movement is off at once or stops at once with nothing that would do that to anybody, where it is worst, or null: a part of what
+ * `checkMovement` finds, and by itself quick enough to be asked while somebody changes it. Of `landing` only the frame is needed.
+ */
+export function snapIn(
+  m: Movement,
+  {
+    landing,
+    struck = false,
+  }: { readonly landing?: Pick<Landing, 'frame'> | undefined; readonly struck?: boolean } = {},
+  places = placesOf(m),
+): Finding | null {
+  const pace = trunkPace(m, places);
+  const floor = meetsFloor(m, places);
+  let [frame, most] = [-1, SNAPS];
+  for (let f = 1; f < pace.length; f += 1) {
+    const much = Math.abs((pace[f] as number) - (pace[f - 1] as number));
+    const lands = landing === undefined ? -Infinity : landing.frame - f;
+    if (much <= most || Math.abs(lands) < ABOUT) continue;
+    if ((floor >= 0 && Math.abs(floor - f) < ABOUT) || (struck && f < ABOUT)) continue;
+    if (lands > 0 && lands <= INTO_IT && much <= STRIKES) continue;
+    [frame, most] = [f, much];
+  }
+  if (frame < 0) return null;
+  const isOff = (pace[frame] as number) > (pace[frame - 1] as number);
+  return {
+    wrong: 'snaps',
+    part: 'body',
+    frame,
+    much: most,
+    says: `The whole body ${isOff ? 'is off at once' : 'stops dead'} at frame ${frame}, with nothing to ${isOff ? 'push' : 'stop'} it. Leave more time between the two poses about it, or even its time out.`,
+  };
 }
 
 /** What nobody could do of a movement: each part that is past what a body does, with the frame where it is worst. Empty is a movement a body can do, and not yet a good one. */
@@ -155,6 +199,8 @@ export function checkMovement(
         says: `The head has only moved ${cm(went)} by frame 4. Whoever is knocked down is seen to be at once: put the first pose of the fall at frame 4 or sooner.`,
       });
   }
+  const snaps = snapIn(m, { landing, struck }, p);
+  if (snaps !== null) found.push(snaps);
   for (const side of SIDES) {
     const [thigh, shin, foot, toe] = (['thigh', 'shin', 'foot', 'toe'] as const).map(
       (one) => part[`${one}.${side}`],

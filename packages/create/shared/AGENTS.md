@@ -6,7 +6,9 @@ in DriftScript (`.drs` files), which the Vite plugin compiles and hot-reloads.
 
 For how the engine works, load the **driftengine** skill (`.agents/skills/driftengine/SKILL.md`, or
 `.claude/skills/driftengine/SKILL.md`). It covers the shape of a program, the rules the compiler
-cannot check, the traps that look like engine bugs, and where every API is documented.
+cannot check, the traps that look like engine bugs, and where every API is documented. For making a
+game out of this project, or adding to one, load **make-a-game**, beside it: the order that works, and what
+to play before saying it is done.
 
 The `driftengine` MCP server (`@driftengine/mcp`, configured in `.mcp.json`, `.cursor/mcp.json` and
 `.codex/config.toml`) gives an agent tools for this version of the engine: `lookup_api` and
@@ -22,6 +24,7 @@ npm run check      # typecheck, then tests, then look: run this before saying a 
 npm run typecheck  # tsc over src/
 npm test           # vitest: rules and pure logic, in Node, no GPU needed
 npm run look       # photograph the game on WebGPU and WebGL2 into .driftengine/look/
+npm run play       # play a round by a script, with keys and thumbs, into .driftengine/play/
 npm run build      # static files in dist/, servable from any host
 ```
 
@@ -36,9 +39,10 @@ and `.driftengine/look/webgl2.png` and they show what the change should show.
   hardware GPU, which it refuses rather than trusting a software rasteriser. Try
   `npm run look -- --headed`, which opens a real browser window. If it still cannot look, say so
   plainly; do not claim the picture was checked.
-- `look` sees the first seconds after boot. Something reached only by playing — a later level, a
-  menu behind a key press — is not in its pictures: use the `play` tool, or drive the page as the
-  skill's "Seeing past the first seconds" shows, or say what was and was not looked at.
+- `look` sees the first seconds after boot. Something reached only by playing, a later level or a
+  menu behind a key press, is not in its pictures: have `scripts/play.mjs` reach it and run
+  `npm run play`, or use the `play` tool, or say what was and was not looked at.
+- `npm run look -- --built` looks at what `npm run build` made, before it is given to anybody.
 
 ## Rules for code in this project
 
@@ -49,8 +53,8 @@ and `.driftengine/look/webgl2.png` and they show what the change should show.
    the loop.
 3. **Simulate in `simulate(dt)`, draw in `render(alpha)`.** The simulation steps at a fixed 1/60 s;
    `render` interpolates between the last two states with `alpha` and never changes game state.
-4. **Quality options are chosen when the renderer is built** (`createRenderer(canvas, quality)`).
-   Only `setBloom`, `setCameraMotionBlur` and `setOutputExposure` change per frame.
+4. **One renderer for the life of the page.** Its quality is a profile, `createRenderer(canvas, quality)`, and
+   `renderer.setQuality(options)` changes any of it while the game runs. Never build a second to change a setting.
 5. **Randomness and time come from the engine**: a seeded generator and the tick count, never
    `Math.random()` or `Date.now()` in game state, so a run can be replayed.
 6. **Rules that are decisions go in DriftScript**, and are tested in Node with vitest: see how

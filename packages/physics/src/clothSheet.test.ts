@@ -172,6 +172,24 @@ describe('a body measured by its mesh', () => {
     near(framed(leg).subarray(8, 15), [0, -1, 0, 0, 0, 0, 0], 2.7);
   });
 
+  it('COUNTS THE FLESH ANOTHER JOINT HOLDS FOR IT, where a turn is shared out along a limb and it is told so', () => {
+    /* The same leg with its top held by a joint that has half of its turn, less and less to where it is halfway down. */
+    const weights = new Float32Array(count * 4);
+    const joints = new Float32Array(count * 4);
+    for (let v = 0; v < count; v += 1) {
+      const t = 1 - (positions[v * 3 + 1] as number);
+      const helps = Math.max(0, 1 - t * 2);
+      joints[v * 4 + 1] = 2;
+      weights.set([1 - helps, helps], v * 4);
+    }
+    const shared = { positions, joints, weights };
+    const [whole] = limbColliders(mesh, inverseBind, [{ from: 0, to: 1 }]);
+    const [alone] = limbColliders(shared, inverseBind, [{ from: 0, to: 1 }]);
+    expect(alone?.radius).toBeLessThan((whole?.radius as number) - 0.005);
+    const [both] = limbColliders(shared, inverseBind, [{ from: 0, to: 1, with: [2] }]);
+    expect(both).toEqual(whole);
+  });
+
   it('IS TWO WHERE IT IS HALVED, as thick in the middle as it is there: a calf is no line between a knee and an ankle', () => {
     const calf = positions.slice();
     for (let v = 0; v < count - 1; v += 1) {

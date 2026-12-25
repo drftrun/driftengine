@@ -340,13 +340,13 @@ describe('what of somebody touches somebody', () => {
   it('CLOSES A FINGER OVER THE PALM WHERE NO LIMIT SAYS HOW, as far as it touches', () => {
     const skeleton = new Skeleton(JOINTS, BIND);
     const touch = new BodyTouch(skeleton, SOLID, { arm: ARM });
-    const pose = posed({ upperArm: [[0, 0, 1], 25], forearm: [[1, 0, 0], -8] });
-    touch.rest('arm', { on: ['hips'] });
+    const pose = posed({ upperArm: [[0, 0, 1], 10], forearm: [[1, 0, 0], -90] });
+    touch.rest('arm', { on: ['chest'] });
     touch.settle(pose, 1);
     skeleton.applyPose(pose);
-    const far = Math.min(...(['fore1', 'fore2'] as const).map((j) => touch.farOf(j, ['hips'])));
+    const far = Math.min(...(['fore1', 'fore2'] as const).map((j) => touch.farOf(j, ['chest'])));
     expect(Math.abs(far)).toBeLessThan(0.002);
-    /* Toward the hip and not away from it: bent the way a hand on their left closes. */
+    /* Toward them and not away: bent the way a hand on their left closes, over the edge of a chest, where straight it is in the air. */
     expect(pose.rotation[at('fore1') * 4 + 2]).toBeLessThan(-0.005);
   });
 

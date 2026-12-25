@@ -14,7 +14,7 @@
  * would for anybody. The engine half is copied from the room, never fetched, so what is tested is
  * the tree in front of it even before a version is published.
  *
- * `--look` also runs `npm run look`, which needs a browser and a hardware GPU and so is opt-in.
+ * `--look` also looks at the project, at what it builds, and plays it, which need a browser and a hardware GPU and so are opt-in.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -108,12 +108,19 @@ export async function checkStarters({ room, modules, look = false }) {
     /* The engine half: the extracted packages, in the layout an install leaves. */
     cpSync(modules, path.join(dir, 'node_modules', '@driftengine'), { recursive: true });
 
-    const steps = ['typecheck', 'test', 'build', ...(look ? ['look'] : [])];
+    const steps = [
+      'typecheck',
+      'test',
+      'build',
+      ...(look ? ['look', 'look -- --built', 'play'] : []),
+    ];
     for (const step of steps) {
-      const result = npm(['run', step, '--silent'], dir);
+      const [script, ...args] = step.split(' ');
+      const result = npm(['run', script, '--silent', ...args], dir);
       const ok = result.status === 0;
       console.log(`  ${`${name} ${step}`.padEnd(34)}${ok ? 'ok' : 'FAILED'}`);
-      if (step === 'look' || !ok) console.log(indent(`${result.stdout}${result.stderr}`));
+      if (script === 'look' || script === 'play' || !ok)
+        console.log(indent(`${result.stdout}${result.stderr}`));
       if (!ok) failed++;
     }
     const problems = await checkMcp(dir, { look });

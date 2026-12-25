@@ -16,8 +16,13 @@
  * A cloth with no rig is skinned by its model matrix alone: one joint, weight 1, whose matrix the
  * solver uploads as the model.
  */
-import { batchesOf } from '@driftengine/physics';
-import type { ClothBatches, SkinnedClothSetup } from '@driftengine/physics';
+import { batchesOf, clothApart, clothStrained } from '@driftengine/physics';
+import type {
+  ClothApart,
+  ClothBatches,
+  ClothStrained,
+  SkinnedClothSetup,
+} from '@driftengine/physics';
 
 /** Floats of statics a particle, across its sections. */
 export const CLOTH_STATIC_FLOATS = 30;
@@ -26,6 +31,8 @@ export const CLOTH_STATIC_FLOATS = 30;
 export const CLOTH_LIMIT_MAX = 1;
 export const CLOTH_LIMIT_BACK = 2;
 export const CLOTH_LIMIT_FRONT = 4;
+/** And that it is kept out of itself. */
+export const CLOTH_LIMIT_APART = 8;
 
 export interface PackedCloth {
   readonly count: number;
@@ -44,6 +51,10 @@ export interface PackedCloth {
   readonly bendingBatches: Uint32Array;
   readonly tetherBatches: Uint32Array;
   readonly limits: number;
+  /** What of it is kept out of the rest of it. */
+  readonly apart: ClothApart | null;
+  /** How it is told how much it is squeezed. */
+  readonly strained: ClothStrained | null;
   /** Skin matrices the solver uploads a pose: the rig's joints, or one for the model alone. */
   readonly joints: number;
   readonly rigged: boolean;
@@ -139,6 +150,7 @@ export function packCloth(setup: SkinnedClothSetup): PackedCloth {
     });
   }
 
+  const apart = clothApart(setup);
   return {
     count: n,
     statics,
@@ -152,7 +164,10 @@ export function packCloth(setup: SkinnedClothSetup): PackedCloth {
     limits:
       (limits.maxDistance !== undefined ? CLOTH_LIMIT_MAX : 0) |
       (limits.backstop !== undefined ? CLOTH_LIMIT_BACK : 0) |
-      (limits.frontstop !== undefined ? CLOTH_LIMIT_FRONT : 0),
+      (limits.frontstop !== undefined ? CLOTH_LIMIT_FRONT : 0) |
+      (apart !== null ? CLOTH_LIMIT_APART : 0),
+    apart,
+    strained: clothStrained(setup),
     joints: rigged ? (setup.inverseBind?.length ?? 0) / 16 : 1,
     rigged,
     colliders: (setup.colliders?.length ?? 0) + (setup.obstacles ?? 0),

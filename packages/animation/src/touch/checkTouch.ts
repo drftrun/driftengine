@@ -36,6 +36,8 @@ export interface TouchChecking {
   readonly jump?: number;
 }
 
+const OUTSIDE = { depth: 0, into: -1, by: -1 };
+
 /** Everything that is wrong with where a clip has its hands, worst first. */
 export function checkTouch(
   clip: AnimationClip,
@@ -62,12 +64,14 @@ export function checkTouch(
     sampleHeld(clip, seconds, pose);
     skeleton.applyPose(pose);
     for (const { name, joints, rests, inside, jumps, ways } of limbs) {
-      const { depth, into, by } = touch.deepest(name);
+      /* A hand of two that are crossed is in under the other arm, squeezed there and on nothing with its palm: that is how arms are crossed. */
+      const isCrossed = touch.areCrossed(clip, name, seconds);
+      const { depth, into, by } = isCrossed ? OUTSIDE : touch.deepest(name);
       inside.run = depth > deep ? inside.run + 1 : 0;
       inside.longest = Math.max(inside.longest, inside.run);
       if (depth > inside.depth) Object.assign(inside, { depth, frame: f, into, by });
       for (const one of rests)
-        if (restWeight(one.from, one.to, seconds) >= 1)
+        if (!isCrossed && restWeight(one.from, one.to, seconds) >= 1)
           one.shares.push([touch.share(name, one.on), f]);
       [joints[1], joints[2]].forEach((joint, k) => {
         const way = ways[k] as number[];
@@ -170,7 +174,7 @@ export function settleClip(
       sampleHeld(clip, seconds, pose);
       if (isKept) was.push(pose.rotation.slice());
       touch.restIn(clip, seconds);
-      touch.settle(pose, isKept || f > 0 ? 1 / rate : 10);
+      touch.settle(pose, isKept || f > 0 ? 1 / rate : 10, true);
       if (isKept) now.push(pose.rotation.slice());
     }
   const moved = Array.from({ length: n }, (_, j) => j).filter((j) =>

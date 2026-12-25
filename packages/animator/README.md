@@ -54,8 +54,11 @@ to somebody, a blow they take or a fall, says `struck` and does not ease out of 
 
 `checkMovement` takes any movement and says what nobody could do of it, with the frame and what to change: a foot under the floor, one
 that slides, a leg turned too far, a knee still bent as a kick lands, folded too far or bent the wrong way, a sole rolled to a side, a
-hand bent aside at its wrist, legs or an arm through the body, a hand that jumps, a fall that begins late. `makeMovement` puts right
-what it can and returns the rest.
+hand bent aside at its wrist, legs or an arm through the body, a hand that jumps, a fall that begins late, a body that is off at once or stops
+dead with nothing that would do that to it. `makeMovement` puts right what it can and returns the rest.
+
+`evenTime` puts the last one right: the same poses in the same order, and time dealt out between them so that all of it gathers speed
+and loses it again. What lands, the floor and any frame that is pinned stay when they are.
 
 ## What it is not
 

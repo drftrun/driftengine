@@ -4,7 +4,7 @@
  * **A solver wants a mass for every point, a give for every tie and a share of speed for every second**, and nobody who has a coat in mind has
  * those. What cloth is can be weighed and measured instead, once, and is the same for a doll's coat and a giant's: `ClothMaterial`.
  *
- * What it gives up is any garment that is no grid: a sleeve that branches off, or a shirt with a neck in it, is a set-up of its own.
+ * What it gives up is any garment that is no grid: one with sleeves, or a neck in it, is `clothNet`'s.
  */
 import { exactExp, exactLog } from './exact.ts';
 import { lengthOf } from './lengthOf.ts';
@@ -66,15 +66,15 @@ export interface ClothSheet {
 }
 
 /** What the air takes from cloth that goes through it, in kilos a square metre a second. */
-const AIR = 0.22;
+export const AIR = 0.22;
 /** How much more it gives aslant than it does to be bent. */
-const ASLANT = 0.12;
+export const ASLANT = 0.12;
 /** A hand's breadth in a metre is held by its seam. What hangs below may go as far as it is long and a third more: out level, and no higher. */
 const HELD = 0.08;
 const FLIES = 1.35;
-const PLAY = 0.012;
+export const PLAY = 0.012;
 /** What a point is off what it lies on, beside the cloth. */
-const OFF = 0.008;
+export const OFF = 0.008;
 
 /** The fifth root of the fourth power, of what is over nothing. */
 const reaches = (share: number): number => (share > 0 ? exactExp(0.8 * exactLog(share)) : 0);
@@ -92,9 +92,7 @@ export function clothSheet(grid: ClothGrid, material: ClothMaterial): ClothSheet
     throw new Error(
       `cloth sheet: it is ${across} by ${down} points and has ${positions.length / 3}`,
     );
-  for (const [name, value] of Object.entries(material) as [string, number][])
-    if (!(value > 0) && name !== 'friction' && name !== 'thickness')
-      throw new Error(`cloth sheet: its ${name} is ${value}`);
+  checkMaterial(material, 'cloth sheet');
 
   const far = (a: number, b: number): number =>
     lengthOf(
@@ -167,26 +165,36 @@ export function clothSheet(grid: ClothGrid, material: ClothMaterial): ClothSheet
       lengths,
     },
     limits: { maxDistance, thickness: new Float32Array(count).fill(OFF + material.thickness) },
-    parameters: {
-      step: 1 / 60,
-      /* More steps of fewer passes: with two of eight a tight skirt was not up a leg in time, and the leg went through it. */
-      substeps: 4,
-      iterations: 4,
-      maxSteps: 3,
-      damping: exactLog(material.swing),
-      drag: -AIR / material.weight,
-      friction: material.friction,
-      teleportDistance: 0.5,
-      settleSteps: 40,
-      blendSteps: 4,
-    },
+    parameters: runsAt(material),
   };
 }
 
+/** What a solver runs at for a cloth. */
+export const runsAt = (material: ClothMaterial): SkinnedClothParameters => ({
+  step: 1 / 60,
+  /* More steps of fewer passes: with two of eight a tight skirt was not up a leg in time, and the leg went through it. */
+  substeps: 4,
+  iterations: 4,
+  maxSteps: 3,
+  damping: exactLog(material.swing),
+  drag: -AIR / material.weight,
+  friction: material.friction,
+  teleportDistance: 0.5,
+  settleSteps: 40,
+  blendSteps: 4,
+});
+
+/** Refuse a cloth that is made of nothing. */
+export function checkMaterial(material: ClothMaterial, whose: string): void {
+  for (const [name, value] of Object.entries(material) as [string, number][])
+    if (!(value > 0) && name !== 'friction' && name !== 'thickness')
+      throw new Error(`${whose}: its ${name} is ${value}`);
+}
+
 /** Which way each point faces, and its third of every triangle round it, in square metres. */
-function faced(
+export function faced(
   positions: Float32Array,
-  triangles: readonly number[],
+  triangles: ArrayLike<number>,
 ): { normals: Float32Array; share: Float32Array } {
   const normals = new Float32Array(positions.length);
   const share = new Float32Array(positions.length / 3);

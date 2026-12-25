@@ -44,6 +44,23 @@ export interface SurfaceDetailRegion {
   readonly occlusionStrength?: number;
 }
 
+/**
+ * The folds of cloth where it is squeezed, on a mesh that a skinned cloth places: two normal maps, one for each way it can be, that come in as it gets shorter
+ * than it was made and go as it is pulled out again. For a cloth whose set-up says `strain`; on any other mesh there are none.
+ *
+ * A map of folds is drawn as they are where cloth is squeezed all it goes. Folds run square to the way it is squeezed.
+ */
+export interface SurfaceWrinkles {
+  /** Shown where it is squeezed along the picture's u: folds that run down it. */
+  readonly u?: SurfaceDetailRegion;
+  /** Shown where it is squeezed along its v: folds that run across it. */
+  readonly v?: SurfaceDetailRegion;
+  /** How much shorter it has to be than it was made before any fold shows, as a share of that. 0.02 unless said: a little of it is only slack. */
+  readonly from?: number;
+  /** And by how much all of them do. 0.12 unless said: threads hardly give, so what is squeezed bends out of the way before it is a fifth shorter. */
+  readonly full?: number;
+}
+
 /** A material's tiled detail. */
 export interface SurfaceDetail<Texture> {
   /**
@@ -59,6 +76,8 @@ export interface SurfaceDetail<Texture> {
   readonly regionLayer?: number;
   /** Up to sixteen, by index. A texel naming a region past the last wears the last. */
   readonly regions: readonly SurfaceDetailRegion[];
+  /** What comes on top of those where cloth is squeezed. Each of its maps takes the place of one of the sixteen. */
+  readonly wrinkles?: SurfaceWrinkles;
 }
 
 /**
@@ -73,12 +92,22 @@ export function packSurfaceDetail(
 ): void {
   out.fill(0);
   if (detail === null) return;
-  const count = Math.min(MAX_DETAIL_REGIONS, detail.regions.length);
+  const { u, v, from = FOLDS_FROM, full = FOLDS_FULL } = detail.wrinkles ?? NO_WRINKLES;
+  const folds = (u === undefined ? 0 : 1) + (v === undefined ? 0 : 1);
+  const count = Math.min(MAX_DETAIL_REGIONS - folds, detail.regions.length);
   out[0] = count;
   const regionLayer = detail.regionLayer;
   out[1] = hasOrm && regionLayer !== undefined ? Math.max(0, Math.floor(regionLayer)) : -1;
-  for (let i = 0; i < count; i++) {
-    const region = detail.regions[i] as SurfaceDetailRegion;
+  if (folds > 0) {
+    /* Which they are of the regions, one more than each, and the second times 32. */
+    out[2] = (u === undefined ? 0 : count + 1) + (v === undefined ? 0 : (count + folds) * 32);
+    out[3] =
+      Math.round(Math.min(0.9, Math.max(0, from)) * 1000) + Math.min(0.999, Math.max(0.001, full));
+  }
+  for (let i = 0; i < count + folds; i++) {
+    const region = (
+      i < count ? detail.regions[i] : i === count ? (u ?? v) : v
+    ) as SurfaceDetailRegion;
     const at = 4 + i * 8;
     const repeat = region.repeat;
     const across = typeof repeat === 'number' ? repeat : repeat[0];
@@ -95,6 +124,10 @@ export function packSurfaceDetail(
     out[at + 7] = region.offset?.[1] ?? 0;
   }
 }
+
+const FOLDS_FROM = 0.02;
+const FOLDS_FULL = 0.12;
+const NO_WRINKLES: SurfaceWrinkles = {};
 
 /** Why a material's detail is drawn without, or null where nothing stands in its way. */
 export type DetailRefusal = 'slot' | 'projection';
@@ -122,7 +155,9 @@ export function detailOf<Texture>(
   material: { readonly detail?: SurfaceDetail<Texture> | null } | null,
 ): SurfaceDetail<Texture> | null {
   const detail = material?.detail ?? null;
-  return detail === null || detail.regions.length === 0 ? null : detail;
+  if (detail === null) return null;
+  const { u, v } = detail.wrinkles ?? NO_WRINKLES;
+  return detail.regions.length === 0 && u === undefined && v === undefined ? null : detail;
 }
 
 /** The sentence each backend says once when it draws a material without its detail. */

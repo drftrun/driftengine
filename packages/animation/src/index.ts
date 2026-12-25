@@ -60,6 +60,13 @@ export type { WeightNow } from './alive/limbWeight.ts';
 export { LIMBS, LimbWeight } from './alive/limbWeight.ts';
 export type { HeadNow } from './alive/awakeHead.ts';
 export { AwakeHead } from './alive/awakeHead.ts';
+export type { EaseAmounts, EaseNow, EaseSettings } from './alive/easyStance.ts';
+export { EASE, EasyStance } from './alive/easyStance.ts';
+export type { QuietNow, QuietSettings } from './alive/quietBody.ts';
+export { QuietBody } from './alive/quietBody.ts';
+export type { GripJoint } from './alive/quietArm.ts';
+export type { QuietAmounts } from './alive/quietWaves.ts';
+export { QUIET } from './alive/quietWaves.ts';
 export { buildRetargetMap, retargetPose } from './retarget.ts';
 export type { RetargetMap } from './retarget.ts';
 export {

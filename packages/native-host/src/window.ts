@@ -15,12 +15,12 @@
  * 2026-09-18); after `onSubmittedWorkDone` every order is clean.
  */
 
-import gpuModule from '@kmamal/gpu';
 import sdl from '@kmamal/sdl';
 
 import { nativeBridge } from './bridge.ts';
 import type { BridgeDisplay, BridgeWindow, NativeBridge } from './bridge.ts';
 import { NativeCanvas } from './canvas.ts';
+import { dawn } from './dawn.ts';
 import { desktopFiles } from './dialogs.ts';
 import { createNativeTextHost } from './textHost.ts';
 import type { NativeTextHost, TextWindow } from './textHost.ts';
@@ -32,11 +32,11 @@ import { nativeGpu } from './gpu.ts';
 import type { HostPage } from './page.ts';
 import { Presenter } from './present.ts';
 
-type Instance = ReturnType<typeof gpuModule.create>;
-type WindowRenderer = ReturnType<typeof gpuModule.renderGPUDeviceToWindow>;
+type Instance = ReturnType<typeof dawn.create>;
+type WindowRenderer = ReturnType<typeof dawn.renderGPUDeviceToWindow>;
 type SdlWindow = ReturnType<typeof sdl.video.createWindow>;
 /* `@kmamal/gpu` declares its own branded device type; the engine's is the DOM's, and they are one object. */
-type DawnDevice = Parameters<typeof gpuModule.renderGPUDeviceToWindow>[0]['device'];
+type DawnDevice = Parameters<typeof dawn.renderGPUDeviceToWindow>[0]['device'];
 
 export interface HostWindowOptions {
   readonly title: string;
@@ -85,7 +85,7 @@ export class HostWindow {
     });
     this.presentMode = options.presentMode ?? 'fifo';
     this.canvas = new NativeCanvas(this.window.pixelWidth, this.window.pixelHeight);
-    this.instance = gpuModule.create([]);
+    this.instance = dawn.create([]);
     this.gpu = nativeGpu(this.instance as unknown as Parameters<typeof nativeGpu>[0]);
     this.window.on('resize', ({ pixelWidth, pixelHeight }) => {
       this.canvas.resizeTo(pixelWidth, pixelHeight);
@@ -194,12 +194,12 @@ export class HostWindow {
     } catch {
       /* Already gone, which is what closing a window does. */
     }
-    gpuModule.destroy(this.instance);
+    dawn.destroy(this.instance);
   }
 
   private adopt(device: GPUDevice): void {
     this.device = device;
-    this.renderer = gpuModule.renderGPUDeviceToWindow({
+    this.renderer = dawn.renderGPUDeviceToWindow({
       device: device as unknown as DawnDevice,
       window: this.window,
       presentMode: this.presentMode,

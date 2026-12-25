@@ -12,6 +12,7 @@ import {
   ClothObstacles,
   clothFitted,
   clothFloor,
+  clothNet,
   clothSheet,
   limbColliders,
   wornSheet,
@@ -19,6 +20,7 @@ import {
 import type {
   ClothCollider,
   ClothGrid,
+  ClothMesh,
   LimbMesh,
   PhysicsWorld,
   SkinnedClothSetup,
@@ -49,6 +51,39 @@ export function stepWardrobe(
 /** A garment and the floor whoever wears it may come to lie on. It goes last: the last collider has the last word. */
 export function overFloor(setup: SkinnedClothSetup, height: number): SkinnedClothSetup {
   return { ...setup, colliders: [...(setup.colliders ?? []), clothFloor(height)] };
+}
+// #endregion
+
+// #region sweater
+/** What of a garment out of a modelling program goes with whoever wears it: its points' joints and weights, and what the colliders are. */
+export type Worn = Required<
+  Pick<SkinnedClothSetup, 'joints' | 'weights' | 'inverseBind' | 'colliders'>
+>;
+
+/** A sweater out of its triangles. `pieces` says of each point which piece it is of, and `uvs` where it is in the garment's picture. */
+export function sweater(
+  net: ClothMesh,
+  worn: Worn,
+  pieces: Uint8Array,
+  uvs: Float32Array,
+  isHeld: (point: number) => boolean,
+): SkinnedClothSetup {
+  /* Held at its neck, over the shoulders and at the cuffs, and otherwise up to twelve centimetres from where the skeleton has it. */
+  const wool = clothNet(net, CLOTHS.wool, { isHeld, loose: 0.12, ease: () => 0.02 });
+  return {
+    ...wool,
+    ...worn,
+    /* 1 and 3 are the insides of the two sleeves, 2 and 4 the sides of the trunk that they come to. */
+    selfCollision: {
+      triangles: net.triangles,
+      groups: pieces,
+      pairs: [
+        [1, 2],
+        [3, 4],
+      ],
+    },
+    strain: { uvs },
+  };
 }
 // #endregion
 

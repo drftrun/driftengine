@@ -9,7 +9,7 @@
  *
  * - **the binding**, three texels a render vertex: the three particle indices and the weight; the
  *   barycentric (u, v) for the second and third particle; and what it is off the net at rest;
- * - **the particles now**, one texel a particle, world space — the simulation's output;
+ * - **the particles now**, one texel a particle, world space — the simulation's output — and how much it is squeezed there;
  * - **the net at rest**, three texels a particle: the four neighbours that say which way it faces,
  *   the line between two of them with one over how large the piece is, and the way it faced.
  *
@@ -33,9 +33,16 @@ ivec2 clothTexel(int i, int width) {
   return ivec2(i % width, i / width);
 }
 
+/** How much the cloth is squeezed where the vertex is that clothPlace placed last: above 0 along u, below 0 along v. */
+float clothFolds = 0.0;
+
 /** A particle where the simulation has it. */
 vec3 clothParticle(int i) {
   return texelFetch(uClothParticles, clothTexel(i, textureSize(uClothParticles, 0).x), 0).xyz;
+}
+
+float clothSqueezed(int i) {
+  return texelFetch(uClothParticles, clothTexel(i, textureSize(uClothParticles, 0).x), 0).w;
 }
 
 /**
@@ -84,6 +91,7 @@ float clothPlace(out vec3 position, out mat3 turn) {
   vec3 p = pa * by.x + pb * by.y + pc * by.z;
   vec3 share = max(by, vec3(0.0));
   share = share / (share.x + share.y + share.z);
+  clothFolds = dot(share, vec3(clothSqueezed(a), clothSqueezed(b), clothSqueezed(c)));
   mat3 leaned = mat3(0.0);
   vec3 drawn = vec3(0.0);
   float say = clothLean(a, pa, p, share.x, leaned, drawn);

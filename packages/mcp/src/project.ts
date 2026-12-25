@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -84,13 +84,53 @@ const versionIn = (dir: string): string =>
  * the tools can say what is missing rather than the server failing to start.
  */
 export function findProject(start: string): Project {
+  return new Project(rootAbove(start) ?? path.resolve(start));
+}
+
+const holdsGame = (at: string): boolean =>
+  existsSync(path.join(at, 'package.json')) &&
+  existsSync(path.join(at, 'node_modules', '@driftengine', 'core', 'package.json'));
+
+function rootAbove(start: string): string | null {
   for (let at = path.resolve(start); ; at = path.dirname(at)) {
-    if (
-      existsSync(path.join(at, 'package.json')) &&
-      existsSync(path.join(at, 'node_modules', '@driftengine', 'core', 'package.json'))
-    ) {
-      return new Project(at);
-    }
-    if (path.dirname(at) === at) return new Project(path.resolve(start));
+    if (holdsGame(at)) return at;
+    if (path.dirname(at) === at) return null;
   }
+}
+
+/** How many folders down a game is looked for: `my-game`, and `games/my-game`. */
+const DOWN = 2;
+
+/**
+ * The root `findProject` would find or, where there is none, that of the game under `start` that was changed last.
+ *
+ * For a server that was started before the game was: an agent asked for a game in an empty folder makes it in one of
+ * its own under that. What was changed last is a folder's own time and its manifest's, so it is the game begun or
+ * installed last, and two that are worked on in turn are told apart by being named in each answer.
+ */
+export function followedRoot(start: string): string {
+  const above = rootAbove(start);
+  if (above !== null) return above;
+  let newest: { readonly at: string; readonly when: number } | null = null;
+  const look = (dir: string, down: number): void => {
+    let entries: readonly string[] = [];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true })
+        .filter(({ name }) => name !== 'node_modules' && !name.startsWith('.'))
+        .filter((entry) => entry.isDirectory())
+        .map(({ name }) => path.join(dir, name));
+    } catch {
+      /* A folder that may not be read holds no game of theirs. */
+    }
+    for (const at of entries) {
+      if (!holdsGame(at)) {
+        if (down > 1) look(at, down - 1);
+        continue;
+      }
+      const when = Math.max(statSync(at).mtimeMs, statSync(path.join(at, 'package.json')).mtimeMs);
+      if (newest === null || when > newest.when) newest = { at, when };
+    }
+  };
+  look(path.resolve(start), DOWN);
+  return (newest as { readonly at: string } | null)?.at ?? path.resolve(start);
 }

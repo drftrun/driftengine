@@ -397,6 +397,20 @@ export const COMPONENTS: readonly ComponentKind[] = [
         'How much the head does by itself, and how far it turns to whom it looks at. 0 is still. Only drawn.',
         { min: 0, max: 1.5, step: 0.05, fold: 'Alive' },
       ),
+      number(
+        'breathes',
+        'Breathes',
+        1,
+        'How much they breathe, shift their weight and stir where they stand, sit or lie, and never while they are busy with something. 0 is a statue. Only drawn.',
+        { min: 0, max: 2, step: 0.05, fold: 'Alive' },
+      ),
+      number(
+        'eases',
+        'Stands at ease',
+        1,
+        'How much they put their weight on one leg where they stand with nothing to do, and after a while on the other. Whoever has won a round does it sooner. 0 is on both feet alike, as a guard stands. Only drawn.',
+        { min: 0, max: 1, step: 0.05, fold: 'Alive' },
+      ),
       entity(
         'watches',
         'Looks at',
@@ -414,9 +428,9 @@ export const COMPONENTS: readonly ComponentKind[] = [
       ),
       toggle(
         'solid',
-        'Hands stay out of them',
+        'Solid to the touch',
         false,
-        'Their hands and forearms are kept out of their own body and what they wear, whatever they are animated into. A hand that an animation says `rests` is laid on them whether this is on or not. Takes a second a person to make ready.',
+        'Their hands and forearms are kept out of their own body and what they wear, whatever they are animated into. Of two who fight and are both solid, a blow stops at whom it hits. A hand that an animation says `rests` is laid on them whether this is on or not. Takes a second a person to make ready.',
         { fold: 'Alive' },
       ),
       toggle('shadow', 'Casts a shadow', true, 'Whether they stand in the way of light.'),

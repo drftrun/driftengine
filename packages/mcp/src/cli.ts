@@ -1,9 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { isGameOfFiles } from './gameFiles.ts';
-import { findProject } from './project.ts';
-import { serve, type ServerOptions } from './protocol.ts';
+import { Project, findProject, followedRoot } from './project.ts';
+import { serve, type ServerOptions, type Tool } from './protocol.ts';
 import { runForStudio } from './studio.ts';
 import { toolsFor } from './tools.ts';
 
@@ -43,15 +44,62 @@ export function serverFor(start: string): ServerOptions {
   };
 }
 
+/** Whether the game at `root` names a server of its own for an agent that was started in it, which would be the same tools twice. */
+function bringsItsOwn(root: string): boolean {
+  const file = path.join(root, '.mcp.json');
+  if (!existsSync(file)) return false;
+  try {
+    const { mcpServers } = JSON.parse(readFileSync(file, 'utf8')) as {
+      mcpServers?: Record<string, unknown>;
+    };
+    return mcpServers?.driftengine !== undefined;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The server for an agent that has the tools before it has a game, as one with the engine's plugin does.
+ *
+ * Which game is meant is asked again at every call, so one that is made meanwhile is found: see `followedRoot`. In a game that
+ * names this server itself there are no tools here, since there they are from that one, at that game's version.
+ */
+export function followingServer(start: string): ServerOptions {
+  const own = bringsItsOwn(findProject(start).root);
+  let of = '';
+  let tools: readonly Tool[] = [];
+  return {
+    name: 'driftengine',
+    version: version(),
+    instructions: own
+      ? 'This project starts its own driftengine server, which has the tools for the version it has installed. This one has none here.'
+      : 'Tools for making a game with DriftEngine. The manual and the examples (search_docs, read_docs) can be read before there is a game. ' +
+        'The rest answer for the game in this folder, or for the one last made or installed under it: lookup_api from the engine installed there, ' +
+        'and look, play and measure by running it on the real GPU, which shows whether it works, as a type checker and a test do not.',
+    get tools() {
+      if (own) return [];
+      const root = followedRoot(start);
+      const project = new Project(root);
+      /* Kept while it is the same game with the same engine, since reading the engine's declarations takes a moment. */
+      const now = `${root} ${project.engineVersion()}`;
+      if (now !== of) [of, tools] = [now, toolsFor(project)];
+      return tools;
+    },
+  };
+}
+
 const USAGE = `driftengine-mcp: a local MCP server for a coding agent working on a DriftEngine game.
 
-  driftengine-mcp [--project <directory>]
+  driftengine-mcp [--project <directory>] [--follow]
   driftengine-mcp studio [--project <directory>] [--port <number>]
 
 It speaks the Model Context Protocol on standard input and output, so it is named in an agent's
 configuration rather than run by hand. Without --project it serves the game in CLAUDE_PROJECT_DIR, or
 in the directory it is started in. "npm create @driftengine@latest . -- --mcp" writes the
 configuration for Claude Code, Codex, Cursor and VS Code.
+
+With --follow it also finds a game that is made later, in a folder under that one, for an agent that has
+these tools before it has a game. In a game whose own .mcp.json names this server it then has no tools.
 
 "studio" is for a person: it runs the game's own development server so that DriftEngine Studio, in a
 browser tab, can show the game, look into it and change it while it runs. Nothing is written to the project.`;
@@ -91,7 +139,8 @@ export async function main(args: readonly string[]): Promise<void> {
    */
   const write = process.stdout.write.bind(process.stdout);
   process.stdout.write = process.stderr.write.bind(process.stderr);
-  await serve(serverFor(start), process.stdin, (line) => void write(line));
+  const server = args.includes('--follow') ? followingServer(start) : serverFor(start);
+  await serve(server, process.stdin, (line) => void write(line));
   /* A browser or a dev server still closing must not keep a server whose client has gone. */
   process.exit(0);
 }

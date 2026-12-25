@@ -1,21 +1,28 @@
 /**
- * People kept alive as they are drawn: feet that stay where they stand, a head and limbs that weigh something, and a head that
- * looks at whoever matters.
+ * People kept alive as they are drawn: somebody who stands at ease on one leg, a body that breathes and stirs, feet that stay where they
+ * stand, a head and limbs that weigh something, and a head that looks at whoever matters.
  *
  * **Drawing only.** It reads where the run has somebody and what they are doing, and writes nothing the run can read: the place of
  * a body, what it hits and what a saved game holds are the same with it and without. So it needs no settling between computers,
  * and what it costs is that a foot in the picture may be a hand's breadth from where a rule that measured the motion would have it.
  *
  * What is said here is only what it means in a game: who is on their feet, who has let go of themselves, which limb strikes and
- * whom a head turns to. The three themselves are the engine's, in `@driftengine/animation`.
+ * whom a head turns to. The five themselves are the engine's, in `@driftengine/animation`.
  */
-import { AwakeHead, LimbWeight, SteadyFeet, createPose } from '@driftengine/animation';
+import {
+  AwakeHead,
+  EasyStance,
+  LimbWeight,
+  QuietBody,
+  SteadyFeet,
+  createPose,
+} from '@driftengine/animation';
 import type { Pose, Skeleton } from '@driftengine/animation';
 import { BODY_STATIC } from '@driftengine/physics';
 import type { Fighter } from '../fight/fighter.ts';
 import { knownFighter } from '../fight/pair.ts';
 import { noTurns } from '../people/handMade.ts';
-import { PERSON_PARTS } from '../people/limits.ts';
+import { PERSON_GRIP, PERSON_PARTS, restOfRig } from '../people/limits.ts';
 import type { Motion } from '../people/motions.ts';
 import { applyRow, applyTurns, createPlaced } from '../people/posture.ts';
 import type { Placed, Row } from '../people/posture.ts';
@@ -25,9 +32,10 @@ import type { AnimationData } from '../project/types.ts';
 import type { Walker } from '../runtime/character.ts';
 import type { Play } from '../runtime/play.ts';
 import type { Thing } from '../runtime/thing.ts';
-import { ARMS, attend, firmOf, looseness, onFeet, whoOf } from './bearing.ts';
+import { ARMS, atEase, attend, firmOf, looseness, onFeet, whoOf } from './bearing.ts';
 import { between } from './placing.ts';
 
+const HIPS = indexOf('hips');
 const LEGS = (['left', 'right'] as const).flatMap((side) =>
   (['UpperLeg', 'LowerLeg', 'Foot', 'Toe'] as const).map((one) => indexOf(`${side}${one}`)),
 );
@@ -41,6 +49,10 @@ const STRUCK = 0.06;
 /** How long a leg with far to go for it takes, in seconds, and how far that is for any joint of it, in radians. */
 const COMES = 11 / 60;
 const FAR = 0.55;
+/** Whoever has their hips lower than this, of how high they were built, sits, kneels or lies, and has no weight to shift. */
+const LOW = 0.75;
+/** Of their health, what they have left as they begin to be out of breath for it. */
+const WORN = 0.6;
 
 /** What somebody's motion is this frame, as whoever poses them knows it. One object, written to again for each of them. */
 export interface Posed {
@@ -69,6 +81,8 @@ export interface Posed {
 
 /** What is kept about one body. */
 interface Own {
+  readonly ease: EasyStance;
+  readonly quiet: QuietBody;
   readonly feet: SteadyFeet;
   readonly weight: LimbWeight;
   readonly head: AwakeHead;
@@ -88,6 +102,8 @@ interface Own {
 
 const feetNow = { on: true, left: 0, told: null as Pose | null };
 const weightNow = { amount: 1, loose: 0, firm: 0 };
+const easeNow = { amount: 0, pace: 1 };
+const quietNow = { amount: 1, worn: 0, stands: true, firm: 0 };
 const headNow = { awake: 1, follows: 1, to: null as Float64Array | null };
 const place = new Float64Array(3);
 const ground = new Float32Array(16);
@@ -122,7 +138,10 @@ export class Alive {
     const awake = thing.number('person', 'awake');
     const steady = thing.on('person', 'steady');
     /* Nor while a scene is only looked at: whoever poses somebody by hand has to see what they pose. */
-    if (play.tick === 0 || (!steady && weight <= 0 && awake <= 0) || this.unseen(at)) return shown;
+    const breathes = thing.number('person', 'breathes');
+    const eases = thing.number('person', 'eases');
+    const none = !steady && weight <= 0 && awake <= 0 && breathes <= 0 && eases <= 0;
+    if (play.tick === 0 || none || this.unseen(at)) return shown;
     const own = this.ownOf(thing, rig, skeleton);
     const fighter = knownFighter(thing);
     const walker = thing.memory.get('walker') as Walker | undefined;
@@ -135,9 +154,24 @@ export class Alive {
       own.feet.settle();
       own.weight.settle();
       own.head.settle();
+      own.quiet.settle();
+      own.ease.settle();
       own.comes = 0;
     } else if (posed.begun) own.feet.begin();
     own.frame = this.frame;
+    const on = onFeet(thing, fighter, walker, posed);
+    const firm = posed.holds ? ARMS : firmOf(fighter, posed);
+
+    const pace = on ? atEase(fighter, posed) : 0;
+    easeNow.amount = pace > 0 ? eases : 0;
+    easeNow.pace = pace;
+    own.ease.step(pose, dt, easeNow);
+
+    quietNow.amount = breathes;
+    quietNow.worn = wornOf(thing, fighter);
+    quietNow.stands = on && (pose.translation[1] as number) > (rig.at[HIPS]?.[1] ?? 0) * LOW;
+    quietNow.firm = firm;
+    own.quiet.step(pose, dt, quietNow);
 
     if (steady) {
       let { left } = posed;
@@ -157,13 +191,13 @@ export class Alive {
       }
       if (left <= 0) feetNow.told = null;
       feetNow.left = left;
-      feetNow.on = onFeet(thing, fighter, walker, posed);
+      feetNow.on = on;
       own.feet.step(pose, this.onGround(play, thing, walker, own, at, alpha), dt, feetNow);
     }
 
     weightNow.amount = weight;
     weightNow.loose = looseness(fighter, walker);
-    weightNow.firm = posed.holds ? ARMS : firmOf(fighter, posed);
+    weightNow.firm = firm;
     own.weight.step(pose, at, dt, weightNow);
 
     attend(fighter, posed, headNow);
@@ -181,6 +215,11 @@ export class Alive {
     const told = createPlaced(createPose(JOINTS.length));
     applyTurns(rig, STILL, [0, 0, 0], told);
     const own: Own = {
+      ease: new EasyStance(SKELETON_JOINTS, PERSON_PARTS, restOfRig(rig), { seed: thing.serial }),
+      quiet: new QuietBody(SKELETON_JOINTS, PERSON_PARTS, restOfRig(rig), {
+        seed: thing.serial,
+        grip: PERSON_GRIP,
+      }),
       feet: new SteadyFeet(SKELETON_JOINTS, PERSON_PARTS, told.pose),
       weight: new LimbWeight(SKELETON_JOINTS, PERSON_PARTS),
       head: new AwakeHead(SKELETON_JOINTS, PERSON_PARTS, thing.serial),
@@ -275,6 +314,13 @@ export class Alive {
 }
 
 const STILL = noTurns(JOINTS.length);
+
+/** How out of breath somebody is: whoever fights and has little left. */
+function wornOf(thing: Thing, fighter: Fighter | undefined): number {
+  if (fighter === undefined) return 0;
+  const left = fighter.health / Math.max(1, thing.number('fighter', 'health'));
+  return Math.min(1, Math.max(0, (WORN - left) / WORN));
+}
 
 /** Whether any joint of the legs has farther to go than a blow can take it in a frame or two. */
 function turnsFar(was: Float32Array, { rotation }: Pose): boolean {

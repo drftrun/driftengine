@@ -2,22 +2,22 @@
 
 exports[`all sixteen fragment permutations are stable, by hash 1`] = `
 {
-  "directionalShadows": "fe98e97b:340200",
-  "directionalShadows+environmentProbe": "d04896b2:366756",
-  "directionalShadows+environmentProbe+nightEmissive": "649d19c2:369242",
-  "directionalShadows+nightEmissive": "0f86305b:342686",
-  "environmentProbe": "5cf640c8:339044",
-  "environmentProbe+nightEmissive": "0d537f6e:341530",
-  "nightEmissive": "f74c2ba9:314974",
-  "none": "b2670447:312488",
-  "pointShadows": "1c21d73e:353396",
-  "pointShadows+directionalShadows": "da83e66a:381108",
-  "pointShadows+directionalShadows+environmentProbe": "582edc8b:407664",
-  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "76797d27:410150",
-  "pointShadows+directionalShadows+nightEmissive": "4621a4e6:383594",
-  "pointShadows+environmentProbe": "eaa763e1:379952",
-  "pointShadows+environmentProbe+nightEmissive": "ddee8cab:382438",
-  "pointShadows+nightEmissive": "8b2d7f9c:355882",
+  "directionalShadows": "738b532d:341956",
+  "directionalShadows+environmentProbe": "ff23b3e0:368512",
+  "directionalShadows+environmentProbe+nightEmissive": "b399724c:370998",
+  "directionalShadows+nightEmissive": "93abf701:344442",
+  "environmentProbe": "5f97c118:340828",
+  "environmentProbe+nightEmissive": "8c257546:343314",
+  "nightEmissive": "5a9fea65:316758",
+  "none": "5dda77f3:314272",
+  "pointShadows": "eea2ea2c:355180",
+  "pointShadows+directionalShadows": "57fc254a:382864",
+  "pointShadows+directionalShadows+environmentProbe": "4a03aecf:409420",
+  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "2dd4bd33:411906",
+  "pointShadows+directionalShadows+nightEmissive": "7b11671e:385350",
+  "pointShadows+environmentProbe": "5eac552b:381736",
+  "pointShadows+environmentProbe+nightEmissive": "585214e1:384222",
+  "pointShadows+nightEmissive": "4bb94266:357666",
 }
 `;
 
@@ -49,6 +49,7 @@ centroid in float vSpecular;
  * the varying, so a layer's specular reaches the highlight, the reflection and the area lights alike.
  */
 float surfaceSpecular;
+/* Where it is in the sun's map, its divide done, and in the last 1 and how much cloth is squeezed there: clothBinding.ts. */
 in vec4 vLightPos;
 in vec3 vUv;
 in vec3 vEmissiveColor;
@@ -2511,7 +2512,7 @@ float shadowFactor(float directionalNdl, float tolerance) {
    * The cost is the gradient computed on fragments that then return early: two derivatives
    * and six multiplies, against a pass that was already sampling the map twelve times.
    */
-  vec3 p = vLightPos.xyz / vLightPos.w;
+  vec3 p = vLightPos.xyz;
   p = p * 0.5 + 0.5;
   vec2 depthGradient = receiverPlaneDepthGradient(p);
   /* The moving layer's own place and plane where it has a matrix of its own (movingSun.ts), taken
@@ -2761,7 +2762,7 @@ vec3 sunGlassLayer(vec3 p, float paneLayer, float tintLayer, float bias, float t
  * an opaque frame's shadow, which this lookup never sees. Faded with the opaque shadow's own fades.
  */
 vec3 sunGlassLookup(float directionalNdl) {
-  vec3 p = vLightPos.xyz / vLightPos.w;
+  vec3 p = vLightPos.xyz;
   p = p * 0.5 + 0.5;
   /* Map units per metre along the receiver, from derivatives taken first in uniform control flow,
      so a frost spread stated in metres lands the same whatever size of light matrix a consumer built. */
@@ -3829,7 +3830,8 @@ void skinSurface() {
   sDistance = max(uModelParams[0].xyz * uModelParams[0].w, vec3(1e-6));
   /* The screen's curvature, taken here, where control flow is uniform, whether a map replaces it. */
   float screen = length(fwidth(normalize(vNormal))) / max(length(fwidth(vWorldPos)), 1e-6);
-  float curvature = uModelParams[1].w > 0.0 ? mMap.g * 100.0 : screen;
+  float told = vThickness < 0.0 ? -vThickness * 100.0 : screen;
+  float curvature = uModelParams[1].w > 0.0 ? mMap.g * 100.0 : told;
   sThickness = uModelParams[1].w > 0.0 ? mMap.r * 0.02 : 2.0 / max(curvature, 1e-3);
   vec3 k = min(sDistance * curvature, vec3(10.0000));
   /*
@@ -4922,14 +4924,16 @@ vec3 layeredEmissive(vec2 shift) {
 /* Whether this program lays a material's detail. Off but where one has asked: detail.ts. */
 const bool SURFACE_DETAIL = true;  // wgsl:override
 /*
- * Thirty-three vectors, as surfaceDetail.ts packs them: the region count (x) and the ORM array's
- * layer holding the region map, or -1 for none (y); then two a region, the normal map's layer (x),
+ * Thirty-three vectors, as surfaceDetail.ts packs them: the region count (x), the ORM array's
+ * layer holding the region map, or -1 for none (y), which regions are the folds of cloth that is squeezed along u and
+ * along v, one more than each and the second times 32 (z), and from how much and by how much they
+ * show, thousandths before the point and the second behind it (w); then two a region, the normal map's layer (x),
  * the occlusion's or -1 (y), the normal strength (z) and the occlusion strength (w); its repeats
  * across and down (x y) and its offset (z w).
  */
 uniform vec4 uDetail[33]; // wgsl:material
 
-bool detailed() { return uDetail[0].x > 0.0; }
+bool detailed() { return uDetail[0].x > 0.0 || uDetail[0].z > 0.0; }
 
 /* The region a texel of the base maps is in, read exactly, held to the regions there are. */
 int detailRegion(vec2 uv) {
@@ -4941,6 +4945,22 @@ int detailRegion(vec2 uv) {
   return clamp(region, 0, last);
 }
 
+/* What a region's normal map turns the surface by here, as slopes in its frame, and its occlusion laid on, so much of both. */
+vec2 detailSlopes(int region, vec2 uv, vec2 dx, vec2 dy, float much, inout float occlusion) {
+  vec4 picks = uDetail[1 + region * 2];
+  vec4 place = uDetail[2 + region * 2];
+  vec2 at = uv * place.xy + place.zw;
+  vec2 gx = dx * place.xy;
+  vec2 gy = dy * place.xy;
+  vec3 d = textureGrad(uModelMap, vec3(at, picks.x), gx, gy).xyz * 2.0 - 1.0;
+  d.z = d.z > 0.0 ? d.z : sqrt(max(0.0, 1.0 - dot(d.xy, d.xy)));
+  if (picks.y >= 0.0) {
+    float held = textureGrad(uModelMap, vec3(at, picks.y), gx, gy).r;
+    occlusion *= mix(1.0, held, picks.w * much);
+  }
+  return d.xy * (picks.z * much / max(d.z, 0.1));
+}
+
 void surfaceDetail(inout vec3 n, inout float occlusion, vec2 uv) {
   /* In uniform control flow, before anything that depends on the pixel's region. */
   /* Along the coordinates as they run on the surface, before a relief moved where they are read. */
@@ -4948,6 +4968,20 @@ void surfaceDetail(inout vec3 n, inout float occlusion, vec2 uv) {
   mat3 frame = tangentFrame(n, vWorldPos, along, vTangent, vHasTangents);
   vec2 dx = dFdx(along);
   vec2 dy = dFdy(along);
+  /* The folds of cloth that is squeezed here, along the one way or the other. */
+  vec2 folds = vec2(0.0);
+  if (uDetail[0].z > 0.0) {
+    int which = int(uDetail[0].z);
+    float from = floor(uDetail[0].w) * 0.001;
+    float squeezed = vLightPos.w - 1.0;
+    float much = smoothstep(from, max(fract(uDetail[0].w), from + 1e-3), abs(squeezed));
+    int fold = (squeezed > 0.0 ? which % 32 : which / 32) - 1;
+    if (much > 0.0 && fold >= 0) folds = detailSlopes(fold, uv, dx, dy, much, occlusion);
+  }
+  if (uDetail[0].x <= 0.0) {
+    n = normalize(frame * vec3(folds, 1.0));
+    return;
+  }
   int region = detailRegion(uv);
   vec4 picks = uDetail[1 + region * 2];
   vec4 place = uDetail[2 + region * 2];
@@ -4957,7 +4991,7 @@ void surfaceDetail(inout vec3 n, inout float occlusion, vec2 uv) {
   vec3 d = textureGrad(uModelMap, vec3(at, picks.x), gx, gy).xyz * 2.0 - 1.0;
   /* z rebuilt where none is stored, as the base map's is: normalMap.ts. */
   d.z = d.z > 0.0 ? d.z : sqrt(max(0.0, 1.0 - dot(d.xy, d.xy)));
-  d = normalize(vec3(d.xy * picks.z, max(d.z, 1e-4)));
+  d = normalize(vec3(d.xy * picks.z + folds * d.z, max(d.z, 1e-4)));
   n = normalize(frame * d);
   if (picks.y >= 0.0) {
     float held = textureGrad(uModelMap, vec3(at, picks.y), gx, gy).r;
@@ -8156,9 +8190,15 @@ void main() {
    * normal map, and anything reading a direction along its surface, from the wrong side.
    */
   vec3 worldTangent = mat3(model) * localTangent;
+  float folds = 0.0;
   vWorldPos = world.xyz;
   vNormal = worldNormal;
-  vLightPos = uLightViewProj * world;
+  /*
+   * The divide here and not for each fragment: the sun's rays are parallel, so what it divides by is 1. That leaves the last number to say
+   * something else, and it says how much cloth is squeezed, where another output would be the seventeenth and sixteen is what there are.
+   */
+  vec4 lightPos = uLightViewProj * world;
+  vLightPos = vec4(lightPos.xyz / max(lightPos.w, 1e-6), 1.0 + folds);
   vColor = aColor * tint;
   vEmissive = aEmissive;
   vSpecular = aSpecular;
@@ -8407,9 +8447,15 @@ void main() {
    * normal map, and anything reading a direction along its surface, from the wrong side.
    */
   vec3 worldTangent = mat3(model) * localTangent;
+  float folds = 0.0;
   vWorldPos = world.xyz;
   vNormal = worldNormal;
-  vLightPos = uLightViewProj * world;
+  /*
+   * The divide here and not for each fragment: the sun's rays are parallel, so what it divides by is 1. That leaves the last number to say
+   * something else, and it says how much cloth is squeezed, where another output would be the seventeenth and sixteen is what there are.
+   */
+  vec4 lightPos = uLightViewProj * world;
+  vLightPos = vec4(lightPos.xyz / max(lightPos.w, 1e-6), 1.0 + folds);
   vColor = aColor * tint;
   vEmissive = aEmissive;
   vSpecular = aSpecular;
@@ -8721,9 +8767,16 @@ ivec2 clothTexel(int i, int width) {
   return ivec2(i % width, i / width);
 }
 
+/** How much the cloth is squeezed where the vertex is that clothPlace placed last: above 0 along u, below 0 along v. */
+float clothFolds = 0.0;
+
 /** A particle where the simulation has it. */
 vec3 clothParticle(int i) {
   return texelFetch(uClothParticles, clothTexel(i, textureSize(uClothParticles, 0).x), 0).xyz;
+}
+
+float clothSqueezed(int i) {
+  return texelFetch(uClothParticles, clothTexel(i, textureSize(uClothParticles, 0).x), 0).w;
 }
 
 /**
@@ -8772,6 +8825,7 @@ float clothPlace(out vec3 position, out mat3 turn) {
   vec3 p = pa * by.x + pb * by.y + pc * by.z;
   vec3 share = max(by, vec3(0.0));
   share = share / (share.x + share.y + share.z);
+  clothFolds = dot(share, vec3(clothSqueezed(a), clothSqueezed(b), clothSqueezed(c)));
   mat3 leaned = mat3(0.0);
   vec3 drawn = vec3(0.0);
   float say = clothLean(a, pa, p, share.x, leaned, drawn);
@@ -8872,6 +8926,7 @@ void main() {
    * normal map, and anything reading a direction along its surface, from the wrong side.
    */
   vec3 worldTangent = mat3(model) * localTangent;
+  float folds = 0.0;
   /*
    * **Toward the cloth, after the skeleton and the bend.** The simulation already swings with the
    * wind it was given, so the bend moves only the skinned part; the weight painted per vertex says
@@ -8884,10 +8939,16 @@ void main() {
     world = vec4(mix(world.xyz, clothPosition, follow), world.w);
     worldNormal = normalize(mix(worldNormal, turn * baseNormal, follow));
     worldTangent = mix(worldTangent, turn * aTangent.xyz, follow);
+    folds = clothFolds * follow;
   }
   vWorldPos = world.xyz;
   vNormal = worldNormal;
-  vLightPos = uLightViewProj * world;
+  /*
+   * The divide here and not for each fragment: the sun's rays are parallel, so what it divides by is 1. That leaves the last number to say
+   * something else, and it says how much cloth is squeezed, where another output would be the seventeenth and sixteen is what there are.
+   */
+  vec4 lightPos = uLightViewProj * world;
+  vLightPos = vec4(lightPos.xyz / max(lightPos.w, 1e-6), 1.0 + folds);
   vColor = aColor * tint;
   vEmissive = aEmissive;
   vSpecular = aSpecular;
@@ -9180,9 +9241,15 @@ void main() {
    * normal map, and anything reading a direction along its surface, from the wrong side.
    */
   vec3 worldTangent = mat3(model) * localTangent;
+  float folds = 0.0;
   vWorldPos = world.xyz;
   vNormal = worldNormal;
-  vLightPos = uLightViewProj * world;
+  /*
+   * The divide here and not for each fragment: the sun's rays are parallel, so what it divides by is 1. That leaves the last number to say
+   * something else, and it says how much cloth is squeezed, where another output would be the seventeenth and sixteen is what there are.
+   */
+  vec4 lightPos = uLightViewProj * world;
+  vLightPos = vec4(lightPos.xyz / max(lightPos.w, 1e-6), 1.0 + folds);
   vColor = aColor * tint;
   vEmissive = aEmissive;
   vSpecular = aSpecular;
@@ -9555,9 +9622,16 @@ ivec2 clothTexel(int i, int width) {
   return ivec2(i % width, i / width);
 }
 
+/** How much the cloth is squeezed where the vertex is that clothPlace placed last: above 0 along u, below 0 along v. */
+float clothFolds = 0.0;
+
 /** A particle where the simulation has it. */
 vec3 clothParticle(int i) {
   return texelFetch(uClothParticles, clothTexel(i, textureSize(uClothParticles, 0).x), 0).xyz;
+}
+
+float clothSqueezed(int i) {
+  return texelFetch(uClothParticles, clothTexel(i, textureSize(uClothParticles, 0).x), 0).w;
 }
 
 /**
@@ -9606,6 +9680,7 @@ float clothPlace(out vec3 position, out mat3 turn) {
   vec3 p = pa * by.x + pb * by.y + pc * by.z;
   vec3 share = max(by, vec3(0.0));
   share = share / (share.x + share.y + share.z);
+  clothFolds = dot(share, vec3(clothSqueezed(a), clothSqueezed(b), clothSqueezed(c)));
   mat3 leaned = mat3(0.0);
   vec3 drawn = vec3(0.0);
   float say = clothLean(a, pa, p, share.x, leaned, drawn);
@@ -9706,6 +9781,7 @@ void main() {
    * normal map, and anything reading a direction along its surface, from the wrong side.
    */
   vec3 worldTangent = mat3(model) * localTangent;
+  float folds = 0.0;
   /*
    * **Toward the cloth, after the skeleton and the bend.** The simulation already swings with the
    * wind it was given, so the bend moves only the skinned part; the weight painted per vertex says
@@ -9718,10 +9794,16 @@ void main() {
     world = vec4(mix(world.xyz, clothPosition, follow), world.w);
     worldNormal = normalize(mix(worldNormal, turn * baseNormal, follow));
     worldTangent = mix(worldTangent, turn * aTangent.xyz, follow);
+    folds = clothFolds * follow;
   }
   vWorldPos = world.xyz;
   vNormal = worldNormal;
-  vLightPos = uLightViewProj * world;
+  /*
+   * The divide here and not for each fragment: the sun's rays are parallel, so what it divides by is 1. That leaves the last number to say
+   * something else, and it says how much cloth is squeezed, where another output would be the seventeenth and sixteen is what there are.
+   */
+  vec4 lightPos = uLightViewProj * world;
+  vLightPos = vec4(lightPos.xyz / max(lightPos.w, 1e-6), 1.0 + folds);
   vColor = aColor * tint;
   vEmissive = aEmissive;
   vSpecular = aSpecular;

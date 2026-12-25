@@ -25,8 +25,7 @@
  *
  * **What it gives up**: single precision; a colour dispatched over the most records any garment has
  * in it; and garments of one set step together, so they share a step, substeps, iterations and most
- * steps a frame, refused by name otherwise. Self-collision is accepted and not simulated, as on the
- * CPU.
+ * steps a frame, refused by name otherwise.
  */
 import { ClothControl, exactExp, validateClothSetup } from '@driftengine/physics';
 import type { ClothDevice, ClothObstacle, SkinnedClothSetup } from '@driftengine/physics';
@@ -61,8 +60,8 @@ const COPY_DST = 0x8;
 const COPY_SRC = 0x4;
 const MAP_READ = 0x1;
 
-/** Six sections of three floats a particle: see `clothSolve.wgsl.ts`. */
-const CLOTH_STATE_FLOATS = 18;
+/** Seven sections of three floats a particle: see `clothSolve.wgsl.ts`. */
+const CLOTH_STATE_FLOATS = 21;
 /** Where a garment's record has how far it may stray, among its own words. */
 const PACE_MAX_DISTANCE_SCALE = 38;
 /** A collider in the frame's data: two ends, two radii, where it was, how it is slid on, and how a box is turned now and was. */
@@ -484,6 +483,8 @@ export class GpuClothSet {
         this.batches('clothBending', bendingBatches, this.batchSlot.bending, first, at);
         this.batches('clothTether', tetherBatches, this.batchSlot.tether, first, at);
       }
+      if (this.packed.asks > 0)
+        this.dispatch('clothApart', at, 0, null, Math.ceil(this.packed.asks / CLOTH_WORKGROUP));
       this.dispatch('clothLimit', at, 0, null);
       this.dispatch('clothFinish', at, 0, null);
     }

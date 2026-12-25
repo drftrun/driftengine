@@ -2,16 +2,16 @@
  * What the server says about an installed engine, read from a project made up here: two packages with
  * the declaration files `tsc` writes, a changelog, a model and nothing else.
  */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { Api, shown } from './api.ts';
-import { serverFor } from './cli.ts';
+import { followingServer, serverFor } from './cli.ts';
 import { describeModel } from './models.ts';
 import { after, releaseNotes } from './notes.ts';
-import { findProject, type Project } from './project.ts';
+import { findProject, followedRoot, type Project } from './project.ts';
 import type { ToolResult } from './protocol.ts';
 import { toolsFor } from './tools.ts';
 
@@ -220,5 +220,63 @@ describe('a model', () => {
     await expect(describeModel(project, 'hero.drft')).rejects.toThrow(
       /npm install @driftengine\/drft/,
     );
+  });
+});
+
+describe('a server that was there before the game was', () => {
+  /** A folder to begin in, with nothing in it, and a way to put a game under it. */
+  const begin = (): {
+    at: string;
+    game: (dir: string, changed: number, own?: boolean) => string;
+  } => {
+    const at = realpathSync(mkdtempSync(path.join(tmpdir(), 'mcp-follow-')));
+    begun.push(at);
+    return {
+      at,
+      game: (dir, changed, own = false) => {
+        const to = path.join(at, dir);
+        const core = path.join(to, 'node_modules/@driftengine/core');
+        mkdirSync(core, { recursive: true });
+        writeFileSync(path.join(core, 'package.json'), '{"version":"4.20.0"}');
+        writeFileSync(path.join(to, 'package.json'), '{"name":"game"}');
+        if (own) writeFileSync(path.join(to, '.mcp.json'), '{"mcpServers":{"driftengine":{}}}');
+        for (const one of [path.join(to, 'package.json'), to]) utimesSync(one, changed, changed);
+        return to;
+      },
+    };
+  };
+  const begun: string[] = [];
+  afterAll(() => begun.forEach((at) => rmSync(at, { recursive: true, force: true })));
+
+  it('FINDS THE GAME THAT IS MADE LATER, in a folder under it, and of two the one changed last', async () => {
+    const { at, game: make } = begin();
+    const server = followingServer(at);
+    const asked = async (): Promise<string> => {
+      const tool = server.tools.find(({ name }) => name === 'check_script');
+      const { content } = await tool!.run(
+        {},
+        { signal: new AbortController().signal, progress: () => {} },
+      );
+      return content.map((one) => (one.type === 'text' ? one.text : '')).join();
+    };
+    expect(await asked(), 'with none, the folder itself').toContain(`in ${at}`);
+    const first = make('one', 1000);
+    expect(await asked()).toContain(`in ${first}`);
+    const second = make('games/two', 2000);
+    expect(await asked()).toContain(`in ${second}`);
+    make('games/deep/three', 3000);
+    expect(await asked(), 'three down is not looked for').toContain(`in ${second}`);
+    expect(followedRoot(path.join(first, 'src')), 'from inside a game, that game').toBe(first);
+  });
+
+  it('is the same tools while it is the same game, and none where the game starts its own', () => {
+    const { at, game: make } = begin();
+    const to = make('one', 1000, true);
+    const above = followingServer(at);
+    expect(above.tools.length).toBeGreaterThan(5);
+    expect(above.tools).toBe(above.tools);
+    const inside = followingServer(to);
+    expect(inside.tools).toEqual([]);
+    expect(inside.instructions).toMatch(/its own driftengine server/);
   });
 });

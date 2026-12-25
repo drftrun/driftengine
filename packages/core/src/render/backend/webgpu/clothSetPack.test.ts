@@ -68,3 +68,58 @@ it("LAYS EACH SECTION END TO END, A GARMENT'S JOINTS OFFSET, AND SAYS WHOSE EACH
   expect(Array.from(set.statics.subarray(29 * n, 30 * n))).toEqual([0, 0.5, 0.25, 1, 1, 1, 1]);
   expect(Array.from(set.statics.subarray(30 * n, 31 * n))).toEqual([0, 0, 0, 1, 1, 1, 1]);
 });
+
+it('CARRIES WHAT IS KEPT OUT OF ITSELF AND WHAT TELLS HOW IT IS SQUEEZED, by the particles of the set, for the garments that say so', () => {
+  /* Two squares of two triangles each, side by side, the first piece 1 and the second 2, and a garment before it that says nothing. */
+  const square = (x: number): number[] => [x, 0, 0, x, 1, 0, x, 1, 1, x, 0, 1];
+  const plain = {
+    positions: new Float32Array(9),
+    inverseMass: new Float32Array(3).fill(1),
+    distance: {
+      pairs: new Uint32Array([0, 1]),
+      rest: new Float32Array([1]),
+      compliance: new Float32Array(1),
+    },
+    parameters: {},
+  };
+  const told = {
+    positions: Float32Array.from([...square(0), ...square(1)]),
+    inverseMass: new Float32Array(8).fill(1),
+    distance: {
+      pairs: new Uint32Array([0, 1, 1, 2, 2, 3, 3, 0, 4, 5, 5, 6, 6, 7, 7, 4]),
+      rest: new Float32Array(8).fill(1),
+      compliance: new Float32Array(8),
+    },
+    parameters: {},
+    selfCollision: {
+      triangles: new Uint32Array([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]),
+      groups: new Uint8Array([1, 1, 1, 1, 2, 2, 2, 2]),
+      pairs: [[1, 2]] as const,
+      gap: 0.5,
+      depth: 0.25,
+      near: 0.125,
+    },
+    strain: { uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1]) },
+  };
+  const set = packClothSet([packCloth(plain), packCloth(told)]);
+  const floats = new Float32Array(set.constraints.buffer);
+  expect(set.asks).toBe(8);
+  const ask = (k: number): number[] => [
+    ...set.constraints.subarray(set.asksAt + k * 7, set.asksAt + k * 7 + 4),
+  ];
+  /* Particle 0 of the second garment is 3 of the set. The first piece is asked of the second's two triangles, which come first. */
+  expect([ask(0)[0], ask(0)[2], ask(0)[3]]).toEqual([3, 0, 2]);
+  expect([ask(4)[0], ask(4)[2], ask(4)[3]]).toEqual([7, 2, 4]);
+  expect([...floats.subarray(set.asksAt + 4, set.asksAt + 7)]).toEqual([0.5, 0.25, 0.125]);
+  expect([...set.constraints.subarray(set.cornersAt, set.cornersAt + 3)]).toEqual([7, 8, 9]);
+  /* The garment that says nothing is its own neighbour in all eight, and the other's first particle has its two. */
+  expect(set.strainAt).toBeGreaterThan(0);
+  const near = (i: number, k: number): number =>
+    set.constraints[set.strainAt + i * 24 + k * 3] as number;
+  expect([0, 1, 7].map((k) => near(1, k))).toEqual([1, 1, 1]);
+  expect([near(3, 0), near(3, 1)].sort()).toEqual([4, 6]);
+  const none = packClothSet([packCloth(plain)]);
+  expect([none.asks, none.strainAt]).toEqual([0, 0]);
+  expect(none.garments[0]?.limits).toBe(0);
+  expect(set.garments[1]?.limits).toBe(8);
+});

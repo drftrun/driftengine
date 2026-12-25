@@ -192,13 +192,26 @@ That is a Vite and TypeScript project with the engine, DriftScript, a test runne
 
 ### With a coding agent
 
-A started project carries `AGENTS.md`, which most coding agents read on their own, and the
-[`driftengine` skill](skills/driftengine/SKILL.md) in `.agents/skills/` and `.claude/skills/`, for
-Codex, Cursor, Claude Code and the others that read the same folders. The skill teaches the shape
-of a program, the rules the compiler cannot check, the traps that look like engine faults, and
-where every manual page and example is at the installed version. Add it to an existing project
-with `npm create @driftengine@latest . -- --skill`, or from this repository with
-`npx skills add drftrun/driftengine`. The manual's
+Ask for a game and get one. In Claude Code:
+
+```sh
+claude plugin install driftengine --marketplace drftrun/driftengine
+```
+
+In a session, `/plugin install driftengine --marketplace drftrun/driftengine`. In Codex, Cursor and others:
+
+```sh
+npx skills add drftrun/driftengine -g
+```
+
+That installs two skills. [`make-a-game`](skills/make-a-game/SKILL.md) takes a request to a game that has been played: the
+design, the project, the order to build in, and what to check. [`driftengine`](skills/driftengine/SKILL.md) knows the engine: the shape
+of a program, the rules the compiler cannot check, the traps that look like engine faults, and where every manual page
+and example is. For Claude the engine's local tools come with them, which read the manual and look at, play and measure the game.
+
+A started project carries both skills for the agents that read `.agents/skills/` and `.claude/skills/`, and an `AGENTS.md`,
+which most read on their own. Add them to a project you have with
+`npm create @driftengine@latest . -- --skill`. The manual's
 [Working with a coding agent](docs/manual/start/with-an-agent.md) has the rest.
 
 **Start from [`examples/`](examples/README.md)**: small runnable programs, one capability each,

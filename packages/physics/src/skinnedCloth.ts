@@ -15,6 +15,8 @@
  * the same data (`skinnedClothSolve.ts`, `clothLimits.ts`) under the same `ClothControl`, and is held
  * to this one by a parity check on the device.
  */
+import { clothApart, clothNearby, findNearby, movePushed, pushApart } from './clothApart.ts';
+import type { ClothApart, ClothNearby } from './clothApart.ts';
 import { batchesOf } from './clothBatches.ts';
 import { drawCarried } from './clothDrawn.ts';
 import type { ClothDrawn } from './clothDrawn.ts';
@@ -28,6 +30,8 @@ import {
   applyStops,
 } from './clothLimits.ts';
 import type { Rub } from './clothLimits.ts';
+import { clothStrained, foldsOf, strainAt } from './clothStrain.ts';
+import type { ClothStrained } from './clothStrain.ts';
 import { carryParticles } from './clothPose.ts';
 import type { ClothTargets } from './clothTargets.ts';
 import { exactExp } from './exact.ts';
@@ -100,6 +104,12 @@ export class SkinnedCloth {
   private readonly limits: ClothLimits;
   private readonly pullWeights: Float32Array | null;
   private readonly colliders: number;
+  /** What of it is kept out of the rest of it, and how far each particle of that is to be moved. */
+  private readonly apart: ClothApart | null;
+  private readonly push: Float32Array;
+  private readonly nearby: ClothNearby | null;
+  private readonly strained: ClothStrained | null;
+  private readonly strains: Float32Array;
   /** What friction is worked out from, where anything has any. */
   private readonly rub: Rub | null = null;
   /** The air the cloth drags toward, metres a second: the set-up's until `setWind` says otherwise. */
@@ -145,6 +155,11 @@ export class SkinnedCloth {
     this.limits = setup.limits ?? {};
     this.pullWeights = setup.pullWeights ?? null;
     this.colliders = (setup.colliders?.length ?? 0) + (setup.obstacles ?? 0);
+    this.apart = clothApart(setup);
+    this.push = new Float32Array((this.apart?.particles.length ?? 0) * 3);
+    this.nearby = this.apart === null ? null : clothNearby(this.apart);
+    this.strained = clothStrained(setup);
+    this.strains = new Float32Array(this.strained === null ? 0 : this.count * 2);
     /* Made once, so a step builds nothing: the control calls back into the private step. */
     const device: ClothDevice = {
       targetsChanged: () => {},
@@ -251,6 +266,25 @@ export class SkinnedCloth {
     }
   }
 
+  /**
+   * How much longer or shorter the cloth is at each particle than it was made, along the two ways it runs, two floats a particle: −0.2 is a fifth shorter. As the
+   * last step left it, and the same array every time. Null for a set-up that says no `strain`.
+   */
+  strain(): Float32Array | null {
+    if (this.strained === null) return null;
+    strainAt(this.strained, this.positions, this.strains);
+    return this.strains;
+  }
+
+  /** The same as one number a particle, for the renderer's `updateClothParticles`: above 0 squeezed along u, and below 0 along v. False without `strain`. */
+  folds(out: Float32Array): boolean {
+    const strains = this.strain();
+    if (strains === null) return false;
+    for (let i = 0; i < this.count; i++)
+      out[i] = foldsOf(strains[i * 2] as number, strains[i * 2 + 1] as number);
+    return true;
+  }
+
   /** One fixed step, all the way to the latest pose: for a caller in the engine's fixed-step loop, who draws the body between its steps as well. */
   step(): void {
     this.control.step();
@@ -288,6 +322,8 @@ export class SkinnedCloth {
       this.parameters.angularInertia,
     );
     placeKinematic(this.positions, this.inverseMass, targets.position);
+    if (this.apart !== null && this.nearby !== null)
+      findNearby(this.apart, this.positions, this.nearby);
     const h = step / substeps;
     const invH = 1 / h;
     const invH2 = invH * invH;
@@ -325,13 +361,17 @@ export class SkinnedCloth {
   }
 
   /**
-   * The pull, the limits and the colliders, after the constraints, so a garment pulling into the body
-   * loses. The pull first, so the hard limits have the last word.
+   * The garment out of itself, the pull, the limits and the colliders, after the constraints, so a garment
+   * pulling into the body loses. The hard limits after what is soft, so they have the last word.
    */
   private limit(pullStep: number): void {
     const { positions, inverseMass, targets, limits } = this;
     const { maxDistanceScale } = this.control;
     const { margin } = this.parameters;
+    if (this.apart !== null) {
+      pushApart(this.apart, positions, inverseMass, this.push, this.nearby ?? undefined);
+      movePushed(this.apart, positions, this.push);
+    }
     if (pullStep > 0) {
       applyPull(positions, inverseMass, targets.position, this.pullWeights, pullStep);
     }

@@ -22,9 +22,13 @@ export function clothConstants(packed: PackedClothSet, h: number): ArrayBuffer {
   u[2] = packed.bendings;
   u[3] = packed.joints;
   u[4] = packed.colliders;
+  u[5] = packed.asks;
+  u[6] = packed.asksAt;
+  u[7] = packed.cornersAt;
   f[8] = h;
   f[9] = 1 / h;
   f[10] = 1 / (h * h);
+  u[11] = packed.strainAt;
   return bytes;
 }
 

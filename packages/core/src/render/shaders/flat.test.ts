@@ -1332,7 +1332,7 @@ test('bends before the world position reaches the light matrix and the clip posi
   const source = flatVert({ skinned: false, morphed: false, instanced: false });
   const bend = source.indexOf('channelBend(world.xyz');
   expect(bend).toBeGreaterThan(0);
-  expect(bend).toBeLessThan(source.indexOf('vLightPos = uLightViewProj'));
+  expect(bend).toBeLessThan(source.indexOf('lightPos = uLightViewProj'));
   expect(bend).toBeLessThan(source.indexOf('gl_Position = uViewProj'));
 });
 

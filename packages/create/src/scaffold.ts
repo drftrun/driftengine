@@ -39,8 +39,21 @@ export interface ProjectOptions {
 /** The placeholder the templates carry wherever the project's name goes. */
 const PLACEHOLDER = 'my-game';
 
-/** Where the skill goes in a project: the two folders the agents in use today read skills from. */
+/** Where skills go in a project: the two folders the agents in use today read them from. */
+export const SKILL_ROOTS = ['.agents/skills', '.claude/skills'] as const;
+
+/** @deprecated There is more than one skill now: `skillDirs` names the folder of each. */
 export const SKILL_DIRS = ['.agents/skills/driftengine', '.claude/skills/driftengine'] as const;
+
+/** The skills this package carries: `driftengine`, which knows the engine, and `make-a-game`, which knows how one is made with it. */
+export function skills(packageRoot: string): string[] {
+  return readdirSync(path.join(packageRoot, 'templates', 'skills')).sort();
+}
+
+/** Each skill's folder in a project, which is what may be replaced when they are written again. */
+export function skillDirs(packageRoot: string): string[] {
+  return SKILL_ROOTS.flatMap((root) => skills(packageRoot).map((name) => `${root}/${name}`));
+}
 
 /**
  * The scripts a project runs, and `check` is the one an agent is told to finish with.
@@ -55,6 +68,7 @@ const SCRIPTS = {
   typecheck: 'tsc --noEmit',
   test: 'vitest run --passWithNoTests',
   look: 'node scripts/look.mjs',
+  play: 'node scripts/play.mjs',
   check: 'npm run typecheck && npm test && npm run look',
 } as const;
 
@@ -139,14 +153,14 @@ function versionOf(versions: Record<string, string>, name: string): string {
   return version;
 }
 
-/** The skill as files under both folders an agent reads skills from. */
+/** The skills as files under both folders an agent reads skills from. */
 export function planSkill(packageRoot: string): PlannedFile[] {
-  const dir = path.join(packageRoot, 'templates', 'skill');
+  const dir = path.join(packageRoot, 'templates', 'skills');
   const files = filesUnder(dir).map((file) => ({
     relative: path.relative(dir, file),
     content: read(file),
   }));
-  return SKILL_DIRS.flatMap((root) =>
+  return SKILL_ROOTS.flatMap((root) =>
     files.map(({ relative, content }) => ({
       path: path.posix.join(root, relative.split(path.sep).join('/')),
       content,
@@ -195,8 +209,8 @@ export function planProject(packageRoot: string, options: ProjectOptions): Plann
 /**
  * Write a plan under `dir`, refusing before writing anything if a file is in the way.
  *
- * `replace` names path prefixes that may be overwritten — the skill's own folders, when the skill
- * is being refreshed — and `over` the files a plan has already read and added to. Everything else is
+ * `replace` names path prefixes that may be overwritten — the skills' own folders, when they are
+ * being refreshed — and `over` the files a plan has already read and added to. Everything else is
  * refused by name, so nothing a person edited is lost.
  */
 export function writePlan(

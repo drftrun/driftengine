@@ -20,12 +20,21 @@ export interface Limb {
   /** The joint it begins at, whose skin it is measured by, and the one it goes to. */
   readonly from: number;
   readonly to: number;
+  /**
+   * Joints that hold some of the same flesh: the ones its turn is shared out over (`JointFollow`), as a hip's is for the top of a thigh. One
+   * that is not named here is no part of the limb, which is then as thin as what is left of it.
+   */
+  readonly with?: readonly number[];
   /** The joint it rides, where that is not `from`: a seat stays on the hips when a leg goes up. */
   readonly on?: number;
   /** A ball at `from` instead: broader than it is deep, as a seat is, so a little less than it measures. */
   readonly isBall?: boolean;
   /** And drawn out to the one at the beginning of another limb: a seat is a bar from hip to hip, and two balls leave a hole between them. */
-  readonly across?: { readonly from: number; readonly to: number };
+  readonly across?: {
+    readonly from: number;
+    readonly to: number;
+    readonly with?: readonly number[];
+  };
   /** Two of them, met in the middle, and measured there as well: a thigh in trousers and a calf are thicker than a line between their ends. */
   readonly isHalved?: boolean;
   /** How thick it is where too little of the mesh is on it to measure. */
@@ -69,6 +78,7 @@ export function limbColliders(
   };
   return limbs.flatMap((limb) => {
     const { from, to, on = from, isBall = false, isHalved = false, across } = limb;
+    const holds = [from, ...(limb.with ?? [])];
     const { a, line, long } = boneOf(from, to);
     const told = (joint: number, found: Flesh | undefined): Flesh => {
       if (found !== undefined) return found;
@@ -77,7 +87,7 @@ export function limbColliders(
         `limb colliders: joint ${joint} moves too little of the mesh to measure, and has no radius`,
       );
     };
-    const [first, middle, last] = measured(mesh, from, a, line, long, isHalved);
+    const [first, middle, last] = measured(mesh, holds, a, line, long, isHalved);
     const near = told(from, first);
     const begins = plus(a, near.off);
     const slides = {
@@ -100,7 +110,8 @@ export function limbColliders(
           : under(over, at, [0, 0, 0], radius * BALL, radius * BALL, BALL_KEEPS);
       if (across !== undefined) {
         const other = boneOf(across.from, across.to);
-        const [found] = measured(mesh, across.from, other.a, other.line, other.long, false);
+        const whose = [across.from, ...(across.with ?? [])];
+        const [found] = measured(mesh, whose, other.a, other.line, other.long, false);
         const beside = told(across.from, found);
         const end = plus(other.a, beside.off);
         return [bar(begins, thick(begins, near.radius), end, thick(end, beside.radius))];
@@ -173,7 +184,7 @@ interface Flesh {
 /** The flesh toward a bone's beginning, in its middle where that is asked for, and toward its end. */
 function measured(
   { positions, joints, weights }: LimbMesh,
-  joint: number,
+  holds: readonly number[],
   a: V,
   line: V,
   long: number,
@@ -187,7 +198,7 @@ function measured(
   for (let v = 0; v < positions.length / 3; v += 1) {
     let much = 0;
     for (let q = 0; q < 4; q += 1)
-      if (joints[v * 4 + q] === joint) much += weights[v * 4 + q] as number;
+      if (holds.includes(joints[v * 4 + q] as number)) much += weights[v * 4 + q] as number;
     if (much < 0.5) continue;
     const o = less(
       [positions[v * 3] as number, positions[v * 3 + 1] as number, positions[v * 3 + 2] as number],

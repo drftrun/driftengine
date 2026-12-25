@@ -125,8 +125,17 @@ export function firmOf(fighter: Fighter | undefined, posed: Posed): number {
   if (fighter === undefined || fighter.move === null) return 0;
   if (fighter.state === 'holding') return ARMS;
   if (fighter.state !== 'move' || fighter.since >= fighter.move.startup + LANDED) return 0;
-  if (posed.clip) return ALL;
-  const limb = strikesWith(posed.motion, posed.handMade);
+  return posed.clip ? ALL : strikerOf(fighter, posed.motion, posed.handMade);
+}
+
+/** The limb that the move strikes with that somebody is in, or none. */
+export function strikerOf(
+  fighter: Fighter,
+  motion: Motion,
+  handMade: AnimationData | null,
+): number {
+  if (fighter.state !== 'move' || fighter.move === null) return 0;
+  const limb = strikesWith(motion, handMade);
   if (!fighter.move.mirrored) return limb;
   return limb === LIMBS.leftArm
     ? LIMBS.rightArm
@@ -135,6 +144,19 @@ export function firmOf(fighter: Fighter | undefined, posed: Posed): number {
       : limb === LIMBS.leftLeg
         ? LIMBS.rightLeg
         : LIMBS.leftLeg;
+}
+
+/** How soon whoever has won goes over to the other leg, beside somebody who waits. */
+const PROUD = 4;
+/**
+ * How soon somebody who has nothing to do goes over from one leg to the other, or 0 for who has: whoever aims or has their hands full, and
+ * whoever is in a fight, until it is theirs.
+ */
+export function atEase(fighter: Fighter | undefined, posed: Posed): number {
+  if (posed.aims || posed.holds) return 0;
+  if (fighter === undefined) return 1;
+  const isShown = posed.motion === MOTIONS.win || posed.handMade !== null;
+  return fighter.state === 'still' && isShown ? PROUD : 0;
 }
 
 /** How awake a head is and how much of it goes after somebody: what they are in the middle of has the rest of it. */

@@ -162,9 +162,28 @@ says so. From the second frame on they are somebody who was hit, with only their
 
 `findings` is what was left wrong, worst frame first in each part, with a sentence that says what to change: `under-the-floor`,
 `slides`, `back-to-front`, `bent`, `jumps`, `through` for legs in each other or an arm in the trunk, `folded` for a knee, `reversed`
-for one bent the wrong way, `past` for a joint farther than its limit, `rolled` for a sole over to a side, `sideways` for a hand at its wrist, and `late` for a fall that takes
-its time. `checkMovement` says the same of any movement, from wherever it came. It cannot tell whether
+for one bent the wrong way, `past` for a joint farther than its limit, `rolled` for a sole over to a side, `sideways` for a hand at its wrist, `late` for a fall that takes
+its time, and `snaps` for a whole body that is off at once or stops dead with nothing that would do that to it. `checkMovement` says the same of any movement, from wherever it came. It cannot tell whether
 a movement is any good, only that a body could do it.
+
+## Even time
+
+A near pose with a lot of time and a far one with little make somebody hang there and be off at once, with every pose right. `evenTime`
+deals the time out anew: the same poses in the same order, some of them up to nine frames sooner or later, so that all of it gathers
+speed and loses it again. It is as long as it was.
+
+```ts sample=snippets/animator.ts#even
+/** The same poses with nothing sudden between them, and the frame at which a step in it is heard now. */
+export function smoothed(movement: Movement, step: number): { movement: Movement; step: number } {
+  const { movement: even, shows } = evenTime(movement);
+  return { movement: even, step: shows.findIndex((moment) => moment >= step) };
+}
+```
+
+Only what stops somebody may stop them, and that stays on its frame: a `landing`, the floor, and whatever frame `stops` names, as one in
+which they are hit. `pinned` frames stay when they are and are gone through at speed. `shows` says which moment of the old one each frame
+is, for what is told by time beside it. One that is even already comes back as it is, and so does one that could only be made even by
+sliding a foot or having a hand jump. A stop that was meant, somebody who freezes, is evened as well unless it is pinned on both sides.
 
 ## Playing it
 

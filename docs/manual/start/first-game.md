@@ -290,7 +290,8 @@ key directions, and `jump`, `restart` and `pause` to keys and buttons.
 ## Sound
 
 ```ts sample=first-game/main.ts#sound
-// A browser lets a page make sound only after a gesture, so the graph is made on the first press.
+// A browser lets a page make sound only after a gesture, so the graph is made on the first one: a key, or a button or a finger as it
+// is let go, since a finger that has only landed is not one yet.
 let sound: AudioGraph | null = null;
 let soundAsked = false;
 async function startSound(): Promise<void> {
@@ -305,7 +306,7 @@ async function startSound(): Promise<void> {
   sound = graph;
   await graph.registry.load(graph.context);
 }
-addEventListener('pointerdown', () => void startSound());
+addEventListener('pointerup', () => void startSound());
 addEventListener('keydown', () => void startSound());
 
 function chime(): void {

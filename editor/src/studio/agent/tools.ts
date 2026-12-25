@@ -288,7 +288,17 @@ export const TOOLS: readonly ToolSpec[] = [
         ),
         looks: { ...place, description: 'What they look at' },
         natural: { ...number, description: '1 as real people did it, 0 the poses alone' },
+        even: {
+          type: 'boolean',
+          description:
+            'Its time dealt out evenly: the same poses, some sooner or later, so that nobody hangs and is off all at once. With from alone, only that is done to it',
+        },
         falls: { type: 'boolean', description: 'It ends on the floor, so its feet may drag' },
+        stays: {
+          type: 'boolean',
+          description:
+            'They stay in it as it ends, like somebody who has won, and do nothing after it',
+        },
         struck: {
           type: 'boolean',
           description:
@@ -607,9 +617,11 @@ async function motion(host: ToolHost, args: Args): Promise<ToolResult> {
     lands: args['lands'] as MotionAsked['lands'],
     looks: triple(args['looks']) as MotionAsked['looks'],
     falls: args['falls'] as boolean | undefined,
+    stays: args['stays'] as boolean | undefined,
     struck: args['struck'] as boolean | undefined,
     carried: args['carried'] as MotionAsked['carried'],
     natural: typeof args['natural'] === 'number' ? args['natural'] : undefined,
+    even: args['even'] as boolean | undefined,
     free: Array.isArray(args['free']) ? args['free'].map(String) : undefined,
     rests: Array.isArray(args['rests']) ? (args['rests'] as MotionAsked['rests']) : undefined,
   });

@@ -327,7 +327,8 @@ export function coatSkirt(
   since a calf is thicker than a line from the knee to the ankle. Each lies where its flesh is and not on
   the bone. One with `isBall` is a seat, which stays on the hips when a leg goes up, and with `across` it is
   one bar from hip to hip. Told what is worn over them, they begin no thicker than it leaves
-  room for.
+  room for. Where a turn is shared out along a limb by joints of its own, name those `with` it, or
+  the flesh they hold is not measured.
 - `clothFitted(setup)` cuts it to them: no thread shorter than it takes to go round what is in it. A tight
   skirt whose threads are not is stretched like a drum before anybody moves, and a leg goes through it.
 - `bindToSheet(positions, sheet, weights)` is the `ClothBindingData` of any mesh that lies on the sheet,
@@ -340,6 +341,68 @@ and they stay parted, so a trunk is kept out by the back stops and an arm hangs 
 
 A skirt that somebody moves in is cut wider at its hem than at its seam. A straight tube goes up to the waist
 in a wide stance, since lower down it is not long enough to go round both legs.
+
+### A garment that is closed
+
+A shirt, a sweater or trousers go all round somebody and have sleeves or legs, so they are no grid. `clothNet`
+is `clothSheet` for those: it makes a set-up out of triangles, whatever their shape. Take a coarse mesh
+of the garment, four to five centimetres from point to point, welded where its pieces are sewn together, its triangles
+facing away from whoever wears it. The mesh that is drawn can be as fine as you like and is bound to it with `bindToSheet`.
+
+```ts sample=snippets/cloth.ts#sweater
+/** What of a garment out of a modelling program goes with whoever wears it: its points' joints and weights, and what the colliders are. */
+export type Worn = Required<
+  Pick<SkinnedClothSetup, 'joints' | 'weights' | 'inverseBind' | 'colliders'>
+>;
+
+/** A sweater out of its triangles. `pieces` says of each point which piece it is of, and `uvs` where it is in the garment's picture. */
+export function sweater(
+  net: ClothMesh,
+  worn: Worn,
+  pieces: Uint8Array,
+  uvs: Float32Array,
+  isHeld: (point: number) => boolean,
+): SkinnedClothSetup {
+  /* Held at its neck, over the shoulders and at the cuffs, and otherwise up to twelve centimetres from where the skeleton has it. */
+  const wool = clothNet(net, CLOTHS.wool, { isHeld, loose: 0.12, ease: () => 0.02 });
+  return {
+    ...wool,
+    ...worn,
+    /* 1 and 3 are the insides of the two sleeves, 2 and 4 the sides of the trunk that they come to. */
+    selfCollision: {
+      triangles: net.triangles,
+      groups: pieces,
+      pairs: [
+        [1, 2],
+        [3, 4],
+      ],
+    },
+    strain: { uvs },
+  };
+}
+```
+
+- `isHeld` names what goes with the skeleton and is not loose at all. A garment hangs from there: a sweater from
+  its neck and shoulders, trousers from their waist. Hold a cuff as well, or a sleeve slides off a hand that is lifted.
+- `loose` is how far any point may be from where the skeleton has it. Near what holds it, it is less.
+- `ease` is how much nearer to the body than it was modelled a point may come. Say as much as there is air under the
+  cloth there: with less, a sleeve that is pressed to the ribs has no room to give way, and with nothing said it is kept out by its colliders
+  alone.
+- The arms and the trunk are its `colliders`, which `limbColliders` measures as it does the legs under a coat.
+
+**`selfCollision` keeps pieces of one garment out of each other.** A sleeve meets the side of the trunk in the armpit, and
+without being told of each other the two go through and lie in one place. `groups` says which piece each point is of, and
+`pairs` which two are kept apart, by `gap`. Name only what can meet: the half of a sleeve that faces the ribs, and the ribs it comes to.
+What is nearer than `near` along the cloth is left alone, since beside its own seam cloth folds as it likes. It is a particle against the other piece's
+triangles, by the side they face, so what is through already comes out on the side it belongs to, up to `depth`. An arm that is
+animated into the trunk itself leaves no room between them, and nothing can lie there.
+
+**`strain` says which way the cloth runs**, by where each particle is in the garment's picture, and the solver then tells how much
+it is squeezed along each way. A coarse net has no small folds of its own, and a material can lay them on where it is
+squeezed: see `wrinkles` in [Materials](../rendering/materials.md). `SkinnedCloth.strain()` gives both numbers for each
+particle to anybody else who wants them.
+
+`examples/sweater/` has all of it on a figure that crosses its arms.
 
 ### What a garment is kept out of
 
@@ -474,7 +537,6 @@ renderer.setSkinPalette(null);
 ```
 
 The shadow takes the same binding, through `sink.skinnedMesh(mesh, model, palette, material,
-{ binding, particles })`, or the garment casts the shadow of its skinning. Self-collision is accepted
-in a set-up and not simulated: a garment its colliders and backstops hold looks right without it.
+{ binding, particles })`, or the garment casts the shadow of its skinning.
 `examples/garment/` builds a cape by hand, and the handbook maps a garment cooked elsewhere onto
 these two arrays.

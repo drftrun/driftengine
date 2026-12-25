@@ -1,6 +1,6 @@
 /** Movements made off the page's thread, with everybody who was recorded kept in hand between one and the next. */
 import { Crowd, openRecordings } from '@driftengine/animator';
-import { makeMotion, person } from './animator.ts';
+import { makeMotion, needsPeople, person } from './animator.ts';
 import type { MotionAsked, MotionMade } from './animator.ts';
 
 interface Ask {
@@ -28,14 +28,14 @@ async function everybody(address: string): Promise<Crowd> {
 
 scope.onmessage = async ({ data: { id, asked, people } }) => {
   try {
-    if ((asked.natural ?? 1) > 0) {
+    if (needsPeople(asked)) {
       crowd ??= everybody(people);
       /* Somebody whose line dropped asks again and is not told of the first time for good. */
       crowd.catch(() => (crowd = null));
     }
     const made = makeMotion(
       asked,
-      (asked.natural ?? 1) > 0 ? await (crowd as Promise<Crowd>) : undefined,
+      needsPeople(asked) ? await (crowd as Promise<Crowd>) : undefined,
     );
     scope.postMessage({ id, made });
   } catch (error) {

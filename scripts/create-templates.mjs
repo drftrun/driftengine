@@ -25,7 +25,8 @@
  * Its code blocks name a region of an example, as the manual's do, and their bodies are rewritten
  * from it; its references — every manual page, every example, every package — are generated, so a
  * page added to the manual is in the skill the next time this runs, and `--check` fails until it
- * is. The templates carry a copy of the result, because a project's skill has to be on its disk.
+ * is. The templates carry a copy of the result, because a project's skill has to be on its disk, and of
+ * every other skill beside it, such as `make-a-game`, which are written by hand throughout.
  *
  * Usage: `npm run create:templates`, or `npm run create:templates -- --check`.
  */
@@ -58,6 +59,9 @@ export const TEMPLATES = {
 
 /** Files of an example that are not the program: the still the examples index shows, and the config. */
 const NOT_THE_PROGRAM = new Set(['still.webp', 'vite.config.ts']);
+
+/** What plays the example, which a project has among its scripts. */
+const PLAYS = 'play.mjs';
 
 /** The one Vite config a copied example needs, which the starter carries and says so. */
 const VITE_CONFIG = 'examples/starter/vite.config.ts';
@@ -119,6 +123,11 @@ function filesUnder(dir) {
 const read = (root, relative) => readFileSync(path.join(root, relative), 'utf8');
 
 export const SKILL = 'skills/driftengine';
+/** Every skill of the repository, `SKILL` among them. The rest are written by hand and carried as they are. */
+export const SKILLS = readdirSync(path.join(ROOT, 'skills'))
+  .filter((name) => existsSync(path.join(ROOT, 'skills', name, 'SKILL.md')))
+  .map((name) => `skills/${name}`)
+  .sort();
 
 /** Where a reader finds a file of this repository at the tag of the version they installed. */
 const RAW = 'https://raw.githubusercontent.com/drftrun/driftengine/v<version>';
@@ -238,7 +247,9 @@ export function generate(root = ROOT) {
     for (const entry of readdirSync(exampleDir).sort()) {
       if (NOT_THE_PROGRAM.has(entry)) continue;
       const source = read(root, path.join('examples', template.example, entry));
-      if (entry === 'index.html') {
+      if (entry === PLAYS) {
+        out.set(`${name}/scripts/${PLAYS}`, source);
+      } else if (entry === 'index.html') {
         out.set(
           `${name}/index.html`,
           projectPage(source, `examples/${template.example}/index.html`),
@@ -265,7 +276,17 @@ export function generate(root = ROOT) {
     out.set(`${name}/template.json`, `${JSON.stringify(manifest, null, 2)}\n`);
   }
 
-  for (const [relative, text] of generateSkill(root)) out.set(`skill/${relative}`, text);
+  for (const skill of SKILLS) {
+    const dir = path.join(root, skill);
+    const files =
+      skill === SKILL
+        ? generateSkill(root)
+        : filesUnder(dir).map((file) => [
+            path.relative(dir, file).split(path.sep).join('/'),
+            readFileSync(file, 'utf8'),
+          ]);
+    for (const [relative, text] of files) out.set(`${skill}/${relative}`, text);
+  }
 
   out.set('versions.json', `${JSON.stringify(versions(root), null, 2)}\n`);
   return out;

@@ -9,6 +9,7 @@
 import { MAX_JOINTS } from '@driftengine/core';
 import type { Joint } from '@driftengine/drft';
 
+import { sizeOf } from '../ikMath.ts';
 import type { Pose } from '../pose.ts';
 
 /** A joint by its place in the skeleton or by its name. */
@@ -40,6 +41,24 @@ export function jointOf(joints: readonly Joint[], ref: JointRef): number {
   if (joints[j] === undefined)
     throw new Error(`no joint of this skeleton is ${JSON.stringify(ref)}, of ${joints.length}`);
   return j;
+}
+
+/** The hips of a person, which have both legs and the neck on them, and the joints from there up to the neck, the last of them the chest. */
+export function trunkOf(
+  joints: readonly Joint[],
+  person: PersonJoints,
+): { readonly hips: number; readonly trunk: readonly number[] } {
+  const above = (joint: number): number[] => {
+    const out: number[] = [];
+    for (let j = (joints[joint] as Joint).parent; j >= 0; j = (joints[j] as Joint).parent)
+      out.push(j);
+    return out;
+  };
+  const legs = [person.left, person.right].map((side) => above(jointOf(joints, side.thigh)));
+  const spine = above(jointOf(joints, person.neck));
+  const hips = spine.find((j) => legs.every((one) => one.includes(j))) ?? -1;
+  if (hips < 0) throw new Error('no joint of this skeleton has both legs and the neck on it');
+  return { hips, trunk: spine.slice(0, spine.indexOf(hips)).reverse() };
 }
 
 /** Each joint's turn from the body, four numbers a joint, its place, three, and how large it is: of the pose last read. */
@@ -77,6 +96,30 @@ export function standIn(joints: readonly Joint[], pose: Pose): void {
       places[j * 3 + c] = (places[j * 3 + c] as number) + (places[parent * 3 + c] as number);
   }
 }
+
+/** A joint of the pose that was read last moved by so much, told from the body. */
+export function moveInto(
+  pose: Pose,
+  joints: readonly Joint[],
+  joint: number,
+  x: number,
+  y: number,
+  z: number,
+): void {
+  const { parent } = joints[joint] as Joint;
+  undone.set(UNTURNED);
+  if (parent >= 0) {
+    for (let c = 0; c < 3; c += 1) undone[c] = -(turns[parent * 4 + c] as number);
+    undone[3] = turns[parent * 4 + 3] as number;
+  }
+  turnInto(moved, 0, undone, 0, x, y, z);
+  for (let c = 0; c < 3; c += 1)
+    pose.translation[joint * 3 + c] =
+      (pose.translation[joint * 3 + c] as number) + (moved[c] as number);
+}
+const UNTURNED = [0, 0, 0, 1];
+const undone = new Float64Array(4);
+const moved = new Float64Array(3);
 
 /** First `b` and then `a`, into `out`, which may be either. */
 export function joinInto(
@@ -193,7 +236,7 @@ export function ontoInto(
 
 /** The turn in a world matrix of one size every way, and that size answered. */
 export function turnOfMatrix(m: ArrayLike<number>, out: Numbers): number {
-  const size = Math.hypot(m[0] as number, m[1] as number, m[2] as number) || 1;
+  const size = sizeOf(m[0] as number, m[1] as number, m[2] as number) || 1;
   const a = (m[0] as number) / size;
   const b = (m[1] as number) / size;
   const c = (m[2] as number) / size;

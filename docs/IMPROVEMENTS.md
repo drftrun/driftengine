@@ -78,7 +78,10 @@ no consumer, so the seven below are still what one sees.
   refused for a swizzle without the `TextureComponentSwizzle` feature, and the alpha copy's bind
   group is refused for its sample type. 0.2.0 passes all eight on the same machine. Taking 0.2.1
   means finding which of those is the binding and which the engine, with `native:check` and
-  `native:gate` as the proof.
+  `native:gate` as the proof. The reason to hurry it is gone: 0.2.0 ended the process on Node 24,
+  and does not since the host loads it bound to itself (`packages/native-host/src/dawn.ts`,
+  2026-12-24). The binding's 1.0, a pre-release so far, installs without a script and without `tar`,
+  and asks for its SDL 3 twin, which is a port of the host's window, input and controllers.
 - **One direct**: `@driftengine/media` uses `mp4-muxer` 5.2.2, deprecated in favour of Mediabunny,
   which is MPL-2.0. That licence is file-level copyleft and adds obligations to a bundle that
   carries it, so it was not taken; an MIT or Apache-2.0 muxer would be.

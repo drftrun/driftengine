@@ -7,18 +7,22 @@
 import {
   RATE,
   checkMovement,
+  evenTime,
   livelier,
   makeMovement,
   personRig,
+  snapIn,
   sparseKeys,
   still,
   PARTS,
 } from '@driftengine/animator';
 import type {
+  Checking,
   Crowd,
   Finding,
   Landing,
   Movement,
+  MovementMade,
   Part,
   PersonPose,
   PersonRig,
@@ -58,6 +62,11 @@ export interface MotionAsked {
   readonly lands?: Lands | undefined;
   readonly looks?: Triple | undefined;
   readonly falls?: boolean | undefined;
+  /**
+   * It is stayed in as it ends, as the pose of somebody who has won, and goes over into nothing. Any other comes back to its last pose alone over its last
+   * frames, where the next one begins; in one that is stayed in that is seen, as somebody who starts.
+   */
+  readonly stays?: boolean | undefined;
   /** It is done to them: a blow they take, a guard that is hit, a fall. It has hold of them from its second frame. */
   readonly struck?: boolean | undefined;
   /**
@@ -81,7 +90,19 @@ export interface MotionAsked {
   readonly carried?: { readonly ahead: number; readonly over: number } | undefined;
   /** How much of it is as it was posed and how much as somebody real did it, 0 to 1; 0 leaves out everybody who was recorded. */
   readonly natural?: number | undefined;
+  /**
+   * Its time dealt out evenly, so that it gathers speed and loses it again: the same poses, some of them sooner or later. With `from`, and `natural` not
+   * said, that is all that is done to it.
+   */
+  readonly even?: boolean | undefined;
 }
+
+/** Whether only the time of an animation that is there is to be made even, and nothing else of it touched. */
+const isOnlyTime = ({ from, even, natural }: MotionAsked): boolean =>
+  from !== undefined && even === true && natural === undefined;
+/** Whether what is asked for takes recorded people, who are a file of twelve megabytes. */
+export const needsPeople = (asked: MotionAsked): boolean =>
+  !isOnlyTime(asked) && (asked.natural ?? 1) > 0;
 export interface MotionMade {
   readonly data: AnimationData;
   readonly frames: number;
@@ -140,7 +161,7 @@ const landing = (lands: Lands | undefined): Landing | undefined => {
 
 export function makeMotion(asked: MotionAsked, crowd?: Crowd): MotionMade {
   const natural = asked.natural ?? 1;
-  const who = natural > 0 ? crowd : undefined;
+  const who = needsPeople(asked) ? crowd : undefined;
   const lands = landing(asked.lands);
   const how = {
     loop: asked.loop ?? asked.from?.loop ?? false,
@@ -153,15 +174,19 @@ export function makeMotion(asked: MotionAsked, crowd?: Crowd): MotionMade {
     meant:
       natural < 1 ? { trunk: 1, hands: 1 - natural * 0.4, air: 1 - natural * 0.65 } : undefined,
   };
-  const made =
+  const whole: MovementMade =
     asked.from !== undefined
-      ? livelier(movementOf(asked.from), how)
+      ? isOnlyTime(asked)
+        ? { movement: movementOf(asked.from), findings: [] }
+        : livelier(movementOf(asked.from), how)
       : makeMovement({
           rig: person(),
-          poses: asked.poses ?? [],
+          poses: asked.stays === true ? goneOn(asked.poses ?? []) : (asked.poses ?? []),
           ...how,
           ...(asked.looks === undefined ? {} : { looks: { at: [...asked.looks] } }),
         });
+  const cut = asked.stays === true && asked.poses !== undefined ? keptOf(whole) : whole;
+  const { made, when } = asked.even === true ? evenly(cut, how, asked.from) : asItIs(cut);
   if (asked.carried !== undefined) {
     const { ahead, over } = asked.carried;
     const { movement: m } = made;
@@ -172,16 +197,75 @@ export function makeMotion(asked: MotionAsked, crowd?: Crowd): MotionMade {
   return {
     data: {
       ...animationFrom(made.movement, asked.name, how.loop),
-      ...kept(asked.from),
+      ...kept(asked.from, when),
       ...(lands === undefined ? {} : { lands: thousandth(lands.frame / RATE) }),
       ...(Array.isArray(asked.free) && asked.free.length > 0 ? { free: [...asked.free] } : {}),
       ...(asked.rests === undefined || asked.rests.length === 0
         ? {}
-        : { rests: asked.rests.map((one) => restFrom(one, made.movement.frames)) }),
+        : {
+            rests: asked.rests.map((one) =>
+              restFrom(
+                {
+                  ...one,
+                  from: when(one.from),
+                  ...(one.to === undefined ? {} : { to: when(one.to) }),
+                },
+                made.movement.frames,
+              ),
+            ),
+          }),
     },
     frames: made.movement.frames,
     findings: made.findings,
     real: who !== undefined,
+  };
+}
+
+/** When a frame of a movement comes in what was made of it. */
+type When = (frame: number) => number;
+const asItIs = (made: MovementMade): { readonly made: MovementMade; readonly when: When } => ({
+  made,
+  when: (frame) => frame,
+});
+/** A movement with its time made even, and what is wrong with it then. What it says it lands on is where it was. */
+function evenly(
+  { movement: m }: MovementMade,
+  how: Pick<Checking, 'landing' | 'falls' | 'struck' | 'loop' | 'limits'>,
+  from: AnimationData | undefined,
+): ReturnType<typeof asItIs> {
+  const stops = from?.lands === undefined ? [] : [from.lands * RATE];
+  const { movement, shows } = evenTime(m, { ...how, stops });
+  return {
+    made: { movement, findings: checkMovement(movement, how) },
+    when: (frame) => {
+      /* The first frame that shows as late a moment, and how far on the way there from the one before. */
+      const i = shows.findIndex((moment) => moment >= frame);
+      if (i <= 0) return i < 0 ? shows.length - 1 : 0;
+      const [a, b] = [shows[i - 1] as number, shows[i] as number];
+      return i - 1 + (frame - a) / Math.max(1e-9, b - a);
+    },
+  };
+}
+
+/** So many frames are made after the end of a movement that is stayed in, and not kept: more than any of them takes to come back to its last pose. */
+const BEYOND = 20;
+/** Its last pose held for a while longer. */
+function goneOn(poses: NonNullable<MotionAsked['poses']>): NonNullable<MotionAsked['poses']> {
+  const last = poses[poses.length - 1];
+  return last === undefined ? poses : [...poses, { at: last.at + BEYOND, pose: {} }];
+}
+/** And cut off again where it was to end, with whatever was found wrong after that. */
+function keptOf({ movement: m, findings, ...rest }: MovementMade): MovementMade {
+  const frames = Math.max(1, m.frames - BEYOND);
+  return {
+    ...rest,
+    findings: findings.filter(({ frame }) => frame < frames),
+    movement: {
+      ...m,
+      frames,
+      turns: m.turns.slice(0, frames * m.rig.joints.length * 4),
+      hips: m.hips.slice(0, frames * 3),
+    },
   };
 }
 
@@ -202,17 +286,31 @@ function restFrom(
   };
 }
 
-/** What an animation has beside its bones' keys, which a movement knows nothing of. */
-const kept = (from: AnimationData | undefined): Partial<AnimationData> =>
-  from === undefined
-    ? {}
-    : {
-        ...(from.poses === undefined ? {} : { poses: from.poses }),
-        ...(from.events === undefined ? {} : { events: from.events }),
-        ...(from.lands === undefined ? {} : { lands: from.lands }),
-        ...(from.free === undefined ? {} : { free: from.free }),
-        ...(from.rests === undefined ? {} : { rests: from.rests }),
-      };
+/** What an animation has beside its bones' keys, which a movement knows nothing of, each at the time it comes now. */
+function kept(from: AnimationData | undefined, when: When): Partial<AnimationData> {
+  if (from === undefined) return {};
+  const { poses, events, lands, free, rests, morphs } = from;
+  const at = (seconds: number): number => thousandth(when(seconds * RATE) / RATE);
+  return {
+    ...(poses === undefined ? {} : { poses }),
+    ...(events === undefined ? {} : { events: events.map((one) => ({ ...one, at: at(one.at) })) }),
+    ...(lands === undefined ? {} : { lands: at(lands) }),
+    ...(free === undefined ? {} : { free }),
+    ...(rests === undefined
+      ? {}
+      : { rests: rests.map((one) => ({ ...one, from: at(one.from), to: at(one.to) })) }),
+    ...(morphs === undefined
+      ? {}
+      : {
+          morphs: Object.fromEntries(
+            Object.entries(morphs).map(([name, keys]) => [
+              name,
+              keys.map((key) => ({ ...key, at: at(key.at) })),
+            ]),
+          ),
+        }),
+  };
+}
 
 const tenth = (x: number): number => Math.round(x * 10) / 10 || 0;
 const thousandth = (x: number): number => Math.round(x * 1000) / 1000 || 0;
@@ -283,6 +381,28 @@ function product(
     w * b[2] + x * b[1] - y * b[0] + z * b[3],
     w * b[3] - x * b[0] - y * b[1] - z * b[2],
   ];
+}
+
+const jerks = new WeakMap<AnimationData, { readonly at: number; readonly says: string } | null>();
+/**
+ * Where an animation of a person is off or stops all at once with nothing that would do that to anybody, in seconds, or null. Its first moments are let
+ * be, since nothing says whether it is done to them.
+ */
+export function jerksIn(
+  data: AnimationData,
+): { readonly at: number; readonly says: string } | null {
+  if (data.skeleton !== 'person') return null;
+  const known = jerks.get(data);
+  if (known !== undefined) return known;
+  const landing = data.lands === undefined ? undefined : { frame: data.lands * RATE };
+  const found = snapIn(movementOf(data), { landing, struck: true });
+  const at = found === null ? 0 : thousandth(found.frame / RATE);
+  const said =
+    found === null
+      ? null
+      : { at, says: found.says.replace(`at frame ${found.frame}`, `at ${at} s`) };
+  jerks.set(data, said);
+  return said;
 }
 
 /** What is wrong with an animation as it is. */

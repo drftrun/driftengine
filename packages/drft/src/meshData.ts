@@ -144,7 +144,8 @@ export interface MeshData {
    * `.x` **sway**: how far the shared wind moves this vertex, along the wind's own direction.
    * `.y` **skyDirect**: how much of the directional term this vertex receives, 0 to 1.
    * `.z` **alpha**: multiplies the draw's own opacity and the texture's cutout coverage.
-   * `.w` is reserved, declared and unread.
+   * `.w` **depth**: how thick it is, for what is seen through a refracting pane, from 0. Below 0 it is how curved skin is
+   * there, which `withSkinCurvature` of `@driftengine/core` writes and nobody by hand.
    *
    * **One attribute and not three, because locations are the scarce resource here.** WebGL2
    * guarantees sixteen vertex attribute locations, eleven are already spent, and an instanced

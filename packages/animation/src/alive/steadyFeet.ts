@@ -16,6 +16,7 @@
  */
 import type { Joint } from '@driftengine/drft';
 
+import { sizeOf } from '../ikMath.ts';
 import type { Pose } from '../pose.ts';
 import type { LegJoints } from './legBend.ts';
 import { ankle, ball, bendLeg } from './legBend.ts';
@@ -33,6 +34,12 @@ const LIFT = 0.035;
 /** A foot this far off when a movement begins, in metres, is in the air and swings down on its leg. One nearer goes by its place. */
 const NEAR = 0.32;
 const OFF = 0.62;
+/**
+ * How much farther out than its movement has it a leg may be wanted that cannot go there, in metres, before its foot is let go. Nobody is
+ * pulled off the ground by a leg that is out straight because they stand so: let go for that, set down and let go again, their feet marched
+ * on the spot eight times a second. Less than this and the foot is short of its place by that, along its leg.
+ */
+const SHORT = 0.01;
 /** How much higher than it was built a ball may be and still stand. */
 const LOW = 0.014;
 /** Drawn this much higher than that as a movement begins, it has yet to come down before it stands anywhere. */
@@ -167,7 +174,7 @@ export class SteadyFeet {
     size = turnOfMatrix(at, body);
     for (let c = 0; c < 3; c += 1) centre[c] = at[12 + c] as number;
     const k = (this.leg / 0.8) * size;
-    const went = Math.hypot(
+    const went = sizeOf(
       (centre[0] as number) - (this.at[0] as number),
       (centre[1] as number) - (this.at[1] as number),
       (centre[2] as number) - (this.at[2] as number),
@@ -202,15 +209,15 @@ export class SteadyFeet {
       f.stands = low;
       if (this.known) {
         for (let c = 0; c < 3; c += 1) f.off[c] = (f.last[c] as number) - (spot[c] as number);
-        const far = Math.hypot(f.off[0] as number, f.off[1] as number, f.off[2] as number) / k;
+        const far = sizeOf(f.off[0] as number, f.off[1] as number, f.off[2] as number) / k;
         const u = within((far - NEAR) / (OFF - NEAR), 0, 1);
         f.by = 1 - u * u * (3 - 2 * u);
         f.comes = (f.off[1] as number) > DOWN * k;
       }
     } else if (dtSec > 1e-5) {
-      const own = (Math.hypot(x - (f.said[0] as number), z - (f.said[2] as number)) * size) / dtSec;
+      const own = (sizeOf(x - (f.said[0] as number), 0, z - (f.said[2] as number)) * size) / dtSec;
       const over =
-        Math.hypot(
+        sizeOf(
           (spot[0] as number) - (f.was[0] as number),
           (spot[1] as number) - (f.was[1] as number),
           (spot[2] as number) - (f.was[2] as number),
@@ -275,7 +282,7 @@ export class SteadyFeet {
 
     f.comes &&=
       share > 0 &&
-      Math.hypot(x - (f.said[0] as number), z - (f.said[2] as number)) * size > FAR * k * 0.3;
+      sizeOf(x - (f.said[0] as number), 0, z - (f.said[2] as number)) * size > FAR * k * 0.3;
     const stands = on && f.stands && !f.comes;
     let dx = 0;
     let dz = 0;
@@ -288,7 +295,7 @@ export class SteadyFeet {
       asBody(f.toward[0] as number, f.toward[1] as number, f.toward[2] as number);
       round = wrapped(Math.atan2(spot[0] as number, spot[2] as number) - turn);
       const far = other.lifts && !other.held ? WAITS : 1;
-      const strayed = Math.hypot(dx, dz) * size > FAR * k * far || Math.abs(round) > ROUND * far;
+      const strayed = sizeOf(dx, 0, dz) * size > FAR * k * far || Math.abs(round) > ROUND * far;
       if (!stands || strayed) this.letGo(f, dx, dz, round, stands);
     }
     if (!f.held) {
@@ -331,10 +338,13 @@ export class SteadyFeet {
     ankle[0] = x + dx + c * rx + s * rz;
     ankle[1] = (ankle[1] as number) + up;
     ankle[2] = z + dz - s * rx + c * rz;
+    const told = fromHip(f, places[f.toe * 3], places[f.toe * 3 + 1], places[f.toe * 3 + 2]);
+    const wanted = fromHip(f, x + dx, y, z + dz);
     ball[0] = x + dx;
     ball[1] = y;
     ball[2] = z + dz;
-    if (!bendLeg(f, pose, round) && f.held) this.letGo(f, dx, dz, round, true);
+    if (!bendLeg(f, pose, round) && f.held && (wanted - told) * size > SHORT * k)
+      this.letGo(f, dx, dz, round, true);
     return true;
   }
 
@@ -348,8 +358,16 @@ export class SteadyFeet {
   }
 }
 
+/** How far a place of the body is from where a leg hangs. */
+const fromHip = (f: Foot, x = 0, y = 0, z = 0): number =>
+  sizeOf(
+    x - (places[f.thigh * 3] as number),
+    y - (places[f.thigh * 3 + 1] as number),
+    z - (places[f.thigh * 3 + 2] as number),
+  );
+
 const between = (a: number, b: number): number =>
-  Math.hypot(
+  sizeOf(
     (places[a * 3] as number) - (places[b * 3] as number),
     (places[a * 3 + 1] as number) - (places[b * 3 + 1] as number),
     (places[a * 3 + 2] as number) - (places[b * 3 + 2] as number),

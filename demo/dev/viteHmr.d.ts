@@ -17,6 +17,8 @@
  */
 declare global {
   interface ImportMeta {
+    /** What Vite says of the build it is making: `DEV` while a page is served to whoever is writing it. */
+    readonly env: { readonly DEV: boolean };
     readonly hot?: {
       /** Self-accept: this module handles its own replacement. */
       accept(): void;

@@ -425,7 +425,9 @@ sets. A few are made of something it cannot describe, and a material names one o
   distance, so light went two and a half times as far: a skin authored then and looking right with
   `'pre-integrated'` keeps its look with `radius` raised by 2.5.
   Scale matters: at a person's size a cheek scatters; at a statue's ten times larger, almost nothing
-  does.
+  does. How much it scatters is a matter of how curved skin is, so say it: a `modelMap` does, and
+  `withSkinCurvature(mesh)` works it out at the mesh's own points when it is made. With neither, it is told
+  from the picture, one number a triangle, and along a lid or the rim of a nostril each triangle shows.
 - `eyeModel({ irisRadius, irisDepth, ior, corneaRoughness, axis, joint })`, for an iris seen
   through a cornea: the cornea bends the eye's ray, so the iris moves under it as the eye turns and
   reads less foreshortened than a painted one. The iris is lit as the shallow cone it is, light
@@ -973,6 +975,29 @@ export function jacket(
   the base coordinates, the same both ways or a pair, an `offset`, a `normalStrength` its slopes are
   scaled by and an `occlusionStrength` from 0 to 1. A texel naming a region past the last wears the
   last.
+
+- **`wrinkles`** are the folds of cloth, on a mesh that a skinned cloth places. `u` is a map of folds that run down
+  the picture, for cloth that is squeezed along its u, and `v` of folds that run across it, for cloth that is squeezed along v, as a
+  sleeve that is pushed up. They come in from `from` on and are all there at `full`, as shares of the cloth's length: threads
+  hardly give, so 0.02 and 0.12 are what they are unless said. The cloth's set-up has to say `strain`. `regions` may be
+  empty.
+
+```ts sample=snippets/layers.ts#wrinkles
+/** A knitted sweater: its rib over all of it, and folds round the arm and down the front where it is squeezed. The maps are one array. */
+export function knitted(
+  maps: SurfaceTextureHandle,
+  normal: SurfaceTextureHandle,
+): SurfaceMaterial<SurfaceTextureHandle> {
+  return {
+    normal,
+    detail: {
+      maps,
+      regions: [{ normalLayer: 0, repeat: 30 }],
+      wrinkles: { u: { normalLayer: 1, repeat: 4 }, v: { normalLayer: 2, repeat: [2, 4] } },
+    },
+  };
+}
+```
 
 Each texel reads its own region's detail alone, turned through a frame built on the normal the base
 maps made, and multiplies its occlusion into the surface's, so the base maps carry the shape and the

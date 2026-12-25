@@ -20,6 +20,7 @@
  */
 import { CLOTH_STATIC_FLOATS } from './clothSolvePack.ts';
 import type { PackedCloth } from './clothSolvePack.ts';
+import { STRAIN_NEAR } from '@driftengine/physics';
 
 /** Floats of statics a particle in a set: a garment's own, and which garment it is. */
 export const CLOTH_SET_STATIC_FLOATS = CLOTH_STATIC_FLOATS + 1;
@@ -61,6 +62,12 @@ export interface PackedClothSet {
   readonly distances: number;
   readonly bendings: number;
   readonly tethers: number;
+  /** Particles kept out of another piece of their garment, and where in `constraints` they and those pieces' triangles begin, in words. */
+  readonly asks: number;
+  readonly asksAt: number;
+  readonly cornersAt: number;
+  /** Where each particle's neighbours begin that tell how much it is squeezed, or 0 where no garment is asked. */
+  readonly strainAt: number;
   /** Each kind's colours across the set: colour `b` of every garment is `[b]` up to `[b + 1]`. */
   readonly distanceBatches: Uint32Array;
   readonly bendingBatches: Uint32Array;
@@ -113,7 +120,17 @@ export function packClothSet(packs: readonly PackedCloth[]): PackedClothSet {
   const distances = sum(packs, (pack) => pack.distances);
   const bendings = sum(packs, (pack) => pack.bendings);
   const tethers = sum(packs, (pack) => pack.tethers);
-  const constraints = new Uint32Array(distances * 4 + bendings * 6 + tethers * 3);
+  const asks = sum(packs, (pack) => pack.apart?.particles.length ?? 0);
+  const corners = sum(packs, (pack) => pack.apart?.cornersFar.length ?? 0);
+  const asksAt = distances * 4 + bendings * 6 + tethers * 3;
+  const cornersAt = asksAt + asks * ASK_WORDS;
+  const isStrained = packs.some((pack) => pack.strained !== null);
+  const strainAt = isStrained ? cornersAt + corners * CORNER_WORDS : 0;
+  const constraints = new Uint32Array(
+    cornersAt + corners * CORNER_WORDS + (isStrained ? count * STRAIN_NEAR * 3 : 0),
+  );
+  writeApart(packs, garments, constraints, asksAt, cornersAt);
+  if (isStrained) writeStrained(packs, garments, constraints, strainAt);
   /* Each kind: where its records start, a record's words, how many of them are particles. */
   const distanceBatches = regroup(packs, garments, constraints, 0, 4, 2, 'distanceBatches');
   const bendingStart = distances * 4;
@@ -135,6 +152,10 @@ export function packClothSet(packs: readonly PackedCloth[]): PackedClothSet {
     distances,
     bendings,
     tethers,
+    asks,
+    asksAt,
+    cornersAt,
+    strainAt,
     distanceBatches,
     bendingBatches,
     tetherBatches,
@@ -142,6 +163,63 @@ export function packClothSet(packs: readonly PackedCloth[]): PackedClothSet {
     colliders,
     garments,
   };
+}
+
+/** Words of a particle that is kept out of another piece: itself, how far along the cloth, two ends of a range of triangles, gap, depth and near. */
+const ASK_WORDS = 7;
+/** And of a triangle: its three particles, how far along the cloth, and how long it is. */
+const CORNER_WORDS = 5;
+
+/** What of every garment is kept out of itself, by the set's own particles and triangles. */
+function writeApart(
+  packs: readonly PackedCloth[],
+  garments: readonly ClothGarmentRange[],
+  words: Uint32Array,
+  asksAt: number,
+  cornersAt: number,
+): void {
+  const floats = new Float32Array(words.buffer);
+  let [ask, corner] = [asksAt, 0];
+  packs.forEach(({ apart }, g) => {
+    if (apart === null) return;
+    const { particleBase } = garments[g] as ClothGarmentRange;
+    apart.particles.forEach((i, k) => {
+      words[ask] = i + particleBase;
+      floats[ask + 1] = apart.far[k] as number;
+      words[ask + 2] = (apart.ranges[k * 2] as number) + corner;
+      words[ask + 3] = (apart.ranges[k * 2 + 1] as number) + corner;
+      floats.set([apart.gap, apart.depth, apart.near], ask + 4);
+      ask += ASK_WORDS;
+    });
+    apart.cornersFar.forEach((far, t) => {
+      const at = cornersAt + corner * CORNER_WORDS;
+      for (let c = 0; c < 3; c++)
+        words[at + c] = (apart.corners[t * 3 + c] as number) + particleBase;
+      floats[at + 3] = far;
+      floats[at + 4] = apart.cornersLong[t] as number;
+      corner++;
+    });
+  });
+}
+
+/** Every particle's neighbours and their two shares; one of a garment that was not asked is its own neighbour, and says nothing. */
+function writeStrained(
+  packs: readonly PackedCloth[],
+  garments: readonly ClothGarmentRange[],
+  words: Uint32Array,
+  strainAt: number,
+): void {
+  const floats = new Float32Array(words.buffer);
+  packs.forEach(({ strained, count }, g) => {
+    const { particleBase } = garments[g] as ClothGarmentRange;
+    for (let k = 0; k < count * STRAIN_NEAR; k++) {
+      const at = strainAt + (particleBase * STRAIN_NEAR + k) * 3;
+      const own = Math.floor(k / STRAIN_NEAR);
+      words[at] = (strained === null ? own : (strained.others[k] as number)) + particleBase;
+      floats[at + 1] = strained === null ? 0 : (strained.shares[k * 2] as number);
+      floats[at + 2] = strained === null ? 0 : (strained.shares[k * 2 + 1] as number);
+    }
+  });
 }
 
 function sum(packs: readonly PackedCloth[], of: (pack: PackedCloth) => number): number {

@@ -233,8 +233,28 @@ That a hand rests is said, and never guessed from how near it is:
 seconds)` asks for what is due.
 - `of` rests it on somebody else, given their `BodyTouch` and where both stand.
 
-Both arms cost 0.04 ms a frame while nothing touches and about half a millisecond for each hand that rests, on a
-desktop. For a clip that plays often, `settleClip(clip, touch)` works it out once and gives back a
+A hand that rests holds on to what it lies on, so it stays there while they breathe and turn, and it
+comes and goes over a quarter of a second. `touch.isLaid` says whether one still lies or is on its
+way off.
+
+**Arms that are crossed** are two hands that rest on each other's arm: each on the other's upper arm
+and forearm, at the same time. Then neither is laid with its palm. Both forearms lie on the chest,
+one over the other, each hand straight on from its forearm and in under the other arm. How, is worked
+out from the body and its clothes, once, so an animation only has to bring the hands together in front of
+them. The hand that comes to rest last is on top, and of two at once the one that is said last.
+`touch.foresee('left', 'right')`, before a game begins, finds it for the left over the right and
+saves the frame it would be found in.
+
+Two bodies are kept out of each other the same way. `touch.keepOff(pose, { touch, model, mine })`
+stops every limb at the other's skin, from its elbow or knee to its end: a fist that is animated
+through a chest stops on it, on the side it came from. Make a `BodyTouch` of its own for it with
+the arms and the legs, and call it for each of the two once both are posed. A third argument names
+the joints that stop a limb, where that is not all of them: a blow that is not guarded brushes an arm
+aside. `overlaps` says how deep
+the two trunks are in each other, for a game that draws them a little apart.
+
+Both arms cost 0.04 ms a frame while nothing touches. A hand that rests costs about a quarter of a
+millisecond, and more in the first quarter of a second, while its place is looked for. For a clip that plays often, `settleClip(clip, touch)` works it out once and gives back a
 clip with the hands already there.
 
 ## Told when it is made

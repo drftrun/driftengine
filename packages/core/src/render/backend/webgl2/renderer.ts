@@ -16,6 +16,7 @@ import {
   drawOverPage,
   drawsOnCanvas,
   drawsOverPage,
+  blendOwnShade,
   endBlend,
 } from '../../sceneCoverage.ts';
 import { mat4 } from 'gl-matrix';
@@ -4517,6 +4518,11 @@ export class WebGL2Renderer implements RendererApi {
     try {
       draw(camera);
       this.releaseRun();
+      /* All of it is there, whatever the occlusion was to make of it: `wholePass.ts` of the other backend. */
+      gl.colorMask(false, false, false, true);
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.colorMask(true, true, true, true);
     } finally {
       target.end(gl);
       gl.frontFace(gl.CCW);
@@ -4783,10 +4789,14 @@ export class WebGL2Renderer implements RendererApi {
    * This frame's particles, three floats each, world space; last frame's are kept for motion. A
    * simulation's output, as it is.
    */
-  updateClothParticles(particles: GlClothParticles, positions: Float32Array): void {
+  updateClothParticles(
+    particles: GlClothParticles,
+    positions: Float32Array,
+    folds?: Float32Array,
+  ): void {
     this.releaseRun();
     if (this.contextLost) return;
-    particles.update(this.gl, positions);
+    particles.update(this.gl, positions, folds);
   }
 
   /**
@@ -6311,6 +6321,8 @@ export class WebGL2Renderer implements RendererApi {
       gl.uniform4fv(u['uCutout'] ?? null, this.cutoutUniform(this.currentMaterial, true));
     const keeps = !blend && this.reflectionKeeps();
     if (keeps) this.reflectionTargets?.on();
+    const ownShade = !blend && this.keepsItsShade();
+    if (ownShade) blendOwnShade(gl);
     /* An animated batch reads its clocks by instance index, which the culled copy would reorder:
        it is culled whole and never instance by instance. */
     if (culling && clip === null && cullsInstances(count, mesh.indexCount)) {
@@ -6318,6 +6330,7 @@ export class WebGL2Renderer implements RendererApi {
     } else {
       batch.draw(gl, count, this.presentedFrameCount);
     }
+    if (ownShade) endBlend(gl);
     if (keeps) this.reflectionTargets?.off();
     if (coverage) gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     if (ditheredBlend)
@@ -11984,6 +11997,20 @@ export class WebGL2Renderer implements RendererApi {
     );
   }
 
+  /**
+   * Whether an opaque draw now is of cards of hair, none of which the frame's occlusion is to darken: `SCENE_OPAQUE_OWN_SHADE`.
+   *
+   * Not where the two reflection maps are drawn beside the colour: this API has one blend for all three, and theirs hold a roughness where a colour
+   * has its alpha. There, with `screenReflections` on this backend, hair is darkened as it was.
+   */
+  private keepsItsShade(): boolean {
+    return (
+      this.currentMaterial?.model?.kind === 'hair' &&
+      !this.framePresented &&
+      !this.reflectionKeeps()
+    );
+  }
+
   private skinSplits(): boolean {
     const skin = this.skinScatter;
     const scene = this.sceneTarget;
@@ -12233,10 +12260,13 @@ export class WebGL2Renderer implements RendererApi {
        pixel's samples. Scoped to this draw, as the depth compare above is. See `cutoutDither.ts`. */
     const coverage = !again && this.cutoutResolveNow(this.currentMaterial, false) === 'coverage';
     if (coverage) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+    const ownShade = this.keepsItsShade();
+    if (ownShade) blendOwnShade(gl);
     if (layer === 0) {
       if (this.materialDoubleSided) gl.disable(gl.CULL_FACE);
       mesh.drawSeen(gl, this.frustum, model);
       if (this.materialDoubleSided) gl.enable(gl.CULL_FACE);
+      if (ownShade) endBlend(gl);
       if (coverage) gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
       if (again) gl.depthMask(true);
       gl.depthFunc(this.reversedDepth ? gl.GEQUAL : gl.LEQUAL);
@@ -12260,6 +12290,7 @@ export class WebGL2Renderer implements RendererApi {
     if (this.materialDoubleSided) gl.disable(gl.CULL_FACE);
     mesh.drawSeen(gl, this.frustum, model);
     if (this.materialDoubleSided) gl.enable(gl.CULL_FACE);
+    if (ownShade) endBlend(gl);
     if (coverage) gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     if (again) gl.depthMask(true);
     gl.polygonOffset(0, 0);

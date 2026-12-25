@@ -13,22 +13,26 @@
  * Exit codes: 0 looked and found nothing wrong, 1 looked and found a problem, 2 could not look —
  * no Chrome or Edge (set `CHROME_PATH` to one), or no hardware GPU, which it refuses rather than
  * photographing a software rasteriser's guess. `npm run look -- --headed` opens a real browser
- * window instead of a headless one, for a machine whose headless browser cannot reach its GPU.
+ * window instead of a headless one, for a machine whose headless browser cannot reach its GPU, and
+ * `npm run look -- --built` builds the game and looks at that: what is in `dist/` is what a player gets.
  *
  * It also lists surfaces in one plane, which flicker as the camera moves. `look({ surfaces: 'fail' })`
  * makes them fail, and `allow: [['road', 'paint']]` names a pair of mesh labels that is meant.
  *
- * A game that waits for a click before it draws photographs its waiting screen; add whatever query
- * flag the game reads to skip that, and pass it in the address below.
+ * It photographs the first screen and nothing after it. A round is played, and photographed, by
+ * `npm run play`.
  */
 import { formatLook, look } from '@driftengine/core/scripts/look.mjs';
-import { createServer } from 'vite';
+import { build, createServer, preview } from 'vite';
 
-const server = await createServer({
-  logLevel: 'error',
-  server: { host: '127.0.0.1', port: 0, strictPort: false },
-});
-await server.listen();
+const at = { host: '127.0.0.1', port: 0, strictPort: false };
+async function serve() {
+  if (!process.argv.includes('--built'))
+    return await (await createServer({ logLevel: 'error', server: at })).listen();
+  await build({ logLevel: 'warn' });
+  return await preview({ logLevel: 'error', preview: at });
+}
+const server = await serve();
 const url = server.resolvedUrls?.local[0];
 
 try {

@@ -65,6 +65,7 @@ centroid in float vSpecular;
  * the varying, so a layer's specular reaches the highlight, the reflection and the area lights alike.
  */
 float surfaceSpecular;
+/* Where it is in the sun's map, its divide done, and in the last 1 and how much cloth is squeezed there: clothBinding.ts. */
 in vec4 vLightPos;
 in vec3 vUv;
 in vec3 vEmissiveColor;

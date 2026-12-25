@@ -153,7 +153,7 @@ float shadowFactor(float directionalNdl, float tolerance) {
    * The cost is the gradient computed on fragments that then return early: two derivatives
    * and six multiplies, against a pass that was already sampling the map twelve times.
    */
-  vec3 p = vLightPos.xyz / vLightPos.w;
+  vec3 p = vLightPos.xyz;
   p = p * 0.5 + 0.5;
   vec2 depthGradient = receiverPlaneDepthGradient(p);
   /* The moving layer's own place and plane where it has a matrix of its own (movingSun.ts), taken
@@ -403,7 +403,7 @@ vec3 sunGlassLayer(vec3 p, float paneLayer, float tintLayer, float bias, float t
  * an opaque frame's shadow, which this lookup never sees. Faded with the opaque shadow's own fades.
  */
 vec3 sunGlassLookup(float directionalNdl) {
-  vec3 p = vLightPos.xyz / vLightPos.w;
+  vec3 p = vLightPos.xyz;
   p = p * 0.5 + 0.5;
   /* Map units per metre along the receiver, from derivatives taken first in uniform control flow,
      so a frost spread stated in metres lands the same whatever size of light matrix a consumer built. */

@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -130,4 +130,18 @@ test('verify looks inside the native bundle when that target is named, not at th
   assert.throws(() => run(args, dir), /BUILD_MARKER_42/);
   writeFileSync(join(app, 'game.mjs'), 'BUILD_MARKER_42');
   assert.match(run(args, dir), /ok/);
+});
+
+/* The upload is somebody's evening with `steamcmd`, so the folder it names is the one a build of that target makes. */
+test('steam points the upload at the folder the build is in, Apple Silicon included', () => {
+  const dir = project({ ...base, targets: ['mac-arm64', 'mac-x64'], steam: { appId: 480 } });
+  for (const [target, folder] of [
+    ['mac-arm64', 'mac-arm64'],
+    ['mac-x64', 'mac'],
+  ]) {
+    mkdirSync(join(dir, 'out', target), { recursive: true });
+    run(['steam', `--target=${target}`], dir);
+    const depot = readFileSync(join(dir, 'out', target, 'depot_build_481.vdf'), 'utf8');
+    assert.match(depot, new RegExp(`"contentroot"\\s+"\\./${folder}"`));
+  }
 });

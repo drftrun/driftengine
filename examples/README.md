@@ -62,6 +62,7 @@ and the page keeps running with the new code.
 | [`body/`](body/)                   | A person with their hands on their hips who is knocked down, gets up, and has an arm hang or come off. |
 | [`hair/`](hair/)                   | One head of hair, drawn hair by hair and as cards out of the same locks, turning in a gusting wind.    |
 | [`garment/`](garment/)             | A figure walking a circle in a cape: skinned cloth on the device, and a finer mesh bound to it.        |
+| [`sweater/`](sweater/)             | Somebody in a loose sweater: a closed garment with sleeves, kept out of itself, folds where squeezed.  |
 | [`animation/`](animation/)         | A figure walking a circle on a blend tree, reaching for a lantern, its pace set in DriftScript.        |
 | [`driftanimator/`](driftanimator/) | Two people of two sizes doing what a few poses say, as recorded people did it or not.                  |
 | [`navigation/`](navigation/)       | Villagers walking lanes in DriftScript, and dogs crossing a square on a mesh built from it.            |

@@ -56,6 +56,8 @@ test('A NEW PROJECT IS A RUNNABLE GAME, ITS AGENT INSTRUCTIONS AND THE SKILL IN 
     '.agents/skills/driftengine/SKILL.md',
     '.agents/skills/driftengine/references/manual.md',
     '.claude/skills/driftengine/SKILL.md',
+    '.agents/skills/make-a-game/SKILL.md',
+    '.claude/skills/make-a-game/SKILL.md',
   ]) {
     assert.ok(existsSync(path.join(dir, file)), `${file} is written`);
   }
@@ -106,7 +108,7 @@ test('an unknown template is refused with exit 1 and the list of real ones', () 
   assert.match(result.err, /no template called nope.*starter/s);
 });
 
-test('--skill writes only the skill into an existing project, and refreshes an older copy', () => {
+test('--skill writes only the skills into an existing project, and refreshes an older copy', () => {
   const cwd = scratch();
   writeFileSync(path.join(cwd, 'package.json'), '{"name":"existing"}');
   mkdirSync(path.join(cwd, '.claude', 'skills', 'driftengine'), { recursive: true });
@@ -119,6 +121,7 @@ test('--skill writes only the skill into an existing project, and refreshes an o
     /^---\nname: driftengine/,
   );
   assert.ok(existsSync(path.join(cwd, '.agents/skills/driftengine/SKILL.md')));
+  assert.ok(existsSync(path.join(cwd, '.claude/skills/make-a-game/SKILL.md')));
   assert.equal(readFileSync(path.join(cwd, 'package.json'), 'utf8'), '{"name":"existing"}');
   assert.ok(!existsSync(path.join(cwd, 'AGENTS.md')));
 });

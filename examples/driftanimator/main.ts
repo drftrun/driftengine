@@ -3,8 +3,9 @@
  *
  * DriftAnimator makes each movement once for each body, out of the same poses, and it is played as any clip is. With the switch
  * on it is done the way recorded people did it: the recordings are fetched then, and not before. What a body could not do of it is
- * said under the picture. With the other switch they turn from side to side as they do it, kept alive as they are drawn: feet that
- * stand until they have to step, arms that come after, and a head that goes on looking at whoever watches.
+ * said under the picture. With the other switch they turn from side to side as they do it, kept alive as they are drawn: a body
+ * that breathes and stirs, feet that stand until they have to step, arms that come after, and a head that goes on looking at whoever
+ * watches.
  */
 import {
   Crowd,
@@ -17,6 +18,7 @@ import type { MovementAsked, Part, PersonRig } from '@driftengine/animator';
 import {
   AwakeHead,
   LimbWeight,
+  QuietBody,
   Skeleton,
   SteadyFeet,
   createPose,
@@ -224,6 +226,7 @@ const actors = rigs.map((rig, i) => {
     rig,
     skeleton: new Skeleton(rig.joints, inverseBind),
     /* Standing as they were built is what their feet are measured from. */
+    quiet: new QuietBody(rig.joints, PARTS, bind, { seed: i }),
     feet: new SteadyFeet(rig.joints, PARTS, bind),
     weight: new LimbWeight(rig.joints, PARTS),
     head: new AwakeHead(rig.joints, PARTS, i),
@@ -338,6 +341,7 @@ const readout = createReadout(renderer, 1);
 // #region now
 /* What is known of a body on a frame, made once: on its feet, of ordinary weight, and looking at whoever watches. */
 const STANDS = { on: true, left: 0, told: null };
+const STIRS = { amount: 1, worn: 0, stands: true, firm: 0 };
 const WEIGHS = { amount: 1, loose: 0, firm: 0 };
 const LOOKS = { awake: 1, follows: 1, to: camera.position };
 // #endregion
@@ -361,12 +365,13 @@ stage.run({
     }
     // #endregion
     // #region alive
-    /* The body goes where the game has it, and the pose is put right over it: feet, then limbs, then the head. */
+    /* The body goes where the game has it, and the pose is put right over it: what never stops, feet, limbs, the head. */
     const dt = time - drawn;
     drawn = time;
-    for (const { pose, model, skeleton, feet, weight, head } of actors) {
+    for (const { pose, model, skeleton, quiet, feet, weight, head } of actors) {
       turn(model, alive ? Math.sin(time * 1.6) * 0.9 : 0);
       if (!alive) continue;
+      quiet.step(pose, dt, STIRS);
       feet.step(pose, model, dt, STANDS);
       weight.step(pose, model, dt, WEIGHS);
       head.step(pose, model, dt, LOOKS);

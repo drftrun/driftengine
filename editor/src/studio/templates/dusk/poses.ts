@@ -17,6 +17,8 @@ export interface Told {
   readonly carried?: { readonly ahead: number; readonly over: number };
   /** How much of it is as people do it, where that is less than all. */
   readonly natural?: number;
+  /** It is stayed in as it ends, and goes over into nothing. */
+  readonly stays?: boolean;
   /** What of them lies on them, and in which frames. */
   readonly rests?: MotionAsked['rests'];
 }
@@ -53,6 +55,7 @@ const on = (ahead: number, over: number): Pick<Told, 'carried'> => ({ carried: {
 /** Out of the stance and into a pose that is held, breathing in it, to the end of the time it is said who won. */
 const wins = (held: Pose, breathes: Pose, rests: Told['rests'], by = 36): Told => ({
   natural: 0.4,
+  stays: true,
   rests,
   poses: [
     { at: 0, pose: guard() },
@@ -76,7 +79,7 @@ const HANDS_ON_HIPS: Pose = {
   leftHand: { at: [0.25, 1.03, -0.06], elbow: [1, 0.2, -0.7], palm: 10, grip: 0.1, held: 0 },
   rightHand: { at: [-0.29, 1.03, -0.06], elbow: [-1, 0.2, -0.7], palm: 10, grip: 0.1, held: 0 },
 };
-/** Arms crossed, square, and looking down at whoever that was. */
+/** Arms crossed, square, and looking down at whoever that was. The hands are brought to where the arms cross, and `rests` has them lie as arms do. */
 const ARMS_CROSSED: Pose = {
   leftFoot: { at: [0.2, 0.1], turn: 18, heel: 0, knee: [0.2, 0, 1] },
   rightFoot: { at: [-0.2, 0.08], turn: -18, heel: 0, knee: [-0.2, 0, 1] },
@@ -84,8 +87,8 @@ const ARMS_CROSSED: Pose = {
   pelvis: [0, -2, 0],
   chest: [0, -4, 0],
   head: [0, 12, 0],
-  leftHand: { at: [-0.13, 1.2, 0.25], elbow: [1, -0.5, 0.5], palm: 40, grip: 0.4, held: 0 },
-  rightHand: { at: [0.13, 1.13, 0.23], elbow: [-1, -0.5, 0.5], palm: 40, grip: 0.4, held: 0 },
+  leftHand: { at: [0, 1.13, 0.24], elbow: [0.6, -1, -0.3], palm: 0, grip: 0.4, held: 0 },
+  rightHand: { at: [0, 1.05, 0.24], elbow: [-0.6, -1, -0.3], palm: 0, grip: 0.4, held: 0 },
 };
 /** A hand on his chest, and a small bow over it. */
 const BOWS: Pose = {
@@ -1020,7 +1023,7 @@ export const MOVEMENTS: Readonly<Record<string, Told>> = {
     ARMS_CROSSED,
     { hips: [0, 0.872, 0], chest: [0, -6, 0], head: [4, 10, 0] },
     [
-      { hand: 'right', on: 'arm', from: 38, to: 176 },
+      { hand: 'right', on: 'arm', from: 44, to: 176 },
       { hand: 'left', on: 'arm', from: 44, to: 176 },
     ],
     42,

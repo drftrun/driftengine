@@ -10,11 +10,14 @@ export { main, parseArgs } from './cli.ts';
 export { planMcp, planMcpInto } from './mcp.ts';
 export {
   SKILL_DIRS,
+  SKILL_ROOTS,
   isEmptyDirectory,
   manifest,
   packageName,
   planProject,
   planSkill,
+  skillDirs,
+  skills,
   templates,
   writePlan,
 } from './scaffold.ts';

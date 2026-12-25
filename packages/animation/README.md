@@ -26,27 +26,36 @@ carries them.
 
 ## A body that is alive
 
-Three classes that put right what no clip can know, over any pose of a person and after everything else has posed it. Each is of use
+Five classes that put right what no clip can know, over any pose of a person and after everything else has posed it. Each is of use
 without the others, allocates nothing, and leaves a pose as it was to the last bit where it is asked for nothing.
 
 ```ts
+const ease = new EasyStance(joints, parts, restPose, { seed });
+const quiet = new QuietBody(joints, parts, restPose, { seed });
 const feet = new SteadyFeet(joints, parts, restPose);
 const weight = new LimbWeight(joints, parts);
 const head = new AwakeHead(joints, parts, seed);
 
+ease.step(pose, dt, { amount: hasNothingToDo ? 1 : 0, pace: 1 });
+quiet.step(pose, dt, { amount: 1, worn: 0, stands: true, firm: 0 });
 feet.step(pose, worldMatrix, dt, { on: true, left: 0, told: null });
 weight.step(pose, worldMatrix, dt, { amount: 1, loose: 0, firm: 0 });
 head.step(pose, worldMatrix, dt, { awake: 1, follows: 1, to: someone });
 skeleton.applyPose(pose);
 ```
 
+- **`EasyStance`** stands whoever has nothing to do on one leg, that hip up and the shoulder over it down, and after a while on the other. It goes by where
+  the weight of the body is, so a pose that is on one leg already is not sent farther, and hands on a hip go along with it.
+- **`QuietBody`** is what never stops: a breath, weight that goes from foot to foot, a hand that turns over and takes hold again. How far each part goes
+  was measured on people standing as still as they could, and a part that is busy already gets none of it.
 - **`SteadyFeet`** holds a foot that stands to its place on the ground while the body turns, shifts or is pushed over it, and steps
   when the body has gone too far. One movement goes over into the next by the feet's places and not by the turns of the legs.
 - **`LimbWeight`** lets the head and the limbs go after the movement on springs in the world, a little on the feet and a lot in the
   air. The movement is what they come back to, so nothing can shake, and they cannot meet the ground either: that is a ragdoll's.
-- **`AwakeHead`** gives a head small looks of its own and turns it after a place, as far as a neck goes without the body.
+- **`AwakeHead`** gives a head small looks of its own, slower over a body that stands still, and turns it after a place, as far as a neck goes without
+  the body.
 
-About 10 microseconds a person a frame for all three. **They belong to the picture**: what a simulation asks of a pose it asks before
+About 15 microseconds a person a frame for all five. **They belong to the picture**: what a simulation asks of a pose it asks before
 them. On a lift, the matrix is the body's from the lift, or the feet are left behind by it.
 
 ## A body that does what bodies do
@@ -55,7 +64,8 @@ them. On a lift, the matrix is the body's from the lift, or the feet are left be
   where it points. The numbers are data, worked out for a person by `personLimits`, carried by a skin in its container, and the same ones a
   ragdoll and `solveTwoBone` take.
 - **`BodyTouch`** keeps hands out of a body and lays them on it, palm, fingers and elbow, on a grid that `bakeSolid` makes once of the meshes somebody is
-  dressed in. That a hand rests is said, by a clip or by the game, and never guessed.
+  dressed in. That a hand rests is said, by a clip or by the game, and never guessed. It holds on to what it lies on. Two hands that
+  rest on each other's arm are arms that are crossed, on the chest and in under each other. And it keeps limbs out of somebody else: a fist stops at whom it hits.
 - **`JointFollowers`** has one joint go a share of another's turn, a pad with half of an arm, with none of the shrinking that two weights give it.
 - **`cutSkin`** cuts a skin where a limb came off into two closed pieces on the same skeleton.
 - **`CharacterBody`** runs all of these and a ragdoll in the one order in which none undoes another.

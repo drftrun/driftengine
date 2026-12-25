@@ -5,9 +5,10 @@
  *
  * **Each channel scatters its own distance**, the model's radius times its scatter colour, and the
  * surface's curvature turns that into the one number per channel the fit takes. The curvature is
- * the model map's green where one is bound — 1 is a radius of a centimetre — and otherwise the
+ * the model map's green where one is bound — 1 is a radius of a centimetre — then what the mesh's own
+ * points say (`skinCurvature.ts`, below 0 in the lane `vThickness` reads), and otherwise the
  * screen's: how fast the interpolated normal turns against how fast the position moves, which is a
- * derivative and so is taken where control flow is uniform, with the surface. **A thin part's
+ * derivative and so is taken where control flow is uniform, with the surface, and is one number a triangle. **A thin part's
  * thickness** is the map's red — 1 is two centimetres — and otherwise its curvature's diameter,
  * which is what an ear's rim and a nostril's wall are about as thick as.
  *
@@ -17,12 +18,12 @@
  * behind both, still glows. The shadow map's depth at the receiver would separate the two, and the
  * lamp loop reads a visibility rather than a depth.
  *
- * **Under \`skinScattering: 'screen-space'\`** the surface is drawn in halves: the frame's without
+ * **Under `skinScattering: 'screen-space'`** the surface is drawn in halves: the frame's without
  * its diffuse; the diffuse's light alone into the blur's target, shaded on a white surface —
  * Lambert's, with the shadow as it is, because the blur that follows carries light across curvature
  * and shadow edges in the picture and the fit as well would count it twice — keeping the
  * transmission, which the picture cannot see; and the colour alone, which the spread light is
- * multiplied by. \`skinBlur.ts\` is the rest.
+ * multiplied by. `skinBlur.ts` is the rest.
  *
  * **The highlight** is two GGX lobes — 0.85 at the material's roughness and 0.15 at 0.6 of it, for
  * the skin's oil — normalised, with Smith's masking and the Fresnel of index 1.4, in lamp units, so
@@ -53,7 +54,8 @@ void skinSurface() {
   sDistance = max(uModelParams[0].xyz * uModelParams[0].w, vec3(1e-6));
   /* The screen's curvature, taken here, where control flow is uniform, whether a map replaces it. */
   float screen = length(fwidth(normalize(vNormal))) / max(length(fwidth(vWorldPos)), 1e-6);
-  float curvature = uModelParams[1].w > 0.0 ? mMap.g * 100.0 : screen;
+  float told = vThickness < 0.0 ? -vThickness * 100.0 : screen;
+  float curvature = uModelParams[1].w > 0.0 ? mMap.g * 100.0 : told;
   sThickness = uModelParams[1].w > 0.0 ? mMap.r * 0.02 : 2.0 / max(curvature, 1e-3);
   vec3 k = min(sDistance * curvature, vec3(${literal(SKIN_MAX_K)}));
   /*

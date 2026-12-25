@@ -10,6 +10,7 @@
  */
 import type { Joint } from '@driftengine/drft';
 
+import { sizeOf } from '../ikMath.ts';
 import type { Pose } from '../pose.ts';
 import type { PersonJoints } from './standing.ts';
 import {
@@ -170,7 +171,7 @@ export class LimbWeight {
       joinInto(told, 0, body, 0, turns, j * 4);
       this.swing(i, one, quick * one.quick, still * (one.quick < 1 ? 0.82 : 1), dtSec, steps);
       awayInto(axis, 0, told, 0, this.at, i * 4);
-      let far = Math.hypot(axis[0] as number, axis[1] as number, axis[2] as number);
+      let far = sizeOf(axis[0] as number, axis[1] as number, axis[2] as number);
       if (far > PUT) {
         this.seat(i);
         axis.fill(0);

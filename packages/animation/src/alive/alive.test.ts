@@ -1,100 +1,31 @@
 /** A body that is alive: feet that stand, limbs that weigh something and a head that looks, over poses that know nothing of it. */
-import type { Joint } from '@driftengine/drft';
 import { describe, expect, it } from 'vitest';
 
 import { blendPoses } from '../blend.ts';
 import type { Pose } from '../pose.ts';
-import { createPose } from '../pose.ts';
 import { AwakeHead } from './awakeHead.ts';
+import {
+  DEG,
+  FRAME,
+  JOINTS,
+  PARTS,
+  about,
+  at,
+  copy,
+  far,
+  inHalfASecond,
+  of,
+  over,
+  seenAt,
+  standing,
+  turnOf,
+  turned,
+} from './fixture.ts';
+import type { Q, V } from './fixture.ts';
 import { LIMBS, LimbWeight } from './limbWeight.ts';
-import { places, standIn, turns } from './standing.ts';
-import type { PersonJoints } from './standing.ts';
+import { joinInto, places, standIn, turns } from './standing.ts';
 import { SteadyFeet } from './steadyFeet.ts';
 
-type V = [number, number, number];
-type Q = [number, number, number, number];
-
-/* Somebody of a metre and seventy, standing as they were built: their legs a hair bent, so that a knee has a way to go. */
-const BUILT: readonly (readonly [string, string | null, V])[] = [
-  ['hips', null, [0, 0.9, 0]],
-  ['chest', 'hips', [0, 1.2, 0]],
-  ['neck', 'chest', [0, 1.4, 0]],
-  ['head', 'neck', [0, 1.5, 0.01]],
-  ...(
-    [
-      ['left', 1],
-      ['right', -1],
-    ] as const
-  ).flatMap(([side, s]): [string, string, V][] => [
-    [`${side}UpperArm`, 'chest', [0.18 * s, 1.35, 0]],
-    [`${side}Forearm`, `${side}UpperArm`, [0.26 * s, 1.12, 0]],
-    [`${side}Hand`, `${side}Forearm`, [0.3 * s, 0.88, 0.05]],
-    [`${side}Thigh`, 'hips', [0.1 * s, 0.86, 0]],
-    [`${side}Shin`, `${side}Thigh`, [0.11 * s, 0.47, 0.05]],
-    [`${side}Foot`, `${side}Shin`, [0.11 * s, 0.08, 0]],
-    [`${side}Toe`, `${side}Foot`, [0.11 * s, 0.025, 0.13]],
-  ]),
-];
-const NAMES = BUILT.map(([name]) => name);
-const JOINTS: readonly Joint[] = BUILT.map(([name, up]) => ({
-  name,
-  parent: up === null ? -1 : NAMES.indexOf(up),
-}));
-const side = (name: 'left' | 'right') => ({
-  upperArm: `${name}UpperArm`,
-  forearm: `${name}Forearm`,
-  hand: `${name}Hand`,
-  thigh: `${name}Thigh`,
-  shin: `${name}Shin`,
-  foot: `${name}Foot`,
-  toe: `${name}Toe`,
-});
-const PARTS: PersonJoints = {
-  neck: 'neck',
-  head: 'head',
-  left: side('left'),
-  right: side('right'),
-};
-const of = (name: string): number => NAMES.indexOf(name);
-
-function standing(): Pose {
-  const pose = createPose(JOINTS.length);
-  BUILT.forEach(([, up, at], j) => {
-    const from = up === null ? [0, 0, 0] : (BUILT[of(up)] as (typeof BUILT)[number])[2];
-    for (let c = 0; c < 3; c += 1)
-      pose.translation[j * 3 + c] = (at[c] as number) - (from[c] as number);
-  });
-  return pose;
-}
-const about = ([x, y, z]: V, by: number): Q => {
-  const s = Math.sin(by / 2);
-  return [x * s, y * s, z * s, Math.cos(by / 2)];
-};
-const turned = (pose: Pose, name: string, q: Q): Pose => (pose.rotation.set(q, of(name) * 4), pose);
-/** Where a body is: turned to its left by so much, at a place over the ground. */
-const at = (x: number, z: number, yaw: number, y = 0): number[] => {
-  const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
-  return [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, x, y, z, 1];
-};
-const seenAt = (pose: Pose, m: readonly number[], name: string): V => {
-  standIn(JOINTS, pose);
-  const p = [0, 1, 2].map((c) => places[of(name) * 3 + c] as number) as V;
-  return [0, 1, 2].map(
-    (r) =>
-      (m[r] as number) * p[0] +
-      (m[4 + r] as number) * p[1] +
-      (m[8 + r] as number) * p[2] +
-      (m[12 + r] as number),
-  ) as V;
-};
-const far = (a: V, b: V): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-const over = (a: V, b: V): number => Math.hypot(a[0] - b[0], a[2] - b[2]);
-const copy = (pose: Pose): Pose => ({
-  translation: pose.translation.slice(),
-  rotation: pose.rotation.slice(),
-  scale: pose.scale.slice(),
-});
-const FRAME = 1 / 60;
 const STANDS = { on: true, left: 0, told: null } as const;
 
 describe('feet', () => {
@@ -297,6 +228,32 @@ describe('feet', () => {
     expect(seenAt(pose, where, 'leftFoot')[1]).toBeGreaterThan(heel + 0.001);
   });
 
+  it('STAY DOWN UNDER SOMEBODY UP ON THE TIPS OF THEIR TOES, legs out straight, and do not march on the spot', () => {
+    /* From hip to toe in one line, which is as far as a leg goes: whatever the body does over it, there is nothing left to give. */
+    const tips = standing();
+    for (const one of ['left', 'right'])
+      for (const name of ['Shin', 'Foot', 'Toe']) {
+        const o = of(one + name) * 3;
+        const bone = tips.translation.subarray(o, o + 3);
+        bone.set([0, -Math.hypot(...bone), 0]);
+      }
+    const lift = 0.025 - seenAt(tips, at(0, 0, 0), 'leftToe')[1];
+    tips.translation[1] = (tips.translation[1] as number) + lift;
+    const feet = new SteadyFeet(JOINTS, PARTS, standing());
+    const first = seenAt(tips, at(0, 0, 0), 'leftToe');
+    let [high, strayed] = [0, 0];
+    for (let f = 0; f < 180; f += 1) {
+      const where = at(0.03 * Math.sin(f / 28), 0.03 * Math.sin(f / 46), 0);
+      const pose = copy(tips);
+      feet.step(pose, where, FRAME, STANDS);
+      const now = seenAt(pose, where, 'leftToe');
+      high = Math.max(high, now[1] - first[1]);
+      strayed = Math.max(strayed, over(now, first));
+    }
+    expect(high).toBeLessThan(0.002);
+    expect(strayed).toBeLessThan(0.002);
+  });
+
   it('ARE WHERE THE MOVEMENT HAS THEM TO THE LAST BIT where nothing is off, and where they are not asked', () => {
     const feet = new SteadyFeet(JOINTS, PARTS, standing());
     const told = standing();
@@ -412,6 +369,38 @@ describe('a head', () => {
     /* Not whoever is behind it, nor when it lies there. */
     expect(Math.abs(looks(beside(1, 0, -3))[0])).toBeLessThan(1e-3);
     expect(far(looks(beside(1.5, 0, 3), {}, true), looks(null, {}, true))).toBeLessThan(1e-3);
+  });
+
+  it('GOES AS MUCH AS A HEAD DOES: little on somebody who stands still, and more over a body that is moving about', () => {
+    /* How a head goes on its chest, whose own turning is `sway` degrees to either side. */
+    const goes = (sway: number, whole = true): number => {
+      const head = new AwakeHead(JOINTS, PARTS, 2);
+      return inHalfASecond(
+        Array.from({ length: 60 * 240 }, (_, f) => {
+          const pose = turned(
+            standing(),
+            'chest',
+            about([0, 1, 0], (sway / DEG) * Math.sin(f / 15)),
+          );
+          head.step(pose, at(0, 0, 0), FRAME, { awake: 1, follows: 0, to: null });
+          const neck = turnOf(pose, 'neck');
+          if (!whole) return neck;
+          const all = new Float64Array(4);
+          joinInto(all, 0, neck, 0, turnOf(pose, 'head'), 0);
+          return Array.from(all) as Q;
+        }),
+      );
+    };
+    /* Of 236 recorded people: 1.9 for those who stood as still as they could, 3.6 for whoever just stood, 5.9 for whoever moved about. */
+    const calm = goes(0);
+    expect(calm).toBeGreaterThan(1.9);
+    expect(calm).toBeLessThan(3.6);
+    const moving = goes(8);
+    expect(moving).toBeGreaterThan(4.4);
+    expect(moving).toBeLessThan(7.4);
+    /* And the neck under it: 0.9 and 1.7 of theirs. */
+    expect(goes(0, false)).toBeGreaterThan(0.9);
+    expect(goes(0, false)).toBeLessThan(2.5);
   });
 
   it('IS NEVER QUITE STILL WHILE IT IS AWAKE, and is left to the last bit once it is not', () => {

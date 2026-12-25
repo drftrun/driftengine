@@ -16,7 +16,7 @@ import type { PackageManifest, Target } from './manifest.ts';
 import { executableName, nativeHost, nativeNotes, packagerVersion } from './native.ts';
 import { planSigning } from './signing.ts';
 import { electronMajor } from './runtimeVersion.ts';
-import { depotScripts } from './steam/depot.ts';
+import { depotScripts, uploadedFolder } from './steam/depot.ts';
 import { androidToolchain, findRcodesign, needsRcodesign, requirementsFor } from './toolchain.ts';
 import { stageApp } from './stage.ts';
 import { resourceDir } from './resources.ts';
@@ -295,14 +295,7 @@ async function writeSteamScripts(
   const branchArg = args.find((entry) => entry.startsWith('--branch='));
 
   const outDir = outFor(cwd, target, options);
-  const content =
-    target === 'native-linux-x64'
-      ? executableName(manifest)
-      : target === 'linux-x64'
-        ? 'linux-unpacked'
-        : target === 'win-x64'
-          ? 'win-unpacked'
-          : 'mac';
+  const content = uploadedFolder(target, executableName(manifest));
   const scripts = depotScripts({
     appId: manifest.steam.appId,
     depotId,

@@ -312,6 +312,7 @@ void main() {
    * normal map, and anything reading a direction along its surface, from the wrong side.
    */
   vec3 worldTangent = mat3(model) * localTangent;
+  float folds = 0.0;
 #if SKINNED
   /*
    * **Toward the cloth, after the skeleton and the bend.** The simulation already swings with the
@@ -325,11 +326,17 @@ void main() {
     world = vec4(mix(world.xyz, clothPosition, follow), world.w);
     worldNormal = normalize(mix(worldNormal, turn * baseNormal, follow));
     worldTangent = mix(worldTangent, turn * aTangent.xyz, follow);
+    folds = clothFolds * follow;
   }
 #endif
   vWorldPos = world.xyz;
   vNormal = worldNormal;
-  vLightPos = uLightViewProj * world;
+  /*
+   * The divide here and not for each fragment: the sun's rays are parallel, so what it divides by is 1. That leaves the last number to say
+   * something else, and it says how much cloth is squeezed, where another output would be the seventeenth and sixteen is what there are.
+   */
+  vec4 lightPos = uLightViewProj * world;
+  vLightPos = vec4(lightPos.xyz / max(lightPos.w, 1e-6), 1.0 + folds);
   vColor = aColor * tint;
   vEmissive = aEmissive;
   vSpecular = aSpecular;

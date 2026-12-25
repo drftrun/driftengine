@@ -63,6 +63,9 @@ The keys only have to bring the hand near. It is laid down when it is drawn, on 
 closed, elbow out. `on` is the bones it may lie on, the one it is meant for first. In the editor, pick a hand in the Animation
 panel and choose what it rests on.
 
+Both hands on the other arm at once are arms that are crossed: on the chest, one over the other, each hand in under the other arm. The
+one whose `from` is later is on top, or the one that is said last. Bring them together in front of the chest and the rest is done.
+
 Whoever's health falls to nothing with `atZero` set to `falls` goes down as a body does, along the way they were running, and with their joints
 kept their knees fold as knees do. All of this in TypeScript is [A character's body](../simulation/bodies.md).
 

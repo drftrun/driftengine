@@ -1,5 +1,116 @@
 [
   {
+    "version": "4.29.0",
+    "date": "2026-12-25",
+    "packages": [
+      "@driftengine/animation",
+      "@driftengine/animator",
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/drft",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/hair",
+      "@driftengine/mcp",
+      "@driftengine/native-host",
+      "@driftengine/package",
+      "@driftengine/physics",
+      "@driftengine/script"
+    ],
+    "entries": [
+      {
+        "kind": "added",
+        "short": "Ask Claude, Codex or Cursor for a game and it makes one with DriftEngine. One line installs the skills: `claude plugin install driftengine --marketplace drftrun/driftengine`.",
+        "text": "Two skills come with the engine now. `make-a-game` is chosen when somebody asks for a game and names no engine: it settles the design, starts the project, builds in an order that works, and plays the game before it calls it done. `driftengine` knows the engine. In Claude Code one line installs both with the engine's local tools, `claude plugin install driftengine --marketplace drftrun/driftengine`; for Codex, Cursor and others it is `npx skills add drftrun/driftengine -g`, and for Claude on the web there are two files on driftengine.dev. The tools are there before there is a game and find the one that is made (`driftengine-mcp --follow`). A started project has both skills, and they were tried by having an agent that had read nothing else make a game from one sentence."
+      },
+      {
+        "kind": "added",
+        "short": "`npm run play` in a started project plays a round by a script, with real keys on both backends and with thumbs on a phone's glass, and takes pictures on the way.",
+        "text": "`npm run look` sees the first screen of a game, and nothing said whether a round could be won. `npm run play` runs `scripts/play.mjs`, which is the game's to write: it holds keys, taps, clicks and puts fingers on the glass, reads what the game puts on `globalThis` while it is developed, waits, photographs and checks, on WebGPU, on WebGL2 and at the size of a phone. The one in the `first-game` template walks to three orbs, stops the clock and walks by thumb. What plays is `play` in `@driftengine/core/scripts/play.mjs`, for any project. `npm run look -- --built` looks at what `npm run build` made. And the template's sound starts on a phone: a finger that has landed is not a gesture to a browser until it lifts, so audio is made on `pointerup`."
+      },
+      {
+        "kind": "added",
+        "short": "`clothNet` makes cloth out of any mesh, `selfCollision` keeps a garment's pieces out of each other, and a sweater with sleeves can be simulated like a cape.",
+        "text": "A cape or a skirt is a sheet, and a shirt, a sweater or trousers are not. `clothNet(mesh, CLOTHS.wool, { isHeld })` makes a set-up out of triangles of any shape, with the same materials by weight and stiffness as `clothSheet`. `selfCollision` on the set-up names the pieces that are kept apart, such as the inside of a sleeve and the ribs it comes to: in the armpit the two went through each other and lay in one place. A particle is held off the other piece's triangles by the side they face, so what is through already comes out where it belongs, and the device and the processor work it out alike. A garment that names no pieces is simulated to the bit as before. `examples/sweater` crosses its arms in one, and the manual says how somebody is dressed in a closed garment."
+      },
+      {
+        "kind": "added",
+        "short": "Cloth can say where it is squeezed, and a material lays small folds there: `strain` on the garment, `detail.wrinkles` on its material. On both backends.",
+        "text": "A coarse net has no small folds of its own, so a sleeve that was pushed up stayed as smooth as one that hung. With `strain: { uvs }` a garment tells how much shorter than it was made it is along each way of its picture, which `SkinnedCloth.strain()` gives as two numbers a particle. `detail.wrinkles` on its material lays one of two normal maps on by that: `u` for cloth that is squeezed round, whose folds run down, and `v` for cloth that is squeezed along, whose folds run across. They come in from two hundredths on and are all there at twelve, unless `from` and `full` say otherwise, and go again as it is pulled out."
+      },
+      {
+        "kind": "fixed",
+        "short": "Ambient occlusion leaves hair alone. It laid rows of dark dashes along combed hair, blotches over light hair and dirty smears between cards of hair.",
+        "text": "Ambient occlusion reads the depth of the picture, and a head of hair is thousands of edges a pixel wide: what came of it was rows of dark dashes along combed hair, blotches over white and blond hair, and dirty smears where cards of hair lie over each other. Hair by hair works out how deep each part of it lies, and cards have it from `withHairDepth`, so the occlusion darkens none of it now, on both backends. Hair is lighter where it was darkened twice. What is behind hair still takes its shade. Cards without `withHairDepth` lose what little shape the smears gave them. On WebGL2 with `screenReflections` cards are darkened as before."
+      },
+      {
+        "kind": "added",
+        "short": "`withSkinCurvature` tells skin how curved it is from its mesh. Without a model map, every triangle of a lid or a nostril showed.",
+        "text": "How far light goes under skin is a matter of how curved it is, and without a `modelMap` that was told from the picture, one number a triangle: a cheek hid it, and along a lid or the rim of a nostril every edge of the net was a line. `withSkinCurvature(mesh)` works it out at the mesh's own points when it is made, some fifty milliseconds for thirty thousand of them, and it is as smooth as the normals are. The engine's own real people have it. A model map still goes before it, and says how thick a part is as well."
+      },
+      {
+        "kind": "fixed",
+        "short": "A scene capture is whole to whatever shows it. A screen drawn half seen through had holes where there was glass in the picture.",
+        "text": "The alpha of a captured scene held how much of each pixel ambient occlusion might darken, which is little behind glass and smoke. A material that shows the capture reads alpha as how much of it there is, so a screen or a hologram drawn blended had holes where a pane was in its picture. All of a capture is there now, on both backends."
+      },
+      {
+        "kind": "added",
+        "short": "`QuietBody`: nobody stands still as a statue. A body breathes, shifts its weight and stirs under every movement, with its feet where they were.",
+        "text": "Nobody who is alive stands still, and a clip held at a pose does. `QuietBody` lays on what never stops in a body: breath, the weight going from foot to foot, a hand that turns over and takes hold again. How much was measured on people who stood as still as they could. It goes by how fast each part is going already, so it may be on under every movement, and the legs are bent so that the feet stay. In games made of files every person has it, as `Breathes`, 1 unless said. For scripts it is `quietBody`."
+      },
+      {
+        "kind": "added",
+        "short": "`EasyStance`: whoever has nothing to do stands on one leg and after a while on the other, with the hip up and the shoulder down. People in games made of files do.",
+        "text": "Nobody stands on both feet alike for long. `EasyStance` has the weight go over one leg, the hip of it come up and the shoulder over it go down, the other knee give, and after four to nine seconds it is the other leg's turn. It is where the weight goes and not something added to a pose, so somebody posed on one leg already is not sent out past their foot; whoever walks, sits or has a foot up is left to their pose. In games made of files it is `Stands at ease` of a person, on unless said, and somebody who has won shifts sooner."
+      },
+      {
+        "kind": "fixed",
+        "short": "A hand that rests on a hip or a chest stays where it lies. It was found anew in every picture and shook, by up to 24 cm in the worst pose.",
+        "text": "A hand laid on a body was laid anew in every picture from wherever the clip had it, and a hair's difference in the pose found another place: with hands on the hips they jumped by up to 24 centimetres from one picture to the next while their owner stood and won. It is one fit in the arm's own joints now, held to what it lies on, that comes and goes over a moment, goes with the hip and slides in its own time. It stays past the end of a pose that is held, and costs a quarter of a millisecond a hand where it cost up to four."
+      },
+      {
+        "kind": "fixed",
+        "short": "Arms that are crossed lie on the chest as people cross them: each hand straight on from its forearm and in under the other arm, the same every time.",
+        "text": "Two hands that were told to rest on each other's arms were each laid by the palm, and met in the air a hand's length ahead of the chest, another way from one time to the next. Such a pair is known now and worked out once from the body, any body, in its bind pose: one forearm over the other, against the chest, each hand straight on and in under the other arm. The last to rest is on top. A frame pays nothing for it, and `BodyTouch.foresee` works it out while a game loads. A glove's cuff is as wide as the arm in it, and stays on it."
+      },
+      {
+        "kind": "added",
+        "short": "A blow stops at whoever it hits. `BodyTouch.keepOff` keeps limbs out of somebody else, and people in games made of files no longer go through each other.",
+        "text": "In a game with blows a fist went a hand's breadth into whoever it hit, since what is hit is judged by distance and the picture was never told. `BodyTouch.keepOff(pose, another)` stops each limb where it was last outside the other body, and draws two trunks apart that overlap, by a line that turns in its own time so that two who pass close by do not flip sides. In games made of files it is there for people who are `solid`. Of two that the computer plays, a limb is ten centimetres deep in the other in 1 picture of 80, where it was 1 in 13. It is the picture alone: the rules, replays and matches online are as they were."
+      },
+      {
+        "kind": "fixed",
+        "short": "Feet on a leg that is out straight stay down as `SteadyFeet` has them, and do not march on the spot.",
+        "text": "`SteadyFeet` could not hold a foot at the end of a leg that was out straight, so it let go of it and took hold again, and somebody in a wide stance marched on the spot. A foot stays down as far out as its movement has it."
+      },
+      {
+        "kind": "added",
+        "short": "DriftAnimator says where a movement snaps, off at once or stopped dead, and `evenTime` deals its time out so that it gathers and dies away.",
+        "text": "A near pose with a lot of time and a far one with little make a body hang there and be off all at once, with nothing that would have pushed it. `checkMovement` finds that as `snaps`, by how much faster a joint may get from one frame to the next, measured on 180,000 frames of recorded people, and says where. `evenTime(movement)` keeps every pose and deals the time out anew: what lands and what is pinned stays when it was. In the editor it is a red line in the animation panel with `Even out its time`, and an agent has it as `even`."
+      },
+      {
+        "kind": "fixed",
+        "short": "A movement that is stayed in no longer comes back out of itself as it ends. Whoever has won stands there.",
+        "text": "Every movement the editor's DriftAnimator makes comes back to its last bare pose over its last tenth of a second, so that the next one can begin there. One that is held at its end was seen to flick as it got there. An agent's `make_motion` takes `stays` for one that is stayed in, a winner's pose or somebody who sits down, and it ends as it is held."
+      },
+      {
+        "kind": "fixed",
+        "short": "Native Linux games built on Node 24 start: Dawn no longer runs on Node's copy of a library it brings itself.",
+        "text": "A native Linux game built on Node 24 starts. Dawn, the graphics library, was given Node's own copy of a library both of them carry, and on Node 24 that ended the game as it opened, on every player's machine. The host has Dawn keep to its own now, on every Node."
+      },
+      {
+        "kind": "fixed",
+        "short": "Steam upload files for Apple Silicon builds name the right folder.",
+        "text": "`drift-package steam --target=mac-arm64` names the folder an Apple Silicon build is in. Its upload files named the Intel one, which was not there. A target Steam does not deliver is refused by name."
+      },
+      {
+        "kind": "added",
+        "short": "`with` on a limb of `limbColliders`: the joints its turn is shared out over, whose flesh is its own. Without it a thigh was measured too thin and cloth lay inside it.",
+        "text": "Rigs that share the turn of a thigh or a forearm out over two or three joints hold most of its flesh by those, and `limbColliders` counted only what the limb's own joint holds, so the collider was thinner than the leg and cloth lay inside it. A limb takes the names of the others as `with`, and so does what it is measured `across`. One that is not named is no part of the limb, as before."
+      }
+    ]
+  },
+  {
     "version": "4.28.0",
     "date": "2026-12-23",
     "packages": [

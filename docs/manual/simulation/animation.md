@@ -371,7 +371,7 @@ How far joints go, hands kept out of a body, and falling and getting up again ar
 ## A body that is alive
 
 A clip says how a body moves and knows nothing of where it is played: the feet slide as the body turns, the arms stop dead with it,
-and the head looks past whoever stands there. Three classes put that right over any pose of a person, after everything else has
+and the head looks past whoever stands there. Five classes put that right over any pose of a person, after everything else has
 posed it and before `applyPose`. Each is of use without the others.
 
 ```ts sample=driftanimator/main.ts#parts
@@ -389,12 +389,13 @@ const PARTS: PersonJoints = { neck: 'neck', head: 'head', left: sideOf('L'), rig
 ```
 
 ```ts sample=driftanimator/main.ts#alive
-/* The body goes where the game has it, and the pose is put right over it: feet, then limbs, then the head. */
+/* The body goes where the game has it, and the pose is put right over it: what never stops, feet, limbs, the head. */
 const dt = time - drawn;
 drawn = time;
-for (const { pose, model, skeleton, feet, weight, head } of actors) {
+for (const { pose, model, skeleton, quiet, feet, weight, head } of actors) {
   turn(model, alive ? Math.sin(time * 1.6) * 0.9 : 0);
   if (!alive) continue;
+  quiet.step(pose, dt, STIRS);
   feet.step(pose, model, dt, STANDS);
   weight.step(pose, model, dt, WEIGHS);
   head.step(pose, model, dt, LOOKS);
@@ -407,11 +408,13 @@ for (const { pose, model, skeleton, feet, weight, head } of actors) {
 | `SteadyFeet` | A foot that stands stays where it is while the body turns, shifts or is pushed over it. Left too far behind, it steps          |
 | `LimbWeight` | The head and the limbs go after the movement on springs: left behind as the body turns, and on past it as it stops             |
 | `AwakeHead`  | Small looks of its own, and a turn after whatever it is told to look at, as far as a neck goes. Not for somebody who lies down |
+| `QuietBody`  | What never stops: a breath, weight that goes from foot to foot, hands that turn over and take hold again. Before those three   |
+| `EasyStance` | Weight on one leg, its hip up and its shoulder down, and after a while on the other. First of all, for who has nothing to do   |
 
-They are made from the skeleton's joints, by name or by index, and `SteadyFeet` from the pose the skeleton was built standing in as
-well, with its soles at nought. Each `step` takes the pose, the body's world matrix and the seconds since the last one, and answers
-whether it changed the pose. Nothing is allocated, the same frames give the same pose to the last bit, and one that is asked for
-nothing leaves the pose as it was to the last bit. All three together are 10 microseconds a person on a desktop processor.
+They are made from the skeleton's joints, by name or by index, and `SteadyFeet`, `QuietBody` and `EasyStance` from the pose the
+skeleton was built standing in as well, with its soles at nought. Each `step` takes the pose, the body's world matrix, which the last
+two have no use for, and the seconds since the last one, and answers whether it changed the pose. Nothing is allocated, the same frames give the same pose to the last bit, and one that is asked for
+nothing leaves the pose as it was to the last bit. All five together are 15 microseconds a person on a desktop processor.
 
 - **Feet**: nobody marks the frames a foot stands on. It stands where its ball is as low as it was built and it does not go fast, so
   this works on any clip. Say `on: false` in the air, lying down, sitting in something that moves, or for a movement that means to
@@ -420,6 +423,15 @@ nothing leaves the pose as it was to the last bit. All three together are 10 mic
   body's matrix from the lift and not from the world.
 - **Weight**: `amount` is 1 for anybody. `loose` is how far the body has let go of itself: 0 on its feet, 0.2 as it is hit, 0.7 in the
   air. `firm` adds up the `LIMBS` that do just as they are told, as the arm that strikes or both hands on an oar.
+- **What never stops**: a pose that is held has all of it still, and somebody standing in it looks stuck on a pole. How far each part goes
+  in half a second is `QUIET`, measured on people who stood as still as they could; give `amounts` for somebody else. A part that is on
+  its way somewhere gets none, so it may be on under every movement, and the feet stay where they are. `worn` breathes deeper and
+  faster, `stands` is off for whoever sits or lies, and `grip` names the finger joints and what each goes round as it shuts.
+- **At ease**: whoever waits, has won or listens stands on one leg. `amount` is how much of that there is, 0 for who fights, aims or has
+  their hands full, and `pace` how quickly they have had enough of it and go over to the other: 1 is four to nine seconds, 4 is somebody full of themselves. It is where
+  the weight goes and not something added to a pose, so a pose that is on one leg already is not sent farther. Hands on a hip go with it,
+  arms that are crossed with the chest, the feet stay, and whoever walks, sits or has a foot up is left as they are. `EASE` says how far,
+  and `amounts` something else for somebody else.
 - `settle()` on each forgets where the body was. `SteadyFeet` does it by itself when the body is put somewhere else.
 
 **They belong to the picture.** What a pose decides in a simulation, as where a blow lands, is decided by the pose before them. In a

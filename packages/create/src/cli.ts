@@ -15,11 +15,13 @@ import { fileURLToPath } from 'node:url';
 
 import { planMcpInto } from './mcp.ts';
 import {
-  SKILL_DIRS,
+  SKILL_ROOTS,
   isEmptyDirectory,
   packageName,
   planProject,
   planSkill,
+  skillDirs,
+  skills,
   templates,
   writePlan,
 } from './scaffold.ts';
@@ -89,8 +91,8 @@ function usage(): string {
 
 directory          where the project goes; it must be empty. Defaults to my-game.
 --template <name>  which program to start from. Defaults to starter.
---skill            add the driftengine skill to an existing project instead, in
-                   ${SKILL_DIRS.join(' and ')}, replacing an older copy.
+--skill            add the skills ${skills(PACKAGE_ROOT).join(' and ')} to an existing project
+                   instead, in ${SKILL_ROOTS.join(' and ')}, replacing older copies.
 --mcp              tell the agents of an existing project about @driftengine/mcp, the
                    local server they ask about the engine and run the game with, in
                    .mcp.json, .cursor/mcp.json and .codex/config.toml. Adds to what
@@ -127,9 +129,9 @@ export function main(
       /* Read first, so that a file it cannot add to stops it before the skill is written. */
       const servers = parsed.mcp ? planMcpInto(dir) : [];
       if (parsed.skill) {
-        writePlan(dir, planSkill(PACKAGE_ROOT), { replace: SKILL_DIRS });
-        out(`Wrote the driftengine skill, for DriftEngine ${version()}, into:`);
-        for (const skillDir of SKILL_DIRS) out(`  ${path.join(dir, skillDir)}`);
+        writePlan(dir, planSkill(PACKAGE_ROOT), { replace: skillDirs(PACKAGE_ROOT) });
+        out(`Wrote the skills for DriftEngine ${version()} into:`);
+        for (const skillDir of skillDirs(PACKAGE_ROOT)) out(`  ${path.join(dir, skillDir)}`);
       }
       if (parsed.mcp) {
         writePlan(dir, servers, { over: servers.map((file) => file.path) });
@@ -145,7 +147,7 @@ Install it, and restart the agent:
 
     if (!isEmptyDirectory(dir)) {
       err(
-        `create-driftengine: ${dir} is not empty. Pick a new directory, or add the skill and ` +
+        `create-driftengine: ${dir} is not empty. Pick a new directory, or add the skills and ` +
           'the server to an existing project with --skill --mcp.',
       );
       return 1;
@@ -161,7 +163,8 @@ Install it, and restart the agent:
   npm run check    typecheck, test, and look at it on WebGPU and WebGL2
 
 AGENTS.md tells a coding agent how this project works and how to check a change.
-The driftengine skill, in ${SKILL_DIRS.join(' and ')}, teaches it the engine.
+The skills in ${SKILL_ROOTS.join(' and ')} teach it the engine, driftengine, and how a game is
+made with it, make-a-game.
 .mcp.json, .cursor/mcp.json and .codex/config.toml start @driftengine/mcp, the local server it
 asks about the engine and looks at, plays and measures the game with.`);
     return 0;

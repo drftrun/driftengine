@@ -22,7 +22,7 @@ import { vertexBufferLayouts } from './buffers.ts';
 import type { LitSwitch, PipelineCache } from './pipelineCache.ts';
 import type { ClothViews } from './clothTextures.ts';
 import { shaderModule } from './shaderModules.ts';
-import { SCENE_ALPHA_COVERS } from '../../sceneCoverage.ts';
+import { SCENE_ALPHA_COVERS, SCENE_OPAQUE_OWN_SHADE } from '../../sceneCoverage.ts';
 import { REFLECTION_SURFACE_FORMAT } from './reflectionSurfacePass.ts';
 
 /** The material maps the flat pass reads: `2d-array` colour, filtered, not shadow maps. */
@@ -1083,6 +1083,8 @@ function flatDescriptor(
     { vertex: vertexWhole, fragment: FLAT_FRAG.cut(variant, fragmentOn) },
     lacks,
   );
+  /* Not on the canvas after the frame, whose alpha is the cover. */
+  const ownShade = model !== null && kindOfKey(model) === 'hair' && !cache.coversCanvas;
   /* And a surface the caller wrote, where the draw wears one: surfaceCode.ts. */
   const fragmentText = surfaceCodeWgsl(handed.fragment, model);
   const { code: vertexText, gone: unread } = withoutAbsent(
@@ -1137,7 +1139,9 @@ function flatDescriptor(
                         alpha: SCENE_ALPHA_COVERS,
                       },
                     }
-                  : cache.opaqueTarget),
+                  : ownShade
+                    ? { format: cache.format, blend: SCENE_OPAQUE_OWN_SHADE }
+                    : cache.opaqueTarget),
           ],
     },
     primitive: { topology: 'triangle-list', cullMode: doubleSided ? 'none' : 'back' },

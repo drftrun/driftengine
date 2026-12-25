@@ -12,6 +12,10 @@
  * past an end on the GPU, where nothing says so.
  */
 
+import { clothApartWrong } from './clothApart.ts';
+import type { ClothSelfCollision } from './clothApart.ts';
+import type { ClothStrain } from './clothStrain.ts';
+
 /** Distance constraints: two particles, a rest length, a compliance (metres per newton). */
 export interface DistanceConstraints {
   /** Two particle indices a constraint. */
@@ -59,9 +63,8 @@ export interface ClothLimits {
   /** Metres a particle keeps from a collider's surface. */
   readonly thickness?: Float32Array;
   /**
-   * Which particles collide with each other, one flag each. **Accepted and not yet simulated**: a
-   * garment held by its colliders and its backstops does not need it to look right, and the GPU
-   * solver has no neighbour search yet. Carried so a set-up need not be rewritten when it arrives.
+   * @deprecated Never simulated, and is not now: a flag a particle does not say what is kept out of what. See
+   * `SkinnedClothSetup.selfCollision`, which does.
    */
   readonly selfCollision?: Uint8Array;
 }
@@ -235,6 +238,15 @@ export interface SkinnedClothSetup {
    * at all, which is a free particle, not a kinematic one: `inverseMass` is what pins.
    */
   readonly pullWeights?: Float32Array;
+  /**
+   * Which pieces of the garment are kept out of each other: a sleeve out of the side it hangs against, which folds there and is not pressed through.
+   * It needs cloth to fold with, so a `maxDistance` of more than nothing on both.
+   */
+  readonly selfCollision?: ClothSelfCollision;
+  /**
+   * Which way its cloth runs, for what is drawn on it to go by how much it is squeezed: see `SurfaceDetail.wrinkles`. Nothing is worked out where it is absent.
+   */
+  readonly strain?: ClothStrain;
 }
 
 /** The parameters with every default filled in. */
@@ -387,6 +399,7 @@ export function validateClothSetup(setup: SkinnedClothSetup): void {
   per('limits.thickness', setup.limits?.thickness, 1);
   per('limits.selfCollision', setup.limits?.selfCollision, 1);
   per('pullWeights', setup.pullWeights, 1);
+  per('strain.uvs', setup.strain?.uvs, 2);
   const weights = setup.pullWeights;
   for (let i = 0; weights !== undefined && i < weights.length; i++) {
     const w = weights[i] as number;
@@ -409,6 +422,8 @@ export function validateClothSetup(setup: SkinnedClothSetup): void {
       if ((set[i] as number) >= bones) fail(`a particle names joint ${set[i]} of ${bones}`);
     }
   }
+  const apart = clothApartWrong(setup);
+  if (apart !== null) fail(apart);
   sayFacesIn(setup);
   if ((setup.parameters.friction ?? 0) < 0) fail(`friction is ${setup.parameters.friction}`);
   (setup.colliders ?? []).forEach((collider, k) => {

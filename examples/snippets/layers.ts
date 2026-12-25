@@ -85,3 +85,20 @@ export function jacket(
   return { albedo, normal, orm, detail };
 }
 // #endregion
+
+// #region wrinkles
+/** A knitted sweater: its rib over all of it, and folds round the arm and down the front where it is squeezed. The maps are one array. */
+export function knitted(
+  maps: SurfaceTextureHandle,
+  normal: SurfaceTextureHandle,
+): SurfaceMaterial<SurfaceTextureHandle> {
+  return {
+    normal,
+    detail: {
+      maps,
+      regions: [{ normalLayer: 0, repeat: 30 }],
+      wrinkles: { u: { normalLayer: 1, repeat: 4 }, v: { normalLayer: 2, repeat: [2, 4] } },
+    },
+  };
+}
+// #endregion

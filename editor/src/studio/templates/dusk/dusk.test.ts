@@ -1,6 +1,7 @@
 /** The ring's own movements: each is there for the move that names it, lands when that can hit, and is one a body can do. */
 import { describe, expect, it } from 'vitest';
-import { MOVE, filled, validate } from '@driftengine/game';
+import { JOINTS, MOVE, filled, noTurns, turnsAt, validate } from '@driftengine/game';
+import type { AnimationData } from '@driftengine/game';
 import { findingsOf } from '../../animating/animator.ts';
 import type { Lands } from '../../animating/animator.ts';
 import { dusk } from '../dusk.ts';
@@ -41,6 +42,29 @@ describe('the movements of Dusk Ring', () => {
     });
     expect(wrong).toEqual([]);
   }, 30_000);
+
+  it('WHOEVER HAS WON STANDS THERE AS LONG AS THEY LIKE, and does not start out of it as it ends', () => {
+    /* How far a joint goes in a frame, in degrees, by what it is turned from one to the next. */
+    const goes = (one: AnimationData, from: number, to: number): number => {
+      const [was, now] = [noTurns(JOINTS.length), noTurns(JOINTS.length)];
+      let most = 0;
+      for (let f = from; f < to; f += 1) {
+        turnsAt(one, f / 60, JOINTS, was, [0, 0, 0]);
+        turnsAt(one, (f + 1) / 60, JOINTS, now, [0, 0, 0]);
+        now.forEach((q, j) => {
+          const dot = Math.abs(q.reduce((sum, x, c) => sum + x * (was[j]?.[c] ?? 0), 0));
+          most = Math.max(most, (Math.acos(Math.min(1, dot)) * 360) / Math.PI);
+        });
+      }
+      return most;
+    };
+    for (const [id, one] of Object.entries(project.animations)) {
+      if (!id.startsWith('wins-')) continue;
+      const frames = Math.round(one.length * 60);
+      /* Breathing, a joint goes a third of a degree a frame. */
+      expect(goes(one, frames - 12, frames), id).toBeLessThan(0.7);
+    }
+  });
 
   it('and nothing about the game is wrong', () => {
     expect(validate(project).filter((one) => one.severity === 'error')).toEqual([]);

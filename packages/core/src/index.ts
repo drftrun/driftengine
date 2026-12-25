@@ -573,6 +573,7 @@ export type {
   SurfaceModel,
   SurfaceModelKind,
 } from './render/surfaceModel.ts';
+export { skinCurvature, withSkinCurvature } from './render/skinCurvature.ts';
 /* And one the caller writes itself, in GLSL and WGSL, lit as every other surface is: `customModel`. */
 export { surfaceCode } from './render/surfaceCode.ts';
 export type { SurfaceCode } from './render/surfaceCode.ts';
@@ -744,7 +745,11 @@ export { SurfaceTexture } from './render/surfaceTexture.ts';
 export type { SurfaceMaterial, SurfaceTextureOptions } from './render/surfaceTexture.ts';
 export type { SurfaceProjection } from './render/surfaceProjection.ts';
 export type { SurfaceLayers } from './render/surfaceLayers.ts';
-export type { SurfaceDetail, SurfaceDetailRegion } from './render/surfaceDetail.ts';
+export type {
+  SurfaceDetail,
+  SurfaceDetailRegion,
+  SurfaceWrinkles,
+} from './render/surfaceDetail.ts';
 export { MAX_DETAIL_REGIONS } from './render/surfaceDetail.ts';
 export type { ReliefChannel, ReliefWater, SurfaceRelief } from './render/surfaceRelief.ts';
 export { MAX_RELIEF_STEPS } from './render/surfaceRelief.ts';

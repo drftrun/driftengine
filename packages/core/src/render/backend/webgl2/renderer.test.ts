@@ -2713,6 +2713,16 @@ test('A SCENE CAPTURE DRAWS ITS CALLBACK FLIPPED AND UNGRADED, AND HANDS THE FRA
   expect(drew).toBe(true);
   expect(inside).toEqual([gl.CW, 0, true]);
   expect(winding(), 'the winding is the frame’s again').toBe(gl.CCW);
+  /* And all of it is there to whatever shows it: its alpha was what the frame's occlusion may darken, which is none of hair. */
+  const masks = calls
+    .map((call, at) => ({ call, at }))
+    .filter(({ call }) => call.name === 'colorMask');
+  const alone = masks.findIndex(({ call }) => call.args.join() === 'false,false,false,true');
+  expect(alone).toBeGreaterThanOrEqual(0);
+  const until = masks[alone + 1]?.at ?? 0;
+  const between = calls.slice(masks[alone]?.at, until).map(({ name, args }) => `${name} ${args}`);
+  expect(between).toContain('clearColor 0,0,0,1');
+  expect(between).toContain(`clear ${gl.COLOR_BUFFER_BIT}`);
   const shape = (camera.projection[5] ?? 0) / (camera.projection[0] ?? 1);
   expect(shape, 'the camera is shaped to the capture, 64 by 32').toBeCloseTo(2, 6);
   const image = renderer.createSurfaceTexture(canvas);

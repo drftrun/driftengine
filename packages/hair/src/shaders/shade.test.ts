@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 
+import { drawWgsl } from './draw.ts';
 import { LOBES_WGSL } from './shade.ts';
 
 /**
@@ -61,4 +62,10 @@ test('and by the same constants', async () => {
   expect(Number(/HAIR_F0 = ([\d.]+)/.exec(LOBES_WGSL)?.[1])).toBeCloseTo(HAIR_F0, 8);
   expect(Number(/HAIR_MIN_BETA = ([\d.]+)/.exec(LOBES_WGSL)?.[1])).toBe(HAIR_MIN_BETA);
   expect(Number(/HAIR_AREA = ([\d.]+)/.exec(LOBES_WGSL)?.[1])).toBe(HAIR_AREA);
+});
+
+test('A HAIR LEAVES NONE OF ITSELF TO THE FRAME’S OCCLUSION, whose noise on it was flecks and blotches', () => {
+  /* The scene's alpha is the share of a pixel that the composite lets the occlusion darken: `sceneCoverage.ts` of the engine. */
+  for (const samples of [1, 4])
+    expect(drawWgsl(samples)).toContain('out.color = vec4f(applyOutputTransform(in.color), 0.0);');
 });

@@ -19,7 +19,7 @@ The page links each module to the chapters whose examples import it. The languag
 types, records and the rest, is at [script.driftengine.dev](https://script.driftengine.dev/docs).
 
 <!-- generated script-reach -->
-26 modules and 419 functions, written from `capabilities.json` by `npm run manual:sync`.
+26 modules and 421 functions, written from `capabilities.json` by `npm run manual:sync`.
 
 | Module | Functions | Deterministic | Bound from |
 |---|---|---|---|
@@ -27,7 +27,7 @@ types, records and the rest, is at [script.driftengine.dev](https://script.drift
 | [`std/time`](#stdtime) | 3 | 3 | the language |
 | [`drift/2d`](#drift2d) | 12 | 7 | arguments |
 | [`drift/ai`](#driftai) | 9 | 7 | `services.ai` |
-| [`drift/animation`](#driftanimation) | 41 | 17 | arguments |
+| [`drift/animation`](#driftanimation) | 43 | 17 | arguments |
 | [`drift/audio`](#driftaudio) | 15 | 3 | `services.audio` |
 | [`drift/behavior`](#driftbehavior) | 8 | 4 | `services.behavior` |
 | [`drift/camera`](#driftcamera) | 2 | 1 | arguments |
@@ -147,6 +147,8 @@ Bound always: what each function acts on arrives as an argument the host passes 
 | `beginFeet` | `fn(feet: Feet) -> void` | no | Say that another movement begins with the next `steadyFeet`, so that the feet go over to it by their place and are not dragged. |
 | `limbWeight` | `fn(weight: Weight, pose: Pose, x: f32, y: f32, z: f32, heading: f32, dt: f32, amount: f32, loose: f32, firm: u32) -> bool` | no | Leave the head and the limbs of a pose behind as its body turns, and bring them on past it as it stops. |
 | `awakeHead` | `fn(head: Head, pose: Pose, x: f32, y: f32, z: f32, heading: f32, dt: f32, awake: f32, follows: f32, toX: f32, toY: f32, toZ: f32) -> bool` | no | Give a head small looks of its own, as much as `awake` says, and turn it towards a place as much as `follows` says: 0 looks at nothing. |
+| `easyStance` | `fn(stance: Stance, pose: Pose, dt: f32, amount: f32, pace: f32) -> bool` | no | Have a body that stands with nothing to do put its weight on one leg, and after a while on the other. |
+| `quietBody` | `fn(quiet: Quiet, pose: Pose, dt: f32, amount: f32, worn: f32, stands: bool, firm: u32) -> bool` | no | Have a body breathe, shift its weight and stir over a pose, wherever the pose has nothing for it to do. |
 | `holdJoints` | `fn(limits: Limits, pose: Pose) -> u32` | no | Bring every joint of a pose that is past its end back to it. |
 | `bodyPose` | `fn(body: Body) -> Pose` | yes | The pose a body is animated by: write it every frame, before `bodyShow`. |
 | `bodyReach` | `fn(body: Body, limb: String, x: f32, y: f32, z: f32, weight: f32) -> void` | no | Have a limb reach for a place in the world in the next `bodyShow`, and in that one alone. |

@@ -15,6 +15,7 @@ export const CLOTH_ENTRIES = [
   'clothDistance',
   'clothBending',
   'clothTether',
+  'clothApart',
   'clothLimit',
   'clothFinish',
   'clothBlend',

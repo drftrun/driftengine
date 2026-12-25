@@ -6,6 +6,7 @@
  * know which kind somebody is. What is more is said beside it: joints after the ones every person has, and hair as a mesh
  * of its own, because strands are cut out of a picture and nothing else on them is.
  */
+import { withSkinCurvature } from '@driftengine/core';
 import type { MeshData } from '@driftengine/drft';
 import { linearColor } from '../../runtime/math.ts';
 import { JOINTS } from '../rig.ts';
@@ -15,6 +16,7 @@ import type { Look } from '../look.ts';
 import { supportOf } from '../support.ts';
 import type { Zone, ZoneRun } from '../zones.ts';
 import { coveredBy, insideOf, turnedIn } from './cloth.ts';
+import { cuffed } from './cuffs.ts';
 import { ROOTS } from './cut.ts';
 import { HAIR_JOINTS, hairOf, shellOf } from './hair.ts';
 import { locksOf, skullOf } from './locks.ts';
@@ -264,10 +266,31 @@ export function realFigureOf(
   const isLoose = (piece: string): boolean => piece === hangs;
   /* Everything they wear, where it lies on them, and what of each lies under what is worn over it. */
   const worn = wardrobe(look).map((one) => {
-    const own = file.whole(`${one.piece}.joints`);
-    const share = file.whole(`${one.piece}.weights`);
+    const own = file.whole(`${one.piece}.joints`).slice();
+    const share = file.whole(`${one.piece}.weights`).slice();
     const places = mixed(file, amounts, `${one.piece}.`);
     stood(places, own, share, stance);
+    if (one.piece === 'mitts') {
+      const part = file.whole('mitts.part');
+      cuffed({
+        points: places,
+        isCuff: (i) => PARTS[part[i] as number] === 'trim',
+        joints: own,
+        weights: share,
+        skin: points,
+        arms: ['left', 'right'].map((side) => {
+          const [forearm, hand] = [`${side}LowerArm`, `${side}Hand`].map((name) =>
+            stance.names.indexOf(name),
+          ) as [number, number];
+          return {
+            elbow: stance.at[forearm] as readonly [number, number, number],
+            wrist: stance.at[hand] as readonly [number, number, number],
+            forearm,
+            hand,
+          };
+        }),
+      });
+    }
     const corners = file.whole(`${one.piece}.tri`);
     return {
       ...one,
@@ -549,7 +572,7 @@ export function realFigureOf(
   bound.forEach(([x, y, z], j) => {
     inverseBind.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -x, -y, -z, 1], j * 16);
   });
-  const mesh = made.mesh();
+  const mesh = withSkinCurvature(made.mesh());
   mesh.tangents = tangentsOf(mesh);
   return {
     rig: { ...stance.rig, support: supportOf(mesh, stance.rig.at, stance.names) },

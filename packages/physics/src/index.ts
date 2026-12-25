@@ -128,6 +128,8 @@ export { ClothBody, makeClothGrid } from './cloth.ts';
  * runs under WebGL2 and in Node; `@driftengine/core` runs the same kernels on WebGPU.
  */
 export { SkinnedCloth } from './skinnedCloth.ts';
+export { clothApart } from './clothApart.ts';
+export type { ClothApart, ClothSelfCollision } from './clothApart.ts';
 /*
  * The schedule both solvers share — poses, whole steps, resets and the blend — and the device
  * interface the GPU solver implements, with what it reads: the targets' matrices and colliders,
@@ -148,6 +150,10 @@ export type { ClothBatches } from './clothBatches.ts';
 export { clothFloor } from './skinnedClothSetup.ts';
 export { CLOTHS, bindToSheet, clothSheet } from './clothSheet.ts';
 export type { ClothGrid, ClothMaterial, ClothSheet, SheetBinding } from './clothSheet.ts';
+export { clothNet } from './clothNet.ts';
+export { STRAIN_NEAR, clothStrained } from './clothStrain.ts';
+export type { ClothStrain, ClothStrained } from './clothStrain.ts';
+export type { ClothMesh, ClothNetWorn } from './clothNet.ts';
 export { wornSheet } from './clothWorn.ts';
 export type { SheetWearer, WornSheet } from './clothWorn.ts';
 export { ClothObstacles } from './clothObstacles.ts';

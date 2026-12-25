@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest';
 
 import { DEPTH_OFFSET_SIGN, OVERLAY_DEPTH_UNITS } from '../../depthConvention.ts';
+import { SCENE_OPAQUE_OWN_SHADE } from '../../sceneCoverage.ts';
 import { LEANS_AFTER_FRAMES, PipelineCache } from './pipelineCache.ts';
 import { leanDraw, leanKey, type LeanDraw } from '../../shaders/flat/switches.ts';
 import {
@@ -415,6 +416,10 @@ test('A MODELLED PIPELINE TURNS ON ITS OWN MODEL AND NO OTHER, and keeps it thro
     'hair',
   );
   flatPipeline(cache, device, layout, 'none', 'flat:s0:u0', {});
+  /* And hair's picture has none of itself left for the frame's occlusion to darken: `sceneCoverage.ts`. */
+  const blendOf = (k: number) => [...(descriptors[k]?.fragment?.targets ?? [])][0]?.blend;
+  expect(blendOf(0)).toBe(SCENE_OPAQUE_OWN_SHADE);
+  expect(blendOf(1)).toBeUndefined();
   const models = (k: number) =>
     switchesOf(descriptors[k]?.fragment).filter((name) => name.startsWith('MODEL_'));
   expect(models(0)).toEqual(['MODEL_HAIR']);

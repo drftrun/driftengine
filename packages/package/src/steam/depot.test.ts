@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { depotScripts } from './depot.ts';
+import { depotScripts, uploadedFolder } from './depot.ts';
 
 describe('depotScripts', () => {
   const scripts = depotScripts({
@@ -48,5 +48,25 @@ describe('depotScripts', () => {
   it('has file names that steamcmd will find', () => {
     expect(scripts.appFileName).toBe('app_build_480.vdf');
     expect(scripts.depotFileName).toBe('depot_build_481.vdf');
+  });
+});
+
+describe('the folder a depot is uploaded from', () => {
+  /*
+   * What electron-builder unpacks a build into, by its own naming: the platform, and the architecture where that is not x64. A name that is
+   * wrong is found by `steamcmd`, which has no such folder, after somebody has logged in to it.
+   */
+  it('IS THE ONE THE BUILD OF THAT TARGET IS IN, an Apple Silicon one in a folder of its own', () => {
+    expect(uploadedFolder('linux-x64', 'title')).toBe('linux-unpacked');
+    expect(uploadedFolder('win-x64', 'title')).toBe('win-unpacked');
+    expect(uploadedFolder('mac-x64', 'title')).toBe('mac');
+    expect(uploadedFolder('mac-arm64', 'title')).toBe('mac-arm64');
+    expect(uploadedFolder('native-linux-x64', 'title')).toBe('title');
+  });
+
+  it('is none for a phone, nor for a target there is not', () => {
+    expect(() => uploadedFolder('android', 'title')).toThrow(/android.*desktop/);
+    expect(() => uploadedFolder('ios', 'title')).toThrow(/ios.*desktop/);
+    expect(() => uploadedFolder('mac' as 'mac-x64', 'title')).toThrow(/"mac".*mac-arm64/);
   });
 });

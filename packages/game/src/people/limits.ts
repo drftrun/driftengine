@@ -5,6 +5,7 @@
  */
 import { JointLimits, createPose, personLimits } from '@driftengine/animation';
 import type {
+  GripJoint,
   Joint,
   JointLimit,
   JointRef,
@@ -33,6 +34,12 @@ export const PERSON_PARTS: PersonJoints = {
   left: sideOf('left'),
   right: sideOf('right'),
 };
+
+/** What their fingers go round as a hand shuts: ahead, each its own way. */
+export const PERSON_GRIP: readonly GripJoint[] = [
+  { joint: 'leftFingers', about: [0, 0, -1] },
+  { joint: 'rightFingers', about: [0, 0, 1] },
+];
 
 /** A made person's own skeleton as it was built: no joint turned, and each where it hangs from the one above it. */
 export function restOfRig(rig: Rig): Pose {

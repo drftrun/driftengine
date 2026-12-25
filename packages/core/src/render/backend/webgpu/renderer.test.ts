@@ -10883,6 +10883,30 @@ describe('A SCENE CAPTURE INSIDE A FRAME LEAVES THE FRAME ALONE', () => {
     renderer.endFrame();
   });
 
+  it('A CAPTURE IS WHOLE TO WHATEVER SHOWS IT, and a mirror, whose alpha nobody reads, is left as it is', () => {
+    const stub = stubSurface();
+    const renderer = freshRenderer(stub);
+    const { camera, env } = stubScene();
+    const { pipelines } = renderer as unknown as {
+      pipelines: { peek(key: string): unknown };
+    };
+    const made = (): number => (pipelines.peek('whole') === undefined ? 0 : 1);
+    renderer.beginFrame([0, 0, 0]);
+    renderer.bindMeshPass(camera, env);
+    const mirror = renderer.createMirror();
+    renderer.drawMirror(
+      mirror,
+      camera,
+      { point: [0, 0, -1], normal: [0, 0, 1] },
+      [0, 0, 0],
+      () => {},
+    );
+    expect(made()).toBe(0);
+    renderer.captureScene(renderer.createSceneCapture(64, 32), new Camera(), [0, 0, 0], () => {});
+    expect(made()).toBe(1);
+    renderer.endFrame();
+  });
+
   it('A BLENDED DRAW INSIDE A CAPTURE DOES NOT END THE FRAME’S SKIN SPREAD', () => {
     const stub = stubSurface();
     const renderer = freshRenderer(

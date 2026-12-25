@@ -44,7 +44,7 @@ import { PLACES, placeOf, restAt, withRest, withRestAs } from '../animating/rest
 import type { Place } from '../animating/rests.ts';
 import type { Side } from '../animating/keys.ts';
 import type { Limb, MotionAsked, MotionMade } from '../animating/animator.ts';
-import { LIMBS_THAT_LAND } from '../animating/animator.ts';
+import { LIMBS_THAT_LAND, jerksIn } from '../animating/animator.ts';
 import type { Session } from '../session.ts';
 import { fill, h } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
@@ -337,6 +337,27 @@ export function animationPanel(
     field.select();
   };
 
+  /** Its time dealt out evenly: the same poses, some of them sooner or later, so that it gathers speed and loses it again. */
+  const evenOut = async (one: AnimationData): Promise<void> => {
+    const key = id;
+    if (key === null) return;
+    try {
+      const { data: made } = await calls.animate({ name: one.name, from: one, even: true });
+      if (session.project.animations[key] !== one)
+        return tell('It was changed while this was worked out, so it was left as you have it.');
+      session.change({
+        label: `Even out ${one.name}`,
+        edits: [{ set: ['animations', key], to: made }],
+      });
+      if (jerksIn(made) !== null)
+        tell(
+          'It is as even as its poses allow. Move the two about it farther apart for more of it.',
+        );
+    } catch (error) {
+      tell(error instanceof Error ? error.message : String(error));
+    }
+  };
+
   /** This animation done again the way recorded people move, with what lands at the playhead kept where it is. */
   const likeSomebody = (one: AnimationData): void => {
     const key = id;
@@ -575,6 +596,11 @@ export function animationPanel(
                             label: 'Do it like a person…',
                             icon: 'person',
                             act: () => likeSomebody(one),
+                          } satisfies MenuEntry,
+                          {
+                            label: 'Even out its time',
+                            icon: 'gauge',
+                            act: () => void evenOut(one),
                           } satisfies MenuEntry,
                         ]
                       : []),
@@ -868,6 +894,17 @@ export function animationPanel(
     shapes: readonly string[],
   ): HTMLElement => {
     const parts: Node[] = [];
+    const jerks = jerksIn(one);
+    if (jerks !== null)
+      parts.push(
+        h('p', { class: 'past-end', attrs: { role: 'status' } }, jerks.says),
+        h(
+          'button',
+          { class: 'button is-small', on: { click: () => void evenOut(one) } },
+          'Even out its time',
+        ),
+        h('button', { class: 'button is-small', on: { click: () => move(jerks.at) } }, 'Go there'),
+      );
     if (shapes.length > 0) {
       parts.push(h('h3', null, 'Its shapes'));
       for (const shape of shapes)

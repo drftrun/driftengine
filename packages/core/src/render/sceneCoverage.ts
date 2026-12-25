@@ -34,6 +34,11 @@
  * writes the share back to 1. Its panes still take the occlusion of what they cover. What would
  * close it is a channel for that mask other than alpha.
  *
+ * **An opaque surface that knows its own shade writes 0**, and the occlusion leaves it alone (`SCENE_OPAQUE_OWN_SHADE`): hair, drawn
+ * hair by hair (`packages/hair`) or as cards (`hairModel`). To an estimate that reads depth it is noise, thousands of edges a pixel or a card wide, and what
+ * came of it was dark flecks along combed hair and dirty smears where cards lie over each other. Both say how deep each part of them lies by
+ * themselves (`withHairDepth` for cards). What it gives up is the shade between cards that do not, and that of something over the hair, such as the brim of a hat.
+ *
  * A contributed pass drawing something blended into the scene states the same thing for its own
  * pipeline with `SCENE_ALPHA_COVERS`, `SCENE_ALPHA_TRANSMITS` or `SCENE_ALPHA_KEEPS`.
  */
@@ -58,6 +63,23 @@ export const SCENE_ALPHA_KEEPS: GPUBlendComponent = {
   dstFactor: 'one',
   operation: 'add',
 };
+
+/**
+ * An opaque target for a surface that knows its own shade: the colour written as it is, and none of it left to the occlusion.
+ *
+ * What cards of hair are drawn with. Said by the blend and not by the shader's alpha, because that is what makes a dithered edge out
+ * of a pixel's samples (`cutoutDither.ts`), before any blending.
+ */
+export const SCENE_OPAQUE_OWN_SHADE: GPUBlendState = {
+  color: { srcFactor: 'one', dstFactor: 'zero', operation: 'add' },
+  alpha: { srcFactor: 'zero', dstFactor: 'zero', operation: 'add' },
+};
+
+/** `SCENE_OPAQUE_OWN_SHADE` on WebGL2, put back by `endBlend`. */
+export function blendOwnShade(gl: WebGL2RenderingContext): void {
+  gl.enable(gl.BLEND);
+  gl.blendFuncSeparate(gl.ONE, gl.ZERO, gl.ZERO, gl.ZERO);
+}
 
 /**
  * The same three on WebGL2, as the alpha half of `blendFuncSeparate` beside the colour half a

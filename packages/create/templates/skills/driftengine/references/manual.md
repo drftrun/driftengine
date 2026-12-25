@@ -13,7 +13,7 @@ Read in order. It ends with a complete game.
 
 - `start/introduction.md`: **Introduction.** What DriftEngine is, what ships in it, how its packages divide, and where to start reading this manual.
 - `start/installation.md`: **Installation.** Add DriftEngine to a project, set up the page, TypeScript and DriftScript, pick a backend for testing, and know what the licence asks of you.
-- `start/with-an-agent.md`: **Working with a coding agent.** Start a project a coding agent can build on, give the agent the engine's skill and tools, and check every change by looking at the game on both backends.
+- `start/with-an-agent.md`: **Working with a coding agent.** Skills that have Claude, Codex or Cursor make a game when you ask for one, the project they start, and how every change is checked by looking at the game.
 - `start/hello-world.md`: **Hello world.** A complete first program. A renderer on a canvas, light, two meshes, a camera, a loop that turns a cube on a fixed clock, and a rule in DriftScript.
 - `start/the-loop.md`: **The loop.** A fixed simulation step, drawing between steps with alpha, pausing and slow motion, and the tick count that replays and networking key on.
 - `start/moving-things.md`: **Moving things.** Read the keyboard, the mouse, a gamepad and a touch screen through one action map, and turn what you read into movement on the fixed step.

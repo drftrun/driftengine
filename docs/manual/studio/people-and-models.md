@@ -118,6 +118,10 @@ is with its joints looked after, to 1. **What it is** says whether they do it or
 them at once. Where a hand or a foot has to be just where it is at the playhead, as a blow does, say which.
 What a body could not do is told when it is finished. The recordings are fetched the first time, twelve megabytes, and never by a game.
 
+Where all of somebody is off at once or stops dead, with nothing that would push or stop them, it is said beside the keys with the moment it
+is at. **Even out its time**, there and in the animation's menu, deals the time out anew: the same poses, some of them a little sooner or
+later, so that it gathers speed and loses it again. What lands stays when it is, and messages and hands that rest go along.
+
 **Say a message here** puts a message at the playhead, which rules wait for each time it is passed: a footstep, the
 moment a blow lands. It is kept in time by the game itself, so a game played again says it at the same moments.
 

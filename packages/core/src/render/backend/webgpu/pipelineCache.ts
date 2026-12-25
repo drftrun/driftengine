@@ -47,7 +47,7 @@ export class PipelineCache {
   /** The target of a pass that blends nothing: `format`, and over a page the alpha that says so. */
   readonly opaqueTarget: GPUColorTargetState;
   /** Whether a blended draw here covers a canvas over a page. See `CANVAS_ALPHA_COVERS`. */
-  private readonly coversCanvas: boolean;
+  readonly coversCanvas: boolean;
 
   /**
    * How many samples every pipeline here rasterises at.

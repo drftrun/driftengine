@@ -202,13 +202,17 @@ function offTheRound(
   out[to + 2] = nz * out1 - z * drawn;
 }
 
-/** Particles, three floats each, into RGBA texels in `out`. Allocation-free, for every frame. */
-export function packClothParticles(positions: Float32Array, out: Float32Array): void {
+/** Particles, three floats each and how much each is squeezed, into RGBA texels in `out`. Allocation-free, for every frame. */
+export function packClothParticles(
+  positions: Float32Array,
+  out: Float32Array,
+  folds?: Float32Array,
+): void {
   const count = positions.length / 3;
   for (let i = 0; i < count; i++) {
     out[i * 4] = positions[i * 3] as number;
     out[i * 4 + 1] = positions[i * 3 + 1] as number;
     out[i * 4 + 2] = positions[i * 3 + 2] as number;
-    out[i * 4 + 3] = 0;
+    out[i * 4 + 3] = folds === undefined ? 0 : (folds[i] as number);
   }
 }

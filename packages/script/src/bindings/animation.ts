@@ -26,10 +26,12 @@ import {
   type AwakeHead,
   type BlendTree,
   type CharacterBody,
+  type EasyStance,
   type JointLimits,
   type LimbWeight,
   type Lying,
   type Pose,
+  type QuietBody,
   type RootMotion,
   Skeleton,
   type SteadyFeet,
@@ -63,6 +65,16 @@ export const ANIMATION_TYPES: readonly OpaqueType[] = [
   { module: ANIMATION_MODULE, name: 'Feet', doc: 'The feet of one body, and where they stand.' },
   { module: ANIMATION_MODULE, name: 'Weight', doc: 'The weight of one body’s head and limbs.' },
   { module: ANIMATION_MODULE, name: 'Head', doc: 'The head of one body, and what it looks at.' },
+  {
+    module: ANIMATION_MODULE,
+    name: 'Stance',
+    doc: 'How one body stands at ease: which leg it is on, and for how much longer.',
+  },
+  {
+    module: ANIMATION_MODULE,
+    name: 'Quiet',
+    doc: 'What never stops in one body: its breath, its weight and its hands.',
+  },
   { module: ANIMATION_MODULE, name: 'Limits', doc: 'How far the joints of one skeleton go.' },
   {
     module: ANIMATION_MODULE,
@@ -377,7 +389,7 @@ export const ANIMATION_CAPABILITIES: readonly CapabilityDefinition[] = [
     'The w part of the rotation the root turned through, as a quaternion. One means it did not turn.',
   ),
   /*
-   * The three that keep a body alive. Their host builds them, as it does a blend tree, since what they are built from is a
+   * The five that keep a body alive. Their host builds them, as it does a blend tree, since what they are built from is a
    * skeleton and which joint of it is which.
    *
    * `told` and `left` are required where TypeScript lets them be nothing: a pose that is still mixed with the movement before has
@@ -437,6 +449,36 @@ export const ANIMATION_CAPABILITIES: readonly CapabilityDefinition[] = [
     ['animation.write'],
     false,
     'Give a head small looks of its own, as much as `awake` says, and turn it towards a place as much as `follows` says: 0 looks at nothing. Answers whether the pose changed.',
+  ),
+  define(
+    'easyStance',
+    [
+      { name: 'stance', type: 'Stance' },
+      { name: 'pose', type: 'Pose' },
+      { name: 'dt', type: 'f32' },
+      { name: 'amount', type: 'f32' },
+      { name: 'pace', type: 'f32' },
+    ],
+    'bool',
+    ['animation.write'],
+    false,
+    'Have a body that stands with nothing to do put its weight on one leg, and after a while on the other. Before `quietBody`. `amount` is 1 for somebody at ease and 0 for somebody who has something to do, and `pace` how soon they go over: 1 waits, 4 is full of itself. Answers whether the pose changed, which it does not for who walks, sits or has a foot up.',
+  ),
+  define(
+    'quietBody',
+    [
+      { name: 'quiet', type: 'Quiet' },
+      { name: 'pose', type: 'Pose' },
+      { name: 'dt', type: 'f32' },
+      { name: 'amount', type: 'f32' },
+      { name: 'worn', type: 'f32' },
+      { name: 'stands', type: 'bool' },
+      { name: 'firm', type: 'u32' },
+    ],
+    'bool',
+    ['animation.write'],
+    false,
+    'Have a body breathe, shift its weight and stir over a pose, wherever the pose has nothing for it to do. Before `steadyFeet` and the rest. `amount` is 1 for anybody and 0 for a statue, `worn` is 1 for somebody out of breath, `stands` is whether it is on its own feet, and `firm` adds up the arms that hold something: 1 the left, 2 the right. Answers whether the pose changed.',
   ),
   define(
     'holdJoints',
@@ -635,6 +677,8 @@ export function animationImplementation(): Record<string, unknown> {
   };
   const feetNow = { on: true, left: 0, told: null as Pose | null };
   const weightNow = { amount: 1, loose: 0, firm: 0 };
+  const easeNow = { amount: 1, pace: 1 };
+  const quietNow = { amount: 1, worn: 0, stands: true, firm: 0 };
   const to = new Float64Array(3);
   const headNow = { awake: 1, follows: 1, to };
   const place: [number, number, number] = [0, 0, 0];
@@ -706,6 +750,26 @@ export function animationImplementation(): Record<string, unknown> {
       to[1] = toY;
       to[2] = toZ;
       return head.step(pose, stand(x, y, z, heading), dt, headNow);
+    },
+    easyStance: (stance: EasyStance, pose: Pose, dt: number, amount: number, pace: number) => {
+      easeNow.amount = amount;
+      easeNow.pace = pace;
+      return stance.step(pose, dt, easeNow);
+    },
+    quietBody: (
+      quiet: QuietBody,
+      pose: Pose,
+      dt: number,
+      amount: number,
+      worn: number,
+      stands: boolean,
+      firm: number,
+    ) => {
+      quietNow.amount = amount;
+      quietNow.worn = worn;
+      quietNow.stands = stands;
+      quietNow.firm = firm;
+      return quiet.step(pose, dt, quietNow);
     },
     holdJoints: (limits: JointLimits, pose: Pose) => limits.apply(pose),
     bodyPose: (body: CharacterBody) => body.pose,

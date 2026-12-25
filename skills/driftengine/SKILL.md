@@ -229,21 +229,31 @@ and its rules in DriftScript. Read it before building anything larger than the s
   source, so the call must be spelled out, not reached through a variable.
 - **Testing one backend**: `?backend=webgl2` or `?backend=webgpu` forces one; the engine badge over
   the first seconds is declined with `?splash=0`. `look` does both for you.
-- **No sound for a player on a gamepad alone**: a browser starts audio only after a key press, a
-  click or a touch on the page, and a gamepad button is none of them. Make the audio graph on the
-  first `keydown` or `pointerdown`, as the first-game template does, and say on screen that a key
-  or a tap turns the sound on.
+- **No sound on a phone, or for a player on a gamepad alone**: a browser starts audio only after a key
+  press, a click or a touch, and a finger that has landed is not a touch until it lifts. Make the
+  audio graph on the first `keydown` or `pointerup`, as the first-game template does. A gamepad's
+  button is none of them, so say on screen that a key or a tap turns the sound on.
+- **A tap that does nothing**: `TouchControls` takes a touch shorter than `tapMaxMs`, 180 ms, for a
+  press, and a longer one for a thumb that rests. `{ fireOnHold: true, tapMaxMs: 300 }` takes both.
+- **A mesh that has to change while the game runs**: make it with `createMesh(data, { dynamic: true })`
+  and rewrite it with `updateMesh`. A new one each time leaks the old one and stalls the frame.
 
 ## Seeing past the first seconds
 
-`look` photographs the game as it starts. To check what a player reaches by playing, use the `play`
-tool. Without it, drive the page with the instruments `look` is built from, which the engine ships in `@driftengine/core/scripts/`:
-`browser.mjs`'s `launch` and `requireHardwareGpu` start a browser on the real GPU, `look.mjs`'s
-`gpuFlagsFor()` gives that system's flags and `lookUrl(url, backend)` the address, and `cdp.mjs`'s
-`connect(port)` and `client.page(url)` open the game. On a page, `page.call('Input.dispatchKeyEvent',
-{ type: 'keyDown', code: 'KeyW', key: 'w' })` holds a key and `keyUp` lets it go, `page.frames(n)`
-lets frames pass, `page.screenshot(file)` photographs and `page.logs` holds the console. Close the
-page, the client and then the browser when done, or a browser is left running.
+`look` photographs the game as it starts. To check what a player reaches by playing:
+
+- **`npm run play`** runs `scripts/play.mjs`, which is the game's to write. It serves the game and hands
+  you whoever plays, on each backend in turn and, with `phone: true`, on a phone's glass.
+  `game.keys('KeyW', 'KeyD')` holds exactly those, `game.tap('Space')`, `game.click(x, y)` and
+  `game.touch({ x, y }, { x, y })` do what they say, `game.read(expression)` and
+  `game.until(expression, seconds)` ask the page, `game.shoot(name)` photographs into
+  `.driftengine/play/`, and `game.check(what, ok)` fails the run. The console has to stay silent.
+- **Let it see.** `if (import.meta.env.DEV) Object.assign(globalThis, { game: { round, player } })`
+  gives it what a player goes by, and it steers by that. A module's own names are not on the page.
+- **The `play` tool**, if you have it, is quicker for one look: a list of steps, and the pictures back.
+
+A project without the script has the same from `@driftengine/core/scripts/play.mjs`:
+`play({ url, phone }, round)`, with the address the game is being served at.
 
 ## Finding the API for the installed version
 
@@ -255,7 +265,7 @@ node -p "require('@driftengine/core/package.json').version"
   comes from; the comment documenting it is in that module's own `.d.ts`, so follow the path. The
   renderer's methods, for both backends, are documented in `dist/render/backend/webgl2/renderer.d.ts`,
   and physics, which core re-exports, in `node_modules/@driftengine/physics/dist/`. Search before
-  guessing a name: `grep -rn "addTube" node_modules/@driftengine/*/dist --include=*.d.ts`.
+  guessing a name: `grep -rn "addTube" node_modules/@driftengine/*/dist --include='*.d.ts'`.
 - **DriftScript**, the language itself: `node_modules/driftscript/docs/LANGUAGE.md` covers its
   types, `let` and `var`, its operators and that nothing converts implicitly. What a script may
   call from the engine is the manual's `scripting/reach.md`.

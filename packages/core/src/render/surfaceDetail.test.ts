@@ -41,6 +41,28 @@ describe("a material's tiled detail", () => {
     expect(out.subarray(20).every((value) => value === 0)).toBe(true);
   });
 
+  it('PUTS THE FOLDS OF SQUEEZED CLOTH AFTER THE REGIONS and says which they are, and from how much they show', () => {
+    const out = new Float32Array(DETAIL_FLOATS);
+    const u = { normalLayer: 5, repeat: 6 };
+    const v = { normalLayer: 6, repeat: 7, normalStrength: 2 };
+    const regions = [{ normalLayer: 0, repeat: 8 }];
+    packSurfaceDetail({ maps, regions, wrinkles: { u, v, from: 0.05, full: 0.25 } }, true, out);
+    /* One region; the folds along u are the second of them and those along v the third, each one more, and the latter times 32. */
+    expect(Array.from(out.subarray(0, 4))).toEqual([1, -1, 2 + 3 * 32, 50.25]);
+    expect(Array.from(out.subarray(12, 17))).toEqual([5, -1, 1, 1, 6]);
+    expect(Array.from(out.subarray(20, 25))).toEqual([6, -1, 2, 1, 7]);
+    /* One of the two alone, and on a cloth with no other detail. */
+    packSurfaceDetail({ maps, regions: [], wrinkles: { v } }, true, out);
+    expect(Array.from(out.subarray(0, 3))).toEqual([0, -1, 32]);
+    expect(out[3]).toBeCloseTo(20.12, 4);
+    expect(out[4]).toBe(6);
+    const many = Array.from({ length: MAX_DETAIL_REGIONS }, () => ({ normalLayer: 1, repeat: 1 }));
+    packSurfaceDetail({ maps, regions: many, wrinkles: { u, v } }, true, out);
+    expect(out[0], 'and takes the place of the last two').toBe(MAX_DETAIL_REGIONS - 2);
+    expect(detailOf({ detail: { maps, regions: [], wrinkles: { u } } })).not.toBeNull();
+    expect(detailOf({ detail: { maps, regions: [], wrinkles: {} } })).toBeNull();
+  });
+
   it('reads every texel as region 0 where the material has no ORM array for a region map', () => {
     const out = new Float32Array(DETAIL_FLOATS);
     packSurfaceDetail(

@@ -6,7 +6,7 @@
  * **Written to be read beside `@driftengine/physics`' `skinnedClothSolve.ts` and `clothLimits.ts`**:
  * each kernel there is an entry point here, one invocation a particle or a constraint, and the loop
  * over a batch is the dispatch. `clothPose.ts`' `skinParticles` is `pose`. The order of a step —
- * begin, then per substep predict, the batches, the limits, finish; then the blend — is
+ * begin, then per substep predict, the batches, a garment kept out of itself, the limits, finish; then the blend — is
  * `gpuClothSet.ts`', taken from the same `ClothControl` the CPU solver is driven by.
  *
  * **Where it differs, it says so.** Single precision throughout, where the CPU rounds to single
@@ -25,7 +25,7 @@
  *
  * **Every particle's state in a few buffers of sections**, because WebGPU grants eight storage
  * buffers to a stage: `state` is the positions, the substep's start, the velocities, the step's
- * start, and where skinning had each particle as the step began and as it ended; `pose` the two skinned poses a step interpolates between and the latest skinned normals;
+ * start, where skinning had each particle as the step began and as it ended, and how far one is to be pushed; `pose` the two skinned poses a step interpolates between and the latest skinned normals;
  * `statics` everything per particle that never changes. A section's offset is a multiple of the
  * particle count, which the constants carry — so no offset is a uniform to keep in step.
  *
@@ -47,13 +47,16 @@ struct Constants {
   bendings: u32,
   joints: u32,
   colliders: u32,
-  pad0: u32,
-  pad1: u32,
-  pad2: u32,
+  /* Particles that are kept out of another piece of their garment, and where in constraints those records and the
+     triangles they are kept out of begin, in words. */
+  asks: u32,
+  asksAt: u32,
+  cornersAt: u32,
   h: f32,
   invH: f32,
   invH2: f32,
-  pad3: f32,
+  /* Where in constraints each particle's neighbours begin that say how much it is squeezed, in words, or 0 for none. */
+  strainAt: u32,
 }
 
 /* Where this dispatch's round of records starts in paces, at a dynamic offset. */
@@ -75,7 +78,7 @@ struct Pace {
   toAt: u32,
   /* 0 where the garment sits this round out. Not active, which WGSL reserves. */
   live: u32,
-  /* 1 a max distance, 2 a backstop, 4 a frontstop: which limits the garment has at all. */
+  /* 1 a max distance, 2 a backstop, 4 a frontstop, 8 is kept out of itself: which limits the garment has at all. */
   limits: u32,
   /* The character's turn since the last step, by columns; origin.w is the share carried. */
   turn0: vec4<f32>,
@@ -149,6 +152,8 @@ const VELOCITY = 2u;
 const START = 3u;
 const SKIN_START = 4u;
 const SKIN_END = 5u;
+/* How far a particle is to be moved out of the rest of its garment, by clothApart, until clothLimit moves it. */
+const PUSH = 6u;
 
 fn inverseMass(i: u32) -> f32 {
   return statics[i];
@@ -428,6 +433,108 @@ fn clothTether(@builtin(global_invocation_id) id: vec3<u32>) {
   store(pAt, anchor + d * (reach / dist));
 }
 
+/* pushApart, one invocation a particle that is asked: out of the nearest triangle of the other piece, by the side that faces. */
+@compute @workgroup_size(64)
+fn clothApart(@builtin(global_invocation_id) id: vec3<u32>) {
+  let k = id.x;
+  if (k >= c.asks) {
+    return;
+  }
+  let ask = c.asksAt + k * 7u;
+  let i = constraints[ask];
+  if (paces[paceAt(i)].live == 0u) {
+    return;
+  }
+  let own = bitcast<f32>(constraints[ask + 1u]);
+  let gap = bitcast<f32>(constraints[ask + 4u]);
+  let depth = bitcast<f32>(constraints[ask + 5u]);
+  let near = bitcast<f32>(constraints[ask + 6u]);
+  let p = load(stateAt(POSITION, i));
+  var best = depth + gap;
+  var side = 0.0;
+  var push = vec3<f32>(0.0);
+  for (var t = constraints[ask + 2u]; t < constraints[ask + 3u]; t++) {
+    let at = c.cornersAt + t * 5u;
+    if (own + bitcast<f32>(constraints[at + 3u]) < near) {
+      continue;
+    }
+    let ids = vec3<u32>(constraints[at], constraints[at + 1u], constraints[at + 2u]);
+    let a = load(stateAt(POSITION, ids.x));
+    let q = p - a;
+    let reach = best + bitcast<f32>(constraints[at + 4u]);
+    if (dot(q, q) > reach * reach) {
+      continue;
+    }
+    let ab = load(stateAt(POSITION, ids.y)) - a;
+    let ac = load(stateAt(POSITION, ids.z)) - a;
+    let o = cross(ab, ac);
+    let size = sqrt(dot(o, o));
+    if (size < 1e-12) {
+      continue;
+    }
+    let n = o / size;
+    let d1 = dot(ab, q);
+    let d2 = dot(ac, q);
+    let qb = q - ab;
+    let d3 = dot(ab, qb);
+    let d4 = dot(ac, qb);
+    let qc = q - ac;
+    let d5 = dot(ab, qc);
+    let d6 = dot(ac, qc);
+    let vc = d1 * d4 - d3 * d2;
+    let vb = d5 * d2 - d1 * d6;
+    let va = d3 * d6 - d5 * d4;
+    var v = 0.0;
+    var w = 0.0;
+    if (d1 <= 0.0 && d2 <= 0.0) {
+      v = 0.0;
+    } else if (d3 >= 0.0 && d4 <= d3) {
+      v = 1.0;
+    } else if (d6 >= 0.0 && d5 <= d6) {
+      w = 1.0;
+    } else if (vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0) {
+      v = d1 / (d1 - d3);
+    } else if (vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0) {
+      w = d2 / (d2 - d6);
+    } else if (va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0) {
+      w = (d4 - d3) / (d4 - d3 + (d5 - d6));
+      v = 1.0 - w;
+    } else {
+      let whole = 1.0 / (va + vb + vc);
+      v = vb * whole;
+      w = vc * whole;
+    }
+    let r = q - ab * v - ac * w;
+    let away = sqrt(dot(r, r));
+    let over = dot(r, n);
+    if (away > best + 1e-6 || (away > best - 1e-6 && abs(over) <= abs(side))) {
+      continue;
+    }
+    best = min(best, away);
+    side = over;
+    push = vec3<f32>(0.0);
+    let isIn = over < 0.0;
+    if (isIn) {
+      if (-over < away * 0.5 || away > depth) {
+        continue;
+      }
+    } else if (away >= gap) {
+      continue;
+    }
+    let mine = inverseMass(i);
+    let its = inverseMass(ids.x) * (1.0 - v - w) + inverseMass(ids.y) * v + inverseMass(ids.z) * w;
+    let share = mine / (mine + its);
+    if (isIn) {
+      push = n * ((away + gap) * share);
+    } else if (away < 1e-7) {
+      push = n * ((gap - away) * share);
+    } else {
+      push = r * ((gap - away) / away * share);
+    }
+  }
+  store(stateAt(PUSH, i), push);
+}
+
 /* pushOut: the point onto the sphere's surface if it is inside. A point at the centre stays. */
 fn pushOut(p: vec3<f32>, centre: vec3<f32>, radius: f32) -> vec3<f32> {
   let d = p - centre;
@@ -521,7 +628,7 @@ fn hold(i: u32, g: u32, k: u32, t: f32, p: vec3<f32>, q: vec3<f32>) -> vec3<f32>
   return r;
 }
 
-/* applyPull, applyMaxDistance, applyStops (back, then front) and applyColliders, in that order. */
+/* movePushed, applyPull, applyMaxDistance, applyStops (back, then front) and applyColliders, in that order. */
 @compute @workgroup_size(64)
 fn clothLimit(@builtin(global_invocation_id) id: vec3<u32>) {
   let i = id.x;
@@ -536,6 +643,9 @@ fn clothLimit(@builtin(global_invocation_id) id: vec3<u32>) {
   let n = c.count;
   let at = stateAt(POSITION, i);
   var p = load(at);
+  if ((limits & 8u) != 0u) {
+    p += load(stateAt(PUSH, i));
+  }
   let t = skinnedAt(i, g);
   /* Only where there is a pull, as on the CPU: t + (p - t) is not p in floats. */
   let pull = statics[29u * n + i] * paces[g].pullStep;
@@ -654,6 +764,25 @@ fn clothBlend(@builtin(global_invocation_id) id: vec3<u32>) {
 
 @group(1) @binding(0) var output: texture_storage_2d<rgba32float, write>;
 
+/* strainAt and foldsOf: how much particle i is squeezed, above 0 along u and below 0 along v. */
+fn foldsAt(i: u32) -> f32 {
+  if (c.strainAt == 0u) {
+    return 0.0;
+  }
+  let p = load(stateAt(POSITION, i));
+  var u = vec3<f32>(0.0);
+  var v = vec3<f32>(0.0);
+  for (var k = 0u; k < 8u; k++) {
+    let at = c.strainAt + i * 24u + k * 3u;
+    let d = load(stateAt(POSITION, constraints[at])) - p;
+    u += d * bitcast<f32>(constraints[at + 1u]);
+    v += d * bitcast<f32>(constraints[at + 2u]);
+  }
+  let long = vec2<f32>(length(u), length(v));
+  let squeezed = select(vec2<f32>(0.0), max(vec2<f32>(0.0), 1.0 - long), long > vec2<f32>(0.0));
+  return squeezed.x - squeezed.y;
+}
+
 /* SkinnedCloth.interpolate after advance, into the particle texture the vertex stage reads: one garment's, whose
    particles are batch.begin to batch.end and whose record is batch.first's. */
 @compute @workgroup_size(64)
@@ -688,6 +817,6 @@ fn clothPublish(@builtin(global_invocation_id) id: vec3<u32>) {
   let p = now + off;
   let local = id.x;
   let width = paces[g].width;
-  textureStore(output, vec2<u32>(local % width, local / width), vec4<f32>(p, 0.0));
+  textureStore(output, vec2<u32>(local % width, local / width), vec4<f32>(p, foldsAt(i)));
 }
 `;

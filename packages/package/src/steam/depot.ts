@@ -11,6 +11,8 @@
  *
  * Pure: the strings are the whole of it, and every rule above is a test.
  */
+import type { Target } from '../manifest.ts';
+
 export interface DepotOptions {
   readonly appId: number;
   readonly depotId: number;
@@ -66,4 +68,32 @@ export function depotScripts(options: DepotOptions): DepotScripts {
 }
 `,
   };
+}
+
+/**
+ * The folder a target's build is in, beside where the scripts are written: what electron-builder unpacks it into, or the native build's own
+ * under the game's name.
+ *
+ * **Its name says the architecture where that is not x64**, so the two Mac builds are in folders of two names. Both were taken for `mac`, and
+ * an Apple Silicon upload named a folder that was not there. A target that is not one of these is refused and not guessed at, since the
+ * next to hear of it would be `steamcmd`.
+ */
+export function uploadedFolder(target: Target, executable: string): string {
+  switch (target) {
+    case 'native-linux-x64':
+      return executable;
+    case 'linux-x64':
+      return 'linux-unpacked';
+    case 'win-x64':
+      return 'win-unpacked';
+    case 'mac-x64':
+      return 'mac';
+    case 'mac-arm64':
+      return 'mac-arm64';
+    default:
+      throw new Error(
+        `steam: "${String(target)}" is no desktop build, which is what Steam delivers. ` +
+          '--target= takes linux-x64, native-linux-x64, win-x64, mac-x64 or mac-arm64.',
+      );
+  }
 }

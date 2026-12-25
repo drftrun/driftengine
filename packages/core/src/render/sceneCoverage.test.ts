@@ -14,6 +14,7 @@ import { PipelineCache } from './backend/webgpu/pipelineCache.ts';
 import { Mesh } from './mesh.ts';
 import { resolveRenderQuality } from './renderQuality.ts';
 import { recordingGl } from './rendererHarness.ts';
+import { hairModel } from './surfaceModel.ts';
 import {
   CANVAS_ALPHA_COVERS,
   SCENE_ALPHA_COVERS,
@@ -56,12 +57,12 @@ const ELSEWHERE_WEBGPU: Record<string, number> = {
   './backend/webgpu/postPass.ts': 2,
   /* The glass tint maps a shadow lookup reads. */
   './backend/webgpu/glassTintPass.ts': 1,
-  /* An opaque draw over a page, which leaves none of it showing: no share of anything. */
-  './sceneCoverage.ts': 1,
+  /* An opaque draw over a page, which leaves none of it showing, and one that knows its own shade: no share of anything. */
+  './sceneCoverage.ts': 2,
 };
 const ELSEWHERE_WEBGL2: Record<string, number> = {
-  /* The three shares themselves, and the opaque write over a page. */
-  './sceneCoverage.ts': 4,
+  /* The three shares themselves, and the two opaque writes: over a page, and of what knows its own shade. */
+  './sceneCoverage.ts': 5,
   /* The order-independent accumulation and revealage. */
   './oitPass.ts': 2,
   /* The bloom pyramid. */
@@ -136,6 +137,46 @@ test('THE SHARE SURVIVES THE TEMPORAL RESOLVE AND THE RECONSTRUCTION', () => {
   expect(recon).toContain('let share = reconSceneShare(i32(id.x), y);');
   expect(recon).toContain('vec4<f32>(value, share)');
   expect(recon).not.toContain('vec4<f32>(value, 1.0)');
+});
+
+/*
+ * Cards of hair say how deep they lie themselves, and the occlusion made dirty smears of them: none of theirs is left to it.
+ */
+test('HAIR IS LEFT ALONE BY THE OCCLUSION, on the frame, and what comes after it is not', () => {
+  const { gl, canvas, calls } = recordingGl({});
+  const renderer = new Renderer(canvas, resolveRenderQuality({ screenEffects: true }));
+  const mesh = new Mesh(gl, {
+    positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+    normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+    colors: new Float32Array(9).fill(1),
+    emissive: new Float32Array(3),
+    indices: new Uint32Array([0, 1, 2]),
+  });
+  const model = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  const said: string[] = [];
+  let [enabled, alpha, read] = [false, '', 0];
+  const note = (what: string): void => {
+    void renderer.frameBudget;
+    for (; read < calls.length; read++) {
+      const call = calls[read];
+      if (call?.name === 'enable' && call.args[0] === gl.BLEND) enabled = true;
+      if (call?.name === 'disable' && call.args[0] === gl.BLEND) enabled = false;
+      if (call?.name === 'blendFuncSeparate') alpha = call.args.join('/');
+      if (call?.name === 'drawElements') said.push(`${what}: ${enabled ? alpha : 'off'}`);
+    }
+  };
+  renderer.beginFrame([0, 0, 0]);
+  note('');
+  renderer.setMaterial({ model: hairModel() });
+  renderer.drawMesh(mesh, model);
+  note('hair');
+  renderer.drawMesh(mesh, model, 2);
+  note('hair on a layer');
+  renderer.setMaterial(null);
+  renderer.drawMesh(mesh, model);
+  note('skin');
+  const none = `${gl.ONE}/${gl.ZERO}/${gl.ZERO}/${gl.ZERO}`;
+  expect(said).toEqual([`hair: ${none}`, `hair on a layer: ${none}`, 'skin: off']);
 });
 
 /*

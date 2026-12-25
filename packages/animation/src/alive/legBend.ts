@@ -5,8 +5,21 @@
  * than its own sums. `solveTwoBone` is the same triangle for any limb of any skeleton, and resolves the whole skeleton four times
  * to do it, which is right for one hand now and then and not for two feet of everybody on every frame.
  */
+import type { Joint } from '@driftengine/drft';
+
+import { sizeOf } from '../ikMath.ts';
 import type { Pose } from '../pose.ts';
-import { aboutInto, joinInto, ontoInto, places, turns, within, withinInto } from './standing.ts';
+import type { SideJoints } from './standing.ts';
+import {
+  aboutInto,
+  joinInto,
+  jointOf,
+  ontoInto,
+  places,
+  turns,
+  within,
+  withinInto,
+} from './standing.ts';
 
 /** The joints of a leg by their places in the skeleton, and what its thigh hangs from, or -1. */
 export interface LegJoints {
@@ -15,6 +28,14 @@ export interface LegJoints {
   readonly foot: number;
   readonly toe: number;
   readonly above: number;
+}
+
+/** One leg of a person, by their places in the skeleton. */
+export function legOf(joints: readonly Joint[], side: SideJoints): LegJoints {
+  const [thigh, shin, foot, toe] = [side.thigh, side.shin, side.foot, side.toe].map((one) =>
+    jointOf(joints, one),
+  ) as [number, number, number, number];
+  return { thigh, shin, foot, toe, above: (joints[thigh] as Joint).parent };
 }
 
 /** How far a heel comes up round the ball of its foot to let a leg reach, in radians. Past it the foot comes along. */
@@ -42,20 +63,20 @@ export function bendLeg(f: LegJoints, pose: Pose, round: number): boolean {
   const lx = (places[e] as number) - (places[n] as number);
   const ly = (places[e + 1] as number) - (places[n + 1] as number);
   const lz = (places[e + 2] as number) - (places[n + 2] as number);
-  const a = Math.hypot(tx, ty, tz);
-  const b = Math.hypot(lx, ly, lz);
+  const a = sizeOf(tx, ty, tz);
+  const b = sizeOf(lx, ly, lz);
   const most = (a + b) * 0.9995;
   /* From the ball of the foot to its ankle, as it would be with its sole as it was. */
   const ox = (ankle[0] as number) - (ball[0] as number);
   const oy = (ankle[1] as number) - (ball[1] as number);
   const oz = (ankle[2] as number) - (ball[2] as number);
-  const long = Math.hypot(ox, oy, oz) || 1;
+  const long = sizeOf(ox, oy, oz) || 1;
   const reached = heelUp(hx, hy, hz, most, long);
 
   let wx = (ankle[0] as number) - hx;
   let wy = (ankle[1] as number) - hy;
   let wz = (ankle[2] as number) - hz;
-  const far = Math.hypot(wx, wy, wz) || 1;
+  const far = sizeOf(wx, wy, wz) || 1;
   wx /= far;
   wy /= far;
   wz /= far;
@@ -69,7 +90,7 @@ export function bendLeg(f: LegJoints, pose: Pose, round: number): boolean {
   px -= wx * along;
   py -= wy * along;
   pz -= wz * along;
-  const wide = Math.hypot(px, py, pz) || 1;
+  const wide = sizeOf(px, py, pz) || 1;
   const up = (a * a + d * d - b * b) / (2 * d);
   const out = Math.sqrt(Math.max(0, a * a - up * up)) / wide;
   const kx = wx * up + px * out;
@@ -113,7 +134,7 @@ function heelUp(hx: number, hy: number, hz: number, most: number, long: number):
   let ux = hx - (ball[0] as number);
   let uy = hy - (ball[1] as number);
   let uz = hz - (ball[2] as number);
-  const far = Math.hypot(ux, uy, uz) || 1;
+  const far = sizeOf(ux, uy, uz) || 1;
   ux /= far;
   uy /= far;
   uz /= far;
@@ -124,7 +145,7 @@ function heelUp(hx: number, hy: number, hz: number, most: number, long: number):
   const vx = ox - ux * along;
   const vy = oy - uy * along;
   const vz = oz - uz * along;
-  const aside = Math.hypot(vx, vy, vz);
+  const aside = sizeOf(vx, vy, vz);
   if (aside < 1e-6) return false;
   const now = Math.acos(within(along / long, -1, 1));
   const want = Math.acos(within((far * far + long * long - most * most) / (2 * far * long), -1, 1));

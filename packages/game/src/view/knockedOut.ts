@@ -34,7 +34,8 @@ export class KnockedOut {
   private readonly doll: Ragdoll;
   private readonly floor: number;
   private tick = -1;
-  private isDown = false;
+  /** The world has them now, and not their motion. */
+  isDown = false;
 
   constructor(rig: Rig) {
     this.floor = this.world.addBody({

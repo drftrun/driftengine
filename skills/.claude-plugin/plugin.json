@@ -1,0 +1,15 @@
+{
+  "name": "driftengine",
+  "displayName": "DriftEngine",
+  "version": "4.29.0",
+  "description": "Make games by asking for them. Two skills, one that takes a request to a finished game and one that knows the engine, with a local server that reads the engine's manual and looks at, plays and measures the game.",
+  "author": { "name": "Drift Technologies", "url": "https://driftengine.dev" },
+  "homepage": "https://driftengine.dev/docs/start/with-an-agent",
+  "repository": "https://github.com/drftrun/driftengine",
+  "license": "Apache-2.0",
+  "keywords": ["game", "game-engine", "3d", "webgpu", "webgl", "typescript"],
+  "skills": ["./make-a-game", "./driftengine"],
+  "mcpServers": {
+    "driftengine": { "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/server.mjs"] }
+  }
+}

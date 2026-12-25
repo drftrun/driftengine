@@ -1,5 +1,5 @@
 import type { Images } from './images.ts';
-import { figureOf } from '../people/figure.ts';
+import { figureOf, rigOfLook } from '../people/figure.ts';
 import { ORDINARY } from '../people/look.ts';
 import { ZONES, centred, zoneMesh } from '../people/zones.ts';
 import type { Zone } from '../people/zones.ts';
@@ -9,10 +9,11 @@ import type { MeshHandle, RendererApi } from '@driftengine/core';
 import { createProject } from '../project/create.ts';
 import type { ComponentData, ProjectData } from '../project/types.ts';
 import { BodyTouch, Skeleton, personHands } from '@driftengine/animation';
+import type { Pose } from '@driftengine/animation';
 import { PERSON_PARTS, bodyLimits, restOfRig } from '../people/limits.ts';
 import { solidOf } from '../people/solid.ts';
 import { MOTIONS } from '../people/motions.ts';
-import { JOINTS, PARENT } from '../people/rig.ts';
+import { JOINTS, PARENT, indexOf } from '../people/rig.ts';
 import { ordinaryRig } from '../people/rig.ts';
 import { NO_INPUT } from '../runtime/input.ts';
 import { Play } from '../runtime/play.ts';
@@ -263,6 +264,7 @@ describe('what of them touches them', () => {
   const drawn = async (
     person: ComponentData,
     animation = into(),
+    frames = 30,
   ): Promise<{ readonly deep: number; readonly share: number }> => {
     const people = new People(counting().renderer, noFiles, noImages);
     const project: ProjectData = {
@@ -272,7 +274,7 @@ describe('what of them touches them', () => {
     await people.prepare(project);
     const play = new Play({ project, scene: project.game.start, model: () => undefined });
     play.settle();
-    for (let i = 0; i < 30; i += 1) people.update(play, 1, 1 / 60);
+    for (let i = 0; i < frames; i += 1) people.update(play, 1, 1 / 60);
     const pose = people.posed(play.find('ana') as Thing)?.shown;
     if (pose === undefined) throw new Error('Ana is drawn');
     /* Asked of a body of its own, made here. */
@@ -306,5 +308,86 @@ describe('what of them touches them', () => {
     const laid = await drawn({}, into(rests, -35));
     expect(laid.share).toBeGreaterThan(0.55);
     expect(laid.deep).toBeLessThan(0.012);
+  }, 60_000);
+
+  it('AND STAYS THERE ONCE THE ANIMATION HAS ENDED, as long as they stand as it left them', async () => {
+    const rests = [{ hand: 'left' as const, on: ['leftUpperLeg', 'hips'], from: 0.4, to: 0.5 }];
+    const { loop: _, ...once } = into(rests, -35);
+    /* A tenth of a second past its end, which was the first tenth of it to a hand and none of its rest. */
+    const held = await drawn({}, { ...once, length: 0.5 }, 36);
+    expect(held.share).toBeGreaterThan(0.55);
+  }, 60_000);
+
+  it('AND GOES WITH THE HIP WHERE THEY GO OVER TO THE OTHER LEG, and does not leap about on it', async () => {
+    const at = (value: [number, number, number]) => ({ turn: [{ at: 0, value }] });
+    /* A hand at their waist, with its elbow as far as an elbow goes. */
+    const akimbo: ProjectData['animations'][string] = {
+      name: 'Akimbo',
+      length: 1,
+      loop: true,
+      skeleton: 'person',
+      rests: [
+        {
+          hand: 'left',
+          on: ['hips', 'leftUpperLeg', 'spine'],
+          from: 0,
+          to: 1,
+          fingers: [-0.45, -0.75, 0.5],
+        },
+      ],
+      bones: {
+        hips: { ...at([-2.3, 6, 2.8]), move: [{ at: 0, value: [0.032, -0.021, 0] }] },
+        spine: at([-3.5, -0.5, 0.5]),
+        chest: at([-5.6, -0.9, 0.8]),
+        leftShoulder: at([2.9, 10.4, 2.1]),
+        leftUpperArm: at([57.5, -15.2, 3.7]),
+        leftLowerArm: at([-41.6, -139.9, 92.2]),
+        leftHand: at([-17.4, 63.6, -2]),
+        leftUpperLeg: at([-12.1, -1.6, -8.6]),
+        leftLowerLeg: at([25.3, 2.4, 0.5]),
+        leftFoot: at([-11.8, 7.3, 4.1]),
+        rightUpperLeg: at([-3.6, 16.2, 3.4]),
+        rightLowerLeg: at([27.1, -2.6, -0.6]),
+        rightFoot: at([-21.3, -15.5, 0.5]),
+      },
+    };
+    const people = new People(counting().renderer, noFiles, noImages);
+    const project: ProjectData = {
+      ...withPerson({ motion: 'akimbo', joints: 'hard', eases: 1, awake: 0 }),
+      animations: { akimbo },
+    };
+    await people.prepare(project);
+    const play = new Play({ project, scene: project.game.start, model: () => undefined });
+    play.settle();
+    const ana = play.find('ana') as Thing;
+    const skeleton = new Skeleton(
+      JOINTS.map((name, j) => ({ name, parent: PARENT[j] as number })),
+      rigOfLook(ORDINARY).inverseBind,
+    );
+    const [hips, hand] = [indexOf('hips'), indexOf('leftHand')];
+    const [seen, across]: [number[][], number[]] = [[], []];
+    for (let f = 0; f < 800; f += 1) {
+      play.step(NO_INPUT);
+      people.update(play, 1, 1 / 60);
+      skeleton.applyPose(people.posed(ana)?.shown as Pose);
+      const w = skeleton.world;
+      const by = [12, 13, 14].map(
+        (c) => (w[hand * 16 + c] as number) - (w[hips * 16 + c] as number),
+      );
+      /* As the pelvis has it, however that is turned. */
+      seen.push(
+        [0, 4, 8].map((c) =>
+          by.reduce((sum, x, r) => sum + x * (w[hips * 16 + c + r] as number), 0),
+        ),
+      );
+      across.push(w[hips * 16 + 12] as number);
+    }
+    people.dispose();
+    const leapt = seen.map((p, f) =>
+      Math.hypot(...p.map((x, c) => x - ((seen[f - 1] ?? p)[c] as number))),
+    );
+    /* From the one leg to the other, eleven centimetres. */
+    expect(Math.max(...across.slice(60)) - Math.min(...across.slice(60))).toBeGreaterThan(0.09);
+    expect(Math.max(...leapt.slice(60))).toBeLessThan(0.005);
   }, 60_000);
 });

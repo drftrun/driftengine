@@ -169,14 +169,14 @@ export class GpuClothParticles {
   }
 
   /** Write `positions` as the particles of `frame`; last frame's stays. */
-  update(device: GPUDevice, positions: Float32Array, frame: number): void {
+  update(device: GPUDevice, positions: Float32Array, frame: number, folds?: Float32Array): void {
     if (positions.length !== this.count * 3) {
       throw new Error(
         `cloth: ${this.count} particles and an update of ${positions.length / 3}; a cloth's ` +
           'particle count is fixed when its particles are created',
       );
     }
-    packClothParticles(positions, this.staging);
+    packClothParticles(positions, this.staging, folds);
     this.latest = 1 - this.latest;
     this.written[this.latest] = frame;
     device.queue.writeTexture(

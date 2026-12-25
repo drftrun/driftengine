@@ -2,8 +2,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { MeshHandle, RendererApi } from '@driftengine/core';
 
-import { fighterOf } from '../fight/fighter.ts';
+import { enter, fighterOf, showChosen } from '../fight/fighter.ts';
 import { ORDINARY } from '../people/look.ts';
+import { MOTIONS } from '../people/motions.ts';
 import { JOINTS, indexOf } from '../people/rig.ts';
 import type { JointName } from '../people/rig.ts';
 import { createProject } from '../project/create.ts';
@@ -11,6 +12,8 @@ import type { ComponentData, EntityData, ProjectData } from '../project/types.ts
 import { NO_INPUT } from '../runtime/input.ts';
 import { Play } from '../runtime/play.ts';
 import type { Thing } from '../runtime/thing.ts';
+import type { Posed } from './alive.ts';
+import { atEase } from './bearing.ts';
 import type { Images } from './images.ts';
 import type { Models } from './models.ts';
 import { People } from './people.ts';
@@ -22,7 +25,7 @@ const renderer = {
 const noFiles = { borrowed: () => null } as unknown as Models;
 const noImages = {} as unknown as Images;
 
-const NONE = { steady: false, weight: 0, awake: 0 };
+const NONE = { steady: false, weight: 0, awake: 0, breathes: 0, eases: 0 };
 type V = [number, number, number];
 
 function scene(entities: Readonly<Record<string, EntityData>>): ProjectData {
@@ -127,6 +130,84 @@ describe('people who are alive', () => {
     };
     expect(slid(NONE)).toBeGreaterThan(0.2);
     expect(slid({})).toBeLessThan(0.03);
+  });
+
+  it('BREATHE, SHIFT THEIR WEIGHT AND STIR WHERE THEY STAND, on feet that stay; and sit where they sit', () => {
+    let runs = 0;
+    /* How far a joint goes in ten seconds, once they are at it, with their motion's own part taken off. */
+    const goes = (joint: JointName, motion: string, breathes: number): number => {
+      const [a, b] = [breathes, 0].map((one) => {
+        /* Somebody of the same name goes on from where the last run left them. */
+        runs += 1;
+        const id = `stirs${runs}`;
+        const run = new Drawn(scene({ [id]: person({ ...NONE, motion, breathes: one }) }), people);
+        const seen: V[] = [];
+        run.step(90).step(600, () => seen.push(run.seen(id, joint)));
+        return seen;
+      }) as [V[], V[]];
+      return Math.max(...a.map((one, f) => far(one, b[f] as V)));
+    };
+    expect(goes('leftHand', 'stand', 1)).toBeGreaterThan(0.012);
+    expect(goes('leftHand', 'stand', 1)).toBeLessThan(0.06);
+    expect(goes('hips', 'stand', 1)).toBeGreaterThan(0.005);
+    expect(goes('leftToe', 'stand', 1)).toBeLessThan(0.001);
+    expect(goes('hips', 'sit', 1)).toBeLessThan(1e-6);
+    expect(goes('chest', 'sit', 1)).toBeGreaterThan(0.001);
+    expect(goes('leftHand', 'stand', 0)).toBe(0);
+  });
+
+  it('STAND AT EASE ON ONE LEG WHERE THEY HAVE NOTHING TO DO, and in a fight once it is theirs', () => {
+    /* How far their hips are from between their feet, for how far apart those are: a tenth is somebody on both alike. */
+    const off = (run: Drawn, id: string): number => {
+      const [hips, left, right] = (['hips', 'leftToe', 'rightToe'] as const).map((one) =>
+        run.seen(id, one),
+      ) as [V, V, V];
+      const [x, z] = [left[0] - right[0], left[2] - right[2]];
+      const [dx, dz] = [hips[0] - (left[0] + right[0]) / 2, hips[2] - (left[2] + right[2]) / 2];
+      return Math.abs(dx * x + dz * z) / (x * x + z * z);
+    };
+    const waits = (eases: number): number => {
+      const id = `waits${eases}`;
+      const run = new Drawn(scene({ [id]: person({ ...NONE, eases }) }), people).step(120);
+      return off(run, id);
+    };
+    expect(waits(0)).toBeLessThan(0.05);
+    expect(waits(1)).toBeGreaterThan(0.25);
+
+    const one = person(
+      { ...NONE, eases: 1 },
+      { position: [-0.8, 0, 0], components: { fighter: { control: 'nobody' } } },
+    );
+    const two = person(NONE, {
+      position: [0.8, 0, 0],
+      components: { fighter: { control: 'nobody' } },
+    });
+    const wins = (eases: number): number => {
+      const id = `fights${eases}`;
+      const run = new Drawn(
+        scene({
+          [id]: {
+            ...one,
+            components: { ...one.components, person: { ...NONE, eases } },
+          },
+          two,
+        }),
+        people,
+      ).step(90);
+      const fighter = fighterOf(run.play, run.thing(id));
+      /* Whatever it is they do, a fight that goes on is something to do. */
+      const upright = { motion: MOTIONS.win, handMade: null, aims: false, holds: false } as Posed;
+      expect(atEase(fighter, upright)).toBe(0);
+      enter(fighter, 'still');
+      expect(atEase(fighter, upright)).toBeGreaterThan(1);
+      expect(atEase(fighter, { ...upright, motion: MOTIONS.lose })).toBe(0);
+      expect(atEase(undefined, { ...upright, holds: true })).toBe(0);
+      showChosen(run.play, fighter, 'wins', 'win', 0.25);
+      run.step(110);
+      return off(run, id);
+    };
+    const [stiff, easy] = [wins(0), wins(1)];
+    expect(easy).toBeGreaterThan(stiff + 0.15);
   });
 
   it('ARE CARRIED BY A LIFT with their feet where they were on it', () => {

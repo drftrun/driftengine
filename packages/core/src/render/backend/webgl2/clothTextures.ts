@@ -94,14 +94,14 @@ export class GlClothParticles {
   }
 
   /** Write `positions` (three floats a particle, world space) as this frame's; last frame's stays. */
-  update(gl: WebGL2RenderingContext, positions: Float32Array): void {
+  update(gl: WebGL2RenderingContext, positions: Float32Array, folds?: Float32Array): void {
     if (positions.length !== this.count * 3) {
       throw new Error(
         `cloth: ${this.count} particles and an update of ${positions.length / 3}; a cloth's ` +
           'particle count is fixed when its particles are created',
       );
     }
-    packClothParticles(positions, this.staging);
+    packClothParticles(positions, this.staging, folds);
     this.latest = 1 - this.latest;
     gl.bindTexture(gl.TEXTURE_2D, this.current);
     gl.texSubImage2D(

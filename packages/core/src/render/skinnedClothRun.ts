@@ -209,6 +209,8 @@ class CpuClothSet implements SkinnedClothSet {
   private readonly cloths: readonly SkinnedCloth[];
   /** Each garment's particles at `alpha`, before they go up. */
   private readonly staging: readonly Float32Array[];
+  /** And how much each is squeezed, for a garment that says which way its cloth runs. */
+  private readonly folds: readonly Float32Array[];
 
   constructor(
     private readonly renderer: RendererApi,
@@ -217,6 +219,7 @@ class CpuClothSet implements SkinnedClothSet {
     this.cloths = setups.map((setup) => new SkinnedCloth(setup));
     this.particles = this.cloths.map((cloth) => renderer.createClothParticles(cloth.count));
     this.staging = this.cloths.map((cloth) => new Float32Array(cloth.count * 3));
+    this.folds = this.cloths.map((cloth) => new Float32Array(cloth.count));
   }
 
   setPose(g: number, globals: Float32Array, model: Float32Array): void {
@@ -245,7 +248,12 @@ class CpuClothSet implements SkinnedClothSet {
       const staging = this.staging[g] as Float32Array;
       cloth.advance(dt);
       cloth.interpolate(cloth.alpha, staging);
-      this.renderer.updateClothParticles(this.particles[g] as ClothParticlesHandle, staging);
+      const folds = this.folds[g] as Float32Array;
+      this.renderer.updateClothParticles(
+        this.particles[g] as ClothParticlesHandle,
+        staging,
+        cloth.folds(folds) ? folds : undefined,
+      );
     }
   }
 

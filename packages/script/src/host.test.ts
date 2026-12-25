@@ -762,9 +762,10 @@ describe('a script over the whole surface', () => {
 
   it('KEEPS A BODY ALIVE THAT IT WAS HANDED: its feet stand while it turns, and its head goes after a place', async () => {
     const result = compile(
-      'import { steadyFeet, limbWeight, awakeHead } from "drift/animation"\n' +
+      'import { quietBody, steadyFeet, limbWeight, awakeHead } from "drift/animation"\n' +
         '\n' +
-        'fn live(feet: Feet, weight: Weight, head: Head, pose: Pose, turned: f32) -> bool {\n' +
+        'fn live(quiet: Quiet, feet: Feet, weight: Weight, head: Head, pose: Pose, turned: f32) -> bool {\n' +
+        '    animation.quietBody(quiet, pose, 0.016, 1.0, 0.0, true, 0)\n' +
         '    let stood = animation.steadyFeet(feet, pose, 0.0, 0.0, 0.0, turned, 0.016, true, pose, 0.0)\n' +
         '    animation.limbWeight(weight, pose, 0.0, 0.0, 0.0, turned, 0.016, 1.0, 0.0, 0)\n' +
         '    animation.awakeHead(head, pose, 0.0, 0.0, 0.0, turned, 0.016, 0.5, 1.0, 2.0, 1.5, 2.0)\n' +
@@ -779,7 +780,7 @@ describe('a script over the whole surface', () => {
     );
     bindModule(module, {});
 
-    const { AwakeHead, LimbWeight, SteadyFeet, createPose } =
+    const { AwakeHead, LimbWeight, QuietBody, SteadyFeet, createPose } =
       await import('@driftengine/animation');
     const chain = ['hips', 'neck', 'head', 'thigh', 'shin', 'foot', 'toe', 'arm', 'fore', 'hand'];
     const up = [-1, 0, 1, 0, 3, 4, 5, 1, 7, 8];
@@ -797,6 +798,7 @@ describe('a script over the whole surface', () => {
     };
     const parts = { neck: 'neck', head: 'head', left: side, right: side };
     const body = [
+      new QuietBody(joints, parts, standing),
       new SteadyFeet(joints, parts, standing),
       new LimbWeight(joints, parts),
       new AwakeHead(joints, parts),
@@ -811,6 +813,65 @@ describe('a script over the whole surface', () => {
     /* The foot turned back as far as the body turned, and the head turned of its own. */
     expect(pose.rotation[5 * 4 + 1]).not.toBe(0);
     expect(pose.rotation[2 * 4 + 1]).not.toBe(0);
+    /* And a hand, which nothing but its being alive has moved. */
+    expect(pose.rotation[9 * 4]).not.toBe(0);
+  });
+
+  it('STANDS A BODY AT EASE THAT IT WAS HANDED, its hips over one foot', async () => {
+    const result = compile(
+      'import { easyStance } from "drift/animation"\n' +
+        '\n' +
+        'fn waits(stance: Stance, pose: Pose) -> bool {\n' +
+        '    return animation.easyStance(stance, pose, 0.016, 1.0, 1.0)\n' +
+        '}\n',
+    );
+    expect(result.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+    const module = loadModule(
+      (await import(
+        /* @vite-ignore */ `data:text/javascript;base64,${btoa(result.code)}`
+      )) as Record<string, unknown>,
+    );
+    bindModule(module, {});
+    const { EasyStance, createPose } = await import('@driftengine/animation');
+    const limb = ['thigh', 'shin', 'foot', 'toe', 'arm', 'fore', 'hand'];
+    const at = [
+      [0.1, -0.04, 0],
+      [0, -0.38, 0.05],
+      [0, -0.4, -0.05],
+      [0, -0.06, 0.13],
+      [0.18, 0, 0],
+      [0, -0.25, 0],
+      [0, -0.25, 0],
+    ];
+    const joints = [
+      { name: 'hips', parent: -1 },
+      { name: 'neck', parent: 0 },
+      { name: 'head', parent: 1 },
+      ...['L', 'R'].flatMap((s, i) =>
+        limb.map((name, k) => ({
+          name: name + s,
+          parent: k === 0 ? 0 : k === 4 ? 1 : 3 + i * limb.length + k - 1,
+        })),
+      ),
+    ];
+    const pose = createPose(joints.length);
+    pose.translation.set([0, 0.9, 0, 0, 0.5, 0, 0, 0.1, 0]);
+    [1, -1].forEach((s, i) =>
+      at.forEach(([x, y, z], k) =>
+        pose.translation.set(
+          [(x as number) * s, y as number, z as number],
+          (3 + i * limb.length + k) * 3,
+        ),
+      ),
+    );
+    const side = (s: string) => ({
+      ...{ thigh: `thigh${s}`, shin: `shin${s}`, foot: `foot${s}`, toe: `toe${s}` },
+      ...{ upperArm: `arm${s}`, forearm: `fore${s}`, hand: `hand${s}` },
+    });
+    const parts = { neck: 'neck', head: 'head', left: side('L'), right: side('R') };
+    const waits = module.exports['waits'] as (...args: unknown[]) => boolean;
+    expect(waits(new EasyStance(joints, parts, pose), pose)).toBe(true);
+    expect(Math.abs(pose.translation[0] as number)).toBeGreaterThan(0.04);
   });
 
   it('reads persistence as an option, because a key that is not there is ordinary', async () => {

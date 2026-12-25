@@ -1,0 +1,15 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "driftengine",
+  "description": "DriftEngine for Claude: make games by asking for them.",
+  "owner": { "name": "Drift Technologies", "url": "https://driftengine.dev" },
+  "plugins": [
+    {
+      "name": "driftengine",
+      "source": "./skills",
+      "description": "Make games by asking for them, with DriftEngine: from a request to a game that has been played, on the web, the desktop or Android.",
+      "category": "development",
+      "homepage": "https://driftengine.dev/docs/start/with-an-agent"
+    }
+  ]
+}

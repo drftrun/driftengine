@@ -479,6 +479,7 @@ import {
   insetPipeline,
   INSET_UNIFORM_SIZE,
 } from './insetPass.ts';
+import { wholePipeline } from './wholePass.ts';
 import type { BoltSegments } from '../../boltPool.ts';
 import type { LineSegments } from '../../linePoints.ts';
 import { buildPlumeGeometry } from '../../plumeGeometry.ts';
@@ -4493,6 +4494,11 @@ export class WebGPURenderer implements RendererApi {
       draw(camera);
       /* The callback's draws replayed into this pass before it ends: see `bakeProbe`. */
       if (this.quality.frameGraph) this.flushGraph();
+      /* All of a capture is there, whatever the occlusion was to make of it: `wholePass.ts`. A mirror's alpha nobody reads. */
+      if (mips === null) {
+        pass.setPipeline(wholePipeline(this.pipelines, device));
+        pass.draw(3);
+      }
     } finally {
       pass.end();
       mips?.record(encoder);
@@ -4679,10 +4685,15 @@ export class WebGPURenderer implements RendererApi {
    * This frame's particles. **Once a frame, before the character's draws**: a texture write lands
    * ahead of every draw of the frame, so a second update between two draws would reach both.
    */
-  updateClothParticles(particles: GpuClothParticles, positions: Float32Array): void {
+  updateClothParticles(
+    particles: GpuClothParticles,
+    positions: Float32Array,
+    folds?: Float32Array,
+  ): void {
     if (this.surface.lost) return;
     /* A write between frames is the next frame's, as a rewritten mesh's is. See `changeFrames.ts`. */
-    particles.update(this.surface.device, positions, frameOfChange(this.moverFrame, this.inFrame));
+    const frame = frameOfChange(this.moverFrame, this.inFrame);
+    particles.update(this.surface.device, positions, frame, folds);
   }
 
   /** Place the following skinned draws by a cloth, or by none. See `RendererApi.setCloth`. */

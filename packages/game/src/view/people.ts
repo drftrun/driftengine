@@ -40,6 +40,10 @@ import type { Comb, Figure } from '../people/figure.ts';
 import { figureMaker } from '../people/maker.ts';
 import type { Fineness } from '../people/real/hair.ts';
 import { hairLight } from '../people/real/light.ts';
+import { knownFighter } from '../fight/pair.ts';
+import { aimedAt, keepApart, limbsOf } from './apart.ts';
+import { strikerOf } from './bearing.ts';
+import type { Aside, Parted } from './apart.ts';
 import { KnockedOut } from './knockedOut.ts';
 import { PERSON_PARTS, bodyLimits, jointsGo, keepBut, restOfRig } from '../people/limits.ts';
 import { barsOf } from '../people/doll.ts';
@@ -66,7 +70,7 @@ import type { Rig } from '../people/rig.ts';
 import type { Play } from '../runtime/play.ts';
 import type { Thing } from '../runtime/thing.ts';
 import type { AnimationData, ComponentData, ProjectData } from '../project/types.ts';
-import { handMadeFor, noTurns, turnsAt } from '../people/handMade.ts';
+import { handMadeFor, momentIn, noTurns, turnsAt } from '../people/handMade.ts';
 import type { Q } from '../people/handMade.ts';
 import { Extremities } from './extremities.ts';
 import { actingOf, aimingOf, free, momentOf, nameOf, seenDoing } from './acting.ts';
@@ -192,6 +196,10 @@ interface Body {
   kept: Pose | null;
   /** What keeps their hands out of them and lays them on them, once they are solid. */
   touch: BodyTouch | null;
+  /** Their arms and legs as they are kept off whom they fight, and the pose they are moved in for it. */
+  parted: Parted | null;
+  fended: Pose | null;
+  aside: Aside | null;
   /** How they fall when they are knocked out, where that is as a body does. */
   out: KnockedOut | null;
   /** The pose they were drawn in: the one shown, with the feet kept and the weight and the head's look in it. */
@@ -245,8 +253,31 @@ const RESTS: { -readonly [K in keyof Rest]: Rest[K] } = { on: [], fingers: undef
 const NO_RESTS: readonly never[] = [];
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const eased = (left: number): number => left * left * (3 - 2 * left);
+/** Which hand is on top where an animation has two arms crossed, which is the one that comes to rest last, and null where it has not. */
+function onTopOf(rests: NonNullable<AnimationData['rests']>): 'left' | 'right' | null {
+  for (const [i, one] of rests.entries())
+    for (const other of rests.slice(i + 1)) {
+      const isOn = (a: typeof one, b: typeof one): boolean =>
+        a.on.includes(`${b.hand}UpperArm`) && a.from < b.to;
+      if (one.hand !== other.hand && isOn(one, other) && isOn(other, one))
+        return one.from > other.from ? one.hand : other.hand;
+    }
+  return null;
+}
 /** How long one motion takes to become another. */
 const BLEND = 0.14;
+
+/** Whether somebody who fights has a place of their own on the ground: not held, not lying, not over the other. */
+const stands = (thing: Thing | undefined): boolean => {
+  const state = thing === undefined ? undefined : knownFighter(thing)?.state;
+  return (
+    state !== undefined &&
+    state !== 'held' &&
+    state !== 'holding' &&
+    state !== 'down' &&
+    state !== 'rising'
+  );
+};
 
 export class People {
   private readonly made = new Map<string, Made>();
@@ -325,8 +356,16 @@ export class People {
     if (this.lamps !== undefined) this.plain.lampLimit = this.skinned.lampLimit = this.lamps;
   }
 
+  /** Which hands are on top wherever this game has two arms crossed: `BodyTouch.foresee` for whoever is made solid. */
+  private readonly onTop = new Set<'left' | 'right'>();
+
   /** Make everybody a game can have before it starts, so that nobody walks on late. */
   async prepare(project: ProjectData): Promise<void> {
+    this.onTop.clear();
+    for (const { rests } of Object.values(project.animations)) {
+      const top = rests === undefined ? null : onTopOf(rests);
+      if (top !== null) this.onTop.add(top);
+    }
     const all = [...Object.values(project.scenes), ...Object.values(project.prefabs)]
       .flatMap((one) => Object.values(one.entities))
       .flatMap((one) =>
@@ -721,6 +760,9 @@ export class People {
       limits: null,
       kept: null,
       touch: null,
+      parted: null,
+      fended: null,
+      aside: null,
       out: null,
       drawn: shown,
       past: null,
@@ -808,7 +850,6 @@ export class People {
         body.at[12] = limp.doll.rootX();
         body.at[13] = limp.doll.rootY();
         body.at[14] = limp.doll.rootZ();
-        body.ends?.update(body.skeleton.palette, body.drawn, body.at, dt);
         this.seen.push(body);
         this.whose.push(thing);
         if (thing.on('person', 'shadow')) this.shadows.push(body);
@@ -972,11 +1013,64 @@ export class People {
           body.at,
         );
       body.skeleton.applyPose(body.drawn);
-      body.ends?.update(body.skeleton.palette, body.drawn, body.at, dt);
       this.seen.push(body);
       this.whose.push(thing);
       if (thing.on('person', 'shadow')) this.shadows.push(body);
     }
+    this.parted(dt);
+    /* What hangs from them goes by how they are drawn, which nobody is before whom they fight has been posed as well. */
+    for (const body of this.seen) body.ends?.update(body.skeleton.palette, body.drawn, body.at, dt);
+  }
+
+  /** Two who fight and are both solid, kept out of each other: every pair of them once. */
+  private parted(dt: number): void {
+    for (let i = 0; i < this.whose.length; i += 1) {
+      const thing = this.whose[i] as Thing;
+      const foe = knownFighter(thing)?.foe?.thing;
+      const k = foe === undefined ? -1 : this.whose.indexOf(foe);
+      /* Where each is the other's, the first of them does it for both. */
+      if (k < 0 || (k < i && knownFighter(foe as Thing)?.foe?.thing === thing)) continue;
+      const one = this.fending(thing, this.seen[i]);
+      const two = this.fending(foe, this.seen[k]);
+      const body = this.seen[i] as Body;
+      if (one !== null && two !== null)
+        keepApart(
+          one,
+          two,
+          (body.aside ??= { much: 0, speed: 0, x: 0, z: 0 }),
+          stands(thing) && stands(foe),
+          dt,
+        );
+    }
+  }
+
+  /** Somebody as `keepApart` takes them, in a pose of their own to be moved in. Null for who is not solid; and with no pose of their own for whom the world has. */
+  private fending(thing: Thing | undefined, body: Body | undefined): Parted | null {
+    if (thing === undefined || body === undefined || !thing.on('person', 'solid')) return null;
+    const { solid } = body.made;
+    if (solid === null) return null;
+    const parted = (body.parted ??= {
+      touch: limbsOf(body.skeleton, solid, body.limits),
+      pose: null,
+      at: body.at,
+      stoppedBy: undefined,
+    });
+    parted.pose = null;
+    parted.stoppedBy = undefined;
+    if (body.out?.isDown === true) return parted;
+    const pose = (body.fended ??= createPose(JOINTS.length));
+    pose.translation.set(body.drawn.translation);
+    pose.rotation.set(body.drawn.rotation);
+    pose.scale.set(body.drawn.scale);
+    body.drawn = pose;
+    const fighter = knownFighter(thing);
+    parted.pose = pose;
+    if (fighter?.move != null && body.clip === null)
+      parted.stoppedBy = aimedAt(
+        strikerOf(fighter, body.motion, body.handMade),
+        fighter.foe?.state === 'guarding',
+      );
+    return parted;
   }
 
   /** A pose with its joints where joints go, where whoever has it is kept to that: a pose of its own, since the one it is made from is gone on from. */
@@ -991,7 +1085,10 @@ export class People {
     const mode = jointsGo(thing.text('person', 'joints'));
     /* Nobody who has fallen rests a hand on themselves: they lie as the world has them. */
     const rests = how === undefined ? body.handMade?.rests : undefined;
-    const isSolid = how === undefined && (rests !== undefined || thing.on('person', 'solid'));
+    /* And a hand that lay on them is let go of over a moment, whatever they do next. */
+    const isLaid = body.touch?.isLaid === true;
+    const isSolid =
+      how === undefined && (rests !== undefined || isLaid || thing.on('person', 'solid'));
     if (mode === null && !isSolid) return pose;
     const kept = (body.kept ??= createPose(JOINTS.length));
     kept.translation.set(pose.translation);
@@ -1019,14 +1116,17 @@ export class People {
       void this.harden(body.key);
       return;
     }
-    body.touch ??= new BodyTouch(
-      body.skeleton,
-      solid,
-      personHands(body.skeleton.joints, restOfRig(rig), PERSON_PARTS),
-      isHeld && body.limits !== null ? { limits: body.limits } : {},
-    );
-    const long = body.handMade?.length ?? 1;
-    const now = ((body.seconds % long) + long) % long;
+    if (body.touch === null) {
+      body.touch = new BodyTouch(
+        body.skeleton,
+        solid,
+        personHands(body.skeleton.joints, restOfRig(rig), PERSON_PARTS),
+        isHeld && body.limits !== null ? { limits: body.limits } : {},
+      );
+      for (const top of this.onTop) body.touch.foresee(top, top === 'left' ? 'right' : 'left');
+    }
+    /* Held at its end where it does not go round, as its joints are: whoever has won stands there for longer than it takes to. */
+    const now = body.handMade === null ? 0 : momentIn(body.handMade, body.seconds);
     for (const { hand, on, from, to, fingers } of rests ?? NO_RESTS) {
       const weight = restWeight(from, to, now) * (1 - eased(Math.max(body.carried, body.left)));
       if (weight <= 0) continue;

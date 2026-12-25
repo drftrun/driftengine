@@ -1220,6 +1220,82 @@
     },
     {
       "module": "drift/animation",
+      "name": "easyStance",
+      "signature": "fn(stance: Stance, pose: Pose, dt: f32, amount: f32, pace: f32) -> bool",
+      "params": [
+        {
+          "name": "stance",
+          "type": "Stance"
+        },
+        {
+          "name": "pose",
+          "type": "Pose"
+        },
+        {
+          "name": "dt",
+          "type": "f32"
+        },
+        {
+          "name": "amount",
+          "type": "f32"
+        },
+        {
+          "name": "pace",
+          "type": "f32"
+        }
+      ],
+      "returns": "bool",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Have a body that stands with nothing to do put its weight on one leg, and after a while on the other. Before `quietBody`. `amount` is 1 for somebody at ease and 0 for somebody who has something to do, and `pace` how soon they go over: 1 waits, 4 is full of itself. Answers whether the pose changed, which it does not for who walks, sits or has a foot up.",
+      "implementation": "drift/animation.easyStance"
+    },
+    {
+      "module": "drift/animation",
+      "name": "quietBody",
+      "signature": "fn(quiet: Quiet, pose: Pose, dt: f32, amount: f32, worn: f32, stands: bool, firm: u32) -> bool",
+      "params": [
+        {
+          "name": "quiet",
+          "type": "Quiet"
+        },
+        {
+          "name": "pose",
+          "type": "Pose"
+        },
+        {
+          "name": "dt",
+          "type": "f32"
+        },
+        {
+          "name": "amount",
+          "type": "f32"
+        },
+        {
+          "name": "worn",
+          "type": "f32"
+        },
+        {
+          "name": "stands",
+          "type": "bool"
+        },
+        {
+          "name": "firm",
+          "type": "u32"
+        }
+      ],
+      "returns": "bool",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Have a body breathe, shift its weight and stir over a pose, wherever the pose has nothing for it to do. Before `steadyFeet` and the rest. `amount` is 1 for anybody and 0 for a statue, `worn` is 1 for somebody out of breath, `stands` is whether it is on its own feet, and `firm` adds up the arms that hold something: 1 the left, 2 the right. Answers whether the pose changed.",
+      "implementation": "drift/animation.quietBody"
+    },
+    {
+      "module": "drift/animation",
       "name": "holdJoints",
       "signature": "fn(limits: Limits, pose: Pose) -> u32",
       "params": [
@@ -9590,6 +9666,16 @@
       "module": "drift/animation",
       "name": "Head",
       "doc": "The head of one body, and what it looks at."
+    },
+    {
+      "module": "drift/animation",
+      "name": "Stance",
+      "doc": "How one body stands at ease: which leg it is on, and for how much longer."
+    },
+    {
+      "module": "drift/animation",
+      "name": "Quiet",
+      "doc": "What never stops in one body: its breath, its weight and its hands."
     },
     {
       "module": "drift/animation",

@@ -275,7 +275,7 @@ function startSound(): Promise<AudioGraph | null> {
   })();
   return soundAsked;
 }
-addEventListener('pointerdown', () => void startSound());
+addEventListener('pointerup', () => void startSound());
 addEventListener('keydown', () => void startSound());
 
 /* Every chime the show rang between two instants, on whichever graph is listening. */

@@ -6,6 +6,11 @@
  * every hair on the same samples, two that lie over each other cover no more than one.
  *
  * With one sample a pixel a hair is whole or is not there, by chance; where a frame is averaged over time that chance moves with it.
+ *
+ * **And none of it is the frame's ambient occlusion to darken**, which is what the scene's alpha says (`sceneCoverage.ts` of the engine). That is worked
+ * out from the picture's depth, where thousands of hairs a pixel wide are noise: it laid dark flecks along combed hair and
+ * blotches over light hair. How deep a place is in the hair, and what of the head is before it, is known here and is in its light already.
+ * What it gives up is the shade of what is no part of the head, such as the brim of a hat, unless that is among its solids.
  */
 import { outputTransformWgsl } from '@driftengine/core';
 import { SHARED_WGSL } from './shared.ts';
@@ -75,7 +80,7 @@ ${
   out.mask = ((row << begins) | (row >> (SAMPLES - begins))) & ((1u << SAMPLES) - 1u);
 `
     : ''
-}  out.color = vec4f(applyOutputTransform(in.color), 1.0);
+}  out.color = vec4f(applyOutputTransform(in.color), 0.0);
   return out;
 }
 `;

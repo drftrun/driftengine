@@ -1,6 +1,6 @@
 ---
 title: Working with a coding agent
-description: Start a project a coding agent can build on, give the agent the engine's skill and tools, and check every change by looking at the game on both backends.
+description: Skills that have Claude, Codex or Cursor make a game when you ask for one, the project they start, and how every change is checked by looking at the game.
 packages: ['@driftengine/create', '@driftengine/core', '@driftengine/mcp']
 plain: ['CHROME_PATH']
 covers: ['Coding agents']
@@ -14,7 +14,46 @@ of a rule is a test of the game. And a project can look at its own game on both 
 in words what it saw. This page sets a project up so that an agent, such as Claude Code, Codex or
 Cursor, works with all three.
 
+## Ask for a game
+
+Two skills come with the engine. `make-a-game` takes a request to a finished game: it settles the design, starts the
+project, builds it in an order that works and plays it before saying so. `driftengine` knows the engine. With both installed there is no
+command to remember. Open your agent in an empty folder and say what you want:
+
+> Make me a little game where a snowplough clears a village square before the sun comes up.
+
+**In Claude Code**, one line installs both skills and the engine's tools:
+
+```sh
+claude plugin install driftengine --marketplace drftrun/driftengine
+```
+
+Inside a session it is `/plugin install driftengine --marketplace drftrun/driftengine`. A Claude Code too old to know
+`--marketplace` there takes it in two: `/plugin marketplace add drftrun/driftengine`, then
+`/plugin install driftengine@driftengine`.
+
+**In Codex, Cursor, Gemini CLI and others**, a command that knows where each of them looks:
+
+```sh
+npx skills add drftrun/driftengine -g
+```
+
+`-g` makes them there in every folder; without it they are in this one. It is a tool of its authors and not of ours, and
+asks which agents you use.
+
+**In Claude on the web or the desktop**, download
+[make-a-game.zip](https://driftengine.dev/skills/make-a-game.zip) and
+[driftengine.zip](https://driftengine.dev/skills/driftengine.zip) and add each
+[as a skill of your own](https://support.claude.com/en/articles/12512180-using-skills-in-claude). Code execution has to
+be on. Claude works in a machine of its own there, with no graphics card, so it cannot look at the game: it builds it
+and tests its rules, and you are the first to see it.
+
+They do nothing until a game is asked for, and they leave a project that has another engine alone. A new version comes with each
+release: `claude plugin update driftengine@driftengine`, or `npx skills update`.
+
 ## Start a project
+
+By hand, or when the agent has no skill yet:
 
 ```sh
 npm create @driftengine@latest my-game
@@ -31,20 +70,21 @@ npm create @driftengine@latest my-game -- --template first-game
 ```
 
 The command asks nothing and installs nothing, so an agent can run it unattended. It writes a Vite
-and TypeScript project, its program under `src/`, and four things for an agent:
+and TypeScript project, its program under `src/`, and five things for an agent:
 
 ```text
 my-game/
   AGENTS.md                        how this project works, and when a change is done
-  .agents/skills/driftengine/      the engine's skill, where Codex, Cursor and others look
-  .claude/skills/driftengine/      the same skill, where Claude Code looks
+  .agents/skills/                  both skills, where Codex, Cursor and others look
+  .claude/skills/                  the same two, where Claude Code looks
   scripts/look.mjs                 npm run look: the game photographed on both backends
+  scripts/play.mjs                 npm run play: a round of it, played by a script
   .mcp.json  .cursor/  .codex/     how each agent starts the engine's tools, described below
 ```
 
 `AGENTS.md` is the file most coding agents read on their own when they open a project, Claude Code
 among them unless the project gives it an instructions file of its own. It lists the commands, the rules the compiler
-cannot check, and what done means here. The skill is longer and is read when the work needs it:
+cannot check, and what done means here. The `driftengine` skill is longer and is read when the work needs it:
 the shape of a program, the traps that look like problems in the engine, and where every page of this
 manual and every example is, at the version the project installed.
 
@@ -84,6 +124,28 @@ read an image.
 each system's own graphics path through ANGLE, Direct3D 11 and Metal, and reports the GPU it found
 on its second line, which is the line to read the first time.
 
+## Have it play
+
+`look` sees the first screen. Whether a round can be won is another question, and `npm run play` answers it:
+`scripts/play.mjs` plays the game with real keys on WebGPU and on WebGL2, and with thumbs on a phone's glass, takes
+pictures on the way and says what was as it should be.
+
+The script is the game's own, so the agent writes it with the game. The one in `first-game` walks to three orbs, stops
+the clock and walks by thumb. What plays is the engine's, `@driftengine/core/scripts/play.mjs`:
+
+```js
+await play({ url, phone: true }, async (game) => {
+  await game.shoot('1-start');
+  await game.keys('KeyW', 'KeyD'); // hold exactly these
+  game.check('an orb was reached', await game.until('globalThis.game.round.gathered > 0', 10));
+  await game.keys();
+});
+```
+
+A script that holds keys for a time somebody guessed wins nothing but the simplest game. So while a game is developed it
+puts what a player goes by on `globalThis`, and the script steers by that, as a player steers by the picture. The keys
+and the fingers are the page's own: your keyboard and pointer are not touched.
+
 ## Give the agent tools
 
 `@driftengine/mcp` is a server that runs on your machine and speaks the Model Context Protocol, which
@@ -118,24 +180,16 @@ npm create @driftengine@latest . -- --skill --mcp
 npm install --save-dev @driftengine/mcp
 ```
 
-`--skill` writes the skill into both folders, replacing an older copy of it. `--mcp` adds the server to
+`--skill` writes both skills into both folders, replacing older copies of them. `--mcp` adds the server to
 `.mcp.json`, `.cursor/mcp.json` and `.codex/config.toml`, keeping what those files hold. Neither
 touches anything else. Keep `@driftengine/mcp` at the version of the other engine packages, and run the
-first command again after an upgrade, so the skill describes the version installed.
+first command again after an upgrade, so the skills describe the version installed.
 
 Another client can start the same server with `node
 node_modules/@driftengine/mcp/bin/driftengine-mcp.mjs`, run in the project's directory.
 
-The skill is also in the engine's repository, in `skills/driftengine/`, where tools that install
-skills from a repository find it:
-
-```sh
-npx skills add drftrun/driftengine
-```
-
-That copy follows the repository's main branch rather than the version a project installed. To
-make the skill available in every project, copy the `driftengine` folder into
-`~/.claude/skills/` for Claude Code, or `~/.agents/skills/` for Codex and Cursor.
+The skills an agent has in every folder, [installed as above](#ask-for-a-game), follow the engine's newest release, and the
+two in a project are of the version it was started on.
 
 ## What the agent can read
 
@@ -153,7 +207,7 @@ make the skill available in every project, copy the `driftengine` folder into
 
 ## What still needs a person
 
-`npm run look` sees the first seconds after the game starts. The `play` tool gets further, to what its
-steps reach, and neither can say how the controls feel or whether the game is any good. Nor can
+`npm run look` sees the first seconds after the game starts and `npm run play` a round of it, and neither can say how
+the controls feel or whether the game is any good. Nor can
 `measure` say how fast the game runs on a phone, which only a phone can:
 [Shipping to the web](shipping-to-the-web.md) covers testing on one.

@@ -239,6 +239,12 @@ function main(args) {
   const plan = planRelease({ workspaces, changed, version: args[0], published });
   for (const [relative, manifest] of plan.manifests)
     writeFileSync(path.join(ROOT, relative), `${JSON.stringify(manifest, null, 2)}\n`);
+  /* The plugin for Claude is no package and is offered from this repository, so whoever has it is given a new one when this number moves. */
+  const plugin = path.join(ROOT, 'skills/.claude-plugin/plugin.json');
+  writeFileSync(
+    plugin,
+    readFileSync(plugin, 'utf8').replace(/("version": )"[^"]*"/, `$1"${args[0]}"`),
+  );
   /* The changelog's head says what it published, if it is this release: the entries are written by hand, the list is not. */
   const changelog = path.join(ROOT, 'packages/core/CHANGELOG.json');
   const releases = JSON.parse(readFileSync(changelog, 'utf8'));

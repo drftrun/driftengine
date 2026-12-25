@@ -6,7 +6,8 @@
  * a neck does without the body.
  *
  * Measured on people who box: beside their own chest a head usually turns ten degrees, tips six and nods four. An `awake` of 1 gives
- * about half of that, since a movement and its weight have the rest. More than that is a nodding toy.
+ * about half of that, since a movement and its weight have the rest. More than that is a nodding toy. And it goes there slowly over a body
+ * that stands still, some three degrees in half a second, and twice as fast over one that is moving about, as people were seen to.
  *
  * Somebody whose neck is not upright is left alone, whatever is asked: a head that looks about by itself is right for whoever
  * stands or sits, and horrible on whoever lies there. What would make that wrong is somebody awake in a bed, whom a movement of
@@ -14,10 +15,12 @@
  */
 import type { Joint } from '@driftengine/drft';
 
+import { sizeOf } from '../ikMath.ts';
 import type { Pose } from '../pose.ts';
 import type { PersonJoints } from './standing.ts';
 import {
   aboutInto,
+  awayInto,
   joinInto,
   jointOf,
   places,
@@ -39,9 +42,14 @@ const DOWN = 4 * RAD;
 const AFTER = 13 * RAD;
 const UP = 15 * RAD;
 const BESIDE = 1.2;
-/** How much of where it goes the neck does. The head turns back over it, so that it is moved and not only leant. */
+/** How much of where it goes the neck does; and of going over to a side, where the head turns back over it: it is moved and not only leant. */
 const NECK = 0.5;
-const BACK = 0.55;
+const LEANS = 0.8;
+const LEANT = 0.67;
+/** How fast its own looks go over a chest that is still, and over one that turns: slower than `SLOW` it is still, in radians a second. */
+const PACE = [0.7, 1.9] as const;
+const SLOW = 8 * RAD;
+const FAST = 26 * RAD;
 
 /** What is known of the body on a frame. One object may be kept and written to again. */
 export interface HeadNow {
@@ -60,6 +68,7 @@ const whole = new Float64Array(4);
 const one = new Float64Array(4);
 const neckNow = new Float64Array(4);
 const headNow = new Float64Array(4);
+const gone = new Float64Array(3);
 
 /** Something that wanders and never comes round the same way twice. */
 const drift = (t: number, k: number): number =>
@@ -74,6 +83,10 @@ export class AwakeHead {
   private awake = 0;
   private yaw = 0;
   private pitch = 0;
+  /** How what the neck hangs from was turned in the world last, whether that is known, and how much of a body in motion it is on. */
+  private readonly was = new Float64Array(4);
+  private known = false;
+  private stirs = 0;
 
   /** `seed` is any number of whoever this is, so that two beside each other do not nod together. */
   constructor(
@@ -90,7 +103,8 @@ export class AwakeHead {
 
   /** The body was put somewhere else, or is somebody else: it looks nowhere yet. */
   settle(): void {
-    this.awake = this.yaw = this.pitch = 0;
+    this.awake = this.yaw = this.pitch = this.stirs = 0;
+    this.known = false;
   }
 
   /**
@@ -98,10 +112,11 @@ export class AwakeHead {
    * pose, which it leaves as it was to the last bit once it is asked for nothing and has come home.
    */
   step(pose: Pose, at: ArrayLike<number>, dtSec: number, { awake, follows, to }: HeadNow): boolean {
-    this.time += dtSec;
+    this.time += dtSec * (PACE[0] + (PACE[1] - PACE[0]) * this.stirs);
     const asleep = awake <= 0 && (follows <= 0 || to === null);
     if (asleep && this.awake + Math.abs(this.yaw) + Math.abs(this.pitch) < 1e-3) {
       this.awake = this.yaw = this.pitch = 0;
+      this.known = false;
       return false;
     }
     const { joints, neck, head } = this;
@@ -120,10 +135,13 @@ export class AwakeHead {
       (places[head * 3 + 1] as number) - (places[from + 1] as number),
       (places[head * 3 + 2] as number) - (places[from + 2] as number),
     );
-    const tall = Math.hypot(way[0] as number, way[1] as number, way[2] as number) || 1;
+    const tall = sizeOf(way[0] as number, way[1] as number, way[2] as number) || 1;
     const upright = within(((way[1] as number) / tall - 0.4) / 0.35, 0, 1);
     this.awake += (awake * upright - this.awake) * (1 - Math.exp(-dtSec * 5));
 
+    if (above < 0) one.set(body);
+    else joinInto(one, 0, body, 0, turns, above * 4);
+    this.stir(one, dtSec);
     joinInto(neckNow, 0, body, 0, turns, neck * 4);
     joinInto(headNow, 0, body, 0, turns, head * 4);
     /* Which way it looks as the movement has it, and how far that is from what it looks at. */
@@ -131,7 +149,7 @@ export class AwakeHead {
     const fx = way[0] as number;
     const fy = way[1] as number;
     const fz = way[2] as number;
-    const flat = Math.hypot(fx, fz) || 1;
+    const flat = sizeOf(fx, 0, fz) || 1;
     let aside = 0;
     let up = 0;
     if (to !== null && follows > 0) {
@@ -150,7 +168,7 @@ export class AwakeHead {
       const round = wrapped(Math.atan2(dx, dz) - Math.atan2(fx, fz));
       if (Math.abs(round) < BESIDE) {
         aside = held(round * 0.7, AFTER) * follows * upright;
-        const high = Math.atan2(dy, Math.max(0.3, Math.hypot(dx, dz)));
+        const high = Math.atan2(dy, Math.max(0.3, sizeOf(dx, 0, dz)));
         up = held((high - Math.asin(within(fy, -1, 1))) * 0.7, UP) * follows * upright;
       }
     }
@@ -167,8 +185,8 @@ export class AwakeHead {
     const az = -fx / flat;
     const px = fx / flat;
     const pz = fz / flat;
-    about3(lean, (this.yaw + wy) * NECK, ax, az, wn - this.pitch * NECK, px, pz, wr * 1.5);
-    about3(whole, this.yaw + wy, ax, az, wn * 0.5 - this.pitch, px, pz, wr * 1.5 * (1 - BACK));
+    about3(lean, (this.yaw + wy) * NECK, ax, az, wn - this.pitch * NECK, px, pz, wr * LEANS);
+    about3(whole, this.yaw + wy, ax, az, wn * 0.5 - this.pitch, px, pz, wr * LEANT);
     joinInto(neckNow, 0, lean, 0, neckNow, 0);
     joinInto(headNow, 0, whole, 0, headNow, 0);
     if (above < 0) joinInto(one, 0, body, 0, IDENTITY, 0);
@@ -176,6 +194,18 @@ export class AwakeHead {
     withinInto(pose.rotation, neck * 4, one, 0, neckNow, 0);
     withinInto(pose.rotation, head * 4, neckNow, 0, headNow, 0);
     return true;
+  }
+
+  /** How fast what it is on is turning, which is how lively a head is. Nobody's chest turns about in a frame: they were put there. */
+  private stir(now: Float64Array, dtSec: number): void {
+    if (this.known && dtSec > 1e-5) {
+      awayInto(gone, 0, this.was, 0, now, 0);
+      const fast = sizeOf(gone[0] as number, gone[1] as number, gone[2] as number) / dtSec;
+      this.stirs +=
+        (within((fast - SLOW) / (FAST - SLOW), 0, 1) - this.stirs) * (1 - Math.exp(-dtSec * 2));
+    }
+    this.was.set(now);
+    this.known = true;
   }
 }
 const IDENTITY = new Float64Array([0, 0, 0, 1]);

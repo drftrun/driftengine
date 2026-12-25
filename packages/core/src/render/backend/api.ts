@@ -387,8 +387,14 @@ export type RendererApi = Omit<
    * **Once a frame, before the character's draws**: a second update in one frame reaches every
    * draw of it on WebGPU, whose texture writes land ahead of the frame's commands. Last frame's
    * are kept for the motion a temporal resolve needs, and a frame with no update did not move.
+   *
+   * `folds` is how much each is squeezed, as `SkinnedCloth.folds` gives it, for a material whose detail has `wrinkles`; absent, nothing is.
    */
-  updateClothParticles(particles: ClothParticlesHandle, positions: Float32Array): void;
+  updateClothParticles(
+    particles: ClothParticlesHandle,
+    positions: Float32Array,
+    folds?: Float32Array,
+  ): void;
   /**
    * Place the skinned draws that follow — lit and cast — by a cloth: the mesh's binding and the
    * character's particles. Null for none, which every draw is until this is called; per-draw state,

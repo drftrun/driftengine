@@ -12,35 +12,45 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { SKILL, importedPackages, projectPage, stale } from './create-templates.mjs';
+import { SKILLS, importedPackages, projectPage, stale } from './create-templates.mjs';
 import { barrelNames, proseOf, symbolMentions } from './manual.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const skillText = readFileSync(path.join(ROOT, SKILL, 'SKILL.md'), 'utf8');
+const textOf = (skill) => readFileSync(path.join(ROOT, skill, 'SKILL.md'), 'utf8');
 
 test('THE SKILL AND THE TEMPLATES ARE WHAT THE GENERATOR WOULD WRITE TODAY', () => {
   const problems = stale(ROOT);
   assert.deepEqual(problems, [], `run \`npm run create:templates\`:\n  ${problems.join('\n  ')}`);
 });
 
-test('the skill frontmatter is what the Agent Skills format requires', () => {
-  const match = /^---\n([\s\S]*?)\n---\n/.exec(skillText);
-  assert.ok(match !== null, 'SKILL.md opens with frontmatter');
-  const fields = Object.fromEntries(
-    match[1].split('\n').map((line) => {
-      const at = line.indexOf(':');
-      return [line.slice(0, at), line.slice(at + 1).trim()];
-    }),
-  );
-  /* 1-64 lower-case letters, digits and single hyphens, equal to the folder's name. */
-  assert.match(fields.name, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
-  assert.ok(fields.name.length <= 64);
-  assert.equal(fields.name, path.basename(SKILL));
-  assert.ok(fields.description.length > 0 && fields.description.length <= 1024);
-  assert.equal(fields.license, 'Apache-2.0');
-  /* The format asks for under 500 lines, and the body is loaded whole when the skill is used. */
-  assert.ok(skillText.split('\n').length < 500, 'SKILL.md is under 500 lines');
-});
+for (const skill of SKILLS)
+  test(`the frontmatter of ${skill} is what the Agent Skills format requires`, () => {
+    const skillText = textOf(skill);
+    const match = /^---\n([\s\S]*?)\n---\n/.exec(skillText);
+    assert.ok(match !== null, 'SKILL.md opens with frontmatter');
+    const fields = Object.fromEntries(
+      match[1].split('\n').map((line) => {
+        const at = line.indexOf(':');
+        return [line.slice(0, at), line.slice(at + 1).trim()];
+      }),
+    );
+    /* 1-64 lower-case letters, digits and single hyphens, equal to the folder's name. */
+    assert.match(fields.name, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+    assert.ok(fields.name.length <= 64);
+    assert.equal(fields.name, path.basename(skill));
+    /* A name with either in it is refused where a skill is uploaded to Claude, as is an angle bracket. */
+    assert.doesNotMatch(fields.name, /claude|anthropic/);
+    assert.doesNotMatch(fields.description, /[<>]/);
+    assert.deepEqual(
+      Object.keys(fields),
+      ['name', 'description', 'license'],
+      'and no field another host refuses',
+    );
+    assert.ok(fields.description.length > 0 && fields.description.length <= 1024);
+    assert.equal(fields.license, 'Apache-2.0');
+    /* The format asks for under 500 lines, and the body is loaded whole when the skill is used. */
+    assert.ok(skillText.split('\n').length < 500, 'SKILL.md is under 500 lines');
+  });
 
 /**
  * Names the skill gives that belong to the platform, not the engine: the variable `look` reads for
@@ -51,9 +61,12 @@ const PLAIN = new Set(['CHROME_PATH', 'Math', 'Date']);
 
 test('every type and constant the skill names is exported by a package', () => {
   const names = barrelNames(ROOT);
-  const missing = symbolMentions(skillText.slice(skillText.indexOf('\n---\n') + 5))
-    .filter((mention) => !names.has(mention.name) && !PLAIN.has(mention.name))
-    .map((mention) => `${mention.name} (line ${mention.line})`);
+  const missing = SKILLS.flatMap((skill) => {
+    const text = textOf(skill);
+    return symbolMentions(text.slice(text.indexOf('\n---\n') + 5))
+      .filter((mention) => !names.has(mention.name) && !PLAIN.has(mention.name))
+      .map((mention) => `${mention.name} (${skill}, line ${mention.line})`);
+  });
   assert.deepEqual(missing, [], `the skill names what nothing exports:\n  ${missing.join('\n  ')}`);
 });
 
@@ -93,7 +106,9 @@ function engineSource() {
 test('every function and option the skill names occurs in the engine or the language', () => {
   const source = engineSource();
   const words = new Set();
-  for (const match of proseOf(skillText).matchAll(/`([a-z][A-Za-z0-9]*)(?:\([^`]*\))?`/g)) {
+  for (const match of SKILLS.map((skill) => proseOf(textOf(skill)))
+    .join('\n')
+    .matchAll(/`([a-z][A-Za-z0-9]*)(?:\([^`]*\))?`/g)) {
     if (/[A-Z]/.test(match[1]) || match[0].includes('(')) words.add(match[1]);
   }
   const missing = [...words].filter((word) => !new RegExp(`\\b${word}\\b`).test(source));
@@ -102,6 +117,52 @@ test('every function and option the skill names occurs in the engine or the lang
     [],
     `the skill names what the source never mentions:\n  ${missing.join('\n  ')}`,
   );
+});
+
+test('EVERY PAGE, EXAMPLE, TOOL AND FILE THE SKILLS SEND AN AGENT TO IS THERE', () => {
+  const missing = [];
+  const examples = new Set(readdirSync(path.join(ROOT, 'examples')));
+  const tools = readFileSync(path.join(ROOT, 'packages/mcp/src/tools.ts'), 'utf8');
+  for (const skill of SKILLS) {
+    const text = textOf(skill);
+    for (const [, page] of text.matchAll(/`([a-z0-9-]+\/[a-z0-9-]+\.md)`/g))
+      if (!page.startsWith('references/') && !existsSync(path.join(ROOT, 'docs/manual', page)))
+        missing.push(`${skill}: no page ${page}`);
+    for (const [, tool] of text.matchAll(/`([a-z]+_[a-z]+|look|play|measure)` tool/g))
+      if (!tools.includes(`name: '${tool}'`)) missing.push(`${skill}: no tool ${tool}`);
+    /* The table of what to read for which game: its second column is examples and nothing else. */
+    for (const row of text.matchAll(/^\| (?!The game)[^|`]+\| ([^|]+) \|[^|]+\|$/gm))
+      for (const [, name] of row[1].matchAll(/`([^`]+)`/g))
+        if (!examples.has(name)) missing.push(`${skill}: no example ${name}`);
+    for (const [, link] of text.matchAll(/\]\((?!https:)([^)#]+)\)/g))
+      if (!existsSync(path.join(ROOT, skill, link))) missing.push(`${skill}: no file ${link}`);
+  }
+  assert.deepEqual(missing, []);
+  assert.match(
+    textOf('skills/make-a-game'),
+    /^\| Racing.*`vehicle`/m,
+    'the table is what was read',
+  );
+});
+
+/**
+ * The plugin for Claude: this repository is its marketplace and `skills/` is all that is copied to whoever installs it.
+ *
+ * `claude plugin validate . --strict` says the same of the files' shape, on a machine that has it.
+ */
+test('THE PLUGIN HAS EVERY SKILL, a server that is there, and the version of this release', () => {
+  const read = (file) => JSON.parse(readFileSync(path.join(ROOT, file), 'utf8'));
+  const [entry] = read('.claude-plugin/marketplace.json').plugins;
+  assert.equal(entry.source, './skills');
+  const plugin = read('skills/.claude-plugin/plugin.json');
+  assert.equal(plugin.name, entry.name);
+  assert.deepEqual(plugin.skills.map((one) => path.posix.join('skills', one)).sort(), SKILLS);
+  assert.equal(plugin.version, read('package.json').version, 'scripts/release.mjs writes it');
+  const [root, file] = plugin.mcpServers.driftengine.args[0].split('/');
+  assert.equal(root, '${CLAUDE_PLUGIN_ROOT}');
+  const server = readFileSync(path.join(ROOT, 'skills', file), 'utf8');
+  assert.match(server, /@driftengine\/mcp@\$\{major\}/);
+  assert.match(readFileSync(path.join(ROOT, 'packages/mcp/src/cli.ts'), 'utf8'), /'--follow'/);
 });
 
 test("a project's page loses the index's link, gains an icon, and finds its program in src", () => {

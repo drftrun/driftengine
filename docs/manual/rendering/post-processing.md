@@ -134,6 +134,10 @@ corner stays the colour of the smoke, and a pane at 0.85 opacity takes 0.15 of t
 it. Light added on top, such as sparks or a glow, is darkened with the surface it lands on. A pass of
 your own says which of these its blending is; see [Custom passes](custom-passes.md).
 
+**Hair takes none of it**, drawn hair by hair or as cards with `hairModel`. To an estimate that reads depth a head of hair is noise, and
+what came of it was dark flecks along combed hair and dirty smears where cards lie over each other. Hair by hair knows how deep
+each part of it lies by itself, and cards do once `withHairDepth` has told them: see [Hair](hair.md).
+
 ## Antialiasing
 
 With `screenEffects` on, the canvas's own antialiasing is turned off, because only one full-screen
