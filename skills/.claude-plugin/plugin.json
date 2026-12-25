@@ -8,8 +8,14 @@
   "repository": "https://github.com/drftrun/driftengine",
   "license": "Apache-2.0",
   "keywords": ["game", "game-engine", "3d", "webgpu", "webgl", "typescript"],
+  "icon": "./.claude-plugin/icon.png",
+  "documentationUrl": "https://driftengine.dev/docs/start/with-an-agent",
+  "supportUrl": "https://github.com/drftrun/driftengine/issues",
+  "privacyPolicyUrl": "https://driftengine.dev/privacy",
+  "termsOfServiceUrl": "https://driftengine.dev/terms",
+  "network": { "hosts": ["registry.npmjs.org", "raw.githubusercontent.com", "driftengine.dev"] },
   "skills": ["./make-a-game", "./driftengine"],
   "mcpServers": {
-    "driftengine": { "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/server.mjs"] }
+    "driftengine": { "command": "npx", "args": ["-y", "@driftengine/mcp@4.29.0", "--follow"] }
   }
 }

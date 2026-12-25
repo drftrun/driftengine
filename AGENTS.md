@@ -516,8 +516,10 @@ barrel is: nothing in them is written twice, and nothing in them is a claim no t
   fails until it has. Edit `skills/driftengine/SKILL.md` by hand, and only there.
 - **Two skills, and `skills/` is also the plugin for Claude** (2026-12-25). `make-a-game` is chosen when somebody asks for a game and names no
   engine, and `driftengine` is the reference it sends an agent to. `.claude-plugin/marketplace.json` at the root offers `skills/` as a plugin, so what
-  is in that folder is all that is copied to whoever installs it: keep it to skills, the manifest and `server.mjs`. Its version is the release's,
-  which `scripts/release.mjs` writes, because nobody is given a new copy until that number moves. **A change to `make-a-game` is tried by
+  is in that folder is all that is copied to whoever installs it: keep it to skills, the manifest and its `README.md`, which is what
+  Anthropic's directory shows of it. Its version is the release's, which `scripts/release.mjs` writes, because nobody is given a new copy until that
+  number moves; it starts `@driftengine/mcp` at the exact version npm has, since the directory refuses a range. The directory follows `main`, and
+  `claude plugin validate ./skills --profile directory --strict` is the part of its checks that runs here. **A change to `make-a-game` is tried by
   having an agent that has read nothing else make a game with it**: the gates check that what it names is there and cannot tell whether it helps.
 - **Every name the skill gives an agent is checked against the source**, and its frontmatter
   against the Agent Skills format. An invented function in a skill is an agent's afternoon.

@@ -4,7 +4,13 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { builtFrom, onlyRangesMoved, planRelease, readWorkspaces } from './release.mjs';
+import {
+  builtFrom,
+  onlyRangesMoved,
+  planRelease,
+  pluginReleased,
+  readWorkspaces,
+} from './release.mjs';
 
 /** A small engine: core, game on core, the packager and its host, create, and the private workspaces. */
 const engine = () => [
@@ -205,4 +211,24 @@ test('KNOWS WHAT A PACKAGE CARRIES FROM ELSEWHERE: the engine in the editor, and
   assert.ok(!editor.includes('packages/editor/src'), 'its own folder is asked anyway');
   assert.deepEqual(builtFrom('@driftengine/mcp', workspaces), ['docs/manual', 'examples']);
   assert.deepEqual(builtFrom('@driftengine/core', workspaces), []);
+});
+
+test('THE PLUGIN FOR CLAUDE TAKES THE NUMBER OF THE RELEASE, and starts the tools at the version they have on npm', () => {
+  const plugin = `{
+  "name": "driftengine",
+  "version": "4.29.0",
+  "author": { "name": "Somebody" },
+  "mcpServers": { "driftengine": { "args": ["-y", "@driftengine/mcp@4.29.0", "--follow"] } }
+}
+`;
+  assert.equal(
+    pluginReleased(plugin, { version: '4.31.0', tools: '4.30.0' }),
+    plugin
+      .replace('"version": "4.29.0"', '"version": "4.31.0"')
+      .replace('mcp@4.29.0', 'mcp@4.30.0'),
+  );
+  assert.throws(
+    () => pluginReleased('{ "version": "4.29.0" }', { version: '4.31.0', tools: '4.30.0' }),
+    /names no @driftengine\/mcp/,
+  );
 });

@@ -157,6 +157,19 @@ export function planRelease({ workspaces, changed, version, published = new Map(
   return { released: [...released].sort(), manifests };
 }
 
+/**
+ * The plugin's manifest as a release leaves it: the release's own number, and its tools at the version `@driftengine/mcp` has on npm.
+ *
+ * The two differ whenever a release leaves the tools alone, and the number of the release would then name a package that does not exist.
+ */
+export function pluginReleased(manifest, { version, tools }) {
+  const pinned = /@driftengine\/mcp@[\d.]+/;
+  if (!pinned.test(manifest)) throw new Error('the plugin names no @driftengine/mcp at a version');
+  return manifest
+    .replace(/("version": )"[^"]*"/, `$1"${version}"`)
+    .replace(pinned, `@driftengine/mcp@${tools}`);
+}
+
 /** The workspace root and every workspace it declares, with their manifests. */
 export function readWorkspaces(root = ROOT) {
   const read = (relative) => JSON.parse(readFileSync(path.join(root, relative), 'utf8'));
@@ -241,10 +254,10 @@ function main(args) {
     writeFileSync(path.join(ROOT, relative), `${JSON.stringify(manifest, null, 2)}\n`);
   /* The plugin for Claude is no package and is offered from this repository, so whoever has it is given a new one when this number moves. */
   const plugin = path.join(ROOT, 'skills/.claude-plugin/plugin.json');
-  writeFileSync(
-    plugin,
-    readFileSync(plugin, 'utf8').replace(/("version": )"[^"]*"/, `$1"${args[0]}"`),
-  );
+  const tools = JSON.parse(
+    readFileSync(path.join(ROOT, 'packages/mcp/package.json'), 'utf8'),
+  ).version;
+  writeFileSync(plugin, pluginReleased(readFileSync(plugin, 'utf8'), { version: args[0], tools }));
   /* The changelog's head says what it published, if it is this release: the entries are written by hand, the list is not. */
   const changelog = path.join(ROOT, 'packages/core/CHANGELOG.json');
   const releases = JSON.parse(readFileSync(changelog, 'utf8'));
