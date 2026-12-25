@@ -13,10 +13,14 @@
  * frames those are, so it works for a clip nobody looked at, and a movement that drags its feet is seen to step instead. A foot
  * that is fast and low is picked up as it goes. What that costs is somebody who is meant to slide, on ice or on their knees, who
  * says they are not `on` their feet.
+ *
+ * **Whatever comes after it moves them again**: an ankle kept to how far it goes takes its foot along, and so does a body that is
+ * drawn aside or a leg kept out of somebody else's. `putBack` is for the end of all that.
  */
 import type { Joint } from '@driftengine/drft';
 
 import { sizeOf } from '../ikMath.ts';
+import type { JointLimits } from '../limits.ts';
 import type { Pose } from '../pose.ts';
 import type { LegJoints } from './legBend.ts';
 import { ankle, ball, bendLeg } from './legBend.ts';
@@ -57,6 +61,13 @@ const PICKED = 0.06;
 const STILL = 0.08;
 /** Farther than this in a frame, in metres, nobody walked: they were put there. */
 const PUT = 1.5;
+/**
+ * How often a foot is put back and its joints kept again, where they are kept: each time the leg over it leans a little otherwise, and the
+ * ankle is that little past its end. After three it is a tenth of a degree.
+ */
+const ROUNDS = 3;
+/** Nearer than this to its place, in metres, a foot is there. */
+const THERE = 1e-4;
 
 /** What is known of the body on a frame. One object may be kept and written to again. */
 export interface FeetNow {
@@ -69,6 +80,18 @@ export interface FeetNow {
   readonly left: number;
   readonly told: Pose | null;
 }
+
+/** What was done to a body since its feet were put where they stand. One object may be kept and written to again. */
+export interface PutBack {
+  /** What its joints were kept to, and are again: where an ankle goes no farther round, the foot turns on its ball. */
+  readonly limits?: JointLimits | undefined;
+  /**
+   * How far something may have pushed a standing foot before that foot steps out of its way, in metres for legs of 0.8, and stands where it was
+   * pushed to: somebody else's leg. Left out, it stands whatever is done to it.
+   */
+  readonly gives?: number | undefined;
+}
+const NOTHING: PutBack = {};
 
 interface Foot extends LegJoints {
   /** How high its ball is, standing as it was built, and its ankle. */
@@ -98,6 +121,18 @@ interface Foot extends LegJoints {
   /** For how long it has been still from the body, in seconds, and how high it is picked up for how fast it goes. */
   still: number;
   picked: number;
+  /** How far from where the movement has it something pushed it before it came down there, in the world: it has not strayed for being so. */
+  readonly given: Float64Array;
+  /** How far it was off that in this frame, from the body, while it stood. */
+  offX: number;
+  offZ: number;
+  offRound: number;
+  /** It was let go of because something pushed it, and goes where that has it. */
+  isPushed: boolean;
+  /** How much of its place is its own, from 1 where it stands or steps down to 0 where it goes with whatever else is done to its leg. */
+  firm: number;
+  /** Something else had it somewhere else than it was to be, and `last` is there: see `putBack`. */
+  isAside: boolean;
 }
 
 /** The body's own turn, size and place on this frame, and places to work in. One body at a time, so one of each. */
@@ -135,6 +170,7 @@ export class SteadyFeet {
   private readonly leg: number;
   private begun = false;
   private known = false;
+  private isOn = false;
   private readonly at = new Float64Array(3);
 
   /** `rest` is the skeleton standing as it was built, its soles on the ground at nought. */
@@ -158,8 +194,9 @@ export class SteadyFeet {
   settle(): void {
     this.known = this.begun = false;
     for (const f of this.feet) {
-      f.held = f.lifts = f.stands = f.comes = false;
-      f.restTurn = f.by = f.still = f.picked = 0;
+      f.held = f.lifts = f.stands = f.comes = f.isAside = f.isPushed = false;
+      f.given.fill(0);
+      f.restTurn = f.by = f.still = f.picked = f.firm = 0;
       f.rest.fill(0);
       f.since = AGAIN;
     }
@@ -188,12 +225,102 @@ export class SteadyFeet {
     this.at.set(centre);
     this.known = true;
     this.begun = false;
+    this.isOn = on;
 
     if (told !== null) standIn(joints, pose);
     const share = on && told !== null ? within(left, 0, 1) : 0;
     const one = this.put(feet[0], feet[1], pose, k, dtSec, on, share);
     const other = this.put(feet[1], feet[0], pose, k, dtSec, on, share);
     return one || other;
+  }
+
+  /**
+   * Put the feet back that `step` had stand, or on their way to where they will, once something else has been at the pose or has moved the
+   * body: in the same frame, after all of that and before it is drawn. The ball goes to its place, the sole stays turned as it was left, and the leg
+   * is bent to fit. A foot in the air is left where it is, but for one that was taken through the floor. `at` is as for `step`.
+   *
+   * Answers whether it changed the pose, which it leaves as it was to the last bit where nothing was done to them.
+   */
+  putBack(pose: Pose, at: ArrayLike<number>, { limits, gives }: PutBack = NOTHING): boolean {
+    if (!this.known || !this.isOn) return false;
+    const { joints, feet } = this;
+    size = turnOfMatrix(at, body);
+    for (let c = 0; c < 3; c += 1) centre[c] = at[12 + c] as number;
+    const rounds = limits === undefined ? 1 : ROUNDS;
+    let isAny = false;
+    for (let round = 1; round <= rounds; round += 1) {
+      standIn(joints, pose);
+      if (round === 1 && gives !== undefined) {
+        const most = (gives * this.leg * size) / 0.8;
+        this.giveWay(feet[0], feet[1], most);
+        this.giveWay(feet[1], feet[0], most);
+      }
+      const keeps = round < rounds ? limits : undefined;
+      const one = this.back(feet[0], pose, keeps);
+      const other = this.back(feet[1], pose, keeps);
+      if (!one && !other) break;
+      isAny = true;
+    }
+    if (isAny) standIn(joints, pose);
+    this.see(feet[0]);
+    this.see(feet[1]);
+    return isAny;
+  }
+
+  /** A foot that was pushed too far for it to stand there any longer let go: it goes with what pushes it, picked up, and comes down where that leaves it. */
+  private giveWay(f: Foot, other: Foot, most: number): void {
+    if (!f.held || (other.lifts && !other.held)) return;
+    inBody(f.place);
+    const x = (places[f.toe * 3] as number) - (spot[0] as number);
+    const z = (places[f.toe * 3 + 2] as number) - (spot[2] as number);
+    if (sizeOf(x, 0, z) * size <= most) return;
+    f.isPushed = true;
+    this.letGo(f, f.offX, f.offZ, f.offRound, true);
+  }
+
+  /** Where a foot that stands nowhere is drawn after all, so that it comes down from there and not from where it was to be. */
+  private see(f: Foot): void {
+    if (f.held) return;
+    inWorld(
+      places[f.toe * 3] as number,
+      places[f.toe * 3 + 1] as number,
+      places[f.toe * 3 + 2] as number,
+    );
+    f.isAside =
+      Math.abs((spot[0] as number) - (f.last[0] as number)) +
+        Math.abs((spot[2] as number) - (f.last[2] as number)) >
+      THERE;
+    if (f.isAside) f.last.set(spot);
+  }
+
+  /** One foot to where it was drawn, by as much as its ball is off, and its leg after it. */
+  private back(f: Foot, pose: Pose, limits: JointLimits | undefined): boolean {
+    inBody(f.last);
+    const u = f.firm * f.firm * (3 - 2 * f.firm);
+    const y = places[f.toe * 3 + 1] as number;
+    const dx = u * ((spot[0] as number) - (places[f.toe * 3] as number));
+    const dz = u * ((spot[2] as number) - (places[f.toe * 3 + 2] as number));
+    const low = Math.min(f.ball, spot[1] as number);
+    let dy = Math.max(u * ((spot[1] as number) - y), low - y);
+    /* A sole that was tipped back by its ankle stands on its heel. */
+    const heel = (places[f.foot * 3 + 1] as number) + dy;
+    dy += Math.max(0, Math.min(f.ankle * 0.8, f.saidAnkle) - heel);
+    if ((Math.abs(dx) + Math.abs(dy) + Math.abs(dz)) * size < THERE) return false;
+    spot[0] = dx;
+    spot[1] = dy;
+    spot[2] = dz;
+    for (let c = 0; c < 3; c += 1) {
+      ball[c] = (places[f.toe * 3 + c] as number) + (spot[c] as number);
+      ankle[c] = (places[f.foot * 3 + c] as number) + (spot[c] as number);
+    }
+    bendLeg(f, pose, 0);
+    if (limits !== undefined) {
+      limits.hold(f.thigh, pose.rotation, f.thigh * 4);
+      limits.hold(f.shin, pose.rotation, f.shin * 4);
+      limits.hold(f.foot, pose.rotation, f.foot * 4);
+      limits.hold(f.toe, pose.rotation, f.toe * 4);
+    }
+    return true;
   }
 
   /** Whether a movement has a foot stand, and as one begins, how far that is from where the foot was drawn. */
@@ -295,7 +422,13 @@ export class SteadyFeet {
       asBody(f.toward[0] as number, f.toward[1] as number, f.toward[2] as number);
       round = wrapped(Math.atan2(spot[0] as number, spot[2] as number) - turn);
       const far = other.lifts && !other.held ? WAITS : 1;
-      const strayed = sizeOf(dx, 0, dz) * size > FAR * k * far || Math.abs(round) > ROUND * far;
+      asBody(f.given[0] as number, f.given[1] as number, f.given[2] as number);
+      const strayed =
+        sizeOf(dx - (spot[0] as number), 0, dz - (spot[2] as number)) * size > FAR * k * far ||
+        Math.abs(round) > ROUND * far;
+      f.offX = dx;
+      f.offZ = dz;
+      f.offRound = round;
       if (!stands || strayed) this.letGo(f, dx, dz, round, stands);
     }
     if (!f.held) {
@@ -319,7 +452,17 @@ export class SteadyFeet {
       } else if (stands && (u >= 1 || !f.lifts)) {
         /* Down, and nothing left to put right: this is its place. */
         f.held = true;
-        f.lifts = false;
+        f.lifts = f.isPushed = false;
+        f.given.fill(0);
+        if (f.isAside) {
+          inBody(f.last);
+          dx = (spot[0] as number) - x;
+          dz = (spot[2] as number) - z;
+          turnInto(f.given, 0, body, 0, dx * size, 0, dz * size);
+        }
+        f.offX = dx;
+        f.offZ = dz;
+        f.offRound = round;
         inWorld(x + dx, ball[1] as number, z + dz);
         f.place.set(spot);
         turnInto(f.toward, 0, body, 0, Math.sin(turn + round), 0, Math.cos(turn + round));
@@ -328,6 +471,10 @@ export class SteadyFeet {
     const y = (ball[1] as number) + up;
     inWorld(x + dx, y, z + dz);
     f.last.set(spot);
+    f.isAside = false;
+    /* On its way to where it will stand, a foot goes there. The same foot of a kick was let go of too, and that is no step. */
+    const goes = f.held || (f.lifts && stands && f.since < AGAIN && !f.isPushed);
+    f.firm = goes ? 1 : Math.max(0, f.firm - dtSec / AGAIN);
     if ((moved + Math.abs(dx) + Math.abs(dz) + up) * size + Math.abs(round) < 1e-4) return false;
 
     /* The ankle carried round the ball of the foot, and the ball where it belongs. */
@@ -411,5 +558,12 @@ function footOf(joints: readonly Joint[], side: SideJoints): Foot {
     saidAnkle: 0,
     still: 0,
     picked: 0,
+    isAside: false,
+    firm: 0,
+    given: new Float64Array(3),
+    offX: 0,
+    offZ: 0,
+    offRound: 0,
+    isPushed: false,
   };
 }

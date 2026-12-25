@@ -16,11 +16,12 @@
  * A cloth with no rig is skinned by its model matrix alone: one joint, weight 1, whose matrix the
  * solver uploads as the model.
  */
-import { batchesOf, clothApart, clothStrained } from '@driftengine/physics';
+import { batchesOf, clothApart, clothStrained, clothUpright } from '@driftengine/physics';
 import type {
   ClothApart,
   ClothBatches,
   ClothStrained,
+  ClothUpright,
   SkinnedClothSetup,
 } from '@driftengine/physics';
 
@@ -33,6 +34,8 @@ export const CLOTH_LIMIT_BACK = 2;
 export const CLOTH_LIMIT_FRONT = 4;
 /** And that it is kept out of itself. */
 export const CLOTH_LIMIT_APART = 8;
+/** And that its triangles do not turn inside out. */
+export const CLOTH_LIMIT_UPRIGHT = 16;
 
 export interface PackedCloth {
   readonly count: number;
@@ -53,6 +56,8 @@ export interface PackedCloth {
   readonly limits: number;
   /** What of it is kept out of the rest of it. */
   readonly apart: ClothApart | null;
+  /** What of it does not turn inside out. */
+  readonly upright: ClothUpright | null;
   /** How it is told how much it is squeezed. */
   readonly strained: ClothStrained | null;
   /** Skin matrices the solver uploads a pose: the rig's joints, or one for the model alone. */
@@ -151,6 +156,7 @@ export function packCloth(setup: SkinnedClothSetup): PackedCloth {
   }
 
   const apart = clothApart(setup);
+  const upright = clothUpright(setup);
   return {
     count: n,
     statics,
@@ -165,8 +171,10 @@ export function packCloth(setup: SkinnedClothSetup): PackedCloth {
       (limits.maxDistance !== undefined ? CLOTH_LIMIT_MAX : 0) |
       (limits.backstop !== undefined ? CLOTH_LIMIT_BACK : 0) |
       (limits.frontstop !== undefined ? CLOTH_LIMIT_FRONT : 0) |
-      (apart !== null ? CLOTH_LIMIT_APART : 0),
+      (apart !== null ? CLOTH_LIMIT_APART : 0) |
+      (upright !== null ? CLOTH_LIMIT_UPRIGHT : 0),
     apart,
+    upright,
     strained: clothStrained(setup),
     joints: rigged ? (setup.inverseBind?.length ?? 0) / 16 : 1,
     rigged,

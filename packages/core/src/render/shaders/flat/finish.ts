@@ -89,7 +89,8 @@ void finishSurface(vec3 at) {
      mirror there looks past what is behind it to the other side: a lamp on the right drew a light line down the left. */
   float away = min(dot(fCoatNormal, mToEye), 0.0);
   fCoatNormal = normalize(fCoatNormal - mToEye * away);
-  float returned = sheenAlbedo(max(dot(mNormal, mToEye), 0.0), fSheenRoughness);
+  /* Nor is cloth seen edge on where its normal points away, as in a fold that has turned over: taken for that, all of its sheen was there and it was white. */
+  float returned = sheenAlbedo(abs(dot(mNormal, mToEye)), fSheenRoughness);
   fPastCoat = 1.0 - fCoat * coatFresnel(max(dot(fCoatNormal, mToEye), 0.0));
   fUnder = fPastCoat * (1.0 - max(fSheen.r, max(fSheen.g, fSheen.b)) * returned);
   fSheenAround = fSheen * (returned * fPastCoat);
@@ -112,7 +113,7 @@ vec3 finishSheen(vec3 l, float share) {
      and at the edge of the surface the lobe would then be divided by nothing. */
   float ndl = max(dot(mNormal, l), share);
   float ndh = max(dot(mNormal, normalize(l + mToEye)), 0.0);
-  float ndv = max(dot(mNormal, mToEye), 0.0);
+  float ndv = abs(dot(mNormal, mToEye));
   return fSheen * (clothLobe(ndh, ndl, ndv, fSheenRoughness) * share * fPastCoat);
 }
 

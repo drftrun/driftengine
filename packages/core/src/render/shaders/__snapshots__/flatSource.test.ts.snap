@@ -2,22 +2,22 @@
 
 exports[`all sixteen fragment permutations are stable, by hash 1`] = `
 {
-  "directionalShadows": "738b532d:341956",
-  "directionalShadows+environmentProbe": "ff23b3e0:368512",
-  "directionalShadows+environmentProbe+nightEmissive": "b399724c:370998",
-  "directionalShadows+nightEmissive": "93abf701:344442",
-  "environmentProbe": "5f97c118:340828",
-  "environmentProbe+nightEmissive": "8c257546:343314",
-  "nightEmissive": "5a9fea65:316758",
-  "none": "5dda77f3:314272",
-  "pointShadows": "eea2ea2c:355180",
-  "pointShadows+directionalShadows": "57fc254a:382864",
-  "pointShadows+directionalShadows+environmentProbe": "4a03aecf:409420",
-  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "2dd4bd33:411906",
-  "pointShadows+directionalShadows+nightEmissive": "7b11671e:385350",
-  "pointShadows+environmentProbe": "5eac552b:381736",
-  "pointShadows+environmentProbe+nightEmissive": "585214e1:384222",
-  "pointShadows+nightEmissive": "4bb94266:357666",
+  "directionalShadows": "7314d9c0:343666",
+  "directionalShadows+environmentProbe": "5a2d311d:370222",
+  "directionalShadows+environmentProbe+nightEmissive": "7e5d6b05:372708",
+  "directionalShadows+nightEmissive": "5c455c80:346152",
+  "environmentProbe": "ea5ec9a4:342144",
+  "environmentProbe+nightEmissive": "d9fa55a6:344630",
+  "nightEmissive": "ed8f6e79:318074",
+  "none": "f08fdd83:315588",
+  "pointShadows": "afe771b4:356496",
+  "pointShadows+directionalShadows": "86a2852d:384574",
+  "pointShadows+directionalShadows+environmentProbe": "72b55428:411130",
+  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "e64e4e7c:413616",
+  "pointShadows+directionalShadows+nightEmissive": "32fbec41:387060",
+  "pointShadows+environmentProbe": "1e39fb4f:383052",
+  "pointShadows+environmentProbe+nightEmissive": "66ff2f19:385538",
+  "pointShadows+nightEmissive": "3e8e9622:358982",
 }
 `;
 
@@ -3176,6 +3176,23 @@ mat3 tangentFrame(vec3 n, vec3 worldPos, vec2 uv, vec4 tangent, int hasTangents)
   return mat3(t, b, n);
 }
 
+/** The flat side of the triangle that the eye is on, where the surface bends, and nothing where it does not. Asked where control flow is uniform. */
+vec3 seenSide(vec3 eyeward) {
+  vec3 flatSide = cross(dFdx(vWorldPos), dFdy(vWorldPos));
+  float turns = length(fwidth(vNormal));
+  float far = length(fwidth(vWorldPos));
+  float size = length(flatSide);
+  if (turns < 2.0 * far || size < 1e-20) return vec3(0.0);
+  return flatSide * (sign(dot(flatSide, eyeward)) / size);
+}
+
+/** A normal that stands up from the side that is seen by at least so much. */
+vec3 leantUp(vec3 n, vec3 side) {
+  if (side == vec3(0.0)) return n;
+  return normalize(n + side * max(0.25 - dot(n, side), 0.0));
+}
+
+
 float cutoutAlpha(float alpha, vec2 texels) {
   vec2 dx = dFdx(texels);
   vec2 dy = dFdy(texels);
@@ -4017,7 +4034,8 @@ void finishSurface(vec3 at) {
      mirror there looks past what is behind it to the other side: a lamp on the right drew a light line down the left. */
   float away = min(dot(fCoatNormal, mToEye), 0.0);
   fCoatNormal = normalize(fCoatNormal - mToEye * away);
-  float returned = sheenAlbedo(max(dot(mNormal, mToEye), 0.0), fSheenRoughness);
+  /* Nor is cloth seen edge on where its normal points away, as in a fold that has turned over: taken for that, all of its sheen was there and it was white. */
+  float returned = sheenAlbedo(abs(dot(mNormal, mToEye)), fSheenRoughness);
   fPastCoat = 1.0 - fCoat * coatFresnel(max(dot(fCoatNormal, mToEye), 0.0));
   fUnder = fPastCoat * (1.0 - max(fSheen.r, max(fSheen.g, fSheen.b)) * returned);
   fSheenAround = fSheen * (returned * fPastCoat);
@@ -4040,7 +4058,7 @@ vec3 finishSheen(vec3 l, float share) {
      and at the edge of the surface the lobe would then be divided by nothing. */
   float ndl = max(dot(mNormal, l), share);
   float ndh = max(dot(mNormal, normalize(l + mToEye)), 0.0);
-  float ndv = max(dot(mNormal, mToEye), 0.0);
+  float ndv = abs(dot(mNormal, mToEye));
   return fSheen * (clothLobe(ndh, ndl, ndv, fSheenRoughness) * share * fPastCoat);
 }
 
@@ -5854,12 +5872,12 @@ void main() {
   if (uLightingEnabled != 0) {
     vec3 n = normalize(vNormal);
     /*
-     * **Which face of a two-sided surface this is, from the normal and not from the rasteriser.**
+     * **Which face of a two-sided surface this is, from the triangle and not from the rasteriser.**
      * The rasteriser's own facing flag would say it exactly, and it is one more input to the stage: the flat
      * shader already carries sixteen, WebGPU's ceiling, and the seventeenth made every pipeline
-     * invalid and every mesh draw nothing. A face whose own normal points away from the eye is the
-     * back of the sheet; what that gives up is a sliver at a curved silhouette, where a front face's
-     * interpolated normal already leans away and is lit as the back.
+     * invalid and every mesh draw nothing. So the triangle is asked, where the surface bends: see fold.ts. Asked of the eye alone, as it was, a normal
+     * that leans away round the edge of a bend was taken for the back of the sheet, and every outline and every fold of cloth had
+     * a line along it lit from the other side, white where it has a sheen.
      */
     /*
      * **Glass is two-sided whatever its material says**: a pane is symmetric, so from behind the
@@ -5867,7 +5885,15 @@ void main() {
      * Taken from the stored normal alone, a pane seen from behind glowed with the light on the
      * eye's side and not with the sun shining through it.
      */
-    bool backFace = (uMaterialFlags.w != 0 || glassTransmission > 0.0) && dot(n, uCameraPos - vWorldPos) < 0.0;
+    bool twoSided = uMaterialFlags.w != 0 || glassTransmission > 0.0;
+    vec3 eyeward = uCameraPos - vWorldPos;
+    bool backFace = twoSided && dot(n, eyeward) < 0.0;
+    /* The side of the triangle the eye is on, where the surface bends, and else nothing. */
+    vec3 side = vec3(0.0);
+    if (twoSided || MODEL_FINISH) {
+      side = seenSide(eyeward);
+      if (twoSided && side != vec3(0.0)) backFace = dot(n, side) < 0.0;
+    }
     /*
      * The authored normal, before either relief perturbs it.
      *
@@ -6067,6 +6093,7 @@ void main() {
      */
     shadingNormal = n;
     if (backFace) n = -n;
+    n = leantUp(n, side);
     /* A blending rim, on the base colour every light below reads: overlay.ts. */
     if (SURFACE_OVERLAY) albedo = overlayRimBase(albedo, surfaceAt.xy, n);
     /* And a view-turned hue over it, before any light reads it: iridescentOverlay.ts. */
@@ -6135,6 +6162,7 @@ void main() {
      */
     vec3 surfaceN = normalize(vNormal);
     if (backFace) surfaceN = -surfaceN;
+    surfaceN = leantUp(surfaceN, side);
     float surfaceNdl = dot(surfaceN, uDirectionalDir);
     /* Hair takes the sun from behind as well, and the plane of a card is not where a strand faces: whatever stands between the
        two is asked for, whichever way it is turned. Taken as a face turned from the light, which has nothing to shade, half a head
@@ -6146,6 +6174,10 @@ void main() {
       shadeNdl = 1.0;
       shadeTolerance = HAIR_OFFSET;
     }
+    /* Skin takes light a little past where it turns from the sun, and is asked for there as anywhere else. Asked only of what is a metre
+       off, as a wall is that is nearly edge on, a neck in the shadow of its own chin had a line of light along where it turns. What may
+       shade it is farther off than a neck is thick, or it would be in its own. */
+    if (MODEL_SKIN) shadeNdl = 1.0;
     float sunShade = shadowFactor(shadeNdl, shadeTolerance);
     /* What the sun keeps through any glass on its way here: see sunGlassLookup. */
     vec3 sunGlass = sunGlassTint(max(surfaceNdl, 0.0));

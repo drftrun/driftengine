@@ -25,6 +25,10 @@ export interface ClothBindingData {
   /**
    * Three particle indices a vertex. Triangles that share particles are lit as one surface: what is round a particle is read from all of
    * these, so no two particles should stand for one place of the net but where its light is to have an edge.
+   *
+   * **Vertices that are in one place have to be given one binding**: the same three in the same order, coordinates, offset and weight. A mesh has two of them
+   * wherever its picture has a seam, and where one follows this triangle and the other the next they are set apart by as much as the net
+   * bends there, and a line of what is behind shows through. `bindToSheet` gives them one.
    */
   readonly triangles: Uint32Array;
   /** Barycentric u and v a vertex, for the second and third particle; the first takes the rest. */

@@ -111,20 +111,36 @@ export function turnedIn(
   };
 }
 
+interface Covering {
+  readonly points: Float32Array;
+  readonly corners: ArrayLike<number>;
+  /** Which of its points are of something laid round it, as a belt is: that has edges of its own, where nothing of the garment ends. */
+  readonly isLaidOn?: (i: number) => boolean;
+}
+
+/** Where a garment ends: its edges, but for those of a belt laid round it and those that lie under that. */
+function endsOf({ points, corners, isLaidOn }: Covering, count: number): readonly number[] {
+  const rim = rimOf(corners, count);
+  if (isLaidOn === undefined) return rim;
+  const laid = new Set(Array.from(corners).filter(isLaidOn));
+  const belt = nearest(points, laid, NEAR);
+  return rim.filter(
+    (i) =>
+      belt(points[i * 3] as number, points[i * 3 + 1] as number, points[i * 3 + 2] as number) < 0,
+  );
+}
+
 /** Marks each point of a garment that lies under another, away from that one's edge. */
 export function coveredBy(
   under: Float32Array,
-  over: {
-    readonly points: Float32Array;
-    readonly normals: Float32Array;
-    readonly corners: ArrayLike<number>;
-  },
+  over: Covering & { readonly normals: Float32Array },
   covered: Uint8Array,
 ): void {
   const count = over.points.length / 3;
   const used = new Set(Array.from(over.corners));
   const sheet = nearest(over.points, used, NEAR);
-  const edge = nearest(over.points, rimOf(over.corners, count), UNDER);
+  const ends = endsOf(over, count);
+  const edge = nearest(over.points, ends, UNDER);
   for (let i = 0; i < covered.length; i += 1) {
     if (covered[i] === 1) continue;
     const [x, y, z] = [0, 1, 2].map((k) => under[i * 3 + k] as number) as [number, number, number];

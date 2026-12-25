@@ -214,12 +214,12 @@ export const MAIN_GLSL = `void main() {
   if (uLightingEnabled != 0) {
     vec3 n = normalize(vNormal);
     /*
-     * **Which face of a two-sided surface this is, from the normal and not from the rasteriser.**
+     * **Which face of a two-sided surface this is, from the triangle and not from the rasteriser.**
      * The rasteriser's own facing flag would say it exactly, and it is one more input to the stage: the flat
      * shader already carries sixteen, WebGPU's ceiling, and the seventeenth made every pipeline
-     * invalid and every mesh draw nothing. A face whose own normal points away from the eye is the
-     * back of the sheet; what that gives up is a sliver at a curved silhouette, where a front face's
-     * interpolated normal already leans away and is lit as the back.
+     * invalid and every mesh draw nothing. So the triangle is asked, where the surface bends: see fold.ts. Asked of the eye alone, as it was, a normal
+     * that leans away round the edge of a bend was taken for the back of the sheet, and every outline and every fold of cloth had
+     * a line along it lit from the other side, white where it has a sheen.
      */
     /*
      * **Glass is two-sided whatever its material says**: a pane is symmetric, so from behind the
@@ -227,7 +227,15 @@ export const MAIN_GLSL = `void main() {
      * Taken from the stored normal alone, a pane seen from behind glowed with the light on the
      * eye's side and not with the sun shining through it.
      */
-    bool backFace = (uMaterialFlags.w != 0 || glassTransmission > 0.0) && dot(n, uCameraPos - vWorldPos) < 0.0;
+    bool twoSided = uMaterialFlags.w != 0 || glassTransmission > 0.0;
+    vec3 eyeward = uCameraPos - vWorldPos;
+    bool backFace = twoSided && dot(n, eyeward) < 0.0;
+    /* The side of the triangle the eye is on, where the surface bends, and else nothing. */
+    vec3 side = vec3(0.0);
+    if (twoSided || MODEL_FINISH) {
+      side = seenSide(eyeward);
+      if (twoSided && side != vec3(0.0)) backFace = dot(n, side) < 0.0;
+    }
     /*
      * The authored normal, before either relief perturbs it.
      *
@@ -427,6 +435,7 @@ export const MAIN_GLSL = `void main() {
      */
     shadingNormal = n;
     if (backFace) n = -n;
+    n = leantUp(n, side);
     /* A blending rim, on the base colour every light below reads: overlay.ts. */
     if (SURFACE_OVERLAY) albedo = overlayRimBase(albedo, surfaceAt.xy, n);
     /* And a view-turned hue over it, before any light reads it: iridescentOverlay.ts. */
@@ -495,6 +504,7 @@ export const MAIN_GLSL = `void main() {
      */
     vec3 surfaceN = normalize(vNormal);
     if (backFace) surfaceN = -surfaceN;
+    surfaceN = leantUp(surfaceN, side);
     float surfaceNdl = dot(surfaceN, uDirectionalDir);
 #if DIRECTIONAL_SHADOWS
     /* Hair takes the sun from behind as well, and the plane of a card is not where a strand faces: whatever stands between the
@@ -507,6 +517,10 @@ export const MAIN_GLSL = `void main() {
       shadeNdl = 1.0;
       shadeTolerance = HAIR_OFFSET;
     }
+    /* Skin takes light a little past where it turns from the sun, and is asked for there as anywhere else. Asked only of what is a metre
+       off, as a wall is that is nearly edge on, a neck in the shadow of its own chin had a line of light along where it turns. What may
+       shade it is farther off than a neck is thick, or it would be in its own. */
+    if (MODEL_SKIN) shadeNdl = 1.0;
     float sunShade = shadowFactor(shadeNdl, shadeTolerance);
     /* What the sun keeps through any glass on its way here: see sunGlassLookup. */
     vec3 sunGlass = sunGlassTint(max(surfaceNdl, 0.0));

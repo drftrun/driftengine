@@ -144,7 +144,7 @@ limb(figure, [0, 1.4, 0], [0, 1.56, 0], 0.06, 0.055, SKIN);
 figure.addSphere([0, 1.67, 0.01], 0.105, SKIN);
 for (const side of [1, -1]) {
   figure.setJoint(side === 1 ? JOINT.left : JOINT.right);
-  limb(figure, alongArm(side, 0.05), alongArm(side, UPPER), 0.042, 0.042, SKIN);
+  limb(figure, alongArm(side, 0.09), alongArm(side, UPPER), 0.034, 0.042, SKIN);
   figure.setJoint(side === 1 ? JOINT.leftFore : JOINT.rightFore);
   limb(figure, alongArm(side, UPPER), alongArm(side, UPPER + FORE + 0.09), 0.042, 0.032, SKIN);
 }
@@ -369,6 +369,8 @@ const pictures = await Promise.all(
 const maps = renderer.createSurfaceTextureArray(pictures, { colorSpace: 'linear' });
 /** Squeezed along u, the way round, cloth has folds that run down it; squeezed along v, as a sleeve that is pushed up, folds that run round. */
 const wrinkled: SurfaceMaterial<SurfaceTextureHandle> = {
+  /* A cuff and a hem are open, and the inside of the cloth is seen in them. */
+  doubleSided: true,
   detail: {
     maps,
     regions: [],
@@ -381,6 +383,7 @@ const wrinkled: SurfaceMaterial<SurfaceTextureHandle> = {
   },
 };
 // #endregion
+const plain = { doubleSided: true };
 const binding = renderer.createClothBinding(handle, wool.binding);
 let isApart = flag('apart', '1') === '1';
 let isWrinkled = flag('folds', '1') === '1';
@@ -514,7 +517,7 @@ stage.run({
     renderer.setSkinPalette(palette);
     renderer.drawMesh(body, IDENTITY);
     if (isCloth) renderer.setCloth(binding, cloth.particles);
-    renderer.setMaterial(isWrinkled ? wrinkled : null);
+    renderer.setMaterial(isWrinkled ? wrinkled : plain);
     renderer.drawMesh(handle, IDENTITY);
     renderer.setMaterial(null);
     renderer.setCloth(null);

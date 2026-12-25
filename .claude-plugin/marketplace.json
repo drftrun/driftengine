@@ -10,7 +10,7 @@
     {
       "name": "driftengine",
       "displayName": "DriftEngine",
-      "version": "4.29.0",
+      "version": "4.29.1",
       "source": "./packages/create/templates",
       "description": "Make games by asking for them, with DriftEngine: from a request to a game that has been played, on the web, the desktop or Android. Two skills, with a local server that reads the engine's manual and looks at, plays and measures the game.",
       "author": {
@@ -24,7 +24,7 @@
       "mcpServers": {
         "driftengine": {
           "command": "npx",
-          "args": ["-y", "@driftengine/mcp@4.29.0", "--follow"]
+          "args": ["-y", "@driftengine/mcp@4.29.1", "--follow"]
         }
       }
     }

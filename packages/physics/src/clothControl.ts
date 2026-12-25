@@ -30,8 +30,8 @@ export interface ClothDevice {
   /**
    * One fixed step, `fraction` of the way from the last pose to the latest. `blend` is the share of
    * the simulation kept against the skinned pose after it, or 0 for no blend at all — not 1, which
-   * is a real last step of a blend and is applied. `share` is how much of what a collider moved since the
-   * last steps it moves in each substep of this one, which is what friction is against.
+   * is a real last step of a blend and is applied. `share` is how much of the way from the last pose to the latest falls in
+   * this step, or 0 where no pose came since: over which its substeps move the body.
    */
   step(fraction: number, blend: number, share: number): void;
 }
@@ -143,6 +143,6 @@ export class ClothControl {
       blend = (this.parameters.blendSteps - this.blendLeft + 1) / this.parameters.blendSteps;
       this.blendLeft--;
     }
-    this.device.step(fraction, blend, this.isPosed ? 1 / (steps * this.parameters.substeps) : 0);
+    this.device.step(fraction, blend, this.isPosed ? 1 / steps : 0);
   }
 }

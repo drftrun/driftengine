@@ -184,7 +184,6 @@ function overlappingEdges(mesh: PolyMesh): Portal[] {
 
 /** A portal's midpoint is its graph node's position, and the graph is in metres as a path is. */
 export function buildPortalGraph(mesh: PolyMesh): PortalGraph {
-  const slots = mesh.maxVertsPerPoly;
   const found = overlappingEdges(mesh);
   const portalCount = found.length;
 
@@ -213,6 +212,16 @@ export function buildPortalGraph(mesh: PolyMesh): PortalGraph {
   const polyStart = new Uint32Array(mesh.polyCount + 1);
   for (let poly = 0; poly < mesh.polyCount; poly += 1) {
     polyStart[poly + 1] = (polyStart[poly] as number) + (degree[poly] as number);
+  }
+  /*
+   * The most portals any polygon has, which is how many the start may have to leave by. **Not the
+   * corners a polygon may have**: one straight wall is one edge and has a portal for every room
+   * behind it, so a hall of four corners can have nine, and a start with four slots knew the first
+   * four and searched as though the other five were walled up.
+   */
+  let slots = 0;
+  for (let poly = 0; poly < mesh.polyCount; poly += 1) {
+    slots = Math.max(slots, degree[poly] as number);
   }
   const cursor = Uint32Array.from(polyStart.subarray(0, mesh.polyCount));
   const polyPortals = new Uint32Array(polyStart[mesh.polyCount] as number);
@@ -243,8 +252,8 @@ export function buildPortalGraph(mesh: PolyMesh): PortalGraph {
   }
 
   /*
-   * **A slot per portal for the goal, and `maxVertsPerPoly` for the start**, written as self-loops
-   * and rewritten per query. A self-loop is inert in a search with no negative costs — reaching a
+   * **A slot per portal for the goal, and `slots` for the start**, written as self-loops and
+   * rewritten per query. A self-loop is inert in a search with no negative costs — reaching a
    * node from itself can never improve what it already cost to get there — so a slot nobody is
    * using is a slot that does nothing, rather than a route with a large number on it that a
    * "no path" query would return as a path.
@@ -300,6 +309,46 @@ function midpoint(mesh: PolyMesh, a: number, b: number, axis: number): number {
   const first = mesh.vertices[a * 2 + axis] as number;
   const second = mesh.vertices[b * 2 + axis] as number;
   return origin + ((first + second) / 2) * mesh.cellSize;
+}
+
+/**
+ * Take out of a route the portals it only calls at, in place, and return how many it goes through.
+ *
+ * **An edge joins two portals of one polygon and does not say the route went through either.** Two
+ * portals of one wall are on one line, so stopping at the nearer costs what going past it costs,
+ * and which of the two the search takes is decided by how their costs were rounded. A route that
+ * stops there reads as going through a door and coming straight back: the polygons it names are the
+ * wrong ones from that door on, and the funnel is given its left and right the wrong way round.
+ *
+ * So a portal is kept only where the next one, or the goal, cannot be reached from the polygon the
+ * route already stands in. Leaving one out never makes a route longer, since the straight line past
+ * it is at most the two parts. `route` is the portals alone, `count` of them, and what is left is
+ * written to its front.
+ */
+export function dropPortalsPassed(
+  portals: PortalGraph,
+  route: Uint32Array,
+  count: number,
+  startPoly: number,
+  goalPoly: number,
+): number {
+  const { sides } = portals;
+  let kept = 0;
+  let current = startPoly;
+  for (let at = 0; at < count; at += 1) {
+    const portal = route[at] as number;
+    const next = at + 1 < count ? (route[at + 1] as number) : -1;
+    const staying =
+      next < 0
+        ? current === goalPoly
+        : sides[next * 2] === current || sides[next * 2 + 1] === current;
+    if (staying) continue;
+    route[kept] = portal;
+    kept += 1;
+    const near = sides[portal * 2] as number;
+    current = current === near ? (sides[portal * 2 + 1] as number) : near;
+  }
+  return kept;
 }
 
 /** Point the start node at the portals of the polygon holding it. */

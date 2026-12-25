@@ -3,7 +3,8 @@
  *
  * Turned with the shoulder alone, a hand on a hip slides up and down it as the two come nearer to each other, and one that hangs is in the hip
  * that comes out beside it. So a hand near the hips goes with the pelvis, one near the chest with the chest, and one that is out in the room
- * a part of the way, since whoever holds something up holds it there.
+ * a part of the way, since whoever holds something up holds it there. One that hangs lower than the hips is beside a thigh, which goes less and less
+ * far the farther down it is: the feet stay, so under hips that go over to one leg the other thigh swings out.
  *
  * What it gives up is a hand that is near a hip by chance, on its way past: for that long it goes with the hip as well.
  */
@@ -28,6 +29,8 @@ import {
 const [FREE, AT] = [0.6, 0.44];
 /** How far up from the hips to the neck a hand still is on the hips, and from where on it is on the chest. A waist is held up by the hips under it. */
 const [WAIST, RIBS] = [0.45, 0.55];
+/** How far under the joint of its hip a hand is altogether beside the thigh, in legs. */
+const THIGH = 0.12;
 /** How much a hand in the room goes along with the chest. */
 const CARRIED = 0.6;
 
@@ -54,11 +57,16 @@ export class ArmAlong {
   private readonly fore: number;
   private readonly hand: number;
   private readonly above: number;
+  private readonly thigh: number;
   /** Where the hand was and how it was turned, and how much it is at anything, and at the hips and not the chest. */
   private readonly place = new Float64Array(3);
   private readonly turn = new Float64Array(4);
   private near = 0;
   private low = 0;
+  /** Where the joint of the hip beside it was, how much of it is beside that thigh, and how far down that it is, in legs. */
+  private readonly hip = new Float64Array(3);
+  private hung = 0;
+  private down = 0;
 
   constructor(
     joints: readonly Joint[],
@@ -71,6 +79,7 @@ export class ArmAlong {
     this.fore = jointOf(joints, side.forearm);
     this.hand = jointOf(joints, side.hand);
     this.above = (joints[this.upper] as Joint).parent;
+    this.thigh = jointOf(joints, side.thigh);
   }
 
   /** Take the arm of the pose that was read, before anything of it leans. `long` is how long a leg of theirs is. */
@@ -82,6 +91,9 @@ export class ArmAlong {
     const high = Math.min(from(hand, chest, neck), from(hand, neck, upper)) / long;
     this.near = smooth((FREE - Math.min(low, high)) / (FREE - AT));
     this.low = 1 - smooth((this.up() - WAIST) / (RIBS - WAIST));
+    for (let c = 0; c < 3; c += 1) this.hip[c] = places[this.thigh * 3 + c] as number;
+    this.down = within(((this.hip[1] as number) - (this.place[1] as number)) / long, 0, 1);
+    this.hung = smooth(this.down / THIGH);
   }
 
   /** How far up the hand is, from the hips at 0 to the neck at 1. */
@@ -102,13 +114,20 @@ export class ArmAlong {
   /** Bend the arm of the pose that was read anew so that its hand is where what it is at has taken it, as much of that as `much`. */
   step(pose: Pose, pelvis: Went, chest: Went): void {
     const { near, low, place, upper, fore, hand } = this;
-    const p = near * low;
+    const beside = near * low * this.hung;
+    const p = near * low - beside;
     const q = near * (1 - low) + (1 - near) * CARRIED;
     goal.fill(0);
     carried(place, pelvis, p);
     carried(place, chest, q);
     const stays = (1 - near) * (1 - CARRIED);
-    for (let c = 0; c < 3; c += 1) goal[c] = (goal[c] as number) + (place[c] as number) * stays;
+    for (let c = 0; c < 3; c += 1) {
+      const went = (places[this.thigh * 3 + c] as number) - (this.hip[c] as number);
+      goal[c] =
+        (goal[c] as number) +
+        (place[c] as number) * (stays + beside) +
+        went * (1 - this.down) * beside;
+    }
     turnOfAxis(
       by,
       0,

@@ -38,9 +38,7 @@ test('A BACK FACE OF A TWO-SIDED SURFACE IS LIT AS ITS FRONT, after its map and 
    * flip and the map's in-plane tilt would still point the front's way, lighting every fold of a
    * curtain from the wrong side.
    */
-  expect(MAIN_GLSL).toContain(
-    'bool backFace = (uMaterialFlags.w != 0 || glassTransmission > 0.0) && dot(n, uCameraPos - vWorldPos) < 0.0;',
-  );
+  expect(MAIN_GLSL).toContain('bool twoSided = uMaterialFlags.w != 0 || glassTransmission > 0.0;');
   /* No gl_FrontFacing: it is a seventeenth fragment input, over WebGPU's sixteen. */
   expect(MAIN_GLSL).not.toContain('gl_FrontFacing');
   const flip = MAIN_GLSL.indexOf('if (backFace) n = -n;');

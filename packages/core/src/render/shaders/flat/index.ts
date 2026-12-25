@@ -2,6 +2,7 @@ import { resolveConditionals } from '../conditionals.ts';
 import { OCTAHEDRAL_GLSL } from '../octahedral.ts';
 import { PROBEGRID_GLSL } from './probeGrid.ts';
 import { TANGENT_FRAME_GLSL } from '../tangentFrame.ts';
+import { FOLD_GLSL } from './fold.ts';
 import { CUTOUT_COVERAGE_GLSL } from '../cutoutCoverage.ts';
 import { CUTOUT_DITHER_GLSL } from '../../cutoutDither.ts';
 import { preambleGlsl } from './preamble.ts';
@@ -725,6 +726,7 @@ export function flatFrag(options: FlatShaderOptions): string {
        * and `main` is unconditional by construction.
        */
       TANGENT_FRAME_GLSL,
+      FOLD_GLSL,
       /* Unconditional for the same reason, and called only where a cutoff was asked for. */
       CUTOUT_COVERAGE_GLSL,
       CUTOUT_DITHER_GLSL,

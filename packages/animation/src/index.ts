@@ -54,7 +54,7 @@ export { CharacterBody } from './characterBody.ts';
 export type { CutSkin } from './cutSkin.ts';
 export { cutSkin } from './cutSkin.ts';
 export type { JointRef, PersonJoints, SideJoints } from './alive/standing.ts';
-export type { FeetNow } from './alive/steadyFeet.ts';
+export type { FeetNow, PutBack } from './alive/steadyFeet.ts';
 export { SteadyFeet } from './alive/steadyFeet.ts';
 export type { WeightNow } from './alive/limbWeight.ts';
 export { LIMBS, LimbWeight } from './alive/limbWeight.ts';

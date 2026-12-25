@@ -330,3 +330,35 @@ it('REFUSES GARMENTS THAT DISAGREE ON THE STEP THEY TAKE TOGETHER, BY THE NUMBER
     /garment 1 has substeps 2 where garment 0 has 1/,
   );
 });
+
+/*
+ * **A body goes on in every substep, and what reads where it is reads which substep that is.** Its limbs first, then what is held, what does not
+ * turn inside out and what is kept off it, all with one slot that says the first of two and then the second.
+ */
+it('MOVES THE BODY ON IN EVERY SUBSTEP, and tells what goes by it which one it is', () => {
+  const { device, log } = recordingDevice();
+  const set = new GpuClothSet(device, [
+    {
+      ...chain({ substeps: 2, iterations: 1 }),
+      normals: Float32Array.from({ length: 9 }, (_, i) => (i % 3 === 2 ? 1 : 0)),
+      upright: { triangles: new Uint32Array([0, 1, 2]) },
+      colliders: [{ radius: 0.1, frame: new Float32Array(IDENTITY) }],
+    },
+  ]);
+  const batches = log.find((entry) => entry.label === 'cloth.batches');
+  if (batches === undefined) throw new Error('the batches were never written');
+  const words = new Uint32Array((batches.data as Uint32Array).buffer);
+  log.length = 0;
+  advance(set, 1 / 60, 1);
+  const seen: string[] = [];
+  for (let k = 0; k < log.length; k++) {
+    const kernel = (log[k]?.label ?? '').replace('cloth.cloth', '');
+    if (log[k]?.op !== 'pipeline' || kernel === 'Distance' || kernel === 'Finish') continue;
+    const at = (log[k + 1]?.offsets?.[1] ?? 0) / 4;
+    const goesByIt = ['Limbs', 'Predict', 'Upright', 'Limit'].includes(kernel);
+    seen.push(goesByIt ? `${kernel} ${words[at]} of ${words[at + 1]}` : kernel);
+  }
+  const substep = (s: number): string[] =>
+    ['Limbs', 'Predict', 'Upright', 'Limit'].map((kernel) => `${kernel} ${s} of 2`);
+  expect(seen).toEqual(['Pose', 'Rest', 'Begin', ...substep(1), ...substep(2), 'Publish']);
+});

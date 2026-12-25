@@ -73,7 +73,7 @@ Somebody, made from numbers: a body, what they wear, and how they move. Stands o
 
 | Field | Holds | Starts as | What it does |
 |---|---|---|---|
-| `body` | `simple`, `real` | `"simple"` | Simple shapes are light and suit any style. A real body has a measured face, fingers, eyes that blink and strands of hair, for about four times the drawing: a few of them on a phone. |
+| `body` | `simple`, `real` | `"simple"` | Simple shapes are light and suit any style. A real body has a measured face, fingers, eyes that blink and strands of hair, for about three times the drawing: a few of them on a phone. |
 | `face` | number, 0 to 999 | `1` | Whose it is: each whole number is somebody else, and 0 is the average of everybody. |
 | `height` | number, 0.4 to 6 (m) | `1.75` | In metres. |
 | `build` | number, 0 to 1 | `0.35` | 0 is thin and 1 is heavy. |

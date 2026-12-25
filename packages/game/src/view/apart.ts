@@ -118,11 +118,8 @@ function follow(aside: Aside, x: number, z: number, dt: number): void {
   aside.z = was * s + aside.z * c;
 }
 
-/**
- * Bring what of either is in the other out of them, whoever strikes first: their trunks by drawing both a little away from each other, and then their
- * limbs by how they are bent.
- */
-export function keepApart(
+/** Bring the trunks of two out of each other, by drawing both a little away from each other. What of their limbs is in the other is for `keepOff`. */
+export function drawApart(
   one: Parted,
   two: Parted,
   aside: Aside,
@@ -159,11 +156,13 @@ export function keepApart(
   aside.speed = (aside.speed - w * by) * e;
   aside.much = wants + (change + by) * e;
   moved(one.at, two.at, x * (aside.much - put), z * (aside.much - put));
+}
+/** Bring the limbs of one out of the other, by how they are bent. */
+export function keepOff(one: Parted, two: Parted): void {
+  WHO.touch = two.touch;
+  WHO.model = two.at;
+  WHO.mine = one.at;
   if (one.pose !== null) one.touch.keepOff(one.pose, WHO, one.stoppedBy);
-  WHO.touch = one.touch;
-  WHO.model = one.at;
-  WHO.mine = two.at;
-  if (two.pose !== null) two.touch.keepOff(two.pose, WHO, two.stoppedBy);
 }
 /** Whoever a limb is kept off, handed on: nobody keeps it. */
 const WHO = {} as { touch: BodyTouch; model: Float32Array; mine: Float32Array };

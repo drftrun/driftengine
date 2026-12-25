@@ -46,7 +46,7 @@ Every motion, grip, fall and fight works on both kinds alike, so one can be made
 
 What it costs is drawing: about 86,000 triangles on a computer and 29,000 on a phone, which is picked by itself, and a
 download of 2.9 MB for the first of them, which a game with none never asks for. On a desktop graphics card one takes
-about two and a half times as long to draw as a simple person. Use them for the few who are seen near, and simple
+about three times as long to draw as a simple person: six of them 1.7 ms at 1440p, and six simple people 0.6. Use them for the few who are seen near, and simple
 people for a crowd.
 
 A blade, a torch, a blaster or a pack is further down the same list, under **For somebody to hold or

@@ -1,5 +1,71 @@
 [
   {
+    "version": "4.29.1",
+    "date": "2026-12-25",
+    "packages": [
+      "@driftengine/animation",
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/mcp",
+      "@driftengine/nav",
+      "@driftengine/physics"
+    ],
+    "entries": [
+      {
+        "kind": "fixed",
+        "short": "Limbs no longer throw cloth harder the more finely it is solved: a body moves over all the substeps of a step, on WebGPU and on the processor.",
+        "text": "In every step a garment's limbs, its skin, its back stops and what is held were put where the step ends from the first substep on. What pushes cloth out of its way does it within a substep, so at two substeps a limb that came at 3 metres a second threw cloth at 6, at eight at 24, and several steps in one picture did the same. The finer a garment was solved, the more it was thrown about and the more of its folds were turned inside out. Now the body goes from one pose to the next over all of them, carried with its character as the cloth is. A sweater on somebody who fights is as restless at sixteen substeps as at two, where it grew by a third, and a real person's coat tears a third less in kicks. A set-up of one substep and one step a picture moves as before. If you tuned drag or friction against how hard a limb threw your cloth, look at them again."
+      },
+      {
+        "kind": "added",
+        "short": "A garment that is worn close does not turn inside out: `clothNet` keeps every triangle facing the way the body under it does. `mayTurn: true` lets it turn, and a cape or a skirt always may.",
+        "text": "Cloth that is pressed together folds, and its folds cover their own inside. A net of points four or five centimetres apart is too coarse for that: a triangle or two turned over where nothing covered them, and stayed so for good. Each triangle now keeps a part of itself facing the way the body under it does. Of a sweater on somebody who fights, 0.9 cm² of its inside is seen in a picture where it was 2.1, and at eight substeps 1.0 where it was 5.8, with what the substeps above gave. `clothNet` asks for it unless you pass `mayTurn: true`. A set-up of your own asks for it by `upright` with its triangles. Sheets made by `clothSheet` and the coats and skirts of real people are free to turn, since they may be thrown right over."
+      },
+      {
+        "kind": "fixed",
+        "short": "Cloth drawn from both sides has no pale lines along its outlines and in its folds: which side is seen is asked of the triangle where a surface bends.",
+        "text": "Which side of a `doubleSided` surface faces the eye was told by its smooth normal. Round the edge of a bend that leans away, and in a fold it lies along the cloth, so every outline and every fold had a line lit from the other side, white where the material has a sheen. Where a surface bends it is asked of the triangle now, on both backends: of a sweater, 0.97 % of its pixels were lit from the wrong side and 0.20 % are, which is where it has turned over inside itself. A leaf card whose normals all point one way is lit as before. And a sheen no longer takes a normal that points away from the eye for cloth seen edge on, which made patches of it white."
+      },
+      {
+        "kind": "added",
+        "short": "`clothNet` takes how a garment was cut apart from where it lies (`lies`), and how loose it is for each point: a sleeve cut with the arm out and worn with it down has cloth in its armpit.",
+        "text": "A sleeve is cut with the arm out to the side, and a skeleton is often bound with the arms down. Made from where it lies, there is no cloth in the armpit for the arm to go up. `lies: { positions, normals }` says where the points are on whoever wears the garment, and how long its threads are and what it weighs still come from how it was cut. `loose` may be a function of the point, as `ease` is, with less for a sleeve than for the body. The manual also says now that two vertices of a drawn mesh that are in one place need the same binding, or a hairline shows along the seam; `bindToSheet` gives them the same."
+      },
+      {
+        "kind": "added",
+        "short": "Feet that stand stay where they stand in games made in the editor, and `SteadyFeet.putBack` does it for anybody, last of all before somebody is drawn.",
+        "text": "Feet were steadied, and then leaning, limits, breathing and being pushed apart moved the body again, and the feet with it. `SteadyFeet.putBack(pose, at)` goes last and puts a foot that stands back where it stood, turned on its ball where the ankle stops, and lets one that is pushed step aside by as much as you say. Over two fights of 40 seconds, feet slid 6.8 and 9.6 metres and slide 1.5 and 1.0 now. People in games made in the editor have it without asking."
+      },
+      {
+        "kind": "fixed",
+        "short": "A long coat on a real person goes along with their legs: no knee comes through its front as they stand on guard, and its belt stays where it is.",
+        "text": "The front of a coat's skirt hung from the hips alone, so a thigh that went forward went through it. It goes with the thighs now, less so round the side, and its middle behind stays with the hips. The belt no longer rides up with it. Of somebody on guard in a coat, 143 cm² of leg were seen through it and half a square centimetre is."
+      },
+      {
+        "kind": "fixed",
+        "short": "A hand that hangs beside a thigh goes with the thigh, so it does not sink into the leg as somebody shifts their weight.",
+        "text": "Somebody who stands at ease lets their arms hang, and as their weight went from one leg to the other the thigh came to the hand and through it. The hand goes along with the thigh it hangs beside now, by as much as it is near to it, for everybody who uses `EasyStance` and in games made in the editor."
+      },
+      {
+        "kind": "fixed",
+        "short": "No bright line under a chin or along a neck: skin asks for the sun's shadow past the place where it turns away from the sun.",
+        "text": "Light goes a little way round skin, so skin is lit past where it turns from the sun, and there the sun's shadow was not asked for. Under a chin that was a line of light in the middle of a shadow, on both backends. It is asked for wherever skin can still be lit."
+      },
+      {
+        "kind": "fixed",
+        "short": "A flat cape on somebody's back is no longer said to face into the body, in a warning that was wrong.",
+        "text": "A set-up with back stops is told when its normals face into whoever wears it, by whether they point away from the garment's middle. The middle of a flat sheet is off it by what is rounded, always the same way, so a cape that was made right could be warned about, and the engine's own example was. A sheet has to go round somebody to be told anything."
+      },
+      {
+        "kind": "fixed",
+        "short": "A route over a navigation mesh goes straight to any of the many rooms along one wall: `NavMeshQuery` misses no way out of the polygon it starts in, and names no room it only passes.",
+        "text": "A long wall with rooms behind it is one edge of the polygon in front, with a way through for each room, so there can be more of those than the polygon has corners. A route that began there knew as many as there are corners: to the others it went by way of another room, or it ended at the wrong one. And the ways through one wall lie on one line, so calling at each of them costs what going past does, and rounding decided between the two. A route could name a room it only passed, and whoever walked it took a detour. The start knows every way out now, and what a route only calls at is taken out of it. `NavMeshQuery` does that by itself, and so do people who find their way in games made in the editor. `dropPortalsPassed` does it for whoever searches the graph of `buildPortalGraph` on their own. Of 51,860 routes over 900 maps 10 were wrong, and none is."
+      }
+    ]
+  },
+  {
     "version": "4.29.0",
     "date": "2026-12-25",
     "packages": [

@@ -1,7 +1,9 @@
 /** A body that is alive: feet that stand, limbs that weigh something and a head that looks, over poses that know nothing of it. */
+import type { JointLimit } from '@driftengine/drft';
 import { describe, expect, it } from 'vitest';
 
 import { blendPoses } from '../blend.ts';
+import { JointLimits } from '../limits.ts';
 import type { Pose } from '../pose.ts';
 import { AwakeHead } from './awakeHead.ts';
 import {
@@ -252,6 +254,90 @@ describe('feet', () => {
     }
     expect(high).toBeLessThan(0.002);
     expect(strayed).toBeLessThan(0.002);
+  });
+
+  it('ARE PUT BACK WHERE THEY STAND after an ankle was kept to how far it goes and the body was moved again', () => {
+    /* Turned over its feet as a body turns, an ankle that goes round by ten degrees takes its foot along from there. */
+    const ankles = (['leftFoot', 'rightFoot'] as const).map((name): JointLimit => ({
+      joint: of(name),
+      kind: 'ball',
+      axis: [0, 1, 0],
+      toward: [0, 0, 1],
+      swing: [60, 60, 60, 60],
+      twist: [-10, 10],
+    }));
+    const limits = new JointLimits(JOINTS, standing(), ankles, 'hard');
+    const dragged = (isPutBack: boolean): { far: number; past: number; low: number } => {
+      const feet = new SteadyFeet(JOINTS, PARTS, standing());
+      const said = { far: 0, past: 0, low: 1 };
+      for (let f = 0; f <= 20; f += 1) {
+        const where = at(0, 0, 0.45 * (f / 20));
+        const pose = standing();
+        feet.step(pose, where, FRAME, STANDS);
+        const stood = (['leftToe', 'rightToe'] as const).map((toe) => seenAt(pose, where, toe));
+        limits.apply(pose);
+        /* And drawn a little aside of where it was posed, as two are who lean on each other. */
+        const aside = at(0.03 * (f / 20), 0, 0.45 * (f / 20));
+        if (isPutBack) feet.putBack(pose, aside, { limits });
+        (['leftToe', 'rightToe'] as const).forEach((toe, i) => {
+          const now = seenAt(pose, aside, toe);
+          said.far = Math.max(said.far, far(now, stood[i] as V));
+          said.low = Math.min(said.low, now[1]);
+        });
+        limits.apply(pose);
+        said.past = Math.max(said.past, ...limits.past);
+      }
+      return said;
+    };
+    expect(dragged(false).far).toBeGreaterThan(0.03);
+    const { far: off, past, low } = dragged(true);
+    expect(off).toBeLessThan(0.001);
+    expect(low).toBeGreaterThan(0.024);
+    expect(past).toBeLessThan(1);
+  });
+
+  it('and are left to the last bit by that where nothing was done to them, and where they do not stand', () => {
+    const feet = new SteadyFeet(JOINTS, PARTS, standing());
+    const pose = standing();
+    feet.step(pose, at(0, 0, 0), FRAME, STANDS);
+    const was = copy(pose);
+    expect(feet.putBack(pose, at(0, 0, 0))).toBe(false);
+    expect(pose).toEqual(was);
+    /* In the air they are where the movement has them, moved along with the body. */
+    feet.step(pose, at(0, 0, 0), FRAME, { ...STANDS, on: false });
+    expect(feet.putBack(pose, at(0.1, 0, 0))).toBe(false);
+    expect(pose).toEqual(was);
+  });
+
+  it('STEP OUT OF THE WAY OF WHAT PUSHES THEM, once, and stand where that has them; or stand whatever it does', () => {
+    /* A leg swung out by so much, frame after frame, as somebody else's in its place does. */
+    const pushed = (gives?: number): V[] => {
+      const feet = new SteadyFeet(JOINTS, PARTS, standing());
+      return Array.from({ length: 60 }, (_, f) => {
+        const pose = standing();
+        feet.step(pose, at(0, 0, 0), FRAME, STANDS);
+        if (f > 5 && seenAt(pose, at(0, 0, 0), 'leftToe')[0] < 0.18)
+          turned(pose, 'leftThigh', about([0, 0, 1], 0.12));
+        feet.putBack(pose, at(0, 0, 0), gives === undefined ? {} : { gives });
+        return seenAt(pose, at(0, 0, 0), 'leftToe');
+      });
+    };
+    const first = seenAt(standing(), at(0, 0, 0), 'leftToe');
+    for (const toe of pushed()) expect(far(toe, first)).toBeLessThan(0.001);
+
+    const path = pushed(0.03);
+    const last = path[59] as V;
+    expect(last[0]).toBeGreaterThan(first[0] + 0.05);
+    expect(last[1]).toBeCloseTo(first[1], 3);
+    /* Up and over, never along the floor, and the once. */
+    path.slice(1).forEach((toe, f) => {
+      const was = path[f] as V;
+      if (over(toe, was) > 0.004)
+        expect(Math.max(toe[1], was[1])).toBeGreaterThan(first[1] + 0.002);
+    });
+    expect(path.slice(1).filter((toe, f) => over(toe, path[f] as V) > 0.001).length).toBeLessThan(
+      12,
+    );
   });
 
   it('ARE WHERE THE MOVEMENT HAS THEM TO THE LAST BIT where nothing is off, and where they are not asked', () => {

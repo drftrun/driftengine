@@ -221,7 +221,9 @@ The rest of the fields:
   a temporal resolve averages it over time, a multisampled frame turns it into whole samples, and a frame
   with neither tests hard, because a dither nothing averages is grain. A translucent draw tests hard
   whatever this says.
-- `doubleSided` draws both faces, for a curtain or a leaf card.
+- `doubleSided` draws both faces, for a curtain, a leaf card or a sleeve that is open at its end. Each side is lit as the one that faces
+  the eye. Where the surface bends, which side that is comes from its triangle, and where all of its normals point one way, as a leaf card's may, from
+  those.
 - `emissive` and `emissiveScale` shape where a mesh glows and in what colour. A map modulates the
   mesh's own emission and never creates it, glTF's rule: what is emitted is the mesh's emissive
   times its emissive colour, or its albedo where it has none, times the map, times the scale. A mesh

@@ -24,7 +24,13 @@
 import { NavSearch } from '@driftengine/core';
 
 import { polyVertexCount, type PolyMesh } from './polymesh.ts';
-import { attachGoal, attachStart, buildPortalGraph, type PortalGraph } from './portalGraph.ts';
+import {
+  attachGoal,
+  attachStart,
+  buildPortalGraph,
+  dropPortalsPassed,
+  type PortalGraph,
+} from './portalGraph.ts';
 
 /** Twice the signed area of the triangle, which is the sign of the turn and nothing more. */
 function turn(ax: number, az: number, bx: number, bz: number, cx: number, cz: number): number {
@@ -123,8 +129,10 @@ export class NavMeshQuery {
   readonly mesh: PolyMesh;
   readonly portals: PortalGraph;
   private readonly search: NavSearch;
-  /** The nodes a search returns: the start, the portals it crosses, then the goal. */
+  /** The nodes a search returns: the start, the portals it names, then the goal. */
   private readonly nodePath: Uint32Array;
+  /** The same without its first node, which is where the portals a route goes through are kept. */
+  private readonly crossing: Uint32Array;
   /** Portal ends, two points per portal: left x, left z, right x, right z. */
   private readonly corridor: Float64Array;
   private readonly centre = new Float64Array(2);
@@ -134,6 +142,7 @@ export class NavMeshQuery {
     this.portals = buildPortalGraph(mesh);
     this.search = new NavSearch(this.portals.graph);
     this.nodePath = new Uint32Array(this.portals.portalCount + 2);
+    this.crossing = this.nodePath.subarray(1);
     this.corridor = new Float64Array((this.portals.portalCount + 1) * 4);
   }
 
@@ -201,7 +210,7 @@ export class NavMeshQuery {
     return funnel(this.corridor, crossed, fromX, fromZ, toX, toZ, out);
   }
 
-  /** The search itself: how many portals the path crosses, or −1 for no route. */
+  /** The search itself: how many portals the path goes through, or −1 for no route. */
   private search_(
     startPoly: number,
     fromX: number,
@@ -213,8 +222,9 @@ export class NavMeshQuery {
     attachStart(this.portals, startPoly, fromX, fromZ);
     attachGoal(this.portals, endPoly, toX, toZ);
     const count = this.search.find(this.portals.startNode, this.portals.goalNode, this.nodePath);
+    if (count === 0) return -1;
     /* The start and the goal are nodes too, so a route of N portals comes back as N + 2. */
-    return count === 0 ? -1 : count - 2;
+    return dropPortalsPassed(this.portals, this.crossing, count - 2, startPoly, endPoly);
   }
 
   /**
@@ -231,7 +241,7 @@ export class NavMeshQuery {
     const { originX, originZ, cellSize, vertices } = this.mesh;
     let current = startPoly;
     for (let at = 0; at < crossed; at += 1) {
-      const portal = this.nodePath[at + 1] as number;
+      const portal = this.crossing[at] as number;
       const near = this.portals.sides[portal * 2] as number;
       const leaving = current === near ? 0 : 2;
       const a = this.portals.ends[portal * 4 + leaving] as number;
@@ -250,7 +260,7 @@ export class NavMeshQuery {
     let current = startPoly;
     out[0] = current;
     for (let at = 0; at < crossed; at += 1) {
-      const portal = this.nodePath[at + 1] as number;
+      const portal = this.crossing[at] as number;
       const near = this.portals.sides[portal * 2] as number;
       current = current === near ? (this.portals.sides[portal * 2 + 1] as number) : near;
       out[at + 1] = current;

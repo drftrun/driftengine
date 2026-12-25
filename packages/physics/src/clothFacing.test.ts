@@ -61,13 +61,16 @@ describe('which way a garment faces', () => {
     expect(said(skirt(-1, 0, 'frontstop'))).toEqual([]);
     const flat = skirt(1);
     const count = flat.positions.length / 3;
-    for (let v = 0; v < count; v += 1) {
-      (flat.positions as Float32Array).set(
-        [(v % 12) * 0.05, 1 - Math.floor(v / 12) * 0.1, 0],
-        v * 3,
-      );
-      (flat.normals as Float32Array).set([0, 0, -1], v * 3);
+    /* On the back of somebody as well, where the middle of so many like numbers is not quite that number. */
+    for (const back of [0, -0.17, -0.48]) {
+      for (let v = 0; v < count; v += 1) {
+        (flat.positions as Float32Array).set(
+          [(v % 12) * 0.05, 1 - Math.floor(v / 12) * 0.1, back],
+          v * 3,
+        );
+        (flat.normals as Float32Array).set([0, 0, back > 0 ? 1 : -1], v * 3);
+      }
+      expect(said(flat), `at ${back}`).toEqual([]);
     }
-    expect(said(flat)).toEqual([]);
   });
 });

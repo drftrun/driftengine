@@ -17,7 +17,7 @@ import {
   SteadyFeet,
   createPose,
 } from '@driftengine/animation';
-import type { Pose, Skeleton } from '@driftengine/animation';
+import type { JointLimits, Pose, Skeleton } from '@driftengine/animation';
 import { BODY_STATIC } from '@driftengine/physics';
 import type { Fighter } from '../fight/fighter.ts';
 import { knownFighter } from '../fight/pair.ts';
@@ -51,6 +51,8 @@ const COMES = 11 / 60;
 const FAR = 0.55;
 /** Whoever has their hips lower than this, of how high they were built, sits, kneels or lies, and has no weight to shift. */
 const LOW = 0.75;
+/** How far whoever they fight pushes a foot of theirs before it steps aside, in metres. */
+const GIVES = 0.03;
 /** Of their health, what they have left as they begin to be out of breath for it. */
 const WORN = 0.6;
 
@@ -77,6 +79,9 @@ export interface Posed {
   /** What it would be drawn in, and where. */
   shown: Pose;
   at: Float32Array;
+  /** How far over the ground from there they were drawn in the last frame, to be out of whom they fight: see `drawApart`. */
+  asideX: number;
+  asideZ: number;
 }
 
 /** What is kept about one body. */
@@ -105,8 +110,10 @@ const weightNow = { amount: 1, loose: 0, firm: 0 };
 const easeNow = { amount: 0, pace: 1 };
 const quietNow = { amount: 1, worn: 0, stands: true, firm: 0 };
 const headNow = { awake: 1, follows: 1, to: null as Float64Array | null };
+const backNow = {} as { limits: JointLimits | undefined; gives: number | undefined };
 const place = new Float64Array(3);
 const ground = new Float32Array(16);
+const aside = new Float32Array(16);
 const standing = new Float64Array(16);
 
 export class Alive {
@@ -192,7 +199,9 @@ export class Alive {
       if (left <= 0) feetNow.told = null;
       feetNow.left = left;
       feetNow.on = on;
-      own.feet.step(pose, this.onGround(play, thing, walker, own, at, alpha), dt, feetNow);
+      /* The feet alone know that the body was drawn aside, and step for it if they must. A limb that knew would be left behind by it. */
+      const stood = asideOf(at, posed.asideX, posed.asideZ);
+      own.feet.step(pose, this.onGround(play, thing, walker, own, stood, alpha), dt, feetNow);
     }
 
     weightNow.amount = weight;
@@ -207,6 +216,30 @@ export class Alive {
     own.head.step(pose, at, dt, headNow);
     own.last.set(pose.rotation);
     return pose;
+  }
+
+  /**
+   * The feet of somebody back where `step` had them stand in this frame, once their joints were kept, their hands laid and the two who fight
+   * drawn out of each other: all of that takes a standing foot along. Answers whether it changed the pose. `isPushed` says that what was done last
+   * was somebody else in the way of their legs, which a foot steps aside for.
+   */
+  putBack(
+    play: Play,
+    thing: Thing,
+    skeleton: Skeleton,
+    pose: Pose,
+    at: Float32Array,
+    limits: JointLimits | undefined,
+    isPushed: boolean,
+    alpha: number,
+  ): boolean {
+    const own = this.all.get(skeleton);
+    if (own === undefined || own.frame !== this.frame || !thing.on('person', 'steady'))
+      return false;
+    const walker = thing.memory.get('walker') as Walker | undefined;
+    backNow.limits = limits;
+    backNow.gives = isPushed ? GIVES : undefined;
+    return own.feet.putBack(pose, this.onGround(play, thing, walker, own, at, alpha), backNow);
   }
 
   private ownOf(thing: Thing, rig: Rig, skeleton: Skeleton): Own {
@@ -314,6 +347,14 @@ export class Alive {
 }
 
 const STILL = noTurns(JOINTS.length);
+
+/** Where a body is, so far aside over the ground: one place, written over by the next that asks. */
+export function asideOf(at: Float32Array, x: number, z: number): Float32Array {
+  aside.set(at);
+  aside[12] = (at[12] as number) + x;
+  aside[14] = (at[14] as number) + z;
+  return aside;
+}
 
 /** How out of breath somebody is: whoever fights and has little left. */
 function wornOf(thing: Thing, fighter: Fighter | undefined): number {

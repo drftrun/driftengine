@@ -70,6 +70,54 @@ describe('a garment out of its triangles', () => {
     expect(of(ROUND * 3), 'nothing said').toEqual([0, 0]);
   });
 
+  it('IS AS LONG AS IT WAS CUT, WHEREVER IT LIES: a sleeve that is cut with the arm out and bound with it down', () => {
+    const cut = tube();
+    /* Laid on somebody thinner, and an arm's length lower: everything of it nearer together than it was cut. */
+    const positions = cut.positions.map((x, i) => (i % 3 === 1 ? x * 0.8 - 0.3 : x * 0.7));
+    const net = clothNet(cut, CLOTHS.wool, { isHeld, lies: { positions } });
+    const plain = clothNet(cut, CLOTHS.wool, { isHeld });
+    for (const told of ['distance', 'tethers', 'inverseMass', 'parameters'] as const)
+      expect(net[told], told).toEqual(plain[told]);
+    expect(net.limits.maxDistance).toEqual(plain.limits.maxDistance);
+    expect(net.positions).toEqual(positions);
+    expect(net.positions, 'its own, to be written to').not.toBe(positions);
+    const at = ROUND * 4;
+    const across = [0, 2].map((k) => (positions[at * 3 + k] as number) / 0.07);
+    expect(net.normals[at * 3]).toBeCloseTo(across[0] as number, 5);
+    expect(net.normals[at * 3 + 2]).toBeCloseTo(across[1] as number, 5);
+    /* Or as it is told, which is how the one it is sewn to says that they are one surface. */
+    const normals = Float32Array.from(positions, (_, i) => (i % 3 === 1 ? 1 : 0));
+    const told = clothNet(cut, CLOTHS.wool, { isHeld, lies: { positions, normals } });
+    expect(told.normals).toEqual(normals);
+    /* And hung there, it comes to be as long as it was cut. */
+    const cloth = new SkinnedCloth(net);
+    const eye = Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    for (let f = 0; f < 180; f += 1) {
+      cloth.setPose(new Float32Array(0), eye);
+      cloth.advance(1 / 60);
+    }
+    const low = cloth.positions[(DOWN - 1) * ROUND * 3 + 1] as number;
+    expect(low).toBeLessThan(-0.3 - 0.45);
+    expect(() =>
+      clothNet(cut, CLOTHS.wool, { isHeld, lies: { positions: positions.slice(3) } }),
+    ).toThrow(/lies in 175 places and has 176 points/);
+  });
+
+  it('IS AS LOOSE AT EACH POINT AS IT IS SAID TO BE THERE, and nowhere looser than its distance from what holds it lets it', () => {
+    const net = clothNet(tube(), CLOTHS.wool, {
+      isHeld,
+      loose: (i) => (i < ROUND * 6 ? 0.05 : 0.13),
+    });
+    const far = (row: number): number => net.limits.maxDistance[row * ROUND] as number;
+    expect(far(0), 'held').toBe(0);
+    expect(far(1)).toBeCloseTo(0.012 + 0.6 * 0.05, 5);
+    expect(far(4)).toBeCloseTo(0.05, 5);
+    expect(far(DOWN - 1)).toBeCloseTo(0.13, 5);
+    expect(() => clothNet(tube(), CLOTHS.wool, { isHeld, loose: () => Number.NaN })).toThrow(
+      /point 16 may be NaN metres from where it belongs/,
+    );
+  });
+
   it('is refused where nothing holds it, and where it is made of nothing', () => {
     expect(() => clothNet(tube(), CLOTHS.wool, { isHeld: () => false })).toThrow(
       /nothing holds it/,

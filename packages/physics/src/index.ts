@@ -130,6 +130,10 @@ export { ClothBody, makeClothGrid } from './cloth.ts';
 export { SkinnedCloth } from './skinnedCloth.ts';
 export { clothApart } from './clothApart.ts';
 export type { ClothApart, ClothSelfCollision } from './clothApart.ts';
+export { clothUpright } from './clothUpright.ts';
+export type { ClothUpright, ClothUprightSetup } from './clothUpright.ts';
+export { clothCarry, readCarry } from './clothCarry.ts';
+export type { ClothCarry } from './clothCarry.ts';
 /*
  * The schedule both solvers share — poses, whole steps, resets and the blend — and the device
  * interface the GPU solver implements, with what it reads: the targets' matrices and colliders,

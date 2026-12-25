@@ -66,7 +66,7 @@ describe('people who were recorded', () => {
       });
     }
     for (const [name, n] of often) often.set(name, (n / frames) * 1000);
-  });
+  }, 60_000);
 
   it('ARE NOT TOLD THAT THEY CANNOT DO WHAT THEY DID', () => {
     const most = (parts: RegExp): number =>

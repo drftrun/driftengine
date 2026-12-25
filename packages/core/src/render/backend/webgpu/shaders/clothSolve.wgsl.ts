@@ -6,7 +6,7 @@
  * **Written to be read beside `@driftengine/physics`' `skinnedClothSolve.ts` and `clothLimits.ts`**:
  * each kernel there is an entry point here, one invocation a particle or a constraint, and the loop
  * over a batch is the dispatch. `clothPose.ts`' `skinParticles` is `pose`. The order of a step —
- * begin, then per substep predict, the batches, a garment kept out of itself, the limits, finish; then the blend — is
+ * begin, then per substep the limbs, predict, the batches, a garment kept out of itself and from turning inside out, the limits, finish; then the blend — is
  * `gpuClothSet.ts`', taken from the same `ClothControl` the CPU solver is driven by.
  *
  * **Where it differs, it says so.** Single precision throughout, where the CPU rounds to single
@@ -25,7 +25,8 @@
  *
  * **Every particle's state in a few buffers of sections**, because WebGPU grants eight storage
  * buffers to a stage: `state` is the positions, the substep's start, the velocities, the step's
- * start, where skinning had each particle as the step began and as it ended, and how far one is to be pushed; `pose` the two skinned poses a step interpolates between and the latest skinned normals;
+ * start, where skinning had each particle as the step began and as it ended, how far one is to be pushed, what the body
+ * is moved from over the substeps (`clothMotion.ts`), and past the particles where each limb is; `pose` the two skinned poses a step interpolates between and the latest skinned normals;
  * `statics` everything per particle that never changes. A section's offset is a multiple of the
  * particle count, which the constants carry — so no offset is a uniform to keep in step.
  *
@@ -57,6 +58,11 @@ struct Constants {
   invH2: f32,
   /* Where in constraints each particle's neighbours begin that say how much it is squeezed, in words, or 0 for none. */
   strainAt: u32,
+  /* Where each particle's first triangle that does not turn inside out is told, one more than there are particles, and then those. */
+  uprightAt: u32,
+  garments: u32,
+  pad0: u32,
+  pad1: u32,
 }
 
 /* Where this dispatch's round of records starts in paces, at a dynamic offset. */
@@ -78,14 +84,14 @@ struct Pace {
   toAt: u32,
   /* 0 where the garment sits this round out. Not active, which WGSL reserves. */
   live: u32,
-  /* 1 a max distance, 2 a backstop, 4 a frontstop, 8 is kept out of itself: which limits the garment has at all. */
+  /* 1 a max distance, 2 a backstop, 4 a frontstop, 8 is kept out of itself, 16 does not turn inside out: which limits the garment has at all. */
   limits: u32,
-  /* The character's turn since the last step, by columns; origin.w is the share carried. */
+  /* The character's turn since the last step, by columns; origin.w is the share carried, and the columns' last that share as a quaternion's first three. */
   turn0: vec4<f32>,
   turn1: vec4<f32>,
   turn2: vec4<f32>,
   origin: vec4<f32>,
-  /* shift.w: how much of a collider's way since the last steps falls in a substep of this one. */
+  /* shift.w: how much of the way from the last pose falls in this step, 0 where no pose came. */
   shift: vec4<f32>,
   /* The frame's wind: one wind, sampled once a frame, so a step's rather than the set-up's. */
   wind: vec4<f32>,
@@ -103,7 +109,8 @@ struct Pace {
 }
 
 /* One colour of one kind of constraint across the set, at a dynamic offset; first resets the
-   multipliers. Publishing reads one garment's particles as begin to end, and first is the garment. */
+   multipliers. Publishing reads one garment's particles as begin to end, and first is the garment. What goes by where
+   the body is reads which substep it is as begin, from 1, and of how many as end. */
 struct Batch {
   begin: u32,
   end: u32,
@@ -154,6 +161,23 @@ const SKIN_START = 4u;
 const SKIN_END = 5u;
 /* How far a particle is to be moved out of the rest of its garment, by clothApart, until clothLimit moves it. */
 const PUSH = 6u;
+/* Where skinning had a particle as the step began and which way it faced, carried as the cloth is; and that as the step ends. */
+const SKIN_FROM = 7u;
+const NORMAL_FROM = 8u;
+const NORMAL_END = 9u;
+/* How far a particle is to be moved for its triangles not to turn inside out, by clothUpright. */
+const TURN = 10u;
+const SECTIONS = 11u;
+
+/* A limb past the particles: two ends in this substep, the same as the step began, and how a box is turned at each. */
+fn limbAt(k: u32) -> u32 {
+  return SECTIONS * 3u * c.count + k * 20u;
+}
+
+/* How far through the step this substep is, to 1. */
+fn along() -> f32 {
+  return f32(batch.begin) / f32(batch.end);
+}
 
 fn inverseMass(i: u32) -> f32 {
   return statics[i];
@@ -164,6 +188,28 @@ fn skinnedAt(i: u32, g: u32) -> vec3<f32> {
   let a = poseOf(paces[g].fromAt + i * 3u);
   let b = poseOf(paces[g].toAt + i * 3u);
   return a + (b - a) * paces[g].fraction;
+}
+
+/* ClothMotion.at: where skinning has particle i in this substep, and which way it faces there. */
+fn skinNow(i: u32) -> vec3<f32> {
+  return mix(load(stateAt(SKIN_FROM, i)), load(stateAt(SKIN_END, i)), along());
+}
+
+fn normalNow(i: u32) -> vec3<f32> {
+  let n = mix(load(stateAt(NORMAL_FROM, i)), load(stateAt(NORMAL_END, i)), along());
+  let long = length(n);
+  return select(n, n / long, long >= 1e-6);
+}
+
+/* carryPlace and carryWay: a place and a direction as the cloth is carried. */
+fn carriedWay(v: vec3<f32>, g: u32) -> vec3<f32> {
+  let turn = mat3x3<f32>(paces[g].turn0.xyz, paces[g].turn1.xyz, paces[g].turn2.xyz);
+  return v + (turn * v - v) * paces[g].origin.w;
+}
+
+fn carriedPlace(p: vec3<f32>, g: u32) -> vec3<f32> {
+  let x = p - paces[g].origin.xyz;
+  return p + carriedWay(x, g) - x + paces[g].shift.xyz;
 }
 
 fn skinMatrix(j: u32) -> mat4x4<f32> {
@@ -233,10 +279,11 @@ fn clothRest(@builtin(global_invocation_id) id: vec3<u32>) {
   store(stateAt(START, i), p);
   store(stateAt(SKIN_START, i), p);
   store(stateAt(SKIN_END, i), p);
+  store(stateAt(NORMAL_END, i), poseOf(6u * c.count + i * 3u));
   store(stateAt(VELOCITY, i), vec3<f32>(0.0));
 }
 
-/* The step's start: the step start kept, a free particle carried, a kinematic one placed. */
+/* The step's start: the step start kept, where the body goes from and to in it, and a free particle carried. */
 @compute @workgroup_size(64)
 fn clothBegin(@builtin(global_invocation_id) id: vec3<u32>) {
   let i = id.x;
@@ -250,27 +297,95 @@ fn clothBegin(@builtin(global_invocation_id) id: vec3<u32>) {
   let at = stateAt(POSITION, i);
   let p = load(at);
   store(stateAt(START, i), p);
-  let skin = skinnedAt(i, g);
-  store(stateAt(SKIN_START, i), load(stateAt(SKIN_END, i)));
-  store(stateAt(SKIN_END, i), skin);
-  if (inverseMass(i) == 0.0) {
-    store(at, skin);
-    return;
-  }
+  let was = load(stateAt(SKIN_END, i));
+  let faced = load(stateAt(NORMAL_END, i));
+  store(stateAt(SKIN_START, i), was);
+  store(stateAt(SKIN_END, i), skinnedAt(i, g));
+  store(stateAt(NORMAL_END, i), poseOf(6u * c.count + i * 3u));
   if (paces[g].carry == 0u) {
+    store(stateAt(SKIN_FROM, i), was);
+    store(stateAt(NORMAL_FROM, i), faced);
     return;
   }
-  /* carryParticles: the share of the character's turn about its old origin, and of its move. */
-  let turn = mat3x3<f32>(paces[g].turn0.xyz, paces[g].turn1.xyz, paces[g].turn2.xyz);
-  let share = paces[g].origin.w;
-  let x = p - paces[g].origin.xyz;
-  store(at, p + (turn * x - x) * share + paces[g].shift.xyz);
+  /* The share of the character's turn about its old origin, and of its move. */
+  store(stateAt(SKIN_FROM, i), carriedPlace(was, g));
+  store(stateAt(NORMAL_FROM, i), carriedWay(faced, g));
+  if (inverseMass(i) == 0.0) {
+    return;
+  }
+  store(at, carriedPlace(p, g));
   let vAt = stateAt(VELOCITY, i);
-  let v = load(vAt);
-  store(vAt, v + (turn * v - v) * share);
+  store(vAt, carriedWay(load(vAt), g));
 }
 
-/* predictParticles. */
+/* ClothMotion for the limbs: where each collider is in this substep and was as the step began, from where the last steps left it. */
+@compute @workgroup_size(64)
+fn clothLimbs(@builtin(global_invocation_id) id: vec3<u32>) {
+  let k = id.x;
+  if (k >= c.colliders) {
+    return;
+  }
+  var g = round.at;
+  for (var j = 0u; j < c.garments; j++) {
+    let first = paces[round.at + j].colliderBase;
+    if (k >= first && k < first + paces[round.at + j].colliders) {
+      g = round.at + j;
+    }
+  }
+  if (paces[g].live == 0u) {
+    return;
+  }
+  let ends = c.joints * 16u;
+  let r0 = frame[ends + c.colliders * 6u + k * 2u];
+  let past = ends + c.colliders * 8u;
+  let share = paces[g].shift.w;
+  let ended = select(1.0, paces[g].fraction, share > 0.0);
+  let began = select(1.0, max(0.0, paces[g].fraction - share), share > 0.0);
+  let carries = paces[g].carry != 0u;
+  let at = limbAt(k);
+  for (var e = 0u; e < 2u; e++) {
+    let a = past + k * 6u + e * 3u;
+    let b = ends + k * 6u + e * 3u;
+    let last = vec3<f32>(frame[a], frame[a + 1u], frame[a + 2u]);
+    let latest = vec3<f32>(frame[b], frame[b + 1u], frame[b + 2u]);
+    var start = mix(last, latest, began);
+    if (carries) {
+      /* A ball and a limb have a second end, a plane faces some way, and a box is as wide as it was. */
+      if (e == 0u || r0 >= 0.0) {
+        start = carriedPlace(start, g);
+      } else if (r0 == -1.0) {
+        start = carriedWay(start, g);
+      }
+    }
+    store(at + e * 3u, mix(start, mix(last, latest, ended), along()));
+    store(at + 6u + e * 3u, start);
+  }
+  if (r0 != -2.0) {
+    return;
+  }
+  let turn = past + c.colliders * 7u + k * 4u;
+  let was = turn + c.colliders * 4u;
+  let latest = vec4<f32>(frame[turn], frame[turn + 1u], frame[turn + 2u], frame[turn + 3u]);
+  let last = vec4<f32>(frame[was], frame[was + 1u], frame[was + 2u], frame[was + 3u]);
+  var start = mixTurns(last, latest, began);
+  if (carries) {
+    let q = vec3<f32>(paces[g].turn0.w, paces[g].turn1.w, paces[g].turn2.w);
+    let w = sqrt(max(0.0, 1.0 - dot(q, q)));
+    start = vec4<f32>(w * start.xyz + start.w * q + cross(q, start.xyz), w * start.w - dot(q, start.xyz));
+  }
+  let now = mixTurns(start, mixTurns(last, latest, ended), along());
+  for (var i = 0u; i < 4u; i++) {
+    state[at + 12u + i] = now[i];
+    state[at + 16u + i] = start[i];
+  }
+}
+
+/* From one turn to another, the short way round. */
+fn mixTurns(a: vec4<f32>, b: vec4<f32>, t: f32) -> vec4<f32> {
+  return normalize(a * (1.0 - t) + b * select(t, -t, dot(a, b) < 0.0));
+}
+
+/* predictParticles, and a kinematic one placed where skinning has it in this substep. */
 @compute @workgroup_size(64)
 fn clothPredict(@builtin(global_invocation_id) id: vec3<u32>) {
   let i = id.x;
@@ -285,6 +400,7 @@ fn clothPredict(@builtin(global_invocation_id) id: vec3<u32>) {
   let p = load(at);
   store(stateAt(PREVIOUS, i), p);
   if (inverseMass(i) == 0.0) {
+    store(at, skinNow(i));
     return;
   }
   let vAt = stateAt(VELOCITY, i);
@@ -535,6 +651,60 @@ fn clothApart(@builtin(global_invocation_id) id: vec3<u32>) {
   store(stateAt(PUSH, i), push);
 }
 
+/* pushUpright, one invocation a particle: by twice the mean of what the triangles it is in ask, of those that would show their inside. */
+@compute @workgroup_size(64)
+fn clothUpright(@builtin(global_invocation_id) id: vec3<u32>) {
+  let i = id.x;
+  if (i >= c.count) {
+    return;
+  }
+  let g = paceAt(i);
+  if (paces[g].live == 0u || (paces[g].limits & 16u) == 0u) {
+    return;
+  }
+  let own = inverseMass(i);
+  if (own == 0.0) {
+    return;
+  }
+  let p = load(stateAt(POSITION, i));
+  let faces = normalNow(i);
+  let records = c.uprightAt + c.count + 1u;
+  var push = vec3<f32>(0.0);
+  var asked = 0.0;
+  for (var r = constraints[c.uprightAt + i]; r < constraints[c.uprightAt + i + 1u]; r++) {
+    let at = records + r * 3u;
+    let j = constraints[at];
+    let l = constraints[at + 1u];
+    let wants = bitcast<f32>(constraints[at + 2u]);
+    var n = faces + normalNow(j) + normalNow(l);
+    let long = length(n);
+    if (long < 1e-6) {
+      continue;
+    }
+    n = n / long;
+    let u = load(stateAt(POSITION, j)) - p;
+    let v = load(stateAt(POSITION, l)) - p;
+    let short = wants - dot(n, cross(u, v));
+    if (short <= 0.0) {
+      continue;
+    }
+    let b = cross(v, n);
+    let d = cross(n, u);
+    let mine = b + d;
+    let all = own * dot(mine, mine) + inverseMass(j) * dot(b, b) + inverseMass(l) * dot(d, d);
+    if (all < 1e-12) {
+      continue;
+    }
+    let by = short / all * own;
+    let far = by * length(mine);
+    /* LEAST a tenth, FARTHEST four of them. */
+    let most = 0.4 * sqrt(wants * 10.0);
+    push -= mine * select(by, by * most / far, far > most);
+    asked += 1.0;
+  }
+  store(stateAt(TURN, i), push * (2.0 / max(2.0, asked)));
+}
+
 /* pushOut: the point onto the sphere's surface if it is inside. A point at the centre stays. */
 fn pushOut(p: vec3<f32>, centre: vec3<f32>, radius: f32) -> vec3<f32> {
   let d = p - centre;
@@ -551,10 +721,10 @@ fn turned(q: vec4<f32>, v: vec3<f32>) -> vec3<f32> {
   return v + q.w * t + cross(q.xyz, t);
 }
 
-/* How box k is turned now (was 0), and was when the last steps ran (was 1). */
+/* How box k is turned in this substep (was 0), and was as the step began (was 1). */
 fn turnOf(k: u32, was: u32) -> vec4<f32> {
-  let at = c.joints * 16u + c.colliders * (15u + 4u * was) + k * 4u;
-  return vec4<f32>(frame[at], frame[at + 1u], frame[at + 2u], frame[at + 3u]);
+  let at = limbAt(k) + 12u + 4u * was;
+  return vec4<f32>(state[at], state[at + 1u], state[at + 2u], state[at + 3u]);
 }
 
 /* boxOut: out of a box grown larger every way and round at its edges for it, by its nearest side. */
@@ -599,21 +769,18 @@ fn hold(i: u32, g: u32, k: u32, t: f32, p: vec3<f32>, q: vec3<f32>) -> vec3<f32>
     return q;
   }
   let n = press / depth;
-  let a = k * 6u;
-  let first = vec3<f32>(frame[ends + a], frame[ends + a + 1u], frame[ends + a + 2u])
-    - vec3<f32>(frame[past + a], frame[past + a + 1u], frame[past + a + 2u]);
-  let second = vec3<f32>(frame[ends + a + 3u], frame[ends + a + 4u], frame[ends + a + 5u])
-    - vec3<f32>(frame[past + a + 3u], frame[past + a + 4u], frame[past + a + 5u]);
+  let limb = limbAt(k);
+  let first = load(limb) - load(limb + 6u);
+  let second = load(limb + 3u) - load(limb + 9u);
   var moved = mix(first, second, t);
   /* A box: what of it is here now, and where that was. */
   if (frame[ends + c.colliders * 6u + k * 2u] == -2.0) {
     let turn = turnOf(k, 0u);
-    let middle = vec3<f32>(frame[ends + a], frame[ends + a + 1u], frame[ends + a + 2u]);
-    let local = turned(vec4<f32>(-turn.xyz, turn.w), q - middle);
-    moved = q - turned(turnOf(k, 1u), local)
-      - vec3<f32>(frame[past + a], frame[past + a + 1u], frame[past + a + 2u]);
+    let local = turned(vec4<f32>(-turn.xyz, turn.w), q - load(limb));
+    moved = q - turned(turnOf(k, 1u), local) - load(limb + 6u);
   }
-  var s = q - load(stateAt(PREVIOUS, i)) - moved * paces[g].shift.w;
+  /* Where it is now less where it was as the step began is what it did in this many substeps. */
+  var s = q - load(stateAt(PREVIOUS, i)) - moved / f32(batch.begin);
   s -= n * dot(s, n);
   let slid = length(s);
   if (slid == 0.0) {
@@ -622,13 +789,13 @@ fn hold(i: u32, g: u32, k: u32, t: f32, p: vec3<f32>, q: vec3<f32>) -> vec3<f32>
   let r = q - s * min(1.0, most / slid);
   /* Not past its max distance, or a thigh would keep what its own seam pulls away. */
   let maxDistance = statics[c.count + i];
-  if (maxDistance >= 0.0 && distance(r, skinnedAt(i, g)) > maxDistance * paces[g].maxDistanceScale) {
+  if (maxDistance >= 0.0 && distance(r, skinNow(i)) > maxDistance * paces[g].maxDistanceScale) {
     return q;
   }
   return r;
 }
 
-/* movePushed, applyPull, applyMaxDistance, applyStops (back, then front) and applyColliders, in that order. */
+/* movePushed, moveUpright, applyPull, applyMaxDistance, applyStops (back, then front) and applyColliders, in that order. */
 @compute @workgroup_size(64)
 fn clothLimit(@builtin(global_invocation_id) id: vec3<u32>) {
   let i = id.x;
@@ -646,7 +813,10 @@ fn clothLimit(@builtin(global_invocation_id) id: vec3<u32>) {
   if ((limits & 8u) != 0u) {
     p += load(stateAt(PUSH, i));
   }
-  let t = skinnedAt(i, g);
+  if ((limits & 16u) != 0u) {
+    p += load(stateAt(TURN, i));
+  }
+  let t = skinNow(i);
   /* Only where there is a pull, as on the CPU: t + (p - t) is not p in floats. */
   let pull = statics[29u * n + i] * paces[g].pullStep;
   if (pull > 0.0) {
@@ -662,7 +832,7 @@ fn clothLimit(@builtin(global_invocation_id) id: vec3<u32>) {
       p = t + d * (limit / sqrt(d2));
     }
   }
-  let normal = poseOf(6u * n + i * 3u);
+  let normal = normalNow(i);
   if ((limits & 2u) != 0u) {
     let radius = statics[2u * n + i * 2u + 1u];
     if (radius > 0.0) {
@@ -680,8 +850,8 @@ fn clothLimit(@builtin(global_invocation_id) id: vec3<u32>) {
   let radii = ends + c.colliders * 6u;
   let first = paces[g].colliderBase;
   for (var k = first; k < first + paces[g].colliders; k++) {
-    let a = vec3<f32>(frame[ends + k * 6u], frame[ends + k * 6u + 1u], frame[ends + k * 6u + 2u]);
-    let b = vec3<f32>(frame[ends + k * 6u + 3u], frame[ends + k * 6u + 4u], frame[ends + k * 6u + 5u]);
+    let a = load(limbAt(k));
+    let b = load(limbAt(k) + 3u);
     let r0 = frame[radii + k * 2u];
     /* A place for an obstacle with nothing in it, and a box: NO_RADIUS and BOX_RADIUS. */
     if (r0 == -3.0) {

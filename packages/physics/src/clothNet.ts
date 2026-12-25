@@ -14,7 +14,7 @@ import { ASLANT, OFF, PLAY, checkMaterial, faced, runsAt } from './clothSheet.ts
 import type { ClothMaterial, ClothSheet } from './clothSheet.ts';
 import { lengthOf } from './lengthOf.ts';
 
-/** Where it lies on whoever wears it as they were modelled, its triangles facing out. */
+/** How it was cut, which says how long each thread of it is, its triangles facing out: where it lies on whoever wears it as they were modelled, unless `lies` says otherwise. */
 export interface ClothMesh {
   readonly positions: Float32Array;
   readonly triangles: Uint32Array;
@@ -23,8 +23,16 @@ export interface ClothMesh {
 export interface ClothNetWorn {
   /** Which of its points go with the skeleton and are not loose at all: its neck, and what lies on the shoulders. At least one. */
   readonly isHeld: (point: number) => boolean;
-  /** How far any point of it may be from where the skeleton has it, in metres: 0.1 unless said. Less of it beside what holds it. */
-  readonly loose?: number;
+  /** How far any point of it may be from where the skeleton has it, in metres, for all of them or for each: 0.1 unless said. Less of it beside what holds it. */
+  readonly loose?: number | ((point: number) => number);
+  /**
+   * Where each of its points lies on whoever wears it as the skeleton was bound, where that is not how it was cut, and which way each faces there. **A sleeve
+   * is cut with the arm out and bound with it down**, or there is no cloth in the armpit for the arm to go up. What it weighs and how long it is
+   * are told from how it was cut.
+   */
+  readonly lies?: { readonly positions: Float32Array; readonly normals?: Float32Array };
+  /** Whether it may turn inside out, as what hangs far from a body may: a cape, or a skirt that is thrown over a head. What is worn close may not, unless said. */
+  readonly mayTurn?: boolean;
   /**
    * How much nearer to the body than it was made a point may come, in metres: how far off them it was made, less the cloth. Where nothing is said it is
    * kept out by its colliders alone, which is right for a limb. **Say it for a trunk, which no capsule is the shape of**, and not less than there is: a
@@ -41,16 +49,29 @@ const BALL = 0.6;
 /** What a thread gives before it is one that holds. */
 const GIVES = 1.02;
 
+/** How loose one point is, which is refused where it is no distance: a point that may be nowhere is one that is drawn nowhere. */
+function looseAt(loose: number | ((point: number) => number), point: number): number {
+  const far = typeof loose === 'number' ? loose : loose(point);
+  if (!(far >= 0))
+    throw new Error(`cloth net: point ${point} may be ${far} metres from where it belongs`);
+  return far;
+}
+
 /** All that a solver wants of a garment but the body it is on, as `clothSheet` gives it for a sheet. */
 export function clothNet(
   { positions, triangles }: ClothMesh,
   material: ClothMaterial,
-  { isHeld, loose = LOOSE, ease }: ClothNetWorn,
+  { isHeld, loose = LOOSE, ease, lies, mayTurn = false }: ClothNetWorn,
 ): ClothSheet {
   const count = positions.length / 3;
   checkMaterial(material, 'cloth net');
   if (triangles.length === 0 || triangles.length % 3 !== 0)
     throw new Error(`cloth net: ${triangles.length} indices are not triangles`);
+  for (const [what, all] of Object.entries(lies ?? {}))
+    if (all !== undefined && all.length !== positions.length)
+      throw new Error(
+        `cloth net: it ${what === 'normals' ? 'faces' : 'lies in'} ${all.length / 3} ${what === 'normals' ? 'ways' : 'places'} and has ${count} points`,
+      );
   const held = Array.from({ length: count }, (_, i) => isHeld(i));
   if (!held.includes(true))
     throw new Error('cloth net: nothing holds it, and it would fall off whoever wears it');
@@ -91,14 +112,15 @@ export function clothNet(
     if (corners.length === 2 && corners[0] !== corners[1])
       tie(corners[0] as number, corners[1] as number, bends);
 
-  const { normals, share } = faced(positions, triangles);
+  const { normals: facing, share } = faced(positions, triangles);
+  const normals = lies?.normals ?? (lies ? faced(lies.positions, triangles).normals : facing);
   const from = new Int32Array(count);
   const along = alongCloth(count, threads.pairs, threads.rest, (i) => held[i] as boolean, from);
   const hangs = Array.from({ length: count }, (_, i) => i).filter(
     (i) => !held[i] && (along[i] as number) < Infinity,
   );
   const maxDistance = Float32Array.from(along, (long, i) =>
-    held[i] ? 0 : Math.min(loose, PLAY + STRAYS * long),
+    held[i] ? 0 : Math.min(looseAt(loose, i), PLAY + STRAYS * long),
   );
   const backstop = new Float32Array(count * 2);
   for (let i = 0; i < count; i += 1) {
@@ -106,7 +128,7 @@ export function clothNet(
     if (far !== undefined) backstop.set([far, BALL], i * 2);
   }
   return {
-    positions,
+    positions: lies === undefined ? positions : lies.positions.slice(),
     normals,
     triangles,
     inverseMass: Float32Array.from(share, (area, i) =>
@@ -127,6 +149,7 @@ export function clothNet(
       ...(ease === undefined ? {} : { backstop }),
       thickness: new Float32Array(count).fill(OFF + material.thickness),
     },
+    ...(mayTurn ? {} : { upright: { triangles } }),
     parameters: runsAt(material),
   };
 }

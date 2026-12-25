@@ -259,6 +259,101 @@ describe('a room split into regions', () => {
   }
 });
 
+/**
+ * **A long wall has as many ways through it as there are rooms behind it**, and every one of them is
+ * a portal of the one polygon in front. A polygon's corners say nothing about that number.
+ *
+ * A hall three cells wide with `rooms` rooms along its right side, a cell of wall between each two.
+ * The hall is polygon 0 and the rooms are 1 upward, so what a route has to be is known without
+ * asking the search: into the hall and out of it again, and never a room on the way.
+ */
+describe('a wall with many ways through it', () => {
+  const box = (x: number, z: number, width: number, depth: number, region: number) => {
+    const points = Int32Array.of(x, z, x + width, z, x + width, z + depth, x, z + depth);
+    return { points, raw: points, region };
+  };
+  const hall = (rooms: number, cellSize = 1, originX = 0, originZ = 0): PolyMesh =>
+    buildPolyMesh(
+      [
+        box(0, 0, 3, rooms * 2 - 1, 0),
+        ...Array.from({ length: rooms }, (_, room) => box(3, room * 2, 2, 1, room + 1)),
+      ],
+      4,
+      { origin: [originX, 0, originZ], cellSize },
+    );
+  const route = (query: NavMeshQuery, from: number, to: number): number[] => {
+    const polys = new Uint32Array(64);
+    return Array.from(polys.subarray(0, query.findPolyPath(from, to, polys)));
+  };
+
+  it('LEAVES BY ANY OF THEM, HOWEVER FEW CORNERS THE POLYGON HAS', () => {
+    /* Nine rooms off a hall of four corners: the start used to know the first four of them. */
+    const query = new NavMeshQuery(hall(9));
+    for (let room = 1; room <= 9; room += 1) {
+      expect(route(query, 0, room), `the hall to room ${room}`).toEqual([0, room]);
+      expect(route(query, room, 0), `room ${room} to the hall`).toEqual([room, 0]);
+    }
+  });
+
+  it('WALKS STRAIGHT OUT OF THE LAST ONE, AND NOT BY WAY OF ANOTHER', () => {
+    const query = new NavMeshQuery(hall(9));
+    const out = new Float64Array(64);
+    const count = query.findPath(2.5, 16.5, 3.5, 16.5, 0, out);
+    expect(points(out, count)).toEqual([
+      [2.5, 16.5],
+      [3.5, 16.5],
+    ]);
+  });
+
+  /*
+   * **The ways through one wall are on one line, so calling at each of them costs what going past
+   * them does**, and which of the two a sum of rounded distances calls the shorter is chance. Cells
+   * of one metre at the world's corner round nothing, which is why no map drawn there can tell.
+   */
+  for (const [cellSize, originX, originZ] of [
+    [1, 12.7, -2.31],
+    [0.2, 0, 0],
+    [0.3, 12.7, -3.3],
+  ] as const) {
+    it(`PASSES THE OTHERS WITHOUT CALLING AT THEM: cells of ${cellSize} from ${originX}, ${originZ}`, () => {
+      const query = new NavMeshQuery(hall(9, cellSize, originX, originZ));
+      for (let from = 1; from <= 9; from += 1) {
+        for (let to = 1; to <= 9; to += 1) {
+          if (from === to) continue;
+          expect(route(query, from, to), `room ${from} to room ${to}`).toEqual([from, 0, to]);
+        }
+      }
+    });
+  }
+
+  it('NOR FROM OR TO A POINT ON THE WALL ITSELF', () => {
+    /* On the line the ways through are on, so from here too each is on the way to the next. */
+    const query = new NavMeshQuery(hall(9, 0.3, 12.7, -3.3));
+    const out = new Float64Array(64);
+    const at = (x: number, z: number): [number, number] => [12.7 + x * 0.3, -3.3 + z * 0.3];
+    const length = (from: [number, number], to: [number, number]): number => {
+      const path = points(out, query.findPath(...from, ...to, 0.01, out));
+      expect(path[0]).toEqual(from);
+      expect(path[path.length - 1]).toEqual(to);
+      let sum = 0;
+      for (let step = 1; step < path.length; step += 1) {
+        const [ax, az] = path[step - 1] as [number, number];
+        const [bx, bz] = path[step] as [number, number];
+        sum += Math.hypot(bx - ax, bz - az);
+      }
+      return sum / 0.3;
+    };
+    for (let room = 1; room <= 9; room += 1) {
+      const wall = at(3, 1.5);
+      const inside = at(4, room * 2 - 1.5);
+      /* Along the wall to the room's nearer jamb, then in to the middle of it: by hand, in cells. */
+      const along = room === 1 ? 0.5 : room * 2 - 2 - 1.5;
+      expect(length(wall, inside), `to room ${room}`).toBeCloseTo(along + Math.hypot(1, 0.5), 4);
+      expect(length(inside, wall), `from room ${room}`).toBeCloseTo(along + Math.hypot(1, 0.5), 4);
+    }
+  });
+});
+
 describe('a destination that cannot be reached', () => {
   it('reports failure rather than a partial path presented as complete', () => {
     const query = new NavMeshQuery(meshOf(['....#....', '....#....', '....#....']));

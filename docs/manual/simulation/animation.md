@@ -421,6 +421,10 @@ nothing leaves the pose as it was to the last bit. All five together are 15 micr
   slide. Where two movements are mixed, give `told`, the pose of the new one by itself, and `left`, how much of the old one is still
   in it, and call `begin()` as it begins: the feet go over by their place and are not dragged there. On a lift or a ferry, give the
   body's matrix from the lift and not from the world.
+- **Feet, once more at the end**: whatever comes after `step` moves them again. An ankle that `JointLimits` keep to how far it goes takes
+  its foot along and through the floor, and so does a body that is drawn a little aside. `feet.putBack(pose, model, { limits })`, last of
+  all and before the pose is drawn, has them where they stood, turned on the ball of the foot where the ankle goes no farther. With `gives`,
+  in metres, a foot that something else pushes farther than that steps out of its way and stands there: somebody else's leg.
 - **Weight**: `amount` is 1 for anybody. `loose` is how far the body has let go of itself: 0 on its feet, 0.2 as it is hit, 0.7 in the
   air. `firm` adds up the `LIMBS` that do just as they are told, as the arm that strikes or both hands on an oar.
 - **What never stops**: a pose that is held has all of it still, and somebody standing in it looks stuck on a pole. How far each part goes

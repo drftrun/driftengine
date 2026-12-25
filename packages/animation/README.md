@@ -49,7 +49,8 @@ skeleton.applyPose(pose);
 - **`QuietBody`** is what never stops: a breath, weight that goes from foot to foot, a hand that turns over and takes hold again. How far each part goes
   was measured on people standing as still as they could, and a part that is busy already gets none of it.
 - **`SteadyFeet`** holds a foot that stands to its place on the ground while the body turns, shifts or is pushed over it, and steps
-  when the body has gone too far. One movement goes over into the next by the feet's places and not by the turns of the legs.
+  when the body has gone too far. One movement goes over into the next by the feet's places and not by the turns of the legs. `putBack` has
+  them there again once joints were kept to their limits or the body was moved, which take a standing foot along.
 - **`LimbWeight`** lets the head and the limbs go after the movement on springs in the world, a little on the feet and a lot in the
   air. The movement is what they come back to, so nothing can shake, and they cannot meet the ground either: that is a ragdoll's.
 - **`AwakeHead`** gives a head small looks of its own, slower over a body that stands still, and turns it after a place, as far as a neck goes without

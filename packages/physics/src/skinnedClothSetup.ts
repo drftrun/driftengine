@@ -14,6 +14,8 @@
 
 import { clothApartWrong } from './clothApart.ts';
 import type { ClothSelfCollision } from './clothApart.ts';
+import { clothUprightWrong } from './clothUpright.ts';
+import type { ClothUprightSetup } from './clothUpright.ts';
 import type { ClothStrain } from './clothStrain.ts';
 
 /** Distance constraints: two particles, a rest length, a compliance (metres per newton). */
@@ -244,6 +246,11 @@ export interface SkinnedClothSetup {
    */
   readonly selfCollision?: ClothSelfCollision;
   /**
+   * Which of its triangles do not turn inside out, for what is worn close. It goes by which way `normals` face on the body as it is, so it needs those. See `clothUpright.ts`, and
+   * `clothNet`, which asks for it.
+   */
+  readonly upright?: ClothUprightSetup;
+  /**
    * Which way its cloth runs, for what is drawn on it to go by how much it is squeezed: see `SurfaceDetail.wrinkles`. Nothing is worked out where it is absent.
    */
   readonly strain?: ClothStrain;
@@ -298,6 +305,8 @@ export function resolveClothParameters(
 
 /** How plainly a garment has to face its own middle to be told so: 1 is all of it, and a flat sheet is at nothing. */
 const FACES_IN = -0.5;
+/** And how far round somebody it has to go to face anywhere, as a part of how wide it is: the middle of a flat sheet is off it by what is rounded. */
+const GOES_ROUND = 1e-3;
 
 /**
  * Say that a garment with back stops faces the body it is worn on.
@@ -318,16 +327,19 @@ function sayFacesIn({ positions, normals, limits }: SkinnedClothSetup): void {
     middle[i % 3] = (middle[i % 3] as number) + (positions[i] as number) / count;
   let out = 0;
   let all = 0;
+  let wide = 0;
   for (let i = 0; i < count; i++) {
     if (!((stops[i * 2 + 1] as number) > 0)) continue;
     let away = 0;
-    for (let c = 0; c < 3; c++)
-      away +=
-        ((positions[i * 3 + c] as number) - (middle[c] as number)) * (normals[i * 3 + c] as number);
+    for (let c = 0; c < 3; c++) {
+      const from = (positions[i * 3 + c] as number) - (middle[c] as number);
+      away += from * (normals[i * 3 + c] as number);
+      wide += Math.abs(from);
+    }
     out += away;
     all += Math.abs(away);
   }
-  if (all === 0 || out > FACES_IN * all) return;
+  if (all <= GOES_ROUND * wide || out > FACES_IN * all) return;
   console.warn(
     '[driftengine] skinned cloth: this garment faces in, toward whoever wears it, and it has back stops. A back stop pushes ' +
       'against the normals, so these push the cloth into the body. Wind its triangles the other way, or turn its normals round.',
@@ -424,6 +436,8 @@ export function validateClothSetup(setup: SkinnedClothSetup): void {
   }
   const apart = clothApartWrong(setup);
   if (apart !== null) fail(apart);
+  const upright = clothUprightWrong(setup);
+  if (upright !== null) fail(upright);
   sayFacesIn(setup);
   if ((setup.parameters.friction ?? 0) < 0) fail(`friction is ${setup.parameters.friction}`);
   (setup.colliders ?? []).forEach((collider, k) => {

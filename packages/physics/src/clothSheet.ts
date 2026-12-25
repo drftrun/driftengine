@@ -8,6 +8,7 @@
  */
 import { exactExp, exactLog } from './exact.ts';
 import { lengthOf } from './lengthOf.ts';
+import type { ClothUprightSetup } from './clothUpright.ts';
 import type {
   ClothLimits,
   DistanceConstraints,
@@ -63,6 +64,8 @@ export interface ClothSheet {
     readonly thickness: Float32Array;
   };
   readonly parameters: SkinnedClothParameters;
+  /** What of it does not turn inside out, which a sheet that hangs may. */
+  readonly upright?: ClothUprightSetup;
 }
 
 /** What the air takes from cloth that goes through it, in kilos a square metre a second. */

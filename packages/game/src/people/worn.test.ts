@@ -141,29 +141,36 @@ class Watched {
   private readonly outer: boolean[] = [];
   private readonly mesh: MeshData;
 
+  /** `isBent` is for a coat that goes along with the legs: then `drape` says only where its skirt is, and where it is held. */
   constructor(
     private readonly figure: Figure,
     private readonly drape: Drape,
+    private readonly isBent = false,
   ) {
     const { mesh, zones, rig } = figure;
     this.mesh = mesh;
     this.cloth = new SkinnedCloth(drape.setup);
     this.drawn = mesh.positions.slice();
     this.bent = mesh.positions.slice();
-    const { weights } = drape.whole;
     const [joints, holds] = [mesh.joints as Float32Array, mesh.weights as Float32Array];
     const carrier = (v: number): number => {
       const four = [0, 1, 2, 3].map((q) => holds[v * 4 + q] as number);
       return joints[v * 4 + four.indexOf(Math.max(...four))] as number;
     };
     const height = (v: number): number => mesh.positions[v * 3 + 1] as number;
-    const hem = weights.reduce((low, w, v) => (w > 0 ? Math.min(low, height(v)) : low), Infinity);
+    const hem = drape.setup.positions.reduce(
+      (low, y, i) => (i % 3 === 1 ? Math.min(low, y) : low),
+      Infinity,
+    );
     const seam = drape.setup.positions[1] as number;
+    const skirt = (v: number): number => (LEGS.has(carrier(v)) && height(v) < seam ? 1 : 0);
+    const hangs = (zone: string, v: number): boolean =>
+      isBent ? zone === drape.zone && skirt(v) > 0 : (drape.whole.weights[v] as number) > 0;
     const middle = indexOf('hips') * 16;
     for (const { zone, from, count } of zones)
       for (let i = from; i < from + count; i += 3) {
         const three = [0, 1, 2].map((k) => mesh.indices[i + k] as number);
-        if (three.some((v) => (weights[v] as number) > 0)) {
+        if (three.some((v) => hangs(zone, v))) {
           this.worn.push(...three);
           /* A garment that was modelled thick has an inside, which nobody sees tear. */
           const [x, z] = [12, 14].map((k) => -(rig.inverseBind[middle + k] as number)) as [
@@ -362,6 +369,7 @@ class Watched {
   private place(particles: ArrayLike<number>): void {
     const { triangles, coordinates, offsets, weights } = this.drape.whole;
     this.drawn.set(this.bent);
+    if (this.isBent) return;
     weights.forEach((w, v) => {
       if (w === 0) return;
       const [a, b, c] = [0, 1, 2].map((k) => at(particles, triangles[v * 3 + k] as number)) as [
@@ -432,5 +440,41 @@ describe.each(NAMES)('a %s in movement', (name) => {
       expect(strayed / count, 'strayed').toBeLessThan(most.strayed);
     },
     20_000,
+  );
+});
+
+/** Of a coat that goes along with the legs, how much of a leg may be seen through it, in square centimetres. What was in 4.29.0 stands over each. */
+const ALONG = {
+  /* 160 of a real person's. */
+  guard: { seconds: 1.5, most: 3 },
+  /* 123. */
+  crouch: { seconds: 1, most: 8 },
+  /* 25. */
+  sit: { seconds: 1, most: 8 },
+  /* 49. */
+  run: { seconds: 1.4, most: 18 },
+} as const;
+describe('a coat that goes along with the legs', () => {
+  it.each(['simple', 'real'] as const)(
+    'HAS NO KNEE THROUGH IT, whatever a %s person does in it',
+    async (body) => {
+      const file = readPerson(await personBytes());
+      const look = { ...ORDINARY, body, figure: 0.1, build: 0.7, top: 'coat' } as const;
+      const figure = body === 'real' ? realFigureOf(file, look, 1) : figureOf(look);
+      const hung = { ...look, hangs: 'wool' } as const;
+      const drape = drapeOf(body === 'real' ? realFigureOf(file, hung, 1) : figureOf(hung), hung);
+      const watched = new Watched(figure, drape as Drape, true);
+      for (const [name, { seconds, most }] of Object.entries(ALONG)) {
+        let [through, count] = [0, 0];
+        moved(figure, [[name as MotionName, seconds]]).forEach((frame, i) => {
+          if (i % 7 !== 6) return;
+          watched.see(frame);
+          through += watched.through();
+          count += 1;
+        });
+        expect(through / count, name).toBeLessThan(most);
+      }
+    },
+    40_000,
   );
 });

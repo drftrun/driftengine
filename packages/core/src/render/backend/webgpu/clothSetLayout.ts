@@ -1,16 +1,17 @@
 /**
  * What a set of garments writes once into the buffers its rounds read, and the one per-step number
  * worked out on the CPU: the constants, each round slot's first record, each colour's and each
- * garment's batch slot, and the carry a step hands a garment that keeps less than all of its
+ * garment's batch slot, each substep's, and the carry a step hands a garment that keeps less than all of its
  * character's motion. Plain functions over the packed set, apart from the solver that schedules.
  */
+import { clothCarry, readCarry } from '@driftengine/physics';
 import type { ResolvedClothParameters } from '@driftengine/physics';
 
 import type { PackedClothSet } from './clothSetPack.ts';
 import { DYNAMIC_ALIGNMENT } from './uniformRing.ts';
 
 /** Bytes of the shader's `Constants`. */
-export const CLOTH_CONSTANT_BYTES = 48;
+export const CLOTH_CONSTANT_BYTES = 64;
 
 /** The set's `Constants`: its totals, and the substep length every garment of it shares. */
 export function clothConstants(packed: PackedClothSet, h: number): ArrayBuffer {
@@ -29,6 +30,8 @@ export function clothConstants(packed: PackedClothSet, h: number): ArrayBuffer {
   f[9] = 1 / h;
   f[10] = 1 / (h * h);
   u[11] = packed.strainAt;
+  u[12] = packed.uprightAt;
+  u[13] = packed.garments.length;
   return bytes;
 }
 
@@ -41,12 +44,16 @@ export function clothRoundOffsets(rounds: number, garments: number): Uint32Array
 
 /**
  * Each colour's range, twice — opening a substep's iterations and not — at a slot each, kind by
- * kind; then one slot a garment for publishing, its particles' range and its index.
+ * kind; then one slot a garment for publishing, its particles' range and its index; then one a
+ * substep, which of how many it is.
  */
-export function clothBatchSlots(packed: PackedClothSet): Uint32Array<ArrayBuffer> {
+export function clothBatchSlots(
+  packed: PackedClothSet,
+  substeps: number,
+): Uint32Array<ArrayBuffer> {
   const { distanceBatches, bendingBatches, tetherBatches, garments } = packed;
   const kinds = [distanceBatches, bendingBatches, tetherBatches];
-  let slots = garments.length;
+  let slots = garments.length + substeps;
   for (const batches of kinds) slots += (batches.length - 1) * 2;
   const words = new Uint32Array((slots * DYNAMIC_ALIGNMENT) / 4);
   let slot = 0;
@@ -68,13 +75,20 @@ export function clothBatchSlots(packed: PackedClothSet): Uint32Array<ArrayBuffer
     words[at + 2] = g;
     slot++;
   });
+  for (let s = 0; s < substeps; s++, slot++) {
+    const at = (slot * DYNAMIC_ALIGNMENT) / 4;
+    words[at] = s + 1;
+    words[at + 1] = substeps;
+  }
   return words;
 }
 
+/** A step's carry, read into one place: a set's garments are asked one after another. */
+const CARRY = clothCarry();
+
 /**
- * `carryParticles`' rotation, origin and move, into a record's head at `at`, between the model
- * matrices before and after the step; nothing where the garment keeps all of its character's
- * motion, which leaves the head's carry at 0.
+ * What of its character's motion a garment is carried by in a step, into a record's head at `at`: nothing where the garment keeps all of it, which leaves
+ * the head's carry at 0. A turn's fourth words are the quaternion that turns what is turned.
  */
 export function writeClothCarry(
   parameters: ResolvedClothParameters,
@@ -84,23 +98,15 @@ export function writeClothCarry(
   f: Float32Array,
   at: number,
 ): void {
-  const turn = 1 - parameters.angularInertia;
-  const move = 1 - parameters.linearInertia;
-  if (turn === 0 && move === 0) return;
+  readCarry(CARRY, previous, next, parameters.linearInertia, parameters.angularInertia);
+  if (!CARRY.isCarried) return;
   words[at + 3] = 1;
-  /* Column c of R = R_next × R_previousᵀ, at turn0 … turn2. */
   for (let col = 0; col < 3; col++) {
-    for (let row = 0; row < 3; row++) {
-      let sum = 0;
-      for (let k = 0; k < 3; k++) {
-        sum += (next[k * 4 + row] as number) * (previous[k * 4 + col] as number);
-      }
-      f[at + 8 + col * 4 + row] = sum;
-    }
+    for (let row = 0; row < 3; row++)
+      f[at + 8 + col * 4 + row] = CARRY.turn[row + col * 3] as number;
+    f[at + 11 + col * 4] = CARRY.quaternion[col] as number;
+    f[at + 20 + col] = CARRY.origin[col] as number;
+    f[at + 24 + col] = CARRY.shift[col] as number;
   }
-  for (let k = 0; k < 3; k++) {
-    f[at + 20 + k] = previous[12 + k] as number;
-    f[at + 24 + k] = ((next[12 + k] as number) - (previous[12 + k] as number)) * move;
-  }
-  f[at + 23] = turn;
+  f[at + 23] = CARRY.share;
 }

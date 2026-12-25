@@ -184,6 +184,31 @@ describe('somebody who stands at ease', () => {
         expect(beside(pose, side)).toBeGreaterThan(beside(standing(), side) - 0.03);
   });
 
+  it('nor one that hangs beside the thigh that swings out under them as the hips go over to the other leg', () => {
+    /* How far a hand is out from the thigh beside it, at its own height, over so many seconds. */
+    const beside = (pose: Pose, side: 'left' | 'right'): number => {
+      const [hand, hip, knee] = [`${side}Hand`, `${side}Thigh`, `${side}Shin`].map((name) =>
+        seenAt(pose, HERE, name),
+      ) as [V, V, V];
+      const thigh = middle(hip, knee, (hip[1] - hand[1]) / (hip[1] - knee[1]));
+      return (hand[0] - thigh) * (side === 'left' ? 1 : -1);
+    };
+    /* Hung lower than the fixture has them, as arms are: half of the way down a thigh. */
+    const low = (): Pose => {
+      const pose = standing();
+      for (const side of ['left', 'right'] as const) {
+        const o = of(`${side}Forearm`) * 3 + 1;
+        pose.translation[o] = (pose.translation[o] as number) - 0.2;
+      }
+      return pose;
+    };
+    for (const side of ['left', 'right'] as const) {
+      const was = beside(low(), side);
+      const least = Math.min(...kept(25, { pose: low }).map((pose) => beside(pose, side)));
+      expect(least, side).toBeGreaterThan(was - 0.008);
+    }
+  });
+
   it('DOES NOTHING TO WHO HAS NO TWO FEET TO STAND ON: one up, together, or on their way', () => {
     const up = turned(standing(), 'leftThigh', about([1, 0, 0], -0.9));
     const walks = (t: number): Pose => {

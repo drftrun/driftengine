@@ -3,8 +3,8 @@
  * each garment, over one set of buffers, in one compute pass and one submit a frame.
  *
  * **The CPU solver's steps, as dispatches.** A step is `clothBegin`, then per substep
- * `clothPredict`, every colour of every kind of constraint per iteration, `clothLimit` and
- * `clothFinish`; then `clothBlend` while a reset blends back in. The particles never leave the
+ * `clothLimbs`, `clothPredict`, every colour of every kind of constraint per iteration, what keeps it out of itself and from
+ * turning inside out, `clothLimit` and `clothFinish`; then `clothBlend` while a reset blends back in. The particles never leave the
  * device: a frame ends with `clothPublish` writing each garment's, at the frame's `alpha`, into the
  * particle texture its bound meshes' vertex stage reads — so a garment costs no upload a frame.
  *
@@ -60,8 +60,9 @@ const COPY_DST = 0x8;
 const COPY_SRC = 0x4;
 const MAP_READ = 0x1;
 
-/** Seven sections of three floats a particle: see `clothSolve.wgsl.ts`. */
-const CLOTH_STATE_FLOATS = 21;
+/** Eleven sections of three floats a particle, and after them where each collider is in a substep and was as its step began: see `clothSolve.wgsl.ts`. */
+const CLOTH_STATE_FLOATS = 33;
+const CLOTH_LIMB_FLOATS = 20;
 /** Where a garment's record has how far it may stray, among its own words. */
 const PACE_MAX_DISTANCE_SCALE = 38;
 /** A collider in the frame's data: two ends, two radii, where it was, how it is slid on, and how a box is turned now and was. */
@@ -105,6 +106,7 @@ export class GpuClothSet {
     bending: number;
     tether: number;
     publish: number;
+    substep: number;
   };
   private readonly groups: number;
   private readonly substeps: number;
@@ -148,9 +150,13 @@ export class GpuClothSet {
     const constants = buffer('constants', CLOTH_CONSTANT_BYTES, UNIFORM | COPY_DST);
     const rounds = buffer('rounds', ROUNDS * DYNAMIC_ALIGNMENT, UNIFORM | COPY_DST);
     this.paces = buffer('paces', ROUNDS * this.staging.byteLength, STORAGE | COPY_DST);
-    const batchWords = clothBatchSlots(packed);
+    const batchWords = clothBatchSlots(packed, first.substeps);
     const batches = buffer('batches', batchWords.byteLength, UNIFORM | COPY_DST);
-    this.state = buffer('state', n * CLOTH_STATE_FLOATS * 4, STORAGE | COPY_DST | COPY_SRC);
+    this.state = buffer(
+      'state',
+      (n * CLOTH_STATE_FLOATS + packed.colliders * CLOTH_LIMB_FLOATS) * 4,
+      STORAGE | COPY_DST | COPY_SRC,
+    );
     const pose = buffer('pose', n * 9 * 4, STORAGE);
     const statics = buffer('statics', packed.statics.byteLength, STORAGE | COPY_DST);
     const constraints = buffer('constraints', packed.constraints.byteLength, STORAGE | COPY_DST);
@@ -197,14 +203,16 @@ export class GpuClothSet {
       ],
     });
     const colours = (batches: Uint32Array): number => (batches.length - 1) * 2;
+    const solved =
+      colours(packed.distanceBatches) +
+      colours(packed.bendingBatches) +
+      colours(packed.tetherBatches);
     this.batchSlot = {
       distance: 0,
       bending: colours(packed.distanceBatches),
       tether: colours(packed.distanceBatches) + colours(packed.bendingBatches),
-      publish:
-        colours(packed.distanceBatches) +
-        colours(packed.bendingBatches) +
-        colours(packed.tetherBatches),
+      publish: solved,
+      substep: solved + count,
     };
   }
 
@@ -475,17 +483,22 @@ export class GpuClothSet {
   private stepRound(at: number, blends: boolean): void {
     this.dispatch('clothBegin', at, 0, null);
     const { distanceBatches, bendingBatches, tetherBatches } = this.packed;
+    const { asks, colliders, uprightAt } = this.packed;
     for (let s = 0; s < this.substeps; s++) {
-      this.dispatch('clothPredict', at, 0, null);
+      /* Which of how many this is, for what goes by where the body is in it. */
+      const now = (this.batchSlot.substep + s) * DYNAMIC_ALIGNMENT;
+      if (colliders > 0)
+        this.dispatch('clothLimbs', at, now, null, Math.ceil(colliders / CLOTH_WORKGROUP));
+      this.dispatch('clothPredict', at, now, null);
       for (let pass = 0; pass < this.iterations; pass++) {
         const first = pass === 0 ? 1 : 0;
         this.batches('clothDistance', distanceBatches, this.batchSlot.distance, first, at);
         this.batches('clothBending', bendingBatches, this.batchSlot.bending, first, at);
         this.batches('clothTether', tetherBatches, this.batchSlot.tether, first, at);
       }
-      if (this.packed.asks > 0)
-        this.dispatch('clothApart', at, 0, null, Math.ceil(this.packed.asks / CLOTH_WORKGROUP));
-      this.dispatch('clothLimit', at, 0, null);
+      if (asks > 0) this.dispatch('clothApart', at, 0, null, Math.ceil(asks / CLOTH_WORKGROUP));
+      if (uprightAt > 0) this.dispatch('clothUpright', at, now, null);
+      this.dispatch('clothLimit', at, now, null);
       this.dispatch('clothFinish', at, 0, null);
     }
     if (blends) this.dispatch('clothBlend', at, 0, null);
@@ -584,7 +597,6 @@ export class GpuClothSet {
       0,
       colliders * 2,
     );
-    if (!targets.isRough) return;
     const from = radii + this.packed.colliders * 2;
     queue.writeBuffer(
       this.frameData,

@@ -39,5 +39,5 @@ export { NavMeshQuery, nearestPoly } from './query.ts';
  * opened it; `buildPolyGraph` is gone, because a node per polygon optimises a quantity no agent
  * walks and there is no reason to keep a second graph that does.
  */
-export { attachGoal, attachStart, buildPortalGraph } from './portalGraph.ts';
+export { attachGoal, attachStart, buildPortalGraph, dropPortalsPassed } from './portalGraph.ts';
 export type { PortalGraph } from './portalGraph.ts';

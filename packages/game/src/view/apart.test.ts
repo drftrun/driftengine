@@ -8,7 +8,7 @@ import type { ProjectData } from '../project/types.ts';
 import { NO_INPUT } from '../runtime/input.ts';
 import { Play } from '../runtime/play.ts';
 import type { Thing } from '../runtime/thing.ts';
-import { keepApart, limbsOf } from './apart.ts';
+import { drawApart, limbsOf } from './apart.ts';
 import type { Aside, Parted } from './apart.ts';
 import type { Images } from './images.ts';
 import type { Models } from './models.ts';
@@ -43,7 +43,7 @@ function ring(isSolid: boolean): ProjectData {
 const figure = figureOf(ORDINARY);
 const solid = solidOf(figure);
 
-/** A blow of the first against the second from so near: in how many pictures any limb is deeper in them than flesh gives, and where the two stand after. */
+/** A blow of the first against the second from so near: how much deeper in them than flesh gives its limbs are, in metres over all of its pictures, and where the two stand after. */
 async function blow(move: string, gap: number, isSolid: boolean) {
   const people = new People(renderer, noFiles, {} as unknown as Images);
   const project = ring(isSolid);
@@ -85,7 +85,7 @@ async function blow(move: string, gap: number, isSolid: boolean) {
     let deepest = -1;
     for (const limb of ['leftArm', 'rightArm', 'leftLeg', 'rightLeg'] as const)
       deepest = Math.max(deepest, mine.touch.deepestIn(limb, of));
-    if (deepest > 0.03) through += 1;
+    through += Math.max(0, deepest - 0.03);
   }
   people.dispose();
   return { through, met: a.met, ends: [a.thing.x, a.thing.z, b.thing.x, b.thing.z, b.health] };
@@ -108,9 +108,12 @@ describe('two who fight', () => {
     for (const move of ['jab', 'front-kick']) {
       expect(seen[`${move} true`]?.met, move).toBe('hit');
       const went = seen[`${move} false`]?.through ?? 0;
-      expect(went, move).toBeGreaterThan(12);
-      /* Not in none: whoever is hit folds over what hit them, and their arms are brushed aside by it. */
-      expect(seen[`${move} true`]?.through, move).toBeLessThan(went / 2);
+      expect(went, move).toBeGreaterThan(0.5);
+      /*
+       * Not in none: whoever is hit folds over what hit them, their arms are brushed aside by it, and the leg they stand on stays where it is. How much
+       * and not how often, since a shin that touches a planted leg for longer is no blow that goes through anybody.
+       */
+      expect(seen[`${move} true`]?.through, move).toBeLessThan(went / 4);
     }
   });
 
@@ -151,7 +154,7 @@ describe('TWO WHO PASS EACH OTHER CLOSE BY GO ROUND EACH OTHER', () => {
       one.at[14] = beside;
       two.at[12] = 0;
       two.at[14] = 0;
-      keepApart(one, two, aside, true, 1 / 60);
+      drawApart(one, two, aside, true, 1 / 60);
       const now = [one.at[12] - x, one.at[14] - beside] as const;
       if (was !== null) jump = Math.max(jump, Math.hypot(now[0] - was[0], now[1] - was[1]));
       most = Math.max(most, Math.hypot(now[0], now[1]));
@@ -169,5 +172,71 @@ describe('TWO WHO PASS EACH OTHER CLOSE BY GO ROUND EACH OTHER', () => {
         expect(most, what).toBeGreaterThan(0.05);
         expect(jump, what).toBeLessThan(0.07);
       }
+  }, 60_000);
+});
+
+describe('THE FEET OF TWO WHO FIGHT STAY WHERE THEY STAND', () => {
+  /** How far feet that are down slide in so many seconds of two computers at each other, in metres, and how deep the lowest of them is in the floor. */
+  async function fought(seconds: number) {
+    const people = new People(renderer, noFiles, {} as unknown as Images);
+    const project = ring(true);
+    const scene = project.scenes[project.game.start];
+    for (const id of ['a', 'b']) {
+      const one = scene?.entities[id];
+      Object.assign(one?.components?.['fighter'] ?? {}, {
+        control: 'computer',
+        level: 4,
+        health: 400,
+      });
+    }
+    await people.prepare(project);
+    const play = new Play({ project, scene: project.game.start, seed: 5 });
+    play.settle();
+    const skeleton = new Skeleton(SKELETON_JOINTS, figure.rig.inverseBind);
+    const built = figure.rig.at;
+    const toes = ['leftToe', 'rightToe'].map((name) =>
+      JOINTS.indexOf(name as (typeof JOINTS)[number]),
+    );
+    const was = new Map<string, number[]>();
+    let [slid, stood, deep] = [0, 0, 0];
+    for (let f = 0; f < seconds * 60; f += 1) {
+      play.step(NO_INPUT);
+      people.update(play, 1, 1 / 60);
+      for (const id of ['a', 'b']) {
+        const thing = play.find(id) as Thing;
+        const drawn = people.posed(thing);
+        const fighter = fighterOf(play, thing);
+        if (drawn === null || fighter === undefined) throw new Error(id);
+        skeleton.applyPose(drawn.shown);
+        for (const toe of toes) {
+          const o = toe * 16 + 12;
+          const now = [0, 1, 2].map(
+            (r) =>
+              (drawn.at[r] as number) * (skeleton.world[o] as number) +
+              (drawn.at[4 + r] as number) * (skeleton.world[o + 1] as number) +
+              (drawn.at[8 + r] as number) * (skeleton.world[o + 2] as number) +
+              (drawn.at[12 + r] as number),
+          ) as [number, number, number];
+          const before = was.get(id + toe) as [number, number, number] | undefined;
+          was.set(id + toe, now);
+          if (fighter.y !== 0 || ['down', 'up', 'held', 'rising'].includes(fighter.state)) continue;
+          const low = (built[toe] as readonly number[])[1] as number;
+          deep = Math.max(deep, low - now[1]);
+          if (before === undefined || Math.max(now[1], before[1]) > low + 0.01) continue;
+          stood += 1;
+          slid += Math.hypot(now[0] - before[0], now[2] - before[2]);
+        }
+      }
+    }
+    people.dispose();
+    return { slid, stood, deep };
+  }
+
+  it('whatever keeps their joints to how far they go and the two of them out of each other', async () => {
+    const { slid, stood, deep } = await fought(20);
+    expect(stood).toBeGreaterThan(300);
+    /* In metres a picture. It was over six millimetres, a foot that skates; a foot that is on its way down or off goes a little, whoever it is of. */
+    expect(slid / stood).toBeLessThan(0.0015);
+    expect(deep).toBeLessThan(0.01);
   }, 60_000);
 });

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 
 import type { PolyMesh } from './polymesh.ts';
-import { attachGoal, attachStart, buildPortalGraph } from './portalGraph.ts';
+import { attachGoal, attachStart, buildPortalGraph, dropPortalsPassed } from './portalGraph.ts';
 import { NavMeshQuery } from './query.ts';
 
 /**
@@ -197,6 +197,66 @@ test('THE START PAYS FOR THE DISTANCE TO EVERY PORTAL IT COULD LEAVE BY', () => 
   }
   expect(goalCosts).toEqual([3]);
 });
+
+/** A hall with five rooms along one side and wall between them, the hall first or last in the mesh. */
+function hallAndRooms(hallFirst: boolean): PolyMesh {
+  const hall: [number, number][] = [
+    [0, 0],
+    [3, 0],
+    [3, 9],
+    [0, 9],
+  ];
+  const rooms = [0, 2, 4, 6, 8].map((z): [number, number][] => [
+    [3, z],
+    [5, z],
+    [5, z + 1],
+    [3, z + 1],
+  ]);
+  return meshOf(hallFirst ? [hall, ...rooms] : [...rooms, hall]);
+}
+
+test('A START HAS A WAY OUT BY EVERY PORTAL, HOWEVER MANY MORE THAN CORNERS THERE ARE', () => {
+  const mesh = hallAndRooms(true);
+  expect(mesh.maxVertsPerPoly).toBe(4);
+  const portals = buildPortalGraph(mesh);
+  attachStart(portals, 0, 0, 0.5);
+  const reached = new Map<number, number>();
+  for (const slot of portals.startSlots) {
+    reached.set(portals.graph.edgeTarget[slot] as number, portals.graph.edgeCost[slot] as number);
+  }
+  expect(reached.size).toBe(5);
+  /* Three across and nought, two, four, six and eight along, to the middle of each. */
+  for (const [portal, along] of [0, 2, 4, 6, 8].entries()) {
+    expect(reached.get(portal), `portal ${portal}`).toBeCloseTo(Math.hypot(3, along), 5);
+  }
+});
+
+/*
+ * Both ways round, because a portal keeps its two polygons in the order the mesh has them, and the
+ * polygon a route stands in may be either.
+ */
+for (const hallFirst of [true, false]) {
+  test(`A PORTAL A ROUTE ONLY CALLS AT IS LEFT OUT OF IT: the hall ${hallFirst ? 'first' : 'last'}`, () => {
+    const portals = buildPortalGraph(hallAndRooms(hallFirst));
+    const hall = hallFirst ? 0 : 5;
+    const room = (at: number): number => (hallFirst ? at + 1 : at);
+    /* Portal `n` is the way into room `n`: said here, since every route below is read by it. */
+    for (let at = 0; at < 5; at += 1) {
+      const pair = [portals.sides[at * 2] as number, portals.sides[at * 2 + 1] as number];
+      expect(pair.sort((a, b) => a - b)).toEqual([hall, room(at)].sort((a, b) => a - b));
+    }
+    const left = (route: number[], from: number, to: number): number[] => {
+      const held = Uint32Array.from(route);
+      return Array.from(held.subarray(0, dropPortalsPassed(portals, held, route.length, from, to)));
+    };
+
+    expect(left([1, 2, 4], hall, room(4)), 'on the way out of the start').toEqual([4]);
+    expect(left([0, 1, 3, 4], room(0), room(4)), 'between two rooms').toEqual([0, 4]);
+    expect(left([4, 2, 1], room(4), hall), 'on the way to the goal').toEqual([4]);
+    expect(left([0, 4], room(0), room(4)), 'a route that calls nowhere').toEqual([0, 4]);
+    expect(left([3], hall, room(3)), 'a route of one').toEqual([3]);
+  });
+}
 
 /** Three rooms in a row, each four by two, sharing their sides by overlap and not by index. */
 function rooms(): PolyMesh {

@@ -225,77 +225,6 @@ export function placeCollider(
 }
 
 /**
- * Carry free particles by the share of the character's motion they do not keep as their own.
- *
- * The character moved by `next × previous⁻¹`: a rotation about its old origin and a move of that
- * origin. A particle is moved by `1 − angularInertia` of the first and `1 − linearInertia` of the
- * second, its velocity turned by the same share — so inertia 1 leaves the cloth in the world and 0
- * moves it as if it were simulated in the character's space. **A blend of the rotated point, not a
- * fraction of the angle**, which is exact at the two ends and, for the few degrees a character turns
- * in a step, indistinguishable between them; it needs no trigonometry, so it is the same bits on
- * every engine. Both matrices rigid.
- */
-export function carryParticles(
-  position: Float32Array,
-  velocity: Float32Array,
-  inverseMass: Float32Array,
-  previous: Float32Array,
-  next: Float32Array,
-  linearInertia: number,
-  angularInertia: number,
-): void {
-  const turn = 1 - angularInertia;
-  const move = 1 - linearInertia;
-  if (turn === 0 && move === 0) return;
-  /* R = R_next × R_previousᵀ, row r column c at r + c·3. */
-  const r = ROTATION;
-  for (let row = 0; row < 3; row++) {
-    for (let col = 0; col < 3; col++) {
-      let sum = 0;
-      for (let k = 0; k < 3; k++)
-        sum += (next[k * 4 + row] as number) * (previous[k * 4 + col] as number);
-      r[row + col * 3] = sum;
-    }
-  }
-  const ox = previous[12] as number;
-  const oy = previous[13] as number;
-  const oz = previous[14] as number;
-  const dx = ((next[12] as number) - ox) * move;
-  const dy = ((next[13] as number) - oy) * move;
-  const dz = ((next[14] as number) - oz) * move;
-  for (let i = 0; i < inverseMass.length; i++) {
-    if ((inverseMass[i] as number) === 0) continue;
-    const at = i * 3;
-    const x = (position[at] as number) - ox;
-    const y = (position[at + 1] as number) - oy;
-    const z = (position[at + 2] as number) - oz;
-    position[at] =
-      (position[at] as number) +
-      ((r[0] as number) * x + (r[3] as number) * y + (r[6] as number) * z - x) * turn +
-      dx;
-    position[at + 1] =
-      (position[at + 1] as number) +
-      ((r[1] as number) * x + (r[4] as number) * y + (r[7] as number) * z - y) * turn +
-      dy;
-    position[at + 2] =
-      (position[at + 2] as number) +
-      ((r[2] as number) * x + (r[5] as number) * y + (r[8] as number) * z - z) * turn +
-      dz;
-    const vx = velocity[at] as number;
-    const vy = velocity[at + 1] as number;
-    const vz = velocity[at + 2] as number;
-    velocity[at] =
-      vx + ((r[0] as number) * vx + (r[3] as number) * vy + (r[6] as number) * vz - vx) * turn;
-    velocity[at + 1] =
-      vy + ((r[1] as number) * vx + (r[4] as number) * vy + (r[7] as number) * vz - vy) * turn;
-    velocity[at + 2] =
-      vz + ((r[2] as number) * vx + (r[5] as number) * vy + (r[8] as number) * vz - vz) * turn;
-  }
-}
-
-const ROTATION = new Float64Array(9);
-
-/**
  * How far the character jumped between two poses: its origin's distance and its rotation's angle.
  * The angle through `trace`, `cos θ = (tr R − 1) / 2`, compared as a cosine, through `exactCos` so
  * every engine draws the line in one place.
@@ -320,7 +249,7 @@ export function jumped(
 }
 
 /** How a frame is turned, as a quaternion: by the largest of its four parts, since the others are divided by it. */
-function turnOf(m: Float32Array, out: Float32Array, at: number): void {
+export function turnOf(m: Float32Array, out: Float32Array, at: number): void {
   const x = m[0] as number;
   const y = m[5] as number;
   const z = m[10] as number;

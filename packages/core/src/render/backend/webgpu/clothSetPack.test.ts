@@ -123,3 +123,32 @@ it('CARRIES WHAT IS KEPT OUT OF ITSELF AND WHAT TELLS HOW IT IS SQUEEZED, by the
   expect(none.garments[0]?.limits).toBe(0);
   expect(set.garments[1]?.limits).toBe(8);
 });
+
+it('CARRIES EVERY TRIANGLE THAT DOES NOT TURN INSIDE OUT BY EACH OF ITS CORNERS, by the particles of the set, for the garments that say so', () => {
+  const plain = chain(3);
+  /* A square of two triangles, a metre to a side, whose corners 0 and 2 are in both. */
+  const told = {
+    ...chain(4),
+    positions: Float32Array.from([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]),
+    upright: { triangles: new Uint32Array([0, 1, 2, 0, 2, 3]) },
+  };
+  const set = packClothSet([packCloth(plain), packCloth(told)]);
+  const floats = new Float32Array(set.constraints.buffer);
+  const n = set.count;
+  /* The first garment's three have none; the second's have two, one, two and one. */
+  expect([...set.constraints.subarray(set.uprightAt, set.uprightAt + n + 1)]).toEqual([
+    0, 0, 0, 0, 2, 3, 5, 6,
+  ]);
+  const record = (r: number): number[] => {
+    const at = set.uprightAt + n + 1 + r * 3;
+    return [...set.constraints.subarray(at, at + 2), floats[at + 2] as number];
+  };
+  /* Particle 2 of the garment is 5 of the set: after it come 0 and 1 in the first, 3 and 0 in the second. A tenth of twice half a square metre each. */
+  const tenth = Math.fround(0.1);
+  expect([record(3), record(4)]).toEqual([
+    [3, 4, tenth],
+    [6, 3, tenth],
+  ]);
+  expect([set.garments[0]?.limits, set.garments[1]?.limits]).toEqual([0, 16]);
+  expect(packClothSet([packCloth(plain)]).uprightAt).toBe(0);
+});

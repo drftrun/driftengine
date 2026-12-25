@@ -177,7 +177,7 @@ export const COMPONENTS: readonly ComponentKind[] = [
         'Made of',
         { simple: 'Simple shapes', real: 'A real body' },
         'simple',
-        'Simple shapes are light and suit any style. A real body has a measured face, fingers, eyes that blink and strands of hair, for about four times the drawing: a few of them on a phone.',
+        'Simple shapes are light and suit any style. A real body has a measured face, fingers, eyes that blink and strands of hair, for about three times the drawing: a few of them on a phone.',
       ),
       number(
         'face',

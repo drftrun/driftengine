@@ -1090,7 +1090,12 @@ export const FLOORS = {
   /* Raised 2026-10-12 with `core-only`, for 4.13.3. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.4. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.5. */
-  'core-and-cloth': 825253,
+  /*
+   * **Raised 2026-12-25 to what it is, +29,344 on a floor of October's**, of which 4,745 are 4.29.1's: a body that goes on over the substeps of a step and
+   * cloth that does not turn inside out are two kernels of the device's solver and their CPU twins, 3,626, and the rest is the lit shader's asking of a
+   * triangle which side of cloth is seen, as in every `core-*` entry. What came before it had stayed inside the tolerance release by release.
+   */
+  'core-and-cloth': 854597,
   /*
    * Both carry the same drift as `core-only` — they are that bundle plus a package — and both sat
    * at 2.9% of their old floors, which is inside the tolerance and one commit from outside it. A
@@ -1308,7 +1313,12 @@ export const FLOORS = {
   /* Lowered 2026-10-11 by one byte, esbuild's output for an unchanged graph. */
   /* Moved 2026-10-12 by one byte, esbuild's output for an unchanged graph. */
   /* Lowered 2026-10-12 by a byte, for 4.13.5. */
-  'nav-only': 9123,
+  /*
+   * **Raised to 9,223 on 2026-12-25, by routes that miss no way out: +100 bytes.** The start of a
+   * route has a slot for every portal of its polygon, and the portals a route only calls at are
+   * taken out of it. Every query needs both, so there is no export path to put them behind.
+   */
+  'nav-only': 9223,
   /*
    * DriftAnimator: poses, the elbow search, recorded people and the checks (2026-12-20). Nothing else imports it, so a game that
    * plays what it made carries none of this.

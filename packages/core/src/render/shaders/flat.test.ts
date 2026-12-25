@@ -1594,6 +1594,9 @@ test("A SURFACE TURNED FROM THE SUN STAYS IN ITS ROOF'S SHADOW, whatever its nor
   });
   expect(source).toContain('float surfaceNdl = dot(surfaceN, uDirectionalDir);');
   expect(source).toContain('float shadeNdl = max(surfaceNdl, 0.0);');
+  /* But for what is lit past where it turns from the sun: hair, and skin, which had a line of light along the turn of a neck in its chin's shadow. */
+  expect(source).toMatch(/if \(MODEL_HAIR\) \{\s*shadeNdl = 1\.0;/);
+  expect(source).toContain('if (MODEL_SKIN) shadeNdl = 1.0;');
   expect(source).toContain('float sunShade = shadowFactor(shadeNdl, shadeTolerance);');
   expect(source).toContain('float sunFacing = smoothstep(0.0, 0.02, surfaceNdl);');
   /* The band where the fine filter cannot hold still takes the coarse test, not full sun. */
@@ -1755,9 +1758,7 @@ test('A PANE SEEN FROM BEHIND LETS THROUGH WHAT IT LETS THROUGH FROM IN FRONT', 
 test('A PANE SEEN FROM BEHIND IS LIT FROM THE EYE S SIDE, and glows with the light beyond it', () => {
   /* Glass is two-sided whatever its material says: from behind, the side the eye sees is the one
      lit, and the light on its far side is what glows through — as the second pipeline draws it. */
-  expect(source).toContain(
-    'bool backFace = (uMaterialFlags.w != 0 || glassTransmission > 0.0) && dot(n, uCameraPos - vWorldPos) < 0.0;',
-  );
+  expect(source).toContain('bool twoSided = uMaterialFlags.w != 0 || glassTransmission > 0.0;');
 });
 
 /*
@@ -1858,4 +1859,21 @@ test('A BUILD THAT LOOKS INTO NOTHING AND SHOWS NO MIRROR DECLARES NOTHING OF EI
   expect(without).toContain('const bool SURFACE_RELIEF = false;');
   expect(without).toContain('const bool SURFACE_MIRROR = false;');
   expect(without).not.toContain('float reliefShade(');
+});
+
+test('WHICH SIDE OF CLOTH IS SEEN IS ASKED OF ITS TRIANGLE WHERE IT BENDS, and of a leaf card never', () => {
+  const source = flatFrag({
+    pointShadows: false,
+    directionalShadows: true,
+    environmentProbe: false,
+    nightEmissive: false,
+  }).replace(/\s+/g, ' ');
+  /* A card whose normals all point one way has none that turns, and is asked of the eye as it always was. */
+  expect(source).toContain('if (turns < 2.0 * far || size < 1e-20) return vec3(0.0);');
+  expect(source).toContain('bool backFace = twoSided && dot(n, eyeward) < 0.0;');
+  expect(source).toContain('if (twoSided && side != vec3(0.0)) backFace = dot(n, side) < 0.0;');
+  /* No input more: the rasteriser's own flag is the seventeenth, and WebGPU has sixteen. */
+  expect(source).not.toContain('gl_FrontFacing');
+  /* And a normal that points away is not cloth seen edge on, with all of its sheen. */
+  expect(source).toContain('sheenAlbedo(abs(dot(mNormal, mToEye)), fSheenRoughness)');
 });

@@ -21,6 +21,7 @@
 import { CLOTH_STATIC_FLOATS } from './clothSolvePack.ts';
 import type { PackedCloth } from './clothSolvePack.ts';
 import { STRAIN_NEAR } from '@driftengine/physics';
+import type { ClothUpright } from '@driftengine/physics';
 
 /** Floats of statics a particle in a set: a garment's own, and which garment it is. */
 export const CLOTH_SET_STATIC_FLOATS = CLOTH_STATIC_FLOATS + 1;
@@ -68,6 +69,8 @@ export interface PackedClothSet {
   readonly cornersAt: number;
   /** Where each particle's neighbours begin that tell how much it is squeezed, or 0 where no garment is asked. */
   readonly strainAt: number;
+  /** Where each particle's first triangle that does not turn inside out is told, and after those the triangles, or 0 where no garment is asked. */
+  readonly uprightAt: number;
   /** Each kind's colours across the set: colour `b` of every garment is `[b]` up to `[b + 1]`. */
   readonly distanceBatches: Uint32Array;
   readonly bendingBatches: Uint32Array;
@@ -126,11 +129,15 @@ export function packClothSet(packs: readonly PackedCloth[]): PackedClothSet {
   const cornersAt = asksAt + asks * ASK_WORDS;
   const isStrained = packs.some((pack) => pack.strained !== null);
   const strainAt = isStrained ? cornersAt + corners * CORNER_WORDS : 0;
+  const strainEnd = cornersAt + corners * CORNER_WORDS + (isStrained ? count * STRAIN_NEAR * 3 : 0);
+  const turns = sum(packs, (pack) => pack.upright?.triangles.length ?? 0);
+  const uprightAt = turns > 0 ? strainEnd : 0;
   const constraints = new Uint32Array(
-    cornersAt + corners * CORNER_WORDS + (isStrained ? count * STRAIN_NEAR * 3 : 0),
+    strainEnd + (turns > 0 ? count + 1 + turns * UPRIGHT_WORDS : 0),
   );
   writeApart(packs, garments, constraints, asksAt, cornersAt);
   if (isStrained) writeStrained(packs, garments, constraints, strainAt);
+  if (turns > 0) writeUpright(packs, garments, constraints, uprightAt, count);
   /* Each kind: where its records start, a record's words, how many of them are particles. */
   const distanceBatches = regroup(packs, garments, constraints, 0, 4, 2, 'distanceBatches');
   const bendingStart = distances * 4;
@@ -156,6 +163,7 @@ export function packClothSet(packs: readonly PackedCloth[]): PackedClothSet {
     asksAt,
     cornersAt,
     strainAt,
+    uprightAt,
     distanceBatches,
     bendingBatches,
     tetherBatches,
@@ -169,6 +177,8 @@ export function packClothSet(packs: readonly PackedCloth[]): PackedClothSet {
 const ASK_WORDS = 7;
 /** And of a triangle: its three particles, how far along the cloth, and how long it is. */
 const CORNER_WORDS = 5;
+/** Of one of a particle's triangles: the two others of it, in its order, and what it has to cover. */
+const UPRIGHT_WORDS = 3;
 
 /** What of every garment is kept out of itself, by the set's own particles and triangles. */
 function writeApart(
@@ -220,6 +230,41 @@ function writeStrained(
       floats[at + 2] = strained === null ? 0 : (strained.shares[k * 2 + 1] as number);
     }
   });
+}
+
+/**
+ * Every triangle that does not turn inside out, three times: by each of its corners, with the other two after it in its order. A particle is written by itself alone, so it
+ * asks all of its triangles and not each of them their corners.
+ */
+function writeUpright(
+  packs: readonly PackedCloth[],
+  garments: readonly ClothGarmentRange[],
+  words: Uint32Array,
+  uprightAt: number,
+  count: number,
+): void {
+  const floats = new Float32Array(words.buffer);
+  const recordsAt = uprightAt + count + 1;
+  let record = 0;
+  packs.forEach(({ upright, count: own }, g) => {
+    const { particleBase } = garments[g] as ClothGarmentRange;
+    const of: number[][] = Array.from({ length: own }, () => []);
+    upright?.triangles.forEach((i, corner) => (of[i] as number[]).push(corner));
+    of.forEach((corners, i) => {
+      words[uprightAt + particleBase + i] = record;
+      for (const corner of corners) {
+        const t = Math.floor(corner / 3);
+        const at = recordsAt + record * UPRIGHT_WORDS;
+        for (let k = 1; k < 3; k++)
+          words[at + k - 1] =
+            ((upright as ClothUpright).triangles[t * 3 + ((corner + k) % 3)] as number) +
+            particleBase;
+        floats[at + 2] = (upright as ClothUpright).least[t] as number;
+        record++;
+      }
+    });
+  });
+  words[uprightAt + count] = record;
 }
 
 function sum(packs: readonly PackedCloth[], of: (pack: PackedCloth) => number): number {

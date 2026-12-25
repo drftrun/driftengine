@@ -78,10 +78,10 @@ it('TELLS ITS DEVICE EACH POSE, RESET, STEP AND BLEND, IN ORDER', () => {
 });
 
 /*
- * **What a collider moved is shared out over the substeps that follow it**: all of it in one step's two, a quarter each in two steps', and none
+ * **What a body moved is shared out over the steps that follow it**: all of it in the one there is, a half each in two, none
  * of it once it has been, nor while a reset settles, when nothing moved.
  */
-it("SHARES A COLLIDER'S WAY OUT OVER THE SUBSTEPS OF A FRAME, once", () => {
+it("SHARES A BODY'S WAY OUT OVER THE STEPS OF A FRAME, once", () => {
   const { device, shares } = recorder();
   const control = new ClothControl(
     setup({ step: 0.25, substeps: 2, settleSteps: 1 }),
@@ -92,10 +92,10 @@ it("SHARES A COLLIDER'S WAY OUT OVER THE SUBSTEPS OF A FRAME, once", () => {
   expect(shares.splice(0)).toEqual([0]);
   control.setPose(IDENTITY, moved(1));
   control.advance(0.25);
-  expect(shares.splice(0)).toEqual([0.5]);
+  expect(shares.splice(0)).toEqual([1]);
   control.setPose(IDENTITY, moved(2));
   control.advance(0.5);
-  expect(shares.splice(0)).toEqual([0.25, 0.25]);
+  expect(shares.splice(0)).toEqual([0.5, 0.5]);
   control.advance(0.25);
   expect(shares.splice(0)).toEqual([0]);
 });

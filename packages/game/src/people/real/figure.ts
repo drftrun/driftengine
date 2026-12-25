@@ -17,6 +17,7 @@ import { supportOf } from '../support.ts';
 import type { Zone, ZoneRun } from '../zones.ts';
 import { coveredBy, insideOf, turnedIn } from './cloth.ts';
 import { cuffed } from './cuffs.ts';
+import { followLegs } from './follow.ts';
 import { ROOTS } from './cut.ts';
 import { HAIR_JOINTS, hairOf, shellOf } from './hair.ts';
 import { locksOf, skullOf } from './locks.ts';
@@ -241,6 +242,12 @@ function tangentsOf(mesh: MeshData): Float32Array {
   return out;
 }
 
+/** Which points of the coat are its belt. */
+const beltOf = (file: PersonFile): ((i: number) => boolean) => {
+  const part = file.whole('coat.part');
+  return (i) => PARTS[part[i] as number] === 'trim';
+};
+
 /** A surface a little inside itself. */
 const drawnIn = (points: Float32Array, normals: Float32Array, by: number): Float32Array =>
   by === 0 ? points : points.map((one, i) => one - (normals[i] as number) * by);
@@ -300,8 +307,20 @@ export function realFigureOf(
       points: places,
       normals: facing(places, corners),
       covered: new Uint8Array(places.length / 3),
+      ...(one.piece === 'coat' ? { isLaidOn: beltOf(file) } : {}),
     };
   });
+  const coat = hangs === null ? worn.find((one) => one.piece === 'coat') : undefined;
+  if (coat !== undefined) {
+    const thigh = ['left', 'right'].map((side) => stance.names.indexOf(`${side}UpperLeg`));
+    const shin = ['left', 'right'].map((side) => stance.names.indexOf(`${side}LowerLeg`));
+    followLegs(
+      { points: coat.points, joints: coat.own, weights: coat.share, stays: beltOf(file) },
+      [{ points, joints, weights }],
+      stance.at[0] as readonly [number, number, number],
+      (j) => (j === 0 || thigh.includes(j) ? j : (thigh[shin.indexOf(j)] ?? -1)),
+    );
+  }
   worn.forEach((under, i) => {
     for (const over of worn.slice(i + 1))
       if (over.zone === 'top' || over.piece === 'plates' || over.piece === 'tshirt') {

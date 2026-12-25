@@ -41,7 +41,7 @@ import { figureMaker } from '../people/maker.ts';
 import type { Fineness } from '../people/real/hair.ts';
 import { hairLight } from '../people/real/light.ts';
 import { knownFighter } from '../fight/pair.ts';
-import { aimedAt, keepApart, limbsOf } from './apart.ts';
+import { aimedAt, drawApart, keepOff, limbsOf } from './apart.ts';
 import { strikerOf } from './bearing.ts';
 import type { Aside, Parted } from './apart.ts';
 import { KnockedOut } from './knockedOut.ts';
@@ -89,7 +89,7 @@ import { gripsOfRig } from '../people/grips.ts';
 import type { Grips, PlaceName } from '../people/grips.ts';
 import { armsOf } from './held.ts';
 import type { Holder } from './held.ts';
-import { Alive } from './alive.ts';
+import { Alive, asideOf } from './alive.ts';
 import type { Posed } from './alive.ts';
 import type { Drapes, Hung, Part } from './drapes.ts';
 import type { Drape } from '../people/drape.ts';
@@ -200,6 +200,9 @@ interface Body {
   parted: Parted | null;
   fended: Pose | null;
   aside: Aside | null;
+  /** How far over the ground from where they stand they were drawn for that in the last frame, which their feet know of. */
+  asideX: number;
+  asideZ: number;
   /** How they fall when they are knocked out, where that is as a body does. */
   out: KnockedOut | null;
   /** The pose they were drawn in: the one shown, with the feet kept and the weight and the head's look in it. */
@@ -763,6 +766,8 @@ export class People {
       parted: null,
       fended: null,
       aside: null,
+      asideX: 0,
+      asideZ: 0,
       out: null,
       drawn: shown,
       past: null,
@@ -996,6 +1001,8 @@ export class People {
       posed.pose = body.placed.pose;
       posed.shown = body.shown;
       posed.at = body.at;
+      posed.asideX = body.asideX;
+      posed.asideZ = body.asideZ;
       const lively = this.within(
         thing,
         body,
@@ -1017,13 +1024,20 @@ export class People {
       this.whose.push(thing);
       if (thing.on('person', 'shadow')) this.shadows.push(body);
     }
+    /* First after their own joints and hands, and then after each other: only what somebody else does to a foot is stepped aside for. */
+    for (let i = 0; i < this.seen.length; i += 1) this.stand(i, play, alpha, false);
     this.parted(dt);
+    for (let i = 0; i < this.seen.length; i += 1) this.stand(i, play, alpha, true);
     /* What hangs from them goes by how they are drawn, which nobody is before whom they fight has been posed as well. */
     for (const body of this.seen) body.ends?.update(body.skeleton.palette, body.drawn, body.at, dt);
   }
 
   /** Two who fight and are both solid, kept out of each other: every pair of them once. */
   private parted(dt: number): void {
+    for (const body of this.seen) {
+      body.asideX = body.at[12] as number;
+      body.asideZ = body.at[14] as number;
+    }
     for (let i = 0; i < this.whose.length; i += 1) {
       const thing = this.whose[i] as Thing;
       const foe = knownFighter(thing)?.foe?.thing;
@@ -1033,18 +1047,45 @@ export class People {
       const one = this.fending(thing, this.seen[i]);
       const two = this.fending(foe, this.seen[k]);
       const body = this.seen[i] as Body;
-      if (one !== null && two !== null)
-        keepApart(
-          one,
-          two,
-          (body.aside ??= { much: 0, speed: 0, x: 0, z: 0 }),
-          stands(thing) && stands(foe),
-          dt,
-        );
+      if (one === null || two === null) continue;
+      const aside = (body.aside ??= { much: 0, speed: 0, x: 0, z: 0 });
+      drawApart(one, two, aside, stands(thing) && stands(foe), dt);
+      keepOff(one, two);
+      keepOff(two, one);
+    }
+    for (const body of this.seen) {
+      body.asideX = (body.at[12] as number) - body.asideX;
+      body.asideZ = (body.at[14] as number) - body.asideZ;
     }
   }
 
-  /** Somebody as `keepApart` takes them, in a pose of their own to be moved in. Null for who is not solid; and with no pose of their own for whom the world has. */
+  /** One of whoever is seen on their feet again, where they stand, after all that was done to them since those were put down. */
+  private stand(i: number, play: Play, alpha: number, isPushed: boolean): void {
+    const body = this.seen[i] as Body;
+    const thing = this.whose[i] as Thing;
+    if (body.out?.isDown === true) return;
+    const isKept = body.limits !== null && jointsGo(thing.text('person', 'joints')) !== null;
+    const limits = isKept ? (body.limits ?? undefined) : undefined;
+    const { skeleton, drawn } = body;
+    /* Before the two are drawn out of each other they are where they were in the last frame, or nearly: a leg is bent for that. */
+    const x = isPushed ? 0 : body.asideX;
+    const z = isPushed ? 0 : body.asideZ;
+    if (
+      this.alive.putBack(
+        play,
+        thing,
+        skeleton,
+        drawn,
+        asideOf(body.at, x, z),
+        limits,
+        isPushed,
+        alpha,
+      )
+    )
+      skeleton.applyPose(drawn);
+  }
+
+  /** Somebody as `drawApart` takes them, in a pose of their own to be moved in. Null for who is not solid; and with no pose of their own for whom the world has. */
   private fending(thing: Thing | undefined, body: Body | undefined): Parted | null {
     if (thing === undefined || body === undefined || !thing.on('person', 'solid')) return null;
     const { solid } = body.made;

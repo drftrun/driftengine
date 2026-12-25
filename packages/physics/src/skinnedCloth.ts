@@ -32,7 +32,10 @@ import {
 import type { Rub } from './clothLimits.ts';
 import { clothStrained, foldsOf, strainAt } from './clothStrain.ts';
 import type { ClothStrained } from './clothStrain.ts';
-import { carryParticles } from './clothPose.ts';
+import { clothUpright, moveUpright, pushUpright } from './clothUpright.ts';
+import type { ClothUpright } from './clothUpright.ts';
+import { carryParticles, clothCarry, readCarry } from './clothCarry.ts';
+import { ClothMotion } from './clothMotion.ts';
 import type { ClothTargets } from './clothTargets.ts';
 import { exactExp } from './exact.ts';
 import type { ClothBatches } from './clothBatches.ts';
@@ -101,6 +104,9 @@ export class SkinnedCloth {
   private readonly tethers: TetherConstraints | null;
   private readonly control: ClothControl;
   private readonly targets: ClothTargets;
+  /** Where its body is in each substep, and what of its character's motion it is carried by. */
+  private readonly motion: ClothMotion;
+  private readonly carry = clothCarry();
   private readonly limits: ClothLimits;
   private readonly pullWeights: Float32Array | null;
   private readonly colliders: number;
@@ -108,6 +114,9 @@ export class SkinnedCloth {
   private readonly apart: ClothApart | null;
   private readonly push: Float32Array;
   private readonly nearby: ClothNearby | null;
+  /** What of it does not turn inside out, and how far each particle is to be moved for that. */
+  private readonly upright: ClothUpright | null;
+  private readonly turn: Float32Array;
   private readonly strained: ClothStrained | null;
   private readonly strains: Float32Array;
   /** What friction is worked out from, where anything has any. */
@@ -158,6 +167,8 @@ export class SkinnedCloth {
     this.apart = clothApart(setup);
     this.push = new Float32Array((this.apart?.particles.length ?? 0) * 3);
     this.nearby = this.apart === null ? null : clothNearby(this.apart);
+    this.upright = clothUpright(setup);
+    this.turn = new Float32Array(this.upright === null ? 0 : this.count * 3);
     this.strained = clothStrained(setup);
     this.strains = new Float32Array(this.strained === null ? 0 : this.count * 2);
     /* Made once, so a step builds nothing: the control calls back into the private step. */
@@ -173,18 +184,19 @@ export class SkinnedCloth {
     this.control = new ClothControl(setup, device);
     this.parameters = this.control.parameters;
     this.targets = this.control.targets;
+    this.motion = new ClothMotion(this.targets);
     const h = this.parameters.step / this.parameters.substeps;
-    const { targets } = this;
+    const { targets, motion } = this;
     if (targets.isRough)
       this.rub = {
         before: this.substepStart,
-        from: targets.colliderFrom,
-        ends: targets.colliderEnds,
-        turn: targets.colliderTurn,
-        turnFrom: targets.colliderTurnFrom,
+        from: motion.endsFrom,
+        ends: motion.ends,
+        turn: motion.turn,
+        turnFrom: motion.turnFrom,
         radii: targets.colliderRadii,
         friction: targets.colliderFriction,
-        target: this.targets.position,
+        target: motion.skin,
         maxDistance: this.limits.maxDistance ?? null,
         scale: this.parameters.maxDistanceScale,
         press: MOST_PRESSED * h * h,
@@ -297,12 +309,13 @@ export class SkinnedCloth {
     this.drawn.skinStart.set(this.positions);
     this.drawn.skinEnd.set(this.positions);
     this.velocities.fill(0);
+    this.motion.rest();
   }
 
   /**
    * One fixed step, `fraction` of the way from the last pose to the latest: carried by the share of
-   * the character's motion it does not keep, its kinematic particles placed, then its substeps —
-   * each predicted, constrained, limited and turned into velocities.
+   * the character's motion it does not keep, then its substeps — its body moved on, its kinematic particles with it,
+   * and the rest predicted, constrained, limited and turned into velocities.
    */
   private stepAt(fraction: number, blend: number, share: number): void {
     /* Where the last step ended, kinematic particles included, before this one moves anything. */
@@ -312,16 +325,10 @@ export class SkinnedCloth {
     const { step, substeps, iterations, damping, drag, gravity } = this.parameters;
     const wind = this.wind;
     const targets = this.targets;
-    carryParticles(
-      this.positions,
-      this.velocities,
-      this.inverseMass,
-      targets.modelBefore,
-      targets.modelNow,
-      this.parameters.linearInertia,
-      this.parameters.angularInertia,
-    );
-    placeKinematic(this.positions, this.inverseMass, targets.position);
+    const { linearInertia, angularInertia } = this.parameters;
+    readCarry(this.carry, targets.modelBefore, targets.modelNow, linearInertia, angularInertia);
+    carryParticles(this.positions, this.velocities, this.inverseMass, this.carry);
+    this.motion.begin(fraction, share, this.carry);
     if (this.apart !== null && this.nearby !== null)
       findNearby(this.apart, this.positions, this.nearby);
     const h = step / substeps;
@@ -331,8 +338,10 @@ export class SkinnedCloth {
     const dragKeep = exactExp(drag * h);
     /* A compliant constraint's step toward the skinned place: see `SkinnedClothParameters.pull`. */
     const pullStep = this.parameters.pull * h * h;
-    if (this.rub !== null) this.rub.share = share;
     for (let s = 0; s < substeps; s++) {
+      this.motion.at((s + 1) / substeps);
+      /* Where a limb is now less where it was as the step began is what it did in s + 1 of these. */
+      if (this.rub !== null) this.rub.share = 1 / (s + 1);
       predictParticles(
         this.positions,
         this.substepStart,
@@ -344,6 +353,7 @@ export class SkinnedCloth {
         gravity,
         wind,
       );
+      placeKinematic(this.positions, this.inverseMass, this.motion.skin);
       this.distance.lambda.fill(0);
       this.bending?.lambda.fill(0);
       for (let pass = 0; pass < iterations; pass++) {
@@ -361,34 +371,32 @@ export class SkinnedCloth {
   }
 
   /**
-   * The garment out of itself, the pull, the limits and the colliders, after the constraints, so a garment
+   * The garment out of itself and none of it inside out, the pull, the limits and the colliders, after the constraints, so a garment
    * pulling into the body loses. The hard limits after what is soft, so they have the last word.
    */
   private limit(pullStep: number): void {
-    const { positions, inverseMass, targets, limits } = this;
+    const { positions, inverseMass, targets, motion, limits } = this;
     const { maxDistanceScale } = this.control;
     const { margin } = this.parameters;
     if (this.apart !== null) {
       pushApart(this.apart, positions, inverseMass, this.push, this.nearby ?? undefined);
-      movePushed(this.apart, positions, this.push);
     }
+    /* Both from where everything is, and then both. */
+    if (this.upright !== null)
+      pushUpright(this.upright, positions, inverseMass, motion.normal, this.turn);
+    if (this.apart !== null) movePushed(this.apart, positions, this.push);
+    if (this.upright !== null) moveUpright(positions, this.turn);
     if (pullStep > 0) {
-      applyPull(positions, inverseMass, targets.position, this.pullWeights, pullStep);
+      applyPull(positions, inverseMass, motion.skin, this.pullWeights, pullStep);
     }
     if (limits.maxDistance !== undefined) {
-      applyMaxDistance(
-        positions,
-        inverseMass,
-        targets.position,
-        limits.maxDistance,
-        maxDistanceScale,
-      );
+      applyMaxDistance(positions, inverseMass, motion.skin, limits.maxDistance, maxDistanceScale);
     }
     if (limits.backstop !== undefined) {
-      applyStops(positions, inverseMass, targets.position, targets.normal, limits.backstop, -1);
+      applyStops(positions, inverseMass, motion.skin, motion.normal, limits.backstop, -1);
     }
     if (limits.frontstop !== undefined) {
-      applyStops(positions, inverseMass, targets.position, targets.normal, limits.frontstop, 1);
+      applyStops(positions, inverseMass, motion.skin, motion.normal, limits.frontstop, 1);
     }
     if (this.colliders > 0) {
       applyColliders(
@@ -396,9 +404,9 @@ export class SkinnedCloth {
         inverseMass,
         limits.thickness ?? null,
         margin,
-        targets.colliderEnds,
+        motion.ends,
         targets.colliderRadii,
-        targets.colliderTurn,
+        motion.turn,
         this.colliders,
         this.rub,
       );
@@ -435,7 +443,7 @@ export class SkinnedCloth {
   }
 }
 
-/** Every kinematic particle exactly where skinning puts it at this step. */
+/** Every kinematic particle exactly where skinning puts it in this substep. */
 function placeKinematic(
   position: Float32Array,
   inverseMass: Float32Array,

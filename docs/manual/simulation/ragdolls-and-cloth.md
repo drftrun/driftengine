@@ -243,12 +243,19 @@ within a sphere of its skinned place, or behind or in front of one; what it coll
 parameters, every one with a default. `validateClothSetup`
 refuses a malformed set-up by name. A garment with variations has a set-up for each.
 
+`substeps` is how finely a step is solved, and the finer, the less the cloth stretches. The body goes on over the substeps as the
+cloth does, its limbs and its skin and what is held, so a kick pushes a coat as fast as the leg goes and not faster the more of
+them there are. They cost what they are: four take twice as long as two. A net with wider meshes needs fewer, and folds less
+where it is pressed: six or seven centimetres with two substeps do for a sweater that is seen from across a room.
+
 The mesh is an ordinary skinned mesh with a `ClothBindingData`: for every vertex, the triangle it
 follows, where on it, how far off it along its normal, and how much, from 0 for skinned to 1 for
 cloth. `renderer.createClothBinding(mesh, data)` checks it against the mesh. A vertex is lit and set off by
 the net round it and not by its one triangle: each particle turns by its neighbours, and a vertex by its
 three particles, so a coarse net draws as a smooth sheet. Triangles are joined where they name the same
-particles, so two particles at one place, as along a seam, are an edge in the light.
+particles, so two particles at one place, as along a seam, are an edge in the light. The vertices of the drawn mesh are
+the other way about: two of them in one place, as along a seam of its picture, must be given the same
+binding, or they part where the net bends and a hairline shows. `bindToSheet` gives them the same.
 `renderer.prepareMesh(mesh, material, { cloth: true })` has its pipelines ready before it is first drawn so.
 
 `createSkinnedCloth(renderer, setup)`, from `@driftengine/core`, builds the solver. On WebGPU it runs
@@ -384,11 +391,21 @@ export function sweater(
 
 - `isHeld` names what goes with the skeleton and is not loose at all. A garment hangs from there: a sweater from
   its neck and shoulders, trousers from their waist. Hold a cuff as well, or a sleeve slides off a hand that is lifted.
-- `loose` is how far any point may be from where the skeleton has it. Near what holds it, it is less.
+- `loose` is how far any point may be from where the skeleton has it: one distance, or a function of the point, with less
+  for a sleeve than for the body. Near what holds it, it is less.
+- `lies` is where the points are on whoever wears it as the skeleton was bound, where that is not how the garment was cut. Cut a
+  sleeve with the arm out and bind it with the arm down, or there is no cloth in the armpit for the arm to go up. The mesh says how
+  long the cloth is and what it weighs, and `lies.positions` where it starts and which way it faces, or `lies.normals`.
 - `ease` is how much nearer to the body than it was modelled a point may come. Say as much as there is air under the
   cloth there: with less, a sleeve that is pressed to the ribs has no room to give way, and with nothing said it is kept out by its colliders
   alone.
 - The arms and the trunk are its `colliders`, which `limbColliders` measures as it does the legs under a coat.
+- `mayTurn` lets it turn inside out. What is worn close may not, unless you say so.
+
+**No triangle of it turns inside out.** Cloth that is pressed together folds, and its folds cover their own inside. A net with four or five
+centimetres from point to point is too coarse for that: a triangle or two turn over where nothing covers them, and stay so. So each keeps a part of
+itself facing the way the body under it does. It is the `upright` of the set-up, which a set-up of your own can ask for with its
+triangles and its `normals`. Leave it out for a cape or a skirt, which may be thrown right over.
 
 **`selfCollision` keeps pieces of one garment out of each other.** A sleeve meets the side of the trunk in the armpit, and
 without being told of each other the two go through and lie in one place. `groups` says which piece each point is of, and
