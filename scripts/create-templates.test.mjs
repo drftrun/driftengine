@@ -202,7 +202,7 @@ test("THE DIRECTORY'S PLUGIN IS ONE SKILL, A PAGE AND AN ICON, and starts nothin
 });
 
 /**
- * **The directory's check matches words**, and says itself that it flags harmless text: it refused us four times on 2026-12-26, for an
+ * **The directory's check matches words**, and says itself that it flags harmless text: it refused three versions of ours on 2026-12-26, for an
  * install step, for a server, for an image's file name, and for the names of a package manager and of files that set an agent up.
  * What is not here is what those refusals named, and what is like it. A word of these that is needed one day is an appeal, one for each version,
  * so it is cheaper to say it otherwise. What looks like an address goes only where a link is.

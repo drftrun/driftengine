@@ -523,8 +523,8 @@ barrel is: nothing in them is written twice, and nothing in them is a claim no t
   **Anthropic's directory follows `claude-plugin/` on `main`**, and what is in that folder is all it shows and copies: one short skill in plain words,
   which has the user start the project and then goes by the two skills the project brings, so nothing of them is written there. It is short because the
   directory's check matches words. From who is not verified there it refuses a line that installs our packages, a server the plugin does not
-  declare, the names of a package manager and of files that set an agent up, and an icon where a text names an image by its file: four refusals on
-  2026-12-26, one after another. `create-templates.test.mjs` refuses the same words first. Its version is its own and moves when its text does, since each is
+  declare, the names of a package manager and of files that set an agent up, and an icon where a text names an image by its file: three versions of
+  ours on 2026-12-26, one after another. `create-templates.test.mjs` refuses the same words first. Its version is its own and moves when its text does, since each is
   scanned again. Ours has the release's, which `scripts/release.mjs` writes, because nobody is given a new copy until that number moves.
   `claude plugin validate ./claude-plugin --profile directory --strict` runs here, and is not the part that refuses.
   **A change to `make-a-game` is tried by
