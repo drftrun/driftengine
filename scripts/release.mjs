@@ -255,7 +255,10 @@ function main(args) {
   const tools = JSON.parse(
     readFileSync(path.join(ROOT, 'packages/mcp/package.json'), 'utf8'),
   ).version;
-  for (const file of ['skills/.claude-plugin/plugin.json', '.claude-plugin/marketplace.json']) {
+  for (const file of [
+    'claude-plugin/.claude-plugin/plugin.json',
+    '.claude-plugin/marketplace.json',
+  ]) {
     const at = path.join(ROOT, file);
     writeFileSync(at, pluginReleased(readFileSync(at, 'utf8'), { version: args[0], tools }));
   }

@@ -33,6 +33,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { PLUGIN, stalePlugin, writePlugin } from './claude-plugin.mjs';
 import {
   fencesOf,
   parseFrontmatter,
@@ -384,7 +385,7 @@ export function stale(root = ROOT) {
 
 if (import.meta.filename === process.argv[1]) {
   if (process.argv.includes('--check')) {
-    const problems = stale();
+    const problems = [...stale(), ...stalePlugin()];
     for (const problem of problems) console.error(`create-templates: ${problem}`);
     if (problems.length > 0) {
       console.error('Run `npm run create:templates` and commit what it writes.');
@@ -392,5 +393,7 @@ if (import.meta.filename === process.argv[1]) {
     } else console.log('create-templates: every template matches its example');
   } else {
     console.log(`create-templates: wrote ${write()} files under ${OUT}`);
+    /* After the skills themselves, which it is made of. */
+    console.log(`create-templates: wrote ${writePlugin()} files under ${PLUGIN}`);
   }
 }

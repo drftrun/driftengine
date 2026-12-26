@@ -12,6 +12,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
+import { PLUGIN, changed, stalePlugin } from './claude-plugin.mjs';
 import { SKILLS, importedPackages, projectPage, stale } from './create-templates.mjs';
 import { barrelNames, proseOf, symbolMentions } from './manual.mjs';
 
@@ -146,10 +147,12 @@ test('EVERY PAGE, EXAMPLE, TOOL AND FILE THE SKILLS SEND AN AGENT TO IS THERE', 
 });
 
 /**
- * The plugin for Claude, twice, since Anthropic's directory takes nothing that starts a program from who is not verified there.
+ * The plugin for Claude, twice, since Anthropic's directory takes nothing that starts or installs a program from who is not
+ * verified there.
  *
  * Ours is `.claude-plugin/marketplace.json`: the skills as `create` carries them, a folder with no manifest, so that the entry is
- * the manifest and may name the server. The directory's is `skills/`, with a manifest of its own and nothing that runs.
+ * the manifest and may name the server. The directory's is `claude-plugin/`, with a manifest of its own and skills of its own, which
+ * `scripts/claude-plugin.mjs` makes out of ours by leaving that to the user.
  * `claude plugin validate . --strict` says the same of the files' shape, on a machine that has it.
  */
 const manifest = (file) => JSON.parse(readFileSync(path.join(ROOT, file), 'utf8'));
@@ -174,41 +177,80 @@ test('OUR OWN MARKETPLACE HAS EVERY SKILL AND THE TOOLS, at the versions of this
 });
 
 test("THE DIRECTORY'S PLUGIN HAS EVERY SKILL AND STARTS NOTHING, which is all it takes from us", () => {
-  const plugin = manifest('skills/.claude-plugin/plugin.json');
+  const plugin = manifest(`${PLUGIN}/.claude-plugin/plugin.json`);
   assert.equal(plugin.name, 'driftengine');
   assert.equal(plugin.version, manifest('package.json').version, 'scripts/release.mjs writes it');
   assert.deepEqual(plugin.skills.map((one) => path.posix.join('skills', one)).sort(), SKILLS);
   for (const starts of ['mcpServers', 'lspServers', 'hooks', 'network'])
     assert.ok(!(starts in plugin), `the directory refuses ${starts}`);
-  assert.ok(existsSync(path.join(ROOT, 'skills', plugin.icon)), plugin.icon);
+  assert.ok(existsSync(path.join(ROOT, PLUGIN, plugin.icon)), plugin.icon);
+  assert.ok(!existsSync(path.join(ROOT, 'skills/.claude-plugin')), 'one plugin, in one place');
+});
+
+test("THE DIRECTORY'S SKILLS ARE WHAT THE GENERATOR WRITES: run `npm run create:templates` after changing ours", () => {
+  assert.deepEqual(stalePlugin(), []);
+});
+
+test('a passage that is no longer in a skill, or is in it twice, stops the copy from being made', () => {
+  const skill = 'one\ntwo\nthree\n';
+  assert.equal(changed(skill, [['two', 'deux']], 'a.md'), 'one\ndeux\nthree\n');
+  assert.equal(changed(skill, [[{ from: 'one', to: 'three' }, '']], 'a.md'), 'three\n');
+  assert.throws(() => changed(skill, [['four', '']], 'a.md'), /a\.md no longer says "four"/);
+  assert.throws(() => changed('two two', [['two', '']], 'a.md'), /says "two" twice/);
+  assert.throws(() => changed(skill, [[{ from: 'three', to: 'one' }, '']], 'a.md'), /comes before/);
 });
 
 /**
- * The directory shows the plugin's README as its page, and the engine's own stands in for one that is missing: thirty screens about
- * something else. Where the skills send an agent has to be said there.
+ * What it was refused for on 2026-12-26: a step that downloads our own code at whatever version there is, and a line that brings a
+ * server the plugin does not declare. Neither passes from us at a fixed version either, so nothing in the folder may give such a line.
  */
-test("THE DIRECTORY'S PAGE IS ITS OWN, and says every host the skills send an agent to", () => {
-  const page = readFileSync(path.join(ROOT, 'skills/README.md'), 'utf8');
+test("NOTHING IN THE DIRECTORY'S PLUGIN INSTALLS ANYTHING OR NAMES A SERVER, its page and its references among it", () => {
+  const files = readdirSync(path.join(ROOT, PLUGIN), { recursive: true }).filter((file) =>
+    /\.(md|json)$/.test(file),
+  );
+  assert.ok(files.length >= 7, `read ${files.length} files`);
+  const found = files.flatMap((file) =>
+    readFileSync(path.join(ROOT, PLUGIN, file), 'utf8')
+      .split('\n')
+      .flatMap((line, at) =>
+        /\bnpm (create|init|i|install|ci|exec|add)\b|\bnpx\b|\bmcp\b|\bcurl\b|@latest|--marketplace|_docs`|`(look|play|measure)` ?tool|`measure`|have that tool|`driftengine` tools/i.test(
+          line,
+        ) || /@driftengine\/(create|mcp)/.test(line)
+          ? [`${file}:${at + 1}: ${line.trim().slice(0, 90)}`]
+          : [],
+      ),
+  );
+  assert.deepEqual(found, []);
+  for (const skill of SKILLS)
+    assert.match(
+      readFileSync(path.join(ROOT, PLUGIN, path.basename(skill), 'SKILL.md'), 'utf8'),
+      /https:\/\/driftengine\.dev\/docs\/start\/with-an-agent/,
+      `${skill} says where a project is started`,
+    );
+});
+
+/** The directory shows the plugin's README as its page. Where the skills send an agent has to be said there. */
+test("THE DIRECTORY'S PAGE SAYS WHO STARTS A PROJECT, and every host the skills send an agent to", () => {
+  const page = readFileSync(path.join(ROOT, PLUGIN, 'README.md'), 'utf8');
   /* The two that are links for a person: the repository's page, and the editor. */
   const forPeople = ['github.com', 'studio.driftengine.dev'];
   const named = SKILLS.flatMap((skill) =>
-    readdirSync(path.join(ROOT, skill), { recursive: true })
+    readdirSync(path.join(ROOT, PLUGIN, path.basename(skill)), { recursive: true })
       .filter((file) => file.endsWith('.md'))
       .flatMap((file) => [
-        ...readFileSync(path.join(ROOT, skill, file), 'utf8').matchAll(/https:\/\/([\w.-]+)/g),
+        ...readFileSync(path.join(ROOT, PLUGIN, path.basename(skill), file), 'utf8').matchAll(
+          /https:\/\/([\w.-]+)/g,
+        ),
       ])
       .map(([, host]) => host),
   );
   const hosts = [...new Set(named)].filter((host) => !forPeople.includes(host));
   for (const said of [
-    'claude plugin install driftengine --marketplace drftrun/driftengine',
-    '@driftengine/create',
-    '@driftengine/mcp',
-    '`registry.npmjs.org`',
+    'https://driftengine.dev/docs/start/with-an-agent',
     ...hosts.map((host) => `\`${host}\``),
     ...SKILLS.map((skill) => `${path.basename(skill)}/SKILL.md`),
   ])
-    assert.ok(page.includes(said), `skills/README.md does not say ${said}`);
+    assert.ok(page.includes(said), `${PLUGIN}/README.md does not say ${said}`);
 });
 
 test("a project's page loses the index's link, gains an icon, and finds its program in src", () => {

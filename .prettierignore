@@ -16,6 +16,8 @@ docs/manual/studio/shortcuts.md
 # Copied from the examples and the skill by `npm run create:templates`, and a gate compares them
 # to the generator's output; the examples they come from are formatted where they are written.
 packages/create/templates/
+claude-plugin/driftengine/
+claude-plugin/make-a-game/
 # Written by wasm-bindgen: scripts/naga.mjs
 packages/game/src/shading/naga
 # What cargo builds the translator in: scripts/naga.mjs
