@@ -32,6 +32,11 @@ Inside a session it is `/plugin install driftengine --marketplace drftrun/drifte
 `--marketplace` there takes it in two: `/plugin marketplace add drftrun/driftengine`, then
 `/plugin install driftengine@driftengine`.
 
+**From Claude's directory**,
+[add DriftEngine](https://claude.ai/customize/plugins/id/d791d541-34a7-4d58-9a00-33dee4abba64%40anthropic-plugin-directory?via=directory)
+in Claude Code, Cowork or the Claude apps. That one is a single short skill: it settles the design, has you start the project as
+[Installation](installation.md) says, and then goes by the two skills the project has in it.
+
 **In Codex, Cursor, Gemini CLI and others**, a command that knows where each of them looks:
 
 ```sh
