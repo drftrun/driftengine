@@ -229,6 +229,29 @@ test("NOTHING IN THE DIRECTORY'S PLUGIN INSTALLS ANYTHING OR NAMES A SERVER, its
     );
 });
 
+/**
+ * The second refusal of that day. The icon is let through as long as it is the only picture and nothing written there names an image
+ * or a font by its file, the pictures an agent is to open among them: they are said by their folder. It cannot be left for later
+ * either, since a picture that comes with an update is refused too.
+ */
+test("THE DIRECTORY'S PLUGIN HAS ONE PICTURE, ITS ICON, and names no other file of its kind", () => {
+  const files = readdirSync(path.join(ROOT, PLUGIN), { recursive: true });
+  const kind =
+    /\.(png|jpe?g|webp|gif|svg|ico|bmp|avif|tiff?|ktx2?|dds|hdr|exr|tga|ttf|otf|ttc|woff2?|eot)\b|\b(PNG|JPE?G)s?\b/i;
+  assert.deepEqual(
+    files.filter((file) => kind.test(file)),
+    ['.claude-plugin/icon.png'],
+  );
+  const named = files
+    .filter((file) => file.endsWith('.md'))
+    .flatMap((file) =>
+      readFileSync(path.join(ROOT, PLUGIN, file), 'utf8')
+        .split('\n')
+        .flatMap((line, at) => (kind.test(line) ? [`${file}:${at + 1}: ${line.trim()}`] : [])),
+    );
+  assert.deepEqual(named, []);
+});
+
 /** The directory shows the plugin's README as its page. Where the skills send an agent has to be said there. */
 test("THE DIRECTORY'S PAGE SAYS WHO STARTS A PROJECT, and every host the skills send an agent to", () => {
   const page = readFileSync(path.join(ROOT, PLUGIN, 'README.md'), 'utf8');

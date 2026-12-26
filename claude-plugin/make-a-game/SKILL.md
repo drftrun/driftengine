@@ -114,7 +114,7 @@ first screen on both backends, and ends each step.
 
 A build that passes is not a game that works. Before the last message:
 
-- `npm run check` passes, and you have opened `.driftengine/look/webgpu.png` and `webgl2.png`. They are the first screen and nothing after it.
+- `npm run check` passes, and you have opened both pictures it leaves in `.driftengine/look/`, one of each backend. They are the first screen and nothing after it.
 - **You have played it.** `scripts/play.mjs` plays a round on both backends with real keys, and with thumbs on a phone's glass. It is this
   game's to write, and `npm run play` runs it. Keys held for a time you guessed win nothing but the simplest game, so put what a player goes by on
   `globalThis.game` while the game is developed and have the script steer by it, as `first-game` does; the clumsy player of your tests can choose

@@ -522,7 +522,8 @@ barrel is: nothing in them is written twice, and nothing in them is a claim no t
   `packages/create/templates`, which carries the same skills and has no manifest, since an entry's server is left out where there is one.
   **Anthropic's directory follows `claude-plugin/` on `main`**, and what is in that folder is all it shows and copies. From who is not verified there
   it takes nothing that starts a program, no step that installs our own packages, at a fixed version or not, no line that brings a server the plugin
-  does not declare, and no manifest field it does not know; it refused `skills/` for two of those on 2026-12-26. So there the user starts the project,
+  does not declare, no manifest field it does not know, and no picture but the icon, which goes as well where a text names an image by its file; it refused us for three of
+  those on 2026-12-26. So there the user starts the project,
   from a page of ours, and the skills are ours less those passages, written by `scripts/claude-plugin.mjs` with `npm run create:templates`. Its
   `README.md` and manifest are by hand. Both builds have the release's version, which `scripts/release.mjs` writes, because nobody is given a new copy
   until that number moves. `claude plugin validate ./claude-plugin --profile directory --strict` is the part of the directory's checks that runs here,

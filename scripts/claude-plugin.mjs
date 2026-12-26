@@ -10,6 +10,9 @@
  * `npx skills add`, our own marketplace, driftengine.dev and `npm create` carry. **What would end it** is verified status for the
  * organization, with which a plugin may declare a local server.
  *
+ * It takes no picture or font but the icon, either, and that only where no text names an image by its file, so the pictures an agent
+ * opens are said by their folder.
+ *
  * Each change is a passage of ours, whole, and what stands there instead. One that is no longer in the skill stops the generator,
  * so a skill cannot be rewritten and leave its copy saying the old thing. `create-templates.test.mjs` reads what came of it.
  * Written by `npm run create:templates`. `README.md` and the manifest in the folder are written by hand.
@@ -67,6 +70,10 @@ ${START}.
       'the keys. Have it win, lose, start again twice, and pause, and open the pictures it takes on the way.',
     ],
     [between('- `measure` says what a frame costs', '- At the size of a phone'), ''],
+    [
+      '- `npm run check` passes, and you have opened `.driftengine/look/webgpu.png` and `webgl2.png`. They are',
+      '- `npm run check` passes, and you have opened both pictures it leaves in `.driftengine/look/`, one of each backend. They are',
+    ],
   ],
   'driftengine/SKILL.md': [
     [
@@ -83,6 +90,11 @@ https://driftengine.dev/docs/start/installation says.
 `,
     ],
     [between('- **The `play` tool**, if you have it', 'A project without the script'), '\n'],
+    [
+      'with `?backend=webgl2`, and writes `.driftengine/look/webgpu.png`, `webgl2.png` and `look.json`.',
+      'with `?backend=webgl2`, and leaves a picture of each in `.driftengine/look/`, called after its backend, with\nwhat it found in `look.json`.',
+    ],
+    ['- **Open both PNGs** after it passes.', '- **Open both pictures** after it passes.'],
   ],
   'driftengine/references/packages.md': [
     [

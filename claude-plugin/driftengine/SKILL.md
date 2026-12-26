@@ -45,7 +45,8 @@ https://driftengine.dev/docs/start/installation says.
 
 `npm run check` runs `typecheck`, then `test` (vitest, in Node, no GPU), then `look`. `look` serves
 the game, opens it in Chrome or Edge on the machine's real GPU once with `?backend=webgpu` and once
-with `?backend=webgl2`, and writes `.driftengine/look/webgpu.png`, `webgl2.png` and `look.json`.
+with `?backend=webgl2`, and leaves a picture of each in `.driftengine/look/`, called after its backend, with
+what it found in `look.json`.
 
 - It **fails** on a console error or warning, on a canvas that is one flat colour, and when the
   backend asked for is not the one that drew. Each problem is a line in its output.
@@ -56,7 +57,7 @@ with `?backend=webgl2`, and writes `.driftengine/look/webgpu.png`, `webgl2.png` 
 - It **exits 2** when it cannot look: no browser (set `CHROME_PATH`), or no hardware GPU, which it
   refuses rather than trust a software rasteriser. `npm run look -- --headed` opens a real window,
   which reaches the GPU on machines where headless does not.
-- **Open both PNGs** after it passes. It can tell a frame is not empty; only looking tells it is
+- **Open both pictures** after it passes. It can tell a frame is not empty; only looking tells it is
   the right frame. A difference between the two backends is a defect until shown otherwise.
 - It sees the first seconds after boot, not what a player reaches by playing. Say what was looked
   at and what was not.
