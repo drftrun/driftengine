@@ -34,7 +34,14 @@ npm install
 npm run dev
 ```
 
-It is a Vite and TypeScript project with the engine, DriftScript and the page below already set up,
+That starts from a lit cube. For a complete 3D game to build on, with physics, a character, sound,
+shadows and a HUD, name the other template:
+
+```sh
+npm create @driftengine@latest my-game -- --template first-game
+```
+
+Either is a Vite and TypeScript project with the engine, DriftScript and the page below already set up,
 a test runner, and a command that looks at the game on both backends. It is also set up for a coding
 agent to work in, which [Working with a coding agent](with-an-agent.md) describes.
 

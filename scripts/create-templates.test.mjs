@@ -12,7 +12,6 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { PLUGIN, changed, stalePlugin } from './claude-plugin.mjs';
 import { SKILLS, importedPackages, projectPage, stale } from './create-templates.mjs';
 import { barrelNames, proseOf, symbolMentions } from './manual.mjs';
 
@@ -147,14 +146,15 @@ test('EVERY PAGE, EXAMPLE, TOOL AND FILE THE SKILLS SEND AN AGENT TO IS THERE', 
 });
 
 /**
- * The plugin for Claude, twice, since Anthropic's directory takes nothing that starts or installs a program from who is not
- * verified there.
+ * The plugin for Claude, twice, since Anthropic's directory takes hardly a word about how something is run from who is not verified
+ * there.
  *
  * Ours is `.claude-plugin/marketplace.json`: the skills as `create` carries them, a folder with no manifest, so that the entry is
- * the manifest and may name the server. The directory's is `claude-plugin/`, with a manifest of its own and skills of its own, which
- * `scripts/claude-plugin.mjs` makes out of ours by leaving that to the user.
+ * the manifest and may name the server. The directory's is `claude-plugin/`: one short skill of its own, which has the project started
+ * by the user and then goes by the skills that project brings, and those are ours.
  * `claude plugin validate . --strict` says the same of the files' shape, on a machine that has it.
  */
+const PLUGIN = 'claude-plugin';
 const manifest = (file) => JSON.parse(readFileSync(path.join(ROOT, file), 'utf8'));
 
 test('OUR OWN MARKETPLACE HAS EVERY SKILL AND THE TOOLS, at the versions of this release', () => {
@@ -176,104 +176,86 @@ test('OUR OWN MARKETPLACE HAS EVERY SKILL AND THE TOOLS, at the versions of this
   assert.match(readFileSync(path.join(ROOT, 'packages/mcp/src/cli.ts'), 'utf8'), /'--follow'/);
 });
 
-test("THE DIRECTORY'S PLUGIN HAS EVERY SKILL AND STARTS NOTHING, which is all it takes from us", () => {
+/** What is written in the plugin, by file: its page, its manifest and its skill. */
+const pluginText = () =>
+  new Map(
+    readdirSync(path.join(ROOT, PLUGIN), { recursive: true })
+      .filter((file) => /\.(md|json)$/.test(file))
+      .map((file) => [file, readFileSync(path.join(ROOT, PLUGIN, file), 'utf8')]),
+  );
+
+test("THE DIRECTORY'S PLUGIN IS ONE SKILL, A PAGE AND AN ICON, and starts nothing", () => {
   const plugin = manifest(`${PLUGIN}/.claude-plugin/plugin.json`);
   assert.equal(plugin.name, 'driftengine');
-  assert.equal(plugin.version, manifest('package.json').version, 'scripts/release.mjs writes it');
-  assert.deepEqual(plugin.skills.map((one) => path.posix.join('skills', one)).sort(), SKILLS);
+  /* A number of its own: a new one is a new version to be scanned, so it moves when the text does and not with every release. */
+  assert.match(plugin.version, /^\d+\.\d+\.\d+$/);
+  assert.deepEqual(plugin.skills, ['./make-a-game']);
   for (const starts of ['mcpServers', 'lspServers', 'hooks', 'network'])
     assert.ok(!(starts in plugin), `the directory refuses ${starts}`);
-  assert.ok(existsSync(path.join(ROOT, PLUGIN, plugin.icon)), plugin.icon);
+  assert.deepEqual(
+    readdirSync(path.join(ROOT, PLUGIN), { recursive: true })
+      .filter((file) => /\.\w+$/.test(path.basename(file)) && file !== '.claude-plugin')
+      .sort(),
+    ['.claude-plugin/icon.png', '.claude-plugin/plugin.json', 'README.md', 'make-a-game/SKILL.md'],
+  );
   assert.ok(!existsSync(path.join(ROOT, 'skills/.claude-plugin')), 'one plugin, in one place');
 });
 
-test("THE DIRECTORY'S SKILLS ARE WHAT THE GENERATOR WRITES: run `npm run create:templates` after changing ours", () => {
-  assert.deepEqual(stalePlugin(), []);
-});
-
-test('a passage that is no longer in a skill, or is in it twice, stops the copy from being made', () => {
-  const skill = 'one\ntwo\nthree\n';
-  assert.equal(changed(skill, [['two', 'deux']], 'a.md'), 'one\ndeux\nthree\n');
-  assert.equal(changed(skill, [[{ from: 'one', to: 'three' }, '']], 'a.md'), 'three\n');
-  assert.throws(() => changed(skill, [['four', '']], 'a.md'), /a\.md no longer says "four"/);
-  assert.throws(() => changed('two two', [['two', '']], 'a.md'), /says "two" twice/);
-  assert.throws(() => changed(skill, [[{ from: 'three', to: 'one' }, '']], 'a.md'), /comes before/);
-});
-
 /**
- * What it was refused for on 2026-12-26: a step that downloads our own code at whatever version there is, and a line that brings a
- * server the plugin does not declare. Neither passes from us at a fixed version either, so nothing in the folder may give such a line.
+ * **The directory's check matches words**, and says itself that it flags harmless text: it refused us four times on 2026-12-26, for an
+ * install step, for a server, for an image's file name, and for the names of a package manager and of files that set an agent up.
+ * What is not here is what those refusals named, and what is like it. A word of these that is needed one day is an appeal, one for each version,
+ * so it is cheaper to say it otherwise. What looks like an address goes only where a link is.
  */
-test("NOTHING IN THE DIRECTORY'S PLUGIN INSTALLS ANYTHING OR NAMES A SERVER, its page and its references among it", () => {
-  const files = readdirSync(path.join(ROOT, PLUGIN), { recursive: true }).filter((file) =>
-    /\.(md|json)$/.test(file),
-  );
-  assert.ok(files.length >= 7, `read ${files.length} files`);
-  const found = files.flatMap((file) =>
-    readFileSync(path.join(ROOT, PLUGIN, file), 'utf8')
-      .split('\n')
-      .flatMap((line, at) =>
-        /\bnpm (create|init|i|install|ci|exec|add)\b|\bnpx\b|\bmcp\b|\bcurl\b|@latest|--marketplace|_docs`|`(look|play|measure)` ?tool|`measure`|have that tool|`driftengine` tools/i.test(
-          line,
-        ) || /@driftengine\/(create|mcp)/.test(line)
-          ? [`${file}:${at + 1}: ${line.trim().slice(0, 90)}`]
-          : [],
-      ),
-  );
+test("THE DIRECTORY'S PLUGIN IS WRITTEN IN PLAIN WORDS: no command, no set-up file, no address outside a link", () => {
+  const words =
+    /\b(npm|npx|pnpm|yarn|bun|deno|pip|brew|curl|wget|git|node|bash|sudo|docker|install(s|ed|ing)?|download(s|ed|ing)?|agents?|hooks?|settings?|credentials?|tokens?|secrets?|permissions?|mcp|servers?|config\w*|environment|env|png|jpe?g|webp|svg|ttf|woff2?)\b|\$|&#|(^|\s)--?[a-z]/i;
+  /** A name may stand as code. A line of it, a path or a file may not. */
+  const code = (line) => [...line.matchAll(/`([^`]+)`/g)].some(([, one]) => /[^\w-]/.test(one));
+  const found = [];
+  for (const [file, text] of pluginText()) {
+    /* A manifest's links and its icon are fields the directory reads, and its keys are not ours to choose. */
+    const said = file.endsWith('.json')
+      ? [JSON.parse(text)].flatMap(({ description, displayName, keywords }) => [
+          description,
+          displayName,
+          ...keywords,
+        ])
+      : text
+          .replace(/^---\n|\n---\n/g, '\n')
+          .split('\n')
+          .map((line) => line.replace(/\]\([^)]*\)/g, ']'));
+    said.forEach((line, at) => {
+      if (words.test(line) || code(line) || /[A-Za-z_]\w*\.[A-Za-z]/.test(line))
+        found.push(`${file}:${at + 1}: ${line.trim()}`);
+    });
+  }
   assert.deepEqual(found, []);
-  for (const skill of SKILLS)
-    assert.match(
-      readFileSync(path.join(ROOT, PLUGIN, path.basename(skill), 'SKILL.md'), 'utf8'),
-      /https:\/\/driftengine\.dev\/docs\/start\/with-an-agent/,
-      `${skill} says where a project is started`,
-    );
-});
-
-/**
- * The second refusal of that day. The icon is let through as long as it is the only picture and nothing written there names an image
- * or a font by its file, the pictures an agent is to open among them: they are said by their folder. It cannot be left for later
- * either, since a picture that comes with an update is refused too.
- */
-test("THE DIRECTORY'S PLUGIN HAS ONE PICTURE, ITS ICON, and names no other file of its kind", () => {
-  const files = readdirSync(path.join(ROOT, PLUGIN), { recursive: true });
-  const kind =
-    /\.(png|jpe?g|webp|gif|svg|ico|bmp|avif|tiff?|ktx2?|dds|hdr|exr|tga|ttf|otf|ttc|woff2?|eot)\b|\b(PNG|JPE?G)s?\b/i;
+  /* And no trip-word inside an address either. */
+  const addresses = [...pluginText().values()].flatMap((text) =>
+    [...text.matchAll(/https:\/\/[^\s)"]+/g)].map(([one]) => one),
+  );
   assert.deepEqual(
-    files.filter((file) => kind.test(file)),
-    ['.claude-plugin/icon.png'],
+    addresses.filter((one) => /agent|npm|mcp|install-/.test(one)),
+    [],
   );
-  const named = files
-    .filter((file) => file.endsWith('.md'))
-    .flatMap((file) =>
-      readFileSync(path.join(ROOT, PLUGIN, file), 'utf8')
-        .split('\n')
-        .flatMap((line, at) => (kind.test(line) ? [`${file}:${at + 1}: ${line.trim()}`] : [])),
-    );
-  assert.deepEqual(named, []);
 });
 
-/** The directory shows the plugin's README as its page. Where the skills send an agent has to be said there. */
-test("THE DIRECTORY'S PAGE SAYS WHO STARTS A PROJECT, and every host the skills send an agent to", () => {
-  const page = readFileSync(path.join(ROOT, PLUGIN, 'README.md'), 'utf8');
-  /* The two that are links for a person: the repository's page, and the editor. */
-  const forPeople = ['github.com', 'studio.driftengine.dev'];
-  const named = SKILLS.flatMap((skill) =>
-    readdirSync(path.join(ROOT, PLUGIN, path.basename(skill)), { recursive: true })
-      .filter((file) => file.endsWith('.md'))
-      .flatMap((file) => [
-        ...readFileSync(path.join(ROOT, PLUGIN, path.basename(skill), file), 'utf8').matchAll(
-          /https:\/\/([\w.-]+)/g,
-        ),
-      ])
-      .map(([, host]) => host),
+test('THE SKILL IN THE DIRECTORY LEADS TO WHAT THERE IS: the page that starts a project, and the skills a project brings', () => {
+  const skill = pluginText().get('make-a-game/SKILL.md');
+  assert.match(skill, /\(https:\/\/driftengine\.dev\/docs\/start\/installation\)/);
+  const page = readFileSync(path.join(ROOT, 'docs/manual/start/installation.md'), 'utf8');
+  const part = page.slice(page.indexOf('## A new project'), page.indexOf('## TypeScript'));
+  assert.match(skill, /"A new project"/);
+  assert.match(part, /npm create @driftengine@latest my-game\n/);
+  assert.match(part, /npm create @driftengine@latest my-game -- --template first-game\n/);
+  for (const one of SKILLS)
+    assert.ok(skill.includes(`\`${path.basename(one)}\``), `it does not name ${one}`);
+  const listed = pluginText().get('README.md');
+  assert.ok(
+    listed.includes('(make-a-game/SKILL.md)') &&
+      listed.includes('(https://driftengine.dev/privacy)'),
   );
-  const hosts = [...new Set(named)].filter((host) => !forPeople.includes(host));
-  for (const said of [
-    'https://driftengine.dev/docs/start/with-an-agent',
-    ...hosts.map((host) => `\`${host}\``),
-    ...SKILLS.map((skill) => `${path.basename(skill)}/SKILL.md`),
-  ])
-    assert.ok(page.includes(said), `${PLUGIN}/README.md does not say ${said}`);
 });
 
 test("a project's page loses the index's link, gains an icon, and finds its program in src", () => {

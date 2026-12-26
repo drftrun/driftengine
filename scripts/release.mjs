@@ -251,17 +251,13 @@ function main(args) {
   const plan = planRelease({ workspaces, changed, version: args[0], published });
   for (const [relative, manifest] of plan.manifests)
     writeFileSync(path.join(ROOT, relative), `${JSON.stringify(manifest, null, 2)}\n`);
-  /* The plugin for Claude is no package and is offered from this repository, so whoever has it is given a new one when this number moves. */
+  /* The plugin for Claude is no package and is offered from this repository, so whoever has it is given a new one when this number moves.
+     The one in Anthropic's directory, `claude-plugin/`, has a number of its own, which moves when its text does. */
   const tools = JSON.parse(
     readFileSync(path.join(ROOT, 'packages/mcp/package.json'), 'utf8'),
   ).version;
-  for (const file of [
-    'claude-plugin/.claude-plugin/plugin.json',
-    '.claude-plugin/marketplace.json',
-  ]) {
-    const at = path.join(ROOT, file);
-    writeFileSync(at, pluginReleased(readFileSync(at, 'utf8'), { version: args[0], tools }));
-  }
+  const market = path.join(ROOT, '.claude-plugin/marketplace.json');
+  writeFileSync(market, pluginReleased(readFileSync(market, 'utf8'), { version: args[0], tools }));
   /* The changelog's head says what it published, if it is this release: the entries are written by hand, the list is not. */
   const changelog = path.join(ROOT, 'packages/core/CHANGELOG.json');
   const releases = JSON.parse(readFileSync(changelog, 'utf8'));

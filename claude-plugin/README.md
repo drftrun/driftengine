@@ -6,44 +6,40 @@ runs in the browser, and the same project can be packaged for the desktop and fo
 
 ## How to use it
 
-1. **Start a project**, once for each game, with the command under "Start a project" on
-   [this page](https://driftengine.dev/docs/start/with-an-agent). It takes about a minute and makes a
-   folder for the game. The page says what is in it.
-2. **Open Claude in its folder** and say what you want:
+1. **Say what you want.** Claude settles the design and tells you what it decided.
 
-> Make me a little game where a snowplough clears a village square before the sun comes up.
+   > Make me a little game where a snowplough clears a village square before the sun comes up.
+
+2. **Start a project**, once for each game, as [this page](https://driftengine.dev/docs/start/installation) says under "A new
+   project". Claude sends you there and tells you which of its two kinds fits your game. It takes about a minute and makes a folder
+   for the game.
+3. **Tell Claude it is there**, or open Claude in that folder. It builds the game and plays it.
 
 ## What is in it
 
-- **A skill that makes games**, [`make-a-game`](make-a-game/SKILL.md). It takes a request to a finished game: it settles the design,
-  builds it in an order that works, and plays it to see that a round can be won and lost.
-- **A skill that knows the engine**, [`driftengine`](driftengine/SKILL.md): the shape of a program, the mistakes a compiler does not
-  catch, and where each page of the manual and each example is.
+One skill, [make-a-game](make-a-game/SKILL.md), in plain words. It takes a request to a finished game: it settles the design, has you
+start the project, builds in an order that works, and plays the game to see that a round can be won and lost.
 
-They wait until a game is asked for, and leave a project that already has another engine alone.
+It waits until a game is asked for, and leaves a project that already has another engine alone.
 
-## What it runs, fetches and sends
+## What it does, and what it does not
 
-The plugin is text. It installs nothing, starts no program, and has no server and no hook. If there is no project yet, Claude says where
-to start one and waits for you. In a project, Claude does this, with the permissions you give it:
-
-- **It reads pages of the manual and examples** of the engine at `raw.githubusercontent.com`, from this repository, or at
-  `driftengine.dev`.
-- **It runs your game** to see whether it works, with commands the project has: its own development server, reached from your
-  computer only, and Chrome or Edge without a window. Keys and clicks go to that page and never to your keyboard or mouse.
-- **It writes in the folder of your game**: the program, and pictures of it.
-- **It sends nothing about you, your prompts or your game to us.** There is no account, no key and no statistics. A page of the manual
-  that is read at `driftengine.dev` is logged there as any visit is, which the [privacy page](https://driftengine.dev/privacy) describes.
+- **The plugin is text.** It puts nothing on your computer, and nothing in it runs.
+- **The project you start brings more**: two longer skills for Claude, written for the version of the engine it has, and tools that Claude asks you
+  about before it uses them. [The manual](https://driftengine.dev/docs) says what is in a project. The plugin goes by those skills
+  once the project is there.
+- **In the project Claude writes your game**, and runs it to see whether it works, in a browser window of its own and as far as you allow it. It may
+  read the engine's manual on its site and the examples on [GitHub](https://github.com/drftrun/driftengine).
+- **Nothing about you, your prompts or your game is sent to us.** A page of the manual that is read on our site is logged as any
+  visit is, which the [privacy page](https://driftengine.dev/privacy) describes.
 
 ## What you need
 
-- Node 22.12 or later, for the project.
-- Chrome or Edge, and a graphics card, for Claude to look at the game. Without them it can still write a game and test its rules, and
-  you are the first to see it.
+What the engine's page above asks for, and for Claude to see the game a graphics card and Chrome or Edge. Without them it can still write a game and test
+its rules, and you are the first to see it.
 
-The skills have been used on Linux. They are made for Windows and macOS too and have not been tried there.
+It has been used on Linux. It is made for Windows and macOS too and has not been tried there.
 
 ## Help
 
-[Working with a coding agent](https://driftengine.dev/docs/start/with-an-agent) is the manual's page on it. Questions and faults go to
-[the issues on GitHub](https://github.com/drftrun/driftengine/issues). The licence is Apache-2.0.
+Questions and faults go to [the issues](https://github.com/drftrun/driftengine/issues). The licence is Apache-2.0.
