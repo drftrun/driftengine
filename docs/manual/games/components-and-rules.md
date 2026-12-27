@@ -1305,7 +1305,7 @@ In `settings` of `game.json`.
 | Field | Holds | Starts as | What it does |
 |---|---|---|---|
 | `quality` | `auto`, `low`, `medium`, `high` | `"auto"` | How much work a frame is. Chosen for the device is right for almost every game. |
-| `screen` | `any`, `landscape`, `portrait` | `"any"` | Which way a phone is held. |
+| `screen` | `landscape`, `portrait`, `any` | `"landscape"` | Which way the picture is turned when the game fills the screen of a phone. |
 | `pointer` | true or false | `false` | Keeps the mouse in the game, for looking around. Escape gives it back. |
 | `pause` | true or false | `true` | Escape stops the game and shows a menu. |
 | `touch` | true or false | `true` | Draws a stick and buttons where there is no keyboard. |

@@ -7,16 +7,19 @@
  * Twice, in fact. `main.ts` plays a game of files, and `code.ts` one that has code of its own, which may ask for any part of
  * the engine: told apart when a game is delivered, so that the first is not larger for what it does not use.
  */
+import { screenWayOf } from '@driftengine/game';
 import { openGame, roomsFor, thisPage } from '@driftengine/game/player';
 import type {
   CodeBundle,
   CompiledScript,
   CompiledShader,
   GameCode,
+  ScreenWay,
   ProjectData,
 } from '@driftengine/game';
 import type { LogLine } from '@driftengine/game/player';
 import { defaultStore } from '@driftengine/core';
+import { fillThisPage } from './fill.ts';
 import { showMeasured } from './measured.ts';
 
 interface Packed {
@@ -54,6 +57,9 @@ const tell = (message: Record<string, unknown>): void => {
   if (parent !== window) parent.postMessage({ driftgame: true, ...message }, '*');
 };
 
+let knowWay: (way: ScreenWay) => void = () => undefined;
+fillThisPage(new Promise((resolve) => (knowWay = resolve)), tell);
+
 /*
  * **The engine's badge takes over the moment it is up**, and this plate goes from under it: it is the same plate, and
  * showing it again once the badge leaves was a second start that went back to the first. It is hidden and not removed,
@@ -70,6 +76,7 @@ async function start(run: CodeRunner | null): Promise<void> {
   const answer = await fetch(`${base}game.json`);
   if (!answer.ok) throw new Error(`The game's files did not load (${answer.status}).`);
   const { project, scripts, shaders, code = null } = (await answer.json()) as Packed;
+  knowWay(screenWayOf(project.game.settings));
 
   /* All of it before the first frame: a game that stops to fetch a sound is a game that stops. */
   const paths = Object.entries(project.assets);

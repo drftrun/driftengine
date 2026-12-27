@@ -101,6 +101,7 @@ export default defineConfig({
       'packages/*/src/**/*.test.ts',
       'demo/**/*.test.ts',
       'editor/src/**/*.test.ts',
+      'editor/player/src/**/*.test.ts',
       'tools/**/*.test.ts',
       'examples/**/*.test.ts',
     ],

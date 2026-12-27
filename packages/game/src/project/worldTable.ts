@@ -383,9 +383,9 @@ export const SETTINGS: Kind = {
     choice(
       'screen',
       'On a phone',
-      { any: 'Either way up', landscape: 'On its side', portrait: 'Upright' },
-      'any',
-      'Which way a phone is held.',
+      { landscape: 'On its side', portrait: 'Upright', any: 'Either way up' },
+      'landscape',
+      'Which way the picture is turned when the game fills the screen of a phone.',
     ),
     toggle(
       'pointer',

@@ -4,7 +4,8 @@
  * Nothing in it belongs to the studio. `npm install`, `npm run dev` and any editor are enough, and the folder opens in
  * the studio again as it is.
  */
-import { codeGuide, formatGuide, scriptGuide, toFiles } from '@driftengine/game';
+import { codeGuide, formatGuide, screenWayOf, scriptGuide, toFiles } from '@driftengine/game';
+import type { ScreenWay } from '@driftengine/game';
 import type { Session } from '../session.ts';
 import { declaredIn } from '../code/library.ts';
 import { languageFacts } from '../panels/language.ts';
@@ -206,6 +207,13 @@ await server.close();
 process.exit(report.ok ? 0 : 1);
 `;
 
+/** The packager's words for how a phone is held: on its side is either side, as the phone is turned. */
+const ON_ANDROID: Readonly<Record<ScreenWay, string>> = {
+  landscape: 'sensorLandscape',
+  portrait: 'portrait',
+  any: 'unspecified',
+};
+
 export interface ProjectOptions {
   /** The engine version the project is pinned to. */
   readonly engine: string;
@@ -269,6 +277,8 @@ export async function buildProject(
         backend: { webgpu: 'prefer', allowSoftwareRenderer: false },
         features: { gamepad: true },
         targets: ['win-x64', 'mac-arm64', 'linux-x64', 'android'],
+        android: { orientation: ON_ANDROID[screenWayOf(game.settings)] },
+        ios: { orientation: screenWayOf(game.settings) },
         steam: { appId: null },
       },
       null,

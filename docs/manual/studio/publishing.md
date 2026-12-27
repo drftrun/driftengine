@@ -52,6 +52,9 @@ A game that is up can be made **private** under your name, **Your games**. Its p
 else, with its votes and comments kept, and it comes back as it was when you make it public again.
 
 - The cover is a picture from the game, from your files, or of what is in the view right now.
+- **Full screen** turns a phone on its side. For a game that is held another way, choose **Upright** or
+  **Either way up** beside **On a phone** in **Game settings**. A web build that somebody installs, and the
+  Android and iOS apps of a downloaded project, are held the same way.
 - Say what is new when you publish again. It is shown on the page.
 - A game there can be 60 MB, so that it loads for anybody. A web build has no such limit.
 - You can take it down again at any time.

@@ -42,6 +42,8 @@ export type { PictureGroup } from './project/pictureTable.ts';
 export { SETTINGS, WORLD, WORLD_GROUPS } from './project/worldTable.ts';
 export { MATERIAL, materialOf, partsOf, sayParts } from './project/surfaceTable.ts';
 export type { WorldGroup } from './project/worldTable.ts';
+export { screenWayOf } from './project/screenWay.ts';
+export type { ScreenWay } from './project/screenWay.ts';
 export { applies, defaultsOf, filled } from './project/fields.ts';
 export { EFFECTS, SOUNDS, TUNES, isMusic, isSound } from './project/soundNames.ts';
 export { LOOKS, LOOK_FIELDS, isLook, lookOf, worldOf } from './project/looks.ts';

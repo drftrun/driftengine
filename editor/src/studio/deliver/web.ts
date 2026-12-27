@@ -4,7 +4,7 @@
  * Every path is relative and the page is at the top, so the same ZIP is taken by a store that hosts games in a page,
  * opened under any folder of a site, and wrapped by the engine's packager.
  */
-import { onlineOf } from '@driftengine/game';
+import { screenWayOf, onlineOf } from '@driftengine/game';
 import type { Session } from '../session.ts';
 import { homeOf, librariesIn } from '../code/library.ts';
 import { iconOf, keyArt, picture } from './art.ts';
@@ -189,12 +189,6 @@ export async function buildWeb(
     const blob = session.assets.get(path);
     if (blob !== undefined) files.set(`game/${path}`, blob);
   }
-  const landscape =
-    game.settings['screen'] === 'landscape'
-      ? 'landscape'
-      : game.settings['screen'] === 'portrait'
-        ? 'portrait'
-        : 'any';
   files.set(
     'manifest.webmanifest',
     JSON.stringify({
@@ -203,7 +197,7 @@ export async function buildWeb(
       description: game.description,
       start_url: './',
       display: 'fullscreen',
-      orientation: landscape,
+      orientation: screenWayOf(game.settings),
       background_color: '#0b0b0d',
       theme_color: '#0b0b0d',
       categories: ['games'],
