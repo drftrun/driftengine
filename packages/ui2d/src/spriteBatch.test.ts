@@ -55,6 +55,12 @@ describe('drawSprite', () => {
     expect(tintOf(batch, 0)).toEqual([1, 0.5, 0.25, 0.125]);
   });
 
+  it('TAKES A TINT OF THREE NUMBERS AS ONE THAT COVERS, which is what `srgbColor` answers', () => {
+    const batch = createSpriteBatch(4);
+    drawSprite(batch, 0, { x: 0, y: 0, w: 1, h: 1 }, null, [1, 0.5, 0.25]);
+    expect(tintOf(batch, 0)).toEqual([1, 0.5, 0.25, 1]);
+  });
+
   /*
    * A quarter turn about the default pivot, on a rectangle that is not a square, checked corner by
    * corner. A square would pass with the two edge vectors swapped, and a pivot at the origin would

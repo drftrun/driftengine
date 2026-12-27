@@ -762,6 +762,7 @@ import {
   keptNodes,
   maskOf,
   nodeCount,
+  nodeMatrix,
   nodeState,
   nodeVerb,
   recordNode,
@@ -3139,6 +3140,13 @@ export class WebGPURenderer implements RendererApi {
   private passColourView: GPUTextureView | null = null;
   /** Registered passes that read the colour, queued this frame for after the upscale. */
   private readonly latePasses: PassHandle[] = [];
+  /** What each of them answered to `keepDraw`, beside it. */
+  private readonly lateKept: (number | undefined)[] = [];
+  /**
+   * What `PassDefinition.keepDraw` is told: another number once all that was drawn before is with the device, which is where a
+   * frame begins and where what was drawn over the last one has been submitted.
+   */
+  private passRound = 0;
   /** A late pass draws unjittered, as every late draw does. */
   private readonly latePassJitter = new Float32Array(2);
   /** Whether this frame has taken it. One snapshot serves every refracting draw. */
@@ -10202,6 +10210,8 @@ export class WebGPURenderer implements RendererApi {
     /* One frame of the jitter's sequence however many times the frame binds its camera. */
     this.temporalHistory.nextFrame();
     this.latePasses.length = 0;
+    this.lateKept.length = 0;
+    this.passRound += 1;
     this.skinScatter?.reset();
     this.reflectionSurface?.reset();
     this.plumeVerts.reset();
@@ -15861,8 +15871,8 @@ export class WebGPURenderer implements RendererApi {
   ): void {
     const copy = this.refractSnapshot;
     const source = this.reconShown;
-    for (const handle of this.latePasses) {
-      const definition = passAt(this.passes, handle);
+    for (let i = 0; i < this.latePasses.length; i += 1) {
+      const definition = passAt(this.passes, this.latePasses[i] as PassHandle);
       if (definition === undefined) continue;
       if (copy !== null && source !== null) {
         encoder.copyTextureToTexture({ texture: source }, { texture: copy }, [
@@ -15885,6 +15895,7 @@ export class WebGPURenderer implements RendererApi {
       context.depthFormat = DEPTH_FORMAT;
       context.samples = 1;
       context.coversCanvas = false;
+      context.kept = this.lateKept[i];
       definition.draw(context as PassContext);
       context.jitter = this.passJitter;
       pass.end();
@@ -17979,7 +17990,8 @@ export class WebGPURenderer implements RendererApi {
     if (verb === VERB_PASS) {
       const definition = passAt(this.passes, nodeState(this.arena, at));
       if (definition === undefined) return;
-      definition.draw(this.fillPassContext(pass));
+      const kept = definition.keepDraw === undefined ? undefined : nodeMatrix(this.arena, at);
+      definition.draw(this.fillPassContext(pass, kept));
       return;
     }
     if (verb !== VERB_DRAW) return;
@@ -18279,6 +18291,7 @@ export class WebGPURenderer implements RendererApi {
     this.pass = null;
     if (!this.surface.lost) this.submit([this.encoder.finish()]);
     this.encoder = null;
+    this.passRound += 1;
   }
 
   endFrame(): void {
@@ -18773,6 +18786,7 @@ export class WebGPURenderer implements RendererApi {
     depthFormat: GPUTextureFormat;
     samples: number;
     coversCanvas: boolean;
+    kept: number | undefined;
   } = {
     backend: 'webgpu',
     pass: null,
@@ -18783,6 +18797,7 @@ export class WebGPURenderer implements RendererApi {
     depthFormat: DEPTH_FORMAT,
     samples: 1,
     coversCanvas: false,
+    kept: undefined,
   };
 
   /**
@@ -18793,10 +18808,11 @@ export class WebGPURenderer implements RendererApi {
    * built for the one is refused by the other. The cache a mesh drawn here would use is the answer,
    * so the two cannot disagree.
    */
-  private fillPassContext(pass: GPURenderPassEncoder): PassContext {
+  private fillPassContext(pass: GPURenderPassEncoder, kept: number | undefined): PassContext {
     const target = this.targetPipelines();
     const context = this.passContext;
     context.pass = pass;
+    context.kept = kept;
     /* The frame's grade, so a contributed pass can obey the 2026-08-17 rule. See `PassContext`. */
     context.outputTransform = this.passGrade();
     context.outputExposure = this.passGradeExposure();
@@ -18991,6 +19007,8 @@ export class WebGPURenderer implements RendererApi {
     if (!this.canDraw()) return;
     const definition = passAt(this.passes, handle);
     if (definition === undefined) return;
+    /* Here and not where it is drawn: its caller may fill it with something else before then. */
+    const kept = definition.keepDraw?.(this.passRound);
     const reads = this.passReads.get(handle) ?? 0;
     /*
      * **Under a reconstruction, a pass that reads the frame's colour draws after the blended draws
@@ -19001,6 +19019,7 @@ export class WebGPURenderer implements RendererApi {
      */
     if ((reads & COLOR_SNAPSHOT) !== 0 && this.drawsLate()) {
       this.latePasses.push(handle);
+      this.lateKept.push(kept);
       return;
     }
     /*
@@ -19023,10 +19042,10 @@ export class WebGPURenderer implements RendererApi {
     if (!this.quality.frameGraph) {
       const pass = this.openPass();
       if (pass === null) return;
-      definition.draw(this.fillPassContext(pass));
+      definition.draw(this.fillPassContext(pass, kept));
       return;
     }
-    recordNode(this.arena, VERB_PASS, reads, this.currentTarget(), handle, 0);
+    recordNode(this.arena, VERB_PASS, reads, this.currentTarget(), handle, kept ?? 0);
     if (this.framePresented) this.queueOverlayFlush();
   }
 

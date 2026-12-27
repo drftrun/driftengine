@@ -157,6 +157,24 @@ test('EVERY PAGE, EXAMPLE, TOOL AND FILE THE SKILLS SEND AN AGENT TO IS THERE', 
 const PLUGIN = 'claude-plugin';
 const manifest = (file) => JSON.parse(readFileSync(path.join(ROOT, file), 'utf8'));
 
+/*
+ * A release publishes only what changed, so the newest number is not every package's: an agent told to ask for each with
+ * it was answered 404 by the registry for `audio`, which had not been released for four of them.
+ */
+test('THE SKILLS ASK FOR NO PACKAGE AT A NUMBER: a release does not publish them all', () => {
+  const asked = [];
+  for (const file of [
+    'driftengine/SKILL.md',
+    'driftengine/references/packages.md',
+    'make-a-game/SKILL.md',
+  ])
+    for (const [found] of readFileSync(path.join(ROOT, 'skills', file), 'utf8').matchAll(
+      /@?[\w/-]*[\^@]\d+\.\d+\.\d+/g,
+    ))
+      asked.push(`${file}: ${found}`);
+  assert.deepEqual(asked, []);
+});
+
 test('OUR OWN MARKETPLACE HAS EVERY SKILL AND THE TOOLS, at the versions of this release', () => {
   const [entry] = manifest('.claude-plugin/marketplace.json').plugins;
   assert.equal(entry.version, manifest('package.json').version, 'scripts/release.mjs writes it');

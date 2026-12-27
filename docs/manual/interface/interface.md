@@ -9,8 +9,8 @@ plain: ['UiTree']
 
 A menu, a heads-up display or a settings screen in `@driftengine/ui2d` is a tree of nodes built
 once and changed as the game runs. The tree is laid out, pointed at and drawn by the engine, as one
-[sprite pass](sprites.md), and the text on it is drawn by the pixel font or by distance-field text,
-whichever the game uses.
+[sprite pass](sprites.md) with the pixel font or distance-field text over it, or with
+[round corners and the page's own fonts](#round-corners-and-real-letters), whichever the game uses.
 
 In a [game made of files](../games/games-as-files.md) the same tree is a file, with parts, a theme and
 presses that run rules: [Menus and screens](../studio/screens.md) makes one.
@@ -110,7 +110,9 @@ that is not interactive does not block what is behind it: a backdrop that swallo
 make every button under it dead. `routeUiKey(input, root, key, shift)` moves the focus with Tab and
 activates with Enter and Space, and leaves every other key to you. Focus follows tree order, and
 `uiFocusNext`, `uiFocusPrevious`, `uiFocusOrder` and `setUiFocus` move it directly. `createUiInput()`
-is the routing state and `uiHitTest` the bare hit test. Dragging and pointer capture, so a slider
+is the routing state and `uiHitTest` the bare hit test. Keep one of it for each tree, and route the
+pointer once a frame: a press and a release are told from where the pointer was at the call before.
+Dragging and pointer capture, so a slider
 keeps the pointer when it leaves the track, are `capturePointer`, `pointerTarget`, `beginDrag`,
 `dropTarget` and `endDrag`.
 
@@ -213,6 +215,95 @@ cut to what the clip leaves. Text is yours: the sink is handed every node with t
 box and with the part of it visible, and draws it with core's `drawText` or `drawSdfText`. The
 example leaves out a label its clip has cut, rather than drawing it over the list's edge.
 
+## Round corners and real letters
+
+`@driftengine/ui2d/interface` is a second way to draw the same tree: boxes with round corners, lines
+and soft shadows, pictures, and letters of any language, in one batch and mostly one draw call. It is a
+part of the package with an import of its own, so a game that draws sprites carries none of it.
+
+```ts sample=snippets/lettered-interface.ts#draw
+const FACE = { family: 'system-ui, sans-serif', weight: 600 };
+const SIZE = 18;
+const INK = { size: SIZE, color: srgbColor(0.93, 0.94, 0.97), opacity: 1, soft: 0 };
+
+/** Draws a tree that `layoutUiTree` has laid out, over the finished frame. Call `draw` after `endFrame`. */
+export function letteredInterface(renderer: RendererApi): {
+  draw(root: UiNode, width: number, height: number): void;
+} {
+  /* The page's own fonts, or the pixel font on a host with no page. No font file is fetched. */
+  const atlas = new GlyphAtlas(createPagePainter() ?? createPixelPainter());
+  const pass = createUiPass(new UiStore(atlas));
+  const handle = renderer.registerPass(pass);
+  const texts = new WeakMap<UiNode, TextLines>();
+  const density = devicePixelRatio;
+  const style = { face: FACE, size: SIZE, wrap: 0, density };
+  const box = {
+    x: 0,
+    y: 0,
+    w: 0,
+    h: 0,
+    tall: SIZE * 1.25,
+    align: 0.5,
+    density,
+    swell: 1,
+    down: 0,
+  };
+
+  function paint(node: UiNode): void {
+    if (node.hidden) return;
+    const { x, y, w, h } = node.rect;
+    if (node.background !== null) drawUiBox(pass.batch, x, y, w, h, node.background, 1, 10);
+    if (node.text !== '') {
+      let lines = texts.get(node);
+      if (lines === undefined) texts.set(node, (lines = new TextLines()));
+      /* Laid out again only when the words, the size or the width are others. */
+      lines.set(atlas, node.text, style);
+      box.x = x;
+      box.y = y;
+      box.w = w;
+      box.h = h;
+      drawUiText(pass.batch, lines, box, INK);
+    }
+    for (const child of node.children) paint(child);
+  }
+
+  return {
+    draw(root, width, height) {
+      pass.reset();
+      pass.setScreen(width, height);
+      paint(root);
+      renderer.drawPass(handle);
+    },
+  };
+}
+```
+
+`createUiPass(store)` makes the pass and `renderer.registerPass` hands it to the renderer. Each frame,
+`reset()` it, say what a pixel is with `setScreen(width, height)`, fill its `batch`, and draw it with
+`drawPass`: after `endFrame`, where colours are as you picked them and letters as sharp as the canvas,
+or inside the frame, under the scene's own exposure and effects. A frame can fill it and draw it again
+as often as it has something else to show, and each draw shows what was in it then.
+
+- **Letters come from the fonts the page has.** `GlyphAtlas` paints a letter the first time it is asked
+  for, keeps it as a distance field that is sharp at any size, and fetches nothing.
+  `createPagePainter()` paints with the page's fonts and answers null where there is no page, where
+  `createPixelPainter()` paints the engine's pixel font. Two devices can have different fonts, so
+  measure a text and never assume its width.
+- **`TextLines` sets a text.** `set(atlas, text, style)` cuts it into letters, breaks it at `wrap` and
+  puts right-to-left words in order, and does nothing while the text and the style are the same. Its
+  `width` and `lines` are what a node needs to be sized by. Arabic and other scripts that join are
+  shaped by the platform.
+- **`drawUiBox`, `drawUiText` and `drawUiPicture` fill the batch**, in the order they are layered. A
+  colour is linear, as `srgbColor` answers it, with how much it covers as a fourth number where it is
+  not all. `UiStore.addPicture(image)` keeps a picture and answers the slot to draw it by.
+- **`setUiClip` cuts what follows to a box**, which is how a list scrolls, and `setUiPlane` puts what
+  follows on a plane. With `inWorld: true` and `setCamera(viewProjection)` that plane stands in the
+  scene, behind what is in front of it.
+
+Several passes can share one `UiStore`, and with it the letters they have made.
+
+## More for an interface
+
 Beyond the tree there is more for an interface to need. `sliceInto` cuts a panel image into nine
 cells so its corners keep their size as it stretches. `createTextModel` is an editable line of text,
 with `insertText`, `deleteBackward`, `moveCaret`, `selectAll` and the rest, a caret that steps over
@@ -221,8 +312,22 @@ a page to have them. `runsFor` splits text into styled runs. `layerOrder` orders
 layers, for a dropdown that must cover the panel its control sits in. `createDirtyTracker` and
 `diffTree` find the region that changed since the last frame, a node that vanished included, so an
 interface can repaint only that.
-And `a11yTree` produces the tree's accessibility nodes for an `A11yHost` to publish to a screen
-reader.
+
+A screen reader cannot see a canvas, so `a11yTree(root, out, focused)` describes the tree for it: a
+role, a label and a box for every node that has something to say, and which of them the keys are on.
+Publishing it is your `A11yHost`'s, since how depends on where the game runs; on a page it is a hidden
+list of elements beside the canvas.
+
+```ts sample=snippets/lettered-interface.ts#spoken
+/** Kept and filled again, so telling it every frame makes nothing. */
+const spoken: A11yNode[] = [];
+
+/** What the tree says to whoever reads the screen aloud, with the button the keys are on marked as focused. */
+export function speak(host: A11yHost, root: UiNode, input: UiInput): void {
+  const count = a11yTree(root, spoken, input.focused);
+  host.publish(spoken, count);
+}
+```
 
 ## From DriftScript
 

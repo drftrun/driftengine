@@ -302,5 +302,9 @@ const handle = renderer.registerPass(pass);
   two directions in it runs the way it is read.
 - **Over the frame, or in the world.** `setScreen` draws in CSS pixels over a finished frame; a pass made with `inWorld`
   takes the camera and stands a plane wherever `setUiPlane` says, behind what is before it.
+- **Drawn as often in a frame as there is something else to show.** `reset` it, fill it again and call `drawPass` again:
+  each draw keeps what the batch held where it was asked for, on both backends, and the sprite pass does the same. What
+  it costs is a set of buffers for each draw of a frame past the first, made once.
+- **A colour is linear light**, three numbers, or four where the last says how much it covers.
 - **It is a door of its own** because a game of sprites and tilemaps wants none of it, and one index that names both puts
   both in whatever a bundler splits.

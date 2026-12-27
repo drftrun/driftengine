@@ -70,6 +70,25 @@ describe('an interface batch', () => {
     expect(batch.runs[2 * 2 + 1]).toBe(1);
   });
 
+  /*
+   * `srgbColor` answers three numbers and fits every colour here, and the fourth it has not made each quad's coverage not
+   * a number: an interface that answered the pointer and was not on the screen, with nothing in the console.
+   */
+  it('TAKES A COLOUR OF THREE NUMBERS AS ONE THAT COVERS, for a box, its line, a letter and a picture', () => {
+    const batch = createUiBatch();
+    const three = [0.25, 0.5, 0.75];
+    drawUiBox(batch, 0, 0, 10, 10, three, 0.5, 0, three, 1);
+    drawUiGlyph(batch, letter(false), 0, 10, { ...INK, color: three, opacity: 0.5 });
+    drawUiPicture(batch, 0, 0, 0, 10, 10, new Float32Array(three), 0.5);
+    const colour = (n: number, from = 16): number[] => [
+      ...batch.instances.slice(n * UI_FLOATS + from, n * UI_FLOATS + from + 4),
+    ];
+    expect(colour(0), 'the box').toEqual([0.25, 0.5, 0.75, 0.5]);
+    expect(colour(0, 20), 'its line').toEqual([0.25, 0.5, 0.75, 0.5]);
+    expect(colour(1), 'the letter').toEqual([0.25, 0.5, 0.75, 0.5]);
+    expect(colour(2), 'the picture').toEqual([0.25, 0.5, 0.75, 0.5]);
+  });
+
   it('stands on the plane it was given: a pixel down is a step down the wall', () => {
     const batch = createUiBatch();
     setUiPlane(batch, 5, 2, 0, 0, 0, 0.5, 0, -0.25, 0);

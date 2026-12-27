@@ -73,7 +73,7 @@ with materials. A reflection or a probe face can call it a third time from anoth
 ## Custom passes
 
 A package or a game can add a pass of its own with `registerPass`, giving it a label, the frame
-attachments it reads, such as depth, and up to four callbacks:
+attachments it reads, such as depth, and the callbacks it needs:
 
 - `init` builds pipelines and buffers once, when the pass is registered;
 - `prepare` fills a target the pass owns, each frame, before the frame's own pass opens;
@@ -89,9 +89,9 @@ a definition whose `dispatch` sets a pipeline and calls `dispatchWorkgroups`, an
 ## The frame graph
 
 Inside the renderer, a frame's passes are scheduled from what each one declares it reads and writes.
-The `frameGraph` quality option routes the migrated verbs through that graph instead of issuing them
-directly, so a pass and its resources are ordered by data instead of by call position; it is opt-in
-while the migration completes. You keep issuing verbs in order either way.
+On WebGPU a verb is noted where you call it and drawn when its pass opens, so a pass and its resources
+are ordered by data instead of by call position. With `frameGraph: false` in the quality options each is
+drawn where it is called, as WebGL2 always does. You issue verbs in order either way.
 
 ## The GPU-driven path
 

@@ -58,7 +58,8 @@ and `.driftengine/look/webgl2.png` and they show what the change should show.
 5. **Randomness and time come from the engine**: a seeded generator and the tick count, never
    `Math.random()` or `Date.now()` in game state, so a run can be replayed.
 6. **Rules that are decisions go in DriftScript**, and are tested in Node with vitest: see how
-   `loadModule` reads a compiled `.drs` file in the engine's first-game template, `round.test.ts`.
+   `loadModule` reads a compiled `.drs` file in `src/round.test.ts`, which a project started from the
+   `first-game` template has.
 
 ## Where things are
 

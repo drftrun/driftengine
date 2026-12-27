@@ -151,7 +151,8 @@ export function drawSprite(
   f[at + 8] = tint === null ? 1 : (tint[0] as number);
   f[at + 9] = tint === null ? 1 : (tint[1] as number);
   f[at + 10] = tint === null ? 1 : (tint[2] as number);
-  f[at + 11] = tint === null ? 1 : (tint[3] as number);
+  /* Three numbers are a colour that covers, as `srgbColor` answers it. */
+  f[at + 11] = tint?.[3] ?? 1;
   f[at + 12] = originX;
   f[at + 13] = originY;
 

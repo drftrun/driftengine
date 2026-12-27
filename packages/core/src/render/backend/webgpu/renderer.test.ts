@@ -6329,6 +6329,84 @@ describe.each([
     expect(ran, 'and the flush runs it, once').toBe(1);
   });
 
+  /*
+   * **A pass is recorded here and drawn later, so what its caller changes between two draws of a frame is gone by then.** A
+   * game drew one interface pass twice, refilled between, and got the second filling twice and the first not at all, on
+   * this backend alone and without a word. So a pass may keep what a draw is to show where it is asked, and is handed back
+   * which it was.
+   */
+  it('ASKS A PASS WHAT TO KEEP WHERE IT IS DRAWN, AND HANDS EACH DRAW ITS OWN BACK', async () => {
+    for (const frameGraph of [false, true]) {
+      const stub = stubSurface();
+      const renderer = freshRenderer(stub, resolveRenderQuality({ frameGraph }));
+      const rounds: number[] = [];
+      const drawn: (number | undefined)[] = [];
+      let holds = 'nothing';
+      const kept: string[] = [];
+      const handle = renderer.registerPass({
+        label: 'refilled',
+        keepDraw: (round) => {
+          rounds.push(round);
+          return kept.push(holds) - 1;
+        },
+        draw: (ctx) => void drawn.push(ctx.kept),
+      });
+      const ask = (what: string): void => {
+        holds = what;
+        renderer.drawPass(handle);
+      };
+      renderer.beginFrame([0, 0, 0]);
+      ask('first');
+      ask('second');
+      renderer.endFrame();
+      ask('over');
+      await Promise.resolve();
+      renderer.beginFrame([0, 0, 0]);
+      ask('next');
+      renderer.endFrame();
+      expect(kept, `graph ${frameGraph}`).toEqual(['first', 'second', 'over', 'next']);
+      expect(drawn, `graph ${frameGraph}`).toEqual([0, 1, 2, 3]);
+      const [first, second, , next] = rounds;
+      expect(second, 'the first is still waiting to be handed over').toBe(first);
+      expect(next, 'and in the next frame it has been').not.toBe(first);
+    }
+  });
+
+  /* Without it a pass drawn in the frame and never over one is told of one round for good, and makes buffers every frame. */
+  it('BEGINS A ROUND WITH EACH FRAME, where nothing is drawn over one', () => {
+    const renderer = freshRenderer(stubSurface(), resolveRenderQuality({}));
+    const rounds: number[] = [];
+    const handle = renderer.registerPass({
+      label: 'in the frame',
+      keepDraw: (round) => rounds.push(round),
+      draw: () => {},
+    });
+    for (let frame = 0; frame < 3; frame += 1) {
+      renderer.beginFrame([0, 0, 0]);
+      renderer.drawPass(handle);
+      renderer.endFrame();
+    }
+    expect(new Set(rounds).size).toBe(3);
+  });
+
+  it('BEGINS A ROUND WHEN WHAT WAS DRAWN OVER A FRAME IS HANDED OVER, with no frame after it', async () => {
+    const stub = stubSurface();
+    const renderer = freshRenderer(stub, resolveRenderQuality({}));
+    const rounds: number[] = [];
+    const handle = renderer.registerPass({
+      label: 'menu',
+      keepDraw: (round) => rounds.push(round),
+      draw: () => {},
+    });
+    renderer.beginFrame([0, 0, 0]);
+    renderer.endFrame();
+    renderer.drawPass(handle);
+    await Promise.resolve();
+    renderer.drawPass(handle);
+    await Promise.resolve();
+    expect(rounds[1]).not.toBe(rounds[0]);
+  });
+
   /**
    * The thing Phase B exists to deliver: a declaration from outside the renderer that the
    * scheduler acts on.
@@ -11030,6 +11108,29 @@ describe('A REGISTERED PASS READS THE FRAME’S COLOUR', () => {
         (to.texture as { label?: string }).label === 'refract.snapshot',
     );
     expect(fromShown, 'from a copy of the reconstructed picture').toHaveLength(1);
+  });
+
+  it('UNDER A RECONSTRUCTION, HANDS EACH DRAW BACK WHAT IT KEPT WHERE IT WAS ASKED', () => {
+    const stub = stubSurface();
+    const renderer = freshRenderer(
+      stub,
+      resolveRenderQuality({ screenEffects: true, reconstruction: 1.5 }),
+    );
+    const { camera, env } = stubScene();
+    const drawn: (number | undefined)[] = [];
+    let asked = 40;
+    const reader = renderer.registerPass({
+      label: 'reader',
+      reads: ['colorSnapshot'],
+      keepDraw: () => (asked += 1),
+      draw: (ctx) => void drawn.push(ctx.kept),
+    });
+    renderer.beginFrame([0, 0, 0]);
+    renderer.bindMeshPass(camera, env);
+    renderer.drawPass(reader);
+    renderer.drawPass(reader);
+    renderer.endFrame();
+    expect(drawn).toEqual([41, 42]);
   });
 });
 

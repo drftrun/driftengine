@@ -61,7 +61,10 @@ Each frame: `reset()`, `setTransform(affine)`, then draw into `batch`. There is 
 order sprites were submitted in is the order they are layered**. Consecutive sprites on one slot
 are one run and one draw call; a change of slot starts a run, and going back to the first starts
 another rather than reordering the picture. A batch has a fixed `capacity` and never grows: past it,
-a draw counts into `dropped` instead of allocating in the frame.
+a draw counts into `dropped` instead of allocating in the frame. A pass can be filled and drawn again in
+the same frame, under another transform or in another place, and each draw shows what was in the batch
+when `drawPass` was called. Its textures are not kept that way: paint a sheet before the first draw that
+reads it.
 
 `drawSprite(batch, slot, placement, frame, tint)` places one. The placement is a corner, a width and
 a height, and an optional `rotation`; a negative width mirrors it, which is a character facing the

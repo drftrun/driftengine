@@ -1,5 +1,59 @@
 [
   {
+    "version": "4.29.2",
+    "date": "2026-12-27",
+    "packages": [
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/mcp",
+      "@driftengine/ui2d"
+    ],
+    "entries": [
+      {
+        "kind": "fixed",
+        "short": "An interface or sprite pass that is filled and drawn again in the same frame shows what was in it each time on WebGPU, as it always did on WebGL2.",
+        "text": "WebGPU notes a registered pass where it is called and draws it when the frame's own pass opens, and what is written to a buffer in a frame is there before any of its draws run. So a `createUiPass` or `createSpritePass` that was filled, drawn, filled with something else and drawn again showed the second filling twice and the first not at all, on that backend alone and with nothing in the console: a score that was not there. Each draw keeps its batch and its transform from where it is asked for now, in buffers of its own, made the first time a frame draws so often. A page of letters that has to grow between two such draws no longer takes away the one the first of them reads, for which the device could refuse the whole frame. A pass drawn once has what it had and draws the same picture. A sprite slot's texture is still what it is when the frame is handed over, so paint a sheet before the first draw that reads it."
+      },
+      {
+        "kind": "added",
+        "short": "A pass of your own can be filled and drawn more than once in a frame: `PassDefinition.keepDraw` is asked where `drawPass` is called, and what it answers comes back to that draw as `ctx.kept`.",
+        "text": "`drawPass` runs a pass at once on WebGL2 and later on WebGPU, so a pass whose contents change between two calls has to keep each of them. `keepDraw(round)` is called by `drawPass` itself on both backends, and the number it answers is handed to the draw it was asked for as `PassContext.kept`, so that each can have buffers of its own. `round` is another number once everything asked for before has gone to the device, which is when those buffers can be written over. A pass that shows the same however often it is drawn leaves it out and is called as it was."
+      },
+      {
+        "kind": "fixed",
+        "short": "A colour of three numbers covers in an interface and on a sprite. `srgbColor` answers three, and what was drawn with one was not on the screen, with nothing said.",
+        "text": "`drawUiBox`, `drawUiText`, `drawUiPicture` and `drawSprite` read how much a colour covers from its fourth number. `srgbColor` answers three and fits their types, and the missing one made the coverage not a number: a menu that answered the pointer and the keys and could not be seen, on both backends. Three numbers are a colour that covers now, as the nodes of a tree always took them. Four are read as before."
+      },
+      {
+        "kind": "added",
+        "short": "`a11yTree` says which node the keys are on: pass `input.focused` as its third argument and a screen reader can be told what is chosen.",
+        "text": "Every entry of the accessibility tree has a `focused`, and it was false for all of them, because the tree does not know where the keys go: whoever routes them does. `a11yTree(root, out, input.focused)` marks that node's entry. Without the argument none is marked, as before."
+      },
+      {
+        "kind": "changed",
+        "short": "A game made in the editor fills a phone's screen on its side unless its settings say upright or either way up, in the browser, installed and on Android and iOS.",
+        "text": "The setting \"On a phone\" had \"either way up\" as what a game gets when it says nothing, and most games are made for a wide screen. It is \"on its side\" now, and one answer for everything that turns a phone: the full screen of a page, the installed web app and the packaged Android and iOS builds, which did not have it. The editor leaves a setting out of `game.json` where it is what a game gets anyway, so a game that was set to either way up before has nothing written down and turns on its side: choose it again if you want it. `screenWayOf(settings)` answers it for code of your own."
+      },
+      {
+        "kind": "added",
+        "short": "A game that stands in a frame of your page can take the full screen itself, so it reaches under a phone's camera and hears Android's back.",
+        "text": "With the full screen on the page around it, a game in a frame is not told how much of the screen a camera takes and does not hear that the full screen has ended. A game made in the editor says that it can take it over, `{ driftgame: true, fills: true }`, and a page that answers a press by sending `{ drift: 'fill' }` to the frame with `delegate: 'fullscreen'` hands that press on: the game fills the screen itself, is turned the way it asks for, keeps its buttons clear of the camera and hears the way back. A page that does not send it has what it had."
+      },
+      {
+        "kind": "added",
+        "short": "The manual, and the server a coding agent asks, show how to draw an interface with round corners and the page's own fonts, and what to tell a screen reader about it.",
+        "text": "`@driftengine/ui2d/interface` draws the same tree of nodes as boxes with round corners, soft shadows, pictures and letters of any language, and only the package's own page said so: the manual's chapter on interfaces went by way of sprites and the pixel font. It has a section of its own now with a sample that runs, and the chapters on sprites and on custom passes say how a pass is drawn more than once in a frame."
+      },
+      {
+        "kind": "fixed",
+        "short": "A coding agent in a new project adds an engine package by its name alone: the skill told it to ask for each at the newest release's number, which not every package has.",
+        "text": "A release publishes only the packages that changed, so `@driftengine/audio` can be at 4.25.0 while the newest release is 4.29.2, and `npm install @driftengine/audio@^4.29.2` finds nothing. The skill that `npm create @driftengine` puts in a project gave that advice for all of them. It says to add a package by its name now, and npm takes its newest. The skills also say which folder a new project is made in, which command shows the game to whoever asked for it, and where a started project keeps the files they name."
+      }
+    ]
+  },
+  {
     "version": "4.29.1",
     "date": "2026-12-25",
     "packages": [

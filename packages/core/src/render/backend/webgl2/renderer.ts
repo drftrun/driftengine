@@ -2712,7 +2712,10 @@ export class WebGL2Renderer implements RendererApi {
     outputExposure: number;
     sceneColor: WebGLTexture | null;
     sceneDepth: WebGLTexture | null;
+    kept: number | undefined;
   } | null = null;
+  /** What `PassDefinition.keepDraw` is told. */
+  private passRound = 0;
   private passDevice: PassDevice | null = null;
 
   /**
@@ -2817,8 +2820,11 @@ export class WebGL2Renderer implements RendererApi {
       outputExposure: 1,
       sceneColor: null,
       sceneDepth: null,
+      kept: undefined,
     };
     const context = this.passContext;
+    /* Nothing asked before is waiting here, so each draw begins a round. See `PassDefinition.keepDraw`. */
+    context.kept = definition.keepDraw?.((this.passRound += 1));
     context.outputTransform = this.passGrade();
     context.outputExposure = this.passGradeExposure();
     /*

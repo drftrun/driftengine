@@ -1,4 +1,7 @@
-/** The WebGPU half of the sprite pass: one pipeline, one instance buffer, a bind group per slot. */
+/**
+ * The WebGPU half of the sprite pass: a pipeline for each kind of target, and for each draw of a frame an instance buffer
+ * and a bind group per slot.
+ */
 
 import {
   SPRITE_BINDINGS,
@@ -37,11 +40,24 @@ const VERTEX_COPY_DST = 32 | 8; // GPUBufferUsage.VERTEX | COPY_DST
 const TEXTURE_USAGE = 4 | 2 | 16; // TEXTURE_BINDING | COPY_DST | RENDER_ATTACHMENT
 
 export interface GpuSpriteSlot {
+  readonly label: string;
   readonly texture: GPUTexture;
-  readonly bindGroup: GPUBindGroup;
+  readonly view: GPUTextureView;
+  readonly sampler: GPUSampler;
+  /** The texture with the buffers of each draw of a frame, by the number `keepGpuSprites` answers. */
+  readonly groups: GPUBindGroup[];
   /** Kept so a partial update can rebuild the chain it overwrote part of. */
   readonly format: GPUTextureFormat;
   readonly levels: number;
+}
+
+/** What one draw of a frame shows, as it was where the draw was asked for. */
+export interface GpuSpriteDraw {
+  readonly vertexUniforms: GPUBuffer;
+  readonly fragmentUniforms: GPUBuffer;
+  readonly instances: GPUBuffer;
+  runs: Int32Array;
+  runCount: number;
 }
 
 /** Pipelines by colour format, then depth format, then sample count: a lookup that allocates nothing. */
@@ -63,9 +79,12 @@ export interface GpuSprites {
   readonly fragmentModule: GPUShaderModule;
   readonly label: string;
   readonly layout: GPUBindGroupLayout;
-  readonly vertexUniforms: GPUBuffer;
-  readonly fragmentUniforms: GPUBuffer;
-  readonly instances: GPUBuffer;
+  readonly capacity: number;
+  /** One for each draw of a frame, as many as a frame ever had: the first with the pass, the rest as they are needed. */
+  readonly draws: GpuSpriteDraw[];
+  /** How many of them are taken in the round that is on. See `PassDefinition.keepDraw`. */
+  used: number;
+  round: number | null;
   readonly samplers: {
     readonly nearest: GPUSampler;
     readonly linear: GPUSampler;
@@ -80,6 +99,28 @@ export interface GpuSprites {
   readonly fragmentScratch: ArrayBuffer;
   readonly fragmentFloats: Float32Array;
   readonly fragmentInts: Int32Array;
+}
+
+function spriteDraw(device: GPUDevice, label: string, capacity: number): GpuSpriteDraw {
+  return {
+    vertexUniforms: device.createBuffer({
+      label: `${label}.vertexUniforms`,
+      size: VERT.uniformSize,
+      usage: UNIFORM_COPY_DST,
+    }),
+    fragmentUniforms: device.createBuffer({
+      label: `${label}.fragmentUniforms`,
+      size: FRAG.uniformSize,
+      usage: UNIFORM_COPY_DST,
+    }),
+    instances: device.createBuffer({
+      label: `${label}.instances`,
+      size: capacity * STRIDE,
+      usage: VERTEX_COPY_DST,
+    }),
+    runs: new Int32Array(0),
+    runCount: 0,
+  };
 }
 
 export function createGpuSprites(
@@ -119,22 +160,6 @@ export function createGpuSprites(
     code: SPRITE_FRAG_WGSL,
   });
 
-  const vertexUniforms = device.createBuffer({
-    label: `${label}.vertexUniforms`,
-    size: VERT.uniformSize,
-    usage: UNIFORM_COPY_DST,
-  });
-  const fragmentUniforms = device.createBuffer({
-    label: `${label}.fragmentUniforms`,
-    size: FRAG.uniformSize,
-    usage: UNIFORM_COPY_DST,
-  });
-  const instances = device.createBuffer({
-    label: `${label}.instances`,
-    size: capacity * STRIDE,
-    usage: VERTEX_COPY_DST,
-  });
-
   const vertexScratch = new ArrayBuffer(VERT.uniformSize);
   const fragmentScratch = new ArrayBuffer(FRAG.uniformSize);
 
@@ -145,9 +170,10 @@ export function createGpuSprites(
     fragmentModule,
     label,
     layout,
-    vertexUniforms,
-    fragmentUniforms,
-    instances,
+    capacity,
+    draws: [spriteDraw(device, label, capacity)],
+    used: 0,
+    round: null,
     samplers: {
       nearest: device.createSampler({ label: `${label}.nearest` }),
       linear: device.createSampler({
@@ -331,17 +357,45 @@ export function setGpuSpriteTexture(
       : linear
         ? sprites.samplers.linear
         : sprites.samplers.nearest;
-  const bindGroup = device.createBindGroup({
+  holdSlot(device, sprites, slot, {
     label: `ui2d.sprite.${slot}.bindGroup`,
+    texture,
+    view: texture.createView(),
+    sampler,
+    groups: [],
+    format,
+    levels,
+  });
+}
+
+/** Put a texture in a slot, with the bind group of a frame's first draw made now, before there is a frame to make it in. */
+function holdSlot(device: GPUDevice, sprites: GpuSprites, slot: number, held: GpuSpriteSlot): void {
+  sprites.slots[slot] = held;
+  groupFor(device, sprites, held, 0);
+}
+
+/** A slot's texture with the buffers of one draw of a frame. */
+function groupFor(
+  device: GPUDevice,
+  sprites: GpuSprites,
+  slot: GpuSpriteSlot,
+  at: number,
+): GPUBindGroup {
+  const known = slot.groups[at];
+  if (known !== undefined) return known;
+  const draw = sprites.draws[at] as GpuSpriteDraw;
+  const group = device.createBindGroup({
+    label: slot.label,
     layout: sprites.layout,
     entries: [
-      { binding: VERT.uniforms, resource: { buffer: sprites.vertexUniforms } },
-      { binding: FRAG.uniforms, resource: { buffer: sprites.fragmentUniforms } },
-      { binding: FRAG.textures.uSpriteTexture.texture, resource: texture.createView() },
-      { binding: FRAG.textures.uSpriteTexture.sampler, resource: sampler },
+      { binding: VERT.uniforms, resource: { buffer: draw.vertexUniforms } },
+      { binding: FRAG.uniforms, resource: { buffer: draw.fragmentUniforms } },
+      { binding: FRAG.textures.uSpriteTexture.texture, resource: slot.view },
+      { binding: FRAG.textures.uSpriteTexture.sampler, resource: slot.sampler },
     ],
   });
-  sprites.slots[slot] = { texture, bindGroup, format, levels };
+  slot.groups[at] = group;
+  return group;
 }
 
 /**
@@ -412,63 +466,84 @@ export function setGpuWhiteTexture(device: GPUDevice, sprites: GpuSprites, slot:
     { bytesPerRow: 4 },
     [1, 1],
   );
-  const bindGroup = device.createBindGroup({
+  holdSlot(device, sprites, slot, {
     label: 'ui2d.sprite.white.bindGroup',
-    layout: sprites.layout,
-    entries: [
-      { binding: VERT.uniforms, resource: { buffer: sprites.vertexUniforms } },
-      { binding: FRAG.uniforms, resource: { buffer: sprites.fragmentUniforms } },
-      { binding: FRAG.textures.uSpriteTexture.texture, resource: texture.createView() },
-      { binding: FRAG.textures.uSpriteTexture.sampler, resource: sprites.samplers.nearest },
-    ],
+    texture,
+    view: texture.createView(),
+    sampler: sprites.samplers.nearest,
+    groups: [],
+    format: 'rgba8unorm',
+    levels: 1,
   });
-  sprites.slots[slot] = { texture, bindGroup, format: 'rgba8unorm', levels: 1 };
 }
 
-export function uploadGpuInstances(
+/**
+ * Keep what a batch holds and the transform in `vertexScratch`, for a draw of this frame, and answer the number to draw it
+ * by. `round` as `PassDefinition.keepDraw` has it; null writes over what was kept first, for a draw nobody asked to keep.
+ *
+ * **Buffers for each draw and not for the pass**: what is written to one is there before anything recorded runs, so two
+ * draws of a frame that wrote the same both showed the second.
+ */
+export function keepGpuSprites(
   device: GPUDevice,
   sprites: GpuSprites,
+  round: number | null,
   batch: SpriteBatch,
-): void {
-  if (batch.count === 0) return;
+): number {
+  if (round === null || round !== sprites.round) sprites.used = 0;
+  sprites.round = round;
+  const at = sprites.used;
+  sprites.used += 1;
+  const kept = (sprites.draws[at] ??= spriteDraw(device, sprites.label, sprites.capacity));
+  const numbers = batch.runCount * 3;
+  if (kept.runs.length < numbers) kept.runs = new Int32Array(batch.runs.length);
+  for (let i = 0; i < numbers; i += 1) kept.runs[i] = batch.runs[i] as number;
+  kept.runCount = batch.runCount;
+  device.queue.writeBuffer(kept.vertexUniforms, 0, sprites.vertexScratch);
   device.queue.writeBuffer(
-    sprites.instances,
+    kept.instances,
     0,
     batch.instances.buffer,
     batch.instances.byteOffset,
     batch.count * STRIDE,
   );
+  return at;
 }
 
+/** Draw what was kept as `at`, with the grade in `fragmentScratch`. */
 export function drawGpuSprites(
+  device: GPUDevice,
   pass: GPURenderPassEncoder,
   sprites: GpuSprites,
-  batch: SpriteBatch,
+  at: number,
   /** The pipeline for this pass's attachments: `spritePipelineFor`. */
   pipeline: GPURenderPipeline,
 ): void {
-  if (batch.count === 0) return;
+  const kept = sprites.draws[at];
+  if (kept === undefined) return;
+  device.queue.writeBuffer(kept.fragmentUniforms, 0, sprites.fragmentScratch);
   pass.setPipeline(pipeline);
-  for (let run = 0; run < batch.runCount; run += 1) {
-    const at = run * 3;
-    const slot = sprites.slots[batch.runs[at] as number];
+  for (let run = 0; run < kept.runCount; run += 1) {
+    const slot = sprites.slots[kept.runs[run * 3] as number];
     if (slot === null || slot === undefined) continue;
-    const first = batch.runs[at + 1] as number;
-    const count = batch.runs[at + 2] as number;
-    pass.setBindGroup(0, slot.bindGroup);
+    const first = kept.runs[run * 3 + 1] as number;
+    const count = kept.runs[run * 3 + 2] as number;
+    pass.setBindGroup(0, groupFor(device, sprites, slot, at));
     /*
      * The run's offset goes into the vertex buffer binding rather than into `firstInstance`,
      * which is the one place the two backends can be made to do the same arithmetic: WebGL2 has
      * no base-instance call at all and re-points its attributes the same way.
      */
-    pass.setVertexBuffer(0, sprites.instances, first * STRIDE, count * STRIDE);
+    pass.setVertexBuffer(0, kept.instances, first * STRIDE, count * STRIDE);
     pass.draw(6, count);
   }
 }
 
 export function disposeGpuSprites(sprites: GpuSprites): void {
-  sprites.vertexUniforms.destroy();
-  sprites.fragmentUniforms.destroy();
-  sprites.instances.destroy();
+  for (const kept of sprites.draws) {
+    kept.vertexUniforms.destroy();
+    kept.fragmentUniforms.destroy();
+    kept.instances.destroy();
+  }
   for (const slot of sprites.slots) if (slot !== null) slot.texture.destroy();
 }

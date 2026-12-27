@@ -64,12 +64,16 @@ export function washPass(): PassDefinition {
 }
 ```
 
-A `PassDefinition` has a `label` and up to four callbacks:
+A `PassDefinition` has a `label`, a `draw`, and whichever of the other callbacks it needs:
 
 - `init(device)` builds pipelines, buffers and textures, once, when the pass is registered.
 - `prepare(ctx)` fills a target the pass owns, each frame, before the frame's own target opens: a
   shadow map of its own, a blur pyramid, a picking buffer.
 - `draw(ctx)` draws into the frame, at the point the frame calls `drawPass`.
+- `keepDraw(round)` keeps what a draw is to show, for a pass that is filled and drawn more than once in
+  a frame.
+- `reconfigure(device)` rebuilds what depends on the frame's format or sample count when `setQuality`
+  changes them. A pass without it is disposed and initialised again.
 - `dispose(device)` releases what `init` built.
 
 `reads` declares the frame attachments the pass samples, such as depth, so the frame keeps them for
@@ -96,9 +100,20 @@ export function useWash(renderer: RendererApi): { draw(): void; release(): void 
 `unregisterPass(handle)` calls `dispose`. A handle kept after it is unregistered draws nothing; it
 never draws whatever took its slot.
 
+## A pass drawn more than once in a frame
+
+On WebGL2 `draw` runs where `drawPass` is called. On WebGPU the renderer notes the call and runs `draw`
+later, when the frame's own pass is open, and everything written to a buffer in a frame is there before
+any of its draws run. So a pass whose contents change between two calls needs to keep each of them, and
+`keepDraw` is where: it is called by `drawPass` itself, on both backends, and the number it answers comes
+back to that draw as `ctx.kept`. Give each number buffers of its own. `round` says when they can be
+written over: it is a different number once everything asked for before has gone to the device.
+
+A pass that shows the same thing however often it is drawn leaves `keepDraw` out.
+
 ## The rules a pass keeps
 
-- **It allocates nothing in `prepare` or `draw`.** They run every frame, and the engine's own rule
+- **It allocates nothing in `prepare`, `keepDraw` or `draw`.** They run every frame, and the engine's own rule
   about per-frame code binds them.
 - **It leaves the context as it found it.** On WebGL2: the program, the vertex array, blend and depth
   state and the viewport; `prepare` also leaves the default framebuffer bound. On WebGPU only the

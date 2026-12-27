@@ -45,7 +45,8 @@ cd my-game
 npm install
 ```
 
-In a folder that is empty and is where the user wants the game, give `.` for `my-game`.
+`my-game` is the folder it makes, in the one you are in. Where that one is empty and is where the user wants the game,
+give `.` for it.
 
 `first-game` is a whole 3D game with physics, a character, sound, shadows, a HUD, a round that is won and
 lost, and touch, gamepad and keyboard. Start from it for nearly anything in 3D and replace what differs.
@@ -54,7 +55,7 @@ Leave the template out for the `starter`, a lit cube, when nothing in it would s
 Read `AGENTS.md`, `src/main.ts` and `src/round.drs` before changing them, then what is nearest to the game being made.
 Each example is one file: how to get at it is in the `driftengine` skill's `references/examples.md`, and each page's
 address in `references/manual.md`. The project's `driftengine` tools read both, with `read_docs`.
-Read the row of the game first, and the first two rows when you come to how it looks and what answers.
+Read the row of the game first, and the first row when you come to how it looks and what answers.
 
 | The game                               | Examples to read                     | Manual pages                                                                            |
 | -------------------------------------- | ------------------------------------ | --------------------------------------------------------------------------------------- |
@@ -115,8 +116,8 @@ first screen on both backends, and ends each step.
 A build that passes is not a game that works. Before the last message:
 
 - `npm run check` passes, and you have opened `.driftengine/look/webgpu.png` and `webgl2.png`. They are the first screen and nothing after it.
-- **You have played it.** `scripts/play.mjs` plays a round on both backends with real keys, and with thumbs on a phone's glass. It is this
-  game's to write, and `npm run play` runs it. Keys held for a time you guessed win nothing but the simplest game, so put what a player goes by on
+- **You have played it.** `scripts/play.mjs` plays a round on both backends with real keys, and with thumbs on a phone's glass. `first-game` starts with one
+  for its own round; make it this game's, or write it, and `npm run play` runs it. Keys held for a time you guessed win nothing but the simplest game, so put what a player goes by on
   `globalThis.game` while the game is developed and have the script steer by it, as `first-game` does; the clumsy player of your tests can choose
   the keys. Have it win, lose, start again twice, and pause, and open the pictures it takes on the way. For one look at one thing the `play`
   tool is quicker.
@@ -127,7 +128,7 @@ A build that passes is not a game that works. Before the last message:
 - At the size of a phone, 390 by 844, everything can be read and reached.
 
 Where the machine has no GPU, as in most cloud sandboxes, `look` exits 2 and nothing has been seen. Say that plainly, rely on the tests
-of the rules, and give the user the one command that shows them the game.
+of the rules, and give the user the one command that shows them the game, `npm run dev`.
 
 ## 6. Hand it over
 

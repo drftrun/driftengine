@@ -166,6 +166,12 @@ function place(batch: UiBatch, picture: number): number {
   return at;
 }
 
+/**
+ * How much a colour covers: its fourth number, and all of what is under it where it has three, as `srgbColor` answers.
+ * Read as it was, the missing one made the quad's coverage not a number, and the whole of it was silently not drawn.
+ */
+const coverOf = (color: ArrayLike<number>): number => color[3] ?? 1;
+
 function paint(
   f: Float32Array,
   at: number,
@@ -173,14 +179,16 @@ function paint(
   opacity: number,
   line: ArrayLike<number>,
 ): void {
-  for (let i = 0; i < 4; i += 1) {
-    f[at + 16 + i] = (color[i] as number) * (i === 3 ? opacity : 1);
-    f[at + 20 + i] = (line[i] as number) * (i === 3 ? opacity : 1);
+  for (let i = 0; i < 3; i += 1) {
+    f[at + 16 + i] = color[i] as number;
+    f[at + 20 + i] = line[i] as number;
   }
+  f[at + 19] = coverOf(color) * opacity;
+  f[at + 23] = coverOf(line) * opacity;
 }
 
 /**
- * A box. Colours are linear light with straight coverage. `soft` is how many pixels its edge takes to go, half in and half
+ * A box. Colours are linear light with straight coverage, or three numbers for one that covers. `soft` is how many pixels its edge takes to go, half in and half
  * out of it, which is what a shadow under something is; 0 is an edge.
  */
 export function drawUiBox(
@@ -236,7 +244,7 @@ function letter(batch: UiBatch, glyph: AtlasGlyph, ink: UiTextInk): void {
   f[at + 16] = color[0] as number;
   f[at + 17] = color[1] as number;
   f[at + 18] = color[2] as number;
-  f[at + 19] = (color[3] as number) * ink.opacity;
+  f[at + 19] = coverOf(color) * ink.opacity;
   f[at + 20] = f[at + 21] = f[at + 22] = f[at + 23] = 0;
   f[at + 28] = glyph.colored ? COLORED : LETTER;
   f[at + 29] = 0;

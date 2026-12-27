@@ -128,6 +128,8 @@ export type PassContext = {
   readonly outputTransform: number;
   /** The exposure that goes with it. 1 where the composite will apply the real one. */
   readonly outputExposure: number;
+  /** What this pass's own `keepDraw` answered where this draw was asked for. Not there for a pass without one. */
+  readonly kept?: number | undefined;
 } & (
   | {
       readonly backend: 'webgl2';
@@ -427,7 +429,25 @@ export interface PassDefinition {
   /** Build pipelines, buffers and textures. Called once, when the pass is registered. */
   init?(device: PassDevice): void;
   /**
-   * Draw. Called once a frame, at the point the caller invoked `drawPass`.
+   * Keep what a draw is to show, where it is asked for, and answer a number for it. `draw` is handed it back as
+   * `PassContext.kept`.
+   *
+   * **For a pass its caller fills and draws more than once in a frame.** `drawPass` runs `draw` at once on WebGL2 and
+   * notes it for later on WebGPU, so there both draws of a batch filled twice found the second filling. And what is
+   * written to a buffer on WebGPU is there before anything recorded runs, so two draws that write one buffer both read the
+   * last of it, noted or not: each wants a buffer of its own, which the number can name. A pass that shows the same however
+   * often it is drawn wants neither, and leaves this out.
+   *
+   * **`round` says when what was kept may be written over**: it is another number once everything asked for before has gone
+   * to the device. While it stays the same, all that was kept under it may still be waiting. On WebGL2 nothing ever waits
+   * and it is another number each time.
+   *
+   * What it gives up: a pass that keeps holds as many buffers as a frame ever drew it times. Allocates nothing once it has
+   * them, like `draw`.
+   */
+  keepDraw?(round: number): number;
+  /**
+   * Draw. Called at each point the caller invoked `drawPass`, which `keepDraw` tells apart.
    *
    * **Allocates nothing.** This is a per-frame hot path and the engine's own rule about them
    * binds a contributor exactly as it binds the renderer.

@@ -28,7 +28,10 @@ export interface UiPassOptions {
   readonly reads?: readonly FrameResource[];
 }
 
-/** An interface as a pass of the frame: fill its batch, say where it stands, and hand it to `renderer.drawPass`. */
+/**
+ * An interface as a pass of the frame: fill its batch, say where it stands, and hand it to `renderer.drawPass`. As often in
+ * a frame as there is something else to show: each draw keeps what the batch held where it was asked for.
+ */
 export interface UiPass extends PassDefinition {
   readonly batch: UiBatch;
   /** How much brighter it is drawn than it was picked. 1 over a finished frame. */
@@ -49,6 +52,12 @@ export function createUiPass(store: UiStore, options: UiPassOptions = {}): UiPas
   let correction: Float32Array | null = null;
   let gl: UiDrawn | null = null;
   let gpu: UiGpu | null = null;
+  /** What is in the batch now, kept for a draw to come. Answers -1 where it is empty. */
+  const hold = (round: number | null): number => {
+    if (gpu === null || correction === null || batch.count === 0) return -1;
+    multiply(correction, from, toClip);
+    return gpu.keep(round, batch, toClip, pass.gain);
+  };
 
   const pass: UiPass = {
     label,
@@ -80,13 +89,22 @@ export function createUiPass(store: UiStore, options: UiPassOptions = {}): UiPas
       if (device.backend === 'webgpu')
         gpu?.ready(device.format, device.depthFormat, device.samples);
     },
+    /* Nothing to keep on WebGL2, which draws where it is asked. */
+    keepDraw: hold,
     draw(ctx: PassContext) {
-      if (batch.count === 0 || correction === null) return;
-      store.sync();
-      multiply(correction, from, toClip);
       const transform = interfaceGrade(ctx.outputTransform);
-      if (ctx.backend === 'webgl2') gl?.draw(batch, toClip, pass.gain, transform);
-      else gpu?.draw(ctx, batch, toClip, pass.gain, transform);
+      if (ctx.backend === 'webgl2') {
+        if (batch.count === 0 || correction === null) return;
+        store.sync();
+        multiply(correction, from, toClip);
+        gl?.draw(batch, toClip, pass.gain, transform);
+        return;
+      }
+      /* Not asked to keep by whoever draws it by hand or from inside a pass of their own: what it holds now. */
+      const kept = ctx.kept ?? hold(null);
+      if (kept < 0) return;
+      store.sync();
+      gpu?.draw(ctx, kept, transform);
     },
     dispose() {
       gl?.dispose();

@@ -1,6 +1,6 @@
 {
   "name": "@driftengine/game",
-  "version": "4.29.1",
+  "version": "4.29.2",
   "description": "A game as files, and the player that runs them: scenes, components, rules, scripts and timelines",
   "license": "Apache-2.0",
   "type": "module",
@@ -68,7 +68,7 @@
     "@driftengine/assets": "^4.28.0",
     "@driftengine/audio": "^4.25.0",
     "@driftengine/chemistry": "^4.20.0",
-    "@driftengine/core": "^4.29.1",
+    "@driftengine/core": "^4.29.2",
     "@driftengine/drft": "^4.29.0",
     "@driftengine/entities": "^4.20.0",
     "@driftengine/hair": "^4.29.0",
@@ -78,7 +78,7 @@
     "@driftengine/script": "^4.29.0",
     "@driftengine/splats": "^4.22.0",
     "@driftengine/terrain": "^4.22.0",
-    "@driftengine/ui2d": "^4.25.1",
+    "@driftengine/ui2d": "^4.29.2",
     "driftscript": "1.17.0"
   },
   "devDependencies": {

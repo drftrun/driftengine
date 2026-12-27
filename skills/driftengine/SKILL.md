@@ -185,7 +185,7 @@ const move = { x: 0, y: 0 };
 ```
 
 `examples/first-game/main.ts` is the whole of a game: physics, a character, sound, shadows, a HUD,
-and its rules in DriftScript. Read it before building anything larger than the starter.
+and its rules in DriftScript; in a project started from it, it is `src/main.ts`. Read it before building anything larger than the starter.
 
 ## Rules the compiler cannot check
 

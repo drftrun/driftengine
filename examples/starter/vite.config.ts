@@ -2,8 +2,8 @@
  * The build a copied starter needs: Vite, and DriftScript's plugin, which compiles each `.drs`
  * import against what the engine provides.
  *
- * Inside this repository the examples' own config does the same job, so this file only matters once
- * the folder is copied into a project of its own.
+ * A project of its own is built and served by this file. In the engine's repository the examples have
+ * one config for all of them, which does the same job.
  */
 // #region plugin
 import { fileURLToPath } from 'node:url';

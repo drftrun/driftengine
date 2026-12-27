@@ -1,9 +1,9 @@
 // The round: how long it lasts, how close the player has to come to an orb, and when it is won or
 // lost. The page holds the player, the world and the orbs, and asks these rules about them.
 //
-// Under `npm run examples`, change a rule and save: the round plays by it from the next tick, with
-// the clock and the score where they were. Try a longer round, a wider reach, or a round that is
-// lost the moment the clock runs out even with one orb left to take.
+// With the page open from its development server, change a rule and save: the round plays by it from
+// the next tick, with the clock and the score where they were. Try a longer round, a wider reach, or
+// a round that is lost the moment the clock runs out even with one orb left to take.
 
 // #region rules
 // How long a round lasts, in seconds, and how close the player has to come to an orb, in metres.

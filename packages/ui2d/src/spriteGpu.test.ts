@@ -104,21 +104,21 @@ describe('a mipmapped sprite sheet on WebGPU', () => {
     const { device } = fakeDevice();
     const pass = sprites(device);
     setGpuSpriteTexture(device, pass, 0, IMAGE, { filter: 'linear', mipmap: true });
-    expect(boundSampler(pass.slots[0]?.bindGroup)).toBe('test.linearMip');
+    expect(boundSampler(pass.slots[0]?.groups[0])).toBe('test.linearMip');
   });
 
   it('binds the plain one when no chain was asked for', () => {
     const { device } = fakeDevice();
     const pass = sprites(device);
     setGpuSpriteTexture(device, pass, 0, IMAGE, { filter: 'linear' });
-    expect(boundSampler(pass.slots[0]?.bindGroup)).toBe('test.linear');
+    expect(boundSampler(pass.slots[0]?.groups[0])).toBe('test.linear');
   });
 
   it('keeps nearest magnification while still blending levels', () => {
     const { device } = fakeDevice();
     const pass = sprites(device);
     setGpuSpriteTexture(device, pass, 0, IMAGE, { filter: 'nearest', mipmap: true });
-    expect(boundSampler(pass.slots[0]?.bindGroup)).toBe('test.nearestMip');
+    expect(boundSampler(pass.slots[0]?.groups[0])).toBe('test.nearestMip');
   });
 
   it('keeps the image at level zero before the chain is built from it', () => {

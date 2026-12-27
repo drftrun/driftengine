@@ -43,6 +43,33 @@ test('a registered pass draws where the caller asked, and only then', () => {
   expect(contexts.length, 'and the frame ending does not run it again').toBe(1);
 });
 
+/** The same contract as on WebGPU, where a draw waits. Here none does, so every draw begins a round. */
+test('A PASS IS ASKED WHAT TO KEEP BEFORE IT DRAWS, AND IS HANDED IT BACK', () => {
+  const { canvas } = recordingGl();
+  const renderer = new Renderer(canvas, resolveRenderQuality({}));
+  const said: string[] = [];
+  const rounds: number[] = [];
+  const handle = renderer.registerPass({
+    label: 'refilled',
+    keepDraw: (round) => {
+      said.push('kept');
+      return rounds.push(round) + 6;
+    },
+    draw: (ctx) => void said.push(`drawn ${ctx.kept}`),
+  });
+  const plain = renderer.registerPass({
+    label: 'plain',
+    draw: (ctx) => void said.push(`plain ${ctx.kept}`),
+  });
+  renderer.beginFrame([0, 0, 0]);
+  renderer.drawPass(handle);
+  renderer.drawPass(handle);
+  renderer.drawPass(plain);
+  renderer.endFrame();
+  expect(said).toEqual(['kept', 'drawn 7', 'kept', 'drawn 8', 'plain undefined']);
+  expect(rounds[1], 'nothing asked before it is waiting').not.toBe(rounds[0]);
+});
+
 /** What `init` is for, and when it happens. */
 test('a registered pass builds its resources once, at registration', () => {
   const { canvas, gl } = recordingGl();

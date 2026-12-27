@@ -22,11 +22,11 @@ import {
   createGpuSprites,
   disposeGpuSprites,
   drawGpuSprites,
+  keepGpuSprites,
   spritePipelineFor,
   setGpuSpriteTexture,
   updateGpuSpriteTexture,
   setGpuWhiteTexture,
-  uploadGpuInstances,
 } from './spriteGpu.ts';
 import type { GpuSprites } from './spriteGpu.ts';
 import { DEFAULT_SPRITE_TEXTURE_OPTIONS } from './spriteTexture.ts';
@@ -173,6 +173,20 @@ export function createSpritePass(options: SpritePassOptions = {}): SpritePass {
     }
   };
 
+  /** What is in the batch now, kept for a draw to come on WebGPU. Answers -1 where it is empty. */
+  const hold = (round: number | null): number => {
+    if (gpu === null || device === null || batch.count === 0) return -1;
+    const f = gpu.vertexFloats;
+    f[VERT.fields.uToNdc0.offset / 4] = toNdc[0] as number;
+    f[VERT.fields.uToNdc0.offset / 4 + 1] = toNdc[1] as number;
+    f[VERT.fields.uToNdc0.offset / 4 + 2] = toNdc[2] as number;
+    f[VERT.fields.uToNdc0.offset / 4 + 3] = toNdc[3] as number;
+    f[VERT.fields.uToNdc1.offset / 4] = toNdc[4] as number;
+    f[VERT.fields.uToNdc1.offset / 4 + 1] = toNdc[5] as number;
+    f.set(clipCorrection, VERT.fields.uClipCorrection.offset / 4);
+    return keepGpuSprites(device, gpu, round, batch);
+  };
+
   return {
     label,
     batch,
@@ -255,10 +269,17 @@ export function createSpritePass(options: SpritePassOptions = {}): SpritePass {
       clipCorrection = passDevice.clipCorrection;
     },
 
+    /*
+     * The quads and the transform as they are where the draw is asked for, so a pass can be filled again and drawn again in
+     * the same frame. **A slot's texture is not kept**: it is whatever `setTexture` and `updateTexture` made of it by the
+     * time the frame is handed over, so a sheet is painted before the first draw that reads it. Nothing to keep on WebGL2,
+     * which draws where it is asked.
+     */
+    keepDraw: hold,
+
     draw(ctx: PassContext): void {
-      if (batch.count === 0) return;
       if (ctx.backend === 'webgl2') {
-        if (gl === null) return;
+        if (gl === null || batch.count === 0) return;
         uploadWebgl2Instances(ctx.gl, gl, batch);
         drawWebgl2Sprites(
           ctx.gl,
@@ -272,34 +293,20 @@ export function createSpritePass(options: SpritePassOptions = {}): SpritePass {
         return;
       }
       if (gpu === null || device === null) return;
-      const f = gpu.vertexFloats;
-      f[VERT.fields.uToNdc0.offset / 4] = toNdc[0] as number;
-      f[VERT.fields.uToNdc0.offset / 4 + 1] = toNdc[1] as number;
-      f[VERT.fields.uToNdc0.offset / 4 + 2] = toNdc[2] as number;
-      f[VERT.fields.uToNdc0.offset / 4 + 3] = toNdc[3] as number;
-      f[VERT.fields.uToNdc1.offset / 4] = toNdc[4] as number;
-      f[VERT.fields.uToNdc1.offset / 4 + 1] = toNdc[5] as number;
-      f.set(clipCorrection, VERT.fields.uClipCorrection.offset / 4);
+      /* Not asked to keep by whoever draws it by hand or from inside a pass of their own: what it holds now. */
+      const kept = ctx.kept ?? hold(null);
+      if (kept < 0) return;
       /* A 2D layer is painted for the screen: encoded, never put through the scene's curve. */
       gpu.fragmentInts[FRAG.fields.uOutputTransform.offset / 4] = interfaceGrade(
         ctx.outputTransform,
       );
       gpu.fragmentFloats[FRAG.fields.uOutputExposure.offset / 4] = 1;
-      /*
-       * Written from inside an open render pass, which is allowed and ordered: a queue write
-       * issued now lands before the command buffer this pass is being recorded into is submitted.
-       * What it does mean is **one `drawPass` a frame per pass** — a second would overwrite the
-       * first's instances before either had executed. A caller that wants the 2D layer in two
-       * places in the frame registers two passes, which is also how two splat captures work.
-       */
-      device.queue.writeBuffer(gpu.vertexUniforms, 0, gpu.vertexScratch);
-      device.queue.writeBuffer(gpu.fragmentUniforms, 0, gpu.fragmentScratch);
-      uploadGpuInstances(device, gpu, batch);
       /* For the pass this lands in, which after `endFrame` is the canvas: see `spritePipelineFor`. */
       drawGpuSprites(
+        device,
         ctx.pass,
         gpu,
-        batch,
+        kept,
         spritePipelineFor(device, gpu, ctx.format, ctx.depthFormat, ctx.samples, ctx.coversCanvas),
       );
     },

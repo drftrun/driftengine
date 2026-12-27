@@ -46,7 +46,7 @@ function contributes(node: UiNode): boolean {
   return node.interactive || node.focusable || node.text.length > 0;
 }
 
-function gather(node: UiNode, out: A11yNode[], at: number): number {
+function gather(node: UiNode, out: A11yNode[], at: number, focused: UiNode | null): number {
   if (node.hidden) return at;
   let next = at;
   if (contributes(node)) {
@@ -57,17 +57,22 @@ function gather(node: UiNode, out: A11yNode[], at: number): number {
     slot.y = node.rect.y;
     slot.w = node.rect.w;
     slot.h = node.rect.h;
-    slot.focused = false;
+    slot.focused = node === focused;
     out[next] = slot;
     next += 1;
   }
-  for (const child of node.children) next = gather(child, out, next);
+  for (const child of node.children) next = gather(child, out, next, focused);
   return next;
 }
 
-/** Fill `out` with every node worth describing, in tree order. Returns how many. */
-export function a11yTree(root: UiNode, out: A11yNode[]): number {
-  const count = gather(root, out, 0);
+/**
+ * Fill `out` with every node worth describing, in tree order. Returns how many.
+ *
+ * `focused` is the node the keys go to, `UiInput.focused`, and its entry says so. The tree does not know it: focus belongs to
+ * whoever routes the keys, and one tree may have none.
+ */
+export function a11yTree(root: UiNode, out: A11yNode[], focused: UiNode | null = null): number {
+  const count = gather(root, out, 0, focused);
   out.length = count;
   return count;
 }

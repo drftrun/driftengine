@@ -203,8 +203,9 @@ function packagesReference(root) {
     '# The packages',
     '',
     'Every package is published to npm under `@driftengine/`. A release publishes only the packages that',
-    `changed, so they need not carry the same version: ask for each with a caret (\`^${JSON.parse(read(root, 'packages/core/package.json')).version}\`) and npm`,
-    'installs the newest that fits. `@driftengine/core` is the one every game needs.',
+    "changed, so they do not carry the same version, and one asked for at another's number may not be",
+    'there: add each by its name alone, `npm install @driftengine/audio`, and npm takes its newest.',
+    '`@driftengine/core` is the one every game needs.',
     "Generated from the packages' own manifests.",
     '',
   ];

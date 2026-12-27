@@ -171,7 +171,11 @@ export class UiStore {
       gl.activeTexture(gl.TEXTURE0);
     } else if (device !== null) {
       if (fresh) {
-        to.gpu?.destroy();
+        /*
+         * The page it replaces is let go and not destroyed: a draw recorded earlier in this frame reads it still, and a
+         * frame handed over with a texture that is gone is refused whole. A page grows two or three times in its
+         * life, so what is held until it is collected is a few megabytes at most.
+         */
         to.gpu = device.createTexture({
           label: bytes === 1 ? 'ui2d.letters' : 'ui2d.letters.colored',
           size: [side, side],

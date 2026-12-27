@@ -1,4 +1,11 @@
-/** The WebGPU half of an interface pass: a pipeline for each kind of target, a bind group for each picture. */
+/**
+ * The WebGPU half of an interface pass: a pipeline for each kind of target, and for each draw of a frame the buffers it
+ * reads and a bind group for each picture.
+ *
+ * **Buffers for each draw and not for the pass**, because what is written to one is there before anything recorded runs:
+ * two draws of a frame that wrote the same both showed the second. They are made the first time a frame draws so often and
+ * kept, so a pass drawn once has what it always had.
+ */
 import { CANVAS_ALPHA_COVERS, REVERSED_DEPTH, SCENE_ALPHA_COVERS } from '@driftengine/core';
 import type { PassContext } from '@driftengine/core';
 import { GLYPH_REACH } from './glyphAtlas.ts';
@@ -23,10 +30,28 @@ interface Bound {
   readonly picture: number;
 }
 
+/** What one draw of a frame shows, as it was where the draw was asked for. */
+interface Kept {
+  readonly vertexUniforms: GPUBuffer;
+  readonly fragmentUniforms: GPUBuffer;
+  instances: GPUBuffer | null;
+  /** Floats there is room for in `instances`. */
+  room: number;
+  runs: Int32Array;
+  runCount: number;
+  gain: number;
+  readonly groups: Map<UiTexture, Bound>;
+}
+
 export interface UiGpu {
   /** A pipeline for the target this pass was registered for, made before its first draw. */
   ready(format: GPUTextureFormat, depthFormat: GPUTextureFormat, samples: number): void;
-  draw(target: Target, batch: UiBatch, toClip: Float32Array, gain: number, transform: number): void;
+  /**
+   * Keep what a batch holds now, and answer the number to draw it by. `round` as `PassDefinition.keepDraw` has it; null writes
+   * over what was kept first, for a draw nobody asked to keep.
+   */
+  keep(round: number | null, batch: UiBatch, toClip: Float32Array, gain: number): number;
+  draw(target: Target, kept: number, transform: number): void;
   dispose(): void;
 }
 
@@ -63,8 +88,26 @@ export function createUiGpu(
   const fragment = device.createShaderModule({ label: `${label}.frag`, code: UI_FRAG_WGSL });
   const uniforms = (size: number): GPUBuffer =>
     device.createBuffer({ label: `${label}.uniforms`, size, usage: UNIFORM_COPY_DST });
-  const vertexUniforms = uniforms(VERT.uniformSize);
-  const fragmentUniforms = uniforms(FRAG.uniformSize);
+  const draws: Kept[] = [];
+  let used = 0;
+  let current: number | null = null;
+  const next = (round: number | null): number => {
+    if (round === null || round !== current) used = 0;
+    current = round;
+    if (used === draws.length)
+      draws.push({
+        vertexUniforms: uniforms(VERT.uniformSize),
+        fragmentUniforms: uniforms(FRAG.uniformSize),
+        instances: null,
+        room: 0,
+        runs: new Int32Array(0),
+        runCount: 0,
+        gain: 1,
+        groups: new Map(),
+      });
+    used += 1;
+    return used - 1;
+  };
   const scratch = new ArrayBuffer(FRAG.uniformSize);
   const floats = new Float32Array(scratch);
   const ints = new Int32Array(scratch);
@@ -74,8 +117,6 @@ export function createUiGpu(
     minFilter: 'linear',
     mipmapFilter: 'linear',
   });
-  let instances: GPUBuffer | null = null;
-  let room = 0;
 
   /* Two levels of map and a number, so that a draw looks one up and makes nothing. */
   const pipelines = new Map<string, Map<number, GPURenderPipeline>>();
@@ -135,54 +176,64 @@ export function createUiGpu(
     return made;
   };
 
-  const groups = new Map<UiTexture, Bound>();
-  const groupFor = (picture: UiTexture): GPUBindGroup | null => {
+  const groupFor = (kept: Kept, picture: UiTexture): GPUBindGroup | null => {
     const { letters } = store;
     if (picture.view === null || letters.view === null) return null;
-    const known = groups.get(picture);
+    const known = kept.groups.get(picture);
     if (known?.letters === letters.version && known.picture === picture.version) return known.group;
     const group = device.createBindGroup({
       label: `${label}.bindGroup`,
       layout,
       entries: [
-        { binding: VERT.uniforms, resource: { buffer: vertexUniforms } },
-        { binding: FRAG.uniforms, resource: { buffer: fragmentUniforms } },
+        { binding: VERT.uniforms, resource: { buffer: kept.vertexUniforms } },
+        { binding: FRAG.uniforms, resource: { buffer: kept.fragmentUniforms } },
         { binding: uLetters.texture, resource: letters.view },
         { binding: uLetters.sampler, resource: linear },
         { binding: uPicture.texture, resource: picture.view },
         { binding: uPicture.sampler, resource: linear },
       ],
     });
-    groups.set(picture, { group, letters: letters.version, picture: picture.version });
+    kept.groups.set(picture, { group, letters: letters.version, picture: picture.version });
     return group;
   };
 
   return {
     ready: (format, depthFormat, samples) => void pipelineFor(format, depthFormat, samples, false),
-    draw(target, batch, toClip, gain, transform) {
-      if (instances === null || room < batch.instances.length) {
-        instances?.destroy();
-        room = batch.instances.length;
-        instances = device.createBuffer({
+    keep(round, batch, toClip, gain) {
+      const at = next(round);
+      const kept = draws[at] as Kept;
+      if (kept.instances === null || kept.room < batch.instances.length) {
+        kept.instances?.destroy();
+        kept.room = batch.instances.length;
+        kept.instances = device.createBuffer({
           label: `${label}.instances`,
-          size: room * 4,
+          size: kept.room * 4,
           usage: VERTEX_COPY_DST,
         });
       }
-      floats[FRAG.fields.uGain.offset / 4] = gain;
-      floats[FRAG.fields.uReach.offset / 4] = GLYPH_REACH;
-      ints[FRAG.fields.uOutputTransform.offset / 4] = transform;
-      floats[FRAG.fields.uOutputExposure.offset / 4] = 1;
-      /* One draw a frame for each pass: a second would write over what the first one reads, as with the sprites. */
-      device.queue.writeBuffer(vertexUniforms, 0, toClip as Float32Array<ArrayBuffer>);
-      device.queue.writeBuffer(fragmentUniforms, 0, scratch);
+      const numbers = batch.runCount * 2;
+      if (kept.runs.length < numbers) kept.runs = new Int32Array(batch.runs.length);
+      for (let i = 0; i < numbers; i += 1) kept.runs[i] = batch.runs[i] as number;
+      kept.runCount = batch.runCount;
+      kept.gain = gain;
+      device.queue.writeBuffer(kept.vertexUniforms, 0, toClip as Float32Array<ArrayBuffer>);
       device.queue.writeBuffer(
-        instances,
+        kept.instances,
         0,
         batch.instances.buffer as ArrayBuffer,
         0,
         batch.count * STRIDE,
       );
+      return at;
+    },
+    draw(target, at, transform) {
+      const kept = draws[at];
+      if (kept === undefined || kept.instances === null) return;
+      floats[FRAG.fields.uGain.offset / 4] = kept.gain;
+      floats[FRAG.fields.uReach.offset / 4] = GLYPH_REACH;
+      ints[FRAG.fields.uOutputTransform.offset / 4] = transform;
+      floats[FRAG.fields.uOutputExposure.offset / 4] = 1;
+      device.queue.writeBuffer(kept.fragmentUniforms, 0, scratch);
       const { pass } = target;
       pass.setPipeline(
         pipelineFor(
@@ -193,24 +244,26 @@ export function createUiGpu(
         ),
       );
       let first = 0;
-      for (let run = 0; run < batch.runCount; run += 1) {
-        const slot = batch.runs[run * 2] as number;
-        const count = batch.runs[run * 2 + 1] as number;
+      for (let run = 0; run < kept.runCount; run += 1) {
+        const slot = kept.runs[run * 2] as number;
+        const count = kept.runs[run * 2 + 1] as number;
         const picture = slot < 0 ? store.colored : store.pictures[slot];
-        const group = picture === null || picture === undefined ? null : groupFor(picture);
+        const group = picture === null || picture === undefined ? null : groupFor(kept, picture);
         if (group !== null) {
           pass.setBindGroup(0, group);
-          pass.setVertexBuffer(0, instances, first * STRIDE, count * STRIDE);
+          pass.setVertexBuffer(0, kept.instances, first * STRIDE, count * STRIDE);
           pass.draw(6, count);
         }
         first += count;
       }
     },
     dispose() {
-      vertexUniforms.destroy();
-      fragmentUniforms.destroy();
-      instances?.destroy();
-      groups.clear();
+      for (const kept of draws.splice(0)) {
+        kept.vertexUniforms.destroy();
+        kept.fragmentUniforms.destroy();
+        kept.instances?.destroy();
+      }
+      used = 0;
     },
   };
 }
