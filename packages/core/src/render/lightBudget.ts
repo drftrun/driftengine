@@ -1,7 +1,6 @@
 /** Fixed point-light budget shared by CPU selection and the flat shader. */
 import { MAX_AREA_LIGHTS, packAreaSizesAndDoors } from './areaLights.ts';
 import type { AreaLightBuffer } from './areaLights.ts';
-import type { ResolvedAreaShadows } from './areaShadowSet.ts';
 import {
   POINT_LIGHT_COS_INNER,
   POINT_LIGHT_COS_OUTER,
@@ -275,6 +274,14 @@ export const SKIN_BLUR_ALBEDO_UNIT = SKIN_BLUR_DEPTH_UNIT + 1;
  */
 export const PARTICLE_SPRITE_UNIT = SKIN_BLUR_ALBEDO_UNIT + 1;
 export const PARTICLE_DEPTH_UNIT = PARTICLE_SPRITE_UNIT + 1;
+
+/**
+ * What the sun and the lamps are shaded by, for water on WebGL2: a particle's two units, since both are bound for the draw
+ * that reads them and neither is a lit program's. Everything else that takes the sun reads its map on unit 0, where a lit
+ * program has the same map already; water has its mirror there.
+ */
+export const WATER_SUN_UNIT = PARTICLE_SPRITE_UNIT;
+export const WATER_LAMPS_UNIT = PARTICLE_DEPTH_UNIT;
 
 /**
  * A bone animation's places and turns and its batch's clocks (`shaders/boneAnimation.ts`): vertex
@@ -572,63 +579,10 @@ export function bindPointLights(
   gl.uniform1fv(uniforms['uLightCookie[0]'] ?? null, r.cookies);
 }
 
-/**
- * Bind the rectangular emitters, on the same reasoning `bindPointLights` gives.
- *
- * Separate from the point lights because they are a separate loop with separate arrays, and in the
- * same file because a fourth pass forgetting one of these is the failure that helper exists to
- * prevent — and there is no reason a second one would be immune to it.
- */
-export function bindAreaLights(
-  gl: WebGL2RenderingContext,
-  uniforms: Record<string, WebGLUniformLocation>,
-  lights: AreaLightBuffer | null,
-): void {
-  const count = lights?.count ?? 0;
-  gl.uniform1i(uniforms['uAreaLightCount'] ?? null, count);
-  /*
-   * Nothing else uploaded at zero, which is what makes an area light free to a scene that has
-   * none: the shader's loop breaks on the count before it reads an array, so the arrays may hold
-   * whatever they held.
-   */
-  if (count === 0 || lights === null) return;
-  gl.uniform3fv(uniforms['uAreaLightPos[0]'] ?? null, lights.positions);
-  gl.uniform3fv(uniforms['uAreaLightColor[0]'] ?? null, lights.colors);
-  gl.uniform3fv(uniforms['uAreaLightRight[0]'] ?? null, lights.right);
-  gl.uniform3fv(uniforms['uAreaLightUp[0]'] ?? null, lights.up);
-  /* The half extents and, in zw, the barn doors. See `packAreaSizesAndDoors`. */
+/** A light buffer's rectangles as `uAreaLightSize` carries them: the half extents and, in zw, the barn doors. Filled again by the next. */
+export function packedAreaSizesAndDoors(lights: AreaLightBuffer): Float32Array {
   packAreaSizesAndDoors(lights, AREA_SIZES_AND_DOORS);
-  gl.uniform4fv(uniforms['uAreaLightSize[0]'] ?? null, AREA_SIZES_AND_DOORS);
-  gl.uniform1fv(uniforms['uAreaLightTwoSided[0]'] ?? null, lights.twoSided);
-}
-
-/**
- * Put a rectangle's occlusion on the program: eight arrays, no texture of its own.
- *
- * **No sampler here, and that is the whole reason this is a separate function rather than part of
- * `bindPointShadows`.** An area light's layers live in the array that call already bound, so the
- * unit and the sampler name are its business and these are only indices into it — which is also
- * what makes an area shadow ride `RenderQuality.pointShadows`: with the flag off the program
- * declares no array at all, none of these eight names exists, and every lookup below answers
- * `null`.
- *
- * Addressed as `name[0]`, because GLSL ES exposes an array uniform under the name of its first
- * element and `name[1]` returns nothing from the cached table — the mistake that left point-light
- * slots 1 to 7 at zero and made their shadows vanish.
- */
-export function bindAreaShadows(
-  gl: WebGL2RenderingContext,
-  uniforms: Record<string, WebGLUniformLocation>,
-  shadows: ResolvedAreaShadows,
-): void {
-  gl.uniform1iv(uniforms['uAreaShadowLayer[0]'] ?? null, shadows.layer);
-  gl.uniform1fv(uniforms['uAreaShadowFar[0]'] ?? null, shadows.far);
-  gl.uniform1fv(uniforms['uAreaShadowNear[0]'] ?? null, shadows.near);
-  gl.uniform1fv(uniforms['uAreaShadowWeight[0]'] ?? null, shadows.weight);
-  gl.uniform1iv(uniforms['uLiveAreaShadowLayer[0]'] ?? null, shadows.liveLayer);
-  gl.uniform1fv(uniforms['uLiveAreaShadowFar[0]'] ?? null, shadows.liveFar);
-  gl.uniform1fv(uniforms['uLiveAreaShadowNear[0]'] ?? null, shadows.liveNear);
-  gl.uniform1fv(uniforms['uLiveAreaShadowWeight[0]'] ?? null, shadows.liveWeight);
+  return AREA_SIZES_AND_DOORS;
 }
 
 /** The five arrays and two scalars a shader needs, after every fallback has been applied. */

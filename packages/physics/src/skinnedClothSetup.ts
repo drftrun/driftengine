@@ -200,8 +200,14 @@ export interface SkinnedClothParameters {
   readonly teleportDistance?: number;
   /** A turn past this many radians between two poses resets it too. Default none. */
   readonly teleportAngle?: number;
-  /** Steps run at once when the cloth is reset, so it starts hanging rather than falling. */
+  /** Steps run when the cloth is reset, beside those of the time it is given, so it starts hanging rather than falling. */
   readonly settleSteps?: number;
+  /**
+   * Over how many pictures those steps are run, a share in each: 4 unless said otherwise. They cost what any step does, so all of
+   * a heavy garment's in one picture hold that picture up. For a garment that has to hang in the first one, 1, and `blendSteps`
+   * 0 with it, since a blend starts from how it is worn.
+   */
+  readonly settleOver?: number;
   /** Steps over which a reset cloth blends from its skinned pose into its simulation. */
   readonly blendSteps?: number;
 }
@@ -275,6 +281,7 @@ export interface ResolvedClothParameters {
   readonly teleportDistance: number;
   readonly teleportAngle: number;
   readonly settleSteps: number;
+  readonly settleOver: number;
   readonly blendSteps: number;
 }
 
@@ -299,6 +306,7 @@ export function resolveClothParameters(
     teleportDistance: parameters.teleportDistance ?? Infinity,
     teleportAngle: parameters.teleportAngle ?? Infinity,
     settleSteps: Math.max(0, Math.floor(parameters.settleSteps ?? 0)),
+    settleOver: Math.max(1, Math.floor(parameters.settleOver ?? 4)),
     blendSteps: Math.max(0, Math.floor(parameters.blendSteps ?? 0)),
   };
 }

@@ -40,6 +40,8 @@ vec4 fx4;
 vec4 fx5;
 vec3 fxNormal;
 float fxDistance;
+/* How much of the weather reaches here, 0 to 1: weather.ts, and all of it where a program has none. */
+float fxOpen;
 
 /** Every row zero: the layer carries no effect. */
 void fxClear() {
@@ -110,7 +112,7 @@ vec4 fxWeather(vec3 world, vec3 albedo, float roughness) {
     albedo = mix(albedo, vec3(0.56, 0.53, 0.48), dust * 0.6) * (1.0 - 0.5 * grime - 0.35 * streak);
     roughness = mix(roughness, 1.0, clamp(0.5 * (dust + grime), 0.0, 1.0));
   }
-  float wet = uSurfaceScene.y * (1.0 - fx2.w) * mix(0.35, 1.0, smoothstep(0.2, 0.8, fxNormal.y));
+  float wet = uSurfaceScene.y * fxOpen * (1.0 - fx2.w) * mix(0.35, 1.0, smoothstep(0.2, 0.8, fxNormal.y));
   return vec4(albedo * (1.0 - 0.45 * wet), mix(roughness, 0.08, wet));
 }
 

@@ -151,7 +151,7 @@ export function buildContours(
 }
 
 /**
- * Whether three or more different things meet at a cell corner: regions, or regions and nothing.
+ * Whether three or more different things meet at a cell corner, regions or regions and nothing, or two of them touch themselves.
  *
  * Where a region's boundary stops facing one thing and starts facing another, the corner has the
  * region and both of those around it, and that is the only way three can meet. So this is exactly
@@ -165,7 +165,9 @@ function isJunction(field: VoxelField, regions: RegionField, x: number, z: numbe
     regionAtColumn(field, regions, x - 1, z),
     regionAtColumn(field, regions, x, z),
   ];
-  return new Set(around).size >= 3;
+  if (new Set(around).size >= 3) return true;
+  /* Or two things corner to corner: each touches itself here, and a loop passes it twice, which must stay one point. */
+  return around[0] === around[3] && around[1] === around[2] && around[0] !== around[1];
 }
 
 /** One side of one cell, pointing so the region stays on the same hand throughout. */
@@ -186,14 +188,14 @@ interface Edge {
  * from random blobs that produced 46 self-intersecting results, every one of which the guard in
  * `simplify` could not fix because the *raw* boundary was already wrong.
  *
- * The fix is to keep every edge. **Which of two edges is taken at a fork does not matter**, and a
- * sharpest-turn rule was written, measured and removed: every vertex has as many edges in as out,
- * so any choice decomposes the boundary into closed walks along cell edges, and a closed walk along
- * cell edges cannot cross itself whichever walk it is. Across 106,000 contours at six fill
- * densities the rule changed nothing, so it is not here.
+ * The fix is to keep every edge.
  *
- * What the choice *does* decide is how a pinched boundary splits between two loops, and this takes
- * the longest — the same heuristic, and the same limitation, as a region with a hole.
+ * **At a fork the walk goes on round the cell it came along.** Two cells of the region meet there at a point, and two that are
+ * not of it, and nobody walks from the one to the other through a point: so the boundary bends round the cell it was following,
+ * and passes the same corner again on its way back along the other. Taken that way the corner is always one loop's twice, and
+ * never two loops' once each: what stands on both sides of it is one hole, or the hole and the outside are one boundary. The
+ * other way round they were two loops with a point in common, which no bridge could join, and every hole of such a region was
+ * dropped, the walls in it with them.
  */
 function chainLoops(edges: readonly Edge[]): number[][] {
   const outgoing = new Map<string, Edge[]>();
@@ -216,12 +218,19 @@ function chainLoops(edges: readonly Edge[]): number[][] {
       while (edge !== undefined && !edge.used) {
         edge.used = true;
         loop.push(edge.tx, edge.tz);
-        edge = (outgoing.get(`${edge.tx},${edge.tz}`) ?? []).find((next) => !next.used);
+        edge = onward(edge, outgoing.get(`${edge.tx},${edge.tz}`) ?? []);
       }
       if (loop.length >= 6) loops.push(loop);
     }
   }
   return loops;
+}
+
+/** The edge a walk goes on by: the only one there is, or at a fork the one round the cell it came along. */
+function onward(from: Edge, next: readonly Edge[]): Edge | undefined {
+  if (next.length < 2) return next[0];
+  const [dx, dz] = [from.tx - from.fx, from.tz - from.fz];
+  return next.find((edge) => edge.tx - edge.fx === -dz && edge.tz - edge.fz === dx);
 }
 
 /** Twice the signed area of a closed loop, which is the sign of its winding and the size of it. */
@@ -237,19 +246,17 @@ function twiceSignedArea(loop: readonly number[]): number {
   return total;
 }
 
-/** Whether every loop visits each vertex once and no two loops share one. */
-function loopsAreDisjointAndSimple(loops: readonly (readonly number[])[]): boolean {
-  const all = new Set<string>();
-  for (const loop of loops) {
-    const mine = new Set<string>();
-    for (let at = 0; at < loop.length / 2; at += 1) {
-      const key = `${loop[at * 2]},${loop[at * 2 + 1]}`;
-      if (mine.has(key) || all.has(key)) return false;
-      mine.add(key);
+/** The corners some loop passes twice, where the region touches itself. */
+function touchingCorners(loops: readonly (readonly number[])[]): Set<string> {
+  const once = new Set<string>();
+  const twice = new Set<string>();
+  for (const loop of loops)
+    for (let at = 0; at < loop.length; at += 2) {
+      const key = `${loop[at]},${loop[at + 1]}`;
+      if (once.has(key)) twice.add(key);
+      once.add(key);
     }
-    for (const key of mine) all.add(key);
-  }
-  return true;
+  return twice;
 }
 
 /**
@@ -269,17 +276,9 @@ function loopsAreDisjointAndSimple(loops: readonly (readonly number[])[]): boole
  * and this is a bake: `buildContours` runs when a level is built, never in a tick, and the
  * alternative is the ray-casting construction whose correctness argument is three pages long.
  *
- * **A pinched boundary already visits a corner twice, and a bridge into one cannot be told from
- * the pinch.** `chainLoops` records the case: where a region narrows to a one-cell isthmus the walk
- * along cell edges passes through the same corner twice, so the loop is not simple before anything
- * is spliced into it. Bridging such a loop produces a vertex visited three times, which
- * `segmentsCross` tolerates — three edges meeting at a point never strictly cross — and which ear
- * clipping resolves by covering part of the region twice. Measured on a 12x12 blob whose region 7
- * is pinched *and* holed: a mesh of 83 against a contour of 82, a navigation mesh claiming ground
- * that is not walkable, which is the defect this whole change exists to remove. So a region whose
- * loops are not individually simple, or which share a vertex, keeps exactly what it had before —
- * the outer loop alone. **The limitation is now the narrow one it was always described as**, a
- * pillar in a room that also pinches, rather than every pillar in every room.
+ * **A boundary that touches itself visits a corner twice already, and no bridge may end there.** Bridged into, that corner is
+ * visited three times, which `segmentsCross` tolerates — three edges meeting at a point never strictly cross — and which ear
+ * clipping resolves by covering part of the region twice. So those corners are taken before the first bridge is laid.
  */
 function bridgeHoles(loops: readonly (readonly number[])[]): {
   loop: number[];
@@ -291,9 +290,6 @@ function bridgeHoles(loops: readonly (readonly number[])[]): {
   let outerAt = 0;
   for (let at = 1; at < loops.length; at += 1) {
     if (Math.abs(areas[at] as number) > Math.abs(areas[outerAt] as number)) outerAt = at;
-  }
-  if (!loopsAreDisjointAndSimple(loops)) {
-    return { loop: [...(loops[outerAt] as readonly number[])], anchors: [] };
   }
   const outerSign = Math.sign(areas[outerAt] as number);
 
@@ -310,7 +306,7 @@ function bridgeHoles(loops: readonly (readonly number[])[]): {
 
   let anchors: number[] = [];
   /* The coordinates every bridge placed so far lands on. See `spliceHole` for why they are barred. */
-  const taken = new Set<string>();
+  const taken = touchingCorners(loops);
   for (let at = 0; at < holes.length; at += 1) {
     const spliced = spliceHole(merged, holes[at] as number[], holes.slice(at + 1), taken);
     /* Anchors recorded earlier sit before the splice, or shift by the hole's length after it. */
@@ -372,13 +368,7 @@ function spliceHole(
      * clipping resolves it by covering part of the region twice. A bridge across an edge gives a
      * polygon that is not even weakly simple.
      *
-     * **Neither guard has been reached by a test, and both are kept.** The disjoint-and-simple
-     * check above turns away the shapes that produced tangles, and across 150 random blobs, three
-     * hand-drawn pillar rooms and a spiral corridor, every hole's closest vertex pair was already
-     * clear and unclaimed. They are guards against a case the check above has not been *proved* to
-     * exclude, which is a different thing from one it has — a hole tucked inside a concavity has a
-     * blocked closest pair by construction, and nothing here says a region cannot have one.
-     * Perturbing either changes no test; that is recorded rather than papered over.
+     * The corners a boundary touches itself at are taken from the start, for the same reason: see `bridgeHoles`.
      */
     if (taken.has(`${ax},${az}`) || taken.has(`${bx},${bz}`)) continue;
     if (bridgeBlocked(ax, az, bx, bz, outer, hole, pending)) continue;

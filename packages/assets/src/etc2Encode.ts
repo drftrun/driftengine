@@ -8,11 +8,15 @@
  * side by side or one above the other, each half a base colour and one of eight tables of
  * brightness steps, each texel the step nearest its own colour. Both splits and both ways of storing
  * the two bases — each on its own at four bits, or the second as a small difference from the first
- * at five — are tried, and the least error kept. **What it gives up** is ETC2's three further modes,
- * T, H and planar, which every ETC2 device decodes and this encoder never chooses: a smooth gradient
- * across a block and a sharp edge between two colours come out a little coarser than a full search
- * would make them. What would make that worth changing is a texture whose banding shows at the size
- * it is seen.
+ * at five — are tried, and the least error kept.
+ *
+ * **And its planar mode, for what changes slowly**: a colour at each of three corners and every texel
+ * between them, which is what skin, a sky and a wall in soft light are. With the shared modes alone,
+ * one step of brightness for all three channels and two colours a block, those came back in squares.
+ *
+ * **What it gives up** is ETC2's two further modes, T and H, which every ETC2 device decodes and this
+ * encoder never chooses: a sharp edge between two far colours comes out a little coarser than a full
+ * search would make it.
  *
  * **EAC for everything that is not colour**: an alpha channel beside ETC2's colour, and one or two
  * channels of data on their own (`eac-r11`, `eac-rg11`) — a roughness map, a normal map's x and y.
@@ -169,9 +173,16 @@ const base = new Int32Array(6);
 const quantized = new Int32Array(6);
 const offsets = new Float64Array(8);
 
-/** The least-error ETC1-mode block for `texels`, written at `at`. */
+/** What is left of a block a plane is taken off, under which it is tried as one before anything else: four steps a value. */
+const SMOOTH = 48 * 16;
+
+/** The least-error block for `texels`, written at `at`. */
 function encodeColour(out: Uint8Array, at: number): void {
   best.error = Infinity;
+  /* A smooth block is a plane first, and the shared modes then stop where they cannot be nearer. */
+  const left = fitPlane();
+  const isSmooth = left < SMOOTH;
+  if (isSmooth) planar();
   const [first, second] = halves;
   for (let flip = 0; flip < 2; flip++) {
     let fitted = false;
@@ -215,8 +226,142 @@ function encodeColour(out: Uint8Array, at: number): void {
       best.low = low >>> 0;
     }
   }
+  if (!isSmooth && left < best.error) planar();
   write32(out, at, best.high);
   write32(out, at + 4, best.low);
+}
+
+/** The most a corner's channel is kept in: red and blue in six bits, green in seven. */
+const FULL = new Int32Array([63, 127, 63]);
+/** A corner's channel as a device widens it to eight bits. */
+const widened = (c: number, q: number): number =>
+  c === 1 ? (q << 1) | (q >> 6) : (q << 2) | (q >> 4);
+/** The three corners, red then green then blue of each: at the block's first texel, and four texels across and four down. */
+const corners = new Int32Array(9);
+
+/**
+ * Channel `c`'s squared error with its corners at these, or `bound` or more as soon as it is. Every texel is rounded and clamped
+ * as a device does.
+ */
+function planeError(c: number, qo: number, qh: number, qv: number, bound: number): number {
+  const o = widened(c, qo);
+  const across = widened(c, qh) - o;
+  const down = widened(c, qv) - o;
+  let error = 0;
+  for (let i = c, column = 4 * o + 2; i < 64; column += across) {
+    let v = column;
+    for (const end = i + 16; i < end; i += 4, v += down) {
+      const d = clamp255(v >> 2) - (texels[i] as number);
+      error += d * d;
+    }
+    if (error >= bound) return error;
+  }
+  return error;
+}
+
+/**
+ * The least-squares plane of each channel into `corners`, and what is left of the block once it is taken off: over a square of
+ * texels that is an average and two slopes, and no search. For most blocks of a photograph what is left says to stop there.
+ */
+function fitPlane(): number {
+  let left = 0;
+  for (let c = 0; c < 3; c++) {
+    let sum = 0;
+    let squares = 0;
+    let across = 0;
+    let down = 0;
+    for (let i = c, x = -1.5; i < 64; x += 1) {
+      const v0 = texels[i] as number;
+      const v1 = texels[i + 4] as number;
+      const v2 = texels[i + 8] as number;
+      const v3 = texels[i + 12] as number;
+      const column = v0 + v1 + v2 + v3;
+      sum += column;
+      squares += v0 * v0 + v1 * v1 + v2 * v2 + v3 * v3;
+      across += column * x;
+      down += (v3 - v0) * 1.5 + (v2 - v1) * 0.5;
+      i += 16;
+    }
+    left += squares - (sum * sum) / 16 - (across * across + down * down) / 20;
+    const o = sum / 16 - (across + down) * 0.075;
+    const scale = (FULL[c] as number) / 255;
+    corners[c] = Math.round(clamp255(o) * scale);
+    corners[c + 3] = Math.round(clamp255(o + across / 5) * scale);
+    corners[c + 6] = Math.round(clamp255(o + down / 5) * scale);
+  }
+  return left;
+}
+
+/**
+ * The block as the plane `fitPlane` left, where that is nearer than the best so far. Its corners are kept in what bits there are,
+ * and moved a step at a time while that comes nearer, as rounding each by itself is not the nearest of them together.
+ */
+function planar(): void {
+  let error = 0;
+  for (let c = 0; c < 3; c++) {
+    const full = FULL[c] as number;
+    let o = corners[c] as number;
+    let h = corners[c + 3] as number;
+    let v = corners[c + 6] as number;
+    let least = planeError(c, o, h, v, Infinity);
+    for (let from = -1; least > 0 && from !== least;) {
+      from = least;
+      for (let q = -1; q < 2; q += 2) {
+        if (o + q < 0 || o + q > full) continue;
+        const tried = planeError(c, o + q, h, v, least);
+        if (tried < least) [least, o] = [tried, o + q];
+      }
+      for (let q = -1; q < 2; q += 2) {
+        if (h + q < 0 || h + q > full) continue;
+        const tried = planeError(c, o, h + q, v, least);
+        if (tried < least) [least, h] = [tried, h + q];
+      }
+      for (let q = -1; q < 2; q += 2) {
+        if (v + q < 0 || v + q > full) continue;
+        const tried = planeError(c, o, h, v + q, least);
+        if (tried < least) [least, v] = [tried, v + q];
+      }
+    }
+    corners[c] = o;
+    corners[c + 3] = h;
+    corners[c + 6] = v;
+    error += least;
+    if (error >= best.error) return;
+  }
+  best.error = error;
+  writePlanar();
+}
+
+/**
+ * The three corners as a block. **The mode is said by a sum that does not fit**: read as the difference of two halves' blue it is
+ * past the end of five bits, which no block of the shared modes is, and the bits that nothing else needs are set so that blue's
+ * is and red's and green's are not.
+ */
+function writePlanar(): void {
+  const [ro, go, bo, rh, gh, bh, rv, gv, bv] = corners as unknown as number[];
+  const [r, g, b] = [ro as number, go as number, bo as number];
+  const [a1, a0] = [(b >> 4) & 1, (b >> 3) & 1];
+  const [c1, c0] = [(b >> 2) & 1, (b >> 1) & 1];
+  const past = a1 * 2 + a0 + c1 * 2 + c0 >= 4;
+  let high = ((r >> 5) ^ 1) << 31;
+  high |= r << 25;
+  high |= (g >> 6) << 24;
+  high |= (((g >> 5) & 1) ^ 1) << 23;
+  high |= (g & 63) << 17;
+  high |= (b >> 5) << 16;
+  high |= past ? 7 << 13 : 1 << 10;
+  high |= ((b >> 3) & 3) << 11;
+  high |= (b & 7) << 7;
+  high |= ((rh as number) >> 1) << 2;
+  high |= 2 | ((rh as number) & 1);
+  best.high = high >>> 0;
+  best.low =
+    (((gh as number) << 25) |
+      ((bh as number) << 19) |
+      ((rv as number) << 13) |
+      ((gv as number) << 6) |
+      (bv as number)) >>>
+    0;
 }
 
 /**
@@ -295,10 +440,12 @@ function searchHalf(flip: number, half: number, into: Half, bound: number): void
   for (let table = 0; table < 8; table++) {
     const small = SMALL[table] as number;
     const large = LARGE[table] as number;
-    const error =
-      lowest - large >= 0 && highest + large <= 255
-        ? spread + 3 * nearestSum(small, large, null)
-        : clampedError(list, r0, g0, b0, small, large, least, null);
+    const fits = lowest - large >= 0 && highest + large <= 255;
+    /* No step brings a texel nearer than its own spread, where nothing is clamped. */
+    if (fits && spread >= least) continue;
+    const error = fits
+      ? spread + 3 * nearestSum(small, large, null)
+      : clampedError(list, r0, g0, b0, small, large, least, null);
     if (error < least) {
       least = error;
       chosen = table;
@@ -472,7 +619,7 @@ function write32(out: Uint8Array, at: number, value: number): void {
 
 /**
  * One level of a block back to RGBA, for the modes this encoder writes and EAC: what a device
- * decodes, stated here so the encoder can be held to a number. A block in T, H or planar mode is
+ * decodes, stated here so the encoder can be held to a number. A block in T or H mode is
  * refused by name, since nothing here writes one.
  */
 export function decodeEtc2(
@@ -516,6 +663,35 @@ function read32(blocks: Uint8Array, at: number): number {
   );
 }
 
+/** Whether a block that says it keeps differences has one of blue that is past its five bits, and none of red or green. */
+function isPlanar(high: number): boolean {
+  for (let c = 0; c < 3; c++) {
+    let delta = (high >>> (24 - c * 8)) & 7;
+    if (delta >= 4) delta -= 8;
+    const q = ((high >>> (27 - c * 8)) & 31) + delta;
+    if (q < 0 || q > 31) return c === 2;
+  }
+  return false;
+}
+
+function decodePlanarTexel(
+  high: number,
+  low: number,
+  i: number,
+  out: Uint8Array,
+  to: number,
+): void {
+  const at = [
+    [(high >>> 25) & 63, ((high >>> 1) & 62) | (high & 1), (low >>> 13) & 63],
+    [((high >>> 18) & 64) | ((high >>> 17) & 63), low >>> 25, (low >>> 6) & 127],
+    [((high >>> 11) & 32) | ((high >>> 8) & 24) | ((high >>> 7) & 7), (low >>> 19) & 63, low & 63],
+  ];
+  for (let c = 0; c < 3; c++) {
+    const [o, h, v] = (at[c] as number[]).map((q) => widened(c, q)) as [number, number, number];
+    out[to + c] = clamp255(((i >> 2) * (h - o) + (i & 3) * (v - o) + 4 * o + 2) >> 2);
+  }
+}
+
 function decodeColourTexel(
   blocks: Uint8Array,
   at: number,
@@ -527,6 +703,10 @@ function decodeColourTexel(
   const low = read32(blocks, at + 4);
   const flip = high & 1;
   const differential = (high >> 1) & 1;
+  if (differential === 1 && isPlanar(high)) {
+    decodePlanarTexel(high, low, i, out, to);
+    return;
+  }
   const half = firstHalf(i, flip) ? 0 : 1;
   const table = half === 0 ? (high >> 5) & 7 : (high >> 2) & 7;
   const index = (((low >>> (i + 16)) & 1) << 1) | ((low >>> i) & 1);
@@ -537,9 +717,8 @@ function decodeColourTexel(
       let delta = (high >>> (24 - c * 8)) & 7;
       if (delta >= 4) delta -= 8;
       const q = half === 0 ? first : first + delta;
-      if (q < 0 || q > 31) {
-        throw new Error('decodeEtc2: a block in T, H or planar mode, which this does not decode');
-      }
+      if (q < 0 || q > 31)
+        throw new Error('decodeEtc2: a block in T or H mode, which this does not decode');
       value = (q << 3) | (q >> 2);
     } else {
       const q = (high >>> (half === 0 ? 28 - c * 8 : 24 - c * 8)) & 15;

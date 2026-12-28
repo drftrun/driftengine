@@ -192,7 +192,7 @@ test('every variant that can bend declares the wind, and the instanced one decla
  * module lacks fails validation and drops the frame, the permutations without shadows included,
  * which read the glass switch nowhere. The models and halves are generated off, the lit features on.
  */
-test('EVERY LIT VARIANT DECLARES THE THIRTY-TWO SWITCHES ITS PIPELINES SET', () => {
+test('EVERY LIT VARIANT DECLARES THE THIRTY-THREE SWITCHES ITS PIPELINES SET', () => {
   const variants = Object.entries(FLAT_FRAG_WGSL);
   expect(variants.length).toBe(16);
   const switches = [
@@ -266,6 +266,7 @@ test('EVERY LIT VARIANT DECLARES THE THIRTY-TWO SWITCHES ITS PIPELINES SET', () 
     expect(wgsl, `${variant}: SURFACE_MIRROR`).toMatch(
       /@id\(31\) override SURFACE_MIRROR: bool = true;/,
     );
+    expect(wgsl, `${variant}: WEATHER`).toMatch(/@id\(32\) override WEATHER: bool = true;/);
     const bindings = (FLAT_BINDINGS.flatFrag as Record<string, { overrides?: unknown }>)[variant];
     expect(bindings?.overrides, variant).toEqual({
       GLASS_SHADOWS: 0,
@@ -300,6 +301,7 @@ test('EVERY LIT VARIANT DECLARES THE THIRTY-TWO SWITCHES ITS PIPELINES SET', () 
       LAMP_KINDS: 29,
       SURFACE_RELIEF: 30,
       SURFACE_MIRROR: 31,
+      WEATHER: 32,
     });
   }
 });
@@ -379,6 +381,7 @@ test('A LIT PIPELINE SETS ALL ITS SWITCHES, clustering from the profile and the 
     'BASE_DECALS',
     'SURFACE_RELIEF',
     'SURFACE_MIRROR',
+    'WEATHER',
   ].entries()) {
     await cache.enable(name as Parameters<typeof cache.enable>[0]);
     expect(on(k + 2), name).toContain(name);

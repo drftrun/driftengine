@@ -18,10 +18,11 @@ import type {
   ProjectData,
 } from '@driftengine/game';
 import type { LogLine } from '@driftengine/game/player';
-import { defaultStore } from '@driftengine/core';
+import { SplashProgress, defaultStore, saySplash } from '@driftengine/core';
 import { fillThisPage } from './fill.ts';
 import { Held, ownFolder, roomForBlobs, sweepFolders } from './held.ts';
 import { showMeasured } from './measured.ts';
+import { downloading, sharesOf, starting, wentWrong } from './saying.ts';
 
 interface Packed {
   readonly project: ProjectData;
@@ -45,9 +46,7 @@ const find = <T extends Element>(selector: string): T => {
 };
 
 const canvas = find<HTMLCanvasElement>('canvas');
-const loading = find<HTMLElement>('#loading');
-const progress = find<HTMLProgressElement>('progress');
-const words = find<HTMLElement>('#loading p');
+const plate = find<HTMLElement>('[data-drift-plate]');
 
 /** Where the game's files are. The hub keeps them elsewhere and says so. */
 const base = new URL(document.documentElement.dataset['game'] ?? './game/', document.baseURI).href;
@@ -61,18 +60,6 @@ const tell = (message: Record<string, unknown>): void => {
 let knowWay: (way: ScreenWay) => void = () => undefined;
 fillThisPage(new Promise((resolve) => (knowWay = resolve)), tell);
 
-/*
- * **The engine's badge takes over the moment it is up**, and this plate goes from under it: it is the same plate, and
- * showing it again once the badge leaves was a second start that went back to the first. It is hidden and not removed,
- * because what goes wrong after that is still said on it.
- */
-const badge = new MutationObserver(() => {
-  if (document.querySelector('[data-drift-splash]') === null) return;
-  badge.disconnect();
-  loading.hidden = true;
-});
-badge.observe(document.body, { childList: true });
-
 async function start(run: CodeRunner | null): Promise<void> {
   const held = new Held({
     get: (path) => fetch(at(path)),
@@ -85,6 +72,9 @@ async function start(run: CodeRunner | null): Promise<void> {
   const list = await held.read('game.json');
   if (list === null) throw new Error('There is no game here.');
   const { project, scripts, shaders, code = null } = JSON.parse(await list.text()) as Packed;
+  const { name } = project.game;
+  document.title = name;
+  find('h1').textContent = name;
   knowWay(screenWayOf(project.game.settings));
   /* Asked for while the files come, and only where the game keeps anything that could follow somebody. */
   const device = defaultStore();
@@ -96,6 +86,9 @@ async function start(run: CodeRunner | null): Promise<void> {
   const total = paths.reduce((sum, [, one]) => sum + one.size, 0) || 1;
   held.expect(total);
   let have = 0;
+  const isProgram = code !== null;
+  const bar = new SplashProgress(sharesOf(total, isProgram));
+  bar.set('files', 0, downloading(name, have, total));
   const queue = [...paths];
   await Promise.all(
     Array.from({ length: 6 }, async () => {
@@ -103,11 +96,12 @@ async function start(run: CodeRunner | null): Promise<void> {
         const [path, asset] = next;
         await held.load(path);
         have += asset.size;
-        progress.value = 0.05 + (have / total) * 0.75;
+        bar.set('files', have / total, downloading(name, have, total));
       }
     }),
   );
-  progress.value = 0.85;
+  bar.set('files', 1, starting(name));
+  if (isProgram) saySplash({ done: null });
 
   const asked = new URLSearchParams(location.search);
   const opened = await openGame({
@@ -120,6 +114,9 @@ async function start(run: CodeRunner | null): Promise<void> {
     store: device,
     saves: await saves,
     immediate: asked.get('go') === '1',
+    onProgress: (done) => {
+      if (!isProgram) bar.set('start', done);
+    },
     /* `?measure=1`: how long frames take and where the graphics card spends them, in a corner. See `measured.ts`. */
     measure: asked.get('measure') === '1',
     rooms: roomsFor(project, thisPage()),
@@ -136,10 +133,8 @@ async function start(run: CodeRunner | null): Promise<void> {
   }
   (globalThis as { game?: unknown }).game = opened.player ?? opened;
   if (asked.get('measure') === '1' && opened.player !== null) showMeasured(opened.player);
-  progress.value = 1;
-  badge.disconnect();
-  loading.style.opacity = '0';
-  setTimeout(() => loading.remove(), 520);
+  /* The badge takes the plate with it as it leaves. Where there is none, as in an app whose window showed its own, it goes now. */
+  if (!plate.hasAttribute('data-drift-splash')) plate.hidden = true;
   void sweepFolders().catch(() => undefined);
   canvas.focus();
   tell({ ready: true, name: project.game.name });
@@ -155,14 +150,7 @@ document.addEventListener('webglcontextlost', () => (gaveUp = true), true);
 /** Open the game beside this page. */
 export function play(run: CodeRunner | null): void {
   start(run).catch((error: unknown) => {
-    badge.disconnect();
-    loading.hidden = false;
-    progress.hidden = true;
-    const said = error instanceof Error ? error.message : String(error);
-    const why = gaveUp
-      ? 'The graphics of this device stopped on the way, most often because its memory was full. Close other tabs and apps.'
-      : said;
-    words.textContent = `It could not start here. ${why} Load the page again to try once more.`;
+    saySplash({ words: wentWrong(error, gaveUp), failed: true });
     tell({ failed: String(error) });
   });
   keep();

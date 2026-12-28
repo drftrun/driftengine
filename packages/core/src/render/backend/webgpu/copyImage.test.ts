@@ -144,3 +144,28 @@ test('PIXELS FOR ANY OTHER FORMAT ARE COPIED AS BEFORE', () => {
   );
   expect(copied).toBe(1);
 });
+
+/*
+ * A host with no browser decodes a picture to bytes of its own and does with them what a browser does: held premultiplied, and
+ * divided back on the way into a texture. Taken for pixels by their shape, a half clear picture skipped both, and was drawn as no
+ * browser draws it.
+ */
+test('LEAVES A DECODED PICTURE TO THE COPY, though a host keeps its bytes where they can be read', () => {
+  const queue = { copyExternalImageToTexture: vi.fn(), writeTexture: vi.fn() };
+  const device = { queue } as unknown as GPUDevice;
+  const texture = { format: 'rgba8unorm-srgb' } as GPUTexture;
+  const pixels = { width: 1, height: 1, data: new Uint8ClampedArray([200, 100, 50, 3]) };
+  const picture = { ...pixels, close: () => undefined };
+  const copy = (source: unknown): void =>
+    copyImageToTexture(device, { source: source as ImageBitmap }, { texture }, pixels);
+  copy(picture);
+  expect([
+    queue.copyExternalImageToTexture.mock.calls.length,
+    queue.writeTexture.mock.calls.length,
+  ]).toEqual([1, 0]);
+  copy(pixels);
+  expect([
+    queue.copyExternalImageToTexture.mock.calls.length,
+    queue.writeTexture.mock.calls.length,
+  ]).toEqual([1, 1]);
+});

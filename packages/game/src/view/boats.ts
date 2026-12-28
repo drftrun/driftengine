@@ -17,6 +17,7 @@ import { boatMesh } from './boatMesh.ts';
 import type { BoatLook } from './boatMesh.ts';
 import { moverOf } from './movers.ts';
 import { between } from './placing.ts';
+import { WEATHER_ON_MOVERS } from './weather.ts';
 
 interface Made {
   readonly mesh: MeshHandle;
@@ -58,7 +59,10 @@ export class Boats {
   private count = 0;
   private frame = 0;
   /** Painted wood: a little sheen, and no more. */
-  private readonly paint: SurfaceMaterial<SurfaceTextureHandle> = { reflectivity: 0.12 };
+  private readonly paint: SurfaceMaterial<SurfaceTextureHandle> = {
+    reflectivity: 0.12,
+    weathered: WEATHER_ON_MOVERS,
+  };
 
   constructor(private readonly renderer: RendererApi) {}
 

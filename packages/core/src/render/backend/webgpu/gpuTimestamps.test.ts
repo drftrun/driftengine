@@ -131,6 +131,56 @@ describe('GpuTimestamps', () => {
     expect(handed[44]?.endOfPassWriteIndex).toBe(89);
   });
 
+  describe('EVERY PASS ON THE DEVICE IS TIMED, whoever opened it: cloth, hair and a game`s own compute as well', () => {
+    /** A device whose encoders keep the descriptors they were handed. */
+    const opened = () => {
+      const stub = stubDevice();
+      const handed: (GPUComputePassDescriptor | undefined)[] = [];
+      const own = vi.fn(() => ({
+        beginComputePass: (d?: GPUComputePassDescriptor) => void handed.push(d),
+        beginRenderPass: (d?: GPURenderPassDescriptor) => void handed.push(d as never),
+      }));
+      Object.assign(stub.device, { createCommandEncoder: own });
+      return { stub, handed, own };
+    };
+
+    it('gives a pass that asked for no timing a pair of its own, under its label', async () => {
+      const { stub, handed } = opened();
+      const timer = timerOn(stub);
+      timer.beginFrame();
+      stub.device.createCommandEncoder().beginComputePass({ label: 'cloth' });
+      expect(handed[0]?.label).toBe('cloth');
+      expect(handed[0]?.timestampWrites?.beginningOfPassWriteIndex).toBe(0);
+      stub.writePass(0, 1, 4);
+      timer.resolve(stub.encoder);
+      timer.endFrame();
+      await stub.settle();
+      expect(timer.poll()?.passes).toEqual({ cloth: 3 });
+    });
+
+    it('leaves one that brought its own as it is, and takes no pair for it', () => {
+      const { stub, handed } = opened();
+      const timer = timerOn(stub);
+      timer.beginFrame();
+      const theirs = { querySet: {} } as unknown as GPUComputePassTimestampWrites;
+      const encoder = stub.device.createCommandEncoder();
+      encoder.beginComputePass({ label: 'gi', timestampWrites: theirs });
+      encoder.beginRenderPass({ colorAttachments: [], timestampWrites: timer.writesFor('frame') });
+      expect(handed[0]?.timestampWrites).toBe(theirs);
+      expect(handed[1]?.timestampWrites?.beginningOfPassWriteIndex).toBe(0);
+    });
+
+    it('touches no device it was not asked to time, and gives one back as it was', () => {
+      const { stub, own } = opened();
+      new GpuTimestamps(stub.device);
+      expect(stub.device.createCommandEncoder).toBe(own);
+      const timer = timerOn(stub);
+      expect(stub.device.createCommandEncoder).not.toBe(own);
+      timer.dispose();
+      expect(stub.device.createCommandEncoder).toBe(own);
+    });
+  });
+
   it('hands out nothing at all on an unmeasured frame, so a skipped frame is free', () => {
     const stub = stubDevice();
     /* Every other frame, so the second one is skipped. */

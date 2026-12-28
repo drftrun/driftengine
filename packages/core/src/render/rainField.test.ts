@@ -181,7 +181,11 @@ test('the same viewer at the same instant sees the same rain', () => {
 test('the slab follows the viewer, so rain is always where they are', () => {
   const field = new RainField({ count: 300, radiusM: 8, heightM: 20 });
   field.update(DT, 0, 0, 0);
-  for (let tick = 0; tick < 600; tick++) field.update(DT, 500, 0, -300);
+  /* Read at each, as whoever draws the drops by themselves does: unread, only the last two seconds are played back. */
+  for (let tick = 0; tick < 600; tick++) {
+    field.update(DT, 500, 0, -300);
+    columns(field);
+  }
 
   for (const x of columns(field)) {
     expect(Math.abs(x - 500), 'still around the viewer half a kilometre later').toBeLessThanOrEqual(

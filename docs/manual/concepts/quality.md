@@ -73,7 +73,8 @@ for you. A light's intensity is an amount rather than a look, and stays as it is
   frame. The renderer is mostly fragment-bound, and on a display with vsync a frame that misses by a
   little runs at half the rate.
 - `ResolutionGovernor` adjusts the drawing-buffer scale from measured frame times while the game
-  runs; `setMaxDrawingBufferPixels` is the dial it turns.
+  runs; `setMaxDrawingBufferPixels` is the dial it turns. Give it the card's own time too, where
+  `gpuTimer.poll()` answers, and it draws fewer pixels only when the card is what's late.
 
 ## Post-processing
 

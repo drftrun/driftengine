@@ -136,10 +136,10 @@ otherwise), and packs them into a `PointLightBuffer`. Copy the buffer into the e
 every frame, and the next mesh pass is lit by it.
 
 **Size the buffer from `renderer.shadedLights`.** The shader shades up to sixteen point lights at
-once, and on a WebGL2 device with few uniform registers the renderer builds a smaller shader and
-says so on the console. A buffer wider than the shader would leave an arbitrary subset lit; a buffer
-sized from the renderer leaves the nearest ones lit, which is a smaller scene instead of a
-flickering one.
+once, on a phone as on a desktop, and fewer where `maxLights` says so. On WebGL2 that setting is also
+how a phone is kept fast, since every lamp near a pixel costs it time. A buffer wider than the shader
+would leave an arbitrary subset lit; a buffer sized from the renderer leaves the nearest ones lit,
+which is a smaller scene instead of a flickering one.
 
 Lights near the edge of the chosen set fade in and out by their `weights` instead of popping.
 `considered` against `count` tells you how many lights were offered and how many won a slot: 63

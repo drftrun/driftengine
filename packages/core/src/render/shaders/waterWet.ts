@@ -128,7 +128,7 @@ void main() {
   float sheen = max(film, 0.5 * wet) * uEdge.z * (0.02 + 0.98 * pow(1.0 - facing, 5.0));
   /* What falls on the foam, which lies every way on a face and so is lit from above it as much as from before it. */
   vec3 heaped = normalize(face + vec3(0.0, 0.7, 0.0));
-  vec3 incident = uAmbient + uDirectionalColor * max(dot(heaped, uDirectionalDir), 0.0);
+  vec3 incident = uAmbient + uDirectionalColor * sunShade(at) * max(dot(heaped, uDirectionalDir), 0.0);
   vec3 lamps = vec3(0.0);
   for (int i = 0; i < MAX_LIGHTS; i++) {
     if (i >= uLightCount) break;

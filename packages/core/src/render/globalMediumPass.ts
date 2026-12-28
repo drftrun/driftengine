@@ -87,8 +87,8 @@ export class GlobalMediumPass {
      *
      * `RGBA8` is a real fallback rather than a refusal: transmittance lives in 0 to 1 by
      * definition, and the inscatter only leaves that range against an HDR scene — where the
-     * fallback clips a bright fog to white instead of losing it. `SceneTarget.keepsRange` makes
-     * the same trade for the frame itself.
+     * fallback clips a bright fog to white instead of losing it, and shows a thin one in bands, as
+     * it is graded after it is kept.
      */
     private readonly floatColor: boolean,
   ) {

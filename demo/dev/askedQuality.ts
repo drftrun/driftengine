@@ -350,6 +350,8 @@ export function askedQuality(search: string = location.search): RenderQualityOpt
   /* `?gputiming=1`. Off by default: it attaches a block to every render pass, so it is a
      risk a consumer takes deliberately while measuring, not one everybody carries. */
   const gpuTiming = asked.get('gputiming') === '1';
+  /* `?maxlights=8`: how many lamps a pixel is lit by at once, which a phone's WebGL2 used to decide for itself. */
+  const maxLights = Math.round(Number(asked.get('maxlights') ?? 0));
   /* `?graph=0`. **On by default since 2026-08-25**, so this exists to turn it *off* — the same
      shape as `discard` and `defer` below, and for the same reason: a switch whose default changed
      has to be bisectable in one reload, in whichever direction the reader needs. */
@@ -515,6 +517,7 @@ export function askedQuality(search: string = location.search): RenderQualityOpt
     /* Two-way: both default off since the iOS report, so bisecting means turning them back *on*
        one at a time as well as off. `?discard=1`, `?defer=1`. */
     ...(gpuTiming ? { gpuTiming: true } : {}),
+    ...(maxLights > 0 ? { maxLights } : {}),
     ...(discard === null ? {} : { discardResolvedAttachments: discard === '1' }),
     ...(defer === null ? {} : { deferFramePass: defer === '1' }),
   };

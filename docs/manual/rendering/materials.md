@@ -760,10 +760,8 @@ What it gives up:
   the frame takes that slot. It keeps its refraction, and the engine says so once.
 - **The dissolve cuts the lit pass only.** Shadows and depth-only passes still see the whole surface.
 - **The GPU-driven pipeline draws no overlay**; a character wearing one is drawn with `drawMesh`.
-- **On WebGL2 the overlay takes fifteen fragment uniform vectors**, which a part offering 256 has no
-  room for at the eight-light budget. There the overlay is refused, said once, and the draws wear
-  none; a lower `maxLights` makes the room. WebGL2 also cannot copy a compressed atlas into the 2D
-  image the stage reads, so upload the atlas from an image.
+- **WebGL2 cannot copy a compressed atlas into the 2D image the stage reads**, so upload the atlas from
+  an image. The overlay takes fifteen fragment uniform vectors there, which every phone has.
 
 ## Maps placed by the world
 
@@ -806,8 +804,6 @@ What it gives up:
   which a projection does not read.
 - **A cut-out projected material casts by its mesh's coordinates**, since shadow and depth passes
   read the cutout where the mesh lays it.
-- **On WebGL2 it takes one fragment uniform vector**, refused, said once, on a part with no room left
-  at the light budget; a lower `maxLights` makes the room.
 
 ## Layers blended by a mask
 
@@ -929,10 +925,9 @@ What it gives up:
   planes would be three times the reads.
 - **Layers share an array**, so they share its size and format, and a cutout reads the base layer's
   alpha.
-- **On WebGL2 it takes four fragment uniform vectors**, refused, said once, where a part has no room.
-  Shared arrays and looks take fifteen more, refused on their own, said once, where a part has room
-  for the layers and not for them: the layers then read layer `i` of their arrays, untinted, at
-  one repeat each.
+- **On WebGL2 it takes four fragment uniform vectors**, and shared arrays and looks fifteen more, which
+  every phone has. Where a scene uses nearly every optional part of the lit stage at once and a part
+  runs out, what does not fit is refused on its own, said once.
 
 ## Detail tiled over a surface
 

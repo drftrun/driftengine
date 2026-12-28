@@ -93,49 +93,6 @@ function placed(solids: readonly number[], m: Float32Array): number[] {
   return out;
 }
 
-/** With `gputiming=1`, how long the steps a pass makes before the frame take: those are in no figure of the renderer's own. */
-function timeSteps(label: string, said: (ms: number) => void): void {
-  const begin = GPUCommandEncoder.prototype.beginComputePass;
-  const kept = new WeakMap<GPUCommandEncoder, GPUDevice>();
-  const create = GPUDevice.prototype.createCommandEncoder;
-  GPUDevice.prototype.createCommandEncoder = function (this: GPUDevice, ...all) {
-    const encoder = create.apply(this, all);
-    kept.set(encoder, this);
-    return encoder;
-  };
-  let isBusy = false;
-  GPUCommandEncoder.prototype.beginComputePass = function (this: GPUCommandEncoder, how) {
-    const device = kept.get(this);
-    if (how?.label !== label || isBusy || device?.features.has('timestamp-query') !== true)
-      return begin.call(this, how);
-    isBusy = true;
-    const querySet = device.createQuerySet({ type: 'timestamp', count: 2 });
-    const [stamps, read] = [
-      device.createBuffer({ size: 16, usage: 512 | 4 }),
-      device.createBuffer({ size: 16, usage: 8 | 1 }),
-    ];
-    const pass = begin.call(this, {
-      ...how,
-      timestampWrites: { querySet, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 },
-    });
-    const end = pass.end.bind(pass);
-    pass.end = () => {
-      end();
-      this.resolveQuerySet(querySet, 0, 2, stamps, 0);
-      this.copyBufferToBuffer(stamps, 0, read, 0, 16);
-      setTimeout(async () => {
-        await read.mapAsync(1);
-        const [a = 0n, b = 0n] = new BigUint64Array(read.getMappedRange().slice(0));
-        for (const one of [stamps, read]) one.destroy();
-        querySet.destroy();
-        if (b > a) said(Number(b - a) / 1e6);
-        isBusy = false;
-      }, 60);
-    };
-    return pass;
-  };
-}
-
 async function main(): Promise<void> {
   const canvas = document.getElementById('canvas') as HTMLCanvasElement;
   const { renderer } = await createRenderer(canvas, askedQuality(), DEV_RENDERER);
@@ -253,12 +210,6 @@ async function main(): Promise<void> {
     hairs.most = number('most', 1);
     handle = renderer.registerPass(hairs.pass);
     await hairs.ready;
-    if (asked.get('gputiming') === '1')
-      timeSteps('hair', (ms) => {
-        steps.push(ms);
-        (window as unknown as { __hairBeforeMs: number }).__hairBeforeMs =
-          [...steps.slice(-15)].sort((a, b) => a - b)[7] ?? 0;
-      });
     /* Where the skull is, and the neck and the shoulders under it. */
     const [x, y, z, reach] = comb.skull;
     solidsHere = [
@@ -273,7 +224,7 @@ async function main(): Promise<void> {
   const moved: number[] = [];
   const last = number('frames', 60);
   const isTimed = asked.get('gputiming') === '1';
-  const took = new Array<number>(101).fill(0);
+  const took: number[] = [];
   const frame = (): void => {
     /* `sway=1`: the head turning from side to side, there and back in two seconds, for how it swings. */
     if (sways) turnTo(model, turn + 0.6 * Math.sin((frames / 60) * Math.PI));
@@ -306,11 +257,17 @@ async function main(): Promise<void> {
         [...moved].sort((a, b) => a - b)[moved.length >> 1] ?? 0;
       (window as unknown as { __hairCloseReady: boolean }).__hairCloseReady = true;
     }
-    const spent = renderer.gpuTimer.lastFrameMs();
-    if (isTimed && spent !== null) {
-      took[frames % took.length] = spent;
-      const sorted = [...took].sort((a, b) => a - b);
-      (window as unknown as { __hairCloseMs: number }).__hairCloseMs = sorted[50] ?? 0;
+    const spent = isTimed ? renderer.gpuTimer.poll() : null;
+    if (spent !== null) {
+      took.push(spent.shadows + spent.reflection + spent.rest);
+      steps.push(spent.passes?.['hair'] ?? 0);
+      const middle = (all: readonly number[]): number =>
+        all.slice(-51).sort((a, b) => a - b)[Math.min(all.length, 51) >> 1] ?? 0;
+      Object.assign(window, {
+        __hairCloseMs: middle(took),
+        __hairBeforeMs: middle(steps),
+        __passes: spent.passes,
+      });
     }
     if (frames < last || isTimed) requestAnimationFrame(frame);
   };

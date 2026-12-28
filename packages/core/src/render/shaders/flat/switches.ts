@@ -28,7 +28,8 @@ export type LitSwitch =
   | 'IRIDESCENT_OVERLAY'
   | 'BASE_DECALS'
   | 'SURFACE_RELIEF'
-  | 'SURFACE_MIRROR';
+  | 'SURFACE_MIRROR'
+  | 'WEATHER';
 
 /**
  * The switch each lit feature a profile names turns on (`RenderQuality.litFeatures`). Only switches a material asks for:
@@ -63,6 +64,7 @@ export const LIT_PART_UNIFORMS: Readonly<Record<string, readonly string[]>> = {
   LAYERED: ['uLayers'],
   LAYER_LOOKS: ['uLayerLooks'],
   SURFACE_MIRROR: ['uMirror'],
+  WEATHER: ['uWeather'],
   MOVING_SUN: ['uMovingLightViewProj', 'uMovingShadowDepthSpan'],
   NIGHT_EMISSIVE: ['uNightEmissive'],
   GLASS_SHADOWS: ['uPointGlassTints', 'uSunGlassTints'],
@@ -102,6 +104,7 @@ export function noLitSwitches(): Record<LitSwitch, boolean> {
     BASE_DECALS: false,
     SURFACE_RELIEF: false,
     SURFACE_MIRROR: false,
+    WEATHER: false,
   };
 }
 

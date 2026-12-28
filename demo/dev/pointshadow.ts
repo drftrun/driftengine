@@ -22,7 +22,7 @@
  *     ?near=0.02                         a near plane far too small for a fixture
  *     ?mover=0                           no moving caster at all
  *     ?fixture=0                         no geometry around the lamp
- *     ?lights=3                          three lamps, so ownership changes hands
+ *     ?lights=3                          three lamps, so ownership changes hands; up to sixteen, for a phone's budget
  *     ?castfrom=camera                   select the shadow pool for the camera, not the mover
  *     ?area=1                            a rectangular emitter instead of the lamps, casting
  *     ?area=1&areacast=0                 the same rectangle with no occlusion, which is the control
@@ -234,7 +234,7 @@ async function main(): Promise<void> {
    * emitter's default 3 is far enough up that nothing about it shows.
    */
   const areaY = number('areay', 3);
-  const lampCount = Math.max(1, Math.min(4, Math.round(number('lights', 1))));
+  const lampCount = Math.max(1, Math.min(16, Math.round(number('lights', 1))));
 
   const created = await createRenderer(
     canvas,
@@ -269,7 +269,9 @@ async function main(): Promise<void> {
   /* `?lampx=` slides the lamp along the axis the post stands on, so "does offset matter" is one
      reload rather than a rebuilt scene. */
   const lampOffsetX = number('lampx', 0);
-  const lampX = (n: number): number => (n - (lampCount - 1) / 2) * 4.2 + lampOffsetX;
+  /* As many as four at arm's length of one another, and more of them in the same row. */
+  const lampGap = lampCount > 4 ? 16.8 / lampCount : 4.2;
+  const lampX = (n: number): number => (n - (lampCount - 1) / 2) * lampGap + lampOffsetX;
   const lights: PointLightSource[] = [];
   for (let n = 0; n < lampCount; n++) {
     lights.push({

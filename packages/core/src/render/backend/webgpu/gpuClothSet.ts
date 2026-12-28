@@ -396,7 +396,7 @@ export class GpuClothSet {
     }
     /*
      * The pose's matrices and colliders are written ahead of the next submit, so any work of this
-     * garment's still waiting or recorded — a reset's settle steps, which read the colliders — is
+     * garment's still waiting or recorded, a reset's rest or a frame's steps that read the colliders, is
      * sent first, or it would run against this pose rather than its own.
      */
     if (garment.ops.pending > 0 || garment.recorded) {

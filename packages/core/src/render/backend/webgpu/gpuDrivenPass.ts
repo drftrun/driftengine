@@ -882,6 +882,10 @@ export class GpuDrivenPass implements PassDefinition {
   private shadePipeline: GPUComputePipeline | null = null;
   private rasterPipeline: GPURenderPipeline | null = null;
   private shadowPipeline: GPURenderPipeline | null = null;
+  /** What casts as it is cut, where a material says so: over the same list as the rest, which then leaves it out. */
+  private readonly cutsShadows: boolean;
+  private cutShadowPipeline: GPURenderPipeline | null = null;
+  private cutShadowGroups: [GPUBindGroup, GPUBindGroup] | null = null;
   private blitPipeline: GPURenderPipeline | null = null;
   /** See `GpuDrivenShadowOptions.presentDepth`: what the consumer asked for. */
   private readonly presentDepthAsked: boolean;
@@ -1003,6 +1007,10 @@ export class GpuDrivenPass implements PassDefinition {
     this.shadowSize = shadow.mapSize ?? DEFAULT_RENDER_QUALITY.directionalShadowMapSize;
     this.glassMode = shadow.glass ?? DEFAULT_RENDER_QUALITY.glassShadows;
     this.castsGlass = this.hasGlass && this.glassMode !== 'off';
+    /* Only where a texture has something to say of it: a cutoff with no picture keeps every texel. */
+    this.cutsShadows = materials.some(
+      ({ alphaCutoff = 0, textures }) => alphaCutoff > 0 && textures?.baseColour !== undefined,
+    );
     this.shadowMaxDistance =
       shadow.maxDistance ?? DEFAULT_RENDER_QUALITY.directionalShadowMaxDistance;
     this.shadowMaxSlope = shadow.maxSlope ?? DEFAULT_RENDER_QUALITY.directionalShadowMaxSlope;
@@ -1730,10 +1738,7 @@ export class GpuDrivenPass implements PassDefinition {
      * The bias is `depthPass.ts`'s, which is `shadowMap.ts`'s on the other backend: a map with no
      * separation between a caster and its receiver is acne everywhere the two are the same surface.
      */
-    this.shadowPipeline = device.createRenderPipeline({
-      label: 'gpu-driven shadow',
-      layout: 'auto',
-      vertex: { module: raster, entryPoint: 'vertexMain' },
+    const intoShadow = {
       primitive: { topology: 'triangle-list', cullMode: 'back', frontFace: 'cw' },
       depthStencil: {
         format: SHADOW_FORMAT,
@@ -1742,7 +1747,21 @@ export class GpuDrivenPass implements PassDefinition {
         depthBias: 4,
         depthBiasSlopeScale: 1.1,
       },
+    } as const;
+    this.shadowPipeline = device.createRenderPipeline({
+      label: 'gpu-driven shadow',
+      layout: 'auto',
+      vertex: { module: raster, entryPoint: this.cutsShadows ? 'solidCasterMain' : 'vertexMain' },
+      ...intoShadow,
     });
+    if (this.cutsShadows)
+      this.cutShadowPipeline = device.createRenderPipeline({
+        label: 'gpu-driven shadow, cut',
+        layout: 'auto',
+        vertex: { module: raster, entryPoint: 'cutCasterMain' },
+        fragment: { module: raster, entryPoint: 'casterMain', targets: [] },
+        ...intoShadow,
+      });
     /*
      * **Six entries until the raster gained an alpha test, and seven after it.** This pass shares
      * that module's vertex stage, and the stage now reads `materialOf` to carry a material into the
@@ -1764,6 +1783,10 @@ export class GpuDrivenPass implements PassDefinition {
           { binding: 4, resource: { buffer: this.vertices as GPUBuffer } },
           { binding: 5, resource: { buffer: this.transformBuffer as GPUBuffer } },
           { binding: 6, resource: { buffer: this.materialOf as GPUBuffer } },
+          /* What is left to the draw beside it, which only a scene with a cutout asks. */
+          ...(this.cutsShadows
+            ? [{ binding: 7, resource: { buffer: this.materialTable as GPUBuffer } }]
+            : []),
         ],
       });
     this.shadowGroup = shadowRasterFor(this.shadowList as GPUBuffer);
@@ -2154,11 +2177,15 @@ export class GpuDrivenPass implements PassDefinition {
       compactFor(phaseTwo, listTwo, argsTwo),
     ];
 
-    const rasterFor = (list: GPUBuffer): GPUBindGroup =>
+    const rasterFor = (
+      list: GPUBuffer,
+      pipeline = raster,
+      seenFrom = this.viewProjBuffer as GPUBuffer,
+    ): GPUBindGroup =>
       device.createBindGroup({
-        layout: raster.getBindGroupLayout(0),
+        layout: pipeline.getBindGroupLayout(0),
         entries: [
-          { binding: 0, resource: { buffer: this.viewProjBuffer as GPUBuffer } },
+          { binding: 0, resource: { buffer: seenFrom } },
           { binding: 1, resource: { buffer: list } },
           { binding: 2, resource: { buffer: this.clusterMeta as GPUBuffer } },
           { binding: 3, resource: { buffer: this.indices as GPUBuffer } },
@@ -2175,6 +2202,13 @@ export class GpuDrivenPass implements PassDefinition {
         ],
       });
     this.rasterGroups = [rasterFor(listOne), rasterFor(listTwo)];
+    const cut = this.cutShadowPipeline;
+    /* The raster's own bindings, from the light and over its lists. They change with nothing a frame does, so once is enough. */
+    if (cut !== null)
+      this.cutShadowGroups ??= [
+        rasterFor(this.shadowList as GPUBuffer, cut, this.shadowMatrix as GPUBuffer),
+        rasterFor(this.shadowListTwo as GPUBuffer, cut, this.shadowMatrix as GPUBuffer),
+      ];
   }
 
   private disposeTargets(): void {
@@ -3443,6 +3477,11 @@ export class GpuDrivenPass implements PassDefinition {
     pass.setPipeline(this.shadowPipeline as GPURenderPipeline);
     pass.setBindGroup(0, (half === 0 ? this.shadowGroup : this.shadowGroupTwo) as GPUBindGroup);
     pass.drawIndirect((half === 0 ? this.shadowArgs : this.shadowArgsTwo) as GPUBuffer, 0);
+    if (this.cutShadowPipeline !== null && this.cutShadowGroups !== null) {
+      pass.setPipeline(this.cutShadowPipeline);
+      pass.setBindGroup(0, this.cutShadowGroups[half]);
+      pass.drawIndirect((half === 0 ? this.shadowArgs : this.shadowArgsTwo) as GPUBuffer, 0);
+    }
     pass.end();
   }
 

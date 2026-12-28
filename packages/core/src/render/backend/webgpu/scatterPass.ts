@@ -9,6 +9,7 @@ import type { MeshData } from '../../mesh.ts';
 import { DEPTH_FORMAT } from './flatPass.ts';
 import type { PipelineCache } from './pipelineCache.ts';
 import { shaderModule } from './shaderModules.ts';
+import { shadowMapEntries, shadowMapLayout } from './sunShadeBinding.ts';
 
 /**
  * The scatter pass: one base mesh drawn many times, deformed by wind in the vertex stage.
@@ -48,6 +49,8 @@ export const SCATTER_FRAG_SIZE = SCATTER_BINDINGS.SCATTER_FRAG.uniformSize;
 
 const VERT_BINDING = SCATTER_BINDINGS.SCATTER_VERT.uniforms;
 const FRAG_BINDING = SCATTER_BINDINGS.SCATTER_FRAG.uniforms;
+/** The sun's map, which a blade asks at each of its vertices. */
+const SUN_MAP = SCATTER_BINDINGS.SCATTER_VERT.textures.uSunShadows;
 
 const VISIBILITY_VERTEX = 0x1;
 const VISIBILITY_FRAGMENT = 0x2;
@@ -188,6 +191,7 @@ export function createScatterBindGroupLayout(device: GPUDevice): GPUBindGroupLay
         visibility: VISIBILITY_FRAGMENT,
         buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: SCATTER_FRAG_SIZE },
       },
+      ...shadowMapLayout(SUN_MAP, VISIBILITY_VERTEX),
     ],
   });
 }
@@ -197,6 +201,8 @@ export function createScatterBindGroup(
   layout: GPUBindGroupLayout,
   perPass: GPUBuffer,
   perFrame: GPUBuffer,
+  sunMap: GPUTextureView,
+  shadowSampler: GPUSampler,
 ): GPUBindGroup {
   return device.createBindGroup({
     label: 'scatter.bindGroup',
@@ -204,6 +210,7 @@ export function createScatterBindGroup(
     entries: [
       { binding: VERT_BINDING, resource: { buffer: perPass, size: SCATTER_VERT_SIZE } },
       { binding: FRAG_BINDING, resource: { buffer: perFrame, size: SCATTER_FRAG_SIZE } },
+      ...shadowMapEntries(SUN_MAP, sunMap, shadowSampler),
     ],
   });
 }

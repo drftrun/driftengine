@@ -233,6 +233,11 @@ export interface SurfaceMaterial<Texture = SurfaceTexture> {
    */
   receivesDecals?: boolean;
   /**
+   * How much of the weather lies on it, 0 to 1: of the wet, the puddles and the snow of `Environment`. 1 unless stated. 0 for what
+   * is no ground, a person or a car on the move, and for a floor that is indoors where no `Precipitation.shelter` says so.
+   */
+  weathered?: number;
+  /**
    * How the surface answers light, when the standard model is not what it is made of: brushed
    * metal, hair, skin, an eye — `anisotropicModel`, `hairModel`, `skinModel`, `eyeModel` — or it lies
    * under a clear coat or has a sheen, `finishModel`. Null or absent is the standard model, exactly as before. **A pipeline of its own**, compiled the first

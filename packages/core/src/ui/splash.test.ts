@@ -6,6 +6,7 @@ import {
   forcedSplash,
   holdSplash,
   splashDecision,
+  splashMinimum,
   splashWanted,
 } from './splash.ts';
 
@@ -97,6 +98,13 @@ test('a badge holds until the game has painted, and never past the cap', () => {
      so the cap is checked first rather than last. */
   expect(splashDecision(19_999, 60_000, true)).toBe('hold');
   expect(splashDecision(20_000, 60_000, true)).toBe('swap');
+});
+
+test('A GAME MAY KEEP THE BADGE LONGER AND NOT SHORTER, whatever it asks for', () => {
+  expect(splashMinimum(undefined)).toBe(3_000);
+  expect(splashMinimum(4_500)).toBe(4_500);
+  for (const short of [0, 1_200, -5, Number.NaN]) expect(splashMinimum(short)).toBe(3_000);
+  expect(splashMinimum(90_000), 'and never past the cap').toBe(20_000);
 });
 
 /*

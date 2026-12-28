@@ -4,7 +4,8 @@ Every page of DriftEngine's manual, generated from `docs/manual/` in the engine'
 
 Each page is Markdown at `https://raw.githubusercontent.com/drftrun/driftengine/v<version>/docs/manual/<page>`, where
 `<version>` is the installed engine's, from `node -p "require('@driftengine/core/package.json').version"`,
-so what it says matches the code the project runs.
+so what it says matches the code the project runs. Where there is no project yet, put `main` in place of
+`v<version>`: that is the newest release.
 The same page is on the web at `https://driftengine.dev/docs/<page>`, without the `.md`.
 
 ## Getting started
@@ -93,7 +94,7 @@ Everything that puts pixels on the screen: meshes and materials, lights and shad
 - `rendering/reflections.md`: **Reflections.** What shiny surfaces show: the sky gradient, a captured room, a grid of probes baked a little at a time, bounced light and an HDR sky.
 - `rendering/sky-and-atmosphere.md`: **Sky and atmosphere.** A sky of real air that lights the world under it, or one you paint; a sun, moon and stars placed by a celestial clock for a real latitude and date.
 - `rendering/clouds.md`: **Clouds.** Clouds with a body to stand under, fly through and look down on, by height and cover or put by hand, lit by the sky and shading the ground.
-- `rendering/fog-and-weather.md`: **Fog and weather.** Height fog and linear fog, the underwater atmosphere, one wind for the scene, rain that stops under roofs, lightning, and storm debris.
+- `rendering/fog-and-weather.md`: **Fog and weather.** Height fog and linear fog, one wind for the scene, rain, snow and hail that stop under roofs, wet and white ground, lightning, and debris in a storm.
 - `rendering/water.md`: **Water.** One water for sea, lake, fountain and canal: waves the wind builds, Fresnel and planar reflections, caustics, and the view from below.
 - `rendering/wet-surfaces.md`: **Wet surfaces.** A world that gets wet in the rain and dries after, puddles that fade at their rims and mirror the street, and the sheen of an oil slick.
 - `rendering/post-processing.md`: **Post-processing.** The scene target screen effects need, brightness kept above white, bloom, ambient occlusion, and multisampled and temporal antialiasing.

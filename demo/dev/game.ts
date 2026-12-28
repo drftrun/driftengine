@@ -752,6 +752,15 @@ scenes['real'] = () => {
 scenes['screens'] = screensYard;
 scenes['hud'] = hudYard;
 const project = (template?.make ?? scenes[asked.get('scene') ?? 'yard'] ?? yard)();
+/* `?world.weather=snow&world.hour=9` says something else of every scene's world: a number where it reads as one. */
+for (const [name, value] of asked) {
+  if (!name.startsWith('world.')) continue;
+  for (const scene of Object.values(project.scenes))
+    scene.world = {
+      ...scene.world,
+      [name.slice(6)]: value !== '' && Number.isFinite(Number(value)) ? Number(value) : value,
+    };
+}
 /* `?hud=engine` has the engine draw what lies over it, to be held against the page's. */
 if (asked.get('hud') !== null) project.game.settings['hud'] = asked.get('hud');
 /* `?shade=1` lays a shader over the whole picture, for what is drawn under one. */

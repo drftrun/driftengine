@@ -1,3 +1,6 @@
+import { WATER_LAMPS_UNIT, WATER_SUN_UNIT } from './lightBudget.ts';
+import { bindSunShade, createSunShade } from './sunShade.ts';
+import { bindWaterShade, createWaterShade, type WaterShading } from './waterShade.ts';
 import type { ReadonlyMat4 } from 'gl-matrix';
 
 import type { DryHulls } from './dryHulls.ts';
@@ -334,6 +337,8 @@ export class WaterRenderer {
     outputTransform = 0,
     outputExposure = 1,
     behind: WaterBehind | null = null,
+    /** What stands before the sun and the lamps. Absent, nothing does. */
+    shading: WaterShading | null = null,
   ): void {
     /*
      * Where the sheet is laid, and how far one unit of it reaches. The ocean
@@ -404,6 +409,7 @@ export class WaterRenderer {
         underwaterEnabled,
         lights,
         lightFalloff,
+        shading ?? this.unshaded,
       );
       gl.uniform1f(wet.uniforms['uWetReach'] ?? null, edge.reach);
       blendKeeping(gl, gl.ONE, gl.SRC_ALPHA);
@@ -439,6 +445,7 @@ export class WaterRenderer {
       underwaterEnabled,
       lights,
       lightFalloff,
+      shading ?? this.unshaded,
     );
     /* A pair since 2026-08-28: a body is bounded along each of its own axes. The ocean passes one number twice. */
     gl.uniform2fv(u['uGridSpan'] ?? null, w.span);
@@ -546,13 +553,24 @@ export class WaterRenderer {
     underwaterEnabled: boolean,
     lights: PointLightSet | null,
     lightFalloff: 'smooth' | 'inverseSquare',
+    shading: WaterShading,
   ): void {
     gl.uniform3fv(u['uDirectionalDir'] ?? null, directionalDir);
     gl.uniform3fv(u['uDirectionalColor'] ?? null, directionalColor);
     gl.uniform3fv(u['uAmbient'] ?? null, ambient);
     bindPointLights(gl, u, lights, lightFalloff);
+    bindSunShade(gl, u, shading.sun, WATER_SUN_UNIT, shading.sunMap);
+    bindWaterShade(gl, u, shading.lamps, WATER_LAMPS_UNIT, shading.lampMaps);
     bindAtmosphere(gl, u, atmosphere, camera.position[1] ?? 0, underwaterEnabled);
   }
+
+  /** For whoever draws water without a renderer's shadows: every light whole. */
+  private readonly unshaded: WaterShading = {
+    sun: createSunShade(),
+    lamps: createWaterShade(),
+    sunMap: null,
+    lampMaps: null,
+  };
 
   /** The pass over what the water has wetted, made for the first body with an edge and for no water without one. */
   private makeWet(gl: WebGL2RenderingContext): WetPass {

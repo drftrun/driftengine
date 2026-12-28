@@ -11,6 +11,7 @@ import { DEPTH_FORMAT } from './flatPass.ts';
 import type { PipelineCache } from './pipelineCache.ts';
 import type { UniformFields } from './scatterPass.ts';
 import { shaderModule } from './shaderModules.ts';
+import { shadowMapEntries, shadowMapLayout } from './sunShadeBinding.ts';
 import { SCENE_ALPHA_COVERS } from '../../sceneCoverage.ts';
 
 /**
@@ -25,6 +26,8 @@ export const PARTICLE_VERT_FIELDS: UniformFields = PARTICLE_BINDINGS.PARTICLE_VE
 export const PARTICLE_VERT_SIZE = PARTICLE_BINDINGS.PARTICLE_VERT.uniformSize;
 
 const VERT_BINDING = PARTICLE_BINDINGS.PARTICLE_VERT.uniforms;
+/** The sun's map, which a puff asks at each corner. In every material's group, as they share the vertex stage. */
+const SUN_MAP = PARTICLE_BINDINGS.PARTICLE_VERT.textures.uSunShadows;
 const FRAG_BINDING = PARTICLE_BINDINGS.PARTICLE_SMOKE_FRAG.uniforms;
 
 /** Each material's own fragment block; the three are very different sizes. */
@@ -134,12 +137,15 @@ export interface GpuParticles {
   readonly fragUniforms: GPUBuffer;
   readonly vertStaging: ArrayBuffer;
   readonly vertFloats: Float32Array;
+  readonly vertInts: Int32Array;
   readonly fragStaging: ArrayBuffer;
   readonly fragFloats: Float32Array;
   readonly fragInts: Int32Array;
   readonly fields: UniformFields;
   /** The group of a material that does not fade; one that does holds the depth copy, so it is `fadeGroup`. */
-  readonly bindGroup: GPUBindGroup | null;
+  bindGroup: GPUBindGroup | null;
+  /** The sun's map as its group holds it: another one, and the group is made again. */
+  sunMap: GPUTextureView | null;
   /**
    * The encoder this batch was last drawn into, by the renderer's count, or -1.
    *
@@ -165,8 +171,8 @@ export interface GpuParticles {
  * draw call thought it was setting. Two `'mote'` batches in one frame — a near field left
  * `fog` unset and a far one at `{ fog: true }`, exactly what this material exists to let a
  * caller ask for — drew identically, both taking whichever batch's uniforms happened to be
- * written last. `layout` still comes from the caller and is shared per material: it is
- * structural, not data, so nothing about sharing it can go stale mid-frame.
+ * written last. The layout is shared per material: it is structural, not data, so nothing about
+ * sharing it can go stale mid-frame. The group itself is made at the first draw, which knows the sun's map.
  */
 export function createGpuParticles(
   device: GPUDevice,
@@ -178,7 +184,6 @@ export function createGpuParticles(
   erosion: number,
   coreGain: number,
   fog: boolean,
-  layout: GPUBindGroupLayout,
   fragFields: UniformFields,
   fragSize: number,
   sprite: SpriteOptions | null = null,
@@ -273,13 +278,13 @@ export function createGpuParticles(
     fragUniforms,
     vertStaging,
     vertFloats: new Float32Array(vertStaging),
+    vertInts: new Int32Array(vertStaging),
     fragStaging,
     fragFloats: new Float32Array(fragStaging),
     fragInts: new Int32Array(fragStaging),
     fields: fragFields,
-    bindGroup: fadesAsCard(material)
-      ? null
-      : createParticleBindGroup(device, layout, vertUniforms, fragUniforms, fragSize),
+    bindGroup: null,
+    sunMap: null,
     dispose(): void {
       cornerBuffer.destroy();
       instances.destroy();
@@ -357,6 +362,7 @@ export function createParticleBindGroupLayout(
         visibility: VISIBILITY_FRAGMENT,
         buffer: { type: 'uniform', minBindingSize: fragSize },
       },
+      ...shadowMapLayout(SUN_MAP, VISIBILITY_VERTEX),
       /* The image, filtered. */
       ...(material === 'sprite'
         ? [
@@ -412,6 +418,8 @@ export function createFadingBindGroup(
   depth: GPUTextureView,
   linear: GPUSampler,
   nearest: GPUSampler,
+  sunMap: GPUTextureView,
+  shadowSampler: GPUSampler,
 ): GPUBindGroup {
   const { uSprite } = PARTICLE_BINDINGS.PARTICLE_SPRITE_FRAG.textures;
   const at = depthBinding(batch.material);
@@ -421,6 +429,7 @@ export function createFadingBindGroup(
     entries: [
       { binding: VERT_BINDING, resource: { buffer: batch.vertUniforms, size: PARTICLE_VERT_SIZE } },
       { binding: FRAG_BINDING, resource: { buffer: batch.fragUniforms, size: fragSize } },
+      ...shadowMapEntries(SUN_MAP, sunMap, shadowSampler),
       /* By the material and not by whether there is one: smoke that was given an image ignores it. */
       ...(batch.material === 'sprite'
         ? [
@@ -440,6 +449,8 @@ export function createParticleBindGroup(
   perDraw: GPUBuffer,
   perFrame: GPUBuffer,
   fragSize: number,
+  sunMap: GPUTextureView,
+  shadowSampler: GPUSampler,
 ): GPUBindGroup {
   return device.createBindGroup({
     label: 'particle.bindGroup',
@@ -447,6 +458,7 @@ export function createParticleBindGroup(
     entries: [
       { binding: VERT_BINDING, resource: { buffer: perDraw, size: PARTICLE_VERT_SIZE } },
       { binding: FRAG_BINDING, resource: { buffer: perFrame, size: fragSize } },
+      ...shadowMapEntries(SUN_MAP, sunMap, shadowSampler),
     ],
   });
 }

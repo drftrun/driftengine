@@ -1,3 +1,4 @@
+import { SUN_SHADE_GLSL } from './sunShade.ts';
 import { FOG_GLSL } from './fog.ts';
 import { OUTPUT_TRANSFORM_GLSL } from './outputTransform.ts';
 import { glslIsFarDepth, glslSceneDepthToNdc } from '../depthConvention.ts';
@@ -177,6 +178,9 @@ out float vFrame;
 out float vViewDepth;
 /** Half its width in metres: a puff fades where it meets something over no more than that. */
 out float vHalfWidth;
+/** How much of the sun gets to this corner, for what is lit by it. */
+out float vSun;
+${SUN_SHADE_GLSL}
 
 void main() {
   float s = sin(aSpin);
@@ -262,6 +266,7 @@ void main() {
   vAge = aAge;
   vSeed = aSeed;
   vWorldPos = world;
+  vSun = sunShade(world);
   /*
    * The blade's own facing, flipped toward the viewer. A cross has no meaningful
    * outward normal, and a puff of smoke is not a surface — but it does have to be
@@ -307,6 +312,7 @@ in vec3 vNormal;
 in float vFrame;
 in float vViewDepth;
 in float vHalfWidth;
+in float vSun;
 
 uniform float uTime;
 uniform vec3 uDirectionalDir;
@@ -356,7 +362,7 @@ void main() {
    * which is exactly the "coloured box" failure the fidelity rules name.
    */
   float ndl = dot(n3, uDirectionalDir) * 0.5 + 0.5;
-  vec3 lit = uAmbient + uDirectionalColor * ndl;
+  vec3 lit = uAmbient + uDirectionalColor * (ndl * vSun);
 
   /*
    * Each lamp as it lights the ground beside the puff: its own exponent or the world's falloff, and its cone. A spot lit

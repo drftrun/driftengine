@@ -9,6 +9,7 @@ import { DEPTH_FORMAT } from './flatPass.ts';
 import type { PipelineCache } from './pipelineCache.ts';
 import type { UniformFields } from './scatterPass.ts';
 import { shaderModule } from './shaderModules.ts';
+import { shadowMapEntries, shadowMapLayout } from './sunShadeBinding.ts';
 import { SCENE_ALPHA_COVERS } from '../../sceneCoverage.ts';
 
 /**
@@ -35,6 +36,10 @@ const DETAIL = WATER_BINDINGS.WATER_FRAG.textures.uDetail;
 
 /** A copy of the opaque world's depth, for the edge of the water. A blank where there is none to read. */
 const BEHIND = WATER_BINDINGS.WATER_FRAG.textures.uSceneDepth;
+
+/** What stands before the sun and before the lamps, one sampler for the two. */
+const SUN_MAP = WATER_BINDINGS.WATER_FRAG.textures.uSunShadows;
+const LAMP_MAPS = WATER_BINDINGS.WATER_FRAG.textures.uPointShadows;
 
 const VISIBILITY_VERTEX = 0x1;
 const VISIBILITY_FRAGMENT = 0x2;
@@ -182,6 +187,8 @@ export function createWaterBindGroupLayout(device: GPUDevice): GPUBindGroupLayou
         visibility: VISIBILITY_FRAGMENT,
         sampler: { type: 'non-filtering' },
       },
+      ...shadowMapLayout(SUN_MAP, VISIBILITY_FRAGMENT),
+      shadowMapLayout(LAMP_MAPS, VISIBILITY_FRAGMENT)[0] as GPUBindGroupLayoutEntry,
     ],
   });
 }
@@ -207,6 +214,9 @@ export function createWaterBindGroup(
   detailSampler: GPUSampler,
   behind: GPUTextureView,
   behindSampler: GPUSampler,
+  sunMap: GPUTextureView,
+  lampMaps: GPUTextureView,
+  shadowSampler: GPUSampler,
 ): GPUBindGroup {
   return device.createBindGroup({
     label: 'water.bindGroup',
@@ -222,6 +232,8 @@ export function createWaterBindGroup(
       { binding: DETAIL.sampler, resource: detailSampler },
       { binding: BEHIND.texture, resource: behind },
       { binding: BEHIND.sampler, resource: behindSampler },
+      ...shadowMapEntries(SUN_MAP, sunMap, shadowSampler),
+      { binding: LAMP_MAPS.texture, resource: lampMaps },
     ],
   });
 }

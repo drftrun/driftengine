@@ -1,3 +1,4 @@
+import { depthCompareOf, setDepthCompare } from './depthCompare.ts';
 import { setViewport } from './glViewport.ts';
 import { mat3 } from 'gl-matrix';
 
@@ -421,14 +422,13 @@ export class PointShadowArray implements PointShadowTarget {
      * **Saved and restored rather than put back to a named compare.** This used to end with
      * `depthFunc(LESS)`, which was the frame's compare when it was written and stopped being it
      * the moment the engine could draw reversed: after one point-shadow copy the whole rest of the
-     * frame tested the wrong way, and a scene with point shadows lost most of its pixels. Reading
-     * the state back costs one `getParameter` on a path that already binds a framebuffer, and it
-     * cannot go stale the way a constant can.
+     * frame tested the wrong way, and a scene with point shadows lost most of its pixels. Taken from
+     * where it was set (`depthCompare.ts`) and not asked of the context, which waits for the card.
      */
-    const wasDepthFunc = gl.getParameter(gl.DEPTH_FUNC) as number;
-    gl.depthFunc(gl.ALWAYS);
+    const wasDepthFunc = depthCompareOf(gl);
+    setDepthCompare(gl, gl.ALWAYS);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.depthFunc(wasDepthFunc);
+    setDepthCompare(gl, wasDepthFunc);
 
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);

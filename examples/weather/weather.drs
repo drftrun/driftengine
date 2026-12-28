@@ -1,4 +1,4 @@
-// The weather over the street: what each kind of sky does to the fog, the wet, the rain and the
+// The weather over the street: what each kind of sky does to the fog, the wet, what falls and the
 // wind, eased so a change of weather arrives instead of switching on, and when lightning strikes.
 //
 // The page's switch sets `kind`, and the page calls `advance` once a frame and draws what it says.
@@ -13,6 +13,7 @@ enum Sky {
     Clear
     Rain
     Storm
+    Snow
 }
 
 data Weather {
@@ -22,7 +23,10 @@ data Weather {
     fog: f32 = 0.003
     gloom: f32 = 0
     wetness: f32 = 0
-    rain: f32 = 0
+    // How hard it falls, and whether that is snow; and how much snow lies.
+    fall: f32 = 0
+    snowing: bool = false
+    snow: f32 = 0
     wind: f32 = 3
     // Lightning: seconds to the next strike, how many there have been, and what is left of the flash.
     nextStrike: f32 = 2
@@ -38,6 +42,7 @@ fn fogFor(kind: Sky) -> f32 {
         Clear => 0.003
         Rain => 0.012
         Storm => 0.014
+        Snow => 0.016
     }
 }
 
@@ -46,14 +51,16 @@ fn gloomFor(kind: Sky) -> f32 {
         Clear => 0
         Rain => 0.3
         Storm => 1
+        Snow => 0.2
     }
 }
 
-fn rainFor(kind: Sky) -> f32 {
+fn fallFor(kind: Sky) -> f32 {
     return match kind {
         Clear => 0
         Rain => 0.6
         Storm => 1
+        Snow => 0.8
     }
 }
 
@@ -62,6 +69,7 @@ fn windFor(kind: Sky) -> f32 {
         Clear => 3
         Rain => 3
         Storm => 9
+        Snow => 1
     }
 }
 
@@ -77,10 +85,22 @@ fn toward(value: f32, target: f32, rate: f32, dt: f32) -> f32 {
 fn advance(sky: mut Weather, dt: f32) -> bool {
     sky.fog = toward(sky.fog, fogFor(sky.kind), 0.004, dt)
     sky.gloom = toward(sky.gloom, gloomFor(sky.kind), 0.3, dt)
-    sky.rain = toward(sky.rain, rainFor(sky.kind), 0.4, dt)
     sky.wind = toward(sky.wind, windFor(sky.kind), 2, dt)
-    // The road gets wet in seconds and dries over a minute.
-    if sky.rain > 0.05 {
+    // Rain ends before snow begins, and the other way round.
+    if sky.fall > 0 && sky.snowing != (sky.kind == Sky.Snow) {
+        sky.fall = toward(sky.fall, 0, 0.6, dt)
+    } else {
+        sky.snowing = sky.kind == Sky.Snow
+        sky.fall = toward(sky.fall, fallFor(sky.kind), 0.4, dt)
+    }
+    // Snow covers the road in half a minute, and thaws as slowly.
+    if sky.snowing && sky.fall > 0.05 {
+        sky.snow = toward(sky.snow, 0.9, 0.04, dt)
+    } else {
+        sky.snow = toward(sky.snow, 0, 0.03, dt)
+    }
+    // It gets wet in seconds and dries over a minute.
+    if sky.fall > 0.05 && !sky.snowing {
         sky.wetness = toward(sky.wetness, 1, 0.3, dt)
     } else {
         sky.wetness = toward(sky.wetness, 0, 0.02, dt)

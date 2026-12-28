@@ -5,6 +5,7 @@
  *     /cutoutDither.html?taa=1            a temporal resolve: the right half is dithered and averaged
  *     /cutoutDither.html?samples=4        multisampled: the right half takes alpha-to-coverage
  *     ...&backend=webgl2
+ *     ...&flat=1                        eleven bands of one coverage each: what is uneven within one is the card's own
  *
  * A fringe of strands — one texture of thin vertical hairs, each solid at its core and falling to
  * nothing over a couple of texels, and fading out towards its tips — on two cards in front of a
@@ -44,6 +45,21 @@ function at(x: number, y: number, z: number): Float32Array {
   return m;
 }
 
+/** Eleven bands, none of the wall kept to all of it, each the same throughout. */
+function paintBands(): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 220;
+  const ctx = canvas.getContext('2d');
+  if (ctx === null) return canvas;
+  const image = ctx.createImageData(220, 220);
+  for (let i = 0; i < 220 * 220; i++) {
+    const band = Math.floor((i % 220) / 20) / 10;
+    image.data.set([40, 26, 18, Math.round(255 * band)], i * 4);
+  }
+  ctx.putImageData(image, 0, 0);
+  return canvas;
+}
+
 /** Thin dark strands with a soft core, fading towards the bottom: a fringe of hair. */
 function paintStrands(): HTMLCanvasElement {
   const size = 256;
@@ -76,6 +92,7 @@ async function main(): Promise<void> {
   const created = await createRenderer(canvas, askedQuality(), DEV_RENDERER);
   await created.renderer.ready();
   const renderer: RendererApi = created.renderer;
+  const isFlat = new URLSearchParams(location.search).get('flat') === '1';
 
   const env = createEnvironment();
   env.directionalDir = [0.3, 0.8, 0.52];
@@ -100,7 +117,9 @@ async function main(): Promise<void> {
   const card = renderer.createMesh(
     new MeshBuilder().addBox([0, 0, 0], [1.2, 1.2, 0.001], [1, 1, 1]).build({ planarUvs: true }),
   );
-  const strands = renderer.createSurfaceTexture(paintStrands(), { colorSpace: 'srgb' });
+  const strands = renderer.createSurfaceTexture(isFlat ? paintBands() : paintStrands(), {
+    colorSpace: 'srgb',
+  });
   const hard: SurfaceMaterial<SurfaceTextureHandle> = {
     albedo: strands,
     cutout: 0.5,

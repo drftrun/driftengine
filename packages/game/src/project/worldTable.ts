@@ -26,6 +26,9 @@ export interface WorldGroup {
   readonly fields: readonly Field[];
 }
 
+/** Every weather in which something falls. */
+const FALLS = ['rain', 'storm', 'snow', 'hail'] as const;
+
 const DRAWN = when('sky', 'day');
 const PLAIN = when('sky', 'plain');
 const SHOWN = when('sky', 'picture');
@@ -133,9 +136,75 @@ export const WORLD_GROUPS: readonly WorldGroup[] = [
       choice(
         'weather',
         'Weather',
-        { clear: 'Clear', rain: 'Rain', storm: 'Storm', snow: 'Snow' },
+        { clear: 'Clear', rain: 'Rain', storm: 'Storm', snow: 'Snow', hail: 'Hail' },
         'clear',
-        'What falls from the sky.',
+        'What falls from the sky. Nothing of it falls under a roof.',
+      ),
+      number('fall', 'How hard', 0.7, 'How hard it falls: a drizzle at 0.2, a cloudburst at 1.', {
+        min: 0,
+        max: 1,
+        step: 0.05,
+        ...when('weather', ...FALLS),
+      }),
+      number(
+        'fallSize',
+        'How large',
+        1,
+        'Of the drops, the flakes or the stones. 1 is as they are.',
+        {
+          min: 0.3,
+          max: 4,
+          step: 0.05,
+          ...when('weather', ...FALLS),
+        },
+      ),
+      number('fallSpeed', 'How fast', 1, 'It comes down. 1 is as it does.', {
+        min: 0.2,
+        max: 3,
+        step: 0.05,
+        ...when('weather', ...FALLS),
+      }),
+      number('splashes', 'Splashes', 1, 'Where it lands, 0 for none.', {
+        min: 0,
+        max: 1,
+        step: 0.05,
+        ...when('weather', 'rain', 'storm', 'hail'),
+      }),
+      number(
+        'puddles',
+        'Puddles',
+        0.5,
+        'How much of what is level is under water once it is wet.',
+        {
+          min: 0,
+          max: 1,
+          step: 0.05,
+          ...when('weather', 'rain', 'storm'),
+        },
+      ),
+      number('gathers', 'Snow gathers', 0.85, 'How much of the ground it covers in the end.', {
+        min: 0,
+        max: 1,
+        step: 0.05,
+        ...when('weather', 'snow'),
+      }),
+      number(
+        'snowGround',
+        'Snow lies',
+        0,
+        'How much of it there is on the ground whatever the weather, as on a clear winter day.',
+        {
+          min: 0,
+          max: 1,
+          step: 0.05,
+        },
+      ),
+      number(
+        'weatherTurns',
+        'Weather turns in',
+        20,
+        'How long the ground takes to get wet when a rule changes the weather. What falls begins sooner, and drying and thawing take three times as long.',
+        { min: 0, max: 600, unit: 's' },
       ),
       number(
         'thickness',
@@ -174,8 +243,8 @@ export const WORLD_GROUPS: readonly WorldGroup[] = [
         'weatherSound',
         'The weather',
         'rain',
-        'Goes on while it falls.',
-        when('weather', 'rain', 'storm', 'snow'),
+        'Goes on while it falls, and as loud as it falls hard. Snow is silent unless another sound is chosen.',
+        when('weather', ...FALLS),
       ),
       noise('windSound', 'The wind', 'none', 'Goes on, louder the harder it blows.'),
       noise(

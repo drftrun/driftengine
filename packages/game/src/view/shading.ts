@@ -63,6 +63,7 @@ const UNSAID: Material = {
   emissiveScale: undefined,
   relief: undefined,
   mirror: undefined,
+  weathered: undefined,
 };
 
 /** `#rrggbb` as one number, which is how a shader is given a colour. */

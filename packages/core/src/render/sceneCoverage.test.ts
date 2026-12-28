@@ -19,6 +19,9 @@ import {
   CANVAS_ALPHA_COVERS,
   SCENE_ALPHA_COVERS,
   SCENE_OPAQUE_OVER_PAGE,
+  blendCovering,
+  drawsOnCanvas,
+  holdsScene,
 } from './sceneCoverage.ts';
 import { RUSH_FRAG } from './shaders/rush.ts';
 import { reconResolveWgsl } from './shaders/recon/resolve.wgsl.ts';
@@ -253,4 +256,39 @@ test('AND ON WEBGPU THE CACHE SAYS IT, for the scene and for the canvas after it
   expect(alphaOf()).toBe(SCENE_ALPHA_COVERS);
   cache('canvas').get('a', covering);
   expect(alphaOf()).toBe(CANVAS_ALPHA_COVERS);
+});
+
+/** A context that keeps the alpha half of the last blend it was given. */
+function blendedAlpha(): { gl: WebGL2RenderingContext; alpha: () => string } {
+  let last = '';
+  const gl = {
+    ZERO: 0,
+    ONE: 1,
+    ONE_MINUS_SRC_ALPHA: 0x0303,
+    blendFuncSeparate: (_s: number, _d: number, source: number) =>
+      (last = source === 1 ? 'one' : 'zero'),
+  };
+  return { gl: gl as unknown as WebGL2RenderingContext, alpha: () => last };
+}
+
+test('WHAT COVERS A CANVAS THAT HOLDS NO SCENE COVERS IT, so an interface on a canvas of its own hides the page', () => {
+  /* A game with its menus on a second canvas and no renderer there: its panels let the page through whatever their alpha,
+     since a share of a surface was written where the browser reads a cover. */
+  const own = blendedAlpha();
+  blendCovering(own.gl, 1, own.gl.ONE_MINUS_SRC_ALPHA);
+  expect(own.alpha()).toBe('one');
+});
+
+test('and one that holds a scene keeps the share the occlusion reads, until the frame is presented over a page', () => {
+  const scene = blendedAlpha();
+  holdsScene(scene.gl, false);
+  blendCovering(scene.gl, 1, scene.gl.ONE_MINUS_SRC_ALPHA);
+  expect(scene.alpha()).toBe('zero');
+  const over = blendedAlpha();
+  holdsScene(over.gl, true);
+  blendCovering(over.gl, 1, over.gl.ONE_MINUS_SRC_ALPHA);
+  expect(over.alpha()).toBe('zero');
+  drawsOnCanvas(over.gl, true);
+  blendCovering(over.gl, 1, over.gl.ONE_MINUS_SRC_ALPHA);
+  expect(over.alpha()).toBe('one');
 });

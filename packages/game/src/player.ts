@@ -10,6 +10,7 @@ import {
   DensityGovernor,
   LevelGovernor,
   createRenderer,
+  holdSplash,
   startLoop,
   whenSettled,
 } from '@driftengine/core';
@@ -55,6 +56,7 @@ import type { ProjectData, SceneData, VariableValue } from './project/types.ts';
 import {
   bounces,
   cloudsFor,
+  dropsFor,
   mirrorsFor,
   finenessFor,
   contentsOf,
@@ -90,6 +92,20 @@ export interface LogLine {
   readonly thing: string | null;
 }
 
+/** What a start is made of, told as a share of it all. */
+class Steps {
+  private behind = 0;
+  constructor(
+    private readonly all: number,
+    private readonly tell: ((done: number) => void) | undefined,
+  ) {}
+  readonly done = (): void => {
+    this.behind += 1;
+    this.tell?.(Math.min(1, this.behind / this.all));
+  };
+  readonly end = (): void => this.tell?.(1);
+}
+
 /** What a player is given: where to draw, the game, and where its files are. */
 export interface GamePlayerOptions {
   readonly canvas: HTMLCanvasElement;
@@ -109,6 +125,8 @@ export interface GamePlayerOptions {
   readonly view?: GameView;
   /** Skip the first screen. */
   readonly immediate?: boolean;
+  /** How much of starting is done, 0 to 1, for whoever shows a bar. A game that is a program says nothing, as it alone would know. */
+  readonly onProgress?: (done: number) => void;
   /**
    * Keep how long frames take and where the graphics card spends them, which `measured` says: for whoever makes the game
    * faster. The renderer is asked to time its passes, which WebGPU can only be asked as it starts, so it is said here.
@@ -297,7 +315,19 @@ export class GamePlayer {
     });
   }
 
+  /** The engine's badge stays over it until its first screen is up, and not only its first frame, which has nothing on it yet. */
   static async create(given: GamePlayerOptions): Promise<GamePlayer> {
+    let lift = (): void => undefined;
+    try {
+      return await GamePlayer.make(given, () => {
+        holdSplash(new Promise<void>((done) => (lift = done)));
+      });
+    } finally {
+      lift();
+    }
+  }
+
+  private static async make(given: GamePlayerOptions, covered: () => void): Promise<GamePlayer> {
     /* A game kept before some part of a project existed is played as one with that part empty. */
     const options = { ...given, project: completeProject(given.project) };
     const report = (text: string): void => options.log?.({ level: 'warning', text, thing: null });
@@ -317,17 +347,23 @@ export class GamePlayer {
         }),
         { splash: markFor(globalThis.location?.hostname ?? '') },
       );
+      covered();
       renderer.resize();
       view = new GameView(renderer, options.assets, {
         report,
         bounced: bounces(grade, options.project.game.settings),
         detail: grade === 'high' || grade === 'extra' ? 1 : grade === 'medium' ? 0.5 : 0,
         clouds: cloudsFor(grade, options.project.game.settings),
+        drops: dropsFor(grade),
         mirrors: mirrorsFor(grade, options.project.game.settings),
         people: finenessFor(grade),
         siblings: (path) => siblingsOf(options.project, path),
       });
     }
+    const models = [...modelsIn(options.project)];
+    /* The renderer, the shaders, each model, the project's own, its scripts, and frames that come as fast as they will. */
+    const steps = new Steps(2 + models.length + 2 + 3, options.onProgress);
+    steps.done();
     let { shaders } = options;
     if (shaders === undefined) {
       const made = await loadShaders(options.project.shaders, view.renderer.backend === 'webgpu');
@@ -336,14 +372,15 @@ export class GamePlayer {
     }
     useOwnKinds([...(options.code?.components ?? []), ...shaderKinds(shaders)]);
     view.shading.use(shaders);
+    steps.done();
     const player = new GamePlayer(options, view);
     if (player.ownsView) player.startDetail(chosen, grade);
     player.startCode();
     view.models.expect(options.project);
     await Promise.all([
-      view.prepare(modelsIn(options.project)),
-      view.prepareProject(options.project),
-      player.linkScripts(),
+      ...models.map((path) => view.prepare([path]).then(steps.done)),
+      view.prepareProject(options.project).then(steps.done),
+      player.linkScripts().then(steps.done),
     ]);
     player.openScene(player.sceneId, player.remembered());
     player.useInterface();
@@ -356,6 +393,7 @@ export class GamePlayer {
     });
     /* Drawn under whatever covers the load until it moves: what is seen first is compiled first, and that is seconds on a phone. */
     if (player.ownsView) await whenSettled(view.renderer, { frames: 10, mostMs: SETTLES });
+    steps.end();
     if (options.immediate === true) player.begin();
     else player.showFirst();
     return player;
@@ -1213,16 +1251,13 @@ export class GamePlayer {
     const { play, view } = this;
     if (play === null) return;
     /* Only what is played is judged: a first screen waits for what is still being made ready behind it. */
-    this.density?.observe(dt, !this.running);
-    if (this.levels !== null || this.measuring !== null) {
-      /* Polled once for both: a sample read is a sample gone. */
-      const sample = view.renderer.gpuTimer.poll();
-      if (this.levels !== null) {
-        const gpuMs = sample === null ? null : sample.shadows + sample.reflection + sample.rest;
-        this.levels.observe(dt, gpuMs, !this.running);
-      }
-      this.measuring?.observe(dt, sample);
-    }
+    const timed = this.levels !== null || this.measuring !== null;
+    /* Polled once for all three: a sample read is a sample gone. */
+    const sample = timed ? view.renderer.gpuTimer.poll() : null;
+    const gpuMs = sample === null ? null : sample.shadows + sample.reflection + sample.rest;
+    this.density?.observe(dt, !this.running, gpuMs);
+    this.levels?.observe(dt, gpuMs, !this.running);
+    this.measuring?.observe(dt, sample);
     this.controls.poll(this.looks());
     this.followMenu(play);
     /* A screen that holds the game is drawn over the last step there was, and moves by itself. */

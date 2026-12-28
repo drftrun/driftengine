@@ -13,6 +13,7 @@ import { carMeshes } from './carMesh.ts';
 import type { CarLook } from './carMesh.ts';
 import { between } from './placing.ts';
 import { moverOf } from './movers.ts';
+import { WEATHER_ON_MOVERS } from './weather.ts';
 
 interface Made {
   readonly body: MeshHandle;
@@ -43,12 +44,17 @@ export class Cars {
   private readonly seen: Seen[] = [];
   private count = 0;
   private frame = 0;
-  private readonly paint: SurfaceMaterial<SurfaceTextureHandle> = { reflectivity: 0.32 };
+  private readonly paint: SurfaceMaterial<SurfaceTextureHandle> = {
+    reflectivity: 0.32,
+    weathered: WEATHER_ON_MOVERS,
+  };
   private readonly glass: SurfaceMaterial<SurfaceTextureHandle> = {
+    weathered: 0,
     reflectivity: 0.55,
     roughnessScale: 1,
   };
   private readonly lit: SurfaceMaterial<SurfaceTextureHandle> = {
+    weathered: 0,
     reflectivity: 0.2,
   };
 

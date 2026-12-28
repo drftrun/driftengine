@@ -173,3 +173,39 @@ test('reset clears the evidence without touching the scale', () => {
   expect(play(g, 1, () => BAD)).toBeNull();
   expect(g.scale).toBe(2);
 });
+
+/** The same, with the card's own time for a frame, which a timer answers for one in eight. */
+function playTimed(
+  g: ResolutionGovernor,
+  windows: number,
+  frameMs: number,
+  gpuMs: number,
+): number | null {
+  let last: number | null = null;
+  for (let i = 0; i < windows * windowFrames; i++) {
+    const decided = g.sample(frameMs, true, i % 8 === 0 ? gpuMs : null);
+    if (decided !== null) last = decided;
+  }
+  return last;
+}
+
+test('A PICTURE THE PROCESSOR IS LATE WITH IS NOT MADE SMALLER, since the card has time to spare', () => {
+  const g = new ResolutionGovernor(1);
+  expect(playTimed(g, 20, BAD, 6)).toBeNull();
+  expect(g.scale).toBe(1);
+});
+
+test('and one the card is late with still is, as is one nobody timed', () => {
+  const timed = new ResolutionGovernor(1);
+  expect(playTimed(timed, 2, BAD, budgetMs + 15)).toBe(1 - dropStep);
+  const untimed = new ResolutionGovernor(1);
+  expect(play(untimed, 2, () => BAD)).toBe(1 - dropStep);
+});
+
+test('a window the processor was late with is no reason to climb either', () => {
+  const g = new ResolutionGovernor(1);
+  play(g, 2, () => BAD);
+  expect(g.scale).toBe(1 - dropStep);
+  playTimed(g, raisePatience * 3, BAD, 6);
+  expect(g.scale, 'nothing was learnt of what the card can do').toBe(1 - dropStep);
+});

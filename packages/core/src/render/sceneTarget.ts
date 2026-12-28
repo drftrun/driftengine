@@ -136,7 +136,39 @@ export class SceneTarget {
   /** Whether anything actually reads the resolved depth. Nothing is copied if not. */
   private depthWanted = false;
   /** Set once if the driver refuses the depth copy, so it is attempted once and not per frame. */
-  private depthBlitRefused = false;
+  /**
+   * Whether the driver takes each of the copies made here, or null until its first since the targets were made. **Asked of
+   * that one alone**: `getError` waits for everything the card was given before it answers, tens of microseconds on a
+   * desktop and far more on a phone, and four of them in every picture were most of what a laptop's processor spent in the
+   * engine. A combination of formats that was taken once is taken every time, and one refused is refused every time.
+   */
+  private readonly takes: Record<'color' | 'depth' | 'resolvedDepth', boolean | null> = {
+    color: null,
+    depth: null,
+    resolvedDepth: null,
+  };
+  private warnedDepthBlit = false;
+
+  /** Copy the whole of the bound read framebuffer into the draw one, and whether that was taken. */
+  private copyAll(which: keyof SceneTarget['takes'], bits: number): boolean {
+    const { gl, takes, width, height } = this;
+    if (takes[which] === false) return false;
+    const first = takes[which] === null;
+    /*
+     * Drained first, and this is not defensive tidiness. `getError` returns whatever error is *pending*, from anywhere, and
+     * clears it — so a check that does not start from a clean queue attributes somebody else's mistake to this call. That
+     * happened here immediately: an unrelated error elsewhere in the frame was read as the driver refusing depth, which
+     * switched motion blur off permanently and silently.
+     */
+    while (first && gl.getError() !== gl.NO_ERROR) {
+      /* discard whatever was already pending */
+    }
+    /* `NEAREST` because the rectangles are the same size, so there is nothing to filter and the choice only decides which
+       refusals are possible. */
+    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, bits, gl.NEAREST);
+    if (first) takes[which] = gl.getError() === gl.NO_ERROR;
+    return takes[which] === true;
+  }
 
   private readonly program: WebGLProgram;
   private readonly uniforms: Record<string, WebGLUniformLocation | null>;
@@ -217,9 +249,10 @@ export class SceneTarget {
   /** Match the target to the drawing buffer. Cheap when unchanged. */
   private ensureSize(width: number, height: number): void {
     if (this.width === width && this.height === height && this.framebuffer !== null) return;
-    const { gl } = this;
+    const { gl, takes } = this;
     this.width = width;
     this.height = height;
+    takes.color = takes.depth = takes.resolvedDepth = null;
 
     if (this.texture === null) this.texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
@@ -624,27 +657,7 @@ export class SceneTarget {
 
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, source);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.colorCopyFramebuffer);
-    /* Drained first, for the reason `resolve` gives at length: `getError` reports whatever is
-       pending from anywhere, so a check that does not start clean blames this call for somebody
-       else's mistake — and did, once, permanently disabling an effect. */
-    while (gl.getError() !== gl.NO_ERROR) {
-      /* discard whatever was already pending */
-    }
-    /* `NEAREST` because the rectangles are the same size, so there is nothing to filter and the
-       choice only decides which refusals are possible. */
-    gl.blitFramebuffer(
-      0,
-      0,
-      this.width,
-      this.height,
-      0,
-      0,
-      this.width,
-      this.height,
-      gl.COLOR_BUFFER_BIT,
-      gl.NEAREST,
-    );
-    const refused = gl.getError() !== gl.NO_ERROR;
+    const taken = this.copyAll('color', gl.COLOR_BUFFER_BIT);
     /*
      * **Back to what the caller was drawing into, whichever that was** — read before the copy and
      * handed back, never assumed. It was the scene's framebuffer, assumed, and a pane drawn into a
@@ -653,7 +666,7 @@ export class SceneTarget {
      */
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, drawing);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, reading);
-    if (refused) return null;
+    if (!taken) return null;
     this.colorCopyFilled = true;
     this.colorCopyMips = false;
     if (mips) this.fillColorCopyMips();
@@ -696,6 +709,7 @@ export class SceneTarget {
   ): WebGLTexture | null {
     if (this.depthCopy === null || this.depthCopyFramebuffer === null) return null;
     if (this.depthCopyFilled && !afresh) return this.depthCopy;
+    if (this.takes.depth === false) return null;
     const { gl } = this;
     const source = this.msaaFramebuffer ?? this.framebuffer;
     if (source === null) return null;
@@ -704,29 +718,11 @@ export class SceneTarget {
 
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, source);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.depthCopyFramebuffer);
-    /* Drained first, for the reason `resolve` gives at length: `getError` reports whatever is
-       pending from anywhere, so a check that does not start clean blames this call for
-       somebody else's mistake — and did, once, permanently disabling an effect. */
-    while (gl.getError() !== gl.NO_ERROR) {
-      /* discard whatever was already pending */
-    }
-    gl.blitFramebuffer(
-      0,
-      0,
-      this.width,
-      this.height,
-      0,
-      0,
-      this.width,
-      this.height,
-      gl.DEPTH_BUFFER_BIT,
-      gl.NEAREST,
-    );
-    const refused = gl.getError() !== gl.NO_ERROR;
+    const taken = this.copyAll('depth', gl.DEPTH_BUFFER_BIT);
     /* Back to what the caller was drawing into, read rather than assumed: see `snapshotColor`. */
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, drawing);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, reading);
-    if (refused) return null;
+    if (!taken) return null;
     this.depthCopyFilled = true;
     return this.depthCopy;
   }
@@ -945,36 +941,10 @@ export class SceneTarget {
         gl.COLOR_BUFFER_BIT,
         gl.NEAREST,
       );
-      if (this.depthWanted && !this.depthBlitRefused) {
-        /*
-         * Drained first, and this is not defensive tidiness. `getError` returns whatever
-         * error is *pending*, from anywhere, and clears it — so a check that does not start
-         * from a clean queue attributes somebody else's mistake to this call. That happened
-         * here immediately: an unrelated error elsewhere in the frame was read as the driver
-         * refusing depth, which switched motion blur off permanently and silently.
-         */
-        while (gl.getError() !== gl.NO_ERROR) {
-          /* discard whatever was already pending */
-        }
-        gl.blitFramebuffer(
-          0,
-          0,
-          this.width,
-          this.height,
-          0,
-          0,
-          this.width,
-          this.height,
-          gl.DEPTH_BUFFER_BIT,
-          gl.NEAREST,
-        );
-        /*
-         * Asked once rather than every frame: `getError` is a synchronisation point, and a
-         * format combination that was refused on the first frame will be refused on every
-         * one. After that the effect that wanted depth simply does not run.
-         */
-        if (gl.getError() !== gl.NO_ERROR) {
-          this.depthBlitRefused = true;
+      if (this.depthWanted && !this.copyAll('resolvedDepth', gl.DEPTH_BUFFER_BIT)) {
+        /* After that the effect that wanted depth simply does not run. */
+        if (!this.warnedDepthBlit) {
+          this.warnedDepthBlit = true;
           console.warn(
             'SceneTarget: this driver will not resolve multisampled depth, so effects that ' +
               'read it are off. The frame itself is unaffected.',
@@ -1013,7 +983,7 @@ export class SceneTarget {
      * below.
      */
     let aoTexture: WebGLTexture | null = null;
-    if (ao !== undefined && !this.depthBlitRefused && this.depth !== null) {
+    if (ao !== undefined && this.takes.resolvedDepth !== false && this.depth !== null) {
       this.ao ??= new AmbientOcclusionPass(gl);
       aoTexture = this.ao.run(
         this.depth,
@@ -1112,7 +1082,7 @@ export class SceneTarget {
     gl.uniform1i(this.uniforms['uDepth'] ?? null, 1);
     /* Off if the driver would not give the depth back, so the shader never samples a
        texture that holds whatever was in it before. */
-    const motionUsable = motion !== undefined && !this.depthBlitRefused;
+    const motionUsable = motion !== undefined && this.takes.resolvedDepth !== false;
     gl.uniform1f(this.uniforms['uMotionStrength'] ?? null, motionUsable ? motion.strength : 0);
     gl.uniform1f(this.uniforms['uMotionMax'] ?? null, motion?.max ?? 0);
     if (motionUsable) {
@@ -1123,7 +1093,7 @@ export class SceneTarget {
      * that would not give the depth back leaves that texture holding a previous frame, and a
      * circle of confusion computed from it defocuses the wrong half of the picture.
      */
-    const dofUsable = dof !== undefined && !this.depthBlitRefused;
+    const dofUsable = dof !== undefined && this.takes.resolvedDepth !== false;
     gl.uniform1f(this.uniforms['uDofStrength'] ?? null, dofUsable ? dof.strength : 0);
     if (dofUsable) {
       gl.uniform1f(this.uniforms['uFocusDistance'] ?? null, dof.distance);

@@ -1,3 +1,4 @@
+import { bindSunShade, createSunShade, type SunShade } from './sunShade.ts';
 import type { FrameView } from './frameView.ts';
 import type { Vec3 } from '../math/color.ts';
 import { compileProgram, uniformLocations } from './shader.ts';
@@ -57,7 +58,16 @@ const MAX_DROP_M = CAUSTICS_MAX_DROP_M;
 export const CAUSTICS_CELL_M = 3;
 const CELL_M = CAUSTICS_CELL_M;
 
-/** Reused per frame: the colour of the light the water is reflecting. */
+/** How much of the sun, and of the sky, the water throws back: what `causticTint` is told. */
+export const CAUSTICS_SUN_SHARE = 0.85;
+export const CAUSTICS_SKY_SHARE = 1.5;
+
+/** One of the two lights the water reflects, as the net is drawn in it. */
+export function causticTint(light: Readonly<Vec3>, share: number, out: Float32Array): void {
+  for (let i = 0; i < 3; i++) out[i] = (light[i] ?? 0) * share;
+}
+
+/** Reused per frame: the colour of one of the lights the water is reflecting. */
 const scratchTint = new Float32Array(3);
 
 export class CausticsRenderer {
@@ -119,6 +129,9 @@ export class CausticsRenderer {
     /** The renderer's `passGrade`: the frame's, but none in a probe's face or a capture. */
     outputTransform = 0,
     outputExposure = 1,
+    /** What stands before the sun, and its map. Absent, nothing does. */
+    shade: SunShade | null = null,
+    sunMap: WebGLTexture | null = null,
   ): boolean {
     if (this.vertexCount === 0) return false;
     const u = this.uniforms;
@@ -139,12 +152,14 @@ export class CausticsRenderer {
      * The ambient term is not decoration. Under a bridge at night the sun
      * contributes nothing, and a caustic that switched off with the sun would
      * take the best image in the game with it — while skylight on water is a real
-     * source, and it is what a phone camera sees under a bridge after dusk.
+     * source, and it is what a phone camera sees under a bridge after dusk. Two uniforms, since only
+     * the sun has a shadow: water in the shade still throws the sky.
      */
-    scratchTint[0] = (directionalColor[0] ?? 0) * 0.85 + (ambient[0] ?? 0) * 1.5;
-    scratchTint[1] = (directionalColor[1] ?? 0) * 0.85 + (ambient[1] ?? 0) * 1.5;
-    scratchTint[2] = (directionalColor[2] ?? 0) * 0.85 + (ambient[2] ?? 0) * 1.5;
+    causticTint(directionalColor, CAUSTICS_SUN_SHARE, scratchTint);
     gl.uniform3fv(u['uTint'] ?? null, scratchTint);
+    causticTint(ambient, CAUSTICS_SKY_SHARE, scratchTint);
+    gl.uniform3fv(u['uSkyTint'] ?? null, scratchTint);
+    bindSunShade(gl, u, shade ?? this.unshaded, 0, sunMap);
 
     // The same sea state, from the same wind, as every other body of water.
     const windSpeed = Math.hypot(windX, windZ);
@@ -171,6 +186,8 @@ export class CausticsRenderer {
     endBlend(gl);
     return true;
   }
+
+  private readonly unshaded = createSunShade();
 
   dispose(gl: WebGL2RenderingContext): void {
     for (const buffer of this.buffers) gl.deleteBuffer(buffer);

@@ -60,6 +60,21 @@ export interface Environment extends Atmosphere {
    */
   wetness?: number;
   /**
+   * How hard rain is falling on the ground, 0 to 1: rings on what is wet and level. `Precipitation` is what falls, and this is what
+   * it does where it lands. 0 unless stated.
+   */
+  rain?: number;
+  /**
+   * How much of what is level is under water once it is wet, 0 to 1: puddles where the ground happens to be low, which mirror as
+   * far as the scene has something to mirror. They come and go with `wetness`. 0 unless stated.
+   */
+  puddles?: number;
+  /**
+   * How much snow lies, 0 to 1: on what faces up and under an open sky, in patches at first and over everything at 1. 0 unless
+   * stated. It is a colour and not a height: see `SurfaceMaterial.weathered` for what it should leave alone.
+   */
+  snow?: number;
+  /**
    * The share of facade windows lit, 0 to 1, which a scene sets from its time of day. Windows switch
    * on in steps by a per-window hash, so a rising share lights more windows rather than brightening
    * the ones already lit. 0 unless stated.

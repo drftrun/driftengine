@@ -114,8 +114,11 @@ export class DensityGovernor {
    *
    * **`hidden` is not slowness.** A frame behind a menu, or the first after a tab comes back, says nothing about the
    * machine, and a governor that believed it would soften a picture that was drawn perfectly.
+   *
+   * `gpuMs` is the card's own time for a frame where `renderer.gpuTimer.poll()` answered this one: with it, a picture the
+   * processor is late with stays as sharp as it is. See `ResolutionGovernor.sample`.
    */
-  observe(dtSec: number, hidden = false): number | null {
+  observe(dtSec: number, hidden = false, gpuMs: number | null = null): number | null {
     const { governor, control } = this;
     if (this.stopped || hidden) return null;
     const frameMs = dtSec * 1000;
@@ -136,7 +139,7 @@ export class DensityGovernor {
     }
 
     const before = governor.scale;
-    const next = governor.sample(frameMs, true);
+    const next = governor.sample(frameMs, true, gpuMs);
     if (next === null) return null;
     if (next < before) {
       /*

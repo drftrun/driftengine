@@ -8,6 +8,7 @@ import type { UniformFields } from './scatterPass.ts';
 import { DEPTH_FORMAT } from './flatPass.ts';
 import type { PipelineCache } from './pipelineCache.ts';
 import { shaderModule } from './shaderModules.ts';
+import { shadowMapEntries, shadowMapLayout } from './sunShadeBinding.ts';
 import { SCENE_ALPHA_KEEPS } from '../../sceneCoverage.ts';
 
 /**
@@ -25,6 +26,7 @@ export const CAUSTICS_FRAG_SIZE = CAUSTICS_BINDINGS.CAUSTICS_FRAG.uniformSize;
 
 const VERT_BINDING = CAUSTICS_BINDINGS.CAUSTICS_VERT.uniforms;
 const FRAG_BINDING = CAUSTICS_BINDINGS.CAUSTICS_FRAG.uniforms;
+const SUN_MAP = CAUSTICS_BINDINGS.CAUSTICS_FRAG.textures.uSunShadows;
 
 const VISIBILITY_VERTEX = 0x1;
 const VISIBILITY_FRAGMENT = 0x2;
@@ -111,6 +113,7 @@ export function createCausticsBindGroupLayout(device: GPUDevice): GPUBindGroupLa
         visibility: VISIBILITY_FRAGMENT,
         buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: CAUSTICS_FRAG_SIZE },
       },
+      ...shadowMapLayout(SUN_MAP, VISIBILITY_FRAGMENT),
     ],
   });
 }
@@ -120,6 +123,8 @@ export function createCausticsBindGroup(
   layout: GPUBindGroupLayout,
   vertices: GPUBuffer,
   fragments: GPUBuffer,
+  sunMap: GPUTextureView,
+  shadowSampler: GPUSampler,
 ): GPUBindGroup {
   return device.createBindGroup({
     label: 'caustics.bindGroup',
@@ -127,6 +132,7 @@ export function createCausticsBindGroup(
     entries: [
       { binding: VERT_BINDING, resource: { buffer: vertices, size: CAUSTICS_VERT_SIZE } },
       { binding: FRAG_BINDING, resource: { buffer: fragments, size: CAUSTICS_FRAG_SIZE } },
+      ...shadowMapEntries(SUN_MAP, sunMap, shadowSampler),
     ],
   });
 }

@@ -476,8 +476,23 @@ export async function createRenderer(
     } catch (error) {
       choice.device.destroy();
       const detail = error instanceof Error ? error.message : String(error);
+      /*
+       * Said whoever asked: a machine that has WebGPU and could not start on it is not a machine without it, and `reason`
+       * is read by nobody.
+       */
+      console.warn(`[driftengine] WebGPU could not start, so WebGL2 is asked: ${detail}`);
+      let renderer: RendererApi;
+      try {
+        renderer = await webgl2();
+      } catch (second) {
+        /* The canvas may hold WebGPU's context already, and then WebGL2 refuses it as if there were none anywhere. */
+        const also = second instanceof Error ? second.message : String(second);
+        throw new Error(`WebGPU could not start (${detail}), and neither could WebGL2: ${also}`, {
+          cause: error,
+        });
+      }
       return built({
-        renderer: await webgl2(),
+        renderer,
         backend: 'webgl2',
         reason: `WebGPU surface failed, fell back: ${detail}`,
       });

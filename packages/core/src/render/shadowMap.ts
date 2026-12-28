@@ -88,10 +88,15 @@ export const TAPS_AGREE = 0.0039;
  * one ends. A frame has `dynamic` or `near` and not both, since they are one layer. What it gives up is the second occluder the
  * peel keeps, which is read outside that square only, and glass, whose tint comes from the static pass everywhere. It is of the
  * frame whose `static` pass it follows: where that is drawn again without it, nothing near is read. See `SunLayersFilled`.
+ *
+ * `shelter` is no shadow of the sun's: it is what keeps the weather off, everything that casts seen from where rain comes from,
+ * and lives in the same array because no program has a texture unit left for another. It is drawn by `Precipitation.shelter`,
+ * read by what falls and by the ground it falls on, and kept until it is drawn again. Glass is in it as a wall is: rain does
+ * not come through a pane.
  */
-export type SunShadowLayer = 'static' | 'static-peel' | 'dynamic' | 'near';
+export type SunShadowLayer = 'static' | 'static-peel' | 'dynamic' | 'near' | 'shelter';
 
-/** The array layer a pass draws into. */
+/** The array layer a pass draws into, for the maps that have a fixed place: the shelter's is `SunShadowArray.shelterLayer`. */
 export function sunLayerIndex(layer: SunShadowLayer): number {
   return layer === 'static'
     ? SUN_STATIC_LAYER
@@ -105,7 +110,11 @@ export class SunShadowArray {
   /** Replaced once, when glass first casts: see `growForGlass`. */
   private current: WebGLTexture;
   private layerCount: number;
+  /** The static and the moving map, and the peel where there is one: 2 or 3, whatever has been added after them. */
+  private readonly maps: number;
   private glass = false;
+  /** Where the shelter's layer is, or -1 while there is none: always the last. */
+  private shelterAt = -1;
 
   private readonly framebuffer: WebGLFramebuffer;
   /**
@@ -124,7 +133,8 @@ export class SunShadowArray {
     peeled = false,
   ) {
     this.size = size;
-    this.layerCount = peeled ? 3 : 2;
+    this.maps = peeled ? 3 : 2;
+    this.layerCount = this.maps;
 
     const texture = createSunTexture(gl, size, this.layerCount);
     this.current = texture;
@@ -201,6 +211,16 @@ export class SunShadowArray {
     return this.layerCount;
   }
 
+  /** Whether there is a second static layer to draw the peel into. */
+  get hasPeel(): boolean {
+    return this.maps > SUN_PEELED_LAYER;
+  }
+
+  /** The shelter's layer, or -1 while nothing has asked for one. */
+  get shelterLayer(): number {
+    return this.shelterAt;
+  }
+
   /** Whether the two glass layers exist: from the first glass a sun pass is offered, for good. */
   get hasGlass(): boolean {
     return this.glass;
@@ -222,17 +242,37 @@ export class SunShadowArray {
    */
   growForGlass(gl: WebGL2RenderingContext): boolean {
     if (this.glass) return false;
+    this.grow(gl, true, this.shelterAt >= 0);
+    return true;
+  }
+
+  /** Add the shelter's layer, once, as `growForGlass` adds its two. */
+  growForShelter(gl: WebGL2RenderingContext): boolean {
+    if (this.shelterAt >= 0) return false;
+    this.grow(gl, this.glass, true);
+    return true;
+  }
+
+  /** The array again with room for what is asked, and every layer it holds carried across, the shelter's to its new place. */
+  private grow(gl: WebGL2RenderingContext, glass: boolean, shelter: boolean): void {
     const old = this.current;
-    const oldLayers = this.layerCount;
-    const layers = SUN_GLASS_MOVING_LAYER + 1;
+    const kept = this.glass ? SUN_GLASS_MOVING_LAYER + 1 : this.maps;
+    const oldShelter = this.shelterAt;
+    const base = glass ? SUN_GLASS_MOVING_LAYER + 1 : this.maps;
+    const layers = base + (shelter ? 1 : 0);
     const texture = createSunTexture(gl, this.size, layers);
     const read = gl.createFramebuffer();
     if (read === null) throw new Error('SunShadowArray: createFramebuffer failed');
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.framebuffer);
-    for (let layer = 0; layer < oldLayers; layer++) {
-      gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER, gl.DEPTH_ATTACHMENT, old, 0, layer);
+    for (let layer = 0; layer < layers; layer++) {
+      const from = layer < kept ? layer : shelter && layer === base ? oldShelter : -1;
       gl.framebufferTextureLayer(gl.DRAW_FRAMEBUFFER, gl.DEPTH_ATTACHMENT, texture, 0, layer);
+      if (from < 0) {
+        gl.clearBufferfv(gl.DEPTH, 0, FAR_PLANE);
+        continue;
+      }
+      gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER, gl.DEPTH_ATTACHMENT, old, 0, from);
       gl.blitFramebuffer(
         0,
         0,
@@ -246,18 +286,14 @@ export class SunShadowArray {
         gl.NEAREST,
       );
     }
-    for (let layer = oldLayers; layer < layers; layer++) {
-      gl.framebufferTextureLayer(gl.DRAW_FRAMEBUFFER, gl.DEPTH_ATTACHMENT, texture, 0, layer);
-      gl.clearBufferfv(gl.DEPTH, 0, FAR_PLANE);
-    }
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.deleteFramebuffer(read);
     gl.deleteTexture(old);
     this.current = texture;
     this.layerCount = layers;
-    this.glass = true;
-    return true;
+    this.glass = glass;
+    this.shelterAt = shelter ? base : -1;
   }
 
   /** Bind `layer` as the render target and clear it. Caller then draws the casters. */
@@ -266,7 +302,7 @@ export class SunShadowArray {
     if (this.peeling) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.peelFramebuffer);
     } else {
-      this.attach(gl, sunLayerIndex(layer));
+      this.attach(gl, layer === 'shelter' ? this.shelterAt : sunLayerIndex(layer));
     }
     this.clearAndRaster(gl);
   }

@@ -1,5 +1,131 @@
 [
   {
+    "version": "4.30.0",
+    "date": "2026-12-28",
+    "packages": [
+      "@driftengine/assets",
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/mcp",
+      "@driftengine/nav",
+      "@driftengine/physics"
+    ],
+    "entries": [
+      {
+        "kind": "added",
+        "short": "Rain, snow and hail you can stand in: drops lit by the scene and by the lamp behind them, blown by the wind, splashing where they land and staying out from under roofs, each part yours to set.",
+        "text": "`Precipitation` is what falls around whoever looks, and `drawPrecipitation` draws it on both backends. It is a kind, `'rain'`, `'snow'` or `'hail'`, and a look that can be changed while it falls: how hard, how many, how large, how fast, how long a streak a shutter sees, how solid, a tint, how far a flake sways, how much of a light behind a drop comes through it, and the splashes. The card places every piece from its number, so forty thousand flakes take no buffer and no time of the processor's; on an RX 9070 XT rain in the air costs 0.02 ms at 1080p. Each is a drop drawn along its own path, never thinner than a pixel and paler instead, lit by the sky, the sun and the lamps it passes. `shelter(renderer, casters)` looks for roofs with the casters a shadow pass already has, and only when something has moved: nothing falls under one, and splashes land on it. The same viewer at the same moment sees the same rain, so a replay does."
+      },
+      {
+        "kind": "changed",
+        "short": "A game that rains with `RainField` has the new rain without changing a line: drops with soft ends, lit by the scene, in place of flat strokes. It now takes `kind` as well, for snow and hail.",
+        "text": "`RainField` handed to `drawLines` is drawn as weather now, by the same pass as `Precipitation`. Its `count`, `radiusM`, `heightM`, `speedMps`, `streakSec` and `ground` mean what they did, the colour, width and opacity given to `drawLines` are its tint, size and strength, and `segments.count` lowered after `update` still thins it. Its strokes were flat, square at the ends and the same at midnight as at noon, so a game may find it set a colour by hour that the scene's light now does: a colour near white is right for most. What it cannot do is keep the ground dry under a roof, which is `Precipitation`'s `shelter`."
+      },
+      {
+        "kind": "added",
+        "short": "Weather on every surface: rings on wet ground, water standing in the hollows and running down walls, and snow that comes in patches, closes and lies on what faces up, on grass as on stone.",
+        "text": "`Environment` takes `rain`, `puddles` and `snow` beside `wetness`, each 0 to 1, and every lit surface shows them on both backends: rings and ripples on what is wet, water in the hollows of level ground that mirrors the sky, and snow that settles on what faces up and rounds it. Grass whitens blade by blade. Where the weather has looked for a roof none of it happens beneath one. `SurfaceMaterial.weathered` is how much of it a material takes, 1 unless said: a small number for people, cars and whatever moves about. A scene that asks for none compiles none of it; wet ground costs 0.27 ms at 1080p on an RX 9070 XT and lying snow 0.31. The weather example has a fourth sky, that snows."
+      },
+      {
+        "kind": "changed",
+        "short": "Weather in a game made of files: hail as well, how hard it falls, how large and how fast, puddles, splashes, how much snow gathers, and a change of weather that takes its time instead of switching.",
+        "text": "A world's weather is `clear`, `rain`, `storm`, `snow` or `hail`, with `fall`, `fallSize`, `fallSpeed`, `splashes`, `puddles`, `gathers` and `snowGround` beside it, and `weatherTurns` for how long the ground takes to get wet or white when a rule changes the weather: what fell stops before another kind begins, a street dries slower than it got wet, and a scene that opens in the rain is wet already. `snowGround` is snow lying on a clear day. Nothing falls under a roof. People, cars and boats get wet and gather little snow. Snow is silent unless a sound is chosen for it, and rain is as loud as it falls hard. A weaker device draws fewer drops of the same rain. **A world that rains has puddles now without being asked**: set `puddles` to 0 for a street as it was."
+      },
+      {
+        "kind": "added",
+        "short": "One loading screen from the first paint to the game: a page can draw the engine's badge itself, a game can say on it what is being waited for, and its bar fills as far as you say.",
+        "text": "`saySplash({ words, done })` puts a line under the engine's mark and fills its bar, 0 to 1, or sweeps it where nobody can say how long. `SplashProgress` gives each part of a load its share of one bar, which fills once and never goes back. `bar` sets the bar's colour, track, width and height, and `failed` keeps the plate up with the reason on it where a game will not start; it used to leave after twenty seconds over nothing. `splashPlate(words)` is the same plate as HTML for a build to write into a page, so that it is there before the game's bundle is, and `createRenderer` takes that one over where it stands. The manual's Display page has it all."
+      },
+      {
+        "kind": "changed",
+        "short": "A game from DriftEngine Studio loads on one screen: the mark from the first moment, what is being fetched and how much of it there is, then that it starts, until the game's own title is up.",
+        "text": "It was a bare bar on a dark page, then the engine's badge with a bar of its own, and then the game's first picture with no title on it yet. The page a delivered or published game runs on now shows the badge from its first paint, says `Downloading` with the game's name and how many megabytes of how many have come, then `Starting`, with one bar for both, and stays until the first screen of the game is there. A file that never came is said on the same plate and is not written over by those that still arrive. A game with a loading screen of its own shows it afterwards, as before."
+      },
+      {
+        "kind": "changed",
+        "short": "The engine's badge stays its three seconds whatever `minMs` says: a longer time is taken and a shorter one is not. `splash: false` turns it off as before.",
+        "text": "`{ splash: { minMs } }` could cut the badge short, down to a flash that read as a fault. It only lengthens the wait now. The three seconds count from when the badge was first painted, so a page that draws it itself has used them up by the time a large game is loaded."
+      },
+      {
+        "kind": "changed",
+        "short": "A phone's WebGL2 shades every lamp a desktop does, up to sixteen a pixel, where most phones had room for four. A game that would rather have fewer on a phone says so with `maxLights`.",
+        "text": "The lit stage kept each lamp in uniforms, and a phone that allows a fragment shader 256 vectors, or the 224 WebGL2 promises, had room for four of them beside everything else, so a street of lamps lost most of its light there. Lamps are in a uniform block now, which counts against neither, and every part of the lit stage fits every device. Pretending to be such a phone on a desktop gives the desktop's picture to the pixel. More lamps are more work: `maxLights` in the quality lowers it."
+      },
+      {
+        "kind": "fixed",
+        "short": "Water stops taking the sun and the lamps through walls, and grass, smoke and the light that water throws stop taking the sun: a pool under a roof or behind a pier is dark where it should be.",
+        "text": "Water, its edge and its spray added the sun's glint and each lamp's light with no look at what stood between, and grass, smoke and caustics the sun's. All of them ask the shadow maps the lit stage asks now, on both backends, and water also asks each lamp's own map. Smoke still takes a lamp's light through a wall."
+      },
+      {
+        "kind": "changed",
+        "short": "WebGL2 does far less for each draw: a material goes only into the program that draws it, and the card is asked nothing in a frame. A fight of two dressed people makes 17,500 calls, from 38,900.",
+        "text": "Every lit program there was got every material written into it, whether it drew with it or not, and a scene of people has a dozen. A material is written into a program as that program next draws. And several passes asked the card for its state or its errors in every picture, which can make the processor wait for it: each is asked once for a target, as it is made, and what the renderer itself set is remembered."
+      },
+      {
+        "kind": "changed",
+        "short": "People, posed meshes, lightmapped rooms and surfaces of your own are drawn by the short lit program wherever they are plain, on both backends. On integrated cards that is the larger part of a frame.",
+        "text": "The lit stage has a short program without the parts a plain surface never uses, and only plain surfaces with no model had it. Skin, hair, cloth, glazed and custom surfaces, skinned and morphed meshes, animated crowds and lightmapped surfaces have it now where they are opaque and plain otherwise. The pictures are the same to the pixel on eighteen pages and three games. The short program compiles behind the whole one, so a first second is as it was."
+      },
+      {
+        "kind": "fixed",
+        "short": "Scattered pixels of one bright colour on WebGL2 with Intel's cards on Linux, over what is drawn after skin or a custom surface, are gone where a short program draws and held off until it does.",
+        "text": "Mesa's driver for Intel's cards lets what a large shader spilled to memory show in the picture of the next one. The short lit programs spill nothing. Until they are compiled, and for what cannot be one, the renderer sends a skinned mesh's joints to the card once more before the next draw, which makes that driver finish first; on every other driver it sends nothing. Found and traced on an Iris Xe by a consumer, whose own workaround this is. It has not been tried on such a card from here."
+      },
+      {
+        "kind": "fixed",
+        "short": "A quality changed while the game runs no longer costs a frame on WebGPU, and a resize in the middle of a frame waits for the next one.",
+        "text": "A quality changed while the game runs builds what it touches again, and something kept hold of what had gone: with temporal reconstruction on, one frame was drawn with a texture that was destroyed, and the device refused it. A `resize()` between `beginFrame` and `endFrame` did the same, and its new size is the next frame's now. Every quality setting was changed at four places of a frame, with a resize beside it, and the device refuses nothing."
+      },
+      {
+        "kind": "fixed",
+        "short": "Garments settle once when they are reset and over four pictures, not twice in one, and end where they hang. A cape far from its rest came to a stop at thirty degrees and now comes to ten.",
+        "text": "A skinned cloth that was reset or teleported ran its settling twice, both times inside one picture, and the blend back to its pose then undid part of it. It settles once, spread over `settleOver` pictures, 4 unless said, beside the blend, and keeps what it settled. The step that made a frame long at a cut is a quarter of what it was. The processor's solver and the card's still agree to 0.013 mm."
+      },
+      {
+        "kind": "fixed",
+        "short": "Paths over a navigation mesh are the shortest there are, and the same there and back. On open floors about four in ten took a longer way than they had to, now and then by several times.",
+        "text": "`NavMeshQuery` searched over the middles of doorways and pulled a line tight through them afterwards, which chooses the wrong way round something whenever a route should pass a wide opening near its end. It searches over what can be seen through each opening from the last corner turned, the method known as Polyanya, so the first way it finds is the shortest. On random floors it was held to an exact visibility graph on 1,946 routes and was never longer, in the same time as before. **Paths change where they were too long**, so a recorded run whose characters walk by `findPath` may differ."
+      },
+      {
+        "kind": "fixed",
+        "short": "A navigation mesh keeps its walls where they meet corner to corner. The floor round them kept only its outer edge, and what stood in it was walkable.",
+        "text": "Where a region of floor touched itself at one point, as round two blocks that meet at a corner, its holes were dropped, so a path went straight through a block in the middle of a hall. Its boundary is traced so that such a point belongs to one loop, and every hole is kept: a mesh that is not simplified covers exactly the cells it was made of, on sixty floors made to do this. A mesh also has no polygon without area in it any more, on whose line every point, however far away, counted as standing in it."
+      },
+      {
+        "kind": "changed",
+        "short": "Textures made for phones keep skin, skies and walls in soft light smooth: ETC2 blocks are packed as planes where that is nearer. They came back in squares of four pixels.",
+        "text": "The packer used the modes ETC2 shares with ETC1, one step of brightness for all three channels and two colours a block, which a slow gradient does not fit. It tries the format's planar mode as well, a colour at three corners and every texel between them. A picture of people is 2.7 dB nearer its source and a landscape 0.5, for a sixth more time. What it packs was read back from a card for 4,096 blocks and is what the engine's own decoder says, to the byte."
+      },
+      {
+        "kind": "fixed",
+        "short": "A beam of light seen from inside lies over whoever stands in it. They stood in it like a hole, and the beam jumped as the camera walked in, unless it was drawn at half size.",
+        "text": "From inside a light volume only its far side is drawn, and at full size that was held to the depth of the frame, so whoever stood nearer hid all of it. The march already ends at them, so the depth is left to it, on both backends. And a half-size beam or a haze on WebGL2 is kept in half floats wherever the card can, whatever the frame is kept in: its dim edge came in steps."
+      },
+      {
+        "kind": "fixed",
+        "short": "Leaves and fences on the GPU-driven pipeline cast what they show and not their whole card. A scene with nothing cut out draws its shadow map exactly as before.",
+        "text": "The shadow map of the GPU-driven pipeline had no way to leave a texel out. Where a material has an `alphaCutoff` and a picture, the map is drawn a second time over the same list for what is cut, with a stage that only discards. A forest of blocks pays 0.13 ms for it on an RX 9070 XT."
+      },
+      {
+        "kind": "changed",
+        "short": "Resolution governors shrink a picture only when the card is late, and the card's time counts compute work: `ResolutionGovernor` and `DensityGovernor` take `gpuMs` beside the frame's.",
+        "text": "A frame the processor was late with was made smaller, which made it no faster and only blurred. Given the card's own time, a governor lets such a frame be. On WebGPU that time left out compute passes, the cloth, the hair and the culling among them; every pass on the device is timed now, those of a consumer's own included."
+      },
+      {
+        "kind": "fixed",
+        "short": "The native window draws half clear pictures as a browser does again, a loop that starts late takes no time away, and a pass of your own drawn after the frame covers a canvas over a page on WebGL2.",
+        "text": "Since 4.25.1 a picture the native host had decoded was written as raw pixels, so the colour of its half clear texels differed from every browser's; all nine published scenes are Chrome's to the pixel again. `startLoop` could give its first frame a negative time where a long load came before it. And what a registered pass draws after `endFrame` onto a WebGL2 canvas that shows the page through itself is as solid as it says. A WebGPU device that will not start also says why now, and leaves the canvas for WebGL2 to use."
+      },
+      {
+        "kind": "changed",
+        "short": "The skills for coding agents open their pages before there is a project: an address says `main` in place of a version until something is installed.",
+        "text": "The manual and the examples are listed in the `driftengine` skill by an address that needs the installed version, so an agent that had read the skill and started nothing yet could open none of them. The newest release's are at `main`, which the references say."
+      }
+    ]
+  },
+  {
     "version": "4.29.4",
     "date": "2026-12-28",
     "packages": [

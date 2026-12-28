@@ -179,17 +179,14 @@ export interface RenderQuality {
   /**
    * The most point lights the lit shader will be built to shade at once. A ceiling, not a promise.
    *
-   * **What it is for is fitting a device, not tuning a picture.** Ten of the lit shader's uniform
-   * arrays are sized by this with point shadows off and twenty with them on, and GLSL ES spends a
-   * whole row of the fragment uniform grid per array *element* whatever its base type — so the
-   * full budget declares 440 rows where an Adreno 740 offers 256 and WebGL2 guarantees 224. A
-   * shader that does not link is not a slower frame, it is no frame at all.
+   * **What it is for is speed.** Every lamp near a pixel is a turn of the lit loop there: about 2.6 ms
+   * each was measured on one phone at 343 by 705. A phone's WebGL2 used to be held to eight, or four, by
+   * a limit on its uniforms, whether the game wanted that or not; the lamps are in a block since 4.30.0
+   * (`lightBlock.ts`) and it shades what is asked for, so a game that relied on being held to fewer says
+   * so here.
    *
-   * **The renderer already lowers this on its own when the part is short**, counting the shader it
-   * is about to compile against what the device reports and saying so in the console. So a
-   * consumer never has to set it to boot — this is here for the one who wants the arrays smaller
-   * than the device would force, to spend the rows on something else or to hold a scene to a
-   * budget they have measured.
+   * **The renderer still lowers it by itself where a driver refuses the program**, and says so in the
+   * console, so a consumer never has to set it to boot.
    *
    * Lowering it costs lights. `Renderer.shadedLights` reports what was actually resolved, and a
    * `PointLightBuffer` should be sized from that: the selection evicts the weakest when the buffer

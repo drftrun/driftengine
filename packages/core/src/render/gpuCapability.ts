@@ -84,6 +84,20 @@ export function clampForPart(
   };
 }
 
+/**
+ * Whether this part's driver lets one program's spilled registers show in the next one's picture: Mesa's, on Intel's cards.
+ *
+ * A lit program that says everything a surface can do needs more registers than the card has and keeps the rest in memory, and
+ * the next program, with less of it, reads what is still being written: pixels of one bright colour, scattered over whatever is
+ * drawn after skin. Reported by a consumer with an Iris Xe, on WebGL2 alone, and traced there: programs that spill nothing never
+ * show it, and neither does one drawn after the joints it stands by were sent to the card again, which makes the driver wait.
+ * Lean programs are the cure (`leanPrograms.ts`); this is for the frames until they are compiled and for what cannot be one.
+ */
+export function spillsShow(rendererName: string): boolean {
+  const name = rendererName.toLowerCase();
+  return name.includes('mesa') && name.includes('intel');
+}
+
 /** Whether this renderer string names a part known to struggle with the good profile. */
 export function isWeakGpuFamily(rendererName: string): boolean {
   const name = rendererName.toLowerCase();

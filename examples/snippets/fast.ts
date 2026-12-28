@@ -30,7 +30,12 @@ export function holdTheFrame(renderer: RendererApi): (dtSec: number, hidden: boo
     ceiling: renderer.resolutionScale,
     apply: (share) => renderer.applyResolutionScale(share),
   });
-  return (dtSec, hidden) => void density.observe(dtSec, hidden);
+  return (dtSec, hidden) => {
+    /* The card's own time where it is measured (`gpuTiming: true`): late for another reason, the picture stays sharp. */
+    const sample = renderer.gpuTimer.poll();
+    const gpuMs = sample === null ? null : sample.shadows + sample.reflection + sample.rest;
+    density.observe(dtSec, hidden, gpuMs);
+  };
 }
 // #endregion
 

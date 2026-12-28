@@ -10,6 +10,10 @@
  * have a fixed point count and moving points, and none of them should be allocating.
  */
 
+import type { Vec3 } from '../math/color.ts';
+import type { Precipitation } from './falling.ts';
+
+/** Line segments for `drawLines` to draw: two points each, `count` of them, in arrays their caller keeps and rewrites. */
 export interface LineSegments {
   /** `from` and `to` per segment, three floats each, live segments first. */
   from: Float32Array;
@@ -17,6 +21,16 @@ export interface LineSegments {
   /** How many segments of the above are live. */
   count: number;
   readonly capacity: number;
+  /**
+   * What these stand for, where they are no lines: the streaks of a `RainField`. `drawLines` then draws the rain itself, soft, lit
+   * and splashing, and reads none of the above.
+   */
+  readonly falls?: FallingLines;
+}
+
+/** Rain handed over as lines: what to draw for them, given what the caller said of the lines. */
+export interface FallingLines {
+  take(color: Readonly<Vec3>, widthM: number, opacity: number): Precipitation;
 }
 
 /** Room for `capacity` segments, which is one fewer than the points that fill them. */

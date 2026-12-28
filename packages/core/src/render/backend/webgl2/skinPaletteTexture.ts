@@ -20,7 +20,13 @@ import { paletteTextureWidth, validateSkinPalette } from '../../skinPalette.ts';
 const BLEND = new Float32Array(4);
 export class SkinPaletteTexture {
   private texture: WebGLTexture | null = null;
+  /** What was sent last, as it was then: the array is its caller's, who may have filled it again since. Kept only where asked. */
+  private kept = new Float32Array(0);
+  private keptWidth = 0;
   private joints = 0;
+
+  /** `keeps` where `again` may be asked. */
+  constructor(private readonly keeps = false) {}
 
   /**
    * Upload a palette, reallocating only when the joint count changes.
@@ -53,9 +59,23 @@ export class SkinPaletteTexture {
       gl.bindTexture(gl.TEXTURE_2D, this.texture);
     }
 
+    if (this.keeps) {
+      if (this.kept.length < palette.length) this.kept = new Float32Array(palette.length);
+      this.kept.set(palette);
+      this.keptWidth = width;
+    }
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, 1, gl.RGBA, gl.FLOAT, palette);
     BLEND[0] = dual ? 1 : 0;
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 1, 1, 1, gl.RGBA, gl.FLOAT, BLEND);
+  }
+
+  /**
+   * The same joints once more, into the texture as it is bound. It changes nothing a draw reads and makes a driver finish what was
+   * drawn by it before what is drawn next: see `spillsShow`.
+   */
+  again(gl: WebGL2RenderingContext): void {
+    if (this.texture === null || this.keptWidth === 0) return;
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.keptWidth, 1, gl.RGBA, gl.FLOAT, this.kept);
   }
 
   /** Bind to a **vertex-stage** unit. See `SKIN_PALETTE_TEXTURE_UNIT` for why that is free. */

@@ -18,7 +18,10 @@ change what you like:
 
 - **Sky.** A real one with an hour, which can go round while the game is played, a plain colour, or a
   photograph of a place, which lights the scene as well.
-- **Air.** Haze, rain, snow, wind, and haze thick enough that light shows in it. A storm has lightning, as
+- **Air.** Haze, rain, snow, hail, wind, and haze thick enough that light shows in it. How hard it falls, how
+  large and how fast are yours to say, and so are how much water stands in puddles and how much snow gathers.
+  None of it falls under a roof, and when a rule changes the weather the ground takes its time to get wet,
+  to whiten and to dry. **Snow on the ground** is there without any falling, for a clear winter day. A storm has lightning, as
   often as you say, lighting the whole picture for a moment and followed by its thunder as long after as it
   is far. **The wind carries** dust, sand, leaves, ash or snow past whoever looks, more the harder it
   blows.

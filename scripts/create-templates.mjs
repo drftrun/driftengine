@@ -134,7 +134,8 @@ const RAW = 'https://raw.githubusercontent.com/drftrun/driftengine/v<version>';
 const TREE = 'https://github.com/drftrun/driftengine/tree/v<version>';
 const VERSION_LINE =
   "`<version>` is the installed engine's, from `node -p \"require('@driftengine/core/package.json').version\"`,\n" +
-  'so what it says matches the code the project runs.';
+  'so what it says matches the code the project runs. Where there is no project yet, put `main` in place of\n' +
+  '`v<version>`: that is the newest release.';
 
 /** `SKILL.md` with every sampled block's body rewritten from the region it names. */
 export function syncedSkill(root = ROOT) {

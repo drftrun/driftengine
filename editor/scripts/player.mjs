@@ -9,6 +9,7 @@ import { readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node
 import { createHash } from 'node:crypto';
 import { build as bundle } from 'esbuild';
 import { build } from 'vite';
+import { splashPlate } from '../../packages/core/src/ui/splashPlate.ts';
 import { collectLicences } from './licences.mjs';
 
 const root = new URL('../../', import.meta.url).pathname;
@@ -79,6 +80,17 @@ async function buildPlayer(folder, entry) {
         transformIndexHtml: {
           order: 'pre',
           handler: (html) => html.replace('/src/main.ts', `/src/${entry}`),
+        },
+      },
+      {
+        name: 'the-badge-on-the-page',
+        transformIndexHtml: {
+          order: 'post',
+          handler: (html) => {
+            if (!html.includes('<!--PLATE-->'))
+              throw new Error('The page has no room for its plate.');
+            return html.replace('<!--PLATE-->', () => splashPlate('Loading the game'));
+          },
         },
       },
     ],

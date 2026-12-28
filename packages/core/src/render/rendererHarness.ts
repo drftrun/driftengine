@@ -17,6 +17,8 @@
  */
 import { countUniformVectors } from './uniformVectorBudget.ts';
 
+const UNMASKED_RENDERER = 0x9246;
+
 export function recordingGl(
   options: {
     /**
@@ -49,6 +51,8 @@ export function recordingGl(
      * `Infinity` by default, so a link only ever fails where a test asked for it.
      */
     readonly refuseLinkAbove?: number;
+    /** A driver that refuses a program for a reason of its own, told its fragment source. Refuses none by default. */
+    readonly refuseLink?: (fragment: string) => boolean;
     /**
      * Uniforms every program reports as active, each located by a handle carrying its name.
      *
@@ -63,6 +67,8 @@ export function recordingGl(
      * flips: `COMPLETION_STATUS_KHR` answers `done`. Finished by default, as every program here is.
      */
     readonly compiling?: { done: boolean };
+    /** What the part calls itself, to code that asks for its name. Withheld by default, as some browsers do. */
+    readonly part?: string;
     /** What the canvas itself reports for `SAMPLES`: its own multisampling, asked with `antialias`. 1 by default, none. */
     readonly canvasSamples?: number;
   } = {},
@@ -79,6 +85,7 @@ export function recordingGl(
   /** Each program's fragment source, gathered at `attachShader`. */
   const programFragments = new WeakMap<object, string>();
   const calls: { name: string; args: unknown[] }[] = [];
+  const enabled = new Set<unknown>();
   const constants: Record<string, number> = {
     /* The canvas's size, as a real context reports its drawing buffer; a function here made every
        jitter and every per-pixel offset divided by it a NaN. */
@@ -183,6 +190,7 @@ export function recordingGl(
   };
   const answers: Record<string, (...a: unknown[]) => unknown> = {
     getParameter: (pname: unknown) => {
+      if (pname === UNMASKED_RENDERER) return options.part ?? '';
       if (pname === constants.MAX_TEXTURE_SIZE) return 4096;
       if (pname === constants.MAX_TEXTURE_IMAGE_UNITS) return 16;
       if (pname === constants.MAX_SAMPLES) return 4;
@@ -195,6 +203,8 @@ export function recordingGl(
       return 4096;
     },
     getExtension: (name: unknown) => {
+      if (name === 'WEBGL_debug_renderer_info' && options.part !== undefined)
+        return { UNMASKED_RENDERER_WEBGL: UNMASKED_RENDERER };
       if (!extensions.has(String(name))) return null;
       /* Clip control is called as well as asked for, so its object has to carry the call. */
       if (name === 'EXT_clip_control') {
@@ -232,10 +242,11 @@ export function recordingGl(
       if (pname === constants.ACTIVE_UNIFORMS) return uniforms.length;
       if (pname === constants.ACTIVE_ATTRIBUTES) return 0;
       if (pname !== constants.LINK_STATUS) return true;
-      if (!Number.isFinite(enforcedVectors)) return true;
       if (typeof program !== 'object' || program === null) return true;
       const source = programFragments.get(program);
-      return source === undefined || countUniformVectors(source) <= enforcedVectors;
+      if (source === undefined) return true;
+      if (options.refuseLink?.(source) === true) return false;
+      return !Number.isFinite(enforcedVectors) || countUniformVectors(source) <= enforcedVectors;
     },
     getActiveUniform: (_program: unknown, index: unknown) => ({
       name: uniforms[Number(index)] ?? '',
@@ -258,6 +269,10 @@ export function recordingGl(
         ? `FRAGMENT shader uniforms count exceeds MAX_FRAGMENT_UNIFORM_VECTORS(${enforcedVectors})`
         : '',
     isContextLost: () => false,
+    /* What is on, of what a test can name. The fresh object an unnamed call answers with would say that everything is. */
+    enable: (cap: unknown) => void enabled.add(cap),
+    disable: (cap: unknown) => void enabled.delete(cap),
+    isEnabled: (cap: unknown) => enabled.has(cap),
   };
 
   const gl = new Proxy(
@@ -271,9 +286,16 @@ export function recordingGl(
             return answers[prop]?.(...args);
           };
         }
-        /* An unnamed call: recorded, and answered with a fresh object so a handle is a handle. */
+        /* An unnamed call: recorded, and answered with a fresh object so a handle is a handle. An upload is kept as it was
+           made, as a context keeps it: the array is its caller's, who fills it again for the next. */
+        const uploads = prop.startsWith('uniform');
         return (...args: unknown[]) => {
-          calls.push({ name: prop, args });
+          const kept = uploads
+            ? args.map((one) =>
+                one instanceof Float32Array || one instanceof Int32Array ? one.slice() : one,
+              )
+            : args;
+          calls.push({ name: prop, args: kept });
           return {};
         };
       },

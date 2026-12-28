@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 
 import { LineBatch } from './lineBatch.ts';
 import { recordingGl } from './rendererHarness.ts';
+import { holdsScene } from './sceneCoverage.ts';
 
 /**
  * How a stroke combines with what is behind it.
@@ -24,6 +25,8 @@ import { recordingGl } from './rendererHarness.ts';
  */
 function blendOf(additive: boolean) {
   const { gl, calls } = recordingGl();
+  /* As a renderer's context is: on a canvas of its own a stroke covers the canvas (`sceneCoverage.ts`). */
+  holdsScene(gl, false);
   const batch = new LineBatch(gl, 4, 'lineBatch.test');
   batch.drawTo(gl, 1, additive);
   const args = calls.find((call) => call.name === 'blendFuncSeparate')?.args ?? [];

@@ -30,11 +30,11 @@ import { MESH_TRANSFORM_WGSL } from './meshTransform.wgsl.ts';
  * it**, which is what keeps an opaque scene paying nothing. A cluster carries one material, so the
  * branch is coherent across every fragment of a draw rather than divergent within one.
  *
- * **The shadow pass shares this module's vertex stage and has no fragment stage at all**, so a
- * cutout surface casts the shadow of its whole quad. That is a real limitation rather than an
- * oversight: giving the depth-only pass a fragment stage would give it the material table and the
- * decode tables too, and the map is drawn every frame over the whole scene. `docs/IMPROVEMENTS.md`
- * carries the row.
+ * **The shadow pass shares this module, and asks the same question of what has a cutoff and nothing of what has none.** A scene
+ * with no cutout draws its map with the vertex stage alone, as it always did. One with some draws it twice over the same list: what
+ * is solid with no fragment stage, `solidCasterMain`, and what is cut with one that only discards, `cutCasterMain` and `casterMain`,
+ * each putting the other's clusters nowhere. So a leaf casts its leaf, and a wall pays for a second look at its corners and for no
+ * fragment. Until 4.30.0 there was no second draw, and a leaf cast its card.
  */
 
 /**
@@ -125,11 +125,38 @@ fn packVisibility(cluster: u32, triangle: u32) -> u32 {
 
 ${MESH_TRANSFORM_WGSL}
 
-@vertex
-fn vertexMain(
-  @builtin(vertex_index) vertex: u32,
-  @builtin(instance_index) slot: u32,
-) -> Varying {
+/** Whether a material's texels may be missing, so that what it covers has to be asked of each. */
+fn isCut(material: u32) -> bool {
+  let entry = materials[min(material, ${MATERIAL_SLOTS - 1}u)];
+  return entry.orm.z > 0.0 && entry.programs.x != NO_PROGRAM;
+}
+
+/** Whether the texel under this fragment is there. Its derivatives are taken first, before anything branches. */
+fn isKept(in: Varying) -> bool {
+  let entry = materials[min(in.material, ${MATERIAL_SLOTS - 1}u)];
+  let cutoff = entry.orm.z;
+  /*
+   * **A cutoff of zero skips the fetch outright**, and with it the whole decode interpreter. That
+   * branch is on a value read from a uniform by a flat-interpolated index that is constant across
+   * the draw, so it is coherent — every fragment of a cluster takes the same side of it.
+   *
+   * **The derivatives are taken before the branch**, because a texture level derived inside
+   * non-uniform control flow is what the language forbids and a discard after makes the rest of
+   * the caller non-uniform anyway. shade.wgsl.ts computes the same footprint from barycentric
+   * gradients instead, having no neighbouring invocations to difference against.
+   */
+  let uv = in.uv * entry.maps.xy;
+  let lod = surfaceLod(dpdx(uv), dpdy(uv), rasterParams.values.y);
+  /*
+   * **This branch duplicates alphaKept's own guard and is not redundant**: alphaKept answers what
+   * the picture is and this decides what the frame pays. A material with no cutout skips the
+   * decode interpreter entirely, which is the whole of why the raster can carry it at all.
+   */
+  if (!(cutoff > 0.0 && entry.programs.x != NO_PROGRAM)) { return true; }
+  return alphaKept(decodeProgram(entry.programs.x, uv, lod, rasterParams.values.x).w, cutoff);
+}
+
+fn placed(vertex: u32, slot: u32) -> Varying {
   var out: Varying;
   let cluster = clusterList[slot];
   /* metaAt, because meta is a reserved word in WGSL. A backtick cannot appear in this comment
@@ -170,32 +197,44 @@ fn vertexMain(
   return out;
 }
 
+@vertex
+fn vertexMain(
+  @builtin(vertex_index) vertex: u32,
+  @builtin(instance_index) slot: u32,
+) -> Varying {
+  return placed(vertex, slot);
+}
+
 @fragment
 fn fragmentMain(in: Varying) -> @location(0) u32 {
-  let entry = materials[min(in.material, ${MATERIAL_SLOTS - 1}u)];
-  let cutoff = entry.orm.z;
-  /*
-   * **A cutoff of zero skips the fetch outright**, and with it the whole decode interpreter. That
-   * branch is on a value read from a uniform by a flat-interpolated index that is constant across
-   * the draw, so it is coherent — every fragment of a cluster takes the same side of it.
-   *
-   * **The derivatives are taken before the branch**, because a texture level derived inside
-   * non-uniform control flow is what the language forbids and a discard below makes the rest of
-   * this function non-uniform anyway. shade.wgsl.ts computes the same footprint from barycentric
-   * gradients instead, having no neighbouring invocations to difference against.
-   */
-  let uv = in.uv * entry.maps.xy;
-  let lod = surfaceLod(dpdx(uv), dpdy(uv), rasterParams.values.y);
-  /*
-   * **This branch duplicates alphaKept's own guard and is not redundant**: alphaKept answers what
-   * the picture is and this decides what the frame pays. A material with no cutout skips the
-   * decode interpreter entirely, which is the whole of why the raster can carry it at all.
-   */
-  if (cutoff > 0.0 && entry.programs.x != NO_PROGRAM) {
-    let alpha = decodeProgram(entry.programs.x, uv, lod, rasterParams.values.x).w;
-    if (!alphaKept(alpha, cutoff)) { discard; }
-  }
+  if (!isKept(in)) { discard; }
   return in.visibility;
+}
+
+/* The two halves of a shadow map with something cut out in it. What is the other's is collapsed to a point, which covers nothing. */
+@vertex
+fn solidCasterMain(
+  @builtin(vertex_index) vertex: u32,
+  @builtin(instance_index) slot: u32,
+) -> Varying {
+  var out = placed(vertex, slot);
+  if (isCut(out.material)) { out.position = vec4<f32>(0.0, 0.0, 0.0, 0.0); }
+  return out;
+}
+
+@vertex
+fn cutCasterMain(
+  @builtin(vertex_index) vertex: u32,
+  @builtin(instance_index) slot: u32,
+) -> Varying {
+  var out = placed(vertex, slot);
+  if (!isCut(out.material)) { out.position = vec4<f32>(0.0, 0.0, 0.0, 0.0); }
+  return out;
+}
+
+@fragment
+fn casterMain(in: Varying) {
+  if (!isKept(in)) { discard; }
 }
 `;
 

@@ -62,7 +62,10 @@ const EIGHT_BIT_RGBA: ReadonlySet<string> = new Set(['rgba8unorm', 'rgba8unorm-s
 
 function pixelsOf(source: unknown): Pixels | null {
   if (typeof source !== 'object' || source === null) return null;
-  const { width, height, data } = source as Partial<Pixels>;
+  const { width, height, data, close } = source as Partial<Pixels> & { readonly close?: unknown };
+  /* A picture somebody decoded and may let go of, which pixels are not. A host without a browser keeps its bytes in sight too, and
+     holds them as a browser would: premultiplied, for the copy to divide back. */
+  if (typeof close === 'function') return null;
   const bytes = data instanceof Uint8ClampedArray || data instanceof Uint8Array;
   return typeof width === 'number' && typeof height === 'number' && bytes
     ? (source as Pixels)

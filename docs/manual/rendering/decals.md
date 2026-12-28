@@ -114,9 +114,8 @@ off the sides of what stands on it, judged by the geometric normal so a normal m
 cut it. A surface that stands in a decal's box and is not what it lands on, such as a body over its
 own shadow, says `receivesDecals: false` in its material.
 
-A frame lays at most eight. They take thirty-four of the lit shader's uniform vectors, so WebGL2
-refuses them, saying so once, on a part that has no room, and the GPU-driven pipeline does not draw
-them.
+A frame lays at most eight. They take thirty-four of the lit shader's uniform vectors on WebGL2, which
+every phone has, and the GPU-driven pipeline does not draw them.
 
 ## Which to use
 
@@ -125,7 +124,7 @@ them.
 | Surface        | Static mesh you hold the data for | Anything drawn, including moving and deforming | Anything drawn by the lit pass          |
 | Cost per frame | One draw                          | One pass over the box's pixels                 | A test per decal in every lit pixel     |
 | Look           | Any colour, lit, can glow         | Multiplies only; an ellipse                    | An image, lit, leaves the glow as it is |
-| Needs          | The mesh data                     | `screenEffects`                                | Room for 34 uniform vectors on WebGL2   |
+| Needs          | The mesh data                     | `screenEffects`                                | The lit pass, not the GPU-driven one    |
 | Limit          | None                              | 32 a frame                                     | 8 a frame                               |
 
 For marks that must survive a replay, such as a scorch left by a weapon that a replay must reproduce,

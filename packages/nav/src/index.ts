@@ -9,9 +9,9 @@
  *
  * **The graph is not replaced.** It stays right for the case it was built for — roads, corridors,
  * rails, docking lanes — which is what consumers kept arriving with, and a mesh would have asked
- * them to throw that away. Two structures, two shapes of world, one search: the query here builds a
- * `NavGraph` over polygons and hands it to core's `NavSearch`, so there is one A* in this
- * repository and not two.
+ * them to throw that away. Two structures, two shapes of world, and each its own search: `NavSearch` for a graph, whose places are
+ * points, and here one over what can be seen through a doorway, because a region has no points to go by and the middle of a door
+ * is not where a path crosses it.
  *
  * **Steering is still refused.** §6.5 reverses the refusal of a navigation *mesh*, which is a
  * function from geometry to a graph. What an agent does with a path stays a game's decision, and
@@ -33,11 +33,6 @@ export {
 } from './polymesh.ts';
 export type { NavPlacement, PolyMesh } from './polymesh.ts';
 export { NavMeshQuery, nearestPoly } from './query.ts';
-/*
- * **The graph is over portals, not polygons**, which is what makes a path the shortest one rather
- * than one about a tenth longer. `portalGraph.ts` carries the argument and the measurement that
- * opened it; `buildPolyGraph` is gone, because a node per polygon optimises a quantity no agent
- * walks and there is no reason to keep a second graph that does.
- */
+/* The doorways of a mesh, and a graph over their middles for whoever searches one with `NavSearch`. A query does without it. */
 export { attachGoal, attachStart, buildPortalGraph, dropPortalsPassed } from './portalGraph.ts';
 export type { PortalGraph } from './portalGraph.ts';

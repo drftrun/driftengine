@@ -140,7 +140,8 @@ A pass that shows the same thing however often it is drawn leaves `keepDraw` out
   none of the frame's. On a
   [transparent canvas](../start/shipping-to-the-web.md) an opaque draw hides the page instead: give the
   pipeline's target `blend: SCENE_OPAQUE_OVER_PAGE` where `device.overPage` is true, and on WebGL2
-  leave the blend state as you find it.
+  leave the blend state as you find it. On a WebGL2 canvas no renderer draws in, such as an interface
+  with a canvas of its own, there is no scene to keep a share of, and `blendCovering` covers the page.
 - **It sizes its targets from the scene.** `renderer.sceneWidth` and `sceneHeight` are what the
   frame is drawn at, which is smaller than the canvas under reconstruction.
 

@@ -185,9 +185,9 @@ Nothing else changes: a scene that draws both layers with one matrix draws exact
 moving layer's own matrix is compiled into the lit stage only the first time a frame draws that layer
 with a different one. The tight square belongs inside the wide one, since a receiver outside the wide
 square takes no sun shadow at all. On WebGL2 the moving matrix takes five fragment uniform vectors,
-which a mid-range phone may not have left. `movingSunMatrix` is false there and the layer is read
-through the environment's matrix, so draw it with that one, as the example does; asked each frame, it
-also follows a scene that starts using another feature. It is always true on WebGPU.
+which every phone has unless a scene uses nearly every optional part of the lit stage at once.
+`movingSunMatrix` is false there and the layer is read through the environment's matrix, so draw it
+with that one, as the example does. It is always true on WebGPU.
 
 `beginShadowPass` returns whether there is a layer to draw into: false for `'static-peel'` with one
 depth layer, and for all three with directional shadows off. What is drawn after a false does nothing,

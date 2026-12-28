@@ -136,8 +136,21 @@ test('a material can carry an ORM map and its three scales', () => {
   expect(material.occlusionStrength).toBe(0.25);
 });
 
+/** What was last written to a uniform of three numbers, by its name. */
+const threeOf = (
+  calls: readonly { name: string; args: unknown[] }[],
+  uniform: string,
+): number[] | undefined => {
+  const last = calls
+    .filter(
+      (c) => c.name === 'uniform3fv' && (c.args[0] as { name?: string } | null)?.name === uniform,
+    )
+    .at(-1);
+  return last === undefined ? undefined : Array.from(last.args[1] as Float32Array);
+};
+
 test('setMaterial binds the ORM map to its own unit and writes the three scales', () => {
-  const { canvas, calls } = recordingGl();
+  const { canvas, calls } = recordingGl({ uniforms: ['uOrmScale', 'uEmissiveScale'] });
   const renderer = new Renderer(canvas, resolveRenderQuality({}));
   const orm = fakeTexture();
 
@@ -152,24 +165,12 @@ test('setMaterial binds the ORM map to its own unit and writes the three scales'
    * Component-aligned with the map — r occlusion, g roughness, b metallic — so the order is the
    * channel order and not the field order of `SurfaceMaterial`, and getting it wrong would swap
    * two scales silently.
-   *
-   * Found by call name rather than by uniform, because `recordingGl` answers `ACTIVE_UNIFORMS`
-   * with zero and every location is therefore null. **So the discriminator is order**, which was
-   * not needed while `uOrmScale` was the only `vec3` this method wrote and is needed now that the
-   * emissive scale is a second one: ORM is bound before emissive in `setMaterial`, so the first
-   * `uniform3f` is the ORM scale and the second is the emissive one. If a third arrives, this is
-   * the assertion that will say so rather than silently reading the wrong call.
    */
-  const scale = calls.filter((c) => c.name === 'uniform3f');
-  expect(scale.length, 'the ORM scale and the emissive scale, in that order').toBe(2);
-  expect(
-    scale[0]?.args.slice(1),
-    "occlusion, roughness, metallic, in the map's channel order",
-  ).toEqual([0.25, 0.8, 0.5]);
+  expect(threeOf(calls, 'uOrmScale'), "occlusion, roughness, metallic, in the map's order").toEqual(
+    [0.25, Math.fround(0.8), 0.5],
+  );
   /* Unasked for, so the identity: this one multiplies a glow and zero would switch it off. */
-  expect(scale[1]?.args.slice(1), 'the emissive scale defaults to one per channel').toEqual([
-    1, 1, 1,
-  ]);
+  expect(threeOf(calls, 'uEmissiveScale'), 'one per channel').toEqual([1, 1, 1]);
 });
 
 /*
@@ -297,7 +298,7 @@ test('a pass does not inherit the previous pass its ORM map', () => {
  * — or, worse, is switched off by a scale nobody set.
  */
 test('setMaterial binds the emissive map to its own unit and defaults its scale to one', () => {
-  const { canvas, calls } = recordingGl();
+  const { canvas, calls } = recordingGl({ uniforms: ['uEmissiveScale'] });
   const renderer = new Renderer(canvas, resolveRenderQuality({}));
   const emissive = fakeTexture();
 
@@ -308,16 +309,11 @@ test('setMaterial binds the emissive map to its own unit and defaults its scale 
     expect.anything(),
     EMISSIVE_TEXTURE_UNIT,
   );
-  /* Second of the two vec3s, ORM being first. See the ORM test above for why order is the key. */
-  const scales = calls.filter((c) => c.name === 'uniform3f');
-  expect(scales.length).toBe(2);
-  expect(scales[1]?.args.slice(1), 'the scale a caller asked for, per channel').toEqual([
-    2, 1.5, 1,
-  ]);
+  expect(threeOf(calls, 'uEmissiveScale'), 'as asked for, per channel').toEqual([2, 1.5, 1]);
 });
 
 test('a material with no emissive map disables it rather than inheriting one', () => {
-  const { canvas, calls } = recordingGl();
+  const { canvas, calls } = recordingGl({ uniforms: ['uEmissiveScale'] });
   const renderer = new Renderer(canvas, resolveRenderQuality({}));
   const emissive = fakeTexture();
 
@@ -325,9 +321,8 @@ test('a material with no emissive map disables it rather than inheriting one', (
   calls.length = 0;
   renderer.setMaterial({ albedo: null });
 
-  const scales = calls.filter((c) => c.name === 'uniform3f');
   expect(
-    scales[1]?.args.slice(1),
+    threeOf(calls, 'uEmissiveScale'),
     'one and not zero, because this multiplies a glow rather than adding one',
   ).toEqual([1, 1, 1]);
 });

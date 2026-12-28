@@ -237,6 +237,8 @@ export function buildPolyMesh(
 
     const pieces = mergeConvex(triangulate(loop, vertices), vertices, maxVerts);
     for (const piece of pieces) {
+      /* Three corners on one line are what an outline leaves over, and no floor. What lies on both sides of it meets without it. */
+      if (signedArea(piece, vertices) === 0) continue;
       polys.push(piece);
       regions.push(contour.region);
     }

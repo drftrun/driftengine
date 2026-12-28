@@ -29,6 +29,7 @@ import { between, moved } from './placing.ts';
 import { shapeMesh, shiningMesh } from './solidsMesh.ts';
 import { roams, wanted } from './still.ts';
 import type { Casting } from './still.ts';
+import { WEATHER_ON_MOVERS } from './weather.ts';
 
 interface SharedMesh {
   readonly mesh: MeshHandle;
@@ -302,6 +303,7 @@ export class Shapes {
     const thing = batch.things[0] as Thing;
     const worn = this.shading.on(thing);
     const material = batch.surface.now(this.night);
+    material.weathered = batch.roaming ? WEATHER_ON_MOVERS : 1;
     const { shown } = batch.side;
     if (batch.flat !== null) {
       if (shown !== null) batch.mirror.of = shown;

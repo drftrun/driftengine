@@ -3,8 +3,10 @@ import { expect, test, vi } from 'vitest';
 
 import { Camera } from '../../camera.ts';
 import { createEnvironment } from '../../environment.ts';
+import { createMeshInstances } from '../../instances.ts';
 import { resolveRenderQuality } from '../../renderQuality.ts';
 import { recordingGl } from '../../rendererHarness.ts';
+import { eyeModel, lightmapModel, skinModel } from '../../surfaceModel.ts';
 import type { SurfaceMaterial } from '../../surfaceTexture.ts';
 import { LEAN_AFTER_FRAMES, LeanPrograms } from './leanPrograms.ts';
 import { Renderer } from './renderer.ts';
@@ -93,22 +95,25 @@ test('one a driver refuses is asked for once, and the whole program goes on draw
 });
 
 /*
- * Every other lit program is written by each setter as it is called. A lean one is told at its next draw,
- * from a list, and a setter missing from the list is a dial that works until the program lands, half a
- * second into the game, and then does nothing.
+ * Only the plain program is written as a setter is called. Every other is told at its next draw, from one list, and a dial
+ * missing from the list is one that works on the plainest mesh in the game and on nothing else.
  */
-test('EVERY DIAL A SETTER WRITES REACHES A LEAN PROGRAM, or keeps the draw off it', () => {
+test('EVERY DIAL A SETTER WRITES REACHES A PROGRAM AT ITS NEXT DRAW', () => {
   const source = readFileSync(new URL('./renderer.ts', import.meta.url), 'utf8');
-  const written = [...source.matchAll(/this\.writeFlat(?:Float|Vector|Int)\('(\w+)'/g)].map(
-    ([, name]) => name as string,
-  );
-  expect(written.length, 'the setters were found').toBeGreaterThan(6);
-  const start = source.indexOf('private leanProgram(');
-  const told = source.slice(start, source.indexOf('\n  }\n', start));
-  /* A surface wearing one of these takes the whole program: `overlaid`, `reliefed`, and a material with
-     a mirror, which an overlay laid on it or taken off it turns off and on (`MATERIAL_SWITCHES`). */
-  const keepsOff = new Set(['uOverlay', 'uTextureRelief', 'uMirror']);
-  expect(written.filter((name) => !keepsOff.has(name) && !told.includes(`'${name}'`))).toEqual([]);
+  const namesIn = (call: RegExp): string[] =>
+    [...source.matchAll(call)].map(([, name]) => name as string);
+  const bodyOf = (name: string): string => {
+    const start = source.indexOf(`private ${name}(`);
+    expect(start, name).toBeGreaterThan(0);
+    return source.slice(start, source.indexOf('\n  }\n', start));
+  };
+  /* Two lists, told apart by what each announces: a dial of one written in the other's reaches nobody. */
+  const dials = namesIn(/this\.writeFlat(?:Float|Vector|Int)\('([\w[\]]+)'/g);
+  expect(dials.length, 'the setters were found').toBeGreaterThan(6);
+  expect(dials.filter((name) => !bodyOf('writeDials').includes(`'${name}'`))).toEqual([]);
+  const over = namesIn(/this\.writeOverMaterial\('(\w+)'/g);
+  expect(over.length).toBeGreaterThan(1);
+  expect(over.filter((name) => !bodyOf('writeMaterialState').includes(`'${name}'`))).toEqual([]);
 });
 
 /*
@@ -154,8 +159,8 @@ test('A LEAN DRAW WEARS THE MATERIAL IT WAS SET, whatever its caller has made of
   let program: unknown = null;
   for (const { name, args } of calls) {
     if (name === 'useProgram') program = args[0];
-    if (name === 'uniform3f' && (args[0] as { name?: string } | null)?.name === 'uOrmScale') {
-      told.set(program, args[2] as number);
+    if (name === 'uniform3fv' && (args[0] as { name?: string } | null)?.name === 'uOrmScale') {
+      told.set(program, (args[1] as number[])[1] as number);
     }
     if (name === 'drawElements') drawn.push({ program, roughness: told.get(program) });
   }
@@ -243,4 +248,130 @@ test('TWO MESHES OF ONE COLOUR EACH ARE EACH DRAWN IN THEIR OWN, through one lea
     [[1, 0.5, 0.25], 0],
     [[0.125, 0.5, 0.25], 2],
   ]);
+});
+
+/*
+ * **A surface lit by a page is the standard one with the page's light added**, so what a plain surface goes without it goes
+ * without too. It was counted among the shading models, which no lean program draws, and a stage with its light baked, the
+ * very thing a phone is given to be fast, was drawn by the whole program.
+ */
+test('A LIGHTMAPPED SURFACE IS DRAWN LEAN, alone and in a batch', () => {
+  const { canvas, calls } = recordingGl({
+    extensions: ['EXT_color_buffer_float', 'KHR_parallel_shader_compile'],
+    uniforms: ['uOrmScale', 'uModel'],
+  });
+  const renderer = new Renderer(canvas, resolveRenderQuality({ pointShadows: false }));
+  const mesh = renderer.createMesh({
+    positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+    normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+    colors: new Float32Array(9).fill(1),
+    emissive: new Float32Array(3),
+    indices: new Uint32Array([0, 1, 2]),
+    lightmapUvs: new Float32Array([0, 0, 1, 0, 0, 1]),
+  });
+  const page = renderer.createLightmap({
+    width: 1,
+    height: 1,
+    irradiance: new Float32Array(3).fill(0.5),
+    direction: new Uint8Array(4).fill(255),
+  });
+  const batch = renderer.createInstanced(mesh, 1);
+  const placed = { ...createMeshInstances(1), lightmapRegions: new Float32Array([1, 1, 0, 0]) };
+  placed.count = 1;
+  const camera = new Camera();
+  camera.updateMatrices(16 / 9);
+  const env = createEnvironment();
+  const model = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  const leans = (renderer as unknown as { leans: LeanPrograms }).leans;
+  const take = vi.spyOn(leans, 'take');
+  const frame = (material: SurfaceMaterial): void => {
+    calls.length = 0;
+    take.mockClear();
+    renderer.beginFrame([0, 0, 0]);
+    renderer.bindMeshPass(camera, env);
+    renderer.setMaterial(material);
+    renderer.drawMesh(mesh, model);
+    renderer.uploadInstanced(batch, placed);
+    renderer.drawInstanced(batch, placed);
+    renderer.endFrame();
+  };
+  const sources = new Map<string, string>();
+  for (let k = 0; k < 60; k++) {
+    frame({ model: lightmapModel(), modelMap: page });
+    for (const [key, of] of take.mock.calls) sources.set(key, `${of().vertex}\n${of().fragment}`);
+  }
+  expect([...sources.keys()].map((key) => key.replace(/\|\d+$/, ''))).toEqual([
+    'plain|lightmap|plain|dark',
+    'instanced|lightmap|plain|dark',
+  ]);
+  for (const source of sources.values()) {
+    expect(source).toContain('const bool MODEL_LIGHTMAP = true;');
+    expect(source).toContain('const bool SURFACE_EXTRAS = false;');
+  }
+  expect([...sources.values()][1], 'a batch reads where on its page each is').toContain(
+    'const bool LIGHTMAP_REGIONS = true;',
+  );
+  /* And once they have landed they draw, in the two draws of the frame. */
+  let program: unknown = null;
+  const drawn: unknown[] = [];
+  for (const { name, args } of calls) {
+    if (name === 'useProgram') program = args[0];
+    if (name.startsWith('drawElements')) drawn.push(program);
+  }
+  const held = [...leans.all()].map((lean) => lean.program);
+  expect(held).toHaveLength(2);
+  expect(drawn.filter((of) => held.includes(of as WebGLProgram))).toHaveLength(2);
+});
+
+/*
+ * **What a lean program goes without, no shading model reads**, and a posed mesh is no less plain for being posed. Neither was
+ * ever drawn lean on this backend, so a person, who is all models and all posed, was drawn by the whole program from the
+ * first game to the last.
+ */
+test('A POSED MESH IS DRAWN LEAN AS WELL, WHATEVER SHADES IT, and a blended draw or a cutout is not', () => {
+  const { canvas } = recordingGl({
+    extensions: ['EXT_color_buffer_float', 'KHR_parallel_shader_compile'],
+  });
+  const renderer = new Renderer(canvas, resolveRenderQuality({ pointShadows: false }));
+  const mesh = renderer.createMesh({
+    positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+    normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+    colors: new Float32Array(9).fill(1),
+    emissive: new Float32Array(3),
+    uvs: new Float32Array(6),
+    joints: new Float32Array(12),
+    weights: new Float32Array(12).fill(0.25),
+    indices: new Uint32Array([0, 1, 2]),
+  });
+  const image = renderer.createSurfaceTexture({ width: 1, height: 1 } as unknown as ImageBitmap);
+  const camera = new Camera();
+  camera.updateMatrices(16 / 9);
+  const env = createEnvironment();
+  const model = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  const take = vi.spyOn((renderer as unknown as { leans: LeanPrograms }).leans, 'take');
+  const keysOf = (material: SurfaceMaterial | null, blended = false): string[] => {
+    take.mockClear();
+    renderer.beginFrame([0, 0, 0]);
+    renderer.bindMeshPass(camera, env);
+    renderer.setSkinPalette(model);
+    renderer.setMaterial(material);
+    if (blended) renderer.drawTranslucentMesh(mesh, model, 0.5);
+    else renderer.drawMesh(mesh, model);
+    renderer.setSkinPalette(null);
+    renderer.endFrame();
+    return take.mock.calls.map(([key]) => key.replace(/\|\d+$/, ''));
+  };
+  expect(keysOf(null)).toEqual(['skinned|plain|dark']);
+  expect(keysOf({ model: skinModel() })).toEqual(['skinned|skin|plain|dark']);
+  expect(keysOf({ model: eyeModel({ axis: [0, 0, 1] }) })).toEqual(['skinned|eye|plain|dark']);
+  expect(keysOf({ model: skinModel() }, true), 'blended').toEqual([]);
+  expect(keysOf({ albedo: image, cutout: 0.5 }), 'cut out').toEqual([]);
+
+  const [, sources] = take.mock.calls[0] ?? [];
+  expect(sources).toBeUndefined();
+  keysOf({ model: skinModel() });
+  const { vertex, fragment } = (take.mock.calls[0] as Parameters<LeanPrograms['take']>)[1]();
+  expect(vertex).toContain('uJointPalette');
+  expect(fragment).toContain('const bool MODEL_SKIN = true;');
+  expect(fragment).toContain('const bool SURFACE_EXTRAS = false;');
 });

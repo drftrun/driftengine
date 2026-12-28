@@ -118,6 +118,18 @@ async function main(): Promise<void> {
   const block: MeshHandle = renderer.createMesh(
     new MeshBuilder().addBox([2.6, 1.2, 0], [0.9, 1.2, 0.9], [0.62, 0.55, 0.48]).build(),
   );
+  /* `?eye=0,1.7,1&stands=0,-0.3`: seen from there, and somebody standing in the light. From inside a beam its far side is all
+     that is drawn of it, and that is behind whoever stands in it. */
+  const numbers = (name: string): number[] => (asked.get(name) ?? '').split(',').map(Number);
+  const [eyeX, eyeY, eyeZ] = numbers('eye');
+  const [standX = Number.NaN, standZ = 0] = asked.has('stands') ? numbers('stands') : [];
+  const stander: MeshHandle | null = Number.isNaN(standX)
+    ? null
+    : renderer.createMesh(
+        new MeshBuilder()
+          .addBox([standX, 0.85, standZ], [0.24, 0.85, 0.14], [0.12, 0.16, 0.3])
+          .build(),
+      );
   const shaft: MeshHandle = renderer.createMesh(
     buildLightVolume({ nearM: 0.2, lengthM: length, spread: SPREAD, color: BEAM }),
   );
@@ -254,7 +266,12 @@ async function main(): Promise<void> {
     camera.position[0] = pose.eye[0];
     camera.position[1] = pose.eye[1];
     camera.position[2] = pose.eye[2];
-    camera.lookAt(0, aimY, 0);
+    if (eyeY !== undefined) {
+      camera.position[0] = eyeX ?? 0;
+      camera.position[1] = eyeY;
+      camera.position[2] = eyeZ ?? 0;
+      camera.lookAt(eyeX ?? 0, 1.2, -4);
+    } else camera.lookAt(0, aimY, 0);
     camera.updateMatrices(canvas.height > 0 ? canvas.width / canvas.height : 1);
 
     renderer.beginFrame(CLEAR);
@@ -262,6 +279,7 @@ async function main(): Promise<void> {
     renderer.drawMesh(floor, IDENTITY);
     renderer.drawMesh(block, IDENTITY);
     renderer.drawMesh(ceiling, IDENTITY);
+    if (stander !== null) renderer.drawMesh(stander, IDENTITY);
     /*
      * Last and additive, which is what a volume is. See `gildedChamber`'s own call.
      *

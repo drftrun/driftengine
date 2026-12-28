@@ -213,3 +213,27 @@ describe('several regions', () => {
     expect(polyNeighbour(mesh, 0, 0), 'two rooms that do not touch share no edge').toBe(-1);
   });
 });
+
+/*
+ * What is left of a loop when its ears are off can be three corners on one line. As a polygon that is no floor, and it was given out
+ * as some: every point of the line it lies on, however far along, counted as standing in it.
+ */
+it('HAS NO POLYGON WITHOUT FLOOR IN IT, on floors cut up by many walls', () => {
+  for (let map = 0; map < 80; map += 1) {
+    const [width, depth] = [16 + ((map * 5) % 13), 14 + ((map * 3) % 11)];
+    const rows = Array.from({ length: depth }, (_, z) =>
+      Array.from({ length: width }, (__, x) =>
+        (x * x * 7 + z * 13 + x * z * (map + 3) + map * 17) % 11 < 2 ? '#' : '.',
+      ).join(''),
+    );
+    const field = fieldFromMap(rows);
+    const regions = buildRegions(field, { minRegionSpans: 1, maxStep: 1 });
+    for (const deviation of [0.5, 1.3]) {
+      const mesh = buildPolyMesh(buildContours(field, regions, deviation), 6, field);
+      const least = Math.min(
+        ...Array.from({ length: mesh.polyCount }, (_, poly) => polyArea(mesh, poly)),
+      );
+      expect(least, `map ${map} simplified to ${deviation}`).toBeGreaterThan(0);
+    }
+  }
+});

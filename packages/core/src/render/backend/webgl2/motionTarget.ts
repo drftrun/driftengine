@@ -23,6 +23,7 @@
  * camera's motion; a multisampled frame keeps it everywhere; and a morph target's change of shape
  * is not followed.
  */
+import { setDepthCompare } from '../../depthCompare.ts';
 import { setViewport } from '../../glViewport.ts';
 import { MORPH_DELTA_TEXTURE_UNIT, SKIN_PALETTE_TEXTURE_UNIT } from '../../lightBudget.ts';
 import { compileProgram, uniformLocations } from '../../shader.ts';
@@ -211,7 +212,7 @@ export class GlMotionPass {
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(false);
-    gl.depthFunc(reversedDepth ? gl.GEQUAL : gl.LEQUAL);
+    setDepthCompare(gl, reversedDepth ? gl.GEQUAL : gl.LEQUAL);
     /* Toward the eye, which is a larger depth when depth is reversed. */
     gl.enable(gl.POLYGON_OFFSET_FILL);
     gl.polygonOffset(reversedDepth ? 1 : -1, reversedDepth ? 4 : -4);

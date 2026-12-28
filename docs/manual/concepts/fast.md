@@ -49,7 +49,8 @@ in the console.
 
 Pixels are the lever that moves in a frame and in small steps, so it is the first. `maxDevicePixelRatio` and
 `maxDrawingBufferPixels` are the profile's ceiling, and `applyResolutionScale` draws a share of it, which
-`DensityGovernor` moves by the frame's time and gives back where a drop bought nothing.
+`DensityGovernor` moves by the frame's time and gives back where a drop bought nothing. Given the card's own time as
+well, it leaves the picture alone when the frame is late for the processor's sake, which fewer pixels do not help.
 
 ```ts sample=snippets/fast.ts#density
 /** Fewer pixels first: a share of the profile's density, moved in small steps by the frame's time. */
@@ -58,7 +59,12 @@ export function holdTheFrame(renderer: RendererApi): (dtSec: number, hidden: boo
     ceiling: renderer.resolutionScale,
     apply: (share) => renderer.applyResolutionScale(share),
   });
-  return (dtSec, hidden) => void density.observe(dtSec, hidden);
+  return (dtSec, hidden) => {
+    /* The card's own time where it is measured (`gpuTiming: true`): late for another reason, the picture stays sharp. */
+    const sample = renderer.gpuTimer.poll();
+    const gpuMs = sample === null ? null : sample.shadows + sample.reflection + sample.rest;
+    density.observe(dtSec, hidden, gpuMs);
+  };
 }
 ```
 

@@ -167,6 +167,8 @@ export const MAIN_GLSL = `void main() {
    */
   fxNormal = normalize(vNormal);
   fxDistance = distance(vWorldPos, uCameraPos);
+  fxOpen = 1.0;
+  if (WEATHER) weatherBegin();
   vec4 weathered = fxWeather(vWorldPos, albedo, ormRoughness);
   albedo = weathered.rgb;
   ormRoughness = weathered.w;
@@ -468,6 +470,8 @@ export const MAIN_GLSL = `void main() {
      */
     vec3 glowBase = albedo;
     if (BASE_DECALS) albedo = baseDecals(albedo, vWorldPos, normalize(vNormal));
+    /* And the weather over all of it: weather.ts. */
+    if (WEATHER) weatherLay(albedo, surfaceRoughness, metal, n);
     /*
      * Skin's colour half leaves here, with the colour its spread light is multiplied by, and a whole
      * alpha a multisampled edge resolves to its coverage. A branch on the switches alone, so uniform.
@@ -625,6 +629,7 @@ export const MAIN_GLSL = `void main() {
     }
     /* A baked page's light, beside the sky's and the sun's: nothing but where a material has one. */
     lit += modelBaked(n, albedo, metal);
+    if (WEATHER) lit += weatherGlint(sunColor * sunShade);
 
     /*
      * A sun highlight, for the few surfaces that ask for one.
@@ -778,10 +783,12 @@ export const MAIN_GLSL = `void main() {
     /* And one that shows a mirror, or holds water, reflects whatever was asked of it. */
     float polish = uEnvironmentDials.y;
     if (SURFACE_RELIEF) polish = reliefPolish(polish);
-    if ((uEnvironmentDials.y > 0.0 || uMaterialFlags.y != 0 || modelled || mirrored() || reliefWaters()) && modelReflects()) {
+    if (WEATHER) polish = weatherPolish(polish);
+    if ((uEnvironmentDials.y > 0.0 || uMaterialFlags.y != 0 || modelled || mirrored() || reliefWaters() || weatherWaters()) && modelReflects()) {
       vec3 toEye = normalize(uCameraPos - vWorldPos);
       vec3 mirrored = reflect(-toEye, modelled ? modelReflectNormal(n) : n);
       vec3 environment = mix(uAmbientGround, uAmbient, mirrored.y * 0.5 + 0.5);
+      if (WEATHER) environment = weatherSky(environment, mirrored);
 #if ENVIRONMENT_PROBE
       /*
        * Rougher surfaces read a blurrier level, which is what separates satin from lacquer, and

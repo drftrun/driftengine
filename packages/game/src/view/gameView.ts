@@ -20,7 +20,7 @@ import type { GameCode, Stage } from '../code/contract.ts';
 import { OwnView } from '../code/host.ts';
 import type { CodeReport } from '../code/host.ts';
 import type { ProjectData } from '../project/types.ts';
-import { cloudsFor, mirrorsFor } from '../quality.ts';
+import { cloudsFor, dropsFor, mirrorsFor } from '../quality.ts';
 import type { CloudCare, Grade } from '../quality.ts';
 import type { ComponentData } from '../project/types.ts';
 import type { Fineness } from '../people/real/hair.ts';
@@ -73,6 +73,8 @@ export interface ViewOptions {
   readonly detail?: number;
   /** How closely clouds are walked through, or null to paint them on the sky. See `cloudsFor` in `quality.ts`. */
   readonly clouds?: CloudCare | null;
+  /** How many of the drops and flakes there are, 1 for all. See `dropsFor` in `quality.ts`. */
+  readonly drops?: number;
   /** How many flat things may show the game itself at once. See `mirrorsFor` in `quality.ts`. */
   readonly mirrors?: MirrorCare;
   /** How finely real people are made. See `finenessFor` in `quality.ts`. */
@@ -170,7 +172,7 @@ export class GameView {
     this.wakes = new Wakes(this.detail >= 1);
     this.clouds = options.clouds === undefined ? cloudsFor('high') : options.clouds;
     this.mirrors = new Mirrors(renderer, options.mirrors ?? mirrorsFor('high'));
-    this.air = new Air(renderer);
+    this.air = new Air(renderer, options.drops);
     this.looks = new Looks(renderer);
     this.panorama = new Panorama(renderer, source, report, during);
     this.surroundings = new Surroundings(renderer, options.bounced === true);
@@ -209,6 +211,7 @@ export class GameView {
   setGrade(grade: Grade, settings: Readonly<ComponentData> = {}): void {
     this.detail = grade === 'high' || grade === 'extra' ? 1 : grade === 'medium' ? 0.5 : 0;
     this.clouds = cloudsFor(grade, settings);
+    this.air.weather.share = dropsFor(grade);
     this.mirrors.setCare(mirrorsFor(grade, settings));
   }
 
@@ -374,6 +377,7 @@ export class GameView {
 
     this.playing = play;
     this.castSun(play, this.casters);
+    air.weather.shelter(this.standing);
     const { pointShadows, reflectionProbeSize } = renderer.quality;
     /* Only what is kept from frame to frame has to know that the world it was made of is another. */
     const renewed =

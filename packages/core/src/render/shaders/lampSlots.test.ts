@@ -23,5 +23,5 @@ test('A SPOT LIGHTS SMOKE IN ITS CONE AND BY THE WORLD’S FALLOFF, as it lights
   }
   /* The smooth falloff squared on smoke as on the ground, and unsquared on water, which says why. */
   expect(PARTICLE_SMOKE_FRAG).toContain('float reach = lampReach(i, vWorldPos, true, toward);');
-  expect(WATER_FRAG).toContain('return lampReach(i, at, false, lightDir);');
+  expect(WATER_FRAG).toContain('float shaped = lampReach(i, at, false, lightDir);');
 });

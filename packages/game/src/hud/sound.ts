@@ -436,8 +436,16 @@ export class Sound {
     this.rooms(play);
     const air = Number(play.world['airVolume']);
     const still = { pan: 0, pitch: 1, loop: true };
-    if (play.world['weather'] !== 'clear')
-      this.keep('|weather', { said: String(play.world['weatherSound']), gain: air, ...still });
+    const weather = play.world['weather'];
+    /* Snow falls without a sound, and nobody who left the rain's there meant it for snow. */
+    const isStill = weather === 'snow' && play.world['weatherSound'] === 'rain';
+    if (weather !== 'clear' && !isStill)
+      this.keep('|weather', {
+        said: String(play.world['weatherSound']),
+        /* As loud as it falls hard, and a drizzle is heard as well. */
+        gain: air * (0.4 + 0.6 * Math.min(1, Number(play.world['fall']))),
+        ...still,
+      });
     const blows = Math.min(1, Number(play.world['wind']) / 1.2);
     if (blows > 0)
       this.keep('|wind', { said: String(play.world['windSound']), gain: air * blows, ...still });

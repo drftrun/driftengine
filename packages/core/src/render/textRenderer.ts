@@ -1,3 +1,4 @@
+import { depthCompareOf, setDepthCompare } from './depthCompare.ts';
 import type { TextStyle } from './textLayout.ts';
 import { MAX_CELLS, TEXT_CUBE, TextLayout, deviceSnappedOrigin } from './textLayout.ts';
 import { compileProgram, uniformLocations } from './shader.ts';
@@ -115,9 +116,9 @@ export class TextRenderer {
      * rather than named, because this file has no way to know which way the frame is drawing and a
      * constant here silently drops every glyph on a reversed one.
      */
-    const current = gl.getParameter(gl.DEPTH_FUNC) as number;
+    const current = depthCompareOf(gl);
     const reversed = current === gl.GREATER || current === gl.GEQUAL;
-    gl.depthFunc(reversed ? gl.GEQUAL : gl.LEQUAL);
+    setDepthCompare(gl, reversed ? gl.GEQUAL : gl.LEQUAL);
     gl.enable(gl.BLEND);
     blendCovering(gl, gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 

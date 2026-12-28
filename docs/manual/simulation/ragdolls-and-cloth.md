@@ -275,6 +275,11 @@ lies there. Whoever steps a `SkinnedCloth` with `step()` in a loop of their own,
 between two steps, has the cloth between them as well. A jump past the set-up's teleport distance or angle resets the cloth by itself; a cut in a
 cinematic is `reset()`. The wind is the scene's one wind, sampled once and handed over.
 
+A reset puts the cloth where its skin is worn, which is rarely how it hangs. `settleSteps` are steps it runs
+on top of its own time to fall into place, shared out over the first four pictures, or as many as
+`settleOver` says, so a heavy garment does not hold one picture up. Reset it as often as is convenient
+before it is drawn: it settles once.
+
 The joints have to agree with the inverse binds: at rest, each joint's global times its inverse bind is
 the identity. Where a rig was turned on its way in and its inverse binds were not, every limit is turned
 with it and a coat stands out behind like a tail.
@@ -537,7 +542,8 @@ export function stepWardrobe(
 
 The garments of a set step together, so they share `step`, `substeps`, `iterations` and `maxSteps`,
 and a set whose garments disagree on one is refused by name. Everything else is each garment's own,
-its settle and blend steps included: a garment reset alone settles while the rest wait for it. A
+its settle and blend steps included: a garment reset alone settles while the rest wait for it, in
+the pictures `settleOver` says. A
 colour of constraints is dispatched over the most any garment has, so a set gains most where its
 garments are alike. Measured on a desktop GPU, fifteen capes took 0.79 ms a frame as a set and
 8.9 ms as fifteen solvers; `particles[g]` is what `setCloth` draws garment `g` by.

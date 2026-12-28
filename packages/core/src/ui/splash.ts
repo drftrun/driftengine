@@ -22,13 +22,17 @@
  * The mark is inlined rather than fetched. A badge that can fail to load is worse than none, and
  * the file it would fetch lives in `@driftengine/package`, which a web consumer never installs.
  *
- * **What it cannot do, stated because it looks like a bug.** A consumer's own loading screen that
- * is markup in `index.html` is on screen before this module exists — measured on a real game at
+ * **What it cannot do by itself, stated because it looks like a bug.** A consumer's own loading screen
+ * that is markup in `index.html` is on screen before this module exists — measured on a real game at
  * about a second in development — and no code inside the bundle can paint sooner than the bundle
  * parses. From the moment it mounts the plate is uncoverable, because it is in the top layer; the
- * window before that belongs to the page, and only markup in the page can close it.
+ * window before that belongs to the page. **A page closes it by drawing the badge itself**: with
+ * `splashPlate()` in its HTML the plate is there from the first paint, and it is that one, and not a
+ * second over it, which is taken over here.
  */
 import { holdFrames } from '../core/bootGate.ts';
+import { FAILED, PLATE, SPLASH_FADE_MS, plateInside, writeSplash } from './splashPlate.ts';
+import type { SplashBar, SplashSays } from './splashPlate.ts';
 
 /**
  * What decides whether a badge is shown at all. Taken as data so the rule is testable in Node,
@@ -95,9 +99,6 @@ export const SPLASH_HARD_CAP_MS = 20_000;
  */
 export const SPLASH_MIN_MS = 3_000;
 
-/** How long the plate takes to leave. Short: this is a handoff, not a transition. */
-export const SPLASH_FADE_MS = 420;
-
 /**
  * When the badge gives the screen to the game. Two conditions and a cap, each for a named failure.
  *
@@ -125,11 +126,28 @@ export function splashDecision(
   return elapsedMs >= minMs ? 'swap' : 'hold';
 }
 
+/**
+ * How long a badge stays at the least. **What a game asks for lengthens it and never shortens it**: the seconds are the one
+ * place its engine is named, and one that leaves as it arrives reads as a fault. A page that wants none says so
+ * (`enabled: false`), which is another thing than a badge that flashes.
+ */
+export function splashMinimum(asked: number | undefined): number {
+  const wanted = asked !== undefined && asked > SPLASH_MIN_MS ? asked : SPLASH_MIN_MS;
+  return Math.min(SPLASH_HARD_CAP_MS, wanted);
+}
+
+/** When the page first had anything on it, for a plate that was there from then. Null where the browser does not say. */
+function firstPaint(): number | null {
+  return performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? null;
+}
+
 export interface SplashOptions {
   /** Off with `false`. Default on, which is the point of the module. */
   readonly enabled?: boolean;
-  /** How long the badge stays even on a machine that paints immediately. */
+  /** How long the badge stays even on a machine that paints immediately: longer than its three seconds, never shorter. */
   readonly minMs?: number;
+  /** How its bar looks. How much of it is filled is `saySplash`'s, and `SplashProgress`'s for several waits in one. */
+  readonly bar?: SplashBar;
   /** The query string to read `?splash` from. Defaults to the page's own. */
   readonly search?: string;
 }
@@ -154,6 +172,8 @@ export interface MountedSplash {
 export class SplashState {
   /** Whether a frame of the game has reached the screen. */
   painted = false;
+  /** Whether it was said that the game will not start, which nothing lifts. */
+  failed = false;
   private pending = 0;
   /** The longest cap a hold has named, or 0 for none. */
   private asked = 0;
@@ -181,7 +201,39 @@ export class SplashState {
 }
 
 /** The badge on the page, which `holdSplash` holds. One screen, so one badge: see `bootGate.ts`. */
-let mounted: MountedSplash | null = null;
+let mounted: (MountedSplash & { say(says: SplashSays): void }) | null = null;
+
+/** What was said with no badge up yet, for the one that comes. */
+let said: SplashSays = {};
+
+/** The plate the page drew itself, whoever has it now. */
+const platePage = (): HTMLElement | null =>
+  typeof document === 'undefined' ? null : document.querySelector<HTMLElement>(`[${PLATE}]`);
+
+/**
+ * Say on the engine's badge what is being waited for: `words` under the bar, and how much of it is done where that is known.
+ * What is left out stays as it was, so a count goes on with `saySplash({ done })`.
+ *
+ * It may be said before there is a badge, as while the game's files come: a plate the page drew itself (`splashPlate`) says it
+ * at once, and otherwise the badge says it when it comes up. **`failed` is for a game that will not start**: the plate stays,
+ * or comes back, with the reason on it, where the badge would have left twenty seconds later over nothing at all. Returns
+ * whether anybody can read it now.
+ */
+export function saySplash(says: SplashSays): boolean {
+  if (mounted !== null) {
+    mounted.say(says);
+    return true;
+  }
+  said = { ...said, ...says };
+  const plate = platePage();
+  if (plate === null || (plate.hidden && says.failed !== true)) return false;
+  if (says.failed === true) {
+    plate.hidden = false;
+    plate.removeAttribute('data-drift-splash-leaving');
+  }
+  writeSplash(plate, says);
+  return true;
+}
 
 /**
  * Keep the engine's badge up until `until` settles, as well as until the game's first frame: a game
@@ -198,71 +250,6 @@ let mounted: MountedSplash | null = null;
  */
 export function holdSplash(until: PromiseLike<unknown>, options: { capMs?: number } = {}): boolean {
   return mounted?.holdUntil(until, options.capMs) ?? false;
-}
-
-/**
- * The badge markup. One constant string, interpolated into nothing.
- *
- * **Everything is scoped under the host element**, including the keyframes, because this is
- * mounted into a document the engine does not own and a bare `@keyframes fade` would be a name
- * collision with whatever the consumer already defined.
- *
- * **The lockup's own `:root` rule is dropped on the way in.** In its own file that rule sets the
- * colour of the SVG document; inlined into a page, `:root` is the *page's* html element, so the
- * file would recolour the game it is covering and flip to near-black on a machine that prefers a
- * light scheme — an invisible mark on a black plate. The colour is set on the element instead.
- */
-const SPLASH_MARK = `<svg viewBox="0 0 233.30 207.08" style="color:#ececf0" aria-hidden="true" focusable="false">
-<g transform="translate(27.96,0)">
-<polygon points="38.04,54.65 4.00,71.67 4.00,82.07 38.04,65.05" fill="#2ac79c"/>
-<polygon points="38.04,83.02 4.00,100.04 4.00,110.44 38.04,93.42" fill="#116352"/>
-<polygon points="49.39,43.31 88.69,66.00 88.69,111.39 49.39,88.69" fill="#0f5b49"/>
-<polygon points="88.69,66.00 128.00,43.31 128.00,88.69 88.69,111.39" fill="#1c9b7c"/>
-<polygon points="88.69,20.61 128.00,43.31 88.69,66.00 49.39,43.31" fill="#35e0b0"/>
-</g>
-<g transform="translate(0.00,196.96)">
-<path transform="translate(0.00,0.00) scale(0.04600,-0.04600)" d="M247 685H111V0H258C399 0 566 64 566 348C566 630 406 685 247 685ZM255 635C375 635 503 599 503 348C503 102 380 50 262 50H171V635Z" fill="currentColor"/>
-<path transform="translate(29.37,0.00) scale(0.04600,-0.04600)" d="M309 534C236 534 189 492 161 406L156 523H106V0H164V320C192 427 231 479 304 479C322 479 335 477 350 473L361 528C347 532 329 534 309 534Z" fill="currentColor"/>
-<path transform="translate(46.83,0.00) scale(0.04600,-0.04600)" d="M134 753C108 753 91 734 91 711C91 688 108 669 134 669C161 669 178 688 178 711C178 734 161 753 134 753ZM164 523H106V0H164Z" fill="currentColor"/>
-<path transform="translate(59.55,0.00) scale(0.04600,-0.04600)" d="M260 695C293 695 325 687 359 672L379 715C340 733 302 743 257 743C166 743 112 691 112 609V523H21V476H112V0H170V476H300L308 523H170V607C170 669 201 695 260 695Z" fill="currentColor"/>
-<path transform="translate(74.62,0.00) scale(0.04600,-0.04600)" d="M321 62C295 47 270 39 241 39C188 39 164 69 164 130V476H292L299 523H164V655L106 648V523H18V476H106V127C106 36 155 -11 234 -11C276 -11 312 1 344 22Z" fill="currentColor"/>
-<path transform="translate(90.60,0.00) scale(0.04600,-0.04600)" d="M486 692H73V0H488V108H220V299H438V405H220V585H470Z" fill="#35e0b0"/>
-<path transform="translate(115.19,0.00) scale(0.04600,-0.04600)" d="M366 546C298 546 247 516 204 463L193 530H70V0H212V366C241 413 273 440 314 440C350 440 372 423 372 362V0H514V386C514 486 459 546 366 546Z" fill="#35e0b0"/>
-<path transform="translate(142.12,0.00) scale(0.04600,-0.04600)" d="M509 610C445 574 383 543 261 546C128 546 35 471 35 354C35 286 63 239 129 203C91 179 67 142 67 104C67 48 113 0 224 0H302C358 0 385 -22 385 -58C385 -96 359 -123 261 -123C160 -123 138 -101 138 -51H11C11 -157 64 -220 258 -220C435 -220 528 -155 528 -48C528 40 451 104 331 104H250C198 104 189 121 189 139C189 153 197 166 209 174C228 169 248 167 271 167C406 167 489 242 489 345C489 412 456 452 391 481C455 481 505 486 544 501ZM264 451C323 451 352 421 352 358C352 293 322 259 265 259C211 259 177 295 177 356C177 414 210 451 264 451Z" fill="#35e0b0"/>
-<path transform="translate(167.45,0.00) scale(0.04600,-0.04600)" d="M140 803C89 803 54 767 54 720C54 673 89 637 140 637C191 637 227 673 227 720C227 767 191 803 140 803ZM212 530H70V0H212Z" fill="#35e0b0"/>
-<path transform="translate(180.72,0.00) scale(0.04600,-0.04600)" d="M366 546C298 546 247 516 204 463L193 530H70V0H212V366C241 413 273 440 314 440C350 440 372 423 372 362V0H514V386C514 486 459 546 366 546Z" fill="#35e0b0"/>
-<path transform="translate(207.65,0.00) scale(0.04600,-0.04600)" d="M518 277C518 446 429 546 279 546C124 546 38 422 38 262C38 96 127 -16 297 -16C380 -16 446 14 498 56L439 136C393 104 355 90 310 90C242 90 194 120 184 222H515C516 237 518 259 518 277ZM377 311H184C191 411 226 449 282 449C350 449 377 397 377 317Z" fill="#35e0b0"/>
-</g>
-</svg>`;
-
-/**
- * The plate, as the packaged badge with its window taken away.
- *
- * Same flat near-black with one very soft lift behind the mark, which is what stops a full screen
- * of `#0b0b0d` reading as a page that failed to paint. Sized in `vmin` rather than the packaged
- * page's fixed pixels: that page knew its window was 420x300, and this one is asked to look
- * deliberate on a phone held upright and on an ultrawide.
- */
-function splashStyle(fadeMs: number): string {
-  /*
-   * **The reset before the layout is the popover's, not decoration.** A `[popover]` element
-   * carries a UA border, padding, a background and `width:fit-content`, and it is `display:none`
-   * until shown — so the four resets below are what turn the browser's dialog-shaped default back
-   * into a full-bleed plate. `max-width`/`max-height` are the ones that are easy to miss: the UA
-   * caps a popover at the viewport minus its margin, which crops the plate by a hair on some
-   * platforms and looks like a rounding fault.
-   */
-  return `[data-drift-splash]{position:fixed;inset:0;width:auto;height:auto;max-width:none;max-height:none;border:0;padding:0;z-index:2147483647;margin:0;display:grid;place-items:center;background:#0b0b0d;background-image:radial-gradient(60% 55% at 50% 42%,#12161a 0%,#0b0b0d 70%);color-scheme:dark;overflow:hidden;opacity:1;transition:opacity ${fadeMs}ms linear}
-[data-drift-splash]::backdrop{background:#0b0b0d}
-[data-drift-splash][data-drift-splash-leaving]{opacity:0}
-[data-drift-splash] .drift-splash-stack{display:grid;justify-items:center;gap:clamp(18px,3vmin,26px)}
-[data-drift-splash] svg{width:min(232px,30vmin);height:auto;animation:drift-splash-arrive 640ms cubic-bezier(0.16,0.84,0.44,1) both}
-@keyframes drift-splash-arrive{from{opacity:0;transform:translateX(-16px)}to{opacity:1;transform:translateX(0)}}
-[data-drift-splash] .drift-splash-line{width:min(168px,24vmin);height:2px;border-radius:2px;background:#1a2320;overflow:hidden;animation:drift-splash-fade 700ms 260ms both}
-[data-drift-splash] .drift-splash-line::after{content:'';display:block;width:42%;height:100%;border-radius:2px;background:linear-gradient(90deg,rgba(53,224,176,0),#35e0b0,rgba(53,224,176,0));animation:drift-splash-sweep 1500ms cubic-bezier(0.45,0,0.55,1) infinite}
-@keyframes drift-splash-fade{from{opacity:0}to{opacity:1}}
-@keyframes drift-splash-sweep{from{transform:translateX(-100%)}to{transform:translateX(340%)}}
-@media (prefers-reduced-motion:reduce){[data-drift-splash] svg{animation:drift-splash-fade 300ms both}[data-drift-splash] .drift-splash-line::after{animation:none;width:100%;opacity:0.5}}`;
 }
 
 /** True when `drift-package`'s preload bridge is on the page. One name, feature-detected. */
@@ -287,10 +274,17 @@ export function mountSplash(options: SplashOptions = {}): MountedSplash | null {
   });
   if (!wanted) return null;
 
-  const minMs = Math.min(SPLASH_HARD_CAP_MS, Math.max(0, options.minMs ?? SPLASH_MIN_MS));
+  const minMs = splashMinimum(options.minMs);
   const started = performance.now();
 
-  const host = document.createElement('div');
+  /*
+   * The page's own plate where it drew one, taken over as it stands, and otherwise one of ours. It has been there since the
+   * page was first painted, which was the badge being seen, and the minimum counts it.
+   */
+  const page = platePage();
+  const adopted = page !== null && !page.hidden;
+  const host = adopted ? page : document.createElement('div');
+  const seenMs = adopted ? started - (firstPaint() ?? started) : 0;
   host.setAttribute('data-drift-splash', '');
   /*
    * **Manual popover, so the plate is in the top layer and cannot be covered.**
@@ -307,22 +301,18 @@ export function mountSplash(options: SplashOptions = {}): MountedSplash | null {
    * support, where the plate is an ordinary fixed layer and the old argument applies again.
    */
   host.setAttribute('popover', 'manual');
-  const style = document.createElement('style');
-  style.textContent = splashStyle(SPLASH_FADE_MS);
-  host.append(style);
-  const stack = document.createElement('div');
-  stack.className = 'drift-splash-stack';
-  /* A constant with nothing interpolated into it. The alternative is forty `createElementNS`
-     calls for a picture that never changes. */
-  stack.innerHTML = SPLASH_MARK;
-  const line = document.createElement('div');
-  line.className = 'drift-splash-line';
-  stack.append(line);
-  host.append(stack);
-
-  /* `body` is missing for a script in `<head>` without `defer`, and a badge that throws during
-     boot is the failure this whole module is trying to prevent. */
-  (document.body ?? document.documentElement).append(host);
+  if (!adopted) {
+    host.className = 'drift-splash';
+    /* A constant with nothing interpolated into it. The alternative is forty `createElementNS`
+       calls for a picture that never changes. */
+    host.innerHTML = plateInside();
+    /* `body` is missing for a script in `<head>` without `defer`, and a badge that throws during
+       boot is the failure this whole module is trying to prevent. */
+    (document.body ?? document.documentElement).append(host);
+  }
+  if (options.bar !== undefined) writeSplash(host, { bar: options.bar });
+  writeSplash(host, said);
+  said = {};
 
   /* Guarded rather than assumed: `showPopover` is absent on older Safari and on any engine
      without the top layer, where the element stays an ordinary fixed layer and still draws. */
@@ -356,14 +346,21 @@ export function mountSplash(options: SplashOptions = {}): MountedSplash | null {
       try {
         host.hidePopover();
       } catch {
-        /* Not shown, or shown by nobody. The removal below is the part that matters. */
+        /* Not shown, or shown by nobody. What is below is the part that matters. */
       }
     }
-    host.remove();
+    if (!adopted) {
+      host.remove();
+      return;
+    }
+    /* The page's own stays in the page, for what may yet have to be said on it. */
+    host.hidden = !host.hasAttribute(FAILED);
+    for (const name of ['popover', 'data-drift-splash', 'data-drift-splash-leaving'])
+      host.removeAttribute(name);
   };
 
   const release = (): void => {
-    if (leaving) return;
+    if (leaving || state.failed) return;
     leaving = true;
     if (mounted === badge) mounted = null;
     /* Before the fade, not after it: the game resumes as the plate becomes transparent, so what
@@ -386,17 +383,28 @@ export function mountSplash(options: SplashOptions = {}): MountedSplash | null {
    */
   const settle = (): void => {
     if (leaving) return;
+    if (state.failed) {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      return;
+    }
     const elapsed = performance.now() - started;
-    if (splashDecision(elapsed, minMs, state.ready, state.capMs) === 'swap') {
+    const least = minMs - seenMs;
+    if (splashDecision(elapsed, least, state.ready, state.capMs) === 'swap') {
       release();
       return;
     }
     if (timer !== null) clearTimeout(timer);
-    const next = state.ready ? minMs - elapsed : state.capMs - elapsed;
+    const next = state.ready ? least - elapsed : state.capMs - elapsed;
     timer = setTimeout(settle, Math.max(0, next));
   };
 
-  const badge: MountedSplash = {
+  const badge = {
+    say(says: SplashSays): void {
+      if (says.failed === true) state.failed = true;
+      writeSplash(host, says);
+      settle();
+    },
     present(): void {
       if (state.painted || leaving) return;
       state.painted = true;

@@ -1,6 +1,7 @@
 import { GERSTNER_GLSL } from './gerstner.ts';
 import { FOG_GLSL } from './fog.ts';
 import { OUTPUT_TRANSFORM_GLSL } from './outputTransform.ts';
+import { SUN_SHADE_GLSL } from './sunShade.ts';
 
 /**
  * Light off water, projected onto what covers it.
@@ -71,13 +72,14 @@ uniform float uWaveGain;
 uniform float uTime;
 /** Toward the dominant source, as everywhere else in the engine. */
 uniform vec3 uLightDir;
-/** Colour of the light the water is reflecting. */
+/** Colour of the light the water is reflecting: the sun's share of it, and the sky's, which reaches water in the shade too. */
 uniform vec3 uTint;
+uniform vec3 uSkyTint;
 uniform float uStrength;
 /** How far from the water, on either side, the effect has died out entirely. */
 uniform float uMaxDrop;
 ${FOG_GLSL}
-
+${SUN_SHADE_GLSL}
 out vec4 outColor;
 ${OUTPUT_TRANSFORM_GLSL}
 
@@ -165,8 +167,14 @@ void main() {
 
   float fog = mediumFog(distance(vWorldPos, uCameraPos), vWorldPos.y);
 
+  /*
+   * Whether the sun is on the water that throws this light, and not on what it is thrown at: a soffit is always in the
+   * shade, and the net on it comes off water that is not.
+   */
+  vec3 light = uSkyTint + uTint * sunShade(vec3(water.x, waterY, water.y));
+
   // Additive: this is light arriving at a surface that is already shaded.
   /* Graded where nothing after this will grade it, as every pass is, light added included. */
-  outColor = vec4(applyOutputTransform(uTint * (caustic * uStrength * reach * (1.0 - fog))), 1.0);
+  outColor = vec4(applyOutputTransform(light * (caustic * uStrength * reach * (1.0 - fog))), 1.0);
 }
 `;

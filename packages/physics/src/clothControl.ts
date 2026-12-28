@@ -45,6 +45,8 @@ export class ClothControl {
   isOfThePicture = false;
   readonly targets: ClothTargets;
   private accumulator = 0;
+  /** Settle steps a reset has left, run a share at a time: see `settle`. */
+  private settleLeft = 0;
   /** Steps left in the blend from the skinned pose after a reset. */
   private blendLeft = 0;
   /** Whether a pose has come since steps last ran, so that colliders have moved. */
@@ -80,8 +82,12 @@ export class ClothControl {
   }
 
   /**
-   * Every particle at its skinned position, at rest; then the set-up's settle steps at once, and its
-   * blend steps from the skinned pose into the simulation over the steps that follow.
+   * Every particle at its skinned position, at rest; then, with the time it is given, the set-up's settle steps over its
+   * first pictures, and its blend steps from the skinned pose into the simulation.
+   *
+   * **None of them here**, since a game that resets a garment and then says where it stands has reset it twice: the jump
+   * there is a teleport. Nor all of them in the next picture: a coat's hundred and sixty held a strong card for a quarter
+   * of a second. What it gives up: a garment hangs a few pictures after its reset, unless `settleOver` is 1.
    */
   reset(): void {
     this.targets.settle();
@@ -90,7 +96,7 @@ export class ClothControl {
     this.accumulator = 0;
     this.blendLeft = 0;
     this.isPosed = false;
-    for (let s = 0; s < this.parameters.settleSteps; s++) this.stepAt(1, 1);
+    this.settleLeft = this.parameters.settleSteps;
     this.blendLeft = this.parameters.blendSteps;
   }
 
@@ -101,6 +107,7 @@ export class ClothControl {
    */
   advance(dt: number): number {
     this.isOfThePicture = true;
+    this.settle();
     this.accumulator += dt;
     const step = this.parameters.step;
     /* A millionth of a step of slack, so 1/30 is two steps of 1/60 and not one and a remainder. */
@@ -125,8 +132,26 @@ export class ClothControl {
   /** One fixed step, all the way to the latest pose: for a caller in the engine's fixed-step loop. */
   step(): void {
     this.isOfThePicture = false;
+    this.settle();
     this.stepAt(1, 1);
     this.consume();
+  }
+
+  /**
+   * A picture's share of what a reset has left to settle, at the pose its body had, and before the steps that move it on.
+   *
+   * **Beside the blend and not before it.** A blend starts from how the cloth is worn, so one that came after all the settling
+   * took it back: a cape worn 35 degrees off a back was at 30 again a few steps after forty that had hung it.
+   */
+  private settle(): void {
+    if (this.settleLeft === 0) return;
+    const { settleSteps, settleOver } = this.parameters;
+    const share = Math.min(this.settleLeft, Math.ceil(settleSteps / settleOver));
+    this.settleLeft -= share;
+    for (let s = 0; s < share; s++) {
+      this.targets.at(0);
+      this.device.step(0, 0, 0);
+    }
   }
 
   private consume(): void {

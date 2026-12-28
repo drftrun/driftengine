@@ -419,7 +419,7 @@ served by `npm run examples`.
 | Light shafts, plumes and the global medium               | `examples/air/`                                                   |
 | Sky, celestial clock and daylight palette                | `examples/sky/`                                                   |
 | Clouds with a body: layers by cover, a storm by hand     | `examples/clouds/`                                                |
-| Fog, wind, rain, lightning and wet puddles               | `examples/weather/`                                               |
+| Fog, wind, rain, snow, lightning and wet puddles         | `examples/weather/`                                               |
 | Water, planar reflection and caustics                    | `examples/water/`                                                 |
 | Exposure, grading, depth of field, motion blur           | `examples/look/`                                                  |
 | Temporal reconstruction (WebGPU)                         | `examples/drifttr/`                                               |

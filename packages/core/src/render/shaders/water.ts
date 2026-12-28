@@ -392,8 +392,9 @@ void main() {
   vec3 atmosphereColor = mediumColor();
 
   vec3 col = mix(uDeepColor, uShallowColor, clamp(vCrest * 1.4 + 0.4, 0.0, 1.0));
-  vec3 incident = uAmbient +
-    uDirectionalColor * max(dot(n, uDirectionalDir), 0.0) * 0.6;
+  /* The sun as it gets here: past what stands before it, on the water as on the wall beside it. */
+  vec3 sunlight = uDirectionalColor * sunShade(vWorldPos);
+  vec3 incident = uAmbient + sunlight * max(dot(n, uDirectionalDir), 0.0) * 0.6;
 
   // Specular glitter along the crests — the strongest single cue that a surface
   // is water rather than a coloured plane.
@@ -406,7 +407,7 @@ void main() {
   float shine = min(mix(220.0, 70.0, rough), 2.0 / max(2.0 * spread, 1e-4) - 2.0);
   float energy = (max(shine, 2.0) + 2.0) / 222.0;
   float spec = pow(max(dot(n, halfVec), 0.0), shine) * energy;
-  vec3 highlight = uDirectionalColor * spec * 1.6;
+  vec3 highlight = sunlight * spec * 1.6;
 
   /*
    * And the same from every lamp in range: a light over water lights it, and glitters
@@ -441,7 +442,7 @@ void main() {
   /* And where the water has an edge, all its foam is as bright as anything white in the same light, which a picture that
      keeps its range can hold: the foam on a wall is drawn over a wall that is. */
   if (uEdge.x > 0.5) {
-    whitened = uAmbient + uDirectionalColor * max(dot(n, uDirectionalDir), 0.0) + lampsOnFoam(incident - unlamped);
+    whitened = uAmbient + sunlight * max(dot(n, uDirectionalDir), 0.0) + lampsOnFoam(incident - unlamped);
   }
   col = mix(col, vec3(0.92, 0.96, 1.0) * whitened, max(foam * 0.5, lapped * 0.85));
   foam = max(foam, lapped);

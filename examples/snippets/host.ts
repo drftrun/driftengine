@@ -4,7 +4,7 @@
  *
  * A snippet, typechecked with the examples and quoted by the manual's display chapter.
  */
-import { createRenderer } from '@driftengine/core';
+import { SplashProgress, createRenderer, saySplash } from '@driftengine/core';
 import type { PlatformServices } from '@driftengine/core';
 
 // #region services
@@ -42,5 +42,23 @@ export async function toolRenderer(canvas: HTMLCanvasElement) {
 /** Or held longer, for a game whose first frame comes before it has anything to show. */
 export async function gameRenderer(canvas: HTMLCanvasElement) {
   return createRenderer(canvas, {}, { splash: { minMs: 4000 } });
+}
+// #endregion
+
+// #region badgeBar
+/** Files and then models, as one bar that fills once under the engine's mark. */
+export async function loadUnderBadge(
+  files: readonly string[],
+  load: (path: string) => Promise<void>,
+) {
+  const bar = new SplashProgress({ files: 8, models: 2 });
+  saySplash({ bar: { width: 'min(320px, 60vw)', height: '4px' } });
+  let have = 0;
+  for (const path of files) {
+    await load(path);
+    have += 1;
+    bar.set('files', have / files.length, `Loading the level, ${have} of ${files.length}`);
+  }
+  bar.set('models', 1, 'Starting');
 }
 // #endregion

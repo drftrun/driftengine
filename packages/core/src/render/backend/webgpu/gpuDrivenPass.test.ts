@@ -11,6 +11,7 @@ import {
   fitShadow,
   lightConeEye,
 } from '../../gpudriven/shadowCamera.ts';
+import { DECODE_OPS } from '../../shaders/gpudriven/decode.wgsl.ts';
 import type { ClusterSource } from '../../gpudriven/clusterUpload.ts';
 import { GPU_DRIVEN_VERTEX_FLOATS } from '../../gpudriven/sceneUpload.ts';
 import { StreamingScene, streamingScene } from '../../gpudriven/streamScene.ts';
@@ -1094,9 +1095,12 @@ test('the cluster count every per-cluster dispatch is sized by is the capacity',
 });
 
 /** A pass mounted over a stub, with the stub returned so a test can read its writes. */
-function mountedOver(scene: StreamingScene) {
+function mountedOver(
+  scene: StreamingScene,
+  material: GpuDrivenMaterial = { tint: [1, 1, 1], emissive: 0 },
+) {
   const stub = recordingDevice();
-  const pass = new GpuDrivenPass(scene, [{ tint: [1, 1, 1], emissive: 0 }]);
+  const pass = new GpuDrivenPass(scene, [material]);
   const mounted: PassDevice = {
     backend: 'webgpu',
     device: stub.device,
@@ -2196,5 +2200,67 @@ describe('a change of the frame the pass draws into', () => {
       String(one['label']).startsWith('gpu-driven blit'),
     );
     expect(blits.map((one) => (one['multisample'] as { count: number }).count)).toEqual([1, 4]);
+  });
+});
+
+/*
+ * What a leaf casts is asked of its picture, and of nobody else's: the map is drawn once and with no fragment stage where nothing
+ * is cut out, as it always was, and where something is it is drawn twice over the same list, each half leaving the other's out.
+ */
+describe('a shadow map with something cut out in it', () => {
+  /** One texel's worth of picture, which is all a pass has to be given to believe there is one. */
+  const picture = {
+    graph: {
+      nodes: Uint32Array.of(DECODE_OPS.CONSTANT, 0, 0, 0),
+      count: 1,
+      result: 0,
+      addressMode: 0,
+    },
+    latents: [],
+    networks: [],
+    constants: new Float32Array([1, 1, 1, 0]),
+  };
+  const drawnBy = (material: Partial<GpuDrivenMaterial>) => {
+    const { stub, pass, frame } = mountedOver(streamingScene(oneTriangleMeshes(), IDENTITY), {
+      tint: [1, 1, 1],
+      emissive: 0,
+      ...material,
+    });
+    stub.commands.length = 0;
+    pass.prepare(frame);
+    const log = frameText(stub.commands);
+    const from = log.findIndex((line) => line.startsWith('beginRenderPass({gpu-driven shadow:'));
+    const to = log.findIndex((line, at) => at > from && line.includes('end('));
+    const made = (label: string) => stub.pipelines.find((one) => one['label'] === label);
+    return {
+      draws: log.slice(from, to).filter((line) => /setPipeline|drawIndirect/.test(line)),
+      solid: made('gpu-driven shadow'),
+      cut: made('gpu-driven shadow, cut'),
+    };
+  };
+
+  test('DRAWS WHAT IS CUT A SECOND TIME, WITH A STAGE THAT CAN LEAVE A TEXEL OUT', () => {
+    const { draws, solid, cut } = drawnBy({ alphaCutoff: 0.5, textures: { baseColour: picture } });
+    expect(draws).toEqual([
+      'render.setPipeline(gpu-driven shadow)',
+      'render.drawIndirect(gpu-driven draw shadow, 0)',
+      'render.setPipeline(gpu-driven shadow, cut)',
+      'render.drawIndirect(gpu-driven draw shadow, 0)',
+    ]);
+    const stage = (one: unknown, name: string) =>
+      (one as Record<string, { entryPoint?: string } | undefined>)[name]?.entryPoint;
+    expect([stage(solid, 'vertex'), stage(solid, 'fragment')]).toEqual([
+      'solidCasterMain',
+      undefined,
+    ]);
+    expect([stage(cut, 'vertex'), stage(cut, 'fragment')]).toEqual(['cutCasterMain', 'casterMain']);
+  });
+
+  test('AND ONCE WHERE NOTHING IS: no cutoff, or one with no picture to be cut by', () => {
+    for (const material of [{ textures: { baseColour: picture } }, { alphaCutoff: 0.5 }]) {
+      const { draws, cut } = drawnBy(material);
+      expect(draws).toHaveLength(2);
+      expect(cut).toBeUndefined();
+    }
   });
 });

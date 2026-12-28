@@ -444,6 +444,7 @@ class SprawlHandle implements DemoHandle {
     this.renderer.drawShadowCasters(world.casters);
     if (this.life !== null) this.renderer.drawShadowCasters(this.life.casters);
     this.renderer.endShadowPass();
+    this.rain.shelter(world.casters);
   }
 
   /** The camera where the walker's eye is, looking where it looks. */

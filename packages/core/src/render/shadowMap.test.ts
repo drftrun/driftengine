@@ -75,3 +75,55 @@ test('THE PEEL IS DRAWN ASIDE AND COPIED INTO ITS LAYER', () => {
   const blit = calls.find((call) => call.name === 'blitFramebuffer');
   expect(blit?.args[8]).toBe(gl.DEPTH_BUFFER_BIT);
 });
+
+/*
+ * The weather's shelter is the array's last layer and the first glass adds two before it. What each was drawn into has to be in
+ * it afterwards, or the first pane of a world lets the rain in everywhere until the map is next due.
+ */
+test('GLASS AND SHELTER EACH GROW THE ARRAY ONCE, IN EITHER ORDER, and nothing that was drawn is lost', () => {
+  for (const glassFirst of [true, false]) {
+    const { gl, calls } = recordingGl();
+    const array = new SunShadowArray(gl, 64, false);
+    expect(array.shelterLayer).toBe(-1);
+    const grow = [
+      () => expect(array.growForGlass(gl)).toBe(true),
+      () => expect(array.growForShelter(gl)).toBe(true),
+    ];
+    if (!glassFirst) grow.reverse();
+    grow[0]?.();
+    if (!glassFirst) expect(array.shelterLayer, 'after the two maps').toBe(2);
+    calls.length = 0;
+    grow[1]?.();
+    expect(array.layers).toBe(6);
+    expect(array.shelterLayer, 'after the glass at its fixed places').toBe(5);
+    expect(array.hasPeel, 'there is still no second static layer').toBe(false);
+    /* From which layer to which, read off what each blit had attached. */
+    const carried: [number, number][] = [];
+    let from = -1;
+    let to = -1;
+    for (const { name, args } of calls) {
+      if (name === 'framebufferTextureLayer') {
+        if (args[0] === gl.READ_FRAMEBUFFER) from = args[4] as number;
+        else to = args[4] as number;
+      }
+      if (name === 'blitFramebuffer') carried.push([from, to]);
+    }
+    expect(carried).toEqual(
+      glassFirst
+        ? [
+            [0, 0],
+            [1, 1],
+            [2, 2],
+            [3, 3],
+            [4, 4],
+          ]
+        : [
+            [0, 0],
+            [1, 1],
+            [2, 5],
+          ],
+    );
+    expect(array.growForGlass(gl)).toBe(false);
+    expect(array.growForShelter(gl)).toBe(false);
+  }
+});

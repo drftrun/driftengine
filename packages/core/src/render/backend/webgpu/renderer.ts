@@ -1,4 +1,12 @@
 import { vertexPackingOf } from '../../vertexPacking.ts';
+import { createFallingNumbers, createShelter, type Precipitation } from '../../falling.ts';
+import {
+  FALLING_FRAG_SIZE,
+  FALLING_VERT_SIZE,
+  FallingPass,
+  fallingFields,
+  type FallingStage,
+} from './fallingPass.ts';
 import { setTimingAsked } from './deviceTiming.ts';
 import {
   LIT_FEATURE_SWITCH,
@@ -149,7 +157,7 @@ import { ggxMaxLevelFor, irradianceLevelFor, octahedralEdgeFor } from '../../pre
 import { environmentTexels } from './environmentTexels.ts';
 import { packIesAtlas } from '../../iesProfile.ts';
 import { decalBandTop, fixtureAtlasLayout, fixtureAtlasTexels } from '../../fixtureAtlas.ts';
-import { resolveSurfaceScene } from '../../surfaceScene.ts';
+import { WEATHER_FLOATS, resolveSurfaceScene, resolveWeather } from '../../surfaceScene.ts';
 import { COOKIE_TILE } from '../../lightBudget.ts';
 import { FULL_LIGHT_BUDGET } from '../../uniformVectorBudget.ts';
 import { toHalfFloats } from '../../halfFloat.ts';
@@ -458,7 +466,13 @@ import {
   PROBE_NEAR_M,
 } from './probePass.ts';
 import { PROBE_FACES } from '../../probeFaces.ts';
-import { CAUSTICS_CELL_M, CAUSTICS_MAX_DROP_M } from '../../causticsRenderer.ts';
+import {
+  CAUSTICS_CELL_M,
+  CAUSTICS_MAX_DROP_M,
+  CAUSTICS_SKY_SHARE,
+  CAUSTICS_SUN_SHARE,
+  causticTint,
+} from '../../causticsRenderer.ts';
 import type { CausticSheet } from '../../causticsRenderer.ts';
 import { buildSheets } from '../../surfaceSheet.ts';
 import { seaStateForWind } from '../../seaState.ts';
@@ -614,6 +628,15 @@ import {
   scatterPipeline,
   type GpuScatter,
 } from './scatterPass.ts';
+import { writeSunShade, writeSunShadeSlot, writeWaterShade } from './sunShadeBinding.ts';
+import {
+  createSunShade,
+  resolveSunShade,
+  type SunShade,
+  type SunShadeScene,
+} from '../../sunShade.ts';
+import { createWaterShade, resolveWaterShade } from '../../waterShade.ts';
+import { createEnvironment } from '../../environment.ts';
 import {
   WATER_FRAG_FIELDS,
   WATER_FRAG_SIZE,
@@ -648,6 +671,7 @@ import {
   PARTICLE_INSTANCE_FLOATS,
   PARTICLE_VERT_FIELDS,
   createGpuParticles,
+  createParticleBindGroup,
   createParticleBindGroupLayout,
   createFadingBindGroup,
   packInstances,
@@ -1575,7 +1599,8 @@ const SUN_USAGE = 0x10 | 0x4 | 0x1 | 0x2; // RENDER_ATTACHMENT | TEXTURE_BINDING
 function sunViewsOf(
   texture: GPUTexture,
   maps: number,
-  layers: number,
+  hasGlass: boolean,
+  shelterAt = -1,
 ): {
   array: GPUTextureView;
   staticArray: GPUTextureView;
@@ -1583,6 +1608,7 @@ function sunViewsOf(
   dynamic: GPUTextureView | null;
   peel: GPUTextureView | null;
   glass: readonly [GPUTextureView, GPUTextureView] | null;
+  shelter: GPUTextureView | null;
 } {
   const layer = (index: number): GPUTextureView =>
     texture.createView({ dimension: '2d', baseArrayLayer: index, arrayLayerCount: 1 });
@@ -1596,7 +1622,8 @@ function sunViewsOf(
     static: layer(SUN_STATIC_LAYER),
     dynamic: maps > SUN_DYNAMIC_LAYER ? layer(SUN_DYNAMIC_LAYER) : null,
     peel: maps > SUN_PEELED_LAYER ? layer(SUN_PEELED_LAYER) : null,
-    glass: layers > maps ? [layer(SUN_GLASS_STATIC_LAYER), layer(SUN_GLASS_MOVING_LAYER)] : null,
+    glass: hasGlass ? [layer(SUN_GLASS_STATIC_LAYER), layer(SUN_GLASS_MOVING_LAYER)] : null,
+    shelter: shelterAt >= 0 ? layer(shelterAt) : null,
   };
 }
 
@@ -2878,6 +2905,7 @@ export class WebGPURenderer implements RendererApi {
   private readonly flockBudget = this.budget.line('flocks', MAX_BATCHES_PER_FRAME);
   private readonly boltBudget = this.budget.line('bolt batches', MAX_BATCHES_PER_FRAME);
   private readonly causticsBudget = this.budget.line('caustics', MAX_BATCHES_PER_FRAME);
+  private readonly fallingBudget = this.budget.line('rain and splashes', MAX_BATCHES_PER_FRAME);
   private readonly textBudget = this.budget.line('text draws', MAX_OVERLAYS);
   private readonly sdfTextBudget = this.budget.line('sdf text draws', MAX_OVERLAYS);
   private readonly lineBudget = this.budget.line('line draws', MAX_OVERLAYS);
@@ -3445,6 +3473,8 @@ export class WebGPURenderer implements RendererApi {
   private moverFrame = 0;
   /** Between `beginFrame` and `endFrame`. A change outside it is the next frame's. */
   private inFrame = false;
+  /** A `resize` asked for inside a frame, for the next one to begin with. */
+  private resizeDue = false;
   private warnedMoverTwice = false;
   /** The scene's own clip transform with the generated shaders' y negation folded in. */
   private readonly motionRaster = mat4.create();
@@ -3641,6 +3671,7 @@ export class WebGPURenderer implements RendererApi {
   private oitReplaying = false;
   /** `uSurfaceScene`, resolved once a pass. See `surfaceScene.ts`. */
   private readonly surfaceScene = new Float32Array(4);
+  private readonly weather = new Float32Array(WEATHER_FLOATS);
   /** Which buffer the replay is filling, which the pipeline key must carry. */
   private oitMode: OitTarget = 'none';
   /**
@@ -3922,6 +3953,8 @@ export class WebGPURenderer implements RendererApi {
       this.boltFrags,
       this.causticsVerts,
       this.causticsFrags,
+      this.fallingVerts,
+      this.fallingFrags,
       this.flockVerts,
       this.flockFrags,
       this.windStreakVerts,
@@ -4815,6 +4848,7 @@ export class WebGPURenderer implements RendererApi {
       reflectivity === undefined ? null : Math.min(1, Math.max(0, reflectivity));
     this.materialEnvironmentGain =
       environmentGain === undefined ? null : Math.max(0, environmentGain);
+    this.materialSpared = 1 - Math.min(1, Math.max(0, material?.weathered ?? 1));
     this.writeEnvironmentDials();
     /* What the blur spreads this skin by: the last material to name a profile says. */
     const model = material?.model;
@@ -5189,12 +5223,15 @@ export class WebGPURenderer implements RendererApi {
   private passEnvironmentGain = 1;
   private materialReflectivity: number | null = null;
   private materialEnvironmentGain: number | null = null;
+  /** How little of the weather lies on it: 1 less `SurfaceMaterial.weathered`. */
+  private materialSpared = 0;
 
   private writeEnvironmentDials(): void {
     this.material((f) => {
       const dials = this.materialField('uEnvironmentDials');
       f[dials + 1] = this.materialReflectivity ?? this.passReflectivity;
       f[dials + 2] = this.materialEnvironmentGain ?? this.passEnvironmentGain;
+      f[dials + 3] = this.materialSpared;
     });
   }
 
@@ -5915,7 +5952,6 @@ export class WebGPURenderer implements RendererApi {
       options.erosion ?? 0,
       options.coreGain ?? 1,
       options.fog ?? false,
-      layout.layout,
       layout.fields,
       layout.fragSize,
       {
@@ -6041,6 +6077,13 @@ export class WebGPURenderer implements RendererApi {
     v[atV('uStretchSec')] = batch.stretchSec;
     v[atV('uCameraFacing')] = facingCode(batch.facing);
     v[atV('uCameraOffset')] = batch.cameraOffset;
+    /* Asked at each corner, and only for what the sun lights. */
+    writeSunShade(
+      PARTICLE_VERT_FIELDS,
+      v,
+      batch.vertInts,
+      batch.fields['uDirectionalColor'] === undefined ? null : this.sunShadeFor(env),
+    );
 
     const f = batch.fragFloats;
     const i = batch.fragInts;
@@ -6092,9 +6135,21 @@ export class WebGPURenderer implements RendererApi {
     device.queue.writeBuffer(batch.vertUniforms, 0, batch.vertStaging);
     device.queue.writeBuffer(batch.fragUniforms, 0, batch.fragStaging);
 
+    const { layout, fragSize } = this.particleLayoutFor(batch.material);
+    if (fading === null && (batch.bindGroup === null || batch.sunMap !== this.sunArrayView)) {
+      batch.bindGroup = createParticleBindGroup(
+        device,
+        layout,
+        batch.vertUniforms,
+        batch.fragUniforms,
+        fragSize,
+        this.sunArrayView,
+        this.volumeShadowSampler,
+      );
+      batch.sunMap = this.sunArrayView;
+    }
     const group = fading ?? batch.bindGroup;
     if (group === null) return;
-    const layout = this.particleLayoutFor(batch.material).layout;
     const particlePipe = particlePipeline(
       this.blendedPipelines(),
       device,
@@ -6183,7 +6238,11 @@ export class WebGPURenderer implements RendererApi {
 
     /* Something single-sampled and unfilterable stands in where there is no copy to read. */
     const bound = depth ?? this.cardDepthStandIn();
-    if (batch.fadeGroup === null || batch.fadeGroupDepth !== bound) {
+    if (
+      batch.fadeGroup === null ||
+      batch.fadeGroupDepth !== bound ||
+      batch.sunMap !== this.sunArrayView
+    ) {
       batch.fadeGroup = createFadingBindGroup(
         this.surface.device,
         this.particleLayoutFor(batch.material).layout,
@@ -6192,8 +6251,11 @@ export class WebGPURenderer implements RendererApi {
         bound,
         this.spriteSampler(true),
         this.spriteSampler(false),
+        this.sunArrayView,
+        this.volumeShadowSampler,
       );
       batch.fadeGroupDepth = bound;
+      batch.sunMap = this.sunArrayView;
     }
     return batch.fadeGroup;
   }
@@ -6498,6 +6560,9 @@ export class WebGPURenderer implements RendererApi {
   }
   /** The water's group and that of what it wets, from whatever of their textures there is by now. */
   private rebindWater(): void {
+    /* Nothing to hold yet: a frame's targets are made before the shadows' are, and the first water drawn binds them. */
+    if (this.shadowBlankView === null || (this.volumeShadowSampler as unknown) === undefined)
+      return;
     const { device } = this.surface;
     const depth = this.resolvedDepthView ?? this.blankView;
     const detail = this.detail?.view ?? this.blankView;
@@ -6515,6 +6580,9 @@ export class WebGPURenderer implements RendererApi {
       detailSampler,
       depth,
       this.waterDepthSampler,
+      this.sunArrayView,
+      this.lampMapsView(),
+      this.volumeShadowSampler,
     );
     this.waterWetGroup = createWaterWetGroup(
       device,
@@ -6524,8 +6592,49 @@ export class WebGPURenderer implements RendererApi {
       detailSampler,
       depth,
       this.waterDepthSampler,
+      this.sunArrayView,
+      this.lampMapsView(),
+      this.volumeShadowSampler,
     );
+    this.waterSunMap = this.sunArrayView;
+    this.waterLampMaps = this.lampMapsView();
   }
+
+  /** The two maps the water's groups were made with: either may be replaced, by a quality change or a world that grows. */
+  private waterSunMap: GPUTextureView | null = null;
+  private waterLampMaps: GPUTextureView | null = null;
+
+  /** The lamps' maps, or the white stand-in, which no lamp reads: one with no map has a presence of 0. */
+  private lampMapsView(): GPUTextureView {
+    return this.pointShadowArray?.view ?? (this.shadowBlankView as GPUTextureView);
+  }
+
+  /**
+   * What stands before the sun, for what takes it and is no mesh: `shaders/sunShade.ts`. The lit stage's own map, matrices and
+   * limits, so the shade on the grass is the shade on the ground it grows in. **The matrices uncorrected**, as every lookup of
+   * these maps takes them: the shader brings clip space to the map's own.
+   */
+  private sunShadeFor(env: Environment): SunShade {
+    const scene = this.sunShadeScene;
+    scene.env = env;
+    scene.moving = this.movingLightFor(env) as ArrayLike<number>;
+    scene.layers = this.sunFilled.read(this.peelView !== null);
+    scene.mapSize = this.quality.directionalShadows ? this.quality.directionalShadowMapSize : 0;
+    scene.maxDistance = this.quality.directionalShadowMaxDistance;
+    scene.maxSlope = this.quality.directionalShadowMaxSlope;
+    return resolveSunShade(scene, this.sunShade);
+  }
+
+  private readonly sunShade = createSunShade();
+  private readonly waterShade = createWaterShade();
+  private readonly sunShadeScene: { -readonly [K in keyof SunShadeScene]: SunShadeScene[K] } = {
+    env: createEnvironment(),
+    moving: NO_LIGHT_MATRIX,
+    layers: 0,
+    mapSize: 0,
+    maxDistance: 0,
+    maxSlope: 0,
+  };
 
   /**
    * The depth of the opaque world for this frame's water: one copy for every body, taken where the first one that will read
@@ -6737,6 +6846,19 @@ export class WebGPURenderer implements RendererApi {
      * own warning. The rings are uploaded once for the whole frame in `endFrame`.
      */
     f.set(edge.edge, atF('uEdge'));
+    writeSunShade(WATER_FRAG_FIELDS, f, i, this.sunShadeFor(env));
+    writeWaterShade(
+      WATER_FRAG_FIELDS,
+      f,
+      resolveWaterShade(
+        MAX_POINT_LIGHTS,
+        this.pointShadows === null ? null : this.resolvedPointShadows,
+        this.waterShade,
+      ),
+    );
+    if (this.waterSunMap !== this.sunArrayView || this.waterLampMaps !== this.lampMapsView()) {
+      this.rebindWater();
+    }
     if (edged) {
       f.set(edge.depthToWorld, atF('uDepthToWorld'));
       f.set(edge.worldToDepth, atF('uWorldToDepth'));
@@ -6970,6 +7092,7 @@ export class WebGPURenderer implements RendererApi {
     const key = `lightVolume|${this.lightVolumeVariant}|${resolved.inside ? 'front' : 'back'}|${
       (mesh as GpuMesh & { key?: string }).key ?? ''
     }`;
+    const clampOnly = resolved.inside && clamped && halfPass === null;
     const volumePipe = lightVolumePipeline(
       this.pipelines,
       this.surface.device,
@@ -6977,8 +7100,9 @@ export class WebGPURenderer implements RendererApi {
       this.lightVolumeVariant,
       resolved.inside ? 'front' : 'back',
       this.presentOf(mesh),
-      halfPass === null ? key : `${key}|half`,
+      halfPass !== null ? `${key}|half` : clampOnly ? `${key}|clamped` : key,
       halfPass !== null,
+      clampOnly,
     );
     /*
      * Reads the snapshot, and only when one was taken: `clamped` is exactly the question of
@@ -7527,6 +7651,11 @@ export class WebGPURenderer implements RendererApi {
     additive = false,
     stroke: LineStroke = PLAIN_STROKE,
   ): void {
+    /* Rain handed over as lines: drawn as rain. See `LineSegments.falls`. */
+    if (data.falls !== undefined) {
+      this.drawPrecipitation(data.falls.take(color, widthM, opacity), camera, env);
+      return;
+    }
     if (!this.canDraw() || data.count === 0) return;
     const { texels } = lines;
     const changed = texels.update(data);
@@ -7699,7 +7828,8 @@ export class WebGPURenderer implements RendererApi {
   private readonly scatterFragStaging = new ArrayBuffer(SCATTER_FRAG_SIZE);
   private readonly scatterFragFloats = new Float32Array(this.scatterFragStaging);
   private readonly scatterFragInts = new Int32Array(this.scatterFragStaging);
-  private readonly scatterBindGroup: GPUBindGroup;
+  private scatterBindGroup: GPUBindGroup | null = null;
+  private scatterSunMap: GPUTextureView | null = null;
   private readonly scatterDepthLayout: GPUBindGroupLayout;
   /**
    * A slot per scatter draw, not one buffer rewritten before each of them.
@@ -7813,7 +7943,11 @@ export class WebGPURenderer implements RendererApi {
    */
   private sunStaticArrayView: GPUTextureView;
   /** How many layers the sun's texture holds: its maps, and the two glass layers once glass casts. */
-  private sunLayerCount: number;
+  private sunMaps: number;
+  /** The shelter's layer to draw into, always the array's last, or null until something asks for one. */
+  private shelterView: GPUTextureView | null = null;
+  /** What keeps the weather off, as the last `'shelter'` pass drew it. */
+  private readonly shelter = createShelter();
   /** The glass depth layers, static then moving, once glass has cast. See `growSunForGlass`. */
   private sunGlassViews: readonly [GPUTextureView, GPUTextureView] | null = null;
   /** The texture a growth replaced, destroyed once the encoder that copied out of it is submitted. */
@@ -7829,6 +7963,8 @@ export class WebGPURenderer implements RendererApi {
   /** Whether the open sun pass is the movers' layer, whose glass goes to the moving glass layer. */
   private shadowLayerIsDynamic = false;
   /** Whether the open pass holds everything near the camera. */
+  /** Whether it is what keeps the weather off that is being drawn. */
+  private shadowLayerIsShelter = false;
   private shadowLayerIsNear = false;
   /** The glass tints' sampler: filtering, and between levels, for frost's coarser reads. */
   private readonly tintSampler: GPUSampler;
@@ -9035,8 +9171,8 @@ export class WebGPURenderer implements RendererApi {
       /* Copyable both ways, because the first glass grows it by copying every layer across. */
       usage: SUN_USAGE,
     });
-    this.sunLayerCount = sunLayers;
-    const views = sunViewsOf(this.sunShadowTexture, sunLayers, sunLayers);
+    this.sunMaps = sunLayers;
+    const views = sunViewsOf(this.sunShadowTexture, sunLayers, false);
     this.sunArrayView = views.array;
     this.sunStaticArrayView = views.staticArray;
     this.shadowView = views.static;
@@ -9612,11 +9748,21 @@ export class WebGPURenderer implements RendererApi {
       USAGE_UNIFORM_DST,
       'caustics.fragUniforms',
     );
-    this.causticsBindGroup = createCausticsBindGroup(
+
+    this.fallingVerts = new UniformRing(
       device,
-      this.causticsLayout,
-      this.causticsVerts.buffer,
-      this.causticsFrags.buffer,
+      FALLING_VERT_SIZE,
+      MAX_BATCHES_PER_FRAME,
+      USAGE_UNIFORM_DST,
+      'falling.vertUniforms',
+      this.fallingBudget,
+    );
+    this.fallingFrags = new UniformRing(
+      device,
+      FALLING_FRAG_SIZE,
+      MAX_BATCHES_PER_FRAME,
+      USAGE_UNIFORM_DST,
+      'falling.fragUniforms',
     );
 
     this.insetLayout = createInsetBindGroupLayout(device);
@@ -9684,12 +9830,6 @@ export class WebGPURenderer implements RendererApi {
       MAX_PLUMES_PER_FRAME,
       USAGE_UNIFORM_DST,
       'scatter.fragRing',
-    );
-    this.scatterBindGroup = createScatterBindGroup(
-      device,
-      this.scatterLayout,
-      this.scatterVerts.buffer,
-      this.scatterFrags.buffer,
     );
 
     this.shadowLayout = createDepthBindGroupLayout(device);
@@ -10131,8 +10271,14 @@ export class WebGPURenderer implements RendererApi {
    * uncaught exceptions a second in somebody's error reporting.
    */
   beginFrame(clearColor: Vec3): void {
+    /* A frame that threw on its way has no end, and is over all the same. */
+    this.inFrame = false;
     /* Before anything of the frame is decided, so the whole frame is drawn with one profile. */
     if (this.qualityPending) this.applyAskedQuality();
+    if (this.resizeDue) {
+      this.resizeDue = false;
+      this.resize();
+    }
     this.hasBegun = true;
     this.cullFrame += 1;
     for (const cache of this.pipelineTargets) cache.countFrame();
@@ -10224,6 +10370,8 @@ export class WebGPURenderer implements RendererApi {
     this.boltFrags.reset();
     this.causticsVerts.reset();
     this.causticsFrags.reset();
+    this.fallingVerts.reset();
+    this.fallingFrags.reset();
     this.flockVerts.reset();
     this.flockFrags.reset();
     this.windStreakVerts.reset();
@@ -11000,6 +11148,9 @@ export class WebGPURenderer implements RendererApi {
     f.set(this.passClip() ?? NO_CLIP_PLANE, at('uClipPlane'));
     resolveSurfaceScene(env, this.surfaceScene);
     f.set(this.surfaceScene, at('uSurfaceScene'));
+    /* What the weather leaves on the ground, compiled into the lit stage the first time a scene has any. */
+    if (resolveWeather(env, this.shelter, this.weather)) this.enableLit('WEATHER');
+    f.set(this.weather, at('uWeather'));
 
     /*
      * The material and grading terms, matching `renderer.ts` value for value.
@@ -11025,6 +11176,8 @@ export class WebGPURenderer implements RendererApi {
     this.materialReflectivity = null;
     this.materialEnvironmentGain = null;
     f[at('uEnvironmentDials') + 1] = 0;
+    this.materialSpared = 0;
+    f[at('uEnvironmentDials') + 3] = 0;
     /* No weighting and no dither until a pass or a crossfade asks. See `setDitherFade`. */
     f[at('uWriteMode')] = 0;
     f[at('uWriteMode') + 1] = 0;
@@ -12897,7 +13050,6 @@ export class WebGPURenderer implements RendererApi {
     const present = this.meshPresent.get(base);
     const plain =
       !blend &&
-      this.materialModel === null &&
       !this.materialSwitched &&
       !this.overlaid &&
       !this.reflectionPassActive &&
@@ -13227,6 +13379,8 @@ export class WebGPURenderer implements RendererApi {
     verts.writeFloat(slot, atV('uTrampleDepth'), d.trampleDepth);
     /* `vec4[8]` at the block's own stride, for the reason `scatter` documents. */
     scatterIntoRing(verts, slot, SCATTER_VERT_FIELDS['uTrample'], d.trample, 4);
+    writeSunShadeSlot(verts, slot, SCATTER_VERT_FIELDS, this.sunShadeFor(env));
+    verts.writeFloat(slot, atV('uSnow'), Math.min(1, Math.max(0, env.snow ?? 0)));
 
     const f = this.scatterFragFloats;
     const i = this.scatterFragInts;
@@ -13250,7 +13404,18 @@ export class WebGPURenderer implements RendererApi {
     this.scatterFrags.writeBlock(fragmentSlot, this.scatterFragInts);
 
     const scatterPipe = scatterPipeline(this.pipelines, this.surface.device, this.scatterLayout);
-    /* One dynamic offset, and a group of two uniform buffers: nothing sampled, nothing read. */
+    if (this.scatterBindGroup === null || this.scatterSunMap !== this.sunArrayView) {
+      this.scatterBindGroup = createScatterBindGroup(
+        this.surface.device,
+        this.scatterLayout,
+        this.scatterVerts.buffer,
+        this.scatterFrags.buffer,
+        this.sunArrayView,
+        this.volumeShadowSampler,
+      );
+      this.scatterSunMap = this.sunArrayView;
+    }
+    /* Two uniform buffers, and the sun's map, which no pass of the frame writes: nothing of the frame's is read. */
     const scatterCommand = this.recordDraw(0, this.currentTarget());
     if (scatterCommand !== null) {
       scatterCommand.pipeline = scatterPipe;
@@ -13319,7 +13484,9 @@ export class WebGPURenderer implements RendererApi {
     const dynamic = layer === 'dynamic' || layer === 'near';
     /* No peel map means the profile asked for one depth layer, as it does on the other side;
        no dynamic map means directional shadows are off entirely. */
-    const view = peel ? this.peelView : dynamic ? this.dynamicView : this.shadowView;
+    const shelter = layer === 'shelter';
+    if (shelter && !this.quality.directionalShadows) return false;
+    let view = peel ? this.peelView : dynamic ? this.dynamicView : this.shadowView;
     if (view === null) return false;
     /*
      * Bracketed here and closed in `endShadowPass`, as WebGL2 does: the two have to attribute the
@@ -13340,6 +13507,9 @@ export class WebGPURenderer implements RendererApi {
     this.shadowLayerIsPeel = peel;
     this.shadowLayerIsDynamic = dynamic;
     this.shadowLayerIsNear = layer === 'near';
+    this.shadowLayerIsShelter = shelter;
+    /* A pane keeps rain off as a wall does, so it is drawn as one. */
+    this.drawingGlassDepth = shelter;
     this.glassCasters.clear();
     /*
      * A frame's peel is only as good as the pass that fills it, and the static layer is the one
@@ -13355,8 +13525,21 @@ export class WebGPURenderer implements RendererApi {
     this.casterInstances?.reset();
     this.scatterDepthDraws.reset();
     this.shadowEncoder = this.surface.device.createCommandEncoder({ label: 'shadow' });
+    if (shelter) {
+      if (this.shelterView === null)
+        this.growSun(this.shadowEncoder, this.sunGlassViews !== null, true);
+      this.shelter.matrix.set(lightViewProj as Float32Array);
+      this.shelter.side = this.quality.directionalShadowMapSize;
+      view = this.shelterView ?? view;
+    }
     this.shadowPass = this.shadowEncoder.beginRenderPass({
-      label: peel ? 'shadow.peel' : dynamic ? 'shadow.dynamic' : 'shadow.static',
+      label: peel
+        ? 'shadow.peel'
+        : dynamic
+          ? 'shadow.dynamic'
+          : shelter
+            ? 'shadow.shelter'
+            : 'shadow.static',
       timestampWrites: this.gpuTimer.writesFor('shadow'),
       colorAttachments: [],
       depthStencilAttachment: {
@@ -13731,12 +13914,19 @@ export class WebGPURenderer implements RendererApi {
    * peel's — and the old texture is destroyed only once this encoder is submitted.
    */
   private growSunForGlass(encoder: GPUCommandEncoder): void {
-    if (this.sunGlassViews !== null) return;
+    if (this.sunGlassViews === null) this.growSun(encoder, true, this.shelterView !== null);
+  }
+
+  /** The array again with room for what is asked, and every layer it holds carried across, the shelter's to its new place. */
+  private growSun(encoder: GPUCommandEncoder, glass: boolean, shelter: boolean): void {
     const device = this.surface.device;
     const size = this.quality.directionalShadowMapSize;
-    const maps = this.sunLayerCount;
+    const maps = this.sunMaps;
     /* The glass layers at their fixed places after the three maps: see `SUN_GLASS_STATIC_LAYER`. */
-    const layers = SUN_GLASS_MOVING_LAYER + 1;
+    const kept = this.sunGlassViews !== null ? SUN_GLASS_MOVING_LAYER + 1 : maps;
+    const base = glass ? SUN_GLASS_MOVING_LAYER + 1 : maps;
+    const layers = base + (shelter ? 1 : 0);
+    const oldShelter = this.shelterView === null ? -1 : kept;
     const old = this.sunShadowTexture;
     const texture = device.createTexture({
       label: 'shadow.sun',
@@ -13744,25 +13934,37 @@ export class WebGPURenderer implements RendererApi {
       format: SHADOW_FORMAT,
       usage: SUN_USAGE,
     });
-    for (let layer = 0; layer < maps; layer++) {
+    const carry = (from: number, to: number): void =>
       encoder.copyTextureToTexture(
-        { texture: old, origin: { x: 0, y: 0, z: layer } },
-        { texture, origin: { x: 0, y: 0, z: layer } },
+        { texture: old, origin: { x: 0, y: 0, z: from } },
+        { texture, origin: { x: 0, y: 0, z: to } },
         [size, size, 1],
       );
-    }
+    for (let layer = 0; layer < maps; layer++) carry(layer, layer);
+    if (this.sunGlassViews !== null)
+      for (const layer of [SUN_GLASS_STATIC_LAYER, SUN_GLASS_MOVING_LAYER]) carry(layer, layer);
+    if (oldShelter >= 0) carry(oldShelter, base);
+    const born = this.sunGlassViews === null && glass;
+    /* Two may be made before one submit, a shelter and the first glass: the first is not to be let go of. */
+    if (this.retiredSunTexture !== null) this.retiredTextures.push(this.retiredSunTexture);
     this.retiredSunTexture = old;
     this.sunShadowTexture = texture;
-    this.sunLayerCount = layers;
-    const views = sunViewsOf(texture, maps, layers);
+    const views = sunViewsOf(texture, maps, glass, shelter ? base : -1);
+    this.shelterView = views.shelter;
+    if (this.shelter.layer >= 0) this.shelter.layer = base;
     this.sunArrayView = views.array;
     this.sunStaticArrayView = views.staticArray;
     this.shadowView = views.static;
     this.dynamicView = views.dynamic;
     this.peelView = views.peel;
     this.sunGlassViews = views.glass;
-    /* Both glass layers born at the far plane: nothing is nearer the sun than a pane not drawn. */
-    for (const view of views.glass ?? []) {
+    /* Both glass layers born at the far plane: nothing is nearer the sun than a pane not drawn. And so a new shelter. */
+    const empty = [
+      ...(born ? (views.glass ?? []) : []),
+      ...(oldShelter < 0 ? [views.shelter] : []),
+    ];
+    for (const view of empty) {
+      if (view === null) continue;
       encoder
         .beginRenderPass({
           label: 'shadow.glass.clear',
@@ -13796,7 +13998,10 @@ export class WebGPURenderer implements RendererApi {
         ? 3
         : 2
       : 1;
-    const layers = this.sunGlassViews !== null ? SUN_GLASS_MOVING_LAYER + 1 : maps;
+    const hasGlass = this.sunGlassViews !== null;
+    const base = hasGlass ? SUN_GLASS_MOVING_LAYER + 1 : maps;
+    const shelterAt = this.shelterView !== null && quality.directionalShadows ? base : -1;
+    const layers = shelterAt >= 0 ? base + 1 : base;
     const texture = device.createTexture({
       label: 'shadow.sun',
       size: [size, size, layers],
@@ -13805,8 +14010,11 @@ export class WebGPURenderer implements RendererApi {
     });
     this.retiredTextures.push(this.sunShadowTexture);
     this.sunShadowTexture = texture;
-    this.sunLayerCount = layers;
-    const views = sunViewsOf(texture, maps, layers);
+    this.sunMaps = maps;
+    const views = sunViewsOf(texture, maps, hasGlass, shelterAt);
+    this.shelterView = views.shelter;
+    /* What it held is gone with the texture: `shadowEpoch` says so, and it is drawn again. */
+    this.shelter.layer = -1;
     this.sunArrayView = views.array;
     this.sunStaticArrayView = views.staticArray;
     this.shadowView = views.static;
@@ -13814,7 +14022,13 @@ export class WebGPURenderer implements RendererApi {
     this.peelView = views.peel;
     this.sunGlassViews = views.glass;
     const clear = device.createCommandEncoder({ label: 'shadow.clear' });
-    for (const view of [views.static, views.dynamic, views.peel, ...(views.glass ?? [])]) {
+    for (const view of [
+      views.static,
+      views.dynamic,
+      views.peel,
+      views.shelter,
+      ...(views.glass ?? []),
+    ]) {
       if (view === null) continue;
       clear
         .beginRenderPass({
@@ -14180,7 +14394,7 @@ export class WebGPURenderer implements RendererApi {
     this.shadowPass.end();
     /* The peel keeps no glass: its layer is the second opaque occluder and nothing else. Nor does the near one, whose
        panes are in the static pass already and would tint the light twice. */
-    if (!this.shadowLayerIsPeel && !this.shadowLayerIsNear) {
+    if (!this.shadowLayerIsPeel && !this.shadowLayerIsNear && !this.shadowLayerIsShelter) {
       this.flushSunGlass(this.shadowEncoder, this.shadowLayerIsDynamic ? 'dynamic' : 'static');
     }
     this.shadowDraws.flush();
@@ -14190,6 +14404,15 @@ export class WebGPURenderer implements RendererApi {
     /* A growth's old texture, copied out of by what was just submitted and needed no longer. */
     this.retiredSunTexture?.destroy();
     this.retiredSunTexture = null;
+    if (this.shadowLayerIsShelter) {
+      this.shelter.layer = this.sunGlassViews !== null ? SUN_GLASS_MOVING_LAYER + 1 : this.sunMaps;
+      this.shadowLayerIsShelter = false;
+      this.drawingGlassDepth = false;
+      this.shadowPass = null;
+      this.shadowEncoder = null;
+      this.gpuTimer.end();
+      return;
+    }
     /* The map now holds what was rendered rather than whatever it was created with. */
     this.sunFilled.closed(
       this.shadowLayerIsPeel
@@ -18377,9 +18600,19 @@ export class WebGPURenderer implements RendererApi {
    * `renderer.ts` gives: a lock is a caller naming an exact size for a reason no quality
    * setting knows about, and quietly returning a different one writes a file that is not the
    * size it claims.
+   *
+   * **Asked for inside a frame, it is the next frame's.** What is drawn already is in targets of the old size, and the canvas
+   * is emptied by being given one: the frame was lost whole on one backend and half empty on the other. A camera fitted to
+   * the canvas right after such a call is fitted to the frame at hand, which is right.
    */
   resize(): void {
     if (this.surface.lost) return;
+    if (this.inFrame) {
+      this.resizeDue = true;
+      return;
+    }
+    /* What was drawn over the last frame is still to be sent, into the canvas as it is. */
+    this.flushOverlay();
     this.cssBox.measure();
     drawingBufferSize(
       this.cssBox.width,
@@ -19956,7 +20189,8 @@ export class WebGPURenderer implements RendererApi {
   /** A slot per batch, for the reason `causticsPass.ts`'s layout gives. */
   private readonly causticsVerts: UniformRing;
   private readonly causticsFrags: UniformRing;
-  private readonly causticsBindGroup: GPUBindGroup;
+  private causticsBindGroup: GPUBindGroup | null = null;
+  private causticsSunMap: GPUTextureView | null = null;
   private readonly causticsVertStaging = new ArrayBuffer(CAUSTICS_VERT_SIZE);
   private readonly causticsVertFloats = new Float32Array(this.causticsVertStaging);
   /** The same bytes as an `i32` view, which is what a ring slot is copied through. */
@@ -20047,11 +20281,11 @@ export class WebGPURenderer implements RendererApi {
      * — under a bridge at night the sun contributes nothing, and a caustic that switched off
      * with the sun would take the best image in the game with it.
      */
-    const tint = this.causticsTint;
-    tint[0] = (env.directionalColor[0] ?? 0) * 0.85 + (env.ambient[0] ?? 0) * 1.5;
-    tint[1] = (env.directionalColor[1] ?? 0) * 0.85 + (env.ambient[1] ?? 0) * 1.5;
-    tint[2] = (env.directionalColor[2] ?? 0) * 0.85 + (env.ambient[2] ?? 0) * 1.5;
-    f.set(tint, atF('uTint'));
+    causticTint(env.directionalColor, CAUSTICS_SUN_SHARE, this.causticsTint);
+    f.set(this.causticsTint, atF('uTint'));
+    causticTint(env.ambient, CAUSTICS_SKY_SHARE, this.causticsTint);
+    f.set(this.causticsTint, atF('uSkyTint'));
+    writeSunShade(CAUSTICS_FRAG_FIELDS, f, i, this.sunShadeFor(env));
 
     /* The same sea state, from the same wind, as every other body of water. */
     const windSpeed = Math.hypot(windX, windZ);
@@ -20077,7 +20311,19 @@ export class WebGPURenderer implements RendererApi {
       this.surface.device,
       this.causticsLayout,
     );
-    /* The pattern is generated in the shader from the two uniform blocks; nothing is sampled. */
+    if (this.causticsBindGroup === null || this.causticsSunMap !== this.sunArrayView) {
+      this.causticsBindGroup = createCausticsBindGroup(
+        this.surface.device,
+        this.causticsLayout,
+        this.causticsVerts.buffer,
+        this.causticsFrags.buffer,
+        this.sunArrayView,
+        this.volumeShadowSampler,
+      );
+      this.causticsSunMap = this.sunArrayView;
+    }
+    /* The pattern is generated in the shader from the two uniform blocks, and only the sun's map is sampled, which no
+       pass of the frame writes. */
     const causticsCommand = this.recordBlended(0);
     if (causticsCommand !== null) {
       causticsCommand.pipeline = causticsPipe;
@@ -20100,6 +20346,105 @@ export class WebGPURenderer implements RendererApi {
       }
       pass.draw(caustics.vertexCount);
     }
+  }
+
+  /** A slot a draw, two a field: what falls and where it lands. */
+  private readonly fallingVerts: UniformRing;
+  private readonly fallingFrags: UniformRing;
+  private falling: FallingPass | null = null;
+  private readonly fallingNumbers = createFallingNumbers();
+  private readonly fallingFloats = new Float32Array(FALLING_VERT_SIZE / 4);
+  private readonly fallingInts = new Int32Array(this.fallingFloats.buffer);
+  private readonly fallingGrade = new Float32Array(FALLING_FRAG_SIZE / 4);
+  private readonly fallingGradeInts = new Int32Array(this.fallingGrade.buffer);
+
+  /**
+   * Draw what is falling, and where it lands. After the opaque world and the sky, among what blends. See `Precipitation`.
+   */
+  drawPrecipitation(what: Precipitation, camera: Camera, env: Environment): void {
+    if (!this.canDraw()) return;
+    const height = this.drawsLate()
+      ? Math.max(1, this.surface.canvas.height)
+      : Math.max(1, this.renderHeight);
+    const numbers = what.resolve(camera, height, this.shelter, this.fallingNumbers);
+    this.drawFalling('falling', numbers.falls, numbers.pieces, what, camera, env);
+    this.drawFalling('splash', numbers.lands, numbers.splashes, what, camera, env);
+  }
+
+  private drawFalling(
+    stage: FallingStage,
+    own: Readonly<Record<string, Float32Array>>,
+    count: number,
+    what: Precipitation,
+    camera: Camera,
+    env: Environment,
+  ): void {
+    if (count === 0) return;
+    const vertexSlot = this.fallingVerts.allocate();
+    const fragmentSlot = this.fallingFrags.allocate();
+    if (vertexSlot === null || fragmentSlot === null) return;
+    const falling = (this.falling ??= new FallingPass(
+      this.surface.device,
+      this.fallingVerts,
+      this.fallingFrags,
+    ));
+    const { vertex, fragment } = fallingFields(stage);
+    const f = this.fallingFloats;
+    const i = this.fallingInts;
+    const at = (name: string): number => (vertex[name]?.offset ?? -4) / 4;
+    for (const name in own) f.set(own[name] as Float32Array, at(name));
+    const { both } = this.fallingNumbers;
+    for (const name in both) f.set(both[name] as Float32Array, at(name));
+    mat4.multiply(this.correctedViewProj, CLIP_CORRECTION, camera.viewProjection);
+    f.set(this.correctedViewProj, at('uViewProj'));
+    f.set(camera.position, at('uCameraPos'));
+    f.set(env.directionalDir, at('uDirectionalDir'));
+    f.set(env.directionalColor, at('uDirectionalColor'));
+    f.set(env.ambient, at('uAmbient'));
+    f.set(env.ambientGround ?? env.ambient, at('uAmbientGround'));
+    writeSunShade(vertex, f, i, this.sunShadeFor(env));
+    const lights = resolvePointLights(env, this.quality.pointLightFalloff, this.lights);
+    i[at('uLightCount')] = lights.count;
+    i[at('uLightFalloff')] = lights.falloff;
+    scatterInto(f, vertex['uLightPos'], lights.positions, 3);
+    scatterInto(f, vertex['uLightColor'], lights.colors, 3);
+    scatterInto(f, vertex['uLightRadius'], lights.radii, 1);
+    scatterInto(f, vertex['uLightWeight'], lights.weights, 1);
+    scatterInto(f, vertex['uLightDir'], lights.directions, 3);
+    scatterInto(f, vertex['uLightCone'], lights.conesAndFalloffs, 4);
+    writeMediumFields(
+      vertex,
+      f,
+      resolveAtmosphere(
+        env,
+        this.atmosphereHeight(camera),
+        this.quality.underwaterAtmosphere,
+        this.medium,
+      ),
+    );
+    this.fallingGradeInts[(fragment['uOutputTransform']?.offset ?? 0) / 4] = this.passGrade();
+    this.fallingGrade[(fragment['uOutputExposure']?.offset ?? 4) / 4] = this.passGradeExposure();
+    this.fallingVerts.writeBlock(vertexSlot, this.fallingInts);
+    this.fallingFrags.writeBlock(fragmentSlot, this.fallingGradeInts);
+
+    const pipeline = falling.pipeline(this.blendedPipelines(), stage);
+    const group = falling.group(stage, what.cover, this.sunArrayView, this.volumeShadowSampler);
+    const command = this.recordBlended(0);
+    if (command !== null) {
+      command.pipeline = pipeline;
+      command.bindGroup = group;
+      command.offsetA = vertexSlot;
+      command.offsetB = fragmentSlot;
+      command.offsetCount = 2;
+      command.count = 4;
+      command.instances = count;
+      return;
+    }
+    const pass = this.openPass();
+    if (pass === null) return;
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, group, [vertexSlot, fragmentSlot]);
+    pass.draw(4, count);
   }
 
   /** Scale one plume in a batch, 0 to hide it. See `GpuPlumes.setScale`. */
@@ -21745,6 +22090,11 @@ export class WebGPURenderer implements RendererApi {
     this.lightVolumeBindGroup = this.buildLightVolumeBindGroup();
     this.rebuildBloomGroups();
     this.writeBloomBlocks();
+    /*
+     * And the reconstruction's, which are kept for as long as its own sizes are: several fields have these targets made again
+     * at the size they were, and its groups held what was destroyed above. The device then refuses the frame, whole.
+     */
+    this.rebuildReconGroups();
   }
 
   /**

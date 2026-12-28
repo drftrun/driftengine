@@ -1,5 +1,6 @@
 import { FOG_GLSL } from './fog.ts';
 import { OUTPUT_TRANSFORM_GLSL } from './outputTransform.ts';
+import { SUN_SHADE_GLSL } from './sunShade.ts';
 
 /**
  * Instanced scatter: grass, flowers, foliage — anything there are thousands of.
@@ -128,9 +129,14 @@ layout(location = 6) in vec3 aWindResponse;
 
 uniform mat4 uViewProj;
 ${SCATTER_DEFORM}
+${SUN_SHADE_GLSL}
+/* How much snow lies, 0 to 1: \`Environment.snow\`. A blade is white or it is not, most of them at half and all but a few at 1. */
+uniform float uSnow;
 out vec3 vColor;
 out vec3 vNormal;
 out vec3 vWorldPos;
+/* How much of the sun gets to this vertex: asked here and not a pixel, as a field is far more pixels than it is blades. */
+out float vSun;
 
 void main() {
   vec2 yawTrig = scatterYaw(aScaleYaw.y);
@@ -140,8 +146,13 @@ void main() {
   float s = yawTrig.x;
   float c = yawTrig.y;
   vColor = aColor * aTint;
+  if (uSnow > 0.0) {
+    float bare = fract(sin(dot(aInstancePos.xz, vec2(12.9898, 78.233))) * 43758.5453);
+    vColor = mix(vColor, vec3(0.80, 0.84, 0.90), smoothstep(bare - 0.1, bare + 0.3, uSnow * 1.05) * 0.94);
+  }
   vNormal = vec3(aNormal.x * c + aNormal.z * s, aNormal.y, -aNormal.x * s + aNormal.z * c);
   vWorldPos = world;
+  vSun = sunShade(world);
   gl_Position = uViewProj * vec4(world, 1.0);
 }
 `;
@@ -186,6 +197,7 @@ precision highp float;
 in vec3 vColor;
 in vec3 vNormal;
 in vec3 vWorldPos;
+in float vSun;
 
 uniform vec3 uDirectionalDir;
 uniform vec3 uDirectionalColor;
@@ -204,7 +216,7 @@ void main() {
    * black — the cheapest and most obvious foliage tell there is.
    */
   float ndl = abs(dot(n, uDirectionalDir));
-  vec3 lit = vColor * (uAmbient + uDirectionalColor * ndl);
+  vec3 lit = vColor * (uAmbient + uDirectionalColor * (ndl * vSun));
 
   float dist = distance(vWorldPos, uCameraPos);
   float fog = mediumFog(dist, vWorldPos.y);

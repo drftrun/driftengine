@@ -169,6 +169,11 @@ export function lightVolumePipeline(
   key: string,
   /** Into the half-size target of `halfVolumes.ts`: one sample, no depth, the march's own clamp standing in for it. */
   half = false,
+  /**
+   * From inside a volume whose march has the frame's depth to end at. What is drawn is its far side, which is behind whoever
+   * stands in the light, so held to the depth as well there would be no light before them at all.
+   */
+  clampOnly = false,
 ): GPURenderPipeline {
   return cache.get(key, () => ({
     label: key,
@@ -210,7 +215,7 @@ export function lightVolumePipeline(
           depthStencil: {
             format: DEPTH_FORMAT,
             depthWriteEnabled: false,
-            depthCompare: DEPTH_COMPARE,
+            depthCompare: clampOnly ? 'always' : DEPTH_COMPARE,
           },
         }),
   }));

@@ -4,6 +4,7 @@ import { mat4 } from 'gl-matrix';
 
 import { Mesh } from '../../mesh.ts';
 import { Renderer } from './renderer.ts';
+import { lightBlockLayout, type LightBlock } from '../../lightBlock.ts';
 import { recordingGl } from '../../rendererHarness.ts';
 import { BloomPass } from '../../bloomPass.ts';
 import { createEnvironment } from '../../environment.ts';
@@ -431,32 +432,31 @@ test('binds a replayed material again when something else moved it in between', 
 /**
  * **The black page this whole budget exists for.**
  *
- * `flat` at the engine's own budget declares 440 rows of the fragment uniform grid and an Adreno
+ * `flat` at the engine's own budget declared 440 rows of the fragment uniform grid and an Adreno
  * 740 offers 256, so the program did not link, `compileProgram` threw out of this constructor, and
  * a game that awaited `createRenderer` got no renderer, no reason and no frame. Reported from
- * outside exactly that way, with the splash covering the first second of it.
+ * outside exactly that way, with the splash covering the first second of it. Then it was built with
+ * as many lamps as fitted, eight or four, and the same scene was lit by a quarter of them there.
  *
- * The device numbers here are the reported ones, and what is asserted is that the renderer is
- * *built* — the fit is not a preference, it is the difference between a frame and a page's
- * background colour.
+ * The device numbers here are the reported ones and the least WebGL2 allows. The lamps are in a
+ * block (`lightBlock.ts`), so what is asserted is that neither gives up one.
  */
-test('builds on a part whose fragment uniform grid cannot hold the full light budget', () => {
-  const { canvas } = recordingGl({ fragmentUniformVectors: 256, refuseLinkAbove: 256 });
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-  const renderer = new Renderer(canvas, resolveRenderQuality({}));
-
-  expect(renderer.shadedLights, 'shrunk to fit the part rather than refusing it').toBeLessThan(16);
-  expect(warn.mock.calls.join(' '), 'and said so').toContain('fragment uniform vectors');
-  warn.mockRestore();
+test('A PHONE SHADES EVERY LAMP A DESKTOP DOES, on 256 fragment vectors and on the 224 every one is promised', () => {
+  for (const vectors of [256, 224]) {
+    const { canvas } = recordingGl({ fragmentUniformVectors: vectors, refuseLinkAbove: vectors });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const renderer = new Renderer(canvas, resolveRenderQuality({ clusteredLights: true }));
+    expect(renderer.shadedLights, `${vectors}`).toBe(16);
+    expect(renderer.shadedAreaLights, `${vectors}`).toBe(4);
+    expect(renderer.movingSunMatrix, 'and has room for what else asks').toBe(true);
+    expect(warn.mock.calls.join(' '), 'with nothing to say').not.toContain('uniform vectors');
+    warn.mockRestore();
+  }
 });
 
 /**
- * The half of the fix a consumer could not have written: the feature survives the fit.
- *
- * `pointShadows: false` was the only lever there was, and it pays a whole feature on every part
- * under 440 — while still not reaching a conforming 224-vector device, because the lit path
- * without point shadows is 248. Sizing the arrays keeps the shadows and fits the part.
+ * And its lamps' shadows with them: `pointShadows: false` was the only lever there was, and it paid a
+ * whole feature on every part under 440.
  */
 test('keeps point shadows compiled in on the part that could not link the full shader', () => {
   const { canvas } = recordingGl({ fragmentUniformVectors: 256, refuseLinkAbove: 256 });
@@ -485,20 +485,20 @@ test('keeps the full light budget on a part with room for it', () => {
 });
 
 /**
- * **A driver that refuses more than it admits, which the arithmetic alone cannot catch.**
- *
- * `countUniformVectors` is an upper bound over the source — Appendix A lets an implementation pack
- * loose scalars together and it charges a row each — so the plan can pass a build that the driver
- * still refuses. Here the part reports 4096 and enforces 256: the count says the full budget fits,
- * the link says otherwise, and the renderer has to ask for less rather than propagate.
+ * **A driver that refuses what the arithmetic passed.** The count is of vectors alone, and a driver has
+ * limits it does not admit to; a stage with fewer lamps is a smaller one whatever the limit was, so the
+ * renderer asks for less rather than propagate.
  */
 test('steps down and builds when the link is refused by a device that reported room', () => {
-  const { canvas } = recordingGl({ fragmentUniformVectors: 4096, refuseLinkAbove: 256 });
+  const { canvas } = recordingGl({
+    fragmentUniformVectors: 4096,
+    refuseLink: (fragment) => /#define MAX_LIGHTS 1[0-9]/.test(fragment),
+  });
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 
   const renderer = new Renderer(canvas, resolveRenderQuality({}));
 
-  expect(renderer.shadedLights, 'the refusal was answered with a smaller shader').toBeLessThan(16);
+  expect(renderer.shadedLights, 'the refusal was answered with a smaller shader').toBeLessThan(10);
   vi.restoreAllMocks();
 });
 
@@ -544,12 +544,9 @@ test('honours a light budget the consumer asked for', () => {
  * Read off the table the renderer uploads rather than from a spy, so what is asserted is the bytes
  * the GPU would have been given.
  */
-function shadowSlotsInUploadedTable(vectors: number): number[] {
-  const { canvas, calls } = recordingGl({
-    fragmentUniformVectors: vectors,
-    refuseLinkAbove: vectors,
-  });
-  const renderer = new Renderer(canvas, resolveRenderQuality({ clusteredLights: true }));
+function shadowSlotsInUploadedTable(maxLights: number): number[] {
+  const { canvas, calls } = recordingGl();
+  const renderer = new Renderer(canvas, resolveRenderQuality({ clusteredLights: true, maxLights }));
   const environment = createEnvironment({ lightCount: 12 });
   for (let light = 0; light < 12; light++) {
     /* Spread along x and given a radius, so every one of them is a real light to bin. */
@@ -580,7 +577,7 @@ function shadowSlotsInUploadedTable(vectors: number): number[] {
 
 test('gives a clustered light no shadow slot once the shader has stopped declaring one', () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  const clamped = shadowSlotsInUploadedTable(256);
+  const clamped = shadowSlotsInUploadedTable(8);
   vi.restoreAllMocks();
 
   expect(clamped.slice(0, 8), 'the slots the shader declares are named').toEqual([
@@ -589,8 +586,8 @@ test('gives a clustered light no shadow slot once the shader has stopped declari
   expect(clamped.slice(8), 'and the ones past them are not').toEqual([-1, -1, -1, -1]);
 });
 
-test('names every slot on a part with room for the full budget', () => {
-  const roomy = shadowSlotsInUploadedTable(4096);
+test('names every slot where the shader declares them all', () => {
+  const roomy = shadowSlotsInUploadedTable(16);
   expect(roomy).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
 });
 
@@ -1335,12 +1332,16 @@ test('A LAMP DRAWS ITS GLASS INTO ITS OWN LAYERS, and the lit pass reads the int
   calls.length = 0;
   renderer.beginFrame([0, 0, 0]);
   renderer.bindMeshPass(new Camera(), createEnvironment());
-  const upload = calls.find(
-    (c) =>
-      c.name === 'uniform1iv' &&
-      (c.args[0] as { name?: string } | null)?.name === 'uPointShadowLayer[0]',
-  );
-  const layers = [...((upload?.args[1] ?? []) as Int32Array)];
+  /* As the lit programs are told it: in the lamps' block, an int at the head of each lamp's row. */
+  const { lights, flatFragSource } = renderer as unknown as {
+    lights: LightBlock;
+    flatFragSource: string;
+  };
+  const { row, length } = lightBlockLayout(flatFragSource).get('uPointShadowLayer') ?? {
+    row: 0,
+    length: 0,
+  };
+  const layers = Array.from({ length }, (_, i) => lights.ints[(row + i) * 4] as number);
   const pool = (
     renderer as unknown as { pointShadows: { mapForLight(i: number): { layer: number } } }
   ).pointShadows;
@@ -1414,8 +1415,16 @@ test('A MATERIAL SETTER REACHES EVERY FLAT PROGRAM, so an instanced batch wears 
   const { canvas, calls } = recordingGl({ uniforms: names });
   const renderer = new Renderer(canvas, resolveRenderQuality({}));
   const gl = (renderer as unknown as { gl: WebGL2RenderingContext }).gl;
-  /* The instanced program is compiled on first use; a batch is what asks for it. */
-  renderer.createInstanced(new Mesh(gl, GEOMETRY), 1);
+  const batch = renderer.createInstanced(new Mesh(gl, GEOMETRY), 1);
+  const placed = createMeshInstances(1);
+  placed.count = 1;
+  const camera = new Camera();
+  camera.updateMatrices(16 / 9);
+  renderer.beginFrame([0, 0, 0]);
+  renderer.bindMeshPass(camera, createEnvironment());
+  renderer.uploadInstanced(batch, placed);
+  /* Drawn once, so it knows the pass and only the setters below are news to it. */
+  renderer.drawInstanced(batch, placed);
   calls.length = 0;
 
   renderer.setSurfaceReflectivity(0.5);
@@ -1427,6 +1436,17 @@ test('A MATERIAL SETTER REACHES EVERY FLAT PROGRAM, so an instanced batch wears 
   renderer.setDitherFade(0.4);
   renderer.setDitherOpacity(true);
   renderer.setAmbientSH(new Array(27).fill(0.1));
+  /* The plain program is told at once; the batch's when it next draws, and once for all nine. */
+  const told = calls.length;
+  renderer.drawInstanced(batch, placed);
+  const writes = (from: number, to: number): number =>
+    calls
+      .slice(from, to)
+      .filter((c) => (c.args[0] as { name?: string } | null)?.name === 'uEnvironmentDials').length;
+  expect(writes(told, calls.length), 'and told each once, however often it was turned').toBe(1);
+  const settled = calls.length;
+  renderer.drawInstanced(batch, placed);
+  expect(writes(settled, calls.length), 'and of nothing where nothing was said').toBe(0);
 
   const programsBy = new Map<string, Set<unknown>>();
   let current: unknown = null;
@@ -1509,6 +1529,148 @@ test('LEAVES OUT A DRAW WHOSE MODEL PROGRAM IS COMPILING WHERE DRAWS SKIP, AND D
   calls.length = 0;
   renderer.drawMesh(mesh, mat4.create());
   expect(calls.filter((call) => call.name === 'drawElements').length).toBe(1);
+});
+
+/*
+ * Mesa's driver for Intel's cards lets what a large program spilled show in the picture of the next, and stops where the joints a
+ * skinned mesh stands by are sent once more. So they are, after a program that is not a lean one, and on that driver alone.
+ */
+test('THE JOINTS ARE SENT AGAIN AFTER A PROGRAM THAT SPILLS, on the driver that lets it show and no other', () => {
+  const sentAgain = (part: string, isPosed = true): number => {
+    const { canvas, calls } = recordingGl({ part });
+    const renderer = new Renderer(canvas, resolveRenderQuality({}));
+    const mesh = renderer.createMesh({
+      ...GEOMETRY,
+      joints: new Float32Array(12),
+      weights: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]),
+    });
+    const camera = new Camera();
+    camera.updateMatrices(16 / 9);
+    const palette = new Float32Array(mat4.create());
+    renderer.beginFrame([0, 0, 0]);
+    renderer.bindMeshPass(camera, createEnvironment());
+    renderer.setSkinPalette(palette);
+    /* Its caller's array, which holds the next one's joints by the time this one is drawn. */
+    palette[12] = 99;
+    renderer.setMaterial({ model: skinModel() });
+    renderer.drawMesh(mesh, mat4.create());
+    calls.length = 0;
+    renderer.setMaterial(null);
+    if (!isPosed) renderer.setSkinPalette(null);
+    renderer.drawMesh(isPosed ? mesh : renderer.createMesh(GEOMETRY), mat4.create());
+    /* What stands by no joints may be held back until something else is drawn. */
+    renderer.endFrame();
+    const sent = calls.filter(({ name, args }) => name === 'texSubImage2D' && args[5] === 1);
+    for (const { args } of sent) expect((args[8] as Float32Array)[12], 'as they were').toBe(0);
+    return sent.length;
+  };
+  const lets =
+    'ANGLE (Intel, Vulkan 1.4.354 (Intel(R) Iris(R) Xe Graphics (RPL-U) (0x0000A7A1)), Intel open-source Mesa driver)';
+  expect(sentAgain(lets)).toBe(1);
+  expect(sentAgain(lets, false), 'and before a mesh that has no joints').toBe(1);
+  expect(sentAgain('ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6)')).toBe(
+    1,
+  );
+  expect(sentAgain('ANGLE (AMD, Mesa AMD Radeon RX 9070 XT (radeonsi), OpenGL 4.6)')).toBe(0);
+  expect(sentAgain('ANGLE (Intel, Intel(R) Iris(R) Xe Graphics Direct3D11 vs_5_0 ps_5_0)')).toBe(0);
+});
+
+/* As its twin on WebGPU: from inside a beam its far side is all that is drawn, and that is behind whoever stands in it. */
+test('A BEAM SEEN FROM INSIDE LIES OVER WHOEVER STANDS IN IT, as it does from outside', () => {
+  const { gl, canvas, calls } = recordingGl();
+  const renderer = new Renderer(canvas, resolveRenderQuality({ screenEffects: true }));
+  const mesh = new Mesh(gl, GEOMETRY);
+  const camera = new Camera();
+  camera.updateMatrices(16 / 9);
+  const tested = (z: number): boolean => {
+    camera.position[0] = camera.position[1] = 0;
+    camera.position[2] = z;
+    renderer.beginFrame([0, 0, 0]);
+    renderer.bindMeshPass(camera, createEnvironment());
+    calls.length = 0;
+    renderer.drawLightVolume(mesh, mat4.create(), camera, 1, 10, 0.5);
+    let on = true;
+    for (const { name, args } of calls) {
+      if (args[0] === gl.DEPTH_TEST && (name === 'enable' || name === 'disable'))
+        on = name === 'enable';
+      if (name === 'drawElements') break;
+    }
+    const after = calls.filter(({ args }) => args[0] === gl.DEPTH_TEST).at(-1)?.name;
+    expect(after === undefined || after === 'enable', 'and left as it was').toBe(true);
+    renderer.endFrame();
+    return on;
+  };
+  expect(tested(5), 'the clamp alone, from inside').toBe(false);
+  expect(tested(-20)).toBe(true);
+});
+
+/*
+ * What a run of beams is kept in holds their light before it is graded, where the dim edge of one is a few of 255 steps and
+ * the grade makes them bands. Whether the frame keeps more than those is another question.
+ */
+test('BEAMS AT HALF SIZE ARE KEPT IN HALF FLOATS WHEREVER THE CARD CAN, whatever the frame is', () => {
+  for (const [extensions, format] of [
+    [['EXT_color_buffer_float'], 'RGBA16F'],
+    [[], 'RGBA8'],
+  ] as const) {
+    const { gl, canvas, calls } = recordingGl({ extensions: [...extensions] });
+    const renderer = new Renderer(
+      canvas,
+      resolveRenderQuality({ screenEffects: true, lightVolumeHalfResolution: true }),
+    );
+    const mesh = new Mesh(gl, GEOMETRY);
+    const camera = new Camera();
+    camera.position[2] = -20;
+    camera.updateMatrices(16 / 9);
+    renderer.beginFrame([0, 0, 0]);
+    renderer.bindMeshPass(camera, createEnvironment());
+    calls.length = 0;
+    renderer.drawLightVolume(mesh, mat4.create(), camera, 1, 10, 0.5);
+    const made = calls.filter(({ name }) => name === 'texImage2D').map(({ args }) => args[2]);
+    expect(made, format).toContain(gl[format]);
+  }
+});
+
+/*
+ * A program that is not pointed at the lamps' block reads one that has no buffer, and the device refuses the draw: skin, hair
+ * and a surface of the caller's own went missing from the first rain on, and from any change of quality.
+ */
+test('A LIT PROGRAM MADE AGAIN IS POINTED AT THE LAMPS, whatever its surface is', () => {
+  const { gl, canvas, calls } = recordingGl();
+  const renderer = new Renderer(canvas, resolveRenderQuality({}));
+  const mesh = new Mesh(gl, GEOMETRY);
+  const camera = new Camera();
+  camera.updateMatrices(16 / 9);
+  const env = createEnvironment();
+  const attached = new Set<unknown>();
+  const frame = (): number => {
+    calls.length = 0;
+    renderer.beginFrame([0, 0, 0]);
+    renderer.bindMeshPass(camera, env);
+    for (const model of [skinModel(), hairModel(), null]) {
+      renderer.setMaterial(model === null ? null : { model });
+      renderer.drawMesh(mesh, mat4.create());
+    }
+    renderer.endFrame();
+    let current: unknown = null;
+    const lit = new Set<unknown>();
+    for (const { name, args } of calls) {
+      if (name === 'uniformBlockBinding') attached.add(args[0]);
+      if (name === 'useProgram') current = args[0];
+      if (name !== 'drawElements') continue;
+      lit.add(current);
+      expect(attached.has(current), 'a draw whose lamps are nowhere').toBe(true);
+    }
+    return lit.size;
+  };
+  for (const { name, args } of calls) if (name === 'uniformBlockBinding') attached.add(args[0]);
+  expect(frame()).toBe(3);
+  env.wetness = 1;
+  frame();
+  expect(frame(), 'made again with the weather in them').toBe(3);
+  renderer.setQuality({ maxLights: 4 });
+  frame();
+  expect(frame(), 'and with fewer lamps').toBe(3);
 });
 
 /* As its twin on WebGPU: a face made at load, whose own material is first drawn when somebody comes near. */
@@ -1649,7 +1811,6 @@ test('SAYS THAT THE MOVING LAYER HOLDS EVERYTHING NEAR ONLY WHERE A NEAR PASS FI
 /**
  * **A shadow pass says whether it opened**, so a caller on either backend may skip what it cannot
  * draw, and a device without room for the moving layer's own matrix says so before one is chosen.
- * 256 fragment vectors is a mid-range phone's, whose lights are budgeted up to the last few of them.
  */
 /*
  * With screen effects off the canvas is multisampled itself, so four samples asked for are four drawn: a consumer was told
@@ -1668,12 +1829,15 @@ test('SAYS A SCENE HAS FEWER SAMPLES THAN ASKED ONLY WHERE IT HAS, the canvas’
   vi.restoreAllMocks();
 });
 
+/** A part with room for the lit stage and for one vector more: the stage is 65 since its lamps are in a block. */
+const NO_ROOM = 66;
+
 test('is made where the near sun is said beforehand, with room for it and without', () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   const quality = resolveRenderQuality({ movingSun: true, directionalShadows: true });
   expect(new Renderer(recordingGl({}).canvas, quality).movingSunMatrix).toBe(true);
   expect(
-    new Renderer(recordingGl({ fragmentUniformVectors: 256 }).canvas, quality).movingSunMatrix,
+    new Renderer(recordingGl({ fragmentUniformVectors: NO_ROOM }).canvas, quality).movingSunMatrix,
   ).toBe(false);
   vi.restoreAllMocks();
 });
@@ -1694,7 +1858,7 @@ test('SAYS WHETHER THERE IS A SHADOW PASS TO DRAW INTO, AND WHOSE MATRIX THE MOV
 
   const roomy = recordingGl({});
   expect(new Renderer(roomy.canvas, resolveRenderQuality({})).movingSunMatrix).toBe(true);
-  const least = recordingGl({ fragmentUniformVectors: 256 });
+  const least = recordingGl({ fragmentUniformVectors: NO_ROOM });
   expect(new Renderer(least.canvas, resolveRenderQuality({})).movingSunMatrix).toBe(false);
 });
 
@@ -1706,7 +1870,8 @@ test('SAYS WHETHER THERE IS A SHADOW PASS TO DRAW INTO, AND WHOSE MATRIX THE MOV
 test('A RENDERER ASKED FOR THE MOVING SUN BEFOREHAND IS MADE, with it where it fits and with as many lights either way', () => {
   for (const [vectors, fits] of [
     [1024, true],
-    [256, false],
+    [256, true],
+    [NO_ROOM, false],
   ] as const) {
     const made = (movingSun: boolean) =>
       new Renderer(
@@ -2029,7 +2194,7 @@ test("A MATERIAL STATING ITS REFLECTIVITY AND ENVIRONMENT GAIN WEARS THEM, AND O
     const call = calls
       .filter(
         (c) =>
-          c.name === 'uniform3fv' &&
+          c.name === 'uniform4fv' &&
           (c.args[0] as { name?: string } | null)?.name === 'uEnvironmentDials',
       )
       .at(-1);
@@ -2102,6 +2267,9 @@ test('ADDS LIGHT THAT FADES IN THE MEDIUM, single and instanced, and puts the su
   camera.updateMatrices(16 / 9);
   renderer.beginFrame([0, 0, 0]);
   renderer.bindMeshPass(camera, createEnvironment());
+  /* Both programs drawn with once, so that what follows is what the draws themselves write. */
+  renderer.drawTranslucentMesh(mesh, mat4.create(), 1);
+  renderer.drawTranslucentInstanced(batch, placed, 1);
   const start = calls.length;
   renderer.drawTranslucentMesh(mesh, mat4.create(), 1, { additive: true });
   renderer.drawTranslucentMesh(mesh, mat4.create(), 1, { additive: true, fog: false });
@@ -2871,14 +3039,13 @@ test('DEVICE PARTICLES ARE REFUSED ONCE IN WORDS ON WEBGL2, AND NOTHING IS DRAWN
 });
 
 /*
- * **A surface overlay asks the lit stage for fifteen vectors, and a part without them says so.** At
- * the eight-light rung an Adreno 740's 256 hold the lit shader at 254, and the overlay would take it
- * to 269 — a program the part refuses to link, at a `beginFrame` that must not throw. So the overlay
- * is refused once, in words, and the next frame builds no overlay in; where there is room, the next
- * frame's lit programs carry it.
+ * **A surface overlay asks the lit stage for fifteen vectors, and a part without them says so**, once
+ * and in words, and the next frame builds no overlay in: a program the part refuses to link would throw
+ * at a `beginFrame` that must not. Where there is room the next frame's lit programs carry it, which
+ * since 4.30.0 is every part there is: a phone's 256 were full of lamps.
  */
 test('REFUSES A SURFACE OVERLAY WHERE ITS VECTORS DO NOT FIT, IN WORDS, AND BUILDS IT IN WHERE THEY DO', () => {
-  for (const vectors of [256, 4096]) {
+  for (const vectors of [NO_ROOM, 256]) {
     const { canvas, calls } = recordingGl({
       fragmentUniformVectors: vectors,
       refuseLinkAbove: vectors,
@@ -2904,7 +3071,7 @@ test('REFUSES A SURFACE OVERLAY WHERE ITS VECTORS DO NOT FIT, IN WORDS, AND BUIL
     const refusals = warn.mock.calls.filter(([message]) =>
       /setSurfaceOverlay is refused/.test(String(message)),
     );
-    if (vectors === 256) {
+    if (vectors === NO_ROOM) {
       expect(refusals, 'said once, however many draws ask').toHaveLength(1);
       expect(built, 'and no lit program is built with it').toBe(false);
     } else {
@@ -3207,8 +3374,8 @@ test("LAYS A MATERIAL'S DETAIL: ITS REGIONS UPLOADED, ITS ARRAY IN THE MODEL'S S
 test("REFUSES A MATERIAL'S DETAIL ON A PART WITH NO ROOM FOR ITS THIRTY-THREE VECTORS, IN WORDS", () => {
   const { canvas, calls } = recordingGl({
     uniforms: ['uDetail'],
-    fragmentUniformVectors: 256,
-    refuseLinkAbove: 256,
+    fragmentUniformVectors: NO_ROOM,
+    refuseLinkAbove: NO_ROOM,
   });
   const renderer = new Renderer(canvas, resolveRenderQuality({}));
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -3439,4 +3606,85 @@ test('A FLAT MIRROR IS BOUND WHERE THE FRAME DRAWS IT AND NOT IN ITS OWN PASS ON
     renderer.endFrame();
   }
   renderer.disposeMirror(mirror);
+});
+
+/**
+ * **A material costs a write in the program that draws it and in no other.** Written into every lit program as it was set,
+ * it cost a game of people a dozen times itself, and was most of what a phone's processor did in a frame.
+ */
+test('A MATERIAL IS WRITTEN INTO THE PROGRAMS THAT DRAW, once each, and into none that does not', () => {
+  const { gl, canvas, calls } = recordingGl({ uniforms: ['uOrmScale'] });
+  const renderer = new Renderer(canvas, resolveRenderQuality({ leanShaders: false }));
+  const mesh = new Mesh(gl, GEOMETRY);
+  const batch = renderer.createInstanced(mesh, 1);
+  const placed = createMeshInstances(1);
+  placed.count = 1;
+  const camera = new Camera();
+  camera.updateMatrices(16 / 9);
+  const env = createEnvironment();
+  const roughnesses = (from: number): number[] =>
+    calls
+      .slice(from)
+      .filter((c) => (c.args[0] as { name?: string } | null)?.name === 'uOrmScale')
+      .map((c) => (c.args[1] as Float32Array)[1] as number);
+  /* Two frames, for the batch's program to have been drawn with. */
+  for (let frame = 0; frame < 2; frame++) {
+    renderer.beginFrame([0, 0, 0]);
+    renderer.bindMeshPass(camera, env);
+    renderer.uploadInstanced(batch, placed);
+    renderer.drawInstanced(batch, placed);
+    renderer.endFrame();
+  }
+  renderer.beginFrame([0, 0, 0]);
+  renderer.bindMeshPass(camera, env);
+  const start = calls.length;
+  for (const roughnessScale of [0.25, 0.5, 0.75]) renderer.setMaterial({ roughnessScale });
+  expect(roughnesses(start).length, 'three materials, the plain program alone').toBe(3);
+  const drawn = calls.length;
+  renderer.drawInstanced(batch, placed);
+  renderer.drawInstanced(batch, placed);
+  expect(roughnesses(drawn), 'and the batch`s once, of the last').toEqual([0.75]);
+});
+
+test('AN OVERLAY LAID AFTER THE MATERIAL REACHES A BATCH AS WELL, with no other material set between', () => {
+  const { gl, canvas, calls } = recordingGl({ uniforms: ['uOverlay'] });
+  const renderer = new Renderer(canvas, resolveRenderQuality({}));
+  const batch = renderer.createInstanced(new Mesh(gl, GEOMETRY), 1);
+  const placed = createMeshInstances(1);
+  placed.count = 1;
+  const camera = new Camera();
+  camera.updateMatrices(16 / 9);
+  renderer.beginFrame([0, 0, 0]);
+  renderer.bindMeshPass(camera, createEnvironment());
+  renderer.uploadInstanced(batch, placed);
+  renderer.setMaterial({ roughnessScale: 0.5 });
+  renderer.drawInstanced(batch, placed);
+  renderer.setSurfaceOverlay({ rim: { colour: [1, 0, 0], intensity: 0.75 } });
+  const start = calls.length;
+  renderer.drawInstanced(batch, placed);
+  const told = calls
+    .slice(start)
+    .filter(
+      (c) =>
+        c.name === 'uniform4fv' && (c.args[0] as { name?: string } | null)?.name === 'uOverlay',
+    );
+  expect(told).toHaveLength(1);
+});
+
+/* The other backend loses such a frame whole, and here a canvas is emptied by being given a size. */
+test('A RESIZE ASKED FOR INSIDE A FRAME IS THE NEXT FRAME`S', () => {
+  const { canvas } = recordingGl();
+  const renderer = new Renderer(canvas, resolveRenderQuality({ maxDevicePixelRatio: 1 }));
+  const box = canvas as unknown as { clientWidth: number; clientHeight: number };
+  renderer.resize();
+  const was = canvas.width;
+  renderer.beginFrame([0, 0, 0]);
+  box.clientWidth = was * 2;
+  renderer.setMaxDrawingBufferPixels(1000);
+  renderer.resize();
+  expect(canvas.width).toBe(was);
+  renderer.endFrame();
+  renderer.beginFrame([0, 0, 0]);
+  expect(canvas.width).not.toBe(was);
+  renderer.endFrame();
 });

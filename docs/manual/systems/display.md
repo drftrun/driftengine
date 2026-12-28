@@ -309,7 +309,7 @@ before it even probes for a device, so a web game has a cover while it loads wit
 stays at least three seconds, lifts at the first frame after that, and never stays more than twenty;
 the loop is held while it shows, so the first seconds of a game are not spent behind it. `splash:
 false` declines it, which is right for a canvas that is one part of a page or a tool that opens into
-its own interface, and `{ minMs }` holds it longer. `?splash=0` and `?splash=1` in the address
+its own interface, and `{ minMs }` holds it longer, never shorter. `?splash=0` and `?splash=1` in the address
 override it either way on a deployed build. A packaged shell shows its own and suppresses this one.
 
 A game whose first screen takes longer to load than its first frame can hold the badge for it:
@@ -317,3 +317,47 @@ A game whose first screen takes longer to load than its first frame can hold the
 the first frame. Frames run while the game loads behind it, since a load may need them, and are held
 for whatever is left of the three seconds once it has settled. `capMs` is the game's own ceiling in
 place of the twenty seconds. It returns whether there was a badge to hold.
+
+### What it says, and its bar
+
+```ts sample=snippets/host.ts#badgeBar
+/** Files and then models, as one bar that fills once under the engine's mark. */
+export async function loadUnderBadge(
+  files: readonly string[],
+  load: (path: string) => Promise<void>,
+) {
+  const bar = new SplashProgress({ files: 8, models: 2 });
+  saySplash({ bar: { width: 'min(320px, 60vw)', height: '4px' } });
+  let have = 0;
+  for (const path of files) {
+    await load(path);
+    have += 1;
+    bar.set('files', have / files.length, `Loading the level, ${have} of ${files.length}`);
+  }
+  bar.set('models', 1, 'Starting');
+}
+```
+
+`saySplash({ words, done })` puts a line under the bar and fills it: `done` is 0 to 1, and `null` is a bar that
+sweeps, for a wait nobody can measure, which is what it does until told otherwise. What is left out stays as it
+was. It can be said before there is a badge, and the badge says it when it comes up.
+
+`SplashProgress` is for a load of several parts. Each has its share of one bar, as large as it is long, and says
+how far along it is by itself, in turn or at once, so that the bar fills once instead of starting over for each.
+It never goes back.
+
+`bar` is how the bar looks: `color`, `track`, `width` and `height`, each as CSS. It can be said here or given
+to `createRenderer` as `{ splash: { bar } }`.
+
+`saySplash({ words, failed: true })` is for a game that will not start. The plate stays with the reason on it, or comes
+back with it, where the badge would have left after twenty seconds over nothing.
+
+### From the page's first paint
+
+The badge is code, so it cannot be there before the game's own bundle is. A page that would rather begin with
+it has its build write `splashPlate('Loading the game')` into its `<body>`: the same plate, with those words
+on it, from the first paint. `createRenderer` takes that one over where it stands, and `saySplash` writes on it
+in the meantime. In a Vite project that is a plugin of one line, in `transformIndexHtml`. It is hidden when the badge would
+have left; where the badge is declined, hiding it is up to the page. Its background and its bar are the page's to
+style: `.drift-splash[data-drift-plate]`, and `--drift-splash-bar`, `--drift-splash-track`, `--drift-splash-width` and
+`--drift-splash-height`.

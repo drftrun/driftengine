@@ -343,3 +343,23 @@ test('a pause advances no tick', () => {
   expect(seen).toEqual(seen.map((_, i) => i));
   expect(seen.length).toBeLessThan(10);
 });
+
+/*
+ * A frame's time is when the display's frame began, and a loop started late in one is started after it: once a game has
+ * loaded for a second in one task, by a second. Its first delta was that second, taken away.
+ */
+test('A FRAME FROM BEFORE THE LOOP WAS STARTED TAKES NO TIME AWAY, from what is drawn or from the steps after it', () => {
+  const h = harness();
+  vi.stubGlobal('performance', { now: () => 2000 });
+  const drawn: [frameDt: number, wallDt: number][] = [];
+  let ticks = 0;
+  startLoop({
+    simulate: () => void ticks++,
+    render: (_alpha, frameDt, wallDt) => void drawn.push([frameDt, wallDt]),
+  });
+  h.frame(1000);
+  expect(drawn).toEqual([[0, 0]]);
+  h.frame(1100);
+  expect(drawn[1]?.[0]).toBeCloseTo(0.1, 9);
+  expect(ticks, 'six steps of a sixtieth in a tenth of a second').toBe(6);
+});

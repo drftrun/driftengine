@@ -84,6 +84,7 @@ import type { Casting } from './still.ts';
 import type { ConvertReply } from './convert.ts';
 import { moverOf } from './movers.ts';
 import type { PastPose, Posed } from './replay.ts';
+import { WEATHER_ON_MOVERS } from './weather.ts';
 
 /** Triangles past which a model collides as its box: a mesh that large is scenery somebody should cut up. */
 const MOST_SOLID_TRIANGLES = 150_000;
@@ -1080,6 +1081,7 @@ export class Models {
       over === null
         ? writePartMaterial(part, one.loader.textures, this.material)
         : over.now(this.night);
+    material.weathered = one.roaming ? WEATHER_ON_MOVERS : 1;
     const worn = thing === undefined ? null : (this.shading?.on(thing) ?? null);
     this.renderer.setMaterial(
       worn === null || thing === undefined || this.shading === null

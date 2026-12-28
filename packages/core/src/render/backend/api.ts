@@ -1,3 +1,4 @@
+import type { Precipitation } from '../falling.ts';
 import type { Bounds } from '../../math/bounds.ts';
 import type { LineStroke } from '../lineStroke.ts';
 import type { Vec3 } from '../../math/color.ts';
@@ -321,6 +322,7 @@ export type RendererApi = Omit<
   | 'setPlumeWind'
   | 'createCaustics'
   | 'drawCaustics'
+  | 'drawPrecipitation'
   | 'disposeCaustics'
   | 'createParticles'
   | 'drawParticles'
@@ -720,6 +722,16 @@ export type RendererApi = Omit<
   ): void;
 
   disposeCaustics(caustics: CausticsHandle | null): void;
+
+  /**
+   * Draw the rain, snow or hail of a `Precipitation`, and its splashes: after the opaque world and the sky, among what blends.
+   * In as many views of a frame as are wanted, a mirror's too. It makes nothing and there is nothing to dispose of.
+   */
+  drawPrecipitation(
+    what: Precipitation,
+    camera: Parameters<Renderer['drawPrecipitation']>[1],
+    env: Parameters<Renderer['drawPrecipitation']>[2],
+  ): void;
 
   /** Build a flock of `count` birds. See `FlockHandle` for why it is opaque. */
   createFlock(count: number): FlockHandle;

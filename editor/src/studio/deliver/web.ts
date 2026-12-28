@@ -166,7 +166,7 @@ export async function buildWeb(
       `<link rel="icon" href="icon-192.png" />`,
       `<link rel="apple-touch-icon" href="icon-192.png" />`,
       `<link rel="manifest" href="manifest.webmanifest" />`,
-      `<style>:root{--accent:${/^#[0-9a-f]{6}$/i.test(accent) ? accent : '#35e0b0'}}#loading{background-image:linear-gradient(#0006,#000c),url(cover.jpg)}</style>`,
+      `<style>:root{--drift-splash-bar:${/^#[0-9a-f]{6}$/i.test(accent) ? accent : '#35e0b0'}}.drift-splash[data-drift-plate]{background:linear-gradient(#0b0b0dd9,#0b0b0df2),url(cover.jpg) center/cover #0b0b0d}</style>`,
     ].join('\n    ');
     files.set(
       'index.html',

@@ -1,6 +1,7 @@
 /**
- * A street at dusk under three weathers: clear, rain and storm. Rain falls as streaks on the wind,
- * the ground darkens and shines as it gets wet, fog thickens and hugs the ground, and in a storm
+ * A street at dusk under four weathers: clear, rain, storm and snow. Rain falls on the wind and
+ * splashes where it lands, the ground darkens and shines as it gets wet, snow comes in patches and
+ * closes, and neither falls under an awning. Fog thickens and hugs the ground, and in a storm
  * lightning strikes beyond the rooftops and debris blows through.
  *
  * The weather is a DriftScript module, `weather.drs`: it eases everything toward what the switch
@@ -11,7 +12,7 @@
 import {
   BoltPool,
   MeshBuilder,
-  RainField,
+  Precipitation,
   SceneNode,
   Spline,
   advanceWindField,
@@ -21,7 +22,7 @@ import {
   hashToUnit,
   srgbColor,
 } from '@driftengine/core';
-import type { Camera, SkyColors, Vec3, WindProfile } from '@driftengine/core';
+import type { Camera, ShadowCasters, SkyColors, Vec3, WindProfile } from '@driftengine/core';
 import { patchModule } from 'driftscript';
 import { exported, hostScript } from '../common/script';
 import { controls, flag, openStage } from '../common/stage';
@@ -35,14 +36,16 @@ const { renderer, camera } = stage;
 const weather = hostScript(weatherScript);
 /* A variant is `{ tag }`; the page takes the script's own from its `Sky` export. */
 interface SkyVariant {
-  tag: 'Clear' | 'Rain' | 'Storm';
+  tag: 'Clear' | 'Rain' | 'Storm' | 'Snow';
 }
 interface Weather {
   kind: SkyVariant;
   fog: number;
   gloom: number;
   wetness: number;
-  rain: number;
+  fall: number;
+  snowing: boolean;
+  snow: number;
   wind: number;
   strikes: number;
   flash: number;
@@ -57,7 +60,12 @@ if (import.meta.hot) {
 }
 const Sky = exported<Record<SkyVariant['tag'], SkyVariant>>(weather, 'Sky');
 /* The switch's word for each sky, which the address bar keeps. */
-const KINDS: Record<string, SkyVariant> = { clear: Sky.Clear, rain: Sky.Rain, storm: Sky.Storm };
+const KINDS: Record<string, SkyVariant> = {
+  clear: Sky.Clear,
+  rain: Sky.Rain,
+  storm: Sky.Storm,
+  snow: Sky.Snow,
+};
 sky.kind = KINDS[flag('weather', 'rain')] ?? Sky.Rain;
 // #endregion
 
@@ -120,16 +128,10 @@ const wind = createWindField();
 // #endregion
 
 // #region rain
-/** Drops around the viewer, drawn as streaks along their motion. */
-const rain = new RainField({
-  count: 2400,
-  radiusM: 14,
-  heightM: 12,
-  speedMps: 11,
-  streakSec: 0.05,
-});
-const drops = renderer.createLines(rain.segments.capacity, 'rain');
-const RAIN_COLOUR: Vec3 = [0.5, 0.55, 0.62];
+/** What falls round the viewer: rain, and snow once the sky says so. The card places every drop. */
+const falling = new Precipitation({ kind: 'rain' });
+/** What keeps it off: whatever casts a shadow keeps out rain. */
+const roofs: ShadowCasters = (sink) => sink.mesh(streetMesh, IDENTITY);
 // #endregion
 
 // #region lightning
@@ -149,6 +151,8 @@ for (let i = 0; i < 9; i += 1) {
     const tall = 6 + hashToUnit(i * 2 + side) * 14;
     const z = -i * 9;
     street.addBox([side * 9, tall / 2, z], [3.5, tall / 2, 4], [0.36, 0.34, 0.33]);
+    /* An awning over the pavement, on every other house. */
+    if (i % 2 === 1) street.addBox([side * 4.7, 2.5, z], [0.8, 0.04, 2.2], [0.32, 0.12, 0.1]);
     for (let floor = 1; floor < tall / 3; floor += 1)
       if (hashToUnit(i * 31 + floor * 7 + side) > 0.45)
         street.addBox([side * 5.45, floor * 3, z], [0.05, 0.6, 1.6], [1, 0.75, 0.45], 1);
@@ -228,6 +232,11 @@ stage.run({
     const strikes = exported<Advance>(weather, 'advance')(sky, dt);
     env.fogDensity = sky.fog;
     env.wetness = sky.wetness;
+    /* Rings on the wet road, water in its hollows, and snow on whatever faces up. */
+    env.rain = sky.snowing ? 0 : sky.fall;
+    env.puddles = 0.35;
+    env.snow = sky.snow;
+    env.surfaceTime = time;
     env.fogFar = 110 - sky.gloom * 40;
     for (let c = 0; c < 3; c += 1) {
       env.fogColor[c] = CLEAR_FOG[c] + (STORM_FOG[c] - CLEAR_FOG[c]) * sky.gloom;
@@ -240,9 +249,10 @@ stage.run({
     advanceWindField(wind, profile, time, dt, 1);
     heavens.cloudOffsetX = wind.driftX;
     heavens.cloudOffsetZ = wind.driftZ;
-    rain.update(dt, x, y, z, wind.velocityX, wind.velocityZ);
-    /* How hard it rains is how many of the drops are drawn. */
-    rain.segments.count = Math.floor(rain.segments.count * sky.rain);
+    if (falling.kind !== (sky.snowing ? 'snow' : 'rain'))
+      falling.set({ kind: sky.snowing ? 'snow' : 'rain' });
+    falling.setAmount(sky.fall);
+    falling.update(dt, x, y, z, wind.velocityX, wind.velocityZ);
 
     if (strikes) {
       const n = sky.strikes;
@@ -251,6 +261,11 @@ stage.run({
       bolts.strike(bx, 70, bz, bx + (hashToUnit(n + 7) - 0.5) * 20, 0, bz, n);
     }
     bolts.update(dt);
+    // #endregion
+
+    // #region shelter
+    /* With the shadows, before the frame. It draws when it is due, a few times in ten seconds. */
+    falling.shelter(renderer, roofs);
     // #endregion
 
     renderer.beginFrame(heavens.horizon);
@@ -264,11 +279,10 @@ stage.run({
     }
     drawWorld(camera);
     if (wetEnough)
-      for (const puddle of puddles) renderer.drawFilm(puddle, camera, time, env, 0.16, wet);
+      for (const puddle of puddles) renderer.drawFilm(puddle, camera, time, env, 0.04, wet);
     // #endregion
     // #region draw
-    if (rain.segments.count > 0)
-      renderer.drawLines(drops, rain.segments, IDENTITY, camera, env, RAIN_COLOUR, 0.006, 0.7, 0.4);
+    renderer.drawPrecipitation(falling, camera, env);
     renderer.drawBolts(
       boltBatch,
       bolts.segments,

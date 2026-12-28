@@ -150,6 +150,43 @@ describe('a path around an obstacle', () => {
     expect(length, 'the shortest way round, not a corridor near it').toBeCloseTo(ideal, 6);
   });
 
+  /*
+   * A block four across and two deep in a hall twenty by ten, its corners (8,3), (12,3), (12,5) and (8,5), and the two ways round it
+   * within a few tenths of each other. Worked out by hand: two slants and the block's side, the shorter of the two.
+   */
+  it('TAKES THE SHORTER WAY ROUND, HOWEVER LITTLE SHORTER, and the same one back', () => {
+    const hall = Array.from({ length: 10 }, (_, z) =>
+      z >= 3 && z < 5 ? '........####........' : '....................',
+    );
+    const query = new NavMeshQuery(meshOf(hall));
+    const out = new Float64Array(64);
+    const length = (count: number): number => {
+      let sum = 0;
+      for (let at = 1; at < count; at += 1)
+        sum += Math.hypot(
+          (out[at * 2] as number) - (out[at * 2 - 2] as number),
+          (out[at * 2 + 1] as number) - (out[at * 2 - 1] as number),
+        );
+      return sum;
+    };
+    for (const [z, side] of [
+      [4.2, 5],
+      [3.8, 3],
+      [4.05, 5],
+      [3.95, 3],
+    ] as const) {
+      const ideal = 2 * Math.hypot(7, z - side) + 4;
+      expect(length(query.findPath(1, z, 19, z, 0.5, out)), `at ${z}`).toBeCloseTo(ideal, 9);
+      expect(length(query.findPath(19, z, 1, z, 0.5, out)), `back at ${z}`).toBeCloseTo(ideal, 9);
+    }
+    /* From low on the left to high on the right: under the block's first corner or over its last, by the same sum. */
+    const [under, over] = [
+      Math.hypot(11, 3 - 0.5) + Math.hypot(7, 6 - 3),
+      Math.hypot(7, 5 - 0.5) + Math.hypot(11, 6 - 5),
+    ];
+    expect(length(query.findPath(1, 0.5, 19, 6, 0.5, out))).toBeCloseTo(Math.min(under, over), 9);
+  });
+
   it('never crosses the obstacle', () => {
     const query = new NavMeshQuery(meshOf(WALL));
     const out = new Float64Array(64);

@@ -86,12 +86,21 @@ export const DEFAULT_GOVERNOR_LIMITS: GovernorLimits = {
   raisePatience: 4,
 };
 
+/**
+ * Under this share of the budget the card had time to spare, and a long frame was the processor's: fewer pixels buy it
+ * nothing. Not all of the budget, because a timer sees the passes and not what lies between them, and a card that is nearly
+ * late is one to help.
+ */
+const CARD_HAS_ROOM = 0.75;
+
 export class ResolutionGovernor {
   private readonly limits: GovernorLimits;
   private ceiling: number;
   private current: number;
   private frames = 0;
   private longFrames = 0;
+  private gpuSumMs = 0;
+  private gpuSamples = 0;
   private badWindows = 0;
   private goodWindows = 0;
 
@@ -124,6 +133,8 @@ export class ResolutionGovernor {
   reset(): void {
     this.frames = 0;
     this.longFrames = 0;
+    this.gpuSumMs = 0;
+    this.gpuSamples = 0;
     this.badWindows = 0;
     this.goodWindows = 0;
   }
@@ -136,8 +147,13 @@ export class ResolutionGovernor {
    * itself unplayable from a menu: a menu frame and a hidden-tab frame are not verdicts
    * about the machine. A governor that believed them would soften a game running
    * perfectly, which is the same false positive with a more visible symptom.
+   *
+   * **`gpuMs` is the card's own time for a frame**, where `renderer.gpuTimer.poll()` answered this one, which it does for
+   * some and a few frames late. A long frame says that somebody was late and not who, and this makes the picture smaller,
+   * which helps the card alone: told that the card was idle for most of it, it leaves the picture as it is. Without a timer
+   * a long frame is the card's, as it was until 4.30.0.
    */
-  sample(frameMs: number, playable: boolean): number | null {
+  sample(frameMs: number, playable: boolean, gpuMs: number | null = null): number | null {
     if (!playable) return null;
 
     this.frames++;
@@ -152,12 +168,25 @@ export class ResolutionGovernor {
      * ignore everything it cannot act on. A share ignores hitches by construction.
      */
     if (frameMs > this.limits.budgetMs) this.longFrames++;
+    if (gpuMs !== null && Number.isFinite(gpuMs) && gpuMs > 0) {
+      this.gpuSumMs += gpuMs;
+      this.gpuSamples++;
+    }
     if (this.frames < this.limits.windowFrames) return null;
 
     const share = this.longFrames / this.frames;
+    const cardMs = this.gpuSamples > 0 ? this.gpuSumMs / this.gpuSamples : Infinity;
     this.frames = 0;
     this.longFrames = 0;
+    this.gpuSumMs = 0;
+    this.gpuSamples = 0;
 
+    if (share >= this.limits.badShare && cardMs < this.limits.budgetMs * CARD_HAS_ROOM) {
+      /* Late, and not for the pixels: no reason to draw fewer, and none to try more. */
+      this.badWindows = 0;
+      this.goodWindows = 0;
+      return null;
+    }
     if (share >= this.limits.badShare) {
       /*
        * A bad window is evidence, not a decision. It takes `badWindows` of them in a row,

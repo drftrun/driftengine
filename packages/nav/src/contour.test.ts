@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildContours, contourSelfIntersects, maxDeviationOf } from './contour.ts';
+import { buildPolyMesh, polyArea } from './polymesh.ts';
 import { buildRegions } from './regions.ts';
 import { fieldFromMap } from './testField.ts';
 
@@ -282,5 +283,53 @@ describe('a region with a hole in it', () => {
     const other = contoursOf(PILLAR, 0.1).find((c) => c.region === 1)!;
     expect(other.points.length / 2).toBe(4);
     expect(Math.abs(twiceArea(other.raw)) / 2).toBeCloseTo(4, 6);
+  });
+});
+
+/*
+ * Two walls, or a wall and another region, that touch at a corner make the floor round them touch itself there. Such a floor kept
+ * its outer edge alone, and whatever stood in it was floor: 200 cells of a hall that has 192, and a path straight through its block.
+ * With next to no simplification a mesh covers exactly the cells it was made of, which is a sum anybody can do.
+ */
+describe('a floor that touches itself at a point', () => {
+  const covered = (rows: readonly string[]): number => {
+    const field = fieldFromMap(rows);
+    const regions = buildRegions(field, { minRegionSpans: 1, maxStep: 1 });
+    const mesh = buildPolyMesh(buildContours(field, regions, 0.001), 6, field);
+    let sum = 0;
+    for (let poly = 0; poly < mesh.polyCount; poly += 1) sum += Math.abs(polyArea(mesh, poly));
+    return sum;
+  };
+  const open = (rows: readonly string[]): number =>
+    rows.reduce((sum, row) => sum + [...row].filter((one) => one === '.').length, 0);
+
+  it('STILL HAS ITS WALLS: a hall with a block, and one with two blocks corner to corner', () => {
+    const block = Array.from({ length: 10 }, (_, z) =>
+      z >= 3 && z < 5 ? '........####........' : '....................',
+    );
+    expect(covered(block)).toBeCloseTo(192, 6);
+    const two = [
+      '..............',
+      '..............',
+      '...###........',
+      '...###........',
+      '......###.....',
+      '......###.....',
+      '..............',
+      '..............',
+    ];
+    expect(covered(two)).toBeCloseTo(open(two), 6);
+  });
+
+  it('COVERS WHAT IT WAS MADE OF AND NO MORE, on floors where walls touch at corners all over', () => {
+    for (let map = 0; map < 60; map += 1) {
+      const [width, depth] = [14 + ((map * 5) % 17), 12 + ((map * 7) % 13)];
+      const rows = Array.from({ length: depth }, (_, z) =>
+        Array.from({ length: width }, (__, x) =>
+          (x * x * 7 + z * 13 + x * z * (map + 3) + map * 17) % 11 < 2 + (map % 3) ? '#' : '.',
+        ).join(''),
+      );
+      expect(covered(rows), `map ${map}`).toBeCloseTo(open(rows), 6);
+    }
   });
 });

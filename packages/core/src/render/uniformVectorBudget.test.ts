@@ -33,6 +33,7 @@ const lit = (
   baseDecals = false,
   surfaceRelief = false,
   surfaceMirror = false,
+  weather = false,
 ): string =>
   flatFrag({
     pointShadows: true,
@@ -50,6 +51,7 @@ const lit = (
     baseDecals,
     surfaceRelief,
     surfaceMirror,
+    weather,
     maxLights: budget.maxLights,
     maxAreaLights: budget.maxAreaLights,
   });
@@ -170,6 +172,7 @@ describe('countUniformVectors', () => {
       baseDecals: false,
       surfaceRelief: false,
       surfaceMirror: false,
+      weather: false,
     });
     expect(countUniformVectors(withoutPointShadows)).toBe(249);
   });

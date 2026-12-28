@@ -1,7 +1,7 @@
 import { THERE_FOR_FRAMES } from '../../skippedDraws.ts';
 import { DEPTH_FORMAT, REVERSED_DEPTH } from '../../depthConvention.ts';
 import { describe, expect, it, vi } from 'vitest';
-import { mat4, vec4 } from 'gl-matrix';
+import { mat4, vec3, vec4 } from 'gl-matrix';
 
 import { maskOf, resourceBit } from '../../frame/index.ts';
 import { nodeCount } from '../../frame/arena.ts';
@@ -17,7 +17,7 @@ import {
   flatFragmentScratch,
   flatVariant,
 } from './flatPass.ts';
-import { eyeModel, hairModel, skinModel } from '../../surfaceModel.ts';
+import { eyeModel, hairModel, lightmapModel, skinModel } from '../../surfaceModel.ts';
 import { computeLightMatrix } from '../../lightMatrix.ts';
 import { lightVolumeFragmentBindings } from './lightVolumePass.ts';
 import {
@@ -40,6 +40,7 @@ import {
 import type { GpuSurface } from './device.ts';
 import type { ParticleInstances } from '../../particlePool.ts';
 import type { WaterBody } from '../../waterRenderer.ts';
+import { PipelineCache } from './pipelineCache.ts';
 import { WebGPURenderer } from './renderer.ts';
 import type { RendererApi } from '../api.ts';
 import { timingAsked } from './deviceTiming.ts';
@@ -56,6 +57,8 @@ import { createMeshInstances } from '../../instances.ts';
 import { createInstanceData } from '../../instancedMesh.ts';
 import { DEFAULT_SDF_TEXT_STYLE } from '../../sdfTextLayout.ts';
 import { Camera } from '../../camera.ts';
+import { Precipitation, type Shelter } from '../../falling.ts';
+import { RainField } from '../../rainField.ts';
 import { MeshBuilder } from '../../../geometry/meshBuilder.ts';
 import { createEnvironment } from '../../environment.ts';
 import type { SkyColors } from '../webgl2/renderer.ts';
@@ -547,13 +550,16 @@ function freshRenderer(
   stub: ReturnType<typeof stubSurface>,
   quality?: RenderQuality,
 ): WebGPURenderer {
+  /* As they were made: a timer that was asked for has the device's encoders ask it for each pass. */
+  const { createCommandEncoder } = stub.device;
+  const { beginRenderPass } = stub.encoder;
   const renderer =
     quality === undefined
       ? new WebGPURenderer(stub.surface)
       : new WebGPURenderer(stub.surface, quality);
-  stub.device.createCommandEncoder.mockClear();
+  createCommandEncoder.mockClear();
   stub.device.queue.submit.mockClear();
-  stub.encoder.beginRenderPass.mockClear();
+  beginRenderPass.mockClear();
   stub.encoder.finish.mockClear();
   stub.pass.end.mockClear();
   return renderer;
@@ -2840,6 +2846,45 @@ describe('the webgpu renderer', () => {
     const kept = (renderer as unknown as { glassCasters: { count: number } }).glassCasters;
     expect(kept.count, 'the glass caster is kept aside').toBe(1);
     renderer.endShadowPass();
+  });
+
+  /* What keeps the weather off lives in the sun's array, and a pane keeps it off as a wall does. */
+  it('THE SHELTER IS THE LAST OF THE SUN`S LAYERS, holds glass as it holds stone, and keeps its place when glass comes', () => {
+    const stub = stubSurface();
+    const renderer = freshRenderer(stub, resolveRenderQuality({}));
+    const caster = {
+      key: 'flat:s0:u0',
+      vertexBuffers: [{ label: 'vertices' }],
+      indexBuffer: { label: 'indices' },
+      indexCount: 3,
+      complete: true,
+    };
+    const casters: ShadowCasters = (sink) => {
+      sink.mesh(caster as never, mat4.create());
+      sink.mesh(caster as never, mat4.create(), { glass: { transmission: 0.9, frost: 0 } });
+    };
+    const shelterOf = (): number => (renderer as unknown as { shelter: Shelter }).shelter.layer;
+    const suns = (): number[] =>
+      stub.device.createTexture.mock.calls
+        .filter(([descriptor]) => descriptor.label === 'shadow.sun')
+        .map(([descriptor]) => (descriptor.size as number[])[2] as number);
+    const pass = (layer: 'shelter' | 'static'): number => {
+      stub.pass.drawIndexed.mockClear();
+      expect(renderer.beginShadowPass(mat4.create(), layer)).toBe(true);
+      renderer.drawShadowCasters(casters);
+      renderer.endShadowPass();
+      return stub.pass.drawIndexed.mock.calls.length;
+    };
+    expect(shelterOf()).toBe(-1);
+    expect(pass('shelter'), 'the wall and the pane, once each').toBe(2);
+    expect([shelterOf(), suns()]).toEqual([3, [3, 4]]);
+    pass('static');
+    expect([shelterOf(), suns()], 'the first glass comes before it').toEqual([5, [3, 4, 6]]);
+    pass('shelter');
+    expect(suns(), 'and nothing is made again').toEqual([3, 4, 6]);
+
+    const none = freshRenderer(stubSurface(), resolveRenderQuality({ directionalShadows: false }));
+    expect(none.beginShadowPass(mat4.create(), 'shelter'), 'no maps, no shelter').toBe(false);
   });
 
   /*
@@ -5301,6 +5346,29 @@ describe('drawing inside the mirror', () => {
       'the guard must be about the mirror, not about volumes',
     ).toBeGreaterThan(0);
   });
+
+  /*
+   * From inside a beam only its far side is drawn, which is behind whoever stands in it. Held to the depth of the frame as
+   * well as clamped by it, the light between them and the eye was not drawn at all, and they stood in it like a hole.
+   */
+  it('A BEAM SEEN FROM INSIDE LIES OVER WHOEVER STANDS IN IT, as it does from outside', () => {
+    const { stub, renderer, scene } = withMirror();
+    const mesh = stubMesh(renderer);
+    const compares = (z: number): unknown[] => {
+      stub.device.createRenderPipeline.mockClear();
+      vec3.set((scene.camera as unknown as Camera).position, 0, 0, z);
+      renderer.beginFrame([0, 0, 0]);
+      renderer.bindMeshPass(scene.camera, scene.env);
+      renderer.drawLightVolume(mesh, mat4.create(), scene.camera, 1, 10, 0.5);
+      renderer.endFrame();
+      return stub.device.createRenderPipeline.mock.calls
+        .map(([made]) => made)
+        .filter((made) => String(made.label).startsWith('lightVolume'))
+        .map((made) => [made.primitive?.cullMode, made.depthStencil?.depthCompare]);
+    };
+    expect(compares(5), 'the clamp alone, from inside').toEqual([['front', 'always']]);
+    expect(compares(-20)).toEqual([['back', 'greater']]);
+  });
 });
 
 /**
@@ -5338,7 +5406,29 @@ describe('particle batches', () => {
     expect(near.instances).not.toBe(far.instances);
     expect(near.vertUniforms).not.toBe(far.vertUniforms);
     expect(near.fragUniforms).not.toBe(far.fragUniforms);
-    expect(near.bindGroup).not.toBe(far.bindGroup);
+
+    /* The group is made at the first draw, which knows the sun's map, over the batch's own two blocks; and kept after it. */
+    const scene = stubScene();
+    const groupsOf = (): readonly (readonly unknown[])[] =>
+      (
+        stub.device.createBindGroup.mock.calls as unknown as {
+          label?: string;
+          entries: { resource: { buffer?: unknown } }[];
+        }[][]
+      )
+        .flat()
+        .filter(({ label }) => label === 'particle.bindGroup')
+        .map((one) => one.entries.slice(0, 2).map((entry) => entry.resource.buffer));
+    for (let frame = 0; frame < 2; frame++) {
+      renderer.beginFrame([0, 0, 0]);
+      for (const batch of [near, far])
+        renderer.drawParticles(batch, oneParticle(), scene.camera, scene.env, 0);
+      renderer.endFrame();
+    }
+    expect(groupsOf()).toEqual([
+      [near.vertUniforms, near.fragUniforms],
+      [far.vertUniforms, far.fragUniforms],
+    ]);
   });
 
   it("A PUFF OF SMOKE HAS THE SOFT EDGE IT ASKS FOR: it is given the frame's depth, once a frame, and only where it asked", () => {
@@ -5406,7 +5496,8 @@ describe('particle batches', () => {
       const [named] = bindings(
         layouts.flat().filter(({ label }) => label?.startsWith('particle.') === true),
       );
-      expect(named, material).toHaveLength(material === 'sprite' ? 6 : 4);
+      /* Two blocks, the depth and its sampler, the sun's map and its own; and an image and its sampler. */
+      expect(named, material).toHaveLength(material === 'sprite' ? 8 : 6);
       expect(bound, material).toEqual(named);
     }
   });
@@ -8032,6 +8123,7 @@ describe('the frame budget', () => {
       'flocks',
       'bolt batches',
       'caustics',
+      'rain and splashes',
       'text draws',
       'sdf text draws',
       'line draws',
@@ -9310,6 +9402,7 @@ describe('the probes a frame traces', () => {
      * and the trace's was left to be guessed at.
      */
     const stub = stubSurface({ maxSampledTexturesPerShaderStage: 48 }, ['timestamp-query']);
+    const { beginComputePass } = stub.encoder;
     const renderer = freshRenderer(
       stub,
       /* Asked to time, as a device that can no longer means it is: see `deviceTiming.ts`. */
@@ -9324,7 +9417,7 @@ describe('the probes a frame traces', () => {
       renderer.endFrame();
     }
 
-    const timed = stub.encoder.beginComputePass.mock.calls
+    const timed = beginComputePass.mock.calls
       .map((call) => call[0] as GPUComputePassDescriptor)
       .filter((descriptor) => String(descriptor.label ?? '') === 'probe bake')
       .filter((descriptor) => descriptor.timestampWrites !== undefined);
@@ -10267,6 +10360,16 @@ describe('the frame budget, against WebGL2', () => {
     const gl = new WebGL2Renderer(recordingGl().canvas, quality);
     verbs(gpu);
     verbs(gl);
+    for (const renderer of [gpu, gl] as RendererApi[]) {
+      const { camera, env } = stubScene();
+      const falls = new Precipitation({ groundY: 0 });
+      falls.update(1 / 60, 0, 1, 0);
+      renderer.drawPrecipitation(falls, camera, env);
+      const field = new RainField({ count: 10, radiusM: 5, heightM: 5 });
+      field.update(1 / 60, 0, 1, 0);
+      const lines = renderer.createLines(field.segments.capacity);
+      renderer.drawLines(lines, field.segments, mat4.create(), camera, env, [1, 1, 1], 0.006, 0.7);
+    }
     const names = [
       'water bodies',
       'light volumes',
@@ -10274,6 +10377,7 @@ describe('the frame budget, against WebGL2', () => {
       'flocks',
       'bolt batches',
       'caustics',
+      'rain and splashes',
       'text draws',
       'sdf text draws',
       'line draws',
@@ -10288,6 +10392,8 @@ describe('the frame budget, against WebGL2', () => {
       ['flocks', 1],
       ['bolt batches', 1],
       ['caustics', 1],
+      /* What falls and where it lands, from a field of its own and from one handed over as lines, which is no line. */
+      ['rain and splashes', 3],
       ['text draws', 1],
       ['sdf text draws', 1],
       ['line draws', 1],
@@ -11554,4 +11660,120 @@ describe('A FLAT MIRROR IN A MATERIAL', () => {
     expect(never).not.toHaveBeenCalled();
     renderer.endFrame();
   });
+});
+
+/* See `leanPrograms.test.ts`, which holds the other backend to it: nothing a lean program goes without is read by a model. */
+it('A SURFACE IS DRAWN LEAN WHATEVER SHADES IT', () => {
+  const stub = stubSurface();
+  const renderer = freshRenderer(stub, resolveRenderQuality({ pointShadows: false }));
+  const asked = vi.spyOn(PipelineCache.prototype, 'wantsLean');
+  const mesh = renderer.createMesh({
+    ...new MeshBuilder().addBox([0, 0, 0], [1, 1, 1], [1, 1, 1]).build(),
+    lightmapUvs: new Float32Array(48).fill(0.5),
+  });
+  const page = renderer.createLightmap({
+    width: 1,
+    height: 1,
+    irradiance: new Float32Array(3).fill(0.5),
+    direction: new Uint8Array(4).fill(255),
+  });
+  const camera = new Camera();
+  camera.updateMatrices(16 / 9);
+  const keys = (material: Parameters<typeof renderer.setMaterial>[0]): string[] => {
+    asked.mockClear();
+    renderer.beginFrame([0, 0, 0]);
+    renderer.bindMeshPass(camera, createEnvironment());
+    renderer.setMaterial(material);
+    renderer.drawMesh(mesh, mat4.create() as Float32Array);
+    renderer.endFrame();
+    return asked.mock.calls.map(([key]) => key.replace(/^.*?(\|m:)/, '$1'));
+  };
+  expect(keys({ model: lightmapModel(), modelMap: page })).toEqual(['|m:lightmap|plain|dark']);
+  expect(keys({ model: eyeModel({ axis: [0, 0, 1] }) })).toEqual(['|m:eye|plain|dark']);
+  asked.mockRestore();
+});
+
+/* What of the last frame's groups holds a texture that is no more: the device refuses the whole submit, and the frame with it. */
+function boundAfterItsEnd(stub: ReturnType<typeof stubSurface>): string[] {
+  const textureOf = new Map<unknown, { label: string; destroy: ReturnType<typeof vi.fn> }>();
+  for (const { value } of stub.device.createTexture.mock.results)
+    for (const view of value.createView.mock.results) textureOf.set(view.value, value);
+  const groups = new Map<unknown, GPUBindGroupDescriptor>();
+  stub.device.createBindGroup.mock.results.forEach(({ value }, at) =>
+    groups.set(value, stub.device.createBindGroup.mock.calls[at]?.[0] as GPUBindGroupDescriptor),
+  );
+  const out = new Set<string>();
+  for (const pass of [stub.pass, stub.computePass])
+    for (const [, group] of pass.setBindGroup.mock.calls)
+      for (const { resource } of groups.get(group)?.entries ?? []) {
+        const texture = textureOf.get(resource);
+        if ((texture?.destroy.mock.calls.length ?? 0) > 0)
+          out.add(`${groups.get(group)?.label}: ${texture?.label}`);
+      }
+  return [...out];
+}
+
+/*
+ * The reconstruction keeps its groups for as long as the sizes stay, and what they hold of the frame's own is made again at the
+ * same size by several fields: a change that asked for two of them at once, or for one while it reconstructed, lost a frame.
+ */
+it('A QUALITY CHANGED WHILE A FRAME IS RECONSTRUCTED LEAVES NO GROUP WITH A TEXTURE THAT IS GONE', () => {
+  const changes: Parameters<WebGPURenderer['setQuality']>[0][] = [
+    { globalMediumHalfResolution: false },
+    { globalMediumSteps: 8 },
+    { reconstruction: 1.3, maxDevicePixelRatio: 0.7 },
+    { hdrScene: false },
+    { ambientOcclusion: 0.5, bloom: 0.4, temporalAa: true },
+  ];
+  const gone: string[] = [];
+  for (const change of changes) {
+    const stub = stubSurface();
+    /* One size however it is asked, or every frame is fitted again and nothing is ever kept. */
+    stub.sizeCanvas(640, 480);
+    const renderer = freshRenderer(
+      stub,
+      resolveRenderQuality({ screenEffects: true, hdrScene: true, reconstruction: 1.5 }),
+    );
+    const { camera, env } = stubScene();
+    const frame = (): void => {
+      stub.pass.setBindGroup.mockClear();
+      stub.computePass.setBindGroup.mockClear();
+      renderer.resize();
+      renderer.beginFrame([0, 0, 0]);
+      renderer.bindMeshPass(camera, env);
+      renderer.endFrame();
+    };
+    frame();
+    void renderer.setQuality(change);
+    for (let k = 0; k < 2; k++) {
+      frame();
+      gone.push(...boundAfterItsEnd(stub).map((what) => `${JSON.stringify(change)} ${what}`));
+    }
+  }
+  expect(gone).toEqual([]);
+});
+
+/* A frame's colours and its depth are one size or it is refused whole, and what was drawn before a resize is in the old. */
+it('A RESIZE ASKED FOR INSIDE A FRAME IS THE NEXT FRAME`S', () => {
+  const stub = stubSurface();
+  const renderer = freshRenderer(stub, resolveRenderQuality({ screenEffects: true }));
+  const { camera, env } = stubScene();
+  const configured = stub.surface.configure as unknown as ReturnType<typeof vi.fn>;
+  renderer.beginFrame([0, 0, 0]);
+  renderer.bindMeshPass(camera, env);
+  const made = stub.device.createTexture.mock.calls.length;
+  configured.mockClear();
+  renderer.resize();
+  expect(configured).not.toHaveBeenCalled();
+  expect(stub.device.createTexture.mock.calls.length).toBe(made);
+  renderer.endFrame();
+  renderer.beginFrame([0, 0, 0]);
+  expect(configured).toHaveBeenCalledTimes(1);
+  renderer.endFrame();
+  configured.mockClear();
+  renderer.resize();
+  expect(
+    configured,
+    'between frames it is at once, for a camera to be fitted to',
+  ).toHaveBeenCalledTimes(1);
 });

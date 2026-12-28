@@ -6,7 +6,8 @@ Small programs, one capability each, typechecked with the engine and runnable wi
 Each folder is at `https://github.com/drftrun/driftengine/tree/v<version>/examples/<name>`, and its program is
 `https://raw.githubusercontent.com/drftrun/driftengine/v<version>/examples/<name>/main.ts`, where
 `<version>` is the installed engine's, from `node -p "require('@driftengine/core/package.json').version"`,
-so what it says matches the code the project runs.
+so what it says matches the code the project runs. Where there is no project yet, put `main` in place of
+`v<version>`: that is the newest release.
 
 - `starter/`: A lit cube turning at a rate a DriftScript rule sets. **The one to copy out** to start a game.
 - `first-game/`: A complete 3D game: physics, a character, shadows, sound, a HUD, and its rules in DriftScript.
@@ -25,7 +26,7 @@ so what it says matches the code the project runs.
 - `air/`: A sunbeam through a window, fire and smoke, and a medium that fills the room.
 - `sky/`: A day in ninety seconds under a sky of real air: sun, moon, stars, clouds, lamps at dusk.
 - `clouds/`: Clouds with a body, from under them, among them and above, and a storm put by hand.
-- `weather/`: Fog, one wind, rain, lightning and puddles that mirror the street.
+- `weather/`: Fog, one wind, rain, snow, lightning and puddles that mirror the street.
 - `water/`: The open sea under three winds, a planar reflection, and caustics under a pier.
 - `look/`: Exposure, a colour grade, vignette, grain, a fade, depth of field and motion blur.
 - `drifttr/`: The scene drawn smaller and rebuilt to full size by temporal reconstruction. WebGPU.

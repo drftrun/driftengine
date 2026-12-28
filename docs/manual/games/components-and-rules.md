@@ -1258,13 +1258,21 @@ In `world` of a scene.
 | `ambient` | number, 0 to 5 | `1` | How bright the shade is. |
 | `shadows` | number, 5 to 400 (m) | `45` | How far from the camera the sun casts shadows. Less is sharper. |
 | `fog` | number, 0 to 1 | `0.15` | How soon the distance fades. |
-| `weather` | `clear`, `rain`, `storm`, `snow` | `"clear"` | What falls from the sky. |
+| `weather` | `clear`, `rain`, `storm`, `snow`, `hail` | `"clear"` | What falls from the sky. Nothing of it falls under a roof. |
+| `fall` | number, 0 to 1 | `0.7` | How hard it falls: a drizzle at 0.2, a cloudburst at 1. |
+| `fallSize` | number, 0.3 to 4 | `1` | Of the drops, the flakes or the stones. 1 is as they are. |
+| `fallSpeed` | number, 0.2 to 3 | `1` | It comes down. 1 is as it does. |
+| `splashes` | number, 0 to 1 | `1` | Where it lands, 0 for none. |
+| `puddles` | number, 0 to 1 | `0.5` | How much of what is level is under water once it is wet. |
+| `gathers` | number, 0 to 1 | `0.85` | How much of the ground it covers in the end. |
+| `snowGround` | number, 0 to 1 | `0` | How much of it there is on the ground whatever the weather, as on a clear winter day. |
+| `weatherTurns` | number, 0 to 600 (s) | `20` | How long the ground takes to get wet when a rule changes the weather. What falls begins sooner, and drying and thawing take three times as long. |
 | `thickness` | number, 0 to 1 | `0` | Haze that the sun and the lamps are seen in: beams through a window, a glow round a lantern. |
 | `thicknessGlow` | number, -0.9 to 0.9 | `0.6` | 0 glows alike all round, and near 1 only where you look into the light. |
 | `lightning` | number, 0 to 30 | `4` | Strikes a minute, somewhere round whoever looks, each with its thunder. |
 | `wind` | number, 0 to 3 | `0.4` | How hard it blows through grass, smoke and waves. |
 | `carried` | `none`, `dust`, `sand`, `leaves`, `ash`, `snow` | `"none"` | What it blows past whoever looks, more of it the harder it blows. |
-| `weatherSound` | sound | `"rain"` | Goes on while it falls. |
+| `weatherSound` | sound | `"rain"` | Goes on while it falls, and as loud as it falls hard. Snow is silent unless another sound is chosen. |
 | `windSound` | sound | `"none"` | Goes on, louder the harder it blows. |
 | `thunderSound` | sound | `"thunder"` | Heard after each strike, as long after as it is far. |
 | `airVolume` | number, 0 to 1 | `0.4` | Of the weather and the wind. |

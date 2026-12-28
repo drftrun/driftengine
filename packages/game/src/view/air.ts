@@ -7,7 +7,6 @@
 import {
   BoltPool,
   Clouds,
-  RainField,
   advanceWindField,
   bloomThresholdFor,
   celestialStateAt,
@@ -23,7 +22,6 @@ import type {
   BoltHandle,
   Camera,
   Environment,
-  LineHandle,
   RendererApi,
   SkyAir,
   SkyColors,
@@ -37,6 +35,7 @@ import type { CloudCare } from '../quality.ts';
 import type { Play } from '../runtime/play.ts';
 import { lastStrike, strikePlace } from './lightning.ts';
 import type { ReadSky } from './panorama.ts';
+import { Weather } from './weather.ts';
 
 /** Midsummer at forty-five degrees north: a high sun, a long evening and a night that is a night. */
 const DAY = Date.UTC(2026, 5, 21);
@@ -58,7 +57,9 @@ const NIGHT_LIGHT: Vec3 = [0.026, 0.036, 0.062];
 const NIGHT_SHADE: Vec3 = [0.01, 0.015, 0.028];
 /** Where that light comes from while the moon is under the ground. */
 const NIGHT_FROM: Vec3 = [0.38, 0.78, 0.5];
-const IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+/** How much of the sky is cloud under weather, and how grey a day of rain is, a storm's being all of it. */
+const CLOUDED = 0.95;
+const GREY = 0.6;
 
 let table: Promise<SkyAir['table']> | null = null;
 
@@ -86,9 +87,8 @@ export class Air {
   private exposure = 1;
   private clouds: Clouds | null = null;
   private cover = -1;
-  private rain: RainField | null = null;
-  private drops: LineHandle | null = null;
-  private falling = '';
+  /** What falls, and what it leaves on the ground. */
+  readonly weather: Weather;
   private readonly tint: [number, number, number] = [1, 1, 1];
   /** A storm's arcs, made the first time one strikes, and the last strike drawn. */
   private bolts: BoltPool | null = null;
@@ -98,7 +98,11 @@ export class Air {
   private flash = 0;
   private seconds = 0;
 
-  constructor(private readonly renderer: RendererApi) {
+  constructor(
+    private readonly renderer: RendererApi,
+    drops = 1,
+  ) {
+    this.weather = new Weather(renderer, drops);
     this.env = createEnvironment({
       fogHeightFalloff: 0.02,
       ambientGround: [0.1, 0.1, 0.1],
@@ -173,16 +177,15 @@ export class Air {
   update(play: Play, seconds: number, frameDt: number, panorama: ReadSky | null = null): void {
     const w = play.world;
     const { env } = this;
-    const weather = String(w['weather']);
-    const wet = weather === 'rain' ? 0.7 : weather === 'storm' ? 1 : 0;
-    const gloom = weather === 'storm' ? 0.75 : weather === 'clear' ? 0 : 0.45;
+    this.weather.update(w, frameDt, play);
+    this.weather.ground(env);
+    const { gloom } = this.weather;
     const gust = windSpeed(w);
     this.profile.baseSpeed = gust;
     this.profile.gustSpeed = gust * 0.45;
     advanceWindField(this.wind, this.profile, seconds, frameDt, 1);
     this.sky.cloudOffsetX = this.wind.driftX;
     this.sky.cloudOffsetZ = this.wind.driftZ;
-    env.wetness = wet;
     env.surfaceTime = seconds;
 
     const strength = Number(w['sun']) * (1 - gloom * 0.8);
@@ -336,10 +339,9 @@ export class Air {
     care: CloudCare | null,
   ): void {
     const w = play.world;
-    const weather = String(w['weather']);
     const asked =
       w['sky'] === 'day' && this.air !== null
-        ? Math.max(Number(w['clouds']), weather === 'clear' ? 0 : weather === 'storm' ? 0.95 : 0.8)
+        ? Math.max(Number(w['clouds']), CLOUDED * Math.min(1, this.weather.gloom / GREY))
         : 0;
     if (care !== null && asked > 0.01) {
       /*
@@ -374,39 +376,9 @@ export class Air {
     }
     this.sky.clouds = care === null ? asked : 0;
 
-    if (weather !== this.falling) {
-      this.falling = weather;
-      if (this.drops !== null) this.renderer.disposeLines(this.drops);
-      this.drops = null;
-      this.rain = null;
-      if (weather !== 'clear') {
-        const snow = weather === 'snow';
-        this.rain = new RainField({
-          count: weather === 'storm' ? 2600 : snow ? 1500 : 1600,
-          radiusM: snow ? 14 : 18,
-          heightM: 14,
-          speedMps: snow ? 1.6 : 15,
-          streakSec: snow ? 0.02 : 0.035,
-          /*
-           * A rain streak is half a metre of fall: within a few metres of the eye it crosses a fifth of the frame as a
-           * white bar, where any lens focused on the game would have blurred it away. Rain is drawn from 4 m out; it
-           * gives up the drops closest to the eye, which a view wanting rain on its lens would have to draw itself.
-           */
-          clearM: snow ? 1 : 4,
-        });
-        this.drops = this.renderer.createLines(this.rain.segments.capacity, 'weather');
-      }
-    }
     const p = camera.position;
     this.lightning(play, p, frameDt, seconds);
-    this.rain?.update(
-      frameDt,
-      p[0] as number,
-      p[1] as number,
-      p[2] as number,
-      this.wind.velocityX,
-      this.wind.velocityZ,
-    );
+    this.weather.fall(frameDt, p, this.wind.velocityX, this.wind.velocityZ);
   }
 
   drawSky(camera: Camera): void {
@@ -459,23 +431,10 @@ export class Air {
         0.9,
         3,
       );
-    if (this.rain === null || this.drops === null || this.rain.segments.count === 0) return;
-    const snow = this.falling === 'snow';
-    this.renderer.drawLines(
-      this.drops,
-      this.rain.segments,
-      IDENTITY,
-      camera,
-      this.env,
-      snow ? [0.9, 0.92, 1] : [0.55, 0.6, 0.68],
-      snow ? 0.028 : 0.007,
-      snow ? 0.9 : 0.5,
-      snow ? 0.6 : 0.4,
-    );
+    this.weather.draw(camera, this.env);
   }
 
   dispose(): void {
-    if (this.drops !== null) this.renderer.disposeLines(this.drops);
     if (this.boltBatch !== null) this.renderer.disposeBolts(this.boltBatch);
     this.clouds?.dispose();
   }

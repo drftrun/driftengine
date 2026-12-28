@@ -334,6 +334,11 @@ export function cloudsFor(grade: Grade, settings: Readonly<ComponentData> = {}):
   return grade === 'medium' ? { resolution: 0.25, fineness: 0.25 } : null;
 }
 
+/** How many of the drops and flakes there are on this device. A card draws them all in next to no time, and a phone's has other things to do. */
+export function dropsFor(grade: Grade): number {
+  return grade === 'extra' ? 1.4 : finest(grade) ? 1 : grade === 'medium' ? 0.6 : 0.3;
+}
+
 /**
  * How many flat things show the game itself at once on this device, and how finely. Each is the scene drawn again, which a
  * phone has time for once and a weak one not at all.

@@ -591,6 +591,7 @@ class DistrictHandle implements DemoHandle {
     this.renderer.drawShadowCasters(world.casters);
     this.renderer.drawShadowCasters(this.movers.casters);
     this.renderer.endShadowPass();
+    this.rain.shelter(world.casters);
   }
 
   private aim(): void {

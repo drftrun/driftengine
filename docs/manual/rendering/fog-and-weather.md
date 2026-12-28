@@ -1,6 +1,6 @@
 ---
 title: Fog and weather
-description: Height fog and linear fog, the underwater atmosphere, one wind for the scene, rain that stops under roofs, lightning, and storm debris.
+description: Height fog and linear fog, one wind for the scene, rain, snow and hail that stop under roofs, wet and white ground, lightning, and debris in a storm.
 packages: ['@driftengine/core', '@driftengine/script']
 plain: ['Weather', 'Sky']
 ---
@@ -9,15 +9,15 @@ plain: ['Weather', 'Sky']
 
 Weather is several effects that must agree with each other: fog thick enough to hide the far end of
 the street, rain leaning the way the smoke leans, clouds drifting the same way, the ground wet where
-it rains. The example runs one street through three weathers; switch them in the strip.
+it rains. The example runs one street through four weathers; switch them in the strip.
 
 <!-- run: weather -->
 
 ## The weather, in DriftScript
 
 The example's weather is a DriftScript module, and the page draws what it says. The kinds of sky are
-an enum, `Sky`, and a `match` for each quantity names what each kind does to the fog, the gloom, the
-rain and the wind, so a fourth sky does not compile until it has its numbers:
+an enum, `Sky`, and a `match` for each quantity names what each kind does to the fog, the gloom, what
+falls and the wind, so a fifth sky does not compile until it has its numbers:
 
 ```drs sample=weather/weather.drs#kinds
 // Each quantity, for each kind of sky. A sky added to `Sky` stops these compiling until it has its
@@ -27,6 +27,7 @@ fn fogFor(kind: Sky) -> f32 {
         Clear => 0.003
         Rain => 0.012
         Storm => 0.014
+        Snow => 0.016
     }
 }
 
@@ -35,14 +36,16 @@ fn gloomFor(kind: Sky) -> f32 {
         Clear => 0
         Rain => 0.3
         Storm => 1
+        Snow => 0.2
     }
 }
 
-fn rainFor(kind: Sky) -> f32 {
+fn fallFor(kind: Sky) -> f32 {
     return match kind {
         Clear => 0
         Rain => 0.6
         Storm => 1
+        Snow => 0.8
     }
 }
 
@@ -51,6 +54,7 @@ fn windFor(kind: Sky) -> f32 {
         Clear => 3
         Rain => 3
         Storm => 9
+        Snow => 1
     }
 }
 ```
@@ -65,10 +69,22 @@ far, so a replay strikes at the same moments.
 fn advance(sky: mut Weather, dt: f32) -> bool {
     sky.fog = toward(sky.fog, fogFor(sky.kind), 0.004, dt)
     sky.gloom = toward(sky.gloom, gloomFor(sky.kind), 0.3, dt)
-    sky.rain = toward(sky.rain, rainFor(sky.kind), 0.4, dt)
     sky.wind = toward(sky.wind, windFor(sky.kind), 2, dt)
-    // The road gets wet in seconds and dries over a minute.
-    if sky.rain > 0.05 {
+    // Rain ends before snow begins, and the other way round.
+    if sky.fall > 0 && sky.snowing != (sky.kind == Sky.Snow) {
+        sky.fall = toward(sky.fall, 0, 0.6, dt)
+    } else {
+        sky.snowing = sky.kind == Sky.Snow
+        sky.fall = toward(sky.fall, fallFor(sky.kind), 0.4, dt)
+    }
+    // Snow covers the road in half a minute, and thaws as slowly.
+    if sky.snowing && sky.fall > 0.05 {
+        sky.snow = toward(sky.snow, 0.9, 0.04, dt)
+    } else {
+        sky.snow = toward(sky.snow, 0, 0.03, dt)
+    }
+    // It gets wet in seconds and dries over a minute.
+    if sky.fall > 0.05 && !sky.snowing {
         sky.wetness = toward(sky.wetness, 1, 0.3, dt)
     } else {
         sky.wetness = toward(sky.wetness, 0, 0.02, dt)
@@ -88,36 +104,6 @@ fn advance(sky: mut Weather, dt: f32) -> bool {
     sky.flash = 1
     return true
 }
-```
-
-```ts sample=weather/main.ts#frame
-/* The script moves the weather on, and says whether lightning strikes this frame. */
-const strikes = exported<Advance>(weather, 'advance')(sky, dt);
-env.fogDensity = sky.fog;
-env.wetness = sky.wetness;
-env.fogFar = 110 - sky.gloom * 40;
-for (let c = 0; c < 3; c += 1) {
-  env.fogColor[c] = CLEAR_FOG[c] + (STORM_FOG[c] - CLEAR_FOG[c]) * sky.gloom;
-  env.ambient[c] = ambient[c] + sky.flash * 0.9;
-}
-wet.reflectionStrength = 0.7 * sky.wetness;
-
-profile.baseSpeed = sky.wind;
-profile.gustSpeed = sky.wind * 0.45;
-advanceWindField(wind, profile, time, dt, 1);
-heavens.cloudOffsetX = wind.driftX;
-heavens.cloudOffsetZ = wind.driftZ;
-rain.update(dt, x, y, z, wind.velocityX, wind.velocityZ);
-/* How hard it rains is how many of the drops are drawn. */
-rain.segments.count = Math.floor(rain.segments.count * sky.rain);
-
-if (strikes) {
-  const n = sky.strikes;
-  const bx = (hashToUnit(n) - 0.5) * 12;
-  const bz = z - 45 - hashToUnit(n + 99) * 20;
-  bolts.strike(bx, 70, bz, bx + (hashToUnit(n + 7) - 0.5) * 20, 0, bz, n);
-}
-bolts.update(dt);
 ```
 
 The page holds the `Weather` record, writes the switch into `kind`, and turns the record into fog,
@@ -222,40 +208,125 @@ Sample it once a frame and pass the same field to everything that moves in it: t
 `update`, the plumes' `windX` and `windZ`, the grass in `drawScatter`, the sky's cloud offset, a light
 volume's `driftM`, and the debris below. A system that samples its own wind is a second wind.
 
-## Rain
+## Rain, snow and hail
 
 ```ts sample=weather/main.ts#rain
-/** Drops around the viewer, drawn as streaks along their motion. */
-const rain = new RainField({
-  count: 2400,
-  radiusM: 14,
-  heightM: 12,
-  speedMps: 11,
-  streakSec: 0.05,
-});
-const drops = renderer.createLines(rain.segments.capacity, 'rain');
-const RAIN_COLOUR: Vec3 = [0.5, 0.55, 0.62];
+/** What falls round the viewer: rain, and snow once the sky says so. The card places every drop. */
+const falling = new Precipitation({ kind: 'rain' });
+/** What keeps it off: whatever casts a shadow keeps out rain. */
+const roofs: ShadowCasters = (sink) => sink.mesh(streetMesh, IDENTITY);
 ```
 
-`RainField` keeps a box of drops around the viewer and draws each one as a streak along its motion,
-which is what rain looks like in a photograph. `count` drops fill a box `radiusM` wide and `heightM`
-high; `speedMps` is the fall speed, about 9 for rain, 2 for drizzle and 14 for hail, and can change
-while it runs; `streakSec` is the shutter time a streak shows.
+`Precipitation` is what falls around the viewer. It has a `kind`, `'rain'`, `'snow'` or `'hail'`, and a
+look for each that can be changed while it falls. The card places every drop itself, from its number and how
+long it has been falling, so forty thousand flakes cost the processor nothing and need no buffer of
+their own.
 
-`update(dt, x, y, z, windX, windZ)` moves the drops and rebuilds the streaks around the viewer, and
-`drawLines` draws them like any other line batch. Give the field a `ground` surface and drops land
-on it and stop under roofs: a drop with something over it is not drawn. A drop closer than `clearM`,
-one metre by default, is not drawn either, since a camera never holds that in focus.
+Once a frame, `update(dt, x, y, z, windX, windZ)` moves it on around the viewer, and
+`renderer.drawPrecipitation(falling, camera, env)` draws it after everything solid. Drops are lit by the
+scene: the sky and the sun, the lamps they pass, and a lamp behind them most of all, which is why rain
+shows best in front of a street light.
 
-The drops' positions are a hash of their index, with no clock and no random number, so the same
-viewer at the same moment sees the same rain. To rain harder or lighter without rebuilding the field,
-draw a share of the segments: set `segments.count` lower after `update`.
+`setAmount(0..1)` is how hard it falls. `set({ … })` changes anything else, and what is left out stays:
 
-## Wet ground
+- `count` and `sizeM` are how many there are and how far across the middle one is. Others are up to half
+  as large again, or smaller, and the large ones fall faster.
+- `speedMps` is how fast it comes down: 9 for rain, 3 for drizzle, 1 for snow, 14 for hail.
+- `shutterSec` is how long a streak is. 0.01 freezes a drop to a dash and 0.06 makes a curtain of it.
+- `opacity`, `colour` and `shine` are how solid it is, a tint, and how much of a light behind a drop comes
+  through it.
+- `swayM` and `swayHz` are how far a flake goes from side to side and how often.
+- `radiusM`, `heightM` and `clearM` are how far away it is drawn, how far above and below the eye, and how
+  near one has to be to be left out as a blur across the lens.
+- `splashes`, `splashSizeM` and `splashRadiusM` are the splashes where it lands.
 
-`env.wetness`, 0 to 1, darkens and polishes every upward surface, except materials that say they stay
-dry. It is a dial, so a scene can let the ground dry slowly after the rain stops.
-[Wet surfaces](wet-surfaces.md) covers it, and puddles.
+`PRECIPITATION` holds what each kind is unless told otherwise, to start from. Setting `kind` takes that
+kind's own numbers for everything not named beside it. Change it while nothing falls, as the example
+does, or the drops in the air turn into flakes on the spot.
+
+The places come from hashes of a drop's number, with no clock and no random number, so the same viewer at
+the same moment sees the same rain. `seed` gives another.
+
+### Under a roof
+
+```ts sample=weather/main.ts#shelter
+/* With the shadows, before the frame. It draws when it is due, a few times in ten seconds. */
+falling.shelter(renderer, roofs);
+```
+
+`shelter(renderer, casters)` looks at the scene from where the rain comes, wind and all, and keeps what is
+nearest. A drop with something over it is not drawn, splashes land where the rain does, and the ground
+under an awning stays dry and bare. It takes the same casters as a [shadow](shadows.md), belongs with the
+shadow passes, before `beginFrame`, and draws only when it is due: when the viewer has moved, the wind has
+turned, or a moment has passed. Call it every frame.
+
+Without it, `ground` and `groundY` say where things land: a surface that answers a height and a ceiling, or
+one level for everything.
+
+### The older field
+
+`RainField` with `drawLines` still works, and draws the same rain. `count`, `radiusM`, `heightM`, `speedMps`,
+`streakSec` and `ground` mean what they did, `segments.count` lowered after `update` still thins it, and `kind` is
+new. A program that keeps it has the new look without changing a line. What it cannot do is give the
+ground its shelter.
+
+## What it leaves on the ground
+
+```ts sample=weather/main.ts#frame
+/* The script moves the weather on, and says whether lightning strikes this frame. */
+const strikes = exported<Advance>(weather, 'advance')(sky, dt);
+env.fogDensity = sky.fog;
+env.wetness = sky.wetness;
+/* Rings on the wet road, water in its hollows, and snow on whatever faces up. */
+env.rain = sky.snowing ? 0 : sky.fall;
+env.puddles = 0.35;
+env.snow = sky.snow;
+env.surfaceTime = time;
+env.fogFar = 110 - sky.gloom * 40;
+for (let c = 0; c < 3; c += 1) {
+  env.fogColor[c] = CLEAR_FOG[c] + (STORM_FOG[c] - CLEAR_FOG[c]) * sky.gloom;
+  env.ambient[c] = ambient[c] + sky.flash * 0.9;
+}
+wet.reflectionStrength = 0.7 * sky.wetness;
+
+profile.baseSpeed = sky.wind;
+profile.gustSpeed = sky.wind * 0.45;
+advanceWindField(wind, profile, time, dt, 1);
+heavens.cloudOffsetX = wind.driftX;
+heavens.cloudOffsetZ = wind.driftZ;
+if (falling.kind !== (sky.snowing ? 'snow' : 'rain'))
+  falling.set({ kind: sky.snowing ? 'snow' : 'rain' });
+falling.setAmount(sky.fall);
+falling.update(dt, x, y, z, wind.velocityX, wind.velocityZ);
+
+if (strikes) {
+  const n = sky.strikes;
+  const bx = (hashToUnit(n) - 0.5) * 12;
+  const bz = z - 45 - hashToUnit(n + 99) * 20;
+  bolts.strike(bx, 70, bz, bx + (hashToUnit(n + 7) - 0.5) * 20, 0, bz, n);
+}
+bolts.update(dt);
+```
+
+The weather on surfaces is part of the environment, so it reaches everything drawn with it:
+
+- `wetness`, 0 to 1, darkens and polishes whatever faces up.
+- `rain`, 0 to 1, is rings and ripples on what is wet, and water running down walls.
+- `puddles`, 0 to 1, is how much of level ground holds standing water once it is wet: the hollows fill
+  first, and mirror the sky.
+- `snow`, 0 to 1, is how much lies. It begins in patches, closes, and rounds the ground under it. It
+  settles on what faces up, not on a wall, and on grass as well as stone.
+- `surfaceTime` moves the rings, in seconds.
+
+They are dials, so a scene decides how fast it gets wet and how slowly it dries. Where
+`shelter` has looked, none of it happens under a roof.
+
+A material's `weathered`, 0 to 1, is how much of all this it takes. It is 1 unless said. Give people, cars
+and whatever else moves about a small number: snow does not gather on somebody walking, though they do
+get wet.
+
+[Wet surfaces](wet-surfaces.md) covers a puddle that mirrors the street exactly, laid where you
+want it.
 
 ## Lightning
 
@@ -285,8 +356,7 @@ moment after each strike to make the flash.
 ## Debris in a storm
 
 ```ts sample=weather/main.ts#draw
-if (rain.segments.count > 0)
-  renderer.drawLines(drops, rain.segments, IDENTITY, camera, env, RAIN_COLOUR, 0.006, 0.7, 0.4);
+renderer.drawPrecipitation(falling, camera, env);
 renderer.drawBolts(
   boltBatch,
   bolts.segments,

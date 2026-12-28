@@ -37,7 +37,7 @@ and the page keeps running with the new code.
 | [`air/`](air/)                     | A sunbeam through a window, fire and smoke, and a medium that fills the room.                          |
 | [`sky/`](sky/)                     | A day in ninety seconds under a sky of real air: sun, moon, stars, clouds, lamps at dusk.              |
 | [`clouds/`](clouds/)               | Clouds with a body, from under them, among them and above, and a storm put by hand.                    |
-| [`weather/`](weather/)             | Fog, one wind, rain, lightning and puddles that mirror the street.                                     |
+| [`weather/`](weather/)             | Fog, one wind, rain, snow, lightning and puddles that mirror the street.                               |
 | [`water/`](water/)                 | The open sea under three winds, a planar reflection, and caustics under a pier.                        |
 | [`look/`](look/)                   | Exposure, a colour grade, vignette, grain, a fade, depth of field and motion blur.                     |
 | [`drifttr/`](drifttr/)             | The scene drawn smaller and rebuilt to full size by temporal reconstruction. WebGPU.                   |

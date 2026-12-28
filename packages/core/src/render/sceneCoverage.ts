@@ -86,8 +86,9 @@ export function blendOwnShade(gl: WebGL2RenderingContext): void {
  * caller already had. `src` and `dst` are the colour factors.
  */
 export function blendCovering(gl: WebGL2RenderingContext, src: number, dst: number): void {
-  /* On a canvas over a page the alpha is the cover itself by now: `CANVAS_ALPHA_COVERS`. */
-  const source = overPage.get(gl)?.presented === true ? gl.ONE : gl.ZERO;
+  /* On a canvas the browser reads, the alpha is the cover itself: `CANVAS_ALPHA_COVERS`. */
+  const scene = scenes.get(gl);
+  const source = scene === undefined || (scene.overPage && scene.presented) ? gl.ONE : gl.ZERO;
   gl.blendFuncSeparate(src, dst, source, gl.ONE_MINUS_SRC_ALPHA);
 }
 
@@ -147,19 +148,25 @@ export const CANVAS_ALPHA_COVERS: GPUBlendComponent = {
 };
 
 /**
- * The contexts drawing over a page, and whether the frame has been presented: held by context because
- * the passes that blend are handed no more than that.
+ * The contexts a renderer draws a scene in, whether over a page, and whether the frame has been presented: held by context
+ * because the passes that blend are handed no more than that.
+ *
+ * **One that is not here holds no scene**, and what is drawn in it is read by the browser at once: a game's interface on a
+ * second canvas of its own, drawn with this engine's passes and none of its renderers.
  */
-const overPage = new WeakMap<WebGL2RenderingContext, { presented: boolean }>();
+const scenes = new WeakMap<
+  WebGL2RenderingContext,
+  { readonly overPage: boolean; presented: boolean }
+>();
 
-/** Say that a context draws over a page, for the life of the context. */
-export function drawOverPage(gl: WebGL2RenderingContext): void {
-  overPage.set(gl, { presented: false });
+/** Say that a renderer draws its scenes in a context, and whether over a page, for the life of the context. */
+export function holdsScene(gl: WebGL2RenderingContext, overPage: boolean): void {
+  scenes.set(gl, { overPage, presented: false });
 }
 
 /** Say whether what is drawn next lands in the scene or on the canvas after it. */
 export function drawsOnCanvas(gl: WebGL2RenderingContext, presented: boolean): void {
-  const held = overPage.get(gl);
+  const held = scenes.get(gl);
   if (held !== undefined) held.presented = presented;
 }
 
@@ -168,7 +175,8 @@ export function drawsOnCanvas(gl: WebGL2RenderingContext, presented: boolean): v
  * blending off, or over a page the blend that writes `SCENE_OPAQUE_OVER_PAGE`.
  */
 export function endBlend(gl: WebGL2RenderingContext): void {
-  if (overPage.get(gl)?.presented !== false) {
+  const scene = scenes.get(gl);
+  if (scene === undefined || !scene.overPage || scene.presented) {
     gl.disable(gl.BLEND);
     return;
   }

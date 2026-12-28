@@ -179,6 +179,7 @@ export class Panorama {
   private readonly at = new Float32Array(16);
   private gain = 1;
   private readonly material: SurfaceMaterial<SurfaceTextureHandle> = {
+    weathered: 0,
     doubleSided: true,
     roughnessScale: 1,
   };

@@ -28,6 +28,7 @@ import { movingSunGlsl } from './movingSun.ts';
 import { detailGlsl } from './detail.ts';
 import { emissiveFlowGlsl } from './emissiveFlow.ts';
 import { reliefGlsl } from './relief.ts';
+import { weatherGlsl } from './weather.ts';
 import { planarMirrorGlsl } from './planarMirror.ts';
 import { iridescentOverlayGlsl } from './iridescentOverlay.ts';
 import { baseDecalsGlsl } from './baseDecals.ts';
@@ -598,6 +599,11 @@ export interface FlatShaderOptions {
    */
   readonly surfaceMirror?: boolean;
   /**
+   * Whether it lays the weather on what it draws, `uWeather` and all (`Environment.rain`, `puddles` and `snow`). True when absent.
+   * See `weatherGlsl`.
+   */
+  readonly weather?: boolean;
+  /**
    * How many point lights this build declares room for. `MAX_POINT_LIGHTS` when absent.
    *
    * **Not a permutation axis and not a picture setting: a way to fit the uniform grid.** Ten of
@@ -766,6 +772,8 @@ export function flatFrag(options: FlatShaderOptions): string {
       reliefGlsl(options.surfaceRelief ?? true),
       /* After the relief, so its switch takes the next id; main and the finish call it. planarMirror.ts. */
       planarMirrorGlsl(options.surfaceMirror ?? true),
+      /* After the mirror, so its switch takes the next id; main calls it. weather.ts. */
+      weatherGlsl(options.weather ?? true),
       /* Where each map is read, after both of the ways it can be read otherwise. See mapReads.ts. */
       MAP_READS_GLSL,
       /* After the frame and the projection it calls, unconditional for the same reason as the

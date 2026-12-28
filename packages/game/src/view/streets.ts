@@ -191,7 +191,7 @@ export class Streets {
   private readonly built = new Map<string, Built>();
   private readonly walls: SurfaceMaterial<SurfaceTextureHandle> = { reflectivity: 0.12 };
   private readonly steel: SurfaceMaterial<SurfaceTextureHandle> = { reflectivity: 0.15 };
-  private readonly light: SurfaceMaterial<SurfaceTextureHandle> = {};
+  private readonly light: SurfaceMaterial<SurfaceTextureHandle> = { weathered: 0 };
 
   constructor(
     private readonly renderer: RendererApi,

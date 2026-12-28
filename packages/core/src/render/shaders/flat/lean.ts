@@ -12,6 +12,12 @@
  * until its lean one has compiled off the main thread, and again the moment a lamp comes near, so nothing
  * waits and nothing pops. What it gives up is the compile, done twice for a surface drawn both ways. What
  * would make it wrong is the two drawing a pixel differently: they are one source, cut.
+ *
+ * **Whatever shades it and however it is posed.** No shading model reads what is cut (`models.ts` names none of
+ * it), and each part is cut for the draw having been asked, not for the surface being simple. Until 4.30.0 a
+ * surface with a model, and on WebGL2 any mesh with a skeleton, was drawn by the whole program, which is to say
+ * every person was. A model that comes to read a switch of `SURFACE_EXTRAS` or `MATERIAL_SWITCHES` is what would
+ * make this wrong, and `lean.test.ts` reads the models for one.
  */
 import { LAMP_KINDS, LAMPS, MATERIAL_SWITCHES, SURFACE_EXTRAS, type LeanDraw } from './switches.ts';
 

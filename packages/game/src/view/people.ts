@@ -99,6 +99,7 @@ import type { Combed } from './strands.ts';
 import { between, carriedOver, putElsewhere } from './placing.ts';
 import { moverOf } from './movers.ts';
 import type { PastPose, Posed as Drawn } from './replay.ts';
+import { WEATHER_ON_MOVERS } from './weather.ts';
 
 interface Piece {
   readonly zone: Zone;
@@ -330,11 +331,14 @@ export class People {
   /** Whose each of those is. */
   private readonly whose: Thing[] = [];
   private readonly shadows: Body[] = [];
-  private readonly plain: SurfaceMaterial<SurfaceTextureHandle> = {};
+  private readonly plain: SurfaceMaterial<SurfaceTextureHandle> = { weathered: WEATHER_ON_MOVERS };
   /** How many lamps light a person, where not all of them: see `LAMPS_AT_LOW`. */
   private readonly lamps: number | undefined;
   /** Skin as skin: what light goes into, is reddened under and comes out of a little way off, and through an ear. */
-  private readonly skinned: SurfaceMaterial<SurfaceTextureHandle> = { model: skinModel() };
+  private readonly skinned: SurfaceMaterial<SurfaceTextureHandle> = {
+    model: skinModel(),
+    weathered: WEATHER_ON_MOVERS,
+  };
   /** A real person's skin, with its pores, and the strands of their hair: made when the first of them is. */
   private close: {
     readonly skin: SurfaceMaterial<SurfaceTextureHandle>;
@@ -672,6 +676,7 @@ export class People {
         model: skinModel({ radius: 0.007, transmission: 0.22 }),
         normal: skin,
         normalStrength: 0.3,
+        weathered: WEATHER_ON_MOVERS,
         ...(this.lamps === undefined ? {} : { lampLimit: this.lamps }),
       },
       hair: {
@@ -681,6 +686,7 @@ export class People {
         doubleSided: true,
         roughnessScale: 1,
         environmentGain: 0.6,
+        weathered: 0,
         modelMap: way,
         model: hairModel({ shift: 0.07, scatter: 0.13, backlit: 0.35 }),
         ...(this.lamps === undefined ? {} : { lampLimit: this.lamps }),

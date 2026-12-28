@@ -1008,6 +1008,12 @@ export {
 } from './render/gizmo.ts';
 export type { GizmoMode, GizmoSpace } from './render/gizmo.ts';
 export { RainField } from './render/rainField.ts';
+export { PRECIPITATION, Precipitation } from './render/falling.ts';
+export type {
+  PrecipitationKind,
+  PrecipitationLook,
+  PrecipitationOptions,
+} from './render/falling.ts';
 export type { RainFieldOptions } from './render/rainField.ts';
 export { coveredAbove } from './physics/heightSurface.ts';
 export { buildNavGraph, nearestNavNode } from './nav/navGraph.ts';
@@ -1122,13 +1128,14 @@ export type { FullscreenConditions } from './ui/fullscreen.ts';
  * the two decisions behind it are worth reading before overriding either.
  */
 export {
-  SPLASH_FADE_MS,
   SPLASH_HARD_CAP_MS,
   SPLASH_MIN_MS,
   forcedSplash,
   holdSplash,
   mountSplash,
+  saySplash,
   splashDecision,
+  splashMinimum,
   splashWanted,
 } from './ui/splash.ts';
 export type {
@@ -1137,6 +1144,9 @@ export type {
   SplashDecision,
   SplashOptions,
 } from './ui/splash.ts';
+export { SPLASH_FADE_MS, splashPlate } from './ui/splashPlate.ts';
+export type { SplashBar, SplashSays } from './ui/splashPlate.ts';
+export { SplashProgress } from './ui/splashProgress.ts';
 export { DEFAULT_CLIP_FPS, FrameRecorder, offerClip } from './ui/frameRecorder.ts';
 // Not on `FrameRecorder`, so a screenshot does not cost a clip pipeline. See the module.
 export { stillFrame } from './ui/stillFrame.ts';

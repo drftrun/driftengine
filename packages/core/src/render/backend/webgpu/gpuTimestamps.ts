@@ -20,8 +20,9 @@
  * attribution rather than a measurement — `begin(slot)` records which slot is open,
  * `writesFor` hands the next query pair to each pass the renderer opens and remembers where it
  * belonged, and the readback sums the pass deltas per slot. A pass drawn without calling
- * `writesFor` is GPU time the total silently omits, which is the one way to get a wrong number
- * out of this rather than no number.
+ * `writesFor` was GPU time the total silently omitted, the one way to get a wrong number out of
+ * this rather than no number: hair and cloth, which are compute, went missing from every frame
+ * until 4.30.0. So while it times, the device's own encoders ask for whoever did not: `watch`.
  *
  * **Never blocks.** A frame resolves its queries into a staging buffer and asks for the
  * mapping; the answer lands a frame or two later and is reported then. A timer that waited for
@@ -170,6 +171,46 @@ export class GpuTimestamps implements FrameTimer {
       size: bytes,
       usage: USAGE_COPY_DST | USAGE_MAP_READ,
     });
+    this.unwatch = this.watch(device);
+  }
+
+  /** Takes `watch` off the device again. */
+  private readonly unwatch: () => void = () => {};
+
+  /**
+   * Have every encoder of this device time the passes that did not ask to be, under their labels: a package's, a caller's own
+   * compute, and any of the renderer's that forgets. A pass that brings queries of its own keeps them.
+   *
+   * On the device rather than handed to each that opens a pass, because those are in other packages and in games, and one
+   * that is not told is time nobody misses. Only on a device that is timed, and off it again with the timer.
+   */
+  private watch(device: GPUDevice): () => void {
+    const create = device.createCommandEncoder as typeof device.createCommandEncoder | undefined;
+    if (create === undefined) return () => {};
+    const watched = (descriptor?: GPUCommandEncoderDescriptor): GPUCommandEncoder => {
+      const encoder = create.call(device, descriptor);
+      const { beginComputePass, beginRenderPass } = encoder;
+      encoder.beginComputePass = (d) =>
+        beginComputePass.call(encoder, this.timed(d) as GPUComputePassDescriptor | undefined);
+      encoder.beginRenderPass = (d) =>
+        beginRenderPass.call(encoder, this.timed(d) as GPURenderPassDescriptor);
+      return encoder;
+    };
+    const had = Object.hasOwn(device, 'createCommandEncoder');
+    device.createCommandEncoder = watched;
+    return () => {
+      if (device.createCommandEncoder !== watched) return;
+      if (had) device.createCommandEncoder = create;
+      else delete (device as Partial<GPUDevice>).createCommandEncoder;
+    };
+  }
+
+  private timed(
+    descriptor: GPUComputePassDescriptor | GPURenderPassDescriptor | undefined,
+  ): GPUComputePassDescriptor | GPURenderPassDescriptor | undefined {
+    if (descriptor?.timestampWrites !== undefined) return descriptor;
+    const timestampWrites = this.writesFor(descriptor?.label);
+    return timestampWrites === undefined ? descriptor : { ...descriptor, timestampWrites };
   }
 
   /**
@@ -359,6 +400,7 @@ export class GpuTimestamps implements FrameTimer {
   }
 
   dispose(): void {
+    this.unwatch();
     this.querySet?.destroy();
     this.resolveBuffer?.destroy();
     this.readBuffer?.destroy();

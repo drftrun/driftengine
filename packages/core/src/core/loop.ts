@@ -248,7 +248,11 @@ export function startLoop(hooks: LoopHooks, options: LoopOptions = {}): () => vo
       return;
     }
 
-    let frameDt = (now - previous) / 1000;
+    /*
+     * Never less than nothing. A frame's time is when the display's frame began, so a loop started late in one, after a
+     * long load in the same task, is started after its own first frame.
+     */
+    let frameDt = Math.max(0, now - previous) / 1000;
     last = now;
     const wallDt = frameDt;
     if (frameDt > maxFrameTime) frameDt = maxFrameTime;

@@ -34,83 +34,25 @@
         touch-action: none;
         outline: none;
       }
-      /*
-       * The plate the engine's badge is drawn on (packages/core/src/ui/splash.ts), with the line where its line will be and
-       * a room for its mark. The badge comes up over it while the game starts, and the mark arrives on the same plate rather
-       * than on another screen. Where it never comes up, this one stays until the game is ready.
-       */
-      #loading {
-        position: fixed;
-        inset: 0;
-        display: grid;
-        place-items: center;
-        background: #0b0b0d radial-gradient(60% 55% at 50% 42%, #12161a 0%, #0b0b0d 70%);
-        transition: opacity 0.42s;
-      }
-      /* Its own display is a grid, which the attribute alone does not overrule. */
-      #loading[hidden] {
-        display: none;
-      }
-      #loading .stack {
-        display: grid;
-        justify-items: center;
-        gap: clamp(18px, 3vmin, 26px);
-      }
-      #loading .room {
-        width: min(232px, 30vmin);
-        aspect-ratio: 233.3 / 207.08;
-      }
-      #loading progress {
-        appearance: none;
-        width: min(168px, 24vmin);
-        height: 2px;
-        border: 0;
-        border-radius: 2px;
-        overflow: hidden;
-        background: #1a2320;
-      }
-      #loading progress::-webkit-progress-bar {
-        background: #1a2320;
-      }
-      #loading progress::-webkit-progress-value {
-        background: var(--accent, #35e0b0);
-        transition: width 0.2s;
-      }
-      #loading progress::-moz-progress-bar {
-        background: var(--accent, #35e0b0);
-      }
-      #loading h1 {
+      h1 {
         position: absolute;
         width: 1px;
         height: 1px;
+        margin: 0;
         overflow: hidden;
         clip-path: inset(50%);
         white-space: nowrap;
-      }
-      #loading p {
-        position: absolute;
-        inset-inline: 24px;
-        bottom: 14vh;
-        margin: 0 auto;
-        max-width: 46ch;
-        color: #c9c9d2;
-        text-align: center;
-      }
-      #loading p:empty {
-        display: none;
       }
     </style>
     <script type="module" src="./src/main.ts"></script>
   </head>
   <body>
     <div id="game"><canvas tabindex="0"></canvas></div>
-    <div id="loading">
-      <h1>__NAME__</h1>
-      <div class="stack">
-        <div class="room"></div>
-        <progress max="1" value="0" aria-label="Loading"></progress>
-      </div>
-      <p role="status"></p>
-    </div>
+    <h1>__NAME__</h1>
+    <!--
+      The engine's badge, from the first paint: `editor/scripts/player.mjs` writes it here, `src/play.ts` says on it what is
+      being fetched, and `createRenderer` takes it over where it stands. One screen until the game is on it.
+    -->
+    <!--PLATE-->
   </body>
 </html>

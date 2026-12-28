@@ -1,4 +1,5 @@
 /** Version, inputs, uniforms and the defines the rest of the fragment shader is written against. */
+import { WEATHER_ROWS } from './weatherRows.ts';
 import { COOKIE_TILE } from '../../lightBudget.ts';
 import { IES_ATLAS_WIDTH } from '../../iesProfile.ts';
 import {
@@ -297,8 +298,9 @@ uniform vec3 uOrmScale; // wgsl:material
  * **x of \`uEnvironmentDials\`**, beside the two below: one row where three floats were three
  * (\`uniformVectorBudget.ts\`). y is how much of the environment the material mirrors, z how
  * bright what it mirrors is.
+ * w is how little of the weather it takes, 0 for all of it (weather.ts).
  */
-uniform vec3 uEnvironmentDials; // wgsl:material
+uniform vec4 uEnvironmentDials; // wgsl:material
 
 /**
  * The environment a surface reflects brought to the light where it stands, for every surface:
@@ -799,6 +801,7 @@ uvec4 clusterTexel(int texel) {
 }
 
 #define MAX_LIGHTS ${maxLights}
+#define WEATHER_ROWS ${WEATHER_ROWS}
 /*
  * How many times the light loop may go round.
  *

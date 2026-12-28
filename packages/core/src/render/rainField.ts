@@ -1,11 +1,22 @@
-import { createLineSegments } from './linePoints.ts';
-import type { LineSegments } from './linePoints.ts';
+import type { Vec3 } from '../math/color.ts';
+import { PRECIPITATION, Precipitation } from './falling.ts';
+import type { PrecipitationKind, PrecipitationLook } from './falling.ts';
+import type { FallingLines, LineSegments } from './linePoints.ts';
 import { coveredAbove } from '../physics/heightSurface.ts';
 import { createSurfaceHit } from '../physics/ribbonSurface.ts';
 import type { GroundSurface, SurfaceHit } from '../physics/ribbonSurface.ts';
 
 /**
- * Falling rain, as streaks the line batch already draws.
+ * Falling rain, handed to `drawLines`.
+ *
+ * **Drawn by `Precipitation` since 4.30.0**, which is what to use in anything new: `drawLines` finds that these segments are rain
+ * and draws soft streaks, lit by the scene and splashing where they land, in place of a bar of one colour each. A game that has
+ * a field changes nothing for it. Its numbers mean what they meant, the width, the colour's hue and the opacity handed to
+ * `drawLines` among them, and `segments.count` lowered after `update` is still how to make it rain less.
+ *
+ * What follows is the field as it was, which `segments` still answers for whoever reads it, one drop a segment. It is worked
+ * out when it is read and not before: for a game that only draws, a field costs the processor what its ground's few new
+ * columns do.
  *
  * **A drop is a segment, not a billboard, and that is the whole design.** The particle pool draws
  * round sprites with a spin, which is right for smoke and grit and wrong for water: rain in a
@@ -31,6 +42,8 @@ import type { GroundSurface, SurfaceHit } from '../physics/ribbonSurface.ts';
  * rain — the rule the dust field in `lightVolume.ts` is under, for the same reason.
  */
 export interface RainFieldOptions {
+  /** What it is: `'rain'` unless stated. Snow and hail look and move as themselves. */
+  kind?: PrecipitationKind;
   /** How many drops are in the air at once. */
   count: number;
   /** Half-width of the box of rain kept around the viewer, metres. */
@@ -68,6 +81,11 @@ export interface RainFieldOptions {
 
 export class RainField {
   readonly segments: LineSegments;
+  private readonly drawn: FieldSegments;
+  private readonly falling: Precipitation;
+  /** The updates nobody has read the drops of yet, the oldest first: eight numbers each. */
+  private readonly unread = new Float64Array(UNREAD * 8);
+  private unreadCount = 0;
 
   private readonly x: Float32Array;
   private readonly y: Float32Array;
@@ -138,9 +156,22 @@ export class RainField {
     this.speedMps = options.speedMps ?? 9;
     this.streakSec = options.streakSec ?? 0.04;
     this.ground = options.ground ?? null;
+    this.solid = PRECIPITATION[options.kind ?? 'rain'].opacity;
     const clear = options.clearM ?? 1;
     this.clear2 = clear * clear;
-    this.segments = createLineSegments(options.count);
+    this.drawn = new FieldSegments(options.count, () => this.catchUp(), {
+      take: (color, widthM, opacity) => this.take(color, widthM, opacity),
+    });
+    this.segments = this.drawn;
+    this.falling = new Precipitation({
+      kind: options.kind ?? 'rain',
+      /* A drop here was one bar a hand long, and a few hundred of them stood for rain. */
+      count: Math.min(MOST_DRAWN, Math.max(LEAST_DRAWN, options.count * 5)),
+      radiusM: options.radiusM,
+      heightM: options.heightM,
+      ...(options.clearM === undefined ? {} : { clearM: options.clearM }),
+      ...(options.ground === undefined ? {} : { ground: options.ground }),
+    });
     this.x = new Float32Array(options.count);
     this.y = new Float32Array(options.count);
     this.z = new Float32Array(options.count);
@@ -150,6 +181,7 @@ export class RainField {
 
   /** Drops that were over the viewer's head and under something else, last update. */
   get shelteredCount(): number {
+    this.catchUp();
     return this.sheltered;
   }
 
@@ -168,13 +200,81 @@ export class RainField {
     windX = 0,
     windZ = 0,
   ): void {
+    this.falling.update(dt, viewerX, viewerY, viewerZ, windX, windZ, this.speedMps);
+    const { unread } = this;
+    if (this.unreadCount === UNREAD) {
+      /* Nobody reads them: what is kept is enough to be right again within a second of being asked. */
+      unread.copyWithin(0, 8);
+      this.unreadCount -= 1;
+    }
+    const at = this.unreadCount * 8;
+    unread[at] = dt;
+    unread[at + 1] = viewerX;
+    unread[at + 2] = viewerY;
+    unread[at + 3] = viewerZ;
+    unread[at + 4] = windX;
+    unread[at + 5] = windZ;
+    unread[at + 6] = this.speedMps;
+    unread[at + 7] = this.streakSec;
+    this.unreadCount += 1;
+    this.drawn.renew();
+  }
+
+  /** What `drawLines` draws for the segments: this field's own numbers, and what the caller says of its lines. */
+  private take(color: Readonly<Vec3>, widthM: number, opacity: number): Precipitation {
+    const look = this.falling.look as PrecipitationLook;
+    const own = LINES_LOOK;
+    look.amount = this.drawn.share;
+    look.shutterSec = this.streakSec;
+    if (this.falling.kind === 'rain') look.sizeM = own.sizeM * clamp(widthM / own.widthM, 0.5, 2.5);
+    look.opacity = Math.min(1, this.solid * clamp(opacity / own.opacity, 0, 1.5));
+    /* Its hue and not how bright it is: a line was one colour by day and by night, and this is lit. */
+    const most = Math.max(color[0], color[1], color[2], 1e-6);
+    this.tint[0] = color[0] / most;
+    this.tint[1] = color[1] / most;
+    this.tint[2] = color[2] / most;
+    look.colour = this.tint;
+    return this.falling;
+  }
+
+  /** The drops moved through every update since they were last read. */
+  private catchUp(): void {
+    const { unread } = this;
+    const count = this.unreadCount;
+    this.unreadCount = 0;
+    for (let k = 0; k < count; k++) {
+      const at = k * 8;
+      this.advance(
+        unread[at] as number,
+        unread[at + 1] as number,
+        unread[at + 2] as number,
+        unread[at + 3] as number,
+        unread[at + 4] as number,
+        unread[at + 5] as number,
+        unread[at + 6] as number,
+        unread[at + 7] as number,
+      );
+    }
+  }
+
+  private advance(
+    dt: number,
+    viewerX: number,
+    viewerY: number,
+    viewerZ: number,
+    windX: number,
+    windZ: number,
+    speedMps: number,
+    streakSec: number,
+  ): void {
+    const segments = this.drawn;
     const span = this.radiusM * 2;
     const top = viewerY + this.heightM;
-    this.segments.count = 0;
+    let live = 0;
     this.sheltered = 0;
 
     for (let i = 0; i < this.count; i++) {
-      let dropY = (this.y[i] ?? 0) - this.speedMps * dt;
+      let dropY = (this.y[i] ?? 0) - speedMps * dt;
       let dropX = (this.x[i] ?? 0) + windX * dt;
       let dropZ = (this.z[i] ?? 0) + windZ * dt;
 
@@ -203,7 +303,7 @@ export class RainField {
          * that wrapped on the same frame do not descend in step.
          */
         dropY = this.primed
-          ? top - hash(i, c + 2) * this.speedMps * 0.5
+          ? top - hash(i, c + 2) * speedMps * 0.5
           : floor + hash(i, c + 2) * (top - floor);
       }
 
@@ -229,9 +329,9 @@ export class RainField {
 
       /* Where it was a shutter-time ago, which is the streak: down by its fall and back along the
          wind, so a gust leans every drop at the same angle without anything trigonometric. */
-      const backX = -windX * this.streakSec;
-      const backY = this.speedMps * this.streakSec;
-      const backZ = -windZ * this.streakSec;
+      const backX = -windX * streakSec;
+      const backY = speedMps * streakSec;
+      const backZ = -windZ * streakSec;
       /* Too near the eye to be drawn (`clearM`): the streak's nearest point to the viewer. */
       if (this.clear2 > 0) {
         const ox = dropX - viewerX;
@@ -248,16 +348,87 @@ export class RainField {
         if (nx * nx + ny * ny + nz * nz < this.clear2) continue;
       }
 
-      const at = this.segments.count;
-      this.segments.from[at * 3] = dropX;
-      this.segments.from[at * 3 + 1] = dropY;
-      this.segments.from[at * 3 + 2] = dropZ;
-      this.segments.to[at * 3] = dropX + backX;
-      this.segments.to[at * 3 + 1] = dropY + backY;
-      this.segments.to[at * 3 + 2] = dropZ + backZ;
-      this.segments.count = at + 1;
+      segments.starts[live * 3] = dropX;
+      segments.starts[live * 3 + 1] = dropY;
+      segments.starts[live * 3 + 2] = dropZ;
+      segments.ends[live * 3] = dropX + backX;
+      segments.ends[live * 3 + 1] = dropY + backY;
+      segments.ends[live * 3 + 2] = dropZ + backZ;
+      live += 1;
     }
+    segments.found(live);
     this.primed = true;
+  }
+
+  private readonly tint: [number, number, number] = [1, 1, 1];
+  /** How solid its kind is by itself. */
+  private readonly solid: number;
+}
+
+/** How many updates are kept for whoever reads the drops: two seconds of them. */
+const UNREAD = 120;
+/** How many drops are drawn for a field, at the least and at the most. */
+const LEAST_DRAWN = 5000;
+const MOST_DRAWN = 16000;
+/** A line of this width and opacity, which is what everybody drew rain with, is a drop of this size. */
+const LINES_LOOK = { widthM: 0.006, opacity: 0.7, sizeM: 0.0044 } as const;
+
+const clamp = (value: number, least: number, most: number): number =>
+  Math.min(most, Math.max(least, value));
+
+/** The segments, worked out when somebody looks. `count` may be lowered after an update, as it always could. */
+class FieldSegments implements LineSegments {
+  readonly starts: Float32Array;
+  readonly ends: Float32Array;
+  private live = 0;
+  /** How many there were before anybody lowered it, or -1 where it was not asked. */
+  private whole = -1;
+  private asked = false;
+
+  constructor(
+    readonly capacity: number,
+    private readonly look: () => void,
+    readonly falls: FallingLines,
+  ) {
+    this.starts = new Float32Array(capacity * 3);
+    this.ends = new Float32Array(capacity * 3);
+  }
+
+  get from(): Float32Array {
+    this.look();
+    return this.starts;
+  }
+
+  get to(): Float32Array {
+    this.look();
+    return this.ends;
+  }
+
+  get count(): number {
+    this.look();
+    return this.live;
+  }
+
+  set count(value: number) {
+    this.look();
+    this.live = value;
+    this.asked = true;
+  }
+
+  /** Another update: whatever was lowered counts from there again. */
+  renew(): void {
+    this.asked = false;
+  }
+
+  found(live: number): void {
+    this.live = live;
+    this.whole = live;
+  }
+
+  /** How much of it is asked for, 0 to 1. */
+  get share(): number {
+    if (!this.asked) return 1;
+    return this.whole > 0 ? Math.min(1, Math.max(0, this.live / this.whole)) : 0;
   }
 }
 

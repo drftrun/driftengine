@@ -425,6 +425,37 @@ describe('a skinned cloth posed by a skeleton', () => {
   });
 
   /*
+   * A weight on a metre of thread, worn 35 degrees off where it hangs, and forty steps to settle in. They were all run at once and
+   * the blend after them began from how it is worn, so four steps later it was at 30 again. A swing of a metre takes two seconds
+   * and is at the bottom after half of one, which is thirty steps.
+   */
+  it('A RESET LEAVES IT HANGING, which its blend does not take back', () => {
+    const lean = (35 * Math.PI) / 180;
+    const cloth = new SkinnedCloth(
+      particles([0, 0, 0, Math.sin(lean), -Math.cos(lean), 0], [0, 1], {
+        distance: {
+          pairs: new Uint32Array([0, 1]),
+          rest: new Float32Array([1]),
+          compliance: new Float32Array(1),
+        },
+        parameters: { settleSteps: 40, blendSteps: 4 },
+      }),
+    );
+    const leans: number[] = [];
+    for (let picture = 0; picture < 6; picture++) {
+      cloth.setPose(joints(8), translation(0, 0, 0));
+      cloth.advance(1 / 60);
+      const [x, y] = at(cloth, 1) as [number, number];
+      leans.push((Math.atan2(x, -y) * 180) / Math.PI);
+    }
+    expect(leans.at(-1)).toBeLessThan(35 / 2);
+    for (let k = 1; k < leans.length; k++)
+      expect(leans[k], `picture ${k + 1} of ${leans.map(Math.round).join(', ')}`).toBeLessThan(
+        leans[k - 1] as number,
+      );
+  });
+
+  /*
    * **A held particle is drawn at the frame's pose, whatever is left of a step.** The model moves
    * 2 m along x and the frame runs two steps, which `clothControl.test.ts` holds to even fractions of
    * the way: the kinematic particle is 2 m along at any alpha, where its body is drawn. And a frame of
@@ -448,9 +479,9 @@ describe('a skinned cloth posed by a skeleton', () => {
   });
 
   /*
-   * **Settle steps run at the reset; blend steps share the simulation in after it.** Hanging 0.5
-   * below its max distance under gravity, a settled particle is already there when the first pose
-   * resets it. A blend of two steps draws half of the first step's fall: one step of −10 m/s² at
+   * **Settle steps run in the first pictures after a reset; blend steps share the simulation in beside them.** Hanging 0.5
+   * below its max distance under gravity, a particle is there after the four pictures its steps are shared out over, however
+   * little time they had. A blend of two steps draws half of the first step's fall: one step of −10 m/s² at
    * 1/60 s falls 10/3600 m, and blended it falls half that.
    */
   it('settles at a reset, and blends the simulation in over the steps after it', () => {
@@ -461,6 +492,8 @@ describe('a skinned cloth posed by a skeleton', () => {
       }),
     );
     settled.setPose(joints(8), translation(0, 0, 0));
+    near(at(settled, 0), [0, 0, 0]);
+    for (let picture = 0; picture < 4; picture++) settled.advance(0);
     near(at(settled, 0), [0, -0.5, 0], 3);
 
     const fall = (blendSteps: number): number => {

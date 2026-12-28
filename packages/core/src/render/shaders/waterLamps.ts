@@ -1,8 +1,12 @@
+import { LIVE_POINT_SHADOW_MAPS } from '../lightBudget.ts';
 import { LAMP_SLOTS_GLSL } from './lampSlots.ts';
+import { OCTAHEDRAL_GLSL } from './octahedral.ts';
+import { SUN_SHADE_GLSL } from './sunShade.ts';
 
 /**
- * The scene's point lights as water reads them, and as what water has wetted does: the slots, and how much of one
- * arrives at a place. In one piece, because foam on a wall and foam on the sea beside it are one foam under one lamp.
+ * The scene's lights as water reads them, and as what water has wetted does: the slots, how much of a lamp arrives at a
+ * place, and what stands before it and before the sun. In one piece, because foam on a wall and foam on the sea beside it
+ * are one foam under one light.
  *
  * No backticks below, comments included: this is a template literal.
  */
@@ -25,10 +29,59 @@ export const WATER_LAMPS_GLSL = `
  * profile and cookie, which shape a light on a wall and not here, and its bulb's size, which sharpens a highlight there.
  */
 ${LAMP_SLOTS_GLSL}
+${SUN_SHADE_GLSL}
+${OCTAHEDRAL_GLSL}
+/*
+ * What stands before each lamp, out of the lit stage's own maps (waterShade.ts): the still map's layer, its near plane and
+ * how present it is, 0 for no map, and in w which of the live maps is this lamp's, counted from 1. And where that map was
+ * drawn from, which is not where the lamp is, with its far plane.
+ */
+uniform vec4 uLampShade[MAX_LIGHTS];
+uniform vec4 uLampShadeAt[MAX_LIGHTS];
+/* The live maps, what moves before a lamp: a layer, a near plane, a presence, and where each was drawn from. */
+uniform vec4 uLiveShade[${LIVE_POINT_SHADOW_MAPS}];
+uniform vec4 uLiveShadeAt[${LIVE_POINT_SHADOW_MAPS}];
+uniform highp sampler2DArray uPointShadows;  // wgsl:share shadow
 
-/* How much of lamp i arrives at a place, weighted by its presence, and which way it comes from: the smooth falloff unsquared. */
+/* One texel's answer. The slack grows with the distance, as a texel of the map does. */
+float lampTap(vec2 texel, float layer, float far, float dist, float edge) {
+  vec2 held = clamp(texel, vec2(0.0), vec2(edge - 1.0));
+  float stored = textureLod(uPointShadows, vec3((held + 0.5) / edge, layer), 0.0).r * far;
+  float slack = 0.04 + dist * 0.015;
+  return smoothstep(slack, slack * 2.0, dist - stored);
+}
+
+/* How much one map leaves of a lamp's light: the four texels round the ray, each by how near it is, as the sun's are. */
+float lampMapLit(vec4 map, vec4 from, vec3 at) {
+  if (map.z <= 0.0) return 1.0;
+  vec3 ray = at - from.xyz;
+  float dist = length(ray);
+  if (dist <= map.y) return 1.0;
+  float edge = float(textureSize(uPointShadows, 0).x);
+  vec2 cell = octEncode(ray) * edge - 0.5;
+  vec2 low = floor(cell);
+  vec2 part = cell - low;
+  float near = mix(
+    lampTap(low, map.x, from.w, dist, edge),
+    lampTap(low + vec2(1.0, 0.0), map.x, from.w, dist, edge),
+    part.x
+  );
+  float far = mix(
+    lampTap(low + vec2(0.0, 1.0), map.x, from.w, dist, edge),
+    lampTap(low + vec2(1.0, 1.0), map.x, from.w, dist, edge),
+    part.x
+  );
+  return 1.0 - mix(near, far, part.y) * map.z;
+}
+
+/* How much of lamp i arrives at a place, weighted by its presence and by what stands before it, and which way it comes from: the smooth falloff unsquared. */
 float lampAt(int i, vec3 at, out vec3 lightDir) {
-  return lampReach(i, at, false, lightDir);
+  float shaped = lampReach(i, at, false, lightDir);
+  if (shaped <= 0.0) return 0.0;
+  shaped *= lampMapLit(uLampShade[i], uLampShadeAt[i], at);
+  int live = int(uLampShade[i].w) - 1;
+  if (live >= 0) shaped *= lampMapLit(uLiveShade[live], uLiveShadeAt[live], at);
+  return shaped;
 }
 
 /* What all the lamps together make of foam, which lets a close one through it: a lantern a hand over it whitens it, and

@@ -1,36 +1,19 @@
 /**
- * Search and funnel, on the search that already ships.
+ * Asking a navigation mesh the way: where a point is, which polygons a route goes through, and the line it walks.
  *
- * **`NavSearch` in `@driftengine/core` is reused rather than reimplemented.** It is A* over a CSR
- * graph, allocation-free, and tested; what it needs is a graph, and a polygon mesh is one — nodes
- * are polygons, edges are the adjacency the mesh already records. So this package supplies a
- * different graph to the same search rather than carrying a second one, and there is exactly one
- * A* in this repository.
+ * **The search is over what can be seen through a door**, and what it answers is the shortest way there is, as doors and as a
+ * line: `shortestWay.ts` says how. It was a search over the middles of the doors until 4.30.0, which often took a longer way than
+ * it had to, with a line pulled tight through them afterwards; and one over the middles of the polygons before that. Across an empty
+ * room the line is one segment, and an agent that zigzags there reads as bad AI and is a missing algorithm.
  *
- * **The funnel is what makes a path a straight line.** A polygon path is a corridor, and walking
- * its centres is the defect that makes agents zigzag across open ground — visibly, and in a way
- * that reads as bad AI rather than as a missing algorithm. The funnel pulls a string through the
- * portals between consecutive polygons and the result is the shortest path inside the corridor,
- * which across an empty room is one segment.
+ * `portalGraph.ts` is the doors themselves, with the graph over their middles that is still there for whoever wants one.
  *
- * **And the corridor is chosen over portals rather than over polygon centres**, which is what makes
- * it the corridor holding the shortest path rather than one near it — `portalGraph.ts` carries that
- * argument and the measurement that opened it. The search hands back the portals themselves, so
- * nothing here reconstructs them from a polygon path any more.
- *
- * **Nothing here allocates.** A query runs inside a frame, possibly once per agent, and
- * `navSearch.ts` already holds that line; a funnel that allocated would give it back.
+ * **Nothing here allocates.** A query runs inside a frame, possibly once per agent, and one that allocated would be a collection
+ * every so many of them. What the search holds grows where a query needs more than any before it did, and not again.
  */
-import { NavSearch } from '@driftengine/core';
-
 import { polyVertexCount, type PolyMesh } from './polymesh.ts';
-import {
-  attachGoal,
-  attachStart,
-  buildPortalGraph,
-  dropPortalsPassed,
-  type PortalGraph,
-} from './portalGraph.ts';
+import { buildPortalGraph, type PortalGraph } from './portalGraph.ts';
+import { ShortestWay } from './shortestWay.ts';
 
 /** Twice the signed area of the triangle, which is the sign of the turn and nothing more. */
 function turn(ax: number, az: number, bx: number, bz: number, cx: number, cz: number): number {
@@ -128,22 +111,16 @@ export function nearestPoly(mesh: PolyMesh, x: number, z: number, extent: number
 export class NavMeshQuery {
   readonly mesh: PolyMesh;
   readonly portals: PortalGraph;
-  private readonly search: NavSearch;
-  /** The nodes a search returns: the start, the portals it names, then the goal. */
-  private readonly nodePath: Uint32Array;
-  /** The same without its first node, which is where the portals a route goes through are kept. */
+  private readonly search: ShortestWay;
+  /** The portals a route goes through, in the order it does. */
   private readonly crossing: Uint32Array;
-  /** Portal ends, two points per portal: left x, left z, right x, right z. */
-  private readonly corridor: Float64Array;
   private readonly centre = new Float64Array(2);
 
   constructor(mesh: PolyMesh) {
     this.mesh = mesh;
     this.portals = buildPortalGraph(mesh);
-    this.search = new NavSearch(this.portals.graph);
-    this.nodePath = new Uint32Array(this.portals.portalCount + 2);
-    this.crossing = this.nodePath.subarray(1);
-    this.corridor = new Float64Array((this.portals.portalCount + 1) * 4);
+    this.search = new ShortestWay(mesh, this.portals);
+    this.crossing = new Uint32Array(this.portals.portalCount);
   }
 
   /**
@@ -201,13 +178,7 @@ export class NavMeshQuery {
 
     const crossed = this.search_(startPoly, fromX, fromZ, endPoly, toX, toZ);
     if (crossed < 0) return 0;
-    if (crossed === 0) {
-      /* Two polygons the search joined with no portal between them cannot happen; say so rather
-         than returning a straight line through whatever is in the way. */
-      return 0;
-    }
-    this.fillCorridor(startPoly, crossed);
-    return funnel(this.corridor, crossed, fromX, fromZ, toX, toZ, out);
+    return this.search.line(fromX, fromZ, toX, toZ, out);
   }
 
   /** The search itself: how many portals the path goes through, or −1 for no route. */
@@ -219,39 +190,16 @@ export class NavMeshQuery {
     toX: number,
     toZ: number,
   ): number {
-    attachStart(this.portals, startPoly, fromX, fromZ);
-    attachGoal(this.portals, endPoly, toX, toZ);
-    const count = this.search.find(this.portals.startNode, this.portals.goalNode, this.nodePath);
-    if (count === 0) return -1;
-    /* The start and the goal are nodes too, so a route of N portals comes back as N + 2. */
-    return dropPortalsPassed(this.portals, this.crossing, count - 2, startPoly, endPoly);
-  }
-
-  /**
-   * The portals the path crosses, as the funnel wants them: a left end and a right end **for the
-   * direction of travel**, in metres.
-   *
-   * Swapping the two is a legal path and a visibly worse one — the funnel tightens the wrong way
-   * and bulges away from every corner instead of hugging it. Measured on three maps rather than
-   * reasoned about, because the convention depends on the winding, on which way `z` runs and on the
-   * order `buildPolyMesh` emits an edge in: 10.75 against 18.30 on a wall, 8.75 against 12.65 on a
-   * corner, 8.60 against 24.70 on a zigzag.
-   */
-  private fillCorridor(startPoly: number, crossed: number): void {
-    const { originX, originZ, cellSize, vertices } = this.mesh;
-    let current = startPoly;
-    for (let at = 0; at < crossed; at += 1) {
-      const portal = this.crossing[at] as number;
-      const near = this.portals.sides[portal * 2] as number;
-      const leaving = current === near ? 0 : 2;
-      const a = this.portals.ends[portal * 4 + leaving] as number;
-      const b = this.portals.ends[portal * 4 + leaving + 1] as number;
-      this.corridor[at * 4] = originX + (vertices[a * 2] as number) * cellSize;
-      this.corridor[at * 4 + 1] = originZ + (vertices[a * 2 + 1] as number) * cellSize;
-      this.corridor[at * 4 + 2] = originX + (vertices[b * 2] as number) * cellSize;
-      this.corridor[at * 4 + 3] = originZ + (vertices[b * 2 + 1] as number) * cellSize;
-      current = current === near ? (this.portals.sides[portal * 2 + 1] as number) : near;
-    }
+    const { originX, originZ, cellSize } = this.mesh;
+    return this.search.find(
+      startPoly,
+      (fromX - originX) / cellSize,
+      (fromZ - originZ) / cellSize,
+      endPoly,
+      (toX - originX) / cellSize,
+      (toZ - originZ) / cellSize,
+      this.crossing,
+    );
   }
 
   /** The polygons a portal path passes through, which is the corridor named the other way. */
@@ -267,113 +215,4 @@ export class NavMeshQuery {
     }
     return crossed + 1;
   }
-}
-
-/**
- * Pull a string through the portals: the shortest path inside the corridor.
- *
- * The funnel narrows as each portal end tightens it and, when the two sides cross, the apex moves
- * to whichever side caused the crossing and a corner is emitted. Across an empty room no portal
- * ever crosses, so the whole path is two points — which is the property that stops agents
- * zigzagging.
- */
-function funnel(
-  portals: Float64Array,
-  portalCount: number,
-  fromX: number,
-  fromZ: number,
-  toX: number,
-  toZ: number,
-  out: Float64Array,
-): number {
-  /*
-   * Written open rather than through a closure, and that is not style. A closure is an allocation,
-   * and this runs once per agent per re-path — two thousand queries with one in them cost half a
-   * megabyte, which the allocation test measured before this was changed.
-   */
-  let written = 0;
-  if (out.length < 2) return 0;
-  out[0] = fromX;
-  out[1] = fromZ;
-  written = 1;
-
-  let apexX = fromX;
-  let apexZ = fromZ;
-  let leftX = fromX;
-  let leftZ = fromZ;
-  let rightX = fromX;
-  let rightZ = fromZ;
-  let leftAt = 0;
-  let rightAt = 0;
-
-  for (let at = 0; at <= portalCount; at += 1) {
-    const px = at < portalCount ? (portals[at * 4] as number) : toX;
-    const pz = at < portalCount ? (portals[at * 4 + 1] as number) : toZ;
-    const qx = at < portalCount ? (portals[at * 4 + 2] as number) : toX;
-    const qz = at < portalCount ? (portals[at * 4 + 3] as number) : toZ;
-
-    if (turn(apexX, apexZ, rightX, rightZ, qx, qz) <= 0) {
-      if (apexX === rightX && apexZ === rightZ) {
-        rightX = qx;
-        rightZ = qz;
-        rightAt = at;
-      } else if (turn(apexX, apexZ, leftX, leftZ, qx, qz) > 0) {
-        rightX = qx;
-        rightZ = qz;
-        rightAt = at;
-      } else {
-        /* The right side crossed the left: the left vertex is a corner of the path. */
-        if (written * 2 + 1 >= out.length) return written;
-        if (out[(written - 1) * 2] !== leftX || out[(written - 1) * 2 + 1] !== leftZ) {
-          out[written * 2] = leftX;
-          out[written * 2 + 1] = leftZ;
-          written += 1;
-        }
-        apexX = leftX;
-        apexZ = leftZ;
-        rightX = apexX;
-        rightZ = apexZ;
-        rightAt = leftAt;
-        at = leftAt;
-        continue;
-      }
-    }
-
-    if (turn(apexX, apexZ, leftX, leftZ, px, pz) >= 0) {
-      if (apexX === leftX && apexZ === leftZ) {
-        leftX = px;
-        leftZ = pz;
-        leftAt = at;
-      } else if (turn(apexX, apexZ, rightX, rightZ, px, pz) < 0) {
-        leftX = px;
-        leftZ = pz;
-        leftAt = at;
-      } else {
-        if (written * 2 + 1 >= out.length) return written;
-        if (out[(written - 1) * 2] !== rightX || out[(written - 1) * 2 + 1] !== rightZ) {
-          out[written * 2] = rightX;
-          out[written * 2 + 1] = rightZ;
-          written += 1;
-        }
-        apexX = rightX;
-        apexZ = rightZ;
-        leftX = apexX;
-        leftZ = apexZ;
-        leftAt = rightAt;
-        at = rightAt;
-        continue;
-      }
-    }
-  }
-
-  /* A corner emitted twice is a step of zero length, which a follower would stall on. */
-  if (
-    written * 2 + 1 < out.length &&
-    (out[(written - 1) * 2] !== toX || out[(written - 1) * 2 + 1] !== toZ)
-  ) {
-    out[written * 2] = toX;
-    out[written * 2 + 1] = toZ;
-    written += 1;
-  }
-  return written;
 }

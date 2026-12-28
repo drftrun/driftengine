@@ -51,6 +51,60 @@ describe('ETC2 and EAC encoding', () => {
     }
   });
 
+  /*
+   * A planar block written by hand from the format's own table, bit by bit: red 255 at the corner and nothing four texels
+   * across, 255 four down; green 129 and blue 130 everywhere. A device answers (x(H - O) + y(V - O) + 4 O + 2) / 4.
+   */
+  it('READS A PLANAR BLOCK AS THE FORMAT SAYS', () => {
+    const block = Uint8Array.of(0x7f, 0x81, 0x04, 0x02, 0x81, 0x07, 0xf0, 0x20);
+    const back = decodeEtc2('etc2-rgb8', block, 4, 4);
+    for (let y = 0; y < 4; y++) {
+      const row = Array.from(back.slice(y * 16, y * 16 + 16));
+      expect(row.filter((_, i) => i % 4 === 0)).toEqual([255, 191, 128, 64]);
+      expect([row[1], row[13], row[2], row[14]]).toEqual([129, 129, 130, 130]);
+    }
+  });
+
+  /*
+   * Skin, a sky, a wall in soft light: a few steps of brightness across many blocks, which the older modes, with two colours
+   * a block and one step of brightness for all three channels, bring back in squares.
+   */
+  it('KEEPS A SLOW GRADIENT SMOOTH: no texel more than two steps out, and no edge where blocks meet', () => {
+    const size = 64;
+    const source = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y++)
+      for (let x = 0; x < size; x++)
+        source.set(
+          [
+            Math.round(214 - x * 0.7 - y * 0.35),
+            Math.round(158 - x * 0.55 + y * 0.2),
+            Math.round(124 + x * 0.3 - y * 0.6),
+            255,
+          ],
+          (y * size + x) * 4,
+        );
+    const back = decodeEtc2('etc2-rgb8', encodeEtc2('etc2-rgb8', source, size, size), size, size);
+    for (let c = 0; c < 3; c++) {
+      const { rms, worst } = difference(source, back, c);
+      expect(worst, `channel ${c}`).toBeLessThanOrEqual(2);
+      /* Corners in six bits are four steps apart, so a plane between them is a step out on the whole. */
+      expect(rms, `channel ${c}`).toBeLessThan(1);
+    }
+  });
+
+  /* Its corners are kept in six or seven bits, and no corner of a block at the end of the range may wrap to the other. */
+  it('HOLDS A GRADIENT THAT RUNS INTO BLACK AND INTO WHITE', () => {
+    const size = 32;
+    const source = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y++)
+      for (let x = 0; x < size; x++) {
+        const v = Math.min(255, Math.max(0, (x + y) * 6 - 60));
+        source.set([v, 255 - v, v >> 1, 255], (y * size + x) * 4);
+      }
+    const back = decodeEtc2('etc2-rgb8', encodeEtc2('etc2-rgb8', source, size, size), size, size);
+    for (let c = 0; c < 3; c++) expect(difference(source, back, c).worst).toBeLessThanOrEqual(8);
+  });
+
   it('ENCODES ALPHA BESIDE COLOUR WITHIN A STEP OR TWO', () => {
     const source = picture();
     const blocks = encodeEtc2('etc2-rgba8', source, 64, 64);

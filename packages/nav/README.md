@@ -2,7 +2,7 @@
 
 A navigation mesh: geometry in, convex walkable polygons out, and a straight line across them.
 
-**9,223 bytes gzipped**, measured by `scripts/size-gate.test.mjs` against
+**10,811 bytes gzipped**, measured by `scripts/size-gate.test.mjs` against
 `scripts/fixtures/size/nav-only.ts`. Optional — nothing in `@driftengine/core` imports it, so a game
 that does not path pays nothing.
 
@@ -27,7 +27,7 @@ this repository.
 | `buildRegions`     | Watershed partitioning, so a corridor splits two rooms instead of joining them |
 | `buildContours`    | One closed boundary per region, simplified and checked for self-intersection   |
 | `buildPolyMesh`    | Convex polygons that tile the region and border each other both ways           |
-| `NavMeshQuery`     | A* over the polygons, then a funnel — so open ground is one straight line      |
+| `NavMeshQuery`     | The shortest way there is, as a line and as polygons                           |
 
 ```ts
 const field = voxeliseWalkable(geometry, {
@@ -75,7 +75,9 @@ it has two components, and an agent that asks for the other side has to be told.
   every outline through them, and each stretch between is simplified the same way from both sides,
   so the regions meet edge to edge at any deviation.
 - **A pillar is a hole.** A region's inner loops are bridged into its outline, so a path goes round
-  a free-standing pillar and no polygon claims the ground under it.
-- **A path is the shortest way round.** The search runs over portals, the overlaps between
-  neighbouring polygons' edges, so the corridor it hands the funnel holds the shortest path: 9.81
-  on the wall in `query.test.ts`, where a search over polygon centres gives 10.75.
+  a free-standing pillar and no polygon claims the ground under it, also where walls touch corner
+  to corner. A mesh that is not simplified covers exactly the cells it was made of.
+- **A path is the shortest there is, and the same one back.** The search runs over what can be seen
+  through each doorway from the last corner turned (Polyanya), so the first way it finds is the
+  shortest across the mesh and open ground is one straight line. Held to an exact visibility graph
+  on random floors, two thousand routes, it is never longer.

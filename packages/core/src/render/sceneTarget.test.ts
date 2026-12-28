@@ -452,3 +452,60 @@ it('DRAWS INTO THE SECOND LEVEL OF THE COPY A PANE READS, which a driver allows 
   expect(intoLevelOne, 'the second level was never drawn').toBe(2);
   expect(refused).toEqual([]);
 });
+
+describe('THE CARD IS ASKED ONCE AND NOT IN EVERY PICTURE, since each question waits for all it was given to draw', () => {
+  /** What each call to a full frame asks of the card itself; a binding is answered by the browser. */
+  const frame = (target: SceneTarget): void => {
+    target.begin(64, 48);
+    target.snapshotDepth();
+    target.snapshotColor();
+    target.snapshotDepth(true);
+    target.resolve(0, 0, undefined, {
+      reprojection: new Float32Array(16),
+      strength: 1,
+      max: 0.1,
+    } as never);
+  };
+
+  it('asks whether each copy was taken of the first picture, and of the next ones nothing', () => {
+    const { gl, calls } = recordingGl();
+    const target = new SceneTarget(gl, 4);
+    frame(target);
+    expect(calls.filter(({ name }) => name === 'getError').length).toBeGreaterThan(0);
+    calls.length = 0;
+    frame(target);
+    frame(target);
+    expect(calls.filter(({ name }) => name === 'blitFramebuffer').length).toBeGreaterThan(0);
+    expect(calls.filter(({ name }) => name === 'getError')).toEqual([]);
+  });
+
+  it('and again where its targets are made anew, which another size is', () => {
+    const { gl, calls } = recordingGl();
+    const target = new SceneTarget(gl, 4);
+    target.begin(64, 48);
+    target.snapshotDepth();
+    calls.length = 0;
+    target.begin(128, 96);
+    target.snapshotDepth();
+    expect(calls.some(({ name }) => name === 'getError')).toBe(true);
+  });
+
+  it('leaves a copy the driver refused alone, rather than trying it in every picture', () => {
+    let refusing = false;
+    const { gl, calls, constants } = recordingGl({
+      blitFramebuffer: () => void (refusing = true),
+      getError: () => {
+        const said = refusing ? 0x0502 : constants.NO_ERROR;
+        refusing = false;
+        return said;
+      },
+    });
+    const target = new SceneTarget(gl, 4);
+    target.begin(64, 48);
+    expect(target.snapshotDepth()).toBeNull();
+    calls.length = 0;
+    target.begin(64, 48);
+    expect(target.snapshotDepth()).toBeNull();
+    expect(calls.filter(({ name }) => name === 'blitFramebuffer')).toEqual([]);
+  });
+});

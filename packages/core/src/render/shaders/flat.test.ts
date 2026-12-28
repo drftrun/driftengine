@@ -12,6 +12,7 @@
  * that fixed it. If one fails, the question is not "is the string still there" but
  * "did the rewrite keep the behaviour".
  */
+import { LIGHT_BLOCK_NAMES } from '../lightBlock.ts';
 import { expect, test } from 'vitest';
 import { flatFrag, flatVert } from './flat/index.ts';
 import { DEPTH_INSTANCED_VERT, DEPTH_SKINNED_VERT, DEPTH_VERT } from './depth.ts';
@@ -464,12 +465,16 @@ test('every uniform the flat shader declares is uploaded somewhere', async () =>
   const end = (rendererSource ?? '').indexOf('\n  }\n', start);
   const meshPass = (rendererSource ?? '').slice(start, end);
   /*
-   * The light slots are bound by a shared helper now, so their names live in
-   * `lightBudget.ts` and the delegate list above would report them covered whether or not
-   * this pass ever asks for them. Assert the call itself, or the scoping this whole test
-   * exists for is worth nothing for exactly the uniforms it was written after.
+   * The lamps' arrays are in a block one function fills as a pass opens, before any program is told
+   * the pass, and `lightBlock.test.ts` holds that every one of them is written. Assert the call where
+   * a pass opens, or the scoping this whole test exists for is worth nothing for exactly the uniforms
+   * it was written after.
    */
-  expect(meshPass, 'the mesh pass binds the point lights itself').toContain('bindPointLights(');
+  const opened = (rendererSource ?? '').indexOf('  bindMeshPass(camera: Camera');
+  expect(
+    (rendererSource ?? '').slice(opened, (rendererSource ?? '').indexOf('\n  }\n', opened)),
+    'a pass that opens sends its lamps',
+  ).toContain('this.openLights(env);');
   /*
    * The cubemaps are the same story one step later. The pool chooses which light samples which
    * slot — that half is `pointShadowSystem.ts`'s and is shared with the other backend — and the
@@ -537,6 +542,8 @@ test('every uniform the flat shader declares is uploaded somewhere', async () =>
     iesBinder,
     driftBinder,
     modeWriter,
+    /* What the block is filled with, each name held to a write by `lightBlock.test.ts`. */
+    ...LIGHT_BLOCK_NAMES.map((name) => `'${name}'`),
     ...delegates,
   ].join('\n');
 

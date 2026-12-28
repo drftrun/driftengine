@@ -5,6 +5,7 @@ import { DEPTH_FORMAT } from './flatPass.ts';
 import type { PipelineCache } from './pipelineCache.ts';
 import type { UniformFields } from './scatterPass.ts';
 import { shaderModule } from './shaderModules.ts';
+import { shadowMapEntries, shadowMapLayout } from './sunShadeBinding.ts';
 import { WATER_FRAG_FIELDS, WATER_VERT_FIELDS } from './waterPass.ts';
 
 /**
@@ -18,6 +19,8 @@ export const WATER_WET_SIZE = WATERWET_BINDINGS.WATER_WET_FRAG.uniformSize;
 const UNIFORMS = WATERWET_BINDINGS.WATER_WET_FRAG.uniforms;
 const DETAIL = WATERWET_BINDINGS.WATER_WET_FRAG.textures.uDetail;
 const DEPTH = WATERWET_BINDINGS.WATER_WET_FRAG.textures.uSceneDepth;
+const SUN_MAP = WATERWET_BINDINGS.WATER_WET_FRAG.textures.uSunShadows;
+const LAMP_MAPS = WATERWET_BINDINGS.WATER_WET_FRAG.textures.uPointShadows;
 
 const VISIBILITY_FRAGMENT = 0x2;
 
@@ -66,6 +69,8 @@ export function createWaterWetLayout(device: GPUDevice): GPUBindGroupLayout {
         visibility: VISIBILITY_FRAGMENT,
         sampler: { type: 'non-filtering' },
       },
+      ...shadowMapLayout(SUN_MAP, VISIBILITY_FRAGMENT),
+      shadowMapLayout(LAMP_MAPS, VISIBILITY_FRAGMENT)[0] as GPUBindGroupLayoutEntry,
     ],
   });
 }
@@ -78,6 +83,9 @@ export function createWaterWetGroup(
   detailSampler: GPUSampler,
   depth: GPUTextureView,
   depthSampler: GPUSampler,
+  sunMap: GPUTextureView,
+  lampMaps: GPUTextureView,
+  shadowSampler: GPUSampler,
 ): GPUBindGroup {
   return device.createBindGroup({
     label: 'waterWet.bindGroup',
@@ -88,6 +96,8 @@ export function createWaterWetGroup(
       { binding: DETAIL.sampler, resource: detailSampler },
       { binding: DEPTH.texture, resource: depth },
       { binding: DEPTH.sampler, resource: depthSampler },
+      ...shadowMapEntries(SUN_MAP, sunMap, shadowSampler),
+      { binding: LAMP_MAPS.texture, resource: lampMaps },
     ],
   });
 }

@@ -17,8 +17,15 @@ example's rain and storm both wet the street; the clear weather leaves it dry.
 
 `env.wetness`, from 0 to 1, darkens and polishes every upward surface. It is a dial: raise it as rain
 starts, and lower it slowly after the rain stops, so the street dries over a minute and not in a
-frame. Surfaces that rain cannot reach, a covered walkway or an interior floor, stay dry when their
-texture-array layer is marked `dry`; see [Texture arrays](texture-arrays.md).
+frame. Surfaces that rain cannot reach, a covered walkway or an interior floor, stay dry where the
+weather has looked for a roof, with `shelter` in
+[Fog and weather](fog-and-weather.md#under-a-roof), or when their texture-array layer is marked `dry`;
+see [Texture arrays](texture-arrays.md).
+
+`env.puddles`, from 0 to 1, is how much of level ground then holds standing water. It asks for nothing to
+be placed: the water finds the hollows of a pattern laid over the world, mirrors the sky and what the
+scene is lit by, and takes the rings of `env.rain`. For water that stands exactly where you want it
+and mirrors the street itself, there are the patches below.
 
 ## Puddles
 
@@ -68,7 +75,7 @@ if (mirrored !== null) {
 }
 drawWorld(camera);
 if (wetEnough)
-  for (const puddle of puddles) renderer.drawFilm(puddle, camera, time, env, 0.16, wet);
+  for (const puddle of puddles) renderer.drawFilm(puddle, camera, time, env, 0.04, wet);
 ```
 
 `drawFilm(mesh, camera, time, env, sheen, options)` draws a film after the world, blended and without

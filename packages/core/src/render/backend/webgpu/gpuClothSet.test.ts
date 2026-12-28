@@ -114,12 +114,12 @@ it("DISPATCHES A FRAME IN THE CPU SOLVER'S ORDER, IN ONE SUBMIT", () => {
 /*
  * **No slot is written twice inside one submit**, which is the whole of the queue-order trap: a
  * write lands ahead of the submit, so a slot rewritten before it would hand every dispatch the last
- * values. A hundred settle steps, a round each, outrun the ring; the set must send what it has and
+ * values. A hundred settle steps in one picture, a round each, outrun the ring; the set must send what it has and
  * start again.
  */
 it("NEVER REWRITES A ROUND'S SLOT INSIDE THE SUBMIT THAT READS IT, even past the ring", () => {
   const { device, log } = recordingDevice();
-  const cloth = new GpuClothSet(device, [chain({ settleSteps: 100 })]);
+  const cloth = new GpuClothSet(device, [chain({ settleSteps: 100, settleOver: 1 })]);
   log.length = 0;
   advance(cloth, 1 / 60, 1);
   let written = new Set<number>();
@@ -168,9 +168,9 @@ it("gives each step its own slot and resets the multipliers on a substep's first
 
 /*
  * **A pose's matrices are never rewritten under a dispatch that reads them.** A reset between frames
- * records its settle steps — which read the colliders — and the next frame's pose writes new ones;
- * written ahead of a submit still holding those steps, the settle would have run against the next
- * pose. Within a submit, the pose's write comes before every dispatch or not at all.
+ * leaves work waiting, and the next frame's pose writes new matrices; written ahead of a submit still
+ * holding that work, it would have run against the next pose. Within a submit, the pose's write comes
+ * before every dispatch or not at all.
  */
 it('NEVER REWRITES A POSE UNDER A DISPATCH THAT READS IT, across a reset', () => {
   const { device, log } = recordingDevice();
@@ -304,14 +304,14 @@ it("STEPS EVERY GARMENT OF A SET IN ONE PASS, AT ONE GARMENT'S DISPATCHES", () =
 
 /*
  * **A garment with nothing of a round's kind sits it out.** The first frame resets both chains; the
- * second settles two steps more, so its queue is a pose, a rest, two settle steps and the frame's
+ * second settles two steps more in it, so its queue is a pose, a rest, two settle steps and the frame's
  * step, where the first's is a pose, a rest and the step. The rounds are the poses and the rests of
  * both, a step of both — the first's own, the second's first settle — and then two the second takes
  * alone, the first marked inactive in them. Read off each round's `live`, word 6 of a record.
  */
 it('RUNS A ROUND FOR EVERY GARMENT WITH THAT WORK NEXT, AND THE REST SIT IT OUT', () => {
   const { device, log } = recordingDevice();
-  const set = new GpuClothSet(device, [chain({}), chain({ settleSteps: 2 })]);
+  const set = new GpuClothSet(device, [chain({}), chain({ settleSteps: 2, settleOver: 1 })]);
   log.length = 0;
   advance(set, 1 / 60, 1);
   expect(rounds(log, 6).slice(0, 5)).toEqual([
