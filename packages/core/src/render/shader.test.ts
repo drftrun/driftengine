@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest';
-import { uniformLocations } from './shader.ts';
+import { uniformLocations, compileProgram, startProgram } from './shader.ts';
+import { flatVert } from './shaders/flat/index.ts';
+import { skinEight } from './shaders/skinning.ts';
 
 /**
  * The uniform map, and the one thing about it that can fail in silence.
@@ -51,4 +53,30 @@ test('a real element never loses to an alias', () => {
 
 test('nothing is invented for a program with no uniforms', () => {
   expect(Object.keys(uniformLocations(fakeGl([]), {} as WebGLProgram))).toEqual([]);
+});
+
+/* A phone's driver counts what a program declares, read or not: see `shaders/attributeCount.test.ts`. */
+test('A MESH OF FOUR INFLUENCES IS NOT ASKED FOR EIGHT, by either way a program is compiled', () => {
+  const sources: string[] = [];
+  const gl = {
+    VERTEX_SHADER: 1,
+    FRAGMENT_SHADER: 2,
+    createShader: (type: number) => ({ type }),
+    shaderSource: (shader: { type: number }, source: string) => {
+      if (shader.type === 1) sources.push(source);
+    },
+    compileShader: () => undefined,
+    getShaderParameter: () => true,
+    createProgram: () => ({}),
+    attachShader: () => undefined,
+    linkProgram: () => undefined,
+    deleteShader: () => undefined,
+    getProgramParameter: () => true,
+  } as unknown as WebGL2RenderingContext;
+  const four = flatVert({ skinned: true, morphed: true, instanced: false });
+  compileProgram(gl, four, '', 'four');
+  startProgram(gl, four, '', 'four');
+  compileProgram(gl, skinEight(four), '', 'eight');
+  expect(sources.map((one) => /location = 1[45]\) in/.test(one))).toEqual([false, false, true]);
+  expect(sources[0]).toContain('const vec4 aWeights2 = vec4(0.0);');
 });

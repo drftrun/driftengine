@@ -1,4 +1,5 @@
 /** Shader compilation with fail-fast diagnostics (init-time only, never per-frame). */
+import { fourJoints } from './shaders/jointPairs.ts';
 
 export function compileProgram(
   gl: WebGL2RenderingContext,
@@ -54,7 +55,7 @@ export function startProgram(
   const stage = (type: number, source: string, name: string): WebGLShader => {
     const shader = gl.createShader(type);
     if (shader === null) throw new Error(`[${label}.${name}] createShader failed`);
-    gl.shaderSource(shader, source);
+    gl.shaderSource(shader, fourJoints(source));
     gl.compileShader(shader);
     return shader;
   };
@@ -276,7 +277,7 @@ function compileStage(
   const shader = gl.createShader(type);
   if (shader === null) throw new Error(`[${label}] createShader failed`);
 
-  gl.shaderSource(shader, source);
+  gl.shaderSource(shader, fourJoints(source));
   gl.compileShader(shader);
 
   if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {

@@ -10,7 +10,7 @@
     {
       "name": "driftengine",
       "displayName": "DriftEngine",
-      "version": "4.29.3",
+      "version": "4.29.4",
       "source": "./packages/create/templates",
       "description": "Make games by asking for them, with DriftEngine: from a request to a game that has been played, on the web, the desktop or Android. Two skills, with a local server that reads the engine's manual and looks at, plays and measures the game.",
       "author": {

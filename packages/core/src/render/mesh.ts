@@ -24,6 +24,7 @@ import {
 import { boundsOfPositions, createBounds } from '../math/bounds.ts';
 import type { Frustum } from '../math/frustum.ts';
 import { sectionsInView, sectionsOf, type MeshSections } from './meshSections.ts';
+import { jointPairs } from './shaders/jointPairs.ts';
 import type { Bounds } from '../math/bounds.ts';
 
 export type { MeshData } from '@driftengine/drft';
@@ -75,7 +76,8 @@ const ATTR_CHANNEL = 13;
 const ATTR_WEIGHTS = 12;
 /*
  * The second four influences, at the last two locations: a skinned draw spends 11, 12 and 13 and an
- * instanced one cannot skin, so 14 and 15 are free exactly where they are read. See skinning.ts.
+ * instanced one cannot skin, so 14 and 15 are free exactly where they are read. The first of them carries the first four
+ * joints as well, so that a program for eight has an input to spare. See `jointPairs`.
  */
 const ATTR_JOINTS2 = 14;
 const ATTR_WEIGHTS2 = 15;
@@ -435,7 +437,8 @@ export class Mesh {
       this.constants.push({ location: ATTR_JOINTS2, value: ABSENT_ATTRIBUTE['joints2'] });
       this.constants.push({ location: ATTR_WEIGHTS2, value: ABSENT_ATTRIBUTE['weights2'] });
     } else {
-      this.attachAttribute(gl, ATTR_JOINTS2, data.joints2, 4);
+      /* All eight of them, two to a float: what a program built for eight reads, and no other. */
+      this.attachAttribute(gl, ATTR_JOINTS2, jointPairs(data.joints ?? [], data.joints2), 4);
       this.attachAttribute(gl, ATTR_WEIGHTS2, data.weights2, 4, gl.STATIC_DRAW, packing.weights2);
     }
 

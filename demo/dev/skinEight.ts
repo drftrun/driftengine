@@ -3,6 +3,7 @@
  *
  *     /skinEight.html                   WebGPU
  *     /skinEight.html?backend=webgl2    the other backend
+ *     /skinEight.html?morph=1           with a shape of their own each bar has gone half way to
  *
  * Two bars of the same shape, bent by the same eight joints. Each vertex is weighted over all eight
  * by a broad bell around its height, so it leans on about six of them, and the joints push it
@@ -29,6 +30,8 @@ const CLEAR: Vec3 = [0.55, 0.6, 0.7];
 const JOINTS = 8;
 const RINGS = 33;
 const HEIGHT = 2.4;
+/** Eight influences and a shape together, which is a face on a rig: all a vertex shader may take, and the vertex's number. */
+const MORPHS = new URLSearchParams(location.search).get('morph') === '1';
 /** How far each joint pushes what it holds, along x: alternately, so dropping four shows. */
 const PUSH = [0, 0.35, -0.35, 0.35, -0.35, 0.35, -0.35, 0];
 
@@ -95,8 +98,20 @@ function bar(four: boolean): MeshData {
     joints,
     weights,
     ...(four ? {} : { joints2, weights2 }),
+    ...(MORPHS ? { morphTargets: swollen(positions), morphTargetCount: 1 } : {}),
     indices: new Uint32Array(indices),
   };
+}
+
+/** A bar twice as thick half way up, as what each vertex moves by. */
+function swollen(positions: Float32Array): Float32Array {
+  const by = new Float32Array(positions.length);
+  for (let i = 0; i < by.length; i += 3) {
+    const thick = Math.sin((Math.PI * (positions[i + 1] as number)) / HEIGHT);
+    by[i] = (positions[i] as number) * thick * 2;
+    by[i + 2] = (positions[i + 2] as number) * thick * 2;
+  }
+  return by;
 }
 
 async function main(): Promise<void> {
@@ -159,9 +174,11 @@ async function main(): Promise<void> {
   renderer.bindMeshPass(camera, env);
   renderer.drawMesh(floor, IDENTITY);
   renderer.setSkinPalette(palette);
+  if (MORPHS) renderer.setMorphWeights(new Float32Array([0.5]));
   renderer.drawMesh(eight, at(-0.9, 0, 0));
   renderer.drawMesh(four, at(0.9, 0, 0));
   renderer.setSkinPalette(null);
+  renderer.setMorphWeights(null);
   renderer.endFrame();
 
   stats.textContent = `${renderer.backend}`;

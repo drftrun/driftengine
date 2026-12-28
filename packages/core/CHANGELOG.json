@@ -1,5 +1,42 @@
 [
   {
+    "version": "4.29.4",
+    "date": "2026-12-28",
+    "packages": [
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/editor",
+      "@driftengine/game"
+    ],
+    "entries": [
+      {
+        "kind": "fixed",
+        "short": "An animated crowd draws on phones whose WebGL2 counts an instance's number among a shader's sixteen inputs, as Samsung's own graphics do. There it did not link, and a game with one did not start.",
+        "text": "WebGL2 promises a vertex shader sixteen inputs, and some phones' drivers count the number of the instance and of the vertex as one each. The program an instanced batch with a bone animation draws with had all sixteen of its own and read the instance's number as well, so on a Galaxy S24+ it failed to link with `Too many attributes (gl_InstanceID)`, and a game that made such a batch did not start. It takes one fewer now: the relief of a crowd's mesh, which is only the second half of the coordinates that name its bones and which nothing read. The picture is the same on both backends, to the pixel. A test counts the inputs every WebGL2 program declares, with every switch on and off, and the numbers a shader is given with them."
+      },
+      {
+        "kind": "fixed",
+        "short": "A character with a face that moves draws on those phones as well, and so does one whose vertices follow eight bones: their WebGL2 programs declared one input too many.",
+        "text": "Such a driver counts every input a program declares, read or not. The program for a skinned mesh named the joints and weights of a second four influences where the mesh has only four, so with morph targets, which read the vertex's number, it was over, and a face on an ordinary rig failed. It names them only for a mesh of eight now. A mesh of eight that also has morph targets or is bound to a cloth was over by itself: all eight joints come on one input, two whole numbers to a float, and the first four are still where they were for the programs that read no more. WebGPU is as it was, and so is every picture on WebGL2."
+      },
+      {
+        "kind": "fixed",
+        "short": "A large game loads in a private tab on a phone. Chrome lets a page keep very little there as Blobs, so a game of more than that stopped with \"Failed to fetch\".",
+        "text": "The player holds a game's files as Blobs before it begins. In a private tab, Chrome on Android keeps those in memory and allows about a hundredth of the phone's for all of them, so a game of 158 MB stopped as it loaded. The player asks whether there is room before it holds any, and where there is none it keeps them as files in the page's own folder, which count for none of it, are read the same way and go with the page. A game does nothing for it."
+      },
+      {
+        "kind": "fixed",
+        "short": "A game's file that does not arrive is asked for again, three times, before the game gives up and says which it was. One request that dropped used to stop it, or left the file out without a word.",
+        "text": "Each file of a game is asked for again after 0.4, 1.5 and 4 seconds where the line dropped or the server answered with an error, and the message says which file it was where it never came. One dropped request out of hundreds used to end the start, and a server's error left the file out without a word."
+      },
+      {
+        "kind": "changed",
+        "short": "A game with a page of its own that cannot start says why on the screen, where its loading bar used to stand still for good. `openGame` answers the reason as `wrong`.",
+        "text": "Where `run` of a game's own code throws or rejects while it begins, the page a game is delivered on now takes it away and shows the reason, and where the device's graphics gave up on the way it says that in plain words. Before, the reason went to the console alone and whatever the game had drawn stayed. Whoever opens a game with `openGame` finds the reason in `wrong`, which is null for a game that runs."
+      }
+    ]
+  },
+  {
     "version": "4.29.3",
     "date": "2026-12-28",
     "packages": [

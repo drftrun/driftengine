@@ -26,6 +26,7 @@
 import { setViewport } from '../../glViewport.ts';
 import { MORPH_DELTA_TEXTURE_UNIT, SKIN_PALETTE_TEXTURE_UNIT } from '../../lightBudget.ts';
 import { compileProgram, uniformLocations } from '../../shader.ts';
+import { JOINT_PAIRS_GLSL } from '../../shaders/jointPairs.ts';
 import { SkinPaletteTexture } from './skinPaletteTexture.ts';
 import type { Mesh } from '../../mesh.ts';
 
@@ -41,9 +42,8 @@ precision highp float;
 precision highp int;
 layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec3 aWas;
-layout(location = 11) in vec4 aJoints;
+${eight ? JOINT_PAIRS_GLSL : 'layout(location = 11) in vec4 aJoints;'}
 layout(location = 12) in vec4 aWeights;
-layout(location = 14) in vec4 aJoints2;
 layout(location = 15) in vec4 aWeights2;
 uniform mat4 uModel;
 uniform mat4 uWasModel;

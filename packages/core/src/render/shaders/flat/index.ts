@@ -54,7 +54,16 @@ layout(location = 5) in vec3 aUv;
 layout(location = 6) in vec3 aEmissiveColor;
 layout(location = 7) in float aRoughness;
 layout(location = 8) in float aGrain;
+#if ANIMATED
+/*
+ * A crowd's mesh names its bones by its second coordinates, whose v is all this lane would say: no relief, and nothing
+ * reads it. Fed, it was the sixteenth input of a program that reads \`gl_InstanceID\` as well, which some phones' drivers
+ * count as one more and refuse to link.
+ */
+const float aRelief = -1.0;
+#else
 layout(location = 9) in float aRelief;
+#endif
 /**
  * Which way is along the texture, four floats a vertex.
  *

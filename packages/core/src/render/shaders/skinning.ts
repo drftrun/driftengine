@@ -14,6 +14,8 @@
  * What would make it wrong is a second vertex flag: four variants dedupe less well than two, so
  * re-measure before adding one.
  */
+import { JOINT_PAIRS_GLSL } from './jointPairs.ts';
+
 export const SKINNING_GLSL = `
 /**
  * The joint palette, four texels a matrix, one row.
@@ -160,9 +162,18 @@ mat4 skinMatrix() {
 
 `;
 
-/** The source above with the eight-influence switch on, for a WebGL2 program built for such a mesh. */
+/**
+ * The source above with the eight-influence switch on, for a WebGL2 program built for such a mesh.
+ *
+ * **It reads all eight joints from one input, which leaves it one short of the sixteen there are.** With both it had every
+ * one of them, and a face on a rig or a garment on one reads `gl_VertexID` as well: some phones' drivers count that as
+ * the seventeenth and link nothing. The mesh keeps the first four where they were for whoever reads only those.
+ */
 export function skinEight(source: string): string {
   const off = 'const bool SKIN_EIGHT = false;';
   if (!source.includes(off)) throw new Error('skinEight: the source carries no SKIN_EIGHT switch');
-  return source.replace(off, 'const bool SKIN_EIGHT = true;');
+  return source
+    .replace(off, 'const bool SKIN_EIGHT = true;')
+    .replace('layout(location = 11) in vec4 aJoints;', '')
+    .replace('layout(location = 14) in vec4 aJoints2;', JOINT_PAIRS_GLSL);
 }

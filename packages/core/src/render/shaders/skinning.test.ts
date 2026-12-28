@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 
 import { skinVertex } from '../recon/motionVectors.ts';
+import { jointPairs } from './jointPairs.ts';
 import { SKINNING_GLSL, skinEight } from './skinning.ts';
 
 /** n joints, all identity, with joint `moved` translated by (dx, 0, 0). Column-major. */
@@ -55,4 +56,19 @@ test('the skinning stage adds the second four only where the switch is on', () =
   expect(source).toContain('layout(location = 15) in vec4 aWeights2;');
   expect(skinEight(SKINNING_GLSL)).toContain('const bool SKIN_EIGHT = true;');
   expect(() => skinEight('void main() {}')).toThrow(/SKIN_EIGHT/);
+});
+
+/* WebGL2 has sixteen inputs and some drivers count the vertex's number as one: see attributeCount.test.ts. */
+test('EIGHT JOINTS COME ON FOUR FLOATS, two to each, and are the whole numbers they were', () => {
+  const pairs = jointPairs(new Float32Array([1, 2, 0, 4095]), new Float32Array([5, 0, 7, 4095]));
+  expect([...pairs]).toEqual([20481, 2, 28672, 16777215]);
+  const source = skinEight(SKINNING_GLSL);
+  expect(source).not.toContain('location = 11');
+  expect(source).toContain('layout(location = 14) in vec4 aJointPairs;');
+  /* What the two names stand for in it, worked out here as the shader does. */
+  const second = [...pairs].map((one) => Math.floor(one / 4096));
+  expect(second).toEqual([5, 0, 7, 4095]);
+  expect([...pairs].map((one, i) => one - 4096 * (second[i] as number))).toEqual([1, 2, 0, 4095]);
+  expect(source).toContain('#define aJoints2 floor(aJointPairs / 4096.0)');
+  expect(source).toContain('#define aJoints (aJointPairs - 4096.0 * floor(aJointPairs / 4096.0))');
 });
