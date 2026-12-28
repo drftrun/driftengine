@@ -15,6 +15,8 @@ import type { RunningPage } from './contract.ts';
 export interface OpenedGame {
   /** The player that runs it, or null where the game runs itself. */
   readonly player: GamePlayer | null;
+  /** Why a game that is a program could not begin, or null. The page it was given is still there, with whatever it drew. */
+  readonly wrong: string | null;
   setPaused(paused: boolean): void;
   dispose(): void;
 }
@@ -27,6 +29,7 @@ export async function openGame(given: GamePlayerOptions): Promise<OpenedGame> {
     const player = await GamePlayer.create(options);
     return {
       player,
+      wrong: null,
       setPaused: (paused) => player.setPaused(paused),
       dispose: () => player.dispose(),
     };
@@ -51,6 +54,7 @@ export async function openGame(given: GamePlayerOptions): Promise<OpenedGame> {
 
   let running: RunningPage | null = null;
   let gone = false;
+  let wrong: string | null = null;
   const failed = (error: unknown): void => log(`run ${explain(error)}`, 'error');
   try {
     const online = placeOf(options);
@@ -60,10 +64,12 @@ export async function openGame(given: GamePlayerOptions): Promise<OpenedGame> {
     if (gone) running?.dispose?.();
   } catch (error) {
     failed(error);
+    wrong = explain(error);
   }
   canvas.focus({ preventScroll: true });
   return {
     player: null,
+    wrong,
     setPaused: (paused) => {
       try {
         running?.pause?.(paused);
