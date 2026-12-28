@@ -116,8 +116,10 @@ export interface GamePlayerOptions {
   readonly measure?: boolean;
   /** Draw the buttons of a touch screen, or not, whatever the device says: an editor shows a phone's on a desktop. */
   readonly touch?: boolean;
-  /** Where saved variables are kept. Without one nothing is. */
+  /** Where things are kept on this device. Without one nothing is. */
   readonly store?: KeyValueStore | null;
+  /** Where what follows whoever plays is kept, as `savesFor` answers it. Without one it is `store`, and stays on the device. */
+  readonly saves?: KeyValueStore | null;
   readonly log?: (line: LogLine) => void;
   /**
    * Where the rooms of a game for several are. Without it such a game is played alone. `code` is the room somebody was
@@ -1268,12 +1270,17 @@ export class GamePlayer {
 
   // ---------------------------------------------------------------- saves
 
+  /** What was reached in the game follows whoever plays. How it is drawn, and what others may call them, are the device's. */
+  private get saves(): KeyValueStore | null {
+    return this.options.saves ?? this.options.store ?? null;
+  }
+
   private get saveKey(): string {
     return `driftgame:${this.project.game.id}`;
   }
 
   private remembered(): Record<string, VariableValue> | undefined {
-    const said = this.options.store?.read(this.saveKey);
+    const said = this.saves?.read(this.saveKey);
     if (said === null || said === undefined) return undefined;
     try {
       const read = JSON.parse(said) as Record<string, VariableValue>;
@@ -1291,7 +1298,7 @@ export class GamePlayer {
     const kept = Object.fromEntries(
       this.project.game.saved.map((name) => [name, play.value(name, play.me) ?? 0]),
     );
-    this.options.store?.write(this.saveKey, JSON.stringify(kept));
+    this.saves?.write(this.saveKey, JSON.stringify(kept));
   }
 
   dispose(): void {

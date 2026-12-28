@@ -38,4 +38,8 @@ export { RoomsHere } from '@driftengine/network';
 export type { BadLine } from '@driftengine/network';
 export { OUR_ROOMS, roomsFor, thisPage } from './online/rooms.ts';
 export type { PageAddress } from './online/rooms.ts';
+export { savesFor, savesHolder } from './saves/following.ts';
+export type { SavesHolder, SavesOptions } from './saves/following.ts';
+export { MOST_SAVED, savesFit } from './saves/values.ts';
+export type { SavedValues, SavesAsk, SavesTold } from './saves/values.ts';
 export { Sound } from './hud/sound.ts';

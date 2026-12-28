@@ -110,6 +110,9 @@ that stores a whole document writes it in one request. `save` resolves when the 
 and rejects to have it tried again, so a backend that resolved before it knew would turn the
 store's status into decoration.
 
+A game played on DriftEngine Studio needs no server for this. What it writes to `saves` is on the
+player's account, as [Code of its own](../games/code-of-its-own.md#what-it-keeps) says.
+
 ```ts sample=saves/main.ts#store
 /* The synchronous seam over the server: reads come from a copy loaded once, and writes are batched,
    sent after a quiet quarter second, and retried with a growing delay when the server fails. */

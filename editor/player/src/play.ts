@@ -8,7 +8,7 @@
  * the engine: told apart when a game is delivered, so that the first is not larger for what it does not use.
  */
 import { screenWayOf } from '@driftengine/game';
-import { openGame, roomsFor, thisPage } from '@driftengine/game/player';
+import { openGame, roomsFor, savesFor, savesHolder, thisPage } from '@driftengine/game/player';
 import type {
   CodeBundle,
   CompiledScript,
@@ -77,6 +77,10 @@ async function start(run: CodeRunner | null): Promise<void> {
   if (!answer.ok) throw new Error(`The game's files did not load (${answer.status}).`);
   const { project, scripts, shaders, code = null } = (await answer.json()) as Packed;
   knowWay(screenWayOf(project.game.settings));
+  /* Asked for while the files come, and only where the game keeps anything that could follow somebody. */
+  const device = defaultStore();
+  const keeps = code !== null || project.game.saved.length > 0;
+  const saves = savesFor(project.game, keeps ? savesHolder() : null, device);
 
   /* All of it before the first frame: a game that stops to fetch a sound is a game that stops. */
   const paths = Object.entries(project.assets);
@@ -105,7 +109,8 @@ async function start(run: CodeRunner | null): Promise<void> {
     ...(shaders === undefined ? {} : { shaders }),
     ...(code === null || run === null ? {} : await run(code)),
     assets: { read: (path) => Promise.resolve(held.get(path) ?? null) },
-    store: defaultStore(),
+    store: device,
+    saves: await saves,
     immediate: asked.get('go') === '1',
     /* `?measure=1`: how long frames take and where the graphics card spends them, in a corner. See `measured.ts`. */
     measure: asked.get('measure') === '1',

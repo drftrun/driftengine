@@ -298,7 +298,7 @@ bones: ${JOINTS.join(', ')}.
 
 ## game.json
 
-\`variables\` is an object of what each starts at; \`saved\` lists the ones kept on the player's device. \`input\` is an object of actions by name:
+\`variables\` is an object of what each starts at; \`saved\` lists the ones that \`save\` keeps for the next time, on the device and with the player's account on the Studio. \`input\` is an object of actions by name:
 \`{ "kind": "button", "keys": ["Space"], "buttons": ["faceDown"], "touch": "button", "label": "Jump" }\` or
 \`{ "kind": "stick", "stick": "left", "up": ["KeyW"], "down": ["KeyS"], "left": ["KeyA"], "right": ["KeyD"], "touch": "stick" }\`.
 \`settings\`, each left out where it is the usual one. How it is drawn is chosen for the device, so set one of those only when asked to:

@@ -896,7 +896,7 @@ In order, each once the one before it is done.
 | `scene` | Go to a scene. Variables are kept. | `scene`, `reset` |
 | `win` | Win. Stops the game and says so. | `text`, `next`, `sound` |
 | `lose` | Lose. Stops the game and says so. | `text`, `sound` |
-| `save` | Save. Keeps the saved variables on the player's device. | none |
+| `save` | Save. Keeps the saved variables for the next time: on the device, and on DriftEngine Studio on the account of whoever is signed in. | none |
 <!-- end generated -->
 
 ## On the screen

@@ -796,7 +796,7 @@ export const DOS: readonly StepKind[] = [
     label: 'Save',
     group: 'Game',
     say: 'save the game',
-    help: "Keeps the saved variables on the player's device.",
+    help: 'Keeps the saved variables for the next time: on the device, and on DriftEngine Studio on the account of whoever is signed in.',
     fields: [],
   },
 ];

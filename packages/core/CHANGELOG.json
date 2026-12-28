@@ -1,5 +1,22 @@
 [
   {
+    "version": "4.29.3",
+    "date": "2026-12-28",
+    "packages": [
+      "@driftengine/create",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/mcp"
+    ],
+    "entries": [
+      {
+        "kind": "added",
+        "short": "What a player saves in a game on DriftEngine Studio is on every device they sign in on: by itself in a game made of files, and through `saves` in one with code of its own.",
+        "text": "On DriftEngine Studio, what a player saves in a game is kept on their account, and is there on every device they sign in on. A game made of files needs nothing for it: its Save action and its saved variables do it by themselves. A game with code of its own writes how far somebody came to `saves`, beside `store`, which stays on the device for what belongs there, such as how the game is drawn. Both answer at once, and `saves` is filled before `run` is called, so a game reads its save as it starts and waits for nothing. Every write is on the device first, so a lost connection or a closed tab loses nothing. Where two devices each went on without the other, the player is asked which one to go on with before the game begins, and the other is kept for 30 days. Without an account, and wherever else a game is hosted, it is on the device as before and under the same keys. It is 64 KB for each game."
+      }
+    ]
+  },
+  {
     "version": "4.29.2",
     "date": "2026-12-27",
     "packages": [

@@ -245,8 +245,11 @@ ${block(SCREEN_CODE)}
 ${block(PAGE_CODE)}
 
 - With \`run\`, nothing else is used: no player, no scene, no screens, no renderer. \`canvas\` has never been asked for a context, \`page\` is
-  over it, \`project\` is the files as data, \`assets.read(path)\` a file, \`store\` keeps things between visits (or is null), \`log(text)\`
-  writes to the console. Make a renderer with \`createRenderer(canvas)\`, or draw in 2D, or with a library.
+  over it, \`project\` is the files as data, \`assets.read(path)\` a file, \`log(text)\` writes to the console. Make a renderer with \`createRenderer(canvas)\`, or draw in 2D, or with a library.
+- \`saves\` keeps how far somebody came, and \`store\` what belongs to the device: how it is drawn, how loud, which keys. Both have
+  \`read(key)\`, \`write(key, text)\` and \`remove(key)\`, which answer at once, or are null. On DriftEngine Studio what is in \`saves\` is on every
+  device a player signs in on, and it is there before \`run\` is called; anywhere else it is on the device under the same keys. Write all
+  of a save under one key at each safe place, with a number for its format, since an earlier version of the game may meet it. 64 KB in all.
 - Nothing makes it lighter on a phone but this code. Draw fewer pixels there, as above, and tell a \`DensityGovernor\` of every frame:
   where a machine cannot keep up it draws fewer still, and puts them back when it can.
 - Answer \`{ pause(paused), dispose() }\`, or only a function that ends it. Whatever was begun has to end there: the loop, the listeners,

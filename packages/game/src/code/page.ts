@@ -31,7 +31,7 @@ export async function openGame(given: GamePlayerOptions): Promise<OpenedGame> {
       dispose: () => player.dispose(),
     };
   }
-  const { canvas: ours, project, assets, store } = options;
+  const { canvas: ours, project, assets, store = null, saves = store } = options;
   const explain = options.explain ?? ((error: unknown) => sayError(null, error));
   const log = (text: string, level: 'info' | 'warning' | 'error' = 'info'): void =>
     options.log?.({ level, text, thing: null });
@@ -54,7 +54,7 @@ export async function openGame(given: GamePlayerOptions): Promise<OpenedGame> {
   const failed = (error: unknown): void => log(`run ${explain(error)}`, 'error');
   try {
     const online = placeOf(options);
-    const made = await run({ canvas, page, project, assets, store: store ?? null, log, online });
+    const made = await run({ canvas, page, project, assets, store, saves, log, online });
     running = typeof made === 'function' ? { dispose: made } : (made ?? null);
     /* Stopped while it was still beginning. */
     if (gone) running?.dispose?.();

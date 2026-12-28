@@ -8,7 +8,8 @@ import type { ProjectData } from '../project/types.ts';
 export const OUR_ROOMS = 'wss://play.driftengine.dev';
 
 /** A page of ours, or one on the computer it is being made on. */
-const OURS = /^(https:\/\/([\w-]+\.)*driftengine\.dev|http:\/\/([\w-]+\.)*localhost(:\d+)?)\//;
+export const OURS =
+  /^(https:\/\/([\w-]+\.)*driftengine\.dev|http:\/\/([\w-]+\.)*localhost(:\d+)?)\//;
 
 /** What of a page this reads. */
 export interface PageAddress {
@@ -48,7 +49,7 @@ export function roomsFor(project: ProjectData, page: PageAddress): PagePlace | n
     watch: here.searchParams.get('watch') === '1',
     link: (code, watch = false) => {
       const link = new URL(inviting);
-      for (const name of ['go', 'page', 'watch']) link.searchParams.delete(name);
+      for (const name of ['go', 'page', 'watch', 'saves']) link.searchParams.delete(name);
       link.searchParams.set('room', code);
       if (watch) link.searchParams.set('watch', '1');
       link.hash = '';

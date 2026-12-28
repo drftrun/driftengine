@@ -1,6 +1,6 @@
 {
   "name": "@driftengine/game",
-  "version": "4.29.2",
+  "version": "4.29.3",
   "description": "A game as files, and the player that runs them: scenes, components, rules, scripts and timelines",
   "license": "Apache-2.0",
   "type": "module",

@@ -91,10 +91,10 @@ export const pauses = defineCode({
 
 // #region page
 export const aProgram = defineCode({
-  run: async ({ canvas, store, log }) => {
+  run: async ({ canvas, saves, log }) => {
     const { renderer, backend } = await createRenderer(canvas);
     log(`drawn by ${backend}`);
-    const best = Number(store?.read('best') ?? 0);
+    const best = Number(saves?.read('best') ?? 0);
     let held = false;
     let frame = requestAnimationFrame(function draw() {
       frame = requestAnimationFrame(draw);

@@ -56,6 +56,8 @@ else, with its votes and comments kept, and it comes back as it was when you mak
   **Either way up** beside **On a phone** in **Game settings**. A web build that somebody installs, and the
   Android and iOS apps of a downloaded project, are held the same way.
 - Say what is new when you publish again. It is shown on the page.
+- Whoever is signed in finds what they saved in it on every device they play on. A game says nothing for that, and
+  neither you nor another player can see it.
 - A game there can be 60 MB, so that it loads for anybody. A web build has no such limit.
 - You can take it down again at any time.
 
@@ -67,7 +69,8 @@ again, because it was looked at when it first went up. The newer one can be chos
 
 - Its name, its description and everything people said stay as they are. Only what is played goes back.
 - The files of a version are cleared a week after it was replaced or last opened, and then it cannot be put back.
-- What somebody saved in a newer version may not work in an older one.
+- What somebody saved in a newer version may not work in an older one. On their account, the save of the newer one is
+  set aside for 30 days before the older one writes over it, and they can go back to it on their own page.
 - The next version you send still needs a number higher than any that was up.
 
 ## From a folder, with its key

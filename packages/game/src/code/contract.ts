@@ -145,8 +145,14 @@ export interface Page {
   /** The files as data, for as much of them as the code wants: its scenes, its settings, or nothing. */
   readonly project: ProjectData;
   readonly assets: AssetSource;
-  /** Where things are kept between one time and the next, or null where nothing is. */
+  /** Where things are kept on this device between one time and the next, or null where nothing is: how it is drawn, how loud. */
   readonly store: KeyValueStore | null;
+  /**
+   * The same for what follows whoever plays: how far they came, what they learned. On DriftEngine Studio somebody signed in
+   * finds it on every device, and it is there before `run` is called. Anywhere else it is `store`, under the same keys, so
+   * a game says which of its keys follow them by where it writes them, and nothing else. 64 KB in all.
+   */
+  readonly saves: KeyValueStore | null;
   /** To the editor's console, or the browser's. */
   readonly log: (text: string, level?: 'info' | 'warning' | 'error') => void;
   /**

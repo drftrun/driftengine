@@ -181,16 +181,16 @@ are looking, playing and there, at once and whenever it changes, or null while i
 ## The whole page
 
 With `run`, the game is a program. It is given a canvas nobody has asked for a context, an element over
-it, the files as data and a place to keep things. Where `game.json` says that several can play, it
+it, the files as data and two places to keep things. Where `game.json` says that several can play, it
 is given `online` too, which is what [rooms and matches](../systems/playing-online.md) begin from. The player, the renderer and the screens are all left to
 you.
 
 ```ts sample=snippets/own-code.ts#page
 export const aProgram = defineCode({
-  run: async ({ canvas, store, log }) => {
+  run: async ({ canvas, saves, log }) => {
     const { renderer, backend } = await createRenderer(canvas);
     log(`drawn by ${backend}`);
-    const best = Number(store?.read('best') ?? 0);
+    const best = Number(saves?.read('best') ?? 0);
     let held = false;
     let frame = requestAnimationFrame(function draw() {
       frame = requestAnimationFrame(draw);
@@ -215,6 +215,27 @@ export const aProgram = defineCode({
 It is still a game of the studio: Play runs it in the view, it is published and delivered like any other,
 and the scenes can go on being its levels, read from `project`. What it begins it has to end in `dispose`,
 since Stop and Play do that many times in one sitting.
+
+### What it keeps
+
+`saves` is for how far somebody came, and `store` for what belongs to the device they play on: how the game
+is drawn, how loud it is, which keys they chose. Both are read and written at once, by a key of your own, and
+either is null where nothing is kept.
+
+On DriftEngine Studio, what a game writes to `saves` is on the account of whoever is signed in. It is there
+on their next device before `run` is called, so a game reads its save as it starts and waits for nothing.
+Without an account, and wherever else the game is hosted, it is on the device under the same keys. There is no
+list to keep: a key follows the player because of where it was written.
+
+- Every write is on the device first, so a lost connection or a closed tab loses nothing.
+- Where two devices each went on without the other, the player is asked which one to go on with before the game
+  begins. The other is kept for 30 days, on their own page.
+- It is 64 KB for each game. More than that stays on the device.
+- A later version of your game may have written what an earlier one reads. Put a number for its format in the
+  save, and begin from the start where you do not know it.
+
+A game made of files does the same with its **Save** action and the variables marked as saved, and has nothing
+to set.
 
 ## Libraries
 
