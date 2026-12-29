@@ -2,7 +2,7 @@
 
 Skeletons, clips, poses, and the graphs over them.
 
-**Cost: 11.7 KB gzipped on top of core, and 21.6 KB more for a whole character's body.** Measured by `scripts/size-gate.test.mjs`, which fails if it
+**Cost: 13.7 KB gzipped on top of core, and 30.4 KB more for a whole character's body.** Measured by `scripts/size-gate.test.mjs`, which fails if it
 drifts more than 3% — the number is derived from the same floors that gate asserts, so a README
 quoting a stale one is a red suite rather than a thing somebody notices.
 
