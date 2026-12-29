@@ -2,6 +2,7 @@ import { liquidFoams, liquidHeight } from './liquid.ts';
 import type { Vec3 } from '../math/color.ts';
 import { seaStateForAgitation, seaStateForWind } from './seaState.ts';
 /* Type-only, so the cycle back to `waterRenderer` is erased rather than real. */
+import { PATCH_RESOLUTION } from './waterGrid.ts';
 import type { WaterBody } from './waterRenderer.ts';
 
 /**
@@ -32,6 +33,8 @@ export interface ResolvedWater {
   readonly half: Float32Array;
   /** What the wave fade is measured against, so a bowl is flat at its rim. */
   readonly nearHalf: Float32Array;
+  /** How large a cell of the sheet is, metres along each axis: between its corners the surface is flat. */
+  readonly cell: Float32Array;
   /** The body's own +z in world XZ, unit length. (0, 1) for anything unturned. */
   readonly forward: Float32Array;
   /** Unit wind bearing, or the authored fallback in a dead calm. */
@@ -48,6 +51,7 @@ export function createResolvedWater(): ResolvedWater {
     span: new Float32Array([1, 1]),
     half: new Float32Array(2),
     nearHalf: new Float32Array(2),
+    cell: new Float32Array(2),
     forward: new Float32Array([0, 1]),
     windDir: new Float32Array([1, 0]),
     waveGain: 0,
@@ -88,6 +92,8 @@ export function resolveWater(
     out.half[1] = farHalfExtent;
     out.nearHalf[0] = nearHalfExtent;
     out.nearHalf[1] = nearHalfExtent;
+    out.cell[0] = cellSize;
+    out.cell[1] = cellSize;
     out.forward[0] = 0;
     out.forward[1] = 1;
   } else {
@@ -110,6 +116,8 @@ export function resolveWater(
     /* The wave fade measures against this, so a bounded body is flat at its own rim. */
     out.nearHalf[0] = halfX;
     out.nearHalf[1] = halfZ;
+    out.cell[0] = (2 * halfX) / PATCH_RESOLUTION;
+    out.cell[1] = (2 * halfZ) / PATCH_RESOLUTION;
     /*
      * The direction the body's own +z takes, normalised here so that no backend has to.
      *

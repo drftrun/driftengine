@@ -7,6 +7,7 @@ import { buildPlumeGeometry, leanPlume, PLUME_VERTS, scalePlume } from './plumeG
 import type { Atmosphere } from './atmosphere.ts';
 import type { Vec3 } from '../math/color.ts';
 import { blendCovering, blendKeeping, endBlend } from './sceneCoverage.ts';
+import type { OverEye } from './waveOverEye.ts';
 
 /**
  * What the shipped plumes leave out of what they are written. The camera's basis and `uTint` are the optional contract a
@@ -191,7 +192,7 @@ export class PlumeRenderer {
     camera: FrameView,
     timeSeconds: number,
     atmosphere: Atmosphere,
-    underwaterEnabled: boolean,
+    water: boolean | OverEye,
     atmosphereCameraY: number,
     clipPlane: Float32Array | null,
     windX = 0,
@@ -231,7 +232,7 @@ export class PlumeRenderer {
     /* The renderer's `passGrade`: the frame's, but none in a probe's face or a capture. */
     gl.uniform1i(u['uOutputTransform'] ?? null, outputTransform);
     gl.uniform1f(u['uOutputExposure'] ?? null, outputExposure);
-    bindAtmosphere(gl, u, atmosphere, atmosphereCameraY, underwaterEnabled);
+    bindAtmosphere(gl, u, atmosphere, atmosphereCameraY, water);
 
     gl.enable(gl.BLEND);
     if (this.blend === 'additive') blendKeeping(gl, gl.SRC_ALPHA, gl.ONE);

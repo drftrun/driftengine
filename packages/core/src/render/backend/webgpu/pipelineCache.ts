@@ -4,14 +4,20 @@ import {
   SCENE_OPAQUE_OVER_PAGE,
 } from '../../sceneCoverage.ts';
 import { noLitSwitches, type LitSwitch } from '../../shaders/flat/switches.ts';
-import { compileInTurn } from './compileQueue.ts';
+import { COMPILES_AT_ONCE, compileInTurn } from './compileQueue.ts';
 import type { FlatVariant } from './flatPass.ts';
+import { needsWaits, tellLong } from './waitAfterLong.ts';
 
 export type { LitSwitch };
 
 /** How many frames a renderer draws before it starts compiling lean pipelines, and how many at a time. */
 export const LEANS_AFTER_FRAMES = 8;
 const LEANS_AT_ONCE = 2;
+/**
+ * And on an Intel card, where the driver has to wait after every draw of a whole program (`waitAfterLong.ts`): the sooner the lean
+ * ones are there, the sooner it need not. What it gives up there is a first frame that pays for none of them.
+ */
+const LEANS_AT_ONCE_WHERE_WHOLE_ONES_WAIT = COMPILES_AT_ONCE;
 
 /**
  * Render pipelines, built once and looked up by name.
@@ -129,8 +135,11 @@ export class PipelineCache {
   private readonly compiling = new Map<string, Promise<GPURenderPipeline>>();
   /** The lean pipelines that have landed, and the ones under way. See `compileLean`. */
   private readonly leans = new Map<string, GPURenderPipeline>();
-  private readonly leansCompiling = new Set<string>();
-  private framesBeforeLeans = LEANS_AFTER_FRAMES;
+  private readonly leansCompiling = new Map<string, Promise<void>>();
+  /** Every one a draw has met with, started or not, and how it is described: what `ready({ leanShaders: true })` makes. */
+  private readonly leansMet = new Map<string, Describe>();
+  private framesBeforeLeans: number = LEANS_AFTER_FRAMES;
+  private leansAtOnce = LEANS_AT_ONCE;
   /** Keys whose compile off the main thread failed, which `lit` then builds where asked for. */
   private readonly failed = new Set<string>();
 
@@ -158,6 +167,10 @@ export class PipelineCache {
      */
     overPage: 'no' | 'scene' | 'canvas' = 'no',
   ) {
+    if (needsWaits(device)) {
+      this.framesBeforeLeans = 0;
+      this.leansAtOnce = LEANS_AT_ONCE_WHERE_WHOLE_ONES_WAIT;
+    }
     this.device = device;
     this.format = format;
     this.opaqueTarget =
@@ -215,6 +228,7 @@ export class PipelineCache {
     const promise = build.then(
       (built) => {
         /* A lit pipeline started before a switch is not kept: the switch rebuilds it. */
+        if (lit) tellLong(this.device, built);
         if (!lit || generation === this.litGeneration) this.pipelines.set(key, built);
         this.compiling.delete(key);
         return built;
@@ -239,12 +253,20 @@ export class PipelineCache {
    * fail again, loudly, at the draw that needs it, and taking the whole boot down here would
    * turn one broken material into a blank page.
    */
-  async ready(): Promise<void> {
+  async ready({ leanShaders = false }: { readonly leanShaders?: boolean } = {}): Promise<void> {
     while (this.compiling.size > 0) {
       await Promise.allSettled([...this.compiling.values()]);
     }
     /* And a switch's rebuild, whose set replaces the pipelines in one swap: see `enable`. */
     await this.litRebuild;
+    if (!leanShaders) return;
+    /* Again until none is missing: a switch turned on meanwhile throws away what was cut without it. */
+    for (;;) {
+      for (const [key, describe] of this.leansMet)
+        if (this.isMissing(key) && !this.leansCompiling.has(key)) this.startLean(key, describe);
+      if (this.leansCompiling.size === 0) return;
+      await Promise.all([...this.leansCompiling.values()]);
+    }
   }
 
   /** The pipeline for this key if it is already built, without building one. */
@@ -274,6 +296,7 @@ export class PipelineCache {
     const existing = this.pipelines.get(key);
     if (existing !== undefined) return existing;
     const built = this.device.createRenderPipeline(this.described(describe));
+    if (lit) tellLong(this.device, built);
     this.pipelines.set(key, built);
     return built;
   }
@@ -303,17 +326,27 @@ export class PipelineCache {
     return this.compilesLeans ? this.leans.get(key) : undefined;
   }
 
-  /** Whether `compileLean` would start this one now, asked first so a draw builds no description. */
+  /** Whether `compileLean` has anything to do for this one now, asked first so a draw builds no description. */
   wantsLean(key: string): boolean {
     return (
-      this.compilesLeans &&
-      this.framesBeforeLeans === 0 &&
-      this.leansCompiling.size < LEANS_AT_ONCE &&
+      this.isMissing(key) &&
       !this.leansCompiling.has(key) &&
+      (this.mayStartLean() || !this.leansMet.has(key))
+    );
+  }
+
+  /** A lean pipeline that could be there and is not. */
+  private isMissing(key: string): boolean {
+    return (
+      this.compilesLeans &&
       !this.leans.has(key) &&
       !this.failed.has(key) &&
       typeof this.device.createRenderPipelineAsync === 'function'
     );
+  }
+
+  private mayStartLean(): boolean {
+    return this.framesBeforeLeans === 0 && this.leansCompiling.size < this.leansAtOnce;
   }
 
   /**
@@ -322,13 +355,17 @@ export class PipelineCache {
    *
    * **Compiled only for a draw that goes on being drawn**, off the main thread, a couple at a time and
    * once the game is under way, so it takes nothing from a first frame or from a loading screen. `ready`
-   * does not wait for one, and a device with no way to compile off the main thread never has one.
+   * waits for one where it is asked to, and a device with no way to compile off the main thread never has one.
    */
   compileLean(key: string, describe: Describe): void {
     if (!this.wantsLean(key)) return;
+    this.leansMet.set(key, describe);
+    if (this.mayStartLean()) this.startLean(key, describe);
+  }
+
+  private startLean(key: string, describe: Describe): void {
     const generation = this.litGeneration;
-    this.leansCompiling.add(key);
-    this.compile(describe).then(
+    const landed = this.compile(describe).then(
       (built) => {
         this.leansCompiling.delete(key);
         /* One started before a switch was cut without what the switch turned on. */
@@ -339,6 +376,7 @@ export class PipelineCache {
         this.failed.add(key);
       },
     );
+    this.leansCompiling.set(key, landed);
   }
 
   /** A frame has begun. See `compileLean`. */
@@ -379,7 +417,9 @@ export class PipelineCache {
       const results = await Promise.allSettled(rebuilt);
       if (generation !== this.litGeneration) return;
       for (const result of results) {
-        if (result.status === 'fulfilled') this.pipelines.set(result.value[0], result.value[1]);
+        if (result.status !== 'fulfilled') continue;
+        tellLong(this.device, result.value[1]);
+        this.pipelines.set(result.value[0], result.value[1]);
       }
       this.version += 1;
     });
@@ -414,7 +454,7 @@ export class PipelineCache {
   }
 
   forget(part: string): void {
-    for (const held of [this.pipelines, this.leans, this.litDescribers, this.failed])
+    for (const held of [this.pipelines, this.leans, this.leansMet, this.litDescribers, this.failed])
       for (const key of [...held.keys()]) if (key.includes(part)) held.delete(key);
     for (const key of [...this.litDrawn]) if (key.includes(part)) this.litDrawn.delete(key);
     for (const [key, build] of this.compiling)
@@ -436,5 +476,6 @@ export class PipelineCache {
     this.pipelines.clear();
     this.litDrawn.clear();
     this.leans.clear();
+    this.leansMet.clear();
   }
 }

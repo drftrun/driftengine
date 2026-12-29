@@ -249,6 +249,16 @@ export interface SurfaceTextureHandle {
  * `WebGLBuffer` in a private field, so no WebGPU object can satisfy it however identical its
  * shape. It is not meant to be read; it is meant to be enforced.
  */
+/** What `ready` waits for beside every shader that a draw or a mesh has started. */
+export interface ReadyOptions {
+  /**
+   * Also the lean shader of everything drawn so far, which is made now rather than a little after it is first drawn, in the middle
+   * of the game: for a loading screen that has drawn what its scene will show. False unless said, and nothing where
+   * `RenderQuality.leanShaders` is off.
+   */
+  readonly leanShaders?: boolean;
+}
+
 /** Which of a draw's pipelines `prepareMesh` and `prepareInstanced` compile beside the opaque ones. */
 export interface PrepareOptions {
   /**
@@ -894,7 +904,10 @@ export type RendererApi = Omit<
   /** Build a body of water. See `WaterHandle` for why it is opaque. */
   createWater(resolution?: number, nearExtent?: number, farHalfExtent?: number): WaterHandle;
 
-  /** Draw a body of water this renderer made, after the opaque scene. */
+  /**
+   * Draw a body of water this renderer made, after the opaque scene. It is seen through and leaves the depth as it was, so what
+   * else is seen through, such as a beam, smoke or sparks, comes after it and is drawn over it, wherever that stands.
+   */
   drawWater(
     water: WaterHandle,
     camera: Parameters<Renderer['drawWater']>[1],

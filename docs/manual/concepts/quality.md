@@ -164,8 +164,10 @@ whatever happened. Go on drawing while you wait for it.
 
 Once a game is under way, surfaces that use little of the lit shader get one cut down to it, which
 draws the same picture for less of the GPU. Each is compiled a little after something new is first
-drawn, and a WebGL2 driver can hold the page for it. `leanShaders: false` does without them, for a view
-where things are added and removed all the time, as an editor's is.
+drawn, and a slow device can miss frames while it is. Behind a loading screen, have them all made for what
+has been drawn so far with `await renderer.ready({ leanShaders: true })`: draw each place the player will come to once,
+from where they come in, and then wait. The screen stays up longer by as many compiles. `leanShaders: false` in the
+profile does without them, for a view where things are added and removed all the time, as an editor's is.
 
 ## Three defaults that surprise people
 

@@ -70,8 +70,11 @@ export interface LightVolumeOptions {
  * The march's own falloff is what should end the beam, so the hull has to outlast it or the
  * silhouette becomes a cut rather than a fade. Fifteen percent is enough that no edge is
  * visible at any angle and little enough that the hull is not mostly empty margin.
+ *
+ * `resolveLightVolume` asks by the same number whether the eye is within the hull: by the aperture alone it was not, for an eye
+ * in the margin, and the beam was gone for as long as it stayed there.
  */
-const EDGE_MARGIN = 1.15;
+export const HULL_MARGIN = 1.15;
 
 /** Sides when a caller does not say. Round enough for a beam at any distance it is legible at. */
 const DEFAULT_SIDES = 12;
@@ -83,7 +86,7 @@ const DEFAULT_SIDES = 12;
  * corner pair rather than emit a normal it cannot compute. A thousandth of the far radius
  * reads as an apex and lies where the march's across-axis falloff is 1 anyway.
  */
-const APEX_WIDTH_FRACTION = 1e-3;
+export const APEX_WIDTH_FRACTION = 1e-3;
 
 /**
  * Build the hull for a volume of light, in the volume's own space, opening along +Z.
@@ -106,9 +109,9 @@ export function buildLightVolume(options: LightVolumeOptions): MeshData {
 
   /* Even, because each cap is built from quads spanning two segments at a time. */
   const sides = Math.max(4, Math.round((options.sides ?? DEFAULT_SIDES) / 2) * 2);
-  const farRadius = far * options.spread * EDGE_MARGIN;
+  const farRadius = far * options.spread * HULL_MARGIN;
   const nearRadius =
-    near > 0 ? near * options.spread * EDGE_MARGIN : farRadius * APEX_WIDTH_FRACTION;
+    near > 0 ? near * options.spread * HULL_MARGIN : farRadius * APEX_WIDTH_FRACTION;
 
   const builder = new MeshBuilder();
   builder.setEmissiveColor(options.color);

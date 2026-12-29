@@ -203,11 +203,13 @@ moves with the crests above it. It fades out within about a dozen metres of the 
 /** The sea from inside, out of what the body says of itself. `?dive=2` puts the camera two metres under. */
 const inside = createUnderLiquid();
 const look = (eyeY: number): void => {
-  env.underwater = eyeY < seaBody.level + 0.2 ? underLiquid(seaBody, env, inside) : null;
+  /* A metre over its level a wave may still be over the eye. Whether one is, the renderer sees for itself. */
+  env.underwater = eyeY < seaBody.level + 1 ? underLiquid(seaBody, env, inside) : null;
 };
 ```
 
-`env.underwater` is the water the camera is in, and null where it is in none. `underLiquid(body, env, out)`
+`env.underwater` is the water the camera is in or near, and null where it is far from any. Its `surfaceY` is the still level of
+the body: the renderer sees which wave is over the camera, so a trough that passes leaves it in the air. `underLiquid(body, env, out)`
 fills one from the body itself: its colours in the day's light, and a murk that goes by how much of its floor
 it hides, so a clear sea shows a wall across a pool and tar shows nothing. Give it a murk per metre
 of your own as its last argument: 0.03 is a clear sea, 0.3 a pond, 4 tar. Every field can be set by hand as well:
@@ -220,9 +222,11 @@ of your own as its last argument: 0.03 is a clear sea, 0.3 a pond, 4 tar. Every 
 - **`sunGlow`**: the light from above, where the water bends it to.
 - **`window`**: the surface from below as water has it. The whole world above is in a round window overhead, bent
   by the waves, and outside it the water is mirrored. What stands over the water hides the sun in it.
-- **`lens`**: the surface crosses the picture as a line while the camera goes under, in place of all of it at once.
+- **`lens`**: the surface crosses the picture as a line while the camera goes under, clear air over it and water below it, in
+  place of all of it at once.
 
-A beam of light (`drawLightVolume`) fades in the water with distance once its options name the `env`. Rain stops at
+A beam of light (`drawLightVolume`) fades in the water with distance once its options name the `env`. Draw beams, smoke
+and sparks after the water: it is seen through and keeps nothing behind it from being drawn. Rain stops at
 the surface: with `env.rain` it rings the water, which is seen from both sides, and none falls below it or under a roof.
 
 ## Oil, tar and other liquids

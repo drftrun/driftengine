@@ -2,6 +2,7 @@ import { REVERSED_DEPTH, isReversedIn } from './depthConvention.ts';
 import { mat4 } from 'gl-matrix';
 import type { ReadonlyMat4 } from 'gl-matrix';
 
+import { APEX_WIDTH_FRACTION, HULL_MARGIN } from '../geometry/lightVolume.ts';
 import { fogDensityAtEye } from './atmosphere.ts';
 import type { Atmosphere } from './atmosphere.ts';
 
@@ -127,7 +128,7 @@ export interface ResolvedLightVolume {
   /** The camera in the volume's own space, which is the frame the whole march happens in. */
   readonly cameraLocal: Float32Array;
   /**
-   * Whether the camera is inside the cone.
+   * Whether the camera is within the hull, or so near that what is before it would be cut away.
    *
    * From outside, the hull's front faces are where a view ray enters it. From inside they are
    * behind the viewer, so keeping them makes a beam disappear the moment somebody steps into
@@ -148,12 +149,19 @@ export function createResolvedLightVolume(): ResolvedLightVolume {
  */
 const scratchInverse = mat4.create();
 
+/** How much farther the corner of a picture is cut than its middle, for a wide one with a field of view of sixty degrees. */
+const TO_THE_CORNER = 1.6;
+
 /**
  * Put the camera in the volume's space and decide which half of the hull survives.
  *
  * `length` and `spread` are the *draw call's* numbers rather than the geometry's, which is the
- * same pair the shader fades against — so a hull built wider than the aperture it is drawn
- * with is culled by the aperture, exactly as it is shaded by it.
+ * same pair the shader fades against, and the hull is wider than that by `HULL_MARGIN`.
+ *
+ * **In doubt it is inside.** The far half of a hull is seen from outside as well, and the march begins where the light does, so an
+ * eye called inside too early sees the same beam. One called outside too late has the whole of the near half behind it, or before
+ * the nearest thing the camera draws (`near`, in metres), and sees none. So a round hull is asked where the built one has flat
+ * sides, and nothing is asked of where it begins. What it gives up is the depth test for that eye, which the march does itself.
  *
  * **A singular model matrix leaves the previous answer in place rather than raising.** That is
  * `mat4.invert`'s own behaviour and it is kept: this runs in the frame loop, where `AGENTS.md`
@@ -166,6 +174,7 @@ export function resolveLightVolume(
   length: number,
   spread: number,
   out: ResolvedLightVolume,
+  near = 0,
 ): ResolvedLightVolume {
   mat4.invert(scratchInverse, model);
   const m = scratchInverse;
@@ -179,7 +188,12 @@ export function resolveLightVolume(
 
   const axial = local[2] ?? 0;
   const radial = Math.hypot(local[0] ?? 0, local[1] ?? 0);
-  out.inside = axial >= 0 && axial <= length && radial <= spread * axial;
+  /* In the volume's own measure, whatever size it is placed at. */
+  const scale = Math.sqrt((m[0] ?? 0) ** 2 + (m[1] ?? 0) ** 2 + (m[2] ?? 0) ** 2);
+  const cut = near * TO_THE_CORNER * scale;
+  /* As wide as the hull is built there, which begins a hair wide and not at a point. */
+  const wide = spread * HULL_MARGIN * (Math.max(axial, 0) + length * APEX_WIDTH_FRACTION);
+  out.inside = axial >= -cut && axial <= length + cut && radial <= wide + cut;
   return out;
 }
 

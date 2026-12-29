@@ -3,7 +3,8 @@
  * as the water says, and the world above in a window overhead.
  *
  * **It is asked where the eye is and nowhere else**, so a camera that follows a swimmer is in the water when it is, and not
- * when the swimmer alone is. The surface is where the waves have it over the eye, so it is crossed where it is seen to be.
+ * when the swimmer alone is. Whether it is near enough goes by the waves over it; where exactly it is crossed is the renderer's
+ * to say, which knows the sheet it draws.
  *
  * What it gives up: one water at a time, the first that holds the eye; and a room dry under a lake is dry only where the
  * water says how far down it goes.
@@ -66,7 +67,8 @@ export class Underwater {
       const { body, inside } = this;
       const made = madeOf(lake);
       colorsOf(lake, body.deepColor, body.shallowColor);
-      body.level = surfaceY;
+      /* As the lake is drawn: the renderer adds the waves over the eye, off the sheet that is seen. */
+      body.level = lake.y;
       body.density = made?.density ?? 0.75;
       body.liquid = made?.liquid;
       /* Thicker or thinner than the liquid is by as much as the setting is over or under what it starts at. */

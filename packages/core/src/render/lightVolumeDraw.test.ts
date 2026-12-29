@@ -1,7 +1,8 @@
 import { REVERSED_DEPTH } from './depthConvention.ts';
 import { describe, expect, it } from 'vitest';
-import { mat4, vec4 } from 'gl-matrix';
+import { mat4, vec3, vec4 } from 'gl-matrix';
 
+import { buildLightVolume } from '../geometry/lightVolume.ts';
 import type { Atmosphere } from './atmosphere.ts';
 import {
   DEPTH_01_TO_CLIP,
@@ -44,6 +45,78 @@ describe('resolveLightVolume', () => {
     /* Three off the axis at five along, where the cone is 2.5. Just outside, not far outside. */
     const out = resolveLightVolume(mat4.create(), [3, 0, 5], 20, 0.5, createResolvedLightVolume());
     expect(out.inside).toBe(false);
+  });
+
+  /*
+   * The hull is wider than the light in it, so that the light ends before its edge does. An eye between the two is within the hull,
+   * whose front is then behind it: called outside, it was shown that front and nothing else, and the beam was gone for as long as
+   * the eye was there. Asked of the hull that is built, face by face.
+   */
+  it('CALLS A CAMERA INSIDE WHEREVER THE HULL THAT IS DRAWN HAS IT WITHIN, so no beam is gone in between', () => {
+    for (const [lengthM, spread, nearM, sides] of [
+      [20, 0.5, 0, 12],
+      [80, 0.06, 60, 12],
+      [6, 0.3, 1, 4],
+      [12, 0.2, 0, 24],
+    ] as const) {
+      const { positions, indices } = buildLightVolume({
+        lengthM,
+        spread,
+        nearM,
+        sides,
+        color: [1, 1, 1],
+      });
+      /* By how the corners of each face go round, which is what a card tells its front by. */
+      const corner = (i: number): [number, number, number] => {
+        const o = (indices[i] as number) * 3;
+        return [positions[o] as number, positions[o + 1] as number, positions[o + 2] as number];
+      };
+      const faces = Array.from({ length: indices.length / 3 }, (_, t) => {
+        const [a, b, c] = [corner(t * 3), corner(t * 3 + 1), corner(t * 3 + 2)];
+        const out = vec3.cross(
+          vec3.create(),
+          vec3.sub(vec3.create(), b, a),
+          vec3.sub(vec3.create(), c, a),
+        );
+        return { a, out: vec3.normalize(out, out) };
+      });
+      const within = (p: readonly [number, number, number]): boolean =>
+        faces.every(({ a, out }) => vec3.dot(out, vec3.sub(vec3.create(), p, a)) < -1e-6);
+      let between = 0;
+      for (let along = 0.02; along < 1; along += 0.07)
+        for (let turn = 0; turn < 6.28; turn += 0.13)
+          for (let share = 0.02; share < 1.3; share += 0.05) {
+            const z = nearM + (lengthM - nearM) * along;
+            const at: [number, number, number] = [
+              Math.cos(turn) * share * spread * z,
+              Math.sin(turn) * share * spread * z,
+              z,
+            ];
+            if (!within(at)) continue;
+            if (share > 1) between += 1;
+            const out = resolveLightVolume(
+              mat4.create(),
+              at,
+              lengthM,
+              spread,
+              createResolvedLightVolume(),
+            );
+            expect(out.inside, `${share.toFixed(2)} of the way out, ${z.toFixed(1)} along`).toBe(
+              true,
+            );
+          }
+      expect(between, 'or this asks nothing').toBeGreaterThan(20);
+    }
+  });
+
+  it('and where the hull before it would be cut away, being nearer than anything is drawn', () => {
+    /* The hull is 0.5 * 5 * 1.15 = 2.875 from the axis there, and a hundredth more for how it begins. Halved in size, a tenth of a metre is a fifth of its own. */
+    const small = mat4.fromScaling(mat4.create(), [0.5, 0.5, 0.5]);
+    const inside = (x: number, near: number): boolean =>
+      resolveLightVolume(small, [x / 2, 0, 2.5], 20, 0.5, createResolvedLightVolume(), near).inside;
+    expect(inside(3, 0)).toBe(false);
+    expect(inside(3, 0.1)).toBe(true);
+    expect(inside(3.3, 0.1)).toBe(false);
   });
 
   it('calls a camera behind the apex outside it, however near the axis', () => {

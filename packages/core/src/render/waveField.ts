@@ -28,6 +28,15 @@ export const GERSTNER_WAVES: readonly (readonly [number, number, number, number]
 /** How far each wave turns towards the wind: a swell and its cross-chop rather than one bearing for all. */
 export const GERSTNER_TOWARDS_WIND = 0.62;
 
+/** How high the four of them stand where all their crests meet, in metres, for a sea of a gain of 1. */
+export const GERSTNER_CREST = GERSTNER_WAVES.reduce(
+  (sum, [, , steepness, length]) => sum + (steepness * length) / (2 * Math.PI),
+  0,
+);
+
+/** Where a body's waves begin to lessen toward its rim and where there are none left, as shares of the way from its middle. */
+export const WAVE_FADE = [0.35, 0.97] as const;
+
 /** The water over a place: how high it stands over its level, which way its face looks, and where it rested. */
 export interface WavePoint {
   height: number;

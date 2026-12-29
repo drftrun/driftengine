@@ -71,3 +71,46 @@ test('every triangle references a real vertex', () => {
   const nearTriangles = 16 * 16 * 2;
   expect(grid.indices.length / 3 - nearTriangles).toBeLessThan(1500);
 });
+
+/*
+ * The sheet is seen through and writes no depth, so nothing but the order its triangles are drawn in keeps a wave behind a crest
+ * from being laid over it. Walked out from the eye along forty ways, half a cell at a time: what is met later was drawn earlier.
+ */
+test('THE SEA IS DRAWN FROM FAR OFF TO NEAR, whichever way somebody looks', () => {
+  for (const resolution of [16, 24]) {
+    const grid = buildWaterGrid(resolution, resolution * 2, 400);
+    /* The sheet is laid with the eye in the first cell past its middle: see `waterDraw.ts`. */
+    const eye = [0.7, 1.3] as const;
+    const corner = (i: number): [number, number] => {
+      const v = grid.indices[i] as number;
+      return [grid.offsets[v * 2] as number, grid.offsets[v * 2 + 1] as number];
+    };
+    /** Which triangle of them all, in the order they are drawn, has this place in it. */
+    const drawnAs = (x: number, z: number): number => {
+      for (let t = 0; t < grid.indices.length / 3; t += 1) {
+        const [a, b, c] = [corner(t * 3), corner(t * 3 + 1), corner(t * 3 + 2)];
+        const side = (p: [number, number], q: [number, number]): number =>
+          (q[0] - p[0]) * (z - p[1]) - (q[1] - p[1]) * (x - p[0]);
+        const sides = [side(a, b), side(b, c), side(c, a)];
+        if (sides.every((one) => one >= 0) || sides.every((one) => one <= 0)) return t;
+      }
+      throw new Error(`no triangle at ${x}, ${z}`);
+    };
+    for (let way = 0; way < 40; way += 1) {
+      const turn = ((way + 0.37) / 40) * Math.PI * 2;
+      let before = Infinity;
+      const at = (far: number): number =>
+        drawnAs(eye[0] + Math.sin(turn) * far, eye[1] + Math.cos(turn) * far);
+      /* From the third cell on: in the two about the eye nothing stands before anything. */
+      for (let far = 5; far < resolution - 2; far += 1) {
+        const t = at(far);
+        expect(t, `${far} m off, way ${way}, of ${resolution} cells`).toBeLessThanOrEqual(before);
+        before = t;
+      }
+      /* What lies past the waves is flat, so none of it stands before the rest, and all of it is behind them. */
+      const first = grid.indices.length / 3 - resolution * resolution * 2;
+      for (const far of [40, 80, 300])
+        expect(at(far), `${far} m off, way ${way}`).toBeLessThan(first);
+    }
+  }
+});

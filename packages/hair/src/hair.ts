@@ -34,6 +34,7 @@ import { SEED_FLOATS, growHairs } from './grow.ts';
 import type { GrowOptions, Hairs } from './grow.ts';
 import { countLocks, lengthOfLock } from './locks.ts';
 import type { HairLocks } from './locks.ts';
+import type { Followers } from './follow.ts';
 import { HairMotion } from './motion.ts';
 import type { HairMotionOptions, HairSolids } from './motion.ts';
 import { drawWgsl } from './shaders/draw.ts';
@@ -158,7 +159,7 @@ export class Hair {
         this.lockRows[o + 7] = locks.wide[k * 2 + 1] as number;
       }
     this.gone = new Float32Array(
-      this.motion.followers === null ? 0 : this.motion.guides.length * locks.steps * 8,
+      this.followers === null ? 0 : this.motion.guides.length * locks.steps * 8,
     );
     this.ready = new Promise((done) => {
       this.isReady = done;
@@ -344,6 +345,14 @@ export class Hair {
     this.ask(on.format, on.depthFormat, on.samples);
   }
 
+  /**
+   * What goes after guides, or null. None as well in a motion that has no word of it: a game may have put one of its own in place of `motion`, which until
+   * 4.30.1 was asked for `line`, `out` and `hasMoved` and nothing else. What it gives up is telling somebody who meant to have them that they are missing.
+   */
+  private get followers(): Followers | null {
+    return this.motion.followers ?? null;
+  }
+
   /** What puts the locks where their guides have gone, and the locks as they were modelled, sent once; null where each is worked out by itself. */
   private followOn(
     device: GPUDevice,
@@ -358,7 +367,7 @@ export class Hair {
     step: (pipeline: GPUComputePipeline, bound: GPUBindGroupEntry[]) => Step,
     locks: GPUBuffer,
   ): Made['follow'] {
-    const { followers } = this.motion;
+    const { followers } = this;
     if (followers === null) return null;
     const ties = followers.ties();
     const gone = buffer('gone', this.gone.byteLength, STORAGE);
@@ -433,7 +442,7 @@ export class Hair {
     floats[FRAME.dims + 2] = this.isAveraged ? (this.drawnFrames * 0.618034) % 1 : 0;
     const hasMoved = this.motion.hasMoved || !this.isGrown;
     if (hasMoved) {
-      const { followers } = this.motion;
+      const { followers } = this;
       if (made.follow !== null && followers !== null) {
         const { guideLine, guideOut } = this.motion;
         this.frame.bound(followers.boxes(this.motion), this.reach);
@@ -478,8 +487,8 @@ export class Hair {
       pass.dispatchWorkgroups(x, y, z);
     };
     if (hasMoved) {
-      if (made.follow !== null && this.motion.followers !== null)
-        run(made.follow, Math.ceil((this.motion.followers.count * this.locks.steps) / 64));
+      if (made.follow !== null && this.followers !== null)
+        run(made.follow, Math.ceil((this.followers.count * this.locks.steps) / 64));
       run(steps.grow, groups);
       run(steps.clear, CELLS ** 3 / 64);
       run(steps.count, groups);

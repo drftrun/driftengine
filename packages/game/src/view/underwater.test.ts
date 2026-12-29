@@ -28,7 +28,8 @@ describe('a head under the water of a game', () => {
   it('SEES THE WATER IT IS IN, in the colours it was given, and nothing of it in the air or beside it', () => {
     const lake = { size: 20, deep: '#0f3b44', shallow: '#3f8f88' };
     const seen = under(lake, [0, 0, 0]);
-    expect(seen?.surfaceY).toBeCloseTo(2, 1);
+    /* Its still level: the renderer adds the waves, off the very sheet it draws. */
+    expect(seen?.surfaceY).toBe(2);
     expect(seen?.window).toBe(true);
     expect(seen?.fogMode).toBe('exponential');
     /* Its own colour is between the two, and up is the shallow's side of it. */

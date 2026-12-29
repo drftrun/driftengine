@@ -6,6 +6,7 @@
  *     /underwater.html?pitch=60           looking up, for the window overhead; -40 looks into the deep
  *     /underwater.html?depth=0.02         the surface across the lens; depth is under it, and less than none is over
  *     /underwater.html?w={"darkening":0}  any field of the water, over what the page sets
+ *     /underwater.html?pool=20           a pool of so many metres from its middle to its side, and no sea
  *     /underwater.html?beam=0&pier=0&water=0&sky=air   without the beam, the pier, the sheet of water; under a sky of real air
  *
  * It reads no clock: `?t=` is the instant, so two runs are the same pixels.
@@ -158,6 +159,7 @@ async function main(): Promise<void> {
 
   const stats = document.getElementById('stats') as HTMLElement;
   stats.textContent = `${backend} · ${depth} m under · ${ASKED.has('was') ? 'a colour and a density' : 'everything'}`;
+  const pool = asked('pool', 0);
   const time = asked('t', 11.5);
   let frames = 0;
   const frame = (): void => {
@@ -177,6 +179,7 @@ async function main(): Promise<void> {
           shallowColor: [0.1, 0.32, 0.36],
           density: 0.7,
           agitation: asked('agitation', 0.5),
+          ...(pool > 0 && { bounds: { centreX: 0, centreZ: -pool * 0.6, halfM: pool } }),
         },
         env,
         4,

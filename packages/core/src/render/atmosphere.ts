@@ -1,8 +1,13 @@
 import type { Vec3 } from '../math/color.ts';
+import type { OverEye } from './waveOverEye.ts';
 
 /** Optional camera medium layered over an environment's ordinary air fog. */
 export interface UnderwaterAtmosphere {
-  /** Resting water-surface height in world metres. */
+  /**
+   * The water's still level in world metres, as `WaterBody.level`: the renderer adds the waves over the eye, off the body it draws
+   * at that level (`waveOverEye.ts`). A height no body is drawn at is taken as it is, so one that has the waves in it already
+   * is not given them twice.
+   */
   surfaceY: number;
   /** Colour distant light converges toward inside the water column. */
   color: Vec3;
@@ -226,7 +231,7 @@ export interface ResolvedAtmosphere {
    * much of the crossing a look straight up is worth. **Under zero, a water that asked for none of it**, drawn as it was.
    */
   readonly underwaterRise: Float32Array;
-  /** The resting surface's height, past which a ray is in the air. */
+  /** The height past which a ray is in the air: the highest crest for an eye in the water, and the water at rest for one that is not. */
   underwaterSurfaceY: number;
   /** The index it bends light by where the surface is looked through from below as a window, and 0 where it is not. */
   underwaterWindow: number;
@@ -238,11 +243,14 @@ export interface ResolvedAtmosphere {
  * **Filled rather than returned, because both callers are per-frame paths** and `AGENTS.md`
  * allows no allocation in one. Each backend keeps a single `ResolvedAtmosphere` and refills
  * it; nothing here allocates and nothing is shared between them.
+ *
+ * @param water Whether the profile has water to be under at all, and how much higher than `surfaceY` it stands for its waves,
+ * over the eye and at the most: a `WaveOverEye`. `true` is no higher.
  */
 export function resolveAtmosphere(
   atmosphere: Atmosphere & { readonly directionalDir?: ArrayLike<number> },
   cameraY: number,
-  underwaterEnabled: boolean,
+  water: boolean | OverEye,
   out: ResolvedAtmosphere,
 ): ResolvedAtmosphere {
   /*
@@ -259,15 +267,15 @@ export function resolveAtmosphere(
    */
   const underwater = atmosphere.underwater ?? null;
   let factor = 0;
-  if (underwaterEnabled && underwater !== null) {
+  const waves = typeof water === 'object' ? water : NO_WAVES;
+  const stillY = underwater?.surfaceY ?? NO_SURFACE;
+  const surfaceY = stillY + waves.height;
+  if (water !== false && underwater !== null) {
     const transition = underwater.transitionDepth;
     if (transition > 0) {
-      factor = Math.min(
-        Math.max((underwater.surfaceY + transition - cameraY) / (transition * 2), 0),
-        1,
-      );
+      factor = Math.min(Math.max((surfaceY + transition - cameraY) / (transition * 2), 0), 1);
     } else {
-      factor = cameraY < underwater.surfaceY ? 1 : 0;
+      factor = cameraY < surfaceY ? 1 : 0;
     }
   }
 
@@ -295,7 +303,16 @@ export function resolveAtmosphere(
   out.underwaterFogDensity = underwater === null ? atmosphere.fogDensity : underwater.fogDensity;
   out.underwaterFactor = factor;
   resolveHazeExtras(atmosphere, cameraY, out);
-  resolveWater(atmosphere, underwaterEnabled ? underwater : null, cameraY, out);
+  resolveWater(atmosphere, water === false ? null : underwater, surfaceY, cameraY, out);
+  /*
+   * With any look of the picture in the water, what is under its highest crest is in it: see `waveOverEye.ts`. For an eye in the
+   * air the height is only where rain ends, and that is the water at rest.
+   */
+  if (water !== false && underwater !== null) {
+    const isIn =
+      factor > 0 || (out.underwater[0] as number) + (out.underwaterRise[3] as number) > 0;
+    out.underwaterSurfaceY = stillY + (isIn ? waves.crest : 0);
+  }
   return out;
 }
 
@@ -342,6 +359,7 @@ function resolveHazeExtras(
   out.fogGlowDir[3] = lit && glow !== null ? Math.max(0, glow.start ?? 0) : 0;
 }
 
+const NO_WAVES: OverEye = { height: 0, crest: 0 };
 /** Lower than anything is, and no lower than a phone's halves can say. */
 const NO_SURFACE = -6e4;
 /** How far up or down the water's colour may go by its own exponent, so a black one is not divided by. */
@@ -361,6 +379,7 @@ function atLeastNone(value: number | undefined): number {
 function resolveWater(
   atmosphere: Atmosphere & { readonly directionalDir?: ArrayLike<number> },
   water: UnderwaterAtmosphere | null,
+  surfaceY: number,
   cameraY: number,
   out: ResolvedAtmosphere,
 ): void {
@@ -374,7 +393,7 @@ function resolveWater(
     out.underwaterFogDensity = -Math.max(0, water.fogDensity);
   }
   /* Where nobody said there is water it is a long way down, for what falls to be over it. */
-  out.underwaterSurfaceY = water?.surfaceY ?? NO_SURFACE;
+  out.underwaterSurfaceY = water === null ? NO_SURFACE : surfaceY;
   out.underwaterWindow = 0;
   if (water === null) return;
   const lens = atLeastNone(water.lens);
@@ -386,7 +405,7 @@ function resolveWater(
   rise[3] = 0;
   const index = Math.min(3, Math.max(1.01, water.index ?? WATER_INDEX));
   out.underwaterWindow = water.window === true ? index : 0;
-  const left = Math.exp(-darkening * Math.max(0, water.surfaceY - cameraY));
+  const left = Math.exp(-darkening * Math.max(0, surfaceY - cameraY));
   const through = Math.min((0.5 * darkening) / Math.max(water.fogDensity, 1e-3), MOST_RISE);
   for (let c = 0; c < 3; c++) {
     const level = Math.max(0, water.color[c] as number);
@@ -399,7 +418,7 @@ function resolveWater(
   if (lens > 0) {
     const half = Math.max(water.transitionDepth, 0.005);
     const slope = lens / (2 * half);
-    const crossed = (water.surfaceY + half - cameraY) / (2 * half);
+    const crossed = (surfaceY + half - cameraY) / (2 * half);
     underwater[0] = Math.min(slope + 1, Math.max(-slope, crossed));
     rise[3] = slope;
   }
@@ -482,9 +501,9 @@ export function bindAtmosphere(
   uniforms: Record<string, WebGLUniformLocation>,
   atmosphere: Atmosphere,
   cameraY: number,
-  underwaterEnabled: boolean,
+  water: boolean | OverEye,
 ): void {
-  const m = resolveAtmosphere(atmosphere, cameraY, underwaterEnabled, glResolved);
+  const m = resolveAtmosphere(atmosphere, cameraY, water, glResolved);
 
   gl.uniform3fv(uniforms['uFogColor'] ?? null, m.fogColor);
   /* Packed as `shaders/fog.ts` declares them, four to a row: see `uFogMedium` there for why. */

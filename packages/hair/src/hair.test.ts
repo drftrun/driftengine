@@ -177,6 +177,29 @@ describe('a head of hair', () => {
     expect(frame(0.05), 'and hangs still').not.toContain('follow');
   });
 
+  it('TAKES A MOTION THAT KNOWS NOTHING OF GUIDES: what a game put in its place for 4.29 still says where every lock is', async () => {
+    const locks = hanging(20);
+    const one = device();
+    const hair = new Hair(locks, { hairs: 400 });
+    /* All that was asked of one before the card added up what goes after guides. */
+    const own = {
+      line: locks.line.slice(),
+      out: locks.out.slice(),
+      hasMoved: true,
+      step: () => undefined,
+      reset: () => undefined,
+    };
+    (hair as unknown as { motion: typeof own }).motion = own;
+    hair.pass.init?.(one.on);
+    await hair.ready;
+    hair.move(HEAD, 1 / 60);
+    hair.see(EYE, createEnvironment(), 1000);
+    expect(before(hair)[0]).toBe('grow');
+    expect(one.written.filter(([to]) => to === 'hair locks')).toEqual([
+      ['hair locks', (locks.line.length / 3) * 32],
+    ]);
+  });
+
   it('IS NOT DRAWN BEFORE IT IS READY, nor where nobody has said who looks', async () => {
     const hair = new Hair(hanging(4), { hairs: 400 });
     hair.pass.init?.(device().on);

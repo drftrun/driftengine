@@ -728,14 +728,6 @@ export class SceneTarget {
   }
 
   /**
-   * Let go of this frame's copy of the depth, so that whoever asks next takes one of the world as it is by then: for a draw
-   * that reads the depth and then writes to it, as a body of water does.
-   */
-  forgetDepth(): void {
-    this.depthCopyFilled = false;
-  }
-
-  /**
    * Resolve the scene to the canvas, blurred by `strength`.
    *
    * Depth and blending are explicitly off for the pass: it is one opaque triangle over the

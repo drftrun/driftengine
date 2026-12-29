@@ -112,7 +112,8 @@ seaBody.edge = flag('edge', 'on') === 'on' ? seaEdge : undefined;
 /** The sea from inside, out of what the body says of itself. `?dive=2` puts the camera two metres under. */
 const inside = createUnderLiquid();
 const look = (eyeY: number): void => {
-  env.underwater = eyeY < seaBody.level + 0.2 ? underLiquid(seaBody, env, inside) : null;
+  /* A metre over its level a wave may still be over the eye. Whether one is, the renderer sees for itself. */
+  env.underwater = eyeY < seaBody.level + 1 ? underLiquid(seaBody, env, inside) : null;
 };
 // #endregion
 

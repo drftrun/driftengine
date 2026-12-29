@@ -213,10 +213,14 @@ it('WAITS IN ready() FOR A SWITCH’S REBUILD TO LAND', async () => {
  */
 describe('lean pipelines', () => {
   const described = () => ({}) as GPURenderPipelineDescriptor;
-  function leanCache() {
+  function leanCache(adapterInfo = {}) {
     const landings: ((pipeline: unknown) => void)[] = [];
     const createRenderPipelineAsync = vi.fn(() => new Promise((resolve) => landings.push(resolve)));
-    const device = { createRenderPipelineAsync, createRenderPipeline: vi.fn(() => ({})) };
+    const device = {
+      createRenderPipelineAsync,
+      createRenderPipeline: vi.fn(() => ({})),
+      adapterInfo,
+    };
     return { cache: new PipelineCache(device as unknown as GPUDevice, 'bgra8unorm'), landings };
   }
 
@@ -234,6 +238,54 @@ describe('lean pipelines', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(cache.lean('a|plain')).toEqual({ lean: true });
+  });
+
+  it('ARE STARTED AT ONCE AND FOUR TOGETHER ON AN INTEL CARD, where the whole program shows in what is drawn after it', () => {
+    const started = (vendor: string): number => {
+      const { cache, landings } = leanCache({ vendor });
+      for (const key of ['a', 'b', 'c', 'd', 'e']) cache.compileLean(`${key}|plain`, described);
+      return landings.length;
+    };
+    expect(started('intel')).toBe(4);
+    expect(started('amd'), 'and nowhere else').toBe(0);
+  });
+
+  it('ARE ALL MADE AT ONCE, FOR WHAT HAS BEEN DRAWN SO FAR, WHERE A GAME WAITS FOR THEM BEHIND ITS LOADING SCREEN', async () => {
+    const { cache, landings } = leanCache();
+    for (const key of ['a', 'b', 'c']) {
+      expect(cache.wantsLean(key), 'to be told of it').toBe(true);
+      cache.compileLean(key, described);
+      expect(cache.wantsLean(key), 'and once').toBe(false);
+    }
+    await cache.ready();
+    expect(landings, 'nobody asked for them yet').toHaveLength(0);
+    let done = false;
+    const waited = cache.ready({ leanShaders: true }).then(() => (done = true));
+    await vi.waitFor(() => expect(landings).toHaveLength(3));
+    landings[0]?.({ lean: 'a' });
+    landings[1]?.({ lean: 'b' });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(done, 'with one still to come').toBe(false);
+    landings[2]?.({ lean: 'c' });
+    await waited;
+    expect(['a', 'b', 'c'].map((key) => cache.lean(key))).toEqual([
+      { lean: 'a' },
+      { lean: 'b' },
+      { lean: 'c' },
+    ]);
+  });
+
+  it('are made again where a feature turned on while they were', async () => {
+    const { cache, landings } = leanCache();
+    cache.compileLean('a', described);
+    const waited = cache.ready({ leanShaders: true });
+    await vi.waitFor(() => expect(landings).toHaveLength(1));
+    void cache.enable('DRIFT_LIGHT');
+    landings[0]?.({ lean: 'cut without it' });
+    await vi.waitFor(() => expect(landings).toHaveLength(2));
+    landings[1]?.({ lean: 'cut with it' });
+    await waited;
+    expect(cache.lean('a')).toEqual({ lean: 'cut with it' });
   });
 
   it('ARE NEVER STARTED WHERE THE PROFILE WANTS NONE', () => {

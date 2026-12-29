@@ -55,7 +55,7 @@ export function murkOf(body: Pick<WaterBody, 'density'>): number {
 
 /**
  * Fill `out` for an eye in this body, and hand it back. `murk` is how thick it is per metre where that is to be another than what
- * its density says: 0.03 a clear sea, 0.3 a pond, 4 tar. The waves' height over the eye is the caller's to add to `surfaceY`.
+ * its density says: 0.03 a clear sea, 0.3 a pond, 4 tar. The renderer adds the waves over the eye.
  */
 export function underLiquid(
   body: WaterBody,

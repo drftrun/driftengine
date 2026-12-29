@@ -9,6 +9,7 @@ import { buildSheets } from './surfaceSheet.ts';
 import type { SheetSpan } from './surfaceSheet.ts';
 import { seaStateForWind } from './seaState.ts';
 import { blendKeeping, endBlend } from './sceneCoverage.ts';
+import type { OverEye } from './waveOverEye.ts';
 
 /**
  * A surface lit by nearby water: the floor of a pool, the bottom of a flooded
@@ -122,7 +123,7 @@ export class CausticsRenderer {
     directionalColor: Vec3,
     ambient: Vec3,
     atmosphere: Atmosphere,
-    underwaterEnabled: boolean,
+    water: boolean | OverEye,
     windX = 0,
     windZ = 0,
     strength = 1,
@@ -167,7 +168,7 @@ export class CausticsRenderer {
     const inv = windSpeed > 1e-5 ? 1 / windSpeed : 0;
     gl.uniform2f(u['uWindDir'] ?? null, inv === 0 ? 1 : windX * inv, inv === 0 ? 0 : windZ * inv);
     gl.uniform1f(u['uWaveGain'] ?? null, sea.steepness);
-    bindAtmosphere(gl, u, atmosphere, camera.position[1] ?? 0, underwaterEnabled);
+    bindAtmosphere(gl, u, atmosphere, camera.position[1] ?? 0, water);
 
     gl.enable(gl.BLEND);
     blendKeeping(gl, gl.ONE, gl.ONE);

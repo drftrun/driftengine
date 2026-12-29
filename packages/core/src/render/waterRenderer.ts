@@ -29,6 +29,7 @@ import { blendCovering, blendKeeping, endBlend } from './sceneCoverage.ts';
 import { WEATHER_FLOATS } from './surfaceScene.ts';
 import { FULLSCREEN_VERT } from './shaders/fullscreen.ts';
 import { WATER_WET_FRAG } from './shaders/waterWet.ts';
+import type { OverEye } from './waveOverEye.ts';
 
 /**
  * An endless wave surface. Game-agnostic: it takes a height, colours and a
@@ -245,7 +246,8 @@ export class WaterRenderer {
   /** Set by the renderer from its quality at each draw, so a change reaches water already made. */
   reflectionFilterTaps: number;
   /** Refilled per draw rather than allocated; see `createResolvedWater`. */
-  private readonly resolved = createResolvedWater();
+  /** Where the body last drawn lies, and how built up its sea is. */
+  readonly laid = createResolvedWater();
   private readonly edge = createResolvedWaterEdge();
   private wet: WetPass | null = null;
 
@@ -328,9 +330,14 @@ export class WaterRenderer {
   }
 
   /**
-   * Draw the surface. Call *after* the sky: water writes depth and is occluded
-   * by geometry in front of it, but its far edge fades out, and that fade needs
-   * the sky already behind it to blend into.
+   * Draw the surface. Call *after* the sky: it is occluded by geometry in front
+   * of it, but its far edge fades out, and that fade needs the sky already behind
+   * it to blend into.
+   *
+   * **It leaves the depth as it was**, as on WebGPU: with the surface in it, a beam,
+   * smoke or sparks behind the water and drawn after it were refused. What that gives
+   * up is the depth keeping one wave behind another, which the order the sheet is
+   * drawn in does instead: see `buildWaterGrid`.
    */
   draw(
     gl: WebGL2RenderingContext,
@@ -341,7 +348,7 @@ export class WaterRenderer {
     directionalColor: Vec3,
     ambient: Vec3,
     atmosphere: Atmosphere,
-    underwaterEnabled: boolean,
+    over: boolean | OverEye,
     reflection: PlanarReflection | null,
     lights: PointLightSet | null = null,
     lightFalloff: 'smooth' | 'inverseSquare' = 'smooth',
@@ -371,7 +378,7 @@ export class WaterRenderer {
       this.farHalfExtent,
       windX,
       windZ,
-      this.resolved,
+      this.laid,
     );
     /* Its edge, where it has one, and the depth of what stands in it, copied only once something will read it. */
     const { edge } = this;
@@ -397,9 +404,9 @@ export class WaterRenderer {
     const above =
       depth === null &&
       behind !== null &&
-      underwaterEnabled &&
+      over !== false &&
       atmosphere.underwater?.window === true &&
-      (camera.position[1] as number) < settings.level &&
+      (camera.position[1] as number) < settings.level + (over === true ? 0 : over.height) &&
       screenOfPicture(behind.viewProjection, behind.reversed, false, edge)
         ? behind.takePicture()
         : null;
@@ -433,7 +440,7 @@ export class WaterRenderer {
         directionalColor,
         ambient,
         atmosphere,
-        underwaterEnabled,
+        over,
         lights,
         lightFalloff,
         shading ?? this.unshaded,
@@ -471,7 +478,7 @@ export class WaterRenderer {
       directionalColor,
       ambient,
       atmosphere,
-      underwaterEnabled,
+      over,
       lights,
       lightFalloff,
       shading ?? this.unshaded,
@@ -503,6 +510,7 @@ export class WaterRenderer {
     gl.uniform1i(u['uReflectionFilterTaps'] ?? null, this.reflectionFilterTaps);
 
     blendCovering(gl, gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
     gl.bindVertexArray(w.bounded ? this.patchVao : this.vao);
     gl.drawElements(
       gl.TRIANGLES,
@@ -511,6 +519,7 @@ export class WaterRenderer {
       0,
     );
     gl.bindVertexArray(null);
+    gl.depthMask(true);
 
     gl.enable(gl.CULL_FACE);
     endBlend(gl);
@@ -591,7 +600,7 @@ export class WaterRenderer {
     directionalColor: Vec3,
     ambient: Vec3,
     atmosphere: Atmosphere,
-    underwaterEnabled: boolean,
+    over: boolean | OverEye,
     lights: PointLightSet | null,
     lightFalloff: 'smooth' | 'inverseSquare',
     shading: WaterShading,
@@ -603,7 +612,7 @@ export class WaterRenderer {
     bindSunShade(gl, u, shading.sun, WATER_SUN_UNIT, shading.sunMap);
     gl.uniform4fv(u['uRainOn'] ?? u['uRainOn[0]'] ?? null, shading.weather ?? NO_WEATHER);
     bindWaterShade(gl, u, shading.lamps, WATER_LAMPS_UNIT, shading.lampMaps);
-    bindAtmosphere(gl, u, atmosphere, camera.position[1] ?? 0, underwaterEnabled);
+    bindAtmosphere(gl, u, atmosphere, camera.position[1] ?? 0, over);
   }
 
   /** For whoever draws water without a renderer's shadows: every light whole. */

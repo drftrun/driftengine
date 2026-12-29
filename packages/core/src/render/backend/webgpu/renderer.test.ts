@@ -40,6 +40,7 @@ import {
 import type { GpuSurface } from './device.ts';
 import type { ParticleInstances } from '../../particlePool.ts';
 import type { WaterBody } from '../../waterRenderer.ts';
+import { createWavePoint, wavePointAt } from '../../waveField.ts';
 import { PipelineCache } from './pipelineCache.ts';
 import { WebGPURenderer } from './renderer.ts';
 import type { RendererApi } from '../api.ts';
@@ -5367,6 +5368,43 @@ describe('drawing inside the mirror', () => {
     expect(taken([body, body])).toBe(0);
     expect(taken([{ ...body, edge: {} }, body, { ...body, edge: {} }])).toBe(1);
     expect(taken([{ ...body, edge: {} }], true)).toBe(0);
+  });
+
+  it('GOES INTO THE WATER WHERE THE WAVES HAVE IT, from the frame after they were drawn, and where a game says it is', () => {
+    const body: WaterBody = {
+      level: -1,
+      deepColor: [0, 0, 0],
+      shallowColor: [0, 0, 0],
+      agitation: 1,
+    };
+    const surfaceFor = (surfaceY: number): number => {
+      const { stub, renderer, scene } = withMirror();
+      /* Cells two hands wide, where the sheet is the wave itself. */
+      const water = renderer.createWater(160, 40);
+      const mesh = stubMesh(renderer);
+      const env = {
+        ...(scene.env as Environment),
+        underwater: { surfaceY, color: [0, 0, 0], fogDensity: 0.1, transitionDepth: 50 },
+      } as Environment;
+      for (let frame = 0; frame < 2; frame += 1) {
+        renderer.beginFrame([0, 0, 0]);
+        renderer.bindMeshPass(scene.camera, env);
+        renderer.drawMesh(mesh, mat4.create());
+        renderer.drawWater(water, scene.camera, 4, body, env, 2, 0);
+        renderer.endFrame();
+      }
+      const at =
+        flatFragmentScratch(variantFor(renderer.quality)).fields['uUnderwater']?.offset ?? -1;
+      /* How far in it is, over a hundred metres of crossing, says where the surface is held to be. */
+      const isIn = new DataView(litBlocks(renderer, stub.device)).getFloat32(at, true);
+      return isIn * 100 - 50 + ((scene.camera as Camera).position[1] as number);
+    };
+    const [x, , z] = (stubScene().camera as Camera).position as unknown as [number, number, number];
+    /* The steepest a sea is built is 1.35 of its table. */
+    const wave = wavePointAt(x, z, 4, 1, 0, 1.35, createWavePoint()).height;
+    expect(Math.abs(wave), 'or this says nothing').toBeGreaterThan(0.05);
+    expect(surfaceFor(-1)).toBeCloseTo(-1 + wave, 2);
+    expect(surfaceFor(-0.6), 'waves of its own, which it is not given twice').toBeCloseTo(-0.6, 5);
   });
 
   it('still takes a depth snapshot for a volume drawn outside the mirror', () => {

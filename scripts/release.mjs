@@ -186,6 +186,16 @@ export function readWorkspaces(root = ROOT) {
   return paths.map((relative) => ({ path: relative, manifest: read(relative) }));
 }
 
+/**
+ * Of the files that changed, those a release is made for. Tests are not published. A README is, and is still no release by itself: it
+ * quotes what its package weighs with core, so every release of core would have published them all. What it gives up is a README on
+ * the registry that is a few bytes out until its package has something new.
+ */
+export function worthReleasing(files) {
+  const published = files.filter((file) => !/\.test\.[a-z]+$/.test(file));
+  return published.every((file) => file.endsWith('/README.md')) ? [] : published;
+}
+
 /** What is published of a workspace that changed since its own release, tests aside: they are not published. */
 function changedFiles(one, workspaces) {
   const dir = path.dirname(one.path);
@@ -204,10 +214,12 @@ function changedFiles(one, workspaces) {
     encoding: 'utf8',
   });
   const manifest = `${dir}/package.json`;
-  return out
-    .split('\n')
-    .filter((file) => file !== '' && !/\.test\.[a-z]+$/.test(file))
-    .filter((file) => file !== manifest || !onlyRangesMoved(asReleased(one) ?? {}, one.manifest));
+  return worthReleasing(
+    out
+      .split('\n')
+      .filter((file) => file !== '')
+      .filter((file) => file !== manifest || !onlyRangesMoved(asReleased(one) ?? {}, one.manifest)),
+  );
 }
 
 /** A package's manifest as it was released, and as the registry has it: at its version's tag. Undefined before any. */

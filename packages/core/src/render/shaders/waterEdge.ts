@@ -4,7 +4,7 @@
  *
  * No backticks below, comments included: this is a template literal.
  */
-import { GERSTNER_TOWARDS_WIND, GERSTNER_WAVES } from '../waveField.ts';
+import { GERSTNER_TOWARDS_WIND, WAVE_FADE, GERSTNER_WAVES } from '../waveField.ts';
 
 const GRAVITY = 9.81;
 /** Four numbers as a GLSL vec4, to six places. */
@@ -42,7 +42,7 @@ vec4 wavePhases(vec2 p, float time, vec4 wx, vec4 wz) {
 /* How much of the waves there is at a place of a body, none at its rim: the vertex stage fades them by this. */
 float waveFadeAt(vec2 grid, vec2 nearHalf) {
   vec2 rimFraction = abs(grid) / max(nearHalf, vec2(1e-4));
-  return 1.0 - smoothstep(0.35, 0.97, max(rimFraction.x, rimFraction.y));
+  return 1.0 - smoothstep(${WAVE_FADE[0].toFixed(2)}, ${WAVE_FADE[1].toFixed(2)}, max(rimFraction.x, rimFraction.y));
 }
 `;
 

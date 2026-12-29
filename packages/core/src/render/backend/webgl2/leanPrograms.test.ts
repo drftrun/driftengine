@@ -375,3 +375,62 @@ test('A POSED MESH IS DRAWN LEAN AS WELL, WHATEVER SHADES IT, and a blended draw
   expect(fragment).toContain('const bool MODEL_SKIN = true;');
   expect(fragment).toContain('const bool SURFACE_EXTRAS = false;');
 });
+
+test('ALL THAT HAS BEEN DRAWN HAS ITS LEAN PROGRAM AT ONCE WHERE A GAME WAITS FOR THEM, one after another', async () => {
+  for (const query of [QUERY, null]) {
+    const { leans, state } = compiling(query);
+    const take = (key: string) => leans.take(key, () => ({ vertex: 'v', fragment: 'f' }));
+    expect([take('a'), take('b')]).toEqual([null, null]);
+    expect(state.linked, 'the first frames start none').toBe(0);
+    const waited = leans.makeAll();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    if (query !== null) expect(state.linked, 'one at a time').toBe(1);
+    state.done = true;
+    await waited;
+    expect(state.linked).toBe(2);
+    expect(take('a')).not.toBeNull();
+    expect(take('b')).not.toBeNull();
+  }
+});
+
+test('and one the driver refuses is not waited for again', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const { leans, state, take } = compiling(QUERY);
+  state.done = true;
+  state.links = false;
+  take();
+  await leans.makeAll();
+  expect(take()).toBeNull();
+  expect(state.linked).toBe(1);
+  warn.mockRestore();
+});
+
+test('A RENDERER TOLD TO WAIT FOR THEM DRAWS ITS NEXT FRAME WITH LEAN PROGRAMS', async () => {
+  const { canvas, calls } = recordingGl();
+  const renderer = new Renderer(canvas, resolveRenderQuality({}));
+  const camera = new Camera();
+  camera.updateMatrices(1);
+  const mesh = renderer.createMesh({
+    positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+    normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+    colors: new Float32Array(9).fill(1),
+    emissive: new Float32Array(3),
+    indices: new Uint32Array([0, 1, 2]),
+  });
+  const frame = (): void => {
+    renderer.beginFrame([0, 0, 0]);
+    renderer.bindMeshPass(camera, createEnvironment());
+    renderer.drawMesh(mesh, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]));
+    renderer.endFrame();
+  };
+  const lean = (): number =>
+    calls.filter(
+      ({ name, args }) =>
+        name === 'shaderSource' && String(args[1]).includes('const bool SURFACE_EXTRAS = false;'),
+    ).length;
+  frame();
+  await renderer.ready();
+  expect(lean(), 'which a wait for what was started does not').toBe(0);
+  await renderer.ready({ leanShaders: true });
+  expect(lean()).toBeGreaterThan(0);
+});

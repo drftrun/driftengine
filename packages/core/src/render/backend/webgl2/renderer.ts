@@ -255,7 +255,7 @@ import { createDriftLightUniforms, resolveDriftLight } from '../../driftLight/un
  * Beyond this the velocity is shortened and the direction kept.
  */
 
-import type { RendererApi } from '../api.ts';
+import type { ReadyOptions, RendererApi } from '../api.ts';
 import { flatFrag, flatVert } from '../../shaders/flat/index.ts';
 import { skinEight } from '../../shaders/skinning.ts';
 import { HalfVolumes } from '../../lightVolumeHalf.ts';
@@ -424,6 +424,7 @@ import {
 } from '../../lightVolumeDraw.ts';
 import type { PlumeOptions, PlumePlacement } from '../../plumeRenderer.ts';
 import { WaterRenderer } from '../../waterRenderer.ts';
+import { WaveOverEye, type OverEye } from '../../waveOverEye.ts';
 import type { WaterBehind, WaterBody } from '../../waterRenderer.ts';
 import { CausticsRenderer } from '../../causticsRenderer.ts';
 import type { CausticSheet } from '../../causticsRenderer.ts';
@@ -4031,8 +4032,10 @@ export class WebGL2Renderer implements RendererApi {
    * **It waits without holding the thread**, as the other backend's does: it asks the driver
    * whether each is done, which does not wait, and yields between asks. A driver that never says
    * done is asked the way that waits after `READY_MAX_POLLS`, so this cannot hang a loading screen.
+   *
+   * **With `leanShaders`, everything drawn so far has its lean program as well**: see the other backend's.
    */
-  async ready(): Promise<void> {
+  async ready({ leanShaders = false }: ReadyOptions = {}): Promise<void> {
     this.releaseRun();
     for (let polls = 0; this.modelPending.size > 0 && !this.contextLost; polls++) {
       for (const [key, started] of this.modelPending) {
@@ -4053,6 +4056,7 @@ export class WebGL2Renderer implements RendererApi {
         await new Promise<void>((resolve) => setTimeout(resolve, READY_POLL_MS));
       }
     }
+    if (leanShaders && this.quality.leanShaders && !this.contextLost) await this.leans.makeAll();
   }
 
   dispose(options: { releaseContext?: boolean } = {}): void {
@@ -4635,6 +4639,13 @@ export class WebGL2Renderer implements RendererApi {
   private passClip(): Float32Array | null {
     if (this.reflectionPassActive) return this.planarReflection?.clipPlane ?? null;
     return this.mirrorDrawn?.clip ?? null;
+  }
+
+  /** The waves over the eye, which decide whether it is under water: see `waveOverEye.ts`. */
+  private readonly waveOver = new WaveOverEye();
+  /** What every pass is told of the water the eye may be in: how much higher than said it stands, or that the profile has none. */
+  private get waterHere(): OverEye | false {
+    return this.quality.underwaterAtmosphere && this.waveOver;
   }
 
   /** The height the medium is resolved at: the viewer's, whom a mirror's camera stands across from. */
@@ -6656,7 +6667,8 @@ export class WebGL2Renderer implements RendererApi {
     // waterline is, and leaving it to each call site is how one of them ends up
     // raining dust into the sea.
     const surface = env.underwater?.surfaceY;
-    const submerged = surface !== undefined && (camera.position[1] ?? 0) < surface;
+    const submerged =
+      surface !== undefined && (camera.position[1] ?? 0) < surface + this.waveOver.height;
     if (
       streaks.draw(
         this.gl,
@@ -7019,7 +7031,7 @@ export class WebGL2Renderer implements RendererApi {
      * single biggest tell: a drift beside a brazier threw grey grit at night.
      */
     bindPointLights(gl, u, env, this.quality.pointLightFalloff);
-    bindAtmosphere(gl, u, env, this.mediumHeight(camera), this.quality.underwaterAtmosphere);
+    bindAtmosphere(gl, u, env, this.mediumHeight(camera), this.waterHere);
     if (this.materialDoubleSided) gl.disable(gl.CULL_FACE);
     batch.drawTo(gl, data.count);
     if (this.materialDoubleSided) gl.enable(gl.CULL_FACE);
@@ -7135,7 +7147,7 @@ export class WebGL2Renderer implements RendererApi {
     gl.uniform1i(u['uOutputTransform'] ?? null, this.passGrade());
     gl.uniform1f(u['uOutputExposure'] ?? null, this.passGradeExposure());
     bindPointLights(gl, u, env, this.quality.pointLightFalloff);
-    bindAtmosphere(gl, u, env, this.mediumHeight(camera), this.quality.underwaterAtmosphere);
+    bindAtmosphere(gl, u, env, this.mediumHeight(camera), this.waterHere);
     falling.draw(gl, count);
   }
 
@@ -7183,7 +7195,7 @@ export class WebGL2Renderer implements RendererApi {
     gl.uniform1f(u['uCoreGain'] ?? null, coreGain);
     gl.uniform1i(u['uOutputTransform'] ?? null, this.passGrade());
     gl.uniform1f(u['uOutputExposure'] ?? null, this.passGradeExposure());
-    bindAtmosphere(gl, u, env, this.mediumHeight(camera), this.quality.underwaterAtmosphere);
+    bindAtmosphere(gl, u, env, this.mediumHeight(camera), this.waterHere);
     batch.drawTo(gl, count);
   }
 
@@ -7297,7 +7309,7 @@ export class WebGL2Renderer implements RendererApi {
     gl.uniform1f(u['uSoftness'] ?? null, softness);
     gl.uniform1i(u['uOutputTransform'] ?? null, this.passGrade());
     gl.uniform1f(u['uOutputExposure'] ?? null, this.passGradeExposure());
-    bindAtmosphere(gl, u, env, this.mediumHeight(camera), this.quality.underwaterAtmosphere);
+    bindAtmosphere(gl, u, env, this.mediumHeight(camera), this.waterHere);
     lines.drawTo(gl, count, additive);
   }
 
@@ -7343,7 +7355,7 @@ export class WebGL2Renderer implements RendererApi {
     gl.uniform3fv(u['uCameraPos'] ?? null, camera.position);
     gl.uniform1i(u['uOutputTransform'] ?? null, this.passGrade());
     gl.uniform1f(u['uOutputExposure'] ?? null, this.passGradeExposure());
-    bindAtmosphere(gl, u, env, this.mediumHeight(camera), this.quality.underwaterAtmosphere);
+    bindAtmosphere(gl, u, env, this.mediumHeight(camera), this.waterHere);
 
     gl.uniform1f(u['uSnow'] ?? null, Math.min(1, Math.max(0, env.snow ?? 0)));
     // Foliage is thin and seen from both faces; culling it loses half of it.
@@ -7508,7 +7520,7 @@ export class WebGL2Renderer implements RendererApi {
       this.frameViewFor(camera),
       timeSeconds,
       env,
-      this.quality.underwaterAtmosphere,
+      this.waterHere,
       this.mediumHeight(camera),
       this.passClip(),
       windX,
@@ -7546,7 +7558,7 @@ export class WebGL2Renderer implements RendererApi {
       env.directionalColor,
       env.ambient,
       env,
-      this.quality.underwaterAtmosphere,
+      this.waterHere,
       this.reflectionReadyThisFrame ? this.planarReflection : null,
       env,
       this.quality.pointLightFalloff,
@@ -7557,8 +7569,8 @@ export class WebGL2Renderer implements RendererApi {
       this.waterBehindFor(camera),
       this.waterShadingFor(env),
     );
-    /* The surface is in the depth now, and a beam that asks next ends on it. */
-    if (this.waterBehind.taken !== null) this.sceneTarget?.forgetDepth();
+    if (!this.probePassActive && !this.capturePassActive)
+      this.waveOver.meet(settings, env.underwater, camera.position, water.laid, timeSeconds);
   }
 
   /**
@@ -7667,7 +7679,7 @@ export class WebGL2Renderer implements RendererApi {
       env.directionalColor,
       env.ambient,
       env,
-      this.quality.underwaterAtmosphere,
+      this.waterHere,
       windX,
       windZ,
       strength,
@@ -10416,6 +10428,7 @@ export class WebGL2Renderer implements RendererApi {
       this.resize();
     }
     this.hasBegun = true;
+    this.waveOver.begin();
     this.gpuTimer.drawing();
     this.leans.countFrame();
     /* One frame of the jitter's sequence however many times the frame binds its camera. */
@@ -11553,7 +11566,7 @@ export class WebGL2Renderer implements RendererApi {
     gl.uniform4fv(u['uClipPlane'] ?? null, this.passClip() ?? NO_CLIP_PLANE);
     resolveSurfaceScene(env, this.surfaceScene);
     gl.uniform4fv(u['uSurfaceScene'] ?? null, this.surfaceScene);
-    bindAtmosphere(gl, u, env, this.mediumHeight(camera), this.quality.underwaterAtmosphere);
+    bindAtmosphere(gl, u, env, this.mediumHeight(camera), this.waterHere);
     /* The emissive gain and the night factor, as the pass set them. See `uEmission`. */
     gl.uniform2fv(u['uEmission'] ?? null, this.emission);
     /* Absent means zero, so a world written before this term existed adds nothing. */
@@ -13209,7 +13222,7 @@ export class WebGL2Renderer implements RendererApi {
       u,
       options.env ?? options.medium?.atmosphere ?? CLEAR_AIR,
       this.mediumHeight(camera),
-      this.quality.underwaterAtmosphere,
+      this.waterHere,
     );
 
     /*
@@ -13225,6 +13238,7 @@ export class WebGL2Renderer implements RendererApi {
       length,
       spread,
       this.volume,
+      camera.near,
     );
 
     /*
@@ -13426,7 +13440,7 @@ export class WebGL2Renderer implements RendererApi {
     const clip = this.passClip();
     gl.uniform1i(u['uClipEnabled'] ?? null, clip === null ? 0 : 1);
     if (clip !== null) gl.uniform4fv(u['uClipPlane'] ?? null, clip);
-    bindAtmosphere(gl, u, env, this.mediumHeight(camera), this.quality.underwaterAtmosphere);
+    bindAtmosphere(gl, u, env, this.mediumHeight(camera), this.waterHere);
 
     gl.enable(gl.BLEND);
     blendKeeping(gl, gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -13500,7 +13514,7 @@ export class WebGL2Renderer implements RendererApi {
     gl.uniform1f(u['uCloudAmount'] ?? null, sky.clouds ?? 1);
     gl.uniform1i(u['uOutputTransform'] ?? null, this.passGrade());
     gl.uniform1f(u['uOutputExposure'] ?? null, this.passGradeExposure());
-    bindAtmosphere(gl, u, env, this.mediumHeight(camera), this.quality.underwaterAtmosphere);
+    bindAtmosphere(gl, u, env, this.mediumHeight(camera), this.waterHere);
 
     /*
      * One triangle over the whole picture has no back, and in a mirror or a probe's face, whose triangles are told to be

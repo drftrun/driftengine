@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  worthReleasing,
   builtFrom,
   onlyRangesMoved,
   planRelease,
@@ -173,6 +174,15 @@ test("RELEASES WHAT IT WOULD OTHERWISE BREAK: a package left alone whose publish
       published: dev,
     }).released.includes('@driftengine/game'),
   );
+});
+
+test('A README BY ITSELF RELEASES NOTHING: it quotes what a package weighs, which moves with every release of core', () => {
+  assert.deepEqual(worthReleasing(['packages/audio/README.md']), []);
+  assert.deepEqual(worthReleasing(['packages/audio/src/mix.test.ts']), []);
+  assert.deepEqual(worthReleasing(['packages/audio/README.md', 'packages/audio/src/mix.ts']), [
+    'packages/audio/README.md',
+    'packages/audio/src/mix.ts',
+  ]);
 });
 
 test('A MANIFEST WHOSE ENGINE RANGES OR VERSION ALONE MOVED IS NOT A CHANGE TO RELEASE', () => {

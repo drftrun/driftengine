@@ -76,7 +76,7 @@ import { clamp } from '../../../math/scalar.ts';
 import { Camera } from '../../camera.ts';
 import { PickableSet } from '../../pickable.ts';
 import type { PickHit, PickableSource } from '../../pickable.ts';
-import type { RendererApi } from '../api.ts';
+import type { ReadyOptions, RendererApi } from '../api.ts';
 import { GpuTimestamps } from './gpuTimestamps.ts';
 import { clampForPart } from '../../gpuCapability.ts';
 import { WEBGPU_KEPT, qualityStep, sayKept } from '../../liveQuality.ts';
@@ -122,6 +122,7 @@ import {
   waterAppearance,
   type ResolvedWater,
 } from '../../waterDraw.ts';
+import { WaveOverEye, type OverEye } from '../../waveOverEye.ts';
 import { createResolvedWaterEdge, resolveWaterEdge, screenOfPicture } from '../../waterEdge.ts';
 import type { ResolvedWaterEdge } from '../../waterEdge.ts';
 import type { WaterBody } from '../../waterRenderer.ts';
@@ -1814,9 +1815,13 @@ export class WebGPURenderer implements RendererApi {
    *
    * Safe to call at any point and safe to call more than once: it waits for whatever is in
    * flight at the time, so a consumer that builds more meshes later can wait again.
+   *
+   * **With `leanShaders`, everything drawn so far has its lean shader as well** (`RenderQuality.leanShaders`), which otherwise
+   * is made a little after it is first drawn, in the middle of the game: what a loading screen asks for once it has drawn what
+   * its scene will show. It takes longer by as many compiles.
    */
-  async ready(): Promise<void> {
-    await Promise.all(this.pipelineCaches().map((cache) => cache.ready()));
+  async ready(options: ReadyOptions = {}): Promise<void> {
+    await Promise.all(this.pipelineCaches().map((cache) => cache.ready(options)));
   }
 
   /**
@@ -3808,6 +3813,13 @@ export class WebGPURenderer implements RendererApi {
     glass: undefined,
   };
 
+  /** The waves over the eye, which decide whether it is under water: see `waveOverEye.ts`. */
+  private readonly waveOver = new WaveOverEye();
+  /** What every pass is told of the water the eye may be in: how much higher than said it stands, or that the profile has none. */
+  private get waterHere(): OverEye | false {
+    return this.quality.underwaterAtmosphere && this.waveOver;
+  }
+
   private reflectionPassActive = false;
   /** Said once: a mirror asked for outside a frame is a call-order fault, not a device limit. */
   private saidMirrorOutsideFrame = false;
@@ -4110,7 +4122,7 @@ export class WebGPURenderer implements RendererApi {
     const medium = resolveAtmosphere(
       env,
       this.atmosphereHeight(camera),
-      this.quality.underwaterAtmosphere,
+      this.waterHere,
       this.medium,
     );
     writeMediumFields(FILM_FRAG_FIELDS, f, medium);
@@ -6130,12 +6142,7 @@ export class WebGPURenderer implements RendererApi {
       if (has('uLightCone')) scatterInto(f, fields['uLightCone'], lights.conesAndFalloffs, 4);
     }
 
-    const medium = resolveAtmosphere(
-      env,
-      camera.position[1] ?? 0,
-      this.quality.underwaterAtmosphere,
-      this.medium,
-    );
+    const medium = resolveAtmosphere(env, camera.position[1] ?? 0, this.waterHere, this.medium);
     writeMediumFields(fields, f, medium);
     /* Only the mote fragment declares this — spark and smoke stay unconditionally fogged and
        have no such field. See ParticleBatchOptions.fog. */
@@ -6407,7 +6414,7 @@ export class WebGPURenderer implements RendererApi {
     const medium = resolveAtmosphere(
       env,
       this.atmosphereHeight(camera),
-      this.quality.underwaterAtmosphere,
+      this.waterHere,
       this.medium,
     );
     writeMediumSlot(frags, fragmentSlot, PLUME_FRAG_FIELDS, medium);
@@ -6803,6 +6810,8 @@ export class WebGPURenderer implements RendererApi {
     v.set(w.forward, atV('uGridForward'));
     v.set(w.windDir, atV('uWindDir'));
     v[atV('uWaveGain')] = w.waveGain;
+    if (!this.probePassActive && !this.capturePassActive)
+      this.waveOver.meet(settings, env.underwater, camera.position, w, seconds);
 
     const edge = this.waterEdge;
     const edged =
@@ -6825,7 +6834,7 @@ export class WebGPURenderer implements RendererApi {
       !edged &&
       this.quality.underwaterAtmosphere &&
       env.underwater?.window === true &&
-      (camera.position[1] as number) < settings.level &&
+      (camera.position[1] as number) < settings.level + this.waveOver.height &&
       screenOfPicture(camera.viewProjection, REVERSED_DEPTH, true, edge)
         ? this.pictureAboveWater()
         : null;
@@ -6887,12 +6896,7 @@ export class WebGPURenderer implements RendererApi {
     scatterInto(f, WATER_FRAG_FIELDS['uLightDir'], lights.directions, 3);
     scatterInto(f, WATER_FRAG_FIELDS['uLightCone'], lights.conesAndFalloffs, 4);
 
-    const medium = resolveAtmosphere(
-      env,
-      camera.position[1] ?? 0,
-      this.quality.underwaterAtmosphere,
-      this.medium,
-    );
+    const medium = resolveAtmosphere(env, camera.position[1] ?? 0, this.waterHere, this.medium);
     writeMediumFields(WATER_FRAG_FIELDS, f, medium);
 
     /* No reflection pass yet: the shader's own "off" path, not an improvised one. */
@@ -7062,7 +7066,14 @@ export class WebGPURenderer implements RendererApi {
       }
       return field.offset;
     };
-    const resolved = resolveLightVolume(model, camera.position, length, spread, this.volume);
+    const resolved = resolveLightVolume(
+      model,
+      camera.position,
+      length,
+      spread,
+      this.volume,
+      camera.near,
+    );
 
     ring.writeFloats(fragmentSlot, at('uCameraLocal'), resolved.cameraLocal);
     ring.writeFloats(fragmentSlot, at('uModelWorld'), model as Float32Array);
@@ -7082,7 +7093,7 @@ export class WebGPURenderer implements RendererApi {
       resolveAtmosphere(
         options.env ?? options.medium?.atmosphere ?? CLEAR_AIR,
         this.atmosphereHeight(camera),
-        this.quality.underwaterAtmosphere,
+        this.waterHere,
         this.medium,
       ),
     );
@@ -7355,7 +7366,8 @@ export class WebGPURenderer implements RendererApi {
     if (!this.canDraw()) return;
 
     const surface = env.underwater?.surfaceY;
-    const submerged = surface !== undefined && (camera.position[1] ?? 0) < surface;
+    const submerged =
+      surface !== undefined && (camera.position[1] ?? 0) < surface + this.waveOver.height;
     const settled = resolveWindStreaks(
       wind.speed,
       wind.driftX,
@@ -7633,12 +7645,7 @@ export class WebGPURenderer implements RendererApi {
     f[atF('uOutputExposure')] = this.passGradeExposure();
     f.set(camera.position, atF('uCameraPos'));
     /* The medium, through the same resolver every other pass here binds from. */
-    const medium = resolveAtmosphere(
-      env,
-      camera.position[1] ?? 0,
-      this.quality.underwaterAtmosphere,
-      this.medium,
-    );
+    const medium = resolveAtmosphere(env, camera.position[1] ?? 0, this.waterHere, this.medium);
     writeMediumFields(BOLT_FRAG_FIELDS, f, medium);
 
     this.boltVerts.writeBlock(vertexSlot, this.boltVertBlock);
@@ -7803,12 +7810,7 @@ export class WebGPURenderer implements RendererApi {
     this.lineFrags.writeInt(fragmentSlot, atF('uOutputTransform'), this.passGrade());
     this.lineFrags.writeFloat(fragmentSlot, atF('uOutputExposure'), this.passGradeExposure());
     /* The medium, through the same resolver every other pass here binds from. */
-    const medium = resolveAtmosphere(
-      env,
-      camera.position[1] ?? 0,
-      this.quality.underwaterAtmosphere,
-      this.medium,
-    );
+    const medium = resolveAtmosphere(env, camera.position[1] ?? 0, this.waterHere, this.medium);
     writeMediumSlot(this.lineFrags, fragmentSlot, LINE_FRAG_FIELDS, medium);
 
     const linePipe = linePipeline(
@@ -10360,6 +10362,7 @@ export class WebGPURenderer implements RendererApi {
       this.resize();
     }
     this.hasBegun = true;
+    this.waveOver.begin();
     this.cullFrame += 1;
     for (const cache of this.pipelineTargets) cache.countFrame();
     this.latePipelines?.countFrame();
@@ -11210,7 +11213,7 @@ export class WebGPURenderer implements RendererApi {
     const meshMedium = resolveAtmosphere(
       env,
       this.atmosphereHeight(camera),
-      this.quality.underwaterAtmosphere,
+      this.waterHere,
       this.medium,
     );
     writeMediumFields(this.fragment.fields, f, meshMedium);
@@ -11519,7 +11522,7 @@ export class WebGPURenderer implements RendererApi {
     const medium = resolveAtmosphere(
       env,
       this.atmosphereHeight(camera),
-      this.quality.underwaterAtmosphere,
+      this.waterHere,
       this.medium,
     );
     writeMediumFields(this.fragment.fields, f, medium);
@@ -13472,12 +13475,7 @@ export class WebGPURenderer implements RendererApi {
     f.set(env.directionalColor, atF('uDirectionalColor'));
     f.set(env.ambient, atF('uAmbient'));
     f.set(camera.position, atF('uCameraPos'));
-    const medium = resolveAtmosphere(
-      env,
-      camera.position[1] ?? 0,
-      this.quality.underwaterAtmosphere,
-      this.medium,
-    );
+    const medium = resolveAtmosphere(env, camera.position[1] ?? 0, this.waterHere, this.medium);
     writeMediumFields(SCATTER_FRAG_FIELDS, f, medium);
     i[atF('uOutputTransform')] = this.passGrade();
     f[atF('uOutputExposure')] = this.passGradeExposure();
@@ -15380,7 +15378,7 @@ export class WebGPURenderer implements RendererApi {
     const medium = resolveAtmosphere(
       env,
       this.atmosphereHeight(camera),
-      this.quality.underwaterAtmosphere,
+      this.waterHere,
       this.medium,
     );
     writeMediumFields(real === null ? SKY_FIELDS : AIR_SKY_FIELDS, f, medium);
@@ -20388,7 +20386,7 @@ export class WebGPURenderer implements RendererApi {
     const medium = resolveAtmosphere(
       env,
       this.atmosphereHeight(camera),
-      this.quality.underwaterAtmosphere,
+      this.waterHere,
       this.medium,
     );
     writeMediumFields(CAUSTICS_FRAG_FIELDS, f, medium);
@@ -20505,12 +20503,7 @@ export class WebGPURenderer implements RendererApi {
     writeMediumFields(
       vertex,
       f,
-      resolveAtmosphere(
-        env,
-        this.atmosphereHeight(camera),
-        this.quality.underwaterAtmosphere,
-        this.medium,
-      ),
+      resolveAtmosphere(env, this.atmosphereHeight(camera), this.waterHere, this.medium),
     );
     this.fallingGradeInts[(fragment['uOutputTransform']?.offset ?? 0) / 4] = this.passGrade();
     this.fallingGrade[(fragment['uOutputExposure']?.offset ?? 4) / 4] = this.passGradeExposure();

@@ -5,9 +5,9 @@
  * **Told when a draw takes one and only what is out of date**, as every lit program but the plain one is: see
  * `litTarget.ts`.
  *
- * **Never waited for.** A context says when a program is ready with `KHR_parallel_shader_compile`; one
+ * **Never waited for in a frame.** A context says when a program is ready with `KHR_parallel_shader_compile`; one
  * without that query is given `compileFrames` to finish on its own, because asking any other way is the
- * wait itself, in the middle of a frame.
+ * wait itself, in the middle of a frame. Behind a loading screen a game can wait for all of them: `makeAll`.
  */
 import { finishProgram, startProgram, type StartedProgram } from '../../shader.ts';
 import { litTarget, type LitTarget } from './litTarget.ts';
@@ -22,9 +22,17 @@ export const LEAN_AFTER_FRAMES = 8;
  */
 export const LEAN_COMPILE_FRAMES = 30;
 
+/** What a program is made from, written out when it is started. */
+type LeanSources = () => { vertex: string; fragment: string };
+
+/** Between two asks whether the driver is done, in milliseconds, while a loading screen waits. */
+const ASK_EVERY_MS = 4;
+
 export class LeanPrograms {
   private readonly landed = new Map<string, LitTarget>();
   private readonly refused = new Set<string>();
+  /** Every one a draw has asked for, and what it is made from: what `makeAll` makes. */
+  private readonly asked = new Map<string, LeanSources>();
   /** One at a time: each is most of a second of a phone's compiler. */
   private started: {
     readonly key: string;
@@ -48,23 +56,68 @@ export class LeanPrograms {
   }
 
   /** The program `key` names, or null until it has landed: its compile is started by the first ask. */
-  take(key: string, sources: () => { vertex: string; fragment: string }): LitTarget | null {
+  take(key: string, sources: LeanSources): LitTarget | null {
     const held = this.landed.get(key);
     if (held !== undefined) return held;
-    if (this.frame < LEAN_AFTER_FRAMES || this.refused.has(key)) return null;
+    if (this.refused.has(key)) return null;
+    if (!this.asked.has(key)) this.asked.set(key, sources);
+    if (this.frame < LEAN_AFTER_FRAMES) return null;
     if (this.started === null) {
-      const { vertex, fragment } = sources();
-      const compiling = startProgram(this.gl, vertex, fragment, `flat.lean.${key}`);
-      this.started = { key, compiling, frame: this.frame };
+      this.start(key, sources);
       return null;
     }
-    const { compiling } = this.started;
-    const done =
+    const isDone =
       this.completion === null
         ? this.frame - this.started.frame > this.compileFrames
-        : this.gl.getProgramParameter(compiling.program, this.completion.COMPLETION_STATUS_KHR);
-    if (done !== true) return null;
-    const ready = this.started.key;
+        : this.saysDone(this.started.compiling, this.completion);
+    if (!isDone) return null;
+    this.finish();
+    return this.landed.get(key) ?? null;
+  }
+
+  /**
+   * Every one asked for so far, made one after another without holding the page: a driver that says when it is done is asked now
+   * and then, and one that does not is given a moment and then waited for, which behind a loading screen nobody sees.
+   */
+  async makeAll(): Promise<void> {
+    for (;;) {
+      if (this.started === null) {
+        const next = [...this.asked].find(
+          ([key]) => !this.landed.has(key) && !this.refused.has(key),
+        );
+        if (next === undefined) return;
+        this.start(...next);
+      }
+      do {
+        // platform: browser default — a yield between two asks of the driver, in a browser module
+        await new Promise<void>((resolve) => setTimeout(resolve, ASK_EVERY_MS));
+        /* A frame drawn meanwhile may have taken it, or a lost context all of them. */
+      } while (
+        this.started !== null &&
+        this.completion !== null &&
+        !this.saysDone(this.started.compiling, this.completion)
+      );
+      if (this.started !== null) this.finish();
+    }
+  }
+
+  private start(key: string, sources: LeanSources): void {
+    const { vertex, fragment } = sources();
+    const compiling = startProgram(this.gl, vertex, fragment, `flat.lean.${key}`);
+    this.started = { key, compiling, frame: this.frame };
+  }
+
+  private saysDone(
+    { program }: StartedProgram,
+    { COMPLETION_STATUS_KHR }: { readonly COMPLETION_STATUS_KHR: number },
+  ): boolean {
+    return this.gl.getProgramParameter(program, COMPLETION_STATUS_KHR) === true;
+  }
+
+  /** Take over the one that was started, which waits for the driver where it is not done. */
+  private finish(): void {
+    if (this.started === null) return;
+    const { key: ready, compiling } = this.started;
     this.started = null;
     try {
       const program = finishProgram(this.gl, compiling);
@@ -75,7 +128,6 @@ export class LeanPrograms {
       this.refused.add(ready);
       console.warn(`[driftengine] a lean program was refused, and the whole one draws: ${error}`);
     }
-    return this.landed.get(key) ?? null;
   }
 
   /** Every program that has landed, for a pass to be written into. */

@@ -1,5 +1,59 @@
 [
   {
+    "version": "4.30.2",
+    "date": "2026-12-29",
+    "packages": [
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/hair",
+      "@driftengine/mcp"
+    ],
+    "entries": [
+      {
+        "kind": "added",
+        "text": "Once a game is under way, a surface that uses little of the lit shader gets one cut down to it, made a little after it is first drawn. On a slow device that is a few frames of a tenth of a second and more where a new place begins. `ready({ leanShaders: true })` makes them at once for everything drawn so far, on both backends, and resolves when they are there: draw each place once behind a loading screen and then wait. The screen stays up longer by as many compiles, so nothing asks for it by itself, and `ready()` alone waits for what it did.",
+        "short": "`renderer.ready({ leanShaders: true })` has the short shaders made behind a loading screen, so none is made in the middle of the game."
+      },
+      {
+        "kind": "fixed",
+        "text": "`env.underwater.surfaceY` is the water's still level, and the renderer now adds the waves over the camera itself, off the very sheet it draws, for the body it draws at that level. By the still level alone a trough that passed left the camera in the air and the sky was drawn as from below, over water one looked down on. A height no body is drawn at is taken as it is, so a game that adds the waves itself has them once. The waves are the last frame's, which is three centimetres out at the most. `atmosphereFog` takes the same as its third argument.",
+        "short": "A camera half in the water sees clear air over the line and water under it: whether it is under is asked of the wave that is over it, not of the still level."
+      },
+      {
+        "kind": "fixed",
+        "text": "A look from below left the water at the height the water has over the camera, so the top of a post or a wall under a wave further off was drawn as through air, with a level line right across the picture under the surface that covered it. Once the camera is in the water, all that is under the highest crest is in it: what is truly above is behind the surface or in its window. Rain still ends at the still level.",
+        "short": "Seen from under water, posts and walls keep the water's colour up to the wave that covers them, with no level line across the picture."
+      },
+      {
+        "kind": "fixed",
+        "text": "On WebGL2 a body of water wrote its depth, and a beam, smoke or sparks behind it that were drawn after it were refused; WebGPU never wrote it. Now neither does, so draw what is seen through after the water, as the manual says. A mesh drawn after the water and standing behind it is drawn over it, as it is on WebGPU.",
+        "short": "On WebGL2, what is seen through and stands behind or under water is drawn: a lamp's beam under a lake was missing there."
+      },
+      {
+        "kind": "fixed",
+        "text": "The hull a beam is drawn on is 15 % wider than the light in it, and whether the camera is inside was asked of the light. Between the two only the front of the hull was drawn, all of it behind the camera, and the beam was gone for as long as the camera stood there: half a metre for a beam begun sixty metres off. It is asked of the hull now, and a camera so near that the front would be cut away counts as inside as well. A hull made narrower to get round it does no harm. Both backends.",
+        "short": "A beam of light no longer vanishes in a narrow range while the camera turns or walks past its edge."
+      },
+      {
+        "kind": "fixed",
+        "text": "With no depth to hold them apart, the sea's waves are kept behind one another by the order they are drawn in, which was right for one way of looking and laid waves far off over nearer crests for the others. The open sea is drawn from its rim inward, which is from far to near for every way at once and costs nothing in a frame. A sea with an odd number of cells is a row out.",
+        "short": "On WebGPU a wave far off is never laid over a nearer crest, whichever way you look over the sea."
+      },
+      {
+        "kind": "fixed",
+        "text": "What a long lit program keeps in memory for want of registers showed in what was drawn after it, on Intel cards under Linux: single blue, red or green pixels over people, and a grain over hair drawn as cards, for the first seconds and for good on skin under several lamps. The driver is made to wait after each such draw, on Intel cards alone; measured on an Iris Xe, 0.8 to 1.4 ms with every program long, and nothing where the short ones are in. The short ones are started from the first frame there.",
+        "short": "On Intel cards with WebGPU, people and hair no longer show single bright blue, red or green pixels."
+      },
+      {
+        "kind": "fixed",
+        "text": "`Hair` asked `hair.motion` for its `followers`, which came with 4.30.1, so an object of a game's own put in that place, with `line`, `out` and `hasMoved` as before, stopped it with an error where the pass is made. Without that field it draws as it did.",
+        "short": "A game that puts a motion of its own in place of `hair.motion` works again."
+      }
+    ]
+  },
+  {
     "version": "4.30.1",
     "date": "2026-12-29",
     "packages": [

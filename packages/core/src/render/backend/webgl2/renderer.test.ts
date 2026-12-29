@@ -28,6 +28,8 @@ import {
 } from '../../lightBudget.ts';
 import { createMeshInstances } from '../../instances.ts';
 import { eyeModel, hairModel, skinModel } from '../../surfaceModel.ts';
+import type { WaterBody } from '../../waterRenderer.ts';
+import { createWavePoint, wavePointAt } from '../../waveField.ts';
 
 /**
  * Whether order-independent transparency is on, asked the only way a caller can ask it.
@@ -3711,4 +3713,93 @@ test('A RENDERER MADE BY THE FACTORY SENDS PICTURES THE WAY ITS DEVICE READS THE
   const chains = usual.calls.filter((call) => call.name === 'generateMipmap').length;
   other.createSurfaceTexture({ width: 4, height: 4 } as unknown as ImageBitmap);
   expect(usual.calls.filter((call) => call.name === 'generateMipmap')).toHaveLength(chains + 1);
+});
+
+/*
+ * As its twin on WebGPU. With the surface in the depth, whatever is seen through it and drawn after it was refused: a lamp's
+ * beam under a lake was there on one backend and gone on the other.
+ */
+test('WATER LEAVES THE DEPTH AS IT FOUND IT, so that a beam behind it can still be drawn', () => {
+  const { gl, canvas, calls } = recordingGl({ extensions: ['EXT_color_buffer_float'] });
+  const renderer = new Renderer(canvas, resolveRenderQuality({ water: true }));
+  const water = renderer.createWater(4);
+  const camera = new Camera();
+  camera.position[1] = 2;
+  camera.updateMatrices(16 / 9);
+  const env = createEnvironment();
+  renderer.beginFrame([0, 0, 0]);
+  renderer.bindMeshPass(camera, env);
+  calls.length = 0;
+  const pool = { centreX: 0, centreZ: 0, halfWidth: 3, halfDepth: 3 };
+  for (const bounds of [undefined, pool])
+    renderer.drawWater(
+      water,
+      camera,
+      0,
+      { level: 0, deepColor: [0, 0, 0], shallowColor: [0, 0, 0], ...(bounds && { bounds }) },
+      env,
+    );
+  let [writes, tests] = [true, true];
+  const sheets: [boolean, boolean][] = [];
+  for (const { name, args } of calls) {
+    if (name === 'depthMask') writes = args[0] === true;
+    if (args[0] === gl.DEPTH_TEST && (name === 'enable' || name === 'disable'))
+      tests = name === 'enable';
+    if (name === 'drawElements') sheets.push([writes, tests]);
+  }
+  expect(sheets, 'held to what stands before it, and in nobody else’s way').toEqual([
+    [false, true],
+    [false, true],
+  ]);
+  expect([writes, tests], 'and left as it was').toEqual([true, true]);
+});
+
+/* As its twin on WebGPU. By the still level alone, an eye in a trough had the sky of one under water over a sea it looked down on. */
+test('AN EYE GOES INTO THE WATER WHERE THE WAVES HAVE IT, from the frame after they were drawn, and where a game says it is', () => {
+  const surfaceFor = (surfaceY: number): number[] => {
+    const { gl, canvas, calls } = recordingGl({ uniforms: ['uUnderwater'] });
+    const renderer = new Renderer(canvas, resolveRenderQuality({ water: true }));
+    /* Cells two hands wide, where the sheet is the wave itself. */
+    const water = renderer.createWater(160, 40);
+    const mesh = new Mesh(gl, GEOMETRY);
+    const camera = new Camera();
+    camera.position[0] = 3;
+    camera.position[1] = 2;
+    camera.updateMatrices(16 / 9);
+    const env = createEnvironment({
+      underwater: { surfaceY, color: [0, 0, 0], fogDensity: 0.1, transitionDepth: 50 },
+    });
+    const body: WaterBody = {
+      level: -1,
+      deepColor: [0, 0, 0],
+      shallowColor: [0, 0, 0],
+      agitation: 1,
+    };
+    const said: number[] = [];
+    for (let frame = 0; frame < 2; frame += 1) {
+      renderer.beginFrame([0, 0, 0]);
+      calls.length = 0;
+      renderer.bindMeshPass(camera, env);
+      renderer.drawMesh(mesh, mat4.create());
+      madeBy(renderer);
+      const told = calls.filter(
+        (c) =>
+          c.name === 'uniform4fv' &&
+          (c.args[0] as { name?: string } | null)?.name === 'uUnderwater',
+      );
+      /* How far in it is, over a hundred metres of crossing, says where the surface is held to be. */
+      const [isIn = Number.NaN] = (told.at(-1)?.args[1] as Float32Array | undefined) ?? [];
+      said.push(isIn * 100 - 50 + 2);
+      renderer.drawWater(water, camera, 4, body, env, 2, 0);
+      renderer.endFrame();
+    }
+    return said;
+  };
+  const wave = wavePointAt(3, 0, 4, 1, 0, 1.35, createWavePoint()).height;
+  expect(Math.abs(wave), 'or this says nothing').toBeGreaterThan(0.05);
+  expect(surfaceFor(-1)).toEqual([expect.closeTo(-1, 4), expect.closeTo(-1 + wave, 2)]);
+  expect(surfaceFor(-0.6), 'waves of its own, which it is not given twice').toEqual([
+    expect.closeTo(-0.6, 4),
+    expect.closeTo(-0.6, 4),
+  ]);
 });

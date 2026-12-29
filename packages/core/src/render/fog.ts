@@ -23,6 +23,7 @@ import {
   type Atmosphere,
   type ResolvedAtmosphere,
 } from './atmosphere.ts';
+import type { OverEye } from './waveOverEye.ts';
 
 /** A colour as three numbers, matching `render/orderIndependent.ts`'s own `Rgb`. */
 export type Rgb = readonly [number, number, number];
@@ -330,12 +331,13 @@ const RESOLVED: ResolvedAtmosphere = createResolvedAtmosphere();
  * the shaders' `uFogMode`, which is why no mapping stands between them.
  *
  * @param underwater The renderer's `underwaterAtmosphere` quality, which gates the second medium
- * on the forward path; pass the same.
+ * on the forward path; pass the same. Or, where it is on, how much higher than `surfaceY` the waves have
+ * the water over the eye and at the most.
  */
 export function atmosphereFog(
   atmosphere: Atmosphere & { readonly directionalDir?: ArrayLike<number> },
   eyeY: number,
-  underwater: boolean,
+  underwater: boolean | OverEye,
   out: FogTarget,
 ): FogTarget {
   const medium = resolveAtmosphere(atmosphere, eyeY, underwater, RESOLVED);

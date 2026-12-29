@@ -102,21 +102,7 @@ export function buildWaterGrid(
 
   const indices = new Uint32Array(resolution * resolution * 6 + SKIRT_RINGS * perimeter * 6);
   let i = 0;
-  for (let z = 0; z < resolution; z++) {
-    for (let x = 0; x < resolution; x++) {
-      const a = z * side + x;
-      const b = a + 1;
-      const c = a + side;
-      const d = c + 1;
-      indices[i++] = a;
-      indices[i++] = c;
-      indices[i++] = b;
-      indices[i++] = b;
-      indices[i++] = c;
-      indices[i++] = d;
-    }
-  }
-  for (let ring = 0; ring < SKIRT_RINGS; ring++) {
+  for (let ring = SKIRT_RINGS - 1; ring >= 0; ring--) {
     const inner = nearVertices + ring * perimeter;
     const outer = inner + perimeter;
     for (let k = 0; k < perimeter; k++) {
@@ -127,6 +113,33 @@ export function buildWaterGrid(
       indices[i++] = inner + next;
       indices[i++] = outer + k;
       indices[i++] = outer + next;
+    }
+  }
+  /*
+   * **From far off to near, whichever way somebody looks.** The surface is seen through and leaves the depth as it was, so a wave
+   * behind a crest is kept behind it by being drawn before it. The sheet is laid with the eye in the cell past its middle, and on
+   * any way out from there neither the row nor the column comes back toward the middle: each half drawn from its rim inward is in
+   * order for every way at once. What it gives up is waves pushed over their neighbour's cell, which are out by that cell, and one
+   * row and column of a sheet of an odd number of cells, which has no corner in its middle. What would make it wrong is a sheet
+   * that is not laid about the eye, which is why `buildUnitSheet` is not in this order.
+   */
+  const half = resolution >> 1;
+  for (let row = 0; row < resolution; row++) {
+    const z = row < half ? row : resolution - 1 - (row - half);
+    for (let column = 0; column < resolution; column++) {
+      const x = column < half ? column : resolution - 1 - (column - half);
+      const a = z * side + x;
+      const b = a + 1;
+      const c = a + side;
+      const d = c + 1;
+      /* Past the middle it is the second of a cell's two that is the farther. */
+      const far = x + z >= resolution;
+      indices[i++] = far ? b : a;
+      indices[i++] = c;
+      indices[i++] = far ? d : b;
+      indices[i++] = far ? a : b;
+      indices[i++] = c;
+      indices[i++] = far ? b : d;
     }
   }
 

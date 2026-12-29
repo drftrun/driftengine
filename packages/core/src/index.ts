@@ -530,6 +530,7 @@ export type {
   MeshHandle,
   MeshOptions,
   PrepareOptions,
+  ReadyOptions,
   RenderBackend,
   RendererApi,
   ParticleHandle,
