@@ -160,6 +160,41 @@ export function conventionalDepth(stored: number): number {
 }
 
 /**
+ * What a shader asks of a stored depth, as it is written for a reversed buffer, and the same for one that is not.
+ *
+ * **The sense is a fact of the build on WebGPU and of the context on WebGL2**, where a phone without `EXT_clip_control` keeps
+ * its depth as OpenGL has it. The shaders are made once, when this is loaded, so every pass that asks how far something is had
+ * the wrong question compiled in there: near was far. Occlusion shaded whole surfaces, a beam of light ended before it began,
+ * haze and soft edges were measured to nowhere. So what the two helpers below hand out is noted with its other sense, and a
+ * context that runs that way has its sources said again in it as they are compiled (`inDepthOf`). Every other context, and the
+ * WGSL, compile what they always did, to the letter.
+ */
+const otherSense = new Map<string, string>();
+
+function sensed(reversed: string, conventional: string): string {
+  const [asked, other] = REVERSED_DEPTH ? [reversed, conventional] : [conventional, reversed];
+  otherSense.set(asked, other);
+  return asked;
+}
+
+/** The contexts whose depth runs the other way from `REVERSED_DEPTH`. */
+const otherWay = new WeakSet<WebGL2RenderingContext>();
+
+/** Say which way a context's depth runs, before anything that reads it is compiled in it. */
+export function depthRuns(gl: WebGL2RenderingContext, reversed: boolean): void {
+  if (reversed === REVERSED_DEPTH) otherWay.delete(gl);
+  else otherWay.add(gl);
+}
+
+/** A shader's source for a context: as it was written, or reading the depth the other way where that is how it runs there. */
+export function inDepthOf(gl: WebGL2RenderingContext, source: string): string {
+  if (!otherWay.has(gl)) return source;
+  let said = source;
+  for (const [asked, other] of otherSense) said = said.replaceAll(asked, other);
+  return said;
+}
+
+/**
  * The GLSL that turns a sampled scene depth back into OpenGL's `[-1, 1]` clip z.
  *
  * **One expression, interpolated, because four shaders had written it out by hand.** Ambient
@@ -172,7 +207,7 @@ export function conventionalDepth(stored: number): number {
  * `%s` is the name of the depth variable at the call site.
  */
 export function glslSceneDepthToNdc(depth: string): string {
-  return REVERSED_DEPTH ? `(1.0 - ${depth} * 2.0)` : `(${depth} * 2.0 - 1.0)`;
+  return sensed(`(1.0 - ${depth} * 2.0)`, `(${depth} * 2.0 - 1.0)`);
 }
 
 /**
@@ -211,6 +246,11 @@ export function glslFarDepth(): string {
  */
 export function glDepthFunc(gl: WebGL2RenderingContext): number {
   return REVERSED_DEPTH ? gl.GREATER : gl.LESS;
+}
+
+/** Whether a WebGL2 context's scene depth is stored reversed, as `depthRuns` was told. */
+export function isReversedIn(gl: WebGL2RenderingContext): boolean {
+  return otherWay.has(gl) !== REVERSED_DEPTH;
 }
 
 /** The conventional pair, for the shadow passes, which are deliberately not reversed. */
@@ -422,7 +462,7 @@ export function glSceneDepthFormat(
  * consumer of this cannot flip one and forget the other.
  */
 export function glslIsFarDepth(depth: string): string {
-  return REVERSED_DEPTH ? `(${depth} <= 0.0)` : `(${depth} >= 1.0)`;
+  return sensed(`(${depth} <= 0.0)`, `(${depth} >= 1.0)`);
 }
 
 /**

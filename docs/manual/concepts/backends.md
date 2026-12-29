@@ -129,6 +129,14 @@ is `greater`. It gives far better precision at a distance. It only matters if yo
 pass: a shader that writes `1.0` meaning "far" is writing the near plane. `REVERSED_DEPTH` is the
 engine's intent and `reversedDepth` on the created renderer is what the device granted.
 
+## Pictures a phone reads wrong
+
+On WebGL2, `createRenderer` puts one picture of a known colour on the device and reads it back. Where it does not come back
+as itself, every surface picture goes another way: as bytes, without anisotropic filtering or without
+smaller levels or, last, without smoothing, whichever is the first that reads right. `renderer.imageFault` says in one line what was wrong and what was done, and is empty
+everywhere else, so put it beside `rendererName` where a player reports a problem. It is asked of surface textures, not of sprites or of an interface's
+pictures, and a renderer you construct yourself has not asked.
+
 ## Timing the GPU
 
 `gpuTiming: true` measures GPU time with timestamp queries, where the adapter has the

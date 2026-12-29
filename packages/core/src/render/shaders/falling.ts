@@ -90,7 +90,8 @@ float shelterDepth(vec2 at) {
 
 /* Whether a drop here has come all the way down with nothing over it. */
 float isOpen(vec3 at) {
-  if (at.y < coverIn(at.xz)) return 0.0;
+  /* Nor has it gone on through the water it fell into. */
+  if (at.y < uFogRange.w || at.y < coverIn(at.xz)) return 0.0;
   if (uShelter.x < 0.0) return 1.0;
   vec4 clip = uShelterMatrix * vec4(at, 1.0);
   vec3 p = clip.xyz * 0.5 + 0.5;
@@ -121,7 +122,7 @@ vec3 lightOn(vec3 at, float white) {
 /* That light with the haze in front of it. */
 vec3 inTheAir(vec3 light, vec3 at) {
   float far = distance(at, uCameraPos);
-  return mix(light, mediumColor(), mediumFog(far, at.y));
+  return mix(light * waterTakes(far, at.y), mediumColorAt(upTo(far, at.y)), mediumFog(far, at.y));
 }
 `;
 
@@ -192,7 +193,8 @@ void main() {
   vec3 from = abs(at - uCameraPos) / vec3(wide * 0.5, high * 0.5, wide * 0.5);
   float inside = 1.0 - smoothstep(0.75, 1.0, max(from.x, max(from.y, from.z)));
   float alive = clamp((uPiece.w - float(i)) / (uPiece.w * 0.08 + 1.0), 0.0, 1.0);
-  float alpha = uPiece.y * inside * alive * smoothstep(uSight.y * 0.35, uSight.y, far) * isOpen(at);
+  float alpha = uPiece.y * inside * alive * smoothstep(uSight.y * 0.35, uSight.y, far) * isOpen(at) *
+    (1.0 - inWater(upTo(far, at.y)));
 
   /* As wide as it is, and never under a pixel: what it would have covered is made up for in how faint it is. */
   float size = uPiece.x * uSizes[kind] * (0.8 + 0.4 * where.y) * 0.5;
@@ -348,6 +350,8 @@ void main() {
   vec3 where = chance(i, int(round_) & 1023, 41);
   float wide = uSplash.x * 2.0;
   vec4 land = landing(nearestCopy(where.xz * wide, uCameraPos.xz, wide));
+  /* What lies under water is not splashed on. */
+  if (land.y < uFogRange.w || uUnderwater.x >= 1.0) land.w = 0.0;
 
   vec3 toEye = uCameraPos - land.xyz;
   float far = max(length(toEye), 1.0e-3);

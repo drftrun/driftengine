@@ -31,6 +31,8 @@ export type { MeshData } from '@driftengine/drft';
 export { validateMeshData } from '@driftengine/drft';
 import type { MeshData } from '@driftengine/drft';
 import { validateMeshData } from '@driftengine/drft';
+import { joinSpheres, skinSpheresOf } from './skinBounds.ts';
+import type { SkinSpheres } from './skinBounds.ts';
 
 /**
  * The roughness a mesh that never mentions one is shaded with.
@@ -224,6 +226,8 @@ export class Mesh {
    * wants to know whether this is on screen starts from this object.
    */
   readonly bounds: Bounds = createBounds();
+  /** How far each joint's vertices reach, which is what it is culled by in a pose. See `skinBounds.ts`. */
+  readonly skinSpheres: SkinSpheres | null;
   /** Whether this mesh carries a rig, which decides which flat program draws it. */
   readonly isSkinned: boolean;
   /**
@@ -318,6 +322,12 @@ export class Mesh {
       this.positionFloats = this.vertexCount * 3;
       this.indexCount = members.reduce((sum, member) => sum + member.indexCount, 0);
       joinBounds(members, data, this.bounds);
+      this.skinSpheres = this.isSkinned
+        ? joinSpheres(
+            data.map((one) => skinSpheresOf(one)),
+            this.bounds.radius,
+          )
+        : null;
       if (!this.isSkinned && !this.hasChannel) this.sections = sectionsOf(members);
       const array = gl.createVertexArray();
       if (array === null) throw new Error('createVertexArray failed');
@@ -334,6 +344,7 @@ export class Mesh {
     this.hasUvs = data.uvs !== undefined;
     this.hasChannel = data.channel !== undefined;
     boundsOfPositions(data.positions, this.bounds);
+    this.skinSpheres = data.joints === undefined ? null : skinSpheresOf(data, this.bounds.radius);
     this.positionFloats = data.positions.length;
     const vao = gl.createVertexArray();
     if (vao === null) throw new Error('createVertexArray failed');

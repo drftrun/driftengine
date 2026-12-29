@@ -422,6 +422,120 @@ void main() {
 `;
 
 /**
+ * The depth at half its size each way, for an occlusion worked out at half size: of every four pixels one, as it is.
+ *
+ * **One of them and not their middle**, which is the depth of nothing at an edge, and a named one, because the middle of a small
+ * pixel is where four large ones meet: read by its place on the screen, one pass would take the depth of a rail there and the
+ * next that of the wall behind it.
+ */
+export const AO_HALF_DEPTH_FRAG = `#version 300 es
+precision highp float;
+precision highp int;
+
+in vec2 vUv;
+
+uniform highp sampler2D uDepth;
+/** How large this is, in pixels. */
+uniform vec2 uHalf;
+
+out float fragColor;
+
+void main() {
+  ivec2 at = min(ivec2(vUv * uHalf) * 2, textureSize(uDepth, 0) - 1);
+  fragColor = texelFetch(uDepth, at, 0).r;
+}
+`;
+
+/**
+ * An occlusion of half the size brought up to the frame's.
+ *
+ * **Each pixel takes from the four small ones about it what lies on its own surface**, asked as the blur asks it: is this one
+ * where the plane of this pixel would be there. A plain bilinear read was what half size was once, and it drew every
+ * silhouette with a soft fringe two pixels wide, of the wall's shade on the rail and the rail's on the wall.
+ *
+ * Where none of the four is on its surface, as on a wire between two small pixels, it takes the one that is nearest to being.
+ * What it gives up is what falls between: a crease narrower than two pixels is as dark as the small pixel that happened on it.
+ */
+export const AO_UPSAMPLE_FRAG = `#version 300 es
+precision highp float;
+precision highp int;
+
+in vec2 vUv;
+
+/** The blurred occlusion, and the depth it was measured from, both of half the size. */
+uniform sampler2D uAo;
+uniform highp sampler2D uHalfDepth;
+uniform highp sampler2D uDepth;
+/** How large the small ones are, in pixels. */
+uniform vec2 uHalf;
+/** As in the blur. */
+uniform vec4 uDepthToViewZ;
+
+out float fragColor;
+
+const float AO_UP_DEPTH_TOLERANCE = 0.02;
+
+float viewZ(float depth) {
+  float ndc = ${glslSceneDepthToNdc('depth')};
+  return (uDepthToViewZ.x * ndc + uDepthToViewZ.y) / (uDepthToViewZ.z * ndc + uDepthToViewZ.w);
+}
+
+/* One over the distance at a pixel, which a plane has as an even slope across the screen. */
+float inverseAt(ivec2 at, ivec2 last) {
+  return 1.0 / viewZ(texelFetch(uDepth, clamp(at, ivec2(0), last), 0).r);
+}
+
+/* A step of it along one axis, from whichever side is nearer to this pixel: the other may be another thing. */
+float stepOf(float before, float here, float after) {
+  float ahead = after - here;
+  float behind = here - before;
+  return abs(ahead) < abs(behind) ? ahead : behind;
+}
+
+void main() {
+  ivec2 size = textureSize(uDepth, 0);
+  ivec2 last = size - 1;
+  ivec2 at = min(ivec2(vUv * vec2(size)), last);
+  float depth = texelFetch(uDepth, at, 0).r;
+  if (${glslIsFarDepth('depth')}) {
+    fragColor = 1.0;
+    return;
+  }
+  float here = 1.0 / viewZ(depth);
+  vec2 slope = vec2(
+    stepOf(inverseAt(at - ivec2(1, 0), last), here, inverseAt(at + ivec2(1, 0), last)),
+    stepOf(inverseAt(at - ivec2(0, 1), last), here, inverseAt(at + ivec2(0, 1), last))
+  );
+  vec2 place = vUv * uHalf - 0.5;
+  vec2 base = floor(place);
+  vec2 part = place - base;
+  ivec2 lastHalf = ivec2(uHalf) - 1;
+  float sum = 0.0;
+  float weight = 0.0;
+  float nearest = 1.0;
+  float nearestOff = 1e30;
+  for (int i = 0; i < 4; i++) {
+    ivec2 way = ivec2(i & 1, i >> 1);
+    ivec2 small = clamp(ivec2(base) + way, ivec2(0), lastHalf);
+    float ao = texelFetch(uAo, small, 0).r;
+    float z = viewZ(texelFetch(uHalfDepth, small, 0).r);
+    /* The large pixel its depth is of, and what this one's plane says is there. */
+    vec2 away = vec2(min(small * 2, last) - at);
+    float off = abs(z * (here + dot(slope, away)) - 1.0);
+    float w = max(0.0, 1.0 - off / AO_UP_DEPTH_TOLERANCE);
+    w *= mix(1.0 - part.x, part.x, float(way.x)) * mix(1.0 - part.y, part.y, float(way.y));
+    sum += ao * w;
+    weight += w;
+    if (off < nearestOff) {
+      nearestOff = off;
+      nearest = ao;
+    }
+  }
+  fragColor = weight > 1e-3 ? sum / weight : nearest;
+}
+`;
+
+/**
  * The estimate's closed form, written out once more so a test can pin it to hand-derived values:
  * the cosine-weighted sky between horizon angles `h0 < 0 < h1` for a normal at `normal`, all in
  * radians from the eye within one line's plane.

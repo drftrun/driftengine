@@ -69,5 +69,9 @@ struct Frame {
   fogLimits: vec4<f32>,
   fogGlow: vec4<f32>,
   fogGlowDir: vec4<f32>,
+  /** What a metre of water takes of each colour, and the surface's height. */
+  fogWater: vec4<f32>,
+  /** The water's rise from a level look to one straight up, and its lens: under 0, a water that asks for none of it. */
+  fogRise: vec4<f32>,
 }
 `;

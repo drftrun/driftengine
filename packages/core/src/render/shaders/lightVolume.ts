@@ -47,6 +47,7 @@
  *   halves of one frame disagreeing about the same light.
  */
 
+import { FOG_GLSL } from './fog.ts';
 import {
   SUN_DYNAMIC_LAYER,
   SUN_HAS_MOVERS,
@@ -183,6 +184,7 @@ uniform float uNear;
 uniform vec3 uCameraLocal;
 /** The volume's placement, used only to put a sample back into world space for dust and shadow. */
 uniform mat4 uModelWorld;
+${FOG_GLSL}
 /** How many samples the ray takes. See lightVolumeSamples on the renderer's quality options. */
 uniform int uSamples;
 
@@ -499,6 +501,17 @@ void main() {
   int cell = int(mod(gl_FragCoord.y, 4.0)) * 4 + int(mod(gl_FragCoord.x, 4.0));
   float shadowOffset = ((BAYER[cell] + hash31(vec3(gl_FragCoord.xy, 3.7))) / 16.0 - 0.5) * step;
 
+  /*
+   * Air does not dim a beam and water does: what the haze takes of one it gives back by lighting more of it, which the strength
+   * already says, and a metre of water takes far more than it shows. So under water each step is what is left of it by the time
+   * it reaches the eye, and the colour is what the water leaves over the way the light of it comes on the whole.
+   */
+  bool wet = uUnderwater.x > 0.0 || uUnderwaterRise.w > 0.0;
+  vec3 along = mat3(uModelWorld) * dir;
+  float perStep = length(along);
+  float rises = along.y / max(perStep, 1e-5);
+  float centre = 0.0;
+
   float total = 0.0;
   for (int i = 0; i < 64; i++) {
     if (i >= samples) break;
@@ -518,6 +531,11 @@ void main() {
       density *= sunReach(dithered);
     }
 #endif
+    if (wet) {
+      float away = travelled * perStep;
+      density *= 1.0 - waterFog(away, world.y) * inWater(rises);
+      centre += density * away;
+    }
     total += density;
   }
 
@@ -553,7 +571,12 @@ void main() {
    * emissive material in this renderer has to pick one channel and mean it: see bolt.ts.
    */
   /* Graded where nothing after this will grade it, as every pass is, light added included. */
-  fragColor = vec4(applyOutputTransform(vColor * (vEnergy * lit * uStrength)), 1.0);
+  vec3 left = vec3(1.0);
+  if (wet) {
+    float away = centre / max(total, 1e-6);
+    left = waterTakes(away, uFogMedium.z + rises * away);
+  }
+  fragColor = vec4(applyOutputTransform(vColor * left * (vEnergy * lit * uStrength)), 1.0);
 }
 `,
     { DIRECTIONAL_SHADOWS: options.directionalShadows },

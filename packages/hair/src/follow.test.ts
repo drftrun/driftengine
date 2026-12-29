@@ -45,6 +45,36 @@ const farthest = (a: Float32Array, b: Float32Array): number => {
 };
 
 describe('hair that goes after its guides', () => {
+  it('KEEPS EVERY LOCK IN THE BOXES OF ITS GUIDES, by which a head is told how large it is', () => {
+    const locks = curtain(400, 0.0005);
+    const led = new HairMotion(locks, { guides: 40 });
+    const far = [0, 1, 2].map(() => [Infinity, -Infinity]) as [number, number][];
+    shaken(led, () => {
+      const boxes = led.followers?.boxes(led) ?? new Float32Array(0);
+      expect(boxes.length, 'and there are far fewer corners than places').toBeLessThan(
+        locks.line.length / 4,
+      );
+      const span = (of: Float32Array, c: number): [number, number] => {
+        let [low, high] = [Infinity, -Infinity];
+        for (let i = c; i < of.length; i += 3) {
+          low = Math.min(low, of[i] as number);
+          high = Math.max(high, of[i] as number);
+        }
+        return [low, high];
+      };
+      for (let c = 0; c < 3; c += 1) {
+        const [boxed, there] = [span(boxes, c), span(led.line, c)];
+        expect(boxed[0]).toBeLessThanOrEqual(there[0] + 1e-6);
+        expect(boxed[1]).toBeGreaterThanOrEqual(there[1] - 1e-6);
+        const axis = far[c] as [number, number];
+        axis[0] = Math.min(axis[0], there[0] - boxed[0]);
+        axis[1] = Math.max(axis[1], there[0] - boxed[0], boxed[1] - there[1]);
+      }
+    });
+    /* Two centimetres on a curtain that swings by twenty: the grid its shade is worked out in is hardly coarser. */
+    for (const [, most] of far) expect(most).toBeLessThan(0.02);
+  });
+
   it('WORKS OUT AS MANY AS IT IS TOLD AND NO MORE, and each of those as it would be by itself', () => {
     const locks = curtain(400, 0.0005);
     const led = new HairMotion(locks, { guides: 40 });

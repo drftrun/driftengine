@@ -6,6 +6,7 @@
  * of scattering has, is worked out here, so that the block can be coarse and the glare still a point.
  */
 import { AIR_ABOVE, AIR_AROUND, AIR_BELOW, AIR_UPS } from '../../environment/airTable.ts';
+import { FOG_GLSL } from './fog.ts';
 import { OUTPUT_TRANSFORM_GLSL } from './outputTransform.ts';
 import { SKY_NIGHT_GLSL, SKY_WATER_GLSL } from './sky/night.ts';
 
@@ -38,8 +39,9 @@ uniform float uNightFactor;
 uniform vec2 uCloudOffset;
 uniform float uCloudAmount;
 uniform vec3 uCloudColor;
-uniform vec3 uUnderwaterColor;
-uniform float uUnderwaterFactor;
+${FOG_GLSL}
+/** 1 where the surface is looked through from below as a window. */
+uniform float uUnderwaterWindow;
 
 out vec4 outColor;
 ${OUTPUT_TRANSFORM_GLSL}
@@ -76,7 +78,9 @@ vec3 airLight(vec3 dir, float angle, vec3 body, vec4 light) {
 
 void main() {
   vec4 world = uInvViewProj * vec4(vNdc, 1.0, 1.0);
-  vec3 dir = normalize(world.xyz / world.w - uCameraPos);
+  vec3 look = normalize(world.xyz / world.w - uCameraPos);
+  /* Through a surface overhead that is a window, the sky is where the water bends a look to. */
+  vec3 dir = outOfWater(look);
   float angle = asin(clamp(dir.y, -1.0, 1.0));
 
   vec3 col = airLight(dir, angle, uSunDir, uAirSun);
@@ -104,7 +108,7 @@ void main() {
     if (dir.y > 0.02 && uCloudAmount > 0.0) col = mix(col, uCloudColor, cloudCover(dir));
   }
 
-  col = underwater(col, dir);
+  col = underwater(col, look);
   outColor = vec4(applyOutputTransform(col), 1.0);
 }
 `;

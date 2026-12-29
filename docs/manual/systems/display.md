@@ -346,6 +346,10 @@ was. It can be said before there is a badge, and the badge says it when it comes
 how far along it is by itself, in turn or at once, so that the bar fills once instead of starting over for each.
 It never goes back.
 
+**A bar that counts finished files stands still for as long as the largest of them takes**, on a slow machine ten
+seconds and more, and looks as if the game had stopped. So let a long part say how far along it is as it goes: a
+download by its bytes, a level by the regions that are in, a character by its pieces.
+
 `bar` is how the bar looks: `color`, `track`, `width` and `height`, each as CSS. It can be said here or given
 to `createRenderer` as `{ splash: { bar } }`.
 

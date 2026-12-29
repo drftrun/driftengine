@@ -15,6 +15,7 @@ import type { SurfaceModel } from './surfaceModel.ts';
 import type { SurfaceRelief } from './surfaceRelief.ts';
 import type { SurfaceMirror } from './surfaceMirror.ts';
 import type { IridescentOverlay } from './iridescentOverlay.ts';
+import { bytesOf, imageWayOf } from './imageWays.ts';
 import { layerSize, refuseArrayUpdate, sourceSize } from './textureSource.ts';
 import {
   compressedLayers,
@@ -540,13 +541,13 @@ export class SurfaceTexture {
       this.layers = blocks.length;
       this.blockFormat = (blocks[0] as CompressedTextureSource).format;
       this.storage = gl.NONE;
-      this.mipmapped = (options.mipmap ?? true) && plan.levels > 1;
+      this.mipmapped = (options.mipmap ?? true) && plan.levels > 1 && imageWayOf(gl).chain;
       uploadCompressedArray(gl, plan.name, blocks, this.mipmapped ? plan.levels : 1);
     } else {
       const sources = listed as readonly TexImageSource[];
       this.layers = sources.length;
       this.blockFormat = null;
-      this.mipmapped = options.mipmap ?? true;
+      this.mipmapped = (options.mipmap ?? true) && imageWayOf(gl).chain;
       const { width, height } = layerSize(sources);
       this.width = width;
       this.height = height;
@@ -638,7 +639,7 @@ export class SurfaceTexture {
       0,
       gl.RGBA,
       gl.UNSIGNED_BYTE,
-      source,
+      sentAs(gl, source),
     );
     if (this.mipmapped) gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
@@ -676,7 +677,8 @@ export class SurfaceTexture {
    * minification and this option is about magnification.
    */
   private applySampling(gl: WebGL2RenderingContext): void {
-    const { wrap, nearest, anisotropy } = this.sampling;
+    const { wrap, anisotropy } = this.sampling;
+    const nearest = this.sampling.nearest || !imageWayOf(gl).smooth;
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, wrap);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, wrap);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, nearest ? gl.NEAREST : gl.LINEAR);
@@ -782,6 +784,16 @@ export class SurfaceTexture {
   }
 }
 
+/** A picture as this context takes them, which is as it was given unless that reads wrong here. See `imageWays.ts`. */
+function sentAs(gl: WebGL2RenderingContext, source: TexImageSource): TexImageSource {
+  if (!imageWayOf(gl).bytes) return source;
+  /* A typed array refuses either flag set, as a lightmap's bytes do above. */
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  /* The bindings name bytes and pictures apart, and a call that takes either has to say one. */
+  return bytesOf(source) as TexImageSource;
+}
+
 /** Images into the bound array, level 0 of each layer; the chain, if any, is generated after. */
 function uploadImages(
   gl: WebGL2RenderingContext,
@@ -836,7 +848,7 @@ function uploadImages(
       1,
       gl.RGBA,
       gl.UNSIGNED_BYTE,
-      sources[layer] as TexImageSource,
+      sentAs(gl, sources[layer] as TexImageSource),
     );
   }
 }
@@ -855,7 +867,7 @@ const MOST_ANISOTROPY = new WeakMap<WebGL2RenderingContext, number>();
  * floor rather than a broken one. Nothing here should fail init over that.
  */
 function applyAnisotropy(gl: WebGL2RenderingContext, requested: number): void {
-  if (requested <= 1) return;
+  if (requested <= 1 || !imageWayOf(gl).anisotropy) return;
   const ext =
     gl.getExtension('EXT_texture_filter_anisotropic') ??
     gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');

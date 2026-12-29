@@ -5,14 +5,16 @@
  * known number of ticks with nobody at the controls, draws it from a place it is told, and redraws that one frame until
  * it is asked to go on: two runs are the same picture, and `advance(n)` makes a strip of the frames that follow.
  *
- *     /waterline.html?scene=pond|sunk|moored|beach|storm|boat   which game
+ *     /waterline.html?scene=pond|sunk|lumpy|lantern|corner|moored|beach|storm|boat   which game
  *     &cam=x,y,z,tx,ty,tz&fov=50                        the eye and what it looks at
  *     &of=player                                        both measured from a thing, turned with it
  *     &ticks=240&warm=180                               how long it has run, and how much of that was drawn
  *     &edge=off|cheap|full                              the edge of the water, against none
  *     &grade=high|medium|low&q={"sceneSamples":1}       the game's own quality, and options laid over it
- *     &time=1                                           what each frame costs the GPU, milliseconds, into `costs`
+ *     &time=1                                           what each frame costs the GPU, milliseconds, into `costs`, and on
+ *                                                       WebGPU what each of its passes does, into `passes`
  *     &world={"wind":2}&water={"waves":1}               the scene's world and its water, laid over
+ *     &drain=0.5,2                                      its level falling, at so many metres a second and so far
  *     &project=/tmp/some.json                           another game: a file of its paths and their text, under public/
  *     &template=garden&in=main                          or one the studio starts people with, and which of its scenes
  *
@@ -95,6 +97,83 @@ const SETS: Readonly<Record<string, () => Set>> = {
       },
     },
     cam: [0, 2.4, 3, 0, -0.6, 0],
+  }),
+  /* A bed of slabs, each leaning a few degrees its own way, a hand under still water and coming up out of it at the back. */
+  lumpy: () => ({
+    world: { hour: 10.5, clouds: 0, wind: 0.15, fog: 0, bloom: 0 },
+    entities: {
+      ...Object.fromEntries(
+        Array.from({ length: 12 * 12 }, (_, i) => {
+          const [column, row] = [i % 12, Math.floor(i / 12)];
+          /* Three numbers from 0 to 1 for each slab, which are its own and the same in every run. */
+          const [a, b, c] = [7, 11, 13].map((k) => ((i + 3) * k * 0.6180339887) % 1) as Vec;
+          return [
+            `slab${i}`,
+            solid(
+              'Slab',
+              [
+                (column - 5.5) * 0.4,
+                -0.26 - 0.07 * a + Math.max(0, 3 - row) * 0.05,
+                (row - 5.5) * 0.4,
+              ],
+              [0.44, 0.4, 0.44],
+              '#a08c6c',
+              {},
+              { rotation: [(b - 0.5) * 14, 0, (c - 0.5) * 14] },
+            ),
+          ];
+        }),
+      ),
+      water: {
+        name: 'Water',
+        position: [0, 0, 0],
+        components: { water: { size: 0, waves: 0.05, clarity: 0.1 } },
+      },
+    },
+    cam: [0, 3.2, 2.4, 0, 0, -0.2],
+  }),
+  /* Two lights far brighter than white over still water at night, whose colour the water has to keep. */
+  lantern: () => ({
+    world: { hour: 22, clouds: 0, wind: 0.05, fog: 0, bloom: 0 },
+    entities: {
+      floor: solid('Floor', [0, -3, 0], [60, 0.4, 60], '#30343a'),
+      red: solid('Lantern', [-0.9, 0.9, -3], [0.9, 0.9, 0.9], '#ff5a14', { glow: 6 }),
+      blue: solid('Lantern', [0.9, 0.9, -3], [0.9, 0.9, 0.9], '#1450ff', { glow: 6 }),
+      water: {
+        name: 'Water',
+        position: [0, 0, 0],
+        components: { water: { size: 0, waves: 0.02, clarity: 0.1, mirror: 0.9 } },
+      },
+    },
+    cam: [0, 1.4, 3, 0, 0.1, -3],
+  }),
+  /* No water, but the deep corner of a white room with thin posts before it: what occlusion has to keep off each other. */
+  corner: () => ({
+    world: { hour: 12, clouds: 1, wind: 0, fog: 0, bloom: 0 },
+    entities: {
+      floor: solid('Floor', [0, -0.1, 0], [8, 0.2, 8], '#e8e8e8'),
+      back: solid('Wall', [0, 1, -0.6], [8, 2, 0.2], '#e8e8e8'),
+      ...Object.fromEntries(
+        Array.from({ length: 9 }, (_, i) => [
+          `ledge${i}`,
+          solid('Ledge', [(i - 4) * 0.42, 0.25, -0.38], [0.3, 0.5, 0.24], '#e8e8e8'),
+        ]),
+      ),
+      ...Object.fromEntries(
+        Array.from({ length: 14 }, (_, i) => [
+          `post${i}`,
+          solid(
+            'Post',
+            [(i - 6.5) * 0.2, 0.5, 0.7],
+            [0.012, 1, 0.012],
+            '#e8e8e8',
+            {},
+            { rotation: [0, 0, (i % 5) * 3 - 6] },
+          ),
+        ]),
+      ),
+    },
+    cam: [0, 0.8, 2, 0, 0.25, -0.4],
   }),
   /* A boat lying still in a light sea, to be looked into. */
   moored: () => ({
@@ -282,9 +361,13 @@ async function main(): Promise<void> {
     look();
     view.draw(play, 1, dt, false);
   };
+  const [falls = 0, fallen = 0] = numbers('drain', []);
+  const start = play.having('water')[0]?.y ?? 0;
   const run = (ticks: number, drawn: boolean): void => {
     for (let i = 0; i < ticks; i += 1) {
       play.step(input);
+      for (const lake of falls > 0 ? play.having('water') : [])
+        lake.node.setPosition(lake.x, Math.max(lake.y - falls / 60, start - fallen), lake.z);
       if (drawn) draw(1 / 60);
     }
   };
@@ -298,6 +381,7 @@ async function main(): Promise<void> {
   }
   let still = 0;
   const costs: number[] = [];
+  const passes: Readonly<Record<string, number>>[] = [];
   const { gpuTimer } = renderer;
   const tick = (): void => {
     gpuTimer.beginFrame();
@@ -307,6 +391,7 @@ async function main(): Promise<void> {
     gpuTimer.endFrame();
     const cost = gpuTimer.poll();
     if (cost !== null) costs.push(cost.rest);
+    if (cost?.passes !== undefined) passes.push(cost.passes);
     still += 1;
     if (still === 90) (globalThis as { held?: string }).held = backend;
     requestAnimationFrame(tick);
@@ -317,6 +402,7 @@ async function main(): Promise<void> {
     play,
     renderer,
     costs,
+    passes,
     advance: (n: number): void => run(n, true),
   });
 }

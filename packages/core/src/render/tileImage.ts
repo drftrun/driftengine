@@ -11,11 +11,14 @@
 import { sourceSize } from './textureSource.ts';
 
 type Canvas2d = {
-  getContext(kind: '2d'): OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null;
+  getContext(
+    kind: '2d',
+    options?: CanvasRenderingContext2DSettings,
+  ): OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null;
 } & (OffscreenCanvas | HTMLCanvasElement);
 
 /** A canvas of a size, or null on a host with none: there a caller hands over images of the right size, as before. */
-function canvasOf(width: number, height: number): Canvas2d | null {
+export function canvasOf(width: number, height: number): Canvas2d | null {
   if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(width, height) as Canvas2d;
   // platform: browser default — the page's own canvas, where there is none off it
   if (typeof document === 'undefined') return null;

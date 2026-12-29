@@ -9,6 +9,8 @@ import { UPLOAD_BYTES_PER_STEP } from '../../uploadStep.ts';
 import { INSTANCE_STRIDE } from '../../instances.ts';
 import { compactIndices } from '../../indexWidth.ts';
 import { joinBounds, joinIndices } from '../../meshJoin.ts';
+import { joinSpheres, skinSpheresOf } from '../../skinBounds.ts';
+import type { SkinSpheres } from '../../skinBounds.ts';
 import {
   SNORM16_ONE,
   UNORM16_ONE,
@@ -208,6 +210,8 @@ export interface GpuMesh {
    * that wants to know whether this is on screen starts from this object.
    */
   readonly bounds: Bounds;
+  /** How far each joint's vertices reach, which is what it is culled by in a pose. See `skinBounds.ts`. */
+  readonly skinSpheres: SkinSpheres | null;
   /**
    * Whether all of this mesh's geometry has reached the device.
    *
@@ -554,6 +558,7 @@ export function createGpuMeshIncremental(
     stride: streams === null ? stride : 12,
     indexCount: data.indices.length,
     bounds,
+    skinSpheres: data.joints === undefined ? null : skinSpheresOf(data, bounds.radius),
     progress,
     hasTangents: data.tangents !== undefined,
     isSkinned: data.joints !== undefined,
@@ -648,6 +653,7 @@ export function joinGpuMeshes(
     at += bytes;
   }
   submit([encoder.finish()]);
+  const bounds = joinBounds(members, data, createBounds());
   return gpuMeshOf({
     vertices,
     constants,
@@ -658,7 +664,13 @@ export function joinGpuMeshes(
     indexFormat: indices instanceof Uint16Array ? 'uint16' : 'uint32',
     stride,
     indexCount: data.reduce((sum, { indices: own }) => sum + own.length, 0),
-    bounds: joinBounds(members, data, createBounds()),
+    bounds,
+    skinSpheres: first.isSkinned
+      ? joinSpheres(
+          data.map((one) => skinSpheresOf(one)),
+          bounds.radius,
+        )
+      : null,
     progress: { uploaded: true },
     hasTangents: first.hasTangents,
     isSkinned: first.isSkinned,
@@ -897,6 +909,7 @@ function gpuMeshOf(parts: {
   readonly stride: number;
   readonly indexCount: number;
   readonly bounds: Bounds;
+  readonly skinSpheres: SkinSpheres | null;
   readonly progress: { readonly uploaded: boolean };
   readonly hasTangents: boolean;
   readonly isSkinned: boolean;
@@ -930,6 +943,7 @@ function gpuMeshOf(parts: {
     indexFormat: parts.indexFormat,
     indexCount: parts.indexCount,
     bounds: parts.bounds,
+    skinSpheres: parts.skinSpheres,
     get complete(): boolean {
       return progress.uploaded;
     },

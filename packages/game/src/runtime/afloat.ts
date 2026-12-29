@@ -136,7 +136,7 @@ function ride(
   reach: number,
   leans: number,
 ): void {
-  const seconds = seaSeconds(play);
+  const seconds = seaSeconds(play, lake);
   const { node } = thing;
   const p = node.position;
   const q = node.rotation;

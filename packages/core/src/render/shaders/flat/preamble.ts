@@ -53,12 +53,13 @@ in vec3 vNormal;
  * **What a surface is, is read inside the triangle and never beside it.** Under multisampling the pixel at an edge is shaded
  * at its middle, which may lie outside the triangle, and a value that changes across it is then one that no point of it has:
  * a head's outline read a roughness below nought where skin goes over into hair, shone like glass there, and the sun in it
- * bloomed into a star. \`centroid\` reads them at a place the triangle covers. What it gives up is an even gradient in those
+ * bloomed into a star. Hair cards read a share of light past all of it, and red ones answered hundreds of times too blue.
+ * \`centroid\` reads them at a place the triangle covers. What it gives up is an even gradient in those
  * pixels, so nothing a derivative is taken of is read so: not the normal, the place or the coordinates.
  */
 centroid in vec3 vColor;
 in vec3 vWorldPos;
-in float vEmissive;
+centroid in float vEmissive;
 centroid in float vSpecular;
 /*
  * The specular this fragment shades with: its vertices' own, or a layered material's layers'
@@ -69,7 +70,7 @@ float surfaceSpecular;
 /* Where it is in the sun's map, its divide done, and in the last 1 and how much cloth is squeezed there: clothBinding.ts. */
 in vec4 vLightPos;
 in vec3 vUv;
-in vec3 vEmissiveColor;
+centroid in vec3 vEmissiveColor;
 centroid in float vRoughness;
 /*
  * How far a bump may tilt the shading normal, and how much roughness that tilt is worth.
@@ -108,15 +109,15 @@ in vec4 vTangent;
  * Adding a varying to one and not the other in the same position is a WebGPU-only defect that no
  * WebGL2 capture can show.
  */
-in float vSkyDirect;
-in float vAlpha;
+centroid in float vSkyDirect;
+centroid in float vAlpha;
 /*
  * The refraction thickness lane. **Declared here in the position the vertex stage declares it**,
  * which is the rule 3.42.0 paid for: GLSL links varyings by name so WebGL2 does not care, and the
  * generated path assigns locations by declaration order, so a stage that lists them differently
  * hands WebGPU a mismatched component count and no pipeline is created at all.
  */
-in float vThickness;
+centroid in float vThickness;
 
 /*
  * Refraction: the colour the frame had already drawn when the first refracting draw arrived.
@@ -370,12 +371,13 @@ uniform float uShadowStrength;
 uniform float uShadowMapSize;
 /** Orthographic depth span, used to keep the residual bias in world metres. */
 uniform float uShadowDepthSpan;
-/** Horizontal world-space reach over which directional occlusion dissolves. */
-uniform float uShadowMaxDistance;
+/**
+ * Horizontal world-space reach over which directional occlusion dissolves; and the most horizontal
+ * projection per vertical metre a sun may have and still cast. One row for the two: see uFogMedium.
+ */
+uniform vec2 uShadowLimits;
 /** Which layers past the static one hold anything: SUN_HAS_PEEL and SUN_HAS_MOVERS, shadowMap.ts. */
 uniform int uSunLayers;
-/** Maximum horizontal projection per vertical metre for directional shadows. */
-uniform float uShadowMaxSlope;
 #endif
 /** One sampling budget drives both directional and point-light filtering. */
 uniform int uShadowFilterTaps;

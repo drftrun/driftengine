@@ -922,6 +922,15 @@ export interface RenderQuality {
    */
   readonly ambientOcclusion: number;
   /**
+   * Whether ambient occlusion is worked out at half the size each way, a quarter of the pixels, and brought up to the
+   * picture's by what lies on each pixel's own surface. Off by default.
+   *
+   * On a large screen it is most of what the effect costs: about two thirds less at 4K. **What it gives up is the finest
+   * of it**: the shade in a crease narrower than two pixels comes and goes, and what is left of the estimate's grain is twice
+   * as large. It suits a picture of many pixels, where two of them are still small, and least a small one.
+   */
+  readonly ambientOcclusionHalfResolution: boolean;
+  /**
    * Compile the night-side emissive term into the surface shader. Off by default.
    *
    * The amount is `Environment.nightEmissive` and is per frame; this decides whether the term
@@ -1254,6 +1263,7 @@ export const DEFAULT_RENDER_QUALITY: Readonly<RenderQuality> = Object.freeze({
   indirectLight: false,
   occlusionCulling: 0,
   ambientOcclusion: 0,
+  ambientOcclusionHalfResolution: false,
   nightEmissive: false,
   bloom: 0,
   /* Brighter than white, which is where a source of light sits and a reflecting surface does
@@ -1467,6 +1477,9 @@ export function resolveRenderQuality(options: RenderQualityOptions = {}): Readon
     ),
     environmentPrefilter:
       options.environmentPrefilter ?? DEFAULT_RENDER_QUALITY.environmentPrefilter,
+    ambientOcclusionHalfResolution:
+      options.ambientOcclusionHalfResolution ??
+      DEFAULT_RENDER_QUALITY.ambientOcclusionHalfResolution,
     ambientOcclusionRadius:
       options.ambientOcclusionRadius ?? DEFAULT_RENDER_QUALITY.ambientOcclusionRadius,
     /* Whole steps, and never past the shader's own loop bound: a uniform above it would make the

@@ -86,7 +86,7 @@ for you. A light's intensity is an amount rather than a look, and stays as it is
   once there. Bloom needs it, or something brighter than its threshold to find.
 - `bloom` and `bloomThreshold`: the threshold is in scene units, and 1 means "brighter than white".
   **The two only work as a pair**: without `hdrScene`, nothing is above 1, so lower the threshold.
-- `ambientOcclusion` and `ambientOcclusionRadius`: contact shading where surfaces meet. Needs
+- `ambientOcclusion`, `ambientOcclusionRadius` and `ambientOcclusionHalfResolution`: contact shading where surfaces meet. Needs
   `screenEffects`.
 - `cameraMotionBlur`, `depthOfField`, `temporalAa` and `orderIndependent`, each off by default.
 

@@ -53,7 +53,7 @@ test('additive light still loses itself to fog', () => {
    * through weather and through water.
    */
   expect(source, 'colour is mixed toward the medium').toContain(
-    'col = mix(col, mediumColor(), fog);',
+    'col = mix(col * waterTakes(vDistance, vWorldPos.y), mediumColorAt(upTo(vDistance, vWorldPos.y)), fog);',
   );
   expect(source, 'and alpha is taken down with it').toContain('alpha *= 1.0 - fog;');
 });

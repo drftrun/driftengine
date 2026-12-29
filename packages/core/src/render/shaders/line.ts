@@ -389,9 +389,7 @@ void main() {
    * is a thing in the world and recedes like one.
    */
   float dist = distance(vWorldPos, uCameraPos);
-  float fog = mediumFog(dist, vWorldPos.y);
-  vec3 color =
-    mix(uColor, mediumColor(), fog) + mediumGlow(dist, vWorldPos.y, normalize(vWorldPos - uCameraPos));
+  vec3 color = throughMedium(uColor, dist, vWorldPos.y, normalize(vWorldPos - uCameraPos));
   outColor = vec4(applyOutputTransform(color), coverage * uOpacity);
 }
 `;

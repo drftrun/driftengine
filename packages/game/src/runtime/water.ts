@@ -8,6 +8,7 @@
  */
 import { createWavePoint, wavePointAt } from '@driftengine/core';
 import type { Play } from './play.ts';
+import { liquidOf } from './liquids.ts';
 import { seaGain, seaSeconds, seaWind } from './sea.ts';
 import type { Walker } from './character.ts';
 import type { Thing } from './thing.ts';
@@ -50,13 +51,22 @@ export function stepWater(play: Play, dt: number): void {
   const b = play.solids.world.bodies;
   const gravity = Number(play.world['gravity']);
   seaWind(play.world, wind);
-  const seconds = seaSeconds(play);
   const soaked = (thing: Thing): void => {
     const lake = swimIn(play, thing.x, thing.z);
     if (lake === undefined) return;
     /* The water over it as the waves have it: how high, and how fast it is going. */
-    wavePointAt(thing.x, thing.z, seconds, wind[0], wind[1], seaGain(play, lake), water);
+    wavePointAt(
+      thing.x,
+      thing.z,
+      seaSeconds(play, lake),
+      wind[0],
+      wind[1],
+      seaGain(play, lake),
+      water,
+    );
     const level = lake.y + water.height;
+    /* What runs thick holds on to what is in it. */
+    const thick = liquidOf(lake)?.thickness ?? 0;
     const walker = thing.memory.get('walker') as Walker | undefined;
     /* A boat that is rowed floats by standing on the water (`waterToRowOn`), not by swimming in it. */
     if (walker !== undefined && thing.components.has('boat')) return;
@@ -67,7 +77,12 @@ export function stepWater(play: Play, dt: number): void {
       /* Held up to the neck, slowed, and a jump climbs out. */
       const deep = Math.min(1, under / (controller.halfHeight * 2 + controller.radius));
       controller.velY += deep * gravity * 1.15 * dt;
-      controller.velY *= 1 - 3 * deep * dt;
+      controller.velY *= Math.max(0, 1 - (3 + 14 * thick) * deep * dt);
+      if (thick > 0) {
+        const held = Math.max(0, 1 - 16 * thick * deep * dt);
+        controller.velX *= held;
+        controller.velZ *= held;
+      }
       if (walker.wish.jump) controller.velY = Math.max(controller.velY, 4.5 * deep);
       return;
     }

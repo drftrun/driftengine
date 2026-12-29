@@ -4,7 +4,8 @@ import { destroySlot } from './instanceCullPass.ts';
 import type { CullSlot } from './instanceCullPass.ts';
 import type { MeshInstances } from '../../instances.ts';
 import type { GpuMesh } from './buffers.ts';
-import { packInstanceClocks } from '../../boneAnimation.ts';
+import { boundsInClip, packInstanceClocks } from '../../boneAnimation.ts';
+import type { Bounds } from '../../../math/bounds.ts';
 import { GpuInstanceClocks, type GpuBoneAnimation } from './boneAnimations.ts';
 
 /** VERTEX | COPY_DST, spelled the way every other pass here spells it. */
@@ -40,6 +41,8 @@ export class GpuInstancedBatch {
 
   /** The bone animation every instance plays, and its clocks; null for a batch that plays none. */
   readonly animation: GpuBoneAnimation | null;
+  /** What one instance is culled by: the mesh's own, or where its clip puts its pieces. */
+  readonly bounds: Bounds;
   readonly clocks: GpuInstanceClocks | null;
   /**
    * An animated batch's own groups — its lit twins by the material group they were built beside, its
@@ -64,6 +67,7 @@ export class GpuInstancedBatch {
     /* An animated batch is culled whole and never by instance: see `submitInstanced`. */
     this.cull = cull;
     this.animation = animation;
+    this.bounds = animation === null ? mesh.bounds : boundsInClip(mesh.bounds, animation.reach);
     this.clocks =
       animation === null ? null : new GpuInstanceClocks(device, capacity, `${label}.clocks`);
     this.staging = new Float32Array(capacity * INSTANCE_FLOATS);
@@ -102,7 +106,7 @@ export class GpuInstancedBatch {
    */
   upload(queue: GPUQueue, data: MeshInstances, previous: GPUBuffer | null = null): void {
     this.given = true;
-    if (this.cull) instancesBox(data, this.mesh.bounds, this.box);
+    if (this.cull) instancesBox(data, this.bounds, this.box);
     const count = Math.min(data.count, this.capacity);
     if (previous !== null) {
       if (this.liveCount > 0) {

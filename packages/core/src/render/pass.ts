@@ -145,6 +145,10 @@ export type PassContext = {
       /**
        * The frame's depth as it stands, for a pass declaring `reads: ['depthSnapshot']`: a copy, at
        * the buffer's own values and reversed as it is (1 near, 0 far). Null as `sceneColor` is.
+       *
+       * **Not reversed in a context without `EXT_clip_control`**, which many phones and Firefox on
+       * Linux are: there it is 0 near and 1 far. `depthCorrection[10]` of the device a pass is made
+       * on is below nought where it is reversed, and says so before a shader is written.
        */
       readonly sceneDepth: WebGLTexture | null;
     }

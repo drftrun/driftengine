@@ -9,7 +9,8 @@ import {
 import type { MeshInstances } from '../../instances.ts';
 import type { Mesh } from '../../mesh.ts';
 import type { FrustumPlanes } from '../../../math/frustum.ts';
-import { packInstanceClocks } from '../../boneAnimation.ts';
+import { boundsInClip, packInstanceClocks } from '../../boneAnimation.ts';
+import type { Bounds } from '../../../math/bounds.ts';
 import { GlInstanceClocks, type GlBoneAnimation } from './boneAnimations.ts';
 
 /** Frames in a row a batch is rewritten in before it is one that moves, and is stored as one. */
@@ -64,6 +65,8 @@ export class InstancedBatch {
 
   /** The bone animation every instance plays, and its clocks; null for a batch that plays none. */
   readonly animation: GlBoneAnimation | null;
+  /** What one instance is culled by: the mesh's own, or where its clip puts its pieces. */
+  readonly bounds: Bounds;
   readonly clocks: GlInstanceClocks | null;
 
   constructor(
@@ -77,6 +80,7 @@ export class InstancedBatch {
     this.capacity = capacity;
     this.cull = cull;
     this.animation = animation;
+    this.bounds = animation === null ? mesh.bounds : boundsInClip(mesh.bounds, animation.reach);
     this.clocks = animation === null ? null : new GlInstanceClocks(gl, capacity);
     this.staging = new Float32Array(capacity * INSTANCE_FLOATS);
     this.buffer = allocate(gl, capacity, gl.STATIC_DRAW);
@@ -97,7 +101,7 @@ export class InstancedBatch {
   /** Pack and push the live instances, in `frame`. */
   upload(gl: WebGL2RenderingContext, data: MeshInstances, frame: number): void {
     this.given = true;
-    if (this.cull) instancesBox(data, this.mesh.bounds, this.box);
+    if (this.cull) instancesBox(data, this.bounds, this.box);
     const count = Math.min(data.count, this.capacity);
     if (count === 0) return;
     packInstances(data, this.staging);
@@ -149,7 +153,7 @@ export class InstancedBatch {
             ...createMeshInstances(this.capacity),
             lightmapRegions: new Float32Array(this.capacity * 4),
           });
-    const count = cullInstances(data, this.mesh.bounds, frustum, into);
+    const count = cullInstances(data, this.bounds, frustum, into);
     if (count === 0) return 0;
     packInstances(into, this.staging);
     this.culledSince = true;

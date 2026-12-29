@@ -209,11 +209,11 @@ ${CLOTH_BINDING_GLSL}
 out vec3 vNormal;
 centroid out vec3 vColor;
 out vec3 vWorldPos;
-out float vEmissive;
+centroid out float vEmissive;
 centroid out float vSpecular;
 out vec4 vLightPos;
 out vec3 vUv;
-out vec3 vEmissiveColor;
+centroid out vec3 vEmissiveColor;
 centroid out float vRoughness;
 out float vGrain;
 out float vRelief;
@@ -230,8 +230,8 @@ out vec4 vTangent;
  * ambient and sun together, so an enclosed face is darkened twice -- once for having no sky, once
  * for the ambient it should still have received. See MeshData.channel.
  */
-out float vSkyDirect;
-out float vAlpha;
+centroid out float vSkyDirect;
+centroid out float vAlpha;
 /*
  * How much medium a refracting surface has behind this vertex, as a multiplier on the thickness
  * the draw states. The channel's .w lane, which 3.42.0 declared reserved and unread.
@@ -240,7 +240,7 @@ out float vAlpha;
  * two vertex locations left. Absent means 1.0, so a mesh with no channel refracts at exactly the
  * thickness its draw asked for.
  */
-out float vThickness;
+centroid out float vThickness;
 /**
  * Whether aTangent is a real frame or the absent-attribute constant.
  *

@@ -1,5 +1,99 @@
 [
   {
+    "version": "4.30.1",
+    "date": "2026-12-29",
+    "packages": [
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/hair",
+      "@driftengine/mcp"
+    ],
+    "entries": [
+      {
+        "kind": "added",
+        "text": "`env.underwater` takes a colour for straight up (`surfaceColor`), how fast it darkens with depth, what a metre takes of each colour, a glow for the light from above, an even law beside the squared one (`fogMode: 'exponential'`) so what is right before the eye is in the water too, and `window`: the surface seen from below as water has it, 48.6 degrees round straight up, with the water mirrored outside it. What stands over the water hides the sun in it. `lens` draws a line across the picture where the surface crosses the camera. `underLiquid(body, env, out)` fills all of it from the water you draw. A water that asks for none of it is drawn as it was. What stands in the air is moved by the waves on the screen alone.",
+        "short": "Being under water looks like it: lighter up than down, darker with depth, red gone first, the sun where the water bends it, and the world above in a round window overhead that the waves bend."
+      },
+      {
+        "kind": "added",
+        "text": "`WaterBody.liquid` says how much it mirrors and bends, how thick it runs, a film of colours, the colour of its foam, what it leaves on things and in which colour, light of its own and how much has set over it. `LIQUIDS` has whole bodies to spread into yours, and `paintOf(color)` a paint of any colour. What one sees with one's head in it goes by how much of its floor it hides: a wall across a pool in water, nothing in tar. It is a surface with waves and not a fluid, so tar does not fold. A game made of files picks it under What it is, and thick ones hold on to whoever walks into them.",
+        "short": "A body of water can be another liquid: oil, tar, petrol, mud, paint, milk, blood, acid or lava, by name with `LIQUIDS`, or one of your own. Tar is slow and black, from inside as well."
+      },
+      {
+        "kind": "added",
+        "text": "`WaterEdge.dries` is how long that takes, 10 seconds unless said. Where the waves stood lately is worked out and not stored, and a falling level is followed by the body's own object, so hand `drawWater` the same one each frame. A water with an edge has it without asking, so walls in a swell are darker than they were. It is what the place was wet by, so somebody who walks out of the water comes out dry.",
+        "short": "What waves and a falling level have touched stays wet and dries: walls between waves, a shore, the sides of a pool that is drained. Paint and other liquids leave their colour there instead."
+      },
+      {
+        "kind": "added",
+        "text": "The rings are those of a puddle, out of `env.rain` and the same map of what is sheltered. They are drawn to twenty-five metres, and past that the rain is only the roughness it gives the water. Drops were drawn on under the surface before, down to the bed.",
+        "short": "Rain rings a lake or a sea, seen from over it and from under it, and stops at the surface: no drop falls on below the water, and a roof keeps it off the water as it does the ground."
+      },
+      {
+        "kind": "changed",
+        "text": "`drawLightVolume` leaves a beam undimmed in haze, since haze shows more of it than it takes. Water takes far more than it shows, so each step of the beam is now what the water leaves of it by the time it reaches the eye, and its colour with it. In the air nothing has changed.",
+        "short": "A beam of light fades with distance under water, once its options name the `env` it is in. It shone through any murk as through air."
+      },
+      {
+        "kind": "fixed",
+        "text": "The mirror was read where a wave lifts the water to, which near a low eye is far outside the mirror's picture. The further out a wave leads, the more is now read where the same look meets the water at rest, which is always in it. Inside the picture nothing has changed.",
+        "short": "A reflection runs to the foot of the picture with the camera low over waves. It ended in streaks or a flat band of haze there, a few hands over the water."
+      },
+      {
+        "kind": "fixed",
+        "text": "Under multisampling a pixel at the edge of a triangle is shaded at its middle, which may lie outside it, and how open hair is came out as more than all of it there. The colour light takes on its way through hair is raised to what is left of that, so the power turned negative and red hair, which has next to no blue, answered hundreds of times too blue. Colour, specular and roughness have been read inside the triangle since 4.22.0; how open a point is, its opacity, its thickness and its glow are too now, on both backends, and hair takes no share of light past all of it whatever a mesh says.",
+        "short": "Dark and red hair drawn as cards no longer has single pixels of glaring blue at its edges, which bloom made into blots. Opacity, thickness and glow are read as safely there now."
+      },
+      {
+        "kind": "fixed",
+        "text": "A WebGL2 context without `EXT_clip_control` keeps its depth as OpenGL has it, near at 0, and every pass that asks how far something is had the reversed question compiled in. A beam of light ended before it began, corners had no shade and thin things near the camera were dark, and soft edges, haze, reflections and decals were measured to the wrong place. The shaders are said the other way in such a context, and the matrices with them; nine kinds of page draw the same picture with the extension and without it. A pass of your own that reads `sceneDepth` asks `device.depthCorrection[10] < 0` which way it runs, which the manual says now.",
+        "short": "Beams of light, occlusion, soft particles, haze and decals are right on WebGL2 where the browser cannot reverse depth, as on many phones and in Firefox on Linux. Beams were missing there."
+      },
+      {
+        "kind": "added",
+        "text": "One phone showed a whole game at a third of its light, and what fits its pictures is every surface texture read at 0.70 of its values. `createRenderer` now puts one flat picture of a known colour through the same texture class a game uses and reads it back near, from far off at a slant and by the texel. Where it is not itself, the ways round are tried in turn: as bytes, without anisotropy, without smaller levels, without smoothing. `renderer.imageFault` is empty where nothing is wrong and otherwise says what was found and what was done, for a bug report. No such phone has been tried yet: the faults were made on a desktop to prove that each is found and gone round. It is asked of surface textures alone, and not on WebGPU.",
+        "short": "A phone that reads surface pictures wrong on WebGL2 is noticed as the renderer is made, and the pictures are handed over in the first way it reads right. `renderer.imageFault` says so in one line."
+      },
+      {
+        "kind": "fixed",
+        "text": "How near the edge of the water is was told from the face under each pixel, which is right for a wall and a beach that is one plane. In a hand of water over a bed of small triangles it said a hand for one and nowhere for the next. On gentle ground the depth straight down decides now, and a stone lying level under shallow water is as wet as one that leans. Walls, hulls and foam are as they were.",
+        "short": "Water with an edge is as clear over uneven ground as it is shallow. Each triangle of the bed had a clearness of its own, dark beside clear, by which way it happened to lean."
+      },
+      {
+        "kind": "added",
+        "text": "`WaterEdge.shallows`, in metres, 0.15 unless said, and `shallows` on the water of a game made of files. Above that depth the water is clearer the less there is of it, down to a film. 0 is water that has its colour to the last centimetre, but beside a wall. One density for a whole body made a hand of water as dark as two metres.",
+        "short": "`shallows` says how deep water has to be before it has all of its colour: 2 shows a lake's bed a long way out and leaves its middle dark, and a pool that is drained clears as it goes."
+      },
+      {
+        "kind": "added",
+        "text": "Ambient occlusion is measured at half the size each way from a small picture of the depth, blurred there, and brought up to the frame's by a pass that takes for each pixel what lies on its own plane, so a thin post before a dark corner stays clean. At 5120 by 1440 with four samples it takes 0.46 ms in place of 1.31 on an RX 9070 XT with WebGPU. Off unless asked for, on both backends, and it can be changed while a game runs. What it gives up is the shade in a crease narrower than two pixels. A game made of files has it as a setting of its picture, Corners at half size.",
+        "short": "`ambientOcclusionHalfResolution` works the shade in corners out in a quarter of the pixels and brings it up by what lies on each surface: a third of the time on a large screen, hardly a pixel apart."
+      },
+      {
+        "kind": "fixed",
+        "text": "`cullDraws` asked whether a skinned mesh is seen by the bounds of its vertices as they were made. It asks by a box round each joint's vertices where the pose has them now, for about one and a half microseconds a draw at ninety joints, on both backends, and gives a garment bound to cloth room to hang. A palette that carries where somebody is in the world as well as their pose is looked for there too. Bounds a game has written over a mesh's own are still taken at their word.",
+        "short": "Somebody who sits, lies or leans is drawn wherever their pose has taken them. A head that leaned into a close picture was left out of it, being looked for where it had stood."
+      },
+      {
+        "kind": "fixed",
+        "text": "The pieces of an animated crowd are made about the origin and its clip carries each to its place, and `cull` measured them where they were made. An instance is a sphere about its own origin that holds every piece wherever the clip ever puts it.",
+        "short": "A crowd that plays a clip and is culled stays in the picture until all of it has left. It was as small as its largest piece, and went once its feet had."
+      },
+      {
+        "kind": "fixed",
+        "text": "In a frame that keeps its range (`hdrScene`) the mirror is drawn in linear light like everything else and was stored in eight bits, so what was over 1 was cut, each colour by itself, and an orange lamp was yellow in the water. It is of half floats there now, as on WebGPU, and stays as it was where a card cannot draw into them. It is twice as large in memory in such a frame.",
+        "short": "On WebGL2 a lamp or a sunrise lies in the water in its own colour, and a dark sea has no steps in it: the mirror keeps what is brighter than white wherever the frame does."
+      },
+      {
+        "kind": "changed",
+        "text": "With `motion: { guides }`, `Hair` worked out every lock on the processor and sent every place of all of them in each picture that they moved in. A compute pass adds up what each lock's three guides say now, within a ten thousandth of a millimetre of what the processor makes of it. A head of 5,000 locks after 260 guides takes 0.17 ms in place of 1.88 on a Ryzen 9 3900X. `HairMotion.line` and `out` are worked out when they are asked for, so cards that follow the same motion are as they were.",
+        "short": "Hair that goes after guides costs the processor a tenth of what it did: the card is told how far the guides have gone, 81 KB for a head of 5,000 locks where it was 1.5 MB, and moves the rest."
+      }
+    ]
+  },
+  {
     "version": "4.30.0",
     "date": "2026-12-28",
     "packages": [

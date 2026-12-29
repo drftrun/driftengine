@@ -25,7 +25,7 @@ const LAMP_MAPS = WATERWET_BINDINGS.WATER_WET_FRAG.textures.uPointShadows;
 const VISIBILITY_FRAGMENT = 0x2;
 
 /** What this pass alone is told: everything else it reads is the sea's, which the water's own two blocks hold already. */
-const ITS_OWN: readonly string[] = ['uWetReach'];
+const ITS_OWN: readonly string[] = ['uWetReach', 'uWetWas', 'uWetDries'];
 
 /** Where each thing of the sea lies in the water's blocks and in this one, in words: three numbers each, the block first. */
 const SEA: readonly (readonly [from: 0 | 1, at: number, into: number, words: number])[] =

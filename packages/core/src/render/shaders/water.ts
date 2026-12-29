@@ -1,3 +1,5 @@
+import { WATER_RAIN_GLSL } from './waterRain.ts';
+import { glslIsFarDepth } from '../depthConvention.ts';
 import { DRY_HULLS_GLSL } from '../dryHulls.ts';
 import { MAX_WATER_REFLECTION_FILTER_TAPS } from '../renderQuality.ts';
 import { GERSTNER_GLSL } from './gerstner.ts';
@@ -79,6 +81,8 @@ out float vCrest;
 out vec4 vReflectionClip;
 /** The same for the water as it rests, over the same place: what the mirror shows right where a thing stands. */
 out vec4 vReflectionRest;
+/** The eye itself in the mirror's view, the same for all of the sheet: what a place along a look is reckoned from. */
+out vec4 vReflectionEye;
 /** Grid-local offset, so the sheet can fade out its own boundary. */
 out vec2 vGrid;
 /** Where each of the four waves is in its turn here, which is what the edge of the water is worked by. */
@@ -137,6 +141,7 @@ void main() {
   vLift = waveFade * uWaveGain;
   vReflectionClip = uReflectionViewProj * vec4(pos, 1.0);
   vReflectionRest = uReflectionViewProj * vec4(pos.x, uWaterLevel, pos.z, 1.0);
+  vReflectionEye = uReflectionViewProj * vec4(uCameraPos, 1.0);
   gl_Position = uViewProj * vec4(pos, 1.0);
 }
 `;
@@ -149,11 +154,13 @@ in vec3 vNormal;
 in float vCrest;
 in vec4 vReflectionClip;
 in vec4 vReflectionRest;
+in vec4 vReflectionEye;
 in vec2 vGrid;
 in vec4 vPhase;
 in float vLift;
 
 uniform vec2 uGridHalf;
+uniform float uWaterLevel;
 uniform float uFoamGain;
 /**
  * How much of what is beneath it a body of water hides, looked straight down.
@@ -181,12 +188,20 @@ uniform float uVisibility;
  */
 uniform float uMirror;
 uniform vec3 uDeepColor;
+/* What it is, where it is no water: how much it sends back looked straight down on, its index, its film of colours, and how
+   much of it has set. Then its foam's colour, its own light, and what it leaves on things, which the wet pass reads. */
+uniform vec4 uLiquid;
+uniform vec3 uLiquidFoam;
+uniform vec3 uLiquidGlow;
+uniform vec4 uLiquidStain;
 uniform vec3 uShallowColor;
 uniform vec3 uDirectionalDir;
 uniform vec3 uDirectionalColor;
 uniform vec3 uAmbient;
 ${WATER_LAMPS_GLSL}
 ${FOG_GLSL}
+/** 1 where the surface is looked through from below as a window: UnderwaterAtmosphere.window. */
+uniform float uUnderwaterWindow;
 uniform vec3 uCameraPos;
 uniform sampler2D uReflectionMap;
 uniform int uReflectionEnabled;
@@ -216,9 +231,10 @@ ${WATER_DETAIL_GLSL}
 ${WAVES_BESIDE_GLSL}
 ${SCENE_BEHIND_GLSL}
 ${WATER_LAP_GLSL}
+${WATER_RAIN_GLSL}
 /* The edge of the water: 0 where it has none, 1 for the cheap one and 2 for the whole; how much foam; how wet what it
    wets is, which the wet pass reads. */
-uniform vec3 uEdge;
+uniform vec4 uEdge;
 /* How far round itself a pixel of water looks for something standing in it, metres. */
 const float BESIDE = 0.7;
 /* Six ways round to look in: to either side as the eye has it, and either side of that, where a thing covers the water. */
@@ -255,6 +271,106 @@ vec3 besideIt(vec3 at, vec3 view, float pixel) {
     }
   }
   return found;
+}
+
+/* Slow whorls, which everything lying on a liquid is drawn out into. */
+vec2 whorl(vec2 at, float clock) {
+  vec2 p = at + 0.5 * sin(at.yx * 1.31 + vec2(0.11, -0.09) * clock);
+  p += 0.35 * sin(p.yx * 2.7 + vec2(-0.13, 0.08) * clock + 1.7);
+  return p + 0.18 * sin(p.yx * 6.1 + vec2(0.07, 0.12) * clock + 4.1);
+}
+
+/* How much of a place the film lies on: patches with clear water between. */
+float filmLies(vec2 at, float clock) {
+  vec2 p = whorl(at * 0.45, clock);
+  return smoothstep(-0.35, 0.45, sin(p.x * 1.7) * cos(p.y * 1.3) + 0.45);
+}
+
+/* The colour a film sends back, by how thick it is here and how long the light is in it: three waves of three lengths. */
+vec3 filmHue(vec2 at, float clock, float facing) {
+  vec2 p = whorl(at * 1.1 + 7.3, clock * 1.3);
+  float thick = 1.4 + 0.9 * sin(p.x * 1.9 + p.y * 0.8) + 0.5 * sin(p.y * 2.6);
+  float way = thick * sqrt(max(1.0 - (1.0 - facing * facing) / 2.0, 0.0));
+  return 0.55 + 0.33 * cos(6.2831853 * way * vec3(0.78, 1.0, 1.24));
+}
+
+/* How much of a place has set, 0 to 1: plates by which of a few points is nearest, and the cracks where two are as near. */
+float crustAt(vec2 at, float clock) {
+  vec2 p = whorl(at * 0.55, clock * 0.4) * 1.3;
+  vec2 cell = floor(p);
+  float first = 9.0;
+  float second = 9.0;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec2 one = cell + vec2(float(x), float(y));
+      vec2 place = one + 0.15 + 0.7 * vec2(rainHash(one, 3.0), rainHash(one, 5.0));
+      float far = length(p - place);
+      if (far < first) {
+        second = first;
+        first = far;
+      } else second = min(second, far);
+    }
+  }
+  float crack = second - first;
+  float wide = 0.34 * (1.0 - uLiquid.w);
+  return smoothstep(wide * 0.4, wide + 0.12, crack);
+}
+
+/** How far over the surface what is seen through it is taken to be, for how far a wave moves it on the screen, in metres. */
+const float BENT_AT = 2.0;
+
+/**
+ * The surface from under it, along the look \`up\` that meets it at a face \`n\`: the world above where light comes through the
+ * face, and past the angle where none does, the water below mirrored in it. What is above is read from a copy of the picture
+ * where there is one, moved by as much as this face bends the look more than still water would, since the sky is drawn bent by
+ * still water already; and without a copy it is what lies behind the sheet, which is then the mirror's share alone. The sun is
+ * in it as each face bends it: the bright patches that run over the inside of a sea. \`spread\` is how far the slopes inside the pixel vary, which is how soft the window's edge is.
+ */
+vec4 fromBelow(vec3 up, vec3 n, float spread, float foam, vec3 sunlight, float dist, float fog) {
+  float level = clamp(dot(up, n), 0.0, 1.0);
+  float out2 = uLiquid.y * uLiquid.y * (1.0 - level * level);
+  float soft = 0.04 + 2.0 * sqrt(max(spread, 0.0));
+  float shut = smoothstep(1.0 - soft, 1.0 + soft, out2);
+  float leaving = sqrt(max(1.0 - out2, 0.0));
+  float mirror = mix(uLiquid.x + (1.0 - uLiquid.x) * pow(1.0 - leaving, 5.0), 1.0, shut);
+  /* Down into the water it is mirrored from, no higher than level: a face that leans has the look come off it upward. */
+  vec3 back = reflect(up, -n);
+  vec3 col = mediumColorAt(min(back.y, 0.0));
+  /* Foam is white from under it as well, by the light that comes through it. */
+  col = mix(col, uLiquidFoam * (uAmbient + sunlight * 0.35), foam * 0.5);
+  float covers = max(mirror, foam * 0.6);
+  /* The way the look goes on in the air, and the sun along it. */
+  vec3 on = normalize(uLiquid.y * up - (uLiquid.y * level - leaving) * n);
+  float glint = (1.0 - shut) *
+    pow(max(dot(on, uDirectionalDir), 0.0), min(260.0, 2.0 / max(spread * 2.0, 1e-4)));
+  vec3 above = vec3(0.0);
+  if (uReflectionEnabled == 2) {
+    float still = clamp(up.y, 0.0, 1.0);
+    float stillLeaving = sqrt(max(1.0 - uLiquid.y * uLiquid.y * (1.0 - still * still), 0.0));
+    vec3 stillOn = normalize(uLiquid.y * up - (uLiquid.y * still - stillLeaving) * vec3(0.0, 1.0, 0.0));
+    vec2 moved = screenOf(vWorldPos + on * BENT_AT) - screenOf(vWorldPos + stillOn * BENT_AT);
+    moved *= min(1.0, 0.06 / max(length(moved), 1e-4));
+    vec2 here = gl_FragCoord.xy * uInvViewport;
+    vec2 from = clamp(here + moved, 0.001, 0.999);
+    /* What stands in the water before the surface is no part of what is seen through it. */
+    if (placeBehind(from).y < vWorldPos.y - 0.05) from = here;
+    above = textureLod(uReflectionMap, from, 0.0).rgb;
+    /* And the sun is in the sky: a board, a hull or a roof over the water hides it, whether or not it casts a shadow. */
+    float open = 0.0;
+    for (int i = 0; i < 4; i++) {
+      vec2 beside = vec2(float(i % 2) * 2.0 - 1.0, float(i / 2) * 2.0 - 1.0) * 0.75 * uInvViewport;
+      float stored = textureLod(uSceneDepth, clamp(from + beside, 0.0, 1.0), 0.0).r;
+      open += ${glslIsFarDepth('stored')} ? 0.25 : 0.0;
+    }
+    glint *= open;
+  }
+  vec3 light = sunlight * glint * 2.5 * waterTakes(dist, vWorldPos.y) * (1.0 - fog);
+  col = mix(col * waterTakes(dist, vWorldPos.y), mediumColorAt(up.y), fog) + mediumGlow(dist, vWorldPos.y, up) * covers;
+  if (uReflectionEnabled == 2) return vec4(mix(above, col, covers) + light, 1.0);
+  float shown = clamp(max(light.r, max(light.g, light.b)), 0.0, 1.0);
+  float alpha = clamp(covers + shown * (1.0 - covers), 0.001, 1.0);
+  /* Straight alpha, so what is added is divided by what it will be multiplied by. */
+  return vec4((col * covers + light) / alpha, alpha);
 }
 
 void main() {
@@ -297,6 +413,11 @@ void main() {
   churned = smoothstep(1.0 - foamed, 1.12 - foamed, lace) * step(0.002, foamed);
   /* Where the water has an edge its foam is of one kind, and a wake's is cut from the lace that lies against the hull. */
   if (uEdge.x > 0.5 && foamed > 0.002) churned = laced(laceAt(vWorldPos.xz, dpx, dpy, uRippleClock), min(foamed, 0.85));
+  /* Rain: its rings lean the water, its splashes are white for a moment, and far off it is a bristle on the whole. */
+  vec4 rained = rainOn(vWorldPos, distance(vWorldPos, uCameraPos), uRippleClock);
+  n = normalize(n + vec3(rained.x, 0.0, rained.y) * 0.5);
+  rough += rained.w * 0.35;
+  spread += rained.w * 0.02;
   vec3 view = normalize(uCameraPos - vWorldPos);
 
   /*
@@ -329,6 +450,14 @@ void main() {
     float off = dot(face, over) / max(lean, 1e-3);
     /* The shallower the face, the further up it and back the same wave runs. */
     float run = clamp(face.y / max(lean, 1e-3), 0.0, 8.0);
+    /*
+     * **Over gentle ground the face says nothing of how near the edge is**: a bed's triangles lean a few degrees each its own
+     * way, so the plane of one comes up a hand away and its neighbour's nowhere, and each had a water of its own. There it is
+     * the depth straight down that says how much water there is, which changes from one to the next as the bed does.
+     */
+    float gentle = smoothstep(2.0, 4.0, run);
+    float deep = max(over.y, 0.0);
+    float besideWall = 0.0;
     float stands = 1.0;
     /* Whether the sheet has its own edge here to fade in from, which it has not beside a thing that stands in front of it. */
     float fades = 1.0;
@@ -345,10 +474,13 @@ void main() {
       float astray = abs(dot(face, stood - seen)) / (length(stood - seen) + 0.05);
       stands = (1.0 - smoothstep(0.12, 0.35, under)) * (1.0 - smoothstep(0.3, 0.5, astray));
       stands *= smoothstep(0.004, 0.015, dot(face, over) / through);
-      /* The film it thins to there. By how near the edge is as well as by how little water there is: a pond laid a hand deep
-         over level ground is as its maker coloured it. */
-      bodied = mix(1.0, 1.0 - exp(-through * 5.0), stands * (1.0 - smoothstep(0.5, 2.5, off)));
+      /* A wall's film goes by how near the wall is. */
+      besideWall = stands * (1.0 - smoothstep(0.5, 2.5, off)) * (1.0 - gentle);
     } else off = 1e3;
+    /* The film it thins to: beside a wall, and wherever there is less of it than its maker says it takes to have its colour. */
+    float shallow = uEdge.w > 0.0 ? 1.0 - smoothstep(0.2 * uEdge.w, uEdge.w, deep) : 0.0;
+    bodied = mix(1.0, 1.0 - exp(-through * 0.75 / max(uEdge.w, 0.15)), max(shallow, besideWall));
+    sheet = mix(1.0, smoothstep(0.0, 0.05, deep), gentle);
     if (uEdge.x > 1.5) {
       vec3 near = besideIt(vWorldPos, view, length(dpx));
       /* Where what is behind the pixel comes up through the water itself, that is the nearer of the two and the truer. */
@@ -377,19 +509,20 @@ void main() {
       /* The water stands up the thing a little way, and that slope is the bright line along a still edge. */
       float climb = 0.3 * exp(-off / (0.02 + 0.1 * lap.x)) * stands * fades * (1.0 - smoothstep(0.02, 0.08, pixel));
       n = normalize(n + vec3(away.x, 0.0, away.y) * climb);
-      sheet = mix(1.0, smoothstep(0.0, max(0.02 + 0.05 * run, 1.5 * pixel), off), stands * fades);
+      sheet = min(sheet, mix(1.0, smoothstep(0.0, max(0.02 + 0.05 * run, 1.5 * pixel), off), stands * fades * (1.0 - gentle)));
       beside = stands * (1.0 - smoothstep(0.0, 1.5, off));
     }
   }
   rough = clamp(rough, 0.0, 1.0);
+  lapped = max(lapped, min(rained.z, 1.0) * 0.4);
 
   // Fresnel: water is nearly a mirror at grazing angles and clear straight down.
   // abs keeps the underside physically continuous with the top instead of
   // turning the entire surface into an opaque mirror below the waterline.
   float facing = clamp(abs(dot(n, view)), 0.0, 1.0);
-  float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
+  float fresnel = uLiquid.x + (1.0 - uLiquid.x) * pow(1.0 - facing, 5.0);
 
-  vec3 atmosphereColor = mediumColor();
+  vec3 atmosphereColor = mediumColorAt(-view.y);
 
   vec3 col = mix(uDeepColor, uShallowColor, clamp(vCrest * 1.4 + 0.4, 0.0, 1.0));
   /* The sun as it gets here: past what stands before it, on the water as on the wall beside it. */
@@ -429,8 +562,13 @@ void main() {
     highlight += uLightColor[i] * pow(max(dot(n, lampHalf), 0.0), shine) * energy * shaped * 1.6;
   }
 
+  /* What has set over it is plates, matt and dark, that drift and part: the glow is seen between them. */
+  float set = uLiquid.w > 0.0 ? crustAt(vWorldPos.xz, uRippleClock) : 0.0;
   col *= incident;
-  col += highlight;
+  col += highlight * (1.0 - set);
+  /* Hottest in the middle of a crack, where it is whiter, and a dull heat through what has set. */
+  float open = 1.0 - set;
+  col += uLiquidGlow * (0.004 + open * open * 0.9) + uLiquidGlow.r * vec3(0.5, 0.42, 0.12) * pow(open, 6.0);
 
   // Foam where crests peak — and only when the wind is actually breaking them.
   float foam = max(smoothstep(0.55, 0.85, vCrest) * uFoamGain, churned * 0.95);
@@ -444,13 +582,20 @@ void main() {
   if (uEdge.x > 0.5) {
     whitened = uAmbient + sunlight * max(dot(n, uDirectionalDir), 0.0) + lampsOnFoam(incident - unlamped);
   }
-  col = mix(col, vec3(0.92, 0.96, 1.0) * whitened, max(foam * 0.5, lapped * 0.85));
+  col = mix(col, uLiquidFoam * whitened, max(foam * 0.5, lapped * 0.85));
   foam = max(foam, lapped);
 
   float dist = distance(vWorldPos, uCameraPos);
   float fog = mediumFog(dist, vWorldPos.y);
+  vec2 rimFraction = abs(vGrid) / max(uGridHalf, vec2(0.001));
+  float rim = 1.0 - smoothstep(0.9, 1.0, max(rimFraction.x, rimFraction.y));
+  if (uUnderwaterWindow > 0.0 && view.y < 0.0) {
+    vec4 below = fromBelow(-view, n, spread, foam, sunlight, dist, fog);
+    outColor = vec4(applyOutputTransform(below.rgb), below.a * rim * uVisibility);
+    return;
+  }
   vec3 glow = mediumGlow(dist, vWorldPos.y, normalize(vWorldPos - uCameraPos));
-  col = mix(col, atmosphereColor, fog) + glow;
+  col = mix(col * waterTakes(dist, vWorldPos.y), atmosphereColor, fog) + glow;
   /*
    * **Graded here, before the mirror is mixed in**, as every pass grades what it draws when
    * nothing after it will: the mirror's own passes graded what it holds, so mixing first would put
@@ -466,7 +611,7 @@ void main() {
   // not attenuate reflected radiance a second time below.
   float airOpacity = mix(uNadirOpacity * bodied, 0.96, fresnel);
   float underwaterOpacity = mix(uNadirOpacity * 0.55, 0.88, fresnel);
-  float opacity = mix(airOpacity, underwaterOpacity, uUnderwaterFactor);
+  float opacity = mix(airOpacity, underwaterOpacity, inWater(-view.y));
   opacity = mix(opacity, 0.96, foam * 0.7);
 
   // Project the displaced surface into the mirrored camera. The Gerstner
@@ -483,6 +628,23 @@ void main() {
   vec4 mirrored = mix(vReflectionClip, vReflectionRest, beside);
   if (uReflectionEnabled != 0 && mirrored.w > 0.0) {
     vec2 reflectionUv = mirrored.xy / mirrored.w * 0.5 + 0.5;
+    /*
+     * **A wave near a low eye is lifted right out of the mirror's picture**, which is as wide as the picture and no wider: a hand
+     * of swell is most of the way to an eye two hands over it, and the foot of the picture was then the air's flat colour or
+     * the last row of the mirror drawn down it. What the same look meets where the water rests is in the picture always, being
+     * the same pixel in the mirror; so the further out a wave would lead, the more of that is taken. In the picture nothing
+     * is changed.
+     */
+    vec2 astray = max(-reflectionUv, reflectionUv - 1.0);
+    float lost = smoothstep(0.0, 0.06, max(astray.x, astray.y));
+    float down = uCameraPos.y - uWaterLevel;
+    if (lost > 0.0 && down > 0.0) {
+      float along = down / max(uCameraPos.y - vWorldPos.y, 0.05 * down);
+      vec4 rested = mix(vReflectionEye, vReflectionClip, along);
+      if (rested.w > 0.0) {
+        reflectionUv = mix(reflectionUv, clamp(rested.xy / rested.w * 0.5 + 0.5, 0.0, 1.0), lost);
+      }
+    }
     reflectionUv += n.xz * mix(0.008, 0.022, fresnel);
     /*
      * **The mirror is as wide as the picture, so only a ripple leads out of it**, by two hundredths at
@@ -538,11 +700,18 @@ void main() {
   // With SRC_ALPHA blending, mixing by Fresnel directly would multiply the
   // reflection by opacity again. Divide it out here so the framebuffer gets
   // the intended reflected fraction while the remainder stays transmissive.
-  float reflectionWeight = reflectedRadiance / max(opacity, 0.001);
+  float reflectionWeight = reflectedRadiance / max(opacity, 0.001) * (1.0 - 0.9 * set);
+  /* A film a few hundred atoms thick sends back one colour here and another beside it, and more of it than what it lies on. */
+  if (uLiquid.z > 0.0) {
+    float lies = filmLies(vWorldPos.xz, uRippleClock);
+    vec3 hue = filmHue(vWorldPos.xz, uRippleClock, facing);
+    reflected *= mix(vec3(1.0), hue * 1.7, uLiquid.z * lies);
+    reflectionWeight = mix(reflectionWeight, max(reflectionWeight, 0.28), uLiquid.z * lies);
+  }
   col = mix(col, reflected, reflectionWeight);
 
   /*
-   * Dissolve the sheet at its own boundary.
+   * Dissolve the sheet at its own boundary, by \`rim\` above.
    *
    * Fading on fog alone made the horizon a function of the daily palette: a
    * clear day never reached the threshold, so the grid's rim — corner and all —
@@ -553,9 +722,6 @@ void main() {
    * measured per axis, or a channel's narrow sides would be one continuous fade
    * and it would have no visible edge at all.
    */
-  vec2 rimFraction = abs(vGrid) / max(uGridHalf, vec2(0.001));
-  float rimT = max(rimFraction.x, rimFraction.y);
-  float rim = 1.0 - smoothstep(0.9, 1.0, rimT);
   // Fog still helps where it is thick, it just is no longer load-bearing.
   float edge = 1.0 - smoothstep(0.82, 1.0, fog);
   outColor = vec4(col, opacity * sheet * edge * rim * uVisibility);

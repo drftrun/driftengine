@@ -47,7 +47,7 @@ float directionalVisibilityAt(float receiverDepth, float compareDepth, float sto
   if (compareDepth <= storedDepth) return 1.0;
   float rayDistance = max(receiverDepth - storedDepth, 0.0) * span;
   float groundDistance = rayDistance * length(uDirectionalDir.xz);
-  return 1.0 - shadowReach(groundDistance, uShadowMaxDistance);
+  return 1.0 - shadowReach(groundDistance, uShadowLimits.x);
 }
 
 float directionalVisibility(float receiverDepth, float compareDepth, float storedDepth) {
@@ -201,8 +201,8 @@ float shadowFactor(float directionalNdl, float tolerance) {
    */
   float shadowSlope = length(uDirectionalDir.xz) / max(uDirectionalDir.y, 0.001);
   float lowElevationFade = 1.0 - smoothstep(
-    uShadowMaxSlope * ${DIRECTIONAL_SHADOW_FADE_START.toFixed(2)},
-    uShadowMaxSlope,
+    uShadowLimits.y * ${DIRECTIONAL_SHADOW_FADE_START.toFixed(2)},
+    uShadowLimits.y,
     shadowSlope
   );
   if (lowElevationFade <= 0.0) return 1.0;
@@ -423,8 +423,8 @@ vec3 sunGlassLookup(float directionalNdl) {
   edgeFade *= 1.0 - smoothstep(0.90, 1.0, p.z);
   float shadowSlope = length(uDirectionalDir.xz) / max(uDirectionalDir.y, 0.001);
   float lowElevationFade = 1.0 - smoothstep(
-    uShadowMaxSlope * ${DIRECTIONAL_SHADOW_FADE_START.toFixed(2)},
-    uShadowMaxSlope,
+    uShadowLimits.y * ${DIRECTIONAL_SHADOW_FADE_START.toFixed(2)},
+    uShadowLimits.y,
     shadowSlope
   );
   float strength = uShadowStrength * edgeFade * lowElevationFade;

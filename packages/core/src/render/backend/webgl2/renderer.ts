@@ -1,3 +1,6 @@
+import { imagesGo } from '../../imageWays.ts';
+import type { ImageAnswer } from '../../imageWays.ts';
+import { checkImages } from './imageCheck.ts';
 import { setDepthCompare } from '../../depthCompare.ts';
 import { setViewport, viewportOf } from '../../glViewport.ts';
 import { FrameBudget } from '../budget.ts';
@@ -28,6 +31,7 @@ import {
   depthOffsetForLayer,
   GL_SHADOW_REMAP,
   REVERSED_DEPTH,
+  depthRuns,
   SHADOW_DEPTH_CLEAR,
   glShadowDepthFunc,
 } from '../../depthConvention.ts';
@@ -91,6 +95,7 @@ import type { FieldSource } from '../../gi/globalField.ts';
 import { TranslucentQueue, createTranslucentPose } from '../../translucentQueue.ts';
 import { createFrustum, frustumFromViewProjection } from '../../../math/frustum.ts';
 import type { Frustum } from '../../../math/frustum.ts';
+import { createBounds } from '../../../math/bounds.ts';
 import type { Bounds } from '../../../math/bounds.ts';
 import { batchBoxVisible, cullsInstances } from '../../instanceCull.ts';
 import { OcclusionBuffer } from '../../occlusion.ts';
@@ -292,6 +297,7 @@ import type { ClothBindingData } from '../../clothBindingData.ts';
 import { GlClothBinding, GlClothParticles } from './clothTextures.ts';
 import { ACTIVE_MORPH_FLOATS, activeMorphs } from '../../skinPalette.ts';
 import type { SkinBlend } from '../../skinPalette.ts';
+import { boundsAsDrawn } from '../../skinBounds.ts';
 import { SkippedDraws } from '../../skippedDraws.ts';
 
 /** The targets one draw leans toward, refilled per morphed draw. See `activeMorphs`. */
@@ -311,7 +317,7 @@ import { octahedralEdgeFor } from '../../prefilterEnvMap.ts';
 import { EnvironmentPrefilterPass } from '../../prefilterPass.ts';
 import { packIesAtlas } from '../../iesProfile.ts';
 import { decalBandTop, fixtureAtlasLayout, fixtureAtlasTexels } from '../../fixtureAtlas.ts';
-import { resolveSurfaceScene } from '../../surfaceScene.ts';
+import { resolveSurfaceScene, WEATHER_FLOATS, resolveWeather } from '../../surfaceScene.ts';
 import type { AreaLightSource } from '../../areaLights.ts';
 import { MAX_AREA_LIGHTS } from '../../areaLights.ts';
 import {
@@ -410,7 +416,8 @@ import { createEnvironment } from '../../environment.ts';
 import { createScatterDeform, resolveScatterDeform } from '../../scatterDeform.ts';
 import type { ScatterDeform } from '../../scatterDeform.ts';
 import {
-  DEPTH_01_TO_CLIP,
+  CLEAR_AIR,
+  depthToClipFor,
   createResolvedLightVolume,
   resolveLightVolume,
   volumeMediumGain,
@@ -760,7 +767,10 @@ export interface LightVolumeDrawOptions {
    * shadow another behind it: each is integrated on its own.
    */
   readonly sunShadow?: number;
-  /** Where the sun's shadow map is. Required by `sunShadow` and unused without it. */
+  /**
+   * Where the sun's shadow map is, which `sunShadow` needs; and the water the eye is in, in which a beam is lost with distance as
+   * everything is. `medium` stands in for it there. Told of neither, a beam is drawn as in the air.
+   */
   readonly env?: Environment;
   /**
    * The air this volume stands in, and the density at which it reads at full strength.
@@ -1358,6 +1368,8 @@ export class WebGL2Renderer implements RendererApi {
   private readonly skinPalette: SkinPaletteTexture;
   /** Whether a palette is currently chosen. Distinct from whether one was ever uploaded. */
   private skinPaletteSet = false;
+  /** Where a skinned mesh is in the pose being drawn, while it is asked whether it is seen. */
+  private readonly poseBox = createBounds();
   /**
    * Cloth-bound skinned lit programs, keyed `eight|morphed`, compiled when a binding is made for a
    * mesh of that kind; and their casters, keyed by `eight`. See `ensureClothPrograms`.
@@ -1873,6 +1885,13 @@ export class WebGL2Renderer implements RendererApi {
    * near plane needs the granted answer and not the wished-for one.
    */
   reversedDepth = false;
+  /**
+   * What is wrong with how this device reads surface pictures, and what is done about it, or `''` where it reads them as they
+   * are: one line to show beside `rendererName` in a report. **Asked by `createRenderer`**, before the renderer is made, so one
+   * made by hand has asked nothing and says `''`; and of the pictures of surfaces alone, not of sprites or an interface's.
+   * Always `''` on WebGPU, where no device has been found at fault. See `imageWays.ts`.
+   */
+  imageFault = '';
   /**
    * What to clear depth to, for the convention this context was actually granted.
    *
@@ -3397,6 +3416,23 @@ export class WebGL2Renderer implements RendererApi {
   private readonly pickDirection = new Float32Array(3);
 
   /**
+   * What `createRenderer` makes: this device is asked first what it makes of a surface picture, and where that is not what the
+   * picture is, every one goes another way. See `imageWays.ts`.
+   */
+  static async create(
+    canvas: HTMLCanvasElement,
+    quality: RenderQualityOptions = {},
+    check: () => Promise<ImageAnswer> = checkImages,
+  ): Promise<WebGL2Renderer> {
+    const { way, fault } = await check();
+    const renderer = new WebGL2Renderer(canvas, quality);
+    imagesGo(renderer.gl, way);
+    renderer.imageFault = fault;
+    if (fault !== '') console.warn(`WebGL2: ${fault}.`);
+    return renderer;
+  }
+
+  /**
    * Construct the WebGL2 renderer directly.
    *
    * @deprecated Use `createRenderer(canvas, quality)`. This constructor can only ever give
@@ -3656,6 +3692,8 @@ export class WebGL2Renderer implements RendererApi {
       );
     }
 
+    /* Before a program is compiled that reads it: see `depthRuns`. */
+    depthRuns(gl, this.reversedDepth);
     setDepthCompare(gl, this.reversedDepth ? gl.GEQUAL : gl.LEQUAL);
     gl.clearDepth(this.reversedDepth ? 0 : 1);
     gl.enable(gl.CULL_FACE);
@@ -7557,6 +7595,7 @@ export class WebGL2Renderer implements RendererApi {
   private waterShadingFor(env: Environment): WaterShading {
     const { waterShading } = this;
     this.sunShadeFor(env);
+    if (waterShading.weather !== null) resolveWeather(env, this.shelter, waterShading.weather);
     waterShading.sunMap = this.sunShadows?.texture ?? this.emptyTexture2DArray;
     waterShading.lampMaps = this.pointShadowArray?.texture ?? this.emptyTexture2DArray;
     resolveWaterShade(
@@ -7568,6 +7607,7 @@ export class WebGL2Renderer implements RendererApi {
   }
 
   private readonly waterShading: WaterShading = {
+    weather: new Float32Array(WEATHER_FLOATS),
     sun: createSunShade(),
     lamps: createWaterShade(),
     sunMap: null,
@@ -7600,6 +7640,7 @@ export class WebGL2Renderer implements RendererApi {
     height: 1,
     taken: null,
     take: () => (this.waterBehind.taken ??= this.sceneTarget?.snapshotDepth(true) ?? null),
+    takePicture: () => this.sceneTarget?.snapshotColor(true) ?? null,
   };
 
   /**
@@ -7671,6 +7712,7 @@ export class WebGL2Renderer implements RendererApi {
     if (reflection === null || !reflection.usable) return null;
     this.reflectionReadyThisFrame = false;
     this.reflectionAtmosphereY = source.position[1] ?? 0;
+    reflection.keepsRange = this.sceneTarget?.keepsRange ?? false;
     const camera = reflection.begin(
       this.gl,
       this.canvas.width,
@@ -7783,7 +7825,10 @@ export class WebGL2Renderer implements RendererApi {
        * first time a character came in sight of the sea. Here it is paid where the rest
        * of the frame's memory is paid, at a size that is already known.
        */
-      this.planarReflection?.prepare(this.gl, width, height);
+      if (this.planarReflection !== null) {
+        this.planarReflection.keepsRange = this.sceneTarget?.keepsRange ?? false;
+        this.planarReflection.prepare(this.gl, width, height);
+      }
     }
   }
 
@@ -10576,6 +10621,7 @@ export class WebGL2Renderer implements RendererApi {
           invProjection: Float32Array;
           fade: Float32Array;
           offset: Float32Array;
+          halved: boolean;
         }
       | undefined;
     if (aoStrength > 0 && projection !== null) {
@@ -10600,6 +10646,7 @@ export class WebGL2Renderer implements RendererApi {
         invProjection: this.aoInvProjection as Float32Array,
         fade: this.aoFade,
         offset: this.aoOffset,
+        halved: this.quality.ambientOcclusionHalfResolution,
       };
     }
 
@@ -11529,9 +11576,12 @@ export class WebGL2Renderer implements RendererApi {
     const moving = this.movingLightFor(env);
     gl.uniformMatrix4fv(u['uMovingLightViewProj'] ?? null, false, moving);
     gl.uniform1f(u['uMovingShadowDepthSpan'] ?? null, orthographicDepthSpan(moving));
-    gl.uniform1f(u['uShadowMaxDistance'] ?? null, this.quality.directionalShadowMaxDistance);
+    gl.uniform2f(
+      u['uShadowLimits'] ?? null,
+      this.quality.directionalShadowMaxDistance,
+      this.quality.directionalShadowMaxSlope,
+    );
     gl.uniform1i(u['uSunLayers'] ?? null, this.sunFilled.read());
-    gl.uniform1f(u['uShadowMaxSlope'] ?? null, this.quality.directionalShadowMaxSlope);
     gl.uniform1i(u['uShadowFilterTaps'] ?? null, this.quality.shadowFilterTaps);
     /* The near corner, and in its w the frame the cutout dither moves with. See `uHighlightMin`.
        An environment written by hand may leave the box out, as the far corner says below. */
@@ -11843,7 +11893,15 @@ export class WebGL2Renderer implements RendererApi {
      * What this saves is the GPU's share, which for a heavy mesh is most of the cost and for a
      * trivial one is very little.
      */
-    if (this.quality.cullDraws && !this.visible(mesh.bounds, model)) return;
+    const bounds = this.quality.cullDraws
+      ? boundsAsDrawn(
+          mesh,
+          this.skinPaletteSet ? this.paletteData : null,
+          this.cloth !== null,
+          this.poseBox,
+        )
+      : mesh.bounds;
+    if (this.quality.cullDraws && !this.visible(bounds, model)) return;
     /*
      * And the other half of the same question, where the profile asked for one. Gated on
      * `cullDraws` alongside the frustum test, because both are the renderer doing a consumer's
@@ -11851,7 +11909,7 @@ export class WebGL2Renderer implements RendererApi {
      * whenever anything is uncertain, so a scene that declared no occluders draws exactly as it
      * did before.
      */
-    if (this.quality.cullDraws && this.occluded(mesh.bounds, model)) return;
+    if (this.quality.cullDraws && this.occluded(bounds, model)) return;
     this.takeMaterial();
     if (this.followsMotion()) this.recordDrawMotion(mesh, model, previousModel);
     if (this.holdRun(mesh, model, depthLayer, tint)) return;
@@ -13146,6 +13204,13 @@ export class WebGL2Renderer implements RendererApi {
     gl.uniformMatrix4fv(u['uModelWorld'] ?? null, false, model);
     gl.uniform1f(u['uNear'] ?? null, options.nearM ?? 0);
     gl.uniform1i(u['uSamples'] ?? null, this.quality.lightVolumeSamples);
+    bindAtmosphere(
+      gl,
+      u,
+      options.env ?? options.medium?.atmosphere ?? CLEAR_AIR,
+      this.mediumHeight(camera),
+      this.quality.underwaterAtmosphere,
+    );
 
     /*
      * The camera in the volume's own space, and which half of the hull to keep.
@@ -13215,7 +13280,7 @@ export class WebGL2Renderer implements RendererApi {
       );
       mat4.multiply(this.volumeDepthScratch, camera.viewProjection, model);
       mat4.invert(this.volumeDepthToLocal, this.volumeDepthScratch);
-      mat4.multiply(this.volumeDepthToLocal, this.volumeDepthToLocal, DEPTH_01_TO_CLIP);
+      mat4.multiply(this.volumeDepthToLocal, this.volumeDepthToLocal, depthToClipFor(gl));
       gl.uniformMatrix4fv(u['uDepthToLocal'] ?? null, false, this.volumeDepthToLocal);
       /* Unit 3: the three shadow layers above hold 0, 1 and 2 whenever they are bound. */
       gl.activeTexture(gl.TEXTURE3);

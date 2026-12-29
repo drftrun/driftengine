@@ -1,4 +1,4 @@
-import { REVERSED_DEPTH } from './depthConvention.ts';
+import { REVERSED_DEPTH, isReversedIn } from './depthConvention.ts';
 import { mat4 } from 'gl-matrix';
 import type { ReadonlyMat4 } from 'gl-matrix';
 
@@ -55,6 +55,16 @@ export const DEPTH_01_TO_CLIP: ReadonlyMat4 = new Float32Array([
   REVERSED_DEPTH ? 1 : -1,
   1,
 ]);
+
+/** The same for a buffer that is not reversed: (x, y, z, 1) -> (x, y, 2z - 1, 1). */
+const CONVENTIONAL_TO_CLIP: ReadonlyMat4 = new Float32Array([
+  1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 2, 0, 0, 0, -1, 1,
+]);
+
+/** `DEPTH_01_TO_CLIP` as this context stores its depth, which on WebGL2 is not the build's to say. See `depthRuns`. */
+export function depthToClipFor(gl: WebGL2RenderingContext): ReadonlyMat4 {
+  return isReversedIn(gl) ? DEPTH_01_TO_CLIP : CONVENTIONAL_TO_CLIP;
+}
 
 /**
  * The same remap, **and a Y flip**, for a backend whose framebuffer Y runs down.
@@ -172,6 +182,15 @@ export function resolveLightVolume(
   out.inside = axial >= 0 && axial <= length && radial <= spread * axial;
   return out;
 }
+
+/** Air that hides nothing and has no water in it, for a beam whose draw was told of none. */
+export const CLEAR_AIR: Atmosphere = {
+  fogColor: [0, 0, 0],
+  fogDensity: 0,
+  fogHeightFalloff: 0,
+  fogBaseY: 0,
+  underwater: null,
+};
 
 /**
  * How much of a beam the air is thick enough to show, from the medium it stands in.

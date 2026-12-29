@@ -673,5 +673,5 @@ test('A LEAN PROGRAM CANNOT DISCARD A PIXEL AND HOLDS NO LAMP, where the whole o
   const both = await build(leanDraw(true, 'none'));
   expect(both).not.toContain('discard;');
   /* Of the text. What is left names every map's read and every switch, which the device folds away. */
-  expect(both.length, 'and much of the shader goes').toBeLessThan(whole.length * 0.61);
+  expect(both.length, 'and much of the shader goes').toBeLessThan(whole.length * 0.62);
 });

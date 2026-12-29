@@ -75,7 +75,7 @@ void main() {
   // cooling through soot, then dispersing into the fog. Starting at flat grey
   // is what made it look like a separate object parked above the fire.
   vec3 col = mix(vec3(0.90, 0.42, 0.16), vec3(0.11, 0.10, 0.10), smoothstep(0.0, 0.34, height));
-  vec3 atmosphereColor = mediumColor();
+  vec3 atmosphereColor = mediumColorAt(upTo(vDistance, vWorldPos.y));
   col = mix(col, atmosphereColor, smoothstep(0.30, 0.95, height));
 
   // Fade in at the base so it emerges out of the flame, and out at the top so

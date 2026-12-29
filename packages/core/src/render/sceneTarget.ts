@@ -859,6 +859,8 @@ export class SceneTarget {
       readonly fade: Float32Array;
       /** Where the frame's jitter put the occlusion, in uv: see the shader's `uAoOffset`. */
       readonly offset?: Float32Array;
+      /** Worked out at half the size: `ambientOcclusionHalfResolution`. */
+      readonly halved?: boolean;
     },
     bloom?: {
       readonly strength: number;
@@ -993,6 +995,7 @@ export class SceneTarget {
         ao.projScale,
         ao.invProjection,
         ao.fade,
+        ao.halved,
       );
     }
 

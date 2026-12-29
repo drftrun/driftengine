@@ -188,7 +188,7 @@ export const VERTEX_FLOATS = GPU_DRIVEN_VERTEX_FLOATS;
  * and colour, the sky, the ground, the target's size, the shadow's settings in two, the probe's in
  * two, the medium's four, the visibility buffer's row, and the medium's last three after it.
  */
-const FRAME_FLOATS = 104;
+const FRAME_FLOATS = 112;
 
 /** Where each block starts in it, so the writer and the shader cannot drift apart. */
 const FRAME_LIGHT_VIEW_PROJ = 16;
@@ -210,6 +210,8 @@ const FRAME_PITCH = 88;
 const FRAME_FOG_LIMITS = 92;
 const FRAME_FOG_GLOW = 96;
 const FRAME_FOG_GLOW_DIR = 100;
+const FRAME_FOG_WATER = 104;
+const FRAME_FOG_RISE = 108;
 
 /**
  * Pixels the internal width is rounded up to.
@@ -2774,6 +2776,13 @@ export class GpuDrivenPass implements PassDefinition {
     params[FRAME_FOG_GLOW_DIR + 1] = fog?.glowDirection?.[1] ?? 1;
     params[FRAME_FOG_GLOW_DIR + 2] = fog?.glowDirection?.[2] ?? 0;
     params[FRAME_FOG_GLOW_DIR + 3] = fog?.glowStart ?? 0;
+    /* And what the water asks for beyond one colour: none of it under a lens of -1. */
+    for (let c = 0; c < 3; c++) {
+      params[FRAME_FOG_WATER + c] = fog?.absorption?.[c] ?? 0;
+      params[FRAME_FOG_RISE + c] = fog?.rise?.[c] ?? 0;
+    }
+    params[FRAME_FOG_WATER + 3] = fog?.surfaceY ?? 0;
+    params[FRAME_FOG_RISE + 3] = fog?.lens ?? -1;
     /* The scene's own decision about whether its grid supplies the ambient, as it is on the
        forward path: `ProbeBakeOptions.irradiance` reaches here as `PassEnvironment.irradiance`. */
     params[FRAME_ENVIRONMENT_MIX] = room !== null && room.irradiance ? 1 : 0;

@@ -14,6 +14,10 @@ import {
   createEnvironment,
   createWindField,
   srgbColor,
+  LIQUIDS,
+  createUnderLiquid,
+  paintOf,
+  underLiquid,
 } from '@driftengine/core';
 import type {
   ShadowCasters,
@@ -21,6 +25,7 @@ import type {
   WaterBody,
   WaterEdge,
   WindProfile,
+  LiquidName,
 } from '@driftengine/core';
 import { controls, flag, openStage } from '../common/stage';
 
@@ -99,8 +104,24 @@ const seaBody: WaterBody = {
 
 // #region edge
 /** What it does where it meets the pier's legs and the shore. `{}` is the same: both are 1 unless said. */
-const seaEdge: WaterEdge = { foam: 1, wet: 1 };
+const seaEdge: WaterEdge = { foam: 1, wet: 1, dries: 10 };
 seaBody.edge = flag('edge', 'on') === 'on' ? seaEdge : undefined;
+// #endregion
+
+// #region inside
+/** The sea from inside, out of what the body says of itself. `?dive=2` puts the camera two metres under. */
+const inside = createUnderLiquid();
+const look = (eyeY: number): void => {
+  env.underwater = eyeY < seaBody.level + 0.2 ? underLiquid(seaBody, env, inside) : null;
+};
+// #endregion
+
+// #region liquid
+/** The same sheet as another liquid: `?liquid=oil`, tar, petrol, mud, milk, blood, acid, lava or paint. */
+const named = flag('liquid', 'water');
+if (named === 'paint') Object.assign(seaBody, LIQUIDS.paint, paintOf([0.6, 0.02, 0.02]));
+else if (named in LIQUIDS && named !== 'water')
+  Object.assign(seaBody, LIQUIDS[named as LiquidName]);
 // #endregion
 
 // #region caustics
@@ -170,7 +191,8 @@ stage.run({
     camera.far = 800;
     /* Low beside the pier, so the underside of the deck is in view. */
     camera.position[0] = 5 + Math.sin(time * 0.07) * 1.5;
-    camera.position[1] = 0.7;
+    camera.position[1] = 0.7 - Number(flag('dive', '0'));
+    look(camera.position[1]);
     camera.position[2] = -4;
     camera.lookAt(-1, 1.7, -14);
 

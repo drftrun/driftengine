@@ -3,7 +3,7 @@ import { mat4 } from 'gl-matrix';
 import type { ReadonlyMat4 } from 'gl-matrix';
 
 import { decalScissor } from './decalProjector.ts';
-import { DEPTH_01_TO_CLIP } from './lightVolumeDraw.ts';
+import { depthToClipFor } from './lightVolumeDraw.ts';
 import type { ReflectionQueue } from './screenSpaceReflection.ts';
 import { compileProgram, uniformLocations } from './shader.ts';
 import { FULLSCREEN_VERT } from './shaders/fullscreen.ts';
@@ -132,7 +132,7 @@ export class SsrPass {
     this.ensureSize(width, height);
 
     mat4.invert(this.depthToWorld, viewProjection);
-    mat4.multiply(this.depthToWorld, this.depthToWorld, DEPTH_01_TO_CLIP);
+    mat4.multiply(this.depthToWorld, this.depthToWorld, depthToClipFor(this.gl));
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
     setViewport(gl, 0, 0, width, height);
@@ -227,7 +227,7 @@ export class SsrPass {
     const u = this.traceUniforms;
     this.ensureSize(width, height);
     mat4.invert(this.depthToWorld, viewProjection);
-    mat4.multiply(this.depthToWorld, this.depthToWorld, DEPTH_01_TO_CLIP);
+    mat4.multiply(this.depthToWorld, this.depthToWorld, depthToClipFor(this.gl));
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
     setViewport(gl, 0, 0, width, height);

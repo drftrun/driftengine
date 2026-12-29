@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import { createBounds } from '../math/bounds.ts';
+import { instancesBox } from './instanceCull.ts';
 import { createMeshInstances } from './instances.ts';
 import {
+  boundsInClip,
   animateBoneVertex,
   boneFrame,
   boneOf,
@@ -110,4 +113,27 @@ describe('bone animation', () => {
     packInstanceClocks(timed, out);
     expect(Array.from(out)).toEqual([0.5, 2, 1, 0.5, 0, 1]);
   });
+});
+
+it('A CROWD IS CULLED BY WHERE ITS CLIP PUTS ITS PIECES, and not by where they were made', () => {
+  /* A head of 12 cm made about the origin, and a clip that carries it at 1.7 m and once a metre to the side as well. */
+  const texels = packBoneAnimation({
+    bones: 1,
+    frames: 2,
+    framesPerSecond: 1,
+    places: new Float32Array([0, 1.7, 0, 1, 1.7, 0]),
+    turns: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1]),
+  });
+  const head = createBounds();
+  head.centre.set([0, 0.02, 0]);
+  head.radius = 0.12;
+  const crowd = boundsInClip(head, texels.reach);
+  expect(crowd.radius).toBeCloseTo(Math.hypot(1, 1.7) + 0.14, 5);
+  expect([...crowd.centre]).toEqual([0, 0, 0]);
+  const data = createMeshInstances(1);
+  data.count = 1;
+  data.models.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 10, 0, 0, 1]);
+  const box = new Float32Array(6);
+  instancesBox(data, crowd, box);
+  expect(box[4], 'its head is in the box').toBeGreaterThan(1.7);
 });

@@ -2250,10 +2250,11 @@ export const MAIN_GLSL = `void main() {
   float fog = 0.0;
   if (uFogEnabled != 0) {
     // Water is a camera medium, not a property of individual objects.
-    vec3 waterTransmission = vec3(0.42) + uUnderwaterColor * 2.0;
-    lit = mix(lit, lit * waterTransmission, uUnderwaterFactor * 0.55);
-    diffuseAlone = mix(diffuseAlone, diffuseAlone * waterTransmission, uUnderwaterFactor * 0.55);
-    fog = mediumFog(distance(vWorldPos, uCameraPos), vWorldPos.y);
+    float away = distance(vWorldPos, uCameraPos);
+    vec3 taken = waterTint(away, vWorldPos.y);
+    lit *= taken;
+    diffuseAlone *= taken;
+    fog = mediumFog(away, vWorldPos.y);
   }
   /* The diffuse pass leaves here, with skin's diffuse and the profile it is spread by. */
   if (modelDiffuseAlone()) {
@@ -2278,7 +2279,8 @@ export const MAIN_GLSL = `void main() {
     glow = mediumGlow(distance(vWorldPos, uCameraPos), vWorldPos.y, normalize(vWorldPos - uCameraPos));
   }
   vec3 shaded = applyOutputTransform(
-    uFogEnabled == 2 ? lit * (1.0 - fog) : mix(lit, mediumColor(), fog) + glow);
+    uFogEnabled == 2 ? lit * (1.0 - fog)
+      : mix(lit, mediumColorAt(upTo(distance(vWorldPos, uCameraPos), vWorldPos.y)), fog) + glow);
 
   /*
    * **Refraction: the scene behind this surface, bent and absorbed.**

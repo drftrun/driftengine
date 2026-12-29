@@ -6,10 +6,55 @@ export interface UnderwaterAtmosphere {
   surfaceY: number;
   /** Colour distant light converges toward inside the water column. */
   color: Vec3;
-  /** Squared-exponential density inside the water column. */
+  /** How thick the water is, per metre, by `fogMode`'s law. */
   fogDensity: number;
+  /**
+   * The law things are lost by. `squared`, the default and every water before 4.30.1, leaves what is near clear and closes further
+   * off: a tenth a metre hides 1 % at one metre and 63 % at ten. `exponential` is what water does, the same share gone with every
+   * metre: a tenth hides 10 % at one and 63 % at ten, so what is before the eye is in the water as well.
+   */
+  fogMode?: 'squared' | 'exponential';
   /** Half-width of the smooth air↔water transition around the surface. */
   transitionDepth: number;
+  /**
+   * The water's colour straight up, toward the surface. `color` is then what it is looking level, and straight down it is as
+   * much darker as this is lighter, each colour by itself. Absent, one colour whichever way one looks.
+   */
+  surfaceColor?: Vec3;
+  /**
+   * How fast it gets darker with depth: `e^(−darkening · metres)` of the water's colour is left that far down, so 0.05 is half
+   * gone in fourteen metres. It is lighter looking up and darker looking down by the same measure, over half as far as the
+   * water can be seen through. The water's own colour alone: the sun on what stands in it is the scene's to dim. Absent, none.
+   */
+  darkening?: number;
+  /**
+   * What a metre of water takes of red, green and blue from what is seen through it: `[0.35, 0.07, 0.05]` is a clear sea, in
+   * which a red coat is grey ten metres off. It is taken of the way that lies in water, and in place of the tint that stands in
+   * for it. Absent, the tint.
+   */
+  absorption?: Vec3;
+  /**
+   * The light from above scattered toward the eye: `fogSunGlow` for the water, whose direction is bent as it goes in. It grows
+   * dimmer by `darkening` as everything does. Absent, none, and the air's own glow does not reach under.
+   */
+  sunGlow?: FogSunGlow | null;
+  /**
+   * Whether the surface is looked through from below as water is: the whole world above in a round window overhead, 48.6° from
+   * straight up, bent by the waves, and outside it the water mirrored back. Absent, the surface is a sheet seen through from
+   * either side. What it gives up is that what stands in the air is bent on the screen alone, from what the picture holds.
+   */
+  window?: boolean;
+  /**
+   * What it bends light by, for the window and for where the sun's glow is: 1.333 is water, and `Liquid.index` what another
+   * liquid is. Absent, water's.
+   */
+  index?: number;
+  /**
+   * The lens the surface crosses, its radius in metres: with 0.1 the eye that goes under is half under on the way, and a line
+   * across the picture parts the water from the air. Best with a `transitionDepth` of a centimetre or two, which is how soft
+   * that line is. Absent or 0, the whole picture goes from one to the other at once.
+   */
+  lens?: number;
 }
 
 /**
@@ -169,9 +214,22 @@ export interface ResolvedAtmosphere {
   fogMode: number;
   fogNear: number;
   fogFar: number;
+  /** The water's colour looking level, as bright as it is where the eye is. */
   readonly underwaterColor: Float32Array;
   underwaterFogDensity: number;
+  /** How far into the water the eye is, 0 to 1. */
   underwaterFactor: number;
+  /** Four floats: how far into the water a level look is, unclamped where a lens is crossed; and what a metre takes of each colour. */
+  readonly underwater: Float32Array;
+  /**
+   * Four floats: the powers of e the water's colour goes by from looking level to looking straight up, colour by colour; and how
+   * much of the crossing a look straight up is worth. **Under zero, a water that asked for none of it**, drawn as it was.
+   */
+  readonly underwaterRise: Float32Array;
+  /** The resting surface's height, past which a ray is in the air. */
+  underwaterSurfaceY: number;
+  /** The index it bends light by where the surface is looked through from below as a window, and 0 where it is not. */
+  underwaterWindow: number;
 }
 
 /**
@@ -237,6 +295,7 @@ export function resolveAtmosphere(
   out.underwaterFogDensity = underwater === null ? atmosphere.fogDensity : underwater.fogDensity;
   out.underwaterFactor = factor;
   resolveHazeExtras(atmosphere, cameraY, out);
+  resolveWater(atmosphere, underwaterEnabled ? underwater : null, cameraY, out);
   return out;
 }
 
@@ -283,6 +342,93 @@ function resolveHazeExtras(
   out.fogGlowDir[3] = lit && glow !== null ? Math.max(0, glow.start ?? 0) : 0;
 }
 
+/** Lower than anything is, and no lower than a phone's halves can say. */
+const NO_SURFACE = -6e4;
+/** How far up or down the water's colour may go by its own exponent, so a black one is not divided by. */
+const MOST_RISE = 3;
+/** Water's index of refraction: what light is bent by, going in. */
+const WATER_INDEX = 1.333;
+
+/** A number a caller wrote, or none where it is no number or under nothing. */
+function atLeastNone(value: number | undefined): number {
+  return value !== undefined && Number.isFinite(value) ? Math.max(0, value) : 0;
+}
+
+/**
+ * What a water asks for beyond one colour and one density, into `out`. Everything that is the same for a whole picture is worked
+ * out here: how dark it is where the eye is, and where the light comes from once the water has bent it.
+ */
+function resolveWater(
+  atmosphere: Atmosphere & { readonly directionalDir?: ArrayLike<number> },
+  water: UnderwaterAtmosphere | null,
+  cameraY: number,
+  out: ResolvedAtmosphere,
+): void {
+  const { underwater, underwaterRise: rise } = out;
+  underwater.fill(0);
+  rise.fill(0);
+  underwater[0] = out.underwaterFactor;
+  rise[3] = -1;
+  /* The even law rides in the density's sign, which has no other use. */
+  if (water !== null && water.fogMode === 'exponential') {
+    out.underwaterFogDensity = -Math.max(0, water.fogDensity);
+  }
+  /* Where nobody said there is water it is a long way down, for what falls to be over it. */
+  out.underwaterSurfaceY = water?.surfaceY ?? NO_SURFACE;
+  out.underwaterWindow = 0;
+  if (water === null) return;
+  const lens = atLeastNone(water.lens);
+  const darkening = atLeastNone(water.darkening);
+  const { surfaceColor, absorption, sunGlow } = water;
+  const asks = surfaceColor !== undefined || absorption !== undefined || (sunGlow ?? null) !== null;
+  if (!asks && lens === 0 && darkening === 0 && water.window !== true) return;
+
+  rise[3] = 0;
+  const index = Math.min(3, Math.max(1.01, water.index ?? WATER_INDEX));
+  out.underwaterWindow = water.window === true ? index : 0;
+  const left = Math.exp(-darkening * Math.max(0, water.surfaceY - cameraY));
+  const through = Math.min((0.5 * darkening) / Math.max(water.fogDensity, 1e-3), MOST_RISE);
+  for (let c = 0; c < 3; c++) {
+    const level = Math.max(0, water.color[c] as number);
+    const above = surfaceColor === undefined ? level : Math.max(0, surfaceColor[c] as number);
+    const own = Math.log((above + 1e-3) / (level + 1e-3));
+    rise[c] = Math.min(MOST_RISE, Math.max(-MOST_RISE, own)) + through;
+    out.underwaterColor[c] = level * left;
+    underwater[c + 1] = atLeastNone(absorption?.[c]);
+  }
+  if (lens > 0) {
+    const half = Math.max(water.transitionDepth, 0.005);
+    const slope = lens / (2 * half);
+    const crossed = (water.surfaceY + half - cameraY) / (2 * half);
+    underwater[0] = Math.min(slope + 1, Math.max(-slope, crossed));
+    rise[3] = slope;
+  }
+  if ((sunGlow ?? null) === null || sunGlow === null || sunGlow === undefined) return;
+
+  /* One glow at a time: the air's goes as the eye is half under, and the water's comes from there on. */
+  const f = out.underwaterFactor;
+  const share = f < 0.5 ? (1 - 2 * f) / (1 - f) : 0;
+  for (let c = 0; c < 3; c++) (out.fogGlow[c] as number) *= share;
+  if (f < 0.5) return;
+  const toward = sunGlow.direction ?? atmosphere.directionalDir;
+  const x = (toward?.[0] as number | undefined) ?? 0;
+  const y = (toward?.[1] as number | undefined) ?? 1;
+  const z = (toward?.[2] as number | undefined) ?? 0;
+  const across = Math.hypot(x, z);
+  const length = Math.hypot(across, y);
+  /* A light at or under the horizon comes in along the edge of the window, and one below it not at all. */
+  if (length < 1e-6 || y / length < -0.05) return;
+  const bent = across / length / index;
+  out.fogGlowDir[0] = across > 0 ? (x / across) * bent : 0;
+  out.fogGlowDir[1] = Math.sqrt(Math.max(0, 1 - bent * bent));
+  out.fogGlowDir[2] = across > 0 ? (z / across) * bent : 0;
+  out.fogGlowDir[3] = -1;
+  for (let c = 0; c < 3; c++) {
+    out.fogGlow[c] = Math.max(0, sunGlow.color[c] as number) * left * (2 * f - 1);
+  }
+  out.fogGlow[3] = Math.max(1e-3, sunGlow.exponent);
+}
+
 /**
  * A target for `resolveAtmosphere`, made once outside the frame loop: one factory, so a field added
  * to the resolved medium is a field every holder of one gets rather than one each must remember.
@@ -302,6 +448,10 @@ export function createResolvedAtmosphere(): ResolvedAtmosphere {
     fogFar: 1,
     underwaterFogDensity: 0,
     underwaterFactor: 0,
+    underwater: new Float32Array(4),
+    underwaterRise: new Float32Array([0, 0, 0, -1]),
+    underwaterSurfaceY: NO_SURFACE,
+    underwaterWindow: 0,
   };
 }
 
@@ -316,8 +466,10 @@ export const ATMOSPHERE_UNIFORMS: readonly string[] = [
   'uFogLayer2',
   'uFogMedium',
   'uFogRange',
+  'uUnderwater',
   'uUnderwaterColor',
-  'uUnderwaterFactor',
+  'uUnderwaterRise',
+  'uUnderwaterWindow',
 ];
 
 /**
@@ -343,9 +495,11 @@ export function bindAtmosphere(
     m.fogEyeY,
     m.underwaterFogDensity,
   );
-  gl.uniform4f(uniforms['uFogRange'] ?? null, m.fogNear, m.fogFar, m.fogMode, 0);
+  gl.uniform4f(uniforms['uFogRange'] ?? null, m.fogNear, m.fogFar, m.fogMode, m.underwaterSurfaceY);
   gl.uniform3fv(uniforms['uUnderwaterColor'] ?? null, m.underwaterColor);
-  gl.uniform1f(uniforms['uUnderwaterFactor'] ?? null, m.underwaterFactor);
+  gl.uniform4fv(uniforms['uUnderwater'] ?? null, m.underwater);
+  gl.uniform4fv(uniforms['uUnderwaterRise'] ?? null, m.underwaterRise);
+  gl.uniform1f(uniforms['uUnderwaterWindow'] ?? null, m.underwaterWindow);
   gl.uniform4fv(uniforms['uFogLayer2'] ?? null, m.fogLayer2);
   gl.uniform4fv(uniforms['uFogGlow'] ?? null, m.fogGlow);
   gl.uniform4fv(uniforms['uFogGlowDir'] ?? null, m.fogGlowDir);

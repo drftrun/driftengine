@@ -118,6 +118,8 @@ void hairLight(vec3 l, float sourceRadius, float dist) {
  * hair to get there, so a penumbra deepens toward the fibre's own hue.
  */
 vec3 hairShade(float shadow) {
+  /* A mesh may say more than all of it, and past 1 the power below divides by a colour the hair has next to none of. */
+  shadow = clamp(shadow, 0.0, 1.0);
   vec3 hue = mAlbedo / max(dot(mAlbedo, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
   return shadow * pow(max(hue, vec3(1e-4)), vec3(1.0 - shadow));
 }

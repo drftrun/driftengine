@@ -72,7 +72,7 @@ renderer uses, for anything in the game that needs to agree with what is drawn.
 
 ```ts sample=water/main.ts#edge
 /** What it does where it meets the pier's legs and the shore. `{}` is the same: both are 1 unless said. */
-const seaEdge: WaterEdge = { foam: 1, wet: 1 };
+const seaEdge: WaterEdge = { foam: 1, wet: 1, dries: 10 };
 seaBody.edge = flag('edge', 'on') === 'on' ? seaEdge : undefined;
 ```
 
@@ -86,10 +86,16 @@ it does what water does there, and `{}` is all of it:
   `foam` is how much, 0 to 2, against what the waves make.
 - **A wetted band** above the line, dark and shining and drier the higher, which follows the waves.
   `wet` is how much, 0 to 1.
+- **What it has left stays wet and dries**: a wall between two waves is dark up to where the last crest
+  stood, a shore as far as the last one ran, and a pool that is drained leaves its sides dark, driest
+  at the top. `dries` is how long that takes, in seconds, 10 unless said. A falling level is followed by the
+  body's own object, so hand `drawWater` the same one each frame.
 - **Its reflection from its foot up**, where a wave off the mirror's own level showed a line of sky
   between a thing and its reflection.
 - **A shallow edge that softens**: where the water is a hand deep its floor shows through it, so on a
-  shore the sea ends in a film and not in a cut.
+  shore the sea ends in a film and not in a cut. `shallows` is how deep it has to be to have all of its
+  colour, in metres, 0.15 unless said. With 2, a lake shows its bed a long way out and is as dark as
+  ever in the middle, and one that is drained clears as it goes.
 
 It holds for anything that writes depth, whoever drew it: a mesh, instances, terrain, a person. A
 pane of glass and a splat capture write none and stay dry. The inside of a hull in `dry` is left
@@ -193,9 +199,58 @@ moves with the crests above it. It fades out within about a dozen metres of the 
 
 ## Under the surface
 
-With `env.underwater` set, a camera below `surfaceY` sees the water column: distance fades to the
-water's colour, the sky is replaced by it, and crossing the surface is a smooth transition over
-`transitionDepth`. See [Fog and weather](fog-and-weather.md).
+```ts sample=water/main.ts#inside
+/** The sea from inside, out of what the body says of itself. `?dive=2` puts the camera two metres under. */
+const inside = createUnderLiquid();
+const look = (eyeY: number): void => {
+  env.underwater = eyeY < seaBody.level + 0.2 ? underLiquid(seaBody, env, inside) : null;
+};
+```
+
+`env.underwater` is the water the camera is in, and null where it is in none. `underLiquid(body, env, out)`
+fills one from the body itself: its colours in the day's light, and a murk that goes by how much of its floor
+it hides, so a clear sea shows a wall across a pool and tar shows nothing. Give it a murk per metre
+of your own as its last argument: 0.03 is a clear sea, 0.3 a pond, 4 tar. Every field can be set by hand as well:
+
+- **`color`, `surfaceColor`, `darkening`**: what distance goes to looking level and straight up, as much darker
+  straight down, and how fast it gets darker with depth.
+- **`fogDensity` and `fogMode`**: how thick it is. `exponential` takes the same share with every metre, so what is right
+  before the eye is in the water too; `squared`, the default, leaves what is near clear.
+- **`absorption`**: what a metre takes of red, green and blue. `[0.22, 0.045, 0.03]` is a sea in which red goes first.
+- **`sunGlow`**: the light from above, where the water bends it to.
+- **`window`**: the surface from below as water has it. The whole world above is in a round window overhead, bent
+  by the waves, and outside it the water is mirrored. What stands over the water hides the sun in it.
+- **`lens`**: the surface crosses the picture as a line while the camera goes under, in place of all of it at once.
+
+A beam of light (`drawLightVolume`) fades in the water with distance once its options name the `env`. Rain stops at
+the surface: with `env.rain` it rings the water, which is seen from both sides, and none falls below it or under a roof.
+
+## Oil, tar and other liquids
+
+```ts sample=water/main.ts#liquid
+/** The same sheet as another liquid: `?liquid=oil`, tar, petrol, mud, milk, blood, acid, lava or paint. */
+const named = flag('liquid', 'water');
+if (named === 'paint') Object.assign(seaBody, LIQUIDS.paint, paintOf([0.6, 0.02, 0.02]));
+else if (named in LIQUIDS && named !== 'water')
+  Object.assign(seaBody, LIQUIDS[named as LiquidName]);
+```
+
+`LIQUIDS` has whole bodies by name, each to be spread into one of yours: `{ level: 0.4, ...LIQUIDS.tar }`. What makes
+them so is the body's `liquid`, and you can write one of your own:
+
+| Field        | What it does                                                                                   |
+| ------------ | ---------------------------------------------------------------------------------------------- |
+| `index`      | How much it mirrors and bends: 1.333 water, 1.47 oil, 1.63 tar.                                |
+| `thickness`  | How thick it runs, 0 to 1. Its waves are lower, slower and smoother, and it foams less.        |
+| `film`       | A film of colours on it, as on petrol, 0 to 1.                                                 |
+| `foam`       | The colour of its foam and splashes.                                                           |
+| `stain`      | How much of itself it leaves on what it has touched, 0 to 1. Water only darkens; paint covers. |
+| `stainColor` | The colour it leaves, where that is not its own: a dye, rust.                                  |
+| `glow`       | Light of its own, as lava has.                                                                 |
+| `crust`      | How much of it has set over the glow, in plates that drift, 0 to 1.                            |
+
+It is a surface with waves and not a fluid: tar does not fold and mud does not heap. If you float something on a thick
+one, ask `wavePointAt` at your time multiplied by `liquidPace(liquid)`, with the gain multiplied by `liquidHeight(liquid)`.
 
 ## Quality
 

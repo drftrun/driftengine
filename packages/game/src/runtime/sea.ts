@@ -5,7 +5,14 @@
  * **The wind here has no gusts in it.** The air a view draws wanders about this bearing, and a sea that followed every gust
  * would be a sea the run could not know a step ahead; so the sea is built by the world's steady wind and nothing else.
  */
-import { createWavePoint, seaStateForWind, waterParticleAt } from '@driftengine/core';
+import {
+  createWavePoint,
+  liquidHeight,
+  liquidPace,
+  seaStateForWind,
+  waterParticleAt,
+} from '@driftengine/core';
+import { liquidOf } from './liquids.ts';
 import type { Play } from './play.ts';
 import { STEP } from './play.ts';
 import type { Thing } from './thing.ts';
@@ -31,12 +38,17 @@ export function seaWind(
   return out;
 }
 
-/** The sea's clock: the run's own, so a replay rides the same crests. */
-export const seaSeconds = (play: Play): number => play.tick * STEP;
+/** The clock of one body of it: the run's own, so a replay rides the same crests, and slower the thicker what is in it runs. */
+export const seaSeconds = (play: Play, lake: Thing): number =>
+  play.tick * STEP * liquidPace(liquidOf(lake));
 
 /** How steep the waves of one body of water are: what its wind builds, times the body's own wave scale. */
 export function seaGain(play: Play, lake: Thing): number {
-  return seaStateForWind(windSpeed(play.world)).steepness * lake.number('water', 'waves');
+  return (
+    seaStateForWind(windSpeed(play.world)).steepness *
+    lake.number('water', 'waves') *
+    liquidHeight(liquidOf(lake))
+  );
 }
 
 const wind: [number, number] = [0, 0];
@@ -60,7 +72,7 @@ export function carryOf(
   out: Float64Array,
 ): Float64Array {
   seaWind(play.world, wind);
-  const seconds = seaSeconds(play);
+  const seconds = seaSeconds(play, lake);
   const gain = seaGain(play, lake);
   out[0] = 0;
   out[1] = 0;

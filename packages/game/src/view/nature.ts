@@ -1,4 +1,6 @@
 /** Ground, water and everything strewn over them. */
+import type { LiquidBody } from '@driftengine/core';
+import { isUntouched, madeOf } from '../runtime/liquids.ts';
 import {
   createInstanceData,
   createMeshInstances,
@@ -123,12 +125,32 @@ interface Grown {
 }
 
 interface Lake {
+  /** What it is made of with a stain of somebody's choosing, and which liquid that was filled from. */
+  readonly liquid: { stain: number; stainColor: [number, number, number] };
+  liquidOf: LiquidBody | null | undefined;
   readonly body: WaterBody;
   /** What it does where it meets things, as the lake's settings say it. */
-  readonly edge: { foam: number; wet: number };
+  readonly edge: { foam: number; wet: number; shallows: number; dries: number };
   /** The light its waves throw on the floor under it, and what it was made for: made again when that changes. */
   caustics: CausticsHandle | null;
   floorKey: string;
+}
+
+/** The two colours of a body of water, linear: its own as it was given them, or its liquid's where nobody has. */
+export function colorsOf(
+  lake: Thing,
+  deep: [number, number, number],
+  shallow: [number, number, number],
+): void {
+  const made = madeOf(lake);
+  const said = [lake.text('water', 'deep'), lake.text('water', 'shallow')] as const;
+  linearColor(said[0], deep);
+  linearColor(said[1], shallow);
+  if (made === null) return;
+  for (let c = 0; c < 3; c++) {
+    if (isUntouched(lake, 'deep', said[0])) deep[c] = made.deepColor[c] as number;
+    if (isUntouched(lake, 'shallow', said[1])) shallow[c] = made.shallowColor[c] as number;
+  }
 }
 
 export class Nature {
@@ -292,21 +314,51 @@ export class Nature {
     if (known === undefined) {
       known = {
         body: { level: 0, deepColor: [0, 0, 0], shallowColor: [0, 0, 0] },
-        edge: { foam: 0, wet: 0 },
+        edge: { foam: 0, wet: 0, shallows: 0, dries: 0 },
         caustics: null,
         floorKey: '',
+        liquid: { stain: 0, stainColor: [0, 0, 0] },
+        liquidOf: undefined,
       };
       this.lakes.set(thing.id, known);
     }
     const { body, edge } = known;
     const size = thing.number('water', 'size');
     body.level = thing.y;
-    linearColor(thing.text('water', 'deep'), body.deepColor as [number, number, number]);
-    linearColor(thing.text('water', 'shallow'), body.shallowColor as [number, number, number]);
-    body.density = 1 - thing.number('water', 'clarity');
+    const made = madeOf(thing);
+    colorsOf(
+      thing,
+      body.deepColor as [number, number, number],
+      body.shallowColor as [number, number, number],
+    );
+    /** A setting of the water's, or what this liquid has where nobody has touched it. */
+    const own = (field: string, liquids: number | undefined): number => {
+      const value = thing.number('water', field);
+      return liquids !== undefined && isUntouched(thing, field, value) ? liquids : value;
+    };
+    const density = made?.density;
+    body.liquid = made?.liquid;
+    /* What it leaves, where somebody has said: an object of this lake's own, filled in place. */
+    const { liquid } = known;
+    liquid.stain = own('stain', made?.liquid?.stain);
+    const leaves = thing.text('water', 'stainColor');
+    if (liquid.stain > 0 && !isUntouched(thing, 'stainColor', leaves)) {
+      linearColor(leaves, liquid.stainColor);
+      if (known.liquidOf !== made)
+        Object.assign(liquid, {
+          ...made?.liquid,
+          stain: liquid.stain,
+          stainColor: liquid.stainColor,
+        });
+      known.liquidOf = made;
+      body.liquid = liquid;
+    }
+    body.density = 1 - own('clarity', density === undefined ? undefined : 1 - density);
     body.mirror = thing.number('water', 'mirror');
-    edge.foam = thing.number('water', 'edgeFoam');
-    edge.wet = thing.number('water', 'wets');
+    edge.foam = own('edgeFoam', made?.edge?.foam);
+    edge.wet = own('wets', made?.edge?.wet);
+    edge.shallows = own('shallows', made?.edge?.shallows);
+    edge.dries = own('dries', made?.edge?.dries);
     body.edge = edge;
     body.chop = thing.number('water', 'chop');
     body.waveScale = thing.number('water', 'waves');

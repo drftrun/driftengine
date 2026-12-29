@@ -51,8 +51,7 @@ float reflectionAir() {
 void reflectionSurfaceOut(vec3 probe, vec3 tint, float roughness, float occlusion, float air) {
   vec3 keep = vec3(occlusion * (1.0 - air));
   if (uFogEnabled != 0) {
-    vec3 waterTransmission = vec3(0.42) + uUnderwaterColor * 2.0;
-    keep *= mix(vec3(1.0), waterTransmission, uUnderwaterFactor * 0.55);
+    keep *= waterTint(distance(vWorldPos, uCameraPos), vWorldPos.y);
   }
   outReflectedProbe = vec4(probe * keep, roughness);
   outReflectedTint = vec4(tint * keep, 1.0);

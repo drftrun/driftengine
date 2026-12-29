@@ -7,6 +7,9 @@
  *
  * **Three and not one**: with one each, a head opens along the lines where its guides' neighbours meet, and swings in bundles.
  *
+ * **Added up where they are drawn.** `Hair` sends how far the guides have gone, eighty kilobytes for two heads where every place of every lock was
+ * three megabytes and six milliseconds, and the card does what `follow` does (`shaders/follow.ts`, held to it by `scripts/hair-parity.mjs`).
+ *
  * What it gives up is a wisp that goes its own way, and one of them kept out of what its guides pass by: it goes through a shoulder by as much as it lies
  * beside them. What would make it wrong is so few guides that two of them hang to two sides of one arm.
  */
@@ -33,6 +36,9 @@ export class Followers {
   /** How far each guide's places are from where they were modelled, and which way is out of the head there less which way was. */
   private readonly gone: Float32Array;
   private readonly turned: Float32Array;
+  /** Two corners for each place of each guide, round all that goes after it as it was modelled; those round what goes nowhere come first. */
+  private readonly modelled: Float32Array;
+  private readonly corners: Float32Array;
 
   constructor(
     private readonly locks: HairLocks,
@@ -61,6 +67,8 @@ export class Followers {
     others.forEach((i, f) => this.tie(lies, chosen, i, f));
     this.gone = new Float32Array(this.guides.length * steps * 3);
     this.turned = new Float32Array(this.guides.length * steps * 3);
+    this.modelled = this.boxesAsModelled(swings);
+    this.corners = this.modelled.slice();
   }
 
   /** The nearest of them to one, and how much of a say each has: by how near, and none where another is far nearer. */
@@ -89,6 +97,100 @@ export class Followers {
     }
     for (let a = 0; a < AFTER; a += 1)
       this.say[f * AFTER + a] = (this.say[f * AFTER + a] as number) / whole;
+  }
+
+  /** How many of the locks go anywhere: the guides, and those that go after them. */
+  get count(): number {
+    return this.guides.length + this.rest.length;
+  }
+
+  /**
+   * For the device: each lock that goes anywhere, the guides among them after themselves, as four whole numbers, itself and
+   * its three guides, and four that are how much of a say each has and nothing.
+   */
+  ties(): ArrayBuffer {
+    const { guides, rest, after, say } = this;
+    const bytes = new ArrayBuffer(this.count * 32);
+    const whole = new Uint32Array(bytes);
+    const part = new Float32Array(bytes);
+    guides.forEach((k, g) => {
+      whole.set([k, g, g, g], g * 8);
+      part[g * 8 + 4] = 1;
+    });
+    rest.forEach((k, f) => {
+      const o = (guides.length + f) * 8;
+      whole[o] = k;
+      whole.set(after.subarray(f * AFTER, (f + 1) * AFTER), o + 1);
+      part.set(say.subarray(f * AFTER, (f + 1) * AFTER), o + 4);
+    });
+    return bytes;
+  }
+
+  /** How far each guide has gone from where it was modelled and turned from how it lay, two rows of four a place, into `into`. */
+  send(line: Float32Array, out: Float32Array, into: Float32Array): void {
+    const { steps, line: was, out: faced } = this.locks;
+    let to = 0;
+    for (let g = 0; g < this.guides.length; g += 1) {
+      const from = (this.guides[g] as number) * steps * 3;
+      for (let i = from; i < from + steps * 3; i += 3, to += 8) {
+        into[to] = (line[i] as number) - (was[i] as number);
+        into[to + 1] = (line[i + 1] as number) - (was[i + 1] as number);
+        into[to + 2] = (line[i + 2] as number) - (was[i + 2] as number);
+        into[to + 4] = (out[i] as number) - (faced[i] as number);
+        into[to + 5] = (out[i + 1] as number) - (faced[i + 1] as number);
+        into[to + 6] = (out[i + 2] as number) - (faced[i + 2] as number);
+      }
+    }
+  }
+
+  /**
+   * Corners round every lock where it is now, a fraction as many as they have places. What goes after a guide is a middle of where its three would each
+   * have taken it, so it is in the boxes of the three, each gone as far as its guide.
+   */
+  boxes({ guideLine: line }: { readonly guideLine: Float32Array }): Float32Array {
+    const { modelled, corners } = this;
+    const { steps, line: was } = this.locks;
+    let to = 6;
+    for (let g = 0; g < this.guides.length; g += 1) {
+      const from = (this.guides[g] as number) * steps * 3;
+      for (let i = from; i < from + steps * 3; i += 3, to += 6)
+        for (let c = 0; c < 3; c += 1) {
+          const far = (line[i + c] as number) - (was[i + c] as number);
+          corners[to + c] = (modelled[to + c] as number) + far;
+          corners[to + 3 + c] = (modelled[to + 3 + c] as number) + far;
+        }
+    }
+    return corners;
+  }
+
+  private boxesAsModelled(swings: Uint32Array): Float32Array {
+    const { steps, line } = this.locks;
+    const boxes = new Float32Array((1 + this.guides.length * steps) * 6);
+    for (let b = 0; b < boxes.length; b += 6) {
+      boxes.fill(Infinity, b, b + 3);
+      boxes.fill(-Infinity, b + 3, b + 6);
+    }
+    const take = (box: number, i: number): void => {
+      for (let c = 0; c < 3; c += 1) {
+        const v = line[i + c] as number;
+        boxes[box * 6 + c] = Math.min(boxes[box * 6 + c] as number, v);
+        boxes[box * 6 + 3 + c] = Math.max(boxes[box * 6 + 3 + c] as number, v);
+      }
+    };
+    const goes = new Set(swings);
+    for (let i = 0; i < line.length; i += 3) if (!goes.has(Math.floor(i / 3 / steps))) take(0, i);
+    /* With none that stays, the first box is where the first guide begins: a corner that is no corner would be a head without end. */
+    if ((boxes[0] as number) > (boxes[3] as number))
+      take(0, (this.guides[0] as number) * steps * 3);
+    const under = (lock: number, g: number): void => {
+      for (let s = 0; s < steps; s += 1) take(1 + g * steps + s, (lock * steps + s) * 3);
+    };
+    this.guides.forEach((k, g) => under(k, g));
+    this.rest.forEach((k, f) => {
+      for (let a = 0; a < AFTER; a += 1)
+        if ((this.say[f * AFTER + a] as number) > 0) under(k, this.after[f * AFTER + a] as number);
+    });
+    return boxes;
   }
 
   /** Every other lock to where its guides have gone, in the head's own space: `line` and `out` have the guides there already. */

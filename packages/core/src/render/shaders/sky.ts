@@ -1,4 +1,5 @@
 import { glslFarDepth } from '../depthConvention.ts';
+import { FOG_GLSL } from './fog.ts';
 import { OUTPUT_TRANSFORM_GLSL } from './outputTransform.ts';
 import { SKY_NIGHT_GLSL, SKY_WATER_GLSL } from './sky/night.ts';
 /**
@@ -76,8 +77,9 @@ uniform float uMoonPhase;
 uniform float uNightFactor;
 uniform vec2 uCloudOffset;
 uniform float uCloudAmount;
-uniform vec3 uUnderwaterColor;
-uniform float uUnderwaterFactor;
+${FOG_GLSL}
+/** 1 where the surface is looked through from below as a window. */
+uniform float uUnderwaterWindow;
 
 out vec4 outColor;
 ${OUTPUT_TRANSFORM_GLSL}
@@ -85,7 +87,9 @@ ${OUTPUT_TRANSFORM_GLSL}
 ${SKY_NIGHT_GLSL}${SKY_WATER_GLSL}
 void main() {
   vec4 world = uInvViewProj * vec4(vNdc, 1.0, 1.0);
-  vec3 dir = normalize(world.xyz / world.w - uCameraPos);
+  vec3 look = normalize(world.xyz / world.w - uCameraPos);
+  /* Through a surface overhead that is a window, the sky is where the water bends a look to. */
+  vec3 dir = outOfWater(look);
 
   float t = dir.y;
   vec3 col = t >= 0.0
@@ -195,7 +199,7 @@ void main() {
     }
   }
 
-  col = underwater(col, dir);
+  col = underwater(col, look);
 
   /* Graded where nothing after this will grade it, as every pass is: its colours are the same
      light as the fog the world fades into. 0 in a probe's face, whose cube stores radiance. */

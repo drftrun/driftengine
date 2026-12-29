@@ -163,6 +163,10 @@ A pass cannot sample the frame it is drawing into, so it reads copies, and decla
   it; a full-screen pass drawn last reads the whole frame and writes over it, in scene light, before
   the tone curve: a radial blur, a flash, a filter over the finished picture.
 
+**On WebGL2 ask which way it runs.** A context without `EXT_clip_control`, as on many phones and in Firefox on
+Linux, keeps its depth the other way: 0 at the near plane and 1 at the far one. `device.depthCorrection[10] < 0`
+is true where it is reversed. A pass that takes 1 for near without asking finds everything far on such a phone.
+
 The views on WebGPU arrive in `prepare`, since a bind group is built before the frame's pass opens,
 and are filled at the draw. Both copies are `null` without `screenEffects`, which is what keeps a
 scene target to copy from.

@@ -784,6 +784,43 @@ describe('the webgpu renderer', () => {
     expect(targets.sort()).toEqual(['post.ao', 'post.aoScratch']);
   });
 
+  it('AT HALF SIZE IT IS MEASURED FROM A SMALL DEPTH, IN SMALL TARGETS, AND BROUGHT UP TO THE ONE THE FRAME READS', () => {
+    const stub = stubSurface();
+    stub.sizeCanvas(641, 480);
+    const renderer = freshRenderer(
+      stub,
+      resolveRenderQuality({ ambientOcclusion: 0.85, ambientOcclusionHalfResolution: true }),
+    );
+    const { camera, env } = stubScene();
+    const frame = (): string[] => {
+      stub.encoder.beginRenderPass.mockClear();
+      renderer.resize();
+      renderer.beginFrame([0, 0, 0]);
+      renderer.bindMeshPass(camera, env);
+      renderer.endFrame();
+      return stub.encoder.beginRenderPass.mock.calls
+        .map(([descriptor]) => String(descriptor.label))
+        .filter((label) => label.startsWith('post.ao'));
+    };
+    const stages = ['post.ao', 'post.aoBlurAcross', 'post.aoBlurDown'];
+    expect(frame()).toEqual(['post.aoShrink', ...stages, 'post.aoGrow']);
+    const sizes = Object.fromEntries(
+      stub.device.createTexture.mock.calls
+        .map(([descriptor]) => descriptor)
+        .filter(({ label }) => String(label).startsWith('post.ao'))
+        .map(({ label, size }) => [label, size]),
+    );
+    const small = [321, 240];
+    expect(sizes).toEqual({
+      'post.ao': [641, 480],
+      'post.aoHalfDepth': small,
+      'post.aoHalf': small,
+      'post.aoScratch': small,
+    });
+    void renderer.setQuality({ ambientOcclusionHalfResolution: false });
+    expect(frame(), 'and whole again while the game runs').toEqual(stages);
+  });
+
   /*
    * **Occlusion fades past the distance the caller set, over its radius, and none until one is
    * set**: the estimate is handed the two numbers, held from frame to frame, and a distance that is
@@ -3192,7 +3229,7 @@ describe('the webgpu renderer', () => {
    * A copied default is wrong for whichever scene overrides it next, so nothing here may be
    * a copy.
    *
-   * `uShadowMaxSlope` is the one that was measurably wrong, so it is the one pinned; it only
+   * `uShadowLimits` holds the one that was measurably wrong, so it is the one pinned; it only
    * enters through `lowElevationFade` and so bites on a low sun rather than at noon, which is
    * exactly the kind of difference a screenshot at one time of day cannot show.
    */
@@ -3210,10 +3247,10 @@ describe('the webgpu renderer', () => {
     const staging = materialBlock(renderer, device);
     const floats = new Float32Array(staging);
     const fields = flatFragmentScratch(variantFor(quality)).fields;
-    const read = (name: string): number => floats[(fields[name]?.offset ?? -4) / 4] as number;
+    const read = (name: string, index = 0): number =>
+      floats[(fields[name]?.offset ?? -4) / 4 + index] as number;
 
-    expect(read('uShadowMaxSlope')).toBe(9);
-    expect(read('uShadowMaxDistance')).toBe(11);
+    expect([read('uShadowLimits'), read('uShadowLimits', 1)]).toEqual([11, 9]);
     expect(read('uShadowMapSize')).toBe(quality.directionalShadowMapSize);
     expect(renderer.shadowMapSize).toBe(quality.directionalShadowMapSize);
   });
@@ -3373,7 +3410,7 @@ describe('the webgpu renderer', () => {
      * A real atmosphere rather than `{}`, because the sky resolves the camera's medium now.
      *
      * It did not before, which is the defect: the block declares `uUnderwaterColor` and
-     * `uUnderwaterFactor` and this method wrote neither, so a camera under the sea drew the
+     * how far under it the eye is and this method wrote neither, so a camera under the sea drew the
      * sky it would have seen from above it. `stubScene`'s environment carries the same fields
      * for the same reason on the mesh pass.
      */
@@ -6611,6 +6648,32 @@ describe.each([
 
     expect(run(false), 'nobody asked, so it is drawn').toBe(1);
     expect(run(true), 'asked, and it is behind the camera').toBe(0);
+  });
+
+  /* Somebody leaning into the picture was gone from it, being looked for where they had stood. */
+  it('A SKINNED MESH IS LOOKED FOR WHERE ITS POSE HAS TAKEN IT', () => {
+    const drawn = (stands: number, posedAt: number, own?: number): number => {
+      const stub = stubSurface({ maxSampledTexturesPerShaderStage: 48 });
+      const renderer = new WebGPURenderer(stub.surface, graphQuality({ cullDraws: true }));
+      const mesh = skinnedStubMesh(renderer);
+      if (own !== undefined) mesh.bounds.radius = own;
+      const { env } = stubScene();
+      renderer.beginFrame([0, 0, 0]);
+      renderer.bindMeshPass(cameraLookingDownZ(), env);
+      const palette = onePalette(0);
+      palette[14] = posedAt;
+      renderer.setSkinPalette(palette);
+      stub.pass.drawIndexed.mockClear();
+      renderer.drawMesh(mesh, mat4.fromTranslation(mat4.create(), [0, 0, stands]));
+      renderer.endFrame();
+      return stub.pass.drawIndexed.mock.calls.length;
+    };
+    expect(drawn(400, -410), 'stands behind the camera, and is posed before it').toBe(1);
+    expect(drawn(-10, 410), 'and the other way about').toBe(0);
+    expect(
+      drawn(400, -410, 0.5),
+      'whose own bounds a game has written, it is culled by those',
+    ).toBe(0);
   });
 
   it('draws exactly as before when the switch is off', () => {
@@ -11724,6 +11787,7 @@ it('A QUALITY CHANGED WHILE A FRAME IS RECONSTRUCTED LEAVES NO GROUP WITH A TEXT
     { reconstruction: 1.3, maxDevicePixelRatio: 0.7 },
     { hdrScene: false },
     { ambientOcclusion: 0.5, bloom: 0.4, temporalAa: true },
+    { ambientOcclusion: 0.5, ambientOcclusionHalfResolution: true },
   ];
   const gone: string[] = [];
   for (const change of changes) {

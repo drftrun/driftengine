@@ -708,10 +708,11 @@ What the player sees through.
 
 ### Water (`water`)
 
-A lake or a sea with waves. Its height is the surface.
+A lake or a sea with waves, or a pool of oil or tar. Its height is the surface.
 
 | Field | Holds | Starts as | What it does |
 |---|---|---|---|
+| `liquid` | `water`, `oil`, `petrol`, `tar`, `paint`, `mud`, `milk`, `blood`, `acid`, `lava` | `"water"` | How thick it runs, what it mirrors and what it leaves on things. Its colours, clarity, foam and drying are its own until you change them. |
 | `size` | number, 0 to 20000 (m) | `60` | How wide it is. 0 goes on for ever. |
 | `deep` | `#rrggbb` | `"#0f3b44"` | Where it is deep. |
 | `shallow` | `#rrggbb` | `"#3f8f88"` | Near the surface. |
@@ -720,9 +721,16 @@ A lake or a sea with waves. Its height is the surface.
 | `waves` | number, 0 to 3 (m) | `0.25` | How high they are. |
 | `chop` | number, 0 to 3 | `1` | How rough its surface is, against what its wind makes: 0 a mirror whatever the wind, 1 as the wind makes it, 2 a sea in a gale. |
 | `clarity` | number, 0 to 1 | `0.25` | How far into it is seen, looking straight down: 0 a sea that hides its floor, 1 clear as glass. |
+| `shallows` | number, 0 to 50 (m) | `0.15` | How deep it has to be to have all of its colour. It is clearer where it is shallower: 2 shows the floor a long way out. |
+| `murk` | number, 0 to 3 | `0.06` | How thick it is with your head in it: 0.03 is a clear sea, 0.3 a pond where a hand is lost at arm’s length. 0 is as clear as air. |
+| `dims` | number, 0 to 1 | `0.04` | How fast the light goes as you go down: 0 not at all, 0.1 is night at thirty metres. |
+| `reach` | number, 0 to 1000 (m) | `0` | How far under the surface it ends, for a dry room under a lake. 0 goes all the way. |
 | `mirror` | number, 0 to 1 | `0` | How much it mirrors at every angle: 0 as water does, more at a low angle than looking down; 1 a mirror, for a still pool. |
 | `edgeFoam` | number, 0 to 2 | `1` | Where its waves run onto things: 0 none, 1 as the waves make it, so hardly any in a still pond, 2 twice that. |
 | `wets` | number, 0 to 1 | `1` | How dark and shiny a wall, a hull or a shore is just above it: 0 leaves things dry. |
+| `stain` | number, 0 to 1 | `0` | How much of itself it leaves on what it has touched, where water only darkens it: 1 covers it, as paint does. |
+| `stainColor` | `#rrggbb` | `"#3f8f88"` | For water with a dye in it, or a paint that dries another colour. Oil, tar and the rest leave their own until you choose one. |
+| `dries` | number, 0 to 3600 (s) | `10` | How long what its waves have left stays dark: a wall between two of them, a pool’s sides as it is drained. |
 | `swim` | true or false | `true` | Loose things float, and a character is slowed and held up. |
 | `sound` | sound | `"none"` | Goes on: waves, a stream, rain on a lake. |
 | `splashSound` | sound | `"splash"` | As somebody or something falls into it. |
@@ -1410,6 +1418,7 @@ In `settings` of `game.json`.
 | `glassShadows` | `auto`, `off`, `half`, `full` | `"auto"` | Whether light through glass takes its colour. |
 | `occlusion` | `auto`, `off`, `light`, `medium`, `strong` | `"auto"` | Ambient occlusion: the dark where things meet, which makes them stand on the ground. |
 | `occlusionReach` | number, 0.02 to 5 (m) | `0.5` | How large a gap is darkened. |
+| `occlusionHalf` | true or false | `false` | Works the dark in corners out in a quarter of the pixels: a third of the time on a large screen, and hardly a pixel changes. |
 | `screenReflections` | `auto`, `off`, `on`, `fine` | `"auto"` | Wet streets and polished floors show what stands on them. Edges are then smoothed over several frames, since it cannot be had with samples. |
 | `surroundings` | `auto`, `off`, `low`, `medium`, `high` | `"auto"` | What metal and polish show of the sky and of what is around: photographed once, when a scene starts. |
 | `surroundingsBlur` | true or false | `true` | A brushed surface shows its surroundings as softly as it would. Takes longer when a scene starts. |

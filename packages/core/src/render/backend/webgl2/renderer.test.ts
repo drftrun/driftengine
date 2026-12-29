@@ -3688,3 +3688,27 @@ test('A RESIZE ASKED FOR INSIDE A FRAME IS THE NEXT FRAME`S', () => {
   expect(canvas.width).not.toBe(was);
   renderer.endFrame();
 });
+
+/** See `imageWays.ts`: a phone whose surface pictures reached the shader at 0.70 of what they are. */
+test('A RENDERER MADE BY THE FACTORY SENDS PICTURES THE WAY ITS DEVICE READS THEM RIGHT, and says so once', async () => {
+  const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  const way = { bytes: false, anisotropy: true, chain: false, smooth: true };
+  const { canvas, calls } = recordingGl();
+  const renderer = await Renderer.create(canvas, resolveRenderQuality({}), async () => ({
+    way,
+    fault: 'surface pictures read at 0.70',
+  }));
+  expect(renderer.imageFault).toBe('surface pictures read at 0.70');
+  expect(warned.mock.calls.flat().filter((said) => String(said).includes('0.70'))).toHaveLength(1);
+  const before = calls.filter((call) => call.name === 'generateMipmap').length;
+  renderer.createSurfaceTexture({ width: 4, height: 4 } as unknown as ImageBitmap);
+  expect(calls.filter((call) => call.name === 'generateMipmap')).toHaveLength(before);
+  warned.mockRestore();
+
+  const usual = recordingGl();
+  const other = await Renderer.create(usual.canvas, resolveRenderQuality({}));
+  expect(other.imageFault).toBe('');
+  const chains = usual.calls.filter((call) => call.name === 'generateMipmap').length;
+  other.createSurfaceTexture({ width: 4, height: 4 } as unknown as ImageBitmap);
+  expect(usual.calls.filter((call) => call.name === 'generateMipmap')).toHaveLength(chains + 1);
+});

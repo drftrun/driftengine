@@ -60,6 +60,8 @@ export function resolveWaterShade(
 
 /** All that shades a body of water on WebGL2: what is chosen, and the two maps it is read from. */
 export interface WaterShading {
+  /** The weather on it: `resolveWeather`'s rows, or null for none. */
+  weather: Float32Array | null;
   readonly sun: SunShade;
   readonly lamps: WaterShade;
   sunMap: WebGLTexture | null;

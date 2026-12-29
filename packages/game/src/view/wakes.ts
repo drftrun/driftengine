@@ -127,7 +127,7 @@ export class Wakes {
      * what marks the water is a hull going through it, not with it. So it is measured against the water's speed at its middle,
      * bow, stern and sides, together, as riding carries it.
      */
-    const seconds = seaSeconds(play);
+    const seconds = seaSeconds(play, sea.lake);
     const gain = seaGain(play, sea.lake);
     let carriedX = 0;
     let carriedZ = 0;
@@ -209,7 +209,15 @@ export class Wakes {
     const [radius, low, high] = character
       ? [thing.number('character', 'radius'), cy, cy + thing.number('character', 'height')]
       : [Math.max(half?.[0] ?? 0, half?.[2] ?? 0), cy - (half?.[1] ?? 0), cy + (half?.[1] ?? 0)];
-    wavePointAt(cx, cz, seaSeconds(play), wind[0], wind[1], seaGain(play, sea.lake), water);
+    wavePointAt(
+      cx,
+      cz,
+      seaSeconds(play, sea.lake),
+      wind[0],
+      wind[1],
+      seaGain(play, sea.lake),
+      water,
+    );
     const level = sea.y + water.height;
     const was = this.remember(thing, ROUND * 2 + 3);
     const { at } = was;

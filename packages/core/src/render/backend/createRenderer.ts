@@ -311,7 +311,7 @@ export async function createRenderer(
   const fetching = preloadBackend({ search, preferWebGpu: options.preferWebGpu ?? true });
   void sayWhenBackendIsLate(fetching, budgetMs);
   const webgl2 = async (): Promise<RendererApi> =>
-    new (await loadWebGl2Backend())(canvas, qualityFor('webgl2'));
+    (await loadWebGl2Backend()).create(canvas, qualityFor('webgl2'));
 
   /**
    * Attach the badge to whichever renderer was built. Every return goes through here, including

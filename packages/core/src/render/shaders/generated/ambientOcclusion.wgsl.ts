@@ -9,6 +9,10 @@ export const AO_BLUR_FRAG_WGSL = "struct Uniforms {\nuStep: vec2<f32>,\nuDepthTo
 
 export const AO_FRAG_WGSL = "struct Uniforms {\nuProjScale: vec2<f32>,\nuInvProjection: mat4x4<f32>,\nuRadius: f32,\nuFade: vec2<f32>,\n}\n@group(0) @binding(1) \nvar<uniform> unnamed: Uniforms;\nvar<private> vUv_1: vec2<f32>;\n@group(0) @binding(32) \nvar uDepth_t: texture_2d<f32>;\n@group(0) @binding(33) \nvar uDepth_s: sampler;\nvar<private> fragColor: f32;\nvar<private> gl_FragCoord_1: vec4<f32>;\nfn gtaoArc(_h0_: ptr<function, f32>, _h1_: ptr<function, f32>, _normal: ptr<function, f32>) -> f32 {\nvar _c: f32;\nvar _s2_: f32;\n_c = cos((*_normal));\n_s2_ = (2f * sin((*_normal)));\nreturn ((0.25f * ((-(cos(((2f * (*_h0_)) - (*_normal)))) + _c) + ((*_h0_) * _s2_))) + (0.25f * ((-(cos(((2f * (*_h1_)) - (*_normal)))) + _c) + ((*_h1_) * _s2_))));\n}\nfn viewPosition(_uv: ptr<function, vec2<f32>>, _depth: ptr<function, f32>) -> vec3<f32> {\nvar _clip: vec4<f32>;\nvar _view: vec4<f32>;\nlet _e = (((*_uv) * 2f) - vec2(1f));\n_clip = vec4<f32>(_e.x, _e.y, (1f - ((*_depth) * 2f)), 1f);\n_view = (unnamed.uInvProjection * _clip);\nreturn (_view.xyz / vec3(_view[3u]));\n}\nfn main_1() {\nvar _stepX: vec2<f32>;\nvar _stepY: vec2<f32>;\nvar _depth: f32;\nvar _p: vec3<f32>;\nvar _param: vec2<f32>;\nvar _param1: f32;\nvar _dpdx_: vec3<f32>;\nvar _dpdy_: vec3<f32>;\nvar _faded: f32;\nvar _local: f32;\nvar _right: vec3<f32>;\nvar _param2: vec2<f32>;\nvar _param3: f32;\nvar _left: vec3<f32>;\nvar _param4: vec2<f32>;\nvar _param5: f32;\nvar _down: vec3<f32>;\nvar _param6: vec2<f32>;\nvar _param7: f32;\nvar _up: vec3<f32>;\nvar _param8: vec2<f32>;\nvar _param9: f32;\nvar _here: f32;\nvar _edgeFloor: f32;\nvar _rightGap: f32;\nvar _leftGap: f32;\nvar _downGap: f32;\nvar _upGap: f32;\nvar _n: vec3<f32>;\nvar _toEye: vec3<f32>;\nvar _reach: vec2<f32>;\nvar _tile: f32;\nvar _turn: f32;\nvar _stagger: f32;\nvar _pixel: vec2<f32>;\nvar _visible: f32;\nvar _slice: i32;\nvar _angle: f32;\nvar _screen: vec2<f32>;\nvar _along: vec3<f32>;\nvar _param10: vec2<f32>;\nvar _param11: f32;\nvar _across: vec3<f32>;\nvar _axis: vec3<f32>;\nvar _projected: vec3<f32>;\nvar _projectedLength: f32;\nvar _normalAngle: f32;\nvar _horizon0_: f32;\nvar _horizon1_: f32;\nvar _k: i32;\nvar _t: f32;\nvar _stride: vec2<f32>;\nvar _side: i32;\nvar _uv: vec2<f32>;\nvar _local1: vec2<f32>;\nvar _sampled: f32;\nvar _v: vec3<f32>;\nvar _param12: vec2<f32>;\nvar _param13: f32;\nvar _distance2_: f32;\nvar _cosine: f32;\nvar _fade: f32;\nvar _local2: f32;\nvar _local3: f32;\nvar _h0: f32;\nvar _h1: f32;\nvar _param14: f32;\nvar _param15: f32;\nvar _param16: f32;\n_stepX = dpdx(vUv_1);\n_stepY = dpdy(vUv_1);\n_depth = textureSampleLevel(uDepth_t, uDepth_s, vUv_1, 0f).x;\n_param = vUv_1;\n_param1 = _depth;\nlet _e = viewPosition((&_param), (&_param1));\n_p = _e;\n_dpdx_ = dpdx(_p);\n_dpdy_ = dpdy(_p);\nif (_depth <= 0f) {\nfragColor = 1f;\nreturn;\n}\nif (unnamed.uFade[0u] < 0f) {\n_local = 0f;\n} else {\n_local = clamp(((length(_p) - unnamed.uFade[0u]) / max(unnamed.uFade[1u], 0.0001f)), 0f, 1f);\n}\n_faded = _local;\nif (_faded >= 1f) {\nfragColor = 0.5f;\nreturn;\n}\nlet _e1 = textureSampleLevel(uDepth_t, uDepth_s, (vUv_1 + _stepX), 0f);\n_param2 = (vUv_1 + _stepX);\n_param3 = _e1.x;\nlet _e2 = viewPosition((&_param2), (&_param3));\n_right = _e2;\nlet _e3 = textureSampleLevel(uDepth_t, uDepth_s, (vUv_1 - _stepX), 0f);\n_param4 = (vUv_1 - _stepX);\n_param5 = _e3.x;\nlet _e4 = viewPosition((&_param4), (&_param5));\n_left = _e4;\nlet _e5 = textureSampleLevel(uDepth_t, uDepth_s, (vUv_1 + _stepY), 0f);\n_param6 = (vUv_1 + _stepY);\n_param7 = _e5.x;\nlet _e6 = viewPosition((&_param6), (&_param7));\n_down = _e6;\nlet _e7 = textureSampleLevel(uDepth_t, uDepth_s, (vUv_1 - _stepY), 0f);\n_param8 = (vUv_1 - _stepY);\n_param9 = _e7.x;\nlet _e8 = viewPosition((&_param8), (&_param9));\n_up = _e8;\n_here = -(_p[2u]);\n_edgeFloor = (0.05f * _here);\n_rightGap = abs((-(_right[2u]) - _here));\n_leftGap = abs((-(_left[2u]) - _here));\n_downGap = abs((-(_down[2u]) - _here));\n_upGap = abs((-(_up[2u]) - _here));\nif (_rightGap > ((_leftGap * 8f) + _edgeFloor)) {\n_dpdx_ = (_p - _left);\n} else {\nif (_leftGap > ((_rightGap * 8f) + _edgeFloor)) {\n_dpdx_ = (_right - _p);\n}\n}\nif (_downGap > ((_upGap * 8f) + _edgeFloor)) {\n_dpdy_ = (_p - _up);\n} else {\nif (_upGap > ((_downGap * 8f) + _edgeFloor)) {\n_dpdy_ = (_down - _p);\n}\n}\n_n = normalize(cross(_dpdx_, _dpdy_));\nif (dot(_n, _p) > 0f) {\n_n = -(_n);\n}\n_toEye = normalize(-(_p));\n_reach = min((((unnamed.uProjScale * unnamed.uRadius) * 0.5f) / vec2(max(-(_p[2u]), 0.001f))), vec2<f32>(0.06f, 0.06f));\nlet _e9 = gl_FragCoord_1[0u];\nlet _e10 = gl_FragCoord_1[1u];\n_tile = ((_e9 - (floor((_e9 / 4f)) * 4f)) + (4f * (_e10 - (floor((_e10 / 4f)) * 4f))));\n_turn = (_tile * 0.098174766f);\n_stagger = fract((_tile * 0.618034f));\n_pixel = vec2<f32>(length(_stepX), length(_stepY));\n_visible = 0f;\n_slice = 0i;\nloop {\nif (_slice < 2i) {\n_angle = (_turn + (f32(_slice) * 1.5707964f));\n_screen = vec2<f32>(((cos(_angle) * _pixel[0u]) / _pixel[1u]), sin(_angle));\n_param10 = (vUv_1 + (_screen * 0.001f));\n_param11 = _depth;\nlet _e11 = viewPosition((&_param10), (&_param11));\n_along = normalize((_e11 - _p));\n_across = normalize((_along - (_toEye * dot(_along, _toEye))));\n_axis = cross(_across, _toEye);\n_projected = (_n - (_axis * dot(_n, _axis)));\n_projectedLength = length(_projected);\nif (_projectedLength < 0.0001f) {\ncontinue;\n}\n_normalAngle = atan2(dot(_projected, _across), dot(_projected, _toEye));\n_horizon0_ = -1f;\n_horizon1_ = -1f;\n_k = 0i;\nloop {\nif (_k < 6i) {\n_t = ((f32(_k) + _stagger) / 6f);\n_stride = ((_screen * _reach[1u]) * ((_t * _t) + 0.013888889f));\n_side = 0i;\nloop {\nif (_side < 2i) {\nif (_side == 0i) {\n_local1 = (vUv_1 - _stride);\n} else {\n_local1 = (vUv_1 + _stride);\n}\n_uv = _local1;\n_sampled = textureSampleLevel(uDepth_t, uDepth_s, _uv, 0f).x;\nif (_sampled <= 0f) {\ncontinue;\n}\n_param12 = _uv;\n_param13 = _sampled;\nlet _e12 = viewPosition((&_param12), (&_param13));\n_v = (_e12 - _p);\n_distance2_ = dot(_v, _v);\nif (_distance2_ < 0.00000001f) {\ncontinue;\n}\n_cosine = (dot(_v, _toEye) * inverseSqrt(_distance2_));\n_fade = clamp((1f - (_distance2_ / (unnamed.uRadius * unnamed.uRadius))), 0f, 1f);\n_cosine = mix(-1f, _cosine, _fade);\nif (_side == 0i) {\nif (_cosine > _horizon0_) {\n_local2 = _cosine;\n} else {\n_local2 = mix(_horizon0_, _cosine, 0.2f);\n}\n_horizon0_ = _local2;\n} else {\nif (_cosine > _horizon1_) {\n_local3 = _cosine;\n} else {\n_local3 = mix(_horizon1_, _cosine, 0.2f);\n}\n_horizon1_ = _local3;\n}\ncontinue;\n} else {\nbreak;\n}\ncontinuing {\n_side = (_side + 1i);\n}\n}\ncontinue;\n} else {\nbreak;\n}\ncontinuing {\n_k = (_k + 1i);\n}\n}\n_h0 = max(-(acos(clamp(_horizon0_, -1f, 1f))), (_normalAngle - 1.5707963f));\n_h1 = min(acos(clamp(_horizon1_, -1f, 1f)), (_normalAngle + 1.5707963f));\nlet _e13 = _projectedLength;\n_param14 = _h0;\n_param15 = _h1;\n_param16 = _normalAngle;\nlet _e14 = gtaoArc((&_param14), (&_param15), (&_param16));\n_visible = (_visible + (_e13 * _e14));\ncontinue;\n} else {\nbreak;\n}\ncontinuing {\n_slice = (_slice + 1i);\n}\n}\nfragColor = clamp((mix((_visible / 2f), 1f, _faded) * 0.5f), 0f, 1f);\nreturn;\n}\n@fragment \nfn main(@location(0) vUv: vec2<f32>, @builtin(position) gl_FragCoord: vec4<f32>) -> @location(0) f32 {\nvUv_1 = vUv;\ngl_FragCoord_1 = gl_FragCoord;\nmain_1();\nreturn fragColor;\n}\n";
 
+export const AO_HALF_DEPTH_FRAG_WGSL = "struct Uniforms {\nuHalf: vec2<f32>,\n}\nvar<private> vUv_1: vec2<f32>;\n@group(0) @binding(1) \nvar<uniform> unnamed: Uniforms;\n@group(0) @binding(32) \nvar uDepth_t: texture_2d<f32>;\nvar<private> fragColor: f32;\n@group(0) @binding(33) \nvar uDepth_s: sampler;\nfn main_1() {\nvar _at: vec2<i32>;\n_at = min((vec2<i32>((vUv_1 * unnamed.uHalf)) * vec2(2i)), (vec2<i32>(textureDimensions(uDepth_t, 0i)) - vec2(1i)));\nfragColor = textureLoad(uDepth_t, _at, 0i).x;\nreturn;\n}\n@fragment \nfn main(@location(0) vUv: vec2<f32>) -> @location(0) f32 {\nvUv_1 = vUv;\nmain_1();\nreturn fragColor;\n}\n";
+
+export const AO_UPSAMPLE_FRAG_WGSL = "struct Uniforms {\nuHalf: vec2<f32>,\nuDepthToViewZ: vec4<f32>,\n}\n@group(0) @binding(1) \nvar<uniform> unnamed: Uniforms;\n@group(0) @binding(36) \nvar uDepth_t: texture_2d<f32>;\nvar<private> vUv_1: vec2<f32>;\nvar<private> fragColor: f32;\n@group(0) @binding(32) \nvar uAo_t: texture_2d<f32>;\n@group(0) @binding(34) \nvar uHalfDepth_t: texture_2d<f32>;\n@group(0) @binding(33) \nvar uAo_s: sampler;\n@group(0) @binding(35) \nvar uHalfDepth_s: sampler;\n@group(0) @binding(37) \nvar uDepth_s: sampler;\nfn stepOf(_before: ptr<function, f32>, _here: ptr<function, f32>, _after: ptr<function, f32>) -> f32 {\nvar _ahead: f32;\nvar _behind: f32;\n_ahead = ((*_after) - (*_here));\n_behind = ((*_here) - (*_before));\nreturn select(_behind, _ahead, (abs(_ahead) < abs(_behind)));\n}\nfn viewZ(_depth: ptr<function, f32>) -> f32 {\nvar _ndc: f32;\n_ndc = (1f - ((*_depth) * 2f));\nreturn (((unnamed.uDepthToViewZ[0u] * _ndc) + unnamed.uDepthToViewZ[1u]) / ((unnamed.uDepthToViewZ[2u] * _ndc) + unnamed.uDepthToViewZ[3u]));\n}\nfn inverseAt(_at: ptr<function, vec2<i32>>, _last: ptr<function, vec2<i32>>) -> f32 {\nvar _param: f32;\n_param = textureLoad(uDepth_t, clamp((*_at), vec2<i32>(0i, 0i), (*_last)), 0i).x;\nlet _e = viewZ((&_param));\nreturn (1f / _e);\n}\nfn main_1() {\nvar _size: vec2<i32>;\nvar _last: vec2<i32>;\nvar _at: vec2<i32>;\nvar _depth: f32;\nvar _here: f32;\nvar _param: f32;\nvar _slope: vec2<f32>;\nvar _param1: vec2<i32>;\nvar _param2: vec2<i32>;\nvar _param3: vec2<i32>;\nvar _param4: vec2<i32>;\nvar _param5: f32;\nvar _param6: f32;\nvar _param7: f32;\nvar _param8: vec2<i32>;\nvar _param9: vec2<i32>;\nvar _param10: vec2<i32>;\nvar _param11: vec2<i32>;\nvar _param12: f32;\nvar _param13: f32;\nvar _param14: f32;\nvar _place: vec2<f32>;\nvar _base: vec2<f32>;\nvar _part: vec2<f32>;\nvar _lastHalf: vec2<i32>;\nvar _sum: f32;\nvar _weight: f32;\nvar _nearest: f32;\nvar _nearestOff: f32;\nvar _i: i32;\nvar _way: vec2<i32>;\nvar _small: vec2<i32>;\nvar _ao: f32;\nvar _z: f32;\nvar _param15: f32;\nvar _away: vec2<f32>;\nvar _off: f32;\nvar _w: f32;\nvar _local: f32;\n_size = vec2<i32>(textureDimensions(uDepth_t, 0i));\n_last = (_size - vec2(1i));\n_at = min(vec2<i32>((vUv_1 * vec2<f32>(_size))), _last);\n_depth = textureLoad(uDepth_t, _at, 0i).x;\nif (_depth <= 0f) {\nfragColor = 1f;\nreturn;\n}\n_param = _depth;\nlet _e = viewZ((&_param));\n_here = (1f / _e);\n_param1 = (_at - vec2<i32>(1i, 0i));\n_param2 = _last;\nlet _e1 = inverseAt((&_param1), (&_param2));\n_param3 = (_at + vec2<i32>(1i, 0i));\n_param4 = _last;\nlet _e2 = inverseAt((&_param3), (&_param4));\n_param5 = _e1;\n_param6 = _here;\n_param7 = _e2;\nlet _e3 = stepOf((&_param5), (&_param6), (&_param7));\n_param8 = (_at - vec2<i32>(0i, 1i));\n_param9 = _last;\nlet _e4 = inverseAt((&_param8), (&_param9));\n_param10 = (_at + vec2<i32>(0i, 1i));\n_param11 = _last;\nlet _e5 = inverseAt((&_param10), (&_param11));\n_param12 = _e4;\n_param13 = _here;\n_param14 = _e5;\nlet _e6 = stepOf((&_param12), (&_param13), (&_param14));\n_slope = vec2<f32>(_e3, _e6);\n_place = ((vUv_1 * unnamed.uHalf) - vec2(0.5f));\n_base = floor(_place);\n_part = (_place - _base);\n_lastHalf = (vec2<i32>(unnamed.uHalf) - vec2(1i));\n_sum = 0f;\n_weight = 0f;\n_nearest = 1f;\n_nearestOff = 1000000000000000000000000000000f;\n_i = 0i;\nloop {\nif (_i < 4i) {\n_way = vec2<i32>((_i & 1i), (_i >> bitcast<u32>(1i)));\n_small = clamp((vec2<i32>(_base) + _way), vec2<i32>(0i, 0i), _lastHalf);\n_ao = textureLoad(uAo_t, _small, 0i).x;\n_param15 = textureLoad(uHalfDepth_t, _small, 0i).x;\nlet _e7 = viewZ((&_param15));\n_z = _e7;\n_away = vec2<f32>((min((_small * vec2(2i)), _last) - _at));\n_off = abs(((_z * (_here + dot(_slope, _away))) - 1f));\n_w = max(0f, (1f - (_off / 0.02f)));\n_w = (_w * (mix((1f - _part[0u]), _part[0u], f32(_way[0u])) * mix((1f - _part[1u]), _part[1u], f32(_way[1u]))));\n_sum = (_sum + (_ao * _w));\n_weight = (_weight + _w);\nif (_off < _nearestOff) {\n_nearestOff = _off;\n_nearest = _ao;\n}\ncontinue;\n} else {\nbreak;\n}\ncontinuing {\n_i = (_i + 1i);\n}\n}\nif (_weight > 0.001f) {\n_local = (_sum / _weight);\n} else {\n_local = _nearest;\n}\nfragColor = _local;\nreturn;\n}\n@fragment \nfn main(@location(0) vUv: vec2<f32>) -> @location(0) f32 {\nvUv_1 = vUv;\nmain_1();\nreturn fragColor;\n}\n";
+
 /**
  * What the transform assigned, so the renderer binds the same numbers.
  *
@@ -77,6 +81,57 @@ export const AMBIENTOCCLUSION_BINDINGS = {
       "uDepth": {
         "texture": 32,
         "sampler": 33,
+        "type": "sampler2D"
+      }
+    }
+  },
+  "AO_HALF_DEPTH_FRAG": {
+    "uniforms": 1,
+    "uniformSize": 16,
+    "fields": {
+      "uHalf": {
+        "offset": 0,
+        "size": 8,
+        "type": "vec2"
+      }
+    },
+    "textures": {
+      "uDepth": {
+        "texture": 32,
+        "sampler": 33,
+        "type": "sampler2D"
+      }
+    }
+  },
+  "AO_UPSAMPLE_FRAG": {
+    "uniforms": 1,
+    "uniformSize": 32,
+    "fields": {
+      "uHalf": {
+        "offset": 0,
+        "size": 8,
+        "type": "vec2"
+      },
+      "uDepthToViewZ": {
+        "offset": 16,
+        "size": 16,
+        "type": "vec4"
+      }
+    },
+    "textures": {
+      "uAo": {
+        "texture": 32,
+        "sampler": 33,
+        "type": "sampler2D"
+      },
+      "uHalfDepth": {
+        "texture": 34,
+        "sampler": 35,
+        "type": "sampler2D"
+      },
+      "uDepth": {
+        "texture": 36,
+        "sampler": 37,
         "type": "sampler2D"
       }
     }

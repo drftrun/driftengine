@@ -106,15 +106,47 @@ float cloudCover(vec3 dir) {
 }
 `;
 
-/** A sky's own colour under water, where there is none: to be mixed in by `uUnderwaterFactor`. */
+/** A sky's own colour under water, where there is none: to be mixed in by how much of the look is in water. */
 export const SKY_WATER_GLSL = /* glsl */ `
+/**
+ * Where a look goes once it has left the water, for the sky to be drawn along: bent away from straight up as it comes out, and
+ * past the edge of the window along the horizon, for a wave to find something there. A look at a surface that is no window,
+ * and one in the air, goes on as it was.
+ */
+vec3 outOfWater(vec3 dir) {
+  float under = inWater(dir.y);
+  if (uUnderwaterWindow <= 0.0 || under <= 0.0 || dir.y <= 0.0) return dir;
+  float across = length(dir.xz);
+  float bent = min(across * uUnderwaterWindow, 1.0);
+  vec3 gone = vec3(dir.xz / max(across, 1e-4) * bent, sqrt(max(1.0 - bent * bent, 0.0)));
+  return normalize(mix(dir, gone, under));
+}
+
 /**
  * There is no outdoor sky inside a water column. Retain a little vertical gradient so the surface remains
  * legible above and depth reads darker below, while celestial bodies and clouds disappear with the same
- * smooth surface transition used by the geometry passes.
+ * smooth surface transition used by the geometry passes. A water that says how it is seen up and down is that instead,
+ * and where its surface is a window the sky is seen in it, through the water that is before it.
  */
 vec3 underwater(vec3 col, vec3 dir) {
-  float waterLight = mix(0.62, 1.08, clamp(dir.y * 0.5 + 0.5, 0.0, 1.0));
-  return mix(col, uUnderwaterColor * waterLight, uUnderwaterFactor);
+  float under = inWater(dir.y);
+  if (uUnderwaterRise.w < 0.0) {
+    float waterLight = mix(0.62, 1.08, clamp(dir.y * 0.5 + 0.5, 0.0, 1.0));
+    return mix(col, uUnderwaterColor * waterLight, under);
+  }
+  if (under <= 0.0) return col;
+  vec3 water = uUnderwaterColor * exp(uUnderwaterRise.xyz * dir.y);
+  if (uFogGlowDir.w < 0.0) {
+    water += uFogGlow.rgb * pow(clamp(dot(dir, uFogGlowDir.xyz), 0.0, 1.0), uFogGlow.a);
+  }
+  if (uUnderwaterWindow > 0.0) {
+    /* The cosine past which the world above is seen at all: 48.6 degrees from straight up in water. */
+    float edge = sqrt(1.0 - 1.0 / (uUnderwaterWindow * uUnderwaterWindow));
+    float seen = smoothstep(edge - 0.02, edge + 0.02, dir.y);
+    float way = max(uFogRange.w - uFogMedium.z, 0.0) / max(dir.y, 0.05);
+    vec3 above = mix(col * exp(-uUnderwater.yzw * way), water, waterFog(way, uFogRange.w));
+    water = mix(water, above, seen);
+  }
+  return mix(col, water, under);
 }
 `;

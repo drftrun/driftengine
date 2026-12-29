@@ -39,6 +39,7 @@ export class GlBoneAnimation implements BoneAnimationHandle {
   readonly frames: number;
   readonly framesPerSecond: number;
   readonly boneScale: number;
+  readonly reach: number;
   readonly places: WebGLTexture;
   readonly turns: WebGLTexture;
   disposed = false;
@@ -48,6 +49,7 @@ export class GlBoneAnimation implements BoneAnimationHandle {
     this.frames = texels.frames;
     this.framesPerSecond = texels.framesPerSecond;
     this.boneScale = texels.boneScale;
+    this.reach = texels.reach;
     const make = (data: Float32Array): WebGLTexture => {
       const texture = floatTexture(gl, gl.RGBA32F, texels.bones, texels.frames);
       gl.texSubImage2D(

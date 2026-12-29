@@ -9,6 +9,7 @@ const BOLT_LEAVES_OUT: ReadonlySet<string> = new Set([
   'uFogGlow',
   'uFogGlowDir',
   'uUnderwaterColor',
+  'uUnderwaterWindow',
 ]);
 
 /**

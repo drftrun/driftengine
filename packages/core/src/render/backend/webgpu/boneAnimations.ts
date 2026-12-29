@@ -20,6 +20,7 @@ export class GpuBoneAnimation implements BoneAnimationHandle {
   readonly frames: number;
   readonly framesPerSecond: number;
   readonly boneScale: number;
+  readonly reach: number;
   readonly placesView: GPUTextureView;
   readonly turnsView: GPUTextureView;
   disposed = false;
@@ -31,6 +32,7 @@ export class GpuBoneAnimation implements BoneAnimationHandle {
     this.frames = texels.frames;
     this.framesPerSecond = texels.framesPerSecond;
     this.boneScale = texels.boneScale;
+    this.reach = texels.reach;
     const make = (label: string, data: Float32Array): GPUTexture => {
       const texture = device.createTexture({
         label,

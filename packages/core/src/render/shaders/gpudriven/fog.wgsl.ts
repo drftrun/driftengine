@@ -18,8 +18,40 @@ import { LINEAR_FOG } from '../../fog.ts';
  */
 export const FOG_WGSL = /* wgsl */ `
 /** What distance converges toward: the day's haze, or the water column. */
-fn mediumColour() -> vec3<f32> {
-  return mix(frame.fogColour.xyz, frame.fogUnderwater.xyz, frame.fogUnderwater.w);
+fn mediumColour(up: f32) -> vec3<f32> {
+  var water = frame.fogUnderwater.xyz;
+  if (frame.fogRise.w >= 0.0) { water *= exp(frame.fogRise.xyz * up); }
+  return mix(frame.fogColour.xyz, water, inWater(up));
+}
+
+/** How much of what is seen this far up or down is seen in water: the sine of the look. */
+fn inWater(up: f32) -> f32 {
+  if (frame.fogRise.w <= 0.0) { return frame.fogUnderwater.w; }
+  return clamp(frame.fogUnderwater.w - frame.fogRise.w * up, 0.0, 1.0);
+}
+
+fn upTo(dist: f32, pointY: f32) -> f32 {
+  return clamp((pointY - frame.fogColour.w) / max(dist, 1e-3), -1.0, 1.0);
+}
+
+/** How much of the way to a point lies in water: what is under the surface, where the point is over it. */
+fn wetWay(dist: f32, pointY: f32) -> f32 {
+  if (frame.fogRise.w < 0.0 || pointY <= frame.fogWater.w) { return dist; }
+  let way = (frame.fogWater.w - frame.fogColour.w) / max(pointY - frame.fogColour.w, 1e-3);
+  return dist * clamp(way, 0.0, 1.0);
+}
+
+fn waterFog(dist: f32, pointY: f32) -> f32 {
+  let wet = frame.fogRange.w * wetWay(dist, pointY);
+  if (frame.fogRange.w < 0.0) { return 1.0 - exp(wet); }
+  return 1.0 - exp2(-wet * wet * 1.442695);
+}
+
+/** What the water between leaves of each colour, beside what it hides. */
+fn waterTakes(dist: f32, pointY: f32) -> vec3<f32> {
+  if (frame.fogRise.w < 0.0) { return vec3<f32>(1.0); }
+  let left = exp(-frame.fogWater.xyz * wetWay(dist, pointY));
+  return mix(vec3<f32>(1.0), left, inWater(upTo(dist, pointY)));
 }
 
 /**
@@ -56,7 +88,7 @@ fn hazeDepth(dist: f32, pointY: f32) -> f32 {
  * 0 is perfectly clear, 1 is the medium's own colour.
  */
 fn mediumFog(dist: f32, pointY: f32) -> f32 {
-  let underwaterFactor = frame.fogUnderwater.w;
+  let underwaterFactor = inWater(upTo(dist, pointY));
   /* Past the cutoff the air hides nothing, in either mode; the water column keeps its own law. */
   let cut = frame.fogLimits.y > 0.0 && dist > frame.fogLimits.y;
   if (frame.fogRange.z == ${LINEAR_FOG}.0) {
@@ -75,8 +107,7 @@ fn mediumFog(dist: f32, pointY: f32) -> f32 {
     var ramp = min(clamp((dist - frame.fogRange.x) / span, 0.0, 1.0), 1.0 - frame.fogLimits.x);
     if (cut) { ramp = 0.0; }
     if (underwaterFactor <= 0.0) { return ramp; }
-    let wetLinear = frame.fogRange.w * dist;
-    return mix(ramp, 1.0 - exp2(-wetLinear * wetLinear * 1.442695), underwaterFactor);
+    return mix(ramp, waterFog(dist, pointY), underwaterFactor);
   }
 
   /* Beer-Lambert through both layers, leaving at least fogLimits.x of the surface. */
@@ -85,37 +116,38 @@ fn mediumFog(dist: f32, pointY: f32) -> f32 {
   if (underwaterFactor <= 0.0) { return air; }
   /* Water is its own medium and keeps its own curve, so crossing the surface changes nothing
      about how the water column reads. */
-  let wet = frame.fogRange.w * dist;
-  return mix(air, 1.0 - exp2(-wet * wet * 1.442695), underwaterFactor);
+  return mix(air, waterFog(dist, pointY), underwaterFactor);
 }
 
 /**
  * The sun's light the haze scatters toward the eye along a ray to a point at "pointY", "dist"
  * metres away in the unit direction "toPoint": added after the fog, never mixed. None in a linear
- * ramp, past the cutoff or under water; render/fog.ts says the rest.
+ * ramp or past the cutoff, and under water only the water's own; render/fog.ts says the rest.
  */
 fn mediumGlow(dist: f32, pointY: f32, toPoint: vec3<f32>) -> vec3<f32> {
-  if (frame.fogRange.z == ${LINEAR_FOG}.0) { return vec3<f32>(0.0); }
   if (max(max(frame.fogGlow.x, frame.fogGlow.y), frame.fogGlow.z) <= 0.0) { return vec3<f32>(0.0); }
+  let lobe = pow(clamp(dot(toPoint, frame.fogGlowDir.xyz), 0.0, 1.0), frame.fogGlow.w);
+  let under = inWater(toPoint.y);
+  if (frame.fogGlowDir.w < 0.0) { return frame.fogGlow.xyz * (lobe * waterFog(dist, pointY) * under); }
+  if (frame.fogRange.z == ${LINEAR_FOG}.0) { return vec3<f32>(0.0); }
   if (frame.fogLimits.y > 0.0 && dist > frame.fogLimits.y) { return vec3<f32>(0.0); }
   let span = dist - min(frame.fogRange.x, dist);
   if (span <= 0.0) { return vec3<f32>(0.0); }
   let perMetre = hazeDepth(dist, pointY) / span;
   let hidden = 1.0 - exp(-perMetre * max(span - frame.fogGlowDir.w, 0.0));
-  let lobe = pow(clamp(dot(toPoint, frame.fogGlowDir.xyz), 0.0, 1.0), frame.fogGlow.w);
-  return frame.fogGlow.xyz * (lobe * hidden * (1.0 - frame.fogUnderwater.w));
+  return frame.fogGlow.xyz * (lobe * hidden * (1.0 - under));
 }
 `;
 
 /**
  * Floats a case of the fog check: distance, height, the ten options, the second layer, the floor
- * and the cutoff, the glow's colour, exponent, direction and start, the ray's direction, and one
- * spare.
+ * and the cutoff, the glow's colour, exponent, direction and start, the ray's direction, one spare,
+ * then what the water takes of each colour and its surface's height, and its rise and its lens.
  */
-export const FOG_CASE_FLOATS = 32;
+export const FOG_CASE_FLOATS = 40;
 
-/** Floats a case's answer: the fog, the colour, and the glow, and one spare. */
-export const FOG_RESULT_FLOATS = 8;
+/** Floats a case's answer: the fog, the colour, the glow, one spare, what the water takes, and one spare. */
+export const FOG_RESULT_FLOATS = 12;
 
 /**
  * An entry point that does nothing but fog, so `gpu-parity.mjs` can compare the expression above
@@ -141,6 +173,10 @@ struct Frame {
   fogGlow: vec4<f32>,
   /** Surface → its light, and its start. */
   fogGlowDir: vec4<f32>,
+  /** What a metre of water takes of each colour, and the surface's height. */
+  fogWater: vec4<f32>,
+  /** The water's rise from a level look to one straight up, and its lens. */
+  fogRise: vec4<f32>,
 }
 
 @group(0) @binding(0) var<storage, read> cases: array<f32>;
@@ -162,10 +198,12 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   frame.fogGlow = vec4<f32>(cases[at + 20u], cases[at + 21u], cases[at + 22u], cases[at + 23u]);
   frame.fogGlowDir = vec4<f32>(cases[at + 24u], cases[at + 25u], cases[at + 26u], cases[at + 27u]);
   let toPoint = vec3<f32>(cases[at + 28u], cases[at + 29u], cases[at + 30u]);
+  frame.fogWater = vec4<f32>(cases[at + 32u], cases[at + 33u], cases[at + 34u], cases[at + 35u]);
+  frame.fogRise = vec4<f32>(cases[at + 36u], cases[at + 37u], cases[at + 38u], cases[at + 39u]);
 
   let out = id.x * ${FOG_RESULT_FLOATS}u;
   results[out] = mediumFog(dist, pointY);
-  let colour = mediumColour();
+  let colour = mediumColour(toPoint.y);
   results[out + 1u] = colour.x;
   results[out + 2u] = colour.y;
   results[out + 3u] = colour.z;
@@ -173,5 +211,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   results[out + 4u] = glow.x;
   results[out + 5u] = glow.y;
   results[out + 6u] = glow.z;
+  let takes = waterTakes(dist, pointY);
+  results[out + 8u] = takes.x;
+  results[out + 9u] = takes.y;
+  results[out + 10u] = takes.z;
 }
 `;

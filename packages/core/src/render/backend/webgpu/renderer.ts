@@ -1,3 +1,4 @@
+import { createResolvedLiquid, resolveLiquid } from '../../liquid.ts';
 import { vertexPackingOf } from '../../vertexPacking.ts';
 import { createFallingNumbers, createShelter, type Precipitation } from '../../falling.ts';
 import {
@@ -121,10 +122,12 @@ import {
   waterAppearance,
   type ResolvedWater,
 } from '../../waterDraw.ts';
-import { createResolvedWaterEdge, resolveWaterEdge } from '../../waterEdge.ts';
+import { createResolvedWaterEdge, resolveWaterEdge, screenOfPicture } from '../../waterEdge.ts';
+import type { ResolvedWaterEdge } from '../../waterEdge.ts';
 import type { WaterBody } from '../../waterRenderer.ts';
 import {
   createResolvedLightVolume,
+  CLEAR_AIR,
   DEPTH_01_TO_CLIP_Y_DOWN,
   resolveLightVolume,
   type ResolvedLightVolume,
@@ -558,6 +561,9 @@ import {
 import type { GpuSurface } from './device.ts';
 import { ACTIVE_MORPH_FLOATS, activeMorphs } from '../../skinPalette.ts';
 import type { SkinBlend } from '../../skinPalette.ts';
+import { boundsAsDrawn } from '../../skinBounds.ts';
+import { halfOf } from '../../ambientOcclusionSize.ts';
+import { HalfOcclusion } from './occlusionHalf.ts';
 import { SkippedDraws } from '../../skippedDraws.ts';
 import { SkinPaletteRing } from './skinPaletteRing.ts';
 import {
@@ -797,6 +803,7 @@ import {
 } from '../../frame/index.ts';
 import { createFrustum, frustumFromViewProjection } from '../../../math/frustum.ts';
 import type { Frustum } from '../../../math/frustum.ts';
+import { createBounds } from '../../../math/bounds.ts';
 import type { Bounds } from '../../../math/bounds.ts';
 import { batchBoxVisible, cullsInstances } from '../../instanceCull.ts';
 import { InstanceCullPass, MAX_CULL_SLOTS } from './instanceCullPass.ts';
@@ -1744,6 +1751,8 @@ export class WebGPURenderer implements RendererApi {
    * clip space is `[0, 1]` already, so reversing costs an extension nothing and cannot be refused.
    */
   readonly reversedDepth = REVERSED_DEPTH;
+  /** See `RendererApi.imageFault`. Never asked here: no device has been found at fault on this backend. */
+  readonly imageFault = '';
   /** Which backend is drawing. See `Renderer.backend` for why this is asked rather than guessed. */
   readonly backend: RenderBackend = 'webgpu';
 
@@ -2000,7 +2009,8 @@ export class WebGPURenderer implements RendererApi {
         return;
       case 'globalMediumSteps':
       case 'globalMediumHalfResolution':
-        /* The medium's target is made, sized or let go by the composite's next size check. */
+      case 'ambientOcclusionHalfResolution':
+        /* Their targets are made, sized or let go by the composite's next size check. */
         this.frameWidth = 0;
         return;
       case 'screenSpaceReflections':
@@ -2383,6 +2393,7 @@ export class WebGPURenderer implements RendererApi {
     this.aoTargetView = null;
     this.aoScratch = null;
     this.aoScratchView = null;
+    this.halfOcclusion?.release(this.retiredTextures);
     /* Every group that bound one of them: the flat groups are built again by the caller, these here. */
     this.mediumBindGroup = this.buildMediumBindGroup();
     this.lightVolumeBindGroup = this.buildLightVolumeBindGroup();
@@ -2721,6 +2732,8 @@ export class WebGPURenderer implements RendererApi {
   private skinPaletteSlot = -1;
   /** The palette `skinPaletteSlot` was uploaded from, for a skinned mover to copy. See `Mover`. */
   private skinPaletteData: Float32Array | null = null;
+  /** Where a skinned mesh is in the pose being drawn, while it is asked whether it is seen. */
+  private readonly poseBox = createBounds();
 
   private readonly surface: GpuSurface;
   /** Whether the page shows where nothing is drawn. See `RenderQualityOptions.transparentCanvas`. */
@@ -3228,6 +3241,8 @@ export class WebGPURenderer implements RendererApi {
    * across into here, then down and back into `aoTarget`, which is what the composite samples.
    */
   private aoScratch: GPUTexture | null = null;
+  /** What it takes to work it out at half size, where the quality says to. */
+  private halfOcclusion: HalfOcclusion | null = null;
   private aoScratchView: GPUTextureView | null = null;
   /**
    * The bloom pyramid, level 0 at half the frame and each one after it half again.
@@ -6558,6 +6573,25 @@ export class WebGPURenderer implements RendererApi {
     this.detail = { texture, view: texture.createView(), sampler };
     this.rebindWater();
   }
+  /**
+   * The water's group with the picture as it stands where its mirror goes, for a surface seen from under it; or null where
+   * there is no picture to be had, and what is above is then seen through the sheet unbent. A copy each body drawn from below.
+   */
+  private pictureAboveWater(): GPUBindGroup | null {
+    if (this.reflectionPassActive || this.probePassActive || this.capturePassActive) return null;
+    if (this.framePresented || this.sceneColor === null || this.openPass() === null) return null;
+    /* How far off each of it is as well, which says where the sky is, and so the sun. */
+    if (!this.takeWaterDepth()) return null;
+    this.allocatePassColour();
+    this.takePassColour();
+    if (this.waterFromBelow === null || this.waterFromBelowOf !== this.passColourView) {
+      this.rebindWater();
+    }
+    return this.waterFromBelow;
+  }
+  private waterFromBelow: GPUBindGroup | null = null;
+  private waterFromBelowOf: GPUTextureView | null = null;
+
   /** The water's group and that of what it wets, from whatever of their textures there is by now. */
   private rebindWater(): void {
     /* Nothing to hold yet: a frame's targets are made before the shadows' are, and the first water drawn binds them. */
@@ -6567,23 +6601,33 @@ export class WebGPURenderer implements RendererApi {
     const depth = this.resolvedDepthView ?? this.blankView;
     const detail = this.detail?.view ?? this.blankView;
     const detailSampler = this.detail?.sampler ?? this.blankSampler;
-    this.waterBindGroup = createWaterBindGroup(
-      device,
-      this.waterLayout,
-      this.waterVerts.buffer,
-      this.waterFrags.buffer,
+    const over = (mirror: GPUTextureView, sampler: GPUSampler): GPUBindGroup =>
+      createWaterBindGroup(
+        device,
+        this.waterLayout,
+        this.waterVerts.buffer,
+        this.waterFrags.buffer,
+        mirror,
+        sampler,
+        this.ripples?.view ?? this.blankView,
+        this.ripples?.sampler ?? this.blankSampler,
+        detail,
+        detailSampler,
+        depth,
+        this.waterDepthSampler,
+        this.sunArrayView,
+        this.lampMapsView(),
+        this.volumeShadowSampler,
+      );
+    this.waterBindGroup = over(
       this.reflection?.view ?? this.blankView,
       this.reflection?.sampler ?? this.blankSampler,
-      this.ripples?.view ?? this.blankView,
-      this.ripples?.sampler ?? this.blankSampler,
-      detail,
-      detailSampler,
-      depth,
-      this.waterDepthSampler,
-      this.sunArrayView,
-      this.lampMapsView(),
-      this.volumeShadowSampler,
     );
+    this.waterFromBelow =
+      this.passColourView === null
+        ? null
+        : over(this.passColourView, this.refractSampler ?? this.blankSampler);
+    this.waterFromBelowOf = this.passColourView;
     this.waterWetGroup = createWaterWetGroup(
       device,
       this.waterWetLayout,
@@ -6650,11 +6694,14 @@ export class WebGPURenderer implements RendererApi {
   }
 
   /** What this body has wetted, over the world and under its own sheet: the blocks the sheet was just given, and one more. */
-  private drawWaterWet(reach: number): void {
+  private drawWaterWet(edge: ResolvedWaterEdge): void {
     const slot = this.waterWets.allocate();
     if (slot === null) return;
     wetFromWater(this.waterVertBlock, this.waterFragInts, this.waterWetInts);
-    this.waterWetFloats[(WATER_WET_FIELDS['uWetReach']?.offset ?? 0) / 4] = reach;
+    const place = (name: string): number => (WATER_WET_FIELDS[name]?.offset ?? 0) / 4;
+    this.waterWetFloats[place('uWetReach')] = edge.reach;
+    this.waterWetFloats[place('uWetDries')] = edge.dries;
+    this.waterWetFloats.set(edge.was, place('uWetWas'));
     this.waterWets.writeBlock(slot, this.waterWetInts);
     const pipeline = waterWetPipeline(this.pipelines, this.surface.device, this.waterWetLayout);
     const command = this.recordDraw(DEPTH_SNAPSHOT, this.currentTarget());
@@ -6676,13 +6723,16 @@ export class WebGPURenderer implements RendererApi {
   drawWater(
     water: GpuWater,
     camera: Camera,
-    timeSeconds: number,
+    seconds: number,
     settings: WaterBody,
     env: Environment,
     windX = 0,
     windZ = 0,
   ): void {
     if (!this.canDraw() || !this.quality.water) return;
+    /* A thick liquid is water at another pace, in everything that moves by the clock. */
+    const liquid = resolveLiquid(settings, this.waterLiquid);
+    const timeSeconds = seconds * liquid.pace;
     if (water.followsProfile && water.resolution !== this.quality.waterResolution) {
       water.regrid(this.quality.waterResolution);
     }
@@ -6770,13 +6820,23 @@ export class WebGPURenderer implements RendererApi {
         edge,
       ) && this.takeWaterDepth();
     if (!edged) edge.edge[0] = 0;
+    /* From under a surface that is a window, what is above as drawn so far, in the place of a mirror nothing is seen in there. */
+    const above =
+      !edged &&
+      this.quality.underwaterAtmosphere &&
+      env.underwater?.window === true &&
+      (camera.position[1] as number) < settings.level &&
+      screenOfPicture(camera.viewProjection, REVERSED_DEPTH, true, edge)
+        ? this.pictureAboveWater()
+        : null;
 
     const look = waterAppearance(settings);
     const f = this.waterFragFloats;
     const i = this.waterFragInts;
     const atF = (name: string): number => (WATER_FRAG_FIELDS[name]?.offset ?? -4) / 4;
-    /* `uWaterLevel` is a vertex term and `uGridHalf` is read by both stages. */
+    /* Both stages read the level and `uGridHalf`. */
     v[atV('uWaterLevel')] = look.level;
+    f[atF('uWaterLevel')] = look.level;
     f.set(w.half, atF('uGridHalf'));
     f[atF('uFoamGain')] = w.foamGain;
     /* The sea's fine waves, turned to the wind, and their clock: the sea is rough in the wind whether or not it has ripples. */
@@ -6784,7 +6844,11 @@ export class WebGPURenderer implements RendererApi {
     f[atF('uDetailWind')] = w.windDir[0] as number;
     f[atF('uDetailWind') + 1] = w.windDir[1] as number;
     f[atF('uDetailWind') + 2] = OCEAN_DETAIL_TILE;
-    f[atF('uDetailWind') + 3] = settings.chop ?? 1;
+    f[atF('uDetailWind') + 3] = liquid.chop;
+    f.set(liquid.look, atF('uLiquid'));
+    f.set(liquid.foam, atF('uLiquidFoam'));
+    f.set(liquid.glow, atF('uLiquidGlow'));
+    f.set(liquid.stain, atF('uLiquidStain'));
     f[atF('uRippleClock')] = timeSeconds % 1000;
     /* The ripples, uploaded where they changed: their square of the world, and how steep a texel reads. */
     const ripples = settings.ripples;
@@ -6832,7 +6896,7 @@ export class WebGPURenderer implements RendererApi {
     writeMediumFields(WATER_FRAG_FIELDS, f, medium);
 
     /* No reflection pass yet: the shader's own "off" path, not an improvised one. */
-    i[atF('uReflectionEnabled')] = mirror === null ? 0 : 1;
+    i[atF('uReflectionEnabled')] = above !== null ? 2 : mirror === null ? 0 : 1;
     /* The quality's now, not when the body was made, so a change reaches water already in the world. */
     i[atF('uReflectionFilterTaps')] = this.quality.waterReflectionFilterTaps;
     i[atF('uOutputTransform')] = this.passGrade();
@@ -6847,6 +6911,8 @@ export class WebGPURenderer implements RendererApi {
      */
     f.set(edge.edge, atF('uEdge'));
     writeSunShade(WATER_FRAG_FIELDS, f, i, this.sunShadeFor(env));
+    resolveWeather(env, this.shelter, this.waterWeather);
+    f.set(this.waterWeather, atF('uRainOn'));
     writeWaterShade(
       WATER_FRAG_FIELDS,
       f,
@@ -6859,7 +6925,7 @@ export class WebGPURenderer implements RendererApi {
     if (this.waterSunMap !== this.sunArrayView || this.waterLampMaps !== this.lampMapsView()) {
       this.rebindWater();
     }
-    if (edged) {
+    if (edged || above !== null) {
       f.set(edge.depthToWorld, atF('uDepthToWorld'));
       f.set(edge.worldToDepth, atF('uWorldToDepth'));
       f[atF('uInvViewport')] = 1 / Math.max(1, this.depth?.width ?? 1);
@@ -6867,7 +6933,7 @@ export class WebGPURenderer implements RendererApi {
     }
     this.waterVerts.writeBlock(vertexSlot, this.waterVertBlock);
     this.waterFrags.writeBlock(fragmentSlot, this.waterFragInts);
-    if (edged) this.drawWaterWet(edge.reach);
+    if (edged) this.drawWaterWet(edge);
 
     const mesh = w.bounded ? water.patch : water.sheet;
     const waterPipe = waterPipeline(this.pipelines, this.surface.device, this.waterLayout);
@@ -6876,7 +6942,7 @@ export class WebGPURenderer implements RendererApi {
     const waterCommand = this.recordDraw(MIRROR_COLOR, this.currentTarget());
     if (waterCommand !== null) {
       waterCommand.pipeline = waterPipe;
-      waterCommand.bindGroup = this.waterBindGroup;
+      waterCommand.bindGroup = above ?? this.waterBindGroup;
       waterCommand.offsetA = vertexSlot;
       waterCommand.offsetB = fragmentSlot;
       waterCommand.offsetCount = 2;
@@ -6889,7 +6955,7 @@ export class WebGPURenderer implements RendererApi {
       const pass = this.openPass();
       if (pass === null) return;
       pass.setPipeline(waterPipe);
-      pass.setBindGroup(0, this.waterBindGroup, [vertexSlot, fragmentSlot]);
+      pass.setBindGroup(0, above ?? this.waterBindGroup, [vertexSlot, fragmentSlot]);
       pass.setVertexBuffer(0, mesh.buffer);
       pass.setIndexBuffer(mesh.index, 'uint32');
       pass.drawIndexed(mesh.count);
@@ -7009,6 +7075,17 @@ export class WebGPURenderer implements RendererApi {
     ring.writeFloats(fragmentSlot, at('uDustOffset'), options.driftM ?? NO_DRIFT);
     ring.writeFloat(fragmentSlot, at('uNear'), options.nearM ?? 0);
     ring.writeInt(fragmentSlot, at('uSamples'), this.quality.lightVolumeSamples);
+    writeMediumSlot(
+      ring,
+      fragmentSlot,
+      this.lightVolumeFragment.fields,
+      resolveAtmosphere(
+        options.env ?? options.medium?.atmosphere ?? CLEAR_AIR,
+        this.atmosphereHeight(camera),
+        this.quality.underwaterAtmosphere,
+        this.medium,
+      ),
+    );
     ring.writeInt(fragmentSlot, at('uOutputTransform'), this.passGrade());
     ring.writeFloat(fragmentSlot, at('uOutputExposure'), this.passGradeExposure());
 
@@ -7813,6 +7890,9 @@ export class WebGPURenderer implements RendererApi {
   private waterWetGroup!: GPUBindGroup;
   private readonly waterDepthSampler: GPUSampler;
   private readonly waterEdge = createResolvedWaterEdge();
+  private readonly waterLiquid = createResolvedLiquid();
+  /** The weather on it, in the lit stage's rows. */
+  private readonly waterWeather = new Float32Array(WEATHER_FLOATS);
   /** Whether this frame's water has its copy of the depth. See `takeWaterDepth`. */
   private waterDepthTaken = false;
   /** Refilled per draw rather than allocated; see `createResolvedWater`. */
@@ -11474,8 +11554,8 @@ export class WebGPURenderer implements RendererApi {
       const moving = this.movingLightFor(env);
       f.set(moving as Float32Array, at('uMovingLightViewProj'));
       f[at('uMovingShadowDepthSpan')] = orthographicDepthSpan(moving);
-      f[at('uShadowMaxDistance')] = this.quality.directionalShadowMaxDistance;
-      f[at('uShadowMaxSlope')] = this.quality.directionalShadowMaxSlope;
+      f[at('uShadowLimits')] = this.quality.directionalShadowMaxDistance;
+      f[at('uShadowLimits') + 1] = this.quality.directionalShadowMaxSlope;
       /* Sampled only where a pass filled it — see `SunLayersFilled` for why existing is not enough. */
       i[at('uSunLayers')] = this.sunFilled.read();
     }
@@ -11741,10 +11821,13 @@ export class WebGPURenderer implements RendererApi {
      * trivial one is very little.
      */
     /* A static list draws every entry in every view, since a bundle cannot leave one out. */
+    const bounds = this.quality.cullDraws
+      ? boundsAsDrawn(mesh, this.skinPaletteData, this.cloth !== null, this.poseBox)
+      : mesh.bounds;
     if (
       this.quality.cullDraws &&
       this.staticRecording === null &&
-      !this.visible(mesh.bounds, model as ReadonlyMat4)
+      !this.visible(bounds, model as ReadonlyMat4)
     ) {
       return;
     }
@@ -11755,7 +11838,7 @@ export class WebGPURenderer implements RendererApi {
      * whenever anything is uncertain, so a scene that declared no occluders draws exactly as it
      * did before.
      */
-    if (this.quality.cullDraws && this.occluded(mesh.bounds, model as ReadonlyMat4)) return;
+    if (this.quality.cullDraws && this.occluded(bounds, model as ReadonlyMat4)) return;
     /*
      * Recorded after the two culls rather than before: a mesh the frame does not draw writes no
      * depth, so a motion pass drawing it would either be depth-rejected everywhere — wasted — or,
@@ -13083,7 +13166,7 @@ export class WebGPURenderer implements RendererApi {
       slot = this.instanceCulls.createSlot(batch.buffer, batch.capacity, 'flat.instances');
       batch.slots.push(slot);
     }
-    const bounds = batch.mesh.bounds;
+    const { bounds } = batch;
     const queued = this.instanceCulls.queue(
       slot,
       this.frustum,
@@ -15239,10 +15322,10 @@ export class WebGPURenderer implements RendererApi {
    * `sky.sunDir` and the rest go in at the offsets the generator computed, and **so does the
    * medium the camera is standing in**, which for a fortnight they did not.
    *
-   * The block declares `uUnderwaterColor` and `uUnderwaterFactor` and this method never wrote
+   * The block declares `uUnderwaterColor` and how far under the eye is and this method never wrote
    * either, so both held the zero a `Float32Array` is born with for the life of the session.
    * Zero factor means "not submerged", so the shader's last line —
-   * `col = mix(col, uUnderwaterColor * waterLight, uUnderwaterFactor)` — was a mix that never
+   * `col = mix(col, uUnderwaterColor * waterLight, under)` — was a mix that never
    * moved: **a camera under the sea drew the sunset it would have seen from above it**, sun,
    * stars, clouds and all, while every other pass in the frame correctly went green. The
    * comment that stood here called the atmosphere uniforms a later task's, which is how a
@@ -15300,8 +15383,7 @@ export class WebGPURenderer implements RendererApi {
       this.quality.underwaterAtmosphere,
       this.medium,
     );
-    f.set(medium.underwaterColor, at('uUnderwaterColor'));
-    f[at('uUnderwaterFactor')] = medium.underwaterFactor;
+    writeMediumFields(real === null ? SKY_FIELDS : AIR_SKY_FIELDS, f, medium);
     ints[at('uOutputTransform')] = this.passGrade();
     f[at('uOutputExposure')] = this.passGradeExposure();
 
@@ -17112,10 +17194,11 @@ export class WebGPURenderer implements RendererApi {
   private runOcclusion(encoder: GPUCommandEncoder): void {
     const projection = this.frameProjection;
     const depth = this.resolvedDepthView;
-    const target = this.aoTargetView;
+    const target = this.halfOcclusion?.estimateView ?? this.aoTargetView;
     if (projection === null || depth === null || target === null) return;
     const { device } = this.surface;
 
+    this.halfOcclusion?.shrink(encoder, this.pipelines, this.gpuTimer.writesFor('post.aoShrink'));
     mat4.invert(this.aoInvProjection, projection);
     /* Column major, so [0][0] is element 0 and [1][1] is element 5: the field of view and the
        aspect, which is all the shader needs. */
@@ -17146,6 +17229,14 @@ export class WebGPURenderer implements RendererApi {
     pass.end();
 
     this.blurOcclusion(encoder);
+    if (this.aoTargetView !== null)
+      this.halfOcclusion?.grow(
+        encoder,
+        this.pipelines,
+        this.aoTargetView,
+        this.aoInvProjection,
+        this.gpuTimer.writesFor('post.aoGrow'),
+      );
   }
 
   /**
@@ -17163,7 +17254,7 @@ export class WebGPURenderer implements RendererApi {
    * to the centre's, which is why both passes bind the depth as well as the estimate.
    */
   private blurOcclusion(encoder: GPUCommandEncoder): void {
-    const target = this.aoTargetView;
+    const target = this.halfOcclusion?.estimateView ?? this.aoTargetView;
     const scratch = this.aoScratchView;
     const across = this.aoBlurAcrossGroup;
     const down = this.aoBlurDownGroup;
@@ -17179,11 +17270,10 @@ export class WebGPURenderer implements RendererApi {
     const f = this.aoBlurFloats;
     const at = (name: string): number => this.postField(AO_BLUR_FIELDS, name);
     const slot = (index: number): number => (index * AO_BLUR_SLOT) / 4;
-    /* The estimate is half the frame each way, so a texel of it is two of the frame's. Written
-       from the target's own size rather than the frame's, which is the arithmetic that would
-       otherwise halve the blur and leave half the pattern standing. */
-    const width = Math.max(1, this.aoTarget?.width ?? 1);
-    const height = Math.max(1, this.aoTarget?.height ?? 1);
+    /* From the size of what is blurred and not the frame's, which at half size would halve the blur
+       and leave half the pattern standing. */
+    const width = Math.max(1, this.aoScratch?.width ?? 1);
+    const height = Math.max(1, this.aoScratch?.height ?? 1);
     /* Across at the estimate's own scale, which the second axis needs whole; down decoded, so the
        composite reads open sky as one. The same two `ambientOcclusionPass.ts` writes. */
     for (const [index, step, scale] of [
@@ -21761,8 +21851,9 @@ export class WebGPURenderer implements RendererApi {
      * softens the join without removing the structure.
      *
      * The cost is real and is the same cost the other backend has always paid: measured there
-     * at 0.18 ms over 1.46 MP. A part that cannot afford it has the switch the profile already
-     * exposes, which is a better answer than a quieter effect nobody chose.
+     * at 0.18 ms over 1.46 MP. On a screen of many pixels a profile may choose half size
+     * (`ambientOcclusionHalfResolution`), and then it comes up by each pixel's own surface and not
+     * through a bilinear read, which is what the fringe was. See `occlusionHalf.ts`.
      */
     this.aoTarget = device.createTexture({
       label: 'post.ao',
@@ -21773,9 +21864,14 @@ export class WebGPURenderer implements RendererApi {
     this.aoTargetView = this.aoTarget.createView();
     /* Where the first axis lands. Same size and format as the estimate, because the second axis
        reads it back and writes into the estimate again. */
+    const halved = this.quality.ambientOcclusionHalfResolution;
+    if (halved) {
+      this.halfOcclusion ??= new HalfOcclusion(device, this.postDepthSampler);
+      this.halfOcclusion.fit(width, height, this.resolvedDepthView, this.retiredTextures);
+    } else this.halfOcclusion?.release(this.retiredTextures);
     this.aoScratch = device.createTexture({
       label: 'post.aoScratch',
-      size: [width, height],
+      size: halved ? [halfOf(width), halfOf(height)] : [width, height],
       format: 'r8unorm',
       usage: USAGE,
     });
@@ -22002,7 +22098,7 @@ export class WebGPURenderer implements RendererApi {
       layout: this.aoLayout,
       entries: [
         { binding: AO_UNIFORMS, resource: { buffer: this.aoUniforms, size: AO_FRAG_SIZE } },
-        ...entry(AO_TEXTURES.uDepth, this.resolvedDepthView, true),
+        ...entry(AO_TEXTURES.uDepth, this.halfOcclusion?.depthView ?? this.resolvedDepthView, true),
       ],
     });
     this.mediumBindGroup = this.buildMediumBindGroup();
@@ -22069,7 +22165,7 @@ export class WebGPURenderer implements RendererApi {
      * with. And they cannot be built per frame — `AGENTS.md` forbids allocating in the frame
      * loop — so they are built here with the targets they read, like `bloomGroups`.
      */
-    const depthView = this.resolvedDepthView;
+    const depthView = this.halfOcclusion?.depthView ?? this.resolvedDepthView;
     const blurGroup = (label: string, source: GPUTextureView): GPUBindGroup =>
       device.createBindGroup({
         label,
@@ -22083,7 +22179,10 @@ export class WebGPURenderer implements RendererApi {
           ...entry(AO_BLUR_TEXTURES.uDepth, depthView, true),
         ],
       });
-    this.aoBlurAcrossGroup = blurGroup('post.aoBlurAcross', this.aoTargetView);
+    this.aoBlurAcrossGroup = blurGroup(
+      'post.aoBlurAcross',
+      this.halfOcclusion?.estimateView ?? this.aoTargetView,
+    );
     this.aoBlurDownGroup = blurGroup('post.aoBlurDown', this.aoScratchView);
     /* The volume's group holds the depth snapshot, which is one of the targets just replaced.
        Keeping the old group would clamp every beam against a destroyed texture. */

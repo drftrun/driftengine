@@ -20,6 +20,14 @@ export class PlanarReflection {
   private readonly depth: WebGLRenderbuffer;
   /** The share of the drawing buffer it is drawn at, set again when the quality changes and applied at the next `prepare`. */
   scale: number;
+  /**
+   * Whether the frame it is part of keeps what is brighter than 1, as `SceneTarget.keepsRange` says, set before each use: the
+   * mirror is drawn as the frame is, linear until the frame's end grades it, and in eight bits a colour over 1 was cut.
+   */
+  keepsRange = false;
+  /** Whether the texture is of half floats now, and whether this card has refused one. */
+  private halfFloats = false;
+  private refusesHalfFloats = false;
   private readonly maxTextureSize: number;
   private width = 0;
   private height = 0;
@@ -144,7 +152,7 @@ export class PlanarReflection {
   /**
    * Allocate the target now, rather than on the first frame that shows water.
    *
-   * The target is a full drawing-buffer RGBA8 texture and a depth renderbuffer, so on
+   * The target is a full drawing-buffer texture and a depth renderbuffer, so on
    * a large display it is tens of megabytes. Allocated lazily, that landed in whichever
    * frame first put water on screen — measured as 28% of a 62 ms frame the first time a
    * character came within sight of it, which is a stall in the middle of play rather than
@@ -170,13 +178,16 @@ export class PlanarReflection {
       this.maxTextureSize,
       this.size,
     );
-    if (width === this.width && height === this.height) return;
+    const halfFloats = this.keepsRange && !this.refusesHalfFloats;
+    if (width === this.width && height === this.height && halfFloats === this.halfFloats) return;
 
+    this.halfFloats = halfFloats;
     this.width = width;
     this.height = height;
     this.ready = false;
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    const [format, kind] = halfFloats ? [gl.RGBA16F, gl.HALF_FLOAT] : [gl.RGBA8, gl.UNSIGNED_BYTE];
+    gl.texImage2D(gl.TEXTURE_2D, 0, format, width, height, 0, gl.RGBA, kind, null);
     gl.bindRenderbuffer(gl.RENDERBUFFER, this.depth);
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
@@ -196,6 +207,13 @@ export class PlanarReflection {
        * A genuine misconfiguration still throws; a dead context is simply nothing to do.
        */
       if (gl.isContextLost()) return;
+
+      /* Half floats are what it can do without. */
+      if (halfFloats) {
+        this.refusesHalfFloats = true;
+        this.ensureSize(gl, canvasWidth, canvasHeight);
+        return;
+      }
 
       /*
        * A refused allocation disables the reflection. It does not stop the frame.

@@ -219,10 +219,9 @@ void main() {
   vec3 lit = vColor * (uAmbient + uDirectionalColor * (ndl * vSun));
 
   float dist = distance(vWorldPos, uCameraPos);
-  float fog = mediumFog(dist, vWorldPos.y);
-  vec3 glow = mediumGlow(dist, vWorldPos.y, normalize(vWorldPos - uCameraPos));
+  vec3 seen = throughMedium(lit, dist, vWorldPos.y, normalize(vWorldPos - uCameraPos));
 
   /* Graded where nothing after this will grade it, as every pass is: the same light as the ground. */
-  outColor = vec4(applyOutputTransform(mix(lit, mediumColor(), fog) + glow), 1.0);
+  outColor = vec4(applyOutputTransform(seen), 1.0);
 }
 `;

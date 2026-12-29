@@ -25,6 +25,8 @@ function fakeGl(status: number): WebGL2RenderingContext {
     RGBA8: 0x8058,
     RGBA: 0x1908,
     UNSIGNED_BYTE: 0x1401,
+    RGBA16F: 0x881a,
+    HALF_FLOAT: 0x140b,
     RENDERBUFFER: 0x8d41,
     DEPTH_COMPONENT24: 0x81a6,
     FRAMEBUFFER: 0x8d40,
@@ -139,4 +141,39 @@ test('the mirror keeps its depth when discards are switched off', () => {
   reflection.end(gl);
 
   expect(calls.some((call) => call.name === 'invalidateFramebuffer')).toBe(false);
+});
+
+/**
+ * **A mirror holds what the frame it is part of holds.** A frame that keeps its range is drawn linear and graded at its end,
+ * the mirror with it, and a mirror of eight bits cut everything over 1 off: a red sunrise lost its red before its green and
+ * lay in the water as another colour than in the sky.
+ */
+test('IN A FRAME THAT KEEPS ITS RANGE THE MIRROR KEEPS IT AS WELL, from the frame that begins to', () => {
+  const { gl, calls } = recordingGl(COMPLETE);
+  const formats = (): unknown[] =>
+    calls.filter((call) => call.name === 'texImage2D').map((call) => call.args[2]);
+  const reflection = new PlanarReflection(gl, 1, 4096);
+  reflection.prepare(gl, 1920, 1080);
+  reflection.keepsRange = true;
+  reflection.prepare(gl, 1920, 1080);
+  reflection.prepare(gl, 1920, 1080);
+  expect(formats(), 'made again once, at the same size').toEqual([gl.RGBA8, gl.RGBA16F]);
+});
+
+test('and a card that will not draw into half floats has the mirror of eight bits it had', () => {
+  let asked = 0;
+  const { gl, calls } = recordingGl(COMPLETE);
+  const refusing = new Proxy(gl, {
+    get: (target, name: keyof WebGL2RenderingContext) =>
+      name === 'checkFramebufferStatus'
+        ? () => ((asked += 1) === 1 ? UNSUPPORTED : COMPLETE)
+        : target[name],
+  });
+  const reflection = new PlanarReflection(refusing, 1, 4096);
+  reflection.keepsRange = true;
+  reflection.prepare(refusing, 1920, 1080);
+  expect(reflection.usable).toBe(true);
+  reflection.prepare(refusing, 1280, 720);
+  const formats = calls.filter((call) => call.name === 'texImage2D').map((call) => call.args[2]);
+  expect(formats, 'and is not asked again').toEqual([gl.RGBA16F, gl.RGBA8, gl.RGBA8]);
 });

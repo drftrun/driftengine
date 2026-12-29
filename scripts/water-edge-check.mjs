@@ -9,6 +9,8 @@
  * - **The edge is at the waterline**: on a shore seen from above, the water three metres out is as it was.
  * - **A thing under the water has no edge**: nothing changes over a slope that stops a hand under the surface, whose plane
  *   comes up through it if it is only followed on.
+ * - **A bed in shallow water is as clear as it is shallow**: of slabs that each lean their own way, those at one depth show
+ *   alike, whichever way they lean.
  * - **A hull is dry inside**: its floor and its planks from within, with the sea outside above them.
  * - **The two backends draw one edge**: as many pixels changed, within a tenth.
  * - **And nothing is refused**: the console of every page is quiet.
@@ -146,6 +148,33 @@ for (const backend of ['webgpu', 'webgl2']) {
     /* A few along its own top edge by two levels, on one backend: broken, it is twenty thousand. */
     sunk.touched < 60,
     `${sunk.touched} pixels changed`,
+  );
+
+  /* The middle of each slab the page lays under the water, and how deep it lies: `lumpy` in demo/dev/waterline.ts. */
+  const slabs = Array.from({ length: 12 * 12 }, (_, i) => ({
+    row: Math.floor(i / 12),
+    x: ((i % 12) - 5.5) * 0.4,
+    deep: 0.06 + 0.07 * (((i + 3) * 7 * 0.6180339887) % 1),
+  })).filter(({ row }) => row > 3 && row < 10);
+  const bed = await pair(
+    backend,
+    'scene=lumpy',
+    slabs.map(({ row, x, deep }) => [x, -deep, (row - 5.5) * 0.4]),
+  );
+  const shown = slabs.map(({ deep }, i) => [deep, bed.kept[i]]).sort(([a], [b]) => a - b);
+  /* Each against the middle one of the nine about its own depth, which one slab that differs does not move. */
+  const odd = shown.slice(4, -4).map(([, one], i) => {
+    const about = shown
+      .slice(i, i + 9)
+      .map(([, light]) => light)
+      .sort((a, b) => a - b);
+    return Math.abs(one - about[4]);
+  });
+  const [clear, dark] = [shown[4][1], shown.at(-5)[1]];
+  check(
+    `${backend}: a bed shows by how deep it lies and not by how it leans`,
+    Math.max(...odd) < 0.12 && clear > dark + 0.1,
+    `at most ${Math.max(...odd).toFixed(2)} from the others at its depth, from ${clear.toFixed(2)} at the shallowest to ${dark.toFixed(2)}`,
   );
 
   const hull = await pair(

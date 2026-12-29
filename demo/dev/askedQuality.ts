@@ -506,6 +506,7 @@ export function askedQuality(search: string = location.search): RenderQualityOpt
       : {}),
     ...(samples === undefined ? {} : { sceneSamples: Math.round(samples) }),
     ...(occlusion === undefined ? {} : { ambientOcclusion: Math.min(1, occlusion) }),
+    ...(asked.get('aohalf') === '1' ? { ambientOcclusionHalfResolution: true } : {}),
     /* `?ssr=1`: every opaque lit surface reflects the frame by its own material. Needs the scene's
        `?hdr=1` and one sample, and says so where it has neither. See `frameReflections.ts`. */
     ...(asked.get('ssr') === '1' ? { screenSpaceReflections: true } : {}),

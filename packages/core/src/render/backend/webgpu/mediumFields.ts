@@ -37,12 +37,16 @@ export function writeMediumFields(
     f[at / 4] = m.fogNear;
     f[at / 4 + 1] = m.fogFar;
     f[at / 4 + 2] = m.fogMode;
-    f[at / 4 + 3] = 0;
+    f[at / 4 + 3] = m.underwaterSurfaceY;
   }
   at = placed(fields, 'uUnderwaterColor');
   if (at >= 0) f.set(m.underwaterColor, at / 4);
-  at = placed(fields, 'uUnderwaterFactor');
-  if (at >= 0) f[at / 4] = m.underwaterFactor;
+  at = placed(fields, 'uUnderwater');
+  if (at >= 0) f.set(m.underwater, at / 4);
+  at = placed(fields, 'uUnderwaterRise');
+  if (at >= 0) f.set(m.underwaterRise, at / 4);
+  at = placed(fields, 'uUnderwaterWindow');
+  if (at >= 0) f[at / 4] = m.underwaterWindow;
   at = placed(fields, 'uFogLayer2');
   if (at >= 0) f.set(m.fogLayer2, at / 4);
   at = placed(fields, 'uFogGlow');
@@ -72,12 +76,16 @@ export function writeMediumSlot(
     ring.writeFloat(slot, at, m.fogNear);
     ring.writeFloat(slot, at + 4, m.fogFar);
     ring.writeFloat(slot, at + 8, m.fogMode);
-    ring.writeFloat(slot, at + 12, 0);
+    ring.writeFloat(slot, at + 12, m.underwaterSurfaceY);
   }
   at = placed(fields, 'uUnderwaterColor');
   if (at >= 0) ring.writeFloats(slot, at, m.underwaterColor);
-  at = placed(fields, 'uUnderwaterFactor');
-  if (at >= 0) ring.writeFloat(slot, at, m.underwaterFactor);
+  at = placed(fields, 'uUnderwater');
+  if (at >= 0) ring.writeFloats(slot, at, m.underwater);
+  at = placed(fields, 'uUnderwaterRise');
+  if (at >= 0) ring.writeFloats(slot, at, m.underwaterRise);
+  at = placed(fields, 'uUnderwaterWindow');
+  if (at >= 0) ring.writeFloat(slot, at, m.underwaterWindow);
   at = placed(fields, 'uFogLayer2');
   if (at >= 0) ring.writeFloats(slot, at, m.fogLayer2);
   at = placed(fields, 'uFogGlow');

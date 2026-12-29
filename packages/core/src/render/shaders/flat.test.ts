@@ -1777,7 +1777,7 @@ test('A PANE SEEN FROM BEHIND IS LIT FROM THE EYE S SIDE, and glows with the lig
  */
 test('ADDED LIGHT FADES IN THE MEDIUM, a surface still recedes into it', () => {
   expect(source).toContain(
-    'vec3 shaded = applyOutputTransform( uFogEnabled == 2 ? lit * (1.0 - fog) : mix(lit, mediumColor(), fog) + glow);',
+    'vec3 shaded = applyOutputTransform( uFogEnabled == 2 ? lit * (1.0 - fog) : mix(lit, mediumColorAt(upTo(distance(vWorldPos, uCameraPos), vWorldPos.y)), fog) + glow);',
   );
   expect(source).toContain('if (uFogEnabled == 1) { glow = mediumGlow(');
 });
@@ -1807,10 +1807,29 @@ test('THE SUN’S FILTER READS EVERY TEXEL OF ITS SQUARE ONCE, at each size, and
 
 test('READS WHAT A SURFACE IS INSIDE THE TRIANGLE, where an edge pixel’s middle is not', () => {
   /* A roughness that goes from skin to hair across a triangle is below nought beside it, and shines there like glass. */
-  for (const name of ['vColor', 'vSpecular', 'vRoughness']) {
+  /* How open hair is, past 1 beside a card, turned a power over: red hair has next to no blue, and came out hundreds of times too blue. */
+  const own = [
+    'vColor',
+    'vSpecular',
+    'vRoughness',
+    'vEmissive',
+    'vEmissiveColor',
+    'vSkyDirect',
+    'vAlpha',
+    'vThickness',
+  ];
+  for (const name of own) {
     expect(vertexSource).toMatch(new RegExp(`centroid out \\w+ ${name};`));
     expect(full).toMatch(new RegExp(`centroid in \\w+ ${name};`));
   }
+});
+
+test('hair takes no share of light past all of it, whatever a mesh says of how open it is', () => {
+  /* The hue is raised to what is left of the light, so a share past 1 would divide by a colour the hair has none of. */
+  const at = full.indexOf('vec3 hairShade(float shadow)');
+  const body = full.slice(at, full.indexOf('\n}\n', at));
+  expect(body.indexOf('shadow = clamp(shadow, 0.0, 1.0);')).toBeGreaterThan(0);
+  expect(body.indexOf('shadow = clamp(')).toBeLessThan(body.indexOf('pow('));
 });
 
 /*

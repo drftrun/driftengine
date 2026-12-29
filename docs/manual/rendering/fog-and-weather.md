@@ -178,6 +178,8 @@ window and a lamp's glow cut by what stands in front of it, see
 `env.underwater` gives the water column its own atmosphere: `surfaceY`, the `color` light converges
 toward under the surface, a `fogDensity` for the water, and a `transitionDepth` over which the camera
 crosses smoothly from one to the other. Below the surface the sky is replaced by the water's colour.
+It can say much more than that, and `underLiquid` fills all of it from the water you draw: see
+[Under the surface](water.md#under-the-surface).
 The `underwaterAtmosphere` quality option, on by default, allows it. [Water](water.md) covers the
 surface itself.
 

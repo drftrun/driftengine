@@ -822,8 +822,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
    * of the surface, so it is the last thing between a shaded colour and the frame.
    */
   let dist = distance(world, frame.eye.xyz);
-  let hazed = mix(lit, mediumColour(), mediumFog(dist, world.y))
-    + mediumGlow(dist, world.y, normalize(world - frame.eye.xyz));
+  let look = normalize(world - frame.eye.xyz);
+  let hazed = mix(lit * waterTakes(dist, world.y), mediumColour(look.y), mediumFog(dist, world.y))
+    + mediumGlow(dist, world.y, look);
 
   textureStore(frameColour, vec2<u32>(x, y), vec4<f32>(hazed, 1.0));
 }

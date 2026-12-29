@@ -79,8 +79,15 @@ export function swellAt(play: Play, x: number, z: number): number {
   const sea = surfaceAt(play, x, z);
   if (sea === null) return 0;
   seaWind(play.world, wind);
-  return wavePointAt(x, z, seaSeconds(play), wind[0], wind[1], seaGain(play, sea.lake), water)
-    .height;
+  return wavePointAt(
+    x,
+    z,
+    seaSeconds(play, sea.lake),
+    wind[0],
+    wind[1],
+    seaGain(play, sea.lake),
+    water,
+  ).height;
 }
 
 /**
@@ -103,7 +110,7 @@ export function aground(
   const ux = exactSin(heading);
   const uz = exactCos(heading);
   const keel = keelDepth(thing);
-  const seconds = seaSeconds(play);
+  const seconds = seaSeconds(play, sea.lake);
   const gain = seaGain(play, sea.lake);
   let most = Number.NEGATIVE_INFINITY;
   for (const along of middleOnly ? MIDDLE : ENDS) {

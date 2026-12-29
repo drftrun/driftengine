@@ -1,3 +1,4 @@
+import { liquidFoams, liquidHeight } from './liquid.ts';
 import type { Vec3 } from '../math/color.ts';
 import { seaStateForAgitation, seaStateForWind } from './seaState.ts';
 /* Type-only, so the cycle back to `waterRenderer` is erased rather than real. */
@@ -139,8 +140,8 @@ export function resolveWater(
      direction onto zero. */
   out.windDir[0] = inv === 0 ? 1 : windX * inv;
   out.windDir[1] = inv === 0 ? 0 : windZ * inv;
-  out.waveGain = sea.steepness * (settings.waveScale ?? 1);
-  out.foamGain = sea.foam;
+  out.waveGain = sea.steepness * (settings.waveScale ?? 1) * liquidHeight(settings.liquid);
+  out.foamGain = sea.foam * liquidFoams(settings.liquid);
   return out;
 }
 

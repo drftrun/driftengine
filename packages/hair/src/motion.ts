@@ -58,10 +58,11 @@ const LEAST = 0.02;
 
 /** How the locks of a head swing, in fixed steps on the processor, for strands and for cards alike. */
 export class HairMotion {
-  /** Where each place is now, in the head's own space, as `HairLocks.line` has them. */
-  readonly line: Float32Array;
-  /** And which way is out of the head there, turned with the lock. */
-  readonly out: Float32Array;
+  /** `line` and `out` with no more than the guides in their places, for what adds up the rest by itself. */
+  readonly guideLine: Float32Array;
+  readonly guideOut: Float32Array;
+  /** Whether the locks that go after guides are where those were before the last step. */
+  private isBehind = false;
   /** Whether the last `step` moved any of it by more than can be seen. */
   hasMoved = true;
 
@@ -72,7 +73,8 @@ export class HairMotion {
    * is, and cost nothing, or go after these.
    */
   readonly guides: Uint32Array;
-  private readonly followers: Followers | null;
+  /** What goes after them, where there are fewer than would swing. */
+  readonly followers: Followers | null;
   /** How much of the way back to its shape each place is drawn in one step. */
   private readonly back: Float32Array;
   /** How far each place is from the one before it. */
@@ -105,8 +107,8 @@ export class HairMotion {
     this.followers = many < swings.length ? new Followers(locks, swings, this.free, many) : null;
     this.guides = this.followers?.guides ?? swings;
     const n = this.count * locks.steps;
-    this.line = locks.line.slice();
-    this.out = locks.out.slice();
+    this.guideLine = locks.line.slice();
+    this.guideOut = locks.out.slice();
     this.now = new Float32Array(n * 3);
     this.was = new Float32Array(n * 3);
     this.apart = new Float32Array(n);
@@ -128,6 +130,25 @@ export class HairMotion {
       if (i % locks.steps > 0) this.apart[i] = far(i, i - 1);
       if (i % locks.steps > 1) this.over[i] = far(i, i - 2) * 0.75;
     }
+  }
+
+  /**
+   * Where each place is now, in the head's own space, as `HairLocks.line` has them. Those that go after guides are worked out when this is asked for:
+   * drawn hair by hair, nobody asks.
+   */
+  get line(): Float32Array {
+    this.catchUp();
+    return this.guideLine;
+  }
+  /** And which way is out of the head there, turned with the lock. */
+  get out(): Float32Array {
+    this.catchUp();
+    return this.guideOut;
+  }
+  private catchUp(): void {
+    if (!this.isBehind) return;
+    this.isBehind = false;
+    this.followers?.follow(this.guideLine, this.guideOut);
   }
 
   /** As it was modelled, on the head as it is, and still: for a cut to another shot, or a new round. */
@@ -189,8 +210,9 @@ export class HairMotion {
           solids as HairSolids,
           j * SOLID_FLOATS,
         );
-    this.line.set(line);
-    this.out.set(this.locks.out);
+    this.guideLine.set(line);
+    this.guideOut.set(this.locks.out);
+    this.isBehind = false;
     this.left = 0;
     this.isPlaced = true;
     this.hasMoved = true;
@@ -333,7 +355,7 @@ export class HairMotion {
 
   /** What is in the world told in the head's own space again. */
   private say(): void {
-    const { head, now, line } = this;
+    const { head, now, guideLine: line } = this;
     const scale = at4(head, 0) ** 2 + at4(head, 1) ** 2 + at4(head, 2) ** 2 || 1;
     let most = 0;
     const [a0, a1, a2] = [at4(head, 0) / scale, at4(head, 1) / scale, at4(head, 2) / scale];
@@ -361,8 +383,8 @@ export class HairMotion {
     /* A twentieth of a millimetre a frame is hair that hangs still. */
     this.hasMoved = most > 5e-5;
     if (!this.hasMoved) return;
-    outOf(this.locks, line, this.out, this.guides);
-    this.followers?.follow(line, this.out);
+    outOf(this.locks, line, this.guideOut, this.guides);
+    this.isBehind = true;
   }
 }
 

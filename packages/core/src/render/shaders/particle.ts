@@ -379,9 +379,8 @@ void main() {
 
   vec3 shaded = vColor * lit;
   float dist = distance(vWorldPos, uCameraPos);
-  float fog = mediumFog(dist, vWorldPos.y);
-  vec3 glow = mediumGlow(dist, vWorldPos.y, normalize(vWorldPos - uCameraPos));
-  outColor = vec4(applyOutputTransform(mix(shaded, mediumColor(), fog) + glow), mask * vAlpha);
+  vec3 seen = throughMedium(shaded, dist, vWorldPos.y, normalize(vWorldPos - uCameraPos));
+  outColor = vec4(applyOutputTransform(seen), mask * vAlpha);
 }
 `;
 
@@ -510,8 +509,7 @@ void main() {
   vec3 color = vColor;
   if (uFogEnabled != 0) {
     float dist = distance(vWorldPos, uCameraPos);
-    float fog = mediumFog(dist, vWorldPos.y);
-    color = mix(color, mediumColor(), fog) + mediumGlow(dist, vWorldPos.y, normalize(vWorldPos - uCameraPos));
+    color = throughMedium(color, dist, vWorldPos.y, normalize(vWorldPos - uCameraPos));
   }
   /*
    * A real alpha blend (SRC_ALPHA, ONE_MINUS_SRC_ALPHA) rather than spark's energy-in-colour
@@ -585,8 +583,7 @@ void main() {
   vec3 color = vColor * image.rgb;
   if (uFogEnabled != 0) {
     float dist = distance(vWorldPos, uCameraPos);
-    float fog = mediumFog(dist, vWorldPos.y);
-    color = mix(color, mediumColor(), fog) + mediumGlow(dist, vWorldPos.y, normalize(vWorldPos - uCameraPos));
+    color = throughMedium(color, dist, vWorldPos.y, normalize(vWorldPos - uCameraPos));
   }
   outColor = vec4(applyOutputTransform(color), alpha);
 }

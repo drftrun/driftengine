@@ -24,6 +24,8 @@
  * Backend-neutral: both backends upload what `packBoneAnimation` packs and run
  * `shaders/boneAnimation.ts`, which is `animateBoneVertex` below, line for line.
  */
+import { createBounds } from '../math/bounds.ts';
+import type { Bounds } from '../math/bounds.ts';
 import type { MeshInstances } from './instances.ts';
 
 /** A clip on the device, from `createBoneAnimation`. Opaque but for its size. */
@@ -57,6 +59,22 @@ export interface BoneAnimationTexels {
   readonly places: Float32Array;
   /** RGBA floats: the turn, normalised. */
   readonly turns: Float32Array;
+  /** How far from the instance's origin a bone is ever put, metres. */
+  readonly reach: number;
+}
+
+/**
+ * What one instance playing a clip is culled by: its pieces are made about the origin and the clip carries each off, so by the
+ * mesh's own bounds a crowd was as small as its largest piece, and left the picture once its feet had. A sphere about the
+ * instance's origin that holds every piece wherever the clip has it and however it is turned.
+ */
+export function boundsInClip(mesh: Bounds, reach: number): Bounds {
+  const far = Math.hypot(...mesh.centre) + mesh.radius + reach;
+  const out = createBounds();
+  out.min.fill(-far);
+  out.max.fill(far);
+  out.radius = far;
+  return out;
 }
 
 /**
@@ -94,11 +112,16 @@ export function packBoneAnimation(clip: BoneAnimationClip): BoneAnimationTexels 
   }
   const places = new Float32Array(count * 4);
   const turns = new Float32Array(count * 4);
+  let reach = 0;
   for (let i = 0; i < count; i++) {
     places[i * 4] = clip.places[i * 3] as number;
     places[i * 4 + 1] = clip.places[i * 3 + 1] as number;
     places[i * 4 + 2] = clip.places[i * 3 + 2] as number;
     places[i * 4 + 3] = 1;
+    reach = Math.max(
+      reach,
+      Math.hypot(places[i * 4] as number, places[i * 4 + 1] as number, places[i * 4 + 2] as number),
+    );
     const x = clip.turns[i * 4] as number;
     const y = clip.turns[i * 4 + 1] as number;
     const z = clip.turns[i * 4 + 2] as number;
@@ -111,7 +134,7 @@ export function packBoneAnimation(clip: BoneAnimationClip): BoneAnimationTexels 
     turns[i * 4 + 2] = z * scale;
     turns[i * 4 + 3] = length > 0 ? w * scale : 1;
   }
-  return { bones, frames, framesPerSecond, boneScale, places, turns };
+  return { bones, frames, framesPerSecond, boneScale, places, turns, reach };
 }
 
 /** How wide a batch's clock texture is: one row up to this many instances, then more rows. */

@@ -55,6 +55,7 @@ import { Boats } from './boats.ts';
 import { Wakes } from './wakes.ts';
 import { Cars } from './cars.ts';
 import { Nature } from './nature.ts';
+import { Underwater } from './underwater.ts';
 import { Replay } from './replay.ts';
 import { Ropes } from './ropes.ts';
 import { Roads } from './roads.ts';
@@ -128,6 +129,7 @@ export class GameView {
   private readonly lamps: Lamps;
   private readonly fixtures: Fixtures;
   private readonly nature: Nature;
+  private readonly underwater = new Underwater();
   private readonly beams: Beams;
   private readonly ropes: Ropes;
   private readonly cars: Cars;
@@ -395,6 +397,8 @@ export class GameView {
     );
 
     const { env } = air;
+    seaWind(play.world, sea);
+    this.underwater.tell(play, camera.position, env, (play.tick - 1 + alpha) * STEP, sea);
     renderer.beginFrame(air.horizon);
     this.alpha = alpha;
     this.marks.lay(play, camera);

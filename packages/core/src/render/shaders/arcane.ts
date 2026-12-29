@@ -98,7 +98,7 @@ void main() {
   // Additive light must lose alpha as it scatters, or mixing its colour alone
   // still makes a distant aura glow through fog and through water.
   float fog = mediumFog(vDistance, vWorldPos.y);
-  col = mix(col, mediumColor(), fog);
+  col = mix(col * waterTakes(vDistance, vWorldPos.y), mediumColorAt(upTo(vDistance, vWorldPos.y)), fog);
   alpha *= 1.0 - fog;
 
   /* Graded where nothing after this will grade it, as every pass is. The alpha is coverage. */

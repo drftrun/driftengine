@@ -37,6 +37,7 @@ import type { HairLocks } from './locks.ts';
 import { HairMotion } from './motion.ts';
 import type { HairMotionOptions, HairSolids } from './motion.ts';
 import { drawWgsl } from './shaders/draw.ts';
+import { FOLLOW_WGSL } from './shaders/follow.ts';
 import { GROW_WGSL } from './shaders/grow.ts';
 import { LIGHT_WGSL } from './shaders/light.ts';
 import { SHADE_WGSL } from './shaders/shade.ts';
@@ -79,6 +80,8 @@ interface Made {
   readonly steps: Readonly<
     Record<'grow' | 'clear' | 'count' | 'even' | 'light' | 'unveil' | 'nearest' | 'veil', Step>
   >;
+  /** Where the locks go after guides: what puts them there, and what it is told. */
+  readonly follow: (Step & { readonly gone: GPUBuffer }) | null;
   readonly shade: GPUComputePipeline;
   readonly shadeEntries: readonly GPUBindGroupEntry[];
   readonly noSun: GPUTexture;
@@ -107,6 +110,8 @@ export class Hair {
   private readonly places: number;
   private readonly frame = new HairFrame();
   private readonly lockRows: Float32Array;
+  /** How far the guides have gone, where the rest go after them. */
+  private readonly gone: Float32Array;
   private readonly grade = new ArrayBuffer(16);
   private readonly falloff: 'shaped' | 'inverse-square';
   private readonly reach: number;
@@ -147,9 +152,14 @@ export class Hair {
     for (let k = 0; k < count; k += 1)
       for (let s = 0; s < locks.steps; s += 1) {
         const o = (k * locks.steps + s) * 8;
+        this.lockRows.set(locks.line.subarray((o / 8) * 3, (o / 8) * 3 + 3), o);
+        this.lockRows.set(locks.out.subarray((o / 8) * 3, (o / 8) * 3 + 3), o + 4);
         this.lockRows[o + 3] = locks.wide[k * 2] as number;
         this.lockRows[o + 7] = locks.wide[k * 2 + 1] as number;
       }
+    this.gone = new Float32Array(
+      this.motion.followers === null ? 0 : this.motion.guides.length * locks.steps * 8,
+    );
     this.ready = new Promise((done) => {
       this.isReady = done;
     });
@@ -266,13 +276,19 @@ export class Hair {
       magFilter: 'linear',
       minFilter: 'linear',
     });
-    const compute = (label: string, code: string, entryPoint = 'main'): GPUComputePipeline =>
+    const compute = (
+      label: string,
+      code: string,
+      entryPoint = 'main',
+      constants: Record<string, number> = {},
+    ): GPUComputePipeline =>
       device.createComputePipeline({
         label: `hair ${label}`,
         layout: 'auto',
         compute: {
           module: device.createShaderModule({ label: `hair ${label}`, code }),
           entryPoint,
+          constants,
         },
       });
     const entries = (...all: (GPUBuffer | GPUTextureView | GPUSampler)[]): GPUBindGroupEntry[] =>
@@ -287,6 +303,7 @@ export class Hair {
       pipeline,
       group: device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: bound }),
     });
+    const follow = this.followOn(device, buffer, buffers, compute, step, locks);
     const [view, written] = [thick.createView(), thick.createView()];
     const clear = compute('clear', COUNT_WGSL, 'clear');
     this.made = {
@@ -299,6 +316,7 @@ export class Hair {
       lamps,
       grade,
       noSun,
+      follow,
       steps: {
         grow: step(compute('grow', GROW_WGSL), entries(frame, seeds, locks, places)),
         clear: step(clear, [{ binding: 2, resource: { buffer: cells } }]),
@@ -324,6 +342,39 @@ export class Hair {
     };
     this.isGrown = false;
     this.ask(on.format, on.depthFormat, on.samples);
+  }
+
+  /** What puts the locks where their guides have gone, and the locks as they were modelled, sent once; null where each is worked out by itself. */
+  private followOn(
+    device: GPUDevice,
+    buffer: (label: string, size: number, usage: number) => GPUBuffer,
+    buffers: GPUBuffer[],
+    compute: (
+      label: string,
+      code: string,
+      entryPoint?: string,
+      constants?: Record<string, number>,
+    ) => GPUComputePipeline,
+    step: (pipeline: GPUComputePipeline, bound: GPUBindGroupEntry[]) => Step,
+    locks: GPUBuffer,
+  ): Made['follow'] {
+    const { followers } = this.motion;
+    if (followers === null) return null;
+    const ties = followers.ties();
+    const gone = buffer('gone', this.gone.byteLength, STORAGE);
+    const modelled = buffer('modelled', this.lockRows.byteLength, STORAGE);
+    const tied = buffer('ties', ties.byteLength, STORAGE);
+    buffers.push(gone, modelled, tied);
+    const rows = this.lockRows as Float32Array<ArrayBuffer>;
+    device.queue.writeBuffer(locks, 0, rows);
+    device.queue.writeBuffer(modelled, 0, rows);
+    device.queue.writeBuffer(tied, 0, ties);
+    const pipeline = compute('follow', FOLLOW_WGSL, 'main', { STEPS: this.locks.steps });
+    const bound = [gone, modelled, tied, locks].map((one, binding) => ({
+      binding,
+      resource: { buffer: one },
+    }));
+    return { ...step(pipeline, bound), gone };
   }
 
   /** Have the pipeline for a target made, away from the frame. */
@@ -382,18 +433,26 @@ export class Hair {
     floats[FRAME.dims + 2] = this.isAveraged ? (this.drawnFrames * 0.618034) % 1 : 0;
     const hasMoved = this.motion.hasMoved || !this.isGrown;
     if (hasMoved) {
-      const { line, out } = this.motion;
-      this.frame.bound(line, this.reach);
-      const rows = this.lockRows;
-      for (let i = 0, o = 0; i < line.length; i += 3, o += 8) {
-        rows[o] = line[i] as number;
-        rows[o + 1] = line[i + 1] as number;
-        rows[o + 2] = line[i + 2] as number;
-        rows[o + 4] = out[i] as number;
-        rows[o + 5] = out[i + 1] as number;
-        rows[o + 6] = out[i + 2] as number;
+      const { followers } = this.motion;
+      if (made.follow !== null && followers !== null) {
+        const { guideLine, guideOut } = this.motion;
+        this.frame.bound(followers.boxes(this.motion), this.reach);
+        followers.send(guideLine, guideOut, this.gone);
+        device.queue.writeBuffer(made.follow.gone, 0, this.gone as Float32Array<ArrayBuffer>);
+      } else {
+        const { line, out } = this.motion;
+        this.frame.bound(line, this.reach);
+        const rows = this.lockRows;
+        for (let i = 0, o = 0; i < line.length; i += 3, o += 8) {
+          rows[o] = line[i] as number;
+          rows[o + 1] = line[i + 1] as number;
+          rows[o + 2] = line[i + 2] as number;
+          rows[o + 4] = out[i] as number;
+          rows[o + 5] = out[i + 1] as number;
+          rows[o + 6] = out[i + 2] as number;
+        }
+        device.queue.writeBuffer(made.locks, 0, rows as Float32Array<ArrayBuffer>);
       }
-      device.queue.writeBuffer(made.locks, 0, rows as Float32Array<ArrayBuffer>);
     }
     this.frame.clip(made.correction, ctx.jitter);
     const isLit = !this.frame.hasTurned() && !hasMoved;
@@ -419,6 +478,8 @@ export class Hair {
       pass.dispatchWorkgroups(x, y, z);
     };
     if (hasMoved) {
+      if (made.follow !== null && this.motion.followers !== null)
+        run(made.follow, Math.ceil((this.motion.followers.count * this.locks.steps) / 64));
       run(steps.grow, groups);
       run(steps.clear, CELLS ** 3 / 64);
       run(steps.count, groups);

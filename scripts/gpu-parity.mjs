@@ -124,7 +124,7 @@ const { glassTintAt } = await import(`${ROOT}packages/core/src/render/gpudriven/
 const { oitWeight, resolveOit } = await import(
   `${ROOT}packages/core/src/render/orderIndependent.ts`
 );
-const { LINEAR_FOG, MEDIUM_FOG, mediumColour, mediumFog, mediumGlow } = await import(
+const { LINEAR_FOG, MEDIUM_FOG, mediumColour, mediumFog, mediumGlow, waterTakes } = await import(
   `${ROOT}packages/core/src/render/fog.ts`
 );
 const { FOG_CASE_FLOATS, FOG_PARITY_WGSL, FOG_RESULT_FLOATS } = await import(
@@ -1181,6 +1181,10 @@ try {
         o.glowStart ?? 0,
         ...(o.toPoint ?? [0, 0, 1]),
         0,
+        ...(o.absorption ?? [0, 0, 0]),
+        o.surfaceY ?? 0,
+        ...(o.rise ?? [0, 0, 0]),
+        o.lens ?? -1,
       );
     const base = {
       colour: [0.7, 0.82, 0.92],
@@ -1234,11 +1238,32 @@ try {
         }
       }
     }
+    /* And a water that says more than one colour: from under it, half under with the surface across the lens, and out of it. */
+    const water = { absorption: [0.3, 0.08, 0.05], rise: [0.7, 0.4, 0.2], surfaceY: 14 };
+    for (const [underwaterFactor, lens] of [
+      [1, 0],
+      [2.5, 5],
+      [0.5, 5],
+      [-4, 5],
+    ]) {
+      for (const toPoint of [
+        [0, 0.8, 0.6],
+        [0, -0.6, 0.8],
+        [1, 0, 0],
+      ]) {
+        const sun = { glowColour: [1, 0.9, 0.6], glowExponent: 6, glowDirection: [0, 0.8, 0.6] };
+        for (const underwaterDensity of [0.05, -0.1]) {
+          const law = { underwaterDensity, near: 0, glowStart: -1 };
+          media.push({ ...base, ...water, ...law, underwaterFactor, lens, toPoint, ...sun });
+        }
+      }
+    }
     let levelRays = 0;
     let atTheCut = 0;
     let fogWorst = 0;
     let glowWorst = 0;
     let glowing = 0;
+    let taken = 0;
     for (const o of media) {
       for (const [dist, pointY] of [
         [0, o.eyeY],
@@ -1289,6 +1314,10 @@ try {
         glowExponent: cases[at + 23],
         glowDirection: [cases[at + 24], cases[at + 25], cases[at + 26]],
         glowStart: cases[at + 27],
+        absorption: [cases[at + 32], cases[at + 33], cases[at + 34]],
+        surfaceY: cases[at + 35],
+        rise: [cases[at + 36], cases[at + 37], cases[at + 38]],
+        lens: cases[at + 39],
       };
       const toPoint = [cases[at + 28], cases[at + 29], cases[at + 30]];
       const want = mediumFog(o, dist, pointY);
@@ -1319,7 +1348,17 @@ try {
           );
         }
       }
-      const wantColour = mediumColour(o);
+      const wantTakes = waterTakes(o, dist, pointY);
+      for (let k = 0; k < 3; k += 1) {
+        const gotTakes = out[1][c * FOG_RESULT_FLOATS + 8 + k];
+        if (wantTakes[k] < 0.9) taken += 1;
+        if (!(Math.abs(wantTakes[k] - gotTakes) <= 2e-4)) {
+          failures.push(
+            `waterTakes[${c}] channel ${k}: reference ${wantTakes[k]}, device ${gotTakes}`,
+          );
+        }
+      }
+      const wantColour = mediumColour(o, toPoint[1]);
       for (let k = 0; k < 3; k += 1) {
         const gotColour = out[1][c * FOG_RESULT_FLOATS + 1 + k];
         if (!(Math.abs(wantColour[k] - gotColour) <= 2e-4)) {
@@ -1338,6 +1377,7 @@ try {
     if (glowing === 0) {
       failures.push('fog: no case glows, so the glow is untested');
     }
+    if (taken === 0) failures.push('fog: no water takes anything, so that is untested');
     report(
       `fog            ${count} samples over ${media.length} media, ${levelRays} on the level ` +
         `ray, ${atTheCut} on a zero span, worst ${fogWorst.toExponential(1)}; ` +

@@ -252,6 +252,7 @@ export function qualityFor(
     glassShadows: one(GLASS, ask('glassShadows')) ?? 'full',
     ambientOcclusion: effects ? level(CORNERS, 'occlusion', high ? 0.45 : 0) : 0,
     ambientOcclusionRadius: number('occlusionReach'),
+    ambientOcclusionHalfResolution: get('occlusionHalf') === true,
 
     screenSpaceReflections: reflects,
     reflectionProbeSize: probe,

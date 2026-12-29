@@ -19,10 +19,13 @@ function device(most = 1 << 27): {
   steps: string[];
   destroyed: string[];
   fail: string[];
+  /** What was written since it was last emptied: into which, and how many bytes. */
+  written: [string, number][];
 } {
   const steps: string[] = [];
   const destroyed: string[] = [];
   const fail: string[] = [];
+  const written: [string, number][] = [];
   const thing = (label: string): { label: string; destroy(): void; createView(): object } => ({
     label,
     destroy: () => destroyed.push(label),
@@ -34,7 +37,10 @@ function device(most = 1 << 27): {
   });
   const gpu = {
     limits: { maxStorageBufferBindingSize: most, maxBufferSize: most },
-    queue: { writeBuffer: () => undefined },
+    queue: {
+      writeBuffer: (to: { label: string }, _: number, data: ArrayBufferView | ArrayBuffer) =>
+        written.push([to.label, data.byteLength]),
+    },
     createBuffer: (d: { label: string }) => thing(d.label),
     createTexture: (d: { label: string }) => thing(d.label),
     createSampler: () => ({}),
@@ -47,6 +53,7 @@ function device(most = 1 << 27): {
     steps,
     destroyed,
     fail,
+    written,
     on: {
       backend: 'webgpu',
       device: gpu as unknown as GPUDevice,
@@ -141,6 +148,33 @@ describe('a head of hair', () => {
     ]);
     /* A ribbon of so many places, two corners each, and as many as are shown. */
     expect(drawn(hair)).toEqual([Math.round(0.3 / 0.02 + 1) * 2, hair.drawn]);
+  });
+
+  it('SENDS HOW FAR ITS GUIDES HAVE GONE AND NOT WHERE EVERY LOCK IS, where the rest go after guides', async () => {
+    const locks = hanging(200);
+    const whole = (locks.line.length / 3) * 32;
+    const one = device();
+    const hair = new Hair(locks, { hairs: 400, motion: { guides: 10 } });
+    hair.pass.init?.(one.on);
+    await hair.ready;
+    expect(one.written.filter(([to]) => to === 'hair locks')).toEqual([['hair locks', whole]]);
+    const frame = (x: number): string[] => {
+      const head = HEAD.slice();
+      head[12] = x;
+      hair.move(head, 1 / 60);
+      hair.see(EYE, createEnvironment(), 1000);
+      one.written.length = 0;
+      return before(hair);
+    };
+    frame(0);
+    expect(frame(0.05).slice(0, 2), 'the locks first, and then the hairs of them').toEqual([
+      'follow',
+      'grow',
+    ]);
+    const sent = one.written.filter(([to]) => to !== 'hair frame' && to !== 'hair lamps');
+    expect(sent).toEqual([['hair gone', whole / 20]]);
+    for (let i = 0; i < 400; i += 1) frame(0.05);
+    expect(frame(0.05), 'and hangs still').not.toContain('follow');
   });
 
   it('IS NOT DRAWN BEFORE IT IS READY, nor where nobody has said who looks', async () => {

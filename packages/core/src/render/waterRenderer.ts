@@ -1,3 +1,5 @@
+import { createResolvedLiquid, resolveLiquid } from './liquid.ts';
+import type { Liquid } from './liquid.ts';
 import { WATER_LAMPS_UNIT, WATER_SUN_UNIT } from './lightBudget.ts';
 import { bindSunShade, createSunShade } from './sunShade.ts';
 import { bindWaterShade, createWaterShade, type WaterShading } from './waterShade.ts';
@@ -22,8 +24,9 @@ import { DEFAULT_RENDER_QUALITY } from './renderQuality.ts';
 import type { WaterEdges } from './renderQuality.ts';
 import { createResolvedWater, resolveWater, waterAppearance } from './waterDraw.ts';
 import type { ResolvedWater } from './waterDraw.ts';
-import { createResolvedWaterEdge, resolveWaterEdge } from './waterEdge.ts';
+import { createResolvedWaterEdge, resolveWaterEdge, screenOfPicture } from './waterEdge.ts';
 import { blendCovering, blendKeeping, endBlend } from './sceneCoverage.ts';
+import { WEATHER_FLOATS } from './surfaceScene.ts';
 import { FULLSCREEN_VERT } from './shaders/fullscreen.ts';
 import { WATER_WET_FRAG } from './shaders/waterWet.ts';
 
@@ -90,6 +93,11 @@ export interface WaterBody {
    * mirror whatever the wind, 1 is the wind's own sea, and more a sea in a gale. Absent is 1.
    */
   chop?: number;
+  /**
+   * What it is where it is no water: oil, tar, mud, lava. Absent, water. `LIQUIDS` has whole bodies by name:
+   * `{ level: 0.4, ...LIQUIDS.oil }`. See `liquid.ts`.
+   */
+  liquid?: Liquid;
   /**
    * How worked-up this body is on its own, 0 to 1, ignoring the wind entirely.
    *
@@ -190,6 +198,8 @@ export interface WaterBehind {
   height: number;
   /** A copy of the depth as it stands, or null where none can be had. Asked only where it will be read. */
   take(): WebGLTexture | null;
+  /** And of the picture, for the world above as waves bend it from below. */
+  takePicture(): WebGLTexture | null;
 }
 
 interface WetPass {
@@ -197,6 +207,9 @@ interface WetPass {
   readonly uniforms: Record<string, WebGLUniformLocation>;
   readonly vao: WebGLVertexArrayObject;
 }
+
+/** Weather's rows where there is none of it. */
+const NO_WEATHER = new Float32Array(WEATHER_FLOATS);
 
 /** Water on WebGL2: the sea's sheet, the unit sheet every bounded body is drawn from, and the pass over what they wet. */
 export class WaterRenderer {
@@ -322,7 +335,7 @@ export class WaterRenderer {
   draw(
     gl: WebGL2RenderingContext,
     camera: FrameView,
-    timeSeconds: number,
+    seconds: number,
     settings: WaterBody,
     directionalDir: Vec3,
     directionalColor: Vec3,
@@ -340,6 +353,8 @@ export class WaterRenderer {
     /** What stands before the sun and the lamps. Absent, nothing does. */
     shading: WaterShading | null = null,
   ): void {
+    /* A thick liquid is water at another pace, in everything that moves by the clock. */
+    const timeSeconds = seconds * resolveLiquid(settings, this.liquid).pace;
     /*
      * Where the sheet is laid, and how far one unit of it reaches. The ocean
      * snaps to whole cells under the camera — anything else re-samples the wave
@@ -378,14 +393,26 @@ export class WaterRenderer {
         ? behind.take()
         : null;
     if (depth === null) edge.edge[0] = 0;
+    /* From under a surface that is a window, what is above as drawn so far, in the place of a mirror nothing is seen in there. */
+    const above =
+      depth === null &&
+      behind !== null &&
+      underwaterEnabled &&
+      atmosphere.underwater?.window === true &&
+      (camera.position[1] as number) < settings.level &&
+      screenOfPicture(behind.viewProjection, behind.reversed, false, edge)
+        ? behind.takePicture()
+        : null;
+    /* And how far off each of it is, which says where the sky is, and so the sun. */
+    const far = above === null || behind === null ? null : behind.take();
 
     /* Units one to three: the ripples, the fine waves and the depth. The mirror has the first, which is left active. */
     const { ripples } = settings;
     if (ripples !== undefined && ripples.revision > 0) this.uploadRipples(gl, ripples);
     this.bindDetail(gl);
-    if (depth !== null) {
+    if (depth !== null || far !== null) {
       gl.activeTexture(gl.TEXTURE3);
-      gl.bindTexture(gl.TEXTURE_2D, depth);
+      gl.bindTexture(gl.TEXTURE_2D, depth ?? far);
     }
     gl.activeTexture(gl.TEXTURE0);
 
@@ -412,6 +439,8 @@ export class WaterRenderer {
         shading ?? this.unshaded,
       );
       gl.uniform1f(wet.uniforms['uWetReach'] ?? null, edge.reach);
+      gl.uniform4fv(wet.uniforms['uWetWas'] ?? null, edge.was);
+      gl.uniform1f(wet.uniforms['uWetDries'] ?? null, edge.dries);
       blendKeeping(gl, gl.ONE, gl.SRC_ALPHA);
       gl.disable(gl.DEPTH_TEST);
       gl.depthMask(false);
@@ -455,9 +484,17 @@ export class WaterRenderer {
     gl.uniform1f(u['uMirror'] ?? null, look.mirror);
     gl.uniform3fv(u['uDeepColor'] ?? null, settings.deepColor);
     gl.uniform3fv(u['uShallowColor'] ?? null, settings.shallowColor);
-    gl.bindTexture(gl.TEXTURE_2D, mirrored ? reflection.texture : null);
+    gl.bindTexture(gl.TEXTURE_2D, above ?? (mirrored ? reflection.texture : null));
     gl.uniform1i(u['uReflectionMap'] ?? null, 0);
-    gl.uniform1i(u['uReflectionEnabled'] ?? null, mirrored ? 1 : 0);
+    gl.uniform1i(
+      u['uReflectionEnabled'] ?? null,
+      above !== null && far !== null ? 2 : mirrored ? 1 : 0,
+    );
+    if (above !== null && behind !== null) {
+      gl.uniformMatrix4fv(u['uDepthToWorld'] ?? null, false, edge.depthToWorld);
+      gl.uniformMatrix4fv(u['uWorldToDepth'] ?? null, false, edge.worldToDepth);
+      gl.uniform2f(u['uInvViewport'] ?? null, 1 / behind.width, 1 / behind.height);
+    }
     gl.uniform2f(
       u['uReflectionTexelSize'] ?? null,
       mirrored ? 1 / reflection.textureWidth : 1,
@@ -478,7 +515,7 @@ export class WaterRenderer {
     gl.enable(gl.CULL_FACE);
     endBlend(gl);
     gl.bindTexture(gl.TEXTURE_2D, null);
-    if (depth !== null) {
+    if (depth !== null || far !== null) {
       /* Off its unit, or a later pass attaches this copy to draw into while a program still names it: see `DecalPass`. */
       gl.activeTexture(gl.TEXTURE3);
       gl.bindTexture(gl.TEXTURE_2D, null);
@@ -498,6 +535,10 @@ export class WaterRenderer {
   ): void {
     gl.uniform3fv(u['uCameraPos'] ?? null, camera.position);
     gl.uniform1f(u['uTime'] ?? null, timeSeconds);
+    gl.uniform4fv(u['uLiquid'] ?? null, this.liquid.look);
+    gl.uniform3fv(u['uLiquidFoam'] ?? null, this.liquid.foam);
+    gl.uniform3fv(u['uLiquidGlow'] ?? null, this.liquid.glow);
+    gl.uniform4fv(u['uLiquidStain'] ?? null, this.liquid.stain);
     gl.uniform1f(u['uWaterLevel'] ?? null, settings.level);
     gl.uniform2fv(u['uGridOrigin'] ?? null, w.origin);
     gl.uniform2fv(u['uGridHalf'] ?? null, w.half);
@@ -519,7 +560,7 @@ export class WaterRenderer {
       w.windDir[0] ?? 1,
       w.windDir[1] ?? 0,
       OCEAN_DETAIL_TILE,
-      settings.chop ?? 1,
+      this.liquid.chop,
     );
     gl.uniform1f(u['uRippleClock'] ?? null, timeSeconds % 1000);
     const { ripples } = settings;
@@ -533,7 +574,7 @@ export class WaterRenderer {
       stirred ? RIPPLE_STEEPEST : 0,
     );
     const { edge } = this;
-    gl.uniform3fv(u['uEdge'] ?? null, edge.edge);
+    gl.uniform4fv(u['uEdge'] ?? null, edge.edge);
     gl.uniform1i(u['uSceneDepth'] ?? null, 3);
     if (behind === null || (edge.edge[0] as number) === 0) return;
     gl.uniformMatrix4fv(u['uDepthToWorld'] ?? null, false, edge.depthToWorld);
@@ -560,12 +601,15 @@ export class WaterRenderer {
     gl.uniform3fv(u['uAmbient'] ?? null, ambient);
     bindPointLights(gl, u, lights, lightFalloff);
     bindSunShade(gl, u, shading.sun, WATER_SUN_UNIT, shading.sunMap);
+    gl.uniform4fv(u['uRainOn'] ?? u['uRainOn[0]'] ?? null, shading.weather ?? NO_WEATHER);
     bindWaterShade(gl, u, shading.lamps, WATER_LAMPS_UNIT, shading.lampMaps);
     bindAtmosphere(gl, u, atmosphere, camera.position[1] ?? 0, underwaterEnabled);
   }
 
   /** For whoever draws water without a renderer's shadows: every light whole. */
+  private readonly liquid = createResolvedLiquid();
   private readonly unshaded: WaterShading = {
+    weather: null,
     sun: createSunShade(),
     lamps: createWaterShade(),
     sunMap: null,

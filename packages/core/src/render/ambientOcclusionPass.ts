@@ -1,8 +1,33 @@
 import { setViewport } from './glViewport.ts';
 import { AO_STORE } from './occlusionStore.ts';
-import { AO_BLUR_FRAG, AO_FRAG } from './shaders/ambientOcclusion.ts';
+import { halfOf } from './ambientOcclusionSize.ts';
+import {
+  AO_BLUR_FRAG,
+  AO_FRAG,
+  AO_HALF_DEPTH_FRAG,
+  AO_UPSAMPLE_FRAG,
+} from './shaders/ambientOcclusion.ts';
 import { FULLSCREEN_VERT } from './shaders/fullscreen.ts';
 import { compileProgram, uniformLocations } from './shader.ts';
+
+interface Stage {
+  readonly program: WebGLProgram;
+  readonly uniforms: Record<string, WebGLUniformLocation | null>;
+}
+
+/** What half size has more: two stages, the small depth, and the frame's own size to come up to. */
+interface HalfSize {
+  readonly shrink: Stage;
+  readonly grow: Stage;
+  readonly depth: WebGLTexture;
+  readonly full: WebGLTexture;
+  readonly depthFramebuffer: WebGLFramebuffer;
+  readonly fullFramebuffer: WebGLFramebuffer;
+  width: number;
+  height: number;
+  fullWidth: number;
+  fullHeight: number;
+}
 
 /**
  * The screen-space ambient occlusion pass: estimate from depth, then blur.
@@ -16,6 +41,10 @@ import { compileProgram, uniformLocations } from './shader.ts';
  * blur writes the other, the vertical blur writes back into the first, and that one is
  * returned. `R8` rather than `RGBA8`: occlusion is one number, and three channels of padding
  * over a 4K frame is 24 MB of bandwidth per pass to carry nothing.
+ *
+ * **At half size there are two more**: a small picture of the depth to measure from, and the frame's own size to bring the
+ * answer up to (`AO_UPSAMPLE_FRAG`). They are made the first time half size is asked for. The small depth is a float target,
+ * which a few cards will not draw into, and those work it out at the frame's size as before.
  */
 export class AmbientOcclusionPass {
   private width = 0;
@@ -40,6 +69,8 @@ export class AmbientOcclusionPass {
   private readonly blurProgram: WebGLProgram;
   private readonly blurUniforms: Record<string, WebGLUniformLocation | null>;
   private readonly vao: WebGLVertexArrayObject;
+  private half: HalfSize | null = null;
+  private refusesHalf = false;
   /** Scratch for the blur direction, so a per-frame pass allocates nothing. */
   private readonly step = new Float32Array(2);
   /** Scratch for the four inverse-projection terms the blur linearises depth with. */
@@ -126,6 +157,135 @@ export class AmbientOcclusionPass {
     projScale: Float32Array,
     invProjection: Float32Array,
     fade: Float32Array,
+    halved = false,
+  ): WebGLTexture | null {
+    const half = halved && !this.refusesHalf ? this.halfSize(width, height) : null;
+    if (half === null)
+      return this.measure(depth, width, height, radius, projScale, invProjection, fade);
+    const small = this.shrink(half, depth);
+    const measured = this.measure(
+      small,
+      half.width,
+      half.height,
+      radius,
+      projScale,
+      invProjection,
+      fade,
+    );
+    return measured === null ? null : this.grow(half, measured, depth);
+  }
+
+  /** What half size takes, at this frame's, or null where the card will not draw into a float target. */
+  private halfSize(width: number, height: number): HalfSize | null {
+    const { gl } = this;
+    if (this.half === null) {
+      if (gl.getExtension('EXT_color_buffer_float') === null) {
+        this.refusesHalf = true;
+        return null;
+      }
+      const program = (fragment: string, label: string): Stage => {
+        const made = compileProgram(gl, FULLSCREEN_VERT, fragment, label);
+        return { program: made, uniforms: uniformLocations(gl, made, label) };
+      };
+      this.half = {
+        shrink: program(AO_HALF_DEPTH_FRAG, 'aoHalfDepth'),
+        grow: program(AO_UPSAMPLE_FRAG, 'aoUpsample'),
+        depth: gl.createTexture(),
+        full: gl.createTexture(),
+        depthFramebuffer: gl.createFramebuffer(),
+        fullFramebuffer: gl.createFramebuffer(),
+        width: 0,
+        height: 0,
+        fullWidth: 0,
+        fullHeight: 0,
+      };
+    }
+    const { half } = this;
+    if (half.fullWidth === width && half.fullHeight === height) return half;
+    half.fullWidth = width;
+    half.fullHeight = height;
+    half.width = halfOf(width);
+    half.height = halfOf(height);
+    const nearest = (): void => {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    };
+    gl.bindTexture(gl.TEXTURE_2D, half.depth);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, half.width, half.height, 0, gl.RED, gl.FLOAT, null);
+    nearest();
+    this.allocate(half.full, width, height);
+    let complete = true;
+    for (const [framebuffer, texture] of [
+      [half.depthFramebuffer, half.depth],
+      [half.fullFramebuffer, half.full],
+    ] as const) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+      complete &&= gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    if (complete) return half;
+    this.refusesHalf = true;
+    return null;
+  }
+
+  private begin(stage: Stage, into: WebGLFramebuffer | null, width: number, height: number): void {
+    const { gl } = this;
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.depthMask(false);
+    gl.bindVertexArray(this.vao);
+    setViewport(gl, 0, 0, width, height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, into);
+    gl.useProgram(stage.program);
+  }
+
+  private shrink(half: HalfSize, depth: WebGLTexture): WebGLTexture {
+    const { gl } = this;
+    this.begin(half.shrink, half.depthFramebuffer, half.width, half.height);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, depth);
+    gl.uniform1i(half.shrink.uniforms['uDepth'] ?? null, 0);
+    gl.uniform2f(half.shrink.uniforms['uHalf'] ?? null, half.width, half.height);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    return half.depth;
+  }
+
+  private grow(half: HalfSize, measured: WebGLTexture, depth: WebGLTexture): WebGLTexture {
+    const { gl } = this;
+    const { uniforms } = half.grow;
+    this.begin(half.grow, half.fullFramebuffer, half.fullWidth, half.fullHeight);
+    for (const [unit, name, texture] of [
+      [0, 'uAo', measured],
+      [1, 'uHalfDepth', half.depth],
+      [2, 'uDepth', depth],
+    ] as const) {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.uniform1i(uniforms[name] ?? null, unit);
+    }
+    gl.uniform2f(uniforms['uHalf'] ?? null, half.width, half.height);
+    /* As the blur left them, which reads the same four. */
+    gl.uniform4fv(uniforms['uDepthToViewZ'] ?? null, this.depthToViewZ);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindVertexArray(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return half.full;
+  }
+
+  /** The estimate and its blur, in as many pixels as `depth` is given for. */
+  private measure(
+    depth: WebGLTexture,
+    width: number,
+    height: number,
+    radius: number,
+    projScale: Float32Array,
+    invProjection: Float32Array,
+    fade: Float32Array,
   ): WebGLTexture | null {
     if (!this.ensureSize(width, height)) return null;
     const { gl } = this;
@@ -201,6 +361,15 @@ export class AmbientOcclusionPass {
     gl.deleteProgram(this.estimateProgram);
     gl.deleteProgram(this.blurProgram);
     gl.deleteVertexArray(this.vao);
+    if (this.half !== null) {
+      gl.deleteFramebuffer(this.half.depthFramebuffer);
+      gl.deleteFramebuffer(this.half.fullFramebuffer);
+      gl.deleteTexture(this.half.depth);
+      gl.deleteTexture(this.half.full);
+      gl.deleteProgram(this.half.shrink.program);
+      gl.deleteProgram(this.half.grow.program);
+      this.half = null;
+    }
     this.estimateFramebuffer = null;
     this.scratchFramebuffer = null;
     this.estimate = null;

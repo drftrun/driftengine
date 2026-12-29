@@ -4,7 +4,7 @@ import type { ReadonlyMat4 } from 'gl-matrix';
 
 import { mediumSkyFill, mediumTargetSize } from './globalMedium.ts';
 import type { ResolvedGlobalMedium, ResolvedMediumLamps } from './globalMedium.ts';
-import { DEPTH_01_TO_CLIP } from './lightVolumeDraw.ts';
+import { depthToClipFor } from './lightVolumeDraw.ts';
 import { compileProgram, uniformLocations } from './shader.ts';
 import { FULLSCREEN_VERT } from './shaders/fullscreen.ts';
 import { MEDIUM_FRAG, MEDIUM_UPSAMPLE_FRAG } from './shaders/globalMedium.ts';
@@ -188,7 +188,7 @@ export class GlobalMediumPass {
     const u = this.marchUniforms;
 
     mat4.invert(this.depthToWorld, viewProjection);
-    mat4.multiply(this.depthToWorld, this.depthToWorld, DEPTH_01_TO_CLIP);
+    mat4.multiply(this.depthToWorld, this.depthToWorld, depthToClipFor(this.gl));
     /*
      * The upsample's four terms, taken here because this is the frame the march ran against.
      * Column major, so `[2][2]` is element 10 and `[3][3]` is element 15 — the same four

@@ -153,6 +153,12 @@ export const PICTURE_GROUPS: readonly PictureGroup[] = [
         step: 0.05,
         unit: 'm',
       }),
+      toggle(
+        'occlusionHalf',
+        'Corners at half size',
+        false,
+        'Works the dark in corners out in a quarter of the pixels: a third of the time on a large screen, and hardly a pixel changes.',
+      ),
     ],
   },
   {
