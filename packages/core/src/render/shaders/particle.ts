@@ -105,6 +105,50 @@ float cardFade(float viewDepth, float over) {
 }
 `;
 
+/**
+ * How much of what is behind it a particle hides, beside what it adds: \`particleCover.ts\`.
+ *
+ * **The blend decides who multiplies by the opacity.** Two blends multiply by the alpha a stage writes, so the colour goes out
+ * whole; \`'premultiplied'\` adds what it is handed, so the stage multiplies first and writes what it hides in the alpha's place.
+ */
+const PARTICLE_COVER = `
+/** The share of its opacity it hides by at birth, how far that goes by death, 1 premultiplied, 1 for an image stored so. */
+uniform vec4 uCover;
+
+/** The share at this age. Exactly 1 for the two blends that have none. */
+float coverShare(float age) {
+  return uCover.x + uCover.y * clamp(age, 0.0, 1.0);
+}
+
+/**
+ * \`throughMedium\` for something that hides \`cover\` of what is behind it. The haze between is light, and what is hidden behind
+ * a card has its own haze hidden with it, so that much is given back and no more: all of it is a surface in the fog, and none is
+ * a light that only fades.
+ */
+vec3 throughMediumBy(vec3 light, float cover, float dist, float pointY, vec3 toPoint) {
+  return mix(light * waterTakes(dist, pointY), mediumColorAt(toPoint.y) * cover, mediumFog(dist, pointY)) +
+    mediumGlow(dist, pointY, toPoint) * cover;
+}
+
+/** A colour at an opacity, as the batch's blend wants it. */
+vec4 laid(vec3 color, float alpha, float cover) {
+  if (uCover.z > 0.5) return vec4(color * alpha, alpha * cover);
+  return vec4(color, alpha);
+}
+
+/**
+ * Light that is multiplied already, graded where this pass grades itself. A curve is not a multiply, so the two halves are
+ * graded as what they are: what covers as the colour it is where nothing shows through, thinned after, as an alpha blend does;
+ * and what shines past that by itself, as an additive one does. With nothing to grade it is the light, to the bit.
+ */
+vec3 gradedLight(vec3 light, float hidden) {
+  if (uOutputTransform == 0) return applyOutputTransform(light);
+  vec3 past = max(light - vec3(hidden), 0.0) * (1.0 - hidden);
+  vec3 covers = (light - past) / max(hidden, 1e-4);
+  return applyOutputTransform(covers) * hidden + applyOutputTransform(past);
+}
+`;
+
 export const PARTICLE_VERT = `#version 300 es
 /** Per-vertex: the quad corner, and which blade of the cross it belongs to. */
 layout(location = 0) in vec2 aCorner;
@@ -329,7 +373,7 @@ ${FOG_GLSL}
 ${PARTICLE_NOISE}
 
 out vec4 outColor;
-${OUTPUT_TRANSFORM_GLSL}
+${OUTPUT_TRANSFORM_GLSL}${PARTICLE_COVER}
 
 void main() {
   /*
@@ -379,8 +423,9 @@ void main() {
 
   vec3 shaded = vColor * lit;
   float dist = distance(vWorldPos, uCameraPos);
-  vec3 seen = throughMedium(shaded, dist, vWorldPos.y, normalize(vWorldPos - uCameraPos));
-  outColor = vec4(applyOutputTransform(seen), mask * vAlpha);
+  float cover = coverShare(vAge);
+  vec3 seen = throughMediumBy(shaded, cover, dist, vWorldPos.y, normalize(vWorldPos - uCameraPos));
+  outColor = laid(applyOutputTransform(seen), mask * vAlpha, cover);
 }
 `;
 
@@ -410,7 +455,7 @@ ${FOG_GLSL}
 ${PARTICLE_NOISE}
 
 out vec4 outColor;
-${OUTPUT_TRANSFORM_GLSL}
+${OUTPUT_TRANSFORM_GLSL}${PARTICLE_COVER}
 
 void main() {
   float r = length(vUv);
@@ -433,6 +478,19 @@ void main() {
   // Cooling: the last of a spark's life is dimmer as well as smaller.
   float cool = 1.0 - vAge * vAge;
   float energy = (halo * 0.55 + core * uCoreGain) * flick * cool * vAlpha;
+
+  /*
+   * **Premultiplied, the hot core hides and the halo only adds.** As much as the core shines, up to all of it, by what is left
+   * of the ember: a cooling one lets the wall behind it back.
+   */
+  if (uCover.z > 0.5) {
+    float hidden = clamp(core * uCoreGain, 0.0, 1.0) * cool * vAlpha * coverShare(vAge);
+    vec3 light = throughMediumBy(
+      vColor * energy, hidden, distance(vWorldPos, uCameraPos), vWorldPos.y, normalize(vWorldPos - uCameraPos)
+    );
+    outColor = vec4(gradedLight(light, hidden), hidden);
+    return;
+  }
 
   float fog = mediumFog(distance(vWorldPos, uCameraPos), vWorldPos.y);
   energy *= 1.0 - fog;
@@ -491,7 +549,7 @@ uniform int uFogEnabled;
 ${FOG_GLSL}
 
 out vec4 outColor;
-${OUTPUT_TRANSFORM_GLSL}
+${OUTPUT_TRANSFORM_GLSL}${PARTICLE_COVER}
 
 void main() {
   /*
@@ -507,15 +565,16 @@ void main() {
   if (alpha <= 0.002) discard;
 
   vec3 color = vColor;
+  float cover = coverShare(vAge);
   if (uFogEnabled != 0) {
     float dist = distance(vWorldPos, uCameraPos);
-    color = throughMedium(color, dist, vWorldPos.y, normalize(vWorldPos - uCameraPos));
+    color = throughMediumBy(color, cover, dist, vWorldPos.y, normalize(vWorldPos - uCameraPos));
   }
   /*
    * A real alpha blend (SRC_ALPHA, ONE_MINUS_SRC_ALPHA) rather than spark's energy-in-colour
    * trick: this point genuinely occludes what little is behind it instead of adding light to it.
    */
-  outColor = vec4(applyOutputTransform(color), alpha);
+  outColor = laid(applyOutputTransform(color), alpha, cover);
 }
 `;
 
@@ -555,7 +614,7 @@ uniform int uFogEnabled;
 ${FOG_GLSL}
 
 out vec4 outColor;
-${OUTPUT_TRANSFORM_GLSL}
+${OUTPUT_TRANSFORM_GLSL}${PARTICLE_COVER}
 
 /** Cell \`cell\` of the flipbook, at \`uv\` inside it. Integer arithmetic: see AGENTS.md. */
 vec2 cellUv(int cell, vec2 uv) {
@@ -578,13 +637,33 @@ void main() {
     image = mix(image, next, fract(frame));
   }
 
-  float alpha = vAlpha * image.a * cardFade(vViewDepth, uFade.x);
-  if (alpha <= 0.001) discard;
+  float fade = cardFade(vViewDepth, uFade.x);
+  float alpha = vAlpha * image.a * fade;
   vec3 color = vColor * image.rgb;
+  float cover = coverShare(vAge);
+
+  /*
+   * **An image that is multiplied already is light and a mask**: what it shows is added as it is, and its alpha is only what it
+   * hides. A pixel with no alpha is then a glow and not nothing, so it is let go by what it shows and not by its opacity.
+   */
+  if (uCover.w > 0.5) {
+    float shown = vAlpha * fade;
+    float most = max(image.a, max(color.r, max(color.g, color.b)));
+    if (shown * most <= 0.001) discard;
+    float hidden = image.a * cover;
+    if (uFogEnabled != 0) {
+      float dist = distance(vWorldPos, uCameraPos);
+      color = throughMediumBy(color, hidden, dist, vWorldPos.y, normalize(vWorldPos - uCameraPos));
+    }
+    outColor = vec4(gradedLight(color, hidden) * shown, hidden * shown);
+    return;
+  }
+
+  if (alpha <= 0.001) discard;
   if (uFogEnabled != 0) {
     float dist = distance(vWorldPos, uCameraPos);
-    color = throughMedium(color, dist, vWorldPos.y, normalize(vWorldPos - uCameraPos));
+    color = throughMediumBy(color, cover, dist, vWorldPos.y, normalize(vWorldPos - uCameraPos));
   }
-  outColor = vec4(applyOutputTransform(color), alpha);
+  outColor = laid(applyOutputTransform(color), alpha, cover);
 }
 `;

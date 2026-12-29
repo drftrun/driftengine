@@ -433,6 +433,7 @@ import { ATMOSPHERE_UNIFORMS, bindAtmosphere } from '../../atmosphere.ts';
 import type { Atmosphere } from '../../atmosphere.ts';
 import { PlanarReflection } from '../../planarReflection.ts';
 import { InstancedMesh } from '../../instancedMesh.ts';
+import { emissiveGainOf, resolveEmission } from '../../emissiveGain.ts';
 import { ParticleBatch } from '../../particleBatch.ts';
 import { fadesAsCard } from '../../particleMaterial.ts';
 import type { ParticleBatchOptions } from '../../particleBatch.ts';
@@ -1555,8 +1556,11 @@ export class WebGL2Renderer implements RendererApi {
   private readonly environmentDials = new Float32Array(4);
   /** `uEnvironmentMixing` as it stands: see `setEnvironmentMixing`. None until a draw asks. */
   private readonly environmentMixing = noEnvironmentMixing(new Float32Array(4));
-  /** `uEmission` as it stands: the emissive gain and the night factor. */
-  private readonly emission = new Float32Array([1, 0]);
+  /** `uEmission` as it stands: see `resolveEmission`, which fills it. */
+  private readonly emission = new Float32Array([1, 0, 1]);
+  /** The pass's emissive gain, the environment's until `setEmissiveGain`; and the open material's own. */
+  private passEmissiveGain = 1;
+  private materialEmissiveGain = 1;
   /** The ramp and each level's tint, as `resolveBloomResponse` writes them; the subtraction and white. */
   private readonly bloomResponse = defaultBloomResponse();
   /** In scene units, once `setBloom` has moved it; null reads the profile's. */
@@ -2211,7 +2215,7 @@ export class WebGL2Renderer implements RendererApi {
     const { gl } = this;
     gl.uniform4fv(u['uEnvironmentDials'] ?? null, this.environmentDials);
     gl.uniform4fv(u['uEnvironmentMixing'] ?? null, this.environmentMixing);
-    gl.uniform2fv(u['uEmission'] ?? null, this.emission);
+    gl.uniform3fv(u['uEmission'] ?? null, this.emission);
     gl.uniform4fv(u['uBaseDecals'] ?? null, this.baseDecalFloats);
     gl.uniform1f(u['uGrain'] ?? null, this.grainAmount);
     gl.uniform1i(u['uFogEnabled'] ?? null, this.surfaceFog);
@@ -4055,7 +4059,7 @@ export class WebGL2Renderer implements RendererApi {
    * whether each is done, which does not wait, and yields between asks. A driver that never says
    * done is asked the way that waits after `READY_MAX_POLLS`, so this cannot hang a loading screen.
    *
-   * **With `leanShaders`, everything drawn so far has its lean program as well**: see the other backend's.
+   * **With `leanShaders`, everything drawn so far has a lean program as well**: see the other backend's.
    */
   async ready({ leanShaders = false, lamps = [], onProgress }: ReadyOptions = {}): Promise<void> {
     this.releaseRun();
@@ -4086,7 +4090,7 @@ export class WebGL2Renderer implements RendererApi {
         await new Promise<void>((resolve) => setTimeout(resolve, READY_POLL_MS));
       }
     }
-    if (wantsLeans && !this.contextLost) await this.leans.makeAll(onLanded);
+    if (wantsLeans && !this.contextLost) await this.leans.makeFirsts(onLanded);
   }
 
   dispose(options: { releaseContext?: boolean } = {}): void {
@@ -5102,6 +5106,8 @@ export class WebGL2Renderer implements RendererApi {
       environmentGain === undefined ? null : Math.max(0, environmentGain);
     this.materialSpared = 1 - Math.min(1, Math.max(0, material?.weathered ?? 1));
     this.writeEnvironmentDials();
+    this.materialEmissiveGain = emissiveGainOf(material);
+    this.writeEmission();
     /* What the blur spreads this skin by: the last material to name a profile says. */
     const model = material?.model;
     warnUnpagedLightmap(model, material?.modelMap);
@@ -6145,7 +6151,8 @@ export class WebGL2Renderer implements RendererApi {
    *
    * Pass state, like `setSurfaceTexture`, and for the same reason: emissive strength
    * belongs to a *material* and a material covers many draws. `bindMeshPass` sets it from
-   * `env.emissiveGain` and this overrides it between draws.
+   * `env.emissiveGain` and this overrides it between draws. A material's own
+   * (`SurfaceMaterial.emissiveGain`) multiplies whichever of the two stands.
    *
    * It exists because emissive is per-vertex data, so anything that *pulses* — a threshold
    * breathing, a ceiling answering a kick drum — could not be expressed at all without
@@ -6157,8 +6164,18 @@ export class WebGL2Renderer implements RendererApi {
     this.releaseRun();
     if (this.contextLost) return;
     this.materials.dirty();
-    this.emission[0] = gain;
-    this.writeFlatVector('uEmission', this.emission);
+    this.passEmissiveGain = gain;
+    this.writeEmission();
+  }
+
+  /** The pass's gain and the material's into the dial, and nowhere where neither moved it: asked of every material. */
+  private writeEmission(): void {
+    const { emission } = this;
+    const own = this.materialEmissiveGain;
+    const gain = this.passEmissiveGain * own;
+    if (emission[0] === Math.fround(gain) && emission[2] === Math.fround(own)) return;
+    resolveEmission(this.passEmissiveGain, emission[1] as number, own, emission);
+    this.writeFlatVector('uEmission', emission);
   }
 
   /* -- Instanced meshes --------------------------------------------------------------- */
@@ -11277,7 +11294,7 @@ export class WebGL2Renderer implements RendererApi {
     this.overlayTexture = null;
     /* Nor an ambient of its own: the frame's, until a draw asks. See `setAmbientSH`. */
     this.ambientSH.fill(0);
-    /* No reflection and an environment at its own brightness; the emission the world asks for. */
+    /* No reflection and an environment at its own brightness. */
     this.passReflectivity = 0;
     this.passEnvironmentGain = 1;
     this.materialReflectivity = null;
@@ -11288,8 +11305,10 @@ export class WebGL2Renderer implements RendererApi {
     this.materialSpared = 0;
     /* And no mixing, for the same reason. See `setEnvironmentMixing`. */
     noEnvironmentMixing(this.environmentMixing);
-    this.emission[0] = env.emissiveGain;
-    this.emission[1] = env.nightFactor;
+    /* What the world asks of everything that glows, and nothing of a material's own. */
+    this.passEmissiveGain = env.emissiveGain;
+    this.materialEmissiveGain = 1;
+    resolveEmission(env.emissiveGain, env.nightFactor, 1, this.emission);
     /* The moving layer's own matrix, the first time a frame draws that layer with one. */
     this.askMovingSun(env);
     /* No dither and no weighting: every draw whole, until a crossfade or an opacity asks. */
@@ -11600,7 +11619,7 @@ export class WebGL2Renderer implements RendererApi {
     gl.uniform4fv(u['uSurfaceScene'] ?? null, this.surfaceScene);
     bindAtmosphere(gl, u, env, this.mediumHeight(camera), this.waterHere);
     /* The emissive gain and the night factor, as the pass set them. See `uEmission`. */
-    gl.uniform2fv(u['uEmission'] ?? null, this.emission);
+    gl.uniform3fv(u['uEmission'] ?? null, this.emission);
     /* Absent means zero, so a world written before this term existed adds nothing. */
     gl.uniform1f(u['uNightEmissive'] ?? null, env.nightEmissive ?? 0);
     /*

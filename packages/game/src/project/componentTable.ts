@@ -1298,6 +1298,12 @@ export const COMPONENTS: readonly ComponentKind[] = [
         unit: 'm',
       }),
       number('push', 'Pushes', 2, 'How hard it shoves loose things.', { min: 0, max: 50 }),
+      toggle(
+        'stays',
+        'Stays in the world',
+        false,
+        'Never steps to where there is nothing at all below, however far, and is back where it last stood if it ends up there. A pit with a floor is walked into as ever.',
+      ),
       toggle('turns', 'Turns', true, 'Off keeps facing the way it was placed.'),
       choice(
         'faces',

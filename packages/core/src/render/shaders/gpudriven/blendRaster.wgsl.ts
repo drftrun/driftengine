@@ -235,7 +235,7 @@ fn blendFrag(in: BlendVarying) -> BlendTargets {
   surface.toEye = toEye;
   surface.roughness = entry.surface.x;
   surface.specular = entry.surface.y;
-  surface.emissive = entry.tint.w + in.emissive;
+  surface.emissive = (entry.tint.w + in.emissive) * entry.extra.w;
   /* Where the pane glows, as the shading pass decides it: the albedo times the emissive map. */
   var emissiveMapped = vec3<f32>(1.0);
   if (entry.programs.w != NO_PROGRAM_HERE) {

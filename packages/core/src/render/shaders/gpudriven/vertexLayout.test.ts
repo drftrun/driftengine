@@ -33,9 +33,13 @@ test('BOTH SHADERS READ A VERTEX\u2019S GLOW AT FLOAT ELEVEN AND ADD IT TO THE M
   expect(SHADE_MATERIAL_WGSL).toContain(
     'let glow = emissiveOf(i0) * weights.c.x + emissiveOf(i1) * weights.c.y + emissiveOf(i2) * weights.c.z;',
   );
-  expect(SHADE_MATERIAL_WGSL).toContain('litSurface.emissive = entry.tint.w + glow;');
+  expect(SHADE_MATERIAL_WGSL).toContain(
+    'litSurface.emissive = (entry.tint.w + glow) * entry.extra.w;',
+  );
   expect(BLEND_RASTER_WGSL).toContain('out.emissive = vertices[at + 11u];');
-  expect(BLEND_RASTER_WGSL).toContain('surface.emissive = entry.tint.w + in.emissive;');
+  expect(BLEND_RASTER_WGSL).toContain(
+    'surface.emissive = (entry.tint.w + in.emissive) * entry.extra.w;',
+  );
 });
 
 test('the shading pass declares the decode resources where the pass binds them', () => {

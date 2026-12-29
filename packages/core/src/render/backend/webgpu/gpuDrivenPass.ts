@@ -93,6 +93,7 @@ import {
   gpuDrivenSupported,
   recordGpuDrivenStages,
 } from '../../gpudriven/pipeline.ts';
+import { emissiveGainOf } from '../../emissiveGain.ts';
 import { resolveGlass, type GlassOptions, type ResolvedGlass } from '../../glass.ts';
 import type { GlassShadows } from '../../renderQuality.ts';
 import { GLASS_TINT_BLEND } from './glassTintPass.ts';
@@ -133,6 +134,7 @@ import { GPU_DRIVEN_VERTEX_FLOATS } from '../../gpudriven/sceneUpload.ts';
 import {
   GPU_DRIVEN_MATERIAL_FLOATS,
   collectPrograms,
+  MATERIAL_EMISSIVE_GAIN,
   writeMaterialTable,
   type GpuDrivenTextures,
   type MaterialPrograms,
@@ -297,6 +299,16 @@ export interface GpuDrivenMaterial {
   readonly tint: readonly [number, number, number];
   /** Added to the lit colour as `albedo * emissive`. Zero for an ordinary surface. */
   readonly emissive: number;
+  /**
+   * What everything this material gives off is multiplied by: its own `emissive` and the glow its
+   * meshes carry a vertex, on the frame's `emissiveGain`. 1 by default, 0 is out, held at nothing or
+   * more. The forward path's `SurfaceMaterial.emissiveGain`.
+   *
+   * **It can be moved while the pass is drawn** (`GpuDrivenPass.setEmissiveGain`), which is how a
+   * sign flickers here: the table is written once, when the pass is made, and a new `emissive` would
+   * be a new table.
+   */
+  readonly emissiveGain?: number;
   /**
    * 0 is a mirror and 1 is fully rough. Defaults to 1, which is the matte this pipeline had.
    *
@@ -579,6 +591,8 @@ export class GpuDrivenPass implements PassDefinition {
 
   private readonly scene: StreamingScene;
   private readonly materials: readonly GpuDrivenMaterial[];
+  /** Each material's emissive gain as it stands, so a table made after one was moved has it. */
+  private readonly emissiveGains: Float32Array;
 
   private device: GPUDevice | null = null;
   private width = 0;
@@ -1005,6 +1019,7 @@ export class GpuDrivenPass implements PassDefinition {
     this.decode = packDecodeTables(this.programs.programs);
     this.scene = scene;
     this.materials = materials;
+    this.emissiveGains = Float32Array.from(materials, emissiveGainOf);
     this.hasGlass = materials.some((material) => resolveGlass(material.glass, glassProbe));
     this.shadowSize = shadow.mapSize ?? DEFAULT_RENDER_QUALITY.directionalShadowMapSize;
     this.glassMode = shadow.glass ?? DEFAULT_RENDER_QUALITY.glassShadows;
@@ -1045,6 +1060,23 @@ export class GpuDrivenPass implements PassDefinition {
    */
   setView(view: GpuDrivenView): void {
     this.view = view;
+  }
+
+  /**
+   * Move one material's `emissiveGain`, from the next frame on: `material` is its place in the list
+   * the pass was made with. One number written to the table, so a street of flickering signs is a
+   * call a sign and nothing is built again. A place that is not in the list is refused by name.
+   */
+  setEmissiveGain(material: number, gain: number): void {
+    if (this.materials[material] === undefined) {
+      throw new Error(
+        `[driftengine] setEmissiveGain: this pass has ${this.materials.length} materials, and none at ${material}`,
+      );
+    }
+    this.emissiveGains[material] = emissiveGainOf({ emissiveGain: gain });
+    if (this.device === null || this.materialTable === null) return;
+    const at = (material * MATERIAL_FLOATS + MATERIAL_EMISSIVE_GAIN) * 4;
+    this.device.queue.writeBuffer(this.materialTable, at, this.emissiveGains, material, 1);
   }
 
   /**
@@ -1229,7 +1261,7 @@ export class GpuDrivenPass implements PassDefinition {
     device.queue.writeBuffer(
       this.materialTable,
       0,
-      writeMaterialTable(this.materials, this.programs.indices, MATERIAL_SLOTS),
+      writeMaterialTable(this.materials, this.programs.indices, MATERIAL_SLOTS, this.emissiveGains),
     );
 
     /*

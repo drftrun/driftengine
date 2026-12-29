@@ -28,6 +28,11 @@ import type { ClipEncodeRequest } from './clipSupport.ts';
 export interface ClipEncoderOptions extends ClipEncodeRequest {
   /** Audio sample rate, so the score and the encoder agree. */
   readonly sampleRate?: number;
+  /**
+   * False for a file of pictures alone, which has no audio track at all and opens in a browser that can encode no audio. True where absent: a track that
+   * is promised and never filled is one of no length, which some players take for a file that is cut short.
+   */
+  readonly sound?: boolean;
 }
 
 /**
@@ -101,7 +106,7 @@ export class ClipEncoder {
   }
 
   /**
-   * The audio codec the file carries, or null before `open` has configured one.
+   * The audio codec the file carries, or null before `open` has configured one and for a file without sound.
    *
    * Survives `finish`, deliberately: the caller asks *after* it has a blob.
    */
@@ -110,7 +115,7 @@ export class ClipEncoder {
   }
 
   private async configure(): Promise<void> {
-    const { width, height, fps, bitrate, sampleRate = 48000 } = this.options;
+    const { width, height, fps, bitrate, sampleRate = 48000, sound = true } = this.options;
 
     /*
      * The audio codec is *asked about* before anything is built, and that omission is
@@ -130,7 +135,7 @@ export class ClipEncoder {
       { codec: 'opus', muxed: 'opus' as const },
     ];
     let audioChoice: { codec: string; muxed: ClipAudioCodec } | null = null;
-    for (const candidate of audioCandidates) {
+    for (const candidate of sound ? audioCandidates : []) {
       const config = {
         codec: candidate.codec,
         sampleRate,
@@ -147,8 +152,8 @@ export class ClipEncoder {
         // A codec string this build does not recognise. Try the next.
       }
     }
-    if (audioChoice === null) throw new Error('This browser cannot encode clip audio.');
-    this.chosenAudio = audioChoice.muxed;
+    if (sound && audioChoice === null) throw new Error('This browser cannot encode clip audio.');
+    this.chosenAudio = audioChoice?.muxed ?? null;
 
     const { Muxer, ArrayBufferTarget } = await import('mp4-muxer');
     const target = new ArrayBufferTarget();
@@ -156,7 +161,9 @@ export class ClipEncoder {
       target,
       fastStart: 'in-memory',
       video: { codec: 'avc', width, height },
-      audio: { codec: audioChoice.muxed, numberOfChannels: 2, sampleRate },
+      ...(audioChoice === null
+        ? {}
+        : { audio: { codec: audioChoice.muxed, numberOfChannels: 2, sampleRate } }),
     });
     this.target = target;
     this.muxer = muxer as unknown as MuxerLike;
@@ -189,6 +196,7 @@ export class ClipEncoder {
     }
     if (!configured) throw new Error('This browser cannot encode video at that size.');
     this.video = video;
+    if (audioChoice === null) return;
 
     const audio = new AudioEncoder({
       output: (chunk, meta) => this.muxer?.addAudioChunk(chunk, meta),

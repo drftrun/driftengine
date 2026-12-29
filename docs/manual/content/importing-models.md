@@ -135,6 +135,18 @@ with how many triangles that is, which mesh the largest piece belongs to and whe
 every model whose materials have one side. An importer of your own can ask it once as a model comes in: it is a fifth of a second for
 150,000 triangles, so not at every load.
 
+### Two sheets that look at each other
+
+A page, a leaf or the wall of a tent has two sides, and is often made as two sheets. Made right, they look away from each other. Made the
+other way, light gets in at their edges and nowhere else, so the thing is dark with a bright rim and flickers in shadow. The baker says
+so once a mesh, with how many square centimetres that is, how far apart they are and where the largest is. Turn both sheets round, or keep
+one and draw it from both sides.
+
+It looks for faces up to 5 mm apart, and less on something small. The pages of a book, the planks of a floor and the walls of a groove are
+as near together and are not told of. A lining that lies on what is under it, in one mesh with it, is, though nothing is wrong. Two sheets that are
+two meshes are not found. `facingSheets(mesh, { unit })` is the same check for an importer of your own, and answers with `area`, `gap` and
+`at`, or `null`. It takes about a second and a half for a million triangles.
+
 ## Onto the screen
 
 ```ts sample=models/main.ts#load

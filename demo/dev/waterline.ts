@@ -383,6 +383,7 @@ async function main(): Promise<void> {
   const costs: number[] = [];
   const passes: Readonly<Record<string, number>>[] = [];
   const { gpuTimer } = renderer;
+  let lastAsked = Infinity;
   const tick = (): void => {
     gpuTimer.beginFrame();
     gpuTimer.begin('rest');
@@ -393,7 +394,11 @@ async function main(): Promise<void> {
     if (cost !== null) costs.push(cost.rest);
     if (cost?.passes !== undefined) passes.push(cost.passes);
     still += 1;
-    if (still === 90) (globalThis as { held?: string }).held = backend;
+    if (still === 90) {
+      /* What the first frames asked for may still be on its way to be compiled, on a busy machine for seconds, and a picture taken then is of what stands in for it. */
+      void renderer.ready().then(() => (lastAsked = still));
+    }
+    if (still === lastAsked + 90) (globalThis as { held?: string }).held = backend;
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);

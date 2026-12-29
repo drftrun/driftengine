@@ -103,6 +103,9 @@ export type {
   GroundProbeHit,
 } from './controller.ts';
 export { AIRBORNE, CharacterController, GROUNDED, SLIDING } from './controller.ts';
+export { Brink } from './brink.ts';
+export type { DrawnGround, UnheldGround, UnheldOptions } from './unheldGround.ts';
+export { unheldGround } from './unheldGround.ts';
 export type { PoseTarget, Ragdoll, RagdollOptions, RagdollTip } from './ragdoll.ts';
 export { ragdollFromBones } from './ragdoll.ts';
 export type { TyreCurve, VehicleInput, VehicleOptions, WheelOptions } from './vehicle.ts';

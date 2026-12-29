@@ -250,4 +250,30 @@ describe('somebody at an edge', () => {
       2,
     );
   });
+
+  it('ENDS WITH BOTH FEET TURNED AS THEY STAND, so that nothing goes in the picture after the last', () => {
+    const one = climber();
+    /* Toes out by a third of a right angle, as people stand. */
+    const stands = (): Pose =>
+      turned(
+        turned(standing(), 'leftFoot', about([0, 1, 0], 0.5)),
+        'rightFoot',
+        about([0, 1, 0], -0.5),
+      );
+    for (let k = 0; k < 20; k += 1)
+      one.hang(stands(), under(one), EDGE, FRAME, { weight: 1, hasWall: true });
+    one.begin(under(one), EDGE);
+    const m = at(1, 3 + one.stands, 0, 2);
+    const last = stands();
+    one.climb(last, m, EDGE, 1);
+    const landed = stands();
+    one.climb(landed, m, EDGE, 0.8);
+    for (const name of ['leftToe', 'rightToe']) {
+      expect(far(seenAt(last, m, name), seenAt(stands(), m, name)), name).toBeLessThan(0.004);
+      expect(
+        far(seenAt(landed, m, name), seenAt(last, m, name)),
+        'and from when it came down',
+      ).toBeLessThan(0.004);
+    }
+  });
 });

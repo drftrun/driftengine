@@ -2,22 +2,22 @@
 
 exports[`all sixteen fragment permutations are stable, by hash 1`] = `
 {
-  "directionalShadows": "6905aea6:355622",
-  "directionalShadows+environmentProbe": "e4aa3971:382178",
-  "directionalShadows+environmentProbe+nightEmissive": "4b5d9a5f:384664",
-  "directionalShadows+nightEmissive": "ce83a958:358108",
-  "environmentProbe": "6c5ad208:352104",
-  "environmentProbe+nightEmissive": "c34fb00a:354590",
-  "nightEmissive": "f15a7e93:328034",
-  "none": "84b0a9ad:325548",
-  "pointShadows": "8a64609e:366456",
-  "pointShadows+directionalShadows": "e12e7175:396530",
-  "pointShadows+directionalShadows+environmentProbe": "c54cce9a:423086",
-  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "7f457008:425572",
-  "pointShadows+directionalShadows+nightEmissive": "3cabf3e7:399016",
-  "pointShadows+environmentProbe": "41aacdeb:393012",
-  "pointShadows+environmentProbe+nightEmissive": "a3843b19:395498",
-  "pointShadows+nightEmissive": "baee5c40:368942",
+  "directionalShadows": "03645de7:355783",
+  "directionalShadows+environmentProbe": "9d302a58:382339",
+  "directionalShadows+environmentProbe+nightEmissive": "d6ee618a:384884",
+  "directionalShadows+nightEmissive": "46ec05f3:358328",
+  "environmentProbe": "faa08e23:352265",
+  "environmentProbe+nightEmissive": "95151eaf:354810",
+  "nightEmissive": "362564e4:328254",
+  "none": "99b8f5be:325709",
+  "pointShadows": "b50490e5:366617",
+  "pointShadows+directionalShadows": "97c93590:396691",
+  "pointShadows+directionalShadows+environmentProbe": "87d0c3df:423247",
+  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "0a542bc7:425792",
+  "pointShadows+directionalShadows+nightEmissive": "49da5956:399236",
+  "pointShadows+environmentProbe": "0dc362b0:393173",
+  "pointShadows+environmentProbe+nightEmissive": "45f79632:395718",
+  "pointShadows+nightEmissive": "5c998bad:369162",
 }
 `;
 
@@ -580,10 +580,11 @@ uniform vec4 uClipPlane;
 uniform vec4 uSurfaceScene;
 /**
  * What emission is multiplied by: x the gain (\`setEmissiveGain\`, the environment's own until a
- * draw moves it), y the night factor emission is gated on. One row where two floats were two
- * (\`uniformVectorBudget.ts\`).
+ * draw moves it) times the material's own (\`SurfaceMaterial.emissiveGain\`), y the night factor
+ * emission is gated on, z the material's own by itself, for what the pass's gain does not reach. One
+ * row where three floats were three (\`uniformVectorBudget.ts\`). See \`emissiveGain.ts\`.
  */
-uniform vec2 uEmission; // wgsl:material
+uniform vec3 uEmission; // wgsl:material
 /**
  * Emission that only shows where the dominant light does not reach. 0 is off and is the default.
  *
@@ -8057,8 +8058,10 @@ void main() {
      * repair and changed nothing.
      */
     if (uNightEmissive > 0.0) {
-      /* The same emission, so the same map: a night side is not a different material. */
-      lit += emissiveTint * emissiveMapped * uNightEmissive * vEmissive * max(-sunDot, 0.0);
+      /* The same emission, so the same map and the material's own gain: a night side is not a
+         different material. */
+      lit += emissiveTint * emissiveMapped * uNightEmissive * uEmission.z * vEmissive
+        * max(-sunDot, 0.0);
     }
 
     // Arrival glow: a world-space box lit independently of the clock, so

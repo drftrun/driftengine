@@ -165,8 +165,8 @@ whatever happened. Go on drawing while you wait for it.
 Once a game is under way, each surface gets a lit shader cut down to what it uses: a leaf has its cutout and
 no glass, a pane its glass and no relief, and a frame without a lamp nothing that lamps need. It draws the same
 picture for less of the GPU. Each is compiled a little after something new is first drawn, and a slow device can
-miss frames while it is. Behind a loading screen, have them all made for what has been drawn so far: draw each
-place the player will come to once, from where they come in, and then wait.
+miss frames while it is. Behind a loading screen, have one made for each surface that has been drawn so far: draw
+each place the player will come to once, from where they come in, and then wait.
 
 ```ts sample=snippets/quality.ts#shaders
 /** Every place once, and then the shaders all of it needs, on the bar the files were on. */
@@ -187,12 +187,15 @@ export async function drawThenWait(
 }
 ```
 
-Once is enough. Each thing is made for every kind of lamp the game has shown so far, whichever it was drawn under,
-and a batch of instances in a colour of its own as well. If a kind is still to come that no picture has had yet, name it:
-`lamps: ['none', 'all']`, where `'none'` is a frame with no lamp, `'bare'` one whose lamps are plain points, and
-`'all'` one with a lamp that casts a shadow, has a cone, a profile or a cookie, or is a rectangle. The screen stays
-up longer by as many compiles, so a game that cannot wait that long waits for a few seconds and lets the rest finish
-behind its title. `leanShaders: false` in the profile does without them, for a view where things are added and
+Once is enough, and one shader a surface is all you wait for. It draws that surface under every kind of lamp the
+game has shown so far, whichever it was drawn under. The even shorter ones, for a frame without a lamp or for a
+batch in one colour, come later behind the game, one at a time and only for what is really drawn that way. Until
+then the first one stands in for them, so nothing is missing and nothing pops.
+
+If a kind of lamp is still to come that no picture has had yet, name it: `lamps: ['none', 'all']`, where `'none'`
+is a frame with no lamp, `'bare'` one whose lamps are plain points, and `'all'` one with a lamp that casts a shadow,
+has a cone, a profile or a cookie, or is a rectangle. A game that cannot wait that long waits for a few seconds and
+lets the rest finish behind its title. `leanShaders: false` in the profile does without them, for a view where things are added and
 removed all the time, as an editor's is.
 
 ## Three defaults that surprise people

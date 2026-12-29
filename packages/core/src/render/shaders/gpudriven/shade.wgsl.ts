@@ -776,7 +776,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   litSurface.specular = entry.surface.y;
   /* Interpolated as the colour is, and added: the sandbox's block light is a glow a vertex. */
   let glow = emissiveOf(i0) * weights.c.x + emissiveOf(i1) * weights.c.y + emissiveOf(i2) * weights.c.z;
-  litSurface.emissive = entry.tint.w + glow;
+  litSurface.emissive = (entry.tint.w + glow) * entry.extra.w;
   litSurface.emissiveColour = albedo * emissiveMapped;
   litSurface.shade = shade;
   litSurface.reflectivity = entry.surface.z;

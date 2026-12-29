@@ -1,4 +1,5 @@
 import { BODY_DYNAMIC } from './bodies.ts';
+import { Brink } from './brink.ts';
 import { createRayHit } from './query.ts';
 import type { QueryFilter, RayHit } from './query.ts';
 import { capsuleShape, sphereShape } from './shape.ts';
@@ -66,6 +67,12 @@ export interface ControllerOptions {
    * has not asked.
    */
   ground?: GroundProbe;
+  /**
+   * What happens where there is nothing at all below, however far: `'falls'`, which is what is done unless said, or
+   * `'stays'`. That turns a step over such an edge along it, takes one straight at it not at all, and brings whoever is
+   * over nothing all the same back to where they last stood. A pit with a floor is no such place. See `brink.ts`.
+   */
+  overNothing?: 'falls' | 'stays';
 }
 
 /**
@@ -251,6 +258,8 @@ export class CharacterController {
   readonly slideBoost: number;
   readonly pushStrength: number;
   readonly filter: QueryFilter | undefined;
+  /** What keeps it from the end of the world, where it was asked to stay, and whether that did anything. */
+  readonly brink: Brink | null;
 
   /** Ticks since the character last had ground under it. */
   private airTicks = 0;
@@ -293,6 +302,7 @@ export class CharacterController {
     this.pushStrength = options.pushStrength ?? 1;
     this.filter = options.filter;
     this.probe = options.ground ?? null;
+    this.brink = options.overNothing === 'stays' ? new Brink(this.probe) : null;
   }
 
   /**
@@ -360,9 +370,15 @@ export class CharacterController {
   /** Advance one fixed tick. */
   move(world: PhysicsWorld, dt: number, input: ControllerInput): void {
     this.senseGround(world);
+    const wasGrounded = this.state === GROUNDED;
+    const { x, y, z } = this;
     this.applyFeel(dt, input);
     this.sweep(world, dt);
     this.standOnSurface(dt);
+    if (this.brink !== null) {
+      this.readPose();
+      this.brink.keep(world, this, this.pose, x, y, z, wasGrounded);
+    }
     this.senseGround(world);
   }
 

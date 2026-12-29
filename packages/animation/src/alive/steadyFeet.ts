@@ -191,6 +191,34 @@ export class SteadyFeet {
     this.begun = true;
   }
 
+  /**
+   * A foot was taken so far over the ground by something of the game's own, in the world, and is there from now on: a belt it stands on, ice, somebody who shoves it. A foot that stands goes on standing there, and one in the air comes
+   * down from there.
+   *
+   * **All that is remembered of it goes along.** Moved in the pose alone it is back in the next picture, and what was a hand's breadth aside is a foot that shakes. What does it in every picture anew, after this and before the
+   * pose is drawn, needs `putBack` and not this.
+   */
+  moves(side: 'left' | 'right', x: number, z: number): void {
+    const f = this.feet[side === 'left' ? 0 : 1];
+    if (!this.known) return;
+    if (f.held)
+      for (const one of [f.place, f.given]) {
+        one[0] = (one[0] as number) + x;
+        one[2] = (one[2] as number) + z;
+      }
+    else {
+      /* Off where its movement has it by what it is now and this, and that is put right as after any step. */
+      f.rest[0] = (f.last[0] as number) - (f.was[0] as number) + x;
+      f.rest[1] = 0;
+      f.rest[2] = (f.last[2] as number) - (f.was[2] as number) + z;
+      f.since = 0;
+      f.ahead = Number.NaN;
+      f.more = f.aside = 0;
+    }
+    f.last[0] = (f.last[0] as number) + x;
+    f.last[2] = (f.last[2] as number) + z;
+  }
+
   /** The body was put somewhere else: nothing of where its feet were is left. */
   settle(): void {
     this.known = this.begun = false;
@@ -211,12 +239,16 @@ export class SteadyFeet {
     const { joints, feet } = this;
     standAt(at);
     const k = (this.leg / 0.8) * size;
+    const rose = (centre[1] as number) - (this.at[1] as number);
+    /*
+     * Over the ground, and not up: whoever climbs a step is lifted by it, and their feet with them. Counted as a pace of its own, a foot that stood was let go of on every stair, a hand's breadth back in one picture.
+     */
     const went = sizeOf(
       (centre[0] as number) - (this.at[0] as number),
-      (centre[1] as number) - (this.at[1] as number),
+      0,
       (centre[2] as number) - (this.at[2] as number),
     );
-    if (this.known && went > PUT * k) this.settle();
+    if (this.known && sizeOf(went, rose, 0) > PUT * k) this.settle();
 
     /* What the movement itself has each foot do, before anything of the last one is mixed into it. */
     standIn(joints, told ?? pose);
@@ -346,7 +378,7 @@ export class SteadyFeet {
       const over =
         sizeOf(
           (spot[0] as number) - (f.was[0] as number),
-          (spot[1] as number) - (f.was[1] as number),
+          (y - (f.said[1] as number)) * size,
           (spot[2] as number) - (f.was[2] as number),
         ) / dtSec;
       f.still = own < SLOW * k ? f.still + dtSec : 0;

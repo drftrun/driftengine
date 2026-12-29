@@ -9,6 +9,7 @@ import {
   ArmReach,
   AwakeFace,
   FigureWatch,
+  headHangs,
   HangingChain,
   Jolt,
   JointFollowers,
@@ -16,20 +17,33 @@ import {
   OntoMark,
   PersonRetarget,
   PoseLayer,
+  PoseRarity,
   Skeleton,
   bakeSolid,
   StrideTurn,
   barOf,
   gripOn,
+  fitClip,
+  fleshOf,
   helperJoints,
   personBars,
+  pinchOn,
   personHands,
   personLimits,
+  restsOf,
   retargetPersonClip,
-  settleClip,
   watchClip,
+  skinInSight,
+  withoutHidden,
 } from '@driftengine/animation';
-import type { Outline, PersonJoints, Pose, RetargetPerson } from '@driftengine/animation';
+import type {
+  Outline,
+  PersonBody,
+  PersonJoints,
+  Pinch,
+  Pose,
+  RetargetPerson,
+} from '@driftengine/animation';
 import type { AnimationClip, MeshData } from '@driftengine/drft';
 
 declare const skeleton: Skeleton;
@@ -49,6 +63,23 @@ export const wrong = (): readonly string[] => watch.found().map(({ says }) => sa
 /** Or a clip by itself, as it is brought in. */
 export const wrongIn = (clip: AnimationClip): readonly string[] =>
   watchClip(clip, watch, rest).map(({ says }) => says);
+// #endregion
+
+declare const clips: readonly AnimationClip[];
+
+// #region rare
+/** Made once, of every clip the game has. */
+const rarity = new PoseRarity(skeleton.joints, person, rest, clips);
+/** Of what was drawn: a picture in which an arm is where next to none of them has one, to be looked at. */
+export function strange(shown: Pose, second: number): string | null {
+  const { leftArm, rightArm } = rarity.of(shown);
+  const arm = leftArm.inAHundred < rightArm.inAHundred ? leftArm : rightArm;
+  if (arm.inAHundred >= 0.5) return null;
+  return `an arm at ${second.toFixed(2)} s, ${arm.far.toFixed(0)} degrees from any`;
+}
+/** And where a clip is rarest that was made or brought in, the rarest part of it first. */
+export const rarestIn = (clip: AnimationClip): readonly string[] =>
+  rarity.rarestIn(clip).map(({ says }) => says);
 // #endregion
 
 // #region reach
@@ -127,6 +158,19 @@ export const goesOut = (
 ): number => fist.step(pose, face, toLanding, dt);
 // #endregion
 
+// #region takesUp
+/** `share` goes from 0 to 1 on the way down and back to 0 with the thing in their hand. */
+export function takesUp(person: PersonBody, thing: ArrayLike<number>, share: number): void {
+  if (share > 0)
+    person.reach('right', thing, {
+      weight: share,
+      palm: [0, -1, 0],
+      fingers: [0, 0, 1],
+      thick: 0.02,
+    });
+}
+// #endregion
+
 // #region tail
 const tail = new HangingChain(skeleton.joints, {
   joints: ['tail1', 'tail2', 'tail3', 'tail4'],
@@ -143,6 +187,14 @@ export const struck = (at: ArrayLike<number>, by: ArrayLike<number>): void => jo
 export function shaken(pose: Pose, dt: number): void {
   jolt.step(dt);
   jolt.apply(pose, model);
+}
+// #endregion
+
+// #region hidden
+/** Once, as somebody is dressed: their skin without what nobody will ever see of it. */
+export function dressed(body: MeshData, clothes: readonly MeshData[], lifted: readonly Pose[]) {
+  const poses = [...headHangs(skeleton.joints, person, rest), ...lifted];
+  return withoutHidden(body, skinInSight(body, clothes, skeleton, poses));
 }
 // #endregion
 
@@ -192,8 +244,11 @@ export function broughtIn(
     personLimits(skeleton.joints, rest, person),
   );
   const touch = new BodyTouch(skeleton, bakeSolid(clothes), hands, { limits });
-  const settled = settleClip(own, touch, { rest });
-  return { clip: settled, wrong: watchClip(settled, watch, rest).map(({ says }) => says) };
+  /* What lies on what is read off it once; look it over, and keep it with the clip. */
+  const rests = restsOf(own, touch, { person, rest });
+  const { clip: fitted, gave } = fitClip({ ...own, rests }, touch, { person, rest, limits });
+  const wrong = watchClip(fitted, watch, rest).map(({ says }) => says);
+  return { clip: fitted, gave, wrong };
 }
 /** And once more with left for right. */
 export const mirrored = (clip: AnimationClip, theirs: RetargetPerson): AnimationClip =>
@@ -202,3 +257,35 @@ export const mirrored = (clip: AnimationClip, theirs: RetargetPerson): Animation
     new PersonRetarget(theirs, { joints: skeleton.joints, rest, person }, { isMirrored: true }),
   );
 // #endregion
+
+declare const card: Readonly<Record<'left' | 'right', Pinch>>;
+// #region reads
+/** A letter in their right hand, turned to their own eyes, with the other hand at its corner. */
+export function reads(
+  person: PersonBody,
+  at: ArrayLike<number>,
+  weight: number,
+  out: Float32Array,
+) {
+  person.holds('right', card.right, {
+    reads: 'eyes',
+    at,
+    weight,
+    other: { pinch: card.left, x: -0.1, y: 0 },
+  });
+  /* After `show`: where the letter is, to draw it there. */
+  person.thing('right', out);
+}
+// #endregion
+/** How each hand has it, found once as a game loads. */
+export const cardOf = (meshes: readonly MeshData[]): Record<'left' | 'right', Pinch> => {
+  const pinch = (side: 'left' | 'right'): Pinch => {
+    const { tip, palm = [0, -1, 0], fingers = [] } = hands[side];
+    const hand = { hand: tip, palm, fingers };
+    return pinchOn(skeleton.joints, rest, hand, {
+      thick: 0.0007,
+      flesh: fleshOf(meshes, skeleton.joints, rest, hand),
+    });
+  };
+  return { left: pinch('left'), right: pinch('right') };
+};

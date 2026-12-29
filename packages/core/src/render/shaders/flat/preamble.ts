@@ -415,10 +415,11 @@ uniform vec4 uClipPlane;
 uniform vec4 uSurfaceScene;
 /**
  * What emission is multiplied by: x the gain (\`setEmissiveGain\`, the environment's own until a
- * draw moves it), y the night factor emission is gated on. One row where two floats were two
- * (\`uniformVectorBudget.ts\`).
+ * draw moves it) times the material's own (\`SurfaceMaterial.emissiveGain\`), y the night factor
+ * emission is gated on, z the material's own by itself, for what the pass's gain does not reach. One
+ * row where three floats were three (\`uniformVectorBudget.ts\`). See \`emissiveGain.ts\`.
  */
-uniform vec2 uEmission; // wgsl:material
+uniform vec3 uEmission; // wgsl:material
 #if NIGHT_EMISSIVE
 /**
  * Emission that only shows where the dominant light does not reach. 0 is off and is the default.

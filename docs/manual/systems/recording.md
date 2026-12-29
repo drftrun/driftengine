@@ -393,6 +393,58 @@ Three things to know:
 - A browser whose audio listener has no `positionX` to schedule, which has been so in Firefox, hears the
   whole film from where the ears were last.
 
+## Filming a page from outside
+
+A trailer is easier made without the game knowing. `film.mjs` opens your running page in Chrome, stops its clock, and goes on one
+picture at a time:
+
+```sh
+npx vite
+node node_modules/@driftengine/media/scripts/film.mjs http://localhost:5173/ --seconds=10 --fps=60 --size=1920x1080 --out=film.mp4
+```
+
+Every picture is in the file and each is exactly one later than the one before, on a machine that draws eight a second too. A page that
+was slowed to a fifth of a second a picture came out as the same film, to the bit. The page needs no change, so a deployed game can be
+filmed. As a function it takes what is pressed as well, each at its second of the film:
+
+```ts sample=snippets/recording.ts#page
+/** Six seconds of the running game, from a script of your own in Node: two keys and a tap, at their seconds of the film. */
+export const shot = () =>
+  filmPage({
+    url: 'http://localhost:5173/',
+    ready: 'globalThis.game',
+    seconds: 6,
+    fps: 60,
+    width: 1920,
+    height: 1080,
+    out: 'shots/walk.mp4',
+    script: [
+      { at: 0.5, hold: ['KeyW'] },
+      { at: 2, tap: 'Space' },
+      { at: 4, hold: [] },
+    ],
+  });
+```
+
+- **What goes by the film's clock** is animation frames, `performance.now`, `Date`, timers, CSS animations and every `AudioContext`. A
+  worker's own clock, a server and an `<audio>` or `<video>` element do not. The two elements are silent in the film, and it says so.
+- **What is heard** is what the page plays, rendered as far as each picture. A sound starts within 3 ms of the picture that starts it. It
+  need not be the engine's audio. `--track=music.mp3` lays a file under it, and `--sound=none` leaves the page's own out.
+- **When it begins.** `ready` is an expression that is true in the page once it can be filmed. `skip` seconds are played first and not
+  kept, one where you say nothing.
+- **What is pressed.** A moment has `at` and one or more of `hold`, `tap`, `click`, `move`, `down`, `up`, `touch` and `run`. On the command
+  line, `--script=shot.mjs` takes a file whose default export is that list, or an object with it and any other option.
+- **A camera of its own.** `each` is a function that runs in the page before every picture, with the seconds and the picture's number.
+- **What is filmed** is the largest canvas. `--page` films the whole page, with the HTML over it, and takes a few times longer. `--scale=2`
+  draws twice as fine each way and scales it down.
+
+**It needs Chrome, Chromium or Edge and a graphics card, and it does not need ffmpeg.** The browser encodes the pictures. With ffmpeg
+installed, two things are better: the sound is AAC on Linux, where Chrome writes Opus, which some apps will not play, and
+`--encoder=ffmpeg` makes the file by quality and not by a bitrate. A browser without H.264 needs it.
+
+It takes at least a second for sixty pictures. What the browser encodes is held in memory until it is done, so film minutes at 4K in
+parts, or with ffmpeg.
+
 ## Before offering a button
 
 ```ts sample=snippets/recording.ts#offer

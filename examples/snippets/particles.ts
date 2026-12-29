@@ -1,6 +1,6 @@
 /**
  * Particles a game positions itself, particles a compute shader writes, sprites from a flipbook,
- * and a flock of birds.
+ * flames that hide and glow in one draw, and a flock of birds.
  *
  * A snippet, typechecked with the examples and quoted by the manual's particles chapter.
  */
@@ -135,6 +135,36 @@ export function stepFlipbook(particles: ParticleInstances): void {
   const frames = particles.frames;
   if (frames === undefined) return;
   for (let i = 0; i < particles.count; i += 1) frames[i] = (particles.ages[i] ?? 0) * 15.999;
+}
+// #endregion
+
+// #region flame
+/**
+ * Fire in one draw. A core that hides what is behind it and an edge that only glows, from an image
+ * saved with its colour already multiplied by its alpha.
+ */
+export function flames(renderer: RendererApi, flipbook: SurfaceTextureHandle): ParticleHandle {
+  return renderer.createParticles(200, {
+    material: 'sprite',
+    blend: 'premultiplied',
+    premultipliedImage: true,
+    texture: flipbook,
+    cells: [4, 4],
+    fog: true,
+    sort: true,
+  });
+}
+
+/** Fire that turns into its own smoke: born as light alone, and hiding all it covers by the end. */
+export function burning(renderer: RendererApi, puff: SurfaceTextureHandle): ParticleHandle {
+  return renderer.createParticles(200, {
+    material: 'sprite',
+    blend: 'premultiplied',
+    cover: [0, 1],
+    texture: puff,
+    fog: true,
+    sort: true,
+  });
 }
 // #endregion
 

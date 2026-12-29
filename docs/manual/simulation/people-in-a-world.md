@@ -78,10 +78,13 @@ it by.
 | An arm swings through a pose nobody was in as one movement goes over to the next            | `CarryOver`, by `begins`                                |
 | A hand stops short with the arm out straight, or lies beside the rail                       | `reach` with `palm`, which is `ArmReach` and `HandTurn` |
 | A hand is inside a coat, or jumps from the front of them to the side                        | `BodyTouch`, with `touch`                               |
+| A leg, a back or a head is turned another way in the next picture, and nobody said why      | `Momentum`                                              |
 | A hand is a hand's breadth somewhere else in the next picture                               | `CalmHands`                                             |
 | A knee or an elbow falls out to the side, or changes sides                                  | limits, and `BendSide` for `solveTwoBone`               |
 | A wrist is wrung, an elbow or a shoulder goes thin                                          | `helperJoints` \*                                       |
 | They are hit and nothing of them moves but the clip                                         | `Jolt`, by `hit` and `land`                             |
+| A card stands on a fist, or is read with the wrist bent back                                | `holds`, with a `pinchOn`                               |
+| They pick something up, or read it, and look over it                                        | `minds`, beside `looksAt`                               |
 | They look through whoever they talk to, or show nothing but the white of their eyes         | `AwakeHead`, and `AwakeEyes` with `eyes`                |
 | Their face does nothing                                                                     | `AwakeFace` \*                                          |
 | They stand like a statue                                                                    | `QuietBody`, `EasyStance`, `LimbWeight`                 |
@@ -90,6 +93,54 @@ it by.
 | A blow misses whoever is taller                                                             | `OntoMark` \*                                           |
 | Two of them stand in each other                                                             | `KeptApart`, then `BodyTouch.keepOff` \*                |
 | Something looks wrong and you cannot say what                                               | `FigureWatch` \*                                        |
+
+### Something thin between their fingers
+
+`reach` with `thick` shuts a hand round a bar. A card, a key or a letter is held another way: it lies along the
+first fingers and the thumb presses on it. `pinchOn` finds that once, for one hand and one thickness, and
+`fleshOf` measures how thick the fingertips are on what is drawn.
+
+```ts sample=snippets/people.ts#reads
+/** A letter in their right hand, turned to their own eyes, with the other hand at its corner. */
+export function reads(
+  person: PersonBody,
+  at: ArrayLike<number>,
+  weight: number,
+  out: Float32Array,
+) {
+  person.holds('right', card.right, {
+    reads: 'eyes',
+    at,
+    weight,
+    other: { pinch: card.left, x: -0.1, y: 0 },
+  });
+  /* After `show`: where the letter is, to draw it there. */
+  person.thing('right', out);
+}
+```
+
+- `reads` is `'eyes'` for their own, or a place, for somebody they show it to. The forearm rolls and the wrist
+  bends as far as those go without being asked, and what is left is read at a slant, as everybody does.
+- **`at` decides how natural it looks.** Elbow height, some forty centimetres ahead, is where people read:
+  there the wrist is straight. Held up before the face it is not, whatever turns it.
+- How the thing stands in the pinch is found once, for the wrist, as the reading begins. Give it an `angle`
+  where it only goes one way.
+- Their head goes down to it by itself. For anything else they are on, what a hand is about to pick up, give
+  `minds: 1` beside `looksAt`. Without it `looksAt` is a glance.
+
+### Nothing of them leaps
+
+`begins` says that another movement starts. `Momentum` is for the leap nobody announced: a state that changed
+in the middle of a stride, a target that jumped. Each joint goes on as it was going and is where it is told a
+third of a second later. What is smooth goes through to the last bit. Feet that stand and hands that have
+hold of something stay where they are while the rest comes after.
+
+`leaps` says how sudden is sudden. It is 3 unless you say, which no blow is over. For somebody who only walks
+and runs set it to 1, and smaller leaps are caught as well. Limbs you name in `firm` do as they are told.
+
+It counts. `person.momentum.caught` is how often it had to, and `who` is the joint it was last. In somebody
+who walks and stands that is 0, so have a test read it: a number there is a leap further up that you can now
+go and find.
 
 ## Finding it
 
@@ -113,10 +164,56 @@ export const wrongIn = (clip: AnimationClip): readonly string[] =>
 for a joint, where it is worst, with the second it is at. Play your game in a test for a minute with it and
 have the test fail with those sentences. Say when it is a cut, or it is taken for a leap.
 
+Three more are what nobody finds by looking at places:
+
+- **`jerks`** is a joint that turns another way from one picture to the next. A knee that spins about its own
+  shin moves nothing and is what everybody sees. A walk has six degrees of it, a run eleven and a hard blow
+  twenty-eight, so thirty is let by. Give `see` the pose your game asked for as `told`, and what a recording had
+  of its own is not asked after. For somebody who only walks, `lets: { jerks: 12 }` finds more.
+- **`limps`** is hips that come lower on one foot than on the other, or one foot that stands farther out, step
+  after step, on level ground.
+- **`crosses`** is a foot that carries them on the other foot's side of their hips. From the front both legs are
+  a bow.
+
 **One good playback proves nothing.** A knee that falls out to the side may do so from one moment of the
 stride in eight, and on one leg. Play what you check from several moments of it, on either foot first, and
 at 30 pictures a second as well as at 144. And look at it, close and from two sides: a posture that nobody
 would have is a number in no test.
+
+### A pose nobody ever stood in
+
+A pose can break no rule and still be strange: an arm out behind them, a trunk bent one way over legs that go the
+other. `PoseRarity` finds those by the clips your game has. It ships no data of its own.
+
+```ts sample=snippets/people.ts#rare
+/** Made once, of every clip the game has. */
+const rarity = new PoseRarity(skeleton.joints, person, rest, clips);
+/** Of what was drawn: a picture in which an arm is where next to none of them has one, to be looked at. */
+export function strange(shown: Pose, second: number): string | null {
+  const { leftArm, rightArm } = rarity.of(shown);
+  const arm = leftArm.inAHundred < rightArm.inAHundred ? leftArm : rightArm;
+  if (arm.inAHundred >= 0.5) return null;
+  return `an arm at ${second.toFixed(2)} s, ${arm.far.toFixed(0)} degrees from any`;
+}
+/** And where a clip is rarest that was made or brought in, the rarest part of it first. */
+export const rarestIn = (clip: AnimationClip): readonly string[] =>
+  rarity.rarestIn(clip).map(({ says }) => says);
+```
+
+`of(pose)` answers for the `whole` of them and for the `trunk`, `leftArm`, `rightArm`, `leftLeg` and `rightLeg` by
+themselves, so a test can say which arm it is:
+
+- **`inAHundred`** is how many of a hundred of the gathered poses are as far from the others as this one is. At 100
+  it is a pose like many. At 1 it is as rare as the rarest hundredth of what you gave it. At 0 it is farther from
+  all of them than any of them is.
+- **`far`** is how far it is from the nearest, in degrees. A shoulder counts for more than a wrist.
+
+What the left does is known of the right, and which way they face is not asked. A clip you look over that is one of
+those you gathered is measured by the others and by itself two seconds off, so it does not find itself everywhere.
+
+**Rare is not wrong.** A hard blow, a fall and a high kick are rare and as they should be. Use it to find the ten
+pictures of a minute that are worth a look, and never to refuse one. Give it all the clips you have: by a walk
+alone, everybody who sits is strange.
 
 ## Hands
 
@@ -159,6 +256,38 @@ export const holds = (pose: Pose, share: number): void => grip.apply(pose, share
 An arm that somebody else has hold of comes along by where it is held, with `LedLimb`. A hand that rests on
 a hip or on somebody else is `BodyTouch`, in [A character's body](bodies.md).
 
+### Down for something on the ground
+
+A hand sent to the floor takes them down for it, on feet that stay: hips and knees first, the pelvis upright and
+the small of the back bent, as far as it needs and no farther. A table bends nobody.
+
+```ts sample=snippets/people.ts#takesUp
+/** `share` goes from 0 to 1 on the way down and back to 0 with the thing in their hand. */
+export function takesUp(person: PersonBody, thing: ArrayLike<number>, share: number): void {
+  if (share > 0)
+    person.reach('right', thing, {
+      weight: share,
+      palm: [0, -1, 0],
+      fingers: [0, 0, 1],
+      thick: 0.02,
+    });
+}
+```
+
+The hand that is not sent lies on their knee meanwhile. `stoops: 0` leaves them standing, for somebody who only
+points at it. Let `weight` come over half a second or more, and go again the same way.
+
+### An arm that is left over
+
+Give one hand of a movement for two something of its own, and the other goes on with half of what it did. That is a
+hand in the air that holds nothing, and it is seen at once. `person.frees('left', { weight })` in each picture has it
+hang as the arms of people do who only stand, a little out and with its palm to the thigh. With `on: 'thigh'` its palm
+lies there, of somebody who sits, kneels or is down on their heels.
+
+- **Ask first whether that hand holds something.** It is left where it is then.
+- Let `weight` come over a third of a second. What lies on a thing lets go of it before the arm begins to swing, or
+  its fingers go through that on their way.
+
 ### What your own solving has to know
 
 `solveTwoBone` puts a hand or a foot on a place and takes three things in good faith:
@@ -175,6 +304,12 @@ a hip or on somebody else is `BodyTouch`, in [A character's body](bodies.md).
 
 Turn one joint and only what hangs from it has changed: `skeleton.applyPose(pose, joint)` resolves that limb
 and nothing else, and `isPosed` has `solveTwoBone` do the same. A person has eighty joints, and an arm eight.
+
+### A foot that something of yours moves
+
+A belt, ice, a shove: `feet.moves('left', x, z)` says that a foot was taken so far over the ground and is there
+from now on. All that is remembered of it goes along. Moved in the pose alone, it is back in the next picture.
+What holds a leg aside in every picture anew needs `putBack` after it instead.
 
 ## Several things at once
 
@@ -292,7 +427,15 @@ put(
 atEdge.climb(placed.pose, model, edge, up);
 ```
 
-It does for any height, from a belt to a wall that is hung from.
+It does for any height, from a belt to a wall that is hung from, and from standing, walking or a run.
+
+- **It sets out from the whole person as they were drawn last**, so do not call `begins` for it: they would be
+  carried over twice, and a foot goes back a hand's breadth in the first picture.
+- Say `firm: LIMBS.leftArm | LIMBS.rightArm` in `show` while their hands hold, up to 0.6 of the way. Without it
+  those arms swing like any that hang.
+- Give it a second and a half or more. In less the elbows and the foot that comes up are faster than anybody's.
+- Whoever runs up to it needs a tenth of a second to brake. Stop the body in one picture and the rest of them
+  stops with it.
 
 ## What hangs from them
 
@@ -359,6 +502,36 @@ followers after everything that turns a joint, and before the skeleton is posed.
 
 `PoseShapes` drives shapes of a mesh by a pose: knuckles that come out as a hand closes.
 
+## Skin under clothes
+
+Skin that nobody sees costs, and comes through whatever is tight. So it is cut away as somebody is dressed, and by
+how far it lies under a garment's edge that goes wrong at once: an open collar is looked into to a hand's depth, and
+through a hole there one sees the inside of a back. One that is right as they stand opens on nothing when
+their head falls back.
+
+```ts sample=snippets/people.ts#hidden
+/** Once, as somebody is dressed: their skin without what nobody will ever see of it. */
+export function dressed(body: MeshData, clothes: readonly MeshData[], lifted: readonly Pose[]) {
+  const poses = [...headHangs(skeleton.joints, person, rest), ...lifted];
+  return withoutHidden(body, skinInSight(body, clothes, skeleton, poses));
+}
+```
+
+`skinInSight` looks at them from 160 sides in every pose you give it and says of each vertex from how many it is
+seen. `headHangs` is a head that hangs back, forward and to either side, which is what a collar needs. Add a pose
+with lifted arms for a sleeve and one who bends for a hem. `withoutHidden` keeps what is seen from three sides or
+more, with a finger's breadth round it, since cloth moves.
+
+- **Give it everything that is drawn of them** beside the skin: every garment, and a head that is a mesh of its own.
+  Not hair that is cards, which one sees through.
+- It takes four or five seconds a pose for a whole person. Do it once, in a bake or as they are made, never in a
+  frame.
+- Where a head is sewn on, two sheets of skin meet and each goes with its own joints. As the head falls back a gap
+  opens between them that no missing skin explains. A band of the body's own skin kept a few millimetres under the
+  head's closes it. Check that band by itself: hang the head in sixteen ways, tilted to either side among them, and
+  take out whatever of the band is outside the skin above it in any of them. Unchecked, it comes through under the
+  jaw the moment a head is tilted, and the five ways that find a hole do not find that.
+
 ## Bringing in a movement
 
 A recording or a bought clip is of somebody else's skeleton. What is to be done to it, in the order in which
@@ -369,10 +542,27 @@ each has what it needs:
    length, and collar bones go with the arms where the recording knows of none.
 2. `personLimits` and `checkClip` say where it goes past what a body does.
 3. `bakeSolid` makes them solid as they are dressed, and `personHands` finds their hands, for a `BodyTouch`.
-4. `settleClip` has hands out of the body, and on it where the clip says they rest, evened out over the whole
-   clip. Legs, hips and back are left as they were: thighs brush in everybody who walks, and pushed apart
-   they sway.
-5. `watchClip` says what is left.
+4. `restsOf` reads off it which hand lies on what, on the body it was made on. Look that over before you keep
+   it: a hand held still a finger over a knee is taken for one that lies there.
+5. `fitClip` has no arm in anything, what lies on something still on it, and no joint of an arm past where it goes,
+   by whatever gives least: every joint from the collar bones to the hands a little, all of them together and over
+   the whole of the clip. It takes about a second for each second of it, once, in your build.
+6. `watchClip` says what is left.
+
+`fitClip` never puts one limb right after another. Each such step is right by its own rule, and what comes out
+of a few of them is a wrist nobody has. What it gives is a smooth line, so it cannot tremble. `keeps` names
+what is not to give at all, for a clip or a part of it: a hand that has hold of something, a fist as it lands.
+Head, back, hips and legs are as they were recorded, to the last bit. `gives: 'all'` has them give as well, for
+somebody whose belly is in both thighs as they sit or bow, which no arm can mend: `after` says how deep anything
+still is. Look at what comes of it, since a back that gives for every arm that passes begins to sway: a head that
+turned round three times in a second of walking did it five times. Thighs brush in everybody who walks, so legs may
+be as deep in each other as they were recorded, up to `brush`. `gave` says which joints gave most and by
+how many degrees, which is where to look first. `settleClip` moves arms and hands only, for a clip whose rest
+is to stay as it is.
+
+**Choose somebody who stands still by their hands as well as by their hips.** A recording can have quiet hips
+and busy hands, somebody who fiddles or talks, and played as a wait it reads as nervous. `watchClip` measures
+what moves; for a wait, both hands within a few centimetres for as long as it lasts is still.
 
 ```ts sample=snippets/people.ts#retarget
 /** One of theirs as one of ours, with its hands out of the coat ours wears, and what is still wrong with it. */
@@ -389,8 +579,11 @@ export function broughtIn(
     personLimits(skeleton.joints, rest, person),
   );
   const touch = new BodyTouch(skeleton, bakeSolid(clothes), hands, { limits });
-  const settled = settleClip(own, touch, { rest });
-  return { clip: settled, wrong: watchClip(settled, watch, rest).map(({ says }) => says) };
+  /* What lies on what is read off it once; look it over, and keep it with the clip. */
+  const rests = restsOf(own, touch, { person, rest });
+  const { clip: fitted, gave } = fitClip({ ...own, rests }, touch, { person, rest, limits });
+  const wrong = watchClip(fitted, watch, rest).map(({ says }) => says);
+  return { clip: fitted, gave, wrong };
 }
 /** And once more with left for right. */
 export const mirrored = (clip: AnimationClip, theirs: RetargetPerson): AnimationClip =>
@@ -401,6 +594,97 @@ export const mirrored = (clip: AnimationClip, theirs: RetargetPerson): Animation
 ```
 
 `cutSkin` is for another day: it cuts somebody's skin at a joint, for an arm that comes off.
+
+## From a script
+
+[DriftScript](../scripting/driftscript.md) has all of this in `drift/animation`. A script makes somebody once,
+from what its page hands over:
+
+```drs sample=snippets/people.drs#make
+// Once, as the game loads: their skeleton standing as it was built, which joint is which part, what they are drawn
+// with, and a seed of their own.
+fn somebody(skeleton: Skeleton, parts: PersonParts, rest: Pose, skin: PersonSkin) -> PersonBody {
+    return animation.person(skeleton, parts, rest, skin, 7)
+}
+```
+
+Making people brings seventy kilobytes of code with it, so a page says that it wants that:
+`bindModule(module, { people: peopleMakers })`, which comes from `@driftengine/script/people`. A page that makes its people in
+TypeScript leaves it out and hands them to the script, which can do everything else with them. Do that for
+somebody with a ragdoll, eyes that are joints, a ponytail or a coat to keep their hands out of.
+
+Each frame a script writes all of the pose, says what is so, and shows them:
+
+```drs sample=snippets/people.drs#walk
+// One frame of somebody on the stairs, a hand on the rail to their left. Answers whether they have hold of it.
+fn climbs(who: PersonBody, rest: Pose, walk: Clip, stairs: GroundAt, at: f32, dt: f32,
+          x: f32, y: f32, z: f32, railX: f32, railY: f32, railZ: f32) -> bool {
+    // All of the pose is written, since a clip leaves what it says nothing of as the last picture had it.
+    let pose = animation.personPose(who)
+    animation.copyPose(rest, pose)
+    animation.sample(walk, at, pose)
+
+    // For this picture alone: a palm on the rail from above, its fingers round it, and a glance ahead.
+    animation.personPalm(who, Side.Left, railX, railY, railZ, 0, -1, 0, 1, 0, 0.5, 0.018, 1)
+    animation.personLooksAt(who, x, y + 1.5, z + 4, 0)
+    animation.personShow(who, x, y, z, 0, dt, true, stairs)
+    return animation.personShortOf(who, Side.Left) < 0.01
+}
+```
+
+- **What you say is for one picture.** `personReach`, `personPalm`, `personReads`, `personLooksAt` and `personNow`
+  hold for the next `personShow` and are gone after it. Say them again in each frame they are meant for.
+- **Write the rest pose first.** A clip leaves what it says nothing of as it was found, and that is as the last
+  picture left it. So `copyPose` comes before `sample`.
+- **The ground is always asked for.** `flatGround` is a floor, `terrainGround` a terrain, and `worldGround` whatever
+  is solid in a physics world. For the last, leave out the layer of the people who stand there.
+- `personNow` says how much they wait, breathe, are worn out and let go of themselves, and which limbs do just as they
+  are told.
+- `personFrees` lets an arm hang that is left over.
+- `personBegins`, `personPlaced`, `personHit` and `personLand` are the methods of those names. `personBody` has the
+  `Body` in them, for `bodyFall` and `bodyRise`.
+
+`pinch` finds how a hand holds a card as the game loads. `personReads` turns it to their own eyes,
+`personReadsWithBoth` has the other hand on it too, and `personShowsTo` holds it up for somebody else. After the
+picture `personThing` puts a node where it is.
+
+At an edge the script says where the edge is, and takes the body there itself:
+
+```drs sample=snippets/people.drs#climb
+data Climbing {
+    // Where they are along the edge, how long they have hung there, and how much of getting up is done.
+    along: f32 = 0
+    hung: f32 = 0
+    done: f32 = 0
+}
+
+// They hang from an edge along x for two seconds, a wall under it and its top away from +z, and get up on to it.
+fn getsUp(it: mut Climbing, edge: OnEdge, pose: Pose, height: f32, wallZ: f32, dt: f32) {
+    let facing: f32 = 3.14159
+    animation.edgeAt(edge, 0, height, wallZ, 0, 1)
+    let under = height - animation.edgeHangs(edge)
+    let before = wallZ + animation.edgeClear(edge)
+    if it.hung < 2 {
+        it.hung = it.hung + dt
+        animation.edgeHang(edge, pose, it.along, under, before, facing, dt, math.min(1, it.hung * 10), true)
+        return
+    }
+    if it.done == 0 {
+        animation.edgeBegin(edge, it.along, under, before, facing)
+    }
+    it.done = math.min(1, it.done + dt / 2.3)
+    // The body goes up first, and then in over the edge.
+    let up = math.min(1, it.done * 1.5)
+    let over = math.max(0, it.done * 2 - 1)
+    let upon = wallZ - animation.edgeStands(edge)
+    animation.edgeClimb(edge, pose, it.along, under + (height - under) * up, before + (upon - before) * over, facing, it.done)
+}
+```
+
+The parts can be had alone as well: `uneven` and `layOnGround` for a body that is no `PersonBody`, `feetMove` for a foot
+your game took somewhere, and `fit` for a clip that was made on somebody else. `figureWatch` is the watch from
+[Finding it](#finding-it): `watchSee` each picture, then `watchFound` says how many things were wrong and `watchSays`
+names each. [What a script can reach](../scripting/reach.md#driftanimation) has every function with what it takes.
 
 ## In a game made of files
 

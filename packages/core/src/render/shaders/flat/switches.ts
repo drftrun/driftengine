@@ -205,6 +205,12 @@ export function leanDraw(parts: number, lamps: FrameLamps, untinted = false): Le
   return lean;
 }
 
+/** The least lamps a program has to know for it to draw under all of these, and under `with_` too. */
+export function lampsFor(of: ReadonlySet<FrameLamps>, with_: FrameLamps): FrameLamps {
+  if (with_ === 'all' || of.has('all')) return 'all';
+  return with_ === 'bare' || of.has('bare') ? 'bare' : 'none';
+}
+
 /** Whether the constant of this name is compiled in for a lean draw: for one the draw has no say in, null. */
 export function leanSwitch({ parts, lamps }: LeanDraw, name: string): boolean | null {
   if (name === LAMPS) return lamps !== 'none';

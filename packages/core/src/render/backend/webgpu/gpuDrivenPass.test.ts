@@ -99,10 +99,12 @@ function recordingDevice() {
       writeBuffer(
         buffer: StubBuffer,
         offset: number,
-        data: ArrayBufferView,
+        given: ArrayBufferView | ArrayBuffer,
         dataOffset?: number,
         size?: number,
       ): void {
+        /* Bytes with no view on them, which is how the material table goes, are written as they are. */
+        const data = ArrayBuffer.isView(given) ? given : new Uint8Array(given);
         /* The four-argument form is what a streamed upload uses: a window of a bigger array. */
         const element = (data as { BYTES_PER_ELEMENT?: number }).BYTES_PER_ELEMENT ?? 1;
         const from = data.byteOffset + (dataOffset ?? 0) * element;
@@ -2263,4 +2265,43 @@ describe('a shadow map with something cut out in it', () => {
       expect(cut).toBeUndefined();
     }
   });
+});
+
+/*
+ * **The table is written once**, when the pass is made, so a sign that flickers has one number of it
+ * written and no more: a new table a frame would be every material's block for the sake of one lane.
+ */
+test('A MATERIAL’S EMISSIVE GAIN MOVES WITH ONE NUMBER WRITTEN, before the pass is mounted and after', () => {
+  const { device, buffers, writes } = recordingDevice();
+  const pass = new GpuDrivenPass(streamingScene(oneTriangleMeshes(), IDENTITY), [
+    { tint: [1, 1, 1], emissive: 0 },
+    { tint: [1, 0, 0], emissive: 1, emissiveGain: 0.5 },
+  ]);
+  pass.setEmissiveGain(0, 3);
+  pass.init({
+    backend: 'webgpu',
+    device,
+    format: 'rgba8unorm',
+    depthFormat: 'depth32float',
+    samples: 1,
+    clipCorrection: IDENTITY,
+    depthCorrection: IDENTITY,
+    reconstruction: false,
+  });
+  const table = buffers.find((buffer) => buffer.label === 'gpu-driven materials');
+  /* Seven blocks of four a material, the gain in the last lane of the sixth. */
+  const gains = (): number[] => {
+    const floats = new Float32Array((table as StubBuffer).bytes.buffer);
+    return [floats[23] as number, floats[28 + 23] as number];
+  };
+  expect(gains(), 'the one moved before there was a table, and the one it was made with').toEqual([
+    3, 0.5,
+  ]);
+  const from = writes.length;
+  pass.setEmissiveGain(1, 0);
+  expect(gains()).toEqual([3, 0]);
+  expect(writes.slice(from)).toEqual([
+    { label: 'gpu-driven materials', offset: (28 + 23) * 4, bytes: 4 },
+  ]);
+  expect(() => pass.setEmissiveGain(2, 1)).toThrow('this pass has 2 materials, and none at 2');
 });

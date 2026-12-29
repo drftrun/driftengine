@@ -2,7 +2,7 @@
 
 Skeletons, clips, poses, and the graphs over them.
 
-**Cost: 15.0 KB gzipped on top of core, and 31.0 KB more for a whole person in a world.** Measured by `scripts/size-gate.test.mjs`, which fails if it
+**Cost: 15.5 KB gzipped on top of core, and 40.4 KB more for a whole person in a world.** Measured by `scripts/size-gate.test.mjs`, which fails if it
 drifts more than 3% — the number is derived from the same floors that gate asserts, so a README
 quoting a stale one is a red suite rather than a thing somebody notices.
 
@@ -68,7 +68,7 @@ them. On a lift, the matrix is the body's from the lift, or the feet are left be
   dressed in. That a hand rests is said, by a clip or by the game, and never guessed. It holds on to what it lies on. Two hands that
   rest on each other's arm are arms that are crossed, on the chest and in under each other. And it keeps limbs out of somebody else: a fist stops at whom it hits.
 - **`JointFollowers`** has one joint go a share of another's turn, a pad with half of an arm, with none of the shrinking that two weights give it.
-- **`cutSkin`** cuts a skin where a limb came off into two closed pieces on the same skeleton.
+- **`cutSkin`** cuts a skin where a limb came off into two closed pieces on the same skeleton. **`skinInSight`** and **`withoutHidden`** leave out only what of a skin nobody can ever see under clothes.
 - **`CharacterBody`** runs all of these and a ragdoll in the one order in which none undoes another.
 
 ```ts
@@ -79,7 +79,7 @@ body.rest('left', { on: ['hips', 'thigh.L'] });
 body.show(worldMatrix, dt);
 ```
 
-`checkClip`, `checkTouch` and `checkSkin` find what no body could do, for a build, and `settleClip` mends what a hand does wrong. The manual's page is
+`checkClip`, `checkTouch` and `checkSkin` find what no body could do, for a build, `fitClip` puts a whole clip on a body it was not made on, and `settleClip` mends what a hand does wrong. The manual's page is
 [A character's body](../../docs/manual/simulation/bodies.md), and its example `examples/body/`.
 
 ## A person in a world
@@ -87,10 +87,11 @@ body.show(worldMatrix, dt);
 - **`PersonBody`** takes a clip each frame and does everything else to a person, in the one order that works: over from the movement before, feet held and laid on the ground as it
   is, hands and feet sent somewhere, blows and landings, joints, hands out of the body, nothing in the floor, eyes, and whatever hangs from them.
 - **`UnevenGround`** walks stairs and slopes with calm hips and every foot on its step, however a game takes the body up. **`OverGround`** keeps the rest of them out of the ground by what they wear.
-- **`ArmReach`** and **`HandTurn`** put a palm on a rail and close a hand round it, with the trunk's help and an elbow that has it easy. **`Grip`** closes a hand on anything.
+- **`ArmReach`** and **`HandTurn`** put a palm on a rail and close a hand round it, with the trunk's help and an elbow that has it easy. **`Grip`** closes a hand on anything, and **`Pinch`** holds a card between thumb and fingers, turned to whoever reads it.
 - **`CarryOver`** goes on into the next movement with the speed of the last. **`PoseLayer`**, **`StrideTurn`** and **`Aiming`** have an upper body do another thing than the legs.
-- **`OnEdge`** hangs from a ledge, goes along it and gets up on to it, at any height. **`OntoMark`**, **`KeptApart`** and **`LedLimb`** are for two people.
-- **`Jolt`** is a blow that runs through a body, **`HangingChain`** a ponytail that lies on a back, **`CalmHands`** the last word on a hand, **`AwakeEyes`** and **`AwakeFace`** what they see and feel.
+- **`Stoop`** goes down for what lies on the ground, on feet that stay, and **`FreeArm`** has an arm hang or lie on a thigh that has nothing to do.
+- **`OnEdge`** hangs from a ledge, goes along it and gets up on to it, at any height, from standing or from a run. **`OntoMark`**, **`KeptApart`** and **`LedLimb`** are for two people.
+- **`Jolt`** is a blow that runs through a body, **`HangingChain`** a ponytail that lies on a back, **`Momentum`** the last word on every joint and **`CalmHands`** on a hand, **`AwakeEyes`** and **`AwakeFace`** what they see and feel.
 - **`helperJoints`** gives a skin joints in between, so that a wrist is not wrung. **`PersonRetarget`** brings a movement over from any other skeleton.
 - **`FigureWatch`** and **`watchClip`** find what nobody does, in sentences, for a test to fail with.
 

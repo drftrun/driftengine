@@ -32,6 +32,7 @@ into one mesh and writes them as one mesh drawn many times, quantises the geomet
 pictures the model names, and builds the coarse outline a loader draws while the rest arrives. Every
 step it took and every warning is printed. One to act on: a piece whose triangles are wound against what they
 join shows its inside, so it is dark or not there. The baker says how large it is, what it is made of and where.
+Another: faces a few millimetres apart that look at each other, which is a page or a leaf made as two sheets with their insides out.
 
 | Option                        | What it does                                                                                                                                                                                                                               |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

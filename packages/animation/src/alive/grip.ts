@@ -11,17 +11,9 @@ import type { Joint } from '@driftengine/drft';
 
 import type { Pose } from '../pose.ts';
 import type { JointRef } from './standing.ts';
-import {
-  aboutInto,
-  joinInto,
-  jointOf,
-  places,
-  standIn,
-  turns,
-  within,
-  withinInto,
-} from './standing.ts';
-import { cross, dot, unit } from './threes.ts';
+import { aboutInto, joinInto, places, turns, within, withinInto } from './standing.ts';
+import { handShape } from './handShape.ts';
+import { cross, unit } from './threes.ts';
 
 /** How far a place is from the outside of a thing, in metres and less than nought in it, told in the hand: from its joint, as it was built. */
 export type Thing = (x: number, y: number, z: number) => number;
@@ -106,29 +98,14 @@ export function gripOn(
   thing: Thing | null,
   { thick = 0.008, closes = CLOSES, thumb = THUMB }: GripOptions = {},
 ): Grip {
-  const h = jointOf(joints, hand);
-  const rows = fingers.map((row) => row.map((ref) => jointOf(joints, ref)));
-  standIn(joints, rest);
+  const { h, rows, middle, looks, ways, isThumb } = handShape(joints, rest, {
+    hand,
+    palm,
+    fingers,
+  });
   const at = (j: number): Float64Array => places.slice(j * 3, j * 3 + 3);
-  const looks = Float64Array.from([palm[0] as number, palm[1] as number, palm[2] as number]);
-  unit(looks);
   const less = (a: Float64Array, b: Float64Array): Float64Array =>
     a.map((x, c) => x - (b[c] as number));
-  const middle = at(h);
-  /* The one that points farthest off from the rest is the thumb. */
-  const ways = rows.map((row) => {
-    /* One joint for all of them points on from the hand. */
-    const way = less(at(row.at(-1) as number), row.length > 1 ? at(row[0] as number) : middle);
-    unit(way);
-    return way;
-  });
-  const mean = new Float64Array(3);
-  for (const way of ways)
-    for (let c = 0; c < 3; c += 1) mean[c] = (mean[c] as number) + (way[c] as number);
-  unit(mean);
-  const near = ways.map((way) => dot(way, mean));
-  const least = Math.min(...near);
-  const isThumb = rows.map((_, f) => rows.length > 1 && near[f] === least && least < 0.9);
   /* Where a thumb comes to: before the palm, half way out to where the fingers begin. */
   const before = new Float64Array(3);
   const others = rows.filter((_, f) => !isThumb[f]);

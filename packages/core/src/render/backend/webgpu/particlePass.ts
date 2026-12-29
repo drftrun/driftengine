@@ -5,14 +5,20 @@ import { PARTICLE_BINDINGS } from '../../shaders/generated/particle.wgsl.ts';
 import { PARTICLE_BLADES, PARTICLE_INDICES, PARTICLE_VERTS } from '../../particleQuad.ts';
 import type { ParticleInstances } from '../../particlePool.ts';
 import { DEVICE_PARTICLE_FLOATS } from '../../particlePool.ts';
-import { packSpriteStream, type ParticleBlend, type ParticleFacing } from '../../particleBatch.ts';
+import {
+  packSpriteStream,
+  type ParticleBatchOptions,
+  type ParticleBlend,
+  type ParticleFacing,
+} from '../../particleBatch.ts';
+import { resolveParticleCover } from '../../particleCover.ts';
 import { createParticleSort, type ParticleSort } from '../../particleSort.ts';
 import { DEPTH_FORMAT } from './flatPass.ts';
 import type { PipelineCache } from './pipelineCache.ts';
 import type { UniformFields } from './scatterPass.ts';
 import { shaderModule } from './shaderModules.ts';
 import { shadowMapEntries, shadowMapLayout } from './sunShadeBinding.ts';
-import { SCENE_ALPHA_COVERS } from '../../sceneCoverage.ts';
+import { SCENE_ALPHA_COVERS, SCENE_ALPHA_KEEPS } from '../../sceneCoverage.ts';
 
 /**
  * The particle pass: a crossed pair of quads per live particle, rebuilt every frame.
@@ -104,6 +110,8 @@ export interface GpuParticles {
   readonly capacity: number;
   readonly material: ParticleMaterial;
   readonly blend: ParticleBlend;
+  /** `uCover` as this batch asks it. See `particleCover.ts`. */
+  readonly cover: Float32Array;
   readonly stretchSec: number;
   /** One camera-facing quad, or the world-fixed cross. See `ParticleBatchOptions.facing`. */
   readonly facing: ParticleFacing;
@@ -258,6 +266,7 @@ export function createGpuParticles(
     capacity,
     material,
     blend,
+    cover: resolveParticleCover({ blend, ...sprite }, new Float32Array(4)),
     stretchSec,
     facing,
     erosion,
@@ -332,8 +341,8 @@ export function packInstances(batch: GpuParticles, data: ParticleInstances): num
 /** The floats `packInstances` writes per particle, for the caller's upload. */
 export const PARTICLE_INSTANCE_FLOATS = INSTANCE_FLOATS;
 
-/** What a `'sprite'` batch carries beyond a procedural one. See `ParticleBatchOptions`. */
-export interface SpriteOptions {
+/** What a batch may ask beyond its material's own numbers, a `'sprite'`'s first. See `ParticleBatchOptions`. */
+export interface SpriteOptions extends Pick<ParticleBatchOptions, 'cover' | 'premultipliedImage'> {
   readonly texture: GPUTextureView | null;
   readonly cells: readonly [number, number];
   readonly blendCells: boolean;
@@ -463,12 +472,30 @@ export function createParticleBindGroup(
   });
 }
 
+/** A blend as a pipeline states it: `ParticleBatch.drawTo`'s three, colour for colour. */
+function blendState(blend: ParticleBlend): GPUBlendState {
+  if (blend === 'additive') {
+    return {
+      color: { srcFactor: 'src-alpha', dstFactor: 'one', operation: 'add' },
+      alpha: SCENE_ALPHA_KEEPS,
+    };
+  }
+  return {
+    /* Premultiplied, the stage has multiplied already: see `particleCover.ts`. */
+    color: {
+      srcFactor: blend === 'premultiplied' ? 'one' : 'src-alpha',
+      dstFactor: 'one-minus-src-alpha',
+      operation: 'add',
+    },
+    alpha: SCENE_ALPHA_COVERS,
+  };
+}
+
 /**
  * The pipeline for one material and blend.
  *
- * **Neither material writes depth**, which `particleBatch.ts` explains: a soft particle that
- * did would punch a hole in everything drawn after it. Additive for sparks, over for smoke,
- * the same pairing the plume pass makes.
+ * **No material writes depth**, which `particleBatch.ts` explains: a soft particle that
+ * did would punch a hole in everything drawn after it.
  */
 export function particlePipeline(
   cache: PipelineCache,
@@ -495,20 +522,7 @@ export function particlePipeline(
       targets: [
         {
           format: cache.format,
-          blend:
-            blend === 'additive'
-              ? {
-                  color: { srcFactor: 'src-alpha', dstFactor: 'one', operation: 'add' },
-                  alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' },
-                }
-              : {
-                  color: {
-                    srcFactor: 'src-alpha',
-                    dstFactor: 'one-minus-src-alpha',
-                    operation: 'add',
-                  },
-                  alpha: SCENE_ALPHA_COVERS,
-                },
+          blend: blendState(blend),
         },
       ],
     },

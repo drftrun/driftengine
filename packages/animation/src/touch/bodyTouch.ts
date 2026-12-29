@@ -361,6 +361,11 @@ export class BodyTouch<Name extends string = string> {
     return [root, mid, tip];
   }
 
+  /** The places on the palm of a limb, as they were built, or null for one whose palm nobody told. */
+  palmOf(name: Name): Points | null {
+    return this.named(name).palm;
+  }
+
   /** Let a limb into a part of them, or not again: a hand in a pocket, a sleeve that is meant to be in a coat. */
   letInto(name: Name, part: JointRef, isLet: boolean): void {
     const joint = jointOf(this.skeleton.joints, part);

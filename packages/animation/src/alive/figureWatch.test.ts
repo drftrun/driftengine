@@ -92,12 +92,62 @@ describe('a figure that is watched as it is drawn', () => {
         (k) => ({
           pose: turned(standing(), 'leftToe', about([1, 0, 0], k === 9 || k === 10 ? 1.2 : 0)),
         }),
-        { limits, lets: { leaps: 999, shakes: 999 } },
+        { limits, lets: { leaps: 999, shakes: 999, jerks: 999 } },
       ),
     ).toEqual([]);
     const none = standing();
     none.rotation[of('head') * 4] = Number.NaN;
     expect(kinds(found(3, () => ({ pose: none })))).toContain('lost head');
+  });
+
+  it('SAYS WHICH KNEE SPINS IN ONE PICTURE, though no joint goes anywhere, and not what the movement had of its own', () => {
+    /* About the shin's own length: the foot under it stays where it is, and what is drawn is wrung like a cloth. */
+    const wrung = (k: number, by = 2.4): Pose =>
+      turned(standing(), 'leftFoot', about([0, 1, 0], k < 30 ? 0 : by));
+    const all = found(60, (k) => ({ pose: wrung(k) }), { lets: { leaps: 999 } });
+    expect(kinds(all)).toEqual(['jerks leftFoot']);
+    expect(all[0]!.much).toBeCloseTo(137.5, 0);
+    expect(all[0]!.seconds).toBeCloseTo(0.5, 2);
+    expect(found(60, (k) => ({ pose: wrung(k), isCut: k === 30 }))).toEqual([]);
+    /* What it was given does the same, or nearly. */
+    const watch = new FigureWatch(JOINTS, PARTS, standing(), { lets: { leaps: 999 } });
+    for (let k = 0; k < 60; k += 1)
+      watch.see(wrung(k), at(0, 0, 0), FRAME, { stands: true, told: wrung(k, 2.2) });
+    expect(watch.found()).toEqual([]);
+  });
+
+  it('SAYS THAT THEY LIMP WHERE THEIR HIPS COME LOWER ON ONE FOOT, step after step', () => {
+    /* Two steps a second on the spot: a leg lifted, and the hips a centimetre or three lower while it is the left that carries. */
+    const walks = (dip: number) => (k: number) => {
+      const step = Math.floor(k / 30);
+      const up = Math.sin((Math.PI * (k % 30)) / 30);
+      const lifted = step % 2 === 0 ? 'right' : 'left';
+      const pose = turned(standing(), `${lifted}Thigh`, about([1, 0, 0], -0.5 * up));
+      turned(pose, `${lifted}Shin`, about([1, 0, 0], 0.9 * up));
+      turned(pose, `${lifted}Foot`, about([1, 0, 0], -0.4 * up));
+      if (lifted === 'right') pose.translation[of('hips') * 3 + 1]! -= dip * up;
+      return { pose };
+    };
+    const lets = { slides: 9e9, sinks: 999, leaps: 999, shakes: 999, jerks: 999 };
+    expect(kinds(found(480, walks(0), { lets }))).toEqual([]);
+    const limp = found(480, walks(0.03), { lets });
+    expect(kinds(limp)).toEqual(['limps hips']);
+    /* Less what of the dip is left as the next foot touches. */
+    expect(limp[0]!.much).toBeGreaterThan(20);
+    expect(limp[0]!.much).toBeLessThan(31);
+    /* And a leg that comes down on the other one's side, or far out: the thigh turned in or out by so much. */
+    const wide = (by: number) => (k: number) => {
+      const { pose } = walks(0)(k);
+      const lifted = Math.floor(k / 30) % 2 === 0 ? 'right' : 'left';
+      if (lifted === 'right') turned(pose, 'leftThigh', about([0, 0, 1], by));
+      return { pose };
+    };
+    expect(kinds(found(480, wide(-0.17), { lets }))).toEqual(
+      expect.arrayContaining(['crosses leftToe', 'limps feet']),
+    );
+    expect(kinds(found(480, wide(-0.05), { lets }))).toEqual([]);
+    /* Two steps and a stop are none. */
+    expect(found(100, walks(0.03), { lets })).toEqual([]);
   });
 
   it('IS THE SAME JUDGE AT ANY RATE', () => {

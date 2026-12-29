@@ -122,6 +122,10 @@ something from the page as a whole, given once, in `services`:
 | `drift/chemistry`  | `chemistry`      | The chemistry world and its parcels                                      |
 | `drift/xr`         | `xr`             | The session's head, controllers and hands                                |
 
+`people` is one more, for a script that makes people itself with `animation.person`: pass
+`peopleMakers` from `@driftengine/script/people`. The rest of `drift/animation` works without it. See
+[People in a world](../simulation/people-in-a-world.md#from-a-script).
+
 [What a script can reach](reach.md) lists, for every module, whether it is bound from a service or
 from arguments, and every function in it.
 

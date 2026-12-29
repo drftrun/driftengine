@@ -24,6 +24,7 @@ import {
   CinematicCamera,
   type Collider,
   ColliderSet,
+  FrameKeeper,
   type KeyValueStore,
   type SaveStatus,
   RemoteSaveStore,
@@ -41,6 +42,7 @@ import {
   hashToUnit,
   mulberry32,
   wrapAngle,
+  outsideFrame,
 } from '@driftengine/core';
 import { type CapabilityDefinition, type OpaqueType, defineCapability } from 'driftscript';
 import { type Variant, hostEnum } from './variants.ts';
@@ -143,6 +145,11 @@ export const CORE_TYPES: readonly OpaqueType[] = [
     doc: 'Touch buttons: round buttons any finger presses, combinations, and a stick that floats where a thumb lands.',
   },
   { module: CAMERA_MODULE, name: 'Camera', doc: 'A cinematic camera.' },
+  {
+    module: CAMERA_MODULE,
+    name: 'Keeper',
+    doc: 'What keeps a head or another place off the edge of the picture during a shot.',
+  },
   {
     module: EVENTS_MODULE,
     name: 'Queue',
@@ -1325,6 +1332,61 @@ export const CAMERA_CAPABILITIES: readonly CapabilityDefinition[] = [
     true,
     'Seconds since the current shot began. A read, so a deterministic function may ask.',
   ),
+  define(
+    CAMERA_MODULE,
+    'keeper',
+    [
+      { name: 'margin', type: 'f32' },
+      { name: 'ease', type: 'f32' },
+    ],
+    'Keeper',
+    ['scene.write'],
+    false,
+    'What keeps a place in the picture. `margin` is kept free at every edge and `ease` before that the camera begins to give way, both as shares of the picture: 0.1 and 0.1 are a good start. Take one and keep it.',
+  ),
+  define(
+    CAMERA_MODULE,
+    'keep',
+    [
+      { name: 'keeper', type: 'Keeper' },
+      { name: 'camera', type: 'Camera' },
+      { name: 'x', type: 'f32' },
+      { name: 'y', type: 'f32' },
+      { name: 'z', type: 'f32' },
+      { name: 'radius', type: 'f32' },
+      { name: 'aspect', type: 'f32' },
+      { name: 'dt', type: 'f32' },
+    ],
+    'void',
+    ['scene.write'],
+    false,
+    'Turn the camera by the least that has a place in the picture, once a picture, after the shot has placed it and before the page works out its matrices. `radius` is how large the place is, 0.15 metres for a head, and `aspect` the width of the picture over its height.',
+  ),
+  define(
+    CAMERA_MODULE,
+    'reframe',
+    [{ name: 'keeper', type: 'Keeper' }],
+    'void',
+    ['scene.write'],
+    false,
+    'The shot was cut: the next picture is framed at once, where a place that jumps is otherwise eased to.',
+  ),
+  define(
+    CAMERA_MODULE,
+    'outside',
+    [
+      { name: 'camera', type: 'Camera' },
+      { name: 'margin', type: 'f32' },
+      { name: 'x', type: 'f32' },
+      { name: 'y', type: 'f32' },
+      { name: 'z', type: 'f32' },
+      { name: 'radius', type: 'f32' },
+    ],
+    'f32',
+    ['scene.read'],
+    false,
+    'How far past the margin a place is, as a share of the picture as it was last drawn: 0 inside it, and without end where it is behind the camera.',
+  ),
 ];
 
 /** How the runtime represents an option. Matches what the compiler generates. */
@@ -1754,6 +1816,26 @@ export function cameraImplementation(): Record<string, unknown> {
   return {
     snap: (camera: CinematicCamera) => camera.snap(),
     shotAge: (camera: CinematicCamera) => f(camera.shotAgeSec),
+    keeper: (margin: number, ease: number) => new FrameKeeper({ margin, ease }),
+    keep: (
+      keeper: FrameKeeper,
+      { camera }: CinematicCamera,
+      x: number,
+      y: number,
+      z: number,
+      radius: number,
+      aspect: number,
+      dt: number,
+    ) => keeper.update(camera, aspect, dt, x, y, z, radius),
+    reframe: (keeper: FrameKeeper) => keeper.cut(),
+    outside: (
+      { camera }: CinematicCamera,
+      margin: number,
+      x: number,
+      y: number,
+      z: number,
+      radius: number,
+    ) => f(outsideFrame(camera, margin, x, y, z, radius)),
   };
 }
 

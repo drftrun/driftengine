@@ -7,6 +7,7 @@ import {
   GPU_DRIVEN_MATERIAL_FLOATS,
   MATERIAL_ALPHA_CUTOFF,
   MATERIAL_BLEND,
+  MATERIAL_EMISSIVE_GAIN,
   MATERIAL_EMISSIVE_PROGRAM,
   MATERIAL_GLASS_FROST,
   MATERIAL_GLASS_TINT,
@@ -163,6 +164,21 @@ test('THE CUTOFF LANE IS NOT THE ONE THE PROGRAM LOOP RESERVED', () => {
   expect(new Uint32Array(table)[11]).toBe(DECODE_NO_PROGRAM);
 });
 
+test('A MATERIAL’S EMISSIVE GAIN IS ONE WHERE IT SAYS NOTHING, and one moved since stands in its place', () => {
+  const indices = new Uint32Array(12).fill(DECODE_NO_PROGRAM);
+  const materials: GpuDrivenMaterial[] = [
+    { tint: [1, 1, 1], emissive: 2 },
+    { tint: [1, 1, 1], emissive: 2, emissiveGain: 0.25 },
+    { tint: [1, 1, 1], emissive: 2, emissiveGain: -3 },
+  ];
+  const made = writeMaterialTable(materials, indices, 3);
+  expect([0, 1, 2].map((m) => lanes(made, m).f[MATERIAL_EMISSIVE_GAIN])).toEqual([1, 0.25, 0]);
+  const moved = writeMaterialTable(materials, indices, 3, Float32Array.of(1, 0, 4));
+  expect([0, 1, 2].map((m) => lanes(moved, m).f[MATERIAL_EMISSIVE_GAIN])).toEqual([1, 0, 4]);
+  /* What it gives off by itself is where it was: the gain multiplies it and the glow of its vertices. */
+  expect(lanes(moved, 1).f[3]).toBe(2);
+});
+
 test('AN EMISSIVE MAP TAKES THE FOURTH PROGRAM SLOT, which is lane 11', () => {
   /*
    * **The forward path has had an emissive map since phase 1.3 and this pipeline had none**, so a
@@ -222,7 +238,10 @@ test('A GLASS MATERIAL CARRIES ITS TRANSMISSION, FROST AND TINT, and belongs to 
     Math.fround(0.8),
   ]);
   expect(glass[MATERIAL_BLEND], 'glass is drawn in the blended half whatever blend says').toBe(1);
-  expect([glass[23], glass[27]], 'the spare lanes stay spare').toEqual([0, 0]);
+  expect(
+    [glass[MATERIAL_EMISSIVE_GAIN], glass[27]],
+    'a gain of one, and the spare lane stays spare',
+  ).toEqual([1, 0]);
   /* Not glass — letting nothing through — writes zeros and a white tint, and keeps its own flag. */
   for (const f of [lanes(table, 1).f, lanes(table, 2).f]) {
     expect(f[MATERIAL_GLASS_TRANSMISSION]).toBe(0);

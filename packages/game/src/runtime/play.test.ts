@@ -75,6 +75,24 @@ describe('a character', () => {
     expect(Math.abs(at(play, 'player')[2])).toBeLessThan(0.1);
   });
 
+  it('STAYS IN THE WORLD WHERE IT IS TOLD TO, and falls out of it as ever where it is not', () => {
+    const lowest = (stays: boolean): number => {
+      const project = game();
+      const player = (project.scenes['main'] as SceneData).entities['player'] as EntityData;
+      player.components = { ...player.components, character: { speed: 40, stays } };
+      const play = new Play({ project, scene: 'main' });
+      run(play, 0.5);
+      let low = at(play, 'player')[1];
+      for (let i = 0; i < 1200; i += 1) {
+        play.step(walking(0, 1));
+        low = Math.min(low, at(play, 'player')[1]);
+      }
+      return low;
+    };
+    expect(lowest(true)).toBeGreaterThan(-1);
+    expect(lowest(false)).toBeLessThan(-20);
+  });
+
   it('jumps as high as it was told to, twice where it may', () => {
     const height = (airJumps: number): number => {
       const project = game();

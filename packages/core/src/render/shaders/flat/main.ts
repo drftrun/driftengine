@@ -2204,8 +2204,10 @@ export const MAIN_GLSL = `void main() {
      * repair and changed nothing.
      */
     if (uNightEmissive > 0.0) {
-      /* The same emission, so the same map: a night side is not a different material. */
-      lit += emissiveTint * emissiveMapped * uNightEmissive * vEmissive * max(-sunDot, 0.0);
+      /* The same emission, so the same map and the material's own gain: a night side is not a
+         different material. */
+      lit += emissiveTint * emissiveMapped * uNightEmissive * uEmission.z * vEmissive
+        * max(-sunDot, 0.0);
     }
 #endif
 

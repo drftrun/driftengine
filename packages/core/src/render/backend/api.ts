@@ -253,16 +253,17 @@ export interface SurfaceTextureHandle {
 /** What `ready` waits for beside every shader that a draw or a mesh has started. */
 export interface ReadyOptions {
   /**
-   * Also the lean shader of everything drawn so far, which is made now rather than a little after it is first drawn, in the middle
-   * of the game: for a loading screen that has drawn what its scene will show. False unless said, and nothing where
-   * `RenderQuality.leanShaders` is off.
+   * Also a lean shader for everything drawn so far, made now rather than a little after it is first drawn, in the middle of the game:
+   * for a loading screen that has drawn what its scene will show. **One a surface, which draws it under every lamp the game has
+   * shown**; the shorter ones for a frame with fewer come later, one at a time behind the game, and this one stands in for them
+   * until then. False unless said, and nothing where `RenderQuality.leanShaders` is off.
    */
   readonly leanShaders?: boolean;
   /**
-   * What else those scenes may be lit by, beside the lamps of what was drawn so far: a surface has a lean shader for a frame with no lamp
-   * (`'none'`), for one whose lamps are points and nothing more (`'bare'`), and for one with any that casts a shadow, has a cone, a
-   * profile or a cookie, or is a rectangle (`'all'`). Each thing is made for every one of those the game has shown, whichever it was
-   * drawn under, so it is enough to draw it once; name one here that will come and has not been shown yet.
+   * What else those scenes may be lit by, beside the lamps of what was drawn so far: no lamp (`'none'`), points and nothing more
+   * (`'bare'`), or any that casts a shadow, has a cone, a profile or a cookie, or is a rectangle (`'all'`). The one shader each surface
+   * begins with draws under all of those the game has shown, whichever that thing was drawn under, so it is enough to draw it once;
+   * name one here that will come and has not been shown yet.
    */
   readonly lamps?: readonly FrameLamps[];
   /**

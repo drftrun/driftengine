@@ -1,0 +1,69 @@
+// Somebody in a world, from a script: made once, and shown once a frame with a hand on a rail.
+//
+// The host hands over who they are. `people: peopleMakers` in `bindModule` is what lets a script make them.
+
+import { copyPose, edgeAt, edgeBegin, edgeClear, edgeClimb, edgeHang, edgeHangs, edgeStands, person, personHit, personLooksAt, personPalm, personPose, personShortOf, personShow, sample } from "drift/animation"
+import { max, min } from "std/math"
+
+// #region make
+// Once, as the game loads: their skeleton standing as it was built, which joint is which part, what they are drawn
+// with, and a seed of their own.
+fn somebody(skeleton: Skeleton, parts: PersonParts, rest: Pose, skin: PersonSkin) -> PersonBody {
+    return animation.person(skeleton, parts, rest, skin, 7)
+}
+// #endregion
+
+// #region walk
+// One frame of somebody on the stairs, a hand on the rail to their left. Answers whether they have hold of it.
+fn climbs(who: PersonBody, rest: Pose, walk: Clip, stairs: GroundAt, at: f32, dt: f32,
+          x: f32, y: f32, z: f32, railX: f32, railY: f32, railZ: f32) -> bool {
+    // All of the pose is written, since a clip leaves what it says nothing of as the last picture had it.
+    let pose = animation.personPose(who)
+    animation.copyPose(rest, pose)
+    animation.sample(walk, at, pose)
+
+    // For this picture alone: a palm on the rail from above, its fingers round it, and a glance ahead.
+    animation.personPalm(who, Side.Left, railX, railY, railZ, 0, -1, 0, 1, 0, 0.5, 0.018, 1)
+    animation.personLooksAt(who, x, y + 1.5, z + 4, 0)
+    animation.personShow(who, x, y, z, 0, dt, true, stairs)
+    return animation.personShortOf(who, Side.Left) < 0.01
+}
+// #endregion
+
+// #region climb
+data Climbing {
+    // Where they are along the edge, how long they have hung there, and how much of getting up is done.
+    along: f32 = 0
+    hung: f32 = 0
+    done: f32 = 0
+}
+
+// They hang from an edge along x for two seconds, a wall under it and its top away from +z, and get up on to it.
+fn getsUp(it: mut Climbing, edge: OnEdge, pose: Pose, height: f32, wallZ: f32, dt: f32) {
+    let facing: f32 = 3.14159
+    animation.edgeAt(edge, 0, height, wallZ, 0, 1)
+    let under = height - animation.edgeHangs(edge)
+    let before = wallZ + animation.edgeClear(edge)
+    if it.hung < 2 {
+        it.hung = it.hung + dt
+        animation.edgeHang(edge, pose, it.along, under, before, facing, dt, math.min(1, it.hung * 10), true)
+        return
+    }
+    if it.done == 0 {
+        animation.edgeBegin(edge, it.along, under, before, facing)
+    }
+    it.done = math.min(1, it.done + dt / 2.3)
+    // The body goes up first, and then in over the edge.
+    let up = math.min(1, it.done * 1.5)
+    let over = math.max(0, it.done * 2 - 1)
+    let upon = wallZ - animation.edgeStands(edge)
+    animation.edgeClimb(edge, pose, it.along, under + (height - under) * up, before + (upon - before) * over, facing, it.done)
+}
+// #endregion
+
+// #region struck
+// A blow to the chest from ahead of them, as heavy as one that nearly fells anybody.
+fn struck(who: PersonBody, x: f32, y: f32, z: f32) {
+    animation.personHit(who, x, y + 1.2, z + 0.1, 0, 0, -0.9)
+}
+// #endregion

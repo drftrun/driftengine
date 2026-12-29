@@ -29,8 +29,10 @@ export const WANTED = {
   drawn: 0,
   /** Something will be drawn with it, or already is with what it takes the place of. */
   prepared: 1,
+  /** The first lean one of a surface, which a loading screen waits for. */
+  first: 2,
   /** Another draws the same picture without it. */
-  lean: 2,
+  lean: 3,
 } as const;
 
 /** A compile's place in line, which whoever asked for it may move up while it waits, or give up. */

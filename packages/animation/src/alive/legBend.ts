@@ -51,8 +51,17 @@ const work = new Float64Array(16);
  * One that is out straight before it is there lifts its heel, as a leg does. Answers whether it came to its place.
  *
  * `tilt` is how its sole is laid over beside that, four numbers: `ball` and `ankle` are where they are with it laid so.
+ *
+ * `eases` is over how much of its length a leg comes to being straight, which it then never quite is: 0 where it is to be. **A leg that is out straight has its knee anywhere**: drawn in by a centimetre it bends by a hand's breadth, and one
+ * that goes in and out of being straight from picture to picture snaps its knee to and fro.
  */
-export function bendLeg(f: LegJoints, pose: Pose, round: number, tilt = UNTILTED): boolean {
+export function bendLeg(
+  f: LegJoints,
+  pose: Pose,
+  round: number,
+  tilt = UNTILTED,
+  eases = 0,
+): boolean {
   const h = f.thigh * 3;
   const n = f.shin * 3;
   const e = f.foot * 3;
@@ -67,7 +76,15 @@ export function bendLeg(f: LegJoints, pose: Pose, round: number, tilt = UNTILTED
   const lz = (places[e + 2] as number) - (places[n + 2] as number);
   const a = sizeOf(tx, ty, tz);
   const b = sizeOf(lx, ly, lz);
-  const most = (a + b) * 0.9995;
+  const whole = (a + b) * 0.9995;
+  const most =
+    eases > 0
+      ? eased(
+          sizeOf((ankle[0] as number) - hx, (ankle[1] as number) - hy, (ankle[2] as number) - hz),
+          whole,
+          eases,
+        )
+      : whole;
   /* From the ball of the foot to its ankle, as it would be with its sole as it was. */
   const ox = (ankle[0] as number) - (ball[0] as number);
   const oy = (ankle[1] as number) - (ball[1] as number);
@@ -125,6 +142,11 @@ export function bendLeg(f: LegJoints, pose: Pose, round: number, tilt = UNTILTED
   withinInto(pose.rotation, f.foot * 4, work, 4, work, 8);
   withinInto(pose.rotation, f.toe * 4, work, 8, work, 12);
   return reached;
+}
+/** How far a leg goes for something so far off: all the way, until near its end, and from there less and less. */
+function eased(far: number, whole: number, eases: number): number {
+  const over = far - whole * (1 - eases);
+  return over <= 0 ? whole : whole * (1 - eases * Math.exp(-over / (whole * eases)));
 }
 const raised = new Float64Array(4);
 const UNTILTED = new Float64Array([0, 0, 0, 1]);

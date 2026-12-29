@@ -71,6 +71,63 @@ that teleported to a checkpoint. `update(dt, x, y, z, yaw)` moves the rig after 
 frame, `shotAgeSec` is how long the current shot has held, and `camera` is the camera it moves.
 The colliders it is built with keep its boom out of walls and rocks.
 
+## Keeping somebody in the picture
+
+A shot is composed for where its subject was thought to be, and people walk out of it. `FrameKeeper` takes the camera as the shot has
+placed it and turns it by the least that keeps a place, such as a head, inside a margin:
+
+```ts sample=snippets/cameras.ts#keep
+/** A tenth of the picture is kept free at every edge, and the camera begins to give way another tenth before that. */
+const keeper = new FrameKeeper({ margin: 0.1, ease: 0.1 });
+/** How large a head is, in metres, with its hair. */
+const HEAD = 0.15;
+
+export function cut(rig: CinematicCamera, shot: ShotParams, atSec: number): void {
+  rig.cut(shot, atSec);
+  keeper.cut();
+}
+
+/** One picture of the shot: the rig places the camera, and then it is turned by the least that has the head in the picture. */
+export function frame(
+  rig: CinematicCamera,
+  subject: Vec3,
+  yaw: number,
+  head: Vec3,
+  aspect: number,
+  dt: number,
+) {
+  rig.update(dt, ...subject, yaw);
+  keeper.update(rig.camera, aspect, dt, ...head, HEAD);
+  rig.camera.updateMatrices(aspect);
+  return rig.camera;
+}
+
+/** The same shot with nobody looking: how much of the picture the head was past its margin by, at the worst, and when. */
+export function checkShot(rig: CinematicCamera, headAt: (sec: number) => Vec3, seconds: number) {
+  const measure = new FrameMeasure(0.1, HEAD);
+  for (let i = 0; i <= seconds * 60; i += 1) {
+    const head = headAt(i / 60);
+    measure.add(frame(rig, [head[0], 0, head[2]], 0, head, 16 / 9, 1 / 60), 1 / 60, ...head);
+  }
+  return { worst: measure.worst, atSec: measure.worstAtSec, outsideSec: measure.outsideSec };
+}
+```
+
+While the place is inside, the camera isn't touched at all. From `ease` before the margin on, the camera gives way more and more, so it neither
+starts nor stops with a jerk, and as the place comes back, so does the shot. `margin` and `ease` are shares of the picture, from each edge. It
+is the same shot at any frame rate, since what is added depends on where the place is and not on how it got there.
+
+- **`by: 'move'`** slides the camera along the picture and leaves its direction alone. It knows nothing of walls, so turn it where there are any.
+- **A place that jumps**, because another head is looked at, is eased to in about a second. Until then it may be outside. The camera itself
+  never jumps.
+- **`cut()`** frames the next picture at once. Call it with the rig's own.
+- **Place the camera anew every picture**, as a rig, a path or a cinematic does, or leave it where the keeper put it. Do not add to it.
+- **A head that bobs** is followed the more closely the further out it is. A wider `ease` lets it bob in the picture instead.
+
+`FrameMeasure` goes through a shot and says how far past a margin a place was at the `worst`, as a share of the picture, when that was, and for how
+long it was outside. Its `turned` and `moved` are the most the camera did between two pictures, which is where a jump shows. `outsideFrame` is the
+same for one picture. Both read the matrices the picture is drawn with, so they measure any camera.
+
 ## Directing from a script
 
 ```drs sample=cinematic/director.drs#direct
@@ -102,7 +159,8 @@ fn direct(director: mut Director, cam: Camera, airborne: bool, nearTower: bool) 
 }
 ```
 
-`drift/camera` gives a script `shotAge`, how long the current shot has held, and `snap`. A script
+`drift/camera` gives a script `shotAge`, how long the current shot has held, `snap`, and the keeper of the section before: `keeper`, `keep` once a
+picture, `reframe` on a cut, and `outside`, which says how far out a place is. A script
 cannot build a shot's record, so `cut` is not bound: the page keeps each shot's record under the
 name of a variant of the director's `Shot` enum, the director answers with the variant to cut to,
 and the page makes the cut.

@@ -400,6 +400,7 @@ Walks, climbs steps and jumps. A player moves it, or something else does.
 | `height` | number, 0.2 to 20 (m) | `1.8` | Of the capsule it collides as. |
 | `radius` | number, 0.05 to 10 (m) | `0.35` | Half of it, from the middle out. |
 | `push` | number, 0 to 50 | `2` | How hard it shoves loose things. |
+| `stays` | true or false | `false` | Never steps to where there is nothing at all below, however far, and is back where it last stood if it ends up there. A pit with a floor is walked into as ever. |
 | `turns` | true or false | `true` | Off keeps facing the way it was placed. |
 | `faces` | `walk`, `look` | `"walk"` | Somebody who aims faces where the camera looks, and walks sideways and back. |
 | `jumpSound` | sound | `"jump"` | As they leave the ground. |

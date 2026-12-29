@@ -50,6 +50,7 @@ player.teleport(-8, 4, 4);
   in seconds, so a replay matches after an hour of play.
 - `pushStrength`, how hard it shoves the dynamic bodies it walks into.
 - `filter`, which bodies it collides with, and `ground`, a surface to stand on beside the bodies.
+- `overNothing`, `'falls'` or `'stays'`: what happens at the end of the world. See below.
 
 `teleport(x, y, z)` places it and clears its velocity, and `move(world, dt, input)` advances it one
 tick. The input is `moveX` and `moveZ`, the wanted velocity in metres a second, clamped to
@@ -57,6 +58,30 @@ tick. The input is `moveX` and `moveZ`, the wanted velocity in metres a second, 
 `x`, `y`, `z`, `velX`, `velY` and `velZ` say where it is and how it moves, and `state` is `GROUNDED`,
 `AIRBORNE` or `SLIDING`. `setUp` and `setGravityDirection` turn its frame, for walls and spheres,
 with `moveY` and `projectMove` in the input for steering on a surface whose up is not world Y.
+
+## The end of the world
+
+A pit has a floor, and whoever walks into it lands. Past the last piece of ground there is none, and whoever steps
+there falls for as long as the game runs. With `overNothing: 'stays'` a step to a place with nothing at all below,
+within 500 metres, is turned along the edge, and one that comes straight at it is not taken, walking, running or in the
+middle of a jump. Whoever is over nothing all the same, thrown there or placed there, is back where they last stood
+before they have fallen much further than they are tall. `controller.brink.isKept` says that the last step was turned,
+for a figure that should look down, and `controller.brink.broughtBack` counts the rescues: anything but zero is a place
+worth a visit. A gap in the world that may be jumped over needs a floor, however deep.
+
+Mostly it is what is drawn that leads people there: sand to the horizon with something solid under the first hundred
+metres of it. `unheldGround` finds that in a test or as a world is built. Give it the mesh that is drawn, and it asks
+the world under every metre of it that is flat enough to walk on:
+
+```ts sample=snippets/ground.ts#unheld
+/** For a test: throws where the terrain that is drawn goes on past what is solid, and says where. */
+export function expectSolidGround(world: PhysicsWorld, terrain: MeshData): void {
+  const { area, places } = unheldGround(world, terrain, { every: 2, within: 0.5 });
+  if (area === 0) return;
+  const where = places.map((place) => place.map(Math.round).join(', ')).join('; ');
+  throw new Error(`${Math.round(area)} square metres are drawn and not solid, at ${where}`);
+}
+```
 
 ## The controls, in DriftScript
 

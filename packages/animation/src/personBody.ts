@@ -16,7 +16,7 @@
  * 1. the movement before goes on into this one (`CarryOver`), and they stand at ease, breathe and are jolted (`EasyStance`, `QuietBody`, `Jolt`);
  * 2. their feet stay where they stand (`SteadyFeet`), their limbs weigh something and their head turns (`LimbWeight`, `AwakeHead`);
  * 3. all of them comes on to the ground as it is (`UnevenGround`), and only then do hands go where they are to be (`ArmReach`, and legs);
- * 4. joints are held to where they go, and hands out of the body and on to it (`JointLimits`, `BodyTouch`);
+ * 4. joints are held to where they go (`JointLimits`), nothing of them leaps that nobody began (`Momentum`), and hands are kept out of the body and on to it (`BodyTouch`);
  * 5. nothing of them is in the ground (`OverGround`), and their eyes are on what they look at (`AwakeEyes`);
  * 6. what follows a joint follows it, what hangs from them swings (`JointFollowers`, `HangingChain`), and what is loose lies as it fell (`CharacterBody`).
  *
@@ -28,7 +28,13 @@ import type { DollStates, Ragdoll } from '@driftengine/core';
 
 import { ArmReach } from './alive/armReach.ts';
 import { CalmHands } from './alive/calmHands.ts';
+import { Momentum } from './alive/momentum.ts';
+import { FreeArm } from './alive/freeArm.ts';
 import { HandTurn } from './alive/handTurn.ts';
+import type { Pinch } from './alive/pinch.ts';
+import type { Reading } from './alive/reading.ts';
+import { Holding } from './alive/holding.ts';
+import type { HowToHold } from './alive/holding.ts';
 import type { HowToReach } from './alive/armReach.ts';
 import { AwakeEyes } from './alive/awakeEyes.ts';
 import type { EyesOptions } from './alive/awakeEyes.ts';
@@ -45,8 +51,9 @@ import type { Outline } from './alive/overGround.ts';
 import { personBars } from './alive/personBars.ts';
 import { QuietBody } from './alive/quietBody.ts';
 import type { PersonJoints } from './alive/standing.ts';
-import { jointOf, withinInto } from './alive/standing.ts';
+import { jointOf, turnInto, withinInto } from './alive/standing.ts';
 import { SteadyFeet } from './alive/steadyFeet.ts';
+import { Stoop } from './alive/stoop.ts';
 import { UnevenGround } from './alive/unevenGround.ts';
 import type { GroundAt } from './alive/unevenGround.ts';
 import { CarryOver } from './carryOver.ts';
@@ -85,6 +92,10 @@ export interface PersonBodyOptions {
   readonly followers?: JointFollowers;
   /** What keeps their hands out of them and lays them on, with its limbs called `left` and `right`. */
   readonly touch?: BodyTouch;
+  /**
+   * How sudden what they are told may be before it is a leap, and they come round to it: see `Momentum`. 3 unless said, which no blow is over; 1 for somebody who only walks and runs, and it finds more; 0 is not at all.
+   */
+  readonly leaps?: number;
   /** Their eyes, where those are joints. */
   readonly eyes?: Omit<EyesOptions, 'seed'>;
   /** What hangs from them: a ponytail, the ends of a belt. What it lies on is their own body where there is a skin. */
@@ -103,6 +114,8 @@ export interface PersonNow {
   readonly ground?: GroundAt | undefined;
   /** What they look at, a place in the world. */
   readonly looksAt?: ArrayLike<number> | null;
+  /** How much of them is on that, 0 to 1: nought is a glance after it, and 1 is reading it or looking where a hand is about to go. Nought unless said, and all of it for what they hold to read themselves. */
+  readonly minds?: number;
   /** How much they wait, 0 to 1: they shift their weight and look about. Nought while they are at something. */
   readonly idles?: number;
   /** How much they breathe and stir, 0 to 1. 1 unless said. */
@@ -124,6 +137,7 @@ interface Wish {
   holds: number;
   weight: number;
   trunk: number;
+  stoops: number;
   asked: boolean;
 }
 
@@ -137,9 +151,21 @@ export interface HowToSend extends Omit<HowToReach, 'pole'> {
   readonly thick?: number;
   /** How far its fingers are round that, 0 to 1. All the way unless said, where it is thick at all. */
   readonly holds?: number;
+  /** How much of them goes down for something low, 0 to 1: hips and knees, on feet that stay. All of it unless said, and only where they stand and an arm and a back are not enough. */
+  readonly stoops?: number;
+}
+/** What an arm does that has nothing to do: see `PersonBody.frees`. */
+export interface HowToFree {
+  readonly weight?: number;
+  /** What its hand is on: `'nothing'`, and it hangs, or their own thigh. */
+  readonly on?: 'nothing' | 'thigh';
 }
 const UP: ArrayLike<number> = [0, 1, 0];
 
+/** How sudden what they are told may be, unless said: a blow is under it. And how far let go of themselves they are taken as they come. */
+const LEAPS = 3;
+const LETS_GO = 0.4;
+const LEGS = LIMBS.leftLeg | LIMBS.rightLeg;
 /** So far in one frame is somewhere else, in metres, and faster than this, in metres a second. */
 const PUT = 1;
 const FLIES = 60;
@@ -159,17 +185,30 @@ export class PersonBody {
   private readonly feet: SteadyFeet;
   private readonly weight: LimbWeight;
   private readonly calm: CalmHands;
+  /** What keeps any joint of them from being somewhere else in one picture. Its `caught` counts what nobody had begun: 0 in somebody who only does what they are given. */
+  readonly momentum: Momentum | null;
   /** Which arms were sent somewhere in this picture. */
   private sent = 0;
   /** Which side each knee was on when its foot was sent somewhere last. */
   private readonly knees = { leftFoot: new BendSide(), rightFoot: new BendSide() } as const;
   private readonly head: AwakeHead;
   private readonly ground: UnevenGround;
+  private readonly stoop: Stoop;
+  private readonly free: Readonly<Record<'left' | 'right', FreeArm>>;
+  /** Which arms have nothing to do in the next `show`, how much of that, and where they are to be. */
+  private readonly freed = {
+    left: { weight: 0, isOnThigh: false },
+    right: { weight: 0, isOnThigh: false },
+  };
   private readonly over: OverGround | null;
   private readonly eyes: AwakeEyes | null;
   private readonly tails: readonly HangingChain[];
   private readonly arms: Readonly<Record<'left' | 'right', ArmReach>>;
   private readonly hands: Readonly<Record<'left' | 'right', HandTurn>>;
+  private readonly holding: Holding;
+  private readonly reads = new Float64Array(3);
+  /** Where they were drawn last. */
+  private readonly drawn = new Float64Array(16);
   /** How large they were drawn last: a palm lies farther from its wrist in somebody larger. */
   private size = 1;
   private readonly legs: Readonly<
@@ -189,7 +228,12 @@ export class PersonBody {
   private readonly quietNow = { amount: 0, worn: 0, stands: false, firm: 0 };
   private readonly easeNow = { amount: 0, pace: 1 };
   private readonly weightNow = { amount: 1, loose: 0, firm: 0 };
-  private readonly headNow = { awake: 0, follows: 0, to: null as ArrayLike<number> | null };
+  private readonly headNow = {
+    awake: 0,
+    follows: 0,
+    to: null as ArrayLike<number> | null,
+    minds: 0,
+  };
   private readonly eyesNow = { to: null as ArrayLike<number> | null, isSteady: false };
   private readonly groundNow = { on: false, ground: FLAT as GroundAt };
   private readonly hangNow: { wind: ArrayLike<number>; floor: number } = {
@@ -236,8 +280,17 @@ export class PersonBody {
     this.feet = new SteadyFeet(joints, person, rest);
     this.weight = new LimbWeight(joints, person);
     this.calm = new CalmHands(skeleton, person, this.limits ?? undefined);
+    const { leaps = LEAPS } = options;
+    this.momentum =
+      leaps > 0
+        ? new Momentum(skeleton, person, {
+            leaps,
+            ...(this.limits === null ? {} : { limits: this.limits }),
+          })
+        : null;
     this.head = new AwakeHead(joints, person, seed);
     this.ground = new UnevenGround(joints, person, rest);
+    this.stoop = new Stoop(joints, person, rest);
     this.outline =
       skin === undefined
         ? null
@@ -257,6 +310,11 @@ export class PersonBody {
       left: new HandTurn(joints, rest, person, 'left'),
       right: new HandTurn(joints, rest, person, 'right'),
     };
+    this.free = {
+      left: new FreeArm(joints, person, 'left', rest, this.hands.left),
+      right: new FreeArm(joints, person, 'right', rest, this.hands.right),
+    };
+    this.holding = new Holding(skeleton, person, rest, this.limits ?? undefined);
     this.arms = {
       left: new ArmReach(skeleton, person, 'left', rest, kept),
       right: new ArmReach(skeleton, person, 'right', rest, kept),
@@ -303,13 +361,24 @@ export class PersonBody {
   reach(
     what: Reaches,
     place: ArrayLike<number>,
-    { turn, weight = 1, trunk = 1, palm, fingers = UP, thick = 0, holds = 1 }: HowToSend = {},
+    {
+      turn,
+      weight = 1,
+      trunk = 1,
+      palm,
+      fingers = UP,
+      thick = 0,
+      holds = 1,
+      stoops = 1,
+    }: HowToSend = {},
   ): void {
     const one = this.wishes[what];
-    one.isTurned = turn !== undefined || palm !== undefined;
+    const isHand = what === 'left' || what === 'right';
+    /* A foot has no palm: told by one it is turned as its movement has it. */
+    one.isTurned = turn !== undefined || (palm !== undefined && isHand);
     one.thick = palm === undefined ? 0 : thick;
     one.holds = holds;
-    if (palm !== undefined && (what === 'left' || what === 'right')) {
+    if (palm !== undefined && isHand) {
       const hand = this.hands[what];
       hand.turn(palm, fingers, one.turn);
       hand.wrist(place, palm, thick, one.turn, one.at, this.size);
@@ -319,7 +388,54 @@ export class PersonBody {
     }
     one.weight = weight;
     one.trunk = trunk;
+    one.stoops = stoops;
     one.asked = true;
+  }
+
+  /**
+   * An arm that has nothing to do, in the next `show` and in that one alone: whatever the movement has it do, it hangs with its weight, or its palm lies on its thigh where that is near level, of somebody who sits, kneels or is down on their heels. For the arm
+   * that is left over once the other hand was given something of the game's own. Let `weight` come over a third of a second, and never for a hand that holds something.
+   */
+  frees(hand: 'left' | 'right', { weight = 1, on = 'nothing' }: HowToFree = {}): void {
+    const one = this.freed[hand];
+    one.weight = weight;
+    one.isOnThigh = on === 'thigh';
+  }
+
+  /**
+   * Have a hand hold a thin thing, in the next `show` and in that one alone: a card, a key, a sheet of paper. `pinch` is how, found once by `pinchOn`. With `reads` it is turned to whoever reads it, by the forearm and
+   * the wrist and as far as those go; `thing` says where it is then, to draw it there.
+   */
+  holds(hand: 'left' | 'right', pinch: Pinch, how: HowToHold = {}): void {
+    this.holding.holds(hand, pinch, how);
+  }
+
+  /** How far what a hand shows is from facing whoever reads it, and how far its wrist is bent for that, in degrees. */
+  readingOf(hand: 'left' | 'right'): Pick<Reading, 'slant' | 'bent' | 'rolled' | 'angle'> {
+    return this.holding.readingOf(hand);
+  }
+
+  /** Where the thing in a hand is in the world as they were shown last, as a matrix: its middle where it is pinched, x to its right, y up and z out of its front, where the thumb is. */
+  thing(hand: 'left' | 'right', out: Float32Array | Float64Array): void {
+    this.holding.thingIn(this.body.shown, hand, PLACE, TURN);
+    const m = this.drawn;
+    for (let k = 0; k < 3; k += 1) {
+      turnInto(AXIS, 0, TURN, 0, k === 0 ? 1 : 0, k === 1 ? 1 : 0, k === 2 ? 1 : 0);
+      for (let r = 0; r < 3; r += 1)
+        out[k * 4 + r] =
+          ((m[r] as number) * (AXIS[0] as number) +
+            (m[4 + r] as number) * (AXIS[1] as number) +
+            (m[8 + r] as number) * (AXIS[2] as number)) /
+          this.size;
+      out[k * 4 + 3] = 0;
+    }
+    for (let r = 0; r < 3; r += 1)
+      out[12 + r] =
+        (m[r] as number) * (PLACE[0] as number) +
+        (m[4 + r] as number) * (PLACE[1] as number) +
+        (m[8 + r] as number) * (PLACE[2] as number) +
+        (m[12 + r] as number);
+    out[15] = 1;
   }
 
   /** They are struck at a place in the world by something that goes that way, as heavy as that is long: see `Jolt.hit`. */
@@ -337,6 +453,7 @@ export class PersonBody {
     this.size = Math.sqrt(
       (model[0] as number) ** 2 + (model[1] as number) ** 2 + (model[2] as number) ** 2,
     );
+    this.drawn.set(model);
     if (body.state === 'down') {
       /* All of them is as they lie. Up again nothing is where it was. */
       this.isNew = true;
@@ -346,12 +463,13 @@ export class PersonBody {
     const {
       stands,
       ground,
-      looksAt = null,
+      looksAt: elsewhere = null,
       idles = 0,
       breathes = 1,
       worn = 0,
       loose = 0,
       firm = 0,
+      minds = 0,
     } = now;
     standAt(model);
     const went = sizeOf(
@@ -373,6 +491,10 @@ export class PersonBody {
     const left = this.carry.isGoing && this.lasts > 0 ? 1 - smooth(this.since / this.lasts) : 0;
     this.carry.apply(pose, dtSec, standing);
 
+    /* Whoever reads what they hold looks at it, unless the game has them look elsewhere. */
+    const reads = elsewhere === null ? this.holding.looksAt(body.shown, model, this.reads) : 0;
+    const looksAt = reads > 0 ? this.reads : elsewhere;
+
     this.easeNow.amount = stands ? idles : 0;
     this.ease.step(pose, dtSec, this.easeNow);
     this.quietNow.amount = breathes;
@@ -393,6 +515,7 @@ export class PersonBody {
     this.headNow.awake = idles;
     this.headNow.follows = looksAt === null ? 0 : 1;
     this.headNow.to = looksAt;
+    this.headNow.minds = reads > 0 ? reads : minds;
     this.head.step(pose, model, dtSec, this.headNow);
 
     if (ground !== undefined) {
@@ -400,8 +523,16 @@ export class PersonBody {
       this.groundNow.ground = ground;
       this.ground.lay(pose, model, dtSec, this.groundNow);
     }
-    this.reached(model, dtSec);
+    this.reached(model, dtSec, stands, firm);
     this.limits?.apply(pose);
+    if (this.momentum !== null) {
+      /* Whoever flies or falls is as they are thrown. */
+      if (loose > LETS_GO) this.momentum.forget();
+      this.skeleton.applyPose(pose);
+      /* The feet of somebody who stands are where they were put, in the air as well: that is smooth in the world, and hardly ever in their legs. */
+      const holds = (stands ? LEGS : 0) | firm | this.sent;
+      this.momentum.step(pose, dtSec, holds, left > 0, model);
+    }
     this.touch?.settle(pose, dtSec);
     /* One that was sent somewhere is there. Of the others whatever was done to them is no more than an arm does. */
     this.skeleton.applyPose(pose);
@@ -422,10 +553,12 @@ export class PersonBody {
   /** Nothing of where they were is left. */
   private settle(): void {
     this.isNew = false;
+    this.holding.forget();
     this.carry.forget();
     this.feet.settle();
     this.weight.settle();
     this.calm.settle();
+    this.momentum?.forget();
     this.knees.leftFoot.forget();
     this.knees.rightFoot.forget();
     this.head.settle();
@@ -439,7 +572,7 @@ export class PersonBody {
   }
 
   /** Whatever is to be somewhere brought there: feet first, since a hand goes by a body that stands. */
-  private reached(model: ArrayLike<number>, dtSec: number): void {
+  private reached(model: ArrayLike<number>, dtSec: number, stands: boolean, firm: number): void {
     const { pose, skeleton, wishes } = this;
     standAt(model);
     for (const what of FEET) {
@@ -462,6 +595,7 @@ export class PersonBody {
       HOW.side = this.knees[what];
       solveTwoBone(skeleton, pose, root, mid, tip, PLACE, POLE, HOW);
     }
+    const down = stands ? this.goesDown() : 0;
     this.sent = 0;
     for (const what of HANDS) {
       const one = wishes[what];
@@ -476,6 +610,52 @@ export class PersonBody {
       if (one.thick > 0) this.hands[what].round(one.thick).apply(pose, one.weight * one.holds);
       standAt(model);
     }
+    this.sent |= this.holding.apply(pose, model, dtSec);
+    this.leaves(down, firm, dtSec);
+    standAt(model);
+  }
+  /** Arms that have nothing to do: those the game says, and of somebody who goes down for something the one that is not sent. Behind them in the air, as a trunk that goes over takes it along, it was a wing. */
+  private leaves(down: number, firm: number, dtSec: number): void {
+    for (const what of HANDS) {
+      const one = this.freed[what];
+      const is = what === 'left' ? LIMBS.leftArm : LIMBS.rightArm;
+      const isBusy = ((this.sent | firm) & is) !== 0;
+      const own = isBusy ? 0 : smooth(down / 0.35);
+      const weight = isBusy ? 0 : Math.max(one.weight, own);
+      const isOnThigh = one.weight > 0 ? one.isOnThigh : own > 0;
+      one.weight = 0;
+      one.isOnThigh = false;
+      if (weight <= 0) continue;
+      this.free[what].hangs(this.pose, weight);
+      if (!isOnThigh) continue;
+      const lies = this.free[what].lies(this.pose, PLACE, TURN) * weight;
+      if (lies <= 0) continue;
+      REACH.weight = lies;
+      REACH.trunk = 0;
+      REACH.turn = TURN;
+      this.arms[what].reach(this.pose, PLACE, dtSec, REACH);
+      this.sent |= lies > 0.5 ? is : 0;
+    }
+  }
+  /** Down for the hand that has to go lowest, before either is sent. */
+  private goesDown(): number {
+    let low: 'left' | 'right' | null = null;
+    for (const what of HANDS) {
+      const one = this.wishes[what];
+      if (!one.asked || one.stoops * one.weight <= 0) continue;
+      if (low === null || (one.at[1] as number) < (this.wishes[low].at[1] as number)) low = what;
+    }
+    if (low === null) return 0;
+    const one = this.wishes[low];
+    inBody(one.at);
+    PLACE.set(spot);
+    return this.stoop.step(
+      this.pose,
+      low,
+      PLACE,
+      one.stoops * one.weight,
+      this.limits ?? undefined,
+    );
   }
   /** What one was told in the world as the body has it, into `PLACE` and `TURN`. */
   private asBodyHas(one: Wish): void {
@@ -492,7 +672,7 @@ const FEET = ['leftFoot', 'rightFoot'] as const;
 const HANDS = ['left', 'right'] as const;
 const PLACE = new Float64Array(3);
 const TURN = new Float64Array(4);
-
+const AXIS = new Float64Array(3);
 const POLE = new Float64Array(3);
 const HOW: {
   weight: number;
@@ -516,5 +696,6 @@ const wish = (): Wish => ({
   holds: 1,
   weight: 1,
   trunk: 1,
+  stoops: 1,
   asked: false,
 });

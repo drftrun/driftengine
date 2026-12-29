@@ -53,6 +53,7 @@ function recipe(thing: Thing, gravity: number): string {
     c?.['height'],
     c?.['radius'],
     c?.['push'],
+    c?.['stays'],
     m?.['speed'],
     gravity,
   ].join();
@@ -85,6 +86,7 @@ function makeController(
     jumpBufferTicks: 6,
     stepHeight: Math.min(0.5, height * 0.28),
     pushStrength: has ? thing.number('character', 'push') : 1,
+    overNothing: has && thing.on('character', 'stays') ? 'stays' : 'falls',
     filter: { mask: SOLID | CHARACTER, ignore: thing.body >= 0 ? thing.body : undefined },
     /* A boat that is rowed is held up by the water, at its keel's depth; ground higher than that is where it runs aground. */
     ...(thing.components.has('boat') ? { ground: waterToRowOn(play, thing) } : {}),

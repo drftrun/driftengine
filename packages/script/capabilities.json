@@ -557,6 +557,28 @@
     },
     {
       "module": "drift/animation",
+      "name": "copyPose",
+      "signature": "fn(from: Pose, into: Pose) -> void",
+      "params": [
+        {
+          "name": "from",
+          "type": "Pose"
+        },
+        {
+          "name": "into",
+          "type": "Pose"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Write one pose over another. Before `sample` into a pose that something else writes as well, as `personPose` is: a clip leaves what it says nothing of as it was found, which is as the last picture left it.",
+      "implementation": "drift/animation.copyPose"
+    },
+    {
+      "module": "drift/animation",
       "name": "sample",
       "signature": "fn(clip: Clip, at: f32, into: Pose) -> void",
       "params": [
@@ -1673,6 +1695,1486 @@
       "implementation": "drift/animation.bodyLiesFacing"
     },
     {
+      "module": "drift/animation",
+      "name": "person",
+      "signature": "fn(skeleton: Skeleton, parts: PersonParts, rest: Pose, skin: PersonSkin, seed: u32) -> PersonBody",
+      "params": [
+        {
+          "name": "skeleton",
+          "type": "Skeleton"
+        },
+        {
+          "name": "parts",
+          "type": "PersonParts"
+        },
+        {
+          "name": "rest",
+          "type": "Pose"
+        },
+        {
+          "name": "skin",
+          "type": "PersonSkin"
+        },
+        {
+          "name": "seed",
+          "type": "u32"
+        }
+      ],
+      "returns": "PersonBody",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": false,
+      "allocates": true,
+      "doc": "Make somebody, once, and keep them. `rest` is the skeleton standing as it was built, `skin` keeps them out of the ground by what they wear, and `seed` is theirs alone, or two people breathe together. The host passes `people: peopleMakers` for it, or makes them itself.",
+      "implementation": "drift/animation.person"
+    },
+    {
+      "module": "drift/animation",
+      "name": "personPose",
+      "signature": "fn(person: PersonBody) -> Pose",
+      "params": [
+        {
+          "name": "person",
+          "type": "PersonBody"
+        }
+      ],
+      "returns": "Pose",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": false,
+      "doc": "The pose somebody is animated by: write all of it every frame, before `personShow`. A clip says nothing of some joints, so `copyPose` their rest into it before `sample`.",
+      "implementation": "drift/animation.personPose"
+    },
+    {
+      "module": "drift/animation",
+      "name": "personShown",
+      "signature": "fn(person: PersonBody) -> Pose",
+      "params": [
+        {
+          "name": "person",
+          "type": "PersonBody"
+        }
+      ],
+      "returns": "Pose",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": false,
+      "doc": "The pose somebody was drawn in last, after everything that is done to it: for `watchSee`, `record` or something of your own.",
+      "implementation": "drift/animation.personShown"
+    },
+    {
+      "module": "drift/animation",
+      "name": "personBody",
+      "signature": "fn(person: PersonBody) -> Body",
+      "params": [
+        {
+          "name": "person",
+          "type": "PersonBody"
+        }
+      ],
+      "returns": "Body",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": false,
+      "doc": "The body in somebody, for `bodyFall`, `bodyLoosen`, `bodyRise`, `bodyState` and the rest. Draw them with `personShow` and not with `bodyShow`.",
+      "implementation": "drift/animation.personBody"
+    },
+    {
+      "module": "drift/animation",
+      "name": "personShow",
+      "signature": "fn(person: PersonBody, x: f32, y: f32, z: f32, heading: f32, dt: f32, stands: bool, ground: GroundAt) -> void",
+      "params": [
+        {
+          "name": "person",
+          "type": "PersonBody"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        },
+        {
+          "name": "heading",
+          "type": "f32"
+        },
+        {
+          "name": "dt",
+          "type": "f32"
+        },
+        {
+          "name": "stands",
+          "type": "bool"
+        },
+        {
+          "name": "ground",
+          "type": "GroundAt"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Everything between the pose that was written and the picture, once a frame. `stands` is whether they are on their feet: not in the air, not sitting, not held. `ground` is how high it is about them, `flatGround` for a floor.",
+      "implementation": "drift/animation.personShow"
+    },
+    {
+      "module": "drift/animation",
+      "name": "personLooksAt",
+      "signature": "fn(person: PersonBody, x: f32, y: f32, z: f32, minds: f32) -> void",
+      "params": [
+        {
+          "name": "person",
+          "type": "PersonBody"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        },
+        {
+          "name": "minds",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "What somebody looks at in the next `personShow`, and in that one alone. `minds` is how much of them is on it: 0 is a glance, and 1 is reading it or looking where a hand is about to go.",
+      "implementation": "drift/animation.personLooksAt"
+    },
+    {
+      "module": "drift/animation",
+      "name": "personNow",
+      "signature": "fn(person: PersonBody, idles: f32, breathes: f32, worn: f32, loose: f32, firm: u32) -> void",
+      "params": [
+        {
+          "name": "person",
+          "type": "PersonBody"
+        },
+        {
+          "name": "idles",
+          "type": "f32"
+        },
+        {
+          "name": "breathes",
+          "type": "f32"
+        },
+        {
+          "name": "worn",
+          "type": "f32"
+        },
+        {
+          "name": "loose",
+          "type": "f32"
+        },
+        {
+          "name": "firm",
+          "type": "u32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "What is so of somebody in the next `personShow`, and in that one alone: 0, 1, 0, 0 and 0 where nothing is said. `idles` has them shift their weight and look about, `breathes` stir, `worn` pant, and `loose` let go of themselves, a little as they are hit and more in the air. `firm` adds up the limbs that do just as they are told: 1 the left arm, 2 the right arm, 4 the left leg, 8 the right leg, 16 the head.",
+      "implementation": "drift/animation.personNow"
+    },
+    {
+      "module": "drift/animation",
+      "name": "personWind",
+      "signature": "fn(person: PersonBody, x: f32, y: f32, z: f32) -> void",
+      "params": [
+        {
+          "name": "person",
+          "type": "PersonBody"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "The wind on what hangs from somebody in the next `personShow`, in metres a second.",
+      "implementation": "drift/animation.personWind"
+    },
+    {
+      "module": "drift/animation",
+      "name": "personBegins",
+      "signature": "fn(person: PersonBody, seconds: f32) -> void",
+      "params": [
+        {
+          "name": "person",
+          "type": "PersonBody"
+        },
+        {
+          "name": "seconds",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "What is written into their pose from now on is another movement, and the one before goes on into it for so many seconds: 0.15 for most, 0.06 for somebody who is struck, 0.2 for somebody who falls.",
+      "implementation": "drift/animation.personBegins"
+    },
+    {
+      "module": "drift/animation",
+      "name": "personPlaced",
+      "signature": "fn(person: PersonBody) -> void",
+      "params": [
+        {
+          "name": "person",
+          "type": "PersonBody"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Somebody was put somewhere else, or is seen for the first time in a while. Farther than anybody goes in a frame it is done by itself.",
+      "implementation": "drift/animation.personPlaced"
+    },
+    {
+      "module": "drift/animation",
+      "name": "personReach",
+      "signature": "fn(person: PersonBody, limb: Limb, x: f32, y: f32, z: f32, weight: f32) -> void",
+      "params": [
+        {
+          "name": "person",
+          "type": "PersonBody"
+        },
+        {
+          "name": "limb",
+          "type": "Limb"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        },
+        {
+          "name": "weight",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Have the wrist or the ankle of somebody be at a place in the world, in the next `personShow` and in that one alone. Let `weight` come and go over a quarter of a second. For a palm on something it is `personPalm`.",
+      "implementation": "drift/animation.personReach"
+    },
+    {
+      "module": "drift/animation",
+      "name": "personPalm",
+      "signature": "fn(person: PersonBody, hand: Side, x: f32, y: f32, z: f32, palmX: f32, palmY: f32, palmZ: f32, fingersX: f32, fingersY: f32, fingersZ: f32, thick: f32, weight: f32) -> void",
+      "params": [
+        {
+          "name": "person",
+          "type": "PersonBody"
+        },
+        {
+          "name": "hand",
+          "type": "Side"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        },
+        {
+          "name": "palmX",
+          "type": "f32"
+        },
+        {
+          "name": "palmY",
+          "type": "f32"
+        },
+        {
+          "name": "palmZ",
+          "type": "f32"
+        },
+        {
+          "name": "fingersX",
+          "type": "f32"
+        },
+        {
+          "name": "fingersY",
+          "type": "f32"
+        },
+        {
+          "name": "fingersZ",
+          "type": "f32"
+        },
+        {
+          "name": "thick",
+          "type": "f32"
+        },
+        {
+          "name": "weight",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Lay a palm on something in the next `personShow`, and in that one alone. The place is the middle of the thing, `palm` which way the palm looks and `fingers` which way they point, all in the world. `thick` is how far it is from the middle of the thing to the palm, and the fingers close round it: 0 for a wall or a table.",
+      "implementation": "drift/animation.personPalm"
+    },
+    {
+      "module": "drift/animation",
+      "name": "personFrees",
+      "signature": "fn(person: PersonBody, hand: Side, onThigh: bool, weight: f32) -> void",
+      "params": [
+        {
+          "name": "person",
+          "type": "PersonBody"
+        },
+        {
+          "name": "hand",
+          "type": "Side"
+        },
+        {
+          "name": "onThigh",
+          "type": "bool"
+        },
+        {
+          "name": "weight",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "An arm that is left over has nothing to do in the next `personShow`, and in that one alone: it hangs, or with `onThigh` its palm lies on their thigh where that is near level. Let `weight` come over a third of a second, and never for a hand that holds something.",
+      "implementation": "drift/animation.personFrees"
+    },
+    {
+      "module": "drift/animation",
+      "name": "personHolds",
+      "signature": "fn(person: PersonBody, hand: Side, pinch: Pinch, weight: f32) -> void",
+      "params": [
+        {
+          "name": "person",
+          "type": "PersonBody"
+        },
+        {
+          "name": "hand",
+          "type": "Side"
+        },
+        {
+          "name": "pinch",
+          "type": "Pinch"
+        },
+        {
+          "name": "weight",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Have a hand hold a thin thing in the next `personShow`, and in that one alone, where the movement has that hand.",
+      "implementation": "drift/animation.personHolds"
+    },
+    {
+      "module": "drift/animation",
+      "name": "personReads",
+      "signature": "fn(person: PersonBody, hand: Side, pinch: Pinch, x: f32, y: f32, z: f32, weight: f32) -> void",
+      "params": [
+        {
+          "name": "person",
+          "type": "PersonBody"
+        },
+        {
+          "name": "hand",
+          "type": "Side"
+        },
+        {
+          "name": "pinch",
+          "type": "Pinch"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        },
+        {
+          "name": "weight",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Have somebody read a thin thing they hold at a place in the world, turned to their own eyes, in the next `personShow` and in that one alone. Elbow height and forty centimetres ahead is where people read.",
+      "implementation": "drift/animation.personReads"
+    },
+    {
+      "module": "drift/animation",
+      "name": "personReadsWithBoth",
+      "signature": "fn(person: PersonBody, hand: Side, pinch: Pinch, x: f32, y: f32, z: f32, other: Pinch, right: f32, up: f32, weight: f32) -> void",
+      "params": [
+        {
+          "name": "person",
+          "type": "PersonBody"
+        },
+        {
+          "name": "hand",
+          "type": "Side"
+        },
+        {
+          "name": "pinch",
+          "type": "Pinch"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        },
+        {
+          "name": "other",
+          "type": "Pinch"
+        },
+        {
+          "name": "right",
+          "type": "f32"
+        },
+        {
+          "name": "up",
+          "type": "f32"
+        },
+        {
+          "name": "weight",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "The same with their other hand on it as well, so far to the right and up on it from where the first one has it, as they see it.",
+      "implementation": "drift/animation.personReadsWithBoth"
+    },
+    {
+      "module": "drift/animation",
+      "name": "personShowsTo",
+      "signature": "fn(person: PersonBody, hand: Side, pinch: Pinch, x: f32, y: f32, z: f32, toX: f32, toY: f32, toZ: f32, weight: f32) -> void",
+      "params": [
+        {
+          "name": "person",
+          "type": "PersonBody"
+        },
+        {
+          "name": "hand",
+          "type": "Side"
+        },
+        {
+          "name": "pinch",
+          "type": "Pinch"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        },
+        {
+          "name": "toX",
+          "type": "f32"
+        },
+        {
+          "name": "toY",
+          "type": "f32"
+        },
+        {
+          "name": "toZ",
+          "type": "f32"
+        },
+        {
+          "name": "weight",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Have somebody hold a thin thing up at a place for whoever is at another to read, from the side of the fingers, in the next `personShow` and in that one alone.",
+      "implementation": "drift/animation.personShowsTo"
+    },
+    {
+      "module": "drift/animation",
+      "name": "personThing",
+      "signature": "fn(person: PersonBody, hand: Side, node: Node) -> void",
+      "params": [
+        {
+          "name": "person",
+          "type": "PersonBody"
+        },
+        {
+          "name": "hand",
+          "type": "Side"
+        },
+        {
+          "name": "node",
+          "type": "Node"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "scene.write"
+      ],
+      "deterministic": false,
+      "doc": "Put a node where the thing in a hand is as they were drawn last: its middle where it is pinched, x to its right, y up and z out of its front. The node is one with nothing over it. It throws where that hand never held anything.",
+      "implementation": "drift/animation.personThing"
+    },
+    {
+      "module": "drift/animation",
+      "name": "personHit",
+      "signature": "fn(person: PersonBody, x: f32, y: f32, z: f32, byX: f32, byY: f32, byZ: f32) -> void",
+      "params": [
+        {
+          "name": "person",
+          "type": "PersonBody"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        },
+        {
+          "name": "byX",
+          "type": "f32"
+        },
+        {
+          "name": "byY",
+          "type": "f32"
+        },
+        {
+          "name": "byZ",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Strike somebody at a place in the world, by something that goes that way and is as heavy as that is long: 1 nearly fells anybody, 0.3 is a slap.",
+      "implementation": "drift/animation.personHit"
+    },
+    {
+      "module": "drift/animation",
+      "name": "personLand",
+      "signature": "fn(person: PersonBody, speed: f32) -> void",
+      "params": [
+        {
+          "name": "person",
+          "type": "PersonBody"
+        },
+        {
+          "name": "speed",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Somebody comes down on their feet, so fast, in metres a second.",
+      "implementation": "drift/animation.personLand"
+    },
+    {
+      "module": "drift/animation",
+      "name": "personShortOf",
+      "signature": "fn(person: PersonBody, hand: Side) -> f32",
+      "params": [
+        {
+          "name": "person",
+          "type": "PersonBody"
+        },
+        {
+          "name": "hand",
+          "type": "Side"
+        }
+      ],
+      "returns": "f32",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": false,
+      "doc": "How far a hand that was sent somewhere is from there, in metres: 0 where it has it. Ask before something is taken that nobody reaches.",
+      "implementation": "drift/animation.personShortOf"
+    },
+    {
+      "module": "drift/animation",
+      "name": "flatGround",
+      "signature": "fn(height: f32) -> GroundAt",
+      "params": [
+        {
+          "name": "height",
+          "type": "f32"
+        }
+      ],
+      "returns": "GroundAt",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": true,
+      "allocates": true,
+      "doc": "Ground that is as high everywhere. Take one and keep it.",
+      "implementation": "drift/animation.flatGround"
+    },
+    {
+      "module": "drift/animation",
+      "name": "terrainGround",
+      "signature": "fn(terrain: Terrain) -> GroundAt",
+      "params": [
+        {
+          "name": "terrain",
+          "type": "Terrain"
+        }
+      ],
+      "returns": "GroundAt",
+      "effects": [
+        "physics.read"
+      ],
+      "deterministic": true,
+      "allocates": true,
+      "doc": "The ground of a terrain, and none where it ends. Take one and keep it.",
+      "implementation": "drift/animation.terrainGround"
+    },
+    {
+      "module": "drift/animation",
+      "name": "worldGround",
+      "signature": "fn(world: PhysicsWorld, mask: i32) -> GroundAt",
+      "params": [
+        {
+          "name": "world",
+          "type": "PhysicsWorld"
+        },
+        {
+          "name": "mask",
+          "type": "i32"
+        }
+      ],
+      "returns": "GroundAt",
+      "effects": [
+        "physics.read"
+      ],
+      "deterministic": true,
+      "allocates": true,
+      "doc": "The ground of a physics world: the first body under a place, of the layers in `mask`. Leave the layer of whoever stands there out, or they stand on themselves. Take one and keep it.",
+      "implementation": "drift/animation.worldGround"
+    },
+    {
+      "module": "drift/animation",
+      "name": "limitsOf",
+      "signature": "fn(skeleton: Skeleton, parts: PersonParts, rest: Pose) -> Limits",
+      "params": [
+        {
+          "name": "skeleton",
+          "type": "Skeleton"
+        },
+        {
+          "name": "parts",
+          "type": "PersonParts"
+        },
+        {
+          "name": "rest",
+          "type": "Pose"
+        }
+      ],
+      "returns": "Limits",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": false,
+      "allocates": true,
+      "doc": "How far the joints of a person go, eased toward their ends. Take one and keep it.",
+      "implementation": "drift/animation.limitsOf"
+    },
+    {
+      "module": "drift/animation",
+      "name": "uneven",
+      "signature": "fn(skeleton: Skeleton, parts: PersonParts, rest: Pose) -> UnevenGround",
+      "params": [
+        {
+          "name": "skeleton",
+          "type": "Skeleton"
+        },
+        {
+          "name": "parts",
+          "type": "PersonParts"
+        },
+        {
+          "name": "rest",
+          "type": "Pose"
+        }
+      ],
+      "returns": "UnevenGround",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": false,
+      "allocates": true,
+      "doc": "What lays the feet of one body on the ground, for a body that is no `PersonBody`: that has one. Take one and keep it.",
+      "implementation": "drift/animation.uneven"
+    },
+    {
+      "module": "drift/animation",
+      "name": "layOnGround",
+      "signature": "fn(uneven: UnevenGround, pose: Pose, x: f32, y: f32, z: f32, heading: f32, dt: f32, on: bool, ground: GroundAt, limits: Limits) -> bool",
+      "params": [
+        {
+          "name": "uneven",
+          "type": "UnevenGround"
+        },
+        {
+          "name": "pose",
+          "type": "Pose"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        },
+        {
+          "name": "heading",
+          "type": "f32"
+        },
+        {
+          "name": "dt",
+          "type": "f32"
+        },
+        {
+          "name": "on",
+          "type": "bool"
+        },
+        {
+          "name": "ground",
+          "type": "GroundAt"
+        },
+        {
+          "name": "limits",
+          "type": "Limits"
+        }
+      ],
+      "returns": "bool",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Lay a pose on the ground as it is, after everything else that is done to it: feet up or down to what is under them, soles on a slope, hips down for the lower foot. `on` is whether it is on its feet. Answers whether the pose changed.",
+      "implementation": "drift/animation.layOnGround"
+    },
+    {
+      "module": "drift/animation",
+      "name": "unevenPlaced",
+      "signature": "fn(uneven: UnevenGround) -> void",
+      "params": [
+        {
+          "name": "uneven",
+          "type": "UnevenGround"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "The body was put somewhere else, and stands on what is there at once.",
+      "implementation": "drift/animation.unevenPlaced"
+    },
+    {
+      "module": "drift/animation",
+      "name": "feetMove",
+      "signature": "fn(feet: Feet, side: Side, x: f32, z: f32) -> void",
+      "params": [
+        {
+          "name": "feet",
+          "type": "Feet"
+        },
+        {
+          "name": "side",
+          "type": "Side"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Something of yours took a foot so far over the ground, and it is there from now on: a belt it stands on, ice, somebody who shoves it. Moved in the pose alone it is back in the next picture.",
+      "implementation": "drift/animation.feetMove"
+    },
+    {
+      "module": "drift/animation",
+      "name": "atEdge",
+      "signature": "fn(skeleton: Skeleton, parts: PersonParts, rest: Pose, limits: Limits) -> OnEdge",
+      "params": [
+        {
+          "name": "skeleton",
+          "type": "Skeleton"
+        },
+        {
+          "name": "parts",
+          "type": "PersonParts"
+        },
+        {
+          "name": "rest",
+          "type": "Pose"
+        },
+        {
+          "name": "limits",
+          "type": "Limits"
+        }
+      ],
+      "returns": "OnEdge",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": false,
+      "allocates": true,
+      "doc": "What has somebody hang from an edge and get up on to it. Its skeleton is the one they are drawn with. Take one and keep it.",
+      "implementation": "drift/animation.atEdge"
+    },
+    {
+      "module": "drift/animation",
+      "name": "edgeAt",
+      "signature": "fn(edge: OnEdge, x: f32, y: f32, z: f32, outX: f32, outZ: f32) -> void",
+      "params": [
+        {
+          "name": "edge",
+          "type": "OnEdge"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        },
+        {
+          "name": "outX",
+          "type": "f32"
+        },
+        {
+          "name": "outZ",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Say where the edge is, before the rest and whenever it is another one: a place on it, and which way is out of the wall toward who hangs there. It stays until it is said again.",
+      "implementation": "drift/animation.edgeAt"
+    },
+    {
+      "module": "drift/animation",
+      "name": "edgeHang",
+      "signature": "fn(edge: OnEdge, pose: Pose, x: f32, y: f32, z: f32, heading: f32, dt: f32, weight: f32, hasWall: bool) -> void",
+      "params": [
+        {
+          "name": "edge",
+          "type": "OnEdge"
+        },
+        {
+          "name": "pose",
+          "type": "Pose"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        },
+        {
+          "name": "heading",
+          "type": "f32"
+        },
+        {
+          "name": "dt",
+          "type": "f32"
+        },
+        {
+          "name": "weight",
+          "type": "f32"
+        },
+        {
+          "name": "hasWall",
+          "type": "bool"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Have them hang from the edge, hand over hand as the body is moved along it, and leave the skeleton as they are drawn. `pose` is what the rest of them does. `weight` comes over a tenth of a second, and `hasWall` is whether there is a wall for their feet.",
+      "implementation": "drift/animation.edgeHang"
+    },
+    {
+      "module": "drift/animation",
+      "name": "edgeBegin",
+      "signature": "fn(edge: OnEdge, x: f32, y: f32, z: f32, heading: f32) -> void",
+      "params": [
+        {
+          "name": "edge",
+          "type": "OnEdge"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        },
+        {
+          "name": "heading",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "They begin to get up, from how the skeleton was drawn last. Once, before the first `edgeClimb`.",
+      "implementation": "drift/animation.edgeBegin"
+    },
+    {
+      "module": "drift/animation",
+      "name": "edgeClimb",
+      "signature": "fn(edge: OnEdge, pose: Pose, x: f32, y: f32, z: f32, heading: f32, done: f32) -> void",
+      "params": [
+        {
+          "name": "edge",
+          "type": "OnEdge"
+        },
+        {
+          "name": "pose",
+          "type": "Pose"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        },
+        {
+          "name": "heading",
+          "type": "f32"
+        },
+        {
+          "name": "done",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Have them get up on to the edge, so much of it done, 0 to 1, and leave the skeleton as they are drawn. Take the body from under the edge to upon it meanwhile, however your game does.",
+      "implementation": "drift/animation.edgeClimb"
+    },
+    {
+      "module": "drift/animation",
+      "name": "edgeForget",
+      "signature": "fn(edge: OnEdge) -> void",
+      "params": [
+        {
+          "name": "edge",
+          "type": "OnEdge"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "They take hold anew the next time they hang.",
+      "implementation": "drift/animation.edgeForget"
+    },
+    {
+      "module": "drift/animation",
+      "name": "edgeLead",
+      "signature": "fn(edge: OnEdge, side: Side) -> void",
+      "params": [
+        {
+          "name": "edge",
+          "type": "OnEdge"
+        },
+        {
+          "name": "side",
+          "type": "Side"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Which leg goes up first.",
+      "implementation": "drift/animation.edgeLead"
+    },
+    {
+      "module": "drift/animation",
+      "name": "edgeHangs",
+      "signature": "fn(edge: OnEdge) -> f32",
+      "params": [
+        {
+          "name": "edge",
+          "type": "OnEdge"
+        }
+      ],
+      "returns": "f32",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": false,
+      "doc": "How far under the edge the feet of somebody who hangs there are, in metres: put the body there.",
+      "implementation": "drift/animation.edgeHangs"
+    },
+    {
+      "module": "drift/animation",
+      "name": "edgeClear",
+      "signature": "fn(edge: OnEdge) -> f32",
+      "params": [
+        {
+          "name": "edge",
+          "type": "OnEdge"
+        }
+      ],
+      "returns": "f32",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": false,
+      "doc": "How far from the wall somebody is who hangs there, in metres.",
+      "implementation": "drift/animation.edgeClear"
+    },
+    {
+      "module": "drift/animation",
+      "name": "edgeStands",
+      "signature": "fn(edge: OnEdge) -> f32",
+      "params": [
+        {
+          "name": "edge",
+          "type": "OnEdge"
+        }
+      ],
+      "returns": "f32",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": false,
+      "doc": "How far in over the edge somebody stands once they are up, in metres.",
+      "implementation": "drift/animation.edgeStands"
+    },
+    {
+      "module": "drift/animation",
+      "name": "pinch",
+      "signature": "fn(skeleton: Skeleton, parts: PersonParts, rest: Pose, side: Side, thick: f32, flesh: f32) -> Pinch",
+      "params": [
+        {
+          "name": "skeleton",
+          "type": "Skeleton"
+        },
+        {
+          "name": "parts",
+          "type": "PersonParts"
+        },
+        {
+          "name": "rest",
+          "type": "Pose"
+        },
+        {
+          "name": "side",
+          "type": "Side"
+        },
+        {
+          "name": "thick",
+          "type": "f32"
+        },
+        {
+          "name": "flesh",
+          "type": "f32"
+        }
+      ],
+      "returns": "Pinch",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": false,
+      "allocates": true,
+      "doc": "Find how a hand holds a thing so thick, in metres: 0.0007 is a card. `flesh` is how much there is from the last bone of a finger to its pad, 0.008 for most. Some hundredths of a second, as a game loads.",
+      "implementation": "drift/animation.pinch"
+    },
+    {
+      "module": "drift/animation",
+      "name": "fit",
+      "signature": "fn(clip: Clip, touch: BodyTouch, parts: PersonParts, rest: Pose, limits: Limits) -> Clip",
+      "params": [
+        {
+          "name": "clip",
+          "type": "Clip"
+        },
+        {
+          "name": "touch",
+          "type": "BodyTouch"
+        },
+        {
+          "name": "parts",
+          "type": "PersonParts"
+        },
+        {
+          "name": "rest",
+          "type": "Pose"
+        },
+        {
+          "name": "limits",
+          "type": "Limits"
+        }
+      ],
+      "returns": "Clip",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": false,
+      "allocates": true,
+      "doc": "Put a movement on a body it was not made on, so that no arm is in a hip and no joint of one past where it goes. Arms alone give for it. The clip itself where nothing was wrong. A second of it takes about a second, so it is done once, as a game loads.",
+      "implementation": "drift/animation.fit"
+    },
+    {
+      "module": "drift/animation",
+      "name": "figureWatch",
+      "signature": "fn(skeleton: Skeleton, parts: PersonParts, rest: Pose, ground: GroundAt, limits: Limits) -> FigureWatch",
+      "params": [
+        {
+          "name": "skeleton",
+          "type": "Skeleton"
+        },
+        {
+          "name": "parts",
+          "type": "PersonParts"
+        },
+        {
+          "name": "rest",
+          "type": "Pose"
+        },
+        {
+          "name": "ground",
+          "type": "GroundAt"
+        },
+        {
+          "name": "limits",
+          "type": "Limits"
+        }
+      ],
+      "returns": "FigureWatch",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": false,
+      "allocates": true,
+      "doc": "What watches somebody as they are drawn: a hand that is somewhere else in the next picture, a foot that slides, a joint past where it goes. For a test, or while a game is made.",
+      "implementation": "drift/animation.figureWatch"
+    },
+    {
+      "module": "drift/animation",
+      "name": "watchTold",
+      "signature": "fn(watch: FigureWatch, told: Pose) -> void",
+      "params": [
+        {
+          "name": "watch",
+          "type": "FigureWatch"
+        },
+        {
+          "name": "told",
+          "type": "Pose"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "The pose they were given before anything was done to it, for the next `watchSee` alone: a sudden turn that is in there is the movement’s own. Not the pose that is drawn, or no turn is ever sudden.",
+      "implementation": "drift/animation.watchTold"
+    },
+    {
+      "module": "drift/animation",
+      "name": "watchSee",
+      "signature": "fn(watch: FigureWatch, pose: Pose, x: f32, y: f32, z: f32, heading: f32, dt: f32, stands: bool, isCut: bool) -> void",
+      "params": [
+        {
+          "name": "watch",
+          "type": "FigureWatch"
+        },
+        {
+          "name": "pose",
+          "type": "Pose"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        },
+        {
+          "name": "heading",
+          "type": "f32"
+        },
+        {
+          "name": "dt",
+          "type": "f32"
+        },
+        {
+          "name": "stands",
+          "type": "bool"
+        },
+        {
+          "name": "isCut",
+          "type": "bool"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "One picture more of them, as they are drawn: `personShown`. `isCut` says that they were put somewhere else, or it is taken for a leap.",
+      "implementation": "drift/animation.watchSee"
+    },
+    {
+      "module": "drift/animation",
+      "name": "watchFound",
+      "signature": "fn(watch: FigureWatch) -> u32",
+      "params": [
+        {
+          "name": "watch",
+          "type": "FigureWatch"
+        }
+      ],
+      "returns": "u32",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "allocates": true,
+      "doc": "Look through what was seen so far, and answer how many things were wrong. `watchSays` has each of them. For the end, and not for every picture.",
+      "implementation": "drift/animation.watchFound"
+    },
+    {
+      "module": "drift/animation",
+      "name": "watchSays",
+      "signature": "fn(watch: FigureWatch, index: u32) -> String",
+      "params": [
+        {
+          "name": "watch",
+          "type": "FigureWatch"
+        },
+        {
+          "name": "index",
+          "type": "u32"
+        }
+      ],
+      "returns": "String",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": false,
+      "doc": "One of the things the last `watchFound` or `watchClip` found, the worst first, as a sentence with the joint and the second.",
+      "implementation": "drift/animation.watchSays"
+    },
+    {
+      "module": "drift/animation",
+      "name": "watchClear",
+      "signature": "fn(watch: FigureWatch) -> void",
+      "params": [
+        {
+          "name": "watch",
+          "type": "FigureWatch"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "doc": "Nothing was seen yet.",
+      "implementation": "drift/animation.watchClear"
+    },
+    {
+      "module": "drift/animation",
+      "name": "watchClip",
+      "signature": "fn(watch: FigureWatch, clip: Clip, rest: Pose, stands: bool) -> u32",
+      "params": [
+        {
+          "name": "watch",
+          "type": "FigureWatch"
+        },
+        {
+          "name": "clip",
+          "type": "Clip"
+        },
+        {
+          "name": "rest",
+          "type": "Pose"
+        },
+        {
+          "name": "stands",
+          "type": "bool"
+        }
+      ],
+      "returns": "u32",
+      "effects": [
+        "animation.write"
+      ],
+      "deterministic": false,
+      "allocates": true,
+      "doc": "Watch a clip by itself from its beginning to its end, and answer how many things are wrong with it. `stands` is whether they are on their feet in it, or a jump is said to float.",
+      "implementation": "drift/animation.watchClip"
+    },
+    {
       "module": "drift/audio",
       "name": "sound",
       "signature": "fn(slot: String) -> Sound?",
@@ -2157,6 +3659,130 @@
       "deterministic": true,
       "doc": "Seconds since the current shot began. A read, so a deterministic function may ask.",
       "implementation": "drift/camera.shotAge"
+    },
+    {
+      "module": "drift/camera",
+      "name": "keeper",
+      "signature": "fn(margin: f32, ease: f32) -> Keeper",
+      "params": [
+        {
+          "name": "margin",
+          "type": "f32"
+        },
+        {
+          "name": "ease",
+          "type": "f32"
+        }
+      ],
+      "returns": "Keeper",
+      "effects": [
+        "scene.write"
+      ],
+      "deterministic": false,
+      "doc": "What keeps a place in the picture. `margin` is kept free at every edge and `ease` before that the camera begins to give way, both as shares of the picture: 0.1 and 0.1 are a good start. Take one and keep it.",
+      "implementation": "drift/camera.keeper"
+    },
+    {
+      "module": "drift/camera",
+      "name": "keep",
+      "signature": "fn(keeper: Keeper, camera: Camera, x: f32, y: f32, z: f32, radius: f32, aspect: f32, dt: f32) -> void",
+      "params": [
+        {
+          "name": "keeper",
+          "type": "Keeper"
+        },
+        {
+          "name": "camera",
+          "type": "Camera"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        },
+        {
+          "name": "radius",
+          "type": "f32"
+        },
+        {
+          "name": "aspect",
+          "type": "f32"
+        },
+        {
+          "name": "dt",
+          "type": "f32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "scene.write"
+      ],
+      "deterministic": false,
+      "doc": "Turn the camera by the least that has a place in the picture, once a picture, after the shot has placed it and before the page works out its matrices. `radius` is how large the place is, 0.15 metres for a head, and `aspect` the width of the picture over its height.",
+      "implementation": "drift/camera.keep"
+    },
+    {
+      "module": "drift/camera",
+      "name": "reframe",
+      "signature": "fn(keeper: Keeper) -> void",
+      "params": [
+        {
+          "name": "keeper",
+          "type": "Keeper"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "scene.write"
+      ],
+      "deterministic": false,
+      "doc": "The shot was cut: the next picture is framed at once, where a place that jumps is otherwise eased to.",
+      "implementation": "drift/camera.reframe"
+    },
+    {
+      "module": "drift/camera",
+      "name": "outside",
+      "signature": "fn(camera: Camera, margin: f32, x: f32, y: f32, z: f32, radius: f32) -> f32",
+      "params": [
+        {
+          "name": "camera",
+          "type": "Camera"
+        },
+        {
+          "name": "margin",
+          "type": "f32"
+        },
+        {
+          "name": "x",
+          "type": "f32"
+        },
+        {
+          "name": "y",
+          "type": "f32"
+        },
+        {
+          "name": "z",
+          "type": "f32"
+        },
+        {
+          "name": "radius",
+          "type": "f32"
+        }
+      ],
+      "returns": "f32",
+      "effects": [
+        "scene.read"
+      ],
+      "deterministic": false,
+      "doc": "How far past the margin a place is, as a share of the picture as it was last drawn: 0 inside it, and without end where it is behind the camera.",
+      "implementation": "drift/camera.outside"
     },
     {
       "module": "drift/chemistry",
@@ -9693,6 +11319,71 @@
       "doc": "The last poses somebody was drawn in, by when."
     },
     {
+      "module": "drift/animation",
+      "name": "PersonBody",
+      "doc": "A person, whole: the pose they are animated by, and everything between that and the picture."
+    },
+    {
+      "module": "drift/animation",
+      "name": "PersonParts",
+      "doc": "Which joint of a skeleton is which part of a person, from the host."
+    },
+    {
+      "module": "drift/animation",
+      "name": "PersonSkin",
+      "doc": "What somebody is drawn with, as it is bound to their skeleton."
+    },
+    {
+      "module": "drift/animation",
+      "name": "GroundAt",
+      "doc": "How high the ground is, wherever it is asked."
+    },
+    {
+      "module": "drift/animation",
+      "name": "UnevenGround",
+      "doc": "Both feet of one body, on whatever is under them."
+    },
+    {
+      "module": "drift/animation",
+      "name": "OnEdge",
+      "doc": "Somebody at an edge: hanging from it, going along it and getting up on to it."
+    },
+    {
+      "module": "drift/animation",
+      "name": "Pinch",
+      "doc": "How one hand holds a thin thing: a card, a key, a sheet of paper."
+    },
+    {
+      "module": "drift/animation",
+      "name": "FigureWatch",
+      "doc": "Somebody watched as they are drawn, for what nobody does."
+    },
+    {
+      "module": "drift/animation",
+      "name": "BodyTouch",
+      "doc": "What keeps the hands of a body out of it, from the host."
+    },
+    {
+      "module": "drift/animation",
+      "name": "Limb",
+      "doc": "What of somebody is sent somewhere.",
+      "variants": [
+        "LeftHand",
+        "RightHand",
+        "LeftFoot",
+        "RightFoot"
+      ]
+    },
+    {
+      "module": "drift/animation",
+      "name": "Side",
+      "doc": "Their left or their right, of a hand, a foot or a leg.",
+      "variants": [
+        "Left",
+        "Right"
+      ]
+    },
+    {
       "module": "drift/chemistry",
       "name": "Chemistry",
       "doc": "A chemistry world: parcels, the air, and the tick that runs them."
@@ -9785,6 +11476,11 @@
       "module": "drift/camera",
       "name": "Camera",
       "doc": "A cinematic camera."
+    },
+    {
+      "module": "drift/camera",
+      "name": "Keeper",
+      "doc": "What keeps a head or another place off the edge of the picture during a shot."
     },
     {
       "module": "drift/events",

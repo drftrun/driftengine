@@ -229,6 +229,8 @@ The rest of the fields:
   times its emissive colour, or its albedo where it has none, times the map, times the scale. A mesh
   built with no emissive stays dark whatever map it is drawn with, and `emissiveScale` with no map
   bound does nothing.
+- `emissiveGain` is how strongly the material's draws shine by themselves, with a map or without: 1 by
+  default, 0 is out, 2 is twice as bright. See [One lamp out, one sign flickering](#one-lamp-out-one-sign-flickering).
 - `emissiveScroll` moves the emissive map alone, `[u, v]` in its own repeats a second by the
   environment's `surfaceTime`: lava drifting through cracks, a band of light running along a sign.
   `emissiveMaskLayer` names a layer of the emissive array whose alpha keeps the glow, read at the
@@ -688,7 +690,8 @@ A few properties apply to the draws that follow, without a map:
   texture and microscopic bumps, so stone reads as stone up close.
 - `setSurfaceTextureRelief(scale)`: bumps from the bound albedo's own brightness, for a texture with
   no normal map.
-- `setEmissiveGain(gain)`: scale emissive for the next draws, for anything that pulses.
+- `setEmissiveGain(gain)`: the emissive gain of the next draws in place of the environment's, for a
+  whole room that pulses. One thing's own is its material's `emissiveGain`, which multiplies this.
 - `setSurfaceFog(enabled)`: take the next draws out of the fog and the global medium's haze, or put
   them back. For a medium that should darken one thing and not another: a floor receding into the
   distance under figures that keep their full value however far away they stand. A translucent
@@ -701,6 +704,51 @@ A material can state the first two for its own draws: `reflectivity` and `enviro
 stating neither leaves its draws to the setters. That is how a static list carries them, since a
 list keeps each entry's material and none of the renderer's state between draws: a stage whose
 batches each mirror their own share of a baked reflection gives each its own material.
+
+## One lamp out, one sign flickering
+
+```ts sample=snippets/glow.ts#signs
+/** One sign of a street: where it hangs, and what becomes of its light. */
+interface Sign {
+  readonly model: Float32Array;
+  readonly light: 'on' | 'out' | 'failing';
+}
+
+/** Every sign is the same mesh and the same picture. Only how strongly it shines is its own. */
+export function drawSigns(
+  renderer: RendererApi,
+  sign: MeshHandle,
+  picture: SurfaceTextureHandle,
+  signs: readonly Sign[],
+  tick: number,
+): void {
+  const glass: SurfaceMaterial<SurfaceTextureHandle> = { emissive: picture };
+  for (const { model, light } of signs) {
+    /* A failing tube is off for a few ticks now and then, from the tick, so a replay sees the same. */
+    const failing = hashToUnit(Math.floor(tick / 4)) < 0.3 ? 0.1 : 1;
+    glass.emissiveGain = light === 'on' ? 1 : light === 'out' ? 0 : failing;
+    renderer.setMaterial(glass);
+    renderer.drawMesh(sign, model);
+  }
+  renderer.setMaterial(null);
+}
+```
+
+`emissiveGain` on a material multiplies everything its draws give off by themselves: the mesh's own
+emissive, shaped by an emissive map or not, and the lit windows of a layer's effects. It lies on what
+the pass has, the environment's `emissiveGain` or the last `setEmissiveGain`, so dusk still brings the
+whole street up together while one lamp stays out. Set the material again with another number and
+draw. The mesh is shared, and nothing is compiled or bound for it.
+
+It is a number of the material, so a batch has one for all its copies: draw a sign that flickers by
+itself, outside the batch. A static list is made again when a material in it changes, so keep such a
+sign out of the list as well. An overlay's rim and a surface made by your own code have strengths of
+their own and are not touched. If you declare what glows to DriftRay with `addDistanceField`, scale
+the `emissive` you give it by the same number, or a dark lamp goes on lighting the room.
+
+In the GPU-driven pipeline a `GpuDrivenMaterial` takes the same `emissiveGain`, and
+`pass.setEmissiveGain(material, gain)` moves it while the game runs, by the material's place in the
+list the pass was made with.
 
 ## Overlays: a rim, a dissolve, wrinkles
 

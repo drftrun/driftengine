@@ -154,6 +154,7 @@ import {
   timeImplementation,
 } from './bindings/core.ts';
 import type { CoreServices } from './bindings/core.ts';
+import type { PeopleMakers } from './bindings/peopleMakers.ts';
 import {
   ECS_CAPABILITIES,
   QUERY_CAPABILITIES,
@@ -356,6 +357,13 @@ export interface HostServices extends CoreServices {
    * program that keeps its own score supplies its own.
    */
   readonly game?: GameServices;
+  /**
+   * What makes a person for a script: `peopleMakers`, or a host's own.
+   *
+   * Absent means that `animation.person` and the six others that make something fail at the call saying what to pass, while everything done with
+   * somebody the host made still works. It is asked for because of what it weighs: see `bindings/peopleMakers.ts`.
+   */
+  readonly people?: PeopleMakers;
 }
 
 /**
@@ -396,7 +404,7 @@ export function engineImplementations(services: HostServices): Record<string, un
   map[RENDER_MODULE] = renderImplementation();
   map[PHYSICS_MODULE] = physicsImplementation();
   map[CAMERA_MODULE] = cameraImplementation();
-  map[ANIMATION_MODULE] = animationImplementation();
+  map[ANIMATION_MODULE] = animationImplementation(services.people);
   map[EVENTS_MODULE] = eventsImplementation();
   map[PERSISTENCE_MODULE] = persistenceImplementation();
   /* **Unconditional, unlike the four below it.** Every terrain capability takes the field it is

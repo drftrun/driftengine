@@ -1,6 +1,7 @@
 /** A GPU-driven material as the shading pass reads it: seven blocks, one of them integers. */
 
 import type { GpuDrivenMaterial } from '../backend/webgpu/gpuDrivenPass.ts';
+import { emissiveGainOf } from '../emissiveGain.ts';
 import { resolveGlass, type ResolvedGlass } from '../glass.ts';
 import { DECODE_NO_PROGRAM } from '../shaders/gpudriven/decode.wgsl.ts';
 import type { GpuDrivenProgram } from './decodeTables.ts';
@@ -36,7 +37,7 @@ export interface GpuDrivenTextures {
 /**
  * Words a material entry: tint and emissive, the surface scalars, four program indices, the UV
  * scale and two strengths, the two ORM scales with the cutout and blend flags, the opacity with the
- * glass's transmission and frost and one spare, and the glass's tint with one spare.
+ * glass's transmission and frost and the emissive gain, and the glass's tint with one spare.
  *
  * **It was eight until 2026-09-17**, and metalness took its last spare lane the same day, so the
  * programs and the scales needed three more blocks rather than squeezing into what was left. It
@@ -83,6 +84,11 @@ export const MATERIAL_OPACITY = 20;
  */
 export const MATERIAL_GLASS_TRANSMISSION = 21;
 export const MATERIAL_GLASS_FROST = 22;
+/**
+ * What everything the material gives off is multiplied by, on the frame's own gain: 1 where it says
+ * nothing. The opacity block's last spare, so it cost no block. See `GpuDrivenMaterial.emissiveGain`.
+ */
+export const MATERIAL_EMISSIVE_GAIN = 23;
 /** The colour light takes through the glass: three lanes, white where the material is not glass. */
 export const MATERIAL_GLASS_TINT = 24;
 
@@ -134,6 +140,8 @@ export function writeMaterialTable(
   materials: readonly GpuDrivenMaterial[],
   indices: Uint32Array,
   slots: number,
+  /** Each material's emissive gain where it was moved since the materials were made; else their own. */
+  gains?: Float32Array,
 ): ArrayBuffer {
   const buffer = new ArrayBuffer(slots * GPU_DRIVEN_MATERIAL_FLOATS * 4);
   const view = new DataView(buffer);
@@ -175,6 +183,7 @@ export function writeMaterialTable(
     float(m, MATERIAL_OPACITY, material.opacity ?? 1);
     float(m, MATERIAL_GLASS_TRANSMISSION, glassScratch.transmission);
     float(m, MATERIAL_GLASS_FROST, glassScratch.frost);
+    float(m, MATERIAL_EMISSIVE_GAIN, gains?.[m] ?? emissiveGainOf(material));
     float(m, MATERIAL_GLASS_TINT, glassScratch.tint[0]);
     float(m, MATERIAL_GLASS_TINT + 1, glassScratch.tint[1]);
     float(m, MATERIAL_GLASS_TINT + 2, glassScratch.tint[2]);

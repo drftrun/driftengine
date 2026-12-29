@@ -9,7 +9,7 @@
  * - `isMirrored` has the left do what the right did.
  * - Where the movement knows of no collar bones they go with the arms, as anybody's do: a shoulder that stays down while its arm goes up looks broken.
  *
- * What it gives up is touch: a hand that was on a hip is beside a broader one. `settleClip` lays it on again. What would make it wrong is somebody bound sitting.
+ * What it gives up is touch: a hand that was on a hip is beside a broader one. `fitClip` lays it on again, and has nothing in anything. What would make it wrong is somebody bound sitting.
  */
 import type { AnimationClip, Joint, JointTrack } from '@driftengine/drft';
 

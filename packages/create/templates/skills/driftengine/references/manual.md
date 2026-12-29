@@ -101,7 +101,7 @@ Everything that puts pixels on the screen: meshes and materials, lights and shad
 - `rendering/colour-and-motion.md`: **Colour and motion.** The tone curve, exposure and an eye that adapts, colour grading with a lookup table, vignette, grain and fades, depth of field and motion blur.
 - `rendering/drifttr.md`: **DriftTR.** Draw the scene at a fraction of the output size and rebuild the full picture from this frame and the ones before it, on WebGPU.
 - `rendering/gpu-driven.md`: **The GPU-driven pipeline.** A second pipeline for very large scenes on WebGPU: the device culls, picks detail and draws clusters, and shades once per material.
-- `rendering/particles.md`: **Particles.** Sparks, smoke and motes from a pool and a batch, deterministic emission, textured sprites and flipbooks, particles placed by your own plan, and birds.
+- `rendering/particles.md`: **Particles.** Sparks, smoke and motes from a pool and a batch, sprites and flipbooks, flames that cover and glow in one draw, particles placed by your own plan, and birds.
 - `rendering/text-and-overlays.md`: **Text and overlays.** A built-in pixel font for heads-up displays, panels and keycaps, a portrait in a box of its own, and text in the world, flat or in solid letters.
 - `rendering/picking.md`: **Picking.** What is under the pointer, from meshes registered for it, with the hit's point and distance, moving pickables, and a set of your own.
 - `rendering/custom-passes.md`: **Custom passes and compute.** Add a draw pass of your own, fill targets it owns before the frame opens, dispatch compute on WebGPU, and keep a pass right on both backends.

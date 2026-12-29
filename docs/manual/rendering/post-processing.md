@@ -195,6 +195,30 @@ else.
 does not depend on order: two panes that intersect stop fighting. It costs two targets and a second
 draw of the translucent geometry. See [Translucent and additive meshes](translucency.md).
 
+## Pixels that hold no colour
+
+A shader of your own can write a number that is no colour: below zero, without end, or not a number at all. In an HDR
+frame it stays, and one such pixel is a black dot where it was drawn, then a black or white square as wide as the
+bloom's widest level, and under a temporal resolve it stays for as long as nothing moves. By then it is far from where
+it came from. `badPixelsPass` paints every one of them magenta before bloom and the tone curve come to it:
+
+```ts sample=snippets/passes.ts#bad
+/** Paint every pixel magenta that holds no colour. Call what comes back right before `endFrame`. */
+export function showBadPixels(renderer: RendererApi): () => void {
+  const pass = renderer.registerPass(badPixelsPass());
+  return () => renderer.drawPass(pass);
+}
+```
+
+Draw it last, right before `endFrame`. It is a pass like any of your own, so it costs nothing in a game that does not
+register it. `reach` is how many pixels round each one are painted too, so that a single one is seen from a chair, and
+`below` how far under zero a colour has to be to count. It needs `screenEffects`, and `hdrScene`, since a frame of eight
+bits holds no such number.
+
+What makes them most often: a power of something that went below zero, a direction normalised from nothing, a division by
+a distance of zero, and a coordinate that multisampling carries past the end of its triangle, where `1 - pow(along, 6)`
+is a thousand below zero. Hold each to its range before it is used: `max(x, 0.0)`, `clamp(along, 0.0, 1.0)`.
+
 ## What it costs
 
 Every option here is a quality option, because each one decides what is allocated or which shader is

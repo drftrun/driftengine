@@ -28,7 +28,7 @@ export const MATERIAL_SLOTS = 64;
 /** The struct and the sentinel, for any module that binds the table. */
 export const MATERIAL_TABLE_WGSL = /* wgsl */ `
 struct Material {
-  /** rgb is the tint, w is the emissive gain. */
+  /** rgb is the tint, w is what the material gives off by itself. */
   tint: vec4<f32>,
   /** x is the roughness, y the specular reflectance, z the environment's and w the metalness. */
   surface: vec4<f32>,
@@ -38,7 +38,7 @@ struct Material {
   maps: vec4<f32>,
   /** Roughness scale, metallic scale, the alpha cutoff, and non-zero where this one blends. */
   orm: vec4<f32>,
-  /** The blended opacity, the glass's transmission and frost, and one spare. */
+  /** The blended opacity, the glass's transmission and frost, and the gain of all it gives off. */
   extra: vec4<f32>,
   /** The glass's tint, white where the material is not glass, and one spare. */
   glassTint: vec4<f32>,

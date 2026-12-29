@@ -19,7 +19,7 @@ The page links each module to the chapters whose examples import it. The languag
 types, records and the rest, is at [script.driftengine.dev](https://script.driftengine.dev/docs).
 
 <!-- generated script-reach -->
-26 modules and 421 functions, written from `capabilities.json` by `npm run manual:sync`.
+26 modules and 474 functions, written from `capabilities.json` by `npm run manual:sync`.
 
 | Module | Functions | Deterministic | Bound from |
 |---|---|---|---|
@@ -27,10 +27,10 @@ types, records and the rest, is at [script.driftengine.dev](https://script.drift
 | [`std/time`](#stdtime) | 3 | 3 | the language |
 | [`drift/2d`](#drift2d) | 12 | 7 | arguments |
 | [`drift/ai`](#driftai) | 9 | 7 | `services.ai` |
-| [`drift/animation`](#driftanimation) | 43 | 17 | arguments |
+| [`drift/animation`](#driftanimation) | 92 | 20 | arguments |
 | [`drift/audio`](#driftaudio) | 15 | 3 | `services.audio` |
 | [`drift/behavior`](#driftbehavior) | 8 | 4 | `services.behavior` |
-| [`drift/camera`](#driftcamera) | 2 | 1 | arguments |
+| [`drift/camera`](#driftcamera) | 6 | 1 | arguments |
 | [`drift/chemistry`](#driftchemistry) | 53 | 53 | `services.chemistry` |
 | [`drift/ecs`](#driftecs) | 17 | 11 | `services.entities` |
 | [`drift/editor`](#drifteditor) | 43 | 0 | arguments |
@@ -117,12 +117,17 @@ Bound when the host passes `services.ai` to `bindModule`; without it, an import 
 
 ### drift/animation
 
-Bound always: what each function acts on arrives as an argument the host passes in. Effects: `animation.write`, `physics.write`, `pure`. Used by [Animation](../simulation/animation.md).
+Bound always: what each function acts on arrives as an argument the host passes in. Effects: `animation.write`, `physics.read`, `physics.write`, `pure`, `scene.write`. Used by [Animation](../simulation/animation.md).
+
+`Limb`: `LeftHand`, `RightHand`, `LeftFoot`, `RightFoot`. What of somebody is sent somewhere.
+
+`Side`: `Left`, `Right`. Their left or their right, of a hand, a foot or a leg.
 
 | Function | Signature | Deterministic | What it does |
 |---|---|---|---|
 | `pose` | `fn(jointCount: u32) -> Pose` | yes | A new pose at rest. |
 | `toRest` | `fn(pose: Pose, jointCount: u32) -> void` | no | Return a pose to rest without allocating another, which is what a state machine does on re-entry. |
+| `copyPose` | `fn(from: Pose, into: Pose) -> void` | no | Write one pose over another. |
 | `sample` | `fn(clip: Clip, at: f32, into: Pose) -> void` | no | Sample a clip at a time. |
 | `blend` | `fn(a: Pose, b: Pose, amount: f32, into: Pose) -> void` | no | Blend two poses into a third, clamped at the ends. |
 | `blendSet` | `fn(tree: Blend, parameter: String, value: f32) -> void` | no | Set one of a tree's parameters. |
@@ -164,6 +169,54 @@ Bound always: what each function acts on arrives as an argument the host passes 
 | `bodyLiesX` | `fn(body: Body) -> f32` | yes | Where the hips of a body were when `bodyLies` looked, along x. |
 | `bodyLiesZ` | `fn(body: Body) -> f32` | yes | Where the hips of a body were when `bodyLies` looked, along z. |
 | `bodyLiesFacing` | `fn(body: Body) -> f32` | yes | Which way a body will face once it is up, by how it lay when `bodyLies` looked, in radians to its left. |
+| `person` | `fn(skeleton: Skeleton, parts: PersonParts, rest: Pose, skin: PersonSkin, seed: u32) -> PersonBody` | no | Make somebody, once, and keep them. |
+| `personPose` | `fn(person: PersonBody) -> Pose` | no | The pose somebody is animated by: write all of it every frame, before `personShow`. |
+| `personShown` | `fn(person: PersonBody) -> Pose` | no | The pose somebody was drawn in last, after everything that is done to it: for `watchSee`, `record` or something of your own. |
+| `personBody` | `fn(person: PersonBody) -> Body` | no | The body in somebody, for `bodyFall`, `bodyLoosen`, `bodyRise`, `bodyState` and the rest. |
+| `personShow` | `fn(person: PersonBody, x: f32, y: f32, z: f32, heading: f32, dt: f32, stands: bool, ground: GroundAt) -> void` | no | Everything between the pose that was written and the picture, once a frame. |
+| `personLooksAt` | `fn(person: PersonBody, x: f32, y: f32, z: f32, minds: f32) -> void` | no | What somebody looks at in the next `personShow`, and in that one alone. |
+| `personNow` | `fn(person: PersonBody, idles: f32, breathes: f32, worn: f32, loose: f32, firm: u32) -> void` | no | What is so of somebody in the next `personShow`, and in that one alone: 0, 1, 0, 0 and 0 where nothing is said. |
+| `personWind` | `fn(person: PersonBody, x: f32, y: f32, z: f32) -> void` | no | The wind on what hangs from somebody in the next `personShow`, in metres a second. |
+| `personBegins` | `fn(person: PersonBody, seconds: f32) -> void` | no | What is written into their pose from now on is another movement, and the one before goes on into it for so many seconds: 0.15 for most, 0.06 for somebody who is struck, 0.2 for somebody who falls. |
+| `personPlaced` | `fn(person: PersonBody) -> void` | no | Somebody was put somewhere else, or is seen for the first time in a while. |
+| `personReach` | `fn(person: PersonBody, limb: Limb, x: f32, y: f32, z: f32, weight: f32) -> void` | no | Have the wrist or the ankle of somebody be at a place in the world, in the next `personShow` and in that one alone. |
+| `personPalm` | `fn(person: PersonBody, hand: Side, x: f32, y: f32, z: f32, palmX: f32, palmY: f32, palmZ: f32, fingersX: f32, fingersY: f32, fingersZ: f32, thick: f32, weight: f32) -> void` | no | Lay a palm on something in the next `personShow`, and in that one alone. |
+| `personFrees` | `fn(person: PersonBody, hand: Side, onThigh: bool, weight: f32) -> void` | no | An arm that is left over has nothing to do in the next `personShow`, and in that one alone: it hangs, or with `onThigh` its palm lies on their thigh where that is near level. |
+| `personHolds` | `fn(person: PersonBody, hand: Side, pinch: Pinch, weight: f32) -> void` | no | Have a hand hold a thin thing in the next `personShow`, and in that one alone, where the movement has that hand. |
+| `personReads` | `fn(person: PersonBody, hand: Side, pinch: Pinch, x: f32, y: f32, z: f32, weight: f32) -> void` | no | Have somebody read a thin thing they hold at a place in the world, turned to their own eyes, in the next `personShow` and in that one alone. |
+| `personReadsWithBoth` | `fn(person: PersonBody, hand: Side, pinch: Pinch, x: f32, y: f32, z: f32, other: Pinch, right: f32, up: f32, weight: f32) -> void` | no | The same with their other hand on it as well, so far to the right and up on it from where the first one has it, as they see it. |
+| `personShowsTo` | `fn(person: PersonBody, hand: Side, pinch: Pinch, x: f32, y: f32, z: f32, toX: f32, toY: f32, toZ: f32, weight: f32) -> void` | no | Have somebody hold a thin thing up at a place for whoever is at another to read, from the side of the fingers, in the next `personShow` and in that one alone. |
+| `personThing` | `fn(person: PersonBody, hand: Side, node: Node) -> void` | no | Put a node where the thing in a hand is as they were drawn last: its middle where it is pinched, x to its right, y up and z out of its front. |
+| `personHit` | `fn(person: PersonBody, x: f32, y: f32, z: f32, byX: f32, byY: f32, byZ: f32) -> void` | no | Strike somebody at a place in the world, by something that goes that way and is as heavy as that is long: 1 nearly fells anybody, 0.3 is a slap. |
+| `personLand` | `fn(person: PersonBody, speed: f32) -> void` | no | Somebody comes down on their feet, so fast, in metres a second. |
+| `personShortOf` | `fn(person: PersonBody, hand: Side) -> f32` | no | How far a hand that was sent somewhere is from there, in metres: 0 where it has it. |
+| `flatGround` | `fn(height: f32) -> GroundAt` | yes | Ground that is as high everywhere. |
+| `terrainGround` | `fn(terrain: Terrain) -> GroundAt` | yes | The ground of a terrain, and none where it ends. |
+| `worldGround` | `fn(world: PhysicsWorld, mask: i32) -> GroundAt` | yes | The ground of a physics world: the first body under a place, of the layers in `mask`. |
+| `limitsOf` | `fn(skeleton: Skeleton, parts: PersonParts, rest: Pose) -> Limits` | no | How far the joints of a person go, eased toward their ends. |
+| `uneven` | `fn(skeleton: Skeleton, parts: PersonParts, rest: Pose) -> UnevenGround` | no | What lays the feet of one body on the ground, for a body that is no `PersonBody`: that has one. |
+| `layOnGround` | `fn(uneven: UnevenGround, pose: Pose, x: f32, y: f32, z: f32, heading: f32, dt: f32, on: bool, ground: GroundAt, limits: Limits) -> bool` | no | Lay a pose on the ground as it is, after everything else that is done to it: feet up or down to what is under them, soles on a slope, hips down for the lower foot. |
+| `unevenPlaced` | `fn(uneven: UnevenGround) -> void` | no | The body was put somewhere else, and stands on what is there at once. |
+| `feetMove` | `fn(feet: Feet, side: Side, x: f32, z: f32) -> void` | no | Something of yours took a foot so far over the ground, and it is there from now on: a belt it stands on, ice, somebody who shoves it. |
+| `atEdge` | `fn(skeleton: Skeleton, parts: PersonParts, rest: Pose, limits: Limits) -> OnEdge` | no | What has somebody hang from an edge and get up on to it. |
+| `edgeAt` | `fn(edge: OnEdge, x: f32, y: f32, z: f32, outX: f32, outZ: f32) -> void` | no | Say where the edge is, before the rest and whenever it is another one: a place on it, and which way is out of the wall toward who hangs there. |
+| `edgeHang` | `fn(edge: OnEdge, pose: Pose, x: f32, y: f32, z: f32, heading: f32, dt: f32, weight: f32, hasWall: bool) -> void` | no | Have them hang from the edge, hand over hand as the body is moved along it, and leave the skeleton as they are drawn. |
+| `edgeBegin` | `fn(edge: OnEdge, x: f32, y: f32, z: f32, heading: f32) -> void` | no | They begin to get up, from how the skeleton was drawn last. |
+| `edgeClimb` | `fn(edge: OnEdge, pose: Pose, x: f32, y: f32, z: f32, heading: f32, done: f32) -> void` | no | Have them get up on to the edge, so much of it done, 0 to 1, and leave the skeleton as they are drawn. |
+| `edgeForget` | `fn(edge: OnEdge) -> void` | no | They take hold anew the next time they hang. |
+| `edgeLead` | `fn(edge: OnEdge, side: Side) -> void` | no | Which leg goes up first. |
+| `edgeHangs` | `fn(edge: OnEdge) -> f32` | no | How far under the edge the feet of somebody who hangs there are, in metres: put the body there. |
+| `edgeClear` | `fn(edge: OnEdge) -> f32` | no | How far from the wall somebody is who hangs there, in metres. |
+| `edgeStands` | `fn(edge: OnEdge) -> f32` | no | How far in over the edge somebody stands once they are up, in metres. |
+| `pinch` | `fn(skeleton: Skeleton, parts: PersonParts, rest: Pose, side: Side, thick: f32, flesh: f32) -> Pinch` | no | Find how a hand holds a thing so thick, in metres: 0.0007 is a card. |
+| `fit` | `fn(clip: Clip, touch: BodyTouch, parts: PersonParts, rest: Pose, limits: Limits) -> Clip` | no | Put a movement on a body it was not made on, so that no arm is in a hip and no joint of one past where it goes. |
+| `figureWatch` | `fn(skeleton: Skeleton, parts: PersonParts, rest: Pose, ground: GroundAt, limits: Limits) -> FigureWatch` | no | What watches somebody as they are drawn: a hand that is somewhere else in the next picture, a foot that slides, a joint past where it goes. |
+| `watchTold` | `fn(watch: FigureWatch, told: Pose) -> void` | no | The pose they were given before anything was done to it, for the next `watchSee` alone: a sudden turn that is in there is the movement’s own. |
+| `watchSee` | `fn(watch: FigureWatch, pose: Pose, x: f32, y: f32, z: f32, heading: f32, dt: f32, stands: bool, isCut: bool) -> void` | no | One picture more of them, as they are drawn: `personShown`. |
+| `watchFound` | `fn(watch: FigureWatch) -> u32` | no | Look through what was seen so far, and answer how many things were wrong. |
+| `watchSays` | `fn(watch: FigureWatch, index: u32) -> String` | no | One of the things the last `watchFound` or `watchClip` found, the worst first, as a sentence with the joint and the second. |
+| `watchClear` | `fn(watch: FigureWatch) -> void` | no | Nothing was seen yet. |
+| `watchClip` | `fn(watch: FigureWatch, clip: Clip, rest: Pose, stands: bool) -> u32` | no | Watch a clip by itself from its beginning to its end, and answer how many things are wrong with it. |
 
 ### drift/audio
 
@@ -212,6 +265,10 @@ Bound always: what each function acts on arrives as an argument the host passes 
 |---|---|---|---|
 | `snap` | `fn(camera: Camera) -> void` | no | Jump the camera to where it is heading, skipping the ease. |
 | `shotAge` | `fn(camera: Camera) -> f32` | yes | Seconds since the current shot began. |
+| `keeper` | `fn(margin: f32, ease: f32) -> Keeper` | no | What keeps a place in the picture. |
+| `keep` | `fn(keeper: Keeper, camera: Camera, x: f32, y: f32, z: f32, radius: f32, aspect: f32, dt: f32) -> void` | no | Turn the camera by the least that has a place in the picture, once a picture, after the shot has placed it and before the page works out its matrices. |
+| `reframe` | `fn(keeper: Keeper) -> void` | no | The shot was cut: the next picture is framed at once, where a place that jumps is otherwise eased to. |
+| `outside` | `fn(camera: Camera, margin: f32, x: f32, y: f32, z: f32, radius: f32) -> f32` | no | How far past the margin a place is, as a share of the picture as it was last drawn: 0 inside it, and without end where it is behind the camera. |
 
 ### drift/chemistry
 

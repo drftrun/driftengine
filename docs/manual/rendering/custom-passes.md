@@ -163,9 +163,129 @@ A pass cannot sample the frame it is drawing into, so it reads copies, and decla
   it; a full-screen pass drawn last reads the whole frame and writes over it, in scene light, before
   the tone curve: a radial blur, a flash, a filter over the finished picture.
 
-**On WebGL2 ask which way it runs.** A context without `EXT_clip_control`, as on many phones and in Firefox on
-Linux, keeps its depth the other way: 0 at the near plane and 1 at the far one. `device.depthCorrection[10] < 0`
-is true where it is reversed. A pass that takes 1 for near without asking finds everything far on such a phone.
+**Read it as a distance, and the way it runs is not your concern.** A context without `EXT_clip_control`, as on many
+phones and in Firefox on Linux, keeps its depth the other way: 0 at the near plane and 1 at the far one. And where the
+frame keeps no depth at all `sceneDepth` is null, while a sampler with nothing bound reads 0, which is the far plane in
+one context and the lens in another. `sceneDistanceTerms(device, camera.projection, sceneDepth !== null, out)` makes
+four numbers a frame of all that, and `sceneDistance` in the shader gives metres from the camera's plane with them:
+
+```ts sample=snippets/passes.ts#distance
+const DISTANCE_GLSL = /* glsl */ `#version 300 es
+precision highp float;
+uniform highp sampler2D uDepth;
+uniform highp vec4 uTerms;
+uniform vec3 uView; // the picture's width and height, and how many metres are white
+out vec4 colour;
+${SCENE_DISTANCE_GLSL}
+void main() {
+  float metres = sceneDistance(uDepth, uTerms, gl_FragCoord.xy / uView.xy);
+  colour = vec4(vec3(metres / uView.z), 1.0);
+}`;
+
+const DISTANCE_WGSL = /* wgsl */ `
+struct View { terms: vec4f, size: vec2f, white: f32 }
+@group(0) @binding(0) var<uniform> view: View;
+@group(0) @binding(1) var depth: texture_2d<f32>;
+${SCENE_DISTANCE_WGSL}
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  return vec4f(vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
+  let metres = sceneDistance(depth, view.terms, at.xy / view.size);
+  return vec4f(vec3f(metres / view.white), 1.0);
+}`;
+
+/** How far away everything is, as grey: black at the lens and white from `white` metres on. */
+export function distancePass(renderer: RendererApi, camera: Camera, white: number): PassDefinition {
+  const terms = new Float32Array(4);
+  const view = new Float32Array(8);
+  let device: PassDevice | null = null;
+  let program: WebGLProgram | null = null;
+  let pipeline: GPURenderPipeline | null = null;
+  let uniforms: GPUBuffer | null = null;
+  let group: GPUBindGroup | null = null;
+  let grouped: GPUTextureView | null = null;
+  return {
+    label: 'distance',
+    reads: ['depthSnapshot'],
+    init(given) {
+      device = given;
+      if (given.backend === 'webgl2') {
+        program = linkProgram(given.gl, FULL_SCREEN_GLSL, DISTANCE_GLSL);
+        return;
+      }
+      const module = given.device.createShaderModule({ code: DISTANCE_WGSL });
+      uniforms = given.device.createBuffer({ size: 32, usage: 0x40 | 0x08 }); // UNIFORM, COPY_DST
+      pipeline = given.device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module, entryPoint: 'vs' },
+        fragment: { module, entryPoint: 'fs', targets: [{ format: given.format }] },
+        depthStencil: {
+          format: given.depthFormat,
+          depthWriteEnabled: false,
+          depthCompare: 'always',
+        },
+        multisample: { count: given.samples },
+      });
+    },
+    prepare(ctx) {
+      if (ctx.backend !== 'webgpu' || device?.backend !== 'webgpu') return;
+      if (pipeline === null || uniforms === null) return;
+      view.set(sceneDistanceTerms(device, camera.projection, ctx.sceneDepth !== null, terms));
+      view[4] = renderer.sceneWidth;
+      view[5] = renderer.sceneHeight;
+      view[6] = white;
+      device.device.queue.writeBuffer(uniforms, 0, view);
+      /* A binding cannot be left out, so where there is no depth it is one with nothing in it. */
+      const depth = ctx.sceneDepth ?? emptySceneDepth(device.device);
+      if (depth === grouped) return;
+      grouped = depth;
+      group = device.device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: uniforms } },
+          { binding: 1, resource: depth },
+        ],
+      });
+    },
+    draw(ctx) {
+      if (ctx.backend === 'webgpu') {
+        if (pipeline === null || group === null) return;
+        ctx.pass.setPipeline(pipeline);
+        ctx.pass.setBindGroup(0, group);
+        ctx.pass.draw(3);
+        return;
+      }
+      if (device === null || program === null) return;
+      const { gl, sceneDepth } = ctx;
+      sceneDistanceTerms(device, camera.projection, sceneDepth !== null, terms);
+      gl.useProgram(program);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, sceneDepth);
+      gl.uniform1i(gl.getUniformLocation(program, 'uDepth'), 0);
+      gl.uniform4fv(gl.getUniformLocation(program, 'uTerms'), terms);
+      gl.uniform3f(
+        gl.getUniformLocation(program, 'uView'),
+        renderer.sceneWidth,
+        renderer.sceneHeight,
+        white,
+      );
+      gl.disable(gl.DEPTH_TEST);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.enable(gl.DEPTH_TEST);
+    },
+  };
+}
+```
+
+Where there is no depth to read, the distance is `SCENE_FAR`, a thousand million metres. So `softAgainst(scene, own, over)`,
+which is how much is left of a puff `own` metres away that fades out over so many metres before it meets the wall
+behind, leaves all of it: the edge is hard there and nothing disappears.
+
+**On WebGL2 write `highp` where you declare the sampler.** In a fragment shader a `sampler2D` is `lowp` unless told
+otherwise, and `precision highp float` says nothing about it. A desktop reads it in full all the same. A phone may
+not, and then a depth, a position or a height comes back in steps. `uniform highp sampler2D uDepth;` is all it takes,
+for every texture that holds something other than a colour.
 
 The views on WebGPU arrive in `prepare`, since a bind group is built before the frame's pass opens,
 and are filled at the draw. Both copies are `null` without `screenEffects`, which is what keeps a

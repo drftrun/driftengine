@@ -35,6 +35,7 @@ import {
   places,
   standIn,
   trunkOf,
+  turnOfMatrix,
   turns,
   within,
   withinInto,
@@ -91,6 +92,9 @@ const HIPS = 0.43;
 const BENDS = 1.26;
 /** Of who stands up out of a crouch it is hips that do so much of it, and not the back. */
 const HINGE = 0.62;
+/** By when all of them has left how they were drawn before it, and by when their legs are bent as those of somebody are who climbs. */
+const SETS_OUT = 0.14;
+const TAKES = 0.08;
 /** How far each joint of a finger is bent over an edge that it hooks, in degrees. */
 const HOOKS = [78, 25, 12];
 
@@ -139,6 +143,10 @@ export class OnEdge {
   readonly stands: number;
   /** The leg that goes up first. */
   lead: 'left' | 'right' = 'right';
+  /** Whether it was from hanging that the climb began: then all of them was told already. */
+  private wasHung = false;
+  /** How each joint was turned in the one above it as a climb began. */
+  private readonly drawn: Float64Array;
   private readonly limits: JointLimits;
   private readonly hands: readonly [Hand, Hand];
   private readonly legs: readonly [LegJoints, LegJoints];
@@ -171,6 +179,7 @@ export class OnEdge {
     limits?: JointLimits,
   ) {
     const { joints } = skeleton;
+    this.drawn = new Float64Array(joints.length * 4);
     this.limits = limits ?? new JointLimits(joints, rest, personLimits(joints, rest, person));
     const { hips, trunk } = trunkOf(joints, person);
     this.hips = hips;
@@ -345,6 +354,16 @@ export class OnEdge {
    * body was then.
    */
   begin(m: ArrayLike<number>, edge: Edge): void {
+    const { joints } = this.skeleton;
+    /* All of them as they were drawn, for what no hand and no foot says: their back, their head, arms on their way and which way a knee points. */
+    for (let j = 0; j < joints.length; j += 1) {
+      turnOfMatrix(this.skeleton.world.subarray(j * 16, j * 16 + 16), turn);
+      for (let c = 0; c < 4; c += 1) this.drawn[j * 4 + c] = turn[c] as number;
+    }
+    for (let j = joints.length - 1; j >= 0; j -= 1) {
+      const { parent } = joints[j] as (typeof joints)[number];
+      if (parent >= 0) withinInto(this.drawn, j * 4, this.drawn, parent * 4, this.drawn, j * 4);
+    }
     standAt(m);
     const k = this.k * size;
     const { world } = this.skeleton;
@@ -430,7 +449,12 @@ export class OnEdge {
       const wide = x + hand.side * (HOLDS + 0.02) * k;
       const [hookD, hookH] = [HOOKED[0] * k, HOOKED[1] * k];
       const [pushD, pushH] = [PUSHES[0] * k, PUSHES[1] * k];
-      /* Hung, it holds where it held. From the ground it goes there first. */
+      /* Hung, it holds where it held. From the ground it goes there first, and takes longer for it the farther that is. */
+      const goes = within(
+        0.1 + 0.12 * (Math.hypot(wide - hx, hookD - hd, hookH - hh) / k),
+        0.16,
+        0.27,
+      );
       const first = isHung
         ? [
             [0, hx, hd, hh, 1, 0],
@@ -439,15 +463,15 @@ export class OnEdge {
         : [
             [0, hx, hd, hh, 0, 0],
             [
-              0.06,
+              goes * 0.45,
               (hx + wide) / 2,
               (hd + hookD) / 2 - 0.06 * k,
               (hh + hookH) / 2 + 0.05 * k,
               0.6,
               0,
             ],
-            [0.16, wide, hookD, hookH, 1, 0],
-            [0.24, wide, hookD, hookH, 1, 0],
+            [goes, wide, hookD, hookH, 1, 0],
+            [0.285, wide, hookD, hookH, 1, 0],
           ];
       const held = isHung ? hx : wide;
       const own = x + hand.side * (i === lead ? BETWEEN[0] : BETWEEN[1]) * k;
@@ -461,6 +485,7 @@ export class OnEdge {
       ]);
     }) as unknown as [Path, Path];
     this.isHanging = false;
+    this.wasHung = isHung;
     this.beside = x;
   }
 
@@ -468,12 +493,21 @@ export class OnEdge {
   climb(pose: Pose, m: ArrayLike<number>, edge: Edge, t: number): void {
     const { hips, trunk, legs } = this;
     this.stand(pose, m, edge);
+    const from = this.wasHung ? 0 : 1 - smooth(t / SETS_OUT);
     /* All of it goes over into how they stand at the end. */
     const own = smooth((t - 0.86) / 0.14);
     /* Which is upon it, wherever the game has the body by then. */
     this.stoodUp(edge, hips, HIPS_AT);
-    for (let i = 0; i < 2; i += 1)
-      this.stoodUp(edge, (legs[i] as LegJoints).foot, STOOD[i] as Float64Array);
+    for (let i = 0; i < 2; i += 1) {
+      const { foot } = legs[i] as LegJoints;
+      this.stoodUp(edge, foot, STOOD[i] as Float64Array);
+      for (let c = 0; c < 4; c += 1) (TURNED[i] as Float64Array)[c] = turns[foot * 4 + c] as number;
+    }
+    if (from > 0) {
+      for (let j = 0; j < this.skeleton.joints.length; j += 1)
+        towardInto(pose.rotation, this.drawn, j * 4, from);
+      standIn(this.skeleton.joints, pose);
+    }
     alongPath(this.hipPath, 3, t, told);
     this.placed(edge, told[0] as number, told[1] as number, told[2] as number);
     for (let c = 0; c < 3; c += 1)
@@ -541,9 +575,11 @@ export class OnEdge {
         side,
         pitch * (1 - own),
         smooth(high / (0.3 * this.k * size) + 0.8),
-        1,
+        /* Its knee is where it was drawn as it begins, and by and by where one goes that climbs. */
+        this.wasHung ? 1 : smooth(t / TAKES),
         /* Out while the arms are between them, and ahead over its foot as they stand up. */
         WIDE + (NARROW - WIDE) * smooth((t - 0.74) / 0.22),
+        there,
       );
     });
     this.hands.forEach((hand, i) => {
@@ -643,7 +679,7 @@ export class OnEdge {
     standIn(joints, pose);
   }
 
-  /** A foot with its ankle at `goal` in the world, its toes down by so much, the knee ahead by `forth` and out to its side by `sideways`. */
+  /** A foot with its ankle at `goal` in the world, its toes down by so much, the knee ahead by `forth` and out to its side by `sideways`, and turned as it `stands` in the end by so much of that. */
   private foot(
     pose: Pose,
     leg: LegJoints,
@@ -653,6 +689,7 @@ export class OnEdge {
     forth: number,
     weight: number,
     sideways = 0.5,
+    stands = 0,
   ): void {
     inBody(goal);
     goal.set(spot);
@@ -669,6 +706,8 @@ export class OnEdge {
     aboutInto(turn, 0, 1, 0, 0, down);
     joinInto(palm, 0, facing, 0, turn, 0);
     joinInto(palm, 0, palm, 0, this.feet[i] as Float64Array, 0);
+    /* Down as it will stand, or its toes go out in the picture after the last. */
+    if (stands > 0) mixed(palm, palm, TURNED[i] as Float64Array, stands);
     WITH.weight = weight;
     WITH.limits = this.limits;
     solveTwoBone(this.skeleton, pose, leg.thigh, leg.shin, leg.foot, goal, pole, WITH);
@@ -712,9 +751,23 @@ export class OnEdge {
 }
 /** Where both feet are as they stand, for the end of a climb. */
 const STOOD = [new Float64Array(3), new Float64Array(3)];
+const TURNED = [new Float64Array(4), new Float64Array(4)];
 const HIPS_AT = new Float64Array(3);
 
 const turnsOf = (j: number): Float64Array => turns.slice(j * 4, j * 4 + 4);
+/** A turn brought so much of the way to another, the short way round. */
+function towardInto(out: Float32Array, to: Float64Array, o: number, share: number): void {
+  let dot = 0;
+  for (let c = 0; c < 4; c += 1) dot += (out[o + c] as number) * (to[o + c] as number);
+  let long = 0;
+  for (let c = 0; c < 4; c += 1) {
+    out[o + c] =
+      (out[o + c] as number) * (1 - share) + (to[o + c] as number) * (dot < 0 ? -share : share);
+    long += (out[o + c] as number) ** 2;
+  }
+  long = Math.sqrt(long) || 1;
+  for (let c = 0; c < 4; c += 1) out[o + c] = (out[o + c] as number) / long;
+}
 function mixed(out: Float64Array, a: Float64Array, b: Float64Array, share: number): void {
   let dot = 0;
   for (let c = 0; c < 4; c += 1) dot += (a[c] as number) * (b[c] as number);

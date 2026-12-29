@@ -5,7 +5,7 @@ kinematic sweep that resolves a moving body against a static world one axis at a
 
 **It imports no other engine package.** Together with `@driftengine/entities` that makes a
 deterministic simulation you can run with no renderer in its module graph — in Node, in a worker,
-or on a server, which is what an authoritative host needs. **54.2 KB gzipped** standalone, measured
+or on a server, which is what an authoritative host needs. **55.3 KB gzipped** standalone, measured
 by `scripts/size-gate.test.mjs` against `scripts/fixtures/size/physics-only.ts`.
 
 **`@driftengine/core` re-exports every name here**, so reaching for collision through the core
@@ -185,6 +185,10 @@ if (out === ESCAPE_SEALED) respawn(); // your decision, not the engine's
 const sea = createBuoyancy({ level: 0, drag: 3, sinkSpeed: -1.2 });
 const submerged = applyBuoyancy(sea, body.y, velocity, 1 / 60);
 ```
+
+**`overNothing: 'stays'` keeps a character from the end of the world**, where there is nothing at all below: a step
+there is turned along the edge, and whoever is over nothing all the same is back where they last stood. `unheldGround`
+finds where ground is drawn and nothing solid is under it.
 
 **A controller resolves a move against geometry; it has no opinion about a body that has been asking
 to move for half a second and going nowhere.** That gap is where players get stuck, and the rules

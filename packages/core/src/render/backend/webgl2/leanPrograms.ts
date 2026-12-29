@@ -7,10 +7,12 @@
  *
  * **Never waited for in a frame.** A context says when a program is ready with `KHR_parallel_shader_compile`; one
  * without that query is given `compileFrames` to finish on its own, because asking any other way is the
- * wait itself, in the middle of a frame. Behind a loading screen a game can wait for all of them: `makeAll`.
+ * wait itself, in the middle of a frame. Behind a loading screen a game can wait for one of each surface, which draws it
+ * under every lamp the game has shown and stands in for the shorter ones until those are there: `makeFirsts`.
  */
 import { finishProgram, startProgram, type StartedProgram } from '../../shader.ts';
-import { leanDraw, type FrameLamps, type LeanDraw } from '../../shaders/flat/switches.ts';
+import { lampsFor, leanDraw, type FrameLamps, type LeanDraw } from '../../shaders/flat/switches.ts';
+import { firstOfEach, LandedLeans } from '../../shaders/flat/standIns.ts';
 import { litTarget, type LitTarget } from './litTarget.ts';
 
 /** How many frames are drawn before the first is compiled, so a first frame pays for none. */
@@ -37,6 +39,24 @@ export interface LeanAsk {
   readonly isLong: (lean: LeanDraw) => boolean;
 }
 
+/** One that was asked for, with the surface it is of: as it is drawn now, and as it is in a colour. */
+interface Asked extends LeanAsk {
+  readonly surface: string;
+  readonly tinted: string;
+}
+const asked = (ask: LeanAsk): Asked => ({
+  ...ask,
+  surface: `${ask.shape}|${ask.lacks}`,
+  tinted: `${ask.shape}|${ask.lacksTinted}`,
+});
+const tintedOf = ({ tinted }: Asked): string => tinted;
+const inColour = (one: Asked, lean: LeanDraw): Asked => ({
+  ...one,
+  lean,
+  lacks: one.lacksTinted,
+  surface: one.tinted,
+});
+
 /** Between two asks whether the driver is done, in milliseconds, while a loading screen waits. */
 const ASK_EVERY_MS = 4;
 
@@ -46,12 +66,15 @@ export function leanProgramKey(shape: string, lacks: number, lean: LeanDraw): st
 }
 
 export class LeanPrograms {
-  private readonly landed = new Map<string, LitTarget>();
+  private readonly landed = new LandedLeans<LitTarget>();
   private readonly refused = new Set<string>();
-  /** Every one a draw has asked for: what `makeAll` makes, and more like them. See `askOthers`. */
-  private readonly asked = new Map<string, LeanAsk>();
-  /** What `askOthers` last went through, so that asking again costs nothing. */
-  private othersOf = 0;
+  /** Every one a draw has asked for. Of these `makeFirsts` makes one a surface. */
+  private readonly asked = new Map<string, Asked>();
+  /** Those, and what they were last worked out from, so that asking again costs nothing. */
+  private firstsFound = new Map<string, Asked>();
+  /** What each that was started for a draw of another is made from. */
+  private readonly wide = new Map<string, Asked>();
+  private firstsOf = 0;
   /** One at a time: each is most of a second of a phone's compiler. */
   private started: {
     readonly key: string;
@@ -85,30 +108,50 @@ export class LeanPrograms {
     if (held !== undefined) return held;
     if (this.refused.has(key)) return null;
     let ask = this.asked.get(key);
-    if (ask === undefined) this.asked.set(key, (ask = asks()));
-    if (this.frame < LEAN_AFTER_FRAMES) return null;
+    if (ask === undefined) {
+      ask = asked(asks());
+      this.asked.set(key, ask);
+    }
+    if (this.frame < LEAN_AFTER_FRAMES) return this.standIn(ask);
     if (this.started === null) {
+      /* The first of a surface is the one that stands in for all of its others, and only then the one this draw names. */
+      const stands = this.standIn(ask);
+      if (stands === null) {
+        const lean = leanDraw(ask.lean.parts, lampsFor(this.lamps, ask.lean.lamps));
+        const wide = leanProgramKey(ask.shape, ask.lacksTinted, lean);
+        if (!this.refused.has(wide)) {
+          const first = inColour(ask, lean);
+          this.wide.set(wide, first);
+          this.start(wide, first);
+          return null;
+        }
+      }
       this.start(key, ask);
-      return null;
+      return stands;
     }
     const isDone =
       this.completion === null
         ? this.frame - this.started.frame > this.compileFrames
         : this.saysDone(this.started.compiling, this.completion);
-    if (!isDone) return null;
+    if (!isDone) return this.standIn(ask);
     this.finish();
-    return this.landed.get(key) ?? null;
+    return this.landed.get(key) ?? this.standIn(ask);
+  }
+
+  /** One that has landed and draws what this one would, and more: of a mesh that lacks as much, or of the same in a colour. */
+  private standIn({ surface, tinted, lean }: Asked): LitTarget | null {
+    return this.landed.standIn(surface, lean) ?? this.landed.standIn(tinted, lean) ?? null;
   }
 
   /**
-   * Every one asked for so far, made one after another without holding the page: a driver that says when it is done is asked now
+   * One for each surface asked for so far, made one after another without holding the page: a driver that says when it is done is asked now
    * and then, and one that does not is given a moment and then waited for, which behind a loading screen nobody sees.
    */
-  async makeAll(onLanded: () => void = () => {}): Promise<void> {
+  async makeFirsts(onLanded: () => void = () => {}): Promise<void> {
     for (;;) {
-      this.askOthers();
+      const firsts = this.firsts();
       if (this.started === null) {
-        const next = [...this.asked].find(([key]) => this.isMissing(key));
+        const next = [...firsts].find(([key]) => this.isMissing(key));
         if (next === undefined) return;
         this.start(...next);
       }
@@ -126,26 +169,22 @@ export class LeanPrograms {
     }
   }
 
-  /** How many `makeAll` would make now. */
+  /** How many `makeFirsts` would make now. */
   get left(): number {
-    this.askOthers();
     let left = 0;
-    for (const key of this.asked.keys()) if (this.isMissing(key)) left += 1;
+    for (const key of this.firsts().keys()) if (this.isMissing(key)) left += 1;
     return left;
   }
 
-  /** As the other backend's `PipelineCache.meetOthers`, which says why: whatever was drawn once, under every lamp and in a colour. */
-  private askOthers(): void {
+  /** As the other backend's `PipelineCache.firsts`, which says why: one for each surface, for every lamp the game has shown and in a colour. */
+  private firsts(): ReadonlyMap<string, LeanAsk> {
     const of = this.asked.size * 4 + this.lamps.size;
-    if (of === this.othersOf) return;
-    for (const ask of [...this.asked.values()])
-      for (const lamps of this.lamps)
-        for (const lacks of [ask.lacks, ask.lacksTinted]) {
-          const lean = leanDraw(ask.lean.parts, lamps);
-          const key = leanProgramKey(ask.shape, lacks, lean);
-          if (!this.asked.has(key)) this.asked.set(key, { ...ask, lean, lacks });
-        }
-    this.othersOf = this.asked.size * 4 + this.lamps.size;
+    if (of === this.firstsOf) return this.firstsFound;
+    this.firstsOf = of;
+    this.firstsFound = new Map();
+    for (const { one, lean } of firstOfEach(this.asked.values(), tintedOf, this.lamps))
+      this.firstsFound.set(leanProgramKey(one.shape, one.lacksTinted, lean), inColour(one, lean));
+    return this.firstsFound;
   }
 
   private isMissing(key: string): boolean {
@@ -173,11 +212,12 @@ export class LeanPrograms {
     try {
       const program = finishProgram(this.gl, compiling);
       const uniforms = this.locate(program, `flat.lean.${ready}`);
-      const ask = this.asked.get(ready);
-      this.landed.set(
-        ready,
-        litTarget(program, uniforms, ask === undefined || ask.isLong(ask.lean)),
-      );
+      const ask = this.asked.get(ready) ?? this.wide.get(ready) ?? this.firstsFound.get(ready);
+      if (ask === undefined) this.gl.deleteProgram(program);
+      else {
+        const made = litTarget(program, uniforms, ask.isLong(ask.lean));
+        this.landed.set(ready, ask.surface, ask.lean, made);
+      }
     } catch (error) {
       /* The whole program draws the same picture, so a driver that refuses this one costs nothing. */
       this.refused.add(ready);

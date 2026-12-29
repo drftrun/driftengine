@@ -4078,6 +4078,41 @@ describe('the webgpu renderer', () => {
   });
 
   /*
+   * The pass's gain, the environment's until `setEmissiveGain`, times the material's own, whichever
+   * was said first; and a pass forgets both. `emissiveGain.test.ts` holds the other backend to the same.
+   */
+  it("SCALES WHAT A MATERIAL GIVES OFF BY ITS OWN GAIN ON THE PASS'S, AND A PASS FORGETS IT", () => {
+    const stub = stubSurface();
+    const quality = resolveRenderQuality({});
+    const renderer = new WebGPURenderer(stub.surface, quality);
+    const { camera, env } = stubScene();
+    const mesh = stubMesh(renderer);
+    const draw = (): void => renderer.drawMesh(mesh, mat4.create());
+
+    renderer.beginFrame([0, 0, 0]);
+    renderer.bindMeshPass(camera, env);
+    draw();
+    renderer.setMaterial({ emissiveGain: 2 });
+    draw();
+    renderer.setEmissiveGain(3);
+    draw();
+    renderer.setMaterial({});
+    draw();
+    renderer.setMaterial({ emissiveGain: 0 });
+    draw();
+    renderer.bindMeshPass(camera, env);
+    draw();
+    renderer.endFrame();
+
+    const lane = (k: number): number[] =>
+      drawnMaterial(stub, variantFor(quality), 'uEmission', 'float', k);
+    /* 0.25 and 0.5 are what `stubScene`'s environment says. */
+    expect(lane(0)).toEqual([0.25, 0.5, 6, 3, 0, 0.25]);
+    expect(lane(1)).toEqual([0.5, 0.5, 0.5, 0.5, 0.5, 0.5]);
+    expect(lane(2)).toEqual([1, 2, 2, 1, 0, 1]);
+  });
+
+  /*
    * **A material's projection is the material's, and a pass starts without one.** A planar material
    * writes its kind, repeats a metre and sharpness into `uWorldUv` and turns the lit switch on; a
    * material after it with none writes zeros; and a draw in a new pass that sets no material wears

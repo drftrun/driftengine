@@ -278,6 +278,23 @@ function between(a: V, b: V): Q {
   return [q[0] / length, q[1] / length, q[2] / length, q[3] / length];
 }
 
+const crossed = (a: V, b: V): V => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
+const turnedBy = (q: Q, v: V): V => moved(q, 0, v[0], v[1], v[2]);
+/** The turn about a line that takes one way across it to another, and leaves the line as it is. */
+function aboutLine(line: V, from: V, to: V): Q {
+  const long = Math.sqrt(dot(line, line)) || 1;
+  const axis = sized(line, 1 / long);
+  const a = less(from, sized(axis, dot(from, axis)));
+  const b = less(to, sized(axis, dot(to, axis)));
+  const half = Math.atan2(dot(crossed(a, b), axis), dot(a, b)) / 2;
+  const s = Math.sin(half);
+  return [axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(half)];
+}
+
 /** Bring a foot up by so much with the hip where it is, the knee going further the way it bends already. */
 function lift(rig: Rig, out: Placed, own: Q[], name: 'left' | 'right', by: number): void {
   const { at, turn } = out;
@@ -306,19 +323,26 @@ function lift(rig: Rig, out: Placed, own: Q[], name: 'left' | 'right', by: numbe
   const line = less(want, h);
   const far = Math.max(Math.abs(a - b) + 1e-4, Math.min(a + b - 1e-4, Math.sqrt(dot(line, line))));
   const way = sized(line, 1 / (Math.sqrt(dot(line, line)) || 1));
-  /* Which way the knee points: the way it does now, or forward where the leg is straight. */
-  let pole = less(thigh, sized(way, dot(thigh, way)));
-  if (dot(pole, pole) < (a * 0.02) ** 2) {
-    const ahead = moved(turn, hip * 4, 0, 0, 1);
-    pole = less(ahead, sized(way, dot(ahead, way)));
-  }
-  pole = sized(pole, 1 / (Math.sqrt(dot(pole, pole)) || 1));
+  /*
+   * Which way the knee points is what its hinge says, however little it is bent. Taken from where the knee is, it was the wrong way for a leg nearly straight: the line to the foot as it is brought up passes over the knee,
+   * and the leg was folded backwards.
+   */
+  const hinge = moved(turn, hip * 4, 1, 0, 0);
+  const ahead = crossed(way, hinge);
+  const pole = sized(ahead, 1 / (Math.sqrt(dot(ahead, ahead)) || 1));
   const along = (a * a + far * far - b * b) / (2 * far);
   const aside = Math.sqrt(Math.max(0, a * a - along * along));
   const bentAt = plus(h, plus(sized(way, along), sized(pole, aside)));
   const end = plus(h, sized(way, far));
-  const hipTurn = times(between(thigh, less(bentAt, h)), q(hip));
-  const kneeTurn = times(between(shin, less(end, bentAt)), q(knee));
+  /*
+   * A knee is a hinge, so the thigh goes round with the plane the leg bends in and the shin only folds in it. Each given the least turn of its own they were wrung against each other: a leg that swept the ground had its knee
+   * inside out by a right angle, and back in one picture.
+   */
+  const thighNow = less(bentAt, h);
+  const least = between(thigh, thighNow);
+  const hipBy = times(aboutLine(thighNow, turnedBy(least, hinge), crossed(pole, way)), least);
+  const hipTurn = times(hipBy, q(hip));
+  const kneeTurn = times(between(turnedBy(hipBy, shin), less(end, bentAt)), times(hipBy, q(knee)));
   const footTurn = q(foot);
   own[hip] = times(back(q(PARENT[hip] as number)), hipTurn);
   own[knee] = times(back(hipTurn), kneeTurn);

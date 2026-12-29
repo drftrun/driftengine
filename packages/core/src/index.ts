@@ -60,6 +60,9 @@ export type {
   CameraPathOptions,
   CameraPathSample,
 } from './cinematic/cameraPath.ts';
+export { FrameKeeper } from './cinematic/frameKeeper.ts';
+export type { FrameKeeperOptions } from './cinematic/frameKeeper.ts';
+export { FrameMeasure, outsideFrame } from './cinematic/frameMeasure.ts';
 /*
  * The last seconds shown again from what was drawn: any numbers, by the moment they were on the screen.
  * `poseLanes` in `@driftengine/animation` lays out a body's joints for it.
@@ -854,6 +857,16 @@ export type { ShellStation, ShellFillOptions } from './geometry/shellFill.ts';
  * this line the only way for it to comply was to copy, which is what the rule forbids.
  */
 export { OUTPUT_TRANSFORM_GLSL } from './render/shaders/outputTransform.ts';
+export { badPixelsPass } from './render/badPixels.ts';
+export type { BadPixelsOptions } from './render/badPixels.ts';
+export {
+  emptySceneDepth,
+  SCENE_DISTANCE_GLSL,
+  SCENE_DISTANCE_WGSL,
+  SCENE_FAR,
+  sceneDistanceAt,
+  sceneDistanceTerms,
+} from './render/sceneDistance.ts';
 /** The same curve for a pass whose WGSL is written by hand: the text, with its uniform at the group and binding given. */
 export { outputTransformWgsl } from './render/shaders/gpudriven/present.wgsl.ts';
 export { interfaceGrade } from './render/passGrade.ts';

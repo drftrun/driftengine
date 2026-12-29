@@ -1,7 +1,8 @@
 ---
 title: Particles
-description: Sparks, smoke and motes from a pool and a batch, deterministic emission, textured sprites and flipbooks, particles placed by your own plan, and birds.
+description: Sparks, smoke and motes from a pool and a batch, sprites and flipbooks, flames that cover and glow in one draw, particles placed by your own plan, and birds.
 packages: ['@driftengine/core']
+plain: ['ImageData']
 ---
 
 # Particles
@@ -200,7 +201,8 @@ const moteBatch = renderer.createParticles(200, { material: 'mote', blend: 'addi
 - `'smoke'`: a soft puff eroded by noise, `erosion` from 0 to 1.
 - `'mote'`: an unlit point exactly its own colour. It ignores fog unless `fog: true`.
 
-`blend` is `'additive'` for what emits light and `'alpha'` for what covers it. `facing` is
+`blend` is `'additive'` for what emits light, `'alpha'` for what covers what is behind it, and
+`'premultiplied'` for what does both, see [Covering and glowing](#covering-and-glowing). `facing` is
 `'camera'`, the default, for one quad facing the viewer, `'cross'` for two blades fixed in the
 world, or `'velocity'` for a quad facing the viewer with its length along the particle's travel.
 `cameraOffset` moves every particle that many metres toward the eye, so a spark born inside a body
@@ -262,6 +264,65 @@ front of the eye, so a puff the camera walks through does not fill the screen. *
 as well**, and fades over no more than half its own width, so one distance serves dust that begins small
 on the floor and the cloud it grows into. And `sort` draws a
 blended batch farthest first, the order an alpha blend assumes; additive light needs no order.
+
+## Covering and glowing
+
+```ts sample=snippets/particles.ts#flame
+/**
+ * Fire in one draw. A core that hides what is behind it and an edge that only glows, from an image
+ * saved with its colour already multiplied by its alpha.
+ */
+export function flames(renderer: RendererApi, flipbook: SurfaceTextureHandle): ParticleHandle {
+  return renderer.createParticles(200, {
+    material: 'sprite',
+    blend: 'premultiplied',
+    premultipliedImage: true,
+    texture: flipbook,
+    cells: [4, 4],
+    fog: true,
+    sort: true,
+  });
+}
+
+/** Fire that turns into its own smoke: born as light alone, and hiding all it covers by the end. */
+export function burning(renderer: RendererApi, puff: SurfaceTextureHandle): ParticleHandle {
+  return renderer.createParticles(200, {
+    material: 'sprite',
+    blend: 'premultiplied',
+    cover: [0, 1],
+    texture: puff,
+    fog: true,
+    sort: true,
+  });
+}
+```
+
+A flame hides what is behind its core and only glows at its edge. `'alpha'` hides as much as it
+shows and `'additive'` hides nothing, so fire used to be drawn twice, once with each. With
+`blend: 'premultiplied'` one draw does both: what a particle shows is added, and how much of what is
+behind it goes is said apart.
+
+There are two ways to say it, and they multiply.
+
+`cover` is a share of the particle's own opacity, from 0 to 1. At 1, the default, a particle is drawn
+as `'alpha'` draws it. At 0 it is drawn as `'additive'` draws it. Between them it covers in part.
+Give two numbers for a share at birth and a share at death: `[0, 1]` is born as light and dies as
+smoke, so one pool is the fire and the smoke it leaves. The share follows each particle's age, so
+particles written by a compute shader have it too.
+
+`premultipliedImage: true` lets a sprite's image say it pixel by pixel. The image's colour is added as
+it is, and its alpha is only how much it hides. A pixel with a colour and an alpha of 0 is a glow, and
+one with an alpha of 1 hides everything behind it. Save the image with its colour multiplied by its
+alpha, and hand it over as `ImageData` or as a bitmap made with `premultiplyAlpha: 'none'`. A canvas
+keeps no colour where its alpha is 0, so an edge that only glows is lost on the way through one. Leave
+the option out for an ordinary picture: its colour is multiplied for you.
+
+The other materials take the blend too. A `'spark'` hides by its hot core alone while its halo only
+glows, and `coreGain` widens that core. `'smoke'` and `'mote'` read `cover`.
+
+In fog, the part that covers takes on the colour of the haze and the part that glows fades into it.
+What covers depends on what is drawn first, so give such a batch `sort: true`, as you would an alpha
+one. A cover of 0 needs no order.
 
 ## Particles from your own plan
 

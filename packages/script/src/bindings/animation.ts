@@ -47,10 +47,14 @@ import {
   stripRootMotion,
   unpackPose,
 } from '@driftengine/animation';
-import { type PhysicsWorld, Reel, exactCos, exactSin, type ReelTrack } from '@driftengine/core';
-import { type CapabilityDefinition, type OpaqueType, defineCapability } from 'driftscript';
+import { type PhysicsWorld, Reel, type ReelTrack } from '@driftengine/core';
+import type { CapabilityDefinition, OpaqueType } from 'driftscript';
 
-export const ANIMATION_MODULE = 'drift/animation';
+import { ANIMATION_MODULE, STANDS, define, standsAt } from './animationDefine.ts';
+import type { PeopleMakers } from './peopleMakers.ts';
+import { PERSON_CAPABILITIES, PERSON_TYPES, personImplementation } from './person.ts';
+
+export { ANIMATION_MODULE } from './animationDefine.ts';
 
 export const ANIMATION_TYPES: readonly OpaqueType[] = [
   {
@@ -82,36 +86,8 @@ export const ANIMATION_TYPES: readonly OpaqueType[] = [
     doc: 'One character’s body: its pose, and all that is done to it.',
   },
   { module: ANIMATION_MODULE, name: 'Reel', doc: 'The last poses somebody was drawn in, by when.' },
+  ...PERSON_TYPES,
 ];
-
-/** Where a body stands, as a script has it: a place and which way it faces, in radians to its left. */
-const STANDS = [
-  { name: 'x', type: 'f32' },
-  { name: 'y', type: 'f32' },
-  { name: 'z', type: 'f32' },
-  { name: 'heading', type: 'f32' },
-  { name: 'dt', type: 'f32' },
-] as const;
-
-const define = (
-  name: string,
-  params: readonly { name: string; type: string }[],
-  returns: string,
-  effects: CapabilityDefinition['effects'],
-  deterministic: boolean,
-  doc: string,
-): CapabilityDefinition =>
-  defineCapability({
-    module: ANIMATION_MODULE,
-    name,
-    signature: `fn(${params.map((p) => `${p.name}: ${p.type}`).join(', ')}) -> ${returns}`,
-    params: [...params],
-    returns,
-    effects,
-    deterministic,
-    doc,
-    implementation: `${ANIMATION_MODULE}.${name}`,
-  });
 
 export const ANIMATION_CAPABILITIES: readonly CapabilityDefinition[] = [
   define(
@@ -132,6 +108,17 @@ export const ANIMATION_CAPABILITIES: readonly CapabilityDefinition[] = [
     ['animation.write'],
     false,
     'Return a pose to rest without allocating another, which is what a state machine does on re-entry.',
+  ),
+  define(
+    'copyPose',
+    [
+      { name: 'from', type: 'Pose' },
+      { name: 'into', type: 'Pose' },
+    ],
+    'void',
+    ['animation.write'],
+    false,
+    'Write one pose over another. Before `sample` into a pose that something else writes as well, as `personPose` is: a clip leaves what it says nothing of as it was found, which is as the last picture left it.',
   ),
   define(
     'sample',
@@ -644,6 +631,7 @@ export const ANIMATION_CAPABILITIES: readonly CapabilityDefinition[] = [
     true,
     'Which way a body will face once it is up, by how it lay when `bodyLies` looked, in radians to its left.',
   ),
+  ...PERSON_CAPABILITIES,
 ];
 
 /** One body's poses, with the room a picture of it is written out in. */
@@ -660,21 +648,11 @@ interface PoseReel {
  * requirement lives entirely in the *description*, which is exactly where a capability boundary
  * should hold a rule. The engine's own callers keep their option; script authors get the safe
  * behaviour without the engine changing.
+ *
+ * `people` is what makes somebody whole: see `peopleMakers.ts` for why a host says whether it has them.
  */
-export function animationImplementation(): Record<string, unknown> {
-  /* Where the body stands as the matrix the engine takes, written again for each call: one script runs at a time. */
-  const at = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
-  const stand = (x: number, y: number, z: number, heading: number): Float64Array => {
-    const c = exactCos(heading);
-    const s = exactSin(heading);
-    at[0] = at[10] = c;
-    at[2] = -s;
-    at[8] = s;
-    at[12] = x;
-    at[13] = y;
-    at[14] = z;
-    return at;
-  };
+export function animationImplementation(people?: PeopleMakers): Record<string, unknown> {
+  const stand = standsAt();
   const feetNow = { on: true, left: 0, told: null as Pose | null };
   const weightNow = { amount: 1, loose: 0, firm: 0 };
   const easeNow = { amount: 1, pace: 1 };
@@ -695,6 +673,7 @@ export function animationImplementation(): Record<string, unknown> {
   /* The joints a hand rests on, by how a script says them: the same few words every frame. */
   const named = new Map<string, readonly string[]>();
   return {
+    ...personImplementation(people),
     steadyFeet: (
       feet: SteadyFeet,
       pose: Pose,
@@ -824,6 +803,11 @@ export function animationImplementation(): Record<string, unknown> {
     bodyLiesFacing: (body: CharacterBody) => layOf(body).yaw,
     pose: (jointCount: number) => createPose(jointCount),
     toRest: (pose: Pose, jointCount: number) => restPose(jointCount, pose),
+    copyPose: (from: Pose, into: Pose) => {
+      into.translation.set(from.translation);
+      into.rotation.set(from.rotation);
+      into.scale.set(from.scale);
+    },
     sample: (clip: AnimationClip, at: number, into: Pose) => sampleClip(clip, at, into),
     blend: (a: Pose, b: Pose, amount: number, into: Pose) => blendPoses(a, b, amount, into),
     blendSet: (tree: BlendTree, parameter: string, value: number) => tree.set(parameter, value),

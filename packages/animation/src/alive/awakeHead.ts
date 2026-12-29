@@ -9,6 +9,9 @@
  * about half of that, since a movement and its weight have the rest. More than that is a nodding toy. And it goes there slowly over a body
  * that stands still, some three degrees in half a second, and twice as fast over one that is moving about, as people were seen to.
  *
+ * **That is a glance. Whoever `minds` a thing is on it**: reads what is in their hands, looks at what they are about to pick up. Their face goes there by the shortest way from where it points, shared by neck and head, and the eyes do the last of it. Told as
+ * so much round and so much down, a letter right under somebody's face is anywhere to their side, and the head twists round to nothing.
+ *
  * Somebody whose neck is not upright is left alone, whatever is asked: a head that looks about by itself is right for whoever
  * stands or sits, and horrible on whoever lies there. What would make that wrong is somebody awake in a bed, whom a movement of
  * their own has to say it for.
@@ -42,6 +45,15 @@ const DOWN = 4 * RAD;
 const AFTER = 13 * RAD;
 const UP = 15 * RAD;
 const BESIDE = 1.2;
+/** For whoever minds a thing: how much of the way is left to the eyes and how far those do it, how far a face is from the way its chest looks at most, and how much of it the neck does. All but the shares in radians. */
+const EYES = [0.4, 0.28] as const;
+const FROM_CHEST = 1;
+const NECK_MINDS = 0.45;
+/** Where the eyes are from the joint of the head, up and ahead, in metres. */
+const EYES_UP = 0.09;
+const EYES_AHEAD = 0.08;
+/** How soon a face is on what it minds: slower to begin than to go on, as a head is that weighs five kilos. */
+const TURNS = 9;
 /** How much of where it goes the neck does; and of going over to a side, where the head turns back over it: it is moved and not only leant. */
 const NECK = 0.5;
 const LEANS = 0.8;
@@ -59,6 +71,8 @@ export interface HeadNow {
   readonly follows: number;
   /** What it looks at, a place in the world, or null. */
   readonly to: ArrayLike<number> | null;
+  /** How much of them is on that, 0 to 1: nought is a glance after it, and 1 is reading it, or looking where a hand is about to go. Nought unless said. */
+  readonly minds?: number;
 }
 
 const body = new Float64Array(4);
@@ -83,6 +97,9 @@ export class AwakeHead {
   private awake = 0;
   private yaw = 0;
   private pitch = 0;
+  /** How far the face is turned to what it minds, as a line in the world and how far about it, and how fast that goes. */
+  private readonly mind = new Float64Array(3);
+  private readonly goes = new Float64Array(3);
   /** How what the neck hangs from was turned in the world last, whether that is known, and how much of a body in motion it is on. */
   private readonly was = new Float64Array(4);
   private known = false;
@@ -104,6 +121,8 @@ export class AwakeHead {
   /** The body was put somewhere else, or is somebody else: it looks nowhere yet. */
   settle(): void {
     this.awake = this.yaw = this.pitch = this.stirs = 0;
+    this.mind.fill(0);
+    this.goes.fill(0);
     this.known = false;
   }
 
@@ -111,11 +130,20 @@ export class AwakeHead {
    * Put it into a pose. `at` is where the body is in the world, as a matrix of one size every way. Answers whether it changed the
    * pose, which it leaves as it was to the last bit once it is asked for nothing and has come home.
    */
-  step(pose: Pose, at: ArrayLike<number>, dtSec: number, { awake, follows, to }: HeadNow): boolean {
+  step(
+    pose: Pose,
+    at: ArrayLike<number>,
+    dtSec: number,
+    { awake, follows, to, minds = 0 }: HeadNow,
+  ): boolean {
     this.time += dtSec * (PACE[0] + (PACE[1] - PACE[0]) * this.stirs);
     const asleep = awake <= 0 && (follows <= 0 || to === null);
-    if (asleep && this.awake + Math.abs(this.yaw) + Math.abs(this.pitch) < 1e-3) {
+    const { mind, goes } = this;
+    const left = sizeOf(mind[0] as number, mind[1] as number, mind[2] as number);
+    if (asleep && this.awake + Math.abs(this.yaw) + Math.abs(this.pitch) + left < 1e-3) {
       this.awake = this.yaw = this.pitch = 0;
+      mind.fill(0);
+      goes.fill(0);
       this.known = false;
       return false;
     }
@@ -172,9 +200,12 @@ export class AwakeHead {
         up = held((high - Math.asin(within(fy, -1, 1))) * 0.7, UP) * follows * upright;
       }
     }
+    /* What is minded takes the glance's place. */
+    const on = to !== null && follows > 0 ? within(minds, 0, 1) * follows * upright : 0;
     const k = 1 - Math.exp(-dtSec * 7);
-    this.yaw += (aside - this.yaw) * k;
-    this.pitch += (up - this.pitch) * k;
+    this.yaw += (aside * (1 - on) - this.yaw) * k;
+    this.pitch += (up * (1 - on) - this.pitch) * k;
+    this.turnTo(to, on, at, size, above, fx, fy, fz, dtSec);
 
     const t = this.time;
     const wy = drift(t, 0) * ROUND * this.awake;
@@ -189,11 +220,88 @@ export class AwakeHead {
     about3(whole, this.yaw + wy, ax, az, wn * 0.5 - this.pitch, px, pz, wr * LEANT);
     joinInto(neckNow, 0, lean, 0, neckNow, 0);
     joinInto(headNow, 0, whole, 0, headNow, 0);
+    const turn = sizeOf(mind[0] as number, mind[1] as number, mind[2] as number);
+    if (turn > 1e-6) {
+      const mx = (mind[0] as number) / turn;
+      const my = (mind[1] as number) / turn;
+      const mz = (mind[2] as number) / turn;
+      aboutInto(one, 0, mx, my, mz, turn * NECK_MINDS);
+      joinInto(neckNow, 0, one, 0, neckNow, 0);
+      aboutInto(one, 0, mx, my, mz, turn);
+      joinInto(headNow, 0, one, 0, headNow, 0);
+    }
     if (above < 0) joinInto(one, 0, body, 0, IDENTITY, 0);
     else joinInto(one, 0, body, 0, turns, above * 4);
     withinInto(pose.rotation, neck * 4, one, 0, neckNow, 0);
     withinInto(pose.rotation, head * 4, neckNow, 0, headNow, 0);
     return true;
+  }
+
+  /** The face on its way to what it minds, `on` of it: from where it points in the pose by the shortest way there, but for what the eyes do and what no neck does. */
+  private turnTo(
+    to: ArrayLike<number> | null,
+    on: number,
+    at: ArrayLike<number>,
+    size: number,
+    above: number,
+    fx: number,
+    fy: number,
+    fz: number,
+    dtSec: number,
+  ): void {
+    const { head, mind, goes } = this;
+    gone.fill(0);
+    if (to !== null && on > 0) {
+      turnInto(way, 0, headNow, 0, 0, EYES_UP * size, EYES_AHEAD * size);
+      const ex = way[0] as number;
+      const ey = way[1] as number;
+      const ez = way[2] as number;
+      turnInto(
+        way,
+        0,
+        body,
+        0,
+        (places[head * 3] as number) * size,
+        (places[head * 3 + 1] as number) * size,
+        (places[head * 3 + 2] as number) * size,
+      );
+      let dx = (to[0] as number) - (way[0] as number) - ex - (at[12] as number);
+      let dy = (to[1] as number) - (way[1] as number) - ey - (at[13] as number);
+      let dz = (to[2] as number) - (way[2] as number) - ez - (at[14] as number);
+      const long = sizeOf(dx, dy, dz) || 1;
+      dx /= long;
+      dy /= long;
+      dz /= long;
+      const all = Math.acos(within(fx * dx + fy * dy + fz * dz, -1, 1));
+      /* Which way the chest looks, or the whole of them where the neck hangs from nothing. */
+      if (above < 0) turnInto(way, 0, body, 0, 0, 0, 1);
+      else {
+        joinInto(one, 0, body, 0, turns, above * 4);
+        turnInto(way, 0, one, 0, 0, 0, 1);
+      }
+      const from = Math.acos(
+        within((way[0] as number) * dx + (way[1] as number) * dy + (way[2] as number) * dz, -1, 1),
+      );
+      const eyes = Math.max(Math.min(EYES[1], all * EYES[0]), from - FROM_CHEST);
+      const turn = Math.max(0, all - eyes) * on;
+      const lx = fy * dz - fz * dy;
+      const ly = fz * dx - fx * dz;
+      const lz = fx * dy - fy * dx;
+      const l = sizeOf(lx, ly, lz);
+      if (l > 1e-4) {
+        gone[0] = (lx / l) * turn;
+        gone[1] = (ly / l) * turn;
+        gone[2] = (lz / l) * turn;
+      }
+    }
+    /* Softly off and softly there. */
+    const e = Math.exp(-TURNS * dtSec);
+    for (let c = 0; c < 3; c += 1) {
+      const off = (mind[c] as number) - (gone[c] as number);
+      const j = (goes[c] as number) + TURNS * off;
+      mind[c] = (gone[c] as number) + (off + j * dtSec) * e;
+      goes[c] = ((goes[c] as number) - TURNS * j * dtSec) * e;
+    }
   }
 
   /** How fast what it is on is turning, which is how lively a head is. Nobody's chest turns about in a frame: they were put there. */

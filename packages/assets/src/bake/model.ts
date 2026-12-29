@@ -36,6 +36,7 @@ import { dropDefaultAttributes, weldMesh } from '../weld.ts';
 import {
   carriedChunks,
   carriesPlacements,
+  facingWarnings,
   findAllRepeats,
   outline,
   sceneFieldOf,
@@ -235,6 +236,9 @@ export async function bakeModel(
     });
     return turned;
   });
+  for (const warning of facingWarnings(placed, materials, carried?.unitScale ?? unitScale ?? 1)) {
+    warn(warning);
+  }
   const simple = simplified(placed, options.simplify, materials, log);
   /* A blended mesh's triangles stay as they are: drawn over itself, its order is the picture. */
   const written =

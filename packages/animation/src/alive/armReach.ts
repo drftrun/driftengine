@@ -45,6 +45,11 @@ export interface ArmReachOptions {
   readonly wrist?: number;
   /** How much an elbow goes out of its way for the wrist, 0 to 1. 1 unless said. */
   readonly spares?: number;
+  /**
+   * How much of what a hand is turned over its forearm does from the first, 0 to 1. A forearm has two bones that turn about each other, so half of it is what is seen in anybody. Not at all unless said: then the forearm begins where a
+   * wrist has had enough, which is for a skin with joints in between (`helperJoints`).
+   */
+  readonly forearm?: number;
 }
 /** How to reach on one frame. One object may be kept and written to again. */
 export interface HowToReach {
@@ -87,12 +92,14 @@ export class ArmReach {
   private readonly how: { limits?: JointLimits } = {};
 
   /** `rest` is the skeleton standing as it was built. */
+  private readonly forearm: number;
+
   constructor(
     readonly skeleton: Skeleton,
     person: PersonJoints,
     side: 'left' | 'right',
     rest: Pose,
-    { limits, wrist = 65, spares = 1 }: ArmReachOptions = {},
+    { limits, wrist = 65, spares = 1, forearm = 0 }: ArmReachOptions = {},
   ) {
     const { joints } = skeleton;
     const arm = person[side];
@@ -100,6 +107,7 @@ export class ArmReach {
     this.mid = jointOf(joints, arm.forearm);
     this.tip = jointOf(joints, arm.hand);
     this.wrist = wrist * RAD;
+    this.forearm = forearm;
     this.limits = limits;
     if (limits !== undefined) this.how.limits = limits;
     this.trunk = new TrunkLean(joints, person, side, limits);
@@ -172,7 +180,9 @@ export class ArmReach {
     const over = this.elbow.over();
     /* Right round, where neither way is the shorter, it is not done at all, or it would go from one side to the other in a frame. */
     const round = ((Math.PI - Math.abs(over)) * FOREARM) / (Math.PI - OVER - FOREARM);
-    const past = Math.min(FOREARM, round, Math.max(0, Math.abs(over) - OVER)) * Math.sign(over);
+    const past =
+      Math.min(FOREARM, round, Math.max(this.forearm * Math.abs(over), Math.abs(over) - OVER, 0)) *
+      Math.sign(over);
     if (past !== 0) {
       aboutInto(about, 0, fore[0] as number, fore[1] as number, fore[2] as number, past);
       joinInto(turns, mid * 4, about, 0, turns, mid * 4);

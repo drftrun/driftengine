@@ -1,4 +1,5 @@
 import { compileProgram, uniformLocations } from './shader.ts';
+import { resolveParticleCover } from './particleCover.ts';
 import { particleShaders, type ParticleMaterial } from './particleMaterial.ts';
 import { PARTICLE_GLSL } from './shaders/particles.ts';
 import { PARTICLE_BLADES, PARTICLE_INDICES, PARTICLE_VERTS } from './particleQuad.ts';
@@ -9,26 +10,16 @@ import { PARTICLE_SPRITE_UNIT, POINT_LIGHT_UNIFORMS } from './lightBudget.ts';
 import { ATMOSPHERE_UNIFORMS } from './atmosphere.ts';
 import { createParticleSort, sortBackToFront, type ParticleSort } from './particleSort.ts';
 
-/** The vertex stage's `uCameraFacing` for a facing: the cross 0, the camera 1, the travel 2. */
-
 /**
  * Every name a particle program is written, by the batch and by the renderer's draw: the four materials each declare their
  * own of them, and strict mode reports only a name a material declares and lost. See `uniformLocations`'s `written`.
  */
-/* A spark is light arriving: the haze fades it, and lends it neither its colour nor its glow, as a bolt's arc. */
-const SPARK_LEAVES_OUT: ReadonlySet<string> = new Set([
-  'uFogColor',
-  'uFogGlow',
-  'uFogGlowDir',
-  'uUnderwaterColor',
-  'uUnderwaterWindow',
-]);
-
 const PARTICLE_UNIFORMS: readonly string[] = [
   'uCameraFacing',
   'uCameraOffset',
   'uCells',
   'uCoreGain',
+  'uCover',
   'uDepth',
   'uDepthToViewZ',
   'uErosion',
@@ -51,6 +42,7 @@ const PARTICLE_UNIFORMS: readonly string[] = [
   ...POINT_LIGHT_UNIFORMS,
 ];
 
+/** The vertex stage's `uCameraFacing` for a facing: the cross 0, the camera 1, the travel 2. */
 export function facingCode(facing: ParticleFacing): number {
   return facing === 'cross' ? 0 : facing === 'velocity' ? 2 : 1;
 }
@@ -81,8 +73,13 @@ export function packSpriteStream(data: ParticleInstances, count: number, out: Fl
  * the *material*: smoke occludes what is behind it and sparks add to it, and a
  * caller that had to remember which would eventually forget. Neither writes depth
  * — a soft particle that did would punch a hole in everything drawn after it.
+ *
+ * **`'premultiplied'` does both in one draw**: what a particle shows is added, and how much of what is
+ * behind it goes is a share of its opacity (`ParticleBatchOptions.cover`), or the image's own to say
+ * pixel by pixel (`premultipliedImage`). It is what a flame is, whose core hides and whose edge only
+ * glows. See `particleCover.ts`.
  */
-export type ParticleBlend = 'additive' | 'alpha';
+export type ParticleBlend = 'additive' | 'alpha' | 'premultiplied';
 
 /**
  * How a particle's quads are turned.
@@ -107,6 +104,28 @@ export interface ParticleBatchOptions {
    */
   material: ParticleMaterial;
   blend: ParticleBlend;
+  /**
+   * The share of its own opacity a `'premultiplied'` particle hides what is behind it by, 0 to 1. One
+   * number, or one at birth and one at death by the particle's age: `[0, 1]` is born as light and dies
+   * as smoke. **1, the default, is what `'alpha'` draws and 0 is what `'additive'` does**, with the
+   * haze fading it as light. Ignored by the other two blends.
+   *
+   * **A `'spark'` hides by its hot core alone**, whatever its halo adds, and the wider `coreGain` makes
+   * that core the more it hides; the share is of that.
+   */
+  cover?: number | readonly [number, number];
+  /**
+   * Whether a `'sprite'`'s image holds its colour already multiplied by its alpha, read by the
+   * `'premultiplied'` blend alone. Then the colour is added as it is and the alpha is only how much is
+   * hidden, so a pixel with a colour and no alpha glows and hides nothing: a flame's edge, in the
+   * image that has its core. **False by default**, an ordinary picture, whose colour is multiplied for
+   * it, which draws at a cover of 1 what `'alpha'` does.
+   *
+   * **Hand such an image over as pixels** (`ImageData`) or as a bitmap made with
+   * `premultiplyAlpha: 'none'`. A canvas keeps no colour where there is no alpha, so the edge is lost
+   * before it gets here.
+   */
+  premultipliedImage?: boolean;
   /**
    * Seconds of travel a particle is stretched along. 0 for smoke.
    *
@@ -178,7 +197,7 @@ export interface ParticleBatchOptions {
    */
   cameraOffset?: number;
   /**
-   * Whether the live particles are drawn farthest first, the order an alpha blend assumes. Off
+   * Whether the live particles are drawn farthest first, the order whatever covers assumes. Off
    * by default, because sorting costs a pass over the particles on the CPU each frame and an
    * additive blend is a sum that does not care. See `particleSort.ts`.
    */
@@ -235,6 +254,7 @@ export class ParticleBatch {
   readonly cameraFade: number;
   readonly cameraOffset: number;
   private readonly blend: ParticleBlend;
+  private readonly cover: Float32Array;
   private readonly stretchSec: number;
   private readonly erosion: number;
   private readonly coreGain: number;
@@ -263,14 +283,9 @@ export class ParticleBatch {
       compileProgram(gl, shaders.vertexSource, shaders.fragmentSource, shaders.label);
     this.uniforms =
       shared?.uniforms ??
-      uniformLocations(
-        gl,
-        this.program,
-        'particleBatch',
-        options.material === 'spark' ? SPARK_LEAVES_OUT : undefined,
-        PARTICLE_UNIFORMS,
-      );
+      uniformLocations(gl, this.program, 'particleBatch', undefined, PARTICLE_UNIFORMS);
     this.blend = options.blend;
+    this.cover = resolveParticleCover(options, new Float32Array(4));
     this.stretchSec = options.stretchSec ?? 0;
     this.erosion = options.erosion ?? 0;
     this.coreGain = options.coreGain ?? 1;
@@ -370,6 +385,7 @@ export class ParticleBatch {
     }
     gl.uniform1f(u['uErosion'] ?? null, this.erosion);
     gl.uniform1f(u['uCoreGain'] ?? null, this.coreGain);
+    gl.uniform4fv(u['uCover'] ?? null, this.cover);
     /* Only the mote program declares uFogEnabled, so this is a no-op — not a leak into the
        next draw — on the other two: `u['uFogEnabled']` is undefined there and gl.uniform1i
        silently ignores a null location. */
@@ -387,6 +403,7 @@ export class ParticleBatch {
     if (count === 0) return;
     gl.enable(gl.BLEND);
     if (this.blend === 'additive') blendKeeping(gl, gl.SRC_ALPHA, gl.ONE);
+    else if (this.blend === 'premultiplied') blendCovering(gl, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     else blendCovering(gl, gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
     gl.disable(gl.CULL_FACE);

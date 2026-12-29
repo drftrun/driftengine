@@ -203,6 +203,23 @@ export interface SurfaceMaterial<Texture = SurfaceTexture> {
    */
   emissiveScale?: readonly [number, number, number];
   /**
+   * How strongly this material's draws give off the light they give off by themselves: their mesh's
+   * `emissive`, with or without a map, and the windows lit by a layer's effects. 1 by default, 0 is
+   * out, 2 is twice as bright. Held at nothing or more.
+   *
+   * **It multiplies what the pass has** (`Environment.emissiveGain`, or `setEmissiveGain` since), so
+   * one lamp's glass goes dark or one sign flickers while the rest of the street glows on, all of it
+   * the same mesh: set the material with another gain and draw. `emissiveScale` is the map's alone
+   * and does nothing where there is none; this is all of it.
+   *
+   * **What it does not reach**: an overlay (`setSurfaceOverlay`) and a surface made by code, which
+   * each have a strength of their own; the light a thing is said to send on (`addDistanceField`'s
+   * `emissive`), which is the caller's to scale beside it; and one copy in a batch, since a batch is
+   * drawn with one material. A static list is made again when a material it holds is changed,
+   * so what flickers is drawn outside one. See `emissiveGain.ts`.
+   */
+  emissiveGain?: number;
+  /**
    * How far the emissive map moves a second, in its own repeats on u and v, by
    * `Environment.surfaceTime`: lava drifting through a rock's cracks, a band of light running along a
    * sign. The emissive map alone moves; the albedo and the rest stay where they are. Absent, still.

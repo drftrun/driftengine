@@ -444,7 +444,7 @@ test('ALL THAT HAS BEEN DRAWN HAS ITS LEAN PROGRAM AT ONCE WHERE A GAME WAITS FO
     const { leans, state, take } = compiling(query);
     expect([take('a'), take('b')]).toEqual([null, null]);
     expect(state.linked, 'the first frames start none').toBe(0);
-    const waited = leans.makeAll();
+    const waited = leans.makeFirsts();
     await new Promise((resolve) => setTimeout(resolve, 20));
     if (query !== null) expect(state.linked, 'one at a time').toBe(1);
     state.done = true;
@@ -456,11 +456,11 @@ test('ALL THAT HAS BEEN DRAWN HAS ITS LEAN PROGRAM AT ONCE WHERE A GAME WAITS FO
 });
 
 /* The other backend's test of the same: `pipelineCache.test.ts`, which says what one drawing has to be enough for. */
-test('THEY ARE MADE FOR EVERY LAMP THE GAME HAS SHOWN, whichever each thing was drawn under, and in a colour of its own', async () => {
-  const { leans, state } = compiling(QUERY, new Set<FrameLamps>(['none', 'all']));
+test('ONE A SURFACE IS WAITED FOR, for every lamp the game has shown and in a colour, and it stands in for the shorter ones until those are there', async () => {
+  const { leans, state, frames } = compiling(QUERY, new Set<FrameLamps>(['none', 'all']));
   state.done = true;
   const made: string[] = [];
-  const drawOnce = (shape: string, lean: LeanAsk['lean'], lacks: number, lacksTinted: number) =>
+  const draw = (shape: string, lean: LeanAsk['lean'], lacks: number, lacksTinted: number) =>
     leans.take(leanProgramKey(shape, lacks, lean), () =>
       askFor(shape, {
         lean,
@@ -472,19 +472,25 @@ test('THEY ARE MADE FOR EVERY LAMP THE GAME HAS SHOWN, whichever each thing was 
         },
       }),
     );
-  drawOnce('plain', leanDraw(PART.SURFACE_CUTS, 'all'), 7, 7);
-  drawOnce('instanced', leanDraw(0, 'none'), 9, 1);
-  expect(leans.left).toBe(6);
-  await leans.makeAll();
+  const all = () => [
+    draw('plain', leanDraw(PART.SURFACE_CUTS, 'none'), 7, 7),
+    draw('instanced', leanDraw(0, 'none'), 9, 1),
+  ];
+  expect(all(), 'nothing is there yet, and the whole ones draw').toEqual([null, null]);
+  expect(leans.left).toBe(2);
+  await leans.makeFirsts();
   expect(leans.left).toBe(0);
-  expect(made.sort()).toEqual([
-    'instanced|1|plain',
-    'instanced|1|plain|dark',
-    'instanced|9|plain',
-    'instanced|9|plain|dark',
-    'plain|7|cuts',
-    'plain|7|cuts|dark',
-  ]);
+  expect(made).toEqual(['plain|7|cuts', 'instanced|1|plain']);
+  const [wall, crowd] = all();
+  expect([wall, crowd]).not.toContain(null);
+  /* And then what is drawn, one after another behind the game. */
+  frames(LEAN_AFTER_FRAMES);
+  all();
+  expect(made.slice(2)).toEqual(['plain|7|cuts|dark']);
+  for (let k = 0; k < 4; k++) all();
+  expect(made.slice(2)).toEqual(['plain|7|cuts|dark', 'instanced|9|plain|dark']);
+  expect(draw('plain', leanDraw(PART.SURFACE_CUTS, 'none'), 7, 7)).not.toBe(wall);
+  expect(draw('plain', leanDraw(PART.SURFACE_CUTS, 'all'), 7, 7)).toBe(wall);
 });
 
 test('and one the driver refuses is not waited for again', async () => {
@@ -493,7 +499,7 @@ test('and one the driver refuses is not waited for again', async () => {
   state.done = true;
   state.links = false;
   take();
-  await leans.makeAll();
+  await leans.makeFirsts();
   expect(take()).toBeNull();
   expect(state.linked).toBe(1);
   warn.mockRestore();

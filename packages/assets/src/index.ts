@@ -178,6 +178,8 @@ export type { AsyncInflate } from './fbxInflate.ts';
 export { weldMesh, dropDefaultAttributes } from './weld.ts';
 export { woundAgainst } from './winding.ts';
 export type { WoundAgainst } from './winding.ts';
+export { facingSheets } from './bake/facingSheets.ts';
+export type { FacingSheets, FacingSheetsOptions } from './bake/facingSheets.ts';
 export { simplifyMesh } from './bake/simplify.ts';
 export type { SimplifyOptions } from './bake/simplify.ts';
 /*

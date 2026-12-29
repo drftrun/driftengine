@@ -29,6 +29,30 @@ import { joinInto, places, standIn, turns } from './standing.ts';
 import { SteadyFeet } from './steadyFeet.ts';
 
 const STANDS = { on: true, left: 0, told: null } as const;
+/* A leg that goes back along the floor and comes home over it, a step in half a second, a tenth slower than the body goes. */
+const walk = (t: number): Pose => {
+  const pose = standing();
+  const part = (t * 2) % 1;
+  const swing = part < 0.6 ? 0.36 - part * 1.2 : -0.36 + (part - 0.6) * 1.8;
+  turned(pose, 'leftThigh', about([1, 0, 0], -swing));
+  turned(pose, 'leftFoot', about([1, 0, 0], swing));
+  const high = part < 0.6 ? 0 : Math.sin(((part - 0.6) / 0.4) * Math.PI) * 0.6;
+  turned(pose, 'leftShin', about([1, 0, 0], high));
+  /* The hips as high as that leg has them while it stands. */
+  standIn(JOINTS, pose);
+  if (part < 0.6)
+    pose.translation[1] =
+      (pose.translation[1] as number) + 0.025 - (places[of('leftToe') * 3 + 1] as number);
+  return pose;
+};
+
+/** One turn after another. */
+const after = (a: Q, b: Q): Q => [
+  a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+  a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+  a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+];
 
 describe('feet', () => {
   it('STAY WHERE THEY STAND WHILE A BODY TURNS AND SHIFTS OVER THEM, on bones as long as they were', () => {
@@ -78,22 +102,6 @@ describe('feet', () => {
 
   it('a foot of somebody who walks is held to the ground it comes down on, where their pace is not quite the ground’s', () => {
     const feet = new SteadyFeet(JOINTS, PARTS, standing());
-    /* A leg that goes back along the floor and comes home over it, a step in half a second, a tenth slower than the body goes. */
-    const walk = (t: number): Pose => {
-      const pose = standing();
-      const part = (t * 2) % 1;
-      const swing = part < 0.6 ? 0.36 - part * 1.2 : -0.36 + (part - 0.6) * 1.8;
-      turned(pose, 'leftThigh', about([1, 0, 0], -swing));
-      turned(pose, 'leftFoot', about([1, 0, 0], swing));
-      const high = part < 0.6 ? 0 : Math.sin(((part - 0.6) / 0.4) * Math.PI) * 0.6;
-      turned(pose, 'leftShin', about([1, 0, 0], high));
-      /* The hips as high as that leg has them while it stands. */
-      standIn(JOINTS, pose);
-      if (part < 0.6)
-        pose.translation[1] =
-          (pose.translation[1] as number) + 0.025 - (places[of('leftToe') * 3 + 1] as number);
-      return pose;
-    };
     const slid = (steady: boolean): number => {
       let [worst, was, stood]: [number, V | null, number] = [0, null, 0];
       for (let f = 0; f < 120; f += 1) {
@@ -338,6 +346,75 @@ describe('feet', () => {
     expect(path.slice(1).filter((toe, f) => over(toe, path[f] as V) > 0.001).length).toBeLessThan(
       12,
     );
+  });
+
+  it('STAND WHERE A BELT HAS CARRIED THEM, and one that is shoved in the air comes down from there', () => {
+    const feet = new SteadyFeet(JOINTS, PARTS, standing());
+    let was: V | null = null;
+    let most = 0;
+    /* Three quarters of a metre a second to the side for a fifth of a second, under one foot. */
+    for (let f = 0; f < 60; f += 1) {
+      if (f >= 10 && f < 22) feet.moves('left', 0.0125 / 2, 0);
+      const pose = standing();
+      feet.step(pose, at(0, 0, 0), FRAME, STANDS);
+      const now = seenAt(pose, at(0, 0, 0), 'leftToe');
+      if (was !== null) most = Math.max(most, far(now, was));
+      was = now;
+    }
+    expect((was as unknown as V)[0]).toBeCloseTo(0.11 + 0.075, 3);
+    expect((was as unknown as V)[1], 'on the ground').toBeCloseTo(0.025, 3);
+    expect(most, 'and at no other pace').toBeLessThan(0.0065);
+
+    /* A leg on its way through the air, shoved a hand's breadth outward at the middle of it. */
+    const swings = (k: number): Pose => {
+      const pose = standing();
+      turned(pose, 'leftThigh', about([1, 0, 0], 0.4 - k * 0.04));
+      turned(pose, 'leftShin', about([1, 0, 0], 0.7));
+      return pose;
+    };
+    const shoved = new SteadyFeet(JOINTS, PARTS, standing());
+    const free = new SteadyFeet(JOINTS, PARTS, standing());
+    const outward: number[] = [];
+    for (let k = 0; k < 20; k += 1) {
+      const [pose, other] = [swings(k), swings(k)];
+      if (k === 8) shoved.moves('left', 0.08, 0);
+      shoved.step(pose, at(0, 0, 0), FRAME, STANDS);
+      free.step(other, at(0, 0, 0), FRAME, STANDS);
+      outward.push(
+        seenAt(pose, at(0, 0, 0), 'leftToe')[0] - seenAt(other, at(0, 0, 0), 'leftToe')[0],
+      );
+    }
+    expect(outward[7]).toBeCloseTo(0, 5);
+    expect(outward[8], 'at once').toBeGreaterThan(0.06);
+    for (let k = 9; k < 20; k += 1) {
+      const back = (outward[k - 1] as number) - (outward[k] as number);
+      expect(back, `and home bit by bit, ${k}`).toBeGreaterThanOrEqual(-1e-6);
+      expect(back).toBeLessThan(0.025);
+    }
+    expect(outward[19]).toBeCloseTo(0, 3);
+  });
+
+  it('ONE THAT SOMETHING ELSE HOLDS ASIDE IN THE AIR COMES DOWN WHERE IT IS SEEN, and does not swing through to the other side', () => {
+    const feet = new SteadyFeet(JOINTS, PARTS, standing());
+    let was: V | null = null;
+    let most = 0;
+    for (let k = 0; k < 50; k += 1) {
+      const up = k < 25 ? Math.sin((Math.PI * k) / 25) : 0;
+      const pose = standing();
+      turned(pose, 'leftThigh', about([1, 0, 0], -0.5 * up));
+      turned(pose, 'leftShin', about([1, 0, 0], up));
+      turned(pose, 'leftFoot', about([1, 0, 0], -0.5 * up));
+      feet.step(pose, at(0, 0, 0), FRAME, STANDS);
+      /* A shin kept out of the other one, by ten centimetres at the height of it, going and coming with it. */
+      if (up > 0)
+        turned(pose, 'leftThigh', after(about([0, 0, 1], 0.13 * up), turnOf(pose, 'leftThigh')));
+      feet.putBack(pose, at(0, 0, 0));
+      const now = seenAt(pose, at(0, 0, 0), 'leftToe');
+      if (was !== null) most = Math.max(most, Math.abs(now[0] - was[0]));
+      expect(now[0], `${k}`).toBeGreaterThan(0.1);
+      was = now;
+    }
+    expect(most).toBeLessThan(0.02);
   });
 
   it('ARE WHERE THE MOVEMENT HAS THEM TO THE LAST BIT where nothing is off, and where they are not asked', () => {

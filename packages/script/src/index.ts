@@ -34,6 +34,8 @@ export { GAME_CAPABILITIES, GAME_MODULE, gameImplementation } from './bindings/g
 export type { ComponentRegistry, RegisteredModule } from './entityHost.ts';
 export { assertHostShapes, registerEntityModule } from './entityHost.ts';
 
+export type { PeopleMakers, PersonSkin } from './bindings/peopleMakers.ts';
+
 export type { BindResult, HostServices } from './host.ts';
 /* What `HostServices.xr` takes, by name, so a host does not spell it `NonNullable<HostServices['xr']>`. */
 export type { XrRuntime } from './bindings/xr.ts';

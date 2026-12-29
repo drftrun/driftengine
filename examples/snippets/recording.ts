@@ -1,5 +1,5 @@
 /**
- * The parts of recording the example does not show: a game's own loop filmed with its sound, which buttons a browser can offer, handing a
+ * The parts of recording the example does not show: a game's own loop filmed with its sound, a running page filmed from outside, which buttons a browser can offer, handing a
  * clip to a phone's share sheet, a frame size chosen from what the device is managing, and the
  * pacer on its own.
  *
@@ -17,6 +17,7 @@ import {
   supportedClipMimeType,
 } from '@driftengine/core';
 import type { LoopHooks, RendererApi } from '@driftengine/core';
+import { film as filmPage } from '@driftengine/media/scripts/film.mjs';
 import {
   ClipEncoder,
   FilmFrames,
@@ -66,6 +67,25 @@ export async function film(
   await encoder.addAudio(await context.startRendering());
   return encoder.finish();
 }
+// #endregion
+
+// #region page
+/** Six seconds of the running game, from a script of your own in Node: two keys and a tap, at their seconds of the film. */
+export const shot = () =>
+  filmPage({
+    url: 'http://localhost:5173/',
+    ready: 'globalThis.game',
+    seconds: 6,
+    fps: 60,
+    width: 1920,
+    height: 1080,
+    out: 'shots/walk.mp4',
+    script: [
+      { at: 0.5, hold: ['KeyW'] },
+      { at: 2, tap: 'Space' },
+      { at: 4, hold: [] },
+    ],
+  });
 // #endregion
 
 // #region offer

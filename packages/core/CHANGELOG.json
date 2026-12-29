@@ -1,5 +1,133 @@
 [
   {
+    "version": "4.32.0",
+    "date": "2026-12-29",
+    "packages": [
+      "@driftengine/animation",
+      "@driftengine/assets",
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/mcp",
+      "@driftengine/media",
+      "@driftengine/physics",
+      "@driftengine/script"
+    ],
+    "entries": [
+      {
+        "kind": "fixed",
+        "text": "A game that waits for its short shaders behind a loading screen (`ready({ leanShaders: true })`) starts about as fast as before 4.31.0 again. A surface now waits for one of them, which draws it in every form it was shown in and under every lamp the game has shown, and that one stands in for the even shorter ones until they are made behind the game, one at a time and only for what is drawn that way. A game with a hundred and sixty-nine programs to wait for has a hundred and twenty-two, and with nothing in the driver's cache it starts in 24 seconds where 4.31.0 took 27.5 and 4.30.2 took 23.3. Nothing has to be changed for it.",
+        "short": "A game that waits for its short shaders starts three to four seconds sooner than on 4.31.0: one for each surface, and the shorter ones later."
+      },
+      {
+        "kind": "fixed",
+        "text": "People on stairs move evenly. A knee or a foot could be ten to twenty-five centimetres somewhere else in the next picture, because a body that is put up a step was taken for a foot that goes that fast, because a foot was lifted only a tenth of a second before the edge, and because hips were pulled up by every step. Now a foot heads for where it will come down from the moment it leaves the ground, hips go along the line of the steps, a leg comes to being straight gently, a boot hangs from its shin while it is in the air, and steps as low as twelve centimetres are steps and no slope. It is all in `PersonBody` and in `SteadyFeet` and `UnevenGround` by themselves.",
+        "short": "On stairs no knee or foot is somewhere else in the next picture: feet head for their step, hips go evenly, boots hang from their shins."
+      },
+      {
+        "kind": "fixed",
+        "text": "A leg that is brought up so that it is not in the ground folds at its knee the way a knee goes. In the engine's own `sweep` it was folded backwards, and in any movement where a leg is out nearly straight along the floor. Every movement the engine has is watched for that now.",
+        "short": "The leg of a sweep, and any other that is nearly straight along the ground, folds at its knee the way a knee goes."
+      },
+      {
+        "kind": "added",
+        "text": "`fitClip` brings a whole movement onto a body it was not made on: a heavier one, one in a coat, one with longer arms. Both arms give by as little as will do, over the whole clip at once and as one smooth line, so that nothing is pushed aside in one picture and back in the next. Head, back, hips and legs stay as they were recorded, and `gives: 'all'` has them give too, for somebody who sits or bows into themselves. Hands that lie on something stay on it, and `restsOf` reads off a clip which hand lies on what. It is done once, in a bake or as a game loads.",
+        "short": "`fitClip` brings a whole movement onto a heavier or taller body with no arm in the rest of them, and `restsOf` finds which hand lies on what."
+      },
+      {
+        "kind": "added",
+        "text": "`Momentum` keeps every joint of a person from leaping when nobody said it would: a state that changed in the middle of a stride, a target that jumped. Each joint goes on as it was going and is where it is told a third of a second later, feet that stand and hands that hold stay where they are, and what is smooth goes through to the last bit. `PersonBody` has it, and `person.momentum.caught` counts what it had to do, which is a list of places to look at.",
+        "short": "`Momentum`: no joint of a person leaps that nobody said would, while feet that stand and hands that hold stay where they are."
+      },
+      {
+        "kind": "added",
+        "text": "Somebody can hold a card, a key or a letter. `pinchOn` finds once how thumb and fingers hold something that thin, `person.holds(hand, pinch, { reads: 'eyes' })` turns it to their own eyes or to somebody they show it to, with a straight wrist and hanging elbows, and a second hand can be at its corner. `person.thing` says where it is, to draw it there. Their head goes down to what they read, and `minds: 1` beside `looksAt` does the same for anything else they are on.",
+        "short": "A card, a key or a letter between thumb and fingers, turned to whoever reads it, with a head that is on it."
+      },
+      {
+        "kind": "added",
+        "text": "A hand that `PersonBody` sends to something on the ground takes them down for it, on feet that stay: hips and knees first, the pelvis upright and the small of the back bent, as far as it needs and no farther. Their other hand lies on their knee meanwhile. A table bends nobody, and `stoops: 0` leaves them standing.",
+        "short": "A hand sent to the ground takes them down for it, on feet that stay, their pelvis upright and the other hand on their knee."
+      },
+      {
+        "kind": "added",
+        "text": "`person.frees(hand)` is for the arm that is left over once the other hand of a movement for two was given something of the game's own. It hangs as the arms of people do who only stand, a little out and with its palm to the thigh, or with `on: 'thigh'` lies there by its palm, of somebody who sits, kneels or is down on their heels.",
+        "short": "`person.frees(hand)`: an arm left over from a movement for two hangs with its weight, or lies on a thigh by its palm."
+      },
+      {
+        "kind": "changed",
+        "text": "`OnEdge.climb` sets out from the whole person as they were drawn last, from standing, walking, running or hanging, takes longer for hands that have far to go, and puts each foot down turned as it will stand. Before, arms, back and head were those of the end in the first picture, and the toes went out by two centimetres in the picture after the last. Do not call `begins` for it.",
+        "short": "A climb sets out from the whole person, also from a walk or a run, and its feet land as they will stand."
+      },
+      {
+        "kind": "added",
+        "text": "`FigureWatch` finds three more things that nobody does: `jerks`, a joint that turns another way from one picture to the next, though it goes nowhere, beside what the recording has of its own; `limps`, hips that come lower on one foot than on the other step after step, or one foot that stands farther out; and `crosses`, a foot that carries somebody on the other one's side of their hips.",
+        "short": "`FigureWatch` names a joint that turns another way in one picture, a limp, and a foot that stands on the wrong side."
+      },
+      {
+        "kind": "added",
+        "text": "`feet.moves(side, x, z)` tells `SteadyFeet` that something of the game's own took a foot so far over the ground: a belt, ice, a shove. It stands there from then on, and one in the air comes down from there.",
+        "short": "`feet.moves()`: a foot that a belt or a shove has taken along stands where that left it."
+      },
+      {
+        "kind": "added",
+        "text": "`skinInSight` says what of somebody's skin is ever seen past what they wear, looked at from a hundred and sixty sides in every pose it is given, and `withoutHidden` leaves the rest out. `headHangs` gives the ways a head hangs, back, forward and to either side, which is what opens a collar. A rule that goes by how far skin is under an edge leaves a hole there.",
+        "short": "`skinInSight` and `withoutHidden` cut away only the skin under clothes that nobody can ever see, whichever way a head hangs."
+      },
+      {
+        "kind": "added",
+        "text": "`sceneDistance` gives a pass of your own how far away what is drawn is, in metres, on WebGPU and on every WebGL2 context, whichever way its depth runs, and says when there is no depth to read. `sceneDistanceTerms` makes its four numbers from the camera, `SCENE_DISTANCE_GLSL` and `SCENE_DISTANCE_WGSL` are the shader's half, and `softAgainst` is the soft edge of smoke against a wall.",
+        "short": "`sceneDistance`: a pass reads the scene's depth as metres on every kind of context, and knows when there is none."
+      },
+      {
+        "kind": "added",
+        "text": "`badPixelsPass` paints every pixel magenta that holds no colour, before bloom and the tone curve come to it: below zero, without end, or not a number. One of those from a shader of your own is a black square as wide as the bloom by the time it is seen. It is a pass like any other, so it costs nothing until it is registered.",
+        "short": "`badPixelsPass` shows every pixel that is negative, infinite or not a number, before bloom makes a square of it."
+      },
+      {
+        "kind": "added",
+        "text": "`CharacterController` takes `overNothing: 'stays'`: a step to where there is nothing at all below is turned along the edge or not taken, walking, running or in a jump, and whoever is over nothing all the same is back where they last stood. A pit with a floor is walked into as ever. A character in a game made of files has it as Stays in the world. `unheldGround` finds where ground is drawn and nothing solid is under it, which is how people get there.",
+        "short": "Characters can be kept from the end of the world, and `unheldGround` finds ground that is drawn and not solid."
+      },
+      {
+        "kind": "added",
+        "text": "Particles can cover what is behind them and add light in the same draw. `blend: 'premultiplied'` on `createParticles` adds what a particle shows and says apart how much of what is behind it goes, so a flame whose core hides and whose edge only glows is one draw where it was two. `cover` is that share: 1 draws what `'alpha'` draws, 0 what `'additive'` draws, and two numbers are the share at birth and at death, so fire turns into its own smoke in one pool. A sprite's image can say it pixel by pixel with `premultipliedImage: true`. In fog the part that covers takes on the haze and the part that glows fades into it. The two older blends draw as they did.",
+        "short": "Particles can cover and glow in one draw with `blend: 'premultiplied'`; `cover` says how much they hide, so a flame takes one draw instead of two."
+      },
+      {
+        "kind": "added",
+        "text": "A material has an `emissiveGain` of its own, which multiplies everything its draws give off by themselves: 0 is out, 1 is as before, 2 is twice as bright. It lies on the environment's gain, so one lamp's glass goes dark or one sign flickers while the rest of the street glows on, all of it the same mesh. It works for single draws, batches, see-through surfaces and static lists on both backends, and compiles and binds nothing new. In the GPU-driven pipeline a material takes the same number, and `GpuDrivenPass.setEmissiveGain(material, gain)` moves it while the game runs.",
+        "short": "A material has its own `emissiveGain`, so one lamp can be out or one sign can flicker while everything else drawn with the same mesh glows on."
+      },
+      {
+        "kind": "added",
+        "text": "DriftScript can make a person and show them. `animation.person` makes somebody from a skeleton, and `personShow` does all that `PersonBody` does between a movement and the picture: feet on stairs and slopes, a palm on a rail with `personPalm`, a card read with `personReads`, blows and landings. `flatGround`, `terrainGround` and `worldGround` say how high the ground is. A script can also have somebody hang from an edge and climb it, lay any pose on uneven ground, fit a clip to another body, and watch what is drawn for what nobody does. What a script says of somebody holds for one picture. A page that lets scripts make people passes `people: peopleMakers` from `@driftengine/script/people` to `bindModule`; one that makes them in TypeScript hands them over and pays nothing for it.",
+        "short": "A script can make a person and show them: feet on stairs, hands on rails and cards, blows, edges to climb, and a watch that says what looks wrong."
+      },
+      {
+        "kind": "added",
+        "text": "`PoseRarity` says how rare a pose is beside the clips your own game has. It ships no data. Make it once from your clips, and `of(pose)` answers for the whole body and for the trunk, each arm and each leg how many in a hundred of the gathered poses are as far from the others, and how many degrees it is from the nearest. `rarestIn(clip)` looks a clip over and names the moment and the part in a sentence. What the left does is known of the right. Rare is not wrong: a hard blow is rare too, so use it to find the pictures worth a look and not to refuse any.",
+        "short": "`PoseRarity` says how rare a pose is beside your own clips, for all of a body and each arm, leg and the trunk, to find the pictures worth a look."
+      },
+      {
+        "kind": "added",
+        "text": "`FrameKeeper` keeps a place in the picture during a shot: a head, a hand, a door. Given the camera as the shot has placed it, it turns it, or slides it along the picture with `by: 'move'`, by the least that brings the place back inside a margin, and does not touch it while the place is inside. It begins to give way before the margin, so nothing starts or stops with a jerk, is the same at any frame rate, and eases into a place that jumps. `FrameMeasure` says over a shot how far outside a margin a place was, for a test. A script does the same with `keeper`, `keep` and `outside` of `drift/camera`.",
+        "short": "`FrameKeeper` keeps a head or any other place inside a margin of the picture during a shot, and `FrameMeasure` says how well a shot did."
+      },
+      {
+        "kind": "added",
+        "text": "The baker warns of a thing with two sides that was made as two sheets which look at each other a few millimetres apart: a page, a leaf, the wall of a tent. Light gets in at its edges only and it flickers in shadow. It says how much of a mesh that is and where the largest is, and leaves alone what is right side out, two boards side by side and the walls of a groove. `facingSheets` in `@driftengine/assets` is the same question for a mesh in code.",
+        "short": "The baker warns of a page or a leaf made as two sheets that look at each other, and says where."
+      },
+      {
+        "kind": "added",
+        "text": "A running page can be filmed to one .mp4, picture by picture, however long each takes to draw. `node node_modules/@driftengine/media/scripts/film.mjs <address> --seconds=10 --fps=60 --size=1920x1080 --out=film.mp4` stops the page's clock and moves it on by one picture at a time, so every picture is there on any machine, and what the page plays is rendered by the same clock. The page needs no change. `film()` from `@driftengine/media/scripts/film.mjs` does the same from a script of your own, with the keys, clicks and touches to press and when. It needs Chrome or Edge and a graphics card. ffmpeg is optional: with it the sound is AAC on Linux too. `ClipEncoder` takes `sound: false` for a file with no audio track.",
+        "short": "Film a running page to one .mp4 with fixed steps: every picture, whatever the machine can do, and the sound to match."
+      }
+    ]
+  },
+  {
     "version": "4.31.0",
     "date": "2026-12-29",
     "packages": [

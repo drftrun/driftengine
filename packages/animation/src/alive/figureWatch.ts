@@ -1,5 +1,5 @@
 /**
- * Somebody watched as they are drawn, for what nobody does: a hand that is somewhere else in the next picture, a foot that slides while it stands, an arm that shakes, a knee that is past where it goes.
+ * Somebody watched as they are drawn, for what nobody does: a hand that is somewhere else in the next picture, a foot that slides while it stands, an arm that shakes, a knee that spins or is past where it goes, a limp.
  *
  * A clip that is right by itself says nothing of what is seen. It is mixed with another, bent onto a mark, laid on a slope and kept out of a coat, and each of those can be right and all of them together
  * throw an elbow across the room for one picture. So **it is the pose that is drawn which is watched**, after everything that is done to it, while a test plays the game, or in the game while it is made. `watchClip` does it to a
@@ -16,10 +16,12 @@ import type { JointLimits } from '../limits.ts';
 import type { Pose } from '../pose.ts';
 import { createPose } from '../pose.ts';
 import type { BodyTouch } from '../touch/bodyTouch.ts';
-import { inWorld, spot, standAt } from './bodyPlace.ts';
+import { inWorld, size, spot, standAt } from './bodyPlace.ts';
 import type { PersonJoints } from './standing.ts';
-import { jointOf, places, standIn } from './standing.ts';
+import { jointOf, places, standIn, trunkOf } from './standing.ts';
 import type { GroundAt } from './unevenGround.ts';
+import { GaitWatch } from './watchGait.ts';
+import { TurnWatch } from './watchTurns.ts';
 
 /** What is looked for in what is drawn, and what each is told in. */
 export type FaultKind =
@@ -29,8 +31,14 @@ export type FaultKind =
   | 'races'
   /** There and back from each picture to the next, in millimetres. */
   | 'shakes'
+  /** Turning otherwise than a picture ago, more than what it was given does, in degrees. */
+  | 'jerks'
   /** On the ground and going along it, in millimetres a second. */
   | 'slides'
+  /** The hips lower on one foot than on the other, or one foot farther out than the other, step after step, in millimetres. */
+  | 'limps'
+  /** A foot that carries somebody on the other one's side of their hips, step after step, in millimetres. */
+  | 'crosses'
   /** In the ground, or a body that stands with both feet over it, in millimetres. */
   | 'sinks'
   | 'floats'
@@ -68,17 +76,23 @@ export interface WatchNow {
   readonly stands: boolean;
   /** They were put somewhere else, or begin anew, and nothing is asked of how they came here. */
   readonly isCut?: boolean;
+  /** The pose they were given before anything was done to it: a movement as it was recorded, or mixed. What of a joint's sudden turns is in there is the movement's own and is not asked after. */
+  readonly told?: Pose;
 }
 
 /**
- * What is let by. A fist at its fastest goes eleven metres a second and a kicked foot eighteen; and beside where it was going, which is as it went, a joint is forty millimetres off in the hardest blow there is, in a
+ * What is let by. A joint turns otherwise than a sixtieth of a second ago by six degrees in a walk, by eleven in a run and by twenty-eight in the hardest of the engine's own blows, so thirty is no movement: lower it to
+ * twelve for somebody who only walks. A fist at its fastest goes eleven metres a second and a kicked foot eighteen; and beside where it was going, which is as it went, a joint is forty millimetres off in the hardest blow there is, in a
  * sixtieth of a second.
  */
 const LETS: Readonly<Record<FaultKind, number>> = {
   leaps: 45,
   races: 20,
   shakes: 2,
+  jerks: 30,
   slides: 120,
+  limps: 15,
+  crosses: 10,
   sinks: 20,
   floats: 35,
   past: 5,
@@ -90,7 +104,10 @@ const LASTS: Readonly<Record<FaultKind, number>> = {
   leaps: 1,
   races: 1,
   shakes: 5,
+  jerks: 1,
   slides: 3,
+  limps: 1,
+  crosses: 1,
   sinks: 3,
   floats: 12,
   past: 3,
@@ -101,7 +118,10 @@ const UNIT: Readonly<Record<FaultKind, string>> = {
   leaps: 'mm off the way it was going',
   races: 'm/s',
   shakes: 'mm there and back between pictures',
+  jerks: 'degrees off the way it was turning',
   slides: 'mm/s along the ground it stands on',
+  limps: 'mm otherwise on one foot than on the other',
+  crosses: 'mm over on the side of the other foot while it carries them',
   sinks: 'mm in the ground',
   floats: 'mm over the ground',
   past: 'degrees past where it goes',
@@ -138,6 +158,13 @@ export class FigureWatch {
   private readonly toes: readonly number[];
   private readonly built: readonly number[];
   private readonly said = new Set<string>();
+  private readonly hips: number;
+  private readonly turns: TurnWatch;
+  private readonly given: TurnWatch;
+  private readonly gait = new GaitWatch();
+  private readonly isDown: [boolean, boolean] = [false, false];
+  private readonly hipsOver: [number, number] = [0, 0];
+  private readonly out: [number, number] = [0, 0];
 
   /** `rest` is the skeleton standing as it was built, its soles on the ground at nought. */
   constructor(
@@ -153,13 +180,21 @@ export class FigureWatch {
     this.before = new Float64Array(n);
     this.there = new Float64Array(n);
     this.flips = new Uint8Array(joints.length);
+    this.hips = trunkOf(joints, person).hips;
+    this.turns = new TurnWatch(joints.length);
+    this.given = new TurnWatch(joints.length);
     this.toes = [person.left, person.right].map(({ toe }) => jointOf(joints, toe));
     standIn(joints, rest);
     this.built = this.toes.map((j) => places[j * 3 + 1] as number);
   }
 
   /** One picture more of them, as they are drawn: the pose after everything that is done to it, and where they are. */
-  see(pose: Pose, at: ArrayLike<number>, dtSec: number, { stands, isCut = false }: WatchNow): void {
+  see(
+    pose: Pose,
+    at: ArrayLike<number>,
+    dtSec: number,
+    { stands, isCut = false, told }: WatchNow,
+  ): void {
     const { joints, now, was, before, options } = this;
     this.seconds += this.seen === 0 ? 0 : dtSec;
     this.said.clear();
@@ -180,9 +215,11 @@ export class FigureWatch {
       )
         this.says('lost', this.nameOf(j), 1);
     }
-    if (isCut) this.seen = 0;
+    if (isCut) this.begins();
+    this.turned(pose, told, dtSec);
     if (this.seen >= 1 && dtSec > 0) this.moved(dtSec);
     if (stands) this.stood(dtSec);
+    else this.gait.clear();
     const { limits, touch } = options;
     if (limits !== undefined)
       for (let j = 0; j < joints.length; j += 1) {
@@ -223,13 +260,34 @@ export class FigureWatch {
   /** Nothing was seen yet. */
   clear(): void {
     this.faults.clear();
-    this.seen = 0;
+    this.begins();
     this.seconds = 0;
     this.flips.fill(0);
   }
 
+  /** Nothing is asked of how they came to where they are now. */
+  private begins(): void {
+    this.seen = 0;
+    this.turns.clear();
+    this.given.clear();
+    this.gait.clear();
+  }
+
   private nameOf(j: number): string {
     return this.joints[j]?.name ?? `joint ${j}`;
+  }
+
+  /** How suddenly every joint turns otherwise than it did, beside what it was given. */
+  private turned(pose: Pose, told: Pose | undefined, dt: number): void {
+    const { turns, given, lets } = this;
+    turns.see(pose.rotation, dt);
+    if (told !== undefined) given.see(told.rotation, dt);
+    const far = lets.jerks * Math.max(1, (dt * 60) ** 2);
+    for (let j = 0; j < turns.jumps.length; j += 1) {
+      const more =
+        (turns.jumps[j] as number) - (told === undefined ? 0 : (given.jumps[j] as number));
+      if (more > far) this.says('jerks', this.nameOf(j), more);
+    }
   }
 
   /** How every joint came here from the picture before. */
@@ -277,6 +335,7 @@ export class FigureWatch {
   private stood(dt: number): void {
     const { now, was, toes, built, options } = this;
     let over = Infinity;
+    const hips = now[this.hips * 3 + 1] as number;
     toes.forEach((j, i) => {
       const [x, y, z] = [now[j * 3] as number, now[j * 3 + 1] as number, now[j * 3 + 2] as number];
       inWorld(0, 0, 0);
@@ -285,6 +344,14 @@ export class FigureWatch {
       if (Number.isNaN(under)) return;
       const high = y - under - (built[i] as number);
       over = Math.min(over, high);
+      this.isDown[i as 0 | 1] = high <= LOW;
+      this.hipsOver[i as 0 | 1] = (hips - under) * 1000;
+      /* To their left is +x of the body, and the left foot is the first. */
+      this.out[i as 0 | 1] =
+        ((places[j * 3] as number) - (places[this.hips * 3] as number)) *
+        size *
+        1000 *
+        (i === 0 ? 1 : -1);
       if (-high * 1000 > this.lets.sinks) this.says('sinks', this.nameOf(j), -high * 1000);
       if (this.seen < 1 || !(dt > 0) || high > LOW) return;
       const went = Math.hypot(x - (was[j * 3] as number), z - (was[j * 3 + 2] as number));
@@ -293,6 +360,15 @@ export class FigureWatch {
         this.says('slides', this.nameOf(j), (went / dt) * 1000);
     });
     if (over * 1000 > this.lets.floats && over < Infinity) this.says('floats', 'feet', over * 1000);
+    const isLevel = Math.abs(this.hipsOver[0] - this.hipsOver[1]) < 20;
+    const { gait, lets } = this;
+    gait.see(this.isDown, this.hipsOver, this.out, isLevel);
+    if (gait.uneven > lets.limps) this.says('limps', this.nameOf(this.hips), gait.uneven);
+    if (gait.apart > lets.limps * 3) this.says('limps', 'feet', gait.apart);
+    toes.forEach((j, i) => {
+      const over = gait.over[i as 0 | 1];
+      if (over > lets.crosses) this.says('crosses', this.nameOf(j), over);
+    });
   }
 
   private says(kind: FaultKind, name: string, much: number, run = 1): void {

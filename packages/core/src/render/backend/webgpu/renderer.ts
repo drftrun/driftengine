@@ -503,6 +503,7 @@ import { wholePipeline } from './wholePass.ts';
 import type { BoltSegments } from '../../boltPool.ts';
 import type { LineSegments } from '../../linePoints.ts';
 import { buildPlumeGeometry } from '../../plumeGeometry.ts';
+import { emissiveGainOf, resolveEmission } from '../../emissiveGain.ts';
 import { fadesAsCard, type ParticleMaterial } from '../../particleMaterial.ts';
 import { facingCode, type ParticleBatchOptions } from '../../particleBatch.ts';
 import type { DeviceParticles, ParticleInstances } from '../../particlePool.ts';
@@ -1818,9 +1819,9 @@ export class WebGPURenderer implements RendererApi {
    * Safe to call at any point and safe to call more than once: it waits for whatever is in
    * flight at the time, so a consumer that builds more meshes later can wait again.
    *
-   * **With `leanShaders`, everything drawn so far has its lean shader as well** (`RenderQuality.leanShaders`), which otherwise
-   * is made a little after it is first drawn, in the middle of the game: what a loading screen asks for once it has drawn what
-   * its scene will show. It takes longer by as many compiles.
+   * **With `leanShaders`, everything drawn so far has a lean shader as well** (`RenderQuality.leanShaders`), one for each surface that draws it under every lamp the game has shown. Otherwise that is made a little after it is
+   * first drawn, in the middle of the game: what a loading screen asks for once it has drawn what its scene will show. It takes longer by as many compiles. The shorter ones, for a frame without a lamp, come later
+   * behind the game.
    */
   async ready({ leanShaders = false, lamps = [], onProgress }: ReadyOptions = {}): Promise<void> {
     for (const kind of lamps) this.lampsMet.add(kind);
@@ -4889,6 +4890,7 @@ export class WebGPURenderer implements RendererApi {
       environmentGain === undefined ? null : Math.max(0, environmentGain);
     this.materialSpared = 1 - Math.min(1, Math.max(0, material?.weathered ?? 1));
     this.writeEnvironmentDials();
+    this.materialEmissiveGain = emissiveGainOf(material);
     /* What the blur spreads this skin by: the last material to name a profile says. */
     const model = material?.model;
     warnUnpagedLightmap(model, ownModelMap);
@@ -4947,6 +4949,10 @@ export class WebGPURenderer implements RendererApi {
       f[emissive] = asked?.[0] ?? 1;
       f[emissive + 1] = asked?.[1] ?? 1;
       f[emissive + 2] = asked?.[2] ?? 1;
+      /* And the gain of all it gives off, on the pass's: emissiveGain.ts. */
+      const emission = this.materialField('uEmission');
+      f[emission] = this.passEmissiveGain * this.materialEmissiveGain;
+      f[emission + 2] = this.materialEmissiveGain;
       /* And its glow's scroll and mask, the first time a material asks: emissiveFlow.ts. */
       const flows = packEmissiveFlow(material, this.flowFloats);
       if (flows) this.enableLit('EMISSIVE_FLOW');
@@ -5338,10 +5344,15 @@ export class WebGPURenderer implements RendererApi {
 
   /** Scale the emissive of the following draws. See `Renderer.setEmissiveGain` for why. */
   setEmissiveGain(gain: number): void {
+    this.passEmissiveGain = gain;
     this.material((f) => {
-      f[this.materialField('uEmission')] = gain;
+      f[this.materialField('uEmission')] = gain * this.materialEmissiveGain;
     });
   }
+
+  /** The pass's emissive gain, the environment's until the setter above; and the open material's own. */
+  private passEmissiveGain = 1;
+  private materialEmissiveGain = 1;
 
   /* -- Overlays ------------------------------------------------------------------------ */
 
@@ -6002,6 +6013,8 @@ export class WebGPURenderer implements RendererApi {
         cameraFade: Math.max(0, options.cameraFade ?? 0),
         cameraOffset: options.cameraOffset ?? 0,
         sort: options.sort === true,
+        ...(options.cover === undefined ? {} : { cover: options.cover }),
+        premultipliedImage: options.premultipliedImage === true,
       },
     );
   }
@@ -6141,6 +6154,7 @@ export class WebGPURenderer implements RendererApi {
     if (has('uNoiseOctaves')) i[atF('uNoiseOctaves')] = this.quality.plumeNoiseOctaves;
     if (has('uErosion')) f[atF('uErosion')] = batch.erosion;
     if (has('uCoreGain')) f[atF('uCoreGain')] = batch.coreGain;
+    f.set(batch.cover, atF('uCover'));
 
     if (has('uLightCount')) {
       const lights = resolvePointLights(env, this.quality.pointLightFalloff, this.lights);
@@ -11374,8 +11388,10 @@ export class WebGPURenderer implements RendererApi {
     f[at('uRelief')] = 0;
     f[at('uRelief') + 1] = 60;
     f[at('uTextureRelief')] = 0;
-    f[at('uEmission')] = env.emissiveGain;
-    f[at('uEmission') + 1] = env.nightFactor;
+    /* What the world asks of everything that glows, and nothing of a material's own. */
+    this.passEmissiveGain = env.emissiveGain;
+    this.materialEmissiveGain = 1;
+    resolveEmission(env.emissiveGain, env.nightFactor, 1, f, at('uEmission'));
     /*
      * **Only where the variant declares it**, because `at` throws on a name the permutation does
      * not hold and this term is compiled in by `nightEmissive` alone.
@@ -12431,7 +12447,8 @@ export class WebGPURenderer implements RendererApi {
         lean,
       );
     }
-    if (pipeline !== null && lean !== null) pipeline = pipelines.lean(thin) ?? pipeline;
+    if (pipeline !== null && lean !== null)
+      pipeline = pipelines.leanOf(key, thin, lean) ?? pipeline;
     /* A split skin draws its three halves or none of them. */
     if (
       pipeline !== null &&
@@ -13131,7 +13148,7 @@ export class WebGPURenderer implements RendererApi {
         lean,
       );
     }
-    return pipelines.lean(thin) ?? pipeline;
+    return pipelines.leanOf(key, thin, lean) ?? pipeline;
   }
 
   /**

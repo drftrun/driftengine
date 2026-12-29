@@ -343,12 +343,11 @@ describe('lean pipelines', () => {
   });
 
   /*
-   * A room is drawn once behind a loading screen, and played with a lamp in it and without, and with one of its crowd struck and lit
-   * up. Each of those is a program of its own, so one drawing has to be enough for them all, and for no other: what a game never
-   * shows is a compile its player waits for.
+   * A room is drawn once behind a loading screen, and played with a lamp in it and without, and with one of its crowd struck and lit up. Each of those has a program of its own, and 4.31.0 waited for all of them: a game of
+   * four rooms waited for 90 where 40 draw everything it shows, and began three seconds later.
    */
-  it('ARE MADE FOR EVERY LAMP THE GAME HAS SHOWN AND FOR THOSE IT NAMES, whichever each thing was drawn under', async () => {
-    const madeFor = async (more?: readonly FrameLamps[]): Promise<string[]> => {
+  it('ONE A SURFACE IS WAITED FOR, which draws it under every lamp the game has shown and in a colour, whichever it was drawn under', async () => {
+    const madeFor = async (lamps: readonly FrameLamps[]): Promise<string[]> => {
       const { cache, landings } = leanCache();
       const described_: string[] = [];
       const as = (key: string) => (lean: LeanDraw) => {
@@ -356,9 +355,12 @@ describe('lean pipelines', () => {
         return described;
       };
       cache.compileLean('wall', leanDraw(0, 'none'), as('wall'));
-      cache.compileLean('leaf', leanDraw(PART.SURFACE_CUTS, 'all'), as('leaf'));
+      cache.compileLean('leaf', leanDraw(PART.SURFACE_CUTS, 'none'), as('leaf'));
+      cache.compileLean('leaf', leanDraw(PART.SURFACE_CUTS, 'bare'), as('leaf'));
+      cache.compileLean('leaf', leanDraw(0, 'none'), as('leaf'));
       cache.compileLean('crowd|inst', leanDraw(0, 'none', true), as('crowd|inst'));
-      cache.lamps = new Set<FrameLamps>(['none', 'all', ...(more ?? [])]);
+      cache.lamps = new Set(lamps);
+      expect(cache.left(true), 'and no more are counted').toBe(3);
       let done = false;
       const waited = cache.ready({ leanShaders: true }).then(() => (done = true));
       while (!done) {
@@ -366,26 +368,84 @@ describe('lean pipelines', () => {
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
       await waited;
-      expect(new Set(described_).size, 'each once').toBe(described_.length);
       return described_.sort();
     };
-    const shown = [
+    expect(await madeFor(['none', 'bare', 'all'])).toEqual([
       'crowd|inst|plain',
-      'crowd|inst|plain|dark',
-      'crowd|inst|plain|untinted',
-      'crowd|inst|plain|untinted|dark',
       'leaf|cuts',
-      'leaf|cuts|dark',
       'wall|plain',
-      'wall|plain|dark',
-    ];
-    expect(await madeFor()).toEqual(shown);
-    expect((await madeFor(['bare'])).filter((key) => !shown.includes(key))).toEqual([
+    ]);
+    /* Where no lamp casts, it is one for bare points, which is shorter; and in the open one for none. */
+    expect(await madeFor(['none', 'bare'])).toEqual([
       'crowd|inst|plain|bare',
-      'crowd|inst|plain|untinted|bare',
       'leaf|cuts|bare',
       'wall|plain|bare',
     ]);
+  });
+
+  it('AND IT IS THE FIRST ONE MADE WHERE NOBODY WAITS EITHER, so that a room drawn in passing starts none that has to be made beside it', () => {
+    const { cache, landings } = leanCache();
+    const made: string[] = [];
+    const as = (key: string) => (lean: LeanDraw) => {
+      made.push(key + lean.key);
+      return described;
+    };
+    cache.lamps = new Set<FrameLamps>(['none', 'all']);
+    for (let frame = 0; frame < LEANS_AFTER_FRAMES; frame++) cache.countFrame();
+    for (let k = 0; k < 3; k++) cache.compileLean('wall', leanDraw(0, 'none'), as('wall'));
+    expect(made).toEqual(['wall|plain']);
+    expect(landings).toHaveLength(1);
+  });
+
+  it('IT STANDS IN FOR THE SHORTER ONES UNTIL THOSE ARE THERE, which are made one at a time and only for what is drawn', async () => {
+    const { cache, landings } = leanCache();
+    const made: string[] = [];
+    const as = (key: string) => (lean: LeanDraw) => {
+      made.push(key + lean.key);
+      return described;
+    };
+    const drawn = [
+      ['wall', leanDraw(0, 'none')],
+      ['crowd|inst', leanDraw(0, 'none', true)],
+      ['leaf', leanDraw(PART.SURFACE_CUTS, 'none')],
+    ] as const;
+    const draw = (): unknown[] =>
+      drawn.map(([key, lean]) => {
+        cache.compileLean(key, lean, as(key));
+        return cache.leanOf(key, key + lean.key, lean);
+      });
+    draw();
+    cache.lamps = new Set<FrameLamps>(['none', 'all']);
+    const waited = cache.ready({ leanShaders: true });
+    await vi.waitFor(() => expect(landings).toHaveLength(3));
+    landings.splice(0).forEach((land, k) => land({ wide: made[k] }));
+    await waited;
+    expect(draw()).toEqual([
+      { wide: 'wall|plain' },
+      { wide: 'crowd|inst|plain' },
+      { wide: 'leaf|cuts' },
+    ]);
+    for (let frame = 0; frame < LEANS_AFTER_FRAMES; frame++) cache.countFrame();
+    draw();
+    draw();
+    expect(landings, 'one at a time behind the game').toHaveLength(1);
+    landings.shift()?.({ narrow: made[3] });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(draw()[0]).toEqual({ narrow: 'wall|plain|dark' });
+    expect(landings).toHaveLength(1);
+    expect(made.slice(3)).toEqual(['wall|plain|dark', 'crowd|inst|plain|untinted|dark']);
+    /* One for fewer lamps never stands in for one for more. */
+    expect(cache.leanOf('wall', 'wall|plain|bare', leanDraw(0, 'bare'))).toEqual({
+      wide: 'wall|plain',
+    });
+    expect(
+      cache.leanOf('leaf', 'leaf|plain', PLAIN),
+      'one that cuts draws what has no holes',
+    ).toEqual({
+      wide: 'leaf|cuts',
+    });
+    const cuts = leanDraw(PART.SURFACE_CUTS, 'none');
+    expect(cache.leanOf('wall', 'wall|cuts|dark', cuts), 'and not the other way').toBeUndefined();
   });
 
   it('are made again where a feature turned on while they were', async () => {

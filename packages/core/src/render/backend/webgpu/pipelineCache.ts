@@ -4,12 +4,14 @@ import {
   SCENE_OPAQUE_OVER_PAGE,
 } from '../../sceneCoverage.ts';
 import {
+  lampsFor,
   leanDraw,
   noLitSwitches,
   type FrameLamps,
   type LeanDraw,
   type LitSwitch,
 } from '../../shaders/flat/switches.ts';
+import { firstOfEach, LandedLeans } from '../../shaders/flat/standIns.ts';
 import { isLong } from '../../shaders/flat/registers.ts';
 import type { ModelKey } from '../../surfaceCode.ts';
 import { COMPILES_AT_ONCE, compileInTurn, WANTED, type CompilePlace } from './compileQueue.ts';
@@ -53,6 +55,8 @@ interface LeanMet {
   readonly describe: (lean: LeanDraw) => Describe;
   readonly model: ModelKey | null;
 }
+
+const surfaceOf = ({ key }: LeanMet): string => key;
 
 /**
  * A compile's place in line (`compileQueue.ts`), and the generation of switches it was cut with, which is decided as it begins and not
@@ -166,14 +170,15 @@ export class PipelineCache {
    */
   private readonly compiling = new Map<string, Compiling>();
   /** The lean pipelines that have landed, and the ones under way. See `compileLean`. */
-  private readonly leans = new Map<string, GPURenderPipeline>();
+  private readonly leans = new LandedLeans<GPURenderPipeline>();
   private readonly leansCompiling = new Map<string, Promise<void>>();
-  /** Every one a draw has met with, started or not: what `ready({ leanShaders: true })` makes, and more like them. See `meetOthers`. */
+  /** Every one a draw has met with, started or not. Of these `ready({ leanShaders: true })` makes one a surface: see `firsts`. */
   private readonly leansMet = new Map<string, LeanMet>();
-  /** The lamps the renderer's frames have had, or will have: it keeps this set, and every surface met is made for each of them. */
+  /** The lamps the renderer's frames have had, or will have: it keeps this set, and every surface met is made for all of them at once. */
   lamps: ReadonlySet<FrameLamps> = new Set();
-  /** What `meetOthers` last went through, so that asking again costs nothing. */
-  private othersOf = 0;
+  /** The first lean one of every surface met, and what they were last worked out from, so that asking again costs nothing. */
+  private firstsFound = new Map<string, LeanMet>();
+  private firstsOf = 0;
   private framesBeforeLeans: number = LEANS_AFTER_FRAMES;
   private leansAtOnce = LEANS_AT_ONCE;
   /** The switch's set that is compiled now, those of it that have not landed, and whether another is owed after it. See `enable`. */
@@ -314,12 +319,15 @@ export class PipelineCache {
       /* And a switch's rebuild, whose set replaces the pipelines in one swap: see `enable`. */
       await this.litRebuild;
       if (!leanShaders) break;
-      this.meetOthers();
-      for (const [key, met] of this.leansMet)
-        if (this.isMissing(key) && !this.leansCompiling.has(key)) this.startLean(key, met);
-      await Promise.all(this.leansCompiling.values());
+      const firsts = this.firsts();
+      for (const [key, met] of firsts)
+        if (this.isMissing(key) && !this.leansCompiling.has(key))
+          this.startLean(key, met, WANTED.first);
+      await Promise.all([...firsts.keys()].map((key) => this.leansCompiling.get(key)));
     } while (this.left(true) > 0);
     if (onLanded !== undefined) this.waiters.delete(onLanded);
+    /* From here on every surface has one, so for the shorter ones there is no hurry, and one at a time is what nobody playing feels. */
+    if (leanShaders) this.leansAtOnce = 1;
   }
 
   /** How many `ready` would wait for now. */
@@ -328,30 +336,22 @@ export class PipelineCache {
     if (this.rebuildOwed) {
       for (const key of this.litDescribers.keys()) if (!this.isWaiting(key)) left += 1;
     } else left += this.rebuilding;
-    if (leanShaders) this.meetOthers();
-    if (leanShaders) for (const key of this.leansMet.keys()) if (this.isMissing(key)) left += 1;
+    if (leanShaders) for (const key of this.firsts().keys()) if (this.isMissing(key)) left += 1;
     return left;
   }
 
   /**
-   * Counts as met whatever a surface may be drawn by later in the scene it was drawn in once: under each of `lamps`, and a batch with
-   * no colour of its own with one as well, since what is struck is lit up.
-   *
-   * **What it gives up is a compile for each that then never happens**, on a loading screen that waits for it. So it goes by the lamps a
-   * game has shown and names, and not by all there are, and a batch that was tinted is not made plain. What would make it wrong is a
-   * third thing a surface can change without being another surface: it would be compiled in the middle of the game, as all of these were.
+   * One lean pipeline for each surface that was met: all a game needs before it begins (`shaders/flat/standIns.ts`). The shorter ones are made as they are drawn, one at a time behind the game, and this one stands in for them
+   * until then (`leanOf`). Waited for as well they were more than half of all that a loading screen waited for.
    */
-  private meetOthers(): void {
+  private firsts(): ReadonlyMap<string, LeanMet> {
     const of = this.leansMet.size * 4 + this.lamps.size;
-    if (of === this.othersOf) return;
-    for (const { key, lean, describe, model } of [...this.leansMet.values()])
-      for (const lamps of this.lamps)
-        for (const untinted of lean.untinted ? [true, false] : [false]) {
-          const other = leanDraw(lean.parts, lamps, untinted);
-          if (!this.leansMet.has(key + other.key))
-            this.leansMet.set(key + other.key, { key, lean: other, describe, model });
-        }
-    this.othersOf = this.leansMet.size * 4 + this.lamps.size;
+    if (of === this.firstsOf) return this.firstsFound;
+    this.firstsOf = of;
+    this.firstsFound = new Map();
+    for (const { one, lean } of firstOfEach(this.leansMet.values(), surfaceOf, this.lamps))
+      this.firstsFound.set(one.key + lean.key, { ...one, lean });
+    return this.firstsFound;
   }
 
   private tellWaiters(): void {
@@ -418,6 +418,11 @@ export class PipelineCache {
     return this.compilesLeans ? this.leans.get(key) : undefined;
   }
 
+  /** The lean pipeline for a draw of `whole`: the one `key` names, or until that has landed one of the same surface that does as much and more. None where neither is there, and the whole one draws. */
+  leanOf(whole: string, key: string, lean: LeanDraw): GPURenderPipeline | undefined {
+    return this.lean(key) ?? (this.compilesLeans ? this.leans.standIn(whole, lean) : undefined);
+  }
+
   /** Whether `compileLean` has anything to do for this one now, asked first so a draw builds no description. */
   wantsLean(key: string): boolean {
     return (
@@ -461,18 +466,29 @@ export class PipelineCache {
     if (!this.wantsLean(key)) return;
     const met = { key: whole, lean, describe, model };
     this.leansMet.set(key, met);
-    if (this.mayStartLean()) this.startLean(key, met);
+    if (!this.mayStartLean()) return;
+    /* The first one of a surface is the one that stands in for all of its others, and only then the one this draw names. */
+    if (this.leanOf(whole, key, lean) === undefined) {
+      const first = leanDraw(lean.parts, lampsFor(this.lamps, lean.lamps));
+      const wide = whole + first.key;
+      if (this.leansCompiling.has(wide)) return;
+      if (this.isMissing(wide)) {
+        this.startLean(wide, { key: whole, lean: first, describe, model }, WANTED.first);
+        return;
+      }
+    }
+    this.startLean(key, met);
   }
 
-  private startLean(key: string, met: LeanMet): void {
-    const cut = cutWhen(WANTED.lean);
+  private startLean(key: string, met: LeanMet, wanted: number = WANTED.lean): void {
+    const cut = cutWhen(wanted);
     const landed = this.compile(met.describe(met.lean), cut).then(
       (built) => {
         this.leansCompiling.delete(key);
         if (isLong(met.lean, met.model, (name) => this.litSwitches[name]))
           tellLong(this.device, built);
         /* One begun before a switch was cut without what the switch turned on. */
-        if (cut.generation === this.litGeneration) this.leans.set(key, built);
+        if (cut.generation === this.litGeneration) this.leans.set(key, met.key, met.lean, built);
         this.tellWaiters();
       },
       () => {
@@ -588,7 +604,7 @@ export class PipelineCache {
   }
 
   forget(part: string): void {
-    this.othersOf = 0;
+    this.firstsOf = 0;
     for (const held of [this.pipelines, this.leans, this.leansMet, this.litDescribers, this.failed])
       for (const key of [...held.keys()]) if (key.includes(part)) held.delete(key);
     for (const key of [...this.litDrawn]) if (key.includes(part)) this.litDrawn.delete(key);

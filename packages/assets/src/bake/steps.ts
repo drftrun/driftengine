@@ -1,6 +1,6 @@
 /**
- * The steps `bakeModel` runs, each on its own: the frame, the copies, the warning about a model
- * standing below its origin, the outline, simplification and the distance field.
+ * The steps `bakeModel` runs, each on its own: the frame, the copies, the warnings about a model
+ * standing below its origin, a piece wound the wrong way and sheets that look at each other, the outline, simplification and the distance field.
  *
  * Kept apart from the pipeline so `model.ts` reads as the order of a bake and this file as what each
  * step does. Each prints through the `log` it is handed, so the command's output is the same lines
@@ -14,6 +14,7 @@ import { componentCount, findRepeats } from '../repeats.ts';
 import type { Repeats } from '../repeats.ts';
 import { deriveTangentsFor } from '../tangentOrder.ts';
 import { woundAgainst } from '../winding.ts';
+import { facingSheets } from './facingSheets.ts';
 import { bakeSceneField } from './sceneField.ts';
 import { simplifyMesh } from './simplify.ts';
 
@@ -101,6 +102,31 @@ export function windingWarning(
     `inside.\n           The largest piece is of mesh ${mesh}${name === undefined || name === '' ? '' : ` "${name}"`} near ` +
     `(${found.at.map((v) => v.toFixed(2)).join(', ')}). Turn its faces round where it was modelled.`
   );
+}
+
+/**
+ * Say so, once a mesh, when it has faces a few millimetres apart that look at each other: something with two sides that was made as two sheets with their
+ * insides out. `unit` is how many metres one unit of the file is.
+ *
+ * Asked of what is written, so that a thing there are ten thousand of is looked at once. A warning and not a repair, since a lining that lies on what is
+ * under it looks the same: see `facingSheets`.
+ */
+export function facingWarnings(
+  meshes: readonly MeshData[],
+  materials: readonly DrftMaterial[] | undefined,
+  unit: number,
+): string[] {
+  return meshes.flatMap((mesh, m) => {
+    const found = facingSheets(mesh, { unit });
+    if (found === null) return [];
+    const name = materials?.[m]?.name;
+    return [
+      `  warning: mesh ${m}${name === undefined || name === '' ? '' : ` "${name}"`} has ${(found.area * 1e4).toFixed(0)} square centimetres of faces ` +
+        `that look at each other from ${(found.gap * 1000).toFixed(1)} mm away.\n           The largest is near ` +
+        `(${found.at.map((v) => v.toFixed(2)).join(', ')}). Two sheets made as the two sides of one thing let light in at their edges only, ` +
+        `and flicker in shadow:\n           turn both round to look away from each other, or keep one and draw it from both sides.`,
+    ];
+  });
 }
 
 /**
