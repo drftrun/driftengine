@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { kn5ToMeshes, readKn5Header, readKn5Nodes } from './kn5.ts';
+import { lockOf } from './kn5Lock.ts';
 import { validateMeshData } from '@driftengine/drft';
 import { MODEL_FORMATS, colliderBeside, levelsBeside, readModel, readerFor } from './readModel.ts';
 import { recognise } from './recognise.ts';
@@ -527,4 +528,98 @@ test('a kn5 arrives unmirrored, because its frame is right-handed', async () => 
   expect(imported.meshes[0]!.positions[3]).toBe(1);
   /* And the winding is the file's own, since nothing turned it inside out. */
   expect([...imported.meshes[0]!.indices]).toEqual([0, 1, 2]);
+});
+
+/**
+ * What a tool that locks a model writes: the file as it was, its pictures and vertices replaced by stand-ins, then the real ones encrypted, and at the
+ * very end a mark, where the block begins and a one.
+ */
+function locked(mark: string, block: number, states?: number): { file: ArrayBuffer; at: number } {
+  const model = new Uint8Array(painted('ksPerPixel', [], []));
+  const file = new Writer().raw(model).raw(new Uint8Array(block).fill(0x5a));
+  file
+    .str(mark)
+    .u32(states ?? model.length)
+    .u32(1);
+  return { file: file.buffer(), at: model.length };
+}
+
+test('A LOCKED FILE IS REFUSED, WITH WHAT IT IS, WHERE THAT BEGINS AND WHAT TO DO, AND NEVER READ AS THE STAND-INS IT SHOWS', async () => {
+  const { file, at } = locked('__PATCH_KN5ENC_v1__', 500);
+  /* The part outside the block is well formed, which is why nothing else in the reader can tell. */
+  const head = readKn5Header(file);
+  expect(() => readKn5Nodes(head)).not.toThrow();
+  expect(head.cursor.at).toBe(at);
+
+  const block = file.byteLength - at;
+  expect(() => kn5ToMeshes(file)).toThrow(
+    new RegExp(`locked.*${block} bytes at offset ${at}.*KN5ENC_v1.*whoever made it`, 's'),
+  );
+  await expect(readModel({ name: 'car.kn5', bytes: new Uint8Array(file) })).rejects.toThrow(
+    /locked/,
+  );
+  expect(lockOf(new Uint8Array(file))).toEqual({ mark: 'KN5ENC_v1', at, bytes: block });
+});
+
+test('a lock of a later version is one as well, and an offset outside of the file is not repeated', () => {
+  const { file } = locked('__PATCH_KN5ENC_v12__', 40, 0xffffffff);
+  const lock = lockOf(new Uint8Array(file));
+  expect(lock?.mark).toBe('KN5ENC_v12');
+  /* Where the mark itself is: before a version, two underscores, an offset and a one. */
+  expect(lock?.at).toBe(file.byteLength - 8 - '__'.length - 'KN5ENC_v12'.length);
+});
+
+test('a name that has the mark in it, in a file that is not locked, locks nothing', () => {
+  const file = header().i32(0).i32(0);
+  dummy(file, 'KN5ENC_v1', 0, [0, 0, 0]);
+  expect(lockOf(file.bytes())).toBeNull();
+  expect(lockOf(new Uint8Array(3))).toBeNull();
+});
+
+test('bytes after the last node that nobody knows are told of, with how many and where, and the model is read', () => {
+  const model = new Uint8Array(painted('ksPerPixel', [], []));
+  expect(kn5ToMeshes(painted('ksPerPixel', [], [])).warnings).toEqual([]);
+  const read = kn5ToMeshes(new Writer().raw(model).raw(new Uint8Array(77)).buffer());
+  expect(read.meshes).toHaveLength(1);
+  expect(read.warnings.join()).toMatch(new RegExp(`77 bytes.*offset ${model.length}`, 's'));
+});
+
+/** A node at the top of a file whose matrix is `rows`, with one triangle under it. */
+function mirroredBy(...scales: [number, number, number][]): Writer {
+  const file = header().i32(0).i32(1).str('GL').str('GL').u16(0).i32(0).i32(0).i32(0);
+  for (const [x, y, z] of scales) {
+    file.i32(1).str('half').i32(1).u8(1);
+    for (const value of [x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0, 0, 0, 0, 1]) file.f32(value);
+  }
+  return triangle(file, 'door', 0, 0);
+}
+
+/**
+ * Two cars of five have parts under a node that mirrors, eight of them, and each was wound against its own normals as no other part was: the floor, both
+ * mirrors and the inner shell of one showed their insides, and the bake said of the floor that it was two sheets with their insides out.
+ */
+test('A PART UNDER A NODE THAT MIRRORS SHOWS ITS OUTSIDE, AND ONE MIRRORED TWICE IS AS IT WAS', () => {
+  const under = (...scales: [number, number, number][]) =>
+    kn5ToMeshes(mirroredBy(...scales).buffer()).meshes[0]!;
+  expect([...under([1, 1, 1]).indices]).toEqual([0, 1, 2]);
+  const once = under([-1, 1, 1]);
+  expect([...once.positions.subarray(3, 6)]).toEqual([-1, 0, 0]);
+  expect(once.normals[2]).toBe(1);
+  expect([...once.indices]).toEqual([0, 2, 1]);
+  expect([once.tangents![3], under([1, 1, 1]).tangents![3]]).toEqual([-1, 1]);
+  expect([...under([-1, 1, 1], [1, 1, -1]).indices]).toEqual([0, 1, 2]);
+});
+
+test('and its node is handed on as one that mirrors: a scale below nothing on one axis, and a turn that is a turn', async () => {
+  const nodeOf = async (scale: [number, number, number]) => {
+    const { nodes } = await readModel({ name: 'car.kn5', bytes: mirroredBy(scale).bytes() });
+    return nodes![0]!;
+  };
+  const once = await nodeOf([-2, 1, 1]);
+  expect(once.scale).toEqual([-2, 1, 1]);
+  expect(once.rotation.map((v) => v + 0)).toEqual([0, 0, 0, 1]);
+  /* Through z is through x and half a turn about y. */
+  const through = await nodeOf([1, 1, -1]);
+  expect(through.scale).toEqual([-1, 1, 1]);
+  expect(through.rotation.map((v) => Math.abs(v))).toEqual([0, 1, 0, 0]);
 });

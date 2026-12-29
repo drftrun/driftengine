@@ -42,10 +42,11 @@ try {
   const client = await connect(browser.port, { timeoutMs: 60_000 });
   console.log(`renderer: ${await requireHardwareGpu(client)}`);
   for (const backend of ['webgpu', 'webgl2'])
-    for (const text of ['both', 'one', 'words']) {
+    for (const text of ['both', 'one', 'words', 'names', 'names&seconds=5']) {
       const asked = text === 'both' ? '' : `&text=${text}`;
       const page = await client.page(`${base}/surfaceCode.html?backend=${backend}${asked}`);
-      for (let i = 0; i < 100; i += 1) {
+      /* A driver that has not seen these shaders yet takes its time over them, and longer on a busy machine. */
+      for (let i = 0; i < 400; i += 1) {
         if (await page.eval("document.querySelector('#stats')?.textContent !== ''")) break;
         await sleep(100);
       }
@@ -78,12 +79,39 @@ check(
 const apart = between('both-webgpu', 'words-webgpu');
 check('and another surface is another picture', apart.changed > 50_000, `${apart.changed} pixels`);
 const floor = between('both-webgl2', 'both-webgpu');
-for (const text of ['one', 'words']) {
+/* A picture that is not there differs from every other everywhere, and then any difference would be within it. */
+check(
+  'the two backends draw the one written by hand alike',
+  floor.changed < whole * 0.01,
+  `${floor.changed} pixels of ${whole}`,
+);
+for (const text of ['one', 'words', 'names']) {
   const across = between(`${text}-webgl2`, `${text}-webgpu`);
   check(
     `${text} is one surface on both backends`,
     across.changed <= floor.changed + whole * 0.002,
     `${across.changed} pixels of ${whole} by more than ${TOLERANCE}, where the hand's differ by ${floor.changed}`,
+  );
+}
+/** Where the band is that moves: the middle of its orange pixels on the ball, from the top. */
+const bandOf = (image) => {
+  const { rgba, width } = { ...image, ...rgbaOf(image) };
+  let [sum, count] = [0, 0];
+  for (let i = 0; i < rgba.length; i += 4)
+    if (rgba[i] > 90 && rgba[i] > 1.8 * rgba[i + 2] && (i / 4) % width < width / 2) {
+      sum += Math.floor(i / 4 / width);
+      count += 1;
+    }
+  return count < 200 ? Number.NaN : sum / count;
+};
+for (const backend of ['webgpu', 'webgl2']) {
+  const [before, after] = ['names', 'names&seconds=5'].map((one) =>
+    bandOf(pictures[`${one}-${backend}`]),
+  );
+  check(
+    `a surface moves with the renderer's time on ${backend}`,
+    before - after > 30,
+    `its band is ${(before - after).toFixed(0)} pixels higher five seconds later`,
   );
 }
 for (const backend of ['webgpu', 'webgl2']) {

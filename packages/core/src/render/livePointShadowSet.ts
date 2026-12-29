@@ -34,6 +34,7 @@ export class LivePointShadowSet<M extends PointShadowSource> {
   private transitionFromSlot = -1;
   private transitionToSlot = -1;
   private transitionSeconds = 0;
+  private isCut = false;
 
   /**
    * `createMap` rather than a context and a size, so the pool never names a device.
@@ -53,6 +54,14 @@ export class LivePointShadowSet<M extends PointShadowSource> {
     for (let i = 0; i < LIVE_POINT_SHADOW_MAPS; i++) this.maps.push(createMap(i));
   }
 
+  /**
+   * The camera is somewhere else: the next `update` takes the nearest lamp there and then. A hand-over is for a caster that is seen to move from one lamp to
+   * another, and nobody has seen this one under the last.
+   */
+  cut(): void {
+    this.isCut = true;
+  }
+
   update(
     lights: readonly PositionedLight[],
     sampled: Int32Array,
@@ -62,6 +71,9 @@ export class LivePointShadowSet<M extends PointShadowSource> {
     z: number,
     frameDt: number,
   ): void {
+    const isCut = this.isCut;
+    this.isCut = false;
+    if (isCut) this.finishTransition();
     if (this.transitionFromSlot >= 0) {
       const fromOwner = this.owners[this.transitionFromSlot] ?? -1;
       const toOwner = this.owners[this.transitionToSlot] ?? -1;
@@ -106,7 +118,7 @@ export class LivePointShadowSet<M extends PointShadowSource> {
     }
 
     const current = this.owners[this.primarySlot] ?? -1;
-    if (current < 0 || !isSampled(current, sampled, sampledCount)) {
+    if (isCut || current < 0 || !isSampled(current, sampled, sampledCount)) {
       this.owners.fill(-1);
       this.weights.fill(0);
       this.owners[this.primarySlot] = nearest;

@@ -881,3 +881,67 @@ describe('a file that is a skeleton and its takes', () => {
     for (const [i, value] of [0, 0, -1].entries()) expect(own[1]?.[i]).toBeCloseTo(value, 6);
   });
 });
+
+describe('a mesh under a model that mirrors', () => {
+  const placed = (scale: readonly [number, number, number], hasNormals: boolean) => {
+    const buffer = writeFbx([
+      node('FBXHeaderExtension', [], [node('FBXVersion', [I(7400)])]),
+      node(
+        'Objects',
+        [],
+        [
+          node(
+            'Geometry',
+            [L(100), S('Geometry::door'), S('Mesh')],
+            [
+              node('Vertices', [doubles([0, 0, 0, 1, 0, 0, 0, 1, 0])]),
+              node('PolygonVertexIndex', [ints([0, 1, -3])]),
+              ...(hasNormals
+                ? [
+                    node(
+                      'LayerElementNormal',
+                      [I(0)],
+                      [
+                        node('MappingInformationType', [S('ByPolygonVertex')]),
+                        node('ReferenceInformationType', [S('Direct')]),
+                        node('Normals', [doubles([0, 0, 1, 0, 0, 1, 0, 0, 1])]),
+                      ],
+                    ),
+                  ]
+                : []),
+            ],
+          ),
+          node(
+            'Model',
+            [L(200), S('Model::door'), S('Mesh')],
+            [
+              node(
+                'Properties70',
+                [],
+                [p('Lcl Scaling', 'Lcl Scaling', ...scale.map((s) => D(s)))],
+              ),
+            ],
+          ),
+        ],
+      ),
+      node('Connections', [], [connect(100, 200)]),
+    ]);
+    const mesh = read(buffer).meshes[0];
+    const [a, b, c] = Array.from(mesh?.indices ?? [], (i) => i * 3) as [number, number, number];
+    const at = (i: number): number => mesh?.positions[i] as number;
+    return {
+      normal: mesh?.normals[2],
+      /* Which way the triangle goes round, seen from +z: above nothing is anticlockwise. */
+      round: (at(b) - at(a)) * (at(c + 1) - at(a + 1)) - (at(b + 1) - at(a + 1)) * (at(c) - at(a)),
+    };
+  };
+
+  it('SHOWS ITS OUTSIDE, WHETHER THE FILE STATES ITS NORMALS OR THEY ARE WORKED OUT', () => {
+    expect(placed([1, 1, 1], true)).toEqual({ normal: 1, round: 1 });
+    expect(placed([-1, 1, 1], true)).toEqual({ normal: 1, round: 1 });
+    expect(placed([-1, 1, 1], false)).toEqual({ normal: 1, round: 1 });
+    expect(placed([1, 1, -1], true)).toEqual({ normal: -1, round: -1 });
+    expect(placed([1, 1, -1], false)).toEqual({ normal: -1, round: -1 });
+    expect(placed([-1, -1, 1], true)).toEqual({ normal: 1, round: 1 });
+  });
+});

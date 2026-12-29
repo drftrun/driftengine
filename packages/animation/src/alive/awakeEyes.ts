@@ -39,7 +39,7 @@ export interface EyesOptions {
   readonly eyes: readonly EyeJoints[];
   /** Whose they are, so that no two people blink together. */
   readonly seed?: number;
-  /** Which way they look in the model as it was built. Along +z unless said. */
+  /** Which way they look in the model as it was built, up or down as well where its head was built tilted. Along +z unless said. */
   readonly front?: ArrayLike<number>;
   /** How far a lid turns to be shut, in degrees. 42 unless said. */
   readonly shuts?: number;
@@ -108,9 +108,12 @@ export class AwakeEyes {
     this.head = joints[of[0] ?? -1]?.parent ?? -1;
     if (this.head < 0) throw new Error('AwakeEyes: an eye has to hang from a head');
     standIn(joints, rest);
-    /* The way they look round the vertical, and then as the head has it. */
-    const yaw = Math.atan2(front[0] as number, front[2] as number);
-    aboutInto(turn, 0, 0, 1, 0, yaw);
+    /* The way they look, round the vertical and up or down, and then as the head has it: of a head that was built bowed they were as much too high as it is bowed. */
+    const x = front[0] as number;
+    const z = front[2] as number;
+    aboutInto(way4, 0, 0, 1, 0, Math.atan2(x, z));
+    aboutInto(turn, 0, 1, 0, 0, -Math.atan2(front[1] as number, Math.sqrt(x * x + z * z)));
+    joinInto(turn, 0, way4, 0, turn, 0);
     withinInto(this.facing, 0, turns, this.head * 4, turn, 0);
     this.eyes = eyes.map(({ lid }, i) => {
       const eye = of[i] as number;

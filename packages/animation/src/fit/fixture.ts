@@ -60,8 +60,12 @@ function built(mesh: MeshData): MeshData {
   return mesh;
 }
 
-/** Them, with hips and thighs so much of a metre from the middle to each side, and a belly so far ahead. */
-export function body({ hips = 0.15, belly = 0.11 }: { hips?: number; belly?: number } = {}) {
+/** Them, with hips and thighs so much of a metre from the middle to each side, a belly so far ahead, and a chest so wide to each side and so deep. */
+export function body({
+  hips = 0.15,
+  belly = 0.11,
+  chest = [0.15, 0.11],
+}: { hips?: number; belly?: number; chest?: readonly [wide: number, deep: number] } = {}) {
   type Box = readonly [middle: readonly number[], half: readonly number[], joint: number];
   const between = (a: string, b: string, wide: number, deep: number, share = 0.5): Box => {
     const [p, q] = [a, b].map((name) => AT.subarray(of(name) * 3, of(name) * 3 + 3)) as [
@@ -78,7 +82,7 @@ export function body({ hips = 0.15, belly = 0.11 }: { hips?: number; belly?: num
     [
       [[0, 0.93, 0], [hips, 0.09, 0.11], of('hips')],
       [[0, 1.1, (belly - 0.1) / 2], [0.14, 0.09, (belly + 0.1) / 2], of('spine')],
-      [[0, 1.29, 0], [0.15, 0.1, 0.11], of('chest')],
+      [[0, 1.29, 0], [chest[0], 0.1, chest[1]], of('chest')],
       [[0, 1.6, 0.02], [0.08, 0.1, 0.09], of('head')],
       ...(['left', 'right'] as const).flatMap((side): Box[] => {
         const s = side === 'left' ? 1 : -1;
@@ -165,3 +169,23 @@ export function bent(
   );
   return pose;
 }
+
+/** When the left hand of `lands` is on what it lands on, in seconds: a sixth of a second before it is there until it lets go. */
+export const LANDS = { from: 0.4, to: 0.75 };
+/** Somebody who puts their left hand on something ahead of the middle of their chest, and takes it back: across a broader chest its elbow and its forearm are in it. */
+export const lands = (across = 35, reach = 55): AnimationClip =>
+  clipOf(1.2, (t) => {
+    const pose = standing();
+    const s = (x: number): number => {
+      const u = Math.max(0, Math.min(1, x));
+      return u * u * (3 - 2 * u);
+    };
+    const out = s((t - 0.2) / 0.35) * (1 - s((t - 0.75) / 0.35));
+    bent(pose, 'leftUpperArm', [0, 1, 0], -20 * out);
+    bent(pose, 'leftUpperArm', [1, 0, 0], -35 * out);
+    bent(pose, 'leftUpperArm', [0, 0, 1], 6 * (1 - out));
+    bent(pose, 'leftForearm', [1, 0, 0], -10 - reach * out);
+    bent(pose, 'leftForearm', [0, 0, 1], -across * out);
+    bent(pose, 'rightUpperArm', [0, 0, 1], -12);
+    return pose;
+  });

@@ -8,12 +8,11 @@
  * the pixel behind survives, and between hiding all of its opacity and none of it there is a share:
  * **a cover of 1 is the alpha blend and a cover of 0 is the additive one**, to the arithmetic.
  *
- * **By age, and not a number a particle carries.** The share at birth and the share at death, as a
- * pool's sizes and colours are given, is what turns fire into the smoke it leaves in one pool, and the
- * age is in every stream already: a device's own particles (`DeviceParticles`) have it too, and no
- * stream grew. What it gives up is a share a caller works out particle by particle; two batches do
- * that, or an age of the caller's own. **What would make it wrong** is an effect whose hiding follows
- * neither its age nor its image.
+ * **By age for a batch, or a number a particle carries.** The share at birth and the share at death, as a
+ * pool's sizes and colours are given, is what turns fire into the smoke it leaves in one pool. A flame's
+ * tongue that hides and the core inside it that only glows are the same age, and have to be sorted
+ * together, so a particle may have a share of its own instead (`ParticleInstances.covers`). A device's own
+ * particles (`DeviceParticles`) have the batch's alone: their layout is what callers' shaders write.
  *
  * **Under fog the two halves part**: what covers takes on the colour of the haze, as a blended card
  * does, and what is added fades into it and lends nothing, as a spark does. So the haze's own colour

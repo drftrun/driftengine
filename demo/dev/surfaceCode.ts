@@ -5,6 +5,7 @@
  *     /surfaceCode.html?plain=1    the same shapes without it, the control
  *     /surfaceCode.html?text=one   the same rust from its GLSL alone (`surfaceFromGlsl`)
  *     /surfaceCode.html?text=words a surface with everything in it that the two languages say differently
+ *     /surfaceCode.html?text=names one that calls its functions what the lit stage calls its own, and moves with the renderer's time (`&seconds=`)
  *
  * **What it shows is that the engine lights it**: the sun shades each shape and each casts its shadow on the floor, the
  * box's holes still cast the shadow of the whole box, as the engine says they do, the rust is dull and the steel under it is not, and the band gives off
@@ -117,10 +118,32 @@ void surfaceCode(
   glow = vec3(0.0, 0.15, 0.2) * (atan(inside.y, inside.x) > 2.6 ? 1.0 : 0.0);
 }`);
 
+/** A band that has risen by a tenth of a metre a second. Its functions and its constant are named as the lit stage's are, and mean other things. */
+const NAMES = surfaceFromGlsl(/* glsl */ `
+const float MIN_LOBE_ALPHA = 0.1;
+float specularLobe(float a, float b) { return a * MIN_LOBE_ALPHA + b; }
+float lobeShare(float a, float b) { return smoothstep(b + 0.12, b, abs(a)); }
+vec3 highlightTint(vec3 a, float b, float c) { return mix(a, vec3(0.9, 0.3, 0.05), b * c); }
+void surfaceCode(
+  inout vec3 albedo, inout float roughness, inout float metal, inout vec3 normal, inout float alpha,
+  inout vec3 glow, vec3 position, vec2 uv, vec3 toEye, vec4 values, vec4 more
+) {
+  float height = specularLobe(more.z, values.x);
+  albedo = highlightTint(vec3(0.2, 0.3, 0.4), lobeShare(position.y - height, 0.02), 1.0);
+  roughness = 0.6;
+}`);
+
 const ASKED = new URLSearchParams(location.search);
 const PLAIN = ASKED.get('plain') === '1';
 const TEXT = ASKED.get('text');
-const WORN = TEXT === 'words' ? WORDS : TEXT === 'one' ? surfaceFromGlsl(RUST.glsl) : RUST;
+const WORN =
+  TEXT === 'words'
+    ? WORDS
+    : TEXT === 'names'
+      ? NAMES
+      : TEXT === 'one'
+        ? surfaceFromGlsl(RUST.glsl)
+        : RUST;
 
 async function main(): Promise<void> {
   const canvas = document.querySelector<HTMLCanvasElement>('#canvas');
@@ -183,6 +206,7 @@ async function main(): Promise<void> {
       });
       renderer.endShadowPass();
     }
+    renderer.setAnimationTime(Number(ASKED.get('seconds') ?? 0));
     renderer.beginFrame(srgbColor(0.2, 0.25, 0.32));
     renderer.bindMeshPass(camera, env);
     renderer.setMaterial(null);

@@ -1,5 +1,125 @@
 [
   {
+    "version": "4.33.0",
+    "date": "2026-12-30",
+    "packages": [
+      "@driftengine/animation",
+      "@driftengine/assets",
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/editor",
+      "@driftengine/mcp",
+      "@driftengine/script"
+    ],
+    "entries": [
+      {
+        "kind": "fixed",
+        "text": "No picture is held by a shader in the middle of a game. 4.32.0 made a broad shader for every surface while a game was loading and the exact ones behind it while it was played, one at a time, and each of those holds a picture for 40 to 70 milliseconds, since the browser prepares it in the process that draws: a game on a desktop card had fourteen such pictures in twelve seconds where 4.30.2 had two. By itself the renderer now makes only the short shaders of what is plain and opaque, and waits for those in `ready({ leanShaders: true })`; everything else is drawn by the whole shader, which draws the same picture for more of the card's time. `ready({ leanShaders: 'all', signal })` makes the exact one of everything while a menu is up, a few at a time, until the signal stops it. On an Intel card under WebGPU, where the whole shader is slow, every surface still gets a short one by itself. Nothing has to be changed for it.",
+        "short": "No picture is held by a shader in the middle of a game: only short shaders of what is plain are made by themselves, and all of them while a menu is up."
+      },
+      {
+        "kind": "fixed",
+        "text": "Shaders are made with the things they draw. The first line of light, burst of particles, smoke, text, water or flock of a game had its shader made where it was first drawn, in the middle of play, though the thing itself had been made while the game was loading. Now it is made with the thing, away from the frames, and `ready()` waits for it. And `prepareMesh` and `prepareInstanced` make all a mesh takes: they had left out what it casts its shadow with, under the sun and under lamps, and its short shader, so somebody who was prepared and then walked in for the first time still held a picture for each. Both answer with a promise of their own now, which says when this one is there, whatever else is still compiling.",
+        "short": "Lines, particles, smoke, text and shadows have their shaders made when they are made or prepared, and no longer where they are first drawn."
+      },
+      {
+        "kind": "fixed",
+        "text": "Somebody who turned on the spot threw a knee 65 millimetres out in a single picture each time a foot was picked up, and back as it came down, at any pace of turning. The knee is evened out over the step now, and a foot steps from standing still to standing still, to where the body will be by then. In turns down to half a turn in 0.3 seconds no joint of the legs is more than 27 millimetres off its way; faster ones are still a little more. A step takes a little longer for it: in a very fast turn, or when somebody is knocked back, the feet arrive up to a tenth of a second after the body.",
+        "short": "Somebody who turns on the spot no longer throws a knee out in one picture as a foot is picked up."
+      },
+      {
+        "kind": "fixed",
+        "text": "Where one movement became another, a foot in the air stood still for two pictures, one that skimmed the ground was taken to stand, and a knee that two mixed movements had a little behind its leg was bent backwards. A foot keeps its speed now, arrives before it stands, and a knee goes ahead. Somebody who stops from a run has less than half as many leaps in their legs, and from a walk a fifth. A run that sets off from standing still has some left.",
+        "short": "A foot in the air keeps its speed as one movement becomes another, and a knee never bends backwards."
+      },
+      {
+        "kind": "fixed",
+        "text": "`FigureWatch` hears what is wrong with somebody and no longer what is not. It took the moment before and after a runner's step for a slide, the flight between two steps for floating, a runner's sway for a limp, and every fast hand for a leap. A slide is told by what the ground can do: a foot that lands or leaves changes its speed far faster than one that slides. Leaps are measured against the pose somebody was given, where it is told. How long a fault has to last goes by time, so 30, 60 and 144 pictures a second are judged alike, and a picture that comes less than two milliseconds after the last is left out and its time added to the next. It never answers Infinity or a value that is no number: where a pose is broken it names the joint and the second. New are `onFault`, told of every fault in every picture as it is seen and not only of the worst, and `pictures`, how many it looked at.",
+        "short": "`FigureWatch` no longer takes a runner's landing or a fast hand for a fault, never answers NaN, and tells of each fault through `onFault`."
+      },
+      {
+        "kind": "fixed",
+        "text": "`AwakeEyes` read only which way round `front` points and not whether it points up or down, so eyes in a head that was built tilted looked past what they were on by as much as it was tilted. It reads both.",
+        "short": "Eyes in a head that was built tilted look at what they are told to, and not over or under it."
+      },
+      {
+        "kind": "added",
+        "text": "`renderer.compiledSinceReady()` lists every shader compiled since `ready` last answered: which, for which mesh, in which frame, and whether the picture waited for it. A profiler shows a long frame and not whose it was. Await `ready()`, play a minute, read the list: empty means nothing was left to make, and every line is something to draw once, to prepare or to make before the loading screen goes. It hears the shaders of every package and of a game's own passes as well, on both backends, and costs nothing while nothing is compiled.",
+        "short": "`renderer.compiledSinceReady()` names every shader that was still compiled after the loading screen, with its mesh and its frame."
+      },
+      {
+        "kind": "fixed",
+        "text": "A camera that cuts has the light of its new shot in the first picture. After a cut whoever moves stood for a quarter of a second without the shadow of the lamps beside them, which then came in, because the shadows of lamps are drawn over several pictures, faded in and handed from one lamp to the next, and all of that is meant for a camera that walks. `cameraCut()`, which already ended the last shot's blur, reconstruction and exposure, now finishes those as well, for lamps, rectangles and light fields. Call it before `updatePointShadows` of the first picture; that one picture costs what drawing all its lamps' shadows costs.",
+        "short": "After `cameraCut()` the shadows of the new shot's lamps are there in its first picture, and no longer come in a quarter of a second later."
+      },
+      {
+        "kind": "fixed",
+        "text": "Full shade is as dark where the fine map of the sun's shadows round the camera (`beginShadowPass(…, 'near')`) hands over to the map of the world as it is in either. Each was faded toward lit there and the two were multiplied, so that half way between them a quarter of the sun came through: a soft lighter band across a large shade, some eleven to fifteen metres off, that walked along with whoever played. One takes the place of the other now. The same for particles, water, hair and all else that is shaded in one look. A map that holds only what moves is laid over the still one as before.",
+        "short": "No lighter band in full shade where the `near` map of the sun's shadows hands over to the map of the world."
+      },
+      {
+        "kind": "fixed",
+        "text": "The sun's shadow of something thin and far away is one faint line and no longer a row of dots. A pixel twenty metres off, seen at a flat angle, covers a third of a metre of ground and forty texels of a fine map, and the filter read three or four of them in its middle, so the shadow of a pole was hit or missed from one pixel to the next. Where a pixel covers more than the filter does, the same reads are spread over all that it covers, so each pixel is as dark as the share of it that is in shade. It costs no read more, and near by nothing changes. A shadow right at the foot of something that far away is a little weaker for it. In a coarse map, where the thing is no wider than a texel, how evenly it was drawn there still shows.",
+        "short": "The sun's shadow of a pole or a cord far away is one faint line, and no longer a row of dark dots."
+      },
+      {
+        "kind": "fixed",
+        "text": "Rough metal has no hard line between light and dark. The default highlight has a peak of one whatever the light's angle and was cut where a surface turns away from its light, so on a rough metal ball, whose highlight is all of its lit side, the light ended in a line. It goes out toward that edge now, as a rough surface shades itself: at a roughness of 1 with the cosine, as a matte surface does, and a polished one keeps nine tenths of its spot six degrees from the edge. The same for the sun, every lamp, brushed metal, coats and the GPU-driven pipeline, on both backends. Rough highlights that light grazes are a little darker than they were; `physicalSpecular` is as it was.",
+        "short": "Rough metal no longer ends in a hard line between light and dark: a highlight goes out where the surface turns away from its light."
+      },
+      {
+        "kind": "fixed",
+        "text": "Parts of a model under a node that mirrors no longer come in inside out. A negative scale turns a triangle to its other hand, and the readers for glTF, FBX, USD and `.kn5` placed the corners and the normals and left the winding as it was, so the part showed its inside, or was lit from behind when it was drawn from both sides. On a bought character that was 28 of 139 parts, and on a car its floor and both door mirrors. The triangles are turned round now, and in glTF and `.kn5` the hand of the tangents with them, so a bump is no longer a dent on one half. A `.kn5` node that mirrors keeps its mirror as a negative scale. Bake such models again; if you turned these parts round yourself, take that out.",
+        "short": "Model parts under a node that mirrors no longer come in inside out, in glTF, FBX, USD and .kn5; bake such models again."
+      },
+      {
+        "kind": "fixed",
+        "text": "The baker's warning about two sheets that look at each other is given for real ones. On eighteen models it gave 127 warnings, nearly all of them about sound things: trim on a panel, linings, brake discs, a curtain folded on itself, leaves that cross. It asks now whether the space between the two is inside a thing that is inside out, and whether they are a fair part of what they hang on. The same models give 11 warnings, on seat belts, a window's second layer and plates that do have their insides out. It also finds inside-out pages that lie closer together than they are thick. `facingSheets` answers the same way.",
+        "short": "The baker's warning about sheets that look at each other is given for real ones only: 11 on eighteen models instead of 127."
+      },
+      {
+        "kind": "fixed",
+        "text": "A `.kn5` that its maker has locked is refused, with a message that says so, where the encrypted block begins and whom to ask. It was read as a tangle of triangles with pictures of one pixel, and nothing said why. Bytes after the end of a model that the reader does not know are told of in a warning, and the model still loads.",
+        "short": "A locked .kn5 is refused with a message that says so, instead of loading as a tangle of triangles."
+      },
+      {
+        "kind": "added",
+        "text": "A mouth that moves with recorded speech. A line has five numbers beside it, many times a second: how far the jaw is open, the corners are back, the lips are round, the lower lip is under the teeth and the lips are shut. They come from a tool that hears which sound is spoken when, and are a third of a kilobyte a second in a file (`speechTrack`). `Speaking` plays them on the shapes of a face, over its mood and without touching its eyes: lips set out for a sound before it and are slow to leave it, and for an M, a B and a P they have met at the moment the track says. `speechShapes` makes an O and an F for a head that has neither out of the shapes it has, and `addMorphTarget` puts any shape on a mesh, its positions and its normals together.",
+        "short": "`Speaking` moves a mouth with recorded speech, from five numbers beside the sound, and `addMorphTarget` puts a shape on a face."
+      },
+      {
+        "kind": "added",
+        "text": "Faces that belong to nobody. `FaceMaker` makes people from the one head a game brings, each from a seed: they share its triangles, its texture coordinates, its teeth and every shape of its face, so a smile, a blink and a line of speech work on all of them. How people differ is made from the head and a few marks on it, from the jaw to the ears, with a little that is uneven, by amounts that are chosen and not measured; a game with a model made from many people gives its shapes instead. `cast(count)` picks those who look least alike, and answers seeds. And `lidsOnEyes` puts eyeballs of their real size into a head and lays its lids on them, open and shut, so that no gap shows and no skin goes through. The engine ships no head; hair and lashes that are meshes of their own do not follow.",
+        "short": "`FaceMaker` makes different people from one head and a seed, `cast` picks those least alike, and `lidsOnEyes` fits lids to real eyeballs."
+      },
+      {
+        "kind": "added",
+        "text": "A movement fitted to another body lands where it did. `fitClip` with `keeps` holds a named joint exactly where the movement has it, for as long as is said, to a tenth of a millimetre in every picture, and shoulder, elbow and wrist make the room: a hand that lands on something or has hold of it. It pulled toward such a place before, and a hand could be up to 27 mm beside it. `held` says of each how deep its arm still is in the body, and when. `ends` leaves the first and the last picture of a clip as they were, to the last bit, so that it still goes over into the next. And `carryCollars` has a lifted arm take its collar bone along, about a third of the way, as anybody's does; a movement recorded with few markers has none of that, and every sleeve shows it. `after` is measured in every picture of the clip that is handed back, so it can say a few millimetres more than it did of the same result. From scripts as `fitKeeping` and `carryCollars`.",
+        "short": "`fitClip` keeps a hand exactly where it lands and a clip's first and last picture as they were; `carryCollars` moves the collar bone with a lifted arm."
+      },
+      {
+        "kind": "added",
+        "text": "A surface of a game's own may call its functions and constants what it likes. They landed among the names of the lit shader, so a function called `noise` could be refused by the driver with a line of a shader nobody had written, and what was free in one release was taken in the next; they are kept apart now, in GLSL and in WGSL. And such a surface has a clock: `more.z` is the time given to `setAnimationTime`, once a frame for all of them. One that writes a time of its own after its six values keeps that.",
+        "short": "A surface you write (`customModel`) may use any names, and moves by the renderer's own time."
+      },
+      {
+        "kind": "added",
+        "text": "Each particle may have a cover of its own. `ParticleInstances.covers` says for each how much of it covers what is behind and how much only glows, 0 to 1, over what its batch says, so a flame that is young and one that is turning to smoke are drawn in one batch and one draw. Left out, every particle has its batch's.",
+        "short": "`covers`: each particle may say for itself how much it covers and how much it only glows."
+      },
+      {
+        "kind": "added",
+        "text": "A margin of the picture may be one at the sides and another above and below: `FrameKeeper`, `FrameMeasure` and `outsideFrame` take `margin` and `ease` as a number or as a pair, the sides first. A wide picture has room beside a head and little over it.",
+        "short": "`FrameKeeper` and `FrameMeasure` take a margin for the sides and another for above and below."
+      },
+      {
+        "kind": "added",
+        "text": "For whoever tests a game by playing it: `play({ cache })` keeps the browser's compiled shaders in a folder from one run to the next, so that a start can be measured as somebody has it who comes back (5.5 seconds the first time and 1.3 after that, on one page), and `play({ answerMs })` gives a question to the page longer than ten seconds. `launch({ cache })` is the same for a script of your own.",
+        "short": "`play` and `launch` can keep the browser's compiled shaders between runs, and wait longer for a page's answer."
+      }
+    ]
+  },
+  {
     "version": "4.32.0",
     "date": "2026-12-29",
     "packages": [

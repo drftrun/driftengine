@@ -8,6 +8,7 @@
  */
 
 import type { DisplayRange, DisplayRangeChoice } from '../../displayRange.ts';
+import { hearDevice } from '../../compiledSince.ts';
 import { waitAfterLong } from './waitAfterLong.ts';
 
 /** A canvas nobody asked to extend. */
@@ -90,6 +91,7 @@ export function createGpuSurface(
   chooseRange: (profile: RangeProfile) => DisplayRangeChoice = () => wanted,
 ): GpuSurface {
   waitAfterLong(device);
+  hearDevice(device);
   const context = canvas.getContext('webgpu') as GPUCanvasContext | null;
   if (context === null) {
     throw new Error('createGpuSurface: the canvas would not give a webgpu context');

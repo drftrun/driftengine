@@ -6,6 +6,12 @@
  */
 import type { Camera } from '../render/camera.ts';
 
+/** A share of the picture that is kept free from each edge: one for all of them, or one at the sides and one above and below. */
+export type FrameMargin = number | readonly [sides: number, aboveBelow: number];
+
+export const bothWays = (margin: FrameMargin): readonly [sides: number, aboveBelow: number] =>
+  typeof margin === 'number' ? [margin, margin] : margin;
+
 /**
  * How far past a margin a place is, as a share of the picture: 0 inside it, 0.1 where it is a tenth of the picture's width or height too far out, and
  * `Infinity` where it is behind the camera. Of its two ways out the further one is said. Call it after `updateMatrices`.
@@ -14,7 +20,7 @@ import type { Camera } from '../render/camera.ts';
  */
 export function outsideFrame(
   camera: Pick<Camera, 'viewProjection' | 'projection'>,
-  margin: number,
+  margin: FrameMargin,
   x: number,
   y: number,
   z: number,
@@ -26,10 +32,11 @@ export function outsideFrame(
   const across = Math.abs(m[0] * x + m[4] * y + m[8] * z + m[12]);
   const up = Math.abs(m[1] * x + m[5] * y + m[9] * z + m[13]);
   /* A ball reaches past its middle by its radius square to the edge it is nearest to, and not square to the way it is looked at. */
-  const inside = 1 - 2 * margin;
-  const wide = radius * Math.hypot(camera.projection[0], inside);
-  const tall = radius * Math.hypot(camera.projection[5], inside);
-  return Math.max(0, (across + wide) / w - inside, (up + tall) / w - inside) / 2;
+  const sides = 1 - 2 * (typeof margin === 'number' ? margin : margin[0]);
+  const height = 1 - 2 * (typeof margin === 'number' ? margin : margin[1]);
+  const wide = radius * Math.hypot(camera.projection[0], sides);
+  const tall = radius * Math.hypot(camera.projection[5], height);
+  return Math.max(0, (across + wide) / w - sides, (up + tall) / w - height) / 2;
 }
 
 /** A shot, picture by picture, and what of it a place was outside. */
@@ -46,7 +53,7 @@ export class FrameMeasure {
   private readonly before = new Float64Array(6).fill(NaN);
 
   constructor(
-    readonly margin: number,
+    readonly margin: FrameMargin,
     readonly radius = 0,
   ) {}
 

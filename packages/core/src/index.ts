@@ -63,6 +63,7 @@ export type {
 export { FrameKeeper } from './cinematic/frameKeeper.ts';
 export type { FrameKeeperOptions } from './cinematic/frameKeeper.ts';
 export { FrameMeasure, outsideFrame } from './cinematic/frameMeasure.ts';
+export type { FrameMargin } from './cinematic/frameMeasure.ts';
 /*
  * The last seconds shown again from what was drawn: any numbers, by the moment they were on the screen.
  * `poseLanes` in `@driftengine/animation` lays out a body's joints for it.
@@ -186,6 +187,7 @@ export type { Frustum, FrustumPlanes } from './math/frustum.ts';
 export { boundsVisible } from './render/visibility.ts';
 export { morphNormals } from './geometry/morphNormals.ts';
 export type { Morphing } from './geometry/morphNormals.ts';
+export { addMorphTarget } from './geometry/addMorphTarget.ts';
 export { withMorphArc } from './geometry/morphArc.ts';
 export type { MorphArc } from './geometry/morphArc.ts';
 export { apparentSize, lodForBounds } from './render/lod.ts';
@@ -521,6 +523,7 @@ export type { ProbeVerdict } from './render/backend/probe.ts';
  * or `createSurfaceTexture` and then had no way to declare the field it kept it in. Found by
  * migrating a consumer that holds both.
  */
+export type { CompiledShader } from './render/compiledSince.ts';
 export type {
   BoltHandle,
   CausticsHandle,

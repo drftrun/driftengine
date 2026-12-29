@@ -23,6 +23,9 @@ function found(
 }
 const kinds = (all: readonly FigureFound[]): string[] =>
   all.map(({ kind, name }) => `${kind} ${name}`);
+/** How a joint hangs from the one above it. */
+const pose3 = (pose: Pose, name: string, by: readonly [number, number, number]): void =>
+  pose.translation.set(by, of(name) * 3);
 
 describe('a figure that is watched as it is drawn', () => {
   it('HAS NOTHING SAID OF IT WHERE NOTHING IS WRONG: somebody who breathes, and walks with feet that stay', () => {
@@ -148,6 +151,354 @@ describe('a figure that is watched as it is drawn', () => {
     expect(kinds(found(480, wide(-0.05), { lets }))).toEqual([]);
     /* Two steps and a stop are none. */
     expect(found(100, walks(0.03), { lets })).toEqual([]);
+  });
+
+  /**
+   * Somebody whose feet go as they are told: how fast each goes over the ground, in metres a second, and how high it is, at each moment. Their body goes on at `pace`, and a foot goes where the numbers say whatever the leg over it does.
+   */
+  const treads = (
+    pace: number,
+    foot: (t: number, side: number) => { fast: number; high: number },
+    rate = 60,
+    seconds = 3,
+    options: WatchOptions = {},
+  ): readonly FigureFound[] => {
+    const watch = new FigureWatch(JOINTS, PARTS, standing(), {
+      lets: { leaps: 9e9, races: 9e9, shakes: 9e9, crosses: 9e9 },
+      ...options,
+    });
+    const z = [0, 0];
+    for (let k = 0; k < seconds * rate; k += 1) {
+      const t = k / rate;
+      const pose = standing();
+      ['left', 'right'].forEach((side, i) => {
+        const { fast, high } = foot(t, i);
+        z[i]! += fast / rate;
+        const o = of(`${side}Toe`) * 3;
+        pose.translation[o + 1]! += high;
+        pose.translation[o + 2]! += z[i]! - pace * t;
+      });
+      watch.see(pose, at(0, pace * t, 0), 1 / rate, { stands: true });
+    }
+    return watch.found();
+  };
+  /** A runner's foot, as one was measured at 4.9 metres a second: half a second a stride, 0.12 of it on the ground. It is within a finger's breadth of the ground for a moment before and after, and still fast. `slips` is how fast it goes on while it stands. */
+  const runner =
+    (slips = 0) =>
+    (t: number, side: number): { fast: number; high: number } => {
+      const at = (((t + side * 0.25) % 0.5) + 0.5) % 0.5;
+      const lands = 0.12;
+      const standsFor = 0.12;
+      if (at < lands - 0.034 || at > lands + standsFor + 0.05)
+        return { fast: 7, high: 0.02 + 0.12 * Math.abs(Math.sin(at * 6)) };
+      const before = Math.max(0, lands - at);
+      const after = Math.max(0, at - lands - standsFor);
+      return { fast: slips + before * 125 + after * 70, high: (before + after) * 0.2 };
+    };
+
+  it('HEARS NO SLIDE IN A FOOT THAT LANDS OR LEAVES AT A RUN, low as it is and fast, AND HEARS ONE THAT DOES SLIDE', () => {
+    for (const rate of [30, 60, 144]) {
+      expect(
+        treads(4.9, runner(), rate).map(({ says }) => says),
+        `${rate}`,
+      ).toEqual([]);
+      const skids = treads(4.9, runner(0.6), rate);
+      expect(kinds(skids).sort(), `${rate}`).toEqual(['slides leftToe', 'slides rightToe']);
+      expect(skids[0]!.much, `${rate}`).toBeGreaterThan(550);
+      expect(skids[0]!.much, `${rate}`).toBeLessThan(700);
+    }
+    /* A walk whose foot goes on by a third of a metre a second while it stands, and one that brakes on ice. */
+    const walks = (t: number, side: number, fast: number) => {
+      const at = (t + side * 0.5) % 1;
+      return at < 0.6 ? { fast, high: 0 } : { fast: 3, high: 0.05 };
+    };
+    expect(kinds(treads(1.4, (t, side) => walks(t, side, 0.3))).sort()).toEqual([
+      'slides leftToe',
+      'slides rightToe',
+    ]);
+    expect(treads(1.4, (t, side) => walks(t, side, 0.05))).toEqual([]);
+    const brakes = (t: number) => ({ fast: Math.max(0, 2 - 6 * Math.max(0, t - 1)), high: 0 });
+    expect(kinds(treads(0, (t) => (t < 1 ? { fast: 0, high: 0 } : brakes(t))))).toEqual(
+      expect.arrayContaining(['slides leftToe']),
+    );
+  });
+
+  it('KNOWS THAT A RUNNER FLIES between two steps, and says so of one who floats', () => {
+    /* A quarter of a second with neither foot down. */
+    const bounds = (t: number, side: number) => {
+      const at = (t + side * 0.35) % 0.7;
+      return at < 0.1 ? { fast: 0, high: 0 } : { fast: 7, high: 0.1 };
+    };
+    expect(treads(5, bounds)).toEqual([]);
+    /* Somebody who stands about for as long over the ground is not. */
+    expect(kinds(treads(0.5, (t, side) => ({ ...bounds(t, side), fast: 0.5 })))).toContain(
+      'floats feet',
+    );
+    expect(kinds(treads(5, () => ({ fast: 5, high: 0.08 })))).toEqual(['floats feet']);
+  });
+
+  it('SAYS NOTHING THAT IS NO NUMBER OF SOMEBODY WHO COMES DOWN ON BOTH FEET AT ONCE, over and over', () => {
+    /* The step of the first of the two was over before anything of it was seen. */
+    const hops = (k: number): { m: number[] } => ({
+      m: at(0, 0, 0, 0.12 * Math.max(0, Math.sin((k * Math.PI) / 12))),
+    });
+    const lifts = (k: number): Pose =>
+      k % 24 === 18 ? turned(standing(), 'leftThigh', about([1, 0, 0], -0.5)) : standing();
+    const all = found(600, (k) => ({ ...hops(k), pose: lifts(k) }), {
+      ground: () => 0,
+      lets: { limps: 0, leaps: 9e9, jerks: 9e9, slides: 9e9, races: 9e9, floats: 9e9 },
+    });
+    for (const { much, says } of all) expect(Number.isFinite(much), says).toBe(true);
+  });
+
+  it('A LIMP IS TOLD BY HOW MUCH OF THEIR STRIDE IT IS: too much for a walk is what a runner sways by', () => {
+    /* Two and a half steps a second on the spot. The hips are lowest in the middle of each, by so much, and lower by so much more on the left foot. */
+    const strides = (bounce: number, dip: number): string[] => {
+      const lets = { leaps: 9e9, races: 9e9, shakes: 9e9, crosses: 9e9, slides: 9e9, jerks: 9e9 };
+      return kinds(
+        found(
+          480,
+          (k) => {
+            const carries = Math.floor(k / 24) % 2 === 0 ? 'left' : 'right';
+            const u = Math.sin((Math.PI * (k % 24)) / 24);
+            const pose = standing();
+            turned(
+              pose,
+              carries === 'left' ? 'rightThigh' : 'leftThigh',
+              about([1, 0, 0], -0.6 * u),
+            );
+            const low = (bounce + (carries === 'left' ? dip : 0)) * u;
+            /* The legs stay where they are. */
+            pose.translation[1]! -= low;
+            for (const side of ['left', 'right'])
+              pose.translation[of(`${side}Thigh`) * 3 + 1]! += low;
+            return { pose };
+          },
+          { lets },
+        ),
+      );
+    };
+    expect(strides(0.03, 0.02)).toEqual(['limps hips']);
+    expect(strides(0.1, 0.02)).toEqual([]);
+    expect(strides(0.1, 0.06)).toEqual(['limps hips']);
+  });
+
+  it('MEASURES A LEAP AGAINST THE POSE THEY WERE GIVEN, where it was told: a fast hand is the movement’s own', () => {
+    /* A hand out and back within a fifth of a second, a hundred millimetres off its way in a picture, and drawn a picture late. */
+    const strikes = (k: number): Pose =>
+      turned(standing(), 'rightUpperArm', about([1, 0, 0], -0.4 * (1 - Math.cos(k * 0.6))));
+    const hears = (more: (k: number) => Pose, isTold = true): string[] => {
+      const watch = new FigureWatch(JOINTS, PARTS, standing(), { lets: { jerks: 9e9 } });
+      for (let k = 0; k < 90; k += 1)
+        watch.see(more(k), at(0, 0, 0), FRAME, {
+          stands: true,
+          ...(isTold ? { told: strikes(k) } : {}),
+        });
+      return kinds(watch.found());
+    };
+    expect(hears(strikes, false)).toContain('leaps rightHand');
+    expect(hears(strikes)).toEqual([]);
+    /* And as it comes a picture or three late, which is what the weight of an arm does to it. */
+    for (const late of [1, 2, 3])
+      expect(
+        hears((k) => strikes(Math.max(0, k - late))),
+        `${late}`,
+      ).toEqual([]);
+    /* What is done to them after it is not in it: the other hand, and the same one by more than the movement ever is. */
+    const thrown = (k: number, joint: string, by: number): Pose =>
+      k === 45 ? turned(strikes(k), joint, about([0, 0, 1], by)) : strikes(k);
+    expect(hears((k) => thrown(k, 'leftUpperArm', 0.5))).toContain('leaps leftHand');
+    expect(hears((k) => thrown(k, 'rightUpperArm', 1.6))).toContain('leaps rightHand');
+    /* A movement that is another one in the next picture is no movement, and what is drawn so is seen so. */
+    const cut = (k: number): Pose =>
+      turned(standing(), 'leftUpperArm', about([1, 0, 0], k < 45 ? 0 : -1.5));
+    const watch = new FigureWatch(JOINTS, PARTS, standing());
+    for (let k = 0; k < 90; k += 1)
+      watch.see(cut(k), at(0, 0, 0), FRAME, { stands: true, told: cut(k) });
+    expect(kinds(watch.found())).toContain('leaps leftHand');
+  });
+
+  it('LEAVES OUT A PICTURE THAT CAME A MOMENT AFTER THE LAST, and has its time in the next one', () => {
+    /* A test that steps the game, and a page that draws one of its own a tenth of a millisecond later, a hair farther on. */
+    const waves = (t: number): Pose =>
+      turned(standing(), 'leftUpperArm', about([1, 0, 0], -0.8 * Math.sin(t * 7)));
+    const watch = new FigureWatch(JOINTS, PARTS, standing(), { lets: { shakes: 0.5 } });
+    for (let k = 0; k < 120; k += 1) {
+      watch.see(waves(k / 60), at(0, 0, 0), FRAME - 1e-4, { stands: true });
+      watch.see(waves(k / 60 + 3e-3), at(0, 0, 0), 1e-4, { stands: true });
+      watch.see(waves(k / 60 + 3e-3), at(0, 0, 0), 0, { stands: true });
+    }
+    expect(watch.found().map(({ says }) => says)).toEqual([]);
+    /* Nothing is lost by it: what goes on is found, and at its second. */
+    const late = new FigureWatch(JOINTS, PARTS, standing());
+    for (let k = 0; k < 1200; k += 1)
+      late.see(
+        turned(standing(), 'leftUpperArm', about([1, 0, 0], k < 600 ? 0 : -1.2)),
+        at(0, 0, 0),
+        1e-3,
+        { stands: true },
+      );
+    const hand = late.found().find(({ name, kind }) => name === 'leftHand' && kind === 'leaps')!;
+    expect(hand.seconds).toBeCloseTo(0.6, 2);
+    /* A cut that falls on such a picture is a cut. */
+    const cuts = new FigureWatch(JOINTS, PARTS, standing());
+    for (let k = 0; k < 60; k += 1)
+      cuts.see(
+        turned(standing(), 'leftUpperArm', about([1, 0, 0], k < 30 ? 0 : -1.2)),
+        at(0, 0, 0),
+        k === 30 ? 0 : FRAME,
+        { stands: true, isCut: k === 30 },
+      );
+    expect(cuts.found()).toEqual([]);
+  });
+
+  it('TELLS OF EACH AS IT IS SEEN, to whoever asked for that, with one object and nothing else', () => {
+    const heard: { key: string; at: number; pictures: number; isFound: boolean }[] = [];
+    const objects = new Set<object>();
+    const watch = new FigureWatch(JOINTS, PARTS, standing(), {
+      lets: { leaps: 9e9, races: 9e9, shakes: 9e9, jerks: 9e9 },
+      ground: () => 0,
+      onFault: (fault) => {
+        objects.add(fault);
+        heard.push({
+          key: `${fault.kind} ${fault.name} ${fault.joint === of('leftToe')}`,
+          at: Math.round(fault.seconds * 60),
+          pictures: fault.pictures,
+          isFound: fault.isFound,
+        });
+      },
+    });
+    /* In the ground for two pictures, which is a blur, and later for six. */
+    const sinks = (k: number): boolean => k === 10 || k === 11 || (k >= 30 && k < 36);
+    for (let k = 0; k < 60; k += 1) {
+      const pose = standing();
+      if (sinks(k)) pose.translation[of('leftToe') * 3 + 1]! -= 0.05;
+      watch.see(pose, at(0, 0, 0), FRAME, { stands: true });
+    }
+    expect(heard.map(({ at }) => at)).toEqual([10, 11, 30, 31, 32, 33, 34, 35]);
+    expect(new Set(heard.map(({ key }) => key))).toEqual(new Set(['sinks leftToe true']));
+    expect(heard.map(({ pictures }) => pictures)).toEqual([1, 2, 1, 2, 3, 4, 5, 6]);
+    expect(heard.map(({ isFound }) => isFound)).toEqual(
+      [0, 0, 0, 0, 1, 1, 1, 1].map((x) => x === 1),
+    );
+    expect(objects.size).toBe(1);
+    /* `found` has the six and not the two. */
+    expect(watch.found().map(({ pictures }) => pictures)).toEqual([6]);
+  });
+
+  describe('is never told a value that is no number', () => {
+    const sound = (all: readonly FigureFound[]): void => {
+      for (const { much, seconds, says } of all) {
+        expect(Number.isFinite(much), says).toBe(true);
+        expect(Number.isFinite(seconds), says).toBe(true);
+      }
+    };
+    const NAMES = JOINTS.map(({ name }) => name);
+
+    it('ASKED BEFORE IT SAW ANYTHING, and says that it saw nothing', () => {
+      const watch = new FigureWatch(JOINTS, PARTS, standing());
+      expect(watch.found()).toEqual([]);
+      expect(watch.pictures).toBe(0);
+      watch.see(standing(), at(0, 0, 0), 0, { stands: true });
+      expect(watch.pictures).toBe(1);
+      watch.see(standing(), at(0, 0, 0), FRAME, { stands: true });
+      expect(watch.pictures).toBe(2);
+      sound(watch.found());
+    });
+
+    it('OUT OF PICTURES OF NO LENGTH, TWO THAT ARE THE SAME, a leap to somewhere else, and a leg straight to the last bit', () => {
+      const straight = standing();
+      for (const side of ['left', 'right'])
+        for (const bone of ['Shin', 'Foot']) pose3(straight, `${side}${bone}`, [0, -0.39, 0]);
+      const zero = standing();
+      for (const bone of ['leftToe', 'rightShin', 'leftHand', 'head']) pose3(zero, bone, [0, 0, 0]);
+      const long = standing();
+      for (let c = 0; c < 4; c += 1) long.rotation[of('leftShin') * 4 + c]! *= 1.0000005;
+      const none = standing();
+      none.rotation.fill(0, of('leftForearm') * 4, of('leftForearm') * 4 + 4);
+      const limits = new JointLimits(JOINTS, standing(), personLimits(JOINTS, standing(), PARTS));
+      for (const [i, pose] of [straight, zero, long, none].entries())
+        for (const dt of [FRAME, 0, 1e-9, 1]) {
+          const watch = new FigureWatch(JOINTS, PARTS, standing(), {
+            limits,
+            lets: Object.fromEntries(
+              ['leaps', 'races', 'shakes', 'jerks', 'slides', 'sinks', 'past', 'limps'].map(
+                (kind) => [kind, 0],
+              ),
+            ),
+          });
+          for (let k = 0; k < 12; k += 1)
+            watch.see(k % 3 === 0 ? standing() : pose, at(k === 6 ? 1e6 : 0, 0, 0), dt, {
+              stands: true,
+              told: pose,
+            });
+          sound(watch.found());
+          expect(
+            watch.found().filter(({ kind }) => kind === 'lost'),
+            `${i} at ${dt}`,
+          ).toEqual([]);
+        }
+    });
+
+    it('SAYS WHICH JOINT THE POSE IS BROKEN AT, AND WHEN, and goes on with the rest once it is whole', () => {
+      for (const [of3, name] of [
+        ['rotation', 'leftForearm'],
+        ['translation', 'spine'],
+        ['scale', 'rightShin'],
+      ] as const)
+        for (const bad of [Number.NaN, Infinity]) {
+          const broken = standing();
+          broken[of3][of(name) * (of3 === 'rotation' ? 4 : 3)] = bad;
+          const all = found(120, (k) => ({
+            pose:
+              k === 30
+                ? broken
+                : turned(standing(), 'rightUpperArm', about([1, 0, 0], k < 90 ? 0 : -1.2)),
+          }));
+          sound(all);
+          /* That joint and none that hangs from it, once, and nothing is taken for a leap out of nowhere. */
+          expect(all.filter(({ kind }) => kind === 'lost').map(({ says }) => says)).toEqual([
+            `"${name}" is not a number at 0.50 s`,
+          ]);
+          expect(all.filter(({ seconds }) => seconds < 1.4).length).toBe(1);
+          expect(kinds(all)).toContain('leaps rightHand');
+        }
+      expect(NAMES).toContain('leftForearm');
+    });
+
+    it('AND WHAT ELSE IT WAS TOLD: where they are, the pose they were given, how long it was, and what is let by', () => {
+      const lost = (all: readonly FigureFound[]): string[] =>
+        all.filter(({ kind }) => kind === 'lost').map(({ name }) => name);
+      const m = at(0, 0, 0);
+      m[12] = Number.NaN;
+      expect(lost(found(3, (k) => (k === 1 ? { m } : {})))).toEqual(['where they are']);
+      const watch = new FigureWatch(JOINTS, PARTS, standing());
+      const told = standing();
+      told.rotation[of('neck') * 4 + 3] = Number.NaN;
+      for (let k = 0; k < 9; k += 1)
+        watch.see(standing(), at(0, 0, 0), k === 5 ? Number.NaN : FRAME, {
+          stands: true,
+          told: k === 2 ? told : standing(),
+        });
+      expect(lost(watch.found()).sort()).toEqual(['how long it was', 'neck, as it was told']);
+      sound(watch.found());
+      expect(
+        () => new FigureWatch(JOINTS, PARTS, standing(), { lets: { slides: Number.NaN } }),
+      ).toThrow('slides');
+      /* No ground under one foot, or under both. */
+      for (const none of [
+        (x: number) => (x > 0 ? Number.NaN : 0),
+        () => Number.NaN,
+        () => -Infinity,
+      ]) {
+        const over = found(60, (k) => ({ m: at(0, 0.03 * k, 0) }), {
+          ground: none,
+          lets: { limps: 0, floats: 0, sinks: 0 },
+        });
+        sound(over);
+        expect(lost(over)).toEqual([]);
+      }
+    });
   });
 
   it('IS THE SAME JUDGE AT ANY RATE', () => {

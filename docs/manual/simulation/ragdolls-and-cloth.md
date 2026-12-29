@@ -396,6 +396,8 @@ export function sweater(
 
 - `isHeld` names what goes with the skeleton and is not loose at all. A garment hangs from there: a sweater from
   its neck and shoulders, trousers from their waist. Hold a cuff as well, or a sleeve slides off a hand that is lifted.
+  Trousers that go with the skeleton to the knee are loose from a hand's breadth under it, and wholly so a little further down:
+  a leg that is cloth across its knee is folded there, and comes out in a lump at the inside each time the knee bends.
 - `loose` is how far any point may be from where the skeleton has it: one distance, or a function of the point, with less
   for a sleeve than for the body. Near what holds it, it is less.
 - `lies` is where the points are on whoever wears it as the skeleton was bound, where that is not how the garment was cut. Cut a

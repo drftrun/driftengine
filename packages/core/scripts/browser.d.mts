@@ -17,6 +17,10 @@ export function launch(options?: {
   flags?: readonly string[];
   headless?: boolean;
   timeoutMs?: number;
+  /** A folder to keep the browser's compiled shaders in from one launch to the next. */
+  cache?: string | null;
 }): Promise<LaunchedBrowser>;
+export const SHADER_CACHES: readonly string[];
+export function copyShaderCaches(from: string, to: string): void;
 export function rendererName(client: CdpClient): Promise<string>;
 export function requireHardwareGpu(client: CdpClient): Promise<string>;

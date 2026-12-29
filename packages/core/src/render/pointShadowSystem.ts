@@ -311,6 +311,11 @@ export class PointShadowSystem<M extends PointShadowSource> {
     this.live.update(lights, this.chosen, this.chosenCount, x, y, z, frameDt);
   }
 
+  /** The camera has cut. See `LivePointShadowSet.cut`; what has arrived is made whole by `advance(Infinity)`, after the bakes. */
+  cut(): void {
+    this.live.cut();
+  }
+
   get liveMapCount(): number {
     return LIVE_POINT_SHADOW_MAPS;
   }

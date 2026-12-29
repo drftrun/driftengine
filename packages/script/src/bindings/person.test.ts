@@ -611,6 +611,22 @@ it('PUTS A CLIP ON A BODY IT WAS NOT MADE ON, once, and hands back the clip itse
   expect(fitted.durationSec).toBe(0.5);
 });
 
+it('keeps a joint of a fitted movement where it was for as long as is said, and brings a collar bone along, each number in its place', () => {
+  const asked: unknown[][] = [];
+  const kept = {} as AnimationClip;
+  const people = {
+    ...peopleMakers,
+    fitKeeping: (...all: unknown[]) => (asked.push(all), kept),
+    carryCollars: (...all: unknown[]) => (asked.push(all), kept),
+  } as typeof peopleMakers;
+  const own = animationImplementation(people) as Record<string, Call>;
+  const [clip, touch, limits, skeleton] = [{}, {}, {}, skeletonOf()];
+  expect(own['fitKeeping']?.(clip, touch, PARTS, REST, limits, 7, 0.4, 0.75, 0.12)).toBe(kept);
+  expect(own['carryCollars']?.(clip, skeleton, PARTS, REST, 0.33)).toBe(kept);
+  expect(asked[0]?.slice(5)).toEqual([{ joint: 7, from: 0.4, to: 0.75 }, 0.12]);
+  expect(asked[1]).toEqual([clip, skeleton, PARTS, REST, 0.33]);
+});
+
 it('makes a pinch of the fingers that hang from that hand, for a thing so thick and flesh so deep, in that order', () => {
   const { tip, palm = [], fingers = [] } = personHands(JOINTS, REST, PARTS).right;
   expect(fingers).toHaveLength(3);

@@ -58,6 +58,13 @@ const page = (y: number, isRight = false): Piece =>
     sheet([1, y + 0.002, 0], ...PAGE, isRight ? 'up' : 'down'),
   );
 
+/** The same 3 mm thick. */
+const page3 = (y: number, isRight = false): Piece =>
+  all(
+    sheet([1, y, 0], ...PAGE, isRight ? 'down' : 'up'),
+    sheet([1, y + 0.003, 0], ...PAGE, isRight ? 'up' : 'down'),
+  );
+
 describe('two sheets that look at each other', () => {
   it('ARE FOUND, WITH HOW MUCH OF THEM THERE IS, HOW FAR APART THEY ARE AND WHERE', () => {
     const found = facingSheets(page(0.5));
@@ -117,6 +124,82 @@ describe('two sheets that look at each other', () => {
     expect(facingSheets(slot)).toBeNull();
   });
 
+  it('NOR OF A LINING, OR OF A PLATE ON WHAT IT LIES ON: BETWEEN THE TWO IT IS OUTSIDE OF BOTH, AND BETWEEN TWO INSIDES IT IS NOT', () => {
+    /* A plate 4 mm thick without its rim, so that it is closed nowhere, half a millimetre over a slab that is open below. */
+    const slab = all(sheet([0, 0, 0], 1, 1, 'up'), sheet([0, -0.1, 0], 1, 1, 'down'));
+    const plate = all(sheet([0, 5e-4, 0], 1, 1, 'down'), sheet([0, 0.0045, 0], 1, 1, 'up'));
+    expect(facingSheets(all(slab, plate))).toBeNull();
+    /* The lining of a coat: the cloth of it 6 mm thick, and that of the lining 2 mm, 1 mm apart. */
+    const cloth = (y: number, thick: number): Piece =>
+      all(sheet([0, y, 0], 0.5, 0.8, 'down'), sheet([0, y + thick, 0], 0.5, 0.8, 'up'));
+    expect(facingSheets(all(cloth(0, 0.002), cloth(0.003, 0.006)))).toBeNull();
+    /* The plate the wrong way round lies there as well, and is one. */
+    const wrong = all(sheet([0, 5e-4, 0], 1, 1, 'up'), sheet([0, 0.0045, 0], 1, 1, 'down'));
+    expect(facingSheets(all(slab, wrong))?.gap).toBeCloseTo(0.004, 5);
+  });
+
+  it('nor of a thing with two sides whose every triangle is there once for each side of it', () => {
+    const plate = page(0.5, true);
+    const other = page(0.5);
+    expect(facingSheets(all(plate, other))).toBeNull();
+  });
+
+  it('NOR OF ONE SHEET FOLDED OVER ITSELF, OR OF TWO LEAVES THAT CROSS: TWO SIDES OF ONE THING END WHERE THE OTHER DOES', () => {
+    /** One cloth of `rows` across, each a height along it, 60 cm wide. */
+    const cloth = (rows: readonly (readonly [x: number, y: number])[]): Piece => {
+      const positions = rows.flatMap(([x, y]) => [x, y, 0, x, y, 0.6]);
+      const indices = rows.slice(1).flatMap((_, i) => {
+        const a = i * 2;
+        return [a, a + 1, a + 2, a + 1, a + 3, a + 2];
+      });
+      return { positions: Float32Array.from(positions), indices: Uint32Array.from(indices) };
+    };
+    /* It goes along, comes back 3 mm above itself for 10 cm of its 60, and then up and away: a pleat. */
+    const up = Array.from({ length: 13 }, (_, i): [number, number] => [i * 0.05, 0]);
+    const back: [number, number][] = [
+      [0.6, 0.003],
+      [0.55, 0.003],
+      [0.5, 0.003],
+      [0.45, 0.05],
+      [0.4, 0.1],
+      [0.35, 0.15],
+    ];
+    expect(facingSheets(cloth([...up, ...back]))).toBeNull();
+    /* The same cloth brought back over all of itself is two sides, and joined at one edge. */
+    const over = up.map(([x]): [number, number] => [x, 0.003]).reverse();
+    expect(facingSheets(cloth([...up, ...over]))?.area).toBeCloseTo(0.72, 1);
+
+    /* A leaf over a tenth of another, corner over corner. */
+    const leaves = all(
+      sheet([0, 0, 0], 0.4, 0.4, 'up', 16),
+      sheet([0.27, 0.002, 0.27], 0.4, 0.4, 'down', 16),
+    );
+    expect(facingSheets(leaves)).toBeNull();
+  });
+
+  it('nor of one sheet that lies face down on a floor, which is a label the wrong way round and not a thing with two sides', () => {
+    const floor = sheet([0, 0, 0], 3, 3, 'up', 30);
+    expect(facingSheets(all(floor, sheet([1, 0.001, 1], 0.3, 0.3, 'down')))).toBeNull();
+  });
+
+  it('and is said of the pages of a book with their insides out, however near together they lie', () => {
+    /* 3 mm thick and 1 mm from one another: what is nearest to a sheet is the page next to it, behind its back. */
+    const found = facingSheets(all(page3(0), page3(0.004), page3(0.008), page3(0.012)));
+    expect(found?.area).toBeCloseTo(0.48, 2);
+    expect(found?.gap).toBeCloseTo(0.003, 5);
+    const right = [0, 0.004, 0.008, 0.012].map((y) => page3(y, true));
+    expect(facingSheets(all(...right))).toBeNull();
+  });
+
+  it('nor of two narrow strips that stand together like the walls of a slot, though they are all there is of them', () => {
+    const strip = (x: number, looks: 1 | -1, deep: number): Piece => ({
+      positions: Float32Array.from([x, 0, 0, x, 0, 2, x, -deep, 0, x, -deep, 2]),
+      indices: Uint32Array.from(looks > 0 ? [0, 1, 2, 1, 3, 2] : [0, 2, 1, 1, 2, 3]),
+    });
+    expect(facingSheets(all(strip(0, 1, 0.006), strip(0.003, -1, 0.006)))).toBeNull();
+    expect(facingSheets(all(strip(0, 1, 0.06), strip(0.003, -1, 0.06)))).not.toBeNull();
+  });
+
   it('nor of sheets further apart than two sides of one thing are, for how large it is and in what unit it is told', () => {
     const apart = (y: number, size = 1): Piece =>
       all(sheet([0, 0, 0], size, size, 'up'), sheet([0, y, 0], size, size, 'down'));
@@ -157,6 +240,7 @@ describe('two sheets that look at each other', () => {
     /* The two pages are one page twice, which is written once and looked at once. */
     const about = told.filter((line) => line.includes('look at each other'));
     expect(about).toHaveLength(1);
+    expect(about[0]).toMatch(/If its outside is another mesh, it is right as it is/);
     expect(about[0]).toMatch(/mesh 0 "paper" has 1200 square centimetres .* 2\.0 mm away/);
   });
 });

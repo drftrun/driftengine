@@ -77,6 +77,29 @@ describe('eyes that are awake', () => {
     }
   });
 
+  it('LOOK WHERE THEY ARE TO THOUGH THE HEAD WAS BUILT TILTED: which way they look then is up or down as well', () => {
+    for (const tilt of [0.3, -0.25]) {
+      /* Built with its head bowed or thrown back, and its eyes and lids with it. */
+      const built = (): Pose => {
+        const pose = standing();
+        pose.rotation.set(about([1, 0, 0], tilt), 4);
+        return pose;
+      };
+      const one = new AwakeEyes(
+        JOINTS,
+        {
+          eyes: [{ eye: 'leftEye', lid: 'leftLid' }, { eye: 'rightEye' }],
+          front: [0, -Math.sin(tilt), Math.cos(tilt)],
+        },
+        built(),
+      );
+      const face: V = [0.1, 1.62 - Math.sin(tilt) * 0.8, 0.9];
+      const shown = after(one, 0.5, { to: face }, built());
+      expect(off(shown, 'leftEye', face), `${tilt}`).toBeLessThan(3.2);
+      expect(off(shown, 'rightEye', face), `${tilt}`).toBeLessThan(3.2);
+    }
+  });
+
   it('TURN NO FARTHER THAN EYES DO, and let what is behind them be', () => {
     const one = eyes();
     for (const to of [

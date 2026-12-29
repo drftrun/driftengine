@@ -263,7 +263,7 @@ test('a shining surface takes a highlight from the sun, and only where it is ask
     'vec3 sunHighlight = sunColor * sunLobe * sunSpec * sunShade * sunFacing;',
   );
   expect(source, "the look's lobe unless the surface asks for GGX's own").toContain(
-    ': specularLobe(sunNdh, surfaceRoughness);',
+    ': specularLobe(sunNdh, surfaceRoughness) * lobeShare(ndl, surfaceRoughness);',
   );
   /*
    * **Both halves, because the split is the whole point.** A dielectric's share goes in before the
@@ -1633,7 +1633,9 @@ test('HAIR IS SHADOWED WHICHEVER WAY ITS CARD FACES, by a head no thicker than a
   /* A child's head is some twelve centimetres through at the brow, and a lock lies a centimetre or two off it. */
   expect(offset).toBeGreaterThan(0.02);
   expect(offset).toBeLessThan(0.06);
-  expect(source).toContain('float compare = tapReceiverDepth - tolerance / uShadowDepthSpan;');
+  expect(source).toContain(
+    'float compare = tapReceiverDepth - tolerance / uShadowDepthSpan - sunLeeway(away, spread);',
+  );
   /* And a lamp's, where the card is turned from it. */
   expect(source).toContain(
     'if (MODEL_HAIR) { if (ndl <= 0.0) receiverPoint = vWorldPos + toLight / max(dist, 1e-4) * HAIR_OFFSET; }',

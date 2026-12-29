@@ -198,9 +198,10 @@ void standardLight(vec3 l, float sourceRadius, float dist) {
   float ndh = max(dot(mNormal, h), 0.0);
   float lobe = physicalSpecular()
     ? physicalLobe(ndh, ndl, dot(mNormal, mToEye), mRoughness, sourceRadius, dist)
-    : sourceRadius > 0.0
-      ? sphereLobe(ndh, mRoughness, sourceRadius, dist)
-      : specularLobe(ndh, mRoughness);
+    : lobeShare(ndl, mRoughness) *
+      (sourceRadius > 0.0
+        ? sphereLobe(ndh, mRoughness, sourceRadius, dist)
+        : specularLobe(ndh, mRoughness));
   vec3 tint = highlightTint(mSpecColor, max(dot(mToEye, h), 0.0), mMetal);
   mDiffuse = mAlbedo * ndl * (1.0 - mMetal);
   mSpecular = ndl > 0.0 ? tint * lobe : vec3(0.0);

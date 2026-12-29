@@ -1,4 +1,5 @@
 /** Shader compilation with fail-fast diagnostics (init-time only, never per-frame). */
+import { nameProgram } from './compiledSince.ts';
 import { inDepthOf } from './depthConvention.ts';
 import { fourJoints } from './shaders/jointPairs.ts';
 
@@ -21,6 +22,7 @@ export function compileProgram(
   if (feedback !== undefined) {
     gl.transformFeedbackVaryings(program, feedback as string[], gl.SEPARATE_ATTRIBS);
   }
+  nameProgram(program, label, true);
   gl.linkProgram(program);
   gl.deleteShader(vs);
   gl.deleteShader(fs);
@@ -66,6 +68,7 @@ export function startProgram(
   if (program === null) throw new Error(`[${label}] createProgram failed`);
   gl.attachShader(program, vertex);
   gl.attachShader(program, fragment);
+  nameProgram(program, label, false);
   gl.linkProgram(program);
   noteDeclared(program, vertexSource, fragmentSource);
   return { program, vertex, fragment, label };

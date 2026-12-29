@@ -9,6 +9,8 @@
  * **What is held stays where it is told**: a foot that stands, a hand that has hold of something. Hips that come later than they were told would take both along, so each such limb is bent to
  * where its end was to be, and the hips wait no longer than a standing leg is long.
  *
+ * What is held is not judged either: a knee that is thrown by where its foot was put is right by its foot and is none of this one's (`EvenKnee`). And a joint may turn by forty-eight degrees more in a picture before anything is caught of somebody who strikes, and a twitch of a knee is eighteen.
+ *
  * `caught` counts what it had to catch that nobody had begun, and `who` says which joint that was last. It is a sign of something wrong further up and is 0 in somebody who only walks and runs: count it in a test.
  * What it gives up is a third of a second of anything that is meant to be sudden, so an arm that strikes is held as well. What would make it wrong is to keep hands out of a body before it: do that after.
  */

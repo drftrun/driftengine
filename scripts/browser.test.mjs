@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 
-import { reapOrphanProfiles } from '../packages/core/scripts/browser.mjs';
+import { copyShaderCaches, reapOrphanProfiles } from '../packages/core/scripts/browser.mjs';
 
 /** A fake profile set: two owned by live processes, two by dead ones, one unreadable. */
 function fixture() {
@@ -111,4 +114,29 @@ test('A BROWSER IS LOOKED FOR WHERE EACH SYSTEM INSTALLS ONE, AND EDGE IS THE LA
   );
   assert.equal(browserCandidates('darwin', {}).length, 3);
   assert.equal(browserCandidates('linux')[0], '/opt/google/chrome/chrome');
+});
+
+test('A KEPT CACHE IS WHAT THE LAST BROWSER COMPILED AND NOTHING ELSE OF ITS PROFILE', () => {
+  const [profile, kept] = [
+    mkdtempSync(path.join(tmpdir(), 'cache-from-')),
+    mkdtempSync(path.join(tmpdir(), 'cache-to-')),
+  ];
+  try {
+    const put = (root, name, text) => {
+      mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+      writeFileSync(path.join(root, name), text);
+    };
+    put(profile, 'Default/GPUCache/data_1', 'new');
+    put(profile, 'Default/Cookies', 'not a shader');
+    put(kept, 'Default/GPUCache/data_1', 'old');
+    put(kept, 'Default/GPUCache/data_9', 'of an older one');
+    put(kept, 'ShaderCache/data_0', 'kept, since the new one has none');
+    copyShaderCaches(profile, kept);
+    assert.equal(readFileSync(path.join(kept, 'Default/GPUCache/data_1'), 'utf8'), 'new');
+    assert.equal(existsSync(path.join(kept, 'Default/GPUCache/data_9')), false);
+    assert.equal(existsSync(path.join(kept, 'ShaderCache/data_0')), true);
+    assert.equal(existsSync(path.join(kept, 'Default/Cookies')), false);
+  } finally {
+    for (const root of [profile, kept]) rmSync(root, { recursive: true, force: true });
+  }
 });

@@ -8,6 +8,7 @@
  * **Legs may be in each other as deep as they were recorded, up to `brush`**: thighs brush in everybody who walks. Pushed apart until nothing touched, feet
  * go on two tracks a foot from each other and the hips swing from one to the other.
  */
+import type { AnimationClip } from '@driftengine/drft';
 import { mat4, vec3 } from 'gl-matrix';
 
 import type { PersonJoints } from '../alive/standing.ts';
@@ -62,6 +63,8 @@ export class Contact {
   readonly ground: Ground;
   /** How many places of legs there are, which is how many numbers a recording's own depth is, a picture. */
   readonly brushing: number;
+  /** How deep the left arm, the right one and all that is neither was at most when `ask` was last asked, past what it may be, in metres. */
+  readonly deepest = new Float64Array(3);
   private readonly askings: readonly Asking[];
   private readonly arms: readonly (readonly [root: number, mid: number, tip: number])[];
   private readonly hands: readonly Points[];
@@ -70,7 +73,7 @@ export class Contact {
 
   constructor(
     private readonly skeleton: Skeleton,
-    touch: BodyTouch,
+    private readonly touch: BodyTouch,
     person: PersonJoints,
   ) {
     const { solid } = touch;
@@ -184,6 +187,25 @@ export class Contact {
     });
   }
 
+  /** Which arm a joint is of, 0 for the left one and 1 for the right, or −1. */
+  armOf(joint: number): number {
+    const { joints } = this.skeleton;
+    for (let j = joint; j >= 0; j = joints[j]?.parent ?? -1) {
+      const arm = this.arms.findIndex(([root]) => root === j);
+      if (arm >= 0) return arm;
+    }
+    return -1;
+  }
+
+  /** Which arms are crossed with the other in a clip at a moment, and so are asked nothing. */
+  crossed(clip: AnimationClip, seconds: number): readonly boolean[] {
+    const { touch } = this;
+    return this.arms.map(([, , tip]) => {
+      const name = touch.names.find((one) => touch.jointsOf(one)[2] === tip);
+      return name !== undefined && touch.areCrossed(clip, name, seconds);
+    });
+  }
+
   /** Have the body be where its skeleton is. */
   follow(): void {
     const { palette } = this.skeleton;
@@ -218,8 +240,8 @@ export class Contact {
     from: number,
     free: readonly boolean[],
   ): number {
-    const { ground } = this;
-    let worst = 0;
+    const { ground, deepest } = this;
+    deepest.fill(0);
     for (const asking of this.askings) {
       if (asking.arm >= 0 && free[asking.arm] === true) continue;
       const parts = this.partsNear(asking);
@@ -232,7 +254,8 @@ export class Contact {
         const past = -(HIT[FAR] as number) - may;
         if (past <= 0) continue;
         /* Legs are no fault of a clip's: what is left of those is flesh, and nobody's to put right by spreading them. */
-        if (brushes < 0) worst = Math.max(worst, past);
+        const of = asking.arm < 0 ? 2 : asking.arm;
+        if (brushes < 0) deepest[of] = Math.max(deepest[of] as number, past);
         if (pushes === null) continue;
         const [x, y, z] = AT as unknown as [number, number, number];
         const by = much * past;
@@ -243,7 +266,7 @@ export class Contact {
         pushes.push(HIT[PART] as number, x, y, z, ox, oy, oz);
       }
     }
-    return worst;
+    return Math.max(...deepest);
   }
 
   /** How far the hand of an arm is from anything that is not that arm, by the four places of it that are nearest, and which part of a body that is: −1 for none. */

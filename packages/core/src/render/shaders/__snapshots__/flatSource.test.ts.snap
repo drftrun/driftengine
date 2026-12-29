@@ -2,22 +2,22 @@
 
 exports[`all sixteen fragment permutations are stable, by hash 1`] = `
 {
-  "directionalShadows": "03645de7:355783",
-  "directionalShadows+environmentProbe": "9d302a58:382339",
-  "directionalShadows+environmentProbe+nightEmissive": "d6ee618a:384884",
-  "directionalShadows+nightEmissive": "46ec05f3:358328",
-  "environmentProbe": "faa08e23:352265",
-  "environmentProbe+nightEmissive": "95151eaf:354810",
-  "nightEmissive": "362564e4:328254",
-  "none": "99b8f5be:325709",
-  "pointShadows": "b50490e5:366617",
-  "pointShadows+directionalShadows": "97c93590:396691",
-  "pointShadows+directionalShadows+environmentProbe": "87d0c3df:423247",
-  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "0a542bc7:425792",
-  "pointShadows+directionalShadows+nightEmissive": "49da5956:399236",
-  "pointShadows+environmentProbe": "0dc362b0:393173",
-  "pointShadows+environmentProbe+nightEmissive": "45f79632:395718",
-  "pointShadows+nightEmissive": "5c998bad:369162",
+  "directionalShadows": "ac8ca66a:360037",
+  "directionalShadows+environmentProbe": "67004faf:386593",
+  "directionalShadows+environmentProbe+nightEmissive": "3d1e0863:389138",
+  "directionalShadows+nightEmissive": "dcf30fc8:362582",
+  "environmentProbe": "3a40d706:353318",
+  "environmentProbe+nightEmissive": "5272db36:355863",
+  "nightEmissive": "92e52489:329307",
+  "none": "020f87bb:326762",
+  "pointShadows": "86b3b1a8:367670",
+  "pointShadows+directionalShadows": "f6883da9:400945",
+  "pointShadows+directionalShadows+environmentProbe": "95bb35a0:427501",
+  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "a081684e:430046",
+  "pointShadows+directionalShadows+nightEmissive": "80dc3115:403490",
+  "pointShadows+environmentProbe": "3e0081d1:394226",
+  "pointShadows+environmentProbe+nightEmissive": "bb4b5bf7:396771",
+  "pointShadows+nightEmissive": "503ea7f0:370215",
 }
 `;
 
@@ -1497,6 +1497,20 @@ float specularLobe(float ndh, float roughness) {
 }
 
 /**
+ * What is left of the lobe where a surface turns away from its light: 1 where the two face, and nothing at the edge.
+ *
+ * The distribution knows only the angle halfway, so with a peak of one it was as bright on a rough metal ball right up to where the light ends as in the middle, and ended there in a line. A rough
+ * surface shades itself: this is Schlick's masking for the light's side, scaled to 1 head-on as the lobe is. At a roughness of 1 it is the cosine, a matte surface's own fall-off, and below 0.1 a
+ * polished one keeps 92% of its spot six degrees from the edge.
+ *
+ * What it gives up is the eye's side of the same term, which would brighten a rough edge. GGX's own lobe (\`physicalLobe\`) has both, and is not multiplied by this.
+ */
+float lobeShare(float ndl, float roughness) {
+  float a = max(roughness * roughness, MIN_LOBE_ALPHA);
+  return ndl / (ndl + a * (1.0 - ndl));
+}
+
+/**
  * The same lobe from a source that has a size, rather than from a point.
  *
  * **A light with no size has a reflection with no size**, and a reflection smaller than a
@@ -2520,21 +2534,53 @@ vec2 sunTexel(int i, int aside, vec2 low) {
 }
 
 /*
- * The moving layer at its own place, where it has a matrix of its own (movingSun.ts): the coarse
- * test of shadowFactor, and its filter, each against the moving map's own depth span, and lit by
- * how far inside the moving map's square the receiver stands rather than cut at its border.
+ * **Where a pixel covers more of the map than that square, the same reads are spread over all it covers.** Twenty metres off and
+ * seen at a flat angle a pixel is a third of a metre long, which is forty texels of a fine map, and a square of three in the middle of
+ * it hits the shadow of a pole or misses it: single dark pixels with gaps between, one in three or four. Read all along the pixel, each
+ * pixel has the share of it that is in shade, which is one faint line.
+ *
+ * What it gives up is a shadow at the foot of something that far away, since a read a metre off is let be that much nearer the sun (see
+ * \`sunLeeway\`) before it counts. What would make it wrong is ground that rises and falls within a pixel by more than that.
  */
-float movingSunCoarse(vec3 pm, float span) {
-  float inside = sunMapFade(pm);
-  if (inside <= 0.0) return 1.0;
-  float stored = textureLod(uSunShadows, vec3(pm.xy, 1.0), 0.0).r;
-  return mix(1.0, directionalVisibilityAt(pm.z, pm.z - 1.0 / span, stored, span), inside);
+
+/* A pixel's longer side in a map, in texels. Above every return that depends on a varying, for its derivatives. Its shorter one is within the square nearly
+   everywhere, and two numbers more to keep for each map are registers that some cards have not got. */
+vec2 sunPixel(vec2 at) {
+  vec2 a = dFdx(at) * uShadowMapSize;
+  vec2 b = dFdy(at) * uShadowMapSize;
+  return dot(a, a) > dot(b, b) ? a : b;
+}
+/* How much of the way from the square to all of the pixel: none while the square covers it, and all from twice as long. */
+float sunSpread(vec2 pixel, int aside) {
+  return clamp(length(pixel) / float(aside) - 1.0, 0.0, 1.0);
+}
+/* Where the square's texel is read then: moved along the pixel, each of them by a step more, and eight texels a step at most. */
+vec2 sunSpreadTexel(vec2 texel, vec2 pixel, float spread, int i, int count) {
+  if (spread <= 0.0) return texel;
+  float n = float(count);
+  float along = ((float(i) + 0.5) / n - 0.5) * min(1.0, 8.0 * n / length(pixel));
+  return floor(texel + pixel * along * spread + 0.5);
+}
+/* How much nearer the sun what shades a place may be before it counts, for a read that far from it: a seventh of the way there. */
+float sunLeeway(vec2 away, float spread) {
+  return 0.15 * length(away) * spread;
 }
 
-float movingSunFiltered(vec3 pm, vec2 gradient, float span, float tolerance) {
-  float inside = sunMapFade(pm);
-  if (inside <= 0.0) return 1.0;
+/*
+ * The moving layer at its own place, where it has a matrix of its own (movingSun.ts): the coarse
+ * test of shadowFactor, and its filter, each against the moving map's own depth span. Outside the map's square there is none
+ * of it; inside it whoever asks has it come and go with \`sunMapFade\`.
+ */
+float movingSunCoarse(vec3 pm, float span) {
+  if (sunMapFade(pm) <= 0.0) return 1.0;
+  float stored = textureLod(uSunShadows, vec3(pm.xy, 1.0), 0.0).r;
+  return directionalVisibilityAt(pm.z, pm.z - 1.0 / span, stored, span);
+}
+
+float movingSunFiltered(vec3 pm, vec2 gradient, vec2 pixel, float span, float tolerance) {
+  if (sunMapFade(pm) <= 0.0) return 1.0;
   int aside = sunTapsAside();
+  float spread = sunSpread(pixel, aside);
   float reach = float(aside) * 0.5;
   vec2 cell = pm.xy * uShadowMapSize - 0.5;
   vec2 low = floor(cell - reach) + 1.0;
@@ -2545,16 +2591,17 @@ float movingSunFiltered(vec3 pm, vec2 gradient, float span, float tolerance) {
     if (i >= aside * aside) break;
     vec2 texel = sunTexel(i, aside, low);
     vec2 near = reach - abs(texel - cell);
-    vec2 texelCentre = (texel + 0.5) / uShadowMapSize;
-    float slopeOffset = clamp(dot(gradient, texelCentre - pm.xy), -slopeLimit, slopeLimit);
-    float tapReceiverDepth = pm.z + slopeOffset;
+    float weight = mix(max(near.x, 0.0) * max(near.y, 0.0), reach * reach * 0.25, spread);
+    vec2 texelCentre = (sunSpreadTexel(texel, pixel, spread, i, aside * aside) + 0.5) / uShadowMapSize;
+    vec2 away = texelCentre - pm.xy;
+    float limit = max(slopeLimit, 4.9 * length(away));
+    float tapReceiverDepth = pm.z + clamp(dot(gradient, away), -limit, limit);
     float stored = textureLod(uSunShadows, vec3(texelCentre, 1.0), 0.0).r;
-    float tap = directionalVisibilityAt(tapReceiverDepth, tapReceiverDepth - tolerance / span, stored, span);
-    float weight = max(near.x, 0.0) * max(near.y, 0.0);
-    lit += tap * weight;
+    float compare = tapReceiverDepth - tolerance / span - sunLeeway(away, spread);
+    lit += directionalVisibilityAt(tapReceiverDepth, compare, stored, span) * weight;
     taken += weight;
   }
-  return mix(1.0, lit / max(taken, 1e-4), inside);
+  return lit / max(taken, 1e-4);
 }
 
 /* \`tolerance\` is how much nearer the sun what shadows a point has to be, in metres: 14 cm for a surface (see the filter below). */
@@ -2591,9 +2638,12 @@ float shadowFactor(float directionalNdl, float tolerance) {
      here beside the static layer's for the same reason: above every varying-dependent return. */
   vec3 pm = p;
   vec2 movingGradient = depthGradient;
+  vec2 pixel = sunPixel(p.xy);
+  vec2 movingPixel = pixel;
   if (MOVING_SUN) {
     pm = movingSunAt();
     movingGradient = receiverPlaneDepthGradient(pm);
+    movingPixel = sunPixel(pm.xy);
   }
 
   // Near a surface's own light terminator its direct-light term is already
@@ -2659,10 +2709,15 @@ float shadowFactor(float directionalNdl, float tolerance) {
   bool peel = (uSunLayers & 1) != 0;
   bool movers = (uSunLayers & 2) != 0;
   /* How much of the answer is the near map's, which holds everything round the camera: all of it well inside its
-     square, and none at its border, where it hands over to the static one. See SUN_HAS_NEAR. */
+     square, and none at its border, where it hands over to the static one. See SUN_HAS_NEAR.
+     **One in place of the other and not one times the other**: a map that holds only what moves is laid over the still one, and the near
+     one has everything in it. Multiplied, each faded toward lit, they let a quarter of the sun into full shade half way between them, in a band that
+     walked along with the camera. */
   float near = 0.0;
+  float round = 0.0;
   if (MOVING_SUN) {
-    near = (uSunLayers & 4) != 0 ? sunMapFade(pm) : 0.0;
+    round = sunMapFade(pm);
+    near = (uSunLayers & 4) != 0 ? round : 0.0;
   }
   float coarseCompare = p.z - 1.0 / uShadowDepthSpan;
   float coarse =
@@ -2673,13 +2728,26 @@ float shadowFactor(float directionalNdl, float tolerance) {
   /* Read where a pass of this frame has filled it, at its own place as at the static one's: a map nobody drew again holds
      another place's shadows, which lay on the ground of whatever was looked at next. */
   if (MOVING_SUN) {
-    if (movers) coarse = mix(coarse, 1.0, near) * movingSunCoarse(pm, movingSunSpan());
+    if (movers) {
+      float own = movingSunCoarse(pm, movingSunSpan());
+      coarse = near > 0.0 ? mix(coarse, own, near) : coarse * mix(1.0, own, round);
+    }
   } else if (movers) {
     coarse *=
       directionalVisibility(p.z, coarseCompare, textureLod(uSunShadows, vec3(p.xy, 1.0), 0.0).r);
   }
   float strength = uShadowStrength * edgeFade * lowElevationFade;
   if (receiverFade <= 0.0) return mix(1.0, coarse, strength);
+
+  /* The moving map first, so that nothing of it has to be kept through the other's loop: registers are what this stage runs out of. */
+  float own = 1.0;
+  if (MOVING_SUN) {
+    if (movers) {
+      /* A map with texels of a centimetre may stand closer to what casts: fourteen of them is a gap under a foot. */
+      own = movingSunFiltered(pm, movingGradient, movingPixel, movingSunSpan(), near > 0.0 ? min(tolerance, 0.045) : tolerance);
+      if (near <= 0.0) own = mix(1.0, own, round);
+    }
+  }
 
   int aside = sunTapsAside();
   float reach = float(aside) * 0.5;
@@ -2711,6 +2779,7 @@ float shadowFactor(float directionalNdl, float tolerance) {
   // comparison creates on large grazing surfaces, without increasing the
   // contact gap. The residual 14 cm tolerance is projection-size independent;
   // unlike the old normalised bias, it cannot silently grow toward a metre.
+  float spread = sunSpread(pixel, aside);
   float staticLit = 0.0;
   float peeledLit = 0.0;
   float dynamicLit = 0.0;
@@ -2719,15 +2788,16 @@ float shadowFactor(float directionalNdl, float tolerance) {
     if (i >= aside * aside || near >= 1.0) break;
     vec2 texel = sunTexel(i, aside, low);
     vec2 nearness = max(reach - abs(texel - cell), 0.0);
-    float weight = nearness.x * nearness.y;
+    float weight = mix(nearness.x * nearness.y, reach * reach * 0.25, spread);
     /* The plane's depth is followed to the texel's own middle, since that is where the depth that is read was drawn. Followed to
        anywhere else in it, up to half a texel of slope goes uncompensated, and a grazing face shows it as ribs. */
-    vec2 texelCentre = (texel + 0.5) / uShadowMapSize;
+    vec2 texelCentre = (sunSpreadTexel(texel, pixel, spread, i, aside * aside) + 0.5) / uShadowMapSize;
+    vec2 away = texelCentre - p.xy;
     /* Clamped, not the raw product: see slopeLimit above. Compensation this large is already past
-       the slope the receiver fade draws anything on, so the clamp costs no picture. */
-    float slopeOffset = clamp(dot(depthGradient, texelCentre - p.xy), -slopeLimit, slopeLimit);
-    float tapReceiverDepth = p.z + slopeOffset;
-    float compare = tapReceiverDepth - tolerance / uShadowDepthSpan;
+       the slope the receiver fade draws anything on, so the clamp costs no picture. A read that is farther off may climb as far as that slope takes it. */
+    float limit = max(slopeLimit, 4.9 * length(away));
+    float tapReceiverDepth = p.z + clamp(dot(depthGradient, away), -limit, limit);
+    float compare = tapReceiverDepth - tolerance / uShadowDepthSpan - sunLeeway(away, spread);
     /*
      * \`textureLod\` rather than \`texture\`, by the rule \`AGENTS.md\` records on 2026-08-07:
      * this loop is reached through a branch on \`vLightPos\`, which is not uniform, and an
@@ -2766,12 +2836,8 @@ float shadowFactor(float directionalNdl, float tolerance) {
   float tapCount = max(taken, 1e-4);
   staticLit /= tapCount;
   peeledLit /= tapCount;
-  /* A map with texels of a centimetre may stand closer to what casts: fourteen of them is a gap under a foot. */
   if (MOVING_SUN) {
-    dynamicLit = 1.0;
-    if (movers) {
-      dynamicLit = movingSunFiltered(pm, movingGradient, movingSunSpan(), near > 0.0 ? min(tolerance, 0.045) : tolerance);
-    }
+    dynamicLit = own;
   } else {
     dynamicLit = dynamicLit / tapCount;
   }
@@ -2780,7 +2846,8 @@ float shadowFactor(float directionalNdl, float tolerance) {
   // caster keeps its own distance fade, and their transmissions compose
   // monotonically. The peeled layer holds the second static occluder that a
   // conventional one-depth map would discard; movers remain independent too.
-  float lit = mix(staticLit * peeledLit, 1.0, near) * dynamicLit;
+  float still = staticLit * peeledLit;
+  float lit = near > 0.0 ? mix(still, dynamicLit, near) : still * dynamicLit;
 
   return mix(1.0, mix(coarse, lit, receiverFade), strength);
 }
@@ -3666,9 +3733,10 @@ void standardLight(vec3 l, float sourceRadius, float dist) {
   float ndh = max(dot(mNormal, h), 0.0);
   float lobe = physicalSpecular()
     ? physicalLobe(ndh, ndl, dot(mNormal, mToEye), mRoughness, sourceRadius, dist)
-    : sourceRadius > 0.0
-      ? sphereLobe(ndh, mRoughness, sourceRadius, dist)
-      : specularLobe(ndh, mRoughness);
+    : lobeShare(ndl, mRoughness) *
+      (sourceRadius > 0.0
+        ? sphereLobe(ndh, mRoughness, sourceRadius, dist)
+        : specularLobe(ndh, mRoughness));
   vec3 tint = highlightTint(mSpecColor, max(dot(mToEye, h), 0.0), mMetal);
   mDiffuse = mAlbedo * ndl * (1.0 - mMetal);
   mSpecular = ndl > 0.0 ? tint * lobe : vec3(0.0);
@@ -3766,7 +3834,7 @@ void anisotropicLight(vec3 l, float sourceRadius, float dist) {
   mDiffuse = mAlbedo * ndl * (1.0 - mMetal);
   float lobe = physicalSpecular()
     ? anisotropicPhysical(l, h, ndl, sourceRadius, dist)
-    : anisotropicLobe(h, sourceRadius, dist);
+    : anisotropicLobe(h, sourceRadius, dist) * lobeShare(ndl, mRoughness);
   mSpecular = ndl > 0.0 ? tint * lobe : vec3(0.0);
 }
 
@@ -6585,7 +6653,7 @@ void main() {
     float sunNdh = max(dot(n, halfway), 0.0);
     float sunLobe = physicalSpecular()
       ? physicalLobe(sunNdh, ndl, dot(n, normalize(uCameraPos - vWorldPos)), surfaceRoughness, 0.0, 1.0)
-      : specularLobe(sunNdh, surfaceRoughness);
+      : specularLobe(sunNdh, surfaceRoughness) * lobeShare(ndl, surfaceRoughness);
     vec3 sunHighlight = sunColor * sunLobe * sunSpec * sunShade * sunFacing;
     if (modelled) sunHighlight = sunModelSpecular;
     /*
@@ -7701,7 +7769,8 @@ void main() {
           float lampNdh = max(dot(n, lampHalfway), 0.0);
           float lampLobe = physicalSpecular()
             ? physicalLobe(lampNdh, ndl, dot(n, toEyeLamp), surfaceRoughness, lightSourceRadius, dist)
-            : sphereLobe(lampNdh, surfaceRoughness, lightSourceRadius, dist);
+            : sphereLobe(lampNdh, surfaceRoughness, lightSourceRadius, dist) *
+              lobeShare(ndl, surfaceRoughness);
           /* Held back with the diffuse half, and shadowed by the same term it always was. */
           vec3 lampHighlight = lightColor * lampLobe * lampSpec * shape * lightWeight;
           lampOpen += lampHighlight;

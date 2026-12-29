@@ -178,6 +178,20 @@ float specularLobe(float ndh, float roughness) {
 }
 
 /**
+ * What is left of the lobe where a surface turns away from its light: 1 where the two face, and nothing at the edge.
+ *
+ * The distribution knows only the angle halfway, so with a peak of one it was as bright on a rough metal ball right up to where the light ends as in the middle, and ended there in a line. A rough
+ * surface shades itself: this is Schlick's masking for the light's side, scaled to 1 head-on as the lobe is. At a roughness of 1 it is the cosine, a matte surface's own fall-off, and below 0.1 a
+ * polished one keeps 92% of its spot six degrees from the edge.
+ *
+ * What it gives up is the eye's side of the same term, which would brighten a rough edge. GGX's own lobe (\`physicalLobe\`) has both, and is not multiplied by this.
+ */
+float lobeShare(float ndl, float roughness) {
+  float a = max(roughness * roughness, MIN_LOBE_ALPHA);
+  return ndl / (ndl + a * (1.0 - ndl));
+}
+
+/**
  * The same lobe from a source that has a size, rather than from a point.
  *
  * **A light with no size has a reflection with no size**, and a reflection smaller than a

@@ -43,6 +43,11 @@ export class SkippedDraws {
     this.made(made, of === undefined ? undefined : this.known.get(of)?.label);
   }
 
+  /** What a mesh or a batch was called as it was made. */
+  labelOf(mesh: object): string | undefined {
+    return this.known.get(mesh)?.label;
+  }
+
   /** One was left out of this frame. */
   leftOut(mesh: object): void {
     if (this.times === TIMES) return;

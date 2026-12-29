@@ -159,7 +159,7 @@ export type FinishMap = 'coat' | 'coat-amount' | 'coat-roughness' | 'sheen' | 'b
 export interface CustomModel {
   readonly kind: 'custom';
   readonly code: SurfaceCode;
-  /** Six numbers that mean what the code says, then its time in seconds. */
+  /** Six numbers that mean what the code says, then its time in seconds: the renderer's (`setAnimationTime`) until one is written there, and again once that is NaN. */
   readonly values: Float32Array;
 }
 
@@ -373,7 +373,14 @@ export function customModel(code: SurfaceCode, values: readonly number[] = []): 
     throw new Error(`customModel: ${CUSTOM_VALUES} values at most, not ${values.length}`);
   const held = new Float32Array(CUSTOM_VALUES + 1);
   values.forEach((value, i) => (held[i] = value));
+  held[CUSTOM_VALUES] = Number.NaN;
   return Object.freeze({ kind: 'custom', code, values: held });
+}
+
+/** A custom surface's time: its own, or the renderer's where it has none. */
+function timeOf({ values }: CustomModel, seconds: number): number {
+  const own = values[CUSTOM_VALUES] ?? 0;
+  return Number.isNaN(own) ? seconds : own;
 }
 
 /**
@@ -410,6 +417,8 @@ export function packModel(
   bound: boolean | number,
   out: Float32Array,
   physical = false,
+  /** The renderer's own time in seconds, for code of the caller's that has none. */
+  seconds = 0,
 ): void {
   out.fill(0);
   const highlight = physical ? 1 : 0;
@@ -432,7 +441,7 @@ export function packModel(
       for (let i = 0; i < CUSTOM_VALUES; i += 1) out[i] = model.values[i] ?? 0;
       out[7] = Number(bound);
       /* One lane for two things: how long it has been, and whose highlight it has. */
-      out[6] = (Math.max(0, model.values[CUSTOM_VALUES] ?? 0) + 1) * (physical ? 1 : -1);
+      out[6] = (Math.max(0, timeOf(model, seconds)) + 1) * (physical ? 1 : -1);
       return;
     case 'hair':
       out[0] = model.shift;

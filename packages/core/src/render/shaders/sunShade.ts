@@ -91,7 +91,8 @@ float sunShade(vec3 at) {
     if (round > 0.0) {
       /* The near map holds everything round the camera, and there the still one is not asked. */
       float near = (uSunShadeLayers & ${SUN_HAS_NEAR}) != 0 ? round : 0.0;
-      lit = mix(lit, 1.0, near) * mix(1.0, sunShadeLayer(m, ${SUN_DYNAMIC_LAYER}.0, uSunShade.w), round);
+      float own = sunShadeLayer(m, ${SUN_DYNAMIC_LAYER}.0, uSunShade.w);
+      lit = near > 0.0 ? mix(lit, own, near) : lit * mix(1.0, own, round);
     }
   }
   return mix(1.0, lit, uSunShade.x * inside);

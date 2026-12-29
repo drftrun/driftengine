@@ -34,6 +34,7 @@ import type { DrftMaterial } from '@driftengine/drft';
 import type { AssetReference } from './assetPath.ts';
 import { bareName, indexObjects, readClips, readBareSkeleton, readSkin } from './fbxRig.ts';
 import { writeInfluences } from './influences.ts';
+import { mirrors } from './mirrored.ts';
 import type { AnimationClip, DrftSkin } from '@driftengine/drft';
 
 /** One value repeated per vertex, for a material constant this format has nowhere else to put. */
@@ -602,11 +603,14 @@ export function fbxToMeshes(
     const polygonOfCorner: number[] = [];
     let polygonStart = 0;
     let polygon = 0;
+    /* Turned here and not at the end, since normals a file does not state are worked out from the way these go round. */
+    const isMirrored = mirrors(world);
     for (let i = 0; i < polygonIndex.length; i++) {
       if ((polygonIndex[i] as number) >= 0) continue;
       const end = i;
       for (let k = polygonStart + 1; k < end; k++) {
-        corners.push(polygonStart, k, k + 1);
+        if (isMirrored) corners.push(polygonStart, k + 1, k);
+        else corners.push(polygonStart, k, k + 1);
         polygonOfCorner.push(polygon, polygon, polygon);
       }
       polygonStart = end + 1;

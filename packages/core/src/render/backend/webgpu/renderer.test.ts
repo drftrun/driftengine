@@ -1,3 +1,4 @@
+import { hearDevice } from '../../compiledSince.ts';
 import { THERE_FOR_FRAMES } from '../../skippedDraws.ts';
 import { DEPTH_FORMAT, REVERSED_DEPTH } from '../../depthConvention.ts';
 import { describe, expect, it, vi } from 'vitest';
@@ -4075,6 +4076,80 @@ describe('the webgpu renderer', () => {
         prepared ? 3 : 0,
       );
     }
+  });
+
+  /*
+   * A line of light made behind the loading screen had its pipeline built by its first draw, in the middle of the game, and so had the
+   * shadow of a prepared mesh. The control is drawn without either having been made before `ready`.
+   */
+  it('WHAT WAS MADE BEFORE ready() IS NOT COMPILED WHEN IT IS DRAWN, an effect and a shadow among it, and what was not is named', async () => {
+    const lights = createLineSegments(4);
+    lights.to.set([1, 0, 0]);
+    lights.count = 1;
+    for (const isMadeBefore of [true, false]) {
+      const stub = stubSurface();
+      const { device } = stub.surface;
+      device.createRenderPipelineAsync = async () =>
+        ({ getBindGroupLayout: () => ({}) }) as unknown as GPURenderPipeline;
+      hearDevice(device);
+      const renderer = new WebGPURenderer(stub.surface, resolveRenderQuality({}));
+      const { camera, env } = stubScene();
+      const mesh = stubMesh(renderer);
+      const lines = isMadeBefore ? renderer.createLines(4) : null;
+      if (isMadeBefore) void renderer.prepareMesh(mesh, null);
+      renderer.beginFrame([0, 0, 0]);
+      renderer.endFrame();
+      await renderer.ready();
+      expect(renderer.compiledSinceReady()).toEqual([]);
+
+      renderer.beginShadowPass(mat4.create(), 'static');
+      renderer.drawShadowCasters((sink) => sink.mesh(mesh, mat4.create(), null));
+      renderer.endShadowPass();
+      renderer.beginFrame([0, 0, 0]);
+      const drawn = lines ?? renderer.createLines(4);
+      const at = mat4.create();
+      renderer.drawLines(drawn, lights, at, camera, env, [1, 1, 1], 0.1, 1, 0, 0, true);
+      renderer.endFrame();
+      const late = renderer.compiledSinceReady().filter((one) => one.isWaitedFor);
+      expect(late.map((one) => one.shader.split('|')[0])).toEqual(
+        isMadeBefore ? [] : ['depth', 'line.additive'],
+      );
+    }
+  });
+
+  /*
+   * A new look is swapped in once it is there, and `ready()` waits for whatever else is under way as well.
+   */
+  it('SAYS WHEN WHAT ONE CALL PREPARES IS THERE, whatever else is still compiling', async () => {
+    const stub = stubSurface();
+    const under: { label: string; land: (pipeline: unknown) => void }[] = [];
+    Object.assign(stub.device, {
+      createRenderPipelineAsync: ({ label }: GPURenderPipelineDescriptor) =>
+        new Promise((land) => under.push({ label: String(label), land })),
+    });
+    const renderer = new WebGPURenderer(stub.surface, resolveRenderQuality({}));
+    const [floor, wall] = [stubMesh(renderer), stubMesh(renderer)];
+    const landAll = async (): Promise<void> => {
+      for (let k = 0; k < 20; k++) {
+        for (const { land } of under.splice(0)) land({ getBindGroupLayout: () => ({}) });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    };
+    await landAll();
+    const there: string[] = [];
+    void renderer.prepareMesh(floor, { doubleSided: true }).then(() => there.push('floor'));
+    const ofFloor = under.splice(0);
+    void renderer.prepareMesh(wall, { model: hairModel() }).then(() => there.push('wall'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(there).toEqual([]);
+    expect(ofFloor.length).toBeGreaterThan(0);
+    for (const { land } of ofFloor) land({ getBindGroupLayout: () => ({}) });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(there, 'and not the other').toEqual(['floor']);
+    /* Asked again it is there already. */
+    await renderer.prepareMesh(floor, { doubleSided: true });
+    await landAll();
+    expect(there).toEqual(['floor', 'wall']);
   });
 
   /*
@@ -9872,6 +9947,8 @@ describe('the probes a frame traces', () => {
           renderer.endFrame();
           await Promise.resolve();
           await Promise.resolve();
+          /* What is not plain has its own where a game asks for all. */
+          if (frame === 20) await renderer.ready({ leanShaders: 'all' });
         }
         const drawn = stub.pass.setPipeline.mock.calls
           .map(([pipeline]) => String((pipeline as { label?: string }).label ?? ''))

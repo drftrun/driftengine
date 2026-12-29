@@ -22,7 +22,7 @@ import type { Pose } from '../pose.ts';
 import { asBody, centre, inWorld, size, spot, standAt } from './bodyPlace.ts';
 import { smooth } from './footing.ts';
 import type { LegJoints } from './legBend.ts';
-import { ankle, ball, bendLeg, legOf } from './legBend.ts';
+import { ankle, ball, bendLeg, foldOf, legOf } from './legBend.ts';
 import { SwingFoot } from './swingFoot.ts';
 import type { PersonJoints } from './standing.ts';
 import {
@@ -635,6 +635,7 @@ function soleOf(leg: LegJoints): Sole {
     (places[leg.toe * 3 + c] as number) - (places[leg.foot * 3 + c] as number);
   return {
     ...leg,
+    fold: foldOf(leg.thigh),
     ball: places[leg.toe * 3 + 1] as number,
     ankle: places[leg.foot * 3 + 1] as number,
     long: within(sizeOf(across(0), 0, across(2)), 0.02, 10),

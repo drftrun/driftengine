@@ -252,6 +252,12 @@ export class AreaShadowSet<M extends AreaShadowMap> {
     return true;
   }
 
+  /** Every image that is there is there in full, after a camera has cut: nobody has seen it without. */
+  finishFades(): void {
+    for (const map of this.statics) map?.advance(Infinity);
+    for (const map of this.lives) map?.advance(Infinity);
+  }
+
   /**
    * Spend a frame's faces across the casting rectangles, static maps first.
    *

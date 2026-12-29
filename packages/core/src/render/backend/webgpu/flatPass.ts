@@ -908,7 +908,7 @@ export function flatPipeline(
   /* A lean one is only started here, and found by a later draw. Of the rest, none where draws skip a
      compile and this one has not landed. See `PipelineCache`. */
   if (lean === null) return cache.lit(key, describe(null));
-  cache.compileLean(key, lean, describe, model);
+  cache.compileLean(key, lean, describe, model, translucent !== false);
   return null;
 }
 

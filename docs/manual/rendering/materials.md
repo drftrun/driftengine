@@ -545,16 +545,17 @@ surfaceFromGlsl: line 6: int * float is nothing GLSL knows. An int and a float d
   float bands = 2 * sin(position.x * 9.0);
 ```
 
-`values` holds six numbers of yours and the time, and is read each time the material is set, so a setting
-that moves every frame compiles nothing. `customPicture(uv)` reads the material's `modelMap`, and
+`values` holds six numbers of yours and is read each time the material is set, so a setting that moves
+every frame compiles nothing. `more.z` is the time in seconds: tell the renderer once a frame, with
+`setAnimationTime(seconds)`, and every surface moves by it. One that keeps a time of its own writes it after its
+six numbers, `model.values[CUSTOM_VALUES] = seconds`. `customPicture(uv)` reads the material's `modelMap`, and
 `customPictureOf(which, uv, layer)` any of its pictures. `customPictureLod(which, uv, layer, level)` reads one
 at a level of its chain, 0 the finest, and `customPictureGrad(which, uv, layer, ddx, ddy)` along gradients you
 give: neither works its level out from the pixels around it, so they may be read in a loop that some points
 leave before others, such as a relief traced step by step that stops where it is smaller than a pixel. `dFdy` goes up
 the screen on both backends, which in the two languages by themselves it doesn't. Read the picture, and use
 `dFdx` and `dFdy`, before an `if` that turns on where the point is, and not inside it: WebGPU refuses those
-there. Other names at the top of the text land among the lit shader's own: begin each with something nobody
-else would.
+there. Call your functions and constants what you like: the engine keeps them apart from its own.
 
 `surfaceCode({ glsl, wgsl })` takes the two texts from you, for a surface with something in it that isn't
 translated. A game that writes no surface carries neither.

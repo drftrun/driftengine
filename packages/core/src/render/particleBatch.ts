@@ -49,16 +49,21 @@ export function facingCode(facing: ParticleFacing): number {
 
 /**
  * A sprite's frame and half-height, two floats a particle, into `out` — the stream the vertex
- * stage reads at location 10. Shared by both backends, so the two read one layout.
+ * stage reads at location 10, and its own cover: one above the share, and 0 for the batch's. Shared by both backends, so the two read one layout.
  */
 export function packSpriteStream(data: ParticleInstances, count: number, out: Float32Array): void {
-  const frames = data.frames;
-  const heights = data.heights;
+  const { frames, heights, covers } = data;
   for (let i = 0; i < count; i++) {
-    out[i * 2] = frames?.[i] ?? 0;
-    out[i * 2 + 1] = heights?.[i] ?? 0;
+    const o = i * SPRITE_FLOATS;
+    const cover = covers?.[i] ?? Number.NaN;
+    out[o] = frames?.[i] ?? 0;
+    out[o + 1] = heights?.[i] ?? 0;
+    out[o + 2] = Number.isNaN(cover) ? 0 : 1 + Math.min(1, Math.max(0, cover));
   }
 }
+
+/** The floats `packSpriteStream` writes for each. */
+export const SPRITE_FLOATS = 3;
 
 /**
  * One draw call for a live particle pool: one camera-facing quad per particle, or a
@@ -298,7 +303,7 @@ export class ParticleBatch {
     this.cameraFade = Math.max(0, options.cameraFade ?? 0);
     this.cameraOffset = options.cameraOffset ?? 0;
     this.order = options.sort === true ? createParticleSort(capacity) : null;
-    this.spriteStaging = new Float32Array(capacity * 2);
+    this.spriteStaging = new Float32Array(capacity * SPRITE_FLOATS);
     if (options.material === 'sprite' && this.texture === null) {
       throw new Error("createParticles: a 'sprite' draws an image, and was given no `texture`");
     }
@@ -339,7 +344,14 @@ export class ParticleBatch {
     this.ageBuffer = this.attach(gl, 7, capacity, 1, 1, shaders.label);
     this.seedBuffer = this.attach(gl, 8, capacity, 1, 1, shaders.label);
     this.velocityBuffer = this.attach(gl, 9, capacity * 3, 3, 1, shaders.label);
-    this.spriteBuffer = this.attach(gl, 10, capacity * 2, 2, 1, shaders.label);
+    this.spriteBuffer = this.attach(
+      gl,
+      10,
+      capacity * SPRITE_FLOATS,
+      SPRITE_FLOATS,
+      1,
+      shaders.label,
+    );
 
     const indexBuffer = gl.createBuffer();
     if (indexBuffer === null) throw new Error(`${shaders.label}: createBuffer failed`);
@@ -360,7 +372,7 @@ export class ParticleBatch {
     const n = data.count;
     if (n === 0) return;
     packSpriteStream(data, n, this.spriteStaging);
-    this.send(gl, this.spriteBuffer, this.spriteStaging, n * 2);
+    this.send(gl, this.spriteBuffer, this.spriteStaging, n * SPRITE_FLOATS);
     this.send(gl, this.positionBuffer, data.positions, n * 3);
     this.send(gl, this.sizeBuffer, data.sizes, n);
     this.send(gl, this.spinBuffer, data.spins, n);

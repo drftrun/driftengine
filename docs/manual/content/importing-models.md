@@ -143,8 +143,8 @@ so once a mesh, with how many square centimetres that is, how far apart they are
 one and draw it from both sides.
 
 It looks for faces up to 5 mm apart, and less on something small. The pages of a book, the planks of a floor and the walls of a groove are
-as near together and are not told of. A lining that lies on what is under it, in one mesh with it, is, though nothing is wrong. Two sheets that are
-two meshes are not found. `facingSheets(mesh, { unit })` is the same check for an importer of your own, and answers with `area`, `gap` and
+as near together and are not told of. Nor is a lining or a plate that lies on something, a cloth folded over itself, or leaves that cross. One mesh
+is looked at at a time, so a thing whose outside is another mesh is told of though it is right, and two sheets that are two meshes are not found. `facingSheets(mesh, { unit })` is the same check for an importer of your own, and answers with `area`, `gap` and
 `at`, or `null`. It takes about a second and a half for a million triangles.
 
 ## Onto the screen

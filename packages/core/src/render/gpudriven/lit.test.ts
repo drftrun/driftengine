@@ -1,7 +1,14 @@
 import { expect, test } from 'vitest';
 
 import { EMISSIVE_SHADOW_SHARE, LOBES_GLSL } from '../shaders/flat/lobes.ts';
-import { HEMISPHERIC, glassShade, litColour, newLitColour, specularLobe } from './lit.ts';
+import {
+  HEMISPHERIC,
+  glassShade,
+  litColour,
+  lobeShare,
+  newLitColour,
+  specularLobe,
+} from './lit.ts';
 
 import type { LitEnvironment, LitSurface } from './lit.ts';
 
@@ -106,6 +113,39 @@ test('THE SPECULAR LOBE IS THE FORWARD PATH’S, and peaks at one however wide i
   expect(specularLobe(0.2, 0)).toBeGreaterThanOrEqual(0);
 });
 
+/*
+ * The lobe has a peak of one whatever the light's angle, and was cut where a surface turns away from it: a rough metal ball, whose highlight is all of its lit side, was as bright right up to a line as in the middle.
+ */
+test('A HIGHLIGHT GOES OUT WHERE THE SURFACE TURNS AWAY FROM THE LIGHT, slowly on a rough one, and is whole where they face', () => {
+  for (const roughness of [0, 0.05, 0.4, 1]) {
+    expect(lobeShare(1, roughness)).toBe(1);
+    expect(lobeShare(0, roughness)).toBe(0);
+  }
+  /* The roughest is a matte surface's own fall-off, which is the cosine. */
+  for (const cosine of [0.1, 0.5, 0.9]) expect(lobeShare(cosine, 1)).toBeCloseTo(cosine, 6);
+  /* And a polished one keeps nine tenths of its spot six degrees from the edge. */
+  expect(lobeShare(0.1, 0.05)).toBeCloseTo(0.1 / 0.109, 6);
+  const levels = [0, 0.1, 0.2, 0.4, 0.7, 1].map((cosine) => lobeShare(cosine, 0.5));
+  expect([...levels].sort((a, b) => a - b)).toEqual(levels);
+
+  /* So a rough metal has no line: from a degree on the lit side to a degree past it, it changes by no more than the light does. */
+  const at = (degrees: number): number => {
+    const turned = (degrees * Math.PI) / 180;
+    const out = newLitColour();
+    const metal = surface({
+      normal: [Math.sin(turned), 0, Math.cos(turned)],
+      toEye: [Math.SQRT1_2, 0, Math.SQRT1_2],
+      albedo: [1, 1, 1],
+      roughness: 1,
+      metalness: 1,
+    });
+    litColour(metal, { ...ENVIRONMENT, lightDir: [0, 0, 1], lightColour: [1, 1, 1] }, out);
+    return out[0] as number;
+  };
+  expect(at(89) - at(91)).toBeLessThan(0.05);
+  expect(at(45) - at(91)).toBeGreaterThan(0.5);
+});
+
 test('A HIGHLIGHT APPEARS WHERE THE HALF VECTOR LINES UP, and is the light’s own colour', () => {
   /*
    * The half vector between the light and the eye. A surface whose normal is that half vector is at
@@ -128,10 +168,13 @@ test('A HIGHLIGHT APPEARS WHERE THE HALF VECTOR LINES UP, and is the light’s o
   litColour(surface({ normal: aligned, specular: 0.4 }), ENVIRONMENT, shiny);
 
   const added = [0, 1, 2].map((c) => (shiny[c] as number) - (plain[c] as number));
-  /* At the peak the lobe is one, so what was added is exactly `lightColour * specular`. */
-  expect(added[0]).toBeCloseTo(1 * 0.4, 5);
-  expect(added[1]).toBeCloseTo(0.9 * 0.4, 5);
-  expect(added[2]).toBeCloseTo(0.8 * 0.4, 5);
+  /*
+   * At the peak the lobe is one, and the light falls on it at 45 degrees: 0.70711 / (0.70711 + 0.25 * 0.29289) of it is left at a
+   * roughness of a half. So what was added is `lightColour * specular` times 0.90617.
+   */
+  expect(added[0]).toBeCloseTo(1 * 0.4 * 0.90617, 5);
+  expect(added[1]).toBeCloseTo(0.9 * 0.4 * 0.90617, 5);
+  expect(added[2]).toBeCloseTo(0.8 * 0.4 * 0.90617, 5);
 });
 
 test('a surface with no specular has no highlight anywhere', () => {

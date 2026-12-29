@@ -108,8 +108,8 @@ export function windingWarning(
  * Say so, once a mesh, when it has faces a few millimetres apart that look at each other: something with two sides that was made as two sheets with their
  * insides out. `unit` is how many metres one unit of the file is.
  *
- * Asked of what is written, so that a thing there are ten thousand of is looked at once. A warning and not a repair, since a lining that lies on what is
- * under it looks the same: see `facingSheets`.
+ * Asked of what is written, so that a thing there are ten thousand of is looked at once. A warning and not a repair, since one mesh is looked at at a
+ * time and the outside of a thing may be another: see `facingSheets`.
  */
 export function facingWarnings(
   meshes: readonly MeshData[],
@@ -124,7 +124,8 @@ export function facingWarnings(
       `  warning: mesh ${m}${name === undefined || name === '' ? '' : ` "${name}"`} has ${(found.area * 1e4).toFixed(0)} square centimetres of faces ` +
         `that look at each other from ${(found.gap * 1000).toFixed(1)} mm away.\n           The largest is near ` +
         `(${found.at.map((v) => v.toFixed(2)).join(', ')}). Two sheets made as the two sides of one thing let light in at their edges only, ` +
-        `and flicker in shadow:\n           turn both round to look away from each other, or keep one and draw it from both sides.`,
+        `and flicker in shadow:\n           turn both round to look away from each other, or keep one and draw it from both sides. If its outside is another ` +
+        `mesh, it is right as it is.`,
     ];
   });
 }

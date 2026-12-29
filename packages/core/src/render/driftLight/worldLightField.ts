@@ -76,6 +76,11 @@ export class WorldLightField implements DriftLightVolumes {
     return this.showing.centre;
   }
 
+  /** The camera has cut: `RendererApi.cameraCut` says so. */
+  cut(): void {
+    this.showing.cut();
+  }
+
   /** Follow the frame's choice, as `LightField.follow` does. */
   follow(complete: number, x: number, y: number, z: number, dtSec: number): void {
     this.showing.follow(true, complete, x, y, z, dtSec);

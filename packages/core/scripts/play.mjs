@@ -151,7 +151,7 @@ class Player {
     await this.page.frames(2);
   }
 
-  /** What an expression is in the page, such as `globalThis.game.round.remaining`. */
+  /** What an expression is in the page, such as `globalThis.game.round.remaining`. A promise is waited for, no longer than `answerMs`. */
   async read(expression) {
     return await this.page.eval(expression);
   }
@@ -204,6 +204,10 @@ export async function play(
     /** True in the page once the game can be played. */
     ready = "document.querySelector('canvas') !== null",
     bootMs = 30_000,
+    /** How long a question to the page may take, in milliseconds: one that waits for ten seconds of play needs more than that. */
+    answerMs = 10_000,
+    /** A folder to keep the browser's compiled shaders in, for a start as somebody has it who comes back. See `launch`. */
+    cache = null,
     flags = gpuFlagsFor(),
     headless = true,
     say = (line) => console.log(line),
@@ -212,10 +216,10 @@ export async function play(
 ) {
   if (typeof url !== 'string') throw new Error('play: pass the address of the running game as url');
   await mkdir(out, { recursive: true });
-  const browser = await launch({ flags, headless });
+  const browser = await launch({ flags, headless, cache });
   let ok = true;
   try {
-    const client = await connect(browser.port);
+    const client = await connect(browser.port, { timeoutMs: answerMs });
     try {
       say(`GPU: ${await requireHardwareGpu(client)}`);
       const asked = backends.map((backend) => ({ backend, isPhone: false }));

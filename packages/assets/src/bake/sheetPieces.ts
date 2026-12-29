@@ -1,19 +1,23 @@
 /**
- * Which triangles of a mesh hang together, by where their corners are: the patches of a marked few that share an edge, and the bodies that are closed
- * and right side out.
+ * Which triangles of a mesh hang together, by where their corners are: the patches of a marked few that share an edge, and the bodies
+ * that hang together by anything.
  *
  * By place and not by index, as `winding.ts` has it and for its reason: a seam in a file is two corners at one place.
  */
-import type { Triangles } from './triangleGrid.ts';
+import type { Triangles } from './triangles.ts';
 
 /** Two corners are at one place where they are nearer than this, as a share of how large the mesh is. */
 const NEAR = 1e-6;
 
-/** The place of every corner of the triangles that are asked about, each place a number, and how many there are. */
-function placesOf(
-  { count, corners }: Triangles,
-  asked: (triangle: number) => boolean,
-): { readonly at: Uint32Array; readonly many: number } {
+export interface Places {
+  /** The place of every corner, three for a triangle, each place a number. */
+  readonly at: Uint32Array;
+  /** How many places there are. */
+  readonly many: number;
+}
+
+/** Which corners are at one place. */
+export function placesOf({ count, corners }: Triangles): Places {
   let far = 0;
   let many = 0;
   for (let i = 0; i < corners.length; i += 1) {
@@ -27,7 +31,6 @@ function placesOf(
   const known = new Int32Array(count * 9);
   const at = new Uint32Array(count * 3);
   for (let t = 0; t < count; t += 1) {
-    if (!asked(t)) continue;
     for (let k = 0; k < 3; k += 1) {
       const o = t * 9 + k * 3;
       const x = Math.round((corners[o] as number) / cell);
@@ -85,8 +88,11 @@ export interface Patches {
 }
 
 /** The marked triangles, those that share an edge together. */
-export function patchesOf(of: Triangles, isMarked: (triangle: number) => boolean): Patches {
-  const { at, many } = placesOf(of, isMarked);
+export function patchesOf(
+  of: Triangles,
+  { at, many }: Places,
+  isMarked: (triangle: number) => boolean,
+): Patches {
   const together = new Together(of.count);
   const edges = new Map<
     number,
@@ -121,42 +127,12 @@ export function patchesOf(of: Triangles, isMarked: (triangle: number) => boolean
   return { of: (t) => together.of(t), round };
 }
 
-/**
- * Whether a triangle is of a body that is closed all round and shows its outside: a box, a plank, a brick. What stands near one is beside it, and there
- * is no inside of it to be seen.
- */
-export function solidBodies(of: Triangles): (triangle: number) => boolean {
-  const { at, many } = placesOf(of, () => true);
+/** The body each triangle is of, a number that is of one of its places: all of the triangles that hang together by their corners. */
+export function bodiesOf(of: Triangles, { at, many }: Places): Uint32Array {
   const together = new Together(many);
   for (let t = 0; t < of.count; t += 1) {
     together.join(at[t * 3] as number, at[t * 3 + 1] as number);
     together.join(at[t * 3] as number, at[t * 3 + 2] as number);
   }
-  /* Every edge gone along as often one way as the other is a body with no way in. */
-  const edges = new Map<number, number>();
-  const volume = new Map<number, number>();
-  const { corners } = of;
-  for (let t = 0; t < of.count; t += 1) {
-    for (let k = 0; k < 3; k += 1) {
-      const [a, b] = [at[t * 3 + k] as number, at[t * 3 + ((k + 1) % 3)] as number];
-      if (a === b) continue;
-      const key = Math.min(a, b) * many + Math.max(a, b);
-      const left = (edges.get(key) ?? 0) + (a < b ? 1 : -1);
-      if (left === 0) edges.delete(key);
-      else edges.set(key, left);
-    }
-    const at0 = (i: number): number => (corners[t * 9 + i] as number) - (corners[i % 3] as number);
-    const six =
-      at0(0) * (at0(4) * at0(8) - at0(5) * at0(7)) +
-      at0(1) * (at0(5) * at0(6) - at0(3) * at0(8)) +
-      at0(2) * (at0(3) * at0(7) - at0(4) * at0(6));
-    const body = together.of(at[t * 3] as number);
-    volume.set(body, (volume.get(body) ?? 0) + six);
-  }
-  const open = new Set<number>();
-  for (const key of edges.keys()) open.add(together.of(key % many));
-  return (t) => {
-    const body = together.of(at[t * 3] as number);
-    return !open.has(body) && (volume.get(body) as number) > 0;
-  };
+  return Uint32Array.from({ length: of.count }, (_, t) => together.of(at[t * 3] as number));
 }

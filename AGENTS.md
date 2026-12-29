@@ -93,9 +93,11 @@ draw it, the boundary is in the wrong place.**
 conversations, and no proper nouns from one game's world. A bug report becomes "reported as…"; a
 game's noun becomes the generic thing it is an instance of. **`scripts/docs.test.mjs` asserts this**
 rather than leaving it to review — it failed on its first run against nine source files and the
-porting guide, which is how long a rule survives on memory alone. There is no exemption: the rule
-holds for every file in this repository, and the list of nouns it refuses is kept outside the tree
-so that stating the rule does not break it.
+porting guide, which is how long a rule survives on memory alone. **The one exemption is the root
+`README.md`** (2026-12-29), which names the games it shows and links to them: a picture of a game
+without its name is no use to whoever wants to play it. The rule holds for every other file in this
+repository, and the list of nouns it refuses is kept outside the tree so that stating the rule does
+not break it.
 
 **Ask the question when you add something, not at review.** The default drift is to build a
 capability in the game, because that is where the need appeared, and generic code then accumulates

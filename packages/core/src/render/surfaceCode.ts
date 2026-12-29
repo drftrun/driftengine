@@ -38,13 +38,14 @@
  * four's (measured on the RX 9070 XT: 188 pixels of a frame of pictures, alike on both backends).
  *
  * `values` is the first four of the model's numbers and `more.xy` the next two; `more.z` is its time, in
- * seconds. Colours are linear. Every other name at the top of either text lands among the lit stage's own, so
- * it has to be one nobody else has: begin each with something of yours.
+ * seconds: the renderer's (`setAnimationTime`) unless the model has one of its own. Colours are linear. What else
+ * either text declares may be called anything: `surfaceNames.ts` keeps it apart from the lit stage's own names.
  *
  * **What it gives up**: the shape stays the mesh's, and a surface that throws points away (`discard`) still
  * casts the shadow of the whole, since the shadow maps are drawn by another program.
  */
 import type { SurfaceModel, SurfaceModelKind } from './surfaceModel.ts';
+import { ownNames } from './surfaceNames.ts';
 
 /** The two texts of one surface, under a name made from what they say. */
 export interface SurfaceCode {
@@ -110,7 +111,7 @@ export function surfaceCodeGlsl(source: string, key: ModelKey): string {
   const call = `surfaceCode(${given.join(', ')});`;
   return (
     source.slice(0, found.index) +
-    `${codeOf(key).glsl}\nvoid customSurface(${found[1]}) {\n  ${call}\n}` +
+    `${ownNames(codeOf(key).glsl, 'glsl')}\nvoid customSurface(${found[1]}) {\n  ${call}\n}` +
     source.slice(found.index + found[0].length)
   );
 }
@@ -199,6 +200,6 @@ export function surfaceCodeWgsl(written: string, key: ModelKey | null): string {
     'fn customPictureGrad(which: i32, uv: vec2<f32>, layer: f32, ddx: vec2<f32>, ddy: vec2<f32>) -> vec4<f32> {\n' +
     '  var number = which;\n  var at = vec3<f32>(uv, layer);\n  var across = ddx;\n  var down = ddy;\n' +
     `  return ${graded.called}(${pass(graded, ['number', 'at', 'across', 'down'])});\n}\n` +
-    `${codeOf(key).wgsl}\n`
+    `${ownNames(codeOf(key).wgsl, 'wgsl')}\n`
   );
 }

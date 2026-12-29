@@ -5,17 +5,22 @@
  * bright rim, and in shadow its two sheets are so near that which of them is lit changes from one picture to the next. Made right, the two look away
  * from each other, or there is one sheet that is drawn from both sides.
  *
- * **What looks the same and is not is left out by three questions.** A face with its own back nearer to it than what it looks at is a side of something
- * right side out: the pages of a book look at one another. A body that is closed with its outside out may stand as near to another as it likes: planks
- * of a floor. And a patch no wider than a few times the gap is the wall of a groove.
+ * **What looks the same and is not is left out by three questions.** What is between the two: in a thing with its inside out that is less than nothing
+ * deep, and between two things that lie on one another it is outside of both, so a lining, a plate on a panel, the pages of a book and the planks of a
+ * floor are passed over, and so is what has every triangle once for each side. Where they end: two sides of one thing end together, and a cloth that is
+ * folded over itself goes on, as a leaf does that lies across another. And how wide they are: a patch no wider than a few times the gap is the wall of
+ * a groove.
  *
- * What it gives up: two sheets that are of two meshes, since only one is looked at at a time, and a lining that lies on what is under it in one mesh with
- * it, which is told of though nothing is wrong. That is why it is a warning. What would make it wrong is a unit the file does not say right: the gap is
- * in millimetres, and a model a hundred times too large has none that small.
+ * What it gives up: two sheets that are of two meshes, since only one is looked at at a time, which goes both ways. A thing that has its outside in one
+ * mesh and its lining in another is told of where the lining is right, if that is folded like a bag. And under a roof of one sheet, in one mesh with
+ * it, a page with its inside out is not found, since a roof is seen from below as the outside of what is under it. That is why it is a warning. What
+ * would make it wrong is a unit the file does not say right: the gap is in millimetres, and a model a hundred times too large has none that small.
  */
 import type { MeshData } from '@driftengine/drft';
-import { patchesOf, solidBodies } from './sheetPieces.ts';
-import { TriangleGrid, trianglesOf } from './triangleGrid.ts';
+import { keepInsideOut } from './insideOut.ts';
+import { patchesOf, placesOf } from './sheetPieces.ts';
+import { TriangleGrid } from './triangleGrid.ts';
+import { trianglesOf } from './triangles.ts';
 
 /** What of a mesh is two sheets that look at each other. */
 export interface FacingSheets {
@@ -64,6 +69,9 @@ export function facingSheets(
   /* How much of every triangle looks at another, and how far that is, times how much. */
   const facing = new Float64Array(of.count);
   const apart = new Float64Array(of.count);
+  /* And of each that does, a place half way over and the triangle on the other side. */
+  const over = new Int32Array(of.count).fill(-1);
+  const between = new Float64Array(of.count * 3);
   let found = 0;
   for (let t = 0; t < of.count; t += 1) {
     const area = of.areas[t] as number;
@@ -77,8 +85,17 @@ export function facingSheets(
           const x = within(of.corners, t, 0, u, v);
           const y = within(of.corners, t, 1, u, v);
           const z = within(of.corners, t, 2, u, v);
-          const front = grid.nearest(t, x, y, z, 1, same);
-          if (front === Infinity || grid.nearest(t, x, y, z, -1, same, front) <= front) continue;
+          const front = grid.nearest(t, x, y, z, -1, same);
+          if (front === Infinity) continue;
+          const other = grid.found;
+          /* And nothing stands in between, with its back to the one and its face to the other. */
+          if (grid.nearest(t, x, y, z, 1, same, front) < front) continue;
+          if (over[t] === -1) {
+            over[t] = other;
+            between[t * 3] = x + ((of.normals[t * 3] as number) * front) / 2;
+            between[t * 3 + 1] = y + ((of.normals[t * 3 + 1] as number) * front) / 2;
+            between[t * 3 + 2] = z + ((of.normals[t * 3 + 2] as number) * front) / 2;
+          }
           facing[t] = (facing[t] as number) + each;
           apart[t] = (apart[t] as number) + each * front;
           found += each;
@@ -87,8 +104,9 @@ export function facingSheets(
   const metres = unit * unit;
   if (found * metres < least) return null;
 
-  const isMarked = (t: number): boolean => (facing[t] as number) > 0;
-  const patches = patchesOf(of, isMarked);
+  const isMarked = (t: number): boolean => over[t] !== -1;
+  const places = placesOf(of);
+  const patches = patchesOf(of, places, isMarked);
   const sums = new Map<number, { area: number; apart: number }>();
   for (let t = 0; t < of.count; t += 1) {
     if (!isMarked(t)) continue;
@@ -100,13 +118,11 @@ export function facingSheets(
   }
   /* A patch is as wide as twice what it covers over how far it is round it, which for a strip is its width. */
   for (const [patch, { area, apart: far }] of sums) {
-    const wide = (2 * area) / (patches.round.get(patch) ?? 0);
-    if (area * metres < PATCH || wide < (WIDE * far) / area) sums.delete(patch);
+    const round = patches.round.get(patch) ?? 0;
+    if (area * metres < PATCH || (2 * area) / round < (WIDE * far) / area) sums.delete(patch);
   }
   if (sums.size === 0) return null;
-  const isSolid = solidBodies(of);
-  for (let t = 0; t < of.count && sums.size > 0; t += 1)
-    if (isMarked(t) && sums.has(patches.of(t)) && isSolid(t)) sums.delete(patches.of(t));
+  keepInsideOut(sums, of, grid, places, patches, { facing, over, between });
 
   let [area, far] = [0, 0];
   let largest = -1;

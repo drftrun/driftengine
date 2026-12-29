@@ -1822,6 +1822,27 @@ test('DRAWS A PREPARED MESH AND BATCH IN THEIR FIRST FRAME WHERE DRAWS SKIP, AND
   }
 });
 
+/** The other backend's test of the same: a new look is swapped in once it is there. */
+test('SAYS WHEN WHAT ONE CALL PREPARES IS THERE, whatever else is still compiling', async () => {
+  const driver = { done: false };
+  const { gl, canvas } = recordingGl({
+    extensions: ['KHR_parallel_shader_compile'],
+    compiling: driver,
+  });
+  const renderer = new Renderer(canvas, resolveRenderQuality({ pipelineCompile: 'skip' }));
+  const mesh = new Mesh(gl, GEOMETRY);
+  let isThere = false;
+  const skin = renderer.prepareMesh(mesh, { model: skinModel() }).then(() => (isThere = true));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(isThere).toBe(false);
+  driver.done = true;
+  await skin;
+  /* Where nothing is compiled ahead it is there at once. */
+  driver.done = false;
+  await renderer.prepareMesh(mesh, null);
+  await renderer.prepareMesh(mesh, { model: skinModel() });
+});
+
 /**
  * **The sun's moving layer is read through the matrix its pass was drawn with**, on the next frame,
  * which is when a switch asked for is compiled in. With the environment's own matrix nothing changes

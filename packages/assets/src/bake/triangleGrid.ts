@@ -6,54 +6,29 @@
  * in the grid whose cells are as large as it is, so it is in eight of them at the most, and a line is looked for once a size there is.
  *
  * What it gives up is long thin triangles, which are in cells far larger than their width and are asked about for nothing. What would make it wrong is a
- * line longer than the smallest cell, which would step over some: `reach` is the longest that may be asked.
+ * line longer than the smallest cell, which would step over some: `reach` is the longest that `nearest` may be asked. `depth` goes on to the end of the
+ * mesh, so it goes from cell to cell and is asked of a few places only: in a house of forty metres that is ten thousand cells for one line.
  */
 
-/** Its corners and where it looks, for each triangle: nine numbers, and three. */
-export interface Triangles {
-  readonly count: number;
-  readonly corners: Float64Array;
-  readonly normals: Float32Array;
-  /** Twice nothing for one that has no size, which is in no cell. */
-  readonly areas: Float64Array;
-}
+import type { Triangles } from './triangles.ts';
 
 /** How squarely two faces have to look at each other, or away: within 45 degrees. */
 const SQUARELY = 0.7;
 /** A corner's worth of slack at a triangle's edges, so that a line does not slip through where two meet. */
 const SLACK = 1e-6;
 
-/** Every triangle of a mesh, by where its corners are and which way it is wound. */
-export function trianglesOf(positions: Float32Array, indices: ArrayLike<number>): Triangles {
-  const count = Math.floor(indices.length / 3);
-  const corners = new Float64Array(count * 9);
-  const normals = new Float32Array(count * 3);
-  const areas = new Float64Array(count);
-  for (let t = 0; t < count; t += 1) {
-    const o = t * 9;
-    for (let k = 0; k < 3; k += 1) {
-      const from = (indices[t * 3 + k] as number) * 3;
-      for (let a = 0; a < 3; a += 1) corners[o + k * 3 + a] = positions[from + a] as number;
-    }
-    const at = (i: number): number => corners[o + i] as number;
-    const [ux, uy, uz] = [at(3) - at(0), at(4) - at(1), at(5) - at(2)];
-    const [vx, vy, vz] = [at(6) - at(0), at(7) - at(1), at(8) - at(2)];
-    const [nx, ny, nz] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
-    const long = Math.hypot(nx, ny, nz);
-    if (!(long > 0) || long === Infinity) continue;
-    areas[t] = long / 2;
-    normals[t * 3] = nx / long;
-    normals[t * 3 + 1] = ny / long;
-    normals[t * 3 + 2] = nz / long;
-  }
-  return { count, corners, normals, areas };
-}
+/**
+ * How far off the way it is asked a long line goes, which is a degree and a half. Straight, it goes through an edge of whatever is laid out as regularly as
+ * what it starts from, and through the two triangles there, which are one side.
+ */
+const OFF = [0.0171, 0.0113, -0.0139] as const;
 
 export class TriangleGrid {
   /** Each grid there is anything in, and the size of its cells. */
   private readonly levels: number[] = [];
   private readonly sizes: number[] = [];
   private readonly low: Float64Array;
+  private readonly high: Float64Array;
   /** The triangles of every cell, cell after cell: those of bucket `b` are from `starts[b]` to `starts[b + 1]`. */
   private readonly starts: Uint32Array;
   private readonly items: Uint32Array;
@@ -61,6 +36,11 @@ export class TriangleGrid {
   /** The first and the last cell of a triangle along each axis, for whoever is putting it. */
   private readonly first = new Int32Array(3);
   private readonly last = new Int32Array(3);
+  /** The triangle the last `nearest` came to, where it came to one. */
+  found = -1;
+  /** The line that asked about a triangle last, and how many have asked: one that is in many cells is crossed once. */
+  private readonly asked: Uint32Array;
+  private line = 0;
 
   constructor(
     private readonly of: Triangles,
@@ -68,9 +48,14 @@ export class TriangleGrid {
   ) {
     const { count, corners, areas } = of;
     const low = new Float64Array(3).fill(Infinity);
-    for (let i = 0; i < corners.length; i += 1)
-      if ((corners[i] as number) < (low[i % 3] as number)) low[i % 3] = corners[i] as number;
-    this.low = low;
+    const high = new Float64Array(3).fill(-Infinity);
+    for (let i = 0; i < corners.length; i += 1) {
+      const [v, a] = [corners[i] as number, i % 3];
+      if (v < (low[a] as number)) low[a] = v;
+      if (v > (high[a] as number)) high[a] = v;
+    }
+    [this.low, this.high] = [low, high];
+    this.asked = new Uint32Array(count);
     const level = new Int8Array(count).fill(-1);
     const seen = new Set<number>();
     for (let t = 0; t < count; t += 1) {
@@ -104,8 +89,8 @@ export class TriangleGrid {
   }
 
   /**
-   * How far it is from a place on triangle `from` to the nearest triangle that looks the other way, in front of it or behind it, and `Infinity` where
-   * there is none within `reach`. In front, that is one that looks at it, and behind, one that looks away from it.
+   * How far it is from a place on triangle `from` to the nearest triangle in front of it that looks back at it (`looks` −1), or the same way as it does
+   * (1), and `Infinity` where there is none within `reach`. `found` is which it was.
    *
    * Nearer than `least` is the same place: a face drawn once for each side of it has nothing between the two.
    */
@@ -114,15 +99,15 @@ export class TriangleGrid {
     x: number,
     y: number,
     z: number,
-    side: 1 | -1,
+    looks: 1 | -1,
     least: number,
     reach = this.reach,
   ): number {
     const { normals } = this.of;
     const { low, starts, items } = this;
-    const dx = side * (normals[from * 3] as number);
-    const dy = side * (normals[from * 3 + 1] as number);
-    const dz = side * (normals[from * 3 + 2] as number);
+    const dx = normals[from * 3] as number;
+    const dy = normals[from * 3 + 1] as number;
+    const dz = normals[from * 3 + 2] as number;
     /* From the low corner of the grids, both ends of the line. */
     const ax = x - (low[0] as number);
     const ay = y - (low[1] as number);
@@ -148,13 +133,78 @@ export class TriangleGrid {
                 dx * (normals[t * 3] as number) +
                 dy * (normals[t * 3 + 1] as number) +
                 dz * (normals[t * 3 + 2] as number);
-              if (facing * side > -SQUARELY || t === from) continue;
+              if (facing * looks < SQUARELY || t === from) continue;
               const far = this.hit(t, x, y, z, dx, dy, dz, facing);
-              if (far > least && far <= reach && far < best) best = far;
+              if (far > least && far <= reach && far < best) {
+                best = far;
+                this.found = t;
+              }
             }
           }
     }
     return best;
+  }
+
+  /**
+   * How many bodies deep a place is, by a line from it to the end of the mesh: how often the line comes out of one, less how often it goes into one.
+   * 0 is outside of all of them, 1 is in one, and less than nothing is in one that has its inside out.
+   *
+   * By one line, about the way it is told, so a mesh that is open somewhere along it says something else that way: ask more than one place, and both ways.
+   */
+  depth(x: number, y: number, z: number, wayX: number, wayY: number, wayZ: number): number {
+    const { normals } = this.of;
+    const [dx, dy, dz] = [wayX + OFF[0], wayY + OFF[1], wayZ + OFF[2]];
+    const { low, high, starts, items, asked } = this;
+    this.line += 1;
+    const from = [x - (low[0] as number), y - (low[1] as number), z - (low[2] as number)];
+    const way = [dx, dy, dz];
+    let end = Infinity;
+    for (let a = 0; a < 3; a += 1) {
+      const d = way[a] as number;
+      if (d === 0) continue;
+      const side = d > 0 ? (high[a] as number) - (low[a] as number) : 0;
+      end = Math.min(end, Math.max(0, (side - (from[a] as number)) / d));
+    }
+    let deep = 0;
+    const cell = [0, 0, 0];
+    const next = [0, 0, 0];
+    for (let l = 0; l < this.levels.length; l += 1) {
+      const size = this.sizes[l] as number;
+      const level = this.levels[l] as number;
+      for (let a = 0; a < 3; a += 1) {
+        const [d, o] = [way[a] as number, from[a] as number];
+        cell[a] = Math.floor(o / size);
+        next[a] = d === 0 ? Infinity : (((cell[a] as number) + (d > 0 ? 1 : 0)) * size - o) / d;
+      }
+      for (;;) {
+        const bucket = this.bucket(level, cell[0] as number, cell[1] as number, cell[2] as number);
+        const last = starts[bucket + 1] as number;
+        for (let n = starts[bucket] as number; n < last; n += 1) {
+          const t = items[n] as number;
+          if (asked[t] === this.line) continue;
+          asked[t] = this.line;
+          const facing =
+            dx * (normals[t * 3] as number) +
+            dy * (normals[t * 3 + 1] as number) +
+            dz * (normals[t * 3 + 2] as number);
+          if (facing === 0) continue;
+          const far = this.hit(t, x, y, z, dx, dy, dz, facing);
+          if (far > 0 && far < Infinity) deep += facing > 0 ? 1 : -1;
+        }
+        const a =
+          (next[0] as number) <= (next[1] as number)
+            ? (next[0] as number) <= (next[2] as number)
+              ? 0
+              : 2
+            : (next[1] as number) <= (next[2] as number)
+              ? 1
+              : 2;
+        if ((next[a] as number) > end) break;
+        cell[a] = (cell[a] as number) + Math.sign(way[a] as number);
+        next[a] = (next[a] as number) + size / Math.abs(way[a] as number);
+      }
+    }
+    return deep;
   }
 
   /** How far along a line it goes through a triangle, or `Infinity` where it goes past it. */

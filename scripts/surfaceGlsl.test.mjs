@@ -36,7 +36,7 @@ const HEAD = `void surfaceCode(
 
 test('what the device check draws compiles as well', { skip: SKIP }, () => {
   const texts = [...PAGE.matchAll(/\/\* glsl \*\/ `([\s\S]*?)`/g)].map((one) => one[1]);
-  assert.equal(texts.length, 2, 'the page has the rust and the words');
+  assert.equal(texts.length, 3, 'the page has the rust, the words and the names');
   for (const text of texts) compiles(text);
 });
 

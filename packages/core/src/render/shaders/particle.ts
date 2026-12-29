@@ -115,8 +115,9 @@ const PARTICLE_COVER = `
 /** The share of its opacity it hides by at birth, how far that goes by death, 1 premultiplied, 1 for an image stored so. */
 uniform vec4 uCover;
 
-/** The share at this age. Exactly 1 for the two blends that have none. */
+/** The share at this age, or the particle's own. Exactly 1 for the two blends that have none. */
 float coverShare(float age) {
+  if (uCover.z > 0.5 && vOwnCover > 0.5) return clamp(vOwnCover - 1.0, 0.0, 1.0);
   return uCover.x + uCover.y * clamp(age, 0.0, 1.0);
 }
 
@@ -165,9 +166,10 @@ layout(location = 8) in float aSeed;
 layout(location = 9) in vec3 aVelocity;
 /**
  * A sprite's flipbook frame and its half-height: \`ParticleInstances.frames\` and \`heights\`. The
- * procedural materials read neither, and a height of 0 is a square, its height its width.
+ * procedural materials read neither, and a height of 0 is a square, its height its width. Then the cover of its own, one
+ * above the share, and 0 for the batch's: \`particleCover.ts\`.
  */
-layout(location = 10) in vec2 aSprite;
+layout(location = 10) in vec3 aSprite;
 
 uniform mat4 uViewProj;
 uniform vec3 uCameraPos;
@@ -215,6 +217,8 @@ out vec3 vColor;
 out float vAlpha;
 out float vAge;
 out float vSeed;
+/** The cover of its own, as it is given. */
+out float vOwnCover;
 out vec3 vWorldPos;
 out vec3 vNormal;
 /** The flipbook frame, for the sprite material; and the depth from the eye, for its fades. */
@@ -308,6 +312,7 @@ void main() {
   vColor = aColor;
   vAlpha = aAlpha;
   vAge = aAge;
+  vOwnCover = aSprite.z;
   vSeed = aSeed;
   vWorldPos = world;
   vSun = sunShade(world);
@@ -351,6 +356,7 @@ in vec3 vColor;
 in float vAlpha;
 in float vAge;
 in float vSeed;
+in float vOwnCover;
 in vec3 vWorldPos;
 in vec3 vNormal;
 in float vFrame;
@@ -444,6 +450,7 @@ in vec3 vColor;
 in float vAlpha;
 in float vAge;
 in float vSeed;
+in float vOwnCover;
 in vec3 vWorldPos;
 in vec3 vNormal;
 
@@ -534,6 +541,7 @@ in vec3 vColor;
 in float vAlpha;
 in float vAge;
 in float vSeed;
+in float vOwnCover;
 in vec3 vWorldPos;
 in vec3 vNormal;
 
@@ -599,6 +607,7 @@ in vec3 vColor;
 in float vAlpha;
 in float vAge;
 in float vSeed;
+in float vOwnCover;
 in vec3 vWorldPos;
 in vec3 vNormal;
 in float vFrame;

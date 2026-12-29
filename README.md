@@ -1,64 +1,87 @@
 <p align="center">
-  <img src="packages/package/assets/lockup.svg" alt="DriftEngine" width="150">
+  <a href="https://driftengine.dev"><img src="docs/images/readme/hero.webp" alt="DriftEngine, the WebGPU game engine for the web" width="100%"></a>
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/@driftengine/core"><img alt="npm" src="https://img.shields.io/npm/v/@driftengine/core?logo=npm&label=%40driftengine%2Fcore"></a>
-  <a href="https://www.npmjs.com/package/@driftengine/core"><img alt="Downloads" src="https://img.shields.io/npm/dm/@driftengine/core?label=downloads"></a>
-  <a href="https://www.npmjs.com/org/driftengine"><img alt="Packages" src="https://img.shields.io/badge/packages-28-blue"></a>
-  <a href="packages/core/README.md"><img alt="Core size" src="https://img.shields.io/badge/core%20gzipped-885.4%20KB-blue"></a>
-  <a href="LICENSE"><img alt="Licence" src="https://img.shields.io/npm/l/@driftengine/core?label=licence"></a>
-  <a href="https://github.com/drftrun/driftengine/actions/workflows/test.yml"><img alt="Tests" src="https://github.com/drftrun/driftengine/actions/workflows/test.yml/badge.svg"></a>
-  <a href="https://driftengine.dev"><img alt="Docs" src="https://img.shields.io/badge/docs-driftengine.dev-blue"></a>
-  <a href="https://discord.gg/UrHMg4pAT6"><img alt="Discord" src="https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white"></a>
+  <b><a href="https://driftengine.dev">Website</a></b> &nbsp;·&nbsp;
+  <b><a href="https://driftengine.dev/docs">Docs</a></b> &nbsp;·&nbsp;
+  <b><a href="https://driftengine.dev/demos">Demos</a></b> &nbsp;·&nbsp;
+  <b><a href="https://driftengine.dev/examples">Examples</a></b> &nbsp;·&nbsp;
+  <b><a href="https://studio.driftengine.dev">Studio</a></b> &nbsp;·&nbsp;
+  <b><a href="https://discord.gg/UrHMg4pAT6">Discord</a></b>
 </p>
 
-DriftEngine is a 3D game engine written in strict TypeScript. It draws through WebGPU, and through
-WebGL2 wherever a browser has no usable device. The same game ships as a web page and as an
-installed application for Linux, Windows, macOS and Android.
+<p align="center">
+  <a href="https://www.npmjs.com/package/@driftengine/core"><img alt="npm" src="https://img.shields.io/npm/v/@driftengine/core?logo=npm&label=%40driftengine%2Fcore&style=flat-square&labelColor=16161a&color=1c9b7c"></a>
+  <a href="https://www.npmjs.com/package/@driftengine/core"><img alt="Downloads" src="https://img.shields.io/npm/dm/@driftengine/core?label=downloads&style=flat-square&labelColor=16161a&color=1c9b7c"></a>
+  <a href="https://www.npmjs.com/org/driftengine"><img alt="Packages" src="https://img.shields.io/badge/packages-28-1c9b7c?style=flat-square&labelColor=16161a"></a>
+  <a href="packages/core/README.md"><img alt="Core size" src="https://img.shields.io/badge/core%20gzipped-892.7%20KB-1c9b7c?style=flat-square&labelColor=16161a"></a>
+  <a href="LICENSE"><img alt="Licence" src="https://img.shields.io/npm/l/@driftengine/core?label=licence&style=flat-square&labelColor=16161a&color=1c9b7c"></a>
+  <a href="https://github.com/drftrun/driftengine/actions/workflows/test.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/drftrun/driftengine/test.yml?branch=main&label=tests&style=flat-square&labelColor=16161a"></a>
+</p>
 
-**Built to be written by a coding agent as much as by a person.** `npm create @driftengine` starts
-a project with instructions an agent reads on its own, the engine's skill, and a command that opens
-the game on both backends, on the machine's real GPU, and says in words what it saw. A game's rules
-run in Node with no GPU, so an agent can test them, and the exports carry their documentation with
-them.
+DriftEngine is a 3D game engine in strict TypeScript. It draws through WebGPU, and through WebGL2 wherever a browser has no
+usable device. One build runs in a browser tab and as an installed application for Linux, Windows, macOS and Android.
 
-**Nothing in it decides what your game is.** There is no character type, no level format, no HUD.
-The API takes positions, colours, sizes and time, so what you build keeps its own shape, and a piece
-you outgrow is a piece you replace. The engine is split into packages a game installs one at a time;
-`@driftengine/core` alone pulls in nothing optional, and tests on every push hold every package to
-the dependencies it declares.
+```sh
+npm create @driftengine@latest my-game
+```
+
+Or ask a coding agent for a game: [it knows the engine](#with-a-coding-agent), and it can look at what it made.
+
+## Built for places like this
 
 <p align="center">
-  <img src="docs/images/sponza-night-fire.jpg" alt="The Sponza courtyard at night, lit by braziers, lanterns and two thousand floating candles" width="100%">
+  <a href="https://open3.driftengine.dev"><img src="docs/images/readme/open3.webp" alt="OPEN3: a kick lands in a burst of light" width="100%"></a><br>
+  <b><a href="https://open3.driftengine.dev">OPEN3</a></b>, a fighting game in a browser tab. Hair, clothes and faces that move, and every blow on the same step on both computers. In beta.
+</p>
+
+<p align="center">
+  <a href="https://studio.driftengine.dev/g/the-ninth-grave"><img src="docs/images/readme/grave.webp" alt="The Ninth Grave: a hall of painted columns, lit by fires and one beam of daylight" width="100%"></a><br>
+  <b><a href="https://studio.driftengine.dev/g/the-ninth-grave">The Ninth Grave</a></b>, an adventure of exact jumps, old places and worse company. Fires in their bowls, and one beam of daylight that finds its way down.
 </p>
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/sponza-noon.jpg" alt="The courtyard at noon"><br><sub><b>Noon.</b> The sun at its height, the shade lit by what it bounces.</sub></td>
-    <td width="50%"><img src="docs/images/sponza-golden-hour.jpg" alt="The upper gallery at golden hour"><br><sub><b>Golden hour.</b> The low sun on the upper storey, from the gallery.</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/images/sponza-blue-hour.jpg" alt="The courtyard's end wall at blue hour"><br><sub><b>Blue hour.</b> The sky gone, the first candles taking over.</sub></td>
-    <td width="50%"><img src="docs/images/sponza-night-candles.jpg" alt="The courtyard at night, candlelit to the far end"><br><sub><b>Night.</b> Every candle lights, down to the far end.</sub></td>
+    <td width="33%"><img src="docs/images/readme/open3-2.webp" alt="OPEN3: two fighters face each other, with the health bars over them" width="100%"></td>
+    <td width="33%"><img src="docs/images/readme/grave-2.webp" alt="The Ninth Grave: a gate between two statues, at the end of a canyon" width="100%"></td>
+    <td width="33%"><img src="docs/images/readme/grave-3.webp" alt="The Ninth Grave: a mirror turns a beam of light" width="100%"></td>
   </tr>
 </table>
 
-Intel's Sponza (2022) through one midsummer day, drawn in a browser on WebGPU from
-[`demo/sponza.ts`](demo/sponza.ts). The model is not in this repository; [`CREDITS.md`](CREDITS.md)
-names it.
-
-<table>
-  <tr>
-    <td width="33%"><img src="docs/images/city-at-dusk.jpg" alt="A city at dusk"><br><sub><b>A city at dusk.</b> GPU-driven, culled per cluster.</sub></td>
-    <td width="33%"><img src="docs/images/night-court.jpg" alt="A night court with a fire and lanterns"><br><sub><b>Night court.</b> Fire, lanterns, point shadows and a reflecting pool.</sub></td>
-    <td width="33%"><img src="docs/images/storm-at-sea.jpg" alt="A lighthouse at sea in a storm"><br><sub><b>Storm at sea.</b> A lighthouse beam through the fog.</sub></td>
-  </tr>
-</table>
-
-These three are procedural and ship with the repository: `npm run demo` opens them.
+More of what is made with it is on the [showcase](https://driftengine.dev/showcase).
 
 ## What it does
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><a href="https://driftengine.dev/docs/rendering/driftlight"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/figure-lamps-dark.webp"><img src="docs/images/readme/figure-lamps-light.webp" alt="Lamps over a floor that each of them lights" width="100%"></picture></a><br><b><a href="https://driftengine.dev/docs/rendering/driftlight">Every lamp in a city, lit</a></b><br><sub>Hundreds of lamps are shaded exactly, and DriftLight sums the thousands past those into a volume the walls shadow.</sub></td>
+    <td width="33%" valign="top"><a href="https://driftengine.dev/docs/rendering/driftray"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/figure-bounce-dark.webp"><img src="docs/images/readme/figure-bounce-light.webp" alt="A lit wall that colours the floor beside it" width="100%"></picture></a><br><b><a href="https://driftengine.dev/docs/rendering/driftray">Light that bounces</a></b><br><sub>DriftRay traces light from surface to surface in compute, so it runs on any WebGPU card and follows a moving sun.</sub></td>
+    <td width="33%" valign="top"><a href="https://driftengine.dev/docs/rendering/fog-and-weather"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/figure-rain-dark.webp"><img src="docs/images/readme/figure-rain-light.webp" alt="Rain on a floor that is dry under a roof" width="100%"></picture></a><br><b><a href="https://driftengine.dev/docs/rendering/fog-and-weather">Weather you can stand in</a></b><br><sub>Rain wets the ground, stops under a roof and lies in puddles. One wind moves the trees, the smoke and the sea.</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><a href="https://driftengine.dev/docs/rendering/gpu-driven"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/figure-many-dark.webp"><img src="docs/images/readme/figure-many-light.webp" alt="A great many blocks in a wave" width="100%"></picture></a><br><b><a href="https://driftengine.dev/docs/rendering/gpu-driven">A million things at once</a></b><br><sub>Copies are culled on the card, crowds move in the vertex stage, and worlds are larger than a float can count.</sub></td>
+    <td width="33%" valign="top"><a href="https://driftengine.dev/docs/simulation/people-in-a-world"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/figure-stairs-dark.webp"><img src="docs/images/readme/figure-stairs-light.webp" alt="Somebody who walks up stairs with a hand on the rail" width="100%"></picture></a><br><b><a href="https://driftengine.dev/docs/simulation/people-in-a-world">People who find their feet</a></b><br><sub>Every foot finds its step, a hand closes round what it holds, and a blow runs through the whole body.</sub></td>
+    <td width="33%" valign="top"><a href="https://driftengine.dev/docs/simulation/ragdolls-and-cloth"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/figure-coat-dark.webp"><img src="docs/images/readme/figure-coat-light.webp" alt="Cloth that falls over a block" width="100%"></picture></a><br><b><a href="https://driftengine.dev/docs/simulation/ragdolls-and-cloth">Cloth and hair</a></b><br><sub>A coat falls over a raised knee. Hair is drawn hair by hair, some sixty thousand on a head, or as cards.</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><a href="https://driftengine.dev/docs/simulation/rigid-bodies"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/figure-fall-dark.webp"><img src="docs/images/readme/figure-fall-light.webp" alt="Blocks that have fallen on each other" width="100%"></picture></a><br><b><a href="https://driftengine.dev/docs/simulation/rigid-bodies">Physics</a></b><br><sub>Rigid bodies, seven kinds of joint, vehicles, ragdolls and characters, with a fingerprint for every tick.</sub></td>
+    <td width="33%" valign="top"><a href="https://driftengine.dev/docs/concepts/determinism"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/figure-rewind-dark.webp"><img src="docs/images/readme/figure-rewind-light.webp" alt="A stack of blocks and a line of time under it" width="100%"></picture></a><br><b><a href="https://driftengine.dev/docs/concepts/determinism">A run that replays exactly</a></b><br><sub>Fixed steps and frozen seeds give the same session on any machine, to the last bit. Replays and rollback follow from it.</sub></td>
+    <td width="33%" valign="top"><a href="https://driftengine.dev/docs/systems/playing-online"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/figure-peers-dark.webp"><img src="docs/images/readme/figure-peers-light.webp" alt="Two floors that send each other small lights" width="100%"></picture></a><br><b><a href="https://driftengine.dev/docs/systems/playing-online">Played together</a></b><br><sub>Lockstep and rollback from one core, and rooms by a code to play in with friends.</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><a href="https://driftengine.dev/docs/scripting/driftscript"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/figure-swap-dark.webp"><img src="docs/images/readme/figure-swap-light.webp" alt="A block that is swapped in a ring while it turns" width="100%"></picture></a><br><b><a href="https://driftengine.dev/docs/scripting/driftscript">Rules that change while it runs</a></b><br><sub>DriftScript is compiled as you save and swapped into the running game, which goes on from where it was.</sub></td>
+    <td width="33%" valign="top"><a href="https://driftengine.dev/docs/content/drft"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/figure-stream-dark.webp"><img src="docs/images/readme/figure-stream-light.webp" alt="Blocks of a world that arrive round a walker" width="100%"></picture></a><br><b><a href="https://driftengine.dev/docs/content/drft">Models that open early</a></b><br><sub>The .drft format streams what is nearest first. It took a courtyard from 1.67 GB to 355 MB.</sub></td>
+    <td width="33%" valign="top"><a href="https://driftengine.dev/docs/systems/recording"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/figure-film-dark.webp"><img src="docs/images/readme/figure-film-light.webp" alt="A block that hops, and a strip of pictures of it" width="100%"></picture></a><br><b><a href="https://driftengine.dev/docs/systems/recording">A running game, filmed</a></b><br><sub>One command turns a page into a video with every picture in it, however slow the machine, and with its sound.</sub></td>
+  </tr>
+</table>
+
+**Nothing in it decides what your game is.** There is no character type, no level format, no HUD. The API takes positions,
+colours, sizes and time, so what you build keeps its own shape, and a piece you outgrow is a piece you replace.
+
+<details>
+<summary><b>All of it, in detail</b></summary>
+<br>
 
 **Rendering**
 
@@ -130,58 +153,44 @@ These three are procedural and ship with the repository: `npm run demo` opens th
   backwards; in-game inspector, console and profiler panels; and a visual gate that photographs
   scenes over the DevTools protocol on the hardware GPU.
 
-## Packages
+</details>
 
-**Twenty-eight packages, and a consumer takes only what it uses:**
+## Measured in a browser
 
-| Package                                                      | What it is                                                                                                                                              | Gzipped               |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
-| [`@driftengine/core`](packages/core/README.md)               | The runtime: loop, both renderers, cameras, input, scene graph, geometry and text. Re-exports physics                                                   | **885.4 KB**          |
-| [`@driftengine/physics`](packages/physics/README.md)         | Rigid bodies, joints, queries, a character controller, a vehicle, ragdolls and cloth. Imports nothing else                                              | **55.3 KB**           |
-| [`@driftengine/animation`](packages/animation/README.md)     | Skeletons, clips sampled at a time you supply, blend trees, IK, morph targets, springs, and feet, limbs and a head that are alive                       | **15.5 KB over core** |
-| [`@driftengine/animator`](packages/animator/README.md)       | DriftAnimator: a person's movement from a few poses, done the way recorded people do it, and a check of what no body can do                             | **26.0 KB**           |
-| [`@driftengine/hair`](packages/hair/README.md)               | Hair drawn hair by hair out of a few hundred locks, swinging and shaded by itself, and cards that swing by the same locks                               | **21.0 KB over core** |
-| [`@driftengine/audio`](packages/audio/README.md)             | Buses and stems, placed sounds, rooms, synthesis and rhythm analysis                                                                                    | **10.7 KB over core** |
-| [`@driftengine/assets`](packages/assets/README.md)           | Model readers, the streaming loader, KTX2, and ETC2 encoding for phones                                                                                 | **35.1 KB over core** |
-| [`@driftengine/drft`](packages/drft/README.md)               | The `.drft` container. Declares no runtime dependency                                                                                                   | **19.8 KB**           |
-| [`@driftengine/splats`](packages/splats/README.md)           | Gaussian splat captures: readers, view-dependent colour, an off-frame sort and a pass among meshes                                                      | **16.6 KB over core** |
-| [`@driftengine/texture`](packages/texture/README.md)         | DriftTexture: a material as a latent and a decode program sampled on the device, in content-addressed tiles                                             | **2.3 KB**            |
-| [`@driftengine/capture`](packages/capture/README.md)         | DriftCapture: a video to a surface, colliders, a navigation mesh and proposed entities, on the player's device                                          | **74.1 KB**           |
-| [`@driftengine/terrain`](packages/terrain/README.md)         | Heightfields whose patches meet at different detail without cracks, and a query that answers the drawn surface                                          | **1.3 KB over core**  |
-| [`@driftengine/nav`](packages/nav/README.md)                 | Navigation meshes baked from geometry, and the shortest paths over them                                                                                 | **10.6 KB**           |
-| [`@driftengine/ui2d`](packages/ui2d/README.md)               | Batched sprites, sheets, tilemaps, an interface tree with layout and focus, and what draws one                                                          | **11.1 KB over core** |
-| [`@driftengine/entities`](packages/entities/README.md)       | Entities with generational identity, components, queries, systems, prefabs and scenes                                                                   | **0.9 KB**            |
-| [`@driftengine/network`](packages/network/README.md)         | One rewind core for lockstep and prediction, rooms by a code, matches with strangers, and desyncs named by tick. No renderer                            | **2.4 KB**            |
-| [`@driftengine/script`](packages/script/README.md)           | The `drift/*` bindings that describe the engine to DriftScript                                                                                          | **57.1 KB over core** |
-| [`@driftengine/chemistry`](packages/chemistry/README.md)     | Thermochemistry of bulk matter: heat, phase changes, burning, an atmosphere and smoke                                                                   | **18.1 KB**           |
-| [`@driftengine/ai`](packages/ai/README.md)                   | Provider-neutral agent sessions, typed tools and budgets, with a loop that never waits on a provider                                                    | **1.7 KB**            |
-| [`@driftengine/xr`](packages/xr/README.md)                   | WebXR sessions, eye views and projections, controllers and hand joints                                                                                  | **10.6 KB**           |
-| [`@driftengine/editor`](packages/editor/README.md)           | The editor for games made of files, as `npx @driftengine/editor@latest <folder>`; and the model of a scene editor: a tree, an inspector, play-in-editor | **10.4 KB**           |
-| [`@driftengine/game`](packages/game/README.md)               | A game as files: scenes, components, rules and timelines, editing with undo, and the player that runs them                                              | **183.2 KB**          |
-| [`@driftengine/tools`](packages/tools/README.md)             | The inspector, console, profiler and network panel a shipped game can carry, over an undo stack                                                         | **5.6 KB**            |
-| [`@driftengine/media`](packages/media/README.md)             | Clip encoding and frame delivery. Carries `mp4-muxer` so core does not                                                                                  | **11.3 KB**           |
-| [`@driftengine/package`](packages/package/README.md)         | Turns a built game into an installable Linux, Windows, macOS, Android or iOS application                                                                | **a build tool**      |
-| [`@driftengine/native-host`](packages/native-host/README.md) | The engine on a native window and device — Node, Dawn and SDL — for the packager's native target                                                        | **a Node host**       |
-| [`@driftengine/create`](packages/create/README.md)           | Starts a game: a Vite and TypeScript project, its instructions for a coding agent, and the engine's skill                                               | **a command**         |
-| [`@driftengine/mcp`](packages/mcp/README.md)                 | Local tools for a coding agent: the manual and API of the installed version, and the game to look at, play and measure                                  | **a command**         |
+<table>
+  <tr>
+    <td width="25%" valign="top"><h3>0.95 ms</h3><sub>a frame of 1,000,000 objects, one mesh repeated</sub></td>
+    <td width="25%" valign="top"><h3>0.43 ms</h3><sub>a frame with 256 coloured lamps</sub></td>
+    <td width="25%" valign="top"><h3>45,056</h3><sub>separate draws at 60 frames a second, and 75,776 on a phone</sub></td>
+    <td width="25%" valign="top"><h3>4,194,304+</h3><sub>copies of one mesh at 60 frames a second, and 851,968 on a phone</sub></td>
+  </tr>
+</table>
 
-The sizes are the floors `scripts/size-gate.test.mjs` asserts, measured from a real bundle, and
-`scripts/packages.test.mjs` fails when this table disagrees with them or with the directory.
+DriftEngine 4.21.0 on 17 December 2026, WebGPU in Chrome at 1280 by 720, on an AMD RDNA 4 card and a Galaxy S23 Ultra.
+[The method, and every engine's results](https://driftengine.dev/blog/webgpu-engines-measured), the rows it loses among them.
 
-**DriftScript is its own package on its own version line**:
-[`driftscript`](https://www.npmjs.com/package/driftscript), MIT, from
-[drftrun/driftscript](https://github.com/drftrun/driftscript), with an editor client on the
-[Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=DriftTech.driftscript-vscode).
-This engine pins it exactly. Every `drift/*` module the language specifies is described here but
-two: `drift/core`, whose provider is the loop that runs a script, and `drift/prefab`, whose one
-function is named `spawn`, a keyword no import list can hold — `ecs.instantiate` makes an entity
-from a prefab instead. The linker refuses an unprovided module by name at link time.
+## One courtyard through a day
+
+<table>
+  <tr>
+    <td width="25%"><img src="docs/images/sponza-noon.jpg" alt="The courtyard at noon"><br><sub><b>Noon</b></sub></td>
+    <td width="25%"><img src="docs/images/sponza-golden-hour.jpg" alt="The upper gallery at golden hour"><br><sub><b>Golden hour</b></sub></td>
+    <td width="25%"><img src="docs/images/sponza-blue-hour.jpg" alt="The courtyard's end wall at blue hour"><br><sub><b>Blue hour</b></sub></td>
+    <td width="25%"><img src="docs/images/sponza-night-candles.jpg" alt="The courtyard at night, candlelit to the far end"><br><sub><b>Night</b></sub></td>
+  </tr>
+</table>
+
+Intel's Sponza (2022), drawn from [`demo/sponza.ts`](demo/sponza.ts). The model is not in this repository, and
+[`CREDITS.md`](CREDITS.md) names it. `npm run demo` opens the scenes that are in it: a city at dusk, a night court, a storm at sea and more.
 
 ## Getting started
 
 ```sh
-npm create @driftengine@latest my-game                           # a lit cube and a rule in DriftScript
-npm create @driftengine@latest my-game -- --template first-game  # a complete 3D game
+# a lit cube and a rule in DriftScript
+npm create @driftengine@latest my-game
+# or a complete 3D game
+npm create @driftengine@latest my-game -- --template first-game
+
 cd my-game && npm install && npm run dev
 ```
 
@@ -243,6 +252,59 @@ export default defineConfig({
 
 Taking the source needs `allowImportingTsExtensions: true` in the tsconfig that typechecks your
 project, because the packages' relative imports name `.ts` files.
+
+## Packages
+
+**Twenty-eight packages, and a consumer takes only what it uses:**
+
+<details>
+<summary><b>All twenty-eight, and what each weighs</b></summary>
+<br>
+
+| Package                                                      | What it is                                                                                                                                              | Gzipped               |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| [`@driftengine/core`](packages/core/README.md)               | The runtime: loop, both renderers, cameras, input, scene graph, geometry and text. Re-exports physics                                                   | **892.7 KB**          |
+| [`@driftengine/physics`](packages/physics/README.md)         | Rigid bodies, joints, queries, a character controller, a vehicle, ragdolls and cloth. Imports nothing else                                              | **55.3 KB**           |
+| [`@driftengine/animation`](packages/animation/README.md)     | Skeletons, clips sampled at a time you supply, blend trees, IK, morph targets, springs, and feet, limbs and a head that are alive                       | **17.9 KB over core** |
+| [`@driftengine/animator`](packages/animator/README.md)       | DriftAnimator: a person's movement from a few poses, done the way recorded people do it, and a check of what no body can do                             | **26.0 KB**           |
+| [`@driftengine/hair`](packages/hair/README.md)               | Hair drawn hair by hair out of a few hundred locks, swinging and shaded by itself, and cards that swing by the same locks                               | **20.9 KB over core** |
+| [`@driftengine/audio`](packages/audio/README.md)             | Buses and stems, placed sounds, rooms, synthesis and rhythm analysis                                                                                    | **10.6 KB over core** |
+| [`@driftengine/assets`](packages/assets/README.md)           | Model readers, the streaming loader, KTX2, and ETC2 encoding for phones                                                                                 | **35.1 KB over core** |
+| [`@driftengine/drft`](packages/drft/README.md)               | The `.drft` container. Declares no runtime dependency                                                                                                   | **19.8 KB**           |
+| [`@driftengine/splats`](packages/splats/README.md)           | Gaussian splat captures: readers, view-dependent colour, an off-frame sort and a pass among meshes                                                      | **16.7 KB over core** |
+| [`@driftengine/texture`](packages/texture/README.md)         | DriftTexture: a material as a latent and a decode program sampled on the device, in content-addressed tiles                                             | **2.3 KB**            |
+| [`@driftengine/capture`](packages/capture/README.md)         | DriftCapture: a video to a surface, colliders, a navigation mesh and proposed entities, on the player's device                                          | **74.1 KB**           |
+| [`@driftengine/terrain`](packages/terrain/README.md)         | Heightfields whose patches meet at different detail without cracks, and a query that answers the drawn surface                                          | **1.4 KB over core**  |
+| [`@driftengine/nav`](packages/nav/README.md)                 | Navigation meshes baked from geometry, and the shortest paths over them                                                                                 | **10.6 KB**           |
+| [`@driftengine/ui2d`](packages/ui2d/README.md)               | Batched sprites, sheets, tilemaps, an interface tree with layout and focus, and what draws one                                                          | **11.1 KB over core** |
+| [`@driftengine/entities`](packages/entities/README.md)       | Entities with generational identity, components, queries, systems, prefabs and scenes                                                                   | **0.9 KB**            |
+| [`@driftengine/network`](packages/network/README.md)         | One rewind core for lockstep and prediction, rooms by a code, matches with strangers, and desyncs named by tick. No renderer                            | **2.4 KB**            |
+| [`@driftengine/script`](packages/script/README.md)           | The `drift/*` bindings that describe the engine to DriftScript                                                                                          | **57.4 KB over core** |
+| [`@driftengine/chemistry`](packages/chemistry/README.md)     | Thermochemistry of bulk matter: heat, phase changes, burning, an atmosphere and smoke                                                                   | **18.1 KB**           |
+| [`@driftengine/ai`](packages/ai/README.md)                   | Provider-neutral agent sessions, typed tools and budgets, with a loop that never waits on a provider                                                    | **1.7 KB**            |
+| [`@driftengine/xr`](packages/xr/README.md)                   | WebXR sessions, eye views and projections, controllers and hand joints                                                                                  | **10.6 KB**           |
+| [`@driftengine/editor`](packages/editor/README.md)           | The editor for games made of files, as `npx @driftengine/editor@latest <folder>`; and the model of a scene editor: a tree, an inspector, play-in-editor | **10.4 KB**           |
+| [`@driftengine/game`](packages/game/README.md)               | A game as files: scenes, components, rules and timelines, editing with undo, and the player that runs them                                              | **183.2 KB**          |
+| [`@driftengine/tools`](packages/tools/README.md)             | The inspector, console, profiler and network panel a shipped game can carry, over an undo stack                                                         | **5.6 KB**            |
+| [`@driftengine/media`](packages/media/README.md)             | Clip encoding and frame delivery. Carries `mp4-muxer` so core does not                                                                                  | **11.3 KB**           |
+| [`@driftengine/package`](packages/package/README.md)         | Turns a built game into an installable Linux, Windows, macOS, Android or iOS application                                                                | **a build tool**      |
+| [`@driftengine/native-host`](packages/native-host/README.md) | The engine on a native window and device — Node, Dawn and SDL — for the packager's native target                                                        | **a Node host**       |
+| [`@driftengine/create`](packages/create/README.md)           | Starts a game: a Vite and TypeScript project, its instructions for a coding agent, and the engine's skill                                               | **a command**         |
+| [`@driftengine/mcp`](packages/mcp/README.md)                 | Local tools for a coding agent: the manual and API of the installed version, and the game to look at, play and measure                                  | **a command**         |
+
+The sizes are the floors `scripts/size-gate.test.mjs` asserts, measured from a real bundle, and
+`scripts/packages.test.mjs` fails when this table disagrees with them or with the directory.
+
+**DriftScript is its own package on its own version line**:
+[`driftscript`](https://www.npmjs.com/package/driftscript), MIT, from
+[drftrun/driftscript](https://github.com/drftrun/driftscript), with an editor client on the
+[Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=DriftTech.driftscript-vscode).
+This engine pins it exactly. Every `drift/*` module the language specifies is described here but
+two: `drift/core`, whose provider is the loop that runs a script, and `drift/prefab`, whose one
+function is named `spawn`, a keyword no import list can hold: `ecs.instantiate` makes an entity
+from a prefab instead. The linker refuses an unprovided module by name at link time.
+
+</details>
 
 ## Shipping
 

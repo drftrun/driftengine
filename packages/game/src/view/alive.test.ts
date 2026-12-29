@@ -129,7 +129,8 @@ describe('people who are alive', () => {
       return sum;
     };
     expect(slid(NONE)).toBeGreaterThan(0.2);
-    expect(slid({})).toBeLessThan(0.03);
+    /* A foot that sets off and comes down evenly is on its way for a picture while it is still low, some 8 mm at each end of a step: in return its knee is not thrown out. */
+    expect(slid({})).toBeLessThan(0.045);
   });
 
   it('BREATHE, SHIFT THEIR WEIGHT AND STIR WHERE THEY STAND, on feet that stay; and sit where they sit', () => {

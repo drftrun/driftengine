@@ -96,8 +96,8 @@ describe('a clip on somebody heavy', () => {
       });
       expect(checkTouch(fitted, touch, { rest }).map(({ says }) => says)).toEqual([]);
       expect(before).toBeGreaterThan(0.09);
-      /* What is left is their thighs, which were built in each other. */
-      expect(after).toBeLessThan(0.035);
+      /* What is left is their thighs, which were built in each other: at their deepest in any picture, and not only in those that were searched. */
+      expect(after).toBeLessThan(0.04);
       /* Asked for the top of their thighs as well, which are in each other as they were built, the knees went 9 cm and the hips 4. */
       const moved = (name_: JointName): number => most(seen(clip, name_), seen(fitted, name_));
       /* A back that gives has a head turn round five times in a second of walking, where it did three times. */

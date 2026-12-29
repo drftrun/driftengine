@@ -16,6 +16,7 @@ import {
   jointOf,
   ontoInto,
   places,
+  turnInto,
   turns,
   within,
   withinInto,
@@ -28,6 +29,21 @@ export interface LegJoints {
   readonly foot: number;
   readonly toe: number;
   readonly above: number;
+  /** Which way its knee goes, as its thigh has it: see `foldOf`. Without it a knee goes on on the side it is, wherever that is. */
+  readonly fold?: Float64Array | undefined;
+}
+
+/** Which way a knee goes, as its thigh has it, three numbers: ahead, of a skeleton that stands as it was built and was read last. */
+export function foldOf(thigh: number): Float64Array {
+  const [x, y, z, w] = [0, 1, 2, 3].map((c) => turns[thigh * 4 + c] as number) as [
+    number,
+    number,
+    number,
+    number,
+  ];
+  const out = new Float64Array(3);
+  turnInto(out, 0, [-x, -y, -z, w], 0, 0, 0, 1);
+  return out;
 }
 
 /** One leg of a person, by their places in the skeleton. */
@@ -38,6 +54,11 @@ export function legOf(joints: readonly Joint[], side: SideJoints): LegJoints {
   return { thigh, shin, foot, toe, above: (joints[thigh] as Joint).parent };
 }
 
+/**
+ * A knee is this much of its leg ahead at least, for which way it goes. **A leg that is nearly straight says nothing of that**, and one that two movements were mixed in may have its knee a finger's breadth behind: bent on from there it went on backwards, and then
+ * round by the side to the front, a hand's breadth in each of two pictures.
+ */
+const AHEAD = 0.01;
 /** How far a heel comes up round the ball of its foot to let a leg reach, in radians. Past it the foot comes along. */
 const HEEL = 0.5;
 
@@ -109,6 +130,31 @@ export function bendLeg(
   px -= wx * along;
   py -= wy * along;
   pz -= wz * along;
+  if (f.fold !== undefined) {
+    turnInto(
+      ahead,
+      0,
+      turns,
+      f.thigh * 4,
+      f.fold[0] as number,
+      f.fold[1] as number,
+      f.fold[2] as number,
+    );
+    const off = (ahead[0] as number) * wx + (ahead[1] as number) * wy + (ahead[2] as number) * wz;
+    const ax = (ahead[0] as number) - wx * off;
+    const ay = (ahead[1] as number) - wy * off;
+    const az = (ahead[2] as number) - wz * off;
+    const long2 = sizeOf(ax, ay, az);
+    const least = (a + b) * AHEAD;
+    const is = long2 < 0.1 ? least : (px * ax + py * ay + pz * az) / long2;
+    if (is < least) {
+      /* Ahead by that much, and as much to the side as there is of it ahead already. */
+      const side = Math.max(0, is) / least;
+      px = (px - (ax * is) / long2) * side + (ax * least) / long2;
+      py = (py - (ay * is) / long2) * side + (ay * least) / long2;
+      pz = (pz - (az * is) / long2) * side + (az * least) / long2;
+    }
+  }
   const wide = sizeOf(px, py, pz) || 1;
   const up = (a * a + d * d - b * b) / (2 * d);
   const out = Math.sqrt(Math.max(0, a * a - up * up)) / wide;
@@ -149,6 +195,7 @@ function eased(far: number, whole: number, eases: number): number {
   return over <= 0 ? whole : whole * (1 - eases * Math.exp(-over / (whole * eases)));
 }
 const raised = new Float64Array(4);
+const ahead = new Float64Array(3);
 const UNTILTED = new Float64Array([0, 0, 0, 1]);
 
 /** An ankle its hip cannot reach brought round the ball of its foot until it can. Answers whether a heel goes that far. */

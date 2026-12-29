@@ -263,6 +263,11 @@ export class LightField implements DriftLightVolumes {
     return range;
   }
 
+  /** The camera has cut: `RendererApi.cameraCut` says so. */
+  cut(): void {
+    this.showing.cut();
+  }
+
   /**
    * Follow the frame's choice: `complete` from the selection, centred at (x, y, z). The radius
    * shrinks at once, because a pixel inside it that a left-out light reaches would be shaded

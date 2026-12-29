@@ -184,6 +184,7 @@ import {
 } from '../../areaShadowSet.ts';
 import {
   createBakeScratch,
+  facesFor,
   runPointShadowBakes,
   selectCastingLights,
 } from '../../pointShadowBudget.ts';
@@ -506,7 +507,11 @@ import { buildPlumeGeometry } from '../../plumeGeometry.ts';
 import { emissiveGainOf, resolveEmission } from '../../emissiveGain.ts';
 import { fadesAsCard, type ParticleMaterial } from '../../particleMaterial.ts';
 import { facingCode, type ParticleBatchOptions } from '../../particleBatch.ts';
-import type { DeviceParticles, ParticleInstances } from '../../particlePool.ts';
+import {
+  DEVICE_PARTICLE_FLOATS,
+  type DeviceParticles,
+  type ParticleInstances,
+} from '../../particlePool.ts';
 import { PARTICLE_INDICES } from '../../particleQuad.ts';
 import type { PlumeOptions, PlumePlacement } from '../../plumeRenderer.ts';
 import type { InstanceData } from '../../instancedMesh.ts';
@@ -569,6 +574,7 @@ import { boundsAsDrawn } from '../../skinBounds.ts';
 import { halfOf } from '../../ambientOcclusionSize.ts';
 import { HalfOcclusion } from './occlusionHalf.ts';
 import { SkippedDraws } from '../../skippedDraws.ts';
+import { CompiledSince, listenCompiled, type CompiledShader } from '../../compiledSince.ts';
 import { SkinPaletteRing } from './skinPaletteRing.ts';
 import {
   DEPTH_FORMAT,
@@ -1819,19 +1825,31 @@ export class WebGPURenderer implements RendererApi {
    * Safe to call at any point and safe to call more than once: it waits for whatever is in
    * flight at the time, so a consumer that builds more meshes later can wait again.
    *
-   * **With `leanShaders`, everything drawn so far has a lean shader as well** (`RenderQuality.leanShaders`), one for each surface that draws it under every lamp the game has shown. Otherwise that is made a little after it is
-   * first drawn, in the middle of the game: what a loading screen asks for once it has drawn what its scene will show. It takes longer by as many compiles. The shorter ones, for a frame without a lamp, come later
-   * behind the game.
+   * **With `leanShaders`, what was drawn so far has its lean shaders as well** (`RenderQuality.leanShaders`): those that are otherwise made a little after a thing is first drawn, in the middle of the game, or the exact one of everything. It takes
+   * longer by as many compiles. See `ReadyOptions`.
    */
-  async ready({ leanShaders = false, lamps = [], onProgress }: ReadyOptions = {}): Promise<void> {
-    for (const kind of lamps) this.lampsMet.add(kind);
+  async ready({
+    leanShaders = false,
+    lamps = [],
+    onProgress,
+    signal,
+  }: ReadyOptions = {}): Promise<void> {
+    for (const kind of lamps) {
+      this.lampsMet.add(kind);
+      this.lampsNamed.add(kind);
+    }
     const caches = this.pipelineCaches();
     const onLanded = countsReady(
       () => caches.reduce((left, cache) => left + cache.left(leanShaders), 0),
       onProgress,
     );
     onLanded();
-    await Promise.all(caches.map((cache) => cache.ready({ leanShaders, onLanded })));
+    await Promise.all(caches.map((cache) => cache.ready({ leanShaders, onLanded, signal })));
+    this.compiled.begin();
+  }
+
+  compiledSinceReady(): readonly CompiledShader[] {
+    return this.compiled.list();
   }
 
   /**
@@ -2141,6 +2159,7 @@ export class WebGPURenderer implements RendererApi {
       cache.skipsCompiling = quality.pipelineCompile === 'skip';
       cache.compilesLeans = quality.leanShaders;
       cache.lamps = this.lampsMet;
+      cache.lampsNamed = this.lampsNamed;
       cache.rebuildsDrawn = !quality.prepareMeshes;
       /* Said beforehand, so nothing is compiled without it first. See `RenderQuality.movingSun`. */
       cache.litSwitches.MOVING_SUN = quality.movingSun && quality.directionalShadows;
@@ -2880,6 +2899,8 @@ export class WebGPURenderer implements RendererApi {
   private readonly drawBudget = this.budget.line('draws', null);
   /** Names a mesh that was missing because its pipeline had not compiled. See `skippedDraws.ts`. */
   private readonly skipped = new SkippedDraws();
+  /** What was compiled since `ready` answered. See `compiledSince.ts`. */
+  private readonly compiled = new CompiledSince((mesh) => this.skipped.labelOf(mesh));
   /**
    * Distinct materials a frame may set: `materialChangesPerFrame`, 1,024 unless a consumer asks.
    *
@@ -3434,6 +3455,8 @@ export class WebGPURenderer implements RendererApi {
   private frameLamps: FrameLamps = 'all';
   /** Every kind of lamp a frame has had, and those `ready` was told of: what each surface's lean pipelines are made for. */
   private readonly lampsMet = new Set<FrameLamps>();
+  /** Of those, the ones `ready` was told of. */
+  private readonly lampsNamed = new Set<FrameLamps>();
   private highlightGain = 0;
   /**
    * Whether this frame is being reconstructed, settled once in `bindMeshPass`.
@@ -4970,6 +4993,7 @@ export class WebGPURenderer implements RendererApi {
         maps.pictures,
         this.modelParams,
         material?.physicalSpecular === true,
+        this.animationTime,
       );
       /* The first physical highlight asked for is when the lit pipelines start carrying one. */
       if (material?.physicalSpecular === true) this.enableLit('PHYSICAL_SPECULAR');
@@ -5436,7 +5460,9 @@ export class WebGPURenderer implements RendererApi {
 
   /** A 3D text object. See `textPass.ts`; the layout it holds is shared with WebGL2. */
   createText(): GpuText {
-    return new GpuText(this.surface.device);
+    const { device } = this.surface;
+    this.ahead((cache) => textPipeline(cache, device, this.textLayout), true);
+    return new GpuText(device);
   }
 
   setText(text: GpuText, content: string): void {
@@ -5462,7 +5488,9 @@ export class WebGPURenderer implements RendererApi {
 
   /** A text label from an SDF font. See `sdfTextPass.ts`; the layout it holds is shared with WebGL2. */
   createSdfText(): GpuSdfText {
-    return new GpuSdfText(this.surface.device);
+    const { device } = this.surface;
+    this.ahead((cache) => sdfTextPipeline(cache, device, this.sdfTextLayout), true);
+    return new GpuSdfText(device);
   }
 
   setSdfText(
@@ -5993,6 +6021,16 @@ export class WebGPURenderer implements RendererApi {
     if (options.material === 'sprite' && texture === null) {
       throw new Error("createParticles: a 'sprite' draws an image, and was given no `texture`");
     }
+    this.ahead((cache) =>
+      particlePipeline(
+        cache,
+        this.surface.device,
+        layout.layout,
+        options.material,
+        options.blend,
+        false,
+      ),
+    );
     return createGpuParticles(
       this.surface.device,
       capacity,
@@ -6103,7 +6141,7 @@ export class WebGPURenderer implements RendererApi {
     env: Environment,
     timeSeconds: number,
   ): void {
-    const fits = Math.floor(particles.buffer.size / (PARTICLE_INSTANCE_FLOATS * 4));
+    const fits = Math.floor(particles.buffer.size / (DEVICE_PARTICLE_FLOATS * 4));
     const live = Math.min(Math.max(0, Math.floor(particles.count)), fits);
     /* Not above zero covers a NaN as well: a count or a size that is no number draws nothing. */
     if (!this.canDraw() || !(live > 0)) return;
@@ -6205,6 +6243,7 @@ export class WebGPURenderer implements RendererApi {
       layout,
       batch.material,
       batch.blend,
+      instances !== batch.instances,
     );
     const particleCommand = this.recordBlended(0);
     if (particleCommand !== null) {
@@ -6369,6 +6408,10 @@ export class WebGPURenderer implements RendererApi {
 
   /** Build a plume batch: crossed quads per placement, and the material's own pipeline. */
   createPlumes(plumes: readonly PlumePlacement[], options: PlumeOptions): GpuPlumes {
+    const { material, blend } = options;
+    this.ahead((cache) =>
+      plumePipeline(cache, this.surface.device, this.plumeLayout, material, blend),
+    );
     return createGpuPlumes(
       this.surface.device,
       buildPlumeGeometry(plumes),
@@ -6499,6 +6542,10 @@ export class WebGPURenderer implements RendererApi {
    * `resolveWater` needs them and they belong to this body rather than to the renderer.
    */
   createWater(resolution?: number, nearExtent = 500, farHalfExtent = 4000): GpuWater {
+    this.pipelines.ahead(() => {
+      waterPipeline(this.pipelines, this.surface.device, this.waterLayout);
+      waterWetPipeline(this.pipelines, this.surface.device, this.waterWetLayout);
+    });
     const water = createGpuWater(
       this.surface.device,
       resolution ?? this.quality.waterResolution,
@@ -7362,6 +7409,7 @@ export class WebGPURenderer implements RendererApi {
    * appears at a different wind on one backend.
    */
   createWindStreaks(options: WindStreakOptions = {}): GpuWindStreaks {
+    this.ahead((cache) => windStreakPipeline(cache, this.surface.device, this.windStreakLayout));
     return createGpuWindStreaks(
       this.surface.device,
       options.count ?? WIND_STREAK_DEFAULTS.count,
@@ -7490,6 +7538,9 @@ export class WebGPURenderer implements RendererApi {
   private warnedFlockFull = false;
 
   createFlock(count: number): GpuFlock {
+    this.pipelines.ahead(() =>
+      flockPipeline(this.pipelines, this.surface.device, this.flockLayout),
+    );
     return createGpuFlock(this.surface.device, count);
   }
 
@@ -7594,6 +7645,7 @@ export class WebGPURenderer implements RendererApi {
   private warnedBoltsFull = false;
 
   createBolts(segmentCapacity: number, label = 'bolts'): GpuBolts {
+    this.ahead((cache) => boltPipeline(cache, this.surface.device, this.boltLayout));
     return createGpuBolts(this.surface.device, segmentCapacity, label);
   }
 
@@ -7721,6 +7773,11 @@ export class WebGPURenderer implements RendererApi {
 
   /** Build a batch for a polyline. `capacity` is in segments, not points. See `Renderer.createLines`. */
   createLines(segmentCapacity: number, label = 'lines'): GpuLines {
+    /* Whether they are light is said by the draw, so both. */
+    this.ahead((cache) => {
+      linePipeline(cache, this.surface.device, this.lineLayout, false);
+      linePipeline(cache, this.surface.device, this.lineLayout, true);
+    });
     return createGpuLines(
       this.surface.device,
       segmentCapacity,
@@ -8452,6 +8509,87 @@ export class WebGPURenderer implements RendererApi {
     }
   };
 
+  /** What a rigid caster is drawn by, one at a time or placed by instances. */
+  private casterPipeline(
+    geometry: GpuMesh & { key?: string },
+    instanced: boolean,
+    cuts: boolean,
+    cull: GPUCullMode,
+  ): GPURenderPipeline {
+    return depthPipeline(
+      this.pipelines,
+      this.surface.device,
+      cuts ? this.shadowCutoutLayout : this.shadowLayout,
+      `depth${instanced ? '-instanced' : ''}${cuts ? '-cutout' : ''}|${cull}|${geometry.key ?? ''}`,
+      this.presentOf(geometry),
+      cull,
+      false,
+      instanced,
+      cuts,
+    );
+  }
+
+  /** And an instanced one playing a bone animation. */
+  private animatedCasterPipeline(
+    geometry: GpuMesh & { key?: string },
+    cuts: boolean,
+    cull: GPUCullMode,
+  ): GPURenderPipeline {
+    return depthPipeline(
+      this.pipelines,
+      this.surface.device,
+      cuts ? this.shadowAnimatedCutoutLayout : this.shadowAnimatedLayout,
+      `depth-instanced${cuts ? '-cutout' : ''}-animated|${cull}|${geometry.key ?? ''}`,
+      this.presentOf(geometry),
+      cull,
+      false,
+      true,
+      cuts,
+      false,
+      false,
+      true,
+    );
+  }
+
+  /** And one posed by a palette, or by its cloth. */
+  private skinnedCasterPipeline(
+    geometry: GpuMesh & { key?: string },
+    clothed: boolean,
+    cull: GPUCullMode,
+  ): GPURenderPipeline {
+    return depthPipeline(
+      this.pipelines,
+      this.surface.device,
+      this.shadowSkinnedLayout,
+      `${geometry.isSkinnedEight ? 'depth-skinned8' : 'depth-skinned'}${clothed ? '|cloth' : ''}|${cull}|${geometry.key ?? ''}`,
+      this.presentOf(geometry),
+      cull,
+      true,
+      false,
+      false,
+      geometry.isSkinnedEight,
+      clothed,
+    );
+  }
+
+  /**
+   * Compile what a prepared mesh casts its shadow with, and answer once it is there. `cast` asks for the pipelines of one of the two:
+   * under the sun, whose map leaves out the faces behind, and under a lamp, whose map has them (`depthCullMode`).
+   */
+  private prepareCasters(
+    material: SurfaceMaterial<GpuSurfaceTexture> | null,
+    cast: (cuts: boolean, twoSided: boolean, cull: GPUCullMode) => void,
+  ): Promise<void> {
+    if (!castsDepth(material)) return Promise.resolve();
+    const cuts = cutoutOf(material) !== null;
+    const twoSided = material?.doubleSided === true;
+    const asked = this.pipelines.ahead(() => {
+      if (this.quality.directionalShadows) cast(cuts, twoSided, 'back');
+      if (this.quality.pointShadows) cast(cuts, twoSided, 'none');
+    });
+    return this.pipelines.landed(asked);
+  }
+
   /** One rigid caster, drawn now. */
   private castMesh(
     geometry: GpuMesh & { key?: string },
@@ -8476,19 +8614,7 @@ export class WebGPURenderer implements RendererApi {
     if (cuts) this.writeCutout(slot, cutout, DEPTH_CUTOUT_VERT_FIELDS);
     /* A two-sided caster casts from whichever face the light sees: nothing culled. */
     const cull = twoSided ? 'none' : this.depthCullMode;
-    pass.setPipeline(
-      depthPipeline(
-        this.pipelines,
-        this.surface.device,
-        cuts ? this.shadowCutoutLayout : this.shadowLayout,
-        `${cuts ? 'depth-cutout' : 'depth'}|${cull}|${geometry.key ?? ''}`,
-        this.presentOf(geometry),
-        cull,
-        false,
-        false,
-        cuts,
-      ),
-    );
+    pass.setPipeline(this.casterPipeline(geometry, false, cuts, cull));
     pass.setBindGroup(0, cutoutGroup ?? this.shadowGroup(), [slot]);
     bindGeometry(pass, geometry, null);
     pass.drawIndexed(geometry.indexCount);
@@ -8520,19 +8646,7 @@ export class WebGPURenderer implements RendererApi {
     const cuts = cutout !== null && cutoutGroup !== null;
     if (cuts) this.writeCutout(slot, cutout, DEPTH_INSTANCED_CUTOUT_VERT_FIELDS);
     const cull = twoSided ? 'none' : this.depthCullMode;
-    pass.setPipeline(
-      depthPipeline(
-        this.pipelines,
-        this.surface.device,
-        cuts ? this.shadowCutoutLayout : this.shadowLayout,
-        `${cuts ? 'depth-instanced-cutout' : 'depth-instanced'}|${cull}|${geometry.key ?? ''}`,
-        this.presentOf(geometry),
-        cull,
-        false,
-        true,
-        cuts,
-      ),
-    );
+    pass.setPipeline(this.casterPipeline(geometry, true, cuts, cull));
     pass.setBindGroup(0, cutoutGroup ?? this.shadowGroup(), [slot]);
     bindGeometry(pass, geometry, instances);
     pass.drawIndexed(geometry.indexCount, count, 0, 0, first);
@@ -8606,23 +8720,7 @@ export class WebGPURenderer implements RendererApi {
       this.shadowDraws.writeFloat(slot, fields.uBoneClip.offset, clip.framesPerSecond);
       this.shadowDraws.writeFloat(slot, fields.uBoneClip.offset + 4, clip.boneScale);
       const cull = twoSided ? 'none' : this.depthCullMode;
-      pass.setPipeline(
-        depthPipeline(
-          this.pipelines,
-          this.surface.device,
-          cutout === null ? this.shadowAnimatedLayout : this.shadowAnimatedCutoutLayout,
-          `${cutout === null ? 'depth-instanced' : 'depth-instanced-cutout'}-animated` +
-            `|${cull}|${geometry.key ?? ''}`,
-          this.presentOf(geometry),
-          cull,
-          false,
-          true,
-          cutout !== null,
-          false,
-          false,
-          true,
-        ),
-      );
+      pass.setPipeline(this.animatedCasterPipeline(geometry, cutout !== null, cull));
       pass.setBindGroup(0, group, [slot]);
       bindGeometry(pass, geometry, gpuBatch.buffer);
       pass.drawIndexed(geometry.indexCount, count);
@@ -8667,21 +8765,7 @@ export class WebGPURenderer implements RendererApi {
             cloth.particles as unknown as GpuClothParticles,
           )
         : this.clothStand();
-      pass.setPipeline(
-        depthPipeline(
-          this.pipelines,
-          this.surface.device,
-          this.shadowSkinnedLayout,
-          `${geometry.isSkinnedEight ? 'depth-skinned8' : 'depth-skinned'}${clothed ? '|cloth' : ''}|${this.depthCullMode}|${geometry.key ?? ''}`,
-          this.presentOf(geometry),
-          this.depthCullMode,
-          true,
-          false,
-          false,
-          geometry.isSkinnedEight,
-          clothed,
-        ),
-      );
+      pass.setPipeline(this.skinnedCasterPipeline(geometry, clothed, this.depthCullMode));
       pass.setBindGroup(0, this.shadowSkinnedGroup(view, paletteSlot, clothViews), [slot]);
       for (let index = 0; index < geometry.vertexBuffers.length; index++) {
         pass.setVertexBuffer(index, geometry.vertexBuffers[index] as GPUBuffer);
@@ -9003,6 +9087,7 @@ export class WebGPURenderer implements RendererApi {
     rendererName = 'WebGPU',
   ) {
     this.surface = surface;
+    listenCompiled(surface.device, this.compiled);
     this.cssBox = new CssBox(surface.canvas);
     this.rendererName = rendererName;
     this.askedQuality = quality;
@@ -12219,9 +12304,18 @@ export class WebGPURenderer implements RendererApi {
     mesh: GpuMesh,
     material: SurfaceMaterial<GpuSurfaceTexture> | null,
     options: PrepareOptions = {},
-  ): void {
-    if (this.surface.lost) return;
-    this.preparing(
+  ): Promise<void> {
+    if (this.surface.lost) return Promise.resolve();
+    const casts = this.prepareCasters(material, (cuts, twoSided, cull) => {
+      if (!mesh.isSkinned) {
+        this.casterPipeline(mesh, false, cuts, twoSided ? 'none' : cull);
+        return;
+      }
+      /* One that is posed casts whole and one-sided, whatever its material says: the sink's `skinnedMesh`. */
+      for (const clothed of options.cloth === true ? MORPHED_OR_NOT : NOT_MORPHED)
+        this.skinnedCasterPipeline(mesh, clothed, cull);
+    });
+    const draws = this.preparing(
       material,
       (into, blend) => {
         const skinned = mesh.isSkinned;
@@ -12235,6 +12329,7 @@ export class WebGPURenderer implements RendererApi {
       },
       options,
     );
+    return Promise.all([casts, draws]).then(() => undefined);
   }
 
   /** `prepareMesh` for an instanced batch. See the other backend's `prepareInstanced`. */
@@ -12242,12 +12337,18 @@ export class WebGPURenderer implements RendererApi {
     batch: GpuInstancedBatch,
     material: SurfaceMaterial<GpuSurfaceTexture> | null,
     options: PrepareOptions = {},
-  ): void {
-    if (this.surface.lost) return;
-    this.preparing(
+  ): Promise<void> {
+    if (this.surface.lost) return Promise.resolve();
+    const casts = this.prepareCasters(material, (cuts, twoSided, base) => {
+      const cull = twoSided ? 'none' : base;
+      if (batch.animation === null) this.casterPipeline(batch.mesh, true, cuts, cull);
+      else this.animatedCasterPipeline(batch.mesh, cuts, cull);
+    });
+    const draws = this.preparing(
       material,
       (into, blend) => {
         const coverage = !blend && this.cutoutResolveStaged === 'coverage';
+        this.instancesUntinted = batch.untinted;
         this.instancedPipeline(
           batch.mesh,
           batch.animation !== null,
@@ -12259,34 +12360,41 @@ export class WebGPURenderer implements RendererApi {
           coverage,
           into,
         );
+        this.instancesUntinted = false;
       },
       options,
     );
+    return Promise.all([casts, draws]).then(() => undefined);
   }
 
   /**
    * `material` set, every cache a draw in it may build into passed to `start` with whether that draw
    * blends, compiles started rather than built (`PipelineCache.lit`), and then no material set and
-   * each cache back to what `pipelineCompile` says.
+   * each cache back to what `pipelineCompile` says. Resolves once what was started here has landed.
    */
   private preparing(
     material: SurfaceMaterial<GpuSurfaceTexture> | null,
     start: (into: PipelineCache, blend: boolean) => void,
     options: PrepareOptions,
-  ): void {
+  ): Promise<void> {
+    const asked: Promise<void>[] = [];
+    const startIn = (into: PipelineCache, blend: boolean): void => {
+      asked.push(into.landed(into.noting(() => start(into, blend))));
+    };
     this.setMaterial(material);
     this.skipCompiling(true);
     try {
-      start(this.pipelines, false);
+      startIn(this.pipelines, false);
       if (options.translucent === true) {
-        start(this.pipelines, true);
+        startIn(this.pipelines, true);
         /* A blended draw in a reconstructing frame lands in the late pass, whose cache is its own. */
-        if (this.latePipelines !== this.pipelines) start(this.latePipelines, true);
+        if (this.latePipelines !== this.pipelines) startIn(this.latePipelines, true);
       }
     } finally {
       this.skipCompiling(this.quality.pipelineCompile === 'skip');
       this.setMaterial(null);
     }
+    return Promise.all(asked).then(() => undefined);
   }
 
   /** What `meshShape` worked out for the mesh draw at hand. Reused, so a draw allocates no record. */
@@ -12419,9 +12527,11 @@ export class WebGPURenderer implements RendererApi {
         splits ? 'scene' : 'whole',
       );
     }
-    const lean = into === null && !splits ? this.leanFor(base) : null;
+    const lean = splits ? null : this.leanFor(base);
     const thin = lean === null ? '' : key + lean.key;
-    if (pipeline !== null && lean !== null && pipelines.wantsLean(thin)) {
+    /* A preparation describes it whether or not the whole one is there, and every time: see `prepareLean`. */
+    const isWanted = into !== null || (pipeline !== null && pipelines.wantsLean(thin));
+    if (lean !== null && isWanted) {
       flatPipeline(
         pipelines,
         this.surface.device,
@@ -12634,7 +12744,9 @@ export class WebGPURenderer implements RendererApi {
       eight,
       clothed,
     );
+    this.compiled.asking = mesh;
     let pipeline = this.meshPipeline(blend, lands, skinned, morphed, eight, clothed);
+    this.compiled.asking = null;
 
     /*
      * Guards the draw call only, not the restore below.
@@ -13119,10 +13231,10 @@ export class WebGPURenderer implements RendererApi {
         animated,
       );
     }
-    const lean = into === null ? this.leanFor(base, this.instancesUntinted) : null;
-    if (pipeline === null || lean === null) return pipeline;
+    const lean = this.leanFor(base, this.instancesUntinted);
+    if (lean === null || (pipeline === null && into === null)) return pipeline;
     const thin = key + lean.key;
-    if (pipelines.wantsLean(thin)) {
+    if (into !== null || pipelines.wantsLean(thin)) {
       flatPipeline(
         pipelines,
         this.surface.device,
@@ -13312,6 +13424,7 @@ export class WebGPURenderer implements RendererApi {
     if (own) this.materials.dirty();
     this.instancesUntinted = batch.untinted;
     /* Its pipeline, by the key a prepared batch compiled too: see `instancedPipeline`. */
+    this.compiled.asking = batch;
     const pipeline = this.instancedPipeline(
       mesh,
       animation !== null,
@@ -13322,6 +13435,7 @@ export class WebGPURenderer implements RendererApi {
       layer,
       coverage,
     );
+    this.compiled.asking = null;
     this.instancesUntinted = false;
     const { base, key, modelKind } = this.drawShape;
 
@@ -13424,6 +13538,17 @@ export class WebGPURenderer implements RendererApi {
 
   /** Upload a base mesh and size its per-instance buffers. See `createGpuScatter`. */
   createScatter(base: MeshData, data: InstanceData): GpuScatter {
+    const { pipelines } = this;
+    pipelines.ahead(() => {
+      scatterPipeline(pipelines, this.surface.device, this.scatterLayout);
+      scatterDepthPipeline(
+        pipelines,
+        this.surface.device,
+        this.scatterDepthLayout,
+        SHADOW_FORMAT,
+        DEPTH_FRAG_WGSL,
+      );
+    });
     return this.uploadScatter(createGpuScatter(this.surface.device, base, data.capacity), data);
   }
 
@@ -14780,6 +14905,9 @@ export class WebGPURenderer implements RendererApi {
       this.castingWorldIndices,
     );
     pool.sync(this.castingWorldIndices, casting, warmWorldIndices, warmCount);
+    const isCut = this.lampsCut;
+    this.lampsCut = false;
+    if (isCut) pool.cut();
     pool.updateLiveSelection(lights, liveX, liveY, liveZ, frameDt);
     /*
      * Before the bakes, so an image that completes this frame is bound at no presence at all
@@ -14810,8 +14938,8 @@ export class WebGPURenderer implements RendererApi {
       runPointShadowBakes(
         pool,
         lights,
-        this.quality.pointShadowFacesPerFrame,
-        this.quality.liveShadowFacesPerFrame,
+        facesFor(isCut, this.quality.pointShadowFacesPerFrame, pool.sampledCount, FACE_COUNT),
+        facesFor(isCut, this.quality.liveShadowFacesPerFrame, pool.liveMapCount, FACE_COUNT),
         this.quality.pointShadowRebakeDistance,
         FACE_COUNT,
         this.bakeScratch,
@@ -14837,7 +14965,8 @@ export class WebGPURenderer implements RendererApi {
        * ring is flushed once in the `finally` below — a second entry point would need a second
        * encoder, a second submit and a second `shadows` timer slot for work that is the same work.
        */
-      this.updateAreaShadows(areaLights, frameDt, staticCasters, dynamicCasters);
+      if (isCut) pool.advance(Infinity);
+      this.updateAreaShadows(areaLights, frameDt, isCut, staticCasters, dynamicCasters);
       /* The chain frost reads, once for the round, for the lights whose glass it drew or cleared. */
       this.pointShadowArray?.glassTint?.recordMips(this.shadowEncoder);
     } finally {
@@ -14886,6 +15015,7 @@ export class WebGPURenderer implements RendererApi {
   private updateAreaShadows(
     areaLights: readonly AreaLightSource[],
     frameDt: number,
+    isCut: boolean,
     staticCasters: ShadowCasters,
     dynamicCasters: ShadowCasters,
   ): void {
@@ -14904,8 +15034,8 @@ export class WebGPURenderer implements RendererApi {
     set.update(
       areaLights,
       frameDt,
-      this.quality.pointShadowFacesPerFrame,
-      this.quality.liveShadowFacesPerFrame,
+      facesFor(isCut, this.quality.pointShadowFacesPerFrame, areaLights.length, FACE_COUNT),
+      facesFor(isCut, this.quality.liveShadowFacesPerFrame, areaLights.length, FACE_COUNT),
       this.quality.pointShadowRebakeDistance,
       FACE_COUNT,
       this.areaBakeScratch,
@@ -14927,6 +15057,7 @@ export class WebGPURenderer implements RendererApi {
           maxFaces,
         ),
     );
+    if (isCut) set.finishFades();
     set.resolve(areaLights, this.resolvedAreaShadows);
     const stride = this.pointShadowArray?.stride ?? 1;
     strideLayers(this.resolvedAreaShadows.layer, stride);
@@ -16139,6 +16270,17 @@ export class WebGPURenderer implements RendererApi {
     const late = this.latePass;
     if (late !== null && lands) return late.take();
     return this.recordDraw(reads, this.currentTarget());
+  }
+
+  /**
+   * Compile now what something made now is drawn by later, for wherever it may be drawn: in the world, or with `isOver` in an interface after it as well.
+   * See `PipelineCache.ahead`.
+   */
+  private ahead(build: (cache: PipelineCache) => void, isOver = false): void {
+    const world = this.reconstructionWanted ? this.latePipelines : this.pipelines;
+    world.ahead(() => build(world));
+    const over = this.overlayPipelines;
+    if (isOver && over !== world) over.ahead(() => build(over));
   }
 
   /** The pipelines a blended draw is built for: the reconstructed picture's while late. */
@@ -18648,6 +18790,7 @@ export class WebGPURenderer implements RendererApi {
     if (this.viewModelActive) this.endViewModel();
     this.inFrame = false;
     this.skipped.endFrame();
+    this.compiled.endFrame();
     if (this.surface.lost || this.encoder === null) return;
     /*
      * Anything still recorded goes now.
@@ -20215,13 +20358,19 @@ export class WebGPURenderer implements RendererApi {
    * else. The caller knows it cut; this is how it says so, before the frame's `beginFrame`.
    *
    * What it gives up is one frame of history: the frame after a cut has no blur and no temporal
-   * blend, as the first frame of a session has none. Nothing else is reset.
+   * blend, as the first frame of a session has none.
+   *
+   * **And what fades in for a camera that moves is there at once**: the shadows of the lamps it cuts to, which are otherwise drawn a few faces a frame and then faded
+   * in, and the hand-over between two of them; and the radius of a light field. For the shadows it has to be said before `updatePointShadows`, and that frame costs what
+   * their drawing does.
    *
    * **A reconstructing renderer depends on it**: its history is the last shot's, and without this
    * call a cut blends that shot into the first frames of the next. Nothing detects a cut on the
    * caller's behalf, deliberately — a fast pan and a cut look alike from here.
    */
   cameraCut(): void {
+    this.lampsCut = true;
+    this.lightField?.cut();
     this.hasPreviousView = false;
     this.temporalHistory.invalidate();
     /* The reconstruction keeps histories of its own, and they are the last shot's too. */
@@ -20338,6 +20487,7 @@ export class WebGPURenderer implements RendererApi {
   createCaustics(sheets: readonly CausticSheet[]): GpuCaustics | null {
     /* Made whatever the profile says of water, which may change while the game runs; drawn while it has water. */
     if (sheets.length === 0) return null;
+    this.ahead((cache) => causticsPipeline(cache, this.surface.device, this.causticsLayout));
     /* The same sheets from the same builder, so the two backends light the same geometry. */
     const mesh = buildSheets(sheets, CAUSTICS_CELL_M, (sheet, out) => {
       out[0] = sheet.waterY;
@@ -20670,6 +20820,8 @@ export class WebGPURenderer implements RendererApi {
   private readonly warnedBaseDecals = new Set<string>();
   /** The scene's DriftLight field, and its two volumes once it is whole. See `createLightField`. */
   private lightField: DriftLightVolumes | null = null;
+  /** The camera has cut and the lamps' shadows have not been drawn since. See `cameraCut`. */
+  private lampsCut = false;
   private driftIndex: GPUTexture | null = null;
   private driftAtlas: GPUTexture | null = null;
   private driftIndexView: GPUTextureView | null = null;

@@ -135,6 +135,22 @@ export function selectCastingLights(
  */
 const CHRONIC_STALE_FRAMES = 3;
 
+/**
+ * How many faces a frame may draw: what the profile spreads them by, and in the first frame after a camera has cut as many as everything it shows can take.
+ *
+ * Spread over frames they arrive one lamp after another, which in a walk is a lamp coming into range and after a cut is the light in the picture changing.
+ * What it gives up is one frame that costs what the profile was keeping from it, at the one moment when nobody is watching anything move. A game whose lamps are
+ * too many for that hands the next shot's to `warmWorldIndices` before it cuts, and finds them drawn.
+ */
+export function facesFor(
+  isCut: boolean,
+  perFrame: number,
+  mapCount: number,
+  faceCount: number,
+): number {
+  return isCut ? Math.max(perFrame, mapCount * faceCount) : perFrame;
+}
+
 /** The per-slot scratch a bake round needs. Caller-owned; this runs every frame. */
 export interface BakeScratch {
   readonly stale: Uint8Array;

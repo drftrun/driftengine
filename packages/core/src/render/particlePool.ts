@@ -49,6 +49,11 @@ export interface ParticleInstances {
    * not be square. Read by the `'sprite'` material alone; absent or 0 is as tall as it is wide.
    */
   heights?: Float32Array;
+  /**
+   * How much of its opacity a particle hides what is behind it by, 0 to 1, one float each, in place of its batch's `cover`: a flame's tongue that hides and the
+   * core inside it that only glows are one batch then, sorted together. Read where the batch is `'premultiplied'`; absent, or no number, is the batch's.
+   */
+  covers?: Float32Array;
   count: number;
   capacity: number;
 }
@@ -57,7 +62,7 @@ export interface ParticleInstances {
  * Floats one particle takes in a buffer a caller's own compute writes (`DeviceParticles`), in this
  * order: position 3, half-width 1, roll 1, colour 3, opacity 1, age 1, seed 1, velocity 3, a
  * sprite's frame 1 and its half-height 1 — `ParticleInstances`' streams, interleaved as the pool's
- * own upload interleaves them. 64 bytes a particle.
+ * own upload interleaves them. 64 bytes a particle. A cover of its own (`covers`) is not among them: this layout is what callers' shaders are written to.
  */
 export const DEVICE_PARTICLE_FLOATS = 16;
 

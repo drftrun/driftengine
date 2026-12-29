@@ -187,7 +187,9 @@ missing antialiasing shows most.
 **Call `renderer.cameraCut()` before the first frame of a new shot.** Everything temporal reads the
 previous frame through the previous view, and a cut looks to the renderer exactly like a very fast
 camera: without the call, the first frame after a respawn or a seek blends in a picture of somewhere
-else.
+else. Call it before `updatePointShadows` too, and the shadows of the lamps in the new shot are there in
+its first picture. They are otherwise drawn over a few pictures and faded in, which is meant for a camera
+that walks.
 
 ## Transparency in any order
 

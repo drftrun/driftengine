@@ -76,6 +76,10 @@ function cards(pass, fogOf) {
     smoke: [at(COLOUR, 0.5), 0.25],
     'fog smoke': [at(hazed('fog smoke', COLOUR, 0.5), 0.5), 0.25],
     'dark spark': [[0, 0, 0], 0.5],
+    /* A particle's own, in a batch that says otherwise; and one in a blend that has none. */
+    'own 0': [at(PICTURE, a * 0.5), 0],
+    'own 1': [at(hazed('own 1', PICTURE, 1), a), a],
+    'own in alpha': [at(PICTURE, a), a],
   };
 }
 

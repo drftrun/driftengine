@@ -4,9 +4,10 @@
  *
  * **Counted as a purse is**: each thing a program carries takes a share of what there is, in hundredths, and one that comes to a
  * hundred is long. The shares are fitted to what Mesa's own compiler says of it, which runs without the card (`scripts/intel-registers.ts`):
- * of 589 programs it had not been fitted to and that did keep registers in memory it names 587, and the other two kept two each.
+ * of 136 programs it had not been fitted to and that did keep registers in memory it names 134, and the other two kept one and two. Fitted again
+ * on 2026-12-30, when a shadow's reads were spread over what a pixel covers and a highlight was given its fall-off.
  *
- * What it gives up is a wait for some that need none, 49 of 269 there, since a wait costs that card a little time and a missed one
+ * What it gives up is a wait for some that need none, 5 of 64 there, since a wait costs that card a little time and a missed one
  * shows. Meshes were taken to carry everything a mesh can. From Skylake to Lunar Lake it holds as well; with such a mesh Skylake keeps
  * one register more where the others keep none, and with an ordinary one it does not. What would make it wrong is a lit stage grown since, which the script finds;
  * another driver's compiler; and WebGL2, whose shaders a browser writes again before the driver sees them, and where no more hangs on it
@@ -28,7 +29,7 @@ const LAMPS_TAKE: Readonly<Record<FrameLamps, number>> = { none: 0, bare: 16, al
 /** What the scene has on, and what a surface has of its own. */
 const TAKES: Readonly<Record<LitSwitch | SurfacePart, number>> = {
   CLUSTERED_LIGHTS: 86,
-  WEATHER: 58,
+  WEATHER: 70,
   MOVING_SUN: 30,
   GLASS_SHADOWS: 26,
   DRIFT_LIGHT: 6,
@@ -39,10 +40,10 @@ const TAKES: Readonly<Record<LitSwitch | SurfacePart, number>> = {
   SURFACE_GLASS: 100,
   SURFACE_RELIEF: 100,
   SURFACE_EFFECTS: 72,
-  SURFACE_OVERLAY: 70,
-  LAYERED: 46,
-  WORLD_UVS: 36,
-  SURFACE_MIRROR: 32,
+  SURFACE_OVERLAY: 74,
+  LAYERED: 70,
+  WORLD_UVS: 52,
+  SURFACE_MIRROR: 36,
   SURFACE_EXTRAS: 27,
   EMISSIVE_FLOW: 16,
   SURFACE_CUTS: 4,
@@ -63,7 +64,7 @@ const MODEL_TAKES: Readonly<Record<string, number>> = {
   finish: 100,
   hair: 76,
   skin: 64,
-  anisotropic: 52,
+  anisotropic: 70,
   eye: 12,
   lightmap: 0,
 };

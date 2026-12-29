@@ -17,6 +17,7 @@ export class FieldPresence {
   /** Where the frame's choice was centred, which the shader measures the radius from. */
   readonly centre = new Float32Array(3);
   private eased = 0;
+  private isCut = false;
   private shown = 0;
 
   constructor(readonly fadeSec: number) {}
@@ -31,13 +32,19 @@ export class FieldPresence {
     return this.shown;
   }
 
+  /** The camera is somewhere else: the next `follow` takes the radius there as it is, since nobody has seen the last one. */
+  cut(): void {
+    this.isCut = true;
+  }
+
   /** Follow the frame's choice: `complete` from the selection, centred at (x, y, z). */
   follow(ready: boolean, complete: number, x: number, y: number, z: number, dtSec: number): void {
     this.centre[0] = x;
     this.centre[1] = y;
     this.centre[2] = z;
-    if (this.shown <= 0 || complete < this.eased) this.eased = complete;
+    if (this.shown <= 0 || complete < this.eased || this.isCut) this.eased = complete;
     else this.eased += (complete - this.eased) * (1 - Math.exp(-RADIUS_GROWTH_PER_SEC * dtSec));
+    this.isCut = false;
     if (ready) this.shown = this.fadeSec > 0 ? Math.min(1, this.shown + dtSec / this.fadeSec) : 1;
   }
 }
@@ -49,6 +56,8 @@ export class FieldPresence {
  * upload and the bind are one code path, and says it is dense by a negative spacing.
  */
 export interface DriftLightVolumes {
+  /** The camera has cut. See `FieldPresence.cut`. */
+  cut(): void;
   readonly ready: boolean;
   /** Nothing summed at all: nothing to upload. */
   readonly empty: boolean;

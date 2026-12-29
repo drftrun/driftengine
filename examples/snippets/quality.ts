@@ -104,3 +104,25 @@ export async function drawThenWait(
   });
 }
 // #endregion
+
+// #region menu
+/** While a menu is up, the shaders that are never made in the middle of a game. Closing it stops that, and what is made is kept. */
+export function whileInMenu(renderer: RendererApi): () => void {
+  const menu = new AbortController();
+  void renderer.ready({ leanShaders: 'all', signal: menu.signal });
+  return () => menu.abort();
+}
+// #endregion
+
+// #region late
+/** What a minute of play still compiled after the loading screen went, a line each. None is what a game wants to read here. */
+export async function compiledInPlay(renderer: RendererApi, playAMinute: () => Promise<void>) {
+  await renderer.ready({ leanShaders: true });
+  await playAMinute();
+  return renderer
+    .compiledSinceReady()
+    .map(({ shader, mesh, frame, isWaitedFor }) =>
+      [`frame ${frame}`, shader, mesh ?? '', isWaitedFor ? 'the picture waited' : ''].join('  '),
+    );
+}
+// #endregion

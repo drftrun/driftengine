@@ -367,6 +367,29 @@ export const PERSON_CAPABILITIES: readonly CapabilityDefinition[] = [
   ),
 
   makes(
+    'fitKeeping',
+    [
+      { name: 'clip', type: 'Clip' },
+      { name: 'touch', type: 'BodyTouch' },
+      FROM[1] as Param,
+      FROM[2] as Param,
+      LIMITS,
+      { name: 'joint', type: 'u32' },
+      num('from'),
+      num('to'),
+      num('ends'),
+    ],
+    'Clip',
+    'As `fit`, and one joint stays exactly where the movement has it from one second to another: a hand that lands on something, by its wrist. With `ends` above 0 the first and the last picture stay as they were, and what is given comes and goes over so many seconds, for a movement that goes over into another. 0.12 is about right for that.',
+  ),
+  makes(
+    'carryCollars',
+    [{ name: 'clip', type: 'Clip' }, ...FROM, num('share')],
+    'Clip',
+    'Have an arm that is lifted take its collar bone along, as anybody’s does: about a third of the way, `share` 0.33. A movement brought over from a body without collar bones never has it, and every sleeve shows it. Before `fit`.',
+  ),
+
+  makes(
     'figureWatch',
     [...FROM, GROUND, LIMITS],
     'FigureWatch',
@@ -849,6 +872,33 @@ export function personImplementation(people?: PeopleMakers): Record<string, unkn
       rest: Pose,
       limits: JointLimits,
     ) => made(people, 'fit').fit(clip, touch, parts, rest, limits),
+    fitKeeping: (
+      clip: AnimationClip,
+      touch: BodyTouch,
+      parts: PersonJoints,
+      rest: Pose,
+      limits: JointLimits,
+      joint: number,
+      from: number,
+      to: number,
+      ends: number,
+    ) =>
+      made(people, 'fitKeeping').fitKeeping(
+        clip,
+        touch,
+        parts,
+        rest,
+        limits,
+        { joint, from, to },
+        ends,
+      ),
+    carryCollars: (
+      clip: AnimationClip,
+      skeleton: Skeleton,
+      parts: PersonJoints,
+      rest: Pose,
+      share: number,
+    ) => made(people, 'carryCollars').carryCollars(clip, skeleton, parts, rest, share),
 
     figureWatch: (
       skeleton: Skeleton,

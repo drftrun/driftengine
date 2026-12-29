@@ -110,7 +110,7 @@ void anisotropicLight(vec3 l, float sourceRadius, float dist) {
   mDiffuse = mAlbedo * ndl * (1.0 - mMetal);
   float lobe = physicalSpecular()
     ? anisotropicPhysical(l, h, ndl, sourceRadius, dist)
-    : anisotropicLobe(h, sourceRadius, dist);
+    : anisotropicLobe(h, sourceRadius, dist) * lobeShare(ndl, mRoughness);
   mSpecular = ndl > 0.0 ? tint * lobe : vec3(0.0);
 }
 

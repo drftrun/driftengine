@@ -143,7 +143,8 @@ Either way, a loading screen can prepare a scene: draw what the scene will use o
 `await renderer.ready()`, which waits for every compile started. Or prepare it without drawing:
 `prepareMesh(mesh, material)` and `prepareInstanced(batch, material)` compile every shader a draw of
 that mesh in that material will ask for, its surface model, its two-sided and cut-out variants and
-its lit switches, and `ready()` waits for those too. Under `'skip'` that is what keeps a figure
+its lit switches. Each answers with a promise of its own, which is when a new look can be swapped in, and `ready()` waits for
+all of them. Under `'skip'` that is what keeps a figure
 brought on screen from missing its skin and hair for the frames they take. A mesh that was there for a
 second and more and is then missing when it is first drawn, teeth behind lips that were shut, is named in the
 console with how long it was missing: give meshes a `label`, and prepare whatever it names. `{ translucent: true }`
@@ -187,10 +188,46 @@ export async function drawThenWait(
 }
 ```
 
-Once is enough, and one shader a surface is all you wait for. It draws that surface under every kind of lamp the
-game has shown so far, whichever it was drawn under. The even shorter ones, for a frame without a lamp or for a
-batch in one colour, come later behind the game, one at a time and only for what is really drawn that way. Until
-then the first one stands in for them, so nothing is missing and nothing pops.
+Those are the shaders the engine makes by itself, a little after a thing is first drawn, and each of them may hold a
+picture for a moment. Waited for here, none is left to be made in the middle of the game. Every plain surface gets one
+cut to what it needs. Where a frame has no lamps, or bare ones only, so does everything else.
+
+What is not plain, a leaf with holes, a wall with a second map or fine detail, is otherwise drawn by the whole shader.
+It is the same picture and takes the card longer. Their own are made where you ask for all of them, and a menu is the
+place to: it takes seconds, and pictures are held while it lasts.
+
+```ts sample=snippets/quality.ts#menu
+/** While a menu is up, the shaders that are never made in the middle of a game. Closing it stops that, and what is made is kept. */
+export function whileInMenu(renderer: RendererApi): () => void {
+  const menu = new AbortController();
+  void renderer.ready({ leanShaders: 'all', signal: menu.signal });
+  return () => menu.abort();
+}
+```
+
+Lines, bolts, particles, smoke, text, water and the like have their shaders made as you make them, and `prepareMesh`
+makes what a mesh casts its shadow with beside what draws it. So make the things of a scene behind its loading
+screen, and `ready()` waits for all of it. To see what was still left for the middle of the game, play a minute and
+ask:
+
+```ts sample=snippets/quality.ts#late
+/** What a minute of play still compiled after the loading screen went, a line each. None is what a game wants to read here. */
+export async function compiledInPlay(renderer: RendererApi, playAMinute: () => Promise<void>) {
+  await renderer.ready({ leanShaders: true });
+  await playAMinute();
+  return renderer
+    .compiledSinceReady()
+    .map(({ shader, mesh, frame, isWaitedFor }) =>
+      [`frame ${frame}`, shader, mesh ?? '', isWaitedFor ? 'the picture waited' : ''].join('  '),
+    );
+}
+```
+
+Each line is something to draw once, to prepare or to make before the loading screen goes. An effect that is made and
+drawn in the same moment is compiled there all the same.
+
+What is first seen later is drawn by the whole one until you ask again. On an Intel card under WebGPU every surface
+gets one by itself, since the whole one is slow there.
 
 If a kind of lamp is still to come that no picture has had yet, name it: `lamps: ['none', 'all']`, where `'none'`
 is a frame with no lamp, `'bare'` one whose lamps are plain points, and `'all'` one with a lamp that casts a shadow,

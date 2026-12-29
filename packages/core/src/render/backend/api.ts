@@ -1,5 +1,6 @@
 import type { Precipitation } from '../falling.ts';
 import type { Bounds } from '../../math/bounds.ts';
+import type { CompiledShader } from '../compiledSince.ts';
 import type { LineStroke } from '../lineStroke.ts';
 import type { Vec3 } from '../../math/color.ts';
 import type { Camera } from '../camera.ts';
@@ -253,17 +254,27 @@ export interface SurfaceTextureHandle {
 /** What `ready` waits for beside every shader that a draw or a mesh has started. */
 export interface ReadyOptions {
   /**
-   * Also a lean shader for everything drawn so far, made now rather than a little after it is first drawn, in the middle of the game:
-   * for a loading screen that has drawn what its scene will show. **One a surface, which draws it under every lamp the game has
-   * shown**; the shorter ones for a frame with fewer come later, one at a time behind the game, and this one stands in for them
-   * until then. False unless said, and nothing where `RenderQuality.leanShaders` is off.
+   * Also the lean shaders of what was drawn so far, for a loading screen that has drawn what its scene will show. False unless said, and nothing
+   * where `RenderQuality.leanShaders` is off.
+   *
+   * **`true` waits for those that are made anyway**, a little after a thing is first drawn, and which would hold a picture in the middle of the game:
+   * the exact one of every plain surface, and one for the rest where a frame has no lamp or bare ones only. What else a surface may be, a leaf with
+   * holes or a wall with a second map, is drawn by the whole shader, which draws the same picture for more of the card's time. On an Intel card under
+   * WebGPU it is one for every surface.
+   *
+   * **`'all'` makes the exact one of everything**, a few at a time. That takes seconds and holds pictures while it lasts, so it is for a menu, or for a
+   * loading screen that has them to spare, and never comes by itself. What is first seen later waits for the next time a game asks.
    */
-  readonly leanShaders?: boolean;
+  readonly leanShaders?: boolean | 'all';
   /**
-   * What else those scenes may be lit by, beside the lamps of what was drawn so far: no lamp (`'none'`), points and nothing more
-   * (`'bare'`), or any that casts a shadow, has a cone, a profile or a cookie, or is a rectangle (`'all'`). The one shader each surface
-   * begins with draws under all of those the game has shown, whichever that thing was drawn under, so it is enough to draw it once;
-   * name one here that will come and has not been shown yet.
+   * Stops the waiting, and with `leanShaders` the making: for a menu that is closed before all are made. Those under way are finished and kept, no
+   * other is begun, and `ready` resolves at once. It never rejects.
+   */
+  readonly signal?: AbortSignal | undefined;
+  /**
+   * What else those scenes will be lit by, beside the lamps of what was drawn so far: no lamp (`'none'`), points and nothing more
+   * (`'bare'`), or any that casts a shadow, has a cone, a profile or a cookie, or is a rectangle (`'all'`). With `leanShaders: true` each surface has
+   * its shader for those as well, so it is enough to draw it once.
    */
   readonly lamps?: readonly FrameLamps[];
   /**
@@ -618,6 +629,10 @@ export type RendererApi = Omit<
    * a skin's halves — so the first frame that draws it waits on none; `ready()` resolves once they
    * have. For `pipelineCompile: 'skip'` above all, where a draw whose pipeline is new is left out
    * until it lands: a figure brought on screen whole rather than without its face for a few frames.
+   *
+   * **The promise is this call's own**: it resolves once what this mesh takes in this material is there, whatever else is still compiling, which is when a new
+   * look can be swapped in. It never rejects, since one that fails is built where it is drawn.
+   *
    * A rigged mesh is prepared as drawn with a palette, and one with targets both with weights and
    * without. Call it between frames: it sets `material` to read it and leaves none set after.
    */
@@ -625,13 +640,23 @@ export type RendererApi = Omit<
     mesh: MeshHandle,
     material: SurfaceMaterial<SurfaceTextureHandle> | null,
     options?: PrepareOptions,
-  ): void;
+  ): Promise<void>;
+  /**
+   * Every shader compiled since `ready` last answered, or since the renderer was made where it was not asked: which, for which mesh, in which frame, and
+   * whether the picture waited for it.
+   *
+   * For a test of a game: `await renderer.ready({ leanShaders: true })`, play a minute, and read it. Empty means that nothing was left to make. What
+   * is in it held a picture, or may have, and says what was not drawn, not prepared (`prepareMesh`) or not made before the loading screen went. It keeps the first
+   * 256, and costs nothing while nothing is compiled.
+   */
+  compiledSinceReady(): readonly CompiledShader[];
+
   /** `prepareMesh` for an instanced batch drawn in `material`, its own pipelines being its own. */
   prepareInstanced(
     batch: InstancedHandle,
     material: SurfaceMaterial<SurfaceTextureHandle> | null,
     options?: PrepareOptions,
-  ): void;
+  ): Promise<void>;
 
   /**
    * A 3D text object: one string, drawn as instanced glyph cubes over the scene.

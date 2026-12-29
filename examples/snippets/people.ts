@@ -8,6 +8,7 @@ import {
   BodyTouch,
   ArmReach,
   AwakeFace,
+  FaceMaker,
   FigureWatch,
   headHangs,
   HangingChain,
@@ -19,31 +20,41 @@ import {
   PoseLayer,
   PoseRarity,
   Skeleton,
+  Speaking,
   bakeSolid,
+  carryCollars,
   StrideTurn,
   barOf,
   gripOn,
   fitClip,
   fleshOf,
   helperJoints,
+  lipsOf,
   personBars,
   pinchOn,
   personHands,
   personLimits,
+  lidsOnEyes,
   restsOf,
   retargetPersonClip,
+  speechShapes,
+  speechTrack,
   watchClip,
   skinInSight,
   withoutHidden,
 } from '@driftengine/animation';
 import type {
+  FaceMarks,
+  MadeFace,
   Outline,
   PersonBody,
   PersonJoints,
   Pinch,
   Pose,
   RetargetPerson,
+  SpeechTrack,
 } from '@driftengine/animation';
+import { addMorphTarget } from '@driftengine/core';
 import type { AnimationClip, MeshData } from '@driftengine/drft';
 
 declare const skeleton: Skeleton;
@@ -219,13 +230,39 @@ export function helped(inverseBind: Float32Array, meshes: readonly MeshData[]) {
 // #region face
 const face = new AwakeFace(3);
 /** The shapes of the mesh, in its order. */
-const SHAPES = ['blink', 'jaw', 'smile', 'glare', 'bare'] as const;
+const SHAPES = ['blink', 'jaw', 'smile', 'press', 'glare', 'bare'] as const;
 const weights = new Float32Array(SHAPES.length);
 export function feels(runs: number, isHit: boolean, dt: number): Float32Array {
   if (isHit) face.hurts(0.8);
   face.step(dt, { effort: runs });
   face.into(SHAPES, weights);
   return weights; // for renderer.setMorphWeights
+}
+// #endregion
+
+// #region speaks
+/** What a tool wrote beside the recording: `{ "rate": 50, "mouth": "AAAAAAoFAAAA…" }`. */
+export const lineOf = (file: string): SpeechTrack => speechTrack(JSON.parse(file));
+
+/** The shapes the face had, and after them the two it was given to speak with. */
+const speaks = new Speaking([...SHAPES, 'round', 'bite']);
+const spoken = new Float32Array(SHAPES.length + 2);
+/** `seconds` is how far into the sound whatever plays it is. A `line` of null is nobody speaking. */
+export function says(line: SpeechTrack | null, seconds: number, dt: number): Float32Array {
+  face.step(dt, { joy: 0.3 });
+  face.into(SHAPES, spoken);
+  speaks.step(dt, line, seconds);
+  speaks.over(spoken);
+  return spoken; // for renderer.setMorphWeights
+}
+// #endregion
+
+// #region mouth
+/** An O and an F for a head that has neither, out of a jaw that opens, a smile and lips that are pressed. */
+export function givenAMouth(head: MeshData): MeshData {
+  const lips = lipsOf(head, { jaw: 'jaw', smile: 'smile', press: 'press' });
+  const { round, bite } = speechShapes(head, lips);
+  return addMorphTarget(addMorphTarget(head, round, undefined, 'round'), bite, undefined, 'bite');
 }
 // #endregion
 
@@ -256,6 +293,22 @@ export const mirrored = (clip: AnimationClip, theirs: RetargetPerson): Animation
     clip,
     new PersonRetarget(theirs, { joints: skeleton.joints, rest, person }, { isMirrored: true }),
   );
+// #endregion
+
+// #region lands
+/** One that goes over into others, whose left hand is on something from one second to another, with its shoulders in it. */
+export function landed(own: AnimationClip, touch: BodyTouch, from: number, to: number) {
+  const { clip, held } = fitClip(carryCollars(own, skeleton.joints, { person, rest }), touch, {
+    person,
+    rest,
+    original: own,
+    keeps: [{ joint: person.left.hand, from, to }],
+    ends: 0.12,
+  });
+  const [hand] = held;
+  /* A centimetre of an arm in a coat is cloth. More is for somebody to look at, at `hand.when`. */
+  return { clip, isRight: hand !== undefined && hand.off < 0.001 && hand.inside < 0.01 };
+}
 // #endregion
 
 declare const card: Readonly<Record<'left' | 'right', Pinch>>;
@@ -289,3 +342,27 @@ export const cardOf = (meshes: readonly MeshData[]): Record<'left' | 'right', Pi
   };
   return { left: pinch('left'), right: pinch('right') };
 };
+
+declare const marks: FaceMarks;
+declare const teeth: Float32Array;
+
+// #region faces
+/** The one head of the game, once, as it loads: what is where on it, and which of its shapes do what. */
+export function crowd(skin: MeshData, count: number): MadeFace[] {
+  const head = lidsOnEyes({
+    skin,
+    marks, // corners of the eyes and the mouth, nose, chin, jaw, cheekbones, brows, ears, crown
+    eyes: [
+      { middle: [0.0315, 0, 0.0655], radius: 0.012 }, // as large as an eye really is, in metres
+      { middle: [-0.0315, 0, 0.0655], radius: 0.012 },
+    ],
+    teeth,
+    blink: 'blink',
+    jaw: 'jawOpen',
+    moods: ['frown', 'smile'],
+  });
+  const maker = new FaceMaker(head);
+  /** People who are as unlike each other as can be found. A seed is all there is to keep of one. */
+  return maker.cast(count).map((seed) => maker.from(seed));
+}
+// #endregion

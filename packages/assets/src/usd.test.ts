@@ -254,3 +254,15 @@ function storedZip(files: readonly { name: string; bytes: Uint8Array }[]): Array
   end.setUint32(16, centralStart, true);
   return out.buffer;
 }
+
+test('A MESH UNDER A PRIM THAT MIRRORS SHOWS ITS OUTSIDE', () => {
+  const mirrored = STAGE.replace(
+    'uniform token[] xformOpOrder = ["xformOp:translate"]',
+    'float3 xformOp:scale = (-1, 1, 1)\n    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]',
+  );
+  const mesh = parseUsda(mirrored).meshes[0];
+  /* The second corner is a metre to the left of the first now, so the fan goes the other way round for a normal that is as it was. */
+  expect(mesh?.positions[3]).toBeCloseTo(1, 5);
+  expect(mesh?.normals[2]).toBeCloseTo(1, 5);
+  expect(Array.from(mesh?.indices ?? [])).toEqual([0, 2, 1, 0, 3, 2]);
+});

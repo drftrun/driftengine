@@ -50,6 +50,77 @@ function stubMap(layer: number): PointShadowSource & { bake(): void } {
   };
 }
 
+describe('a camera that cuts', () => {
+  const lamps = [
+    { x: 0, y: 0, z: 0 },
+    { x: 10, y: 0, z: 0 },
+  ];
+  const both = new Int32Array([0, 1]);
+  const setOf = () => {
+    const maps: (PointShadowSource & { bake(): void })[] = [];
+    const set = new LivePointShadowSet(
+      (layer) => {
+        const map = stubMap(layer);
+        maps.push(map);
+        return map;
+      },
+      () => {},
+    );
+    const weights = (): number[] => {
+      const out = createResolvedPointShadows(8);
+      set.resolve(both, both, 2, out);
+      return [out.liveWeights[0] ?? 0, out.liveWeights[1] ?? 0];
+    };
+    /* A frame: who is chosen, how far each fade is, and then both maps drawn. */
+    const frame = (x: number, dt: number): void => {
+      set.update(lamps, both, 2, x, 0, 0, dt);
+      set.advance(dt);
+      for (const map of maps) map.bake();
+    };
+    return { set, maps, weights, frame };
+  };
+
+  /*
+   * After a cut whoever moves stood there for a quarter of a second without the shadow of the lamp beside them, which then came in: the hand-over between two lamps
+   * and the arrival of a new image are both for a camera that moves, and nobody had seen what they fade from.
+   */
+  it('HAS THE SHADOW OF THE LAMP IT CUTS TO IN ITS FIRST PICTURE, and none of the one it left', () => {
+    const { set, weights, frame } = setOf();
+    for (let k = 0; k < 60; k += 1) frame(1, 1 / 60);
+    expect(weights()).toEqual([1, 0]);
+    set.cut();
+    frame(9, 1 / 60);
+    set.advance(Infinity);
+    expect(weights()).toEqual([0, 1]);
+  });
+
+  it('and what it moves to without a cut is still handed over', () => {
+    const { weights, frame } = setOf();
+    for (let k = 0; k < 60; k += 1) frame(1, 1 / 60);
+    frame(9, 1 / 60);
+    frame(9, 1 / 60);
+    const [left, come] = weights() as [number, number];
+    expect(left).toBeGreaterThan(0.8);
+    expect(come).toBeLessThan(0.2);
+  });
+
+  it('in the middle of such a hand-over as well, and throws away what another lamp left in the map', () => {
+    const { set, maps, weights, frame } = setOf();
+    for (let k = 0; k < 60; k += 1) frame(1, 1 / 60);
+    frame(9, 1 / 60);
+    frame(9, 1 / 60);
+    set.cut();
+    set.update(lamps, both, 2, 1, 0, 0, 1 / 60);
+    expect(
+      maps.map((map) => map.hasBaked).filter(Boolean),
+      "one was the other lamp's",
+    ).toHaveLength(1);
+    for (const map of maps) map.bake();
+    set.advance(Infinity);
+    expect(weights()).toEqual([1, 0]);
+  });
+});
+
 describe('the live shadow pair', () => {
   /*
    * **A live map that is never advanced is a live map that never contributes anything.**

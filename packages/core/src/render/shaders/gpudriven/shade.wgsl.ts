@@ -299,6 +299,12 @@ fn specularLobe(ndh: f32, roughness: f32) -> f32 {
   return (a2 * a2) / max(d * d, 1e-8);
 }
 
+/* What is left of that lobe where the surface turns away from the light, transcribed from flat/lobes.ts. */
+fn lobeShare(ndl: f32, roughness: f32) -> f32 {
+  let a = max(roughness * roughness, ${MIN_LOBE_ALPHA});
+  return ndl / (ndl + a * (1.0 - ndl));
+}
+
 /* A dielectric's normal-incidence reflectance, which every material in this pipeline is. */
 const DIELECTRIC_F0: f32 = 0.04;
 
@@ -423,7 +429,7 @@ fn litColour(surface: LitSurface, env: LitEnvironment) -> vec3<f32> {
   if (length2 > 0.0) {
     ndh = max(dot(n, halfway * inverseSqrt(length2)), 0.0);
   }
-  let lobe = specularLobe(ndh, roughness);
+  let lobe = specularLobe(ndh, roughness) * lobeShare(ndl, roughness);
   let metal = surface.metalness;
   /*
    * A metal's highlight takes its own colour and goes white at the edge; a dielectric's takes the

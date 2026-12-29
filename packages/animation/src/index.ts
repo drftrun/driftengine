@@ -84,7 +84,13 @@ export type { PersonRetargetOptions, RetargetPerson } from './personRetarget.ts'
 export { PersonRetarget, retargetPersonClip } from './personRetarget.ts';
 export type { HowToFree, HowToSend, PersonBodyOptions, PersonNow, Reaches } from './personBody.ts';
 export { PersonBody } from './personBody.ts';
-export type { FaultKind, FigureFound, WatchNow, WatchOptions } from './alive/figureWatch.ts';
+export type {
+  FaultKind,
+  FigureFault,
+  FigureFound,
+  WatchNow,
+  WatchOptions,
+} from './alive/figureWatch.ts';
 export { FigureWatch, watchClip } from './alive/figureWatch.ts';
 export type { PartRarity, RareMoment, Rarity, RarityOptions, RarityPart } from './poseRarity.ts';
 export { PoseRarity } from './poseRarity.ts';
@@ -117,6 +123,12 @@ export { Momentum } from './alive/momentum.ts';
 export type { MomentumOptions } from './alive/momentum.ts';
 export type { FaceShape, Mood } from './alive/awakeFace.ts';
 export { AwakeFace, FACE } from './alive/awakeFace.ts';
+export type { MouthMove, SpeechTrack } from './alive/speechTrack.ts';
+export { MOUTH, mouthAt, speechTrack } from './alive/speechTrack.ts';
+export type { MouthShapes, SpeakingOptions } from './alive/speechMouth.ts';
+export { SPEAKS, Speaking } from './alive/speechMouth.ts';
+export type { Lips, LipsBy } from './alive/speechShapes.ts';
+export { lipsOf, speechShapes } from './alive/speechShapes.ts';
 export type { HeadNow } from './alive/awakeHead.ts';
 export { AwakeHead } from './alive/awakeHead.ts';
 export type { EaseAmounts, EaseNow, EaseSettings } from './alive/easyStance.ts';
@@ -139,11 +151,29 @@ export type { Another, Depth, Rest, TouchLimb, TouchOptions } from './touch/body
 export { BodyTouch, TOUCHES, TOUCHING_SHARE, restWeight } from './touch/bodyTouch.ts';
 export type { TouchChecking, TouchFound } from './touch/checkTouch.ts';
 export { checkTouch, settleClip } from './touch/checkTouch.ts';
+export { carryCollars } from './fit/carryCollars.ts';
+export type { CarriedCollars } from './fit/carryCollars.ts';
 export { fitClip } from './fit/fitClip.ts';
 export type { Fitted, Fitting, Kept } from './fit/fitClip.ts';
+export type { Held } from './fit/measured.ts';
 export { restsOf } from './fit/restsOf.ts';
 export type { RestsFrom } from './fit/restsOf.ts';
 export type { BodySolid, ClipRest } from '@driftengine/drft';
 export type { FarHit, SolidOptions } from './touch/solid.ts';
 export { bakeSolid, farAt } from './touch/solid.ts';
 export { personHands } from './touch/personHands.ts';
+export type {
+  FaceEye,
+  FaceHead,
+  FaceMark,
+  FaceMarks,
+  FaceTarget,
+  MarkPair as FaceMarkPair,
+  Place as FacePlace,
+} from './face/head.ts';
+export type { FaceWay } from './face/ways.ts';
+export { faceWays } from './face/faceWays.ts';
+export type { OnEyesOptions } from './face/lidsOnEyes.ts';
+export { lidsOnEyes } from './face/lidsOnEyes.ts';
+export type { CastOptions, MadeEye, MadeFace } from './face/faceMaker.ts';
+export { FaceMaker } from './face/faceMaker.ts';

@@ -19,13 +19,17 @@
  */
 import type { Camera } from '../render/camera.ts';
 import { DEG_TO_RAD, angleDelta, clamp } from '../math/scalar.ts';
+import { bothWays, type FrameMargin } from './frameMeasure.ts';
 
 /** How near to the edge a place may come, and what is done with the camera so that it comes no nearer. */
 export interface FrameKeeperOptions {
-  /** How near to an edge the place may come, as a share of the picture's width at its sides and of its height above and below. 0.1 where absent. */
-  readonly margin?: number;
+  /**
+   * How near to an edge the place may come, as a share of the picture's width at its sides and of its height above and below: one for both, or a pair of
+   * them, for a picture with bars over it. 0.1 where absent.
+   */
+  readonly margin?: FrameMargin;
   /** How much further in the camera begins to give way, as the same share. 0.1 where absent. At 0 it starts and stops at once. */
-  readonly ease?: number;
+  readonly ease?: FrameMargin;
   /**
    * `turn`, which is what is meant where absent, pans and tilts from where the camera stands. `move` slides it sideways and up along the picture and
    * leaves what it looks along alone, which keeps the background's lines where they were. A place behind the camera is brought in by turning only.
@@ -53,8 +57,9 @@ export class FrameKeeper {
   /** What was added to the camera last: how far it was turned and tilted, in radians, or moved right and up, in metres. */
   readonly correction: [number, number] = [0, 0];
 
-  private readonly edge: number;
-  private readonly soft: number;
+  /** How much of the picture is within the margin, from the middle out, and within the easing: across and up. */
+  private readonly edge: readonly [across: number, up: number];
+  private readonly soft: readonly [across: number, up: number];
   private readonly isTurning: boolean;
   private readonly speed: number;
 
@@ -75,12 +80,14 @@ export class FrameKeeper {
   private readonly written = new Float64Array(5).fill(NaN);
 
   constructor({ margin = 0.1, ease = 0.1, by = 'turn', speed }: FrameKeeperOptions = {}) {
-    if (!(margin >= 0) || !(ease >= 0) || !(margin + ease <= 0.5))
-      throw new RangeError(
-        `FrameKeeper: a margin of ${margin} and ${ease} to ease into it leave no picture. Both are shares of it from each edge, 0.5 at the most together.`,
-      );
-    this.edge = 1 - 2 * margin;
-    this.soft = 1 - 2 * (margin + ease);
+    const [margins, eases] = [bothWays(margin), bothWays(ease)];
+    for (const i of [0, 1] as const)
+      if (!(margins[i] >= 0) || !(eases[i] >= 0) || !(margins[i] + eases[i] <= 0.5))
+        throw new RangeError(
+          `FrameKeeper: a margin of ${margins[i]} and ${eases[i]} to ease into it leave no picture. Both are shares of it from each edge, 0.5 at the most together.`,
+        );
+    this.edge = [1 - 2 * margins[0], 1 - 2 * margins[1]];
+    this.soft = [1 - 2 * (margins[0] + eases[0]), 1 - 2 * (margins[1] + eases[1])];
     this.isTurning = by === 'turn';
     this.speed = speed ?? (by === 'turn' ? 2 : 8);
   }
@@ -246,21 +253,21 @@ export class FrameKeeper {
     seen[1] = lift;
 
     if (!this.isTurning) {
-      want[0] = right - this.slid(right, depth, wide, radius);
-      want[1] = up - this.slid(up, depth, tall, radius);
+      want[0] = right - slid(right, depth, this.soft[0] * wide, this.edge[0] * wide, radius);
+      want[1] = up - slid(up, depth, this.soft[1] * tall, this.edge[1] * tall, radius);
       return;
     }
 
     const near = Math.asin(Math.min(1, radius / Math.max(flat, 1e-9)));
     const toSide = give(
       side,
-      Math.atan(this.soft * wide) - near,
-      Math.atan(this.edge * wide) - near,
+      Math.atan(this.soft[0] * wide) - near,
+      Math.atan(this.edge[0] * wide) - near,
     );
     const toLift = give(
       lift,
-      this.highest(this.soft * tall, toSide, far, radius),
-      this.highest(this.edge * tall, toSide, far, radius),
+      this.highest(this.soft[1] * tall, toSide, far, radius),
+      this.highest(this.edge[1] * tall, toSide, far, radius),
     );
     if (toSide === side && toLift === lift) return;
 
@@ -293,17 +300,16 @@ export class FrameKeeper {
       Math.asin(Math.min(1, (radius * Math.hypot(1, edge)) / (far * Math.hypot(1, tilt))))
     );
   }
+}
 
-  /** Where across the picture a ball may be, in metres from its middle, that is `at` now and `depth` away. */
-  private slid(at: number, depth: number, half: number, radius: number): number {
-    const away = Math.max(0, depth);
-    const [soft, edge] = [this.soft * half, this.edge * half];
-    return give(
-      at,
-      away * soft - radius * Math.hypot(1, soft),
-      away * edge - radius * Math.hypot(1, edge),
-    );
-  }
+/** Where across the picture a ball may be, in metres from its middle, that is `at` now and `depth` away, with `soft` and `edge` as high at a distance of one. */
+function slid(at: number, depth: number, soft: number, edge: number, radius: number): number {
+  const away = Math.max(0, depth);
+  return give(
+    at,
+    away * soft - radius * Math.hypot(1, soft),
+    away * edge - radius * Math.hypot(1, edge),
+  );
 }
 
 /** `at` where it is within `soft` of the middle, and from there on less and less further, never as far as `edge`. */

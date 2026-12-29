@@ -48,6 +48,8 @@ interface Card {
   readonly age?: number;
   readonly fog?: boolean;
   readonly soft?: number;
+  /** A cover of the particle's own, over its batch's. */
+  readonly own?: number;
 }
 const both = 'premultiplied';
 const CARDS: readonly Card[] = [
@@ -105,6 +107,9 @@ const CARDS: readonly Card[] = [
     opacity: 0.5,
     fog: true,
   },
+  { name: 'own 0', blend: both, image: PICTURE, cover: 1, own: 0, opacity: 0.5 },
+  { name: 'own 1', blend: both, image: PICTURE, cover: [0, 0.5], own: 1, fog: true },
+  { name: 'own in alpha', blend: 'alpha', image: PICTURE, own: 0 },
 ];
 
 function one(at: readonly [number, number], card: Card): ParticleInstances {
@@ -117,6 +122,7 @@ function one(at: readonly [number, number], card: Card): ParticleInstances {
     ages: new Float32Array([card.age ?? 0]),
     seeds: new Float32Array(1),
     velocities: new Float32Array(3),
+    ...(card.own === undefined ? {} : { covers: new Float32Array([card.own]) }),
     count: 1,
     capacity: 1,
   };

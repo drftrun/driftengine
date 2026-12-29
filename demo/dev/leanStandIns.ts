@@ -1,17 +1,25 @@
 /**
- * Is a short shader that stands in for a shorter one the same picture?
+ * Is a picture drawn by short shaders the whole ones' picture, and is none made once a game has waited for them?
  *
- * One kind of mesh drawn plain, with holes and in a colour of its own, first under a lamp and then under none. A game that waits for its short shaders has one for all of those by then, and the shorter ones
- * come later: here they never do, since every compile after that wait is held back.
+ * One kind of mesh drawn plain, with holes and in a colour of its own, first under a lamp and then under none. After the wait come a line of light that was made before it and
+ * never drawn, and a mesh that was prepared and never drawn, with its shadow. What is compiled from there on is counted by `compiledSinceReady`: each would hold a picture
+ * in the middle of a game.
  *
- *     /leanStandIns.html?hold=1    drawn by stand-ins
+ *     /leanStandIns.html?hold=1    after `ready({ leanShaders: true })`
+ *     /leanStandIns.html?all=1     after `ready({ leanShaders: 'all' })`
  *     /leanStandIns.html?whole=1   drawn by the whole shaders, `leanShaders: false`
  *
- * `scripts/lean-stand-ins-check.mjs` compares the two on both backends. Nothing under `src/` may import this.
+ *     /leanStandIns.html?control=1 with a text that is made after the wait, which has to be counted
+ *
+ * `scripts/lean-stand-ins-check.mjs` compares them on both backends. Nothing under `src/` may import this.
  */
+import { mat4 } from 'gl-matrix';
+
 import {
   Camera,
+  DEFAULT_TEXT_STYLE,
   createEnvironment,
+  createLineSegments,
   createMeshInstances,
   createRenderer,
 } from '../../packages/core/src/index';
@@ -19,31 +27,7 @@ import type { MeshData, RendererApi } from '../../packages/core/src/index';
 import { DEV_RENDERER, askedQuality } from './askedQuality';
 
 const ASKED = new URLSearchParams(location.search);
-const state = globalThis as { heldBack?: number; drawnFor?: string };
-
-/** From here on nothing that is compiled off the main thread is ever done. */
-function holdBack(): void {
-  state.heldBack = 0;
-  const gpu = (globalThis as { GPUDevice?: { prototype: GPUDevice } }).GPUDevice?.prototype;
-  if (gpu !== undefined)
-    gpu.createRenderPipelineAsync = () => {
-      state.heldBack = (state.heldBack ?? 0) + 1;
-      return new Promise(() => {});
-    };
-  const gl = WebGL2RenderingContext.prototype;
-  const link = gl.linkProgram;
-  const ask = gl.getProgramParameter;
-  const late = new WeakSet<WebGLProgram>();
-  gl.linkProgram = function (program) {
-    state.heldBack = (state.heldBack ?? 0) + 1;
-    late.add(program);
-    link.call(this, program);
-  };
-  gl.getProgramParameter = function (program, name) {
-    /* `COMPLETION_STATUS_KHR` */
-    return name === 0x91b1 && late.has(program) ? false : ask.call(this, program, name);
-  };
-}
+const state = globalThis as { late?: readonly string[]; drawnFor?: string };
 
 function ball(): MeshData {
   const [rows, round] = [24, 36];
@@ -121,7 +105,26 @@ async function main(): Promise<void> {
   lit.lightColors = new Float32Array([9, 5, 2]);
   lit.lightRadii = new Float32Array([9]);
   lit.lightWeights = new Float32Array([1]);
-  const draw = (hasLamp: boolean): void => {
+  const light = renderer.createLines(4, 'light');
+  const path = createLineSegments(4);
+  path.from.set([-4, 0, 1]);
+  path.to.set([4, 0.2, 1]);
+  path.count = 1;
+  const { uvs: _none, ...bare } = ball();
+  const stranger = renderer.createMesh(bare, { label: 'stranger' });
+  const rust = { metalness: 0.6, roughness: 0.5, doubleSided: true };
+  void renderer.prepareMesh(stranger, rust);
+  let text: ReturnType<RendererApi['createText']> | null = null;
+  const drawShadow = (): void => {
+    renderer.beginShadowPass(lit.lightViewProj, 'static');
+    renderer.drawShadowCasters((sink) => sink.mesh(stranger, at(3, -1.2), rust));
+    renderer.endShadowPass();
+  };
+  const sun = mat4.create();
+  mat4.lookAt(sun, [4, 7, 6], [0, 0, 0], [0, 1, 0]);
+  lit.lightViewProj = mat4.multiply(sun, mat4.ortho(mat4.create(), -6, 6, -6, 6, 1, 25), sun);
+  const draw = (hasLamp: boolean, isLater = false): void => {
+    if (isLater) drawShadow();
     renderer.beginFrame([0.1, 0.12, 0.15]);
     lit.lightCount = hasLamp ? 1 : 0;
     renderer.bindMeshPass(camera, lit);
@@ -133,23 +136,37 @@ async function main(): Promise<void> {
     renderer.drawInstanced(batch, crowd);
     renderer.setMaterial(null);
     renderer.drawMesh(mesh, at(1, -1.2));
+    if (isLater) {
+      renderer.setMaterial(rust);
+      renderer.drawMesh(stranger, at(3, -1.2));
+      renderer.setMaterial(null);
+      const colour: [number, number, number] = [1, 0.7, 0.3];
+      renderer.drawLines(light, path, mat4.create(), camera, lit, colour, 0.05, 1, 0.5, 0, true);
+    }
     renderer.endFrame();
+    if (text !== null) renderer.drawText(text, 960, 540, 20, 20, DEFAULT_TEXT_STYLE, 0);
   };
   const next = () => new Promise((resolve) => requestAnimationFrame(resolve));
   for (const hasLamp of [true, false]) {
     draw(hasLamp);
     await next();
   }
-  await renderer.ready({ leanShaders: true });
-  if (ASKED.has('hold')) holdBack();
+  await renderer.ready({ leanShaders: ASKED.has('all') ? 'all' : true });
+  if (ASKED.has('control')) {
+    text = renderer.createText();
+    renderer.setText(text, 'made late');
+  }
   const hasLamp = ASKED.get('lamp') === '1';
   for (let f = 0; f < 30; f += 1) {
-    draw(hasLamp);
+    draw(hasLamp, true);
     await next();
   }
+  state.late = renderer
+    .compiledSinceReady()
+    .map(({ shader, mesh: whose }) => `${shader} ${whose ?? ''}`.trim());
   state.drawnFor = backend;
   const again = (): void => {
-    draw(hasLamp);
+    draw(hasLamp, true);
     requestAnimationFrame(again);
   };
   again();

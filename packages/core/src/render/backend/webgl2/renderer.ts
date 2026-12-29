@@ -300,6 +300,12 @@ import { ACTIVE_MORPH_FLOATS, activeMorphs } from '../../skinPalette.ts';
 import type { SkinBlend } from '../../skinPalette.ts';
 import { boundsAsDrawn } from '../../skinBounds.ts';
 import { SkippedDraws } from '../../skippedDraws.ts';
+import {
+  CompiledSince,
+  hearContext,
+  listenCompiled,
+  type CompiledShader,
+} from '../../compiledSince.ts';
 
 /** The targets one draw leans toward, refilled per morphed draw. See `activeMorphs`. */
 const LEANING = new Float32Array(ACTIVE_MORPH_FLOATS);
@@ -359,6 +365,7 @@ import { FACE_COUNT, PointShadowMap, type PointGlassDraw } from '../../pointShad
 import { createResolvedPointShadows, DEFAULT_SOURCE_RADIUS } from '../../pointShadowImage.ts';
 import {
   createBakeScratch,
+  facesFor,
   runPointShadowBakes,
   selectCastingLights,
 } from '../../pointShadowBudget.ts';
@@ -514,7 +521,7 @@ import {
 } from '../../shaders/flat/absentVaryings.ts';
 import { leanBound } from '../../shaders/flat/lean.ts';
 import { isLong } from '../../shaders/flat/registers.ts';
-import { LEAN_COMPILE_FRAMES, leanProgramKey, LeanPrograms } from './leanPrograms.ts';
+import { LEAN_COMPILE_FRAMES, leanProgramKey, LeanPrograms, type LeanAsk } from './leanPrograms.ts';
 import {
   LightBlock,
   lightsInBlock,
@@ -1017,6 +1024,9 @@ function sameMatrix(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
   return true;
 }
 
+/** What a model's program is kept under. */
+const modelProgramKey = (variant: string, kind: ModelKey, half: SkinHalf = 'whole'): string =>
+  `${variant}|${kind}|${half}`;
 /** How often `ready` asks the driver whether a program is done, and how many times before waiting. */
 const READY_POLL_MS = 4;
 const READY_MAX_POLLS = 500;
@@ -1431,6 +1441,8 @@ export class WebGL2Renderer implements RendererApi {
   private readonly emptyDriftAtlas: WebGLTexture;
   /** The scene's DriftLight field, and its two volumes once it is whole. See `createLightField`. */
   private lightField: DriftLightVolumes | null = null;
+  /** The camera has cut and the lamps' shadows have not been drawn since. See `cameraCut`. */
+  private lampsCut = false;
   private driftIndex: WebGLTexture | null = null;
   private driftAtlas: WebGLTexture | null = null;
   private readonly driftUniforms = createDriftLightUniforms();
@@ -2126,8 +2138,12 @@ export class WebGL2Renderer implements RendererApi {
   private overlaid = false;
   private grainAmount = 1;
   private frameLamps: FrameLamps = 'all';
-  /** Every kind of lamp a frame has had, and those `ready` was told of: what each surface's lean programs are made for. */
+  /** The kinds of lamp `ready` was told will come: what is drawn under others is given its lean programs for those as well. */
+  private readonly lampsNamed = new Set<FrameLamps>();
+  /** The lamps the frames so far have had. */
   private readonly lampsMet = new Set<FrameLamps>();
+  /** The lean programs a preparation has named, while one is under way: `leanProgram` then notes what it is asked for and draws nothing. */
+  private leansPrepared: string[] | null = null;
   private highlightGain = 0;
 
   /** The lamps and the rectangles of the pass that is open, for every lit program: `lightBlock.ts`. */
@@ -2234,11 +2250,16 @@ export class WebGL2Renderer implements RendererApi {
   /**
    * The lean program for the draw at hand, told all it has missed, or null where the draw takes the whole one: its program has not
    * landed, or the profile wants none (`RenderQuality.leanShaders`). For the variant of the vertex stage the draw takes, by
-   * `litVertexOf`'s names. `more` is what of `SURFACE_PARTS` the draw itself has beside its material, which its caller knows.
+   * `litVertexOf`'s names. `more` is what of `SURFACE_PARTS` a blended draw has beside its material, which its caller knows, and null for an opaque one.
    *
    * Told as every other lit program is, by `catchUp`, from what this class keeps of each dial.
    */
-  private leanProgram(variant: string, mesh: Mesh, tinted: boolean, more = 0): LitTarget | null {
+  private leanProgram(
+    variant: string,
+    mesh: Mesh,
+    tinted: boolean,
+    more: number | null = null,
+  ): LitTarget | null {
     if (!this.quality.leanShaders) return null;
     const isBatch = variant === 'instanced' || variant === 'animated';
     /* Maps on a mesh with no coordinates read the one point they are offset to, which is then handed over. */
@@ -2257,7 +2278,7 @@ export class WebGL2Renderer implements RendererApi {
       this.highlightGain !== 0;
     const lean = leanDraw(
       this.materialParts |
-        more |
+        (more ?? 0) |
         (this.overlaid ? PART.SURFACE_OVERLAY : 0) |
         (isCut ? PART.SURFACE_CUTS : 0) |
         (isExtra ? PART.SURFACE_EXTRAS : 0),
@@ -2265,7 +2286,8 @@ export class WebGL2Renderer implements RendererApi {
     );
     const kind = modelKeyOf(this.currentMaterial?.model);
     const shape = kind === null ? variant : `${variant}|${kind}`;
-    const held = this.leans.take(leanProgramKey(shape, lacks, lean), () => ({
+    const key = leanProgramKey(shape, lacks, lean);
+    const asks = (): LeanAsk => ({
       shape,
       lean,
       lacks,
@@ -2282,7 +2304,13 @@ export class WebGL2Renderer implements RendererApi {
           },
           without,
         ),
-    }));
+    });
+    if (this.leansPrepared !== null) {
+      this.leans.prepare(key, asks);
+      this.leansPrepared.push(key);
+      return null;
+    }
+    const held = this.leans.take(key, more !== null, asks);
     if (held === null) return null;
     const { gl } = this;
     gl.useProgram(held.program);
@@ -3530,6 +3558,8 @@ export class WebGL2Renderer implements RendererApi {
     }
 
     this.gl = gl;
+    hearContext(gl);
+    listenCompiled(gl, this.compiled);
     holdsScene(gl, this.overPage);
     this.canvas = canvas;
     this.cssBox = new CssBox(canvas);
@@ -3703,6 +3733,7 @@ export class WebGL2Renderer implements RendererApi {
       this.completion,
       LEAN_COMPILE_FRAMES,
       (program, label) => this.leanLocations(program, label),
+      this.lampsNamed,
       this.lampsMet,
     );
     this.clipControl = gl.getExtension('EXT_clip_control') as ClipControlExtension | null;
@@ -4059,19 +4090,40 @@ export class WebGL2Renderer implements RendererApi {
    * whether each is done, which does not wait, and yields between asks. A driver that never says
    * done is asked the way that waits after `READY_MAX_POLLS`, so this cannot hang a loading screen.
    *
-   * **With `leanShaders`, everything drawn so far has a lean program as well**: see the other backend's.
+   * **With `leanShaders`, what was drawn so far has its lean programs as well**: see the other backend's.
    */
-  async ready({ leanShaders = false, lamps = [], onProgress }: ReadyOptions = {}): Promise<void> {
+  async ready({
+    leanShaders = false,
+    lamps = [],
+    onProgress,
+    signal,
+  }: ReadyOptions = {}): Promise<void> {
     this.releaseRun();
-    for (const kind of lamps) this.lampsMet.add(kind);
-    const wantsLeans = leanShaders && this.quality.leanShaders;
+    for (const kind of lamps) this.lampsNamed.add(kind);
+    const leans = this.quality.leanShaders ? leanShaders : false;
     const onLanded = countsReady(
-      () => this.modelPending.size + (wantsLeans ? this.leans.left : 0),
+      () => this.modelPending.size + (leans === false ? 0 : this.leans.left(leans)),
       onProgress,
     );
     onLanded();
-    for (let polls = 0; this.modelPending.size > 0 && !this.contextLost; polls++) {
+    await this.modelsAdopted(() => signal?.aborted !== true, onLanded);
+    if (leans !== false && !this.contextLost) await this.leans.make(leans, onLanded, signal);
+    this.compiled.begin();
+  }
+
+  compiledSinceReady(): readonly CompiledShader[] {
+    return this.compiled.list();
+  }
+
+  /** Adopt every model's program that is still compiling and wanted, as the driver says it is done, and resolve once there is none. */
+  private async modelsAdopted(
+    isWanted: (key: string) => boolean,
+    onLanded: () => void = () => {},
+  ): Promise<void> {
+    for (let polls = 0; !this.contextLost; polls++) {
+      let [isLeft, isAdopted] = [false, false];
       for (const [key, started] of this.modelPending) {
+        if (!isWanted(key)) continue;
         const done =
           polls >= READY_MAX_POLLS ||
           this.parallelCompile === null ||
@@ -4079,18 +4131,20 @@ export class WebGL2Renderer implements RendererApi {
             started.program,
             this.parallelCompile.COMPLETION_STATUS_KHR,
           ) === true;
-        if (!done) continue;
+        if (!done) {
+          isLeft = true;
+          continue;
+        }
         this.modelPending.delete(key);
         this.adoptModel(key, finishProgram(this.gl, started), started.label);
+        isAdopted = true;
         onLanded();
       }
-      this.useFlatProgram();
-      if (this.modelPending.size > 0) {
-        // platform: browser default — a yield between two asks of the driver, in a browser module
-        await new Promise<void>((resolve) => setTimeout(resolve, READY_POLL_MS));
-      }
+      if (isAdopted) this.useFlatProgram();
+      if (!isLeft) return;
+      // platform: browser default — a yield between two asks of the driver, in a browser module
+      await new Promise<void>((resolve) => setTimeout(resolve, READY_POLL_MS));
     }
-    if (wantsLeans && !this.contextLost) await this.leans.makeFirsts(onLanded);
   }
 
   dispose(options: { releaseContext?: boolean } = {}): void {
@@ -4815,25 +4869,50 @@ export class WebGL2Renderer implements RendererApi {
    * **Call it between frames**: it sets `material` to read it and leaves no material set after, as
    * `setMaterial(null)` does. `options` is the other backend's; blended draws share a program here.
    */
-  prepareMesh(mesh: Mesh, material: SurfaceMaterial | null, _options: PrepareOptions = {}): void {
+  prepareMesh(
+    mesh: Mesh,
+    material: SurfaceMaterial | null,
+    _options: PrepareOptions = {},
+  ): Promise<void> {
     this.releaseRun();
-    if (this.contextLost) return;
+    if (this.contextLost) return Promise.resolve();
+    const wanted = new Set<string>();
     this.setMaterial(material);
     const kind = modelKeyOf(material?.model);
+    const eight = mesh.isSkinnedEight;
+    const plain = mesh.isSkinned ? (eight ? 'skinned8' : 'skinned') : 'plain';
+    const morphed = mesh.isSkinned ? (eight ? 'both8' : 'both') : 'morphed';
+    const variants = mesh.morph !== null ? [plain, morphed] : [plain];
+    /* A skin under the screen-space blur is drawn in halves, which have none. */
+    const splits = kind === 'skin' && this.skinScatter !== null && this.sceneTarget !== null;
+    const leans = splits ? Promise.resolve() : this.prepareLeans(mesh, variants, false);
     if (kind !== null) {
-      const eight = mesh.isSkinnedEight;
-      const morphs = mesh.morph !== null;
-      const plain = mesh.isSkinned ? (eight ? 'skinned8' : 'skinned') : 'plain';
-      const morphed = mesh.isSkinned ? (eight ? 'both8' : 'both') : 'morphed';
-      for (const variant of morphs ? [plain, morphed] : [plain]) {
+      for (const variant of variants) {
+        wanted.add(modelProgramKey(variant, kind));
         this.modelProgram(variant, kind);
         /* A skin under the screen-space blur draws three halves, each a program of its own. */
-        if (kind === 'skin' && this.skinScatter !== null && this.sceneTarget !== null) {
-          for (const half of SPLIT_SKIN_HALVES) this.modelProgram(variant, kind, half);
+        if (splits) {
+          for (const half of SPLIT_SKIN_HALVES) {
+            wanted.add(modelProgramKey(variant, kind, half));
+            this.modelProgram(variant, kind, half);
+          }
         }
       }
     }
     this.setMaterial(null);
+    const models = this.modelsAdopted((key) => wanted.has(key));
+    return Promise.all([models, leans]).then(() => undefined);
+  }
+
+  /** The lean programs a draw of `mesh` in the open material takes, for `prepareMesh` and `prepareInstanced`. */
+  private prepareLeans(mesh: Mesh, variants: readonly string[], tinted: boolean): Promise<void> {
+    const keys: string[] = (this.leansPrepared = []);
+    try {
+      for (const variant of variants) this.leanProgram(variant, mesh, tinted);
+    } finally {
+      this.leansPrepared = null;
+    }
+    return this.leans.makePrepared(keys);
   }
 
   /** `prepareMesh` for an instanced batch: its own programs, and its model's for its variant. */
@@ -4841,16 +4920,24 @@ export class WebGL2Renderer implements RendererApi {
     batch: InstancedBatch,
     material: SurfaceMaterial | null,
     _options: PrepareOptions = {},
-  ): void {
+  ): Promise<void> {
     this.releaseRun();
-    if (this.contextLost) return;
+    if (this.contextLost) return Promise.resolve();
     this.setMaterial(material);
     const animated = batch.animation !== null;
     this.ensureInstancedProgram();
     if (animated) this.ensureAnimatedProgram();
     const kind = modelKeyOf(material?.model);
     if (kind !== null) this.modelProgram(animated ? 'animated' : 'instanced', kind);
+    const leans = this.prepareLeans(
+      batch.mesh,
+      [animated ? 'animated' : 'instanced'],
+      !batch.untinted,
+    );
     this.setMaterial(null);
+    const wanted = kind === null ? '' : modelProgramKey(animated ? 'animated' : 'instanced', kind);
+    const models = this.modelsAdopted((key) => key === wanted);
+    return Promise.all([models, leans]).then(() => undefined);
   }
 
   /**
@@ -4891,7 +4978,7 @@ export class WebGL2Renderer implements RendererApi {
     /** Which half of a skin it draws under the screen-space blur. See `SkinHalf`. */
     half: SkinHalf = 'whole',
   ): { program: WebGLProgram; uniforms: Record<string, WebGLUniformLocation> } | null {
-    const key = `${variant}|${kind}|${half}`;
+    const key = modelProgramKey(variant, kind, half);
     const held = this.modelFlat.get(key);
     if (held !== undefined) return held;
     const { gl } = this;
@@ -5236,6 +5323,7 @@ export class WebGL2Renderer implements RendererApi {
       maps.pictures,
       this.modelParams,
       material?.physicalSpecular === true,
+      this.animationTime,
     );
     /* The first physical highlight asked for is when the lit programs start carrying one. */
     if (material?.physicalSpecular === true) this.askLit('PHYSICAL_SPECULAR');
@@ -6275,7 +6363,7 @@ export class WebGL2Renderer implements RendererApi {
    * moment is this times its rate plus its phase (`MeshInstances.clocks`). **Set it before the
    * shadows are drawn**, once a frame, as the wind is set: a shadow drawn under one clock and its
    * caster under another come apart at the frame's rate. 0 until set, which holds every crowd at
-   * the moment its phases name.
+   * the moment its phases name. It is the time of every `customModel` that was given none of its own, too.
    */
   setAnimationTime(seconds: number): void {
     this.releaseRun();
@@ -6399,6 +6487,7 @@ export class WebGL2Renderer implements RendererApi {
     this.settleSpill();
     this.ensureInstancedProgram();
     if (clip !== null) this.ensureAnimatedProgram();
+    this.compiled.asking = batch;
     /* A material with a model takes that model's instanced program; see `modelProgram`. */
     const modelKind = modelKeyOf(this.currentMaterial?.model);
     const modelled =
@@ -6407,6 +6496,7 @@ export class WebGL2Renderer implements RendererApi {
         : this.modelProgram(clip === null ? 'instanced' : 'animated', modelKind);
     /* Its model's program still compiling, where draws skip a compile: left out until it lands. */
     if (modelKind !== null && modelled === null) {
+      this.compiled.asking = null;
       this.skipped.leftOut(batch);
       return;
     }
@@ -6414,8 +6504,9 @@ export class WebGL2Renderer implements RendererApi {
       clip === null ? 'instanced' : 'animated',
       mesh,
       !batch.untinted,
-      blend ? this.partsOfBlended(options) : 0,
+      blend ? this.partsOfBlended(options) : null,
     );
+    this.compiled.asking = null;
     const program =
       lean?.program ??
       modelled?.program ??
@@ -9432,6 +9523,9 @@ export class WebGL2Renderer implements RendererApi {
       this.castingWorldIndices,
     );
     pointShadows.sync(this.castingWorldIndices, casting, warmWorldIndices, warmCount);
+    const isCut = this.lampsCut;
+    this.lampsCut = false;
+    if (isCut) pointShadows.cut();
     pointShadows.updateLiveSelection(lights, liveX, liveY, liveZ, frameDt);
     /*
      * Before the bakes below, so an image that completes this frame is bound at no
@@ -9448,8 +9542,8 @@ export class WebGL2Renderer implements RendererApi {
     runPointShadowBakes(
       pointShadows,
       lights,
-      this.quality.pointShadowFacesPerFrame,
-      this.quality.liveShadowFacesPerFrame,
+      facesFor(isCut, this.quality.pointShadowFacesPerFrame, pointShadows.sampledCount, FACE_COUNT),
+      facesFor(isCut, this.quality.liveShadowFacesPerFrame, pointShadows.liveMapCount, FACE_COUNT),
       this.quality.pointShadowRebakeDistance,
       FACE_COUNT,
       this.bakeScratch,
@@ -9458,7 +9552,8 @@ export class WebGL2Renderer implements RendererApi {
       (map, light, casters, maxFaces) =>
         this.bakeOne(map, light, casters as ShadowCasters, maxFaces),
     );
-    this.updateAreaShadows(areaLights, frameDt, staticCasters, dynamicCasters);
+    if (isCut) pointShadows.advance(Infinity);
+    this.updateAreaShadows(areaLights, frameDt, isCut, staticCasters, dynamicCasters);
     /* The chain frost reads, once for the round, for the lights whose glass it drew or cleared. */
     this.pointShadowArray.finishTints(this.gl);
     this.restoreViewport();
@@ -9480,6 +9575,7 @@ export class WebGL2Renderer implements RendererApi {
   private updateAreaShadows(
     areaLights: readonly AreaLightSource[],
     frameDt: number,
+    isCut: boolean,
     staticCasters: ShadowCasters,
     dynamicCasters: ShadowCasters,
   ): void {
@@ -9505,8 +9601,8 @@ export class WebGL2Renderer implements RendererApi {
     set.update(
       areaLights,
       frameDt,
-      this.quality.pointShadowFacesPerFrame,
-      this.quality.liveShadowFacesPerFrame,
+      facesFor(isCut, this.quality.pointShadowFacesPerFrame, areaLights.length, FACE_COUNT),
+      facesFor(isCut, this.quality.liveShadowFacesPerFrame, areaLights.length, FACE_COUNT),
       this.quality.pointShadowRebakeDistance,
       FACE_COUNT,
       this.areaBakeScratch,
@@ -9520,6 +9616,7 @@ export class WebGL2Renderer implements RendererApi {
      * the binder only has the buffer. The point pool resolves at bind time for the opposite
      * reason: it already holds everything it needs.
      */
+    if (isCut) set.finishFades();
     set.resolve(areaLights, this.resolvedAreaShadows);
     /* As the array stores them: 2L once glass has interleaved it. See `strideLayers`. */
     const stride = this.pointShadowArray?.stride ?? 1;
@@ -9900,7 +9997,11 @@ export class WebGL2Renderer implements RendererApi {
    * else. The caller knows it cut; this is how it says so, before the frame's `beginFrame`.
    *
    * What it gives up is one frame of history: the frame after a cut has no blur and no temporal
-   * blend, as the first frame of a session has none. Nothing else is reset.
+   * blend, as the first frame of a session has none.
+   *
+   * **And what fades in for a camera that moves is there at once**: the shadows of the lamps it cuts to, which are otherwise drawn a few faces a frame and then faded
+   * in, and the hand-over between two of them; and the radius of a light field. For the shadows it has to be said before `updatePointShadows`, and that frame costs what
+   * their drawing does.
    *
    * **A reconstructing renderer depends on it**: its history is the last shot's, and without this
    * call a cut blends that shot into the first frames of the next. Nothing detects a cut on the
@@ -9908,6 +10009,8 @@ export class WebGL2Renderer implements RendererApi {
    */
   cameraCut(): void {
     this.releaseRun();
+    this.lampsCut = true;
+    this.lightField?.cut();
     this.hasPreviousView = false;
     this.temporalHistory.invalidate();
     /* The eye was adapted to the last shot. */
@@ -10315,6 +10418,8 @@ export class WebGL2Renderer implements RendererApi {
   private readonly drawBudget = this.budget.line('draws', null);
   /** Names a mesh that was missing because its program had not compiled. See `skippedDraws.ts`. */
   private readonly skipped = new SkippedDraws();
+  /** What was compiled since `ready` answered. See `compiledSince.ts`. */
+  private readonly compiled = new CompiledSince((mesh) => this.skipped.labelOf(mesh));
   /**
    * Every line the other backend declares, in its order and with none of its ceilings.
    *
@@ -10587,6 +10692,7 @@ export class WebGL2Renderer implements RendererApi {
   endFrame(): void {
     this.releaseRun();
     this.skipped.endFrame();
+    this.compiled.endFrame();
     if (this.contextLost) return;
     /* A view model left open would squeeze every pass after the world, the composite included. */
     if (this.viewModelActive) this.endViewModel();
@@ -12504,7 +12610,7 @@ export class WebGL2Renderer implements RendererApi {
     model: ReadonlyMat4,
     half: SkinHalf,
     tint?: ArrayLike<number> | null,
-    more = 0,
+    more: number | null = null,
   ): DrawVariant | null {
     const { gl } = this;
     const drawn = this.drawVariantOf(mesh);
@@ -12570,7 +12676,9 @@ export class WebGL2Renderer implements RendererApi {
     half: SkinHalf,
   ): void {
     const { gl } = this;
+    this.compiled.asking = mesh;
     const drawn = this.usePosed(mesh, model, half, half === 'whole' ? tint : undefined);
+    this.compiled.asking = null;
     if (drawn === null) return;
     const { uniforms: u, program } = drawn;
     gl.uniformMatrix4fv(u['uModel'] ?? null, false, model);
@@ -12726,6 +12834,7 @@ export class WebGL2Renderer implements RendererApi {
     this.drawBudget.ask();
 
     const { gl } = this;
+    this.compiled.asking = mesh;
     const drawn = this.usePosed(
       mesh,
       model,
@@ -12733,6 +12842,7 @@ export class WebGL2Renderer implements RendererApi {
       options.tint ?? null,
       this.partsOfBlended(options),
     );
+    this.compiled.asking = null;
     /* Still compiling, where draws skip a compile: left out until it lands. */
     if (drawn === null) return;
     const { uniforms: u, program } = drawn;

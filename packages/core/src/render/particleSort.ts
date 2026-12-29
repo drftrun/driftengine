@@ -44,6 +44,7 @@ export function createParticleSort(capacity: number): ParticleSort {
       velocities: new Float32Array(capacity * 3),
       frames: new Float32Array(capacity),
       heights: new Float32Array(capacity),
+      covers: new Float32Array(capacity),
       count: 0,
       capacity,
     },
@@ -86,6 +87,7 @@ export function sortBackToFront(
     out.seeds[k] = data.seeds[i] as number;
     (out.frames as Float32Array)[k] = data.frames?.[i] ?? 0;
     (out.heights as Float32Array)[k] = data.heights?.[i] ?? 0;
+    (out.covers as Float32Array)[k] = data.covers?.[i] ?? Number.NaN;
   }
   out.count = count;
   return out;

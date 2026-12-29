@@ -62,6 +62,7 @@ describe('the draws WebGL2 holds back', () => {
     'onContextRestored',
     'textWidth',
     'snapTextCellSize',
+    'compiledSinceReady',
   ]);
 
   it('ARE MADE BY EVERY PUBLIC METHOD BEFORE IT DOES ANYTHING ELSE', () => {
@@ -78,8 +79,8 @@ describe('the draws WebGL2 holds back', () => {
       const name = method[1] ?? '';
       if (QUIET.has(name)) continue;
       const from = method.index;
-      /* The body opens on the line that names it, or on the one that closes its parameters. */
-      const opened = /^[^\n]*\{\n|\n {2}\)[^\n]*\{\n/.exec(body.slice(from));
+      /* The body opens on the line that names it, or on the one that closes its parameters, which may be an object taken apart. */
+      const opened = /^[^\n]*[^(]\{\n|\n {2}[})][^\n]*\{\n/.exec(body.slice(from));
       const at = from + (opened?.index ?? 0) + (opened?.[0].length ?? 0);
       const first = body.slice(at).split('\n')[0]?.trim();
       /* The light volume releases the meshes and keeps the half-size volumes held, which only it may. */

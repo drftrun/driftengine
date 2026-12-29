@@ -244,7 +244,25 @@ describe('a place kept in the picture', () => {
   it('refuses a margin that leaves no picture', () => {
     expect(() => new FrameKeeper({ margin: 0.4, ease: 0.2 })).toThrow(/no picture/);
     expect(() => new FrameKeeper({ margin: -0.1 })).toThrow(RangeError);
+    expect(() => new FrameKeeper({ margin: [0.1, 0.45] })).toThrow(/no picture/);
   });
+
+  for (const by of ['turn', 'move'] as const)
+    it(`HAS A MARGIN OF ITS OWN ABOVE AND BELOW, for a picture with bars over it, by ${by}`, () => {
+      const barred = { margin: [0.02, 0.2], ease: [0.02, 0.1], by } as const;
+      const climbs = (sec: number): At => [2 * Math.sin(sec), 1.6 + 1.6 * Math.sin(sec * 1.3), 0];
+      expect(film(climbs, barred).measure.worst).toBeLessThan(1e-6);
+      /* Three quarters of the way out to one side is well inside the one and far past the other, and nothing gives way for it. */
+      const aside = film(() => [2.3, 1.44, 0], { ...barred, seconds: 1 });
+      const level = film(() => [2.3, 1.44, 0], { margin: 0.2, ease: 0.1, by, seconds: 1 });
+      const first = (one: Filmed) => one.path[0] as number[];
+      const shot = new Camera();
+      shoot(shot, 0);
+      const by_ = by === 'turn' ? 0 : 2;
+      const was = [shot.yaw, shot.pitch, ...shot.position][by_] as number;
+      expect(first(aside)[by_]).toBeCloseTo(was, 6);
+      expect(Math.abs((first(level)[by_] as number) - was)).toBeGreaterThan(0.05);
+    });
 });
 
 describe('how far outside a margin a place was', () => {
@@ -258,6 +276,10 @@ describe('how far outside a margin a place was', () => {
     expect(outsideFrame(camera, 0, 24, -14, -10)).toBeCloseTo(0.2, 6);
     expect(outsideFrame(camera, 0.1, 0, 9, -10)).toBeCloseTo(0.05, 6);
     expect(outsideFrame(camera, 0, 0, 0, 1)).toBe(Infinity);
+    /* A margin for the sides and one for above and below. */
+    expect(outsideFrame(camera, [0, 0.1], 19, 0, -10)).toBe(0);
+    expect(outsideFrame(camera, [0, 0.1], 0, 9, -10)).toBeCloseTo(0.05, 6);
+    expect(outsideFrame(camera, [0.1, 0], 0, 9, -10)).toBe(0);
   });
 
   it('counts how large the place is: a ball that touches the edge is at it', () => {

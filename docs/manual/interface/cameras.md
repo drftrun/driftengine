@@ -114,7 +114,8 @@ export function checkShot(rig: CinematicCamera, headAt: (sec: number) => Vec3, s
 ```
 
 While the place is inside, the camera isn't touched at all. From `ease` before the margin on, the camera gives way more and more, so it neither
-starts nor stops with a jerk, and as the place comes back, so does the shot. `margin` and `ease` are shares of the picture, from each edge. It
+starts nor stops with a jerk, and as the place comes back, so does the shot. `margin` and `ease` are shares of the picture, from each edge: one number, or
+`[sides, aboveBelow]` where bars lie over the picture. It
 is the same shot at any frame rate, since what is added depends on where the place is and not on how it got there.
 
 - **`by: 'move'`** slides the camera along the picture and leaves its direction alone. It knows nothing of walls, so turn it where there are any.

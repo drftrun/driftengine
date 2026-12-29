@@ -14,6 +14,12 @@
  * that is fast and low is picked up as it goes. What that costs is somebody who is meant to slide, on ice or on their knees, who
  * says they are not `on` their feet.
  *
+ * Whoever stands and turns, or stops, steps from standing still to standing still (`StillStep`), and the knee over any foot that is picked up goes as evenly as the foot (`EvenKnee`). A foot that is in the air as another movement begins keeps the speed it has.
+ *
+ * **It has to be told what it cannot see, by whoever mixes the movements** (`PersonBody` does): `begin` in the picture another movement begins, and until that is all there is, how much of the last is `left` in the pose and the pose the new one has by itself, `told`. Without those a foot of the last movement is taken for one of the new:
+ * of somebody who sets off to a run it was off its way more than twice as often. And **a run that is played faster than the body goes** slides under them, which is held to the ground here and seen as feet that are let go of early: whoever plays it has it go as fast as the body really does, from the first step on. What a stride would come down on, a
+ * wall or an edge, is not known here either.
+ *
  * **Whatever comes after it moves them again**: an ankle kept to how far it goes takes its foot along, and so does a body that is
  * drawn aside or a leg kept out of somebody else's. `putBack` is for the end of all that.
  */
@@ -24,9 +30,13 @@ import type { JointLimits } from '../limits.ts';
 import type { Pose } from '../pose.ts';
 import { asBody, body, centre, inBody, inWorld, size, spot, standAt } from './bodyPlace.ts';
 import { smooth } from './footing.ts';
+import { EvenKnee } from './evenKnee.ts';
+import type { FootTold } from './evenKnee.ts';
 import type { LegJoints } from './legBend.ts';
-import { ankle, ball, bendLeg } from './legBend.ts';
+import { ankle, ball, bendLeg, foldOf } from './legBend.ts';
 import type { PersonJoints, SideJoints } from './standing.ts';
+import { StillStep } from './stillStep.ts';
+import type { BodyWent } from './stillStep.ts';
 import { jointOf, places, standIn, turnInto, within, wrapped } from './standing.ts';
 
 /** How far a body goes from a standing foot before the foot comes too, in metres for legs of 0.8, and how far round, in radians. */
@@ -34,6 +44,11 @@ const FAR = 0.1;
 const ROUND = 0.55;
 /** How much farther than that while the other one is off the ground: feet step one at a time, or it would be a hop. */
 const WAITS = 1.8;
+/** And round, where the other one will not be down before this one is at the end of what an ankle goes: to wait then is to be dragged along by it. */
+const HURRIES = 1.25;
+/** How much sooner a foot goes for a body that goes on turning, in seconds, and at the most, in radians. */
+const SOON = 1 / 30;
+const SOONEST = 0.12;
 /** How long one that is picked up waits for its stride to come ahead to it, in seconds, and how much farther before that it is at most. */
 const WAITS_FOR = 0.4;
 const MOST = 0.12;
@@ -56,6 +71,10 @@ const SHORT = 0.01;
 const LOW = 0.014;
 /** Drawn this much higher than that as a movement begins, it has yet to come down before it stands anywhere. */
 const DOWN = 0.053;
+/** Drawn faster than this over the ground as one begins, in metres a second, a foot is on its way however low it is. */
+const FLIES = 1;
+/** Lower than this over where it stands, in metres, one that comes down has a leg so straight that its knee has to be asked after. */
+const NEARLY = 0.02;
 /** Slower than this from the body, in metres a second, a foot is still; and faster than this over the ground nobody drags one. */
 const SLOW = 0.42;
 const DRAGS = 2.4;
@@ -111,6 +130,10 @@ const PAST = 0.5;
 const PASSES = 0.05;
 const ASIDE = 3;
 const NOTHING: PutBack = {};
+/** What the body did in this picture, and what a knee is told of its foot. */
+const WENT: BodyWent = { x: 0, z: 0, round: 0, far: 0 };
+const hangs = new Float64Array(3);
+const FOOT: FootTold = { x: 0, y: 0, z: 0, up: 0, steps: false, held: false, flies: false };
 /** Which way the body goes over the ground, of length one or nought. */
 const way = new Float64Array(2);
 
@@ -141,6 +164,13 @@ interface Foot extends LegJoints {
   /** Where its ball was drawn last, in the world, and how far that was from where the movement that then began has it. */
   readonly last: Float64Array;
   readonly off: Float64Array;
+  /** How fast it was drawn to go, how much of that is carried on into the movement that began, in metres a second, and how long ago that was. */
+  readonly speed: Float64Array;
+  readonly carry: Float64Array;
+  begunFor: number;
+  carries: boolean;
+  /** How high it was over where it stands, before it was picked up for anything. */
+  over: number;
   /** How much of that is made up by its place, and not by the turns of its leg. */
   by: number;
   /** Where the movement itself has its ball, from the body and in the world, and how high its ankle. */
@@ -148,7 +178,9 @@ interface Foot extends LegJoints {
   readonly was: Float64Array;
   saidAnkle: number;
   /** For how long it has been still from the body, in seconds, and how high it is picked up for how fast it goes. */
-  still: number;
+  quiet: number;
+  /** On its way after the body, from where it stood. */
+  readonly still: StillStep;
   picked: number;
   /** How far from where the movement has it something pushed it before it came down there, in the world: it has not strayed for being so. */
   readonly given: Float64Array;
@@ -156,6 +188,8 @@ interface Foot extends LegJoints {
   offX: number;
   offZ: number;
   offRound: number;
+  /** How its knee comes after it. */
+  readonly knee: EvenKnee;
   /** It was let go of because something pushed it, and goes where that has it. */
   isPushed: boolean;
   /** How much of its place is its own, from 1 where it stands or steps down to 0 where it goes with whatever else is done to its leg. */
@@ -173,6 +207,10 @@ export class SteadyFeet {
   private known = false;
   private isOn = false;
   private readonly at = new Float64Array(3);
+  /** Which way the body faced, and how far it went over the ground in this picture. */
+  private facing = 0;
+  private went = 0;
+  private wasKnown = false;
 
   /** `rest` is the skeleton standing as it was built, its soles on the ground at nought. */
   constructor(
@@ -214,6 +252,7 @@ export class SteadyFeet {
       f.since = 0;
       f.ahead = Number.NaN;
       f.more = f.aside = 0;
+      f.still.moves(x, z, (this.leg / 0.8) * size);
     }
     f.last[0] = (f.last[0] as number) + x;
     f.last[2] = (f.last[2] as number) + z;
@@ -225,9 +264,11 @@ export class SteadyFeet {
     for (const f of this.feet) {
       f.held = f.lifts = f.stands = f.comes = f.isAside = f.isPushed = false;
       f.given.fill(0);
-      f.restTurn = f.by = f.still = f.picked = f.firm = 0;
+      f.restTurn = f.by = f.quiet = f.picked = f.firm = 0;
       f.rest.fill(0);
       f.since = AGAIN;
+      f.knee.forget();
+      f.still.stop();
     }
   }
 
@@ -255,6 +296,8 @@ export class SteadyFeet {
     this.look(feet[0], k, dtSec, went);
     this.look(feet[1], k, dtSec, went);
     this.ahead(went);
+    this.went = this.known ? went : 0;
+    this.wasKnown = this.known;
     this.at.set(centre);
     this.known = true;
     this.begun = false;
@@ -262,6 +305,7 @@ export class SteadyFeet {
 
     if (told !== null) standIn(joints, pose);
     const share = on && told !== null ? within(left, 0, 1) : 0;
+    this.goes(k);
     const one = this.put(feet[0], feet[1], pose, k, dtSec, on, share);
     const other = this.put(feet[1], feet[0], pose, k, dtSec, on, share);
     return one || other;
@@ -364,16 +408,38 @@ export class SteadyFeet {
     const low = (y - f.ball) * size < LOW * k;
     if (!this.known || this.begun) {
       /* How fast it goes is not known yet. One that is down is believed to stand. */
-      f.still = low ? STILL : 0;
+      f.quiet = low ? STILL : 0;
       f.stands = low;
       if (this.known) {
-        for (let c = 0; c < 3; c += 1) f.off[c] = (f.last[c] as number) - (spot[c] as number);
+        /* What was drawn last was drawn a picture ago, and it was going somewhere. */
+        for (let c = 0; c < 3; c += 1)
+          f.off[c] = (f.last[c] as number) + (f.speed[c] as number) * dtSec - (spot[c] as number);
+        f.begunFor = 0;
+        if (!f.held) {
+          /* All of what was left of its step is in that. */
+          if (f.still.isGoing) f.restTurn = f.still.round;
+          f.still.stop();
+          f.rest.fill(0);
+          f.ahead = Number.NaN;
+          f.more = f.picked = 0;
+        }
+        f.carries = !f.held || !f.stands;
+        if (f.carries) f.carry.set(f.speed);
+        else f.carry.fill(0);
         const far = sizeOf(f.off[0] as number, f.off[1] as number, f.off[2] as number) / k;
         const u = within((far - NEAR) / (OFF - NEAR), 0, 1);
         f.by = 1 - u * u * (3 - 2 * u);
-        f.comes = (f.off[1] as number) > DOWN * k;
+        f.comes =
+          (f.off[1] as number) > DOWN * k ||
+          sizeOf(f.speed[0] as number, 0, f.speed[2] as number) > FLIES * k;
       }
     } else if (dtSec > 1e-5) {
+      /* How fast it goes in the movement that began is known a picture after, and only what it had beyond that is carried on. */
+      if (f.begunFor === 0 && f.carries)
+        for (let c = 0; c < 3; c += 1)
+          f.carry[c] =
+            (f.carry[c] as number) - ((spot[c] as number) - (f.was[c] as number)) / dtSec;
+      f.begunFor += dtSec;
       const own = (sizeOf(x - (f.said[0] as number), 0, z - (f.said[2] as number)) * size) / dtSec;
       const over =
         sizeOf(
@@ -381,12 +447,14 @@ export class SteadyFeet {
           (y - (f.said[1] as number)) * size,
           (spot[2] as number) - (f.was[2] as number),
         ) / dtSec;
-      f.still = own < SLOW * k ? f.still + dtSec : 0;
+      f.quiet = own < SLOW * k ? f.quiet + dtSec : 0;
       const slips = (went * SLIPS) / dtSec;
-      f.stands = low && (f.still >= STILL || over < DRAGS * k + slips);
+      f.stands = low && (f.quiet >= STILL || over < DRAGS * k + slips);
       /* One that goes along the floor fast goes over it, and is down again sooner than it was up. */
-      const fast = low && !f.stands ? within((over - PACE * k - slips) * PICKS, 0, PICKED * k) : 0;
-      const wants = Math.max(0, fast - (y - f.ball) * size);
+      const goes = f.comes ? sizeOf(f.speed[0] as number, 0, f.speed[2] as number) : over - slips;
+      const fast =
+        low && (f.comes || !f.stands) ? within((goes - PACE * k) * PICKS, 0, PICKED * k) : 0;
+      const wants = Math.max(0, fast - (f.comes ? f.over : (y - f.ball) * size));
       f.picked += (wants - f.picked) * (1 - Math.exp(-dtSec * (wants > f.picked ? 25 : 45)));
     }
     f.said[0] = x;
@@ -412,6 +480,18 @@ export class SteadyFeet {
     const most = (ASIDE * k * dtSec) / size;
     f.aside += within(lacks - f.aside, -most, most);
     return f.aside * side;
+  }
+
+  /** What the body did since the last picture, for a foot that comes after it. */
+  private goes(k: number): void {
+    const facing = Math.atan2(
+      2 * ((body[0] as number) * (body[2] as number) + (body[1] as number) * (body[3] as number)),
+      1 - 2 * ((body[0] as number) ** 2 + (body[1] as number) ** 2),
+    );
+    WENT.x = ((way[0] as number) * this.went) / k;
+    WENT.z = ((way[1] as number) * this.went) / k;
+    WENT.round = this.wasKnown ? wrapped(facing - this.facing) : 0;
+    this.facing = facing;
   }
 
   /** Which way the body goes over the ground, and how far each foot of the movement goes that way with it. */
@@ -443,10 +523,11 @@ export class SteadyFeet {
     /* By its place from the movement before, as much of it as there is left of that, and not through the floor on the way. */
     let moved = 0;
     if (share > 0 && f.by > 0) {
+      const on2 = f.begunFor * carried(share);
       asBody(
-        (f.off[0] as number) * share,
-        (f.off[1] as number) * share,
-        (f.off[2] as number) * share,
+        (f.off[0] as number) * share + (f.carry[0] as number) * on2,
+        (f.off[1] as number) * share + (f.carry[1] as number) * on2,
+        (f.off[2] as number) * share + (f.carry[2] as number) * on2,
       );
       for (let c = 0; c < 3; c += 1) {
         const by = f.by * ((f.said[c] as number) + (spot[c] as number) - (ball[c] as number));
@@ -465,13 +546,15 @@ export class SteadyFeet {
       ball[1] = (ball[1] as number) + under;
       ankle[1] = (ankle[1] as number) + under;
     }
-    const x = ball[0] as number;
-    const z = ball[2] as number;
+    let x = ball[0] as number;
+    let z = ball[2] as number;
     const turn = Math.atan2(x - (ankle[0] as number), z - (ankle[2] as number));
 
+    /* It is there when it is near, and no faster than a foot is that comes down: held as it flew by, it stopped from five metres a second. */
     f.comes &&=
-      share > 0 &&
-      sizeOf(x - (f.said[0] as number), 0, z - (f.said[2] as number)) * size > FAR * k * 0.3;
+      (share > 0 &&
+        sizeOf(x - (f.said[0] as number), 0, z - (f.said[2] as number)) * size > FAR * k * 0.3) ||
+      sizeOf(f.speed[0] as number, 0, f.speed[2] as number) > DRAGS * k;
     const stands = on && f.stands && !f.comes;
     let dx = 0;
     let dz = 0;
@@ -495,13 +578,56 @@ export class SteadyFeet {
         gx -= spared * (spot[0] as number);
         gz -= spared * (spot[2] as number);
       }
-      const strayed = sizeOf(gx, 0, gz) * size > FAR * k * far || Math.abs(round) > ROUND * far;
+      const strayed =
+        sizeOf(gx, 0, gz) * size > FAR * k * far ||
+        turnsOff(f, round, dtSec) > ROUND * (far > 1 ? waitsRound(round, other, dtSec) : 1);
       f.offX = dx;
       f.offZ = dz;
       f.offRound = round;
-      if (!stands || strayed) this.letGo(f, dx, dz, round, stands);
+      if (!stands || strayed) {
+        this.letGo(f, dx, dz, round, stands);
+        if (stands && f.quiet >= STILL) {
+          /* To where the movement that began has it, and not to where it is on its way there. */
+          const toX = (f.said[0] as number) - x;
+          const toZ = (f.said[2] as number) - z;
+          f.off[0] = f.off[2] = f.carry[0] = f.carry[2] = 0;
+          f.by = 1;
+          x += toX;
+          z += toZ;
+          dx -= toX;
+          dz -= toZ;
+          ball[0] = x;
+          ball[2] = z;
+          ankle[0] = (ankle[0] as number) + toX;
+          ankle[2] = (ankle[2] as number) + toZ;
+          this.stepsStill(f, x, z, dx, dz, round, k);
+        }
+      }
     }
-    if (!f.held) {
+    const { still } = f;
+    /* One that its movement lifts or takes along itself after all goes on from there as any other does. */
+    if (still.isGoing && (!stands || !on || f.isPushed)) {
+      this.hangs(f, x, z, k);
+      dx = spot[0] as number;
+      dz = spot[2] as number;
+      f.picked = Math.max(f.picked, still.high * k);
+      this.letGo(f, dx, dz, still.round, false);
+      still.stop();
+    }
+    if (still.isGoing) {
+      WENT.far = (sizeOf(x, 0, z) * size) / k;
+      f.since += dtSec;
+      const isDown = still.step(WENT, dtSec);
+      this.hangs(f, x, z, k);
+      dx = spot[0] as number;
+      dz = spot[2] as number;
+      round = still.round;
+      up = (still.high * k) / size;
+      if (isDown) {
+        still.stop();
+        this.lands(f, x, z, dx, dz, turn, round);
+      }
+    } else if (!f.held) {
       f.since += dtSec;
       const u = within((f.since + 1e-6) / AGAIN, 0, 1);
       const left = (1 - u) * (1 - u) * (1 + 2 * u);
@@ -515,6 +641,9 @@ export class SteadyFeet {
       if (!f.lifts && before > 1e-4 && f.since < WAITS_FOR) {
         /* Not one whose leg is thrown back far behind them, as a run begins: that is where it goes. */
         const waits = 1 - smooth((before - KICKED * k) / (KICKED * k));
+        /*
+         * In the picture it is let go of that has what its stride went in it already, so it is ahead by that much: a centimetre at a walk, which then has less to wait for and goes back less, and more of a run that is played too fast. Taken off, a leg that is left behind was out straight for longer.
+         */
         const was = Number.isNaN(f.ahead) ? before : f.ahead;
         const there = Math.min(before + MOST * k, was - f.along);
         more = Math.max(0, there - before * left) * waits;
@@ -538,33 +667,30 @@ export class SteadyFeet {
         f.restTurn = 0;
       } else if (stands && (u >= 1 || !f.lifts)) {
         /* Down, and nothing left to put right: this is its place. */
-        f.held = true;
-        f.lifts = f.isPushed = false;
-        f.given.fill(0);
         if (f.isAside) {
           inBody(f.last);
           dx = (spot[0] as number) - x;
           dz = (spot[2] as number) - z;
-          turnInto(f.given, 0, body, 0, dx * size, 0, dz * size);
         }
-        f.offX = dx;
-        f.offZ = dz;
-        f.offRound = round;
-        inWorld(x + dx, ball[1] as number, z + dz);
-        f.place.set(spot);
-        turnInto(f.toward, 0, body, 0, Math.sin(turn + round), 0, Math.cos(turn + round));
+        const isAside = f.isAside;
+        this.lands(f, x, z, dx, dz, turn, round);
+        if (isAside) turnInto(f.given, 0, body, 0, dx * size, 0, dz * size);
       }
     }
-    if (on && !f.held) dx += this.round(f, other, x + dx, z + dz, k, dtSec);
+    if (on && !f.held && !still.isGoing) dx += this.round(f, other, x + dx, z + dz, k, dtSec);
     else f.aside = 0;
     const y = (ball[1] as number) + up;
     inWorld(x + dx, y, z + dz);
+    if (dtSec > 0)
+      for (let c = 0; c < 3; c += 1)
+        f.speed[c] = this.wasKnown ? ((spot[c] as number) - (f.last[c] as number)) / dtSec : 0;
     f.last.set(spot);
+    f.over = Math.max(0, (ball[1] as number) - f.ball) * size;
     f.isAside = false;
     /* On its way to where it will stand, a foot goes there. The same foot of a kick was let go of too, and that is no step. */
     const goes = f.held || (f.lifts && stands && f.since < AGAIN && !f.isPushed);
     f.firm = goes ? 1 : Math.max(0, f.firm - dtSec / AGAIN);
-    if ((moved + Math.abs(dx) + Math.abs(dz) + up) * size + Math.abs(round) < 1e-4) return false;
+    f.knee.takes(f, f.quiet >= STILL);
 
     /* The ankle carried round the ball of the foot, and the ball where it belongs. */
     const c = Math.cos(round);
@@ -572,16 +698,77 @@ export class SteadyFeet {
     const rx = (ankle[0] as number) - x;
     const rz = (ankle[2] as number) - z;
     ankle[0] = x + dx + c * rx + s * rz;
-    ankle[1] = (ankle[1] as number) + up;
     ankle[2] = z + dz - s * rx + c * rz;
+    if (on) {
+      FOOT.x = x + dx;
+      FOOT.y = y;
+      FOOT.z = z + dz;
+      FOOT.up = up;
+      FOOT.held = f.held;
+      FOOT.flies = !f.held && !f.stands;
+      FOOT.steps = (f.lifts && f.stands) || (f.comes && f.over < NEARLY * k);
+      f.knee.carry(f, FOOT, dtSec);
+    } else f.knee.forget();
+    const isLeft = (moved + Math.abs(dx) + Math.abs(dz) + up) * size + Math.abs(round) < 1e-4;
+    if (isLeft && !f.knee.isBusy) return false;
     const told = fromHip(f, places[f.toe * 3], places[f.toe * 3 + 1], places[f.toe * 3 + 2]);
     const wanted = fromHip(f, x + dx, y, z + dz);
     ball[0] = x + dx;
     ball[1] = y;
     ball[2] = z + dz;
-    if (!bendLeg(f, pose, round) && f.held && (wanted - told) * size > SHORT * k)
+    if (!bendLeg(f, pose, round, f.knee.tilt) && f.held && (wanted - told) * size > SHORT * k)
       this.letGo(f, dx, dz, round, true);
     return true;
+  }
+
+  /** It stands here from now on. */
+  private lands(
+    f: Foot,
+    x: number,
+    z: number,
+    dx: number,
+    dz: number,
+    turn: number,
+    round: number,
+  ): void {
+    f.held = true;
+    f.lifts = f.isPushed = false;
+    f.given.fill(0);
+    f.offX = dx;
+    f.offZ = dz;
+    f.offRound = round;
+    inWorld(x + dx, ball[1] as number, z + dz);
+    f.place.set(spot);
+    turnInto(f.toward, 0, body, 0, Math.sin(turn + round), 0, Math.cos(turn + round));
+  }
+
+  /** One whose movement stands is picked up and goes after the body, from where it stood. */
+  private stepsStill(
+    f: Foot,
+    x: number,
+    z: number,
+    dx: number,
+    dz: number,
+    round: number,
+    k: number,
+  ): void {
+    const c = Math.cos(round);
+    const s = Math.sin(round);
+    turnInto(hangs, 0, body, 0, x + dx - (c * x + s * z), 0, z + dz - (c * z - s * x));
+    /* As it was a picture ago, since what the body did in this one is yet to be taken off it. */
+    f.still.begin(
+      ((hangs[0] as number) * size) / k + WENT.x,
+      ((hangs[2] as number) * size) / k + WENT.z,
+      round + WENT.round,
+    );
+  }
+  /** How far a foot that goes after the body is from where that has it, as the body has it, into `spot`. */
+  private hangs({ still }: Foot, x: number, z: number, k: number): void {
+    const c = Math.cos(still.round);
+    const s = Math.sin(still.round);
+    asBody(still.x * k, 0, still.z * k);
+    spot[0] = (spot[0] as number) + c * x + s * z - x;
+    spot[2] = (spot[2] as number) + c * z - s * x - z;
   }
 
   /** Let a foot go, with what it was off by to be put right, picked up for it if the movement still has it stand. */
@@ -595,6 +782,24 @@ export class SteadyFeet {
     f.restTurn = round;
   }
 }
+
+/** How far round a foot is from where its body has it; and a moment sooner than it is, of somebody who stands and goes on turning away from it. */
+const turnsOff = (f: Foot, round: number, dtSec: number): number =>
+  Math.abs(round) +
+  (f.quiet >= STILL && round * WENT.round < 0 && dtSec > 0
+    ? Math.min(SOONEST, (Math.abs(WENT.round) / dtSec) * SOON)
+    : 0);
+/** How much farther round a foot stands while the other one is off the ground. */
+const waitsRound = (round: number, { still }: Foot, dtSec: number): number =>
+  still.isGoing && Math.abs(round) + (Math.abs(WENT.round) / dtSec) * still.lasts > ROUND * WAITS
+    ? HURRIES
+    : WAITS;
+
+/** How much of a speed is left where so much of a difference is: that goes from 1 to 0 without a corner at either end, and a speed that is let go of on the way has to be gone before it. */
+const carried = (left: number): number => {
+  const gone = 0.5 - Math.sin(Math.asin(within(2 * left - 1, -1, 1)) / 3);
+  return (1 - gone) * (1 - gone);
+};
 
 /** How far a place of the body is from where a leg hangs. */
 const fromHip = (f: Foot, x = 0, y = 0, z = 0): number =>
@@ -630,6 +835,7 @@ function footOf(joints: readonly Joint[], side: SideJoints): Foot {
     foot,
     toe,
     above: (joints[thigh] as Joint).parent,
+    fold: foldOf(thigh),
     ball: places[toe * 3 + 1] as number,
     ankle: places[foot * 3 + 1] as number,
     held: false,
@@ -648,13 +854,20 @@ function footOf(joints: readonly Joint[], side: SideJoints): Foot {
     more: 0,
     last: new Float64Array(3),
     off: new Float64Array(3),
+    speed: new Float64Array(3),
+    carry: new Float64Array(3),
+    begunFor: 0,
+    over: 0,
+    carries: false,
     by: 0,
     said: new Float64Array(3),
     was: new Float64Array(3),
     saidAnkle: 0,
-    still: 0,
+    quiet: 0,
+    still: new StillStep(),
     picked: 0,
     isAside: false,
+    knee: new EvenKnee(),
     firm: 0,
     given: new Float64Array(3),
     offX: 0,

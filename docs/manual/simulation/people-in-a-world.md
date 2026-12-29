@@ -87,6 +87,7 @@ it by.
 | They pick something up, or read it, and look over it                                        | `minds`, beside `looksAt`                               |
 | They look through whoever they talk to, or show nothing but the white of their eyes         | `AwakeHead`, and `AwakeEyes` with `eyes`                |
 | Their face does nothing                                                                     | `AwakeFace` \*                                          |
+| Their mouth is still while they speak                                                       | `Speaking` \*                                           |
 | They stand like a statue                                                                    | `QuietBody`, `EasyStance`, `LimbWeight`                 |
 | A ponytail stands out, goes through a shoulder or lies over a face                          | `HangingChain`, with `tails`                            |
 | A weapon is aimed from the chest, a hand's breadth under the eye                            | `Aiming` with `eye` and `sights` \*                     |
@@ -163,6 +164,9 @@ export const wrongIn = (clip: AnimationClip): readonly string[] =>
 `found()` names what leaps, races, shakes, slides, sinks, floats or is past where a joint goes, each once
 for a joint, where it is worst, with the second it is at. Play your game in a test for a minute with it and
 have the test fail with those sentences. Say when it is a cut, or it is taken for a leap.
+
+To mend something you may want all of it: `onFault` in the options is told of each of them in every picture as it is
+seen, with one object that is used again, so write down what somebody was doing right there.
 
 Three more are what nobody finds by looking at places:
 
@@ -463,7 +467,7 @@ are never quite still. Which shape of your mesh each of them is, is yours to say
 ```ts sample=snippets/people.ts#face
 const face = new AwakeFace(3);
 /** The shapes of the mesh, in its order. */
-const SHAPES = ['blink', 'jaw', 'smile', 'glare', 'bare'] as const;
+const SHAPES = ['blink', 'jaw', 'smile', 'press', 'glare', 'bare'] as const;
 const weights = new Float32Array(SHAPES.length);
 export function feels(runs: number, isHit: boolean, dt: number): Float32Array {
   if (isHit) face.hurts(0.8);
@@ -472,6 +476,104 @@ export function feels(runs: number, isHit: boolean, dt: number): Float32Array {
   return weights; // for renderer.setMorphWeights
 }
 ```
+
+### A mouth that speaks
+
+A recorded line has its mouth beside it: five numbers many times a second, each from 0 to 1, for how far the jaw is
+open, the corners are back, the lips are round, the lower lip is under the teeth and the lips are shut. They come from
+outside, from a tool that hears which sound is spoken when, and are a third of a kilobyte a second in a file.
+`Speaking` plays them on the face, over whatever else that does:
+
+```ts sample=snippets/people.ts#speaks
+/** What a tool wrote beside the recording: `{ "rate": 50, "mouth": "AAAAAAoFAAAA…" }`. */
+export const lineOf = (file: string): SpeechTrack => speechTrack(JSON.parse(file));
+
+/** The shapes the face had, and after them the two it was given to speak with. */
+const speaks = new Speaking([...SHAPES, 'round', 'bite']);
+const spoken = new Float32Array(SHAPES.length + 2);
+/** `seconds` is how far into the sound whatever plays it is. A `line` of null is nobody speaking. */
+export function says(line: SpeechTrack | null, seconds: number, dt: number): Float32Array {
+  face.step(dt, { joy: 0.3 });
+  face.into(SHAPES, spoken);
+  speaks.step(dt, line, seconds);
+  speaks.over(spoken);
+  return spoken; // for renderer.setMorphWeights
+}
+```
+
+- **`mouth` is five bytes to a moment, as base64**, 0 for none of it and 255 for all, in the order above. `speechTrack`
+  takes numbers from 0 to 1 as well, and says what is wrong with a file as it is loaded.
+- **`seconds` comes from the sound and not from your frames**: an audio context's `currentTime` less when the sound was
+  started. Begin a little before it, with a number below 0, and the mouth opens before the first word. Null cuts a line
+  off, and the mouth goes to rest.
+- **A mouth sets out for a sound before it and is slow to leave it**, by `lead` and `lag` in seconds. A line whose tool saw
+  to that has `lead: 0` and `lag: 0` in its file. Lips that shut go by neither. They have met at the moment the file says so,
+  whatever came before, since an M, a B or a P with open lips is what people notice first.
+- **It comes last**, after the mood. Eyes and brows are left alone, a smile stays, and what opens the mouth goes while the
+  lips are shut.
+- **Your mesh may have other names.** `shapes` says which of its shapes say each of the five and how much of each, and a number
+  below 0 takes one away: `{ open: { gape: 0.6 }, round: { pucker: 1, grin: -0.7 }, shut: { seal: 1 } }`. `SPEAKS` is what
+  it goes by unless told.
+- A jaw that is a joint and no shape is turned by `speaks.mouth`, which has the five as they are now.
+
+Many heads have a jaw, a smile and pressed lips, and neither of the shapes an O and an F need. Those two can be made out of
+the others as the head is loaded:
+
+```ts sample=snippets/people.ts#mouth
+/** An O and an F for a head that has neither, out of a jaw that opens, a smile and lips that are pressed. */
+export function givenAMouth(head: MeshData): MeshData {
+  const lips = lipsOf(head, { jaw: 'jaw', smile: 'smile', press: 'press' });
+  const { round, bite } = speechShapes(head, lips);
+  return addMorphTarget(addMorphTarget(head, round, undefined, 'round'), bite, undefined, 'bite');
+}
+```
+
+`lipsOf` finds where the lips are, how wide the mouth is and how far the jaw drops. Look at what it found, draw both
+shapes at their full weight, and give `speechShapes` other numbers where they fit better. Teeth and a tongue are a mesh
+of their own, or they go along with the lips. `addMorphTarget` puts any shape on a mesh, after those it has, with how far it
+moves each point and how far it turns the surface there. See [Morph targets](animation.md#morph-targets).
+
+### Faces that belong to nobody
+
+A cast needs people who look different and who share one picture, one set of teeth and every smile. `FaceMaker` makes
+them from the one head your game brings, each from a seed:
+
+```ts sample=snippets/people.ts#faces
+/** The one head of the game, once, as it loads: what is where on it, and which of its shapes do what. */
+export function crowd(skin: MeshData, count: number): MadeFace[] {
+  const head = lidsOnEyes({
+    skin,
+    marks, // corners of the eyes and the mouth, nose, chin, jaw, cheekbones, brows, ears, crown
+    eyes: [
+      { middle: [0.0315, 0, 0.0655], radius: 0.012 }, // as large as an eye really is, in metres
+      { middle: [-0.0315, 0, 0.0655], radius: 0.012 },
+    ],
+    teeth,
+    blink: 'blink',
+    jaw: 'jawOpen',
+    moods: ['frown', 'smile'],
+  });
+  const maker = new FaceMaker(head);
+  /** People who are as unlike each other as can be found. A seed is all there is to keep of one. */
+  return maker.cast(count).map((seed) => maker.from(seed));
+}
+```
+
+- `from(seed, strength)` is one of them: `skin` is a mesh for the renderer with every shape of the head, `eyes` and
+  `teeth` have a matrix for the meshes your head draws those with. A strength of 0 is your head and 1 is as much as
+  people differ. The same seed is the same face again.
+- `cast(count)` answers seeds and not faces: those farthest from each other to look at, out of many that were drawn.
+- `lidsOnEyes` comes first and once. It puts eyeballs of their real size in, lays the lids on them and has both meet on
+  the ball as they shut. It needs an opening in the skin at each eye, or `rim`, the points of its edge.
+- `jaw` and `moods` keep a mouth shut at rest and a frown out of everybody.
+
+How people differ is made from your head and its marks: jaw, chin, nose, cheekbones, brows, eyes, lips, skull and ears,
+with a little that is uneven. **Those amounts are chosen and not measured.** If you have a model made from many people,
+give its shapes as the second argument, each with `offsets` for every point and its `spread`.
+
+A face takes some 60 milliseconds to make, so make them as the game loads. Each is a mesh of its own. Hair, lashes and
+eyebrows that are meshes of their own do not follow, and below the mark at the neck nobody differs, so all of them fit
+one body.
 
 ## Skin that keeps its size
 
@@ -550,8 +652,7 @@ each has what it needs:
 6. `watchClip` says what is left.
 
 `fitClip` never puts one limb right after another. Each such step is right by its own rule, and what comes out
-of a few of them is a wrist nobody has. What it gives is a smooth line, so it cannot tremble. `keeps` names
-what is not to give at all, for a clip or a part of it: a hand that has hold of something, a fist as it lands.
+of a few of them is a wrist nobody has. What it gives is a smooth line, so it cannot tremble.
 Head, back, hips and legs are as they were recorded, to the last bit. `gives: 'all'` has them give as well, for
 somebody whose belly is in both thighs as they sit or bow, which no arm can mend: `after` says how deep anything
 still is. Look at what comes of it, since a back that gives for every arm that passes begins to sway: a head that
@@ -559,6 +660,38 @@ turned round three times in a second of walking did it five times. Thighs brush 
 be as deep in each other as they were recorded, up to `brush`. `gave` says which joints gave most and by
 how many degrees, which is where to look first. `settleClip` moves arms and hands only, for a clip whose rest
 is to stay as it is.
+
+**A hand that has hold of something, or lands on it, stays there: `keeps`.** Name the joint and from when to when,
+and it is where the movement has it to a tenth of a millimetre in every picture of that time, with shoulder, elbow
+and wrist making the room. It is the place of that joint alone. A hand's joint is its wrist, so name a joint of the
+fingers too where knuckles are to stay. Where the place itself is inside a broader body the place wins, and `held`
+says of each how deep its arm still is, and when.
+
+**A clip that goes over into others keeps both its ends: `ends`.** Its first and last picture are as they were, to the
+last bit, and what is given comes and goes in so many seconds: 0.12 is about how quickly an arm moves. What those two
+pictures have in the body stays in it, and `after` counts it, so look at `when` before you take it for a failure.
+
+**A lifted arm takes its collar bone along: `carryCollars`.** Past the first thirty degrees a third of it is the
+shoulder's, in anybody. A movement recorded with few markers has none of that, and it shows at every sleeve. Do it before
+`fitClip`. An arm points where it pointed, so its hand goes along by a few centimetres. For a hand that is to stay,
+give `fitClip` the clip from before as `original`, and `keeps` goes by that. A clip whose shoulders move already is
+given only what is missing.
+
+```ts sample=snippets/people.ts#lands
+/** One that goes over into others, whose left hand is on something from one second to another, with its shoulders in it. */
+export function landed(own: AnimationClip, touch: BodyTouch, from: number, to: number) {
+  const { clip, held } = fitClip(carryCollars(own, skeleton.joints, { person, rest }), touch, {
+    person,
+    rest,
+    original: own,
+    keeps: [{ joint: person.left.hand, from, to }],
+    ends: 0.12,
+  });
+  const [hand] = held;
+  /* A centimetre of an arm in a coat is cloth. More is for somebody to look at, at `hand.when`. */
+  return { clip, isRight: hand !== undefined && hand.off < 0.001 && hand.inside < 0.01 };
+}
+```
 
 **Choose somebody who stands still by their hands as well as by their hips.** A recording can have quiet hips
 and busy hands, somebody who fiddles or talks, and played as a wait it reads as nervous. `watchClip` measures

@@ -27,6 +27,7 @@ import {
   type Pose,
   type Skeleton,
   UnevenGround,
+  carryCollars,
   fitClip,
   personHands,
   personLimits,
@@ -70,6 +71,22 @@ export interface PeopleMakers {
     rest: Pose,
     limits: JointLimits,
   ): AnimationClip;
+  fitKeeping(
+    clip: AnimationClip,
+    touch: BodyTouch,
+    parts: PersonJoints,
+    rest: Pose,
+    limits: JointLimits,
+    keeps: { readonly joint: number; readonly from: number; readonly to: number },
+    ends: number,
+  ): AnimationClip;
+  carryCollars(
+    clip: AnimationClip,
+    skeleton: Skeleton,
+    parts: PersonJoints,
+    rest: Pose,
+    share: number,
+  ): AnimationClip;
 }
 
 /** Everything that makes somebody, for `bindModule(module, { people: peopleMakers })`. */
@@ -92,4 +109,8 @@ export const peopleMakers: PeopleMakers = {
     return pinchOn(joints, rest, { hand: tip, palm, fingers }, { thick, flesh });
   },
   fit: (clip, touch, person, rest, limits) => fitClip(clip, touch, { person, rest, limits }).clip,
+  fitKeeping: (clip, touch, person, rest, limits, keeps, ends) =>
+    fitClip(clip, touch, { person, rest, limits, keeps: [keeps], ends }).clip,
+  carryCollars: (clip, { joints }, person, rest, share) =>
+    carryCollars(clip, joints, { person, rest, share }),
 };

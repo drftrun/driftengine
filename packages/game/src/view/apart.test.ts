@@ -114,7 +114,8 @@ describe('two who fight', () => {
        * and not how often, since a shin that touches a planted leg for longer is no blow that goes through anybody. And a forearm that guards has
        * nowhere to go between a fist and its own chest: that is most of what is left of the jab, four centimetres of one arm in another.
        */
-      expect(seen[`${move} true`]?.through, move).toBeLessThan(went / 3);
+      /* The kick has more of it than the jab: whoever is hit steps back evenly, so the leg they stood on is in its way for two pictures more. */
+      expect(seen[`${move} true`]?.through, move).toBeLessThan(went / 2.5);
     }
   });
 

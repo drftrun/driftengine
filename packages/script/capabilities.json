@@ -2979,6 +2979,92 @@
     },
     {
       "module": "drift/animation",
+      "name": "fitKeeping",
+      "signature": "fn(clip: Clip, touch: BodyTouch, parts: PersonParts, rest: Pose, limits: Limits, joint: u32, from: f32, to: f32, ends: f32) -> Clip",
+      "params": [
+        {
+          "name": "clip",
+          "type": "Clip"
+        },
+        {
+          "name": "touch",
+          "type": "BodyTouch"
+        },
+        {
+          "name": "parts",
+          "type": "PersonParts"
+        },
+        {
+          "name": "rest",
+          "type": "Pose"
+        },
+        {
+          "name": "limits",
+          "type": "Limits"
+        },
+        {
+          "name": "joint",
+          "type": "u32"
+        },
+        {
+          "name": "from",
+          "type": "f32"
+        },
+        {
+          "name": "to",
+          "type": "f32"
+        },
+        {
+          "name": "ends",
+          "type": "f32"
+        }
+      ],
+      "returns": "Clip",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": false,
+      "allocates": true,
+      "doc": "As `fit`, and one joint stays exactly where the movement has it from one second to another: a hand that lands on something, by its wrist. With `ends` above 0 the first and the last picture stay as they were, and what is given comes and goes over so many seconds, for a movement that goes over into another. 0.12 is about right for that.",
+      "implementation": "drift/animation.fitKeeping"
+    },
+    {
+      "module": "drift/animation",
+      "name": "carryCollars",
+      "signature": "fn(clip: Clip, skeleton: Skeleton, parts: PersonParts, rest: Pose, share: f32) -> Clip",
+      "params": [
+        {
+          "name": "clip",
+          "type": "Clip"
+        },
+        {
+          "name": "skeleton",
+          "type": "Skeleton"
+        },
+        {
+          "name": "parts",
+          "type": "PersonParts"
+        },
+        {
+          "name": "rest",
+          "type": "Pose"
+        },
+        {
+          "name": "share",
+          "type": "f32"
+        }
+      ],
+      "returns": "Clip",
+      "effects": [
+        "pure"
+      ],
+      "deterministic": false,
+      "allocates": true,
+      "doc": "Have an arm that is lifted take its collar bone along, as anybody’s does: about a third of the way, `share` 0.33. A movement brought over from a body without collar bones never has it, and every sleeve shows it. Before `fit`.",
+      "implementation": "drift/animation.carryCollars"
+    },
+    {
+      "module": "drift/animation",
       "name": "figureWatch",
       "signature": "fn(skeleton: Skeleton, parts: PersonParts, rest: Pose, ground: GroundAt, limits: Limits) -> FigureWatch",
       "params": [

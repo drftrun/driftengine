@@ -30,7 +30,9 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import {
+  cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -279,13 +281,43 @@ export function chromePath() {
  * caller that forgets leaves a browser running for the length of the session, which is the other
  * half of the rule about stopping temporary sessions after a check.
  */
-export async function launch({ flags = GPU_FLAGS, headless = true, timeoutMs = 20_000 } = {}) {
+/** Where Chromium keeps the shaders it has compiled, in a profile. What is not there is passed over. */
+export const SHADER_CACHES = Object.freeze([
+  'Default/GPUCache',
+  'Default/DawnGraphiteCache',
+  'Default/DawnWebGPUCache',
+  'ShaderCache',
+  'GrShaderCache',
+  'GraphiteDawnCache',
+]);
+
+/** Copy those that are there from one folder into another, each in place of what was there of it. */
+export function copyShaderCaches(from, to) {
+  for (const name of SHADER_CACHES) {
+    const source = path.join(from, name);
+    if (!existsSync(source)) continue;
+    rmSync(path.join(to, name), { recursive: true, force: true });
+    cpSync(source, path.join(to, name), { recursive: true });
+  }
+}
+
+/**
+ * **`cache` is a folder to keep the browser's compiled shaders in from one launch to the next.** Each launch has a new profile, which is what makes two of them the same, and so each compiles every shader again: what
+ * a start costs somebody who comes back cannot be measured that way. With it they are laid into the profile first and taken out again as the browser closes. The driver has a cache of its own beside this one.
+ */
+export async function launch({
+  flags = GPU_FLAGS,
+  headless = true,
+  timeoutMs = 20_000,
+  cache = null,
+} = {}) {
   /* A launch that begins by clearing the last run's corpse is what bounds the leaked count at
      one per still-running process instead of letting it grow across every session that forgot. */
   reapOrphanProfiles();
 
   const binary = chromePath();
   const profile = mkdtempSync(path.join(tmpdir(), PROFILE_PREFIX));
+  if (cache !== null) copyShaderCaches(cache, profile);
   const args = [
     ...BASE_FLAGS.filter((flag) => headless || flag !== '--headless=new'),
     `--user-data-dir=${profile}`,
@@ -357,6 +389,9 @@ export async function launch({ flags = GPU_FLAGS, headless = true, timeoutMs = 2
     async close() {
       if (!cleaned) {
         cleaned = true;
+        /* Asked to go rather than killed where its cache is kept, since it writes that as it goes. */
+        if (cache !== null && (await askToClose(port)))
+          await Promise.race([once(child, 'exit'), sleep(CACHE_WAIT_MS)]);
         killTree(child.pid);
         /*
          * Unlike `cleanup()` above, this is already inside an async function, so it is not stuck
@@ -364,7 +399,12 @@ export async function launch({ flags = GPU_FLAGS, headless = true, timeoutMs = 2
          * (or the grace period, whichever comes first) is what turns "usually leaves a directory
          * behind" into "does not," on the one path that runs every single time.
          */
-        await Promise.race([once(child, 'exit'), sleep(CLOSE_WAIT_MS)]);
+        if (child.exitCode === null && child.signalCode === null)
+          await Promise.race([once(child, 'exit'), sleep(CLOSE_WAIT_MS)]);
+        if (cache !== null) {
+          mkdirSync(cache, { recursive: true });
+          copyShaderCaches(profile, cache);
+        }
         try {
           rmSync(profile, { recursive: true, force: true });
         } catch {
@@ -380,6 +420,24 @@ export async function launch({ flags = GPU_FLAGS, headless = true, timeoutMs = 2
         process.removeListener(signal, onSignal);
     },
   };
+}
+
+/** How long a browser that was asked to go is given to write its caches. */
+const CACHE_WAIT_MS = 5_000;
+
+/** Ask the browser itself to close. False where nobody answers at its port. */
+async function askToClose(port) {
+  try {
+    const { webSocketDebuggerUrl } = await (
+      await fetch(`http://127.0.0.1:${port}/json/version`)
+    ).json();
+    const socket = new WebSocket(webSocketDebuggerUrl);
+    await once(socket, 'open');
+    socket.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

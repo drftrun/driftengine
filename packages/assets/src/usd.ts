@@ -24,6 +24,7 @@ import type { DrftMaterial } from '@driftengine/drft';
 import type { AssetReference } from './assetPath.ts';
 import { readZip } from './zip.ts';
 import type { UpAxis } from './orient.ts';
+import { mirrors, turnTrianglesRound } from './mirrored.ts';
 
 /** What a `.usda` yields, in the shape every other reader in this directory returns. */
 export interface UsdResult {
@@ -518,6 +519,7 @@ function readMesh(prim: Prim, world: Float32Array, warnings: string[]): MeshData
     return null;
   }
 
+  if (mirrors(world)) turnTrianglesRound(outIndices);
   const vertices = outPositions.length / 3;
   return {
     positions: Float32Array.from(outPositions),

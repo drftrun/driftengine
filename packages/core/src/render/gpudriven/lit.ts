@@ -171,6 +171,12 @@ export function specularLobe(ndh: number, roughness: number): number {
   return (a2 * a2) / Math.max(d * d, 1e-8);
 }
 
+/** What is left of that lobe where the surface turns away from the light, transcribed from `flat/lobes.ts`. */
+export function lobeShare(ndl: number, roughness: number): number {
+  const a = Math.max(roughness * roughness, MIN_LOBE_ALPHA);
+  return ndl / (ndl + a * (1 - ndl));
+}
+
 export function newLitColour(): Float32Array {
   return new Float32Array(3);
 }
@@ -232,7 +238,7 @@ export function litColour(
    * the shading pass's own header refuses for the same reason the forward path does: it is not
    * provably uniform control flow.
    */
-  const lobe = specularLobe(ndh, surface.roughness);
+  const lobe = specularLobe(ndh, surface.roughness) * lobeShare(ndl, surface.roughness);
   /* One number for both direct terms: the sun being occluded is one fact about one source. */
   const shade = surface.shade ?? 1;
   const metal = surface.metalness ?? 0;

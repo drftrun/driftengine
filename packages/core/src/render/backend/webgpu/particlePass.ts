@@ -7,6 +7,7 @@ import type { ParticleInstances } from '../../particlePool.ts';
 import { DEVICE_PARTICLE_FLOATS } from '../../particlePool.ts';
 import {
   packSpriteStream,
+  SPRITE_FLOATS,
   type ParticleBatchOptions,
   type ParticleBlend,
   type ParticleFacing,
@@ -67,9 +68,10 @@ const USAGE_UNIFORM_DST = 0x0040 | 0x0008;
  * was already paying per stream rather than new work.
  *
  * Floats per instance, in the order they are packed: position 3, size 1, spin 1, colour 3,
- * alpha 1, age 1, seed 1, velocity 3, and a sprite's frame and half-height 2.
+ * alpha 1, age 1, seed 1, velocity 3, a sprite's frame and half-height 2, and the cover of its own 1, which what a caller's
+ * compute wrote (`DEVICE_PARTICLE_FLOATS`) does not have.
  */
-const INSTANCE_FLOATS = DEVICE_PARTICLE_FLOATS;
+const INSTANCE_FLOATS = DEVICE_PARTICLE_FLOATS + 1;
 
 const INSTANCE_ATTRIBUTES: GPUVertexAttribute[] = [
   { shaderLocation: 2, offset: 0, format: 'float32x3' },
@@ -80,10 +82,9 @@ const INSTANCE_ATTRIBUTES: GPUVertexAttribute[] = [
   { shaderLocation: 7, offset: 36, format: 'float32' },
   { shaderLocation: 8, offset: 40, format: 'float32' },
   { shaderLocation: 9, offset: 44, format: 'float32x3' },
-  { shaderLocation: 10, offset: 56, format: 'float32x2' },
 ];
 
-export function particleVertexLayouts(): GPUVertexBufferLayout[] {
+export function particleVertexLayouts(isDevices: boolean): GPUVertexBufferLayout[] {
   return [
     {
       /* The cross itself: two floats of corner and one of blade index, built once. */
@@ -95,9 +96,12 @@ export function particleVertexLayouts(): GPUVertexBufferLayout[] {
       ],
     },
     {
-      arrayStride: INSTANCE_FLOATS * 4,
+      arrayStride: (isDevices ? DEVICE_PARTICLE_FLOATS : INSTANCE_FLOATS) * 4,
       stepMode: 'instance',
-      attributes: INSTANCE_ATTRIBUTES,
+      attributes: [
+        ...INSTANCE_ATTRIBUTES,
+        { shaderLocation: 10, offset: 56, format: isDevices ? 'float32x2' : 'float32x3' },
+      ],
     },
   ];
 }
@@ -282,7 +286,7 @@ export function createGpuParticles(
     fadeGroup: null,
     fadeGroupDepth: null,
     staging: new Float32Array(capacity * INSTANCE_FLOATS),
-    spriteStaging: new Float32Array(capacity * 2),
+    spriteStaging: new Float32Array(capacity * SPRITE_FLOATS),
     vertUniforms,
     fragUniforms,
     vertStaging,
@@ -313,7 +317,7 @@ export function createGpuParticles(
 export function packInstances(batch: GpuParticles, data: ParticleInstances): number {
   const n = Math.min(data.count, batch.capacity);
   const out = batch.staging;
-  /* The sprite's frame and half-height, two floats a particle, woven in below. */
+  /* The sprite's frame and half-height and the cover, three floats a particle, woven in below. */
   packSpriteStream(data, n, batch.spriteStaging);
   for (let i = 0; i < n; i++) {
     const o = i * INSTANCE_FLOATS;
@@ -332,8 +336,8 @@ export function packInstances(batch: GpuParticles, data: ParticleInstances): num
     out[o + 11] = data.velocities[p] as number;
     out[o + 12] = data.velocities[p + 1] as number;
     out[o + 13] = data.velocities[p + 2] as number;
-    out[o + 14] = batch.spriteStaging[i * 2] as number;
-    out[o + 15] = batch.spriteStaging[i * 2 + 1] as number;
+    for (let c = 0; c < SPRITE_FLOATS; c++)
+      out[o + 14 + c] = batch.spriteStaging[i * SPRITE_FLOATS + c] as number;
   }
   return n;
 }
@@ -503,15 +507,17 @@ export function particlePipeline(
   layout: GPUBindGroupLayout,
   material: ParticleMaterial,
   blend: ParticleBlend,
+  /** Drawn from a buffer a caller's own compute wrote, which has a layout of its own. */
+  isDevices = false,
 ): GPURenderPipeline {
   const shaders = particleShaders(PARTICLE_WGSL, material);
-  return cache.get(`particle:${material}:${blend}`, () => ({
+  return cache.get(`particle:${material}:${blend}${isDevices ? ':device' : ''}`, () => ({
     label: `particle:${material}`,
     layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
     vertex: {
       module: shaderModule(device, { label: 'particle.vert', code: shaders.vertexWgsl }),
       entryPoint: 'main',
-      buffers: particleVertexLayouts(),
+      buffers: particleVertexLayouts(isDevices),
     },
     fragment: {
       module: shaderModule(device, {

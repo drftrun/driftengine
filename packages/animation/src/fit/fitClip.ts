@@ -10,6 +10,9 @@
  * comes in: a head that turned round three times in a second of walking did it five times, by a centimetre or two. No measure of how far anything went said so, and whoever
  * watched it did at once. What that gives up is a body folded into itself, a belly in both thighs, which no arm can mend: `after` says how deep it still is.
  *
+ * **What is fixed is put where it belongs at last, whatever is still in the way** (`keeps`), since a hand that lands beside what it lands on is wrong for everybody, and one that
+ * is a finger deep in a coat for whoever looks closely. What is left of that is said, for each of them: `held`.
+ *
  * For a build, or once as a game loads: a second of a clip takes about a second. What it gives is a line through four places a second, so it cannot
  * tremble, and a push that is there and gone quicker than that is spread out. `settleClip` is what lays palms flat after it, and is called here for a clip that
  * says what rests; `BodyTouch` in a running game is for what no clip knows of.
@@ -23,11 +26,21 @@ import type { Pose } from '../pose.ts';
 import type { BodyTouch } from '../touch/bodyTouch.ts';
 import { checkTouch, settleClip } from '../touch/checkTouch.ts';
 import type { TouchChecking } from '../touch/checkTouch.ts';
-import { lineAt, smoothLine } from './smoothLine.ts';
+import { atItsPlaces } from './atItsPlaces.ts';
+import { FixedPlaces } from './fixedPlaces.ts';
+import type { Held, Measured } from './measured.ts';
+import { measured } from './measured.ts';
 import { turnedBy } from './pushes.ts';
 import { Search, sampled } from './search.ts';
+import { lineAt, smoothLine } from './smoothLine.ts';
+import { momentsOf, withinEnds } from './spans.ts';
 
-/** A joint that stays where it was recorded, for a clip or a part of it: a hand that has hold of something, a fist as it lands. */
+/**
+ * A joint that stays where the movement has it, for a clip or a part of it: a hand that has hold of something, or one as it lands. It is there to a tenth of a millimetre in every
+ * picture from `from` to `to`, and what is over it makes the room: shoulder, elbow and wrist. It comes there and goes again within a tenth of a second before and after.
+ *
+ * It is the place of that joint and of nothing that hangs from it. A hand's joint is its wrist: where knuckles are to stay, name a joint of the fingers too.
+ */
 export interface Kept {
   readonly joint: JointRef;
   /** In seconds. All of the clip unless said. */
@@ -43,6 +56,17 @@ export interface Fitting {
   /** What keeps their joints to how far those go, if anything does. */
   readonly limits?: JointLimits;
   readonly keeps?: readonly Kept[];
+  /**
+   * Whose places those of `keeps` are, where `clip` is not that movement any more: the one from before `carryCollars`, which takes a hand up with its shoulder. As long as
+   * `clip` and of the same skeleton. `clip` itself unless said.
+   */
+  readonly original?: AnimationClip;
+  /**
+   * For a clip that goes over into others: in how many seconds from its first picture on, and before its last one, what is given comes and goes. Both of those pictures are
+   * as they were, to the last bit, with whatever is in them. 0.12 is an arm that makes room about as quickly as one moves; nought, which is what is meant unless said, has the
+   * mending be there all along, and a clip that goes round go round.
+   */
+  readonly ends?: number;
   /**
    * What may give: both `arms` from the collar bones on, which is what is meant where nothing is said, or `all` of them, back, head, hips and legs too. Ask for all
    * where somebody sits or bends into themselves, and look at it: what stood still may begin to sway.
@@ -63,9 +87,13 @@ export interface Fitting {
 export interface Fitted {
   /** The clip that was given where nothing was wrong with it. */
   readonly clip: AnimationClip;
-  /** How deep the deepest of the arms, or of a belly in a thigh, was in anything, past what flesh and cloth give, in metres: as it came, and as it is. */
+  /** How deep the deepest of the arms, or of a belly in a thigh, was in anything, past what flesh and cloth give, in metres: as it came, and as it is in any picture of `clip`. */
   readonly before: number;
   readonly after: number;
+  /** When `after` is, in seconds: at either end of a clip whose ends were kept, it is what those have in them. */
+  readonly when: number;
+  /** How it went with each of `keeps`, in their order. */
+  readonly held: readonly Held[];
   /** What gave and how far at most, most first. */
   readonly gave: readonly {
     readonly joint: number;
@@ -84,7 +112,8 @@ const DEG = 180 / Math.PI;
 
 /** `clip` put on the body of `touch`, which it need not have been made on: all of it at once, its arms changed by as little as will do. */
 export function fitClip(clip: AnimationClip, touch: BodyTouch, fitting: Fitting): Fitted {
-  const { rest, rate = 60, rounds = 200, places = 4, settles = true } = fitting;
+  const { rest, rate = 60, rounds = 200, places = 4, settles = true, ends = 0 } = fitting;
+  const { original = clip } = fitting;
   const { skeleton } = touch;
   const { joints } = skeleton;
   const keeps = (fitting.keeps ?? []).map(({ joint, from = -Infinity, to = Infinity }) => ({
@@ -92,20 +121,29 @@ export function fitClip(clip: AnimationClip, touch: BodyTouch, fitting: Fitting)
     from,
     to,
   }));
-  const search = new Search(clip, touch, { ...fitting, keeps, places });
-  const before = search.deepest();
-  if (before <= NOTHING && search.furthest() <= AT_END && (clip.rests ?? []).length === 0)
-    return { clip, before, after: before, gave: [] };
+  const search = new Search(clip, touch, { ...fitting, keeps, original, places });
+  const { gives, hips, isRound, turnsAt, movesAt, contact } = search;
+  const moments = momentsOf(clip.durationSec, rate);
+  const { seconds, times } = moments;
+  const count = times.length;
+  const measure = (one: AnimationClip): Measured =>
+    measured(one, seconds, { skeleton, contact, rest, keeps, original });
+  const { deep: before, when, held } = measure(clip);
+  if (
+    before <= NOTHING &&
+    search.furthest() <= AT_END &&
+    (clip.rests ?? []).length === 0 &&
+    held.every(({ off }) => off <= MOVED)
+  )
+    return { clip, before, after: before, when, held, gave: [] };
   for (let round = 0; round < rounds; round += 1) search.step(round / rounds);
 
-  /* What it gives, in every picture there is and not only in those it was looked for in. */
-  const { gives, hips, isRound, turnsAt, movesAt } = search;
-  const count = Math.max(2, Math.ceil(clip.durationSec * rate - 1e-4) + 1);
-  const times = Float32Array.from({ length: count }, (_, f) =>
-    f === count - 1 ? clip.durationSec : f / rate,
-  );
+  /*
+   * What it gives, in every picture there is and not only in those it was looked for in. The search knows nothing of ends: told that there is little of it near them it gave twice
+   * as much there, and an arm went out by a hand's breadth further than it had to and came back.
+   */
   const line = smoothLine(
-    Array.from({ length: count }, (_, f) => (f === count - 1 ? 1 : f / rate / clip.durationSec)),
+    seconds.map((at) => at / clip.durationSec),
     search.stretches,
     isRound,
   );
@@ -117,9 +155,12 @@ export function fitClip(clip: AnimationClip, touch: BodyTouch, fitting: Fitting)
   const turned = gives.map(() => new Float32Array(count * 4));
   const moved = new Float32Array(count * 3);
   for (let f = 0; f < count; f += 1) {
-    const pose = sampled(clip, times[f] as number, rest);
+    const pose = sampled(clip, seconds[f] as number, rest);
     lineAt(line, f, turnsAt, wide, by);
     lineAt(line, f, movesAt, 3, move);
+    const much = withinEnds(seconds[f] as number, clip.durationSec, ends);
+    for (let i = 0; i < wide; i += 1) by[i] = (by[i] as number) * much;
+    for (let c = 0; c < 3; c += 1) move[c] = (move[c] as number) * much;
     gives.forEach((joint, k) => {
       turnedBy(pose.rotation, joint * 4, by, k * 3, turned[k] as Float32Array, f * 4);
       const degrees = Math.hypot(...by.subarray(k * 3, k * 3 + 3)) * DEG;
@@ -129,33 +170,83 @@ export function fitClip(clip: AnimationClip, touch: BodyTouch, fitting: Fitting)
     search.moveHips(pose, move);
     moved.set(pose.translation.subarray(hips * 3, hips * 3 + 3), f * 3);
   }
-  const gave = gives
-    .map((joint, k) => ({
-      joint,
-      name: joints[joint]?.name ?? '',
-      degrees: most[k] as number,
-      values: turned[k] as Float32Array,
-    }))
-    .filter(({ degrees }) => degrees > TOLD)
-    .sort((a, b) => b.degrees - a.degrees);
-  const tracks: JointTrack[] = gave.map(({ joint, values }) => ({
-    joint,
-    path: 'rotation',
-    times,
-    values,
-  }));
+  const tracks: JointTrack[] = gives.flatMap((joint, k) =>
+    (most[k] as number) > TOLD
+      ? [{ joint, path: 'rotation', times, values: turned[k] as Float32Array }]
+      : [],
+  );
   if (far > MOVED) tracks.push({ joint: hips, path: 'translation', times, values: moved });
   const isNew = ({ joint, path }: JointTrack): boolean =>
     !tracks.some((one) => one.joint === joint && one.path === path);
   const told: AnimationClip = { ...clip, tracks: [...clip.tracks.filter(isNew), ...tracks] };
+  const laid =
+    settles && (clip.rests ?? []).length > 0 ? laidFlat(told, touch, { rest, rate }) : told;
+  /* What was given comes and goes at the ends already, and a palm that was laid flat after it does not. */
+  const eased = laid === told ? 0 : ends;
+  const fitted =
+    keeps.length > 0 || eased > 0
+      ? atItsPlaces(laid, moments, {
+          joints,
+          rest,
+          was: clip,
+          original,
+          gives,
+          fixed: new FixedPlaces(
+            joints,
+            keeps.map(({ joint }) => joint),
+            gives,
+            search.costs,
+            search.lines,
+          ),
+          keeps,
+          ends: eased,
+        })
+      : laid;
+  const { deep: after, ...how } = measure(fitted);
   return {
-    clip: settles && (clip.rests ?? []).length > 0 ? laidFlat(told, touch, { rest, rate }) : told,
+    clip: fitted,
     before,
-    after: search.deepest(),
-    gave: gave.map(({ joint, name, degrees }) => ({ joint, name, degrees })),
+    after,
+    ...how,
+    gave: gaveOf(clip, fitted, seconds, gives, touch, rest),
   };
 }
 
+/** How far each joint is turned from how it was at most, those that are at all, most first. */
+function gaveOf(
+  was: AnimationClip,
+  is: AnimationClip,
+  seconds: Float64Array,
+  gives: readonly number[],
+  { skeleton }: BodyTouch,
+  rest: Pose,
+): Fitted['gave'] {
+  const most = new Float64Array(gives.length);
+  for (const at of seconds) {
+    const [a, b] = [was, is].map((one) => sampled(one, at, rest).rotation) as [
+      Float32Array,
+      Float32Array,
+    ];
+    gives.forEach((joint, k) => {
+      const [p, q] = [a, b].map((all) => all.subarray(joint * 4, joint * 4 + 4)) as [
+        Float32Array,
+        Float32Array,
+      ];
+      /* By how far apart they are and not by a cosine, which knows nothing of a tenth of a degree. */
+      const side = p.reduce((sum, x, c) => sum + x * (q[c] as number), 0) < 0 ? -1 : 1;
+      const apart = Math.hypot(...p.map((x, c) => x - side * (q[c] as number)));
+      most[k] = Math.max(most[k] as number, 4 * Math.asin(Math.min(1, apart / 2)) * DEG);
+    });
+  }
+  return gives
+    .map((joint, k) => ({
+      joint,
+      name: skeleton.joints[joint]?.name ?? '',
+      degrees: most[k] as number,
+    }))
+    .filter(({ degrees }) => degrees > TOLD)
+    .sort((a, b) => b.degrees - a.degrees);
+}
 /** Hands laid flat where they are not yet, and only where that leaves less wrong than there was: a palm that lies well is not looked for a better place for. */
 function laidFlat(clip: AnimationClip, touch: BodyTouch, checking: TouchChecking): AnimationClip {
   const wrong = checkTouch(clip, touch, checking).length;

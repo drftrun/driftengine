@@ -19,7 +19,9 @@
 import { DrftError } from '@driftengine/drft';
 import type { DrftMaterial, DrftNode, MeshData } from '@driftengine/drft';
 import type { AssetReference } from './assetPath.ts';
+import { lockOf } from './kn5Lock.ts';
 import type { Handedness, UpAxis } from './orient.ts';
+import { mirrors, turnTrianglesRound } from './mirrored.ts';
 
 /** A texture the file carried inline. Every `.kn5` texture is inline; none are named only. */
 export interface Kn5Texture {
@@ -358,6 +360,7 @@ export function readKn5Nodes(header: Kn5Header): { nodes: Kn5Node[]; meshes: Kn5
 
     if (type === NODE_MESH || type === NODE_ANIMATED) {
       const stride = type === NODE_MESH ? MESH_VERTEX_BYTES : ANIMATED_VERTEX_BYTES;
+      const isMirrored = mirrors(world);
       const vertexCount = cursor.i32(`the vertex count of "${name}"`);
       cursor.need(vertexCount * stride, `the vertices of "${name}"`);
       const positions = new Float32Array(vertexCount * 3);
@@ -382,15 +385,16 @@ export function readKn5Nodes(header: Kn5Header): { nodes: Kn5Node[]; meshes: Kn5
         tangents[v * 4 + 2] = tz;
         /*
          * The file states no bitangent sign. +1 is the convention every exporter in this pipeline
-         * writes, and `orient.ts` flips it where a mirror makes it wrong.
+         * writes, and a node that mirrors makes it the other one.
          */
-        tangents[v * 4 + 3] = 1;
+        tangents[v * 4 + 3] = isMirrored ? -1 : 1;
         if (type === NODE_ANIMATED) cursor.skip(32, `the skin weights of "${name}"`);
       }
 
       const indexCount = cursor.i32(`the index count of "${name}"`);
       const indices = new Uint32Array(indexCount);
       for (let i = 0; i < indexCount; i++) indices[i] = cursor.u16(`an index of "${name}"`);
+      if (isMirrored) turnTrianglesRound(indices);
       const material = cursor.i32(`the material of "${name}"`);
 
       let lodIn = 0;
@@ -507,10 +511,29 @@ export interface Kn5Import {
  * The palette entry keeps its name, so nothing is lost by the duplication.
  */
 export function kn5ToMeshes(buffer: ArrayBuffer): Kn5Import {
+  const lock = lockOf(new Uint8Array(buffer));
+  if (lock !== null) {
+    throw new DrftError(
+      `kn5: this file is locked and cannot be read. Its pictures and its vertices are encrypted in a block of ${lock.bytes} bytes at offset ` +
+        `${lock.at}, marked "${lock.mark}", and what stands in their place is pictures of one pixel and a tangle of triangles. Ask whoever made ` +
+        'it for the file as it was before it was locked.',
+    );
+  }
   const head = readKn5Header(buffer);
   const { nodes, meshes: sources } = readKn5Nodes(head);
 
   const warnings: string[] = [];
+  /*
+   * A sound file ends with its last node. What follows it here is not known, so it is told of and not refused: the model in front of it was read whole,
+   * and refusing would take away one that somebody has. If the picture is wrong as well, this is the first thing to look at.
+   */
+  const { at, bytes } = head.cursor;
+  if (at < bytes.length) {
+    warnings.push(
+      `kn5: ${bytes.length - at} bytes follow the last node, at offset ${at}, and are not read: a tool has put something after the model that this ` +
+        'reader does not know. If the model looks wrong, ask for the file as it was before that.',
+    );
+  }
   const textures: AssetReference[] = head.textures.map((texture) => ({
     name: texture.name,
     bytes: texture.bytes,
@@ -685,6 +708,8 @@ export function toDrftNodes(nodes: readonly Kn5Node[]): DrftNode[] {
     ];
     const length = (v: [number, number, number]): number => Math.hypot(v[0], v[1], v[2]);
     const scale: [number, number, number] = [length(axis(0)), length(axis(1)), length(axis(2))];
+    /* A turn cannot mirror and a scale can: below nothing on one axis, and what is left of the matrix is a turn. */
+    if (mirrors(m)) scale[0] = -scale[0];
     /*
      * The rotation is read out of the scale-normalised basis. A zero-length axis leaves that row
      * as identity: a degenerate basis has no rotation to recover, and inventing one would be

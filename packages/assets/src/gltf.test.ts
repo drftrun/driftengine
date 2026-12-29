@@ -921,3 +921,42 @@ test('AN UNTEXTURED METAL THAT STATES NO FACTOR MIRRORS, AND AN IMAGE-COLOURED O
   });
   expect(stated.materials[0]?.reflectivity).toBeCloseTo(0.7, 6);
 });
+
+/**
+ * A node that mirrors turns which way round a triangle goes, and glTF says so: where the determinant of a node's place in the world is below nothing,
+ * the front of a triangle is the side it is wound clockwise from. A half of a car mirrored out of the other showed its inside.
+ */
+test('A MESH UNDER A NODE THAT MIRRORS SHOWS ITS OUTSIDE: ITS TRIANGLES ARE TURNED ROUND, AND ONE MIRRORED TWICE IS NOT', () => {
+  const under = (...scales: number[][]): MeshData => {
+    const { doc, buffers } = triangleDoc({
+      nodes: scales.map((scale, i) => ({
+        scale,
+        ...(i + 1 < scales.length ? { children: [i + 1] } : { mesh: 0 }),
+      })),
+    });
+    return gltfToMeshes(doc, buffers).meshes[0] as MeshData;
+  };
+  /* (0,0), (-1,0), (0,1) with its normal still towards +z goes round the other way. */
+  const once = under([-1, 1, 1]);
+  expect(once.positions[3]).toBe(-1);
+  expect(once.normals[2]).toBe(1);
+  expect(Array.from(once.indices)).toEqual([0, 2, 1]);
+  /* Through its own plane the corners stay and the normal goes to the other side. */
+  const through = under([1, 1, -1]);
+  expect(through.normals[2]).toBe(-1);
+  expect(Array.from(through.indices)).toEqual([0, 2, 1]);
+  expect(Array.from(under([-1, -1, 1]).indices)).toEqual([0, 1, 2]);
+  expect(Array.from(under([-1, 1, 1], [1, -1, 1]).indices)).toEqual([0, 1, 2]);
+});
+
+test('and the hand of a tangent frame it states is turned with it, or a bump is a dent on one half of a car', () => {
+  const placed = (scale: number[]): MeshData => {
+    const { doc, buffers } = texturedDoc(true, true);
+    const nodes = [{ ...doc.nodes?.[0], scale }];
+    return gltfToMeshes({ ...doc, nodes } as GltfDocument, buffers).meshes[0] as MeshData;
+  };
+  const hand = placed([1, 1, 1]).tangents?.[3] as number;
+  expect(Math.abs(hand)).toBe(1);
+  expect(placed([-1, 1, 1]).tangents?.[3]).toBe(-hand);
+  expect(placed([-1, -1, 1]).tangents?.[3]).toBe(hand);
+});

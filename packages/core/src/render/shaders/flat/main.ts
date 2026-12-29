@@ -694,7 +694,7 @@ export const MAIN_GLSL = `void main() {
     float sunNdh = max(dot(n, halfway), 0.0);
     float sunLobe = physicalSpecular()
       ? physicalLobe(sunNdh, ndl, dot(n, normalize(uCameraPos - vWorldPos)), surfaceRoughness, 0.0, 1.0)
-      : specularLobe(sunNdh, surfaceRoughness);
+      : specularLobe(sunNdh, surfaceRoughness) * lobeShare(ndl, surfaceRoughness);
     vec3 sunHighlight = sunColor * sunLobe * sunSpec * sunShade * sunFacing;
     if (modelled) sunHighlight = sunModelSpecular;
     /*
@@ -1830,7 +1830,8 @@ export const MAIN_GLSL = `void main() {
           float lampNdh = max(dot(n, lampHalfway), 0.0);
           float lampLobe = physicalSpecular()
             ? physicalLobe(lampNdh, ndl, dot(n, toEyeLamp), surfaceRoughness, lightSourceRadius, dist)
-            : sphereLobe(lampNdh, surfaceRoughness, lightSourceRadius, dist);
+            : sphereLobe(lampNdh, surfaceRoughness, lightSourceRadius, dist) *
+              lobeShare(ndl, surfaceRoughness);
           /* Held back with the diffuse half, and shadowed by the same term it always was. */
           vec3 lampHighlight = lightColor * lampLobe * lampSpec * shape * lightWeight;
           lampOpen += lampHighlight;

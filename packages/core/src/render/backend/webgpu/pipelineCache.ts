@@ -11,10 +11,17 @@ import {
   type LeanDraw,
   type LitSwitch,
 } from '../../shaders/flat/switches.ts';
-import { firstOfEach, LandedLeans } from '../../shaders/flat/standIns.ts';
+import {
+  firstOfEach,
+  LandedLeans,
+  unasked,
+  underEach,
+  underShown,
+} from '../../shaders/flat/standIns.ts';
 import { isLong } from '../../shaders/flat/registers.ts';
 import type { ModelKey } from '../../surfaceCode.ts';
 import { COMPILES_AT_ONCE, compileInTurn, WANTED, type CompilePlace } from './compileQueue.ts';
+import { askedOn, onBehalfOf } from '../../compiledSince.ts';
 import type { FlatVariant } from './flatPass.ts';
 import { needsWaits, tellLong } from './waitAfterLong.ts';
 
@@ -54,6 +61,8 @@ interface LeanMet {
   readonly lean: LeanDraw;
   readonly describe: (lean: LeanDraw) => Describe;
   readonly model: ModelKey | null;
+  /** Laid over the picture, which no plain surface is. */
+  readonly isBlended: boolean;
 }
 
 const surfaceOf = ({ key }: LeanMet): string => key;
@@ -72,6 +81,17 @@ const cutWhen = (wanted: number): Cut => ({ wanted, generation: NOT_BEGUN });
 interface Compiling {
   readonly built: Promise<GPURenderPipeline>;
   readonly cut: Cut;
+}
+
+/** What `get` answers under `ahead`, where nobody draws with it. */
+const NOT_YET = {} as GPURenderPipeline;
+
+/** Once `signal` is aborted, and at once where it is. */
+function whenAborted(signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) =>
+    signal.addEventListener('abort', () => resolve(), { once: true }),
+  );
 }
 
 export class PipelineCache {
@@ -172,11 +192,19 @@ export class PipelineCache {
   /** The lean pipelines that have landed, and the ones under way. See `compileLean`. */
   private readonly leans = new LandedLeans<GPURenderPipeline>();
   private readonly leansCompiling = new Map<string, Promise<void>>();
-  /** Every one a draw has met with, started or not. Of these `ready({ leanShaders: true })` makes one a surface: see `firsts`. */
+  /** Every one a draw has met with, started or not: what `ready({ leanShaders: 'all' })` makes. */
   private readonly leansMet = new Map<string, LeanMet>();
+  /** What was prepared, and may be drawn for the first time in the middle of the game, by its surface and parts. See `prepareLean`. */
+  private readonly leansPrepared = new Map<string, LeanMet>();
   /** The lamps the renderer's frames have had, or will have: it keeps this set, and every surface met is made for all of them at once. */
   lamps: ReadonlySet<FrameLamps> = new Set();
-  /** The first lean one of every surface met, and what they were last worked out from, so that asking again costs nothing. */
+  /** Lamps a game has said will come: what is made by itself is made for those as well. */
+  lampsNamed: ReadonlySet<FrameLamps> = new Set();
+  /** Whether the whole one is slow enough here to be worth a held picture: see `shaders/flat/standIns.ts`. */
+  private readonly beginsBroad: boolean;
+  /** What is made by itself for each that was met, by name, and nothing where that is none. */
+  private readonly ownOf = new Map<string, string>();
+  /** What `ready({ leanShaders: true })` makes of those met, and what that was last worked out from, so that asking again costs nothing. */
   private firstsFound = new Map<string, LeanMet>();
   private firstsOf = 0;
   private framesBeforeLeans: number = LEANS_AFTER_FRAMES;
@@ -214,7 +242,8 @@ export class PipelineCache {
      */
     overPage: 'no' | 'scene' | 'canvas' = 'no',
   ) {
-    if (needsWaits(device)) {
+    this.beginsBroad = needsWaits(device);
+    if (this.beginsBroad) {
       this.framesBeforeLeans = 0;
       this.leansAtOnce = LEANS_AT_ONCE_WHERE_WHOLE_ONES_WAIT;
     }
@@ -305,51 +334,90 @@ export class PipelineCache {
   async ready({
     leanShaders = false,
     onLanded,
+    signal,
   }: {
-    readonly leanShaders?: boolean;
+    readonly leanShaders?: boolean | 'all';
+    /** Once it is aborted no other lean one is begun for this. */
+    readonly signal?: AbortSignal | undefined;
     /** Told each time something has landed, wanted or not, before this resolves. `left` says what of it is left. */
     readonly onLanded?: () => void;
   } = {}): Promise<void> {
     if (onLanded !== undefined) this.waiters.add(onLanded);
+    /* Whoever stops it goes on at once, and what is under way lands by itself. */
+    const stopped = signal === undefined ? null : whenAborted(signal);
+    const until = (all: Promise<unknown>): Promise<unknown> =>
+      stopped === null ? all : Promise.race([all, stopped]);
+    const isStopped = (): boolean => signal?.aborted === true;
     /* Again until nothing is left: a switch turned on meanwhile compiles the whole ones again and throws away the lean ones. */
     do {
-      while (this.compiling.size > 0) {
-        await Promise.allSettled([...this.compiling.values()].map(({ built }) => built));
+      while (this.compiling.size > 0 && !isStopped()) {
+        await until(Promise.allSettled([...this.compiling.values()].map(({ built }) => built)));
       }
       /* And a switch's rebuild, whose set replaces the pipelines in one swap: see `enable`. */
-      await this.litRebuild;
-      if (!leanShaders) break;
-      const firsts = this.firsts();
-      for (const [key, met] of firsts)
-        if (this.isMissing(key) && !this.leansCompiling.has(key))
-          this.startLean(key, met, WANTED.first);
-      await Promise.all([...firsts.keys()].map((key) => this.leansCompiling.get(key)));
-    } while (this.left(true) > 0);
+      await until(this.litRebuild);
+      if (leanShaders === false) break;
+      const asked = this.askedFor(leanShaders);
+      for (const [key, met] of asked) {
+        if (!this.isMissing(key) || this.leansCompiling.has(key)) continue;
+        /* All of them a few at a time, so that there is something to stop: what waits in line for the device is begun. */
+        while (
+          leanShaders === 'all' &&
+          !isStopped() &&
+          this.leansCompiling.size >= COMPILES_AT_ONCE
+        )
+          await until(Promise.race(this.leansCompiling.values()));
+        if (isStopped()) break;
+        this.startLean(key, met, WANTED.first);
+      }
+      await until(Promise.all([...asked.keys()].map((key) => this.leansCompiling.get(key))));
+    } while (!isStopped() && this.left(leanShaders) > 0);
     if (onLanded !== undefined) this.waiters.delete(onLanded);
     /* From here on every surface has one, so for the shorter ones there is no hurry, and one at a time is what nobody playing feels. */
     if (leanShaders) this.leansAtOnce = 1;
   }
 
   /** How many `ready` would wait for now. */
-  left(leanShaders: boolean): number {
+  left(leanShaders: boolean | 'all'): number {
     let left = this.compiling.size;
     if (this.rebuildOwed) {
       for (const key of this.litDescribers.keys()) if (!this.isWaiting(key)) left += 1;
     } else left += this.rebuilding;
-    if (leanShaders) for (const key of this.firsts().keys()) if (this.isMissing(key)) left += 1;
+    if (leanShaders !== false)
+      for (const key of this.askedFor(leanShaders).keys()) if (this.isMissing(key)) left += 1;
     return left;
   }
 
-  /**
-   * One lean pipeline for each surface that was met: all a game needs before it begins (`shaders/flat/standIns.ts`). The shorter ones are made as they are drawn, one at a time behind the game, and this one stands in for them
-   * until then (`leanOf`). Waited for as well they were more than half of all that a loading screen waited for.
-   */
+  /** The lean pipelines `ready` is asked for: of everything met the exact one, or what is made by itself. */
+  private askedFor(which: true | 'all'): ReadonlyMap<string, LeanMet> {
+    if (which === true) return this.firsts();
+    if (this.leansPrepared.size === 0) return this.leansMet;
+    const all = new Map(this.leansMet);
+    for (const met of this.leansPrepared.values())
+      for (const lean of underShown(met.lean, this.lamps, this.lampsNamed))
+        all.set(met.key + lean.key, { ...met, lean });
+    return all;
+  }
+
+  /** What is made by itself of everything met: all a game needs before it begins. See `shaders/flat/standIns.ts`. */
   private firsts(): ReadonlyMap<string, LeanMet> {
-    const of = this.leansMet.size * 4 + this.lamps.size;
+    const seen = this.leansMet.size * 4096 + this.leansPrepared.size;
+    const of = seen * 16 + this.lamps.size * 4 + this.lampsNamed.size;
     if (of === this.firstsOf) return this.firstsFound;
     this.firstsOf = of;
     this.firstsFound = new Map();
-    for (const { one, lean } of firstOfEach(this.leansMet.values(), surfaceOf, this.lamps))
+    if (!this.beginsBroad) {
+      for (const met of this.leansMet.values())
+        for (const under of underEach(met.lean, this.lampsNamed)) {
+          const lean = unasked(under, met.isBlended);
+          if (lean !== null) this.firstsFound.set(met.key + lean.key, { ...met, lean });
+        }
+      for (const [key, met] of this.ofPrepared(this.leansPrepared.values()))
+        this.firstsFound.set(key, met);
+      return this.firstsFound;
+    }
+    const prepared = this.ofPrepared(this.leansPrepared.values());
+    const met = [...this.leansMet.values(), ...prepared.values()];
+    for (const { one, lean } of firstOfEach(met, surfaceOf, this.lamps))
       this.firstsFound.set(one.key + lean.key, { ...one, lean });
     return this.firstsFound;
   }
@@ -384,6 +452,12 @@ export class PipelineCache {
     if (lit) this.litDescribers.set(key, describe);
     const existing = this.pipelines.get(key);
     if (existing !== undefined) return existing;
+    if (this.isAhead) {
+      this.noted?.push(key);
+      /* One that fails is built where it is drawn, where the device says why. */
+      void this.getAsync(key, describe, lit).catch(() => {});
+      return NOT_YET;
+    }
     const built = this.device.createRenderPipeline(this.described(describe));
     if (lit) tellLong(this.device, built);
     this.pipelines.set(key, built);
@@ -401,6 +475,7 @@ export class PipelineCache {
    * so the device reports it rather than the draw vanishing for good.
    */
   lit(key: string, describe: Describe): GPURenderPipeline | null {
+    this.noted?.push(key);
     if (this.rebuildsDrawn && !this.litDrawn.has(key)) this.litDrawn.add(key);
     const existing = this.pipelines.get(key);
     if (existing !== undefined) return existing;
@@ -410,6 +485,46 @@ export class PipelineCache {
     if (inFlight !== undefined) inFlight.cut.wanted = WANTED.drawn;
     else void this.getAsync(key, describe, true, WANTED.drawn).catch(() => {});
     return null;
+  }
+
+  /**
+   * Compile off the main thread what `ask` gets, which is not to be drawn with: for something that is made now and drawn later. `ready` waits for it.
+   *
+   * An effect's pipeline was built by its first draw, so a line of light made behind the loading screen held a picture in the middle of the game. What this
+   * gives up is a small compile for what is made and never drawn, or could be drawn two ways and is drawn one. Answers with their names, for `landed`.
+   */
+  ahead(ask: () => void): readonly string[] {
+    this.isAhead = true;
+    try {
+      return this.noting(ask);
+    } finally {
+      this.isAhead = false;
+    }
+  }
+  private isAhead = false;
+
+  /** The lit pipelines asked for while `ask` runs, and under `ahead` every other, by name: what `landed` is given. */
+  noting(ask: () => void): readonly string[] {
+    const noted: string[] = (this.noted = []);
+    try {
+      ask();
+    } finally {
+      this.noted = null;
+    }
+    return noted;
+  }
+  private noted: string[] | null = null;
+
+  /** Resolve once none of these is compiling, a switch's rebuild of them among that. Never rejects. */
+  async landed(keys: readonly string[]): Promise<void> {
+    for (;;) {
+      await this.litRebuild;
+      const under = keys.flatMap(
+        (key) => this.compiling.get(key)?.built ?? this.leansCompiling.get(key) ?? [],
+      );
+      if (under.length === 0) return;
+      await Promise.allSettled(under);
+    }
   }
 
   /** The lean pipeline this key names, where it has landed. See `compileLean`. */
@@ -425,11 +540,11 @@ export class PipelineCache {
 
   /** Whether `compileLean` has anything to do for this one now, asked first so a draw builds no description. */
   wantsLean(key: string): boolean {
-    return (
-      this.isMissing(key) &&
-      !this.leansCompiling.has(key) &&
-      (this.mayStartLean() || !this.leansMet.has(key))
-    );
+    if (!this.isMissing(key) || this.leansCompiling.has(key)) return false;
+    if (!this.leansMet.has(key)) return true;
+    if (!this.mayStartLean()) return false;
+    const own = this.beginsBroad ? key : this.ownOf.get(key);
+    return own !== undefined && this.isMissing(own) && !this.leansCompiling.has(own);
   }
 
   /** A lean pipeline that could be there and is not. */
@@ -461,11 +576,25 @@ export class PipelineCache {
     lean: LeanDraw,
     describe: LeanMet['describe'],
     model: ModelKey | null = null,
+    isBlended = false,
   ): void {
     const key = whole + lean.key;
+    const met = { key: whole, lean, describe, model, isBlended };
+    if (this.noted !== null) {
+      this.prepareLean(met);
+      return;
+    }
     if (!this.wantsLean(key)) return;
-    const met = { key: whole, lean, describe, model };
     this.leansMet.set(key, met);
+    if (!this.beginsBroad) {
+      const own = unasked(lean, isBlended);
+      if (own === null) return;
+      const ownKey = whole + own.key;
+      this.ownOf.set(key, ownKey);
+      if (this.mayStartLean() && this.isMissing(ownKey) && !this.leansCompiling.has(ownKey))
+        this.startLean(ownKey, { ...met, lean: own });
+      return;
+    }
     if (!this.mayStartLean()) return;
     /* The first one of a surface is the one that stands in for all of its others, and only then the one this draw names. */
     if (this.leanOf(whole, key, lean) === undefined) {
@@ -473,11 +602,42 @@ export class PipelineCache {
       const wide = whole + first.key;
       if (this.leansCompiling.has(wide)) return;
       if (this.isMissing(wide)) {
-        this.startLean(wide, { key: whole, lean: first, describe, model }, WANTED.first);
+        this.startLean(wide, { ...met, lean: first }, WANTED.first);
         return;
       }
     }
     this.startLean(key, met);
+  }
+
+  /**
+   * `compileLean` for something that is prepared and not drawn: what is made of it by itself is made for every lamp the game has shown or named, now where its
+   * frames have begun, and otherwise once `ready` asks, when it is known which lamps those are.
+   */
+  private prepareLean(met: LeanMet): void {
+    this.leansPrepared.set(met.key + met.lean.key, met);
+    if (this.framesBeforeLeans > 0) return;
+    for (const [key, one] of this.ofPrepared([met])) {
+      this.noted?.push(key);
+      if (this.isMissing(key) && !this.leansCompiling.has(key)) this.startLean(key, one);
+    }
+  }
+
+  /**
+   * What is made by itself of each of these, under the lamps they will be drawn under. **None of one that has been drawn since**, which has what it was drawn under
+   * like everything else: a game that prepares all it has and then draws most of it would wait for each of those under lamps it never stands in.
+   */
+  private ofPrepared(prepared: Iterable<LeanMet>): Map<string, LeanMet> {
+    const own = new Map<string, LeanMet>();
+    const nameOf = ({ key, lean }: LeanMet): string => `${key}|${lean.parts}`;
+    const drawn = new Set([...this.leansMet.values()].map(nameOf));
+    for (const met of prepared) {
+      if (drawn.has(nameOf(met))) continue;
+      for (const under of underShown(met.lean, this.lamps, this.lampsNamed)) {
+        const lean = this.beginsBroad ? under : unasked(under, met.isBlended);
+        if (lean !== null) own.set(met.key + lean.key, { ...met, lean });
+      }
+    }
+    return own;
   }
 
   private startLean(key: string, met: LeanMet, wanted: number = WANTED.lean): void {
@@ -586,7 +746,13 @@ export class PipelineCache {
     };
     if (typeof device.createRenderPipelineAsync !== 'function')
       return Promise.resolve(device.createRenderPipeline(begin()));
-    return compileInTurn(device, () => device.createRenderPipelineAsync(begin()), cut);
+    /* Whoever draws now is who it is for, though its turn may come many frames later. */
+    const mesh = askedOn(device);
+    return compileInTurn(
+      device,
+      () => onBehalfOf(device, mesh, () => device.createRenderPipelineAsync(begin())),
+      cut,
+    );
   }
 
   /** Drop every pipeline whose key has this in it, one that is still compiling when it lands. */
@@ -605,7 +771,15 @@ export class PipelineCache {
 
   forget(part: string): void {
     this.firstsOf = 0;
-    for (const held of [this.pipelines, this.leans, this.leansMet, this.litDescribers, this.failed])
+    for (const held of [
+      this.pipelines,
+      this.leans,
+      this.leansMet,
+      this.leansPrepared,
+      this.ownOf,
+      this.litDescribers,
+      this.failed,
+    ])
       for (const key of [...held.keys()]) if (key.includes(part)) held.delete(key);
     for (const key of [...this.litDrawn]) if (key.includes(part)) this.litDrawn.delete(key);
     for (const [key, { built }] of this.compiling)
@@ -628,5 +802,7 @@ export class PipelineCache {
     this.litDrawn.clear();
     this.leans.clear();
     this.leansMet.clear();
+    this.leansPrepared.clear();
+    this.ownOf.clear();
   }
 }

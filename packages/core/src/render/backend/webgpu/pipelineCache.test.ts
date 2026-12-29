@@ -110,6 +110,38 @@ describe('the pipeline cache', () => {
     expect(describe_).toHaveBeenCalledTimes(1);
   });
 
+  /*
+   * An effect's pipeline was built by its first draw, in the middle of the game for a line of light made while the game was loading.
+   */
+  it('IS COMPILED BEFORE A DRAW ASKS WHERE THE THING IT DRAWS IS MADE, and that is what the draw then gets', async () => {
+    const made = { label: 'made beside' };
+    const device = {
+      createRenderPipeline: vi.fn(() => ({ label: 'made where it was drawn' })),
+      createRenderPipelineAsync: vi.fn(async () => made),
+    } as unknown as GPUDevice;
+    const cache = new PipelineCache(device, 'bgra8unorm');
+    const describe_ = () => ({}) as GPURenderPipelineDescriptor;
+    const asked = cache.ahead(() => void cache.get('line', describe_));
+    cache.ahead(() => void cache.get('line', describe_));
+    expect(cache.left(false)).toBe(1);
+    await cache.landed(asked);
+    expect(cache.get('line', describe_)).toBe(made);
+    expect(device.createRenderPipelineAsync).toHaveBeenCalledTimes(1);
+    expect(device.createRenderPipeline).not.toHaveBeenCalled();
+  });
+
+  it('and is built where it is drawn if that comes first, or could not be made before', async () => {
+    const device = {
+      createRenderPipeline: vi.fn(() => ({ label: 'made where it was drawn' })),
+      createRenderPipelineAsync: vi.fn(() => Promise.reject(new Error('refused'))),
+    } as unknown as GPUDevice;
+    const cache = new PipelineCache(device, 'bgra8unorm');
+    const describe_ = () => ({}) as GPURenderPipelineDescriptor;
+    cache.ahead(() => void cache.get('line', describe_));
+    await cache.ready();
+    expect(cache.get('line', describe_).label).toBe('made where it was drawn');
+  });
+
   it('keeps distinct keys apart', () => {
     const createRenderPipeline = vi.fn((d: GPURenderPipelineDescriptor) => ({ label: d.label }));
     const cache = new PipelineCache({ createRenderPipeline } as unknown as GPUDevice, 'bgra8unorm');
@@ -266,6 +298,13 @@ describe('lean pipelines', () => {
     return { cache: new PipelineCache(device as unknown as GPUDevice, 'bgra8unorm'), landings };
   }
 
+  /** As on an Intel card, but that the first frames pass as elsewhere, so that a test can say what was drawn before any is begun. */
+  function broadCache() {
+    const made = leanCache();
+    Object.assign(made.cache, { beginsBroad: true });
+    return made;
+  }
+
   it('start once a game is under way, and are nothing until they land', async () => {
     const { cache, landings } = leanCache();
     cache.compileLean('a', PLAIN, () => described);
@@ -342,13 +381,197 @@ describe('lean pipelines', () => {
     expect(told).toHaveBeenCalledTimes(6);
   });
 
+  /** What a draw asks for, noted by name as it is described. */
+  function noting() {
+    const made: string[] = [];
+    const as = (key: string) => (lean: LeanDraw) => {
+      made.push(key + lean.key);
+      return described;
+    };
+    return { made, as };
+  }
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+  /** Land what is under way until `waited` is over, and say how many were under way at the most. */
+  async function landed(landings: ((pipeline: unknown) => void)[], waited: Promise<void>) {
+    let [isDone, most] = [false, 0];
+    void waited.then(() => (isDone = true));
+    await settled();
+    while (!isDone) {
+      most = Math.max(most, landings.length);
+      landings.shift()?.({});
+      await settled();
+    }
+    return most;
+  }
+  const { SURFACE_CUTS, SURFACE_GLASS } = PART;
+
+  /*
+   * Each compile holds a picture: the browser prepares a shader in the process that draws. 4.32.0 made the exact one of every surface behind the game, one at a time, and twelve seconds of play on a desktop card had fourteen pictures of
+   * 38 to 69 ms in twelve seconds where 4.30.2 had two. Waited for as well, all of them made its start three seconds longer.
+   */
+  it('BY ITSELF ONLY WHAT IS DRAWN PLAIN HAS ONE, and nothing else is made while a game is played', () => {
+    const { cache, landings } = leanCache();
+    const { made, as } = noting();
+    for (let frame = 0; frame < LEANS_AFTER_FRAMES; frame++) cache.countFrame();
+    cache.lamps = new Set<FrameLamps>(['none', 'all']);
+    for (let k = 0; k < 3; k++) {
+      cache.compileLean('leaf', leanDraw(SURFACE_CUTS, 'all'), as('leaf'));
+      cache.compileLean('pane', leanDraw(SURFACE_GLASS, 'all'), as('pane'));
+    }
+    expect(made).toEqual([]);
+    expect(landings).toHaveLength(0);
+    expect(cache.wantsLean('leaf|cuts'), 'and no draw asks for it again').toBe(false);
+    cache.compileLean('wall', leanDraw(0, 'none'), as('wall'));
+    expect(made, 'the one it names, and none for lamps it was not drawn under').toEqual([
+      'wall|plain|dark',
+    ]);
+    /* What is laid over the picture is not plain, whatever its surface is: a burst of light in the middle of the game. */
+    cache.lampsNamed = new Set<FrameLamps>(['all']);
+    cache.compileLean('burst|add', leanDraw(0, 'all'), as('burst|add'), null, true);
+    expect(cache.wantsLean('burst|add|plain')).toBe(false);
+    expect(
+      cache.left(true),
+      'the wall as it was drawn, which is under way, and under the lamp',
+    ).toBe(2);
+  });
+
+  it('AND WHAT IS NOT PLAIN HAS ONE WITHOUT THE LAMPS, for all it may be, where its frame has none', () => {
+    const { cache } = leanCache();
+    const { made, as } = noting();
+    for (let frame = 0; frame < LEANS_AFTER_FRAMES; frame++) cache.countFrame();
+    cache.compileLean('leaf', leanDraw(SURFACE_CUTS, 'none'), as('leaf'));
+    cache.compileLean('leaf', leanDraw(SURFACE_CUTS | SURFACE_GLASS, 'none'), as('leaf'));
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatch(/cuts.*glass.*\|dark$/);
+  });
+
+  it('A LOADING SCREEN WAITS FOR THOSE AND NO MORE', async () => {
+    const { cache, landings } = leanCache();
+    const { made, as } = noting();
+    cache.compileLean('wall', leanDraw(0, 'all'), as('wall'));
+    cache.compileLean('wall', leanDraw(SURFACE_CUTS, 'all'), as('wall'));
+    cache.compileLean('crowd|inst', leanDraw(0, 'none', true), as('crowd|inst'));
+    cache.lamps = new Set<FrameLamps>(['none', 'bare', 'all']);
+    expect(cache.left(true)).toBe(2);
+    await landed(landings, cache.ready({ leanShaders: true }));
+    expect(made.sort()).toEqual(['crowd|inst|plain|untinted|dark', 'wall|plain']);
+    expect(cache.left(true)).toBe(0);
+    expect(cache.leanOf('wall', 'wall|cuts', leanDraw(SURFACE_CUTS, 'all'))).toBeUndefined();
+  });
+
+  it('and for those under a lamp it was told will come', async () => {
+    const { cache, landings } = leanCache();
+    const { made, as } = noting();
+    cache.compileLean('wall', leanDraw(0, 'none'), as('wall'));
+    cache.lampsNamed = new Set<FrameLamps>(['all']);
+    expect(cache.left(true)).toBe(2);
+    await landed(landings, cache.ready({ leanShaders: true }));
+    expect(made.sort()).toEqual(['wall|plain', 'wall|plain|dark']);
+  });
+
+  /*
+   * Somebody prepared behind the loading screen and first seen in the middle of the game had the whole shader and the shadow's, and the short one was
+   * made as they walked in.
+   */
+  it('A LOADING SCREEN WAITS FOR THOSE OF WHAT WAS PREPARED AND NEVER DRAWN, under every lamp the game has shown', async () => {
+    const { cache, landings } = leanCache();
+    const { made, as } = noting();
+    cache.noting(() => {
+      cache.compileLean('coat', leanDraw(0, 'all'), as('coat'));
+      cache.compileLean('leaf', leanDraw(SURFACE_CUTS, 'all'), as('leaf'));
+    });
+    expect(made, 'nothing before a frame was drawn').toEqual([]);
+    expect(cache.left(true), 'as it was described, where nobody has seen a lamp').toBe(1);
+    cache.lamps = new Set<FrameLamps>(['none', 'bare']);
+    await landed(landings, cache.ready({ leanShaders: true }));
+    expect(made.filter((one) => one.startsWith('coat')).sort()).toEqual([
+      'coat|plain|bare',
+      'coat|plain|dark',
+    ]);
+    expect(cache.left(true)).toBe(0);
+    expect(cache.leanOf('coat', 'coat|plain|dark', leanDraw(0, 'none'))).toBeDefined();
+  });
+
+  it('and one that was prepared and then drawn has what it was drawn under, and no more', async () => {
+    const { cache } = leanCache();
+    const { as } = noting();
+    cache.lamps = new Set<FrameLamps>(['none', 'bare', 'all']);
+    cache.noting(() => cache.compileLean('coat', leanDraw(0, 'all'), as('coat')));
+    expect(cache.left(true)).toBe(3);
+    cache.compileLean('coat', leanDraw(0, 'none'), as('coat'));
+    expect(cache.left(true)).toBe(1);
+  });
+
+  it('AND WHAT IS PREPARED WHILE A GAME IS PLAYED HAS THEM BEFORE ITS PROMISE RESOLVES', async () => {
+    const { cache, landings } = leanCache();
+    const { made, as } = noting();
+    for (let frame = 0; frame < LEANS_AFTER_FRAMES; frame++) cache.countFrame();
+    cache.lamps = new Set<FrameLamps>(['none', 'all']);
+    const asked = cache.noting(() => cache.compileLean('coat', leanDraw(0, 'all'), as('coat')));
+    expect(made.sort()).toEqual(['coat|plain', 'coat|plain|dark']);
+    let isThere = false;
+    const there = cache.landed(asked).then(() => void (isThere = true));
+    landings.shift()?.({});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(isThere, 'one of the two is still compiling').toBe(false);
+    landings.shift()?.({});
+    await there;
+    expect(cache.left(true)).toBe(0);
+  });
+
+  it('ALL OF THEM ARE MADE WHERE A GAME ASKS FOR ALL, a few at a time, each as it was drawn', async () => {
+    const { cache, landings } = leanCache();
+    const { made, as } = noting();
+    const surfaces = ['a', 'b', 'c', 'd', 'e', 'f'];
+    for (const key of surfaces) cache.compileLean(key, leanDraw(SURFACE_CUTS, 'all'), as(key));
+    expect([cache.left(true), cache.left('all')]).toEqual([0, 6]);
+    expect(await landed(landings, cache.ready({ leanShaders: 'all' }))).toBeLessThanOrEqual(4);
+    expect(made).toEqual(surfaces.map((key) => `${key}|cuts`));
+    expect(cache.lean('f|cuts')).toBeDefined();
+  });
+
+  it('AND STOPS WHERE IT IS TOLD TO: none is begun after that, and what is under way is kept', async () => {
+    const { cache, landings } = leanCache();
+    const { made, as } = noting();
+    const surfaces = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    for (const key of surfaces) cache.compileLean(key, leanDraw(SURFACE_CUTS, 'all'), as(key));
+    const menu = new AbortController();
+    const waited = cache.ready({ leanShaders: 'all', signal: menu.signal });
+    await settled();
+    expect(landings).toHaveLength(4);
+    menu.abort();
+    await waited;
+    landings.splice(0).forEach((land) => land({}));
+    await settled();
+    await settled();
+    expect(made).toHaveLength(4);
+    expect(landings).toHaveLength(0);
+    expect(cache.lean('a|cuts')).toBeDefined();
+    /* And one that is told so before it begins makes none. */
+    await cache.ready({ leanShaders: 'all', signal: menu.signal });
+    expect(made).toHaveLength(4);
+  });
+
+  it('ONE THAT IS THERE STANDS IN FOR A SHORTER ONE of its surface, and never for a longer', async () => {
+    const { cache, landings } = leanCache();
+    const { as } = noting();
+    cache.compileLean('leaf', leanDraw(SURFACE_CUTS, 'bare'), as('leaf'));
+    await landed(landings, cache.ready({ leanShaders: 'all' }));
+    const under = (parts: number, lamps: FrameLamps) => {
+      const lean = leanDraw(parts, lamps);
+      return cache.leanOf('leaf', `leaf${lean.key}`, lean) !== undefined;
+    };
+    expect([under(SURFACE_CUTS, 'none'), under(0, 'bare')]).toEqual([true, true]);
+    expect([under(SURFACE_CUTS, 'all'), under(SURFACE_GLASS, 'none')]).toEqual([false, false]);
+  });
+
   /*
    * A room is drawn once behind a loading screen, and played with a lamp in it and without, and with one of its crowd struck and lit up. Each of those has a program of its own, and 4.31.0 waited for all of them: a game of
-   * four rooms waited for 90 where 40 draw everything it shows, and began three seconds later.
+   * four rooms waited for 90 where 40 draw everything it shows, and began three seconds later. **So it is on an Intel card alone**, where the whole one is slow enough to be worth a held picture.
    */
-  it('ONE A SURFACE IS WAITED FOR, which draws it under every lamp the game has shown and in a colour, whichever it was drawn under', async () => {
+  it('ON AN INTEL CARD ONE A SURFACE IS WAITED FOR, which draws it under every lamp the game has shown and in a colour, whichever it was drawn under', async () => {
     const madeFor = async (lamps: readonly FrameLamps[]): Promise<string[]> => {
-      const { cache, landings } = leanCache();
+      const { cache, landings } = broadCache();
       const described_: string[] = [];
       const as = (key: string) => (lean: LeanDraw) => {
         described_.push(key + lean.key);
@@ -384,7 +607,7 @@ describe('lean pipelines', () => {
   });
 
   it('AND IT IS THE FIRST ONE MADE WHERE NOBODY WAITS EITHER, so that a room drawn in passing starts none that has to be made beside it', () => {
-    const { cache, landings } = leanCache();
+    const { cache, landings } = broadCache();
     const made: string[] = [];
     const as = (key: string) => (lean: LeanDraw) => {
       made.push(key + lean.key);
@@ -398,7 +621,7 @@ describe('lean pipelines', () => {
   });
 
   it('IT STANDS IN FOR THE SHORTER ONES UNTIL THOSE ARE THERE, which are made one at a time and only for what is drawn', async () => {
-    const { cache, landings } = leanCache();
+    const { cache, landings } = broadCache();
     const made: string[] = [];
     const as = (key: string) => (lean: LeanDraw) => {
       made.push(key + lean.key);

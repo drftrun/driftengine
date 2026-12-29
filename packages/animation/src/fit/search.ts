@@ -22,15 +22,19 @@ import { createPose } from '../pose.ts';
 import type { Skeleton } from '../skeleton.ts';
 import type { BodyTouch } from '../touch/bodyTouch.ts';
 import { Contact } from './contact.ts';
+import { Descent, evened } from './descent.ts';
 import { Pushes, turnedBy } from './pushes.ts';
 import { lineAt, lineBack, smoothLine } from './smoothLine.ts';
 import type { SmoothLine } from './smoothLine.ts';
+import { duringAt } from './spans.ts';
 
 export interface Searching {
   readonly person: PersonJoints;
   readonly rest: Pose;
   readonly limits?: JointLimits;
   readonly keeps: readonly { readonly joint: number; readonly from: number; readonly to: number }[];
+  /** Whose places those are. */
+  readonly original: AnimationClip;
   readonly brush?: number;
   readonly gives?: 'arms' | 'all';
   readonly places: number;
@@ -56,6 +60,11 @@ const STAYS = { foot: 900, swinging: 300, kept: 20000, keptTurn: 60 } as const;
 /** What a radian past where a joint goes costs, squared, and one that an elbow or a knee gives any other way than it folds. */
 const PAST = 16;
 const HINGED = 8;
+/**
+ * How much more both cost an arm that has a fixed place in it. One that is free is soon out of whatever it is in and stops there. One whose hand is in a coat to stay is pushed for as long
+ * as that lasts, and by what each costs elsewhere elbows went seven degrees past where they go.
+ */
+const FIRMLY = { gives: 2, past: 40 } as const;
 /** What the hips cost to move, along the ground and up, and what a change of the giving from one place to the next but one does. */
 const HIPS = [60, 20, 60] as const;
 const EVEN = 0.05;
@@ -65,11 +74,14 @@ const LOW = 0.05;
 const QUICK = 0.022;
 const SLOW = 0.0003;
 
-/** One picture of what was recorded. */
-interface Picture {
-  readonly pose: Pose;
+/** Where every joint is and how it is turned. */
+interface Stood {
   readonly at: Float64Array;
   readonly turned: Float64Array;
+}
+/** One picture of what was recorded. */
+interface Picture extends Stood {
+  readonly pose: Pose;
   /** Which arms are crossed, and how much of a rest each hand has and on what. */
   readonly free: readonly boolean[];
   readonly rests: readonly {
@@ -79,19 +91,11 @@ interface Picture {
   }[];
   readonly resting: readonly number[];
   readonly down: readonly number[];
+  /** How much each fixed place is that, and where every joint is in the movement those are of. */
   readonly keeps: readonly number[];
+  readonly kept: Stood;
   /** What takes a place in the model into what the hips hang from. */
   readonly into: mat4;
-}
-
-/**
- * How much of a rest is looked for at a moment: all of it while it lasts, and none a tenth of a second before and after. `BodyTouch` lets go slower, since it has the
- * hand of a running game to bring there; here the clip brings it, and a hand that is lifted is not held down.
- */
-const COMES = 0.1;
-function laidAt(from: number, to: number, seconds: number): number {
-  const t = Math.max(0, Math.min(1, (seconds - from) / COMES + 1, (to - seconds) / COMES + 1));
-  return t * t * (3 - 2 * t);
 }
 
 /** What a clip has at a moment, over how somebody was built. */
@@ -113,13 +117,14 @@ export class Search {
   readonly turnsAt: Float64Array;
   readonly movesAt: Float64Array;
   private readonly skeleton: Skeleton;
-  private readonly contact: Contact;
+  readonly contact: Contact;
   private readonly pushes: Pushes;
   private readonly pictures: readonly Picture[];
   private readonly brushed: Float32Array;
   private readonly line: SmoothLine;
-  private readonly costs: readonly number[];
-  private readonly lines: readonly (readonly number[] | null)[];
+  /** What a radian of each that gives costs, and the line it folds about if it is a hinge. */
+  readonly costs: readonly number[];
+  readonly lines: readonly (readonly number[] | null)[];
   private readonly faces: readonly (readonly [joint: number, much: number, arm: number])[];
   private readonly feet: readonly number[];
   private readonly limits: JointLimits | undefined;
@@ -134,7 +139,7 @@ export class Search {
   constructor(
     clip: AnimationClip,
     touch: BodyTouch,
-    { person, rest, limits, keeps, brush = 0.035, gives = 'arms', places }: Searching,
+    { person, rest, limits, keeps, original, brush = 0.035, gives = 'arms', places }: Searching,
   ) {
     const { skeleton } = touch;
     const { joints } = skeleton;
@@ -175,16 +180,15 @@ export class Search {
 
     const count = Math.max(2, Math.ceil(clip.durationSec * LOOKS) + 1);
     const secondsOf = (f: number): number => (f / (count - 1)) * clip.durationSec;
-    const names = touch.names;
-    const arms = hands.map((hand) => names.find((name) => touch.jointsOf(name)[2] === hand));
     const poses = Array.from({ length: count }, (_, f) => sampled(clip, secondsOf(f), rest));
-    const read = poses.map((pose) => {
+    const reads = (pose: Pose): Stood => {
       standIn(joints, pose);
       return {
         at: stood.slice(0, joints.length * 3),
         turned: stoodTurned.slice(0, joints.length * 4),
       };
-    });
+    };
+    const read = poses.map(reads);
     const lowest = this.feet.map((foot) => {
       const all = read.map((one) => one.at[foot * 3 + 1] as number).sort((a, b) => a - b);
       return all[Math.floor(all.length / 20)] as number;
@@ -196,10 +200,10 @@ export class Search {
       skeleton.applyPose(pose);
       this.contact.follow();
       this.contact.brushed(this.brushed, f * this.contact.brushing, brush);
-      const free = arms.map((name) => name !== undefined && touch.areCrossed(clip, name, seconds));
+      const free = this.contact.crossed(clip, seconds);
       const rests = (clip.rests ?? []).flatMap(({ joint, on, from, to }) => {
         const arm = hands.indexOf(joint);
-        const much = laidAt(from, to, seconds);
+        const much = duringAt(from, to, seconds);
         return arm >= 0 && much > 0 && free[arm] !== true ? [{ arm, on, much }] : [];
       });
       const into = mat4.create();
@@ -219,11 +223,11 @@ export class Search {
         down: this.feet.map((foot, k) =>
           (one.at[foot * 3 + 1] as number) - (lowest[k] as number) < LOW ? 1 : 0,
         ),
-        keeps: keeps.map(({ from, to }) => (seconds >= from && seconds <= to ? 1 : 0)),
+        keeps: keeps.map(({ from, to }) => duringAt(from, to, seconds)),
+        kept: original === clip ? one : reads(sampled(original, seconds, rest)),
         into,
       };
     });
-    this.keeps = keeps.map(({ joint }) => joint);
     this.isRound = goesRound(poses[0] as Pose, poses[count - 1] as Pose);
     this.stretches = Math.max(this.isRound ? 4 : 1, Math.round(clip.durationSec * places));
     this.line = smoothLine(
@@ -240,21 +244,20 @@ export class Search {
     this.slopeMove = new Descent(this.movesAt);
     const hinges = [person.left, person.right].flatMap((side) => [at(side.forearm), at(side.shin)]);
     this.lines = this.gives.map((joint) => (hinges.includes(joint) ? foldOf(poses, joint) : null));
+    this.kept = keeps.map(({ joint }) => joint);
+    this.armsOf = this.gives.map((joint) => {
+      const arm = this.contact.armOf(joint);
+      return arm >= 0
+        ? arm
+        : [person.left, person.right].findIndex(
+            (side) => joints[at(side.upperArm)]?.parent === joint,
+          );
+    });
   }
-  private readonly keeps: readonly number[];
+  private readonly kept: readonly number[];
+  private readonly armsOf: readonly number[];
   /** Whether the hips may move and the back, the head and the legs may turn, or arms alone. */
   private readonly isAll: boolean;
-
-  /** How deep the deepest is in anything past what it may be, as the search stands. */
-  deepest(): number {
-    let worst = 0;
-    this.pictures.forEach((picture, f) => {
-      this.stand(picture, f);
-      const { contact, brushed } = this;
-      worst = Math.max(worst, contact.ask(null, 1, brushed, f * contact.brushing, picture.free));
-    });
-    return worst;
-  }
 
   /** How far any joint is past where it goes, in degrees. */
   furthest(): number {
@@ -272,7 +275,7 @@ export class Search {
 
   /** One step, `share` of the way there. */
   step(share: number): void {
-    const { slope, slopeMove, pictures, line, gives, costs, turnsAt, movesAt } = this;
+    const { slope, slopeMove, pictures, line, gives, turnsAt, movesAt } = this;
     const firm = 0.15 + 3.6 * share ** 1.5;
     slope.begin();
     slopeMove.begin();
@@ -293,7 +296,6 @@ export class Search {
     const quick = SLOW + QUICK * (0.5 + 0.5 * Math.cos(Math.PI * share));
     slope.go(quick);
     if (this.isAll) slopeMove.go(quick * 0.5);
-    void costs;
   }
 
   /** The hips of a pose moved by so much of the model. */
@@ -347,10 +349,11 @@ export class Search {
     this.feet.forEach((foot, k) =>
       this.stay(picture, foot, picture.down[k] === 1 ? STAYS.foot : STAYS.swinging),
     );
-    this.keeps.forEach((joint, k) => {
-      if (picture.keeps[k] !== 1) return;
-      this.stay(picture, joint, STAYS.kept);
-      this.face(picture, joint, STAYS.keptTurn);
+    this.kept.forEach((joint, k) => {
+      const much = picture.keeps[k] as number;
+      if (!(much > 0)) return;
+      this.stay(picture.kept, joint, STAYS.kept * much);
+      this.face(picture.kept, joint, STAYS.keptTurn * much);
     });
     pushes.gather();
     wanted.fill(0);
@@ -361,9 +364,13 @@ export class Search {
       const joint = gives[k] as number;
       const o = k * 3;
       pushes.turns(joint, by, o, wanted);
-      const arm = this.armOf(joint);
+      const arm = contact.armOf(joint);
+      const firmly = this.firmly(picture, k);
       const cost =
-        2 * (costs[k] as number) * (arm < 0 ? 1 : 1 - 0.93 * (picture.resting[arm] as number));
+        2 *
+        (1 + FIRMLY.gives * firmly) *
+        (costs[k] as number) *
+        (arm < 0 ? 1 : 1 - 0.93 * (picture.resting[arm] as number));
       for (let c = 0; c < 3; c += 1)
         wanted[o + c] = (wanted[o + c] as number) + cost * (by[o + c] as number);
       const line = this.lines[k] ?? null;
@@ -374,30 +381,24 @@ export class Search {
             (wanted[o + c] as number) +
             2 * HINGED * ((by[o + c] as number) - along * (line[c] as number));
       }
-      if (limits?.keeps(joint) === true) past(limits, joint, pose.rotation, wanted, o);
+      if (limits?.keeps(joint) === true)
+        past(limits, joint, pose.rotation, wanted, o, PAST * (1 + FIRMLY.past * firmly));
     }
   }
 
-  private armOf(joint: number): number {
-    const { joints } = this.skeleton;
-    for (let j = joint; j >= 0; j = joints[j]?.parent ?? -1) {
-      if (j === (this.faces[2] as readonly number[])[0]) return 0;
-      if (j === (this.faces[3] as readonly number[])[0]) return 1;
-    }
-    return this.arms.findIndex((arm) => arm.includes(joint));
+  /** How much the arm that a joint is of, collar bone and all, is one with a place that is fixed. */
+  private firmly({ keeps }: Picture, gives: number): number {
+    const arm = this.armsOf[gives] as number;
+    let most = 0;
+    if (arm >= 0)
+      for (let k = 0; k < keeps.length; k += 1)
+        if (this.contact.armOf(this.kept[k] as number) === arm)
+          most = Math.max(most, keeps[k] as number);
+    return most;
   }
-  private get arms(): readonly (readonly number[])[] {
-    return (this.armsFound ??= [2, 3].map((k) => {
-      const { joints } = this.skeleton;
-      const hand = (this.faces[k] as readonly number[])[0] as number;
-      const mid = joints[hand]?.parent ?? -1;
-      return [joints[mid]?.parent ?? -1, mid, hand];
-    }));
-  }
-  private armsFound: readonly (readonly number[])[] | null = null;
 
   /** Have a joint face the way it was recorded. */
-  private face({ turned }: Picture, joint: number, much: number): void {
+  private face({ turned }: Stood, joint: number, much: number): void {
     const o = joint * 4;
     const ax = stoodTurned[o] as number;
     const ay = stoodTurned[o + 1] as number;
@@ -417,7 +418,7 @@ export class Search {
   }
 
   /** Have a joint be where it was recorded. */
-  private stay({ at }: Picture, joint: number, much: number): void {
+  private stay({ at }: Stood, joint: number, much: number): void {
     const o = joint * 3;
     const x = stood[o] as number;
     const y = stood[o + 1] as number;
@@ -442,6 +443,7 @@ function past(
   rotation: Float32Array,
   wanted: Float64Array,
   at: number,
+  hard: number,
 ): void {
   const o = joint * 4;
   for (let c = 0; c < 4; c += 1) HELD[c] = rotation[o + c] as number;
@@ -464,7 +466,7 @@ function past(
   const w = aw * bw - ax * bx - ay * by - az * bz;
   const s = Math.hypot(x, y, z);
   if (s < 1e-9) return;
-  const much = (2 * PAST * 2 * Math.atan2(s, Math.abs(w)) * Math.sign(w || 1)) / s;
+  const much = (2 * hard * 2 * Math.atan2(s, Math.abs(w)) * Math.sign(w || 1)) / s;
   wanted[at] = (wanted[at] as number) + much * x;
   wanted[at + 1] = (wanted[at + 1] as number) + much * y;
   wanted[at + 2] = (wanted[at + 2] as number) + much * z;
@@ -505,60 +507,4 @@ function foldOf(poses: readonly Pose[], joint: number): readonly number[] | null
     line = next.map((x) => x / long);
   }
   return line;
-}
-
-/** What a line costs for how unevenly it goes from place to place, as what each place is asked for by it. */
-function evened(
-  places: Float64Array,
-  wide: number,
-  isRound: boolean,
-  wanted: Float64Array,
-  much: number,
-): void {
-  const count = places.length / wide;
-  for (let k = isRound ? 0 : 1; k < (isRound ? count : count - 1); k += 1) {
-    const [a, b, c] = [(k + count - 1) % count, k, (k + 1) % count].map((p) => p * wide) as [
-      number,
-      number,
-      number,
-    ];
-    for (let i = 0; i < wide; i += 1) {
-      const by =
-        2 *
-        much *
-        ((places[a + i] as number) - 2 * (places[b + i] as number) + (places[c + i] as number));
-      wanted[a + i] = (wanted[a + i] as number) + by;
-      wanted[b + i] = (wanted[b + i] as number) - 2 * by;
-      wanted[c + i] = (wanted[c + i] as number) + by;
-    }
-  }
-}
-
-/** Down a slope by steps that are as long for what is asked for a little as for what is asked for much. */
-class Descent {
-  readonly wanted: Float64Array;
-  private readonly mean: Float64Array;
-  private readonly spread: Float64Array;
-  private steps = 0;
-
-  constructor(private readonly places: Float64Array) {
-    this.wanted = new Float64Array(places.length);
-    this.mean = new Float64Array(places.length);
-    this.spread = new Float64Array(places.length);
-  }
-  begin(): void {
-    this.wanted.fill(0);
-  }
-  go(quick: number): void {
-    const { places, wanted, mean, spread } = this;
-    this.steps += 1;
-    const a = 1 - 0.9 ** this.steps;
-    const b = 1 - 0.999 ** this.steps;
-    for (let i = 0; i < places.length; i += 1) {
-      const g = wanted[i] as number;
-      const m = (mean[i] = 0.9 * (mean[i] as number) + 0.1 * g);
-      const s = (spread[i] = 0.999 * (spread[i] as number) + 0.001 * g * g);
-      places[i] = (places[i] as number) - (quick * (m / a)) / (Math.sqrt(s / b) + 1e-8);
-    }
-  }
 }

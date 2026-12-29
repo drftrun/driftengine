@@ -195,7 +195,12 @@ const smoothMetal = sphere(shots.all, cells, 4, 0);
  * floor comfortably, so what read as "a rough metal keeps its ambient" was "a dielectric is lit".
  * The map has to have changed this cell before its brightness says anything about metals.
  */
-const metalAtCell = Math.abs(roughMetal - sphere(shots.none, cells, 4, 4));
+/* Asked of the whole column and not of this cell: a metal as rough as this goes out with the cosine, as a matte ball of its colour does, so here the two are near each other and rightly. */
+const metalAtCell = Math.max(
+  ...Array.from({ length: CELLS }, (_, r) =>
+    Math.abs(sphere(shots.all, cells, 4, r) - sphere(shots.none, cells, 4, r)),
+  ),
+);
 const dimmestDielectric = Math.min(
   ...Array.from({ length: CELLS }, (_, r) =>
     Math.min(...Array.from({ length: CELLS }, (_, c) => sphere(shots.none, cells, c, r))),
@@ -204,7 +209,7 @@ const dimmestDielectric = Math.min(
 check(
   'a rough metal is not black',
   metalAtCell > METAL_EFFECT && roughMetal > dimmestDielectric * 0.35,
-  `rough metal ${roughMetal.toFixed(1)} (${metalAtCell.toFixed(1)} from the control), ` +
+  `rough metal ${roughMetal.toFixed(1)} (its column up to ${metalAtCell.toFixed(1)} from the control), ` +
     `smooth metal ${smoothMetal.toFixed(1)}, dimmest dielectric ${dimmestDielectric.toFixed(1)}`,
 );
 

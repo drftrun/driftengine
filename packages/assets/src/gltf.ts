@@ -46,6 +46,7 @@ import {
 import { restoreRecorded } from './gltfCarriedOrder.ts';
 import { readCarried } from './gltfCarriedScene.ts';
 import type { DrftCarried } from './gltfCarriedScene.ts';
+import { mirrors, turnHands, turnTrianglesRound } from './mirrored.ts';
 
 /* The subset of the schema this reads. Everything else is ignored or refused by name. */
 export interface GltfAccessor {
@@ -1376,11 +1377,12 @@ function buildPrimitive(
   }
   if (tangents !== undefined && !verbatim) {
     /*
-     * Rotated into world space by the same normal matrix the normals took, and `w` left alone:
-     * it is a handedness rather than a direction, and a matrix that mirrors flips the frame
-     * itself, which the sign already describes.
+     * Rotated into world space by the same normal matrix the normals took. `w` is a handedness
+     * rather than a direction, so it stays as it is unless the matrix mirrors, and then it turns:
+     * see `mirrored.ts`.
      */
     placeDirections(tangents, 4, nm);
+    if (mirrors(world)) turnHands(tangents);
   }
 
   /* Indices, widened to u32, or generated for a non-indexed primitive. */
@@ -1393,6 +1395,7 @@ function buildPrimitive(
     indices = new Uint32Array(raw.length);
     for (let i = 0; i < raw.length; i++) indices[i] = raw[i] as number;
   }
+  if (mirrors(world)) turnTrianglesRound(indices);
 
   /*
    * Derived only now, because it needs the indices and they are widened above — and only for a

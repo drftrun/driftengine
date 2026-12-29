@@ -19,7 +19,7 @@ The page links each module to the chapters whose examples import it. The languag
 types, records and the rest, is at [script.driftengine.dev](https://script.driftengine.dev/docs).
 
 <!-- generated script-reach -->
-26 modules and 474 functions, written from `capabilities.json` by `npm run manual:sync`.
+26 modules and 476 functions, written from `capabilities.json` by `npm run manual:sync`.
 
 | Module | Functions | Deterministic | Bound from |
 |---|---|---|---|
@@ -27,7 +27,7 @@ types, records and the rest, is at [script.driftengine.dev](https://script.drift
 | [`std/time`](#stdtime) | 3 | 3 | the language |
 | [`drift/2d`](#drift2d) | 12 | 7 | arguments |
 | [`drift/ai`](#driftai) | 9 | 7 | `services.ai` |
-| [`drift/animation`](#driftanimation) | 92 | 20 | arguments |
+| [`drift/animation`](#driftanimation) | 94 | 20 | arguments |
 | [`drift/audio`](#driftaudio) | 15 | 3 | `services.audio` |
 | [`drift/behavior`](#driftbehavior) | 8 | 4 | `services.behavior` |
 | [`drift/camera`](#driftcamera) | 6 | 1 | arguments |
@@ -210,6 +210,8 @@ Bound always: what each function acts on arrives as an argument the host passes 
 | `edgeStands` | `fn(edge: OnEdge) -> f32` | no | How far in over the edge somebody stands once they are up, in metres. |
 | `pinch` | `fn(skeleton: Skeleton, parts: PersonParts, rest: Pose, side: Side, thick: f32, flesh: f32) -> Pinch` | no | Find how a hand holds a thing so thick, in metres: 0.0007 is a card. |
 | `fit` | `fn(clip: Clip, touch: BodyTouch, parts: PersonParts, rest: Pose, limits: Limits) -> Clip` | no | Put a movement on a body it was not made on, so that no arm is in a hip and no joint of one past where it goes. |
+| `fitKeeping` | `fn(clip: Clip, touch: BodyTouch, parts: PersonParts, rest: Pose, limits: Limits, joint: u32, from: f32, to: f32, ends: f32) -> Clip` | no | As `fit`, and one joint stays exactly where the movement has it from one second to another: a hand that lands on something, by its wrist. |
+| `carryCollars` | `fn(clip: Clip, skeleton: Skeleton, parts: PersonParts, rest: Pose, share: f32) -> Clip` | no | Have an arm that is lifted take its collar bone along, as anybody’s does: about a third of the way, `share` 0.33. |
 | `figureWatch` | `fn(skeleton: Skeleton, parts: PersonParts, rest: Pose, ground: GroundAt, limits: Limits) -> FigureWatch` | no | What watches somebody as they are drawn: a hand that is somewhere else in the next picture, a foot that slides, a joint past where it goes. |
 | `watchTold` | `fn(watch: FigureWatch, told: Pose) -> void` | no | The pose they were given before anything was done to it, for the next `watchSee` alone: a sudden turn that is in there is the movement’s own. |
 | `watchSee` | `fn(watch: FigureWatch, pose: Pose, x: f32, y: f32, z: f32, heading: f32, dt: f32, stands: bool, isCut: bool) -> void` | no | One picture more of them, as they are drawn: `personShown`. |
