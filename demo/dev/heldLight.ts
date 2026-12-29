@@ -12,7 +12,8 @@
  * texels and a faint halo**; wrong is a block a frosted pane shows across its width, or a saturated
  * square the bloom draws, which is what a NaN did to both until it was held at the reads
  * (`shaders/heldLight.ts`). `&taa=1`, `&dof=0.02`, `&expose=1` and `&recon=1.5` add the other passes
- * that average. `scripts/held-light-check.mjs` drives it. Nothing under `src/` may import this.
+ * that average, and `&frames=64` draws so many and stops, since an average is another picture a frame later.
+ * `scripts/held-light-check.mjs` drives it. Nothing under `src/` may import this.
  */
 import {
   Camera,
@@ -37,6 +38,7 @@ const BITS: Record<string, number> = {
   negative: 0xc0800000,
 };
 const bad = ASKED.get('bad') ?? 'none';
+const last = Number(ASKED.get('frames') ?? Infinity);
 const bits = BITS[bad];
 
 /*
@@ -194,7 +196,7 @@ async function main(): Promise<void> {
     renderer.endFrame();
     frames += 1;
     stats.textContent = `${backend} · ${bad} · frame ${frames}`;
-    requestAnimationFrame(frame);
+    if (frames < last) requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
 }

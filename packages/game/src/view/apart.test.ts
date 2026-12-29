@@ -2,14 +2,14 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { MeshHandle, RendererApi } from '@driftengine/core';
 
-import { begin, fighterOf, stand } from '../fight/fighter.ts';
+import { begin, enter, fighterOf, show, stand } from '../fight/fighter.ts';
 import { createProject } from '../project/create.ts';
 import type { ProjectData } from '../project/types.ts';
 import { NO_INPUT } from '../runtime/input.ts';
 import { Play } from '../runtime/play.ts';
 import type { Thing } from '../runtime/thing.ts';
-import { drawApart, limbsOf } from './apart.ts';
-import type { Aside, Parted } from './apart.ts';
+import { limbsOf } from './apart.ts';
+import type { Parted } from './apart.ts';
 import type { Images } from './images.ts';
 import type { Models } from './models.ts';
 import { People } from './people.ts';
@@ -18,7 +18,7 @@ import { restOfRig } from '../people/limits.ts';
 import { ORDINARY } from '../people/look.ts';
 import { JOINTS, SKELETON_JOINTS } from '../people/rig.ts';
 import { solidOf } from '../people/solid.ts';
-import { Skeleton, createPose } from '@driftengine/animation';
+import { KeptApart, Skeleton, createPose } from '@driftengine/animation';
 
 const renderer = {
   createMesh: () => ({}) as MeshHandle,
@@ -111,9 +111,10 @@ describe('two who fight', () => {
       expect(went, move).toBeGreaterThan(0.5);
       /*
        * Not in none: whoever is hit folds over what hit them, their arms are brushed aside by it, and the leg they stand on stays where it is. How much
-       * and not how often, since a shin that touches a planted leg for longer is no blow that goes through anybody.
+       * and not how often, since a shin that touches a planted leg for longer is no blow that goes through anybody. And a forearm that guards has
+       * nowhere to go between a fist and its own chest: that is most of what is left of the jab, four centimetres of one arm in another.
        */
-      expect(seen[`${move} true`]?.through, move).toBeLessThan(went / 4);
+      expect(seen[`${move} true`]?.through, move).toBeLessThan(went / 3);
     }
   });
 
@@ -123,6 +124,47 @@ describe('two who fight', () => {
   });
 });
 
+it('WHOEVER IS HIT WITH A LEG UP BRINGS IT DOWN AS A LEG COMES DOWN, and does not have it on the floor in the next picture', async () => {
+  const people = new People(renderer, noFiles, {} as unknown as Images);
+  const project = ring(false);
+  await people.prepare(project);
+  const play = new Play({ project, scene: project.game.start, seed: 5 });
+  play.settle();
+  const [a, b] = ['a', 'b'].map((id) => fighterOf(play, play.find(id) as Thing));
+  if (a === undefined || b === undefined) throw new Error('nobody');
+  const skeleton = new Skeleton(SKELETON_JOINTS, figure.rig.inverseBind);
+  const feet = (['leftFoot', 'rightFoot'] as const).map((name) => JOINTS.indexOf(name) * 16 + 12);
+  const drawn = (): number[] => {
+    people.update(play, 1, 1 / 60);
+    const now = people.posed(b.thing);
+    if (now === null) throw new Error('nobody');
+    skeleton.applyPose(now.shown);
+    return feet.flatMap((o) => [...skeleton.world.subarray(o, o + 3)]);
+  };
+  const kick = b.moves.get('round-kick') ?? b.moves.get('front-kick');
+  if (kick === undefined) throw new Error('no kick');
+  begin(play, b, kick);
+  for (let i = 0; i < kick.startup; i += 1) {
+    play.step(NO_INPUT);
+    drawn();
+  }
+  let last = drawn();
+  /* Struck as it is out. */
+  enter(b, 'stunned', 30);
+  show(b, 'hurtMid', 0.04);
+  let most = 0;
+  for (let i = 0; i < 20; i += 1) {
+    play.step(NO_INPUT);
+    const now = drawn();
+    for (const o of [0, 3])
+      most = Math.max(most, Math.hypot(...[0, 1, 2].map((c) => now[o + c]! - last[o + c]!)) * 60);
+    last = now;
+  }
+  people.dispose();
+  /* In metres a second. It was over fifty. */
+  expect(most).toBeGreaterThan(5);
+  expect(most).toBeLessThan(26);
+}, 30_000);
 describe('TWO WHO PASS EACH OTHER CLOSE BY GO ROUND EACH OTHER', () => {
   const rest = restOfRig(figure.rig);
   const body = (): Parted & { readonly skeleton: Skeleton } => {
@@ -139,7 +181,7 @@ describe('TWO WHO PASS EACH OTHER CLOSE BY GO ROUND EACH OTHER', () => {
   /** The farthest that either is moved from one picture to the next beyond their own way, in metres, and the farthest they are drawn from where they are. */
   function passed(beside: number, speed: number): { jump: number; most: number } {
     const [one, two] = [body(), body()];
-    const aside: Aside = { much: 0, speed: 0, x: 0, z: 0 };
+    const aside = new KeptApart();
     let jump = 0;
     let most = 0;
     let was: readonly [number, number] | null = null;
@@ -154,7 +196,7 @@ describe('TWO WHO PASS EACH OTHER CLOSE BY GO ROUND EACH OTHER', () => {
       one.at[14] = beside;
       two.at[12] = 0;
       two.at[14] = 0;
-      drawApart(one, two, aside, true, 1 / 60);
+      aside.step(one, two, 1 / 60);
       const now = [one.at[12] - x, one.at[14] - beside] as const;
       if (was !== null) jump = Math.max(jump, Math.hypot(now[0] - was[0], now[1] - was[1]));
       most = Math.max(most, Math.hypot(now[0], now[1]));
@@ -224,7 +266,8 @@ describe('THE FEET OF TWO WHO FIGHT STAY WHERE THEY STAND', () => {
           deep = Math.max(deep, low - now[1]);
           if (before === undefined || Math.max(now[1], before[1]) > low + 0.01) continue;
           stood += 1;
-          slid += Math.hypot(now[0] - before[0], now[2] - before[2]);
+          /* No more than a foot that skates: one that swings past a finger over the floor, as somebody reels, is not one that stands, and a few of those would be all of the sum. */
+          slid += Math.min(0.012, Math.hypot(now[0] - before[0], now[2] - before[2]));
         }
       }
     }
@@ -236,7 +279,7 @@ describe('THE FEET OF TWO WHO FIGHT STAY WHERE THEY STAND', () => {
     const { slid, stood, deep } = await fought(20);
     expect(stood).toBeGreaterThan(300);
     /* In metres a picture. It was over six millimetres, a foot that skates; a foot that is on its way down or off goes a little, whoever it is of. */
-    expect(slid / stood).toBeLessThan(0.0015);
+    expect(slid / stood).toBeLessThan(0.001);
     expect(deep).toBeLessThan(0.01);
   }, 60_000);
 });

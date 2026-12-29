@@ -637,6 +637,47 @@ test('replays a refracting pane into the transparency buffers, never into the sc
 });
 
 /*
+ * The first of the two passes sums what each pane weighs and the second multiplies by what each lets through, and which it is, the
+ * shader is told by one number. Whatever a draw tells its program before it is drawn, that number has to be the pass's: from 4.30.0
+ * the plain program was told its dials again for every pane, a weight of nothing among them, and glass came out near white.
+ */
+test('EVERY PANE OF A REPLAY IS WEIGHED IN THE FIRST PASS AND NOT IN THE SECOND, whichever program draws it', () => {
+  for (const leanShaders of [false, true]) {
+    const { canvas, calls } = recordingGl({
+      extensions: ['EXT_color_buffer_float', 'KHR_parallel_shader_compile'],
+      uniforms: ['uWriteMode'],
+    });
+    const renderer = new Renderer(
+      canvas,
+      resolveRenderQuality({ screenEffects: true, orderIndependent: true, leanShaders }),
+    );
+    const mesh = renderer.createMesh(GEOMETRY);
+    const camera = new Camera();
+    camera.updateMatrices(16 / 9);
+    const weights: number[] = [];
+    for (let frame = 0; frame < 20; frame++) {
+      renderer.beginFrame([0, 0, 0]);
+      renderer.bindMeshPass(camera, createEnvironment());
+      for (const albedo of [null, { roughnessScale: 0.5 }]) {
+        renderer.setMaterial(albedo);
+        renderer.drawTranslucentMesh(mesh, mat4.create(), 0.5);
+      }
+      calls.length = 0;
+      renderer.endFrame();
+      weights.length = 0;
+      let program: unknown = null;
+      const told = new Map<unknown, number>();
+      for (const { name, args } of calls) {
+        if (name === 'useProgram') program = args[0];
+        if (name === 'uniform3f') told.set(program, args[1] as number);
+        if (name === 'drawElements') weights.push(told.get(program) ?? Number.NaN);
+      }
+    }
+    expect(weights, leanShaders ? 'lean ones' : 'the plain one').toEqual([1, 1, 0, 0]);
+  }
+});
+
+/*
  * A threshold is in scene units and exposure is applied after it, so one fixed at construction is a
  * different brightness on screen at every exposure. The twin of the WebGPU test of the same name.
  */
@@ -1575,6 +1616,37 @@ test('THE JOINTS ARE SENT AGAIN AFTER A PROGRAM THAT SPILLS, on the driver that 
   );
   expect(sentAgain('ANGLE (AMD, Mesa AMD Radeon RX 9070 XT (radeonsi), OpenGL 4.6)')).toBe(0);
   expect(sentAgain('ANGLE (Intel, Intel(R) Iris(R) Xe Graphics Direct3D11 vs_5_0 ps_5_0)')).toBe(0);
+});
+
+/* `registers.ts` says which: a surface that lets light through has more to it than the card has registers for. */
+test('AND AFTER A LEAN ONE ONLY WHERE THAT SPILLS TOO', () => {
+  const sentAfter = (transmission: number): number => {
+    const { canvas, calls } = recordingGl({
+      part: 'ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6)',
+      extensions: ['KHR_parallel_shader_compile'],
+    });
+    const renderer = new Renderer(canvas, resolveRenderQuality({}));
+    const mesh = renderer.createMesh({
+      ...GEOMETRY,
+      joints: new Float32Array(12),
+      weights: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]),
+    });
+    const camera = new Camera();
+    camera.updateMatrices(16 / 9);
+    const env = createEnvironment({ lightCount: 1 });
+    for (let frame = 0; frame < 40; frame++) {
+      calls.length = 0;
+      renderer.beginFrame([0, 0, 0]);
+      renderer.bindMeshPass(camera, env);
+      renderer.setSkinPalette(new Float32Array(mat4.create()));
+      renderer.setMaterial({ diffuseTransmission: transmission });
+      renderer.drawMesh(mesh, mat4.create());
+      renderer.drawMesh(mesh, mat4.create());
+      renderer.endFrame();
+    }
+    return calls.filter(({ name, args }) => name === 'texSubImage2D' && args[5] === 1).length;
+  };
+  expect(sentAfter(0.5) - sentAfter(0), 'after each of the two').toBe(2);
 });
 
 /* As its twin on WebGPU: from inside a beam its far side is all that is drawn, and that is behind whoever stands in it. */

@@ -5,7 +5,7 @@
  * A snippet, typechecked with the examples and quoted by the manual's quality chapter.
  */
 import { DEFAULT_RENDER_QUALITY, LevelGovernor, createRenderer } from '@driftengine/core';
-import type { RenderQualityOptions, RendererApi } from '@driftengine/core';
+import type { RenderQualityOptions, RendererApi, SplashProgress } from '@driftengine/core';
 
 // #region profiles
 /** A desktop profile: a filmic tone curve, real brightness through the composite, and post effects. */
@@ -83,5 +83,24 @@ export function cinematicMoment(renderer: RendererApi, intensity: number): void 
   renderer.setOutputExposure(1.4 + intensity * 0.6);
   renderer.setCameraMotionBlur(intensity);
   renderer.setVignette(intensity * 0.4);
+}
+// #endregion
+
+// #region shaders
+/** Every place once, and then the shaders all of it needs, on the bar the files were on. */
+export async function drawThenWait(
+  renderer: RendererApi,
+  places: readonly (() => void)[],
+  bar: SplashProgress<'files' | 'shaders'>,
+) {
+  for (const draw of places) {
+    await new Promise((next) => requestAnimationFrame(next));
+    draw();
+  }
+  await renderer.ready({
+    leanShaders: true,
+    onProgress: (made, of) =>
+      bar.set('shaders', made / of, `Preparing the picture, ${made} of ${of}`),
+  });
 }
 // #endregion

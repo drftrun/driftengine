@@ -188,6 +188,10 @@ export class Hair {
     this.solidsNow = solids;
     this.head.set(head);
   }
+  /** Where the joints are that some of it is tied to, before `move`: see `HairMotionOptions.tied` and `tiedJoints`. */
+  tell(joints: ArrayLike<number> | null): void {
+    this.motion.tell(joints);
+  }
   private readonly head = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
   /** As it was modelled and still, for a cut to another shot. One that puts the head somewhere else does this by itself. */

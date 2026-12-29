@@ -49,6 +49,7 @@ so what it says matches the code the project runs. Where there is no project yet
 - `vehicle/`: A raycast car on a ring of cones, driven by a DriftScript driver or by you, on tarmac or ice.
 - `ragdoll/`: A ragdoll shoved down the stairs, a flag in a gusting wind, and a sheet dropped over a crate.
 - `body/`: A person with their hands on their hips who is knocked down, gets up, and has an arm hang or come off.
+- `person/`: People on stairs with a hand on the rail, at an edge and up on to it, and struck on a slope.
 - `hair/`: One head of hair, drawn hair by hair and as cards out of the same locks, turning in a gusting wind.
 - `garment/`: A figure walking a circle in a cape: skinned cloth on the device, and a finer mesh bound to it.
 - `sweater/`: Somebody in a loose sweater: a closed garment with sleeves, kept out of itself, folds where squeezed.

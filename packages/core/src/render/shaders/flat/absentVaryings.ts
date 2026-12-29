@@ -59,7 +59,7 @@ export interface LitStages {
 
 /**
  * The colour and the glow where every vertex of the mesh shares them, which WebGL2's fragment stage reads as
- * a uniform of the same name. Beside the bits above and not among them: what stands for each is the mesh's
+ * a uniform. Beside the bits above and not among them: what stands for each is the mesh's
  * own value and not one the text can say. Four numbers a vertex fewer, and 1.1 million of the 4.3 million
  * cycles those cubes were down to.
  */
@@ -67,6 +67,9 @@ export const SHARED_COLOR = 1 << 20;
 export const SHARED_GLOW = 1 << 21;
 
 const bitOf = (name: string): number => 1 << VARYINGS.findIndex((varying) => varying.name === name);
+/** Of what `absentVaryings` counts: a mesh with no coordinates, and one with no relief of its own. */
+export const NO_COORDINATES = bitOf('vUv');
+export const NO_RELIEF = bitOf('vRelief');
 
 /**
  * What a batch's record says that a draw of it does not read, by attribute location, as what it would
@@ -74,7 +77,7 @@ const bitOf = (name: string): number => 1 << VARYINGS.findIndex((varying) => var
  */
 export function unreadOfInstance(absent: number): ReadonlyMap<number, readonly number[]> {
   const unread = new Map<number, readonly number[]>();
-  if ((absent & bitOf('vUv')) !== 0) unread.set(14, [1, 1, 0, 0]);
+  if ((absent & NO_COORDINATES) !== 0) unread.set(14, [1, 1, 0, 0]);
   if ((absent & bitOf('vAlpha')) !== 0) unread.set(15, [1, 1, 1, 1]);
   return unread;
 }
@@ -94,16 +97,17 @@ export function withoutVaryingsGlsl(stages: LitStages, absent: number): LitStage
     vertex = vertex.replace(made, `${type} ${name};`);
     fragment = fragment.replace(read, `const ${type} ${name} = ${glslOf(type, value)};`);
   });
-  for (const [bit, type, name] of [
-    [SHARED_COLOR, 'vec3', 'vColor'],
-    [SHARED_GLOW, 'float', 'vEmissive'],
+  /* A draw's tint multiplies the colour it shares, where the vertex stage would have; a batch that is drawn so has none. */
+  const color = /\buniform vec3 uTint;/.test(vertex)
+    ? 'uniform vec3 uSharedColor;\nuniform vec3 uTint;\n#define vColor (uSharedColor * uTint)\n'
+    : 'uniform vec3 uSharedColor;\n#define vColor uSharedColor\n';
+  for (const [bit, type, name, shared] of [
+    [SHARED_COLOR, 'vec3', 'vColor', color],
+    [SHARED_GLOW, 'float', 'vEmissive', 'uniform float vEmissive;'],
   ] as const) {
     if ((absent & bit) === 0) continue;
     vertex = vertex.replace(declared(vertex, 'out', type, name) ?? '', `${type} ${name};`);
-    fragment = fragment.replace(
-      declared(fragment, 'in', type, name) ?? '',
-      `uniform ${type} ${name};`,
-    );
+    fragment = fragment.replace(declared(fragment, 'in', type, name) ?? '', shared);
   }
   for (const [location, value] of unreadOfInstance(absent)) {
     vertex = vertex.replace(

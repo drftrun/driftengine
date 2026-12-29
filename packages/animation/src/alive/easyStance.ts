@@ -13,7 +13,8 @@
  * It needs two feet on the ground, apart, under a body that is upright, and leaves everybody else to their pose: whoever walks, sits, kneels or
  * has a foot up. `QuietBody` over it does the rest of what never stops, and `SteadyFeet` after both.
  *
- * How far everything goes, `EASE`, was set by eye. Recorded people were asked first and do not know: the ones there are stand to attention.
+ * How far everything goes, `EASE`, was set by eye. Recorded people were asked first and do not know: the ones there are stand to attention. **It is less than one thinks**: with four fifths of them on a leg and
+ * their feet a pace apart, hips went a hand's length to and fro at every change, and somebody who waited seemed to sway.
  */
 import { mulberry32 } from '@driftengine/core';
 import type { Joint } from '@driftengine/drft';
@@ -44,7 +45,7 @@ const RAD = Math.PI / 180;
 /** How somebody stands on one leg: the same for everybody, but for who has their own. */
 export const EASE = {
   /** How much of their weight is on it. */
-  on: 0.8,
+  on: 0.66,
   /** How far up the hip of that leg is, and the shoulder over it down, in degrees. */
   hip: 6,
   shoulder: 4.5,
@@ -52,7 +53,7 @@ export const EASE = {
   turns: 5,
   answers: 4,
   /** How long they stay on it, in seconds: at the least, and at the most. */
-  stays: [4, 9] as readonly [number, number],
+  stays: [5, 10] as readonly [number, number],
 };
 /** How far everything goes in somebody who stands at ease, for who `EASE` is not right for. */
 export type EaseAmounts = Readonly<typeof EASE>;
@@ -74,7 +75,7 @@ export interface EaseNow {
 }
 
 /** How long going over takes, in seconds, and how much later than the hips the chest does. */
-const OVER = 0.85;
+const OVER = 1.5;
 const LATE = 0.08;
 /** How much of a stay the first one is: whoever has just come to stand somewhere goes over sooner. */
 const FIRST = 0.55;
@@ -85,7 +86,7 @@ const [NECK, HEAD, ARM] = [0.5, 0.12, 0.55];
 /** How far the middle of a body goes for how far its hips do, since the feet stay and the legs only go part of the way. */
 const GOES = 0.866;
 /** How far the hips go at the most, in legs, so that it is the same on somebody small. */
-const MOST = 0.16;
+const MOST = 0.08;
 /** How much lower they are for it, in legs. */
 const LOWER = 0.008;
 /** How straight a leg may be made for it, where it was not that straight before. */

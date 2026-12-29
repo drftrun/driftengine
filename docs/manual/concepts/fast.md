@@ -124,4 +124,6 @@ compiled at once held one page still for 3.5 s; a part of the scene at a time, w
 and lays one overlay before its first frame; with that and a part at a time, its first visit went from 26 s to 11.
 `litFeatures` says the same beforehand, with no material set to say it: name what the scene's materials will ask for,
 such as `['detail', 'overlay']`, and the lit shaders are compiled with them once. `movingSun` is the same for the sun's
-moving shadows.
+moving shadows. One game drew all of its rooms behind its loading screen and compiled 159 whole lit shaders there; with its
+features named, `movingSun: true` and `prepareMeshes: false` it compiled 27, and was up in 33 seconds instead of 47 with
+nothing in the shader cache.

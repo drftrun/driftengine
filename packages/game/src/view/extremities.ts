@@ -6,6 +6,7 @@
  * ones that were turned, so no motion has to know of them. **It is drawing only.** Nothing here is asked by the game, and two
  * players of one game may see a blink at different moments.
  */
+import { EyeLife, eyeToward } from '@driftengine/animation';
 import type { Pose } from '@driftengine/animation';
 import { JOINTS, indexOf } from '../people/rig.ts';
 import type { JointName } from '../people/rig.ts';
@@ -88,6 +89,8 @@ const bob = (): Bob => ({ at: new Float64Array(3), speed: new Float64Array(3), s
 /** How far under where it grows the weight of hair hangs, in metres, and how quick and how still its spring is. */
 const HANGS = 0.2;
 const STEP = 1 / 120;
+const AIM = { aside: 0, up: 0 };
+const FROM = new Float64Array(3);
 
 export class Extremities {
   /** The joints a real person has, the ones every person has first. */
@@ -100,15 +103,9 @@ export class Extremities {
   private readonly hairEnd: number;
   private readonly bobs = [bob(), bob()] as const;
   private owed = 0;
-  private clock: number;
-  private blink = 0;
-  private nextBlink: number;
-  private nextGlance = 0;
+  private readonly life: EyeLife;
   private aside = 0;
   private up = 0;
-  private toAside = 0;
-  private toUp = 0;
-  private dice: number;
 
   constructor(
     names: readonly string[],
@@ -154,22 +151,23 @@ export class Extremities {
     }));
     this.hair = this.of('hair');
     this.hairEnd = this.of('hairEnd');
-    this.dice = (seed * 2654435761) >>> 0 || 1;
-    this.clock = 0;
-    this.nextBlink = 0.6 + this.roll() * 3;
+    this.life = new EyeLife(seed);
   }
 
-  private roll(): number {
-    this.dice = (Math.imul(this.dice, 1664525) + 1013904223) >>> 0;
-    return this.dice / 4294967296;
-  }
-
-  /** The rest of the palette, from `base`, the joints everybody has as they are posed now. `world` is where the body stands. */
-  update(base: Float32Array, pose: Pose, world: Float32Array, dt: number): void {
+  /**
+   * The rest of the palette, from `base`, the joints everybody has as they are posed now. `world` is where the body stands, and `sees` what they look at, a place in the world.
+   */
+  update(
+    base: Float32Array,
+    pose: Pose,
+    world: Float32Array,
+    dt: number,
+    sees: ArrayLike<number> | null = null,
+  ): void {
     const { palette, at } = this;
     palette.set(base.subarray(0, JOINTS.length * 16));
     this.close(pose);
-    this.look(dt);
+    this.look(dt, world, sees);
     for (const { eye, lid } of this.eyes) {
       const [a, b] = [this.aside / 2, -this.up / 2];
       hang(
@@ -184,7 +182,7 @@ export class Extremities {
         Math.cos(b) * Math.cos(a),
       );
       /* A lid goes with the eye under it, and over it when it blinks. */
-      const down = (this.blink * 0.74 - this.up * 0.55) / 2;
+      const down = (this.life.blink * 0.74 - this.up * 0.55) / 2;
       hang(palette, lid * 16, HEAD, at, lid * 3, Math.sin(down), 0, 0, Math.cos(down));
     }
     if (this.hangs) this.swing(world, dt);
@@ -261,24 +259,47 @@ export class Extremities {
     }
   }
 
-  private look(dt: number): void {
-    this.clock += dt;
-    if (this.clock > this.nextGlance) {
-      /* Mostly ahead, and now and then somewhere. */
-      const far = this.roll() < 0.65 ? 0.05 : 0.22;
-      this.toAside = (this.roll() * 2 - 1) * far;
-      this.toUp = (this.roll() * 2 - 1.15) * far * 0.5;
-      this.nextGlance = this.clock + 0.5 + this.roll() * 2.6;
+  /** Both eyes on what they look at, from between them, and about it as eyes go; or about ahead of them where there is nothing. */
+  private look(dt: number, world: Float32Array, sees: ArrayLike<number> | null): void {
+    this.life.step(dt, false, sees === null ? 1 : 0.22);
+    AIM.aside = AIM.up = 0;
+    if (sees !== null) {
+      const { palette } = this;
+      const mid = (k: number): number =>
+        this.eyes.reduce((sum, { eye }) => sum + this.put(eye, k), 0) / this.eyes.length;
+      this.through(world, HEAD, mid(0), mid(1), mid(2), FROM);
+      const [x, y, z] = [0, 1, 2].map((k) => (sees[k] as number) - (FROM[k] as number)) as [
+        number,
+        number,
+        number,
+      ];
+      /* As the head has it: turned back by the body and then by the head, whose sizes say nothing of which way. */
+      const back = (
+        m: Float32Array,
+        o: number,
+        a: number,
+        b: number,
+        c: number,
+        k: number,
+      ): number =>
+        (m[o + k * 4] as number) * a +
+        (m[o + k * 4 + 1] as number) * b +
+        (m[o + k * 4 + 2] as number) * c;
+      const [u, v, w] = [0, 1, 2].map((k) => back(world, 0, x, y, z, k)) as [
+        number,
+        number,
+        number,
+      ];
+      eyeToward(
+        back(palette, HEAD, u, v, w, 0),
+        back(palette, HEAD, u, v, w, 1),
+        back(palette, HEAD, u, v, w, 2),
+        AIM,
+      );
     }
     const quick = 1 - Math.exp(-dt * 34);
-    this.aside += (this.toAside - this.aside) * quick;
-    this.up += (this.toUp - this.up) * quick;
-    const since = this.clock - this.nextBlink;
-    /* Shut in seven hundredths of a second and open again in twice that. */
-    this.blink =
-      since < 0 ? 0 : since < 0.07 ? since / 0.07 : Math.max(0, 1 - (since - 0.07) / 0.14);
-    if (since > 0.21)
-      this.nextBlink = this.clock + (this.roll() < 0.12 ? 0.12 : 1.6 + this.roll() * 4.4);
+    this.aside += (AIM.aside + this.life.aside - this.aside) * quick;
+    this.up += (AIM.up + this.life.up - this.up) * quick;
   }
 
   /** Two weights on springs under where the hair grows, one after the other, and the hair pointed at them. */

@@ -63,6 +63,33 @@ describe('a limb that is kept off somebody else', () => {
     expect(Math.max(...last)).toBe(0);
   });
 
+  it('IS LET GO OF AS AN ARM GOES, and not in one picture, where whoever was in its way is gone', () => {
+    for (const rate of [30, 60, 120]) {
+      const { mine, of } = two(0.34);
+      let last: number[] | null = null;
+      let most = 0;
+      let went = 0;
+      for (let k = 0; k < rate; k += 1) {
+        /* A fist that is out all the while, and somebody who steps back from it half way through. */
+        const pose = blow(mine.skeleton, Math.min(1, (k / rate) * 5));
+        const there =
+          k < rate / 2 ? of : { ...of, model: of.model.map((v, i) => (i === 14 ? 3 : v)) };
+        mine.touch.keepOff(pose, there, undefined, 1 / rate);
+        mine.skeleton.applyPose(pose);
+        const now = [...mine.skeleton.world.subarray(at('hand') * 16 + 12, at('hand') * 16 + 15)];
+        if (last !== null && k >= rate / 2) {
+          const by = Math.hypot(...now.map((x, c) => x - last![c]!));
+          most = Math.max(most, by * rate);
+          went += by;
+        }
+        last = now;
+      }
+      expect(went, `${rate}`).toBeGreaterThan(0.08);
+      /* In metres a second: no faster than a fist goes. */
+      expect(most, `${rate}`).toBeLessThan(11);
+    }
+  });
+
   it('leaves whoever touches nobody as they are, to the last bit', () => {
     const { mine, of } = two(1.5);
     const pose = blow(mine.skeleton, 1);

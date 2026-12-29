@@ -9803,7 +9803,7 @@ describe('the probes a frame traces', () => {
    * is recorded with, once lean ones have had time to land, and with every one of them there to be picked.
    */
   it.each([true, false])(
-    'A SURFACE IS DRAWN WITHOUT ONLY WHAT IT HAS NONE OF: cutouts, fades, glass and lamps, with lamps that cast %s',
+    'A SURFACE IS DRAWN BY A SHADER THAT HAS WHAT IT HAS AND NOTHING BESIDE: cutouts, fades, glass, detail and lamps, with lamps that cast %s',
     async (pointShadows) => {
       /* A lamp that cannot cast, and is nothing more than a point, needs less of the stage than one that can. */
       const lit = pointShadows ? '' : '|bare';
@@ -9818,13 +9818,15 @@ describe('the probes a frame traces', () => {
           Promise.resolve(named(descriptor)),
       });
       const renderer = freshRenderer(stub, resolveRenderQuality({ pointShadows }));
-      const mesh = stubMesh(renderer);
+      const box = new MeshBuilder().addBox([0, 0, 0], [1, 1, 1], [1, 1, 1]).build();
+      const uvs = new Float32Array((box.positions.length / 3) * 2);
+      let mesh = renderer.createMesh({ ...box, uvs });
       const { camera } = stubScene();
       const image = { width: 1, height: 1 } as unknown as ImageBitmap;
       const leaf = renderer.createSurfaceTexture(image, {});
       const model = mat4.create();
-      /** What a surface is drawn without after forty frames of it, '' for nothing. */
-      const without = async (dress: () => void, lamps = 0): Promise<string> => {
+      /** What a surface's shader has after forty frames of it, '' for the whole one. */
+      const drawnWith = async (dress: () => void, lamps = 0): Promise<string> => {
         const env = createEnvironment({ lightCount: lamps });
         for (let frame = 0; frame < 40; frame++) {
           stub.pass.setPipeline.mockClear();
@@ -9840,24 +9842,36 @@ describe('the probes a frame traces', () => {
           .map(([pipeline]) => String((pipeline as { label?: string }).label ?? ''))
           .find((label) => label.includes('|flat'));
         if (drawn === undefined) throw new Error('the surface was not drawn');
-        return /(\|plain)?(\|bare|\|dark)?$/.exec(drawn)?.[0] ?? '';
+        return drawn.replace(/^.*\|flat[^|]*((\|[\w+]+)*)$/, '$1');
       };
 
-      expect(await without(() => renderer.setMaterial({}))).toBe('|plain|dark');
-      expect(await without(() => renderer.setMaterial({}), 1), 'under a lamp').toBe(`|plain${lit}`);
-      const dresses: [string, () => void][] = [
-        ['a cutout', () => renderer.setMaterial({ albedo: leaf, cutout: 0.5 })],
-        ['a fade', () => renderer.setDitherFade(0.5)],
-        ['a dithered opacity', () => renderer.setDitherOpacity(true)],
-        ['a thin surface', () => renderer.setMaterial({ diffuseTransmission: 0.5 })],
-        ['a relief read off a picture', () => renderer.setSurfaceTextureRelief(0.5)],
+      expect(await drawnWith(() => renderer.setMaterial({}))).toBe('|plain|dark');
+      expect(await drawnWith(() => renderer.setMaterial({}), 1), 'under a lamp').toBe(
+        `|plain${lit}`,
+      );
+      const detail = { maps: leaf, regions: [{ normalLayer: 0, repeat: 4 }] };
+      const dresses: [string, () => void, string][] = [
+        ['a cutout', () => renderer.setMaterial({ albedo: leaf, cutout: 0.5 }), 'cuts'],
+        ['a fade', () => renderer.setDitherFade(0.5), 'cuts'],
+        ['a dithered opacity', () => renderer.setDitherOpacity(true), 'cuts'],
+        ['a thin surface', () => renderer.setMaterial({ diffuseTransmission: 0.5 }), 'glass'],
+        ['a relief read off a picture', () => renderer.setSurfaceTextureRelief(0.5), 'extras'],
+        ['fine detail', () => renderer.setMaterial({ albedo: leaf, detail }), 'detail'],
+        [
+          'a leaf with detail',
+          () => renderer.setMaterial({ albedo: leaf, cutout: 0.5, detail }),
+          'cuts+detail',
+        ],
       ];
-      for (const [name, dress] of dresses) {
-        expect(await without(dress), name).toBe('|dark');
-        expect(await without(dress, 1), `${name}, under a lamp`).toBe(lit);
+      for (const [name, dress, has] of dresses) {
+        expect(await drawnWith(dress), name).toBe(`|${has}|dark`);
+        expect(await drawnWith(dress, 1), `${name}, under a lamp`).toBe(`|${has}${lit}`);
       }
       /* Off again, the next surface is as lean as the first. */
-      expect(await without(() => renderer.setMaterial({}))).toBe('|plain|dark');
+      expect(await drawnWith(() => renderer.setMaterial({}))).toBe('|plain|dark');
+      /* Maps on a mesh with no coordinates read the one point they are offset to, which is then handed over. */
+      mesh = renderer.createMesh(box);
+      expect(await drawnWith(() => renderer.setMaterial({ albedo: leaf }))).toBe('|offset|dark');
     },
   );
 
@@ -11761,6 +11775,44 @@ describe('A FLAT MIRROR IN A MATERIAL', () => {
     expect(never).not.toHaveBeenCalled();
     renderer.endFrame();
   });
+});
+
+/*
+ * A loading bar is filled by what `ready` says, and what it waits for is spread over the caches of the frame: what is drawn into the
+ * scene, what is drawn over the resolved one. So the sum over them is what is said, and its last word is that nothing is left.
+ */
+it('TELLS A LOADING BAR HOW MANY OF THE SHADERS IT WAITS FOR ARE MADE, over every pass that compiles some', async () => {
+  const stub = stubSurface();
+  const landings: ((built: unknown) => void)[] = [];
+  let compiled = 0;
+  Object.assign(stub.device, {
+    createRenderPipelineAsync: () => new Promise((resolve) => landings.push(resolve)),
+  });
+  /* What blends is drawn into the picture after it is enlarged, and so by a cache of its own. */
+  const renderer = freshRenderer(
+    stub,
+    resolveRenderQuality({ pipelineCompile: 'skip', screenEffects: true, reconstruction: 1.5 }),
+  );
+  const { camera } = stubScene();
+  const mesh = stubMesh(renderer);
+  renderer.beginFrame([0, 0, 0]);
+  renderer.bindMeshPass(camera, createEnvironment());
+  renderer.drawMesh(mesh, mat4.create() as Float32Array);
+  renderer.drawTranslucentMesh(mesh, mat4.create() as Float32Array, 0.5);
+  renderer.endFrame();
+  const told: number[][] = [];
+  const waited = renderer.ready({
+    leanShaders: true,
+    onProgress: (made, of) => told.push([made, of]),
+  });
+  while (landings.length > 0) {
+    landings.shift()?.({ getBindGroupLayout: () => ({}) });
+    compiled += 1;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  await waited;
+  expect(compiled).toBeGreaterThan(1);
+  expect(told).toEqual(Array.from({ length: compiled + 1 }, (_, made) => [made, compiled]));
 });
 
 /* See `leanPrograms.test.ts`, which holds the other backend to it: nothing a lean program goes without is read by a model. */

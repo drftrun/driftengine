@@ -1,5 +1,6 @@
 import { quat, vec3 } from 'gl-matrix';
 
+import { bendTowardPole } from './ikStraight.ts';
 import { foldTo, keepTip, swingClear, weighed } from './ikKept.ts';
 import {
   EPSILON,
@@ -44,7 +45,29 @@ export interface ReachOptions {
    * joint snaps for it; with 0.05 it only ever comes near, and the end of it stays short of a target that is that far.
    */
   readonly ease?: number;
+  /** All but this limb is posed as `pose` has it already, so nothing but the limb is resolved: the second hand of two, or a foot after `applyPose`. */
+  readonly isPosed?: boolean;
+  /** What remembers which side its middle was on, for a pole that comes to lie along the limb. */
+  readonly side?: BendSide;
 }
+/**
+ * Which side the middle of a limb was on when it reached last, for a pole that says nothing of it now: one within `WEAK` of the line from where the limb begins to its target is as good to one side as to the other,
+ * and a knee that goes by it is on another in every picture. One a limb, kept by whoever has it reach.
+ */
+export class BendSide {
+  /** Whether the pole said nothing the last time, and the side was the one before. */
+  isWeak = false;
+  /** Which way the middle was off the line, in the model, of length one. */
+  readonly toward = new Float64Array(3);
+  isKnown = false;
+  /** The limb was put somewhere else: the next pole is believed whatever it is. */
+  forget(): void {
+    this.isKnown = this.isWeak = false;
+  }
+}
+/** The sine of twenty degrees. */
+const WEAK = 0.342;
+
 const PLAIN: ReachOptions = {};
 
 /**
@@ -55,8 +78,9 @@ const PLAIN: ReachOptions = {};
  * it does not give up or fold.
  *
  * `poleHint` decides the one thing the target cannot — which way the joint bends. A world-space
- * point or direction the mid joint should lean toward; without it, a chain that is already
- * straight has no plane to bend in and the elbow would flip unpredictably as a character turned.
+ * point the mid joint should lean toward; without it, a chain that is already straight has no plane
+ * to bend in and the elbow would flip unpredictably as a character turned. A chain that is nearly
+ * straight is bent toward it where it stands, and turns there only once it is bent: `ikStraight.ts`.
  *
  * The skeleton's world matrices are refreshed as it goes, so they are current when this returns.
  */
@@ -70,7 +94,7 @@ export function solveTwoBone(
   poleHint: ArrayLike<number>,
   options: ReachOptions = PLAIN,
 ): boolean {
-  const { limits, weight = 1, tipTurn, ease = 0 } = options;
+  const { limits, weight = 1, tipTurn, ease = 0, isPosed = false, side } = options;
   const joints = skeleton.joints;
   if (joints[mid]?.parent !== root || joints[tip]?.parent !== mid) {
     throw new Error(
@@ -78,7 +102,7 @@ export function solveTwoBone(
     );
   }
 
-  skeleton.applyPose(pose);
+  skeleton.applyPose(pose, isPosed ? root : 0);
   worldPosition(skeleton, root, ROOT_POS);
   worldPosition(skeleton, mid, MID_POS);
   worldPosition(skeleton, tip, TIP_POS);
@@ -110,6 +134,7 @@ export function solveTwoBone(
     longest - EPSILON,
   );
   if (weight < 1) weighed.keep(pose, root, mid, tip);
+  const pole = side === undefined ? poleHint : sided(side, poleHint, longest);
 
   /*
    * **The mid joint first, and the order is the whole of it.** Rotating the root turns its entire
@@ -119,16 +144,19 @@ export function solveTwoBone(
    * on the wrong point of the right ray. Measured as a tip 1.22 units out where 1.00 was wanted.
    */
   if (!foldTo(limits, pose, mid, tip, distance / upper)) {
+    bendTowardPole(skeleton, pose, root, mid, tip, TARGET, pole);
+    worldPosition(skeleton, mid, MID_POS);
+    worldPosition(skeleton, tip, TIP_POS);
     vec3.subtract(TO_ROOT, ROOT_POS, MID_POS);
     vec3.subtract(TO_TIP, TIP_POS, MID_POS);
     const midNow = angleBetween(TO_ROOT, TO_TIP);
     const midWanted = Math.acos(
       clampCosine((upper * upper + lower * lower - distance * distance) / (2 * upper * lower)),
     );
-    bendAxis(TO_ROOT, TO_TIP, poleHint, ROOT_POS, AXIS);
+    bendAxis(TO_ROOT, TO_TIP, pole, ROOT_POS, AXIS);
     rotateJointAboutWorldAxis(skeleton, pose, mid, AXIS, midWanted - midNow);
   }
-  skeleton.applyPose(pose);
+  skeleton.applyPose(pose, root);
 
   /*
    * Now the chain is the right length, so aiming it puts the tip on the target exactly — where a
@@ -143,7 +171,7 @@ export function solveTwoBone(
     vec3.normalize(TO_TARGET, TO_TARGET);
     onto(AIM, CHAIN_DIR, TO_TARGET);
     applyWorldRotation(skeleton, pose, root, AIM);
-    skeleton.applyPose(pose);
+    skeleton.applyPose(pose, root);
   }
 
   /*
@@ -152,20 +180,58 @@ export function solveTwoBone(
    * nothing above decides which way the elbow points. Without this an elbow flips unpredictably as
    * a character turns, which is the defect a pole hint exists to prevent.
    */
-  rollTowardPole(skeleton, pose, root, mid, poleHint);
-  skeleton.applyPose(pose);
+  rollTowardPole(skeleton, pose, root, mid, pole);
+  skeleton.applyPose(pose, root);
   if (limits !== undefined) {
     swingClear(limits, skeleton, pose, root, TO_TARGET);
-    skeleton.applyPose(pose);
+    skeleton.applyPose(pose, root);
     worldPosition(skeleton, tip, TIP_POS);
     /* What a joint would not do is told as a hand that is not there. */
     if (vec3.distance(TIP_POS, TARGET) > longest * SHORT) reachable = false;
   }
+  if (side !== undefined) seen(side, skeleton, mid);
   if (tipTurn !== undefined || limits !== undefined) keepTip(limits, skeleton, pose, tip, tipTurn);
   if (weight < 1) weighed.back(pose, weight);
-  if (weight < 1 || tipTurn !== undefined || limits !== undefined) skeleton.applyPose(pose);
+  if (weight < 1 || tipTurn !== undefined || limits !== undefined) skeleton.applyPose(pose, root);
   return reachable;
 }
+
+/** The pole, or where it says nothing as much of the side that was as it says too little. Reads `ROOT_POS` and `TO_TARGET`. */
+function sided(side: BendSide, poleHint: ArrayLike<number>, long: number): ArrayLike<number> {
+  vec3.set(POLE, poleHint[0] as number, poleHint[1] as number, poleHint[2] as number);
+  vec3.subtract(POLE, POLE, ROOT_POS);
+  vec3.normalize(CHAIN_DIR, TO_TARGET);
+  const far = vec3.length(POLE);
+  projectOntoPlane(POLE, CHAIN_DIR, POLE_FLAT);
+  const off = vec3.length(POLE_FLAT);
+  const says = far > EPSILON ? off / far : 0;
+  side.isWeak = says < WEAK;
+  if (!side.isWeak || !side.isKnown) return poleHint;
+  /* What was, as far as it is off the line now, and a little of what is said. */
+  const share = (says / WEAK) ** 2;
+  vec3.set(UPPER_DIR, side.toward[0] as number, side.toward[1] as number, side.toward[2] as number);
+  projectOntoPlane(UPPER_DIR, CHAIN_DIR, UPPER_DIR);
+  if (vec3.length(UPPER_DIR) <= EPSILON) return poleHint;
+  vec3.normalize(UPPER_DIR, UPPER_DIR);
+  if (off > EPSILON) vec3.scale(POLE_FLAT, POLE_FLAT, 1 / off);
+  for (let c = 0; c < 3; c += 1)
+    SIDED[c] =
+      (ROOT_POS[c] as number) +
+      ((UPPER_DIR[c] as number) * (1 - share) + (POLE_FLAT[c] as number) * share) * long;
+  return SIDED;
+}
+/** Which side its middle is on after all, for the next time. */
+function seen(side: BendSide, skeleton: Skeleton, mid: number): void {
+  worldPosition(skeleton, mid, MID_POS);
+  vec3.normalize(CHAIN_DIR, TO_TARGET);
+  vec3.subtract(UPPER_DIR, MID_POS, ROOT_POS);
+  projectOntoPlane(UPPER_DIR, CHAIN_DIR, UPPER_DIR);
+  const off = vec3.length(UPPER_DIR);
+  if (off <= EPSILON) return;
+  for (let c = 0; c < 3; c += 1) side.toward[c] = (UPPER_DIR[c] as number) / off;
+  side.isKnown = true;
+}
+const SIDED = new Float64Array(3);
 
 /** Under this share of its length from its target, a limb is there: half a millimetre of an arm, and ten times what swinging it round loses. */
 const SHORT = 1e-3;

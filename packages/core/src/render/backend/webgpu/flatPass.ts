@@ -2,11 +2,10 @@ import { kindOfKey, surfaceCodeWgsl } from '../../surfaceCode.ts';
 import type { ModelKey } from '../../surfaceCode.ts';
 import { SURFACE_MODEL_SWITCH } from '../../surfaceModel.ts';
 import {
-  LAMP_KINDS,
-  LAMPS,
-  MATERIAL_SWITCHES,
+  leanDraw,
+  leanSwitch,
+  OFFSET_MAPS,
   SKIN_HALF_SWITCH,
-  SURFACE_EXTRAS,
   type LeanDraw,
   type SkinHalf,
 } from '../../shaders/flat/switches.ts';
@@ -24,6 +23,9 @@ import type { ClothViews } from './clothTextures.ts';
 import { shaderModule } from './shaderModules.ts';
 import { SCENE_ALPHA_COVERS, SCENE_OPAQUE_OWN_SHADE } from '../../sceneCoverage.ts';
 import { REFLECTION_SURFACE_FORMAT } from './reflectionSurfacePass.ts';
+
+/** What is asked which switches a lean draw has a say in. */
+const WHOLE = leanDraw(0, 'all');
 
 /** The material maps the flat pass reads: `2d-array` colour, filtered, not shadow maps. */
 const SURFACE_MAPS: ReadonlySet<string> = new Set([
@@ -403,21 +405,14 @@ function flatFragmentConstants(
       constants[String(id)] = reflectionSurface ? 1 : 0;
       continue;
     }
-    /* What this draw does without, from its key: see `flat/lean.ts`. On for every whole pipeline. */
-    if (name === SURFACE_EXTRAS) {
-      constants[String(id)] = lean?.plain === true ? 0 : 1;
-      continue;
-    }
-    if (name === LAMPS || name === LAMP_KINDS) {
-      const lamps = lean?.lamps ?? 'all';
-      constants[String(id)] = lamps === 'all' || (name === LAMPS && lamps === 'bare') ? 1 : 0;
-      continue;
-    }
-    if (!(name in cache.litSwitches)) {
+    /* What this draw does without, from its key: see `flat/lean.ts`. Nothing, for a whole pipeline. */
+    const without = lean !== null && leanSwitch(lean, name) === false;
+    const isTheScenes = name in cache.litSwitches;
+    if (!isTheScenes && leanSwitch(WHOLE, name) === null) {
       throw new Error(`flatPass: variant "${variant}" declares a switch "${name}" no cache sets`);
     }
-    const without = lean?.plain === true && MATERIAL_SWITCHES.includes(name as LitSwitch);
-    constants[String(id)] = !without && cache.litSwitches[name as LitSwitch] ? 1 : 0;
+    constants[String(id)] =
+      !without && (!isTheScenes || cache.litSwitches[name as LitSwitch]) ? 1 : 0;
   }
   return constants;
 }
@@ -879,39 +874,41 @@ export function flatPipeline(
   reflectionSurface = false,
   /** An instanced pipeline that plays a bone animation. The key must carry it: `|anim`. */
   animated = false,
-  /** What its fragment stage is cut without, null for nothing. The key must carry it: `leanKey`. */
+  /** What its stages are cut to, null for the whole of them. `key` is the whole one's either way. */
   lean: LeanDraw | null = null,
 ): GPURenderPipeline | null {
   /* Of the cache that builds it, which need not be the one asked: see `PipelineCache.warmFrom`. */
-  const describe = (target: PipelineCache): GPURenderPipelineDescriptor =>
-    flatDescriptor(
-      target,
-      device,
-      layout,
-      variant,
-      key,
-      present,
-      translucent,
-      skinned,
-      morphed,
-      depthWrite,
-      depthLayer,
-      instanced,
-      oit,
-      doubleSided,
-      alphaToCoverage,
-      skinEight,
-      cloth,
-      model,
-      skinPass,
-      reflectionSurface,
-      animated,
-      lean,
-    );
+  const describe =
+    (cut: LeanDraw | null) =>
+    (target: PipelineCache): GPURenderPipelineDescriptor =>
+      flatDescriptor(
+        target,
+        device,
+        layout,
+        variant,
+        cut === null ? key : key + cut.key,
+        present,
+        translucent,
+        skinned,
+        morphed,
+        depthWrite,
+        depthLayer,
+        instanced,
+        oit,
+        doubleSided,
+        alphaToCoverage,
+        skinEight,
+        cloth,
+        model,
+        skinPass,
+        reflectionSurface,
+        animated,
+        cut,
+      );
   /* A lean one is only started here, and found by a later draw. Of the rest, none where draws skip a
      compile and this one has not landed. See `PipelineCache`. */
-  if (lean === null) return cache.lit(key, describe);
-  cache.compileLean(key, describe);
+  if (lean === null) return cache.lit(key, describe(null));
+  cache.compileLean(key, lean, describe, model);
   return null;
 }
 
@@ -1071,13 +1068,16 @@ function flatDescriptor(
   const fragmentOn = switchesOn(fragmentBindings, switches);
   const declared = FLAT_VERT.cut(vertexKey, vertexOn);
   const missing = new Map<number, readonly number[] | string>(absentLocations(present, instanced));
-  if (lean?.plain === true) {
+  if (lean !== null) {
     for (const [location, read] of sharedAttributes(declared, present)) missing.set(location, read);
   }
   const { code: vertexWhole, gone } = withoutAbsent(declared, missing);
   const lacks =
-    lean?.plain === true
-      ? absentVaryings((name) => present[name] === true, instanced && !lean.untinted)
+    lean !== null
+      ? absentVaryings(
+          (name) => present[name] === true || (name === 'uvs' && (lean.parts & OFFSET_MAPS) !== 0),
+          instanced && !lean.untinted,
+        )
       : 0;
   const handed = withoutVaryingsWgsl(
     { vertex: vertexWhole, fragment: FLAT_FRAG.cut(variant, fragmentOn) },

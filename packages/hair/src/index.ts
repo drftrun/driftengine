@@ -12,6 +12,7 @@ export type { GrowOptions, Hairs } from './grow.ts';
 export { growHairs, placeOfHair } from './grow.ts';
 export type { HairMotionOptions, HairSolids } from './motion.ts';
 export { HairMotion } from './motion.ts';
+export { tieLocks, tiedJoints } from './tied.ts';
 export type { HairEye, HairLook } from './frame.ts';
 export { ORDINARY_HAIR } from './frame.ts';
 export type { HairDetail } from './detail.ts';

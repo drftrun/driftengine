@@ -129,6 +129,40 @@ describe('a skeleton', () => {
   });
 });
 
+describe('one limb of a skeleton', () => {
+  /* Two limbs whose joints lie among each other's, as a file may have them: 1 → 3 → 5 and 2 → 4. */
+  const forked = (): Skeleton =>
+    new Skeleton(
+      [-1, 0, 0, 1, 2, 3].map((parent, j) => ({ parent, name: `${j}` })),
+      identityInverseBind(6),
+    );
+  const bent = (by: readonly number[]) => {
+    const pose = createPose(6);
+    by.forEach((angle, j) => {
+      pose.rotation.set(quat.setAxisAngle(quat.create(), [1, 0, 0], angle), j * 4);
+      pose.translation.set([0.1 * j, 1, 0], j * 3);
+    });
+    return pose;
+  };
+
+  it('IS RESOLVED BY ITSELF, all that hangs from the joint and nothing beside it', () => {
+    const [part, whole] = [forked(), forked()];
+    part.applyPose(bent([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]));
+    const now = bent([0.1, 0.9, 0.3, -0.4, 0.5, 0.2]);
+    part.applyPose(now, 1);
+    whole.applyPose(now);
+    expect([...part.world]).toEqual([...whole.world]);
+    expect([...part.palette]).toEqual([...whole.palette]);
+    /* What does not hang from it is left as it was, whatever the pose says of it. */
+    const other = bent([0.1, 0.9, 1.3, -0.4, 1.5, 0.2]);
+    part.applyPose(other, 1);
+    expect([...part.world]).toEqual([...whole.world]);
+    part.applyPose(other, 2);
+    whole.applyPose(other);
+    expect([...part.world]).toEqual([...whole.world]);
+  });
+});
+
 describe('applyLocalMatrices', () => {
   it('agrees with applyPose for the same transforms', () => {
     /*

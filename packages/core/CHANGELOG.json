@@ -1,5 +1,115 @@
 [
   {
+    "version": "4.31.0",
+    "date": "2026-12-29",
+    "packages": [
+      "@driftengine/animation",
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/hair",
+      "@driftengine/mcp"
+    ],
+    "entries": [
+      {
+        "kind": "added",
+        "text": "`PersonBody` in `@driftengine/animation` takes the movement a game samples each frame and does everything else to a person, in the one order in which none of it undoes another: over from the movement before, feet held where they stand and laid on the ground as it is, hands and feet sent somewhere in the world, blows and landings, joints kept to how far they go, hands out of the body, nothing of them in the floor, eyes and lids, and whatever hangs from them. Each part is a module of its own and may be had alone. It costs 46 KB over the renderer with a skeleton and a clip, and a game that only plays clips pays 1 KB more than before.",
+        "short": "`PersonBody` does to a person all that a clip cannot know, feet, hips, hands, blows and glances, in the one order that works."
+      },
+      {
+        "kind": "added",
+        "text": "`UnevenGround` walks somebody made for a flat floor up and down stairs and slopes. Each foot is on its own step with its sole flat, a swinging one is lifted before the edge it comes to, the one behind comes up on its toes and the hips go along evenly: eight centimetres up and down on ordinary stairs, where the flat has five. A game that puts its body up a whole step in one picture gets the same walk. `OverGround` keeps the rest of them out of the ground, by what they wear and not by their joints.",
+        "short": "People walk stairs and slopes with every foot on its step and calm hips, and no knee, back or hand goes into the ground."
+      },
+      {
+        "kind": "added",
+        "text": "A hand is sent by its palm: `person.reach('left', rail, { palm, fingers, thick })` puts the palm on the thing and not the wrist, turned as told, and closes the fingers round it. `ArmReach` under it leans the trunk and brings the shoulder along when the arm is nearly out, keeps the elbow where the wrist has it easy, and tells how much is missing. `HandTurn` and `Grip` are the two halves alone: how a hand is turned for its palm to look one way, and fingers that close on a thing until they touch.",
+        "short": "A hand goes to a rail by its palm and closes round it, with the trunk's help, and says how far it falls short."
+      },
+      {
+        "kind": "added",
+        "text": "`OnEdge` has somebody hang from a ledge, go along it hand over hand and get up on to it, at any height from a belt to a wall that is hung from. It is told where the edge is and not where the body is, so a hand that holds and a foot that is down stay where they are however the game moves the body meanwhile. They come up on straight arms, put a foot beside their hands and the other after it while they are low, and stand up over both.",
+        "short": "`OnEdge` hangs from a ledge, goes along it and climbs on to it at any height, with hands and feet that stay where they hold."
+      },
+      {
+        "kind": "added",
+        "text": "`Jolt` runs a blow or a landing through somebody on top of whatever they do, by where they are struck and which way: a head goes back over its neck, a body folds over a fist, knees give under who comes down. `CarryOver` goes on into the next movement from where each joint is and how fast it goes, where a crossfade stopped both. `CalmHands` is the last word: a hand that whatever was done to it would put a hand's breadth elsewhere in the next picture gets there as fast as an arm can and no faster.",
+        "short": "Blows and landings run through a body, one movement goes on into the next with its speed, and no hand jumps between two pictures."
+      },
+      {
+        "kind": "added",
+        "text": "`AwakeEyes` has both eyes on what somebody looks at, each from where it is, with the small jumps eyes make, lids that go down and up with them, and a blink now and then. `AwakeFace` answers with eight numbers for what a face shows: eyes screwed up at a bang, teeth bared in pain, breath through the mouth after a run, lips together as they aim, and never quite still. Which shape of a mesh each number drives is the game's to say.",
+        "short": "Eyes that look at things and faces that show pain, effort, fear and joy, from a mood and what happens to somebody."
+      },
+      {
+        "kind": "added",
+        "text": "`Aiming` turns a trunk and a head to a line over whatever the legs do and gives both hands a place on what they hold, before the chest or, with `eye` and `sights`, before the eye that looks along it. `StrideTurn` walks one way and faces another out of one walk that goes ahead. `PoseLayer` lays part of one movement over another, turned as it was made and not as the hips happen to be. `OntoMark` brings a blow over onto whoever it is for, `KeptApart` keeps two people out of each other, and `LedLimb` is an arm that somebody else has hold of.",
+        "short": "Aiming from the chest or the eye, walking one way while facing another, movements in layers, and what two people do to each other."
+      },
+      {
+        "kind": "added",
+        "text": "`HangingChain` is a ponytail, a braid or the end of a belt out of a row of joints: left behind, coming after, as long as it was, turned no farther than it may be, and lying on the body it hangs from. It hangs already as somebody is first seen. Hair that is drawn hair by hair goes as one with the same joints: `tieLocks` and `tiedJoints` in `@driftengine/hair`, and `hair.tell`.",
+        "short": "Ponytails, braids and belts swing, keep their length and lie on the body, and strand hair goes along with the same joints."
+      },
+      {
+        "kind": "added",
+        "text": "A vertex that two joints share goes to the sum of two turns, which is smaller than either, and a wrist that is turned over is wrung. `helperJoints` puts joints in between that go part of the way, from where the joints are, and leaves every clip and every limit as it was. The baker does it with `\"helpers\": true` beside `person` in the file that `--limits` names. `PoseShapes` drives shapes of a mesh by a pose: knuckles as a hand closes.",
+        "short": "Wrists, elbows and shoulders keep their size as they turn: `helperJoints` adds the joints in between, at run time or in the bake."
+      },
+      {
+        "kind": "added",
+        "text": "`PersonRetarget` brings a movement of one person to another whatever either's skeleton is: arms bound out or down, two joints in the back or five, taller or smaller, and mirrored where asked. It goes by which way the bones point. Feet that stood go on standing, and collar bones go with the arms where the recording knows of none. `retargetPersonClip` does a whole clip.",
+        "short": "`PersonRetarget` puts a recorded or bought movement on any person, whatever their skeleton, and mirrors it if you like."
+      },
+      {
+        "kind": "added",
+        "text": "`FigureWatch` looks at somebody as they are drawn while a test plays the game, after everything that is done to them, and says in sentences what nobody does: a hand that leaps, a foot that slides or floats, a limb that shakes, a joint past where it goes. `watchClip` does it to one clip. The manual has a chapter that goes from what looks wrong with a character to what cures it, and `examples/person/` shows stairs, a ledge and blows.",
+        "short": "`FigureWatch` finds in a test what looks wrong with a character, in sentences, and a new manual chapter says what cures each."
+      },
+      {
+        "kind": "added",
+        "text": "`skeleton.applyPose(pose, joint)` resolves that joint and what hangs from it and leaves the rest, and `isPosed` has `solveTwoBone` do the same: putting a hand somewhere worked out everybody's eighty joints up to six times over, for the eight of an arm. `BendSide`, given to `solveTwoBone` as `side`, remembers which way a knee or an elbow pointed, for a pole that comes to lie along the limb and says nothing, where it fell out to the side or changed sides from picture to picture.",
+        "short": "One limb of a skeleton can be posed by itself, which is much faster, and knees and elbows no longer change sides."
+      },
+      {
+        "kind": "added",
+        "text": "`renderer.ready({ onProgress: (made, of) => ... })` tells how many of the shaders it waits for are made, on both backends: neither number falls, and the last call has them equal. One drawing of a place is enough for `leanShaders`: whatever was drawn is made for every kind of lamp the game has shown, and for those named in `lamps`. What the picture on screen waits for is made before what is only prepared.",
+        "short": "A loading bar can show how many shaders are ready, and drawing each place once is enough to have them all."
+      },
+      {
+        "kind": "changed",
+        "text": "Every kind of lit surface has a shader cut down to what it uses: leaves with holes, glass, relief, detail and each material model by itself, under lamps that cast shadows too, on both backends. Pictures are the same to the pixel. On a busy scene under such lamps a leaf takes 8,946 instructions where the whole shader has 12,256. Which of them run badly on Intel's integrated graphics, which keep registers in memory for them, was worked out with the compiler of that driver, so only those wait there, and cutouts, relief and detail no longer do.",
+        "short": "Leaves, glass, relief and every material model get a short shader of their own, and Intel graphics wait for far fewer of them."
+      },
+      {
+        "kind": "changed",
+        "text": "`SteadyFeet`: a foot that is picked up waits for its stride to come ahead again, where it went back over the ground by a hand's breadth or two at each step of somebody who strides faster than they go. One that is ahead of its stride has not strayed and is not set down again behind. One in the air goes round the leg that stands and not through it. A game that uses it need change nothing.",
+        "short": "Feet no longer go back as they are picked up, and one leg goes round the other on turns, for everybody with steady feet."
+      },
+      {
+        "kind": "changed",
+        "text": "The Studio's people walk stairs and slopes with their feet on them, fold and reel with a blow, give at the knees as they land, and look with their eyes at whom their head turns to. Somebody who waits goes over from one leg to the other as far and as fast as people do, where they swayed. People made out of a look have no rim round their wrists any more, clean hems and whole trousers.",
+        "short": "The Studio's people take stairs, reel with blows, bend as they land and stand calmer, and their wrists and hems are clean."
+      },
+      {
+        "kind": "fixed",
+        "text": "Transparency without order on WebGL2 came out near white with the plain shader, since each pane's settings were told again with a weight of nothing among them. It was so in 4.30.0 to 4.30.2.",
+        "short": "Glass drawn with order-independent transparency is no longer nearly white on WebGL2."
+      },
+      {
+        "kind": "fixed",
+        "text": "A feature that was turned on while shaders were waiting to be made had the waiting ones made twice, once without it. A game that turned on its features one after another as it loaded made about a third of its lit shaders for nothing.",
+        "short": "Turning on features while a game loads no longer makes the waiting shaders twice."
+      },
+      {
+        "kind": "fixed",
+        "text": "Somebody first seen in the middle of doing something was drawn collapsed into their own feet for the first pictures, since the movement was mixed with an empty pose. A leg that was hit in the middle of a kick came home in two pictures, and a blocked one snapped free by most of a metre. Hands that had gone deep into a body came out on one side and the other by turns; now they come out where they went in.",
+        "short": "People are whole in the first picture, kicks that are hit or blocked come home at a speed legs have, and hands leave a body where they entered."
+      }
+    ]
+  },
+  {
     "version": "4.30.2",
     "date": "2026-12-29",
     "packages": [

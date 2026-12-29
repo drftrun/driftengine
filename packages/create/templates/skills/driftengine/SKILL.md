@@ -255,6 +255,15 @@ and its rules in DriftScript; in a project started from it, it is `src/main.ts`.
 A project without the script has the same from `@driftengine/core/scripts/play.mjs`:
 `play({ url, phone }, round)`, with the address the game is being served at.
 
+## Somebody who stands, walks or holds something
+
+A clip on a skeleton is half of a person. Feet that slide, a hand beside the rail, an elbow through the chest
+and a face that does nothing are what is seen first, and none of them has to be solved in your game:
+`PersonBody` in `@driftengine/animation` takes the clip each frame and does the rest, feet, hips, hands, blows
+and glances, in the order that works. Start from `examples/person/main.ts`, and read
+`simulation/people-in-a-world.md` before writing any inverse kinematics of your own: it goes from what looks
+wrong to what cures it. `FigureWatch` finds what is left in a test. Then look at them, close and from two sides.
+
 ## Finding the API for the installed version
 
 ```sh

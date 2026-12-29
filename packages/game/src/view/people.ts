@@ -12,6 +12,7 @@ import {
   BodyTouch,
   Skeleton,
   blendPoses,
+  KeptApart,
   createPose,
   personHands,
   restWeight,
@@ -41,9 +42,9 @@ import { figureMaker } from '../people/maker.ts';
 import type { Fineness } from '../people/real/hair.ts';
 import { hairLight } from '../people/real/light.ts';
 import { knownFighter } from '../fight/pair.ts';
-import { aimedAt, drawApart, keepOff, limbsOf } from './apart.ts';
+import { aimedAt, keepOff, limbsOf } from './apart.ts';
 import { strikerOf } from './bearing.ts';
-import type { Aside, Parted } from './apart.ts';
+import type { Parted } from './apart.ts';
 import { KnockedOut } from './knockedOut.ts';
 import { PERSON_PARTS, bodyLimits, jointsGo, keepBut, restOfRig } from '../people/limits.ts';
 import { barsOf } from '../people/doll.ts';
@@ -200,7 +201,7 @@ interface Body {
   /** Their arms and legs as they are kept off whom they fight, and the pose they are moved in for it. */
   parted: Parted | null;
   fended: Pose | null;
-  aside: Aside | null;
+  aside: KeptApart | null;
   /** How far over the ground from where they stand they were drawn for that in the last frame, which their feet know of. */
   asideX: number;
   asideZ: number;
@@ -270,6 +271,27 @@ function onTopOf(rests: NonNullable<AnimationData['rests']>): 'left' | 'right' |
 }
 /** How long one motion takes to become another. */
 const BLEND = 0.14;
+/**
+ * As fast as a hand or a foot is ever seen to go from one motion to the next, in metres a second. Whoever is hit with a leg up has it a metre from where they reel with it: told to be there in a twenty fifth of a second it was in two
+ * pictures, at sixty metres a second.
+ */
+const FASTEST = 14;
+const ENDS = (['leftHand', 'rightHand', 'leftFoot', 'rightFoot', 'head'] as const).map((name) =>
+  indexOf(name),
+);
+const ALONE = createPlaced(createPose(JOINTS.length));
+/** How long somebody takes from how they were drawn last to where a motion has them, in seconds, by whatever of them has farthest to go. */
+function takes({ world }: Skeleton, at: ArrayLike<number>): number {
+  let most = 0;
+  for (const j of ENDS) {
+    const x = (world[j * 16 + 12] as number) - (at[j * 3] as number);
+    const y = (world[j * 16 + 13] as number) - (at[j * 3 + 1] as number);
+    const z = (world[j * 16 + 14] as number) - (at[j * 3 + 2] as number);
+    most = Math.max(most, Math.sqrt(x * x + y * y + z * z));
+  }
+  /* What eases in and out is half as fast again in its middle. */
+  return (most * 1.5) / FASTEST;
+}
 
 /** Whether somebody who fights has a place of their own on the ground: not held, not lying, not over the other. */
 const stands = (thing: Thing | undefined): boolean => {
@@ -887,13 +909,16 @@ export class People {
         /* Between two postures it is the angles that are mixed, and the feet stay on the ground. A clip has no angles, so
            to and from one it is the joints. So it is for somebody who was put somewhere as they began: what they did before
            goes over from where it was seen, and the place itself is the new one at once, or they would go there twice. */
-        const put = putElsewhere(thing, body.at, dt);
+        /* Whoever was never seen comes from nowhere: there is no pose to go over from. */
+        const isNew = body.at[15] === 0;
+        const put = !isNew && putElsewhere(thing, body.at, dt);
         if (
-          put ||
-          clip !== null ||
-          body.clip !== null ||
-          handMade !== null ||
-          body.handMade !== null
+          !isNew &&
+          (put ||
+            clip !== null ||
+            body.clip !== null ||
+            handMade !== null ||
+            body.handMade !== null)
         ) {
           for (const key of ['translation', 'rotation', 'scale'] as const)
             body.last[key].set(body.shown[key]);
@@ -906,7 +931,7 @@ export class People {
         body.clip = clip;
         body.handMade = handMade;
         body.from.set(body.now);
-        body.left = 1;
+        body.left = isNew ? 0 : 1;
         body.seconds =
           motion.loop && body.motion.loop
             ? (body.seconds / body.motion.seconds) * motion.seconds
@@ -935,6 +960,10 @@ export class People {
       layOver(body.row, arms);
       if (aims) aimRow(body.row, body.aiming.aside, body.aiming.up);
       if (begun) unspun(body.from, body.row);
+      if (begun && lent === null && handMade === null && body.at[15] !== 0) {
+        applyRow(body.made.rig, body.row, ALONE);
+        body.fade = Math.max(body.fade, takes(body.skeleton, ALONE.at));
+      }
       body.left = Math.max(0, body.left - dt / body.fade);
       if (body.left > 0)
         mix(body.row, body.from, body.left * body.left * (3 - 2 * body.left), body.now);
@@ -962,6 +991,8 @@ export class People {
         );
         readHuman(lent.human, lent.pose, body.made.rig, body.placed, lent.lift);
       }
+      if (begun && body.carried > 0)
+        body.fade = Math.max(body.fade, takes(body.skeleton, body.placed.at));
       /* An animator with something to mix poses them again: walking into running, an upper body over the legs. */
       let mixed = false;
       if (acting === undefined) {
@@ -1033,9 +1064,25 @@ export class People {
     /* First after their own joints and hands, and then after each other: only what somebody else does to a foot is stepped aside for. */
     for (let i = 0; i < this.seen.length; i += 1) this.stand(i, play, alpha, false);
     this.parted(dt);
-    for (let i = 0; i < this.seen.length; i += 1) this.stand(i, play, alpha, true);
+    for (let i = 0; i < this.seen.length; i += 1) {
+      this.stand(i, play, alpha, true);
+      const body = this.seen[i] as Body;
+      if (body.out?.isDown === true) continue;
+      const thing = this.whose[i] as Thing;
+      if (
+        this.alive.laid(play, thing, body.skeleton, body.drawn, body.at, this.kept(thing, body), dt)
+      )
+        body.skeleton.applyPose(body.drawn);
+    }
     /* What hangs from them goes by how they are drawn, which nobody is before whom they fight has been posed as well. */
-    for (const body of this.seen) body.ends?.update(body.skeleton.palette, body.drawn, body.at, dt);
+    for (const body of this.seen)
+      body.ends?.update(
+        body.skeleton.palette,
+        body.drawn,
+        body.at,
+        dt,
+        this.alive.sees(body.skeleton),
+      );
   }
 
   /** Two who fight and are both solid, kept out of each other: every pair of them once. */
@@ -1054,10 +1101,10 @@ export class People {
       const two = this.fending(foe, this.seen[k]);
       const body = this.seen[i] as Body;
       if (one === null || two === null) continue;
-      const aside = (body.aside ??= { much: 0, speed: 0, x: 0, z: 0 });
-      drawApart(one, two, aside, stands(thing) && stands(foe), dt);
-      keepOff(one, two);
-      keepOff(two, one);
+      const aside = (body.aside ??= new KeptApart());
+      aside.step(one, two, dt, stands(thing) && stands(foe));
+      keepOff(one, two, dt);
+      keepOff(two, one, dt);
     }
     for (const body of this.seen) {
       body.asideX = (body.at[12] as number) - body.asideX;
@@ -1065,13 +1112,19 @@ export class People {
     }
   }
 
+  /** What somebody's joints are kept to, where they are. */
+  private kept(thing: Thing, { limits }: Body): JointLimits | undefined {
+    return limits !== null && jointsGo(thing.text('person', 'joints')) !== null
+      ? limits
+      : undefined;
+  }
+
   /** One of whoever is seen on their feet again, where they stand, after all that was done to them since those were put down. */
   private stand(i: number, play: Play, alpha: number, isPushed: boolean): void {
     const body = this.seen[i] as Body;
     const thing = this.whose[i] as Thing;
     if (body.out?.isDown === true) return;
-    const isKept = body.limits !== null && jointsGo(thing.text('person', 'joints')) !== null;
-    const limits = isKept ? (body.limits ?? undefined) : undefined;
+    const limits = this.kept(thing, body);
     const { skeleton, drawn } = body;
     /* Before the two are drawn out of each other they are where they were in the last frame, or nearly: a leg is bent for that. */
     const x = isPushed ? 0 : body.asideX;

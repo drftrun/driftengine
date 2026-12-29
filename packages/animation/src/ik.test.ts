@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { solveTwoBone } from './ik.ts';
+import { BendSide, solveTwoBone } from './ik.ts';
 import { Skeleton } from './skeleton.ts';
 import { createPose, restPose } from './pose.ts';
 import type { Pose } from './pose.ts';
@@ -418,5 +418,85 @@ describe('two-bone IK that is nearly there', () => {
     const [x, y] = [1.5 * Math.sin(0.05 / 57.2958), 1.5 * Math.cos(0.05 / 57.2958)];
     expect(solveTwoBone(skeleton, pose, 0, 1, 2, [x, y, 0], [0, 0, 5])).toBe(true);
     expect(worldOf(skeleton, 2)[0]).toBeCloseTo(x, 5);
+  });
+});
+
+/*
+ * A recorded leg stands with its knee a hair to either side of straight, and which side is noise. Taken for the way the knee points, a
+ * twentieth of a degree the wrong way turned the whole leg round, with the foot on it facing backwards, and a game of its own bent each
+ * knee by six degrees before every solve to be rid of it.
+ */
+describe('a limb that is nearly straight', () => {
+  /** A leg a metre up with its knee turned about one of its own lines, and what it does to put its foot down before a pole. */
+  const stood = (line: 'x' | 'z', degrees: number, pole = [0, 0.5, 5]) => {
+    const skeleton = armSkeleton();
+    const pose = armPose();
+    pose.translation[1] = 1;
+    pose.translation[4] = -0.46;
+    pose.translation[7] = -0.44;
+    const half = (degrees * Math.PI) / 360;
+    pose.rotation.set([line === 'x' ? Math.sin(half) : 0, 0, line === 'z' ? Math.sin(half) : 0], 4);
+    pose.rotation[7] = Math.cos(half);
+    expect(solveTwoBone(skeleton, pose, 0, 1, 2, [0, 0.13, 0.02], pole)).toBe(true);
+    const foot = worldOf(skeleton, 2);
+    expect(Math.hypot(foot[0]!, foot[1]! - 0.13, foot[2]! - 0.02), 'and on its place').toBeLessThan(
+      1e-5,
+    );
+    const facing = (joint: number): number =>
+      (Math.atan2(skeleton.world[joint * 16 + 8]!, skeleton.world[joint * 16 + 10]!) * 180) /
+      Math.PI;
+    return { thigh: facing(0), foot: facing(2), knee: worldOf(skeleton, 1) };
+  };
+
+  it('GOES ON FACING THE WAY IT DID, whichever side of straight its knee is on', () => {
+    for (const line of ['x', 'z'] as const) {
+      for (const degrees of [-6, -2, -0.5, -0.05, 0, 0.05, 0.5, 2, 6]) {
+        const { thigh, foot, knee } = stood(line, degrees);
+        const name = `bent by ${degrees} about ${line}`;
+        expect(Math.abs(thigh), `${name}: the thigh`).toBeLessThan(6);
+        expect(Math.abs(foot), `${name}: the foot`).toBeLessThan(6);
+        expect(knee[2], `${name}: and its knee points at the pole`).toBeGreaterThan(0.12);
+      }
+    }
+  });
+
+  it('AND ONE THAT IS BENT TURNS TO THE POLE, WITH NOTHING SUDDEN BETWEEN THE TWO', () => {
+    /* A pole a quarter round from where the knee bends: a bent leg turns there whole, a straight one only bends there. */
+    const pole = [5, 0.5, 0];
+    expect(stood('x', 60, pole).thigh).toBeCloseTo(90, 0);
+    let last = stood('x', 0.1, pole).thigh;
+    expect(Math.abs(last)).toBeLessThan(6);
+    for (let degrees = 1; degrees <= 60; degrees += 1) {
+      const { thigh } = stood('x', degrees, pole);
+      expect(Math.abs(thigh - last), `at ${degrees}`).toBeLessThan(9);
+      last = thigh;
+    }
+  });
+
+  /*
+   * A pole is where a knee points, and says nothing where it lies on the line from the hip to the foot: told by the front of a thigh after the pelvis was tipped, a knee fell out to the side by a right angle, and
+   * from picture to picture to the other.
+   */
+  it('KEEPS THE SIDE ITS MIDDLE WAS ON where the pole comes to lie along the limb, and says so', () => {
+    const skeleton = armSkeleton();
+    const side = new BendSide();
+    const target = [0, 1.4, 0];
+    const at = (pole: readonly number[]): number[] => {
+      solveTwoBone(skeleton, armPose(), 0, 1, 2, target, pole, { side });
+      return worldOf(skeleton, 1);
+    };
+    /* Ahead at first, and then nearly up along the limb, once a hair to one side and once to the other. */
+    const ahead = at([0, 0.5, 2]);
+    expect(ahead[2]).toBeGreaterThan(0.6);
+    expect(side.isWeak).toBe(false);
+    for (const hair of [0.05, -0.05, 0.05]) {
+      const now = at([hair, 3, 0]);
+      expect(side.isWeak).toBe(true);
+      expect(now[2]).toBeGreaterThan(0.6);
+      expect(Math.abs(now[0]!)).toBeLessThan(0.1);
+    }
+    /* Told clearly again, it goes there. */
+    expect(at([2, 0.5, 0])[0]).toBeGreaterThan(0.6);
+    expect(side.isWeak).toBe(false);
   });
 });

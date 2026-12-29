@@ -66,6 +66,9 @@ export class Skeleton {
   private readonly worldViews: Float32Array[] = [];
   private readonly paletteViews: Float32Array[] = [];
   private readonly bindViews: Float32Array[] = [];
+  /** The last joint that hangs from each, by its place, and room to mark which between do. */
+  private readonly lasts: Int32Array;
+  private readonly hangs: Uint8Array;
 
   /**
    * @param joints Sorted **parents-first**. Refused otherwise.
@@ -122,6 +125,13 @@ export class Skeleton {
     this.inverseBind = inverseBind;
     this.palette = new Float32Array(joints.length * 16);
     this.world = new Float32Array(joints.length * 16);
+    this.hangs = new Uint8Array(joints.length);
+    this.lasts = Int32Array.from(joints, (_, j) => j);
+    for (let j = joints.length - 1; j > 0; j--) {
+      const { parent } = joints[j] as Joint;
+      if (parent >= 0)
+        this.lasts[parent] = Math.max(this.lasts[parent] as number, this.lasts[j] as number);
+    }
 
     for (let j = 0; j < joints.length; j++) {
       const at = j * 16;
@@ -131,13 +141,6 @@ export class Skeleton {
     }
   }
 
-  /**
-   * Resolve a pose into the palette. Allocates nothing.
-   *
-   * One pass in index order: compose the joint's local matrix from its TRS, multiply by its
-   * parent's already-written world matrix, then by its inverse bind into the palette. The
-   * parents-first ordering the constructor checks is what makes the single pass correct.
-   */
   /**
    * Resolve the hierarchy from local matrices rather than from TRS.
    *
@@ -187,8 +190,27 @@ export class Skeleton {
     }
   }
 
-  applyPose(pose: Pose): void {
-    for (let j = 0; j < this.jointCount; j++) {
+  /**
+   * Resolve a pose into the palette and the world matrices. Allocates nothing.
+   *
+   * With `from`, only that joint and all that hangs from it: for whoever has turned one joint of a skeleton that is posed otherwise. A hand put
+   * somewhere is an arm resolved four times over, and a whole person has eighty joints for its eight. **What does not hang from it is left as it was**,
+   * so what else of the pose has changed since is not seen until it is asked for.
+   *
+   * One pass in index order: compose the joint's local matrix from its TRS, multiply by its
+   * parent's already-written world matrix, then by its inverse bind into the palette. The
+   * parents-first ordering the constructor checks is what makes the single pass correct.
+   */
+  applyPose(pose: Pose, from = 0): void {
+    const { hangs } = this;
+    const last = from > 0 ? (this.lasts[from] as number) : this.jointCount - 1;
+    for (let j = from; j <= last; j++) {
+      if (from > 0) {
+        const above = (this.joints[j] as Joint).parent;
+        const isUnder = j === from || (above >= from && hangs[above] === 1);
+        hangs[j] = isUnder ? 1 : 0;
+        if (!isUnder) continue;
+      }
       SCRATCH_T[0] = pose.translation[j * 3] as number;
       SCRATCH_T[1] = pose.translation[j * 3 + 1] as number;
       SCRATCH_T[2] = pose.translation[j * 3 + 2] as number;

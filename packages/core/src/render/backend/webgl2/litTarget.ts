@@ -9,6 +9,8 @@
 export interface LitTarget {
   readonly program: WebGLProgram;
   readonly uniforms: Record<string, WebGLUniformLocation>;
+  /** Whether it is one an Intel card may spill registers of: `shaders/flat/registers.ts`. */
+  readonly isLong: boolean;
   /** The renderer's counts of materials and of dials it was last written at. 0 is a program that knows the pass and no more. */
   material: number;
   dials: number;
@@ -28,10 +30,12 @@ export const IDLE_AFTER_FRAMES = 2;
 export function litTarget(
   program: WebGLProgram,
   uniforms: Record<string, WebGLUniformLocation>,
+  isLong = true,
 ): LitTarget {
   return {
     program,
     uniforms,
+    isLong,
     material: 0,
     dials: 0,
     passDue: true,

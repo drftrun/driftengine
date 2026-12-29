@@ -51,6 +51,8 @@ import {
 } from './laying.ts';
 import type { Laying } from './laying.ts';
 import { FAR, PART } from './solid.ts';
+import { createWayOut, goesRound } from './wayOut.ts';
+import type { WayOut } from './wayOut.ts';
 
 /** A limb that is kept out of a body and may be laid on one. */
 export interface TouchLimb {
@@ -112,8 +114,9 @@ interface Limb {
   readonly root: number;
   readonly mid: number;
   readonly tip: number;
-  /** The joint its root is out to the side from. */
+  /** The joint its root is out to the side from, and which way that is, told in that joint. */
   readonly beside: number;
+  readonly aside: vec3;
   /** How far anything of it below its bend is from most of the way to its end. */
   readonly long: number;
   /** Every joint of it that is moved. */
@@ -135,6 +138,8 @@ interface Limb {
   /** And how fast that was changing, in metres a second. */
   readonly movedRate: vec3;
   readonly bentRate: vec3;
+  /** Which way it came out in the frame before. */
+  readonly out: WayOut;
   /** The parts of a body that are its first bone. */
   readonly upper: Uint8Array;
   /** The limb it is crossed with, whether it is on top of that, and how its joints are turned for either, once that is found. */
@@ -220,6 +225,16 @@ export const TOUCHES = 0.008;
 export const TOUCHING_SHARE = 0.55;
 /** How far before it is needed a push begins, and how long it takes to let go, in metres and seconds. */
 const AHEAD = 0.008;
+/** How much of the nearest way there is at least in the way it goes, for how far that is. */
+const LEAST = 0.3;
+/** For how many pushes it is held to that at most, and from how deep it is all the way, in metres. */
+const HELD = 3;
+const HELD_DEEP = 0.03;
+const within = (x: number): number => Math.max(0, Math.min(1, x));
+/** How often what it is moved by is halved to have as little of it as is enough: a hand's breadth to a millimetre. */
+const HALVES = 7;
+/** And how often it is looked at again on its way back. */
+const ROUND_AGAIN = 3;
 const LET_GO = 0.2;
 
 /**
@@ -642,30 +657,58 @@ export class BodyTouch<Name extends string = string> {
     vec3.set(BEND, 0, 0, 0);
     keep(limb, pose);
     let rounds = 0;
+    let isAside = false;
+    let first = 0;
     for (; rounds < 6; rounds += 1) {
       this.refresh();
       const deep = this.pressed(limb, WAY);
+      if (rounds === 0) {
+        first = deep.depth;
+        this.round(limb, first, dtSec);
+      }
       /* Eased in: from a little before it is in, and all of what it is once it is that far in. */
       const short = much * (rounds === 0 ? eased(deep.depth) : deep.depth);
       if (!(short > 0.0004)) break;
-      const by = Math.min(short, 0.12);
+      /*
+       * By a way that is not the nearest it is farther. The one it is remembered to have come out by takes it to that side of them, and from there the
+       * nearest is on that side too: held to, it leads nowhere for an arm that is in a trunk and in a thigh at once.
+       */
+      const held = rounds === 0 ? 1 : rounds < HELD ? within(deep.depth / HELD_DEEP) : 0;
+      vec3.scale(B, OUT, held);
+      if (rounds > 0) vec3.add(B, B, WAY);
+      if (vec3.length(B) > 1e-3) vec3.normalize(B, B);
+      else vec3.copy(B, WAY);
+      const straight = vec3.dot(WAY, B);
+      if (straight < 0.98) isAside = true;
+      const by = Math.min(short / Math.max(LEAST, straight), 0.12);
+      vec3.copy(WAY, B);
       vec3.scaleAndAdd(NEED, NEED, WAY, by);
       if (deep.isBend) vec3.scaleAndAdd(BEND, BEND, WAY, by);
       this.move(limb, pose, was);
     }
-    /* What took more than one push went farther than it had to, by what the later ones added to the first. As little of it as is enough, by halves. */
-    if (rounds > 1) {
+    /*
+     * What took more than one push went farther than it had to, by what the later ones added to the first, and so did one that went by a way that is
+     * not the nearest. As little of it as is enough, by halves.
+     */
+    if (rounds > 1 || isAside) {
       vec3.copy(ALL_NEED, NEED);
       vec3.copy(ALL_BEND, BEND);
       let [little, enough] = [0, 1];
-      for (let half = 0; half <= 5; half += 1) {
-        const part = half === 5 ? enough : (little + enough) / 2;
+      for (let half = 0; half <= HALVES; half += 1) {
+        const part = half === HALVES ? enough : (little + enough) / 2;
         vec3.scale(NEED, ALL_NEED, part);
         vec3.scale(BEND, ALL_BEND, part);
         unkeep(limb, pose);
         this.move(limb, pose, was);
         this.refresh();
-        if (this.pressed(limb, WAY).depth * much > 0.0004) little = part;
+        const left = this.pressed(limb, WAY).depth;
+        if (half === HALVES && left > TOO_DEEP && left > first / 2) {
+          /* Nothing brings it out, as in a body whose joints are all in one place. It is left where it is, or it would be on its way back from there for as long. */
+          vec3.set(NEED, 0, 0, 0);
+          vec3.set(BEND, 0, 0, 0);
+          unkeep(limb, pose);
+        }
+        if (left * much > 0.0004) little = part;
         else enough = part;
       }
     }
@@ -678,7 +721,33 @@ export class BodyTouch<Name extends string = string> {
     if (letGo(limb.bent, limb.bentRate, BEND, dtSec) || isSlower) {
       if (rounds > 0) unkeep(limb, pose);
       this.move(limb, pose, was);
+      /* What was brought round them goes back round them, and not through. */
+      for (let k = 0; k < ROUND_AGAIN; k += 1) {
+        this.refresh();
+        const deep = this.pressed(limb, WAY);
+        const by = Math.min(deep.depth, 0.12) * much;
+        if (!(by > 0.0004)) break;
+        vec3.scaleAndAdd(NEED, NEED, WAY, by);
+        if (deep.isBend) vec3.scaleAndAdd(BEND, BEND, WAY, by);
+        this.move(limb, pose, was);
+      }
+      vec3.copy(limb.moved, NEED);
+      vec3.copy(limb.bent, BEND);
     }
+  }
+
+  /** Which way a limb goes that was found to be so deep, with `WAY` the nearest, into `OUT`. */
+  private round(limb: Limb, depth: number, dtSec: number): void {
+    vec3.copy(OUT, WAY);
+    const { out } = limb;
+    if (!(depth > -AHEAD)) {
+      out.isIn = false;
+      return;
+    }
+    const turn = turnIn(this.skeleton, limb.beside, NOW);
+    vec3.transformQuat(out.side, out.side, turn);
+    goesRound(out, OUT, depth, vec3.length(limb.moved), dtSec);
+    vec3.transformQuat(out.side, out.side, quat.conjugate(BACK, turn));
   }
 
   /** How far a limb is in farther than it may be, which way is out for all of it, and whether it is its bend that is in the way. */
@@ -700,10 +769,8 @@ export class BodyTouch<Name extends string = string> {
     /* From the middle of them every way out is as near, and an arm comes out on its own side: the way from its collarbone to its shoulder. */
     const deep = Math.min(1, (Math.max(end, bend) - TOO_DEEP) / TOO_DEEP);
     if (deep > 0) {
-      this.whereIs(limb.beside, A);
-      this.whereIs(limb.root, B);
-      vec3.subtract(B, B, A);
-      if (vec3.length(B) > 0) vec3.scaleAndAdd(way, way, vec3.normalize(B, B), 1.5 * deep);
+      vec3.transformQuat(B, limb.aside, turnIn(this.skeleton, limb.beside, NOW));
+      vec3.scaleAndAdd(way, way, B, 1.5 * deep);
       vec3.normalize(way, way);
     }
     PRESSED.depth = Math.max(end, bend);
@@ -725,7 +792,7 @@ export class BodyTouch<Name extends string = string> {
     HOW.tipTurn = turn;
     solveTwoBone(this.skeleton, pose, limb.root, limb.mid, limb.tip, TARGET, POLE, HOW);
     this.limits?.hold(limb.tip, pose.rotation, limb.tip * 4);
-    this.skeleton.applyPose(pose);
+    this.skeleton.applyPose(pose, limb.tip);
   }
 
   /**
@@ -790,7 +857,7 @@ export class BodyTouch<Name extends string = string> {
     this.close(limb, rest, ground, pose, dtSec);
     blend(limb, pose, weight);
     read(limb, pose, limb.last);
-    this.skeleton.applyPose(pose);
+    this.skeleton.applyPose(pose, limb.root);
   }
 
   /**
@@ -802,11 +869,14 @@ export class BodyTouch<Name extends string = string> {
    *
    * `stoppedBy` says of a limb what of them stops it, by joint, where that is not all of them: a kick to a belly goes past a knee that is in its way, and
    * the knee has to give.
+   *
+   * `dtSec` is how long it is since the frame before: one that nothing holds any more goes back to where it is animated as fast as a limb goes, and was there in one frame, a kick by most of a metre.
    */
   keepOff(
     pose: Pose,
     another: Another,
     stoppedBy?: Readonly<Partial<Record<Name, readonly JointRef[]>>>,
+    dtSec = 1 / 60,
   ): boolean {
     const { skeleton } = this;
     skeleton.applyPose(pose);
@@ -833,16 +903,18 @@ export class BodyTouch<Name extends string = string> {
       if (!fending.isKnown) forget(fending);
       vec3.copy(STOOD, limb.lies);
       this.carried(limb, fending, rider, 2);
+      HELD_OFF.set(fending.at);
       this.nearly(limb, ground);
       fending.wrong = Infinity;
       fending.seconds = 0;
       again(fending, this.wrongOff);
       /* Where it is animated, at once, where nothing is between: it is let go of, or they have come over the place it was kept at. */
       if (isIn && this.drawnBack(limb, ground, LANDS)) offer(fending, LANDS, this.wrongOff);
-      const isHome = !isIn && this.homeward(fending);
+      const isHome = !isIn && this.homeward(fending, dtSec);
       if (!isIn && !isHome && this.isClear(limb, ground)) offer(fending, ZERO, this.wrongOff);
       for (let k = 0; !isHome && k < FENDS; k += 1)
         if (!better(fending, this.wrongOff, SMALL, this.doesOff)) break;
+      if (!isIn) lets(HELD_OFF, fending.at, LETS_GO * dtSec);
       this.placeAt(fending.at, false);
       this.stands(limb, rider);
       /* Back where it is animated, it is let go of. */
@@ -851,7 +923,7 @@ export class BodyTouch<Name extends string = string> {
       fending.isKnown = isIn || off > 0.02;
       if (!fending.isKnown) {
         unkeep(limb, pose);
-        skeleton.applyPose(pose);
+        skeleton.applyPose(pose, limb.root);
       } else isAny = true;
     }
     return isAny;
@@ -957,10 +1029,11 @@ export class BodyTouch<Name extends string = string> {
   }
 
   /** Bring a limb that is animated where nobody is some of the way back to that, where that takes it into nobody. Whether it did. */
-  private homeward(fending: Laying): boolean {
+  private homeward(fending: Laying, dtSec: number): boolean {
     this.wrongOff(fending.at, SPARE);
     const was = this.inSome();
-    for (let k = 0; k < OFF; k += 1) LANDS[k] = (fending.at[k] as number) * HOMEWARD;
+    for (let k = 0; k < OFF; k += 1)
+      LANDS[k] = (fending.at[k] as number) * HOMEWARD ** (dtSec * 60);
     this.wrongOff(LANDS, SPARE);
     if (this.inSome() > Math.max(0, was)) return false;
     fending.at.set(LANDS);
@@ -1126,7 +1199,7 @@ export class BodyTouch<Name extends string = string> {
     this.placeAt(limb.laying.shown);
     for (const finger of limb.fingers) this.fold(finger, Math.max(0, finger.closed), pose);
     blend(limb, pose, much);
-    this.skeleton.applyPose(pose);
+    this.skeleton.applyPose(pose, limb.root);
   }
 
   /**
@@ -1243,7 +1316,7 @@ export class BodyTouch<Name extends string = string> {
       this.turnedBy(off, k, NEXT);
       for (let c = 0; c < 4; c += 1) pose.rotation[joint * 4 + c] = NEXT[c] as number;
     }
-    this.skeleton.applyPose(pose);
+    this.skeleton.applyPose(pose, limb.root);
   }
 
   /** One of the three joints of the limb that is being laid, turned so far off how it was animated and as far as it goes. */
@@ -1500,6 +1573,7 @@ export class BodyTouch<Name extends string = string> {
   private gathered(limb: Limb, pose: Pose): void {
     const { skeleton } = this;
     for (const finger of limb.fingers) this.fold(finger, EASY, pose);
+    /* All of them: the pose may be one that is tried and not the one that is shown. */
     skeleton.applyPose(pose);
     const turn = turnIn(skeleton, limb.tip, NOW);
     vec3.transformQuat(LOOKS, limb.looks, turn);
@@ -1522,7 +1596,7 @@ export class BodyTouch<Name extends string = string> {
       quat.multiply(NEXT, BY, NEXT);
       for (let c = 0; c < 4; c += 1) r[o + c] = NEXT[c] as number;
     }
-    skeleton.applyPose(pose);
+    skeleton.applyPose(pose, limb.tip);
   }
 
   /** Close every finger as far as it goes before it touches, each by itself. */
@@ -1531,7 +1605,7 @@ export class BodyTouch<Name extends string = string> {
     for (const finger of limb.fingers) {
       const folded = (closed: number): number => {
         this.fold(finger, closed, pose);
-        skeleton.applyPose(pose);
+        skeleton.applyPose(pose, limb.tip);
         if (rest.of === undefined) this.refresh();
         return this.nearestOf(finger.points, ground, rest.parts);
       };
@@ -1650,13 +1724,15 @@ export class BodyTouch<Name extends string = string> {
     const inBind = quat.invert(quat.create(), boundTurn(skeleton, tip));
     for (const v of [middle, looks, points]) vec3.transformQuat(v, v, inBind);
     const asks = joined(arm, hand);
+    const beside = own === root ? Math.max(0, joints[root]?.parent ?? 0) : own;
     const moved = [...new Set([root, mid, tip, ...fingers.flatMap((finger) => finger.joints)])];
     return {
       name,
       root,
       mid,
       tip,
-      beside: own === root ? Math.max(0, joints[root]?.parent ?? 0) : own,
+      beside,
+      aside: asideOf(skeleton, beside, root),
       joints: moved,
       pole: told.pole,
       asks,
@@ -1684,6 +1760,7 @@ export class BodyTouch<Name extends string = string> {
       bent: vec3.create(),
       movedRate: vec3.create(),
       bentRate: vec3.create(),
+      out: createWayOut(),
       rest: null,
       goes: 0,
       isLeaving: false,
@@ -1790,6 +1867,9 @@ const NEAREST = vec3.create();
 const STAYS = 4;
 /** What a frame leaves of how far off a limb is that is on its way back. */
 const HOMEWARD = 0.72;
+/** And how fast any joint of it is turned for that at most, in radians a second. */
+const LETS_GO = 11;
+const HELD_OFF = new Float64Array(OFF);
 const SOME = new Uint16Array(256);
 const ISNEAR = new Uint8Array(256);
 /** A limb is drawn back by so much at a time, in metres, and so often at the most. */
@@ -1820,6 +1900,7 @@ const BEND = vec3.create();
 const ALL_NEED = vec3.create();
 const ALL_BEND = vec3.create();
 const WAY = vec3.create();
+const OUT = vec3.create();
 const UP = vec3.create();
 const DOWN = vec3.create();
 const LOOKS = vec3.create();
@@ -1860,7 +1941,7 @@ function eased(depth: number): number {
 
 /**
  * Where a push that was so far, and changing so fast, is now that so much of it is needed: as much as is, or what it comes back to by itself
- * where that is still farther out. `now` and `rate` are left as they are to be asked again, `need` as what is to be done, and it says whether
+ * where that is still farther out that way. `now` and `rate` are left as they are to be asked again, `need` as what is to be done, and it says whether
  * that is more than was needed. It comes back as a spring does that never goes past, so that it neither starts nor stops at once.
  */
 function letGo(now: vec3, rate: vec3, need: vec3, dtSec: number): boolean {
@@ -1874,17 +1955,49 @@ function letGo(now: vec3, rate: vec3, need: vec3, dtSec: number): boolean {
     A[c] = (need[c] ?? 0) + (change + by) * e;
     B[c] = ((rate[c] ?? 0) - w * by) * e;
   }
-  const isSlower = vec3.length(A) > vec3.length(need) + 1e-4;
-  if (isSlower) {
-    vec3.copy(need, A);
-    vec3.copy(rate, B);
-  } else {
-    vec3.scale(rate, vec3.subtract(rate, need, now), 1 / dtSec);
+  /*
+   * It is as far out as is needed the way that it is needed, whatever it was. What it still has beside that is let go of like the rest: dropped where
+   * the way out goes round somebody, it was a hand's breadth in one frame.
+   */
+  const long = vec3.length(need);
+  const out = long > 1e-6 ? long - vec3.dot(A, need) / long : 0;
+  const isShort = out > 0;
+  if (isShort) vec3.scaleAndAdd(A, A, need, out / long);
+  if (isShort) {
+    vec3.scale(rate, vec3.subtract(rate, A, now), 1 / dtSec);
     /* One that came from nowhere, of a clip that was cut to, is not on its way anywhere. */
     if (vec3.length(rate) > 2) vec3.set(rate, 0, 0, 0);
-  }
+  } else vec3.copy(rate, B);
+  const isMore = vec3.distance(A, need) > 1e-4;
+  if (isMore) vec3.copy(need, A);
   vec3.copy(now, need);
-  return isSlower;
+  return isMore;
+}
+
+/** How far off a limb is, brought from what it was no nearer to what it is to be than so far for any of its joints. */
+function lets(was: Float64Array, to: Float64Array, most: number): void {
+  let far = 0;
+  for (let k = 0; k < OFF; k += 3)
+    far = Math.max(
+      far,
+      Math.hypot(
+        (to[k] as number) - (was[k] as number),
+        (to[k + 1] as number) - (was[k + 1] as number),
+        (to[k + 2] as number) - (was[k + 2] as number),
+      ),
+    );
+  if (far <= most) return;
+  for (let k = 0; k < OFF; k += 1)
+    to[k] = (was[k] as number) + (((to[k] as number) - (was[k] as number)) * most) / far;
+}
+/** The way from one joint to another as they were built, told in the first: level, where they are not one over the other, since a shoulder is up from a chest too. */
+function asideOf(skeleton: Skeleton, from: number, to: number): vec3 {
+  const way = vec3.subtract(vec3.create(), boundAt(skeleton, to), boundAt(skeleton, from));
+  const up = way[1];
+  way[1] = 0;
+  if (vec3.length(way) < Math.abs(up) * 0.3) way[1] = up;
+  vec3.normalize(way, way);
+  return vec3.transformQuat(way, way, quat.invert(quat.create(), boundTurn(skeleton, from)));
 }
 
 /**

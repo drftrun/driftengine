@@ -49,8 +49,10 @@ const work = new Float64Array(16);
 /**
  * A leg bent so that its ball is at `ball` and its ankle at `ankle`, the knee on the side it was and the foot turned by `round`.
  * One that is out straight before it is there lifts its heel, as a leg does. Answers whether it came to its place.
+ *
+ * `tilt` is how its sole is laid over beside that, four numbers: `ball` and `ankle` are where they are with it laid so.
  */
-export function bendLeg(f: LegJoints, pose: Pose, round: number): boolean {
+export function bendLeg(f: LegJoints, pose: Pose, round: number, tilt = UNTILTED): boolean {
   const h = f.thigh * 3;
   const n = f.shin * 3;
   const e = f.foot * 3;
@@ -103,6 +105,7 @@ export function bendLeg(f: LegJoints, pose: Pose, round: number): boolean {
   ontoInto(work, 4, lx, ly, lz, wx * d - kx, wy * d - ky, wz * d - kz);
   joinInto(work, 4, work, 4, turns, f.shin * 4);
   aboutInto(work, 8, 0, 1, 0, round);
+  joinInto(work, 8, tilt, 0, work, 8);
   joinInto(work, 12, work, 8, turns, f.toe * 4);
   joinInto(work, 8, work, 8, turns, f.foot * 4);
   ontoInto(
@@ -124,6 +127,7 @@ export function bendLeg(f: LegJoints, pose: Pose, round: number): boolean {
   return reached;
 }
 const raised = new Float64Array(4);
+const UNTILTED = new Float64Array([0, 0, 0, 1]);
 
 /** An ankle its hip cannot reach brought round the ball of its foot until it can. Answers whether a heel goes that far. */
 function heelUp(hx: number, hy: number, hz: number, most: number, long: number): boolean {

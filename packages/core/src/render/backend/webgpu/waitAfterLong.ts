@@ -4,13 +4,13 @@
  * A lit program that says everything a surface can do needs more registers than such a card has, and keeps the rest in memory; what
  * is drawn next reads there what is still being written. It shows as pixels of one bright colour scattered over people and hair,
  * and as a grain over all of it, until the lean programs stand in the whole one's place (`shaders/flat/lean.ts`), and for good
- * on a surface that never has a lean one, such as skin under several lamps. Measured on an Iris Xe with only whole programs, by the
+ * on a surface whose lean one is long as well (`shaders/flat/registers.ts`), such as glass, or skin under several lamps. Measured on an Iris Xe with only whole programs, by the
  * pixels far too blue in a picture: 108 to 507 in five of them, and none in ten with this. `spillsShow` is the same on WebGL2.
  *
  * **WebGPU has no word for waiting, and an occlusion query is one**: to count what a draw covers, the driver finishes the draws
  * before it and then the draw itself. Nobody reads the count.
  *
- * What it gives up is that card's working on two draws at once, for these draws alone; every other card, and every lean draw, is
+ * What it gives up is that card's working on two draws at once, for these draws alone; every other card, and every draw that keeps nothing in memory, is
  * left as it was. What would make it wrong is a driver that counts without waiting, or a pass that asks queries of its own.
  */
 
@@ -23,13 +23,13 @@ interface Waiting extends GPURenderPassEncoder {
   isLong?: boolean;
 }
 
-/** The device's whole lit programs, which `PipelineCache` tells of as it builds them; absent on a card that has no need. */
+/** The device's long lit programs, which `PipelineCache` tells of as it builds them; absent on a card that has no need. */
 const longOf = new WeakMap<GPUDevice, WeakSet<GPURenderPipeline>>();
 
 /** Whether this is a card whose driver lets one program's spilled registers show in the next. Which driver it is, WebGPU does not say. */
 export const needsWaits = (device: GPUDevice): boolean => device.adapterInfo?.vendor === 'intel';
 
-/** A whole lit program was built. */
+/** A long lit program was built: the whole one, or a lean one that `shaders/flat/registers.ts` says is. */
 export function tellLong(device: GPUDevice, pipeline: GPURenderPipeline): void {
   longOf.get(device)?.add(pipeline);
 }

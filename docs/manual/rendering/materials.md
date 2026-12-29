@@ -606,6 +606,9 @@ direction the light arrives from, and give every lightmapped mesh a second set o
 coordinates on its page. `examples/lightmaps/` bakes a room on the CPU, a lamp and the soft
 shadow of a box, and draws it this way.
 
+The same goes for occlusion baked into a model: bake what moves apart from what it sits in. A magazine that
+was baked inside its grip is black when it comes out.
+
 ```ts sample=snippets/lightmaps.ts#page
 /** A floor lit by the left half of a page: the page uploaded, the mesh given its coordinates. */
 export function bakedFloor(

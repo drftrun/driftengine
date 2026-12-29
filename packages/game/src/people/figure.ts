@@ -106,7 +106,7 @@ export function figureOf(look: Look): Figure {
   };
 
   for (const layer of body.layers) {
-    const made = surfaceOf(layer.field, layer.low, layer.high, layer.cell, body.focus);
+    const made = surfaceOf(layer.field, layer.low, layer.high, layer.cell, body.focus, layer.shade);
     const first = positions.length / 3;
     const count = made.positions.length / 3;
     const hidden = new Uint8Array(count);

@@ -361,7 +361,9 @@ the shoulder. The solve is closed form, so its answer does not depend on an iter
 
 Options follow the pole. `limits` keeps the bend to its own line and swings the limb round until its
 first joint allows it, so the hand still arrives. `weight` does part of it, `tipTurn` says how what
-is at the end is turned, a sole flat on a slope, and `ease` slows a limb down before it is straight.
+is at the end is turned, a sole flat on a slope, and `ease` slows a limb down before it is straight. A foot that
+stands is drawn in by `ease` near full stretch and seems to slide: leave it out there, and see
+[People in a world](people-in-a-world.md).
 `solveChain` does the same for more than two bones, a spine or a tail, and `solveAim` turns a chain
 to look at something, each joint a share of it.
 

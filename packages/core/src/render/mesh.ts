@@ -186,7 +186,7 @@ export class Mesh {
   private readonly constants: { readonly location: number; readonly value: readonly number[] }[] =
     [];
   /** `lacks`, worked out once for each way it is asked, for as many constants as there were. */
-  private readonly lacking: [number, number, number] = [-1, -1, -1];
+  private readonly lacking: [number, number] = [-1, -1];
   private lackingOf = -1;
   /** The colour and the glow every vertex shares, where `lacks` says it does. */
   readonly shared = new Float32Array(4);
@@ -194,10 +194,10 @@ export class Mesh {
   /**
    * What this mesh's vertices have nothing to say in, as `absentVaryings` counts it, and whether they share
    * a colour and a glow. Another attribute every vertex shares is a constant here too, of its own value and
-   * not the absent one's, so it is not lacking. `tinted` is a draw with a colour of its own, or a batch
-   * with an instance that has one or an opacity.
+   * not the absent one's, so it is not lacking. `tinted` is a batch with an instance that has a colour of its own or an
+   * opacity: a single draw's colour is told beside the shared one.
    */
-  lacks(instanced: boolean, tinted: boolean): number {
+  lacks(tinted: boolean): number {
     if (this.lackingOf !== this.constants.length) {
       this.lackingOf = this.constants.length;
       const has = (name: string): boolean => {
@@ -212,10 +212,9 @@ export class Mesh {
       const glowing = glow === undefined ? 0 : SHARED_GLOW;
       this.lacking[0] =
         absentVaryings(has, false) | glowing | (color === undefined ? 0 : SHARED_COLOR);
-      this.lacking[1] = absentVaryings(has, false) | glowing;
-      this.lacking[2] = absentVaryings(has, true) | glowing;
+      this.lacking[1] = absentVaryings(has, true) | glowing;
     }
-    return this.lacking[tinted ? (instanced ? 2 : 1) : 0] as number;
+    return this.lacking[tinted ? 1 : 0] as number;
   }
 
   /**

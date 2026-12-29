@@ -77,7 +77,7 @@ describe('somebody who stands at ease', () => {
       const pose = kept(2, { seed }).at(-1) as Pose;
       const side = onLeft(pose) > 0.5 ? 1 : -1;
       const on = 0.5 + (onLeft(pose) - 0.5) * side;
-      expect(on, `seed ${seed}`).toBeGreaterThan(0.72);
+      expect(on, `seed ${seed}`).toBeGreaterThan(0.58);
       expect(on, `seed ${seed}`).toBeLessThan(0.88);
       expect(leftUp(pose, 'leftThigh', 'rightThigh') * side).toBeGreaterThan(4);
       expect(leftUp(pose, 'leftUpperArm', 'rightUpperArm') * side).toBeLessThan(-2);
@@ -104,8 +104,8 @@ describe('somebody who stands at ease', () => {
     const overs: number[] = [];
     let [leg, from] = [Math.sign((on[0] as number) - 0.5), 0];
     on.forEach((x, f) => {
-      if ((x - 0.5) * leg > 0.2) from = f;
-      if ((x - 0.5) * leg > -0.2) return;
+      if ((x - 0.5) * leg > 0.08) from = f;
+      if ((x - 0.5) * leg > -0.08) return;
       overs.push((f - from) * FRAME);
       [leg, from] = [-leg, f];
     });
@@ -113,11 +113,12 @@ describe('somebody who stands at ease', () => {
     expect(overs.length).toBeGreaterThan(12);
     expect(overs.length).toBeLessThan(50);
     expect(Math.min(...overs)).toBeGreaterThan(0.3);
-    expect(Math.max(...overs)).toBeLessThan(1.5);
+    expect(Math.max(...overs)).toBeLessThan(2);
     const went = all.map((pose) => seenAt(pose, HERE, 'hips'));
     for (let f = 2; f < went.length; f += 1) {
       const [a, b, c] = [went[f - 2], went[f - 1], went[f]] as [V, V, V];
-      expect(far(b, c)).toBeLessThan(0.008);
+      /* No faster than a fifth of a metre a second: more, and somebody who waits sways. */
+      expect(far(b, c)).toBeLessThan(0.2 * FRAME);
       expect(Math.hypot(c[0] - 2 * b[0] + a[0], c[1] - 2 * b[1] + a[1])).toBeLessThan(8e-4);
     }
   });

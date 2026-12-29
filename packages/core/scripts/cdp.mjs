@@ -26,7 +26,8 @@
  *     client.close();
  *     await browser.close();
  */
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -307,6 +308,7 @@ export async function connect(port, { timeoutMs = 10_000 } = {}) {
       },
       async screenshot(path) {
         const shot = await call('Page.captureScreenshot', { format: 'png' });
+        await mkdir(dirname(path), { recursive: true });
         await writeFile(path, Buffer.from(shot.data, 'base64'));
         return path;
       },

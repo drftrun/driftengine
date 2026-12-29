@@ -18,6 +18,7 @@
 import { Followers } from './follow.ts';
 import type { HairLocks } from './locks.ts';
 import { atLeast, countLocks, freedomOf, outOf } from './locks.ts';
+import { shared } from './tied.ts';
 
 /** How stiff hair is, how freely it swings, and what slows it. */
 export interface HairMotionOptions {
@@ -40,6 +41,11 @@ export interface HairMotionOptions {
    * of thousands of wisps: 400 to a head are enough that nobody can tell. Left out, every lock is worked out.
    */
   readonly guides?: number;
+  /**
+   * Which places go after a row of joints and not by themselves, as `tieLocks` tells it: a ponytail, a braid. Where the joints are is told by `tell`, in every
+   * frame, and until it is they stay as they were modelled.
+   */
+  readonly tied?: Float32Array;
 }
 
 /** What hair is kept out of: seven numbers each, two ends of a line and how far about it. In the world. */
@@ -90,6 +96,10 @@ export class HairMotion {
   private readonly between = new Float32Array(16);
   private left = 0;
   private isPlaced = false;
+  /** Whether each lock goes after a row of joints, how far each place of it is along that, and where the joints have gone. */
+  private readonly isTied: Uint8Array;
+  private readonly tied: Float32Array | null;
+  private joints: ArrayLike<number> | null = null;
 
   constructor(
     private readonly locks: HairLocks,
@@ -98,8 +108,18 @@ export class HairMotion {
     this.count = countLocks(locks);
     const { steps } = locks;
     this.free = atLeast(freedomOf(locks), steps, options.swing ?? 0);
-    const swings = Uint32Array.from({ length: this.count }, (_, k) => k).filter((k) =>
-      this.free.subarray(k * steps + 2, (k + 1) * steps).some((one) => one > LEAST),
+    this.tied = options.tied ?? null;
+    if (this.tied !== null && this.tied.length !== this.count * steps)
+      throw new Error(
+        `hair: ${this.count * steps} places, and ${this.tied.length} are told where they are tied`,
+      );
+    this.isTied = Uint8Array.from({ length: this.count }, (_, k) =>
+      this.tied?.subarray(k * steps, (k + 1) * steps).some((one) => one >= 0) === true ? 1 : 0,
+    );
+    const swings = Uint32Array.from({ length: this.count }, (_, k) => k).filter(
+      (k) =>
+        this.isTied[k] === 1 ||
+        this.free.subarray(k * steps + 2, (k + 1) * steps).some((one) => one > LEAST),
     );
     const { guides = Infinity } = options;
     if (!(guides >= 1)) throw new Error(`hair: ${guides} guides are none to go after`);
@@ -151,6 +171,14 @@ export class HairMotion {
     this.followers?.follow(this.guideLine, this.guideOut);
   }
 
+  /**
+   * Where the joints are that some of it is tied to, for the next `step` and from then on: how far each has gone from where it was modelled, in the space of the head, sixteen numbers each. `tiedJoints` has
+   * them of a skeleton. Null leaves what is tied as it was modelled.
+   */
+  tell(joints: ArrayLike<number> | null): void {
+    this.joints = joints;
+  }
+
   /** As it was modelled, on the head as it is, and still: for a cut to another shot, or a new round. */
   reset(): void {
     this.isPlaced = false;
@@ -177,6 +205,7 @@ export class HairMotion {
     ) {
       this.head.set(head);
       this.place(this.head, solids);
+      this.goesAlong();
       return;
     }
     from.set(this.head);
@@ -184,7 +213,10 @@ export class HairMotion {
     const due = Math.floor(this.left / STEP + 1e-6);
     this.left = Math.max(0, this.left - due * STEP);
     const steps = Math.min(MOST_STEPS, due);
-    if (steps === 0) return;
+    if (steps === 0) {
+      this.goesAlong();
+      return;
+    }
     for (let i = 1; i <= steps; i += 1) {
       const t = i / steps;
       for (let k = 0; k < 16; k += 1) between[k] = at4(from, k) * (1 - t) + (head[k] as number) * t;
@@ -192,6 +224,47 @@ export class HairMotion {
     }
     this.head.set(head);
     this.say();
+    this.goesAlong();
+  }
+
+  /** What is tied where its joints have it: each place by the one it hangs by, and by halves where two of them meet. */
+  private goesAlong(): void {
+    const { tied, joints, guideLine, guideOut } = this;
+    if (tied === null || joints === null) return;
+    const { steps, line, out } = this.locks;
+    const many = joints.length / 16;
+    let most = 0;
+    for (let q = 0; q < this.guides.length; q += 1) {
+      const k = this.guides[q] as number;
+      if (this.isTied[k] === 0) continue;
+      for (let s = 0; s < steps; s += 1) {
+        const i = k * steps + s;
+        const x = tied[i] as number;
+        const o = i * 3;
+        if (x >= 0) shared(x, many, BY);
+        for (let c = 0; c < 3; c += 1) {
+          let at = line[o + c] as number;
+          let way = out[o + c] as number;
+          if (x >= 0) {
+            at = put(joints, BY.by, line, o, c, 1) * (1 - BY.share);
+            way = put(joints, BY.by, out, o, c, 0) * (1 - BY.share);
+            /* Before the first of them is the head, which goes nowhere in its own space. */
+            at +=
+              (BY.other < 0 ? (line[o + c] as number) : put(joints, BY.other, line, o, c, 1)) *
+              BY.share;
+            way +=
+              (BY.other < 0 ? (out[o + c] as number) : put(joints, BY.other, out, o, c, 0)) *
+              BY.share;
+          }
+          most = Math.max(most, Math.abs(at - (guideLine[o + c] as number)));
+          guideLine[o + c] = at;
+          guideOut[o + c] = way;
+        }
+      }
+    }
+    if (most <= 5e-5) return;
+    this.hasMoved = true;
+    this.isBehind = true;
   }
 
   private place(head: Float32Array, solids?: HairSolids): void {
@@ -254,6 +327,7 @@ export class HairMotion {
     ];
     for (let q = 0; q < this.guides.length; q += 1) {
       const k = this.guides[q] as number;
+      if (this.isTied[k] === 1) continue;
       const first = k * steps;
       const thick = Math.min(0.006, (wide[k * 2] as number) * 0.4 * size);
       for (let s = 0; s < steps; s += 1) {
@@ -364,7 +438,9 @@ export class HairMotion {
     const [ox, oy, oz] = [at4(head, 12), at4(head, 13), at4(head, 14)];
     const { steps } = this.locks;
     for (let q = 0; q < this.guides.length * steps; q += 1) {
-      const i = ((this.guides[Math.floor(q / steps)] as number) * steps + (q % steps)) * 3;
+      const k = this.guides[Math.floor(q / steps)] as number;
+      if (this.isTied[k] === 1) continue;
+      const i = (k * steps + (q % steps)) * 3;
       const x = (now[i] as number) - ox;
       const y = (now[i + 1] as number) - oy;
       const z = (now[i + 2] as number) - oz;
@@ -436,3 +512,23 @@ function pushOut(now: Float32Array, o: number, solids: HairSolids, j: number, le
   now[o + 1] = (now[o + 1] as number) + dy * k;
   now[o + 2] = (now[o + 2] as number) + dz * k;
 }
+
+/** Which joints a place goes by: written to again for each. */
+const BY = { by: 0, other: 0, share: 0 };
+/** One number of a place, or of a way where `placed` is 0, moved as a joint is. */
+const put = (
+  joints: ArrayLike<number>,
+  j: number,
+  of: Float32Array,
+  o: number,
+  c: number,
+  placed: 0 | 1,
+): number => {
+  const m = j * 16 + c;
+  return (
+    (joints[m] as number) * (of[o] as number) +
+    (joints[m + 4] as number) * (of[o + 1] as number) +
+    (joints[m + 8] as number) * (of[o + 2] as number) +
+    (joints[m + 12] as number) * placed
+  );
+};

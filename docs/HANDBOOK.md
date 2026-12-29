@@ -1359,6 +1359,8 @@ What a body can do is told beside the model and checked as it is baked, by `--li
   frames is let by. A pose that is meant to be wrong goes under `free`, for that clip.
 - **`solid` takes the meshes as they are dressed.** Leave hair out by listing the others under `solid.meshes`, or a hand cannot go to a
   head. A loose coat is where it hangs at rest.
+- **`"helpers": true` beside `person` puts joints in between**, that go part of the way of an elbow, a wrist, a shoulder and a hip. A vertex that two joints share goes to the sum of two
+  turns, which is smaller than either: at a hundred and thirty degrees less than half. The clips and the numbers of the joints that were there stay as they are.
 - **Say what rests.** A hand near a hip is not taken to be on it. Put it within a hand's length of there with its elbow out, and say `rests`.
 - **A pad held by two joints shrinks as they turn.** `rigid` refuses it. Give it one joint, or a joint of its own that `follows` half of the
   arm.

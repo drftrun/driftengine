@@ -94,6 +94,8 @@ export interface Surface {
  * A point in each cell the surface passes through, at the middle of where it crosses the cell's edges, and a square
  * between the four cells around each edge that is crossed. It gives rounder and fewer triangles than the method that
  * puts points on the edges, and what it gives up is a sharp corner smaller than a cell, which no body has.
+ *
+ * `shade` is the distance it is lit by, where that is another: a gap no wider than a cell is a dark hole by its own.
  */
 export function surfaceOf(
   field: Distance,
@@ -101,6 +103,7 @@ export function surfaceOf(
   high: readonly [number, number, number],
   cell: number,
   focus: (x: number, y: number, z: number, r: number) => void = () => undefined,
+  shade: Distance = field,
 ): Surface {
   const [nx, ny, nz] = [0, 1, 2].map(
     (k) => Math.ceil(((high[k] as number) - (low[k] as number)) / cell) + 1,
@@ -169,9 +172,9 @@ export function surfaceOf(
     const z = low[2] + (k + sz / n) * cell;
     point[at(i, j, k)] = positions.length / 3;
     positions.push(x, y, z);
-    const gx = field(x + eps, y, z) - field(x - eps, y, z);
-    const gy = field(x, y + eps, z) - field(x, y - eps, z);
-    const gz = field(x, y, z + eps) - field(x, y, z - eps);
+    const gx = shade(x + eps, y, z) - shade(x - eps, y, z);
+    const gy = shade(x, y + eps, z) - shade(x, y - eps, z);
+    const gz = shade(x, y, z + eps) - shade(x, y, z - eps);
     const length = Math.hypot(gx, gy, gz) || 1;
     normals.push(gx / length, gy / length, gz / length);
   };

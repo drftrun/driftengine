@@ -20,6 +20,7 @@ import {
   checkClip,
   checkSkin,
   checkTouch,
+  helperJoints,
   personHands,
   personLimits,
   refuseClips,
@@ -34,6 +35,11 @@ import type { AnimationClip, ClipRest, DrftSkin, MeshData } from '../packages/dr
 export interface BodyRules {
   /** Which joint of the skeleton is which part of a person: their limits are then worked out from where the joints are. */
   readonly person?: PersonJoints;
+  /**
+   * Put joints into it that keep its skin its size where a wrist is turned over, a shoulder lifted and an elbow folded: see `helperJoints`. Needs `person`. A
+   * skeleton that has such joints already has no use for them.
+   */
+  readonly helpers?: boolean;
   /** A limit a joint, over what a person has: a `JointLimit` without its joint, or null for a joint that is free. */
   readonly limits?: Readonly<Record<string, unknown>>;
   /** Whom a joint follows, as `drift_follows` says it. */
@@ -89,7 +95,16 @@ export function withRules(
   meshes: readonly MeshData[],
   rules: BodyRules | undefined,
   warn: (line: string) => void,
-): { readonly skins: readonly DrftSkin[]; readonly clips: readonly AnimationClip[] } {
+): {
+  readonly skins: readonly DrftSkin[];
+  readonly clips: readonly AnimationClip[];
+  readonly meshes: readonly MeshData[];
+} {
+  if (rules?.helpers === true) {
+    const helped = withHelpers(skins, meshes, rules);
+    skins = helped.skins;
+    meshes = helped.meshes;
+  }
   let moving = clips;
   const held = skins.map((skin) => {
     const { joints } = skin;
@@ -112,7 +127,11 @@ export function withRules(
     for (const j of over) known.delete(j);
     for (const one of own.limits ?? []) known.set(one.joint, one);
     const limits = [...known.values()].sort((a, b) => a.joint - b.joint);
-    const follows = own.follows ?? skin.follows;
+    /* What the rules say of the joints there were, and what those that were put in go along with. */
+    const follows =
+      own.follows === undefined || rules?.helpers !== true
+        ? (own.follows ?? skin.follows)
+        : [...own.follows, ...(skin.follows ?? [])];
     for (const mesh of rules?.rigid ?? []) {
       const one = meshes[mesh];
       if (one === undefined)
@@ -186,7 +205,40 @@ export function withRules(
       ...(solid === undefined ? {} : { solid }),
     };
   });
-  return { skins: held, clips: moving };
+  return { skins: held, clips: moving, meshes };
+}
+
+/** A model whose one skin has its helper joints, and its meshes held by them. */
+function withHelpers(
+  skins: readonly DrftSkin[],
+  meshes: readonly MeshData[],
+  { person }: BodyRules,
+): { readonly skins: readonly DrftSkin[]; readonly meshes: readonly MeshData[] } {
+  const [skin, ...others] = skins;
+  if (person === undefined)
+    throw new Error(
+      '--limits: `helpers` needs `person`, which says what joint is which part of one',
+    );
+  if (skin === undefined || others.length > 0)
+    throw new Error(
+      `--limits: \`helpers\` is for a model of one skin, and this has ${skins.length}`,
+    );
+  const skinned = meshes.filter((mesh) => mesh.joints !== undefined);
+  const helped = helperJoints(skin, person, skinned);
+  let next = 0;
+  return {
+    skins: [
+      {
+        ...skin,
+        joints: helped.joints,
+        inverseBind: helped.inverseBind,
+        follows: [...(skin.follows ?? []), ...helped.follows],
+      },
+    ],
+    meshes: meshes.map((mesh) =>
+      mesh.joints === undefined ? mesh : (helped.meshes[next++] as MeshData),
+    ),
+  };
 }
 
 type SaidRest = NonNullable<BodyRules['rests']>[string][number];

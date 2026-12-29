@@ -2,11 +2,10 @@
 /**
  * Is a lamp lit the same on a GPU that offers a small uniform grid as on one that offers a large one?
  *
- * **WebGL2 builds the lit shader at eight lamps where a part offers 256 fragment uniform vectors**, a
- * phone's usual answer, and tells a game so through `shadedLights`, which the manual says to size a
- * `PointLightBuffer` by. A game that did was lit by no lamp at all: every array of a buffer of eight
- * was shorter than the sixteen the engine declares elsewhere, so each was taken for one that was never
- * bound and replaced by lamps of no colour at the origin.
+ * A part that offers 256 fragment uniform vectors, a phone's usual answer, was given a lit shader of eight lamps until 4.30.0, and a
+ * game that sized its lamps by that was lit by none of them. Since then the lamps are in a block of their own, which that limit does
+ * not count, and every part shades sixteen. So what is held here is that such a part is asked, is told of nothing left out, and draws
+ * what the others draw.
  *
  * The limit is a number the page asks for, so this answers it with 256 and leaves the rest of the
  * machine alone: one lamp behind a banner, drawn by both builds of the shader, is the same picture.
@@ -33,7 +32,9 @@ const REGION = { x0: 0, y0: 0, x1: WIDTH, y1: HEIGHT - 40 };
 const SMALL = `(() => {
   const ask = WebGL2RenderingContext.prototype.getParameter;
   WebGL2RenderingContext.prototype.getParameter = function (name) {
-    return name === this.MAX_FRAGMENT_UNIFORM_VECTORS ? 256 : ask.call(this, name);
+    if (name !== this.MAX_FRAGMENT_UNIFORM_VECTORS) return ask.call(this, name);
+    globalThis.asked = (globalThis.asked ?? 0) + 1;
+    return 256;
   };
 })()`;
 
@@ -51,7 +52,8 @@ async function shoot(light, beforeLoad) {
   try {
     await page.settled('globalThis.__drawn', { settleMs: 500 });
     const shot = await page.call('Page.captureScreenshot', { format: 'png' });
-    return { image: decodePng(Buffer.from(shot.data, 'base64')), said: page.logs };
+    const asked = Number(await page.eval('globalThis.asked ?? 0'));
+    return { image: decodePng(Buffer.from(shot.data, 'base64')), said: page.logs, asked };
   } finally {
     await page.close();
   }
@@ -62,7 +64,8 @@ try {
   const small = await shoot('lamp', SMALL);
   const dark = await shoot('none', SMALL);
   const fitted = small.said.filter((line) => line.includes('fragment uniform vectors'));
-  check('the small build was made', fitted.length === 1, fitted[0] ?? 'nothing said so');
+  check('the engine asked, and was told 256', small.asked > 0, `asked ${small.asked} times`);
+  check('and leaves nothing out for it', fitted.length === 0, fitted[0] ?? '');
   const lit = compare(small.image, dark.image, { region: REGION, tolerance: 2 });
   check('the lamp lights it', lit.changed > 10_000, `${lit.changed} px from no lamp at all`);
   const same = compare(full.image, small.image, { region: REGION, tolerance: 2 });

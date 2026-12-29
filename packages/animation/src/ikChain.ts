@@ -101,7 +101,7 @@ export function solveChain(
     }
   }
   if (weight < 1) partly(pose, chain, n - 1, weight);
-  skeleton.applyPose(pose);
+  skeleton.applyPose(pose, chain[0]);
   return there && within;
 }
 
@@ -142,7 +142,7 @@ export function solveAim(
         quat.slerp(BY, NONE, BY, Math.min(1, mine / left));
         applyWorldRotation(skeleton, pose, j, BY);
         if (limits?.keeps(j) === true) limits.hold(j, pose.rotation, j * 4, 'hard');
-        skeleton.applyPose(pose);
+        skeleton.applyPose(pose, j);
         off = offBy(skeleton, last, forward);
       }
       left -= mine;
@@ -150,7 +150,7 @@ export function solveAim(
   }
   if (weight < 1) {
     partly(pose, joints, n, weight);
-    skeleton.applyPose(pose);
+    skeleton.applyPose(pose, joints[0]);
     off = offBy(skeleton, last, forward);
   }
   return off;

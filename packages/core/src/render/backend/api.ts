@@ -6,6 +6,7 @@ import type { Camera } from '../camera.ts';
 import type { ReadonlyMat4 } from 'gl-matrix';
 import type { MeshData } from '../mesh.ts';
 import type { ProbeBakeOptions } from '../reflectionProbe.ts';
+import type { FrameLamps } from '../shaders/flat/switches.ts';
 import type { Renderer, TranslucentMeshOptions } from './webgl2/renderer.ts';
 import type { InstancedOptions, MeshInstances } from '../instances.ts';
 import type { MirrorHandle, MirrorOptions, MirrorPlane } from '../surfaceMirror.ts';
@@ -257,6 +258,19 @@ export interface ReadyOptions {
    * `RenderQuality.leanShaders` is off.
    */
   readonly leanShaders?: boolean;
+  /**
+   * What else those scenes may be lit by, beside the lamps of what was drawn so far: a surface has a lean shader for a frame with no lamp
+   * (`'none'`), for one whose lamps are points and nothing more (`'bare'`), and for one with any that casts a shadow, has a cone, a
+   * profile or a cookie, or is a rectangle (`'all'`). Each thing is made for every one of those the game has shown, whichever it was
+   * drawn under, so it is enough to draw it once; name one here that will come and has not been shown yet.
+   */
+  readonly lamps?: readonly FrameLamps[];
+  /**
+   * Told how many of what is waited for are made and of how many, once at the start and again as each lands: what a loading bar is
+   * filled with, `(made, of) => bar.set('shaders', made / of)` with a `SplashProgress`. Neither number falls, `of` may grow while a
+   * game waits, and the last call has them equal. Not called where there is nothing to make.
+   */
+  readonly onProgress?: (made: number, of: number) => void;
 }
 
 /** Which of a draw's pipelines `prepareMesh` and `prepareInstanced` compile beside the opaque ones. */

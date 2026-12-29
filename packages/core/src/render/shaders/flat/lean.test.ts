@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 
-import { leanGlsl } from './lean.ts';
+import { LEAN_SWITCHES_GLSL } from './lean.ts';
 import { modelsGlsl } from './models.ts';
-import { MATERIAL_SWITCHES, SURFACE_EXTRAS } from './switches.ts';
+import { SURFACE_PARTS } from './switches.ts';
 
 /*
  * A lean program is cut without these whatever shades the surface, which holds for as long as no shading model reads one: a
@@ -11,9 +11,8 @@ import { MATERIAL_SWITCHES, SURFACE_EXTRAS } from './switches.ts';
 it('NO SHADING MODEL READS WHAT A LEAN PROGRAM IS CUT WITHOUT', () => {
   const models = modelsGlsl(true);
   expect(models).toContain('MODEL_SKIN');
-  const cut = [SURFACE_EXTRAS, ...MATERIAL_SWITCHES];
-  expect(cut.filter((name) => new RegExp(`\\b${name}\\b`).test(models))).toEqual([]);
-  /* Nor the uniforms the first of them stands in front of, by which a model could read one all the same. */
+  expect(SURFACE_PARTS.filter((name) => new RegExp(`\\b${name}\\b`).test(models))).toEqual([]);
+  /* Nor the uniforms the first three stand in front of, by which a model could read one all the same. */
   const extras = [
     'uClipPlane',
     'uWriteMode',
@@ -24,5 +23,5 @@ it('NO SHADING MODEL READS WHAT A LEAN PROGRAM IS CUT WITHOUT', () => {
     'uTextureRelief',
   ];
   expect(extras.filter((name) => new RegExp(`\\b${name}\\b`).test(models))).toEqual([]);
-  expect(leanGlsl(true, true, true)).toContain(`const bool ${SURFACE_EXTRAS} = true;`);
+  expect(LEAN_SWITCHES_GLSL).toContain('const bool SURFACE_EXTRAS = true;');
 });

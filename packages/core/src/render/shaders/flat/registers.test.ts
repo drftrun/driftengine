@@ -1,0 +1,57 @@
+import { expect, it } from 'vitest';
+
+import type { ModelKey } from '../../surfaceCode.ts';
+import { isLong } from './registers.ts';
+import { leanDraw, PART, type FrameLamps, type LitSwitch, type SurfacePart } from './switches.ts';
+
+/*
+ * Each is a program that Mesa's own compiler made for an Iris Xe (RPL-U), and how many registers it kept in memory:
+ * `scripts/intel-registers.ts` makes them. One that keeps some and is not waited for is a scatter of bright pixels over whatever is
+ * drawn next, and nothing was waited for in 4.30.2 where skin and hair stand under a lamp that casts, or glass under none.
+ */
+const COMPILED: readonly [LitSwitch[], ModelKey | null, SurfacePart[], FrameLamps, number][] = [
+  [[], null, [], 'all', 0],
+  [[], null, ['SURFACE_CUTS'], 'all', 0],
+  [[], null, ['SURFACE_DETAIL'], 'all', 0],
+  [['MOVING_SUN'], null, [], 'all', 0],
+  [['MOVING_SUN'], null, ['SURFACE_DETAIL'], 'all', 0],
+  [[], 'eye', [], 'all', 0],
+  [[], 'lightmap', [], 'all', 0],
+  [['WEATHER'], null, [], 'none', 0],
+  [[], null, ['SURFACE_OVERLAY'], 'none', 0],
+  [[], 'skin', [], 'bare', 0],
+  [[], 'hair', [], 'none', 0],
+  [[], null, ['SURFACE_GLASS'], 'all', 33],
+  [[], null, ['SURFACE_GLASS'], 'bare', 13],
+  [[], null, ['SURFACE_GLASS'], 'none', 15],
+  [[], null, ['SURFACE_RELIEF'], 'none', 10],
+  [['WEATHER'], null, [], 'all', 5],
+  [['BASE_DECALS'], null, [], 'all', 2],
+  [['LIGHT_FIXTURES'], null, [], 'all', 8],
+  [['GLASS_SHADOWS'], null, [], 'all', 17],
+  [['CLUSTERED_LIGHTS'], null, [], 'bare', 7],
+  [[], 'skin', [], 'all', 15],
+  [[], 'hair', [], 'all', 19],
+  [[], 'finish', [], 'none', 2],
+  [['MOVING_SUN', 'WEATHER'], 'skin', [], 'none', 5],
+  [['MOVING_SUN', 'WEATHER'], null, ['LAYERED'], 'all', 8],
+  [['MOVING_SUN', 'WEATHER'], null, ['WORLD_UVS'], 'all', 9],
+];
+
+it('A PROGRAM THAT KEEPS REGISTERS IN MEMORY ON AN INTEL CARD IS WAITED FOR, and one that does not is not', () => {
+  for (const [scene, model, parts, lamps, kept] of COMPILED) {
+    const lean = leanDraw(
+      parts.reduce((bits, part) => bits | PART[part], 0),
+      lamps,
+    );
+    /* A scene has on whatever any surface in it asked for; this one's program is cut without what it has not. */
+    const has = (name: LitSwitch): boolean => scene.includes(name) || name === 'IRIDESCENT_OVERLAY';
+    const name = [...scene, model ?? 'standard', ...parts, lamps].join(' ');
+    expect(isLong(lean, model, has), `${name}: ${kept}`).toBe(kept > 0);
+  }
+});
+
+it('and the whole one always is, and one shaded by what a game wrote itself, which nobody here has seen', () => {
+  expect(isLong(null, null, () => false)).toBe(true);
+  expect(isLong(leanDraw(0, 'none'), 'custom:theirs', () => false)).toBe(true);
+});

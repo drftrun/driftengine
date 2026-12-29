@@ -543,6 +543,7 @@ export type {
   WaterHandle,
   WindStreakHandle,
 } from './render/backend/api.ts';
+export type { FrameLamps } from './render/shaders/flat/switches.ts';
 export type { ClothBindingData } from './render/clothBindingData.ts';
 export type { PointSkinData } from './render/pointSkin.ts';
 /*

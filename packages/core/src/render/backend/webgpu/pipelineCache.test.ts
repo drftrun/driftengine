@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { COMPILES_AT_ONCE } from './compileQueue.ts';
+import { leanDraw, PART, type FrameLamps, type LeanDraw } from '../../shaders/flat/switches.ts';
 import { LEANS_AFTER_FRAMES, PipelineCache } from './pipelineCache.ts';
 
 /*
@@ -8,6 +9,9 @@ import { LEANS_AFTER_FRAMES, PipelineCache } from './pipelineCache.ts';
  * in a per-frame path. A pipeline is built once per distinct state and looked up by a string
  * key thereafter, and the key is built at construction time rather than per frame.
  */
+/** A plain surface under a lamp that casts: the lean draw that adds the least to its key. */
+const PLAIN = leanDraw(0, 'all');
+
 describe('the pipeline cache', () => {
   /*
    * Thirty-two lit pipelines started together held one page still for three seconds and more, measured with
@@ -37,6 +41,44 @@ describe('the pipeline cache', () => {
     await Promise.all(asked);
     expect(createRenderPipelineAsync).toHaveBeenCalledTimes(20);
     expect([one.size, two.size]).toEqual([10, 10]);
+  });
+
+  /*
+   * A mesh first drawn is left out of the picture until its pipeline lands (`pipelineCompile: 'skip'`), and a loading screen may have
+   * dozens of others in front of it: lean ones, which only draw the same picture for less, and ones no draw has asked for yet.
+   */
+  it('COMPILES WHAT A PICTURE WAITS FOR BEFORE WHAT NOBODY MISSES, and what was prepared before what is lean', async () => {
+    const pending: ((built: unknown) => void)[] = [];
+    const started: string[] = [];
+    const device = {
+      createRenderPipeline: vi.fn(),
+      createRenderPipelineAsync: ({ label }: GPURenderPipelineDescriptor) => {
+        started.push(label as string);
+        return new Promise((resolve) => pending.push(resolve));
+      },
+    } as unknown as GPUDevice;
+    const cache = new PipelineCache(device, 'bgra8unorm');
+    cache.skipsCompiling = true;
+    const named = (label: string) => () => ({ label }) as GPURenderPipelineDescriptor;
+    const leans = Array.from({ length: COMPILES_AT_ONCE + 2 }, (_, k) => `lean${k}`);
+    for (const key of leans) cache.compileLean(key, PLAIN, () => named(key));
+    void cache.ready({ leanShaders: true });
+    await vi.waitFor(() => expect(started).toEqual(leans.slice(0, COMPILES_AT_ONCE)));
+
+    void cache.getAsync('prepared', named('prepared'), true);
+    void cache.getAsync('prepared, then drawn', named('prepared, then drawn'), true);
+    expect(cache.lit('drawn', named('drawn'))).toBeNull();
+    expect(cache.lit('prepared, then drawn', named('prepared, then drawn'))).toBeNull();
+    while (pending.length > 0) {
+      pending.shift()?.({});
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    expect(started.slice(COMPILES_AT_ONCE)).toEqual([
+      'prepared, then drawn',
+      'drawn',
+      'prepared',
+      ...leans.slice(COMPILES_AT_ONCE),
+    ]);
   });
 
   it('builds a pipeline once and returns the same one after', () => {
@@ -226,11 +268,11 @@ describe('lean pipelines', () => {
 
   it('start once a game is under way, and are nothing until they land', async () => {
     const { cache, landings } = leanCache();
-    cache.compileLean('a|plain', described);
+    cache.compileLean('a', PLAIN, () => described);
     expect(landings, 'a first frame pays for none').toHaveLength(0);
     for (let frame = 0; frame < LEANS_AFTER_FRAMES; frame++) cache.countFrame();
-    cache.compileLean('a|plain', described);
-    cache.compileLean('a|plain', described);
+    cache.compileLean('a', PLAIN, () => described);
+    cache.compileLean('a', PLAIN, () => described);
     expect(landings, 'and one is started once').toHaveLength(1);
     expect(cache.lean('a|plain')).toBeUndefined();
     await cache.ready();
@@ -243,7 +285,7 @@ describe('lean pipelines', () => {
   it('ARE STARTED AT ONCE AND FOUR TOGETHER ON AN INTEL CARD, where the whole program shows in what is drawn after it', () => {
     const started = (vendor: string): number => {
       const { cache, landings } = leanCache({ vendor });
-      for (const key of ['a', 'b', 'c', 'd', 'e']) cache.compileLean(`${key}|plain`, described);
+      for (const key of ['a', 'b', 'c', 'd', 'e']) cache.compileLean(key, PLAIN, () => described);
       return landings.length;
     };
     expect(started('intel')).toBe(4);
@@ -253,9 +295,9 @@ describe('lean pipelines', () => {
   it('ARE ALL MADE AT ONCE, FOR WHAT HAS BEEN DRAWN SO FAR, WHERE A GAME WAITS FOR THEM BEHIND ITS LOADING SCREEN', async () => {
     const { cache, landings } = leanCache();
     for (const key of ['a', 'b', 'c']) {
-      expect(cache.wantsLean(key), 'to be told of it').toBe(true);
-      cache.compileLean(key, described);
-      expect(cache.wantsLean(key), 'and once').toBe(false);
+      expect(cache.wantsLean(`${key}|plain`), 'to be told of it').toBe(true);
+      cache.compileLean(key, PLAIN, () => described);
+      expect(cache.wantsLean(`${key}|plain`), 'and once').toBe(false);
     }
     await cache.ready();
     expect(landings, 'nobody asked for them yet').toHaveLength(0);
@@ -268,16 +310,87 @@ describe('lean pipelines', () => {
     expect(done, 'with one still to come').toBe(false);
     landings[2]?.({ lean: 'c' });
     await waited;
-    expect(['a', 'b', 'c'].map((key) => cache.lean(key))).toEqual([
+    expect(['a', 'b', 'c'].map((key) => cache.lean(`${key}|plain`))).toEqual([
       { lean: 'a' },
       { lean: 'b' },
       { lean: 'c' },
     ]);
   });
 
+  it('ARE COUNTED FOR A LOADING BAR, with everything else that is waited for and without what is not', async () => {
+    const { cache, landings } = leanCache();
+    const land = async (k: number): Promise<void> => {
+      landings[k]?.({});
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    for (const key of ['a', 'b']) cache.compileLean(key, PLAIN, () => described);
+    void cache.getAsync('whole', described, true);
+    expect([cache.left(false), cache.left(true)], 'nobody waits for a lean one unasked').toEqual([
+      1, 3,
+    ]);
+    const told = vi.fn();
+    const waited = cache.ready({ leanShaders: true, onLanded: told });
+    await land(0);
+    expect([cache.left(true), told.mock.calls.length]).toEqual([2, 1]);
+    /* A feature turned on compiles the whole one again, and throws away a lean one that was cut without it. */
+    void cache.enable('DRIFT_LIGHT');
+    await land(1);
+    expect(cache.left(true), 'two lean ones and the whole one, all again').toBe(3);
+    for (let k = 2; k < landings.length; k++) await land(k);
+    await waited;
+    expect([cache.left(true), landings.length]).toEqual([0, 6]);
+    expect(told).toHaveBeenCalledTimes(6);
+  });
+
+  /*
+   * A room is drawn once behind a loading screen, and played with a lamp in it and without, and with one of its crowd struck and lit
+   * up. Each of those is a program of its own, so one drawing has to be enough for them all, and for no other: what a game never
+   * shows is a compile its player waits for.
+   */
+  it('ARE MADE FOR EVERY LAMP THE GAME HAS SHOWN AND FOR THOSE IT NAMES, whichever each thing was drawn under', async () => {
+    const madeFor = async (more?: readonly FrameLamps[]): Promise<string[]> => {
+      const { cache, landings } = leanCache();
+      const described_: string[] = [];
+      const as = (key: string) => (lean: LeanDraw) => {
+        described_.push(key + lean.key);
+        return described;
+      };
+      cache.compileLean('wall', leanDraw(0, 'none'), as('wall'));
+      cache.compileLean('leaf', leanDraw(PART.SURFACE_CUTS, 'all'), as('leaf'));
+      cache.compileLean('crowd|inst', leanDraw(0, 'none', true), as('crowd|inst'));
+      cache.lamps = new Set<FrameLamps>(['none', 'all', ...(more ?? [])]);
+      let done = false;
+      const waited = cache.ready({ leanShaders: true }).then(() => (done = true));
+      while (!done) {
+        landings.shift()?.({});
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      await waited;
+      expect(new Set(described_).size, 'each once').toBe(described_.length);
+      return described_.sort();
+    };
+    const shown = [
+      'crowd|inst|plain',
+      'crowd|inst|plain|dark',
+      'crowd|inst|plain|untinted',
+      'crowd|inst|plain|untinted|dark',
+      'leaf|cuts',
+      'leaf|cuts|dark',
+      'wall|plain',
+      'wall|plain|dark',
+    ];
+    expect(await madeFor()).toEqual(shown);
+    expect((await madeFor(['bare'])).filter((key) => !shown.includes(key))).toEqual([
+      'crowd|inst|plain|bare',
+      'crowd|inst|plain|untinted|bare',
+      'leaf|cuts|bare',
+      'wall|plain|bare',
+    ]);
+  });
+
   it('are made again where a feature turned on while they were', async () => {
     const { cache, landings } = leanCache();
-    cache.compileLean('a', described);
+    cache.compileLean('a', PLAIN, () => described);
     const waited = cache.ready({ leanShaders: true });
     await vi.waitFor(() => expect(landings).toHaveLength(1));
     void cache.enable('DRIFT_LIGHT');
@@ -285,7 +398,7 @@ describe('lean pipelines', () => {
     await vi.waitFor(() => expect(landings).toHaveLength(2));
     landings[1]?.({ lean: 'cut with it' });
     await waited;
-    expect(cache.lean('a')).toEqual({ lean: 'cut with it' });
+    expect(cache.lean('a|plain')).toEqual({ lean: 'cut with it' });
   });
 
   it('ARE NEVER STARTED WHERE THE PROFILE WANTS NONE', () => {
@@ -293,15 +406,15 @@ describe('lean pipelines', () => {
     cache.compilesLeans = false;
     for (let frame = 0; frame < LEANS_AFTER_FRAMES; frame++) cache.countFrame();
     expect(cache.wantsLean('a|plain')).toBe(false);
-    cache.compileLean('a|plain', described);
+    cache.compileLean('a', PLAIN, () => described);
     expect(landings).toHaveLength(0);
   });
 
   it('ARE DROPPED WHEN A FEATURE IS TURNED ON, one still compiling with them', async () => {
     const { cache, landings } = leanCache();
     for (let frame = 0; frame < LEANS_AFTER_FRAMES; frame++) cache.countFrame();
-    cache.compileLean('a|plain', described);
-    cache.compileLean('b|plain', described);
+    cache.compileLean('a', PLAIN, () => described);
+    cache.compileLean('b', PLAIN, () => described);
     landings[0]?.({ lean: 'a' });
     await Promise.resolve();
     await Promise.resolve();
@@ -312,6 +425,79 @@ describe('lean pipelines', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(cache.lean('b|plain'), 'cut before the switch').toBeUndefined();
+  });
+});
+
+/*
+ * What a compile is cut with is decided as it starts, and most of what a loading screen asks for stands in line for seconds. One game
+ * turned on two features there, one after the other, and compiled seventy-eight pipelines two hundred and twenty-six times.
+ */
+describe('a switch turned on while pipelines wait their turn', () => {
+  const lined = () => {
+    const pending: ((built: unknown) => void)[] = [];
+    let compiled = 0;
+    const createRenderPipelineAsync = () => {
+      compiled += 1;
+      const made = { made: compiled };
+      return new Promise((resolve) => pending.push(() => resolve(made)));
+    };
+    const device = { createRenderPipeline: vi.fn(), createRenderPipelineAsync };
+    const cache = new PipelineCache(device as unknown as GPUDevice, 'rgba8unorm');
+    const described = () => ({}) as GPURenderPipelineDescriptor;
+    const keys = Array.from({ length: 10 }, (_, k) => `mesh${k}`);
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const landAll = async (): Promise<void> => {
+      while (pending.length > 0) {
+        pending.shift()?.({});
+        await settle();
+      }
+    };
+    const firstUse = (): number => {
+      const made = keys.map((key) => (cache.peek(key) as unknown as { made: number }).made);
+      return Math.min(...made);
+    };
+    return { cache, keys, described, settle, landAll, firstUse, compiled: () => compiled };
+  };
+
+  it('COMPILES EACH THAT HAD NOT BEGUN ONCE, WITH THE SWITCH ON', async () => {
+    const { cache, keys, described, settle, landAll, firstUse, compiled } = lined();
+    for (const key of keys) void cache.getAsync(key, described, true);
+    await settle();
+    expect(compiled()).toBe(COMPILES_AT_ONCE);
+    const on = cache.enable('MOVING_SUN');
+    await landAll();
+    await on;
+    expect(compiled(), 'those under way again, and nothing twice beside').toBe(
+      COMPILES_AT_ONCE + keys.length,
+    );
+    expect(firstUse(), 'and none cut without it is kept').toBeGreaterThan(COMPILES_AT_ONCE);
+  });
+
+  it('AND LETS GO OF THE SET THE SWITCH BEFORE IT ASKED FOR', async () => {
+    const { cache, keys, described, settle, landAll, firstUse, compiled } = lined();
+    for (const key of keys) void cache.getAsync(key, described, true);
+    await landAll();
+    void cache.enable('MOVING_SUN');
+    await settle();
+    const on = cache.enable('SURFACE_DETAIL');
+    await landAll();
+    await on;
+    expect(compiled()).toBe(keys.length + COMPILES_AT_ONCE + keys.length);
+    expect(firstUse()).toBeGreaterThan(keys.length + COMPILES_AT_ONCE);
+    expect(cache.left(true)).toBe(0);
+  });
+
+  it('and a lean one that had not begun is not begun twice', async () => {
+    const { cache, keys, landAll, settle, compiled } = lined();
+    for (const key of keys)
+      cache.compileLean(key, PLAIN, () => () => ({}) as GPURenderPipelineDescriptor);
+    const waited = cache.ready({ leanShaders: true });
+    await settle();
+    void cache.enable('MOVING_SUN');
+    await landAll();
+    await waited;
+    expect(compiled()).toBe(COMPILES_AT_ONCE + keys.length);
+    expect(keys.every((key) => cache.lean(`${key}|plain`) !== undefined)).toBe(true);
   });
 });
 

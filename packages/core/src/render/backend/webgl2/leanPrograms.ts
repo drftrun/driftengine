@@ -10,6 +10,7 @@
  * wait itself, in the middle of a frame. Behind a loading screen a game can wait for all of them: `makeAll`.
  */
 import { finishProgram, startProgram, type StartedProgram } from '../../shader.ts';
+import { leanDraw, type FrameLamps, type LeanDraw } from '../../shaders/flat/switches.ts';
 import { litTarget, type LitTarget } from './litTarget.ts';
 
 /** How many frames are drawn before the first is compiled, so a first frame pays for none. */
@@ -22,17 +23,35 @@ export const LEAN_AFTER_FRAMES = 8;
  */
 export const LEAN_COMPILE_FRAMES = 30;
 
-/** What a program is made from, written out when it is started. */
-type LeanSources = () => { vertex: string; fragment: string };
+/** What a draw is made by, and what it is made by where the same thing is drawn another way. */
+export interface LeanAsk {
+  /** The vertex stage and the model, by name. */
+  readonly shape: string;
+  readonly lean: LeanDraw;
+  /** What its mesh has nothing to say in, drawn as it is now, and drawn in a colour of its own: see `Mesh.lacks`. */
+  readonly lacks: number;
+  readonly lacksTinted: number;
+  /** What a program of this shape is made from, written out when it is started. */
+  readonly sources: (lean: LeanDraw, lacks: number) => { vertex: string; fragment: string };
+  /** Whether a program of this shape is a long one: `shaders/flat/registers.ts`. */
+  readonly isLong: (lean: LeanDraw) => boolean;
+}
 
 /** Between two asks whether the driver is done, in milliseconds, while a loading screen waits. */
 const ASK_EVERY_MS = 4;
 
+/** What each is kept under. */
+export function leanProgramKey(shape: string, lacks: number, lean: LeanDraw): string {
+  return `${shape}|${lacks}${lean.key}`;
+}
+
 export class LeanPrograms {
   private readonly landed = new Map<string, LitTarget>();
   private readonly refused = new Set<string>();
-  /** Every one a draw has asked for, and what it is made from: what `makeAll` makes. */
-  private readonly asked = new Map<string, LeanSources>();
+  /** Every one a draw has asked for: what `makeAll` makes, and more like them. See `askOthers`. */
+  private readonly asked = new Map<string, LeanAsk>();
+  /** What `askOthers` last went through, so that asking again costs nothing. */
+  private othersOf = 0;
   /** One at a time: each is most of a second of a phone's compiler. */
   private started: {
     readonly key: string;
@@ -49,21 +68,27 @@ export class LeanPrograms {
       program: WebGLProgram,
       label: string,
     ) => Record<string, WebGLUniformLocation>,
+    /** The lamps the renderer's frames have had, or will have: it keeps this set. */
+    private readonly lamps: ReadonlySet<FrameLamps> = new Set(),
   ) {}
 
   countFrame(): void {
     this.frame += 1;
   }
 
-  /** The program `key` names, or null until it has landed: its compile is started by the first ask. */
-  take(key: string, sources: LeanSources): LitTarget | null {
+  /**
+   * The program `key` names, or null until it has landed: its compile is started by the first ask, and only then is `asks` asked what
+   * it is made from.
+   */
+  take(key: string, asks: () => LeanAsk): LitTarget | null {
     const held = this.landed.get(key);
     if (held !== undefined) return held;
     if (this.refused.has(key)) return null;
-    if (!this.asked.has(key)) this.asked.set(key, sources);
+    let ask = this.asked.get(key);
+    if (ask === undefined) this.asked.set(key, (ask = asks()));
     if (this.frame < LEAN_AFTER_FRAMES) return null;
     if (this.started === null) {
-      this.start(key, sources);
+      this.start(key, ask);
       return null;
     }
     const isDone =
@@ -79,12 +104,11 @@ export class LeanPrograms {
    * Every one asked for so far, made one after another without holding the page: a driver that says when it is done is asked now
    * and then, and one that does not is given a moment and then waited for, which behind a loading screen nobody sees.
    */
-  async makeAll(): Promise<void> {
+  async makeAll(onLanded: () => void = () => {}): Promise<void> {
     for (;;) {
+      this.askOthers();
       if (this.started === null) {
-        const next = [...this.asked].find(
-          ([key]) => !this.landed.has(key) && !this.refused.has(key),
-        );
+        const next = [...this.asked].find(([key]) => this.isMissing(key));
         if (next === undefined) return;
         this.start(...next);
       }
@@ -98,11 +122,38 @@ export class LeanPrograms {
         !this.saysDone(this.started.compiling, this.completion)
       );
       if (this.started !== null) this.finish();
+      onLanded();
     }
   }
 
-  private start(key: string, sources: LeanSources): void {
-    const { vertex, fragment } = sources();
+  /** How many `makeAll` would make now. */
+  get left(): number {
+    this.askOthers();
+    let left = 0;
+    for (const key of this.asked.keys()) if (this.isMissing(key)) left += 1;
+    return left;
+  }
+
+  /** As the other backend's `PipelineCache.meetOthers`, which says why: whatever was drawn once, under every lamp and in a colour. */
+  private askOthers(): void {
+    const of = this.asked.size * 4 + this.lamps.size;
+    if (of === this.othersOf) return;
+    for (const ask of [...this.asked.values()])
+      for (const lamps of this.lamps)
+        for (const lacks of [ask.lacks, ask.lacksTinted]) {
+          const lean = leanDraw(ask.lean.parts, lamps);
+          const key = leanProgramKey(ask.shape, lacks, lean);
+          if (!this.asked.has(key)) this.asked.set(key, { ...ask, lean, lacks });
+        }
+    this.othersOf = this.asked.size * 4 + this.lamps.size;
+  }
+
+  private isMissing(key: string): boolean {
+    return !this.landed.has(key) && !this.refused.has(key);
+  }
+
+  private start(key: string, { sources, lean, lacks }: LeanAsk): void {
+    const { vertex, fragment } = sources(lean, lacks);
     const compiling = startProgram(this.gl, vertex, fragment, `flat.lean.${key}`);
     this.started = { key, compiling, frame: this.frame };
   }
@@ -122,7 +173,11 @@ export class LeanPrograms {
     try {
       const program = finishProgram(this.gl, compiling);
       const uniforms = this.locate(program, `flat.lean.${ready}`);
-      this.landed.set(ready, litTarget(program, uniforms));
+      const ask = this.asked.get(ready);
+      this.landed.set(
+        ready,
+        litTarget(program, uniforms, ask === undefined || ask.isLong(ask.lean)),
+      );
     } catch (error) {
       /* The whole program draws the same picture, so a driver that refuses this one costs nothing. */
       this.refused.add(ready);

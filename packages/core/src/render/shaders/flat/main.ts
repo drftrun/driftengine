@@ -19,7 +19,7 @@ export const MAIN_GLSL = `void main() {
   vec2 frameAt = vUv.xy;
   int frameTangents = vHasTangents;
   projectSurface(surfaceAt, frameAt, frameTangents);
-  if (SURFACE_EXTRAS) {
+  if (SURFACE_CUTS) {
     if (dot(vec4(vWorldPos, 1.0), uClipPlane) < 0.0) discard;
   }
   /*
@@ -46,11 +46,11 @@ export const MAIN_GLSL = `void main() {
   /* And the specular every highlight below reads: its layers' own, where a material gives them. */
   surfaceSpecular = vSpecular;
   if (LAYERED && layered()) surfaceSpecular = layeredSpecular(vSpecular);
-  if (SURFACE_EXTRAS) {
+  if (SURFACE_CUTS) {
     if (uWriteMode.y != 0.0 && !ditherKeeps(uWriteMode.y)) discard;
   }
   /* An opacity spent on the screen door instead of the blend: preamble.ts. 0 keeps nothing. */
-  if (SURFACE_EXTRAS) {
+  if (SURFACE_CUTS) {
     if (uWriteMode.z != 0.0 && ditherThreshold() >= vAlpha) discard;
   }
   /* A draw's dissolve cuts the surface away before anything is shaded: overlay.ts. */
@@ -96,7 +96,7 @@ export const MAIN_GLSL = `void main() {
     // it samples, so a needle averaged thin down the chain is not lost; see cutoutCoverage.ts.
     // Behind a branch on a uniform, so a material with no cutoff pays nothing for it.
     float kept = texel.a;
-    if (SURFACE_EXTRAS) {
+    if (SURFACE_CUTS) {
       if (uCutout.x > 0.0) {
         float tested = cutoutAlpha(texel.a, frameAt * vec2(textureSize(uAlbedo, 0).xy));
         if (uCutout.y == 0.0) {
@@ -200,7 +200,7 @@ export const MAIN_GLSL = `void main() {
    * None on glass, which has its own way through.
    */
   float thin = 0.0;
-  if (SURFACE_EXTRAS) {
+  if (SURFACE_GLASS) {
     glassTransmission = uSeeThrough.z;
     glassFrost = uSeeThrough.w;
     thin = glassTransmission > 0.0 ? 0.0 : uGlassTint.w;
@@ -2319,7 +2319,7 @@ export const MAIN_GLSL = `void main() {
    * splitting the specular out before the fog, which is a larger change to the one shader every
    * draw uses.
    */
-  if (SURFACE_EXTRAS) {
+  if (SURFACE_GLASS) {
     if (uSeeThrough.x > 0.0 || glassTransmission > 0.0) {
       /*
        * **Bent by the shading normal, so a normal map shimmers what is seen through it** — a heat

@@ -3,8 +3,16 @@ import {
   SCENE_ALPHA_COVERS,
   SCENE_OPAQUE_OVER_PAGE,
 } from '../../sceneCoverage.ts';
-import { noLitSwitches, type LitSwitch } from '../../shaders/flat/switches.ts';
-import { COMPILES_AT_ONCE, compileInTurn } from './compileQueue.ts';
+import {
+  leanDraw,
+  noLitSwitches,
+  type FrameLamps,
+  type LeanDraw,
+  type LitSwitch,
+} from '../../shaders/flat/switches.ts';
+import { isLong } from '../../shaders/flat/registers.ts';
+import type { ModelKey } from '../../surfaceCode.ts';
+import { COMPILES_AT_ONCE, compileInTurn, WANTED, type CompilePlace } from './compileQueue.ts';
 import type { FlatVariant } from './flatPass.ts';
 import { needsWaits, tellLong } from './waitAfterLong.ts';
 
@@ -37,6 +45,30 @@ const LEANS_AT_ONCE_WHERE_WHOLE_ONES_WAIT = COMPILES_AT_ONCE;
  * see `warmFrom`.
  */
 export type Describe = (cache: PipelineCache) => GPURenderPipelineDescriptor;
+
+/** A lean pipeline a draw has met with: the key of the whole one beside it, and how any lean one of that surface is described. */
+interface LeanMet {
+  readonly key: string;
+  readonly lean: LeanDraw;
+  readonly describe: (lean: LeanDraw) => Describe;
+  readonly model: ModelKey | null;
+}
+
+/**
+ * A compile's place in line (`compileQueue.ts`), and the generation of switches it was cut with, which is decided as it begins and not
+ * as it is asked for: whatever is turned on while it waits, it has.
+ */
+interface Cut extends CompilePlace {
+  generation: number;
+}
+const NOT_BEGUN = -1;
+const cutWhen = (wanted: number): Cut => ({ wanted, generation: NOT_BEGUN });
+
+/** A pipeline under way. */
+interface Compiling {
+  readonly built: Promise<GPURenderPipeline>;
+  readonly cut: Cut;
+}
 
 export class PipelineCache {
   /**
@@ -132,14 +164,24 @@ export class PipelineCache {
    * driver's own threads and resolves when the pipeline is genuinely ready, so a renderer can
    * wait for readiness rather than discovering it mid-frame.
    */
-  private readonly compiling = new Map<string, Promise<GPURenderPipeline>>();
+  private readonly compiling = new Map<string, Compiling>();
   /** The lean pipelines that have landed, and the ones under way. See `compileLean`. */
   private readonly leans = new Map<string, GPURenderPipeline>();
   private readonly leansCompiling = new Map<string, Promise<void>>();
-  /** Every one a draw has met with, started or not, and how it is described: what `ready({ leanShaders: true })` makes. */
-  private readonly leansMet = new Map<string, Describe>();
+  /** Every one a draw has met with, started or not: what `ready({ leanShaders: true })` makes, and more like them. See `meetOthers`. */
+  private readonly leansMet = new Map<string, LeanMet>();
+  /** The lamps the renderer's frames have had, or will have: it keeps this set, and every surface met is made for each of them. */
+  lamps: ReadonlySet<FrameLamps> = new Set();
+  /** What `meetOthers` last went through, so that asking again costs nothing. */
+  private othersOf = 0;
   private framesBeforeLeans: number = LEANS_AFTER_FRAMES;
   private leansAtOnce = LEANS_AT_ONCE;
+  /** The switch's set that is compiled now, those of it that have not landed, and whether another is owed after it. See `enable`. */
+  private rebuildCuts: Cut[] = [];
+  private rebuilding = 0;
+  private rebuildOwed = false;
+  /** Who is told of everything that lands, while `ready` waits. */
+  private readonly waiters = new Set<() => void>();
   /** Keys whose compile off the main thread failed, which `lit` then builds where asked for. */
   private readonly failed = new Set<string>();
 
@@ -215,32 +257,34 @@ export class PipelineCache {
     describe: Describe,
     /** Whether this is a lit pipeline, which `enable` rebuilds. See `litSwitches`. */
     lit = false,
+    wanted: number = WANTED.prepared,
   ): Promise<GPURenderPipeline> {
     if (lit) this.litDescribers.set(key, describe);
     const existing = this.pipelines.get(key);
     if (existing !== undefined) return existing;
     const inFlight = this.compiling.get(key);
-    if (inFlight !== undefined) return inFlight;
-    const generation = this.litGeneration;
+    if (inFlight !== undefined) return inFlight.built;
 
     /* When the device has room for it, or here where there is no async form. See `compile`. */
-    const build = this.compile(describe);
-    const promise = build.then(
+    const cut = cutWhen(wanted);
+    const promise = this.compile(describe, cut).then(
       (built) => {
-        /* A lit pipeline started before a switch is not kept: the switch rebuilds it. */
+        /* A lit pipeline begun before a switch is not kept: the switch rebuilds it. */
         if (lit) tellLong(this.device, built);
-        if (!lit || generation === this.litGeneration) this.pipelines.set(key, built);
+        if (!lit || cut.generation === this.litGeneration) this.pipelines.set(key, built);
         this.compiling.delete(key);
+        this.tellWaiters();
         return built;
       },
       /* Out of the list, or `ready` waits on it for ever; `lit` builds it where asked next. */
       (error: unknown) => {
         this.compiling.delete(key);
         this.failed.add(key);
+        this.tellWaiters();
         throw error;
       },
     );
-    this.compiling.set(key, promise);
+    this.compiling.set(key, { built: promise, cut });
     return promise;
   }
 
@@ -253,20 +297,65 @@ export class PipelineCache {
    * fail again, loudly, at the draw that needs it, and taking the whole boot down here would
    * turn one broken material into a blank page.
    */
-  async ready({ leanShaders = false }: { readonly leanShaders?: boolean } = {}): Promise<void> {
-    while (this.compiling.size > 0) {
-      await Promise.allSettled([...this.compiling.values()]);
-    }
-    /* And a switch's rebuild, whose set replaces the pipelines in one swap: see `enable`. */
-    await this.litRebuild;
-    if (!leanShaders) return;
-    /* Again until none is missing: a switch turned on meanwhile throws away what was cut without it. */
-    for (;;) {
-      for (const [key, describe] of this.leansMet)
-        if (this.isMissing(key) && !this.leansCompiling.has(key)) this.startLean(key, describe);
-      if (this.leansCompiling.size === 0) return;
-      await Promise.all([...this.leansCompiling.values()]);
-    }
+  async ready({
+    leanShaders = false,
+    onLanded,
+  }: {
+    readonly leanShaders?: boolean;
+    /** Told each time something has landed, wanted or not, before this resolves. `left` says what of it is left. */
+    readonly onLanded?: () => void;
+  } = {}): Promise<void> {
+    if (onLanded !== undefined) this.waiters.add(onLanded);
+    /* Again until nothing is left: a switch turned on meanwhile compiles the whole ones again and throws away the lean ones. */
+    do {
+      while (this.compiling.size > 0) {
+        await Promise.allSettled([...this.compiling.values()].map(({ built }) => built));
+      }
+      /* And a switch's rebuild, whose set replaces the pipelines in one swap: see `enable`. */
+      await this.litRebuild;
+      if (!leanShaders) break;
+      this.meetOthers();
+      for (const [key, met] of this.leansMet)
+        if (this.isMissing(key) && !this.leansCompiling.has(key)) this.startLean(key, met);
+      await Promise.all(this.leansCompiling.values());
+    } while (this.left(true) > 0);
+    if (onLanded !== undefined) this.waiters.delete(onLanded);
+  }
+
+  /** How many `ready` would wait for now. */
+  left(leanShaders: boolean): number {
+    let left = this.compiling.size;
+    if (this.rebuildOwed) {
+      for (const key of this.litDescribers.keys()) if (!this.isWaiting(key)) left += 1;
+    } else left += this.rebuilding;
+    if (leanShaders) this.meetOthers();
+    if (leanShaders) for (const key of this.leansMet.keys()) if (this.isMissing(key)) left += 1;
+    return left;
+  }
+
+  /**
+   * Counts as met whatever a surface may be drawn by later in the scene it was drawn in once: under each of `lamps`, and a batch with
+   * no colour of its own with one as well, since what is struck is lit up.
+   *
+   * **What it gives up is a compile for each that then never happens**, on a loading screen that waits for it. So it goes by the lamps a
+   * game has shown and names, and not by all there are, and a batch that was tinted is not made plain. What would make it wrong is a
+   * third thing a surface can change without being another surface: it would be compiled in the middle of the game, as all of these were.
+   */
+  private meetOthers(): void {
+    const of = this.leansMet.size * 4 + this.lamps.size;
+    if (of === this.othersOf) return;
+    for (const { key, lean, describe, model } of [...this.leansMet.values()])
+      for (const lamps of this.lamps)
+        for (const untinted of lean.untinted ? [true, false] : [false]) {
+          const other = leanDraw(lean.parts, lamps, untinted);
+          if (!this.leansMet.has(key + other.key))
+            this.leansMet.set(key + other.key, { key, lean: other, describe, model });
+        }
+    this.othersOf = this.leansMet.size * 4 + this.lamps.size;
+  }
+
+  private tellWaiters(): void {
+    for (const told of this.waiters) told();
   }
 
   /** The pipeline for this key if it is already built, without building one. */
@@ -316,7 +405,10 @@ export class PipelineCache {
     const existing = this.pipelines.get(key);
     if (existing !== undefined) return existing;
     if (!this.skipsCompiling || this.failed.has(key)) return this.get(key, describe, true);
-    if (!this.compiling.has(key)) void this.getAsync(key, describe, true).catch(() => {});
+    const inFlight = this.compiling.get(key);
+    /* The picture is without it from here on, however early it was asked for. */
+    if (inFlight !== undefined) inFlight.cut.wanted = WANTED.drawn;
+    else void this.getAsync(key, describe, true, WANTED.drawn).catch(() => {});
     return null;
   }
 
@@ -356,24 +448,37 @@ export class PipelineCache {
    * **Compiled only for a draw that goes on being drawn**, off the main thread, a couple at a time and
    * once the game is under way, so it takes nothing from a first frame or from a loading screen. `ready`
    * waits for one where it is asked to, and a device with no way to compile off the main thread never has one.
+   *
+   * `whole` is the key of the pipeline it stands in for, and `describe` says how a lean one of that surface is described, this or another.
    */
-  compileLean(key: string, describe: Describe): void {
+  compileLean(
+    whole: string,
+    lean: LeanDraw,
+    describe: LeanMet['describe'],
+    model: ModelKey | null = null,
+  ): void {
+    const key = whole + lean.key;
     if (!this.wantsLean(key)) return;
-    this.leansMet.set(key, describe);
-    if (this.mayStartLean()) this.startLean(key, describe);
+    const met = { key: whole, lean, describe, model };
+    this.leansMet.set(key, met);
+    if (this.mayStartLean()) this.startLean(key, met);
   }
 
-  private startLean(key: string, describe: Describe): void {
-    const generation = this.litGeneration;
-    const landed = this.compile(describe).then(
+  private startLean(key: string, met: LeanMet): void {
+    const cut = cutWhen(WANTED.lean);
+    const landed = this.compile(met.describe(met.lean), cut).then(
       (built) => {
         this.leansCompiling.delete(key);
-        /* One started before a switch was cut without what the switch turned on. */
-        if (generation === this.litGeneration) this.leans.set(key, built);
+        if (isLong(met.lean, met.model, (name) => this.litSwitches[name]))
+          tellLong(this.device, built);
+        /* One begun before a switch was cut without what the switch turned on. */
+        if (cut.generation === this.litGeneration) this.leans.set(key, built);
+        this.tellWaiters();
       },
       () => {
         this.leansCompiling.delete(key);
         this.failed.add(key);
+        this.tellWaiters();
       },
     );
     this.leansCompiling.set(key, landed);
@@ -407,15 +512,19 @@ export class PipelineCache {
           this.litDescribers.delete(key);
           this.pipelines.delete(key);
         }
+    /* What of an earlier switch's set has not begun is not wanted, for this one's has it with both. */
+    for (const cut of this.rebuildCuts) cut.dropped = cut.generation === NOT_BEGUN;
+    this.rebuildOwed = true;
     const generation = this.litGeneration;
     this.litRebuild = this.litRebuild.then(async () => {
       /* A later switch has its own rebuild, which describes every pipeline with this one on too. */
       if (generation !== this.litGeneration) return;
-      const rebuilt = [...this.litDescribers].map(([key, describe]) =>
-        this.compile(describe).then((pipeline) => [key, pipeline] as const),
+      this.rebuildOwed = false;
+      const results = await Promise.allSettled(
+        [...this.litDescribers].map(([key, describe]) => this.rebuilt(key, describe)),
       );
-      const results = await Promise.allSettled(rebuilt);
       if (generation !== this.litGeneration) return;
+      this.rebuildCuts = [];
       for (const result of results) {
         if (result.status !== 'fulfilled') continue;
         tellLong(this.device, result.value[1]);
@@ -426,17 +535,42 @@ export class PipelineCache {
     return this.litRebuild;
   }
 
+  /** One of a switch's set: compiled for it, or on its way already where it had not begun when the switch was turned on. */
+  private async rebuilt(
+    key: string,
+    describe: Describe,
+  ): Promise<readonly [string, GPURenderPipeline]> {
+    if (this.isWaiting(key)) return [key, await (this.compiling.get(key) as Compiling).built];
+    const cut = cutWhen(WANTED.prepared);
+    this.rebuildCuts.push(cut);
+    this.rebuilding += 1;
+    try {
+      return [key, await this.compile(describe, cut)];
+    } finally {
+      this.rebuilding -= 1;
+      this.tellWaiters();
+    }
+  }
+
+  private isWaiting(key: string): boolean {
+    return this.compiling.get(key)?.cut.generation === NOT_BEGUN;
+  }
+
   /**
    * One pipeline compiled off the main thread when the device has room for it (`compileQueue.ts`), described when it starts.
    * **Built here where the async form is missing**: it is part of the standard, but a device can be a test double, a polyfill or
    * an older implementation, and a renderer that throws on a device which can still draw is worse than one that compiles the slow
    * way. Either way a promise that resolves when the pipeline exists, so nothing above has to know which it got.
    */
-  private compile(describe: Describe): Promise<GPURenderPipeline> {
+  private compile(describe: Describe, cut: Cut): Promise<GPURenderPipeline> {
     const device = this.device;
+    const begin = (): GPURenderPipelineDescriptor => {
+      cut.generation = this.litGeneration;
+      return this.described(describe);
+    };
     if (typeof device.createRenderPipelineAsync !== 'function')
-      return Promise.resolve(device.createRenderPipeline(this.described(describe)));
-    return compileInTurn(device, () => device.createRenderPipelineAsync(this.described(describe)));
+      return Promise.resolve(device.createRenderPipeline(begin()));
+    return compileInTurn(device, () => device.createRenderPipelineAsync(begin()), cut);
   }
 
   /** Drop every pipeline whose key has this in it, one that is still compiling when it lands. */
@@ -454,12 +588,13 @@ export class PipelineCache {
   }
 
   forget(part: string): void {
+    this.othersOf = 0;
     for (const held of [this.pipelines, this.leans, this.leansMet, this.litDescribers, this.failed])
       for (const key of [...held.keys()]) if (key.includes(part)) held.delete(key);
     for (const key of [...this.litDrawn]) if (key.includes(part)) this.litDrawn.delete(key);
-    for (const [key, build] of this.compiling)
+    for (const [key, { built }] of this.compiling)
       if (key.includes(part))
-        build.then(
+        built.then(
           () => this.pipelines.delete(key),
           () => undefined,
         );

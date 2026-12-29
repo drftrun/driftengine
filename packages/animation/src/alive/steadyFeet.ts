@@ -22,16 +22,24 @@ import type { Joint } from '@driftengine/drft';
 import { sizeOf } from '../ikMath.ts';
 import type { JointLimits } from '../limits.ts';
 import type { Pose } from '../pose.ts';
+import { asBody, body, centre, inBody, inWorld, size, spot, standAt } from './bodyPlace.ts';
+import { smooth } from './footing.ts';
 import type { LegJoints } from './legBend.ts';
 import { ankle, ball, bendLeg } from './legBend.ts';
 import type { PersonJoints, SideJoints } from './standing.ts';
-import { jointOf, places, standIn, turnInto, turnOfMatrix, within, wrapped } from './standing.ts';
+import { jointOf, places, standIn, turnInto, within, wrapped } from './standing.ts';
 
 /** How far a body goes from a standing foot before the foot comes too, in metres for legs of 0.8, and how far round, in radians. */
 const FAR = 0.1;
 const ROUND = 0.55;
 /** How much farther than that while the other one is off the ground: feet step one at a time, or it would be a hop. */
 const WAITS = 1.8;
+/** How long one that is picked up waits for its stride to come ahead to it, in seconds, and how much farther before that it is at most. */
+const WAITS_FOR = 0.4;
+const MOST = 0.12;
+const EASES = 0.4;
+/** A foot whose stride has it farther behind than this, in metres for legs of 0.8, is kicked back, and goes. */
+const KICKED = 0.22;
 /** How long a foot takes to be put right, in seconds, and how high it is picked up for it. */
 const AGAIN = 7 / 60;
 const LIFT = 0.035;
@@ -91,7 +99,20 @@ export interface PutBack {
    */
   readonly gives?: number | undefined;
 }
+/** How much farther than `FAR` a foot may be ahead of its stride, in metres for legs of 0.8. */
+const AHEAD = 0.12;
+/**
+ * A foot in the air goes round the one that stands: this far beside it while it is within `BY` of it the way they face, and less from there to `PAST`. How fast it is taken aside for that, in metres
+ * a second. **A foot that is held makes the other one late**, which then passes when its stride has it back in the middle, and one leg goes through the other.
+ */
+const BESIDE = 0.135;
+const BY = 0.18;
+const PAST = 0.5;
+const PASSES = 0.05;
+const ASIDE = 3;
 const NOTHING: PutBack = {};
+/** Which way the body goes over the ground, of length one or nought. */
+const way = new Float64Array(2);
 
 interface Foot extends LegJoints {
   /** How high its ball is, standing as it was built, and its ankle. */
@@ -105,6 +126,14 @@ interface Foot extends LegJoints {
   /** Where its ball is held and the way the foot points, both in the world. */
   readonly place: Float64Array;
   readonly toward: Float64Array;
+  /** How far the movement's own foot went over the ground in this frame, and how much of that the way the body goes. */
+  readonly went: Float64Array;
+  along: number;
+  /** How far it is taken to its own side, round the one that stands. */
+  aside: number;
+  /** How far it is before its stride yet, since it was picked up. Not a number until that is known. */
+  ahead: number;
+  more: number;
   /** What was left of the difference when it was let go, in the world and as a turn, and how long ago that was. */
   readonly rest: Float64Array;
   restTurn: number;
@@ -133,34 +162,6 @@ interface Foot extends LegJoints {
   firm: number;
   /** Something else had it somewhere else than it was to be, and `last` is there: see `putBack`. */
   isAside: boolean;
-}
-
-/** The body's own turn, size and place on this frame, and places to work in. One body at a time, so one of each. */
-const body = new Float64Array(4);
-const centre = new Float64Array(3);
-let size = 1;
-const spot = new Float64Array(3);
-const back = new Float64Array(4);
-
-/** A place of the body in the world, into `spot`; and a place in the world as the body has it. */
-function inWorld(x: number, y: number, z: number): void {
-  turnInto(spot, 0, body, 0, x * size, y * size, z * size);
-  for (let c = 0; c < 3; c += 1) spot[c] = (spot[c] as number) + (centre[c] as number);
-}
-function inBody(from: Float64Array): void {
-  asBody(
-    (from[0] as number) - (centre[0] as number),
-    (from[1] as number) - (centre[1] as number),
-    (from[2] as number) - (centre[2] as number),
-  );
-}
-/** A way in the world as the body has it, into `spot`. */
-function asBody(x: number, y: number, z: number): void {
-  back[0] = -(body[0] as number);
-  back[1] = -(body[1] as number);
-  back[2] = -(body[2] as number);
-  back[3] = body[3] as number;
-  turnInto(spot, 0, back, 0, x / size, y / size, z / size);
 }
 
 /** The feet of one body, held to where they stand while it turns or is pushed over them, and stepping when it has gone too far. */
@@ -208,8 +209,7 @@ export class SteadyFeet {
    */
   step(pose: Pose, at: ArrayLike<number>, dtSec: number, { on, left, told }: FeetNow): boolean {
     const { joints, feet } = this;
-    size = turnOfMatrix(at, body);
-    for (let c = 0; c < 3; c += 1) centre[c] = at[12 + c] as number;
+    standAt(at);
     const k = (this.leg / 0.8) * size;
     const went = sizeOf(
       (centre[0] as number) - (this.at[0] as number),
@@ -222,6 +222,7 @@ export class SteadyFeet {
     standIn(joints, told ?? pose);
     this.look(feet[0], k, dtSec, went);
     this.look(feet[1], k, dtSec, went);
+    this.ahead(went);
     this.at.set(centre);
     this.known = true;
     this.begun = false;
@@ -244,8 +245,7 @@ export class SteadyFeet {
   putBack(pose: Pose, at: ArrayLike<number>, { limits, gives }: PutBack = NOTHING): boolean {
     if (!this.known || !this.isOn) return false;
     const { joints, feet } = this;
-    size = turnOfMatrix(at, body);
-    for (let c = 0; c < 3; c += 1) centre[c] = at[12 + c] as number;
+    standAt(at);
     const rounds = limits === undefined ? 1 : ROUNDS;
     let isAny = false;
     for (let round = 1; round <= rounds; round += 1) {
@@ -361,7 +361,37 @@ export class SteadyFeet {
     f.said[1] = y;
     f.said[2] = z;
     f.saidAnkle = places[f.foot * 3 + 1] as number;
+    f.went[0] = this.known && !this.begun ? (spot[0] as number) - (f.was[0] as number) : 0;
+    f.went[1] = this.known && !this.begun ? (spot[2] as number) - (f.was[2] as number) : 0;
     f.was.set(spot);
+  }
+
+  /** How far to its own side a foot in the air is taken so that it does not go through the leg that stands, from the body. */
+  private round(f: Foot, other: Foot, x: number, z: number, k: number, dtSec: number): number {
+    let lacks = 0;
+    const side = f === this.feet[0] ? 1 : -1;
+    if (other.held) {
+      inBody(other.place);
+      const past = (Math.abs(z - (spot[2] as number)) * size) / k;
+      const u = within((past - BY) / (PAST - BY), 0, 1);
+      const wide = ((BESIDE + (PASSES - BESIDE) * u * u * (3 - 2 * u)) * k) / size;
+      lacks = past < PAST ? Math.max(0, wide - (x - (spot[0] as number)) * side) : 0;
+    }
+    const most = (ASIDE * k * dtSec) / size;
+    f.aside += within(lacks - f.aside, -most, most);
+    return f.aside * side;
+  }
+
+  /** Which way the body goes over the ground, and how far each foot of the movement goes that way with it. */
+  private ahead(went: number): void {
+    const x = (centre[0] as number) - (this.at[0] as number);
+    const z = (centre[2] as number) - (this.at[2] as number);
+    const goes = went > 1e-5 && went < PUT;
+    way[0] = goes ? x / went : 0;
+    way[1] = goes ? z / went : 0;
+    for (const f of this.feet)
+      f.along =
+        (f.went[0] as number) * (way[0] as number) + (f.went[1] as number) * (way[1] as number);
   }
 
   /** One foot where it belongs on this frame, its leg after it. */
@@ -423,9 +453,17 @@ export class SteadyFeet {
       round = wrapped(Math.atan2(spot[0] as number, spot[2] as number) - turn);
       const far = other.lifts && !other.held ? WAITS : 1;
       asBody(f.given[0] as number, f.given[1] as number, f.given[2] as number);
-      const strayed =
-        sizeOf(dx - (spot[0] as number), 0, dz - (spot[2] as number)) * size > FAR * k * far ||
-        Math.abs(round) > ROUND * far;
+      let gx = dx - (spot[0] as number);
+      let gz = dz - (spot[2] as number);
+      /* One that is ahead of its stride has not strayed: they are on their way over it. Picked up for that it was set down farther back. */
+      asBody(way[0] as number, 0, way[1] as number);
+      const before = gx * (spot[0] as number) + gz * (spot[2] as number);
+      if (before > 0) {
+        const spared = Math.min(before, (AHEAD * k) / size);
+        gx -= spared * (spot[0] as number);
+        gz -= spared * (spot[2] as number);
+      }
+      const strayed = sizeOf(gx, 0, gz) * size > FAR * k * far || Math.abs(round) > ROUND * far;
       f.offX = dx;
       f.offZ = dz;
       f.offRound = round;
@@ -435,10 +473,27 @@ export class SteadyFeet {
       f.since += dtSec;
       const u = within((f.since + 1e-6) / AGAIN, 0, 1);
       const left = (1 - u) * (1 - u) * (1 + 2 * u);
+      /*
+       * One that is picked up is where it stood and the stride has gone on without it, back under the body. It waits for that to come ahead again: taken to it at once, it went
+       * back over the ground as it rose, a hand's breadth or two at every step.
+       */
+      const before =
+        (f.rest[0] as number) * (way[0] as number) + (f.rest[2] as number) * (way[1] as number);
+      let more = 0;
+      if (!f.lifts && before > 1e-4 && f.since < WAITS_FOR) {
+        /* Not one whose leg is thrown back far behind them, as a run begins: that is where it goes. */
+        const waits = 1 - smooth((before - KICKED * k) / (KICKED * k));
+        const was = Number.isNaN(f.ahead) ? before : f.ahead;
+        const there = Math.min(before + MOST * k, was - f.along);
+        more = Math.max(0, there - before * left) * waits;
+        f.ahead = before * left + more;
+      }
+      /* And what is left of that is let go of slowly, however it ends. */
+      more = f.more = Math.max(more, f.more - EASES * k * dtSec);
       asBody(
-        (f.rest[0] as number) * left,
+        (f.rest[0] as number) * left + (way[0] as number) * more,
         (f.rest[1] as number) * left,
-        (f.rest[2] as number) * left,
+        (f.rest[2] as number) * left + (way[1] as number) * more,
       );
       dx = spot[0] as number;
       dz = spot[2] as number;
@@ -468,6 +523,8 @@ export class SteadyFeet {
         turnInto(f.toward, 0, body, 0, Math.sin(turn + round), 0, Math.cos(turn + round));
       }
     }
+    if (on && !f.held) dx += this.round(f, other, x + dx, z + dz, k, dtSec);
+    else f.aside = 0;
     const y = (ball[1] as number) + up;
     inWorld(x + dx, y, z + dz);
     f.last.set(spot);
@@ -499,6 +556,8 @@ export class SteadyFeet {
   private letGo(f: Foot, dx: number, dz: number, round: number, lifts: boolean): void {
     f.held = false;
     f.since = 0;
+    f.ahead = Number.NaN;
+    f.more = 0;
     f.lifts = lifts;
     turnInto(f.rest, 0, body, 0, dx * size, 0, dz * size);
     f.restTurn = round;
@@ -550,6 +609,11 @@ function footOf(joints: readonly Joint[], side: SideJoints): Foot {
     rest: new Float64Array(3),
     restTurn: 0,
     since: AGAIN,
+    went: new Float64Array(2),
+    aside: 0,
+    along: 0,
+    ahead: Number.NaN,
+    more: 0,
     last: new Float64Array(3),
     off: new Float64Array(3),
     by: 0,

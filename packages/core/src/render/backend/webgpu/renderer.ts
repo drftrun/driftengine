@@ -12,7 +12,8 @@ import { setTimingAsked } from './deviceTiming.ts';
 import {
   LIT_FEATURE_SWITCH,
   leanDraw,
-  leanKey,
+  OFFSET_MAPS,
+  PART,
   type FrameLamps,
   type LeanDraw,
 } from '../../shaders/flat/switches.ts';
@@ -77,6 +78,7 @@ import { Camera } from '../../camera.ts';
 import { PickableSet } from '../../pickable.ts';
 import type { PickHit, PickableSource } from '../../pickable.ts';
 import type { ReadyOptions, RendererApi } from '../api.ts';
+import { countsReady } from '../readyProgress.ts';
 import { GpuTimestamps } from './gpuTimestamps.ts';
 import { clampForPart } from '../../gpuCapability.ts';
 import { WEBGPU_KEPT, qualityStep, sayKept } from '../../liveQuality.ts';
@@ -1820,8 +1822,15 @@ export class WebGPURenderer implements RendererApi {
    * is made a little after it is first drawn, in the middle of the game: what a loading screen asks for once it has drawn what
    * its scene will show. It takes longer by as many compiles.
    */
-  async ready(options: ReadyOptions = {}): Promise<void> {
-    await Promise.all(this.pipelineCaches().map((cache) => cache.ready(options)));
+  async ready({ leanShaders = false, lamps = [], onProgress }: ReadyOptions = {}): Promise<void> {
+    for (const kind of lamps) this.lampsMet.add(kind);
+    const caches = this.pipelineCaches();
+    const onLanded = countsReady(
+      () => caches.reduce((left, cache) => left + cache.left(leanShaders), 0),
+      onProgress,
+    );
+    onLanded();
+    await Promise.all(caches.map((cache) => cache.ready({ leanShaders, onLanded })));
   }
 
   /**
@@ -2130,6 +2139,7 @@ export class WebGPURenderer implements RendererApi {
     for (const cache of caches) {
       cache.skipsCompiling = quality.pipelineCompile === 'skip';
       cache.compilesLeans = quality.leanShaders;
+      cache.lamps = this.lampsMet;
       cache.rebuildsDrawn = !quality.prepareMeshes;
       /* Said beforehand, so nothing is compiled without it first. See `RenderQuality.movingSun`. */
       cache.litSwitches.MOVING_SUN = quality.movingSun && quality.directionalShadows;
@@ -3415,12 +3425,14 @@ export class WebGPURenderer implements RendererApi {
    * coverage edge is pipeline state here (`|a2c`), and a blended draw tests hard.
    */
   private cutoutResolveStaged: CutoutResolve = 'hard';
-  /** What `leanFor` reads that no uniform says: see where each is set. */
-  private materialSwitched = false;
+  /** What `leanFor` reads that no uniform says: see where each is set. The open material's of `MATERIAL_SWITCHES`, a bit each. */
+  private materialParts = 0;
   /** Whether the instances about to be drawn have no colour or opacity of their own. */
   private instancesUntinted = false;
   private overlaid = false;
   private frameLamps: FrameLamps = 'all';
+  /** Every kind of lamp a frame has had, and those `ready` was told of: what each surface's lean pipelines are made for. */
+  private readonly lampsMet = new Set<FrameLamps>();
   private highlightGain = 0;
   /**
    * Whether this frame is being reconstructed, settled once in `bindMeshPass`.
@@ -4984,16 +4996,17 @@ export class WebGPURenderer implements RendererApi {
       f.set(this.reliefFloats, this.materialField('uReliefMap'));
       /* And the mirror it shows: planarMirror.ts. */
       f.set(this.mirrorFloats, this.materialField('uMirror'));
-      /* Whether it asks for any of `MATERIAL_SWITCHES` but the overlay, which is laid beside it. */
-      this.materialSwitched =
-        flows ||
-        iridescent !== null ||
-        layers !== null ||
-        detail !== null ||
-        looked ||
-        (material?.mirror ?? null) !== null ||
-        (this.projection[0] as number) > 0 ||
-        (albedo?.effectsView ?? null) !== null;
+      /* Which of `MATERIAL_SWITCHES` it asks for: all but the overlay, which is laid beside it. */
+      this.materialParts =
+        (flows ? PART.EMISSIVE_FLOW : 0) |
+        (iridescent !== null ? PART.IRIDESCENT_OVERLAY : 0) |
+        (layers !== null ? PART.LAYERED : 0) |
+        (asksLayerLooks(layers) ? PART.LAYER_LOOKS : 0) |
+        (detail !== null ? PART.SURFACE_DETAIL : 0) |
+        (looked ? PART.SURFACE_RELIEF : 0) |
+        ((material?.mirror ?? null) !== null ? PART.SURFACE_MIRROR : 0) |
+        ((this.projection[0] as number) > 0 ? PART.WORLD_UVS : 0) |
+        ((albedo?.effectsView ?? null) !== null ? PART.SURFACE_EFFECTS : 0);
     });
     /*
      * **One lookup for the whole material, and nothing thrown away.**
@@ -11189,10 +11202,11 @@ export class WebGPURenderer implements RendererApi {
     f[at('uCutout') + 1] = 0;
     this.cutoutResolveStaged = 'hard';
     this.materialHasMaps = false;
-    this.materialSwitched = false;
+    this.materialParts = 0;
     this.overlaid = false;
     /* With no lamp, or none that is more than a point, surfaces are drawn without the code for one. */
     this.frameLamps = frameLamps(env, this.quality.pointShadows ? MAX_POINT_LIGHTS : 0);
+    this.lampsMet.add(this.frameLamps);
 
     /*
      * **The camera medium, which this pass did not upload until 2026-08-29.**
@@ -12389,15 +12403,15 @@ export class WebGPURenderer implements RendererApi {
         splits ? 'scene' : 'whole',
       );
     }
-    const lean = into === null && !splits ? this.leanFor(base, blend) : null;
-    const thin = lean === null ? '' : key + leanKey(lean);
+    const lean = into === null && !splits ? this.leanFor(base) : null;
+    const thin = lean === null ? '' : key + lean.key;
     if (pipeline !== null && lean !== null && pipelines.wantsLean(thin)) {
       flatPipeline(
         pipelines,
         this.surface.device,
         this.flatLayoutFor(skinned, morphed),
         this.variant,
-        thin,
+        key,
         this.meshPresent.get(base) ?? {},
         adds ? 'additive' : blend,
         skinned,
@@ -13088,16 +13102,16 @@ export class WebGPURenderer implements RendererApi {
         animated,
       );
     }
-    const lean = into === null ? this.leanFor(base, blend, this.instancesUntinted) : null;
+    const lean = into === null ? this.leanFor(base, this.instancesUntinted) : null;
     if (pipeline === null || lean === null) return pipeline;
-    const thin = key + leanKey(lean);
+    const thin = key + lean.key;
     if (pipelines.wantsLean(thin)) {
       flatPipeline(
         pipelines,
         this.surface.device,
         !animated ? this.flatLayoutFor(false, false) : this.animatedBindGroupLayout,
         this.variant,
-        thin,
+        key,
         this.meshPresent.get(base) ?? {},
         adds ? 'additive' : blend,
         false,
@@ -13121,35 +13135,42 @@ export class WebGPURenderer implements RendererApi {
   }
 
   /**
-   * What the draw at hand does without, under the open material: see `shaders/flat/lean.ts`.
+   * What the draw at hand has, under the open material: see `shaders/flat/lean.ts`.
    *
    * **Read off the block the draw will be given**, rather than off what each setter was last told, so a
-   * dial added to a surface tomorrow is missing here in one place. A mirror's draws are cut by its plane,
-   * and what `createStaticDraws` records is replayed under frames with lamps in them: neither is lean.
+   * dial added to a surface tomorrow is missing here in one place. What `createStaticDraws` records is
+   * replayed under frames with lamps in them, and is not lean.
    */
-  private leanFor(base: string, blend: boolean, untinted = false): LeanDraw | null {
+  private leanFor(base: string, untinted = false): LeanDraw | null {
     if (this.staticRecording !== null) return null;
     const f = this.perFrameFloats;
-    const at = (name: string): number => f[this.materialField(name)] as number;
-    const second = (name: string, lane: number): number =>
-      f[this.materialField(name) + lane] as number;
+    const at = (name: string, lane = 0): number => f[this.materialField(name) + lane] as number;
     const present = this.meshPresent.get(base);
-    const plain =
-      !blend &&
-      !this.materialSwitched &&
-      !this.overlaid &&
-      !this.reflectionPassActive &&
-      this.mirrorDrawn === null &&
-      at('uCutout') === 0 &&
-      second('uWriteMode', 1) === 0 &&
-      second('uWriteMode', 2) === 0 &&
-      second('uGlassTint', 3) === 0 &&
-      at('uTextureRelief') === 0 &&
-      (at('uRelief') === 0 || present?.['relief'] !== true) &&
-      /* Maps on a mesh with no coordinates read the one point they are offset to, which a lean one drops. */
-      (!this.materialHasMaps || present?.['uvs'] === true) &&
-      this.highlightGain === 0;
-    return leanDraw(plain, this.frameLamps, untinted);
+    /* A mirror's draws are cut by its plane. */
+    const isCut =
+      this.reflectionPassActive ||
+      this.mirrorDrawn !== null ||
+      at('uCutout') !== 0 ||
+      at('uWriteMode', 1) !== 0 ||
+      at('uWriteMode', 2) !== 0;
+    const isGlass =
+      at('uSeeThrough') !== 0 || at('uSeeThrough', 2) !== 0 || at('uGlassTint', 3) !== 0;
+    const isExtra =
+      at('uWriteMode') !== 0 ||
+      at('uTextureRelief') !== 0 ||
+      (at('uRelief') !== 0 && present?.['relief'] === true) ||
+      this.highlightGain !== 0;
+    const readsMaps = this.materialHasMaps || this.overlaid;
+    return leanDraw(
+      this.materialParts |
+        (this.overlaid ? PART.SURFACE_OVERLAY : 0) |
+        (isCut ? PART.SURFACE_CUTS : 0) |
+        (isGlass ? PART.SURFACE_GLASS : 0) |
+        (isExtra ? PART.SURFACE_EXTRAS : 0) |
+        (readsMaps && present?.['uvs'] !== true ? OFFSET_MAPS : 0),
+      this.frameLamps,
+      untinted,
+    );
   }
 
   /**

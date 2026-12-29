@@ -8,11 +8,31 @@ import { resolveRenderQuality } from '../../renderQuality.ts';
 import { recordingGl } from '../../rendererHarness.ts';
 import { eyeModel, lightmapModel, skinModel } from '../../surfaceModel.ts';
 import type { SurfaceMaterial } from '../../surfaceTexture.ts';
-import { LEAN_AFTER_FRAMES, LeanPrograms } from './leanPrograms.ts';
-import { Renderer } from './renderer.ts';
+import { LEAN_AFTER_FRAMES, leanProgramKey, LeanPrograms, type LeanAsk } from './leanPrograms.ts';
+import { leanDraw, PART, type FrameLamps } from '../../shaders/flat/switches.ts';
+import { Renderer, type TranslucentMeshOptions } from './renderer.ts';
+
+const PLAIN = leanDraw(0, 'all');
+const askFor = (shape: string, more: Partial<LeanAsk> = {}): LeanAsk => ({
+  shape,
+  lean: PLAIN,
+  lacks: 0,
+  lacksTinted: 0,
+  sources: () => ({ vertex: 'v', fragment: 'f' }),
+  isLong: () => false,
+  ...more,
+});
+
+const sourcesOf = ([, asks]: Parameters<LeanPrograms['take']>) => {
+  const { sources, lean, lacks } = asks();
+  return sources(lean, lacks);
+};
 
 /** A context whose programs are compiled when the test says, or which cannot say, with `query` null. */
-function compiling(query: { readonly COMPLETION_STATUS_KHR: number } | null) {
+function compiling(
+  query: { readonly COMPLETION_STATUS_KHR: number } | null,
+  lamps: ReadonlySet<FrameLamps> = new Set(),
+) {
   const state = { done: false, links: true, asked: 0, linked: 0 };
   const LINK_STATUS = 1;
   const gl = {
@@ -41,11 +61,12 @@ function compiling(query: { readonly COMPLETION_STATUS_KHR: number } | null) {
       return state.done;
     },
   } as unknown as WebGL2RenderingContext;
-  const leans = new LeanPrograms(gl, query, 60, () => ({}));
+  const leans = new LeanPrograms(gl, query, 60, () => ({}), lamps);
   const frames = (count: number): void => {
     for (let i = 0; i < count; i++) leans.countFrame();
   };
-  const take = () => leans.take('plain', () => ({ vertex: 'v', fragment: 'f' }));
+  const take = (shape = 'plain') =>
+    leans.take(leanProgramKey(shape, 0, PLAIN), () => askFor(shape));
   return { leans, state, frames, take };
 }
 
@@ -196,7 +217,7 @@ test('A FRAME OF BARE LAMPS IS DRAWN WITHOUT THE CODE FOR A SPOT OR A SHADOW, an
     renderer.drawMesh(mesh, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]));
     renderer.endFrame();
     /* What the key ends in is what the mesh lacks: `absentVaryings.test.ts`. */
-    return take.mock.calls.map(([key]) => key.replace(/\|\d+$/, ''));
+    return take.mock.calls.map(([key]) => key.replace(/\|\d+(?=\|)/, ''));
   };
   expect(keysOf(false, 0)).toEqual(['plain|plain|dark']);
   expect(keysOf(false, 1)).toEqual(['plain|plain|bare']);
@@ -211,7 +232,7 @@ test('A FRAME OF BARE LAMPS IS DRAWN WITHOUT THE CODE FOR A SPOT OR A SHADOW, an
 test('TWO MESHES OF ONE COLOUR EACH ARE EACH DRAWN IN THEIR OWN, through one lean program', () => {
   const { canvas, calls } = recordingGl({
     extensions: ['EXT_color_buffer_float', 'KHR_parallel_shader_compile'],
-    uniforms: ['vColor', 'vEmissive', 'uModel'],
+    uniforms: ['uSharedColor', 'uTint', 'vEmissive', 'uModel'],
   });
   const renderer = new Renderer(canvas, resolveRenderQuality({}));
   const of = (red: number, glow: number) =>
@@ -222,7 +243,7 @@ test('TWO MESHES OF ONE COLOUR EACH ARE EACH DRAWN IN THEIR OWN, through one lea
       emissive: new Float32Array(3).fill(glow),
       indices: new Uint32Array([0, 1, 2]),
     });
-  const meshes = [of(1, 0), of(0.125, 2)];
+  const meshes = [of(1, 0), of(0.125, 2)] as const;
   const camera = new Camera();
   camera.updateMatrices(16 / 9);
   const env = createEnvironment();
@@ -239,7 +260,7 @@ test('TWO MESHES OF ONE COLOUR EACH ARE EACH DRAWN IN THEIR OWN, through one lea
   const drawn: [number[], number][] = [];
   for (const { name, args } of calls) {
     const at = (args[0] as { name?: string } | null)?.name;
-    if (name === 'uniform3fv' && at === 'vColor')
+    if (name === 'uniform3fv' && at === 'uSharedColor')
       color = [...(args[1] as Float32Array)].slice(0, 3);
     if (name === 'uniform1f' && at === 'vEmissive') glow = args[1] as number;
     if (name === 'drawElements') drawn.push([color, glow]);
@@ -248,6 +269,15 @@ test('TWO MESHES OF ONE COLOUR EACH ARE EACH DRAWN IN THEIR OWN, through one lea
     [[1, 0.5, 0.25], 0],
     [[0.125, 0.5, 0.25], 2],
   ]);
+  /* And a draw with a colour of its own takes that program too, where a hit once compiled another in the middle of a fight. */
+  const take = vi.spyOn((renderer as unknown as { leans: LeanPrograms }).leans, 'take');
+  renderer.beginFrame([0, 0, 0]);
+  renderer.bindMeshPass(camera, env);
+  renderer.drawMesh(meshes[0], model);
+  renderer.setMaterial({});
+  renderer.drawMesh(meshes[0], model, 0, [1, 0, 0]);
+  renderer.endFrame();
+  expect(new Set(take.mock.calls.map(([key]) => key)).size).toBe(1);
 });
 
 /*
@@ -298,9 +328,12 @@ test('A LIGHTMAPPED SURFACE IS DRAWN LEAN, alone and in a batch', () => {
   const sources = new Map<string, string>();
   for (let k = 0; k < 60; k++) {
     frame({ model: lightmapModel(), modelMap: page });
-    for (const [key, of] of take.mock.calls) sources.set(key, `${of().vertex}\n${of().fragment}`);
+    for (const asked of take.mock.calls) {
+      const { vertex, fragment } = sourcesOf(asked);
+      sources.set(asked[0], `${vertex}\n${fragment}`);
+    }
   }
-  expect([...sources.keys()].map((key) => key.replace(/\|\d+$/, ''))).toEqual([
+  expect([...sources.keys()].map((key) => key.replace(/\|\d+(?=\|)/, ''))).toEqual([
     'plain|lightmap|plain|dark',
     'instanced|lightmap|plain|dark',
   ]);
@@ -328,12 +361,12 @@ test('A LIGHTMAPPED SURFACE IS DRAWN LEAN, alone and in a batch', () => {
  * ever drawn lean on this backend, so a person, who is all models and all posed, was drawn by the whole program from the
  * first game to the last.
  */
-test('A POSED MESH IS DRAWN LEAN AS WELL, WHATEVER SHADES IT, and a blended draw or a cutout is not', () => {
+test('A SHADER HAS WHAT ITS SURFACE HAS AND NOTHING BESIDE, however it is posed and whatever shades it', () => {
   const { canvas } = recordingGl({
     extensions: ['EXT_color_buffer_float', 'KHR_parallel_shader_compile'],
   });
   const renderer = new Renderer(canvas, resolveRenderQuality({ pointShadows: false }));
-  const mesh = renderer.createMesh({
+  const geometry = {
     positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
     normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
     colors: new Float32Array(9).fill(1),
@@ -342,44 +375,73 @@ test('A POSED MESH IS DRAWN LEAN AS WELL, WHATEVER SHADES IT, and a blended draw
     joints: new Float32Array(12),
     weights: new Float32Array(12).fill(0.25),
     indices: new Uint32Array([0, 1, 2]),
-  });
+  };
+  let mesh = renderer.createMesh(geometry);
   const image = renderer.createSurfaceTexture({ width: 1, height: 1 } as unknown as ImageBitmap);
   const camera = new Camera();
   camera.updateMatrices(16 / 9);
   const env = createEnvironment();
   const model = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
   const take = vi.spyOn((renderer as unknown as { leans: LeanPrograms }).leans, 'take');
-  const keysOf = (material: SurfaceMaterial | null, blended = false): string[] => {
+  const keysOf = (
+    material: SurfaceMaterial | null,
+    blended?: TranslucentMeshOptions,
+    dress = (): void => {},
+  ): string[] => {
     take.mockClear();
     renderer.beginFrame([0, 0, 0]);
     renderer.bindMeshPass(camera, env);
     renderer.setSkinPalette(model);
     renderer.setMaterial(material);
-    if (blended) renderer.drawTranslucentMesh(mesh, model, 0.5);
+    dress();
+    if (blended !== undefined) renderer.drawTranslucentMesh(mesh, model, 0.5, blended);
     else renderer.drawMesh(mesh, model);
     renderer.setSkinPalette(null);
     renderer.endFrame();
-    return take.mock.calls.map(([key]) => key.replace(/\|\d+$/, ''));
+    return take.mock.calls.map(([key]) => key.replace(/\|\d+(?=\|)/, ''));
   };
   expect(keysOf(null)).toEqual(['skinned|plain|dark']);
   expect(keysOf({ model: skinModel() })).toEqual(['skinned|skin|plain|dark']);
   expect(keysOf({ model: eyeModel({ axis: [0, 0, 1] }) })).toEqual(['skinned|eye|plain|dark']);
-  expect(keysOf({ model: skinModel() }, true), 'blended').toEqual([]);
-  expect(keysOf({ albedo: image, cutout: 0.5 }), 'cut out').toEqual([]);
+  expect(keysOf({ model: skinModel() }, {}), 'blended').toEqual(['skinned|skin|plain|dark']);
+  expect(keysOf(null, { glass: { transmission: 0.9, frost: 0 } })).toEqual(['skinned|glass|dark']);
+  const leaf = { albedo: image, cutout: 0.5 };
+  expect(keysOf(leaf)).toEqual(['skinned|cuts|dark']);
+  expect(keysOf({ ...leaf, projection: { kind: 'triplanar', scale: 1 } })).toEqual([
+    'skinned|cuts+world_uvs|dark',
+  ]);
+  expect(keysOf(null, undefined, () => renderer.setDitherFade(0.5))).toEqual(['skinned|cuts|dark']);
+  expect(keysOf(null, undefined, () => renderer.setSurfaceTextureRelief(0.5))).toEqual([
+    'skinned|extras|dark',
+  ]);
+  /* And the relief is the draw's it is set for: it once kept every later surface of the pass whole. */
+  expect(
+    keysOf(null, undefined, () => {
+      renderer.setSurfaceTextureRelief(0.5);
+      renderer.setSurfaceTextureRelief(0);
+    }),
+  ).toEqual(['skinned|plain|dark']);
 
-  const [, sources] = take.mock.calls[0] ?? [];
-  expect(sources).toBeUndefined();
   keysOf({ model: skinModel() });
-  const { vertex, fragment } = (take.mock.calls[0] as Parameters<LeanPrograms['take']>)[1]();
+  const { vertex, fragment } = sourcesOf(take.mock.calls[0] as Parameters<LeanPrograms['take']>);
   expect(vertex).toContain('uJointPalette');
   expect(fragment).toContain('const bool MODEL_SKIN = true;');
   expect(fragment).toContain('const bool SURFACE_EXTRAS = false;');
+  expect(fragment).toContain('const bool SURFACE_CUTS = false;');
+
+  /* Maps on a mesh with no coordinates read the one point they are offset to, so that point is handed over. */
+  mesh = renderer.createMesh({ ...geometry, uvs: undefined });
+  const handedOver = (material: SurfaceMaterial | null): boolean => {
+    keysOf(material);
+    const { fragment: made } = sourcesOf(take.mock.calls[0] as Parameters<LeanPrograms['take']>);
+    return /\bin vec3 vUv;/.test(made);
+  };
+  expect([handedOver({ albedo: image, uOffset: 0.5 }), handedOver(null)]).toEqual([true, false]);
 });
 
 test('ALL THAT HAS BEEN DRAWN HAS ITS LEAN PROGRAM AT ONCE WHERE A GAME WAITS FOR THEM, one after another', async () => {
   for (const query of [QUERY, null]) {
-    const { leans, state } = compiling(query);
-    const take = (key: string) => leans.take(key, () => ({ vertex: 'v', fragment: 'f' }));
+    const { leans, state, take } = compiling(query);
     expect([take('a'), take('b')]).toEqual([null, null]);
     expect(state.linked, 'the first frames start none').toBe(0);
     const waited = leans.makeAll();
@@ -391,6 +453,38 @@ test('ALL THAT HAS BEEN DRAWN HAS ITS LEAN PROGRAM AT ONCE WHERE A GAME WAITS FO
     expect(take('a')).not.toBeNull();
     expect(take('b')).not.toBeNull();
   }
+});
+
+/* The other backend's test of the same: `pipelineCache.test.ts`, which says what one drawing has to be enough for. */
+test('THEY ARE MADE FOR EVERY LAMP THE GAME HAS SHOWN, whichever each thing was drawn under, and in a colour of its own', async () => {
+  const { leans, state } = compiling(QUERY, new Set<FrameLamps>(['none', 'all']));
+  state.done = true;
+  const made: string[] = [];
+  const drawOnce = (shape: string, lean: LeanAsk['lean'], lacks: number, lacksTinted: number) =>
+    leans.take(leanProgramKey(shape, lacks, lean), () =>
+      askFor(shape, {
+        lean,
+        lacks,
+        lacksTinted,
+        sources: (of, without) => {
+          made.push(leanProgramKey(shape, without, of));
+          return { vertex: 'v', fragment: 'f' };
+        },
+      }),
+    );
+  drawOnce('plain', leanDraw(PART.SURFACE_CUTS, 'all'), 7, 7);
+  drawOnce('instanced', leanDraw(0, 'none'), 9, 1);
+  expect(leans.left).toBe(6);
+  await leans.makeAll();
+  expect(leans.left).toBe(0);
+  expect(made.sort()).toEqual([
+    'instanced|1|plain',
+    'instanced|1|plain|dark',
+    'instanced|9|plain',
+    'instanced|9|plain|dark',
+    'plain|7|cuts',
+    'plain|7|cuts|dark',
+  ]);
 });
 
 test('and one the driver refuses is not waited for again', async () => {
@@ -431,6 +525,11 @@ test('A RENDERER TOLD TO WAIT FOR THEM DRAWS ITS NEXT FRAME WITH LEAN PROGRAMS',
   frame();
   await renderer.ready();
   expect(lean(), 'which a wait for what was started does not').toBe(0);
-  await renderer.ready({ leanShaders: true });
+  const told: [number, number][] = [];
+  await renderer.ready({ leanShaders: true, onProgress: (made, of) => told.push([made, of]) });
   expect(lean()).toBeGreaterThan(0);
+  expect(told, 'and a loading bar is told of it').toEqual([
+    [0, 1],
+    [1, 1],
+  ]);
 });

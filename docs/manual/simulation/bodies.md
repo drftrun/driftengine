@@ -16,6 +16,9 @@ alone. `CharacterBody` runs them together, in the one order in which none undoes
 In the example somebody stands with their hands on their hips. Have them walk, or reach for a ball.
 Then knock them down and watch them get up from how they lie, let an arm hang, or take one off.
 
+For stairs, rails, ledges, blows and everything else that a person meets in a world, `PersonBody` has this
+body in it: [People in a world](people-in-a-world.md).
+
 <!-- run: body -->
 
 ## A person to begin with

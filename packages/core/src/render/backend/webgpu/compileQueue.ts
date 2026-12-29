@@ -7,6 +7,10 @@
  * process before handing it to the driver's threads, and the frames queue behind that. So each device has one of these,
  * shared by every cache on it, and a compile asked for past the limit starts when one before it lands.
  *
+ * **The most wanted first, and not the first asked for** (`WANTED`): a loading screen that waits for every lean pipeline puts dozens
+ * in line at once, and a mesh first drawn meanwhile is not in the picture until its own has landed. What that gives up is a lean one's
+ * turn for as long as a game goes on bringing new things on screen, and the whole one draws the same picture until then.
+ *
  * **What it gives up** is the parallelism of a driver that could have taken them all at once, which on that GPU landed
  * them later rather than sooner: see `COMPILES_AT_ONCE`. **What would make it wrong** is a browser that stops doing that work in one place, where the limit
  * only delays what would not have held anything.
@@ -19,12 +23,35 @@
  */
 export const COMPILES_AT_ONCE = 4;
 
+/** How soon a compile is wanted, the soonest first. */
+export const WANTED = {
+  /** A draw is left out of the picture until it lands. */
+  drawn: 0,
+  /** Something will be drawn with it, or already is with what it takes the place of. */
+  prepared: 1,
+  /** Another draws the same picture without it. */
+  lean: 2,
+} as const;
+
+/** A compile's place in line, which whoever asked for it may move up while it waits, or give up. */
+export interface CompilePlace {
+  wanted: number;
+  /** Nobody wants it any more: it is refused when its turn is given, and takes none. */
+  dropped?: boolean;
+}
+
+interface Waiting {
+  readonly place: CompilePlace;
+  readonly go: () => void;
+  readonly refuse: (why: Error) => void;
+}
+
 class CompileQueue {
   private running = 0;
-  private readonly waiting: (() => void)[] = [];
+  private readonly waiting: Waiting[] = [];
 
-  /** `start` once a place is free, and the place given back when what it started settles. */
-  run<T>(start: () => Promise<T>): Promise<T> {
+  /** `start` once it is its turn, and the turn given on when what it started settles. */
+  run<T>(start: () => Promise<T>, place: CompilePlace): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const go = (): void => {
         this.running += 1;
@@ -32,23 +59,39 @@ class CompileQueue {
           .then(resolve, reject)
           .finally(() => {
             this.running -= 1;
-            this.waiting.shift()?.();
+            this.next()?.go();
           });
       };
       if (this.running < COMPILES_AT_ONCE) go();
-      else this.waiting.push(go);
+      else this.waiting.push({ place, go, refuse: reject });
     });
+  }
+
+  /** The most wanted that waits, the longest waiting of those: looked for now, since a place moves up while it waits. */
+  private next(): Waiting | undefined {
+    for (let k = this.waiting.length - 1; k >= 0; k--)
+      if (this.waiting[k]?.place.dropped === true)
+        this.waiting.splice(k, 1)[0]?.refuse(new Error('dropped while it waited'));
+    let first = 0;
+    this.waiting.forEach(({ place }, k) => {
+      if (place.wanted < (this.waiting[first] as Waiting).place.wanted) first = k;
+    });
+    return this.waiting.splice(first, 1)[0];
   }
 }
 
 const QUEUES = new WeakMap<GPUDevice, CompileQueue>();
 
-/** Compile what `start` starts when the device has room for it. See the header. */
-export function compileInTurn<T>(device: GPUDevice, start: () => Promise<T>): Promise<T> {
+/** Compile what `start` starts when the device has room for it and nothing is more wanted. See the header. */
+export function compileInTurn<T>(
+  device: GPUDevice,
+  start: () => Promise<T>,
+  place: CompilePlace,
+): Promise<T> {
   let queue = QUEUES.get(device);
   if (queue === undefined) {
     queue = new CompileQueue();
     QUEUES.set(device, queue);
   }
-  return queue.run(start);
+  return queue.run(start, place);
 }

@@ -90,6 +90,23 @@ describe('what a real person has more of', () => {
     expect(moments(1)).toEqual(one);
   });
 
+  it('LOOKS AT WHAT IT IS TOLD TO, wherever the body stands and faces, and ahead where that is behind it', () => {
+    const { pose, palette } = posed({});
+    const [s, c] = [Math.sin(2), Math.cos(2)];
+    const world = new Float32Array([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 5, 1, 7, 1]);
+    /** How far round to its left an eye looks for something so far to the left of whoever it is, two metres ahead. */
+    const looks = (left: number, ahead = 2): number => {
+      const one = ends();
+      const sees = [5 + c * left + s * ahead, 2.6, 7 - s * left + c * ahead];
+      for (let k = 0; k < 30; k += 1) one.update(palette, pose, world, 1 / 60, sees);
+      const j = figure.real.names.indexOf('leftEye') * 16;
+      return Math.atan2(one.palette[j + 8] as number, one.palette[j + 10] as number);
+    };
+    expect(looks(0.9)).toBeGreaterThan(0.3);
+    expect(looks(-0.9)).toBeLessThan(-0.3);
+    expect(Math.abs(looks(0, -2))).toBeLessThan(0.1);
+  });
+
   it('HAIR IS LEFT BEHIND BY A BODY THAT SETS OFF, AND COMES HOME', () => {
     const { pose, palette } = posed({});
     const body = ends();

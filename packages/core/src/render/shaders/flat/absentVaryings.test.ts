@@ -135,11 +135,15 @@ test('AN UNTINTED INSTANCE OF A PLAIN MESH READS ITS PLACEMENT AND NOTHING ELSE,
   ).toEqual([pictured, pictured]);
 });
 
-test('A COLOUR AND A GLOW A MESH SHARES ARE THE FRAGMENT STAGE’S OWN UNIFORMS on WebGL2, of the same name', () => {
+test('A COLOUR AND A GLOW A MESH SHARES ARE THE FRAGMENT STAGE’S OWN UNIFORMS on WebGL2, under the tint of the draw', () => {
   const lacks = absentVaryings(NOTHING, false) | SHARED_COLOR | SHARED_GLOW;
   const { vertex, fragment } = withoutVaryingsGlsl(glsl(true), lacks);
   expect(glslOut(vertex)).toEqual(['vLightPos', 'vNormal', 'vWorldPos']);
   expect(glslIn(fragment)).toEqual(['vLightPos', 'vNormal', 'vWorldPos']);
-  expect(fragment).toContain('uniform vec3 vColor;');
+  expect(fragment).toContain('uniform vec3 uSharedColor;\n#define vColor uSharedColor\n');
+  /* A draw's tint is a uniform as well, so one with a tint is drawn by the same program: see `Mesh.lacks`. */
+  expect(withoutVaryingsGlsl(glsl(false), lacks).fragment).toContain(
+    'uniform vec3 uSharedColor;\nuniform vec3 uTint;\n#define vColor (uSharedColor * uTint)\n',
+  );
   expect(fragment).toContain('uniform float vEmissive;');
 });

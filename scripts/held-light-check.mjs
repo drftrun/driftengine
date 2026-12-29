@@ -37,6 +37,9 @@ const DELTA = 12;
  */
 const WIDEST = { nan: 12, negative: 12, inf: 90, huge: 90 };
 
+/** A history filled and an exposure settled, and the page stops there: an average is another picture a frame later. */
+const FRAMES = 64;
+
 const PASSES = {
   'bloom and a frosted pane': '',
   'temporal antialiasing': '&taa=1',
@@ -128,10 +131,9 @@ try {
   const client = await connect(browser.port);
   console.log(await requireHardwareGpu(client));
   const shoot = async (query, name) => {
-    const page = await client.page(`${base}/heldLight.html?${query}`, 960, 600);
+    const page = await client.page(`${base}/heldLight.html?${query}&frames=${FRAMES}`, 960, 600);
     const said = `document.getElementById('stats').textContent`;
-    /* Sixty frames: a history filled, an exposure settled, and the same count in every capture. */
-    await page.settled(`/frame ([6-9]\\d|\\d{3})|^failed/.test(${said})`, { settleMs: 400 });
+    await page.settled(`/frame ${FRAMES}$|^failed/.test(${said})`, { settleMs: 400 });
     const state = await page.eval(said);
     if (state.startsWith('failed')) throw new Error(`${query}: ${state}`);
     await page.eval(`document.getElementById('stats').style.display = 'none'`);

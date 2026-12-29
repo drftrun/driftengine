@@ -2,22 +2,22 @@
 
 exports[`all sixteen fragment permutations are stable, by hash 1`] = `
 {
-  "directionalShadows": "1abc48ab:355322",
-  "directionalShadows+environmentProbe": "59df8460:381878",
-  "directionalShadows+environmentProbe+nightEmissive": "9e163ac0:384364",
-  "directionalShadows+nightEmissive": "ee382b0b:357808",
-  "environmentProbe": "245670af:351804",
-  "environmentProbe+nightEmissive": "60e5783f:354290",
-  "nightEmissive": "034775a6:327734",
-  "none": "fa04df16:325248",
-  "pointShadows": "3dd53343:366156",
-  "pointShadows+directionalShadows": "741285a6:396230",
-  "pointShadows+directionalShadows+environmentProbe": "78d53f05:422786",
-  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "12bb1da5:425272",
-  "pointShadows+directionalShadows+nightEmissive": "99c76cae:398716",
-  "pointShadows+environmentProbe": "17c5b4b6:392712",
-  "pointShadows+environmentProbe+nightEmissive": "f982243a:395198",
-  "pointShadows+nightEmissive": "173476ff:368642",
+  "directionalShadows": "6905aea6:355622",
+  "directionalShadows+environmentProbe": "e4aa3971:382178",
+  "directionalShadows+environmentProbe+nightEmissive": "4b5d9a5f:384664",
+  "directionalShadows+nightEmissive": "ce83a958:358108",
+  "environmentProbe": "6c5ad208:352104",
+  "environmentProbe+nightEmissive": "c34fb00a:354590",
+  "nightEmissive": "f15a7e93:328034",
+  "none": "84b0a9ad:325548",
+  "pointShadows": "8a64609e:366456",
+  "pointShadows+directionalShadows": "e12e7175:396530",
+  "pointShadows+directionalShadows+environmentProbe": "c54cce9a:423086",
+  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "7f457008:425572",
+  "pointShadows+directionalShadows+nightEmissive": "3cabf3e7:399016",
+  "pointShadows+environmentProbe": "41aacdeb:393012",
+  "pointShadows+environmentProbe+nightEmissive": "a3843b19:395498",
+  "pointShadows+nightEmissive": "baee5c40:368942",
 }
 `;
 
@@ -5203,8 +5203,12 @@ vec3 baseDecals(vec3 base, vec3 world, vec3 geometric) {
 }
 
 
-/* A clip plane, a fade, a cutout, glass, relief, a highlight box or an order-independent weight. Grain is
-   not one: most built stone has it, and its branch cost the phone nothing that could be measured. */
+/* A clip plane, a fade, a dithered opacity or a cutout: everything that throws a pixel away. */
+const bool SURFACE_CUTS = true;  // wgsl:override
+/* Glass, what is seen bent through it, and an opaque surface that lets light through. */
+const bool SURFACE_GLASS = true;  // wgsl:override
+/* Relief, a highlight box and an order-independent weight, together because together they are a fiftieth of the stage.
+   Grain is not one: most built stone has it, and its branch cost the phone nothing that could be measured. */
 const bool SURFACE_EXTRAS = true;  // wgsl:override
 /* Whether any lamp or area light is in reach of this frame. */
 const bool LAMPS = true;  // wgsl:override
@@ -5912,7 +5916,7 @@ void main() {
   vec2 frameAt = vUv.xy;
   int frameTangents = vHasTangents;
   projectSurface(surfaceAt, frameAt, frameTangents);
-  if (SURFACE_EXTRAS) {
+  if (SURFACE_CUTS) {
     if (dot(vec4(vWorldPos, 1.0), uClipPlane) < 0.0) discard;
   }
   /*
@@ -5939,11 +5943,11 @@ void main() {
   /* And the specular every highlight below reads: its layers' own, where a material gives them. */
   surfaceSpecular = vSpecular;
   if (LAYERED && layered()) surfaceSpecular = layeredSpecular(vSpecular);
-  if (SURFACE_EXTRAS) {
+  if (SURFACE_CUTS) {
     if (uWriteMode.y != 0.0 && !ditherKeeps(uWriteMode.y)) discard;
   }
   /* An opacity spent on the screen door instead of the blend: preamble.ts. 0 keeps nothing. */
-  if (SURFACE_EXTRAS) {
+  if (SURFACE_CUTS) {
     if (uWriteMode.z != 0.0 && ditherThreshold() >= vAlpha) discard;
   }
   /* A draw's dissolve cuts the surface away before anything is shaded: overlay.ts. */
@@ -5989,7 +5993,7 @@ void main() {
     // it samples, so a needle averaged thin down the chain is not lost; see cutoutCoverage.ts.
     // Behind a branch on a uniform, so a material with no cutoff pays nothing for it.
     float kept = texel.a;
-    if (SURFACE_EXTRAS) {
+    if (SURFACE_CUTS) {
       if (uCutout.x > 0.0) {
         float tested = cutoutAlpha(texel.a, frameAt * vec2(textureSize(uAlbedo, 0).xy));
         if (uCutout.y == 0.0) {
@@ -6093,7 +6097,7 @@ void main() {
    * None on glass, which has its own way through.
    */
   float thin = 0.0;
-  if (SURFACE_EXTRAS) {
+  if (SURFACE_GLASS) {
     glassTransmission = uSeeThrough.z;
     glassFrost = uSeeThrough.w;
     thin = glassTransmission > 0.0 ? 0.0 : uGlassTint.w;
@@ -8167,7 +8171,7 @@ void main() {
    * splitting the specular out before the fog, which is a larger change to the one shader every
    * draw uses.
    */
-  if (SURFACE_EXTRAS) {
+  if (SURFACE_GLASS) {
     if (uSeeThrough.x > 0.0 || glassTransmission > 0.0) {
       /*
        * **Bent by the shading normal, so a normal map shimmers what is seen through it** — a heat

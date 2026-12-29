@@ -32,7 +32,7 @@ import { weatherGlsl } from './weather.ts';
 import { planarMirrorGlsl } from './planarMirror.ts';
 import { iridescentOverlayGlsl } from './iridescentOverlay.ts';
 import { baseDecalsGlsl } from './baseDecals.ts';
-import { leanGlsl } from './lean.ts';
+import { LEAN_SWITCHES_GLSL } from './lean.ts';
 import { layeredGlsl } from './layered.ts';
 import { DECLARED_READS_GLSL, MAP_READS_GLSL } from './mapReads.ts';
 import { CHANNEL_BEND, LIT_CHANNEL_ATTRIBUTE } from '../vertexChannel.ts';
@@ -767,7 +767,7 @@ export function flatFrag(options: FlatShaderOptions): string {
       iridescentOverlayGlsl(options.iridescentOverlay ?? true),
       /* After the overlay, so its switch takes the next id; main calls it. baseDecals.ts. */
       baseDecalsGlsl(options.baseDecals ?? true),
-      leanGlsl(true, true, true),
+      LEAN_SWITCHES_GLSL,
       /* After the lean ones, so its switch takes the next id; main and the map reads call it. relief.ts. */
       reliefGlsl(options.surfaceRelief ?? true),
       /* After the relief, so its switch takes the next id; main and the finish call it. planarMirror.ts. */

@@ -13,6 +13,8 @@ import type { Zone } from './zones.ts';
 
 export interface Layer {
   readonly field: Distance;
+  /** What it is lit by, where that is not what it is: see `surfaceOf`. */
+  readonly shade?: Distance;
   readonly low: Point;
   readonly high: Point;
   readonly cell: number;
@@ -39,6 +41,9 @@ export interface Body {
 
 const SIN = Math.sin((ARM_OUT * Math.PI) / 180);
 const COS = Math.cos((ARM_OUT * Math.PI) / 180);
+
+/** How far round a hem is, for somebody of ordinary height, in metres. */
+const ROUNDS = 0.014;
 
 export function bodyOf(rig: Rig, look: Look): Body {
   const u = rig.unit;
@@ -411,6 +416,21 @@ export function bodyOf(rig: Rig, look: Look): Body {
   const sleeve = (x: number, y: number, at: number): number =>
     Math.min((alongArm(x, y) - at) * u, Math.abs(x) - shoulderX * 0.97);
   const wristAt = armReach - 0.012;
+  /** The farther out of two, with the corner between them taken off: cut finer than a cell of its surface is, a hem is a saw. */
+  const rounded = (a: number, b: number, far = ROUNDS): number => {
+    const h = Math.max(0, 1 - Math.abs(a - b) / (far * u));
+    return Math.max(a, b) + (h * h * far * u) / 4;
+  };
+  /**
+   * A forearm and a hand are two skins, and where one ended and the other began there was a rim round every wrist. So the hand begins inside
+   * the forearm, `INSIDE` up it, and the forearm goes in under the hand before it ends: they cross at a slant, and nothing is seen of either end.
+   */
+  const INSIDE = 0.034;
+  const under = (x: number, y: number): number => {
+    if (Math.abs(x) < shoulderX * 0.97) return 0;
+    const t = Math.max(0, Math.min(1, (alongArm(x, y) - armReach + INSIDE) / (INSIDE - 0.014)));
+    return t * t * (3 - 2 * t) * 0.0046 * u;
+  };
   const neckline = (x: number, y: number, z: number, r: number, drop = 0): number =>
     r * u - Math.hypot(x, y - (neck[1] + 0.014 * u - drop * u), z - 0.012 * u);
 
@@ -429,7 +449,8 @@ export function bodyOf(rig: Rig, look: Look): Body {
    */
   const crotch = hips[1] - 0.056 * u;
   const parted = (x: number, y: number, seat = 0, wide = 0.0085): number =>
-    Math.min(wide * u, (crotch - seat - y) * 0.5) - Math.abs(x);
+    /* It opens slowly, or its end is a hole before them. */
+    Math.min(wide * u, (crotch - seat - y) * 0.12) - Math.abs(x);
   /* Where cloth hides the legs from above. Skin under it stops short of it, or the two would end in one plane. */
   let clothed = Infinity;
 
@@ -438,7 +459,7 @@ export function bodyOf(rig: Rig, look: Look): Body {
     {
       field: (x, y, z) =>
         Math.max(
-          body(x, y, z),
+          body(x, y, z) + under(x, y),
           y > clothed ? parted(x, y, -0.014 * u, 0.0165) : parted(x, y),
           sleeve(x, y, wristAt),
           y - collar - 0.03 * u,
@@ -488,7 +509,7 @@ export function bodyOf(rig: Rig, look: Look): Body {
       [Math.max(...ends), wrist[1] + 0.06 * u, 0.07 * u],
     );
     const field: Distance = (x, y, z) =>
-      Math.max(hand(x, y, z), (wristAt - 0.004 - alongArm(x, y)) * u);
+      Math.max(hand(x, y, z), (armReach - INSIDE - alongArm(x, y)) * u);
     if (look.hands === 'mitts') {
       const fist = [
         wrist[0] + side * SIN * 0.05 * u,
@@ -561,7 +582,7 @@ export function bodyOf(rig: Rig, look: Look): Body {
     clothed = cut + 0.012 * u;
     const loose = look.bottoms === 'loose' ? 0.016 : look.bottoms === 'shorts' ? 0.011 : 0.0055;
     const seat = look.bottoms === 'loose' ? 0.022 * u : 0.004 * u;
-    const cloth: Distance = (x, y, z) => {
+    const legs = (x: number, y: number, z: number, gap: number): number => {
       const low = Math.max(0, Math.min(1, (waist - y) / (0.2 * u)));
       const d = Math.min(
         body(x, y, z),
@@ -571,14 +592,17 @@ export function bodyOf(rig: Rig, look: Look): Body {
         Math.sin(y * (46 / u) + Math.abs(x) * (30 / u)) * Math.sin(z * (38 / u)) * 0.0011 * u * low;
       return Math.max(
         d - (0.0055 + (loose - 0.0055) * low) * u - fold,
-        parted(x, y, seat),
+        gap,
         y - waist,
         cut - y,
         Math.abs(x) - 0.155 * u,
       );
     };
     layers.push({
-      field: cloth,
+      field: (x, y, z) => legs(x, y, z, parted(x, y, seat)),
+      /* Where it opens it is lit as the front of them: two walls that face each other over a finger are a hole. */
+      shade: (x, y, z) =>
+        legs(x, y, z, y > crotch - seat - 0.08 * u ? -Infinity : parted(x, y, seat)),
       ...box([-0.17 * u, cut - 0.02 * u, -deep], [0.17 * u, waist + 0.02 * u, deep]),
       cell: CELL,
       color: look.bottomsColor,
@@ -685,7 +709,11 @@ export function bodyOf(rig: Rig, look: Look): Body {
       const front = open
         ? Math.min(0.0065 * u + Math.max(0, y - chest[1]) * 0.42 - Math.abs(x), z)
         : -Infinity;
-      return Math.max(d, hem - y, sleeve(x, y, cut), throatCut, front, y - neck[1] - 0.012 * u);
+      return Math.max(
+        rounded(rounded(d, hem - y), Math.max(sleeve(x, y, cut), throatCut), ROUNDS * 1.7),
+        front,
+        y - neck[1] - 0.012 * u,
+      );
     };
     layers.push({
       field: cloth,

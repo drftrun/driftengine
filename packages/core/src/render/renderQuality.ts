@@ -303,9 +303,10 @@ export interface RenderQuality {
    */
   readonly pipelineCompile: PipelineCompile;
   /**
-   * Whether surfaces that need little of the lit shader get one cut down to it, compiled once a game is
-   * under way. **On by default**: it draws the same picture for less of the GPU, which is what a phone has
-   * least of.
+   * Whether each surface gets a lit shader cut down to what it uses, compiled once a game is under way: a
+   * leaf's has its cutout and no glass, a plain wall's neither. **On by default**: it draws the same picture
+   * for less of the GPU, which is what a phone has least of. A cutout under lamps that cast is a quarter
+   * fewer instructions than the whole shader in a scene with a few features on.
    *
    * **What it costs is a compile for each, a little after something new is first drawn.** It is asked for
    * off the main thread, and a WebGL2 driver may still finish it at its first draw: ANGLE on OpenGL held

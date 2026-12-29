@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { leanDraw, PART, type LeanDraw } from '../../shaders/flat/switches.ts';
 import { PipelineCache } from './pipelineCache.ts';
 import { waitAfterLong } from './waitAfterLong.ts';
 
@@ -46,22 +47,26 @@ function card(vendor: string) {
 const named = (label: string) => () => ({ label }) as unknown as GPURenderPipelineDescriptor;
 
 describe('on a card where one program shows in the next', () => {
-  it('THE DRIVER WAITS AFTER EACH DRAW OF A WHOLE LIT PROGRAM, and after none of a lean one or of anything else', async () => {
+  it('THE DRIVER WAITS AFTER EACH DRAW OF A WHOLE LIT PROGRAM OR OF ANY OTHER THAT SPILLS, and after none that does not', async () => {
     const { device, told } = card('intel');
     const cache = new PipelineCache(device, 'bgra8unorm');
     const whole = cache.lit('whole', named('whole')) as GPURenderPipeline;
     const sky = cache.get('sky', named('sky'));
-    cache.compileLean('lean', named('lean'));
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-    const lean = cache.lean('lean') as GPURenderPipeline;
+    const lit = leanDraw(0, 'all');
+    const leaf = leanDraw(PART.SURFACE_CUTS, 'all');
+    const glass = leanDraw(PART.SURFACE_GLASS, 'none');
+    for (const lean of [lit, glass, leaf])
+      cache.compileLean('a', lean, ({ key }) => named(`lean${key}`));
+    await cache.ready({ leanShaders: true });
+    const leanOf = ({ key }: LeanDraw) => cache.lean(`a${key}`) as GPURenderPipeline;
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginRenderPass({ colorAttachments: [] });
     for (const [pipeline, count] of [
       [sky, 3],
       [whole, 30],
-      [lean, 40],
+      [leanOf(lit), 40],
+      [leanOf(leaf), 41],
+      [leanOf(glass), 42],
       [whole, 50],
     ] as const) {
       pass.setPipeline(pipeline);
@@ -71,9 +76,11 @@ describe('on a card where one program shows in the next', () => {
     expect(told).toEqual([
       ...['sky', 'draw 3'],
       ...['whole', 'ask 0', 'draw 30', 'asked'],
-      ...['lean', 'draw 40'],
-      ...['whole', 'ask 1', 'draw 50', 'asked'],
-      ...['ask 2', 'bundles', 'asked'],
+      ...['lean|plain', 'draw 40'],
+      ...['lean|cuts', 'draw 41'],
+      ...['lean|glass|dark', 'ask 1', 'draw 42', 'asked'],
+      ...['whole', 'ask 2', 'draw 50', 'asked'],
+      ...['ask 3', 'bundles', 'asked'],
     ]);
     /* A pass asks each query once, and the next begins again. */
     told.length = 0;

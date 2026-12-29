@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { bindPose } from '../bindPose.ts';
+import { solveTwoBone } from '../ik.ts';
 import type { Pose } from '../pose.ts';
 import { Skeleton } from '../skeleton.ts';
 import { BodyTouch } from './bodyTouch.ts';
@@ -73,6 +74,54 @@ describe('what of somebody touches somebody', () => {
       .slice(2)
       .map((p, i) => Math.hypot(...p.map((x, k) => x - 2 * ways[i + 1]![k]! + ways[i]![k]!)));
     expect(Math.max(...jumps)).toBeLessThan(0.0028);
+  });
+
+  /*
+   * The nearest way out is on another side of them a centimetre farther in. Brought out by that and no more, a hand that is animated through
+   * somebody was on their front in one picture and fifteen centimetres off at their side in the next.
+   */
+  it('COMES OUT WHERE IT WENT IN AND GOES ROUND THEM FROM THERE, however it is animated through them', () => {
+    const paths: Readonly<Record<string, (t: number) => number[]>> = {
+      'from ahead right in, and back': (t) => [0.08, 1.05, 0.25 - 0.3 * Math.sin(Math.PI * t)],
+      'across the belly, deep': (t) => [0.3 - 0.45 * t, 1.05, 0.04],
+      'from ahead out behind': (t) => [0.15, 1.05, 0.3 - 0.6 * t],
+      'from behind out ahead, near the middle': (t) => [0.05, 1.05, -0.25 + 0.55 * t],
+      'round, half in': (t) => [0.2 * Math.cos(3 * t - 0.5), 1.05, 0.16 * Math.sin(3 * t - 0.5)],
+    };
+    for (const [name, path] of Object.entries(paths)) {
+      const { touch, skeleton } = somebody();
+      let last: number[] | null = null;
+      for (let k = 0; k <= 60; k += 1) {
+        const pose = posed({});
+        const [root, mid, tip] = [at('upperArm'), at('forearm'), at('hand')];
+        solveTwoBone(skeleton, pose, root, mid, tip, path(k / 60), [0.6, 0.9, -0.6]);
+        touch.settle(pose, 1 / 60);
+        skeleton.applyPose(pose);
+        const now = placeOf(skeleton, 'hand');
+        /* Out all the way round, and also on its way back to where it is animated once that is outside. */
+        expect(touch.deepest('arm').depth, `${name}, ${k}`).toBeLessThan(0.0085);
+        if (last !== null)
+          expect(Math.hypot(...now.map((x, c) => x - last![c]!)), `${name}, ${k}`).toBeLessThan(
+            0.042,
+          );
+        last = now;
+      }
+    }
+  });
+
+  it('LEAVES ALONE WHAT NOTHING BRINGS OUT, and is not on its way back from there afterwards', () => {
+    const { touch, skeleton } = somebody();
+    /* Every joint of them in the middle of their hips: a body that was not posed yet. */
+    const none = posed({});
+    none.translation.fill(0, at('chest') * 3);
+    const was = none.rotation.slice();
+    touch.settle(none, 1 / 60);
+    expect(none.rotation).toEqual(was);
+    const free = posed({ upperArm: [[1, 0, 0], -40] });
+    const meant = free.rotation.slice();
+    touch.settle(free, 1 / 60);
+    skeleton.applyPose(free);
+    expect(free.rotation).toEqual(meant);
   });
 
   it('and lets go in its own time where what it was kept out of is gone at once', () => {

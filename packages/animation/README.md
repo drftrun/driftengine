@@ -2,7 +2,7 @@
 
 Skeletons, clips, poses, and the graphs over them.
 
-**Cost: 13.7 KB gzipped on top of core, and 30.4 KB more for a whole character's body.** Measured by `scripts/size-gate.test.mjs`, which fails if it
+**Cost: 15.0 KB gzipped on top of core, and 31.0 KB more for a whole person in a world.** Measured by `scripts/size-gate.test.mjs`, which fails if it
 drifts more than 3% — the number is derived from the same floors that gate asserts, so a README
 quoting a stale one is a red suite rather than a thing somebody notices.
 
@@ -81,6 +81,20 @@ body.show(worldMatrix, dt);
 
 `checkClip`, `checkTouch` and `checkSkin` find what no body could do, for a build, and `settleClip` mends what a hand does wrong. The manual's page is
 [A character's body](../../docs/manual/simulation/bodies.md), and its example `examples/body/`.
+
+## A person in a world
+
+- **`PersonBody`** takes a clip each frame and does everything else to a person, in the one order that works: over from the movement before, feet held and laid on the ground as it
+  is, hands and feet sent somewhere, blows and landings, joints, hands out of the body, nothing in the floor, eyes, and whatever hangs from them.
+- **`UnevenGround`** walks stairs and slopes with calm hips and every foot on its step, however a game takes the body up. **`OverGround`** keeps the rest of them out of the ground by what they wear.
+- **`ArmReach`** and **`HandTurn`** put a palm on a rail and close a hand round it, with the trunk's help and an elbow that has it easy. **`Grip`** closes a hand on anything.
+- **`CarryOver`** goes on into the next movement with the speed of the last. **`PoseLayer`**, **`StrideTurn`** and **`Aiming`** have an upper body do another thing than the legs.
+- **`OnEdge`** hangs from a ledge, goes along it and gets up on to it, at any height. **`OntoMark`**, **`KeptApart`** and **`LedLimb`** are for two people.
+- **`Jolt`** is a blow that runs through a body, **`HangingChain`** a ponytail that lies on a back, **`CalmHands`** the last word on a hand, **`AwakeEyes`** and **`AwakeFace`** what they see and feel.
+- **`helperJoints`** gives a skin joints in between, so that a wrist is not wrung. **`PersonRetarget`** brings a movement over from any other skeleton.
+- **`FigureWatch`** and **`watchClip`** find what nobody does, in sentences, for a test to fail with.
+
+The manual's page goes from what looks wrong to what cures it: [People in a world](../../docs/manual/simulation/people-in-a-world.md). Its example is `examples/person/`.
 
 ## Things that cost time before they were written down
 

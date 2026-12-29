@@ -1,12 +1,18 @@
 /**
- * What a plain surface under no lamp leaves out of the lit stage: two switches a program is compiled
- * with, chosen by the draw rather than by the scene.
+ * What a draw leaves out of the lit stage: switches a program is compiled with, chosen by the draw rather than
+ * by the scene. A surface has the parts it has (`SURFACE_PARTS`) and the lamps its frame has, and no more.
  *
  * **A phone pays for what a surface might have done.** A shader that can throw a pixel away cannot let
  * the GPU reject hidden pixels early, whether or not it ever does, and code behind a uniform branch keeps
  * its registers, so fewer pixels are in flight at once. Measured on an Adreno 740 in a sunlit atrium, in
  * GPU cycles a frame: 22.5 million as it was, 10.8 with the parts below left out where nothing used them,
  * and 7.7 with no shading at all.
+ *
+ * **Each part by itself, for until 4.30.2 a surface with any of them had all of them.** On RADV, in a scene with
+ * detail, layers, an overlay and weather on, under lamps that cast: the whole stage is 12,256 instructions and 120
+ * registers, a plain wall 8,723 and 96, a leaf 8,946 and 96, a pane 9,445 and 108. What that gives up is a program
+ * for each set of parts a scene's surfaces have, where there was one for all that were not plain. Relief, a
+ * highlight box and an order-independent weight are 150 of those together, so they share a switch.
  *
  * **Beside the whole program and never instead of it.** A draw that qualifies takes the whole program
  * until its lean one has compiled off the main thread, and again the moment a lamp comes near, so nothing
@@ -19,28 +25,27 @@
  * every person was. A model that comes to read a switch of `SURFACE_EXTRAS` or `MATERIAL_SWITCHES` is what would
  * make this wrong, and `lean.test.ts` reads the models for one.
  */
-import { LAMP_KINDS, LAMPS, MATERIAL_SWITCHES, SURFACE_EXTRAS, type LeanDraw } from './switches.ts';
+import { LAMP_KINDS, LAMPS, leanSwitch, SURFACE_PARTS, type LeanDraw } from './switches.ts';
 
-export function leanGlsl(extras: boolean, lamps: boolean, kinds: boolean): string {
-  return /* glsl */ `
-/* A clip plane, a fade, a cutout, glass, relief, a highlight box or an order-independent weight. Grain is
-   not one: most built stone has it, and its branch cost the phone nothing that could be measured. */
-const bool SURFACE_EXTRAS = ${extras ? 'true' : 'false'};  // wgsl:override
+export const LEAN_SWITCHES_GLSL = /* glsl */ `
+/* A clip plane, a fade, a dithered opacity or a cutout: everything that throws a pixel away. */
+const bool SURFACE_CUTS = true;  // wgsl:override
+/* Glass, what is seen bent through it, and an opaque surface that lets light through. */
+const bool SURFACE_GLASS = true;  // wgsl:override
+/* Relief, a highlight box and an order-independent weight, together because together they are a fiftieth of the stage.
+   Grain is not one: most built stone has it, and its branch cost the phone nothing that could be measured. */
+const bool SURFACE_EXTRAS = true;  // wgsl:override
 /* Whether any lamp or area light is in reach of this frame. */
-const bool LAMPS = ${lamps ? 'true' : 'false'};  // wgsl:override
+const bool LAMPS = true;  // wgsl:override
 /* Whether any of them is more than a bare point: a cone, a shadow, a profile, a cookie, a rectangle. */
-const bool LAMP_KINDS = ${kinds ? 'true' : 'false'};  // wgsl:override
+const bool LAMP_KINDS = true;  // wgsl:override
 `;
-}
 
 /** The lit fragment source cut to a lean draw, for the backend whose switches are written in. */
 export function leanBound(source: string, lean: LeanDraw): string {
-  const off: string[] = [];
-  if (lean.plain) off.push(SURFACE_EXTRAS, ...MATERIAL_SWITCHES);
-  if (lean.lamps === 'none') off.push(LAMPS);
-  if (lean.lamps !== 'all') off.push(LAMP_KINDS);
   let cut = source;
-  for (const name of off)
-    cut = cut.replace(`const bool ${name} = true;`, `const bool ${name} = false;`);
+  for (const name of [LAMPS, LAMP_KINDS, ...SURFACE_PARTS])
+    if (leanSwitch(lean, name) === false)
+      cut = cut.replace(`const bool ${name} = true;`, `const bool ${name} = false;`);
   return cut;
 }

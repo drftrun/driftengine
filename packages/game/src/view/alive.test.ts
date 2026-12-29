@@ -168,11 +168,11 @@ describe('people who are alive', () => {
     };
     const waits = (eases: number): number => {
       const id = `waits${eases}`;
-      const run = new Drawn(scene({ [id]: person({ ...NONE, eases }) }), people).step(120);
+      const run = new Drawn(scene({ [id]: person({ ...NONE, eases }) }), people).step(240);
       return off(run, id);
     };
     expect(waits(0)).toBeLessThan(0.05);
-    expect(waits(1)).toBeGreaterThan(0.25);
+    expect(waits(1)).toBeGreaterThan(0.1);
 
     const one = person(
       { ...NONE, eases: 1 },
@@ -207,7 +207,7 @@ describe('people who are alive', () => {
       return off(run, id);
     };
     const [stiff, easy] = [wins(0), wins(1)];
-    expect(easy).toBeGreaterThan(stiff + 0.15);
+    expect(easy).toBeGreaterThan(stiff + 0.07);
   });
 
   it('ARE CARRIED BY A LIFT with their feet where they were on it', () => {
@@ -248,6 +248,54 @@ describe('people who are alive', () => {
     expect(run.thing('rides').x - x).toBeGreaterThan(0.5);
     /* Left behind by it they would be picked up for a step every few frames. */
     expect(highest).toBeLessThan(0.03);
+  });
+
+  it('STAND ON A STEP WITH THE FOOT THAT IS ON IT AND BESIDE IT WITH THE OTHER, and on a slope with their soles along it', () => {
+    /* A step fourteen centimetres high whose edge is between their feet: its own top is what they stand on. */
+    const block = (name: string, position: V, scale: V, rotation?: readonly number[]): EntityData =>
+      ({
+        name,
+        position,
+        scale,
+        ...(rotation === undefined ? {} : { rotation }),
+        components: { shape: { shape: 'box' }, body: { kind: 'fixed' } },
+      }) as EntityData;
+    const quiet = { awake: 0, weight: 0, breathes: 0, eases: 0 };
+    const stepped = new Drawn(
+      scene({
+        step: block('Step', [1.02, 0.07, 0], [2, 0.14, 4]),
+        a: person(quiet, { position: [0.04, 0.14, 0] }),
+      }),
+      people,
+    ).step(60);
+    const [on, off] = [stepped.seen('a', 'leftToe'), stepped.seen('a', 'rightToe')];
+    expect(on[1] - off[1]).toBeCloseTo(0.14, 1);
+    expect(off[1]).toBeLessThan(0.05);
+    expect(on[1]).toBeGreaterThan(0.14);
+  });
+
+  it('TAKE A BLOW WITH ALL OF THEM: they fold over one to the middle, toward who struck it, and straighten', () => {
+    const fighter = (x: number): EntityData =>
+      person(
+        { awake: 0, breathes: 0 },
+        { position: [x, 0, 0], components: { fighter: { control: 'none' } } },
+      );
+    const run = new Drawn(scene({ a: fighter(-0.5), b: fighter(0.5) }), people).step(30);
+    const [strikes, struck] = ['a', 'b'].map((id) => fighterOf(run.play, run.thing(id)));
+    if (strikes === undefined || struck === undefined) throw new Error('nobody');
+    [strikes.foe, struck.foe] = [struck, strikes];
+    [strikes.heading, struck.heading] = [Math.PI / 2, -Math.PI / 2];
+    const lean = (): number => run.seen('b', 'head')[0] - run.seen('b', 'hips')[0];
+    const was = lean();
+    /* As a blow leaves it, between the step it lands in and the picture of that. */
+    run.play.step(NO_INPUT);
+    struck.taken += 20;
+    run.people.update(run.play, 1, 1 / 60);
+    let most = 0;
+    run.step(12, () => (most = Math.max(most, was - lean())));
+    expect(most).toBeGreaterThan(0.03);
+    run.step(80);
+    expect(Math.abs(lean() - was)).toBeLessThan(0.02);
   });
 
   it('ARE WHERE THEY WERE POSED WHILE A SCENE IS ONLY LOOKED AT', () => {

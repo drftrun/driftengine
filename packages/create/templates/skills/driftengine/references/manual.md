@@ -133,6 +133,7 @@ Everything that moves on the fixed clock: rigid bodies and their queries, charac
 - `simulation/ragdolls-and-cloth.md`: **Ragdolls and cloth.** Ragdolls built from a skeleton's joints and driven toward an animated pose, and cloth that hangs, blows, drapes and pushes what it lands on.
 - `simulation/animation.md`: **Animation.** Skeletons, clips sampled at a time you supply, blend trees, state machines, two-bone IK, retargeting, root motion, springs and morph targets.
 - `simulation/bodies.md`: **A character's body.** How far joints go, limbs that reach, hands kept out of a body and laid on it, falling and getting up again, and joints that break, all in one object.
+- `simulation/people-in-a-world.md`: **People in a world.** Feet on stairs, hands on rails, blows, eyes, climbing, aiming and ponytails, told by what looks wrong with a character and what cures it.
 - `simulation/driftanimator.md`: **DriftAnimator.** A person's movement made out of a few poses, done the way recorded people do it, with every joint looked after and what no body could do said.
 - `simulation/navigation.md`: **Navigation.** Routes over a graph of lanes and roads, and over a navigation mesh built from a level's geometry, with the following of a route in DriftScript.
 - `simulation/entities.md`: **Entities.** Generational handles, components as typed columns, systems that declare what they touch, prefabs, saved scenes and rewinds, from DriftScript and TypeScript.

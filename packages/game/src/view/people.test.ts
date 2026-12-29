@@ -84,6 +84,34 @@ describe('people', () => {
     people.dispose();
   }, 30_000);
 
+  /* What came before was a pose nobody was ever in, every joint of it in one place: they came out of their own hips over the first eighth of a second. */
+  it('IS WHOLE IN THE FIRST PICTURE OF THEM, whatever they are doing by then', async () => {
+    const reach = ({ translation }: Pose): number => {
+      let long = 0;
+      for (let j = 1; j < JOINTS.length; j += 1)
+        long += Math.hypot(...translation.subarray(j * 3, j * 3 + 3));
+      return long;
+    };
+    const { renderer } = counting();
+    const people = new People(renderer, noFiles, noImages);
+    const walks = { motion: 'walk', speed: 1 };
+    await people.prepare(withPerson(walks));
+    const { play, ana } = built(walks);
+    /* A step from the middle of the world, which was taken for having been put there from it. */
+    ana.node.setPosition(1, 0, 0);
+    ana.node.updateWorld();
+    const drawn = (): number => {
+      people.update(play, 1, 1 / 60);
+      const now = people.posed(ana);
+      if (now === null) throw new Error('Ana was not drawn');
+      return reach(now.shown);
+    };
+    const first = drawn();
+    for (let i = 0; i < 30; i += 1) drawn();
+    expect(first).toBeCloseTo(drawn(), 2);
+    people.dispose();
+  }, 30_000);
+
   it('A SLIDER DRAGGED THROUGH TWENTY LOOKS MAKES THE ONE IT IS ON AND THE LAST, and not the twenty', async () => {
     const { renderer, living } = counting();
     const people = new People(renderer, noFiles, noImages);
@@ -386,8 +414,8 @@ describe('what of them touches them', () => {
     const leapt = seen.map((p, f) =>
       Math.hypot(...p.map((x, c) => x - ((seen[f - 1] ?? p)[c] as number))),
     );
-    /* From the one leg to the other, eleven centimetres. */
-    expect(Math.max(...across.slice(60)) - Math.min(...across.slice(60))).toBeGreaterThan(0.09);
+    /* From the one leg to the other, five centimetres: what people do. It was eleven, and they swayed. */
+    expect(Math.max(...across.slice(60)) - Math.min(...across.slice(60))).toBeGreaterThan(0.04);
     expect(Math.max(...leapt.slice(60))).toBeLessThan(0.005);
   }, 60_000);
 });

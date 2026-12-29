@@ -256,6 +256,7 @@ import { createDriftLightUniforms, resolveDriftLight } from '../../driftLight/un
  */
 
 import type { ReadyOptions, RendererApi } from '../api.ts';
+import { countsReady } from '../readyProgress.ts';
 import { flatFrag, flatVert } from '../../shaders/flat/index.ts';
 import { skinEight } from '../../shaders/skinning.ts';
 import { HalfVolumes } from '../../lightVolumeHalf.ts';
@@ -497,19 +498,22 @@ import {
   LIT_FEATURE_SWITCH,
   compiledOutUniforms,
   leanDraw,
-  leanKey,
+  PART,
   noLitSwitches,
   type FrameLamps,
-  type LeanDraw,
+  type SurfacePart,
   type LitSwitch,
 } from '../../shaders/flat/switches.ts';
 import {
+  NO_COORDINATES,
+  NO_RELIEF,
   SHARED_COLOR,
   SHARED_GLOW,
   withoutVaryingsGlsl,
 } from '../../shaders/flat/absentVaryings.ts';
 import { leanBound } from '../../shaders/flat/lean.ts';
-import { LEAN_COMPILE_FRAMES, LeanPrograms } from './leanPrograms.ts';
+import { isLong } from '../../shaders/flat/registers.ts';
+import { LEAN_COMPILE_FRAMES, leanProgramKey, LeanPrograms } from './leanPrograms.ts';
 import {
   LightBlock,
   lightsInBlock,
@@ -1412,7 +1416,7 @@ export class WebGL2Renderer implements RendererApi {
   private parallelCompile: { readonly COMPLETION_STATUS_KHR: number } | null;
   /** That query whatever the profile says, for a program nothing is waiting on. See `runsGather`. */
   private readonly completion: { readonly COMPLETION_STATUS_KHR: number } | null;
-  /** Whether a whole lit program was the last to pose a mesh, on a card where what it spills shows in the next: see `spillsShow`. */
+  /** Whether a long lit program was the last to pose a mesh, on a card where what it spills shows in the next: see `spillsShow`. */
   private spilled = false;
   private readonly spillsShow: boolean;
   /** The last palette chosen, which an eye's axis is turned by. See `setSkinPalette`. */
@@ -2114,12 +2118,12 @@ export class WebGL2Renderer implements RendererApi {
   /** The lean programs. See `leanPrograms.ts`. */
   private readonly leans: LeanPrograms;
   /** What `leanProgram` reads of the open material and the pass: see where each is set. */
-  private materialSwitched = false;
-  private materialPlain = true;
+  private materialParts = 0;
   private overlaid = false;
-  private reliefed = false;
   private grainAmount = 1;
   private frameLamps: FrameLamps = 'all';
+  /** Every kind of lamp a frame has had, and those `ready` was told of: what each surface's lean programs are made for. */
+  private readonly lampsMet = new Set<FrameLamps>();
   private highlightGain = 0;
 
   /** The lamps and the rectangles of the pass that is open, for every lit program: `lightBlock.ts`. */
@@ -2217,56 +2221,70 @@ export class WebGL2Renderer implements RendererApi {
     this.writeMode(u, 0);
   }
 
-  /** Ask for a switch the open material is why: a surface that has one is drawn by no lean program. */
-  private askForMaterial(feature: LitSwitch): void {
-    this.materialSwitched = true;
+  /** Ask for a switch the open material is why, which its lean program is then compiled with. */
+  private askForMaterial(feature: SurfacePart & LitSwitch): void {
+    this.materialParts |= PART[feature];
     this.askLit(feature);
   }
 
   /**
-   * The lean program for the draw at hand, told all it has missed, or null where the draw takes the whole
-   * one: it has a cutout, a fade or glass, its program has not landed, or the profile wants none
-   * (`RenderQuality.leanShaders`). For the variant of the vertex stage the draw takes, by `litVertexOf`'s names,
-   * and never for one that is blended, which the caller knows.
+   * The lean program for the draw at hand, told all it has missed, or null where the draw takes the whole one: its program has not
+   * landed, or the profile wants none (`RenderQuality.leanShaders`). For the variant of the vertex stage the draw takes, by
+   * `litVertexOf`'s names. `more` is what of `SURFACE_PARTS` the draw itself has beside its material, which its caller knows.
    *
    * Told as every other lit program is, by `catchUp`, from what this class keeps of each dial.
    */
-  private leanProgram(variant: string, mesh: Mesh, tinted: boolean): LitTarget | null {
-    const plain =
-      this.quality.leanShaders &&
-      this.materialPlain &&
-      !this.overlaid &&
-      !this.reliefed &&
-      !this.reflectionPassActive &&
-      this.mirrorDrawn === null &&
-      this.ditherFade === 0 &&
-      this.ditherOpacity === 0 &&
-      this.highlightGain === 0 &&
-      /* Maps on a mesh with no coordinates read the one point they are offset to, which a lean one drops. */
-      (!this.materialHasMaps || mesh.hasUvs);
-    if (!plain) return null;
-    const lean = leanDraw(true, this.frameLamps) as LeanDraw;
-    const lacks = mesh.lacks(variant === 'instanced' || variant === 'animated', tinted);
-    const kind = modelKeyOf(this.currentMaterial?.model);
-    const key = `${variant}${kind === null ? '' : `|${kind}`}${leanKey(lean)}|${lacks}`;
-    const held = this.leans.take(key, () =>
-      withoutVaryingsGlsl(
-        {
-          vertex: modelVertexOf(variant, kind),
-          fragment: leanBound(
-            kind === null ? this.flatFragSource : this.modelFragment(kind, 'whole'),
-            lean,
-          ),
-        },
-        lacks,
-      ),
+  private leanProgram(variant: string, mesh: Mesh, tinted: boolean, more = 0): LitTarget | null {
+    if (!this.quality.leanShaders) return null;
+    const isBatch = variant === 'instanced' || variant === 'animated';
+    /* Maps on a mesh with no coordinates read the one point they are offset to, which is then handed over. */
+    const kept = this.materialHasMaps || this.overlaid ? ~NO_COORDINATES : ~0;
+    const lacks = mesh.lacks(isBatch && tinted) & kept;
+    const lacksTinted = mesh.lacks(isBatch) & kept;
+    /* A mirror's draws are cut by its plane. */
+    const isCut =
+      this.reflectionPassActive ||
+      this.mirrorDrawn !== null ||
+      this.ditherFade !== 0 ||
+      this.ditherOpacity !== 0;
+    const isExtra =
+      this.textureRelief !== 0 ||
+      ((this.reliefDial[0] as number) !== 0 && (lacks & NO_RELIEF) === 0) ||
+      this.highlightGain !== 0;
+    const lean = leanDraw(
+      this.materialParts |
+        more |
+        (this.overlaid ? PART.SURFACE_OVERLAY : 0) |
+        (isCut ? PART.SURFACE_CUTS : 0) |
+        (isExtra ? PART.SURFACE_EXTRAS : 0),
+      this.frameLamps,
     );
+    const kind = modelKeyOf(this.currentMaterial?.model);
+    const shape = kind === null ? variant : `${variant}|${kind}`;
+    const held = this.leans.take(leanProgramKey(shape, lacks, lean), () => ({
+      shape,
+      lean,
+      lacks,
+      lacksTinted,
+      isLong: (of) => isLong(of, kind, (name) => this.litOn[name]),
+      sources: (of, without) =>
+        withoutVaryingsGlsl(
+          {
+            vertex: modelVertexOf(variant, kind),
+            fragment: leanBound(
+              kind === null ? this.flatFragSource : this.modelFragment(kind, 'whole'),
+              of,
+            ),
+          },
+          without,
+        ),
+    }));
     if (held === null) return null;
     const { gl } = this;
     gl.useProgram(held.program);
     const u = held.uniforms;
     /* The mesh's own colour and glow, where its vertices share them: another mesh's may be in there. */
-    if ((lacks & SHARED_COLOR) !== 0) gl.uniform3fv(u['vColor'] ?? null, mesh.shared, 0, 3);
+    if ((lacks & SHARED_COLOR) !== 0) gl.uniform3fv(u['uSharedColor'] ?? null, mesh.shared, 0, 3);
     if ((lacks & SHARED_GLOW) !== 0) gl.uniform1f(u['vEmissive'] ?? null, mesh.shared[3] as number);
     this.catchUp(held);
     return held;
@@ -3676,8 +3694,12 @@ export class WebGL2Renderer implements RendererApi {
       readonly COMPLETION_STATUS_KHR: number;
     } | null;
     this.parallelCompile = this.quality.pipelineCompile === 'skip' ? this.completion : null;
-    this.leans = new LeanPrograms(gl, this.completion, LEAN_COMPILE_FRAMES, (program, label) =>
-      this.leanLocations(program, label),
+    this.leans = new LeanPrograms(
+      gl,
+      this.completion,
+      LEAN_COMPILE_FRAMES,
+      (program, label) => this.leanLocations(program, label),
+      this.lampsMet,
     );
     this.clipControl = gl.getExtension('EXT_clip_control') as ClipControlExtension | null;
     if (REVERSED_DEPTH && this.clipControl !== null) {
@@ -4035,8 +4057,15 @@ export class WebGL2Renderer implements RendererApi {
    *
    * **With `leanShaders`, everything drawn so far has its lean program as well**: see the other backend's.
    */
-  async ready({ leanShaders = false }: ReadyOptions = {}): Promise<void> {
+  async ready({ leanShaders = false, lamps = [], onProgress }: ReadyOptions = {}): Promise<void> {
     this.releaseRun();
+    for (const kind of lamps) this.lampsMet.add(kind);
+    const wantsLeans = leanShaders && this.quality.leanShaders;
+    const onLanded = countsReady(
+      () => this.modelPending.size + (wantsLeans ? this.leans.left : 0),
+      onProgress,
+    );
+    onLanded();
     for (let polls = 0; this.modelPending.size > 0 && !this.contextLost; polls++) {
       for (const [key, started] of this.modelPending) {
         const done =
@@ -4049,6 +4078,7 @@ export class WebGL2Renderer implements RendererApi {
         if (!done) continue;
         this.modelPending.delete(key);
         this.adoptModel(key, finishProgram(this.gl, started), started.label);
+        onLanded();
       }
       this.useFlatProgram();
       if (this.modelPending.size > 0) {
@@ -4056,7 +4086,7 @@ export class WebGL2Renderer implements RendererApi {
         await new Promise<void>((resolve) => setTimeout(resolve, READY_POLL_MS));
       }
     }
-    if (leanShaders && this.quality.leanShaders && !this.contextLost) await this.leans.makeAll();
+    if (wantsLeans && !this.contextLost) await this.leans.makeAll(onLanded);
   }
 
   dispose(options: { releaseContext?: boolean } = {}): void {
@@ -5091,11 +5121,6 @@ export class WebGL2Renderer implements RendererApi {
     this.tellPlainMaterial();
     this.bindMaterialMaps();
     this.writeMaterialState(this.flatUniforms);
-    /* Whether a lean program may draw it. */
-    this.materialPlain =
-      !this.materialSwitched &&
-      ((material?.albedo ?? null) === null || (material?.cutout ?? 0) === 0) &&
-      (material?.diffuseTransmission ?? 0) === 0;
   }
 
   /**
@@ -5133,7 +5158,7 @@ export class WebGL2Renderer implements RendererApi {
    * at its draw would read what the next part wears.
    */
   private resolveMaterial(material: SurfaceMaterial | null): void {
-    this.materialSwitched = false;
+    this.materialParts = 0;
     const albedo = material?.albedo ?? null;
     /* The maps, or a surface made by code's pictures in their places: surfacePictures.ts. */
     const maps = boundMapsOf(material, this.boundMaps);
@@ -5199,7 +5224,7 @@ export class WebGL2Renderer implements RendererApi {
     packSurfaceLayers(layers, this.layerFloats);
     if (layers !== null) this.askForMaterial('LAYERED');
     packLayerLooks(layers, this.lookFloats);
-    if (this.looksFit(layers)) this.askLit('LAYER_LOOKS');
+    if (this.looksFit(layers)) this.askForMaterial('LAYER_LOOKS');
     packModel(
       material?.model ?? null,
       maps.pictures,
@@ -5222,6 +5247,8 @@ export class WebGL2Renderer implements RendererApi {
     /* No image to cut without one, and the channels all the same: a material needs no albedo to name them. */
     numbers.cutout.set(this.cutoutUniform(material, false));
     if (albedo === null) numbers.cutout.fill(0, 0, 2);
+    if (numbers.cutout[0] !== 0) this.materialParts |= PART.SURFACE_CUTS;
+    if (this.transmission[3] !== 0) this.materialParts |= PART.SURFACE_GLASS;
 
     const { materialMaps: held } = this;
     held.albedo = albedo;
@@ -6066,7 +6093,6 @@ export class WebGL2Renderer implements RendererApi {
     if (this.contextLost) return;
     this.materials.dirty();
     const strength = Math.min(1, Math.max(0, amount));
-    this.reliefed ||= strength > 0;
     this.reliefDial[0] = strength;
     this.reliefDial[1] = Math.max(0.01, cyclesPerMetre);
     this.writeFlatVector('uRelief', this.reliefDial);
@@ -6102,7 +6128,6 @@ export class WebGL2Renderer implements RendererApi {
     if (this.contextLost) return;
     this.materials.dirty();
     const relief = Number.isFinite(scale) ? scale : 0;
-    this.reliefed ||= relief !== 0;
     this.textureRelief = relief;
     this.writeFlatFloat('uTextureRelief', relief);
   }
@@ -6368,9 +6393,12 @@ export class WebGL2Renderer implements RendererApi {
       this.skipped.leftOut(batch);
       return;
     }
-    const lean = blend
-      ? null
-      : this.leanProgram(clip === null ? 'instanced' : 'animated', mesh, !batch.untinted);
+    const lean = this.leanProgram(
+      clip === null ? 'instanced' : 'animated',
+      mesh,
+      !batch.untinted,
+      blend ? this.partsOfBlended(options) : 0,
+    );
     const program =
       lean?.program ??
       modelled?.program ??
@@ -6536,6 +6564,15 @@ export class WebGL2Renderer implements RendererApi {
   private writeTransmission(u: Record<string, WebGLUniformLocation>): void {
     const t = this.transmission;
     this.gl.uniform4f(u['uGlassTint'] ?? null, t[0] ?? -1, t[1] ?? -1, t[2] ?? -1, t[3] ?? 0);
+  }
+
+  /** What of `SURFACE_PARTS` a blended draw has beside its material: what is seen through it, and its weight in a replay. */
+  private partsOfBlended(options: TranslucentMeshOptions): number {
+    const seenThrough =
+      (options.refraction ?? 0) > 0 || resolveGlass(options.glass, this.glassScratch);
+    return (
+      (seenThrough ? PART.SURFACE_GLASS : 0) | (this.oitWeight !== 0 ? PART.SURFACE_EXTRAS : 0)
+    );
   }
 
   /** Put back what `bindSeeThrough` bound: the binding outlives its frame (the 2026-08-27 rule). */
@@ -10844,7 +10881,6 @@ export class WebGL2Renderer implements RendererApi {
       oitDepth !== null &&
       this.translucentQueue.length > 0
     ) {
-      const flat = this.flatUniforms;
       const options = this.oitReplayOptions;
       /*
        * **The copy a refracting pane reads is taken here, before the buffers are bound.** Taking
@@ -10864,7 +10900,6 @@ export class WebGL2Renderer implements RendererApi {
         this.oitReplaying = true;
         this.useFlatProgram();
         this.oitWeight = weighted ? 1 : 0;
-        this.writeMode(flat);
         this.translucentQueue.replay((draw) => {
           options.lit = draw.lit;
           options.fog = draw.fog;
@@ -10885,9 +10920,7 @@ export class WebGL2Renderer implements RendererApi {
           this.setSurfaceReflectivity(draw.pose.reflectivity);
           this.drawTranslucentMesh(draw.mesh as Mesh, draw.model, draw.opacity, options);
         });
-        /* Back to zero for every other draw in the frame, exactly as `uOpacity` and `uTint` are. */
         this.oitWeight = 0;
-        this.writeMode(flat);
         this.oitReplaying = false;
       });
       this.setSkinPalette(palette);
@@ -11276,12 +11309,11 @@ export class WebGL2Renderer implements RendererApi {
     if (plain !== undefined) plain.drawnAt = this.presentedFrameCount;
     for (const target of this.flatTargets) this.openPassFor(target, camera, env);
     for (const lean of this.leans.all()) this.openPassFor(lean, camera, env);
-    this.materialSwitched = false;
-    this.materialPlain = true;
+    this.materialParts = 0;
     this.overlaid = false;
-    this.reliefed = false;
     /* With no lamp, or none that is more than a point, surfaces are drawn without the code for one. */
     this.frameLamps = frameLamps(env, this.quality.pointShadows ? this.lightBudget.maxLights : 0);
+    this.lampsMet.add(this.frameLamps);
     this.highlightGain = env.highlightGain ?? 0;
     /* Leave the plain program current, which is what every other pass expects to find. */
     this.useFlatProgram();
@@ -12445,21 +12477,23 @@ export class WebGL2Renderer implements RendererApi {
    * how its colour lands: the blended ones took the plain program until 4.22, and a skinned coat of
    * glass stood in its bind pose on this backend alone.
    *
-   * `opaque` is the tint, or null for none, of a whole opaque draw, which may then be a lean one, and is left out of
-   * any other.
+   * `tint` is the draw's, or null for none, where a lean program may draw it, and is left out where none may: half a skin.
+   * `more` is `leanProgram`'s.
    */
   private usePosed(
     mesh: Mesh,
     model: ReadonlyMat4,
     half: SkinHalf,
-    opaque?: Vec3 | null,
+    tint?: ArrayLike<number> | null,
+    more = 0,
   ): DrawVariant | null {
     const { gl } = this;
     const drawn = this.drawVariantOf(mesh);
     const { skinned, morphed, cloth, clothed } = drawn;
     /* A material with a model takes that model's program for the same vertex variant. */
     const modelKind = modelKeyOf(this.currentMaterial?.model);
-    const lean = opaque === undefined ? null : this.leanProgram(drawn.name, mesh, opaque !== null);
+    const lean =
+      tint === undefined ? null : this.leanProgram(drawn.name, mesh, tint !== null, more);
     if (lean !== null) {
       drawn.program = lean.program;
       drawn.uniforms = lean.uniforms;
@@ -12484,7 +12518,7 @@ export class WebGL2Renderer implements RendererApi {
       gl.uniform1i(u['uJointPalette'] ?? null, SKIN_PALETTE_TEXTURE_UNIT);
     }
     this.settleSpill();
-    this.spilled = this.spillsShow && lean === null;
+    this.spilled = this.spillsShow && (lean === null || lean.isLong);
     if ((morphed || clothed !== undefined) && mesh.morph !== null) {
       mesh.morph.bind(gl, MORPH_DELTA_TEXTURE_UNIT);
       gl.uniform1i(u['uMorphDeltas'] ?? null, MORPH_DELTA_TEXTURE_UNIT);
@@ -12500,7 +12534,7 @@ export class WebGL2Renderer implements RendererApi {
     return drawn;
   }
 
-  /** Before a lit draw: have the driver finish what a whole program spilled, where that would show in this one. See `spillsShow`. */
+  /** Before a lit draw: have the driver finish what a long program spilled, where that would show in this one. See `spillsShow`. */
   private settleSpill(): void {
     if (!this.spilled) return;
     this.spilled = false;
@@ -12673,13 +12707,18 @@ export class WebGL2Renderer implements RendererApi {
     this.drawBudget.ask();
 
     const { gl } = this;
-    const drawn = this.usePosed(mesh, model, 'whole');
+    const drawn = this.usePosed(
+      mesh,
+      model,
+      'whole',
+      options.tint ?? null,
+      this.partsOfBlended(options),
+    );
     /* Still compiling, where draws skip a compile: left out until it lands. */
     if (drawn === null) return;
     const { uniforms: u, program } = drawn;
-    /* The replay writes its weight on the plain program, and a posed or a modelled draw has its own. */
-    const weighs = this.oitReplaying && program !== null;
-    if (weighs) this.writeMode(u);
+    /* Said at every draw of a replay, since a program is told its dials as it is taken, a weight of nothing among them. */
+    if (this.oitReplaying) this.writeMode(u);
     gl.uniformMatrix4fv(u['uModel'] ?? null, false, model);
     gl.uniform1i(u['uHasTangents'] ?? null, mesh.hasTangents ? 1 : 0);
     gl.uniform1f(u['uOpacity'] ?? null, Math.min(opacity, 1));
@@ -12774,12 +12813,7 @@ export class WebGL2Renderer implements RendererApi {
     if (fog !== this.surfaceFog) gl.uniform1i(u['uFogEnabled'] ?? null, this.surfaceFog);
     if (!toneMapped) gl.uniform1i(u['uOutputTransform'] ?? null, this.passGrade());
     if (own) this.materials.dirty();
-    if (weighs) {
-      const weight = this.oitWeight;
-      this.oitWeight = 0;
-      this.writeMode(u);
-      this.oitWeight = weight;
-    }
+    if (this.oitReplaying) this.writeMode(u, 0);
     if (program !== null) this.useFlatProgram();
   }
 

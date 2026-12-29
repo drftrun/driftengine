@@ -124,13 +124,17 @@ export const SKIN_HALF_SWITCH = {
   albedo: 'SKIN_ALBEDO',
 } as const;
 
-/** Everything a plain, opaque, unfaded surface has none of. See `lean.ts`. */
+/** What throws a pixel away: a clip plane, a fade, a dithered opacity, a cutout. See `lean.ts`. */
+export const SURFACE_CUTS = 'SURFACE_CUTS';
+/** Glass, what is seen bent through it, and an opaque surface that lets light through. */
+export const SURFACE_GLASS = 'SURFACE_GLASS';
+/** What costs next to nothing: relief, the highlight box and an order-independent weight. */
 export const SURFACE_EXTRAS = 'SURFACE_EXTRAS';
 /** The loops over the frame's lamps and area lights, with every shadow they filter. See `lean.ts`. */
 export const LAMPS = 'LAMPS';
 
 /** Switches a material turns on for the whole scene, which a surface without one is compiled without. */
-export const MATERIAL_SWITCHES: readonly LitSwitch[] = [
+export const MATERIAL_SWITCHES = [
   'SURFACE_EFFECTS',
   'SURFACE_OVERLAY',
   'WORLD_UVS',
@@ -141,7 +145,21 @@ export const MATERIAL_SWITCHES: readonly LitSwitch[] = [
   'IRIDESCENT_OVERLAY',
   'SURFACE_RELIEF',
   'SURFACE_MIRROR',
-];
+] as const satisfies readonly LitSwitch[];
+
+/** Everything a surface may have that most have none of, each compiled in or left out by itself. */
+export const SURFACE_PARTS = [
+  SURFACE_CUTS,
+  SURFACE_GLASS,
+  SURFACE_EXTRAS,
+  ...MATERIAL_SWITCHES,
+] as const;
+export type SurfacePart = (typeof SURFACE_PARTS)[number];
+
+/** The bit each part is in a `LeanDraw`. */
+export const PART = Object.fromEntries(
+  SURFACE_PARTS.map((part, bit) => [part, 1 << bit]),
+) as Readonly<Record<SurfacePart, number>>;
 
 /** Everything a lamp can be beside a bare point: what `clusteredMode` calls a fixture. See `lean.ts`. */
 export const LAMP_KINDS = 'LAMP_KINDS';
@@ -149,42 +167,48 @@ export const LAMP_KINDS = 'LAMP_KINDS';
 /** What lamps a frame has: none, bare points alone, or any that is more. */
 export type FrameLamps = 'none' | 'bare' | 'all';
 
-/** Which parts of the lit stage a draw does without. Null, where one is asked for, is none. */
+/**
+ * And one that is no switch: maps on a mesh with no coordinates read the one point they are offset to, which the stage is then handed
+ * rather than cut without (`absentVaryings.ts`).
+ */
+export const OFFSET_MAPS = 1 << SURFACE_PARTS.length;
+
+/** What of the lit stage a draw needs, which its lean program is compiled with and nothing beside. */
 export interface LeanDraw {
-  /** The surface has none of `SURFACE_EXTRAS` and none of `MATERIAL_SWITCHES`. */
-  readonly plain: boolean;
+  /** What its surface has of `SURFACE_PARTS`, a bit of `PART` each, and `OFFSET_MAPS`: 0 for a plain one. */
+  readonly parts: number;
   /** The lamps and area lights it is lit by. */
   readonly lamps: FrameLamps;
   /** Instances of it, and none with a colour or an opacity of its own. */
   readonly untinted: boolean;
-}
-
-/** The lean draws there are, by `plain` and by the frame's lamps, and null for the whole one. */
-const LEAN_DRAWS: Readonly<Record<FrameLamps, readonly [LeanDraw | null, LeanDraw, LeanDraw]>> = {
-  all: [null, plainUnder('all', false), plainUnder('all', true)],
-  bare: [
-    { plain: false, lamps: 'bare', untinted: false },
-    plainUnder('bare', false),
-    plainUnder('bare', true),
-  ],
-  none: [
-    { plain: false, lamps: 'none', untinted: false },
-    plainUnder('none', false),
-    plainUnder('none', true),
-  ],
-};
-
-function plainUnder(lamps: FrameLamps, untinted: boolean): LeanDraw {
-  return { plain: true, lamps, untinted };
-}
-
-export function leanDraw(plain: boolean, lamps: FrameLamps, untinted = false): LeanDraw | null {
-  return LEAN_DRAWS[lamps][plain ? (untinted ? 2 : 1) : 0];
+  /** What it adds to the key its program is kept under. */
+  readonly key: string;
 }
 
 const LAMPS_KEY: Readonly<Record<FrameLamps, string>> = { all: '', bare: '|bare', none: '|dark' };
+const LAMPS_BITS: Readonly<Record<FrameLamps, number>> = { all: 0, bare: 1, none: 2 };
 
-/** What a lean draw adds to the key its program is kept under. */
-export function leanKey(lean: LeanDraw): string {
-  return `${lean.plain ? '|plain' : ''}${lean.untinted ? '|untinted' : ''}${LAMPS_KEY[lean.lamps]}`;
+/** Each is made once and handed out again, since every draw of a frame asks for one. */
+const LEAN_DRAWS = new Map<number, LeanDraw>();
+
+export function leanDraw(parts: number, lamps: FrameLamps, untinted = false): LeanDraw {
+  const code = ((parts << 2) | LAMPS_BITS[lamps]) * 2 + (untinted ? 1 : 0);
+  let lean = LEAN_DRAWS.get(code);
+  if (lean === undefined) {
+    const has = SURFACE_PARTS.filter((part) => (parts & PART[part]) !== 0);
+    const names = has.map((part) => part.replace('SURFACE_', '').toLowerCase());
+    if ((parts & OFFSET_MAPS) !== 0) names.push('offset');
+    const surface = names.join('+');
+    const key = `|${surface === '' ? 'plain' : surface}${untinted ? '|untinted' : ''}${LAMPS_KEY[lamps]}`;
+    LEAN_DRAWS.set(code, (lean = { parts, lamps, untinted, key }));
+  }
+  return lean;
+}
+
+/** Whether the constant of this name is compiled in for a lean draw: for one the draw has no say in, null. */
+export function leanSwitch({ parts, lamps }: LeanDraw, name: string): boolean | null {
+  if (name === LAMPS) return lamps !== 'none';
+  if (name === LAMP_KINDS) return lamps === 'all';
+  const bit = PART[name as SurfacePart];
+  return bit === undefined ? null : (parts & bit) !== 0;
 }

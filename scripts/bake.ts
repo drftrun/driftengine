@@ -732,14 +732,14 @@ async function main(): Promise<void> {
   /* `--limits body.json`: how far its joints go, whom they follow and what of it is rigid, and every clip held to that. See `bakeLimits.ts`. */
   const limitsIndex = args.indexOf('--limits');
   const rules = limitsIndex === -1 ? undefined : readRules(args[limitsIndex + 1] ?? '');
-  const { skins, clips } = withRules(
+  const { skins, clips, meshes } = withRules(
     imported.skins ?? [],
     imported.clips ?? [],
     imported.meshes,
     rules,
     (line) => console.warn(line),
   );
-  const source = await bakeModel({ ...imported, skins, clips }, options, {
+  const source = await bakeModel({ ...imported, skins, clips, meshes: [...meshes] }, options, {
     log: (line) => console.log(line),
     warn: (line) => console.warn(line),
     textures: (refs, materials, warnings) =>

@@ -306,3 +306,93 @@ test('OR IS PUT RIGHT, and the file has the body it was put right by and what re
   assert.ok(has(file, 'SOLD') && has(file, 'RSTS'));
   assert.doesNotMatch(said, /inside|rest on/);
 });
+
+/** Somebody of a dozen bones as a `.gltf`, with a triangle on their left forearm that it and their hand hold. */
+function somebody() {
+  const bones = [
+    ['hips', -1, 0, 0.9, 0],
+    ['chest', 0, 0, 0.3, 0],
+    ['neck', 1, 0, 0.2, 0],
+    ['head', 2, 0, 0.1, 0],
+    ...[
+      ['l', 1],
+      ['r', -1],
+    ].flatMap(([s, x], i) => [
+      [`${s}Arm`, 1, 0.18 * x, 0.15, 0],
+      [`${s}Fore`, 4 + i * 7, 0.05 * x, -0.25, 0],
+      [`${s}Hand`, 5 + i * 7, 0.02 * x, -0.25, 0.02],
+      [`${s}Thigh`, 0, 0.1 * x, -0.04, 0],
+      [`${s}Shin`, 7 + i * 7, 0, -0.4, 0.02],
+      [`${s}Foot`, 8 + i * 7, 0, -0.4, -0.02],
+      [`${s}Toe`, 9 + i * 7, 0, -0.05, 0.12],
+    ]),
+  ];
+  const at = [];
+  for (const [, up, ...by] of bones) at.push(by.map((v, c) => v + (up < 0 ? 0 : at[up][c])));
+  const [fore, hand] = [at[5], at[6]];
+  const along = (t, x) => fore.map((v, c) => v + (hand[c] - v) * t + (c === 0 ? x : 0));
+  const parts = [
+    new Float32Array([...along(0.2, 0.04), ...along(0.5, -0.04), ...along(0.95, 0.04)]),
+    new Uint8Array([5, 6, 0, 0, 5, 6, 0, 0, 5, 6, 0, 0]),
+    new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 0.6, 0.4, 0, 0]),
+    new Float32Array(
+      at.flatMap(([x, y, z]) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -x, -y, -z, 1]),
+    ),
+  ].map((a) => Buffer.from(a.buffer));
+  let from = 0;
+  const views = parts.map((part) => {
+    const view = { buffer: 0, byteOffset: from, byteLength: part.length };
+    from += part.length;
+    return view;
+  });
+  return {
+    asset: { version: '2.0' },
+    scenes: [{ nodes: [0, 1] }],
+    nodes: [
+      { name: 'skin', mesh: 0, skin: 0 },
+      ...bones.map(([name, , ...translation], j) => {
+        const children = bones.flatMap(([, up], k) => (up === j ? [k + 1] : []));
+        return { name, translation, ...(children.length === 0 ? {} : { children }) };
+      }),
+    ],
+    skins: [{ joints: bones.map((_, j) => j + 1), inverseBindMatrices: 3 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, JOINTS_0: 1, WEIGHTS_0: 2 } }] }],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' },
+      { bufferView: 1, componentType: 5121, count: 3, type: 'VEC4' },
+      { bufferView: 2, componentType: 5126, count: 3, type: 'VEC4' },
+      { bufferView: 3, componentType: 5126, count: bones.length, type: 'MAT4' },
+    ],
+    bufferViews: views,
+    buffers: [
+      {
+        byteLength: from,
+        uri: `data:application/octet-stream;base64,${Buffer.concat(parts).toString('base64')}`,
+      },
+    ],
+  };
+}
+
+test('ANYBODY IS GIVEN THE JOINTS THAT KEEP THEIR SKIN ITS SIZE where they are asked for, and nobody who did not ask', async () => {
+  const side = (s) => ({
+    upperArm: `${s}Arm`,
+    forearm: `${s}Fore`,
+    hand: `${s}Hand`,
+    thigh: `${s}Thigh`,
+    shin: `${s}Shin`,
+    foot: `${s}Foot`,
+    toe: `${s}Toe`,
+  });
+  const person = { neck: 'neck', head: 'head', left: side('l'), right: side('r') };
+  const with_ = await bake(somebody(), { person, helpers: true });
+  assert.equal(with_.code, 0, with_.said);
+  assert.ok(has(with_.file, 'lFore.turned'));
+  /* The right arm holds nothing of it. */
+  assert.ok(!has(with_.file, 'rFore.turned'));
+  const without = await bake(somebody(), { person });
+  assert.equal(without.code, 0, without.said);
+  assert.ok(!has(without.file, 'lFore.turned'));
+  const nobody = await bake(somebody(), { helpers: true });
+  assert.notEqual(nobody.code, 0);
+  assert.match(nobody.said, /needs `person`/);
+});

@@ -68,7 +68,7 @@ Read the row of the game first, and the first row when you come to how it looks 
 | Puzzle, board, cards, tower defence    | `picking`, `interface`, `navigation` | `rendering/picking.md`, `simulation/navigation.md`                                      |
 | Arcade or platformer in 2D             | `game-2d`, `sprites`                 | `start/a-2d-game.md`, `interface/sprites.md`                                            |
 | Two players on two machines            | `netplay`                            | `systems/networking.md`, `systems/playing-online.md`                                    |
-| People who move, fight or fall         | `body`, `driftanimator`, `animation` | `simulation/bodies.md`, `simulation/driftanimator.md`                                   |
+| People: walk, climb, hold, are hit     | `person`, `body`, `animation`        | `simulation/people-in-a-world.md`, `simulation/bodies.md`                               |
 | Survival, building, a large world      | `streaming`, `kit`, `saves`          | `worlds/large-worlds.md`, `systems/saves.md`                                            |
 | A place to walk through, a scene       | `sky`, `lights`, `water`, `models`   | `rendering/sky-and-atmosphere.md`, `rendering/lights.md`                                |
 

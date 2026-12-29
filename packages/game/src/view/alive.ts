@@ -12,14 +12,17 @@
 import {
   AwakeHead,
   EasyStance,
+  Jolt,
   LimbWeight,
   QuietBody,
   SteadyFeet,
+  UnevenGround,
   createPose,
 } from '@driftengine/animation';
-import type { JointLimits, Pose, Skeleton } from '@driftengine/animation';
+import type { GroundAt, JointLimits, Pose, Skeleton } from '@driftengine/animation';
 import { BODY_STATIC } from '@driftengine/physics';
 import type { Fighter } from '../fight/fighter.ts';
+import { heightAt } from '../fight/hits.ts';
 import { knownFighter } from '../fight/pair.ts';
 import { noTurns } from '../people/handMade.ts';
 import { PERSON_GRIP, PERSON_PARTS, restOfRig } from '../people/limits.ts';
@@ -34,6 +37,7 @@ import type { Play } from '../runtime/play.ts';
 import type { Thing } from '../runtime/thing.ts';
 import { ARMS, atEase, attend, firmOf, looseness, onFeet, whoOf } from './bearing.ts';
 import { between } from './placing.ts';
+import { underfoot } from './underfoot.ts';
 
 const HIPS = indexOf('hips');
 const LEGS = (['left', 'right'] as const).flatMap((side) =>
@@ -91,6 +95,15 @@ interface Own {
   readonly feet: SteadyFeet;
   readonly weight: LimbWeight;
   readonly head: AwakeHead;
+  readonly jolt: Jolt;
+  readonly uneven: UnevenGround;
+  /** Whether they are on their feet, how much they had taken of blows as they were drawn last, and how fast they were coming down. */
+  on: boolean;
+  taken: number;
+  falls: number;
+  /** What they look at, and whether at anything. */
+  isSeeing: boolean;
+  readonly sees: Float64Array;
   readonly pose: Pose;
   readonly told: Placed;
   /** How its joints were turned as it was drawn last, and as the last motion ended, for legs that have yet to come down. */
@@ -163,6 +176,10 @@ export class Alive {
       own.head.settle();
       own.quiet.settle();
       own.ease.settle();
+      own.jolt.forget();
+      own.uneven.settle();
+      own.taken = fighter?.taken ?? 0;
+      own.falls = 0;
       own.comes = 0;
     } else if (posed.begun) own.feet.begin();
     own.frame = this.frame;
@@ -179,6 +196,13 @@ export class Alive {
     quietNow.stands = on && (pose.translation[1] as number) > (rig.at[HIPS]?.[1] ?? 0) * LOW;
     quietNow.firm = firm;
     own.quiet.step(pose, dt, quietNow);
+
+    own.on = on;
+    if (weight > 0) {
+      this.jolted(thing, fighter, walker, own);
+      own.jolt.step(dt);
+      own.jolt.apply(pose, at, Math.min(1, weight));
+    }
 
     if (steady) {
       let { left } = posed;
@@ -213,6 +237,8 @@ export class Alive {
     headNow.awake *= awake;
     headNow.follows *= Math.min(1, awake);
     headNow.to = headNow.follows > 0 && this.looksAt(play, thing, fighter, own) ? place : null;
+    own.isSeeing = headNow.to !== null;
+    if (own.isSeeing) own.sees.set(place);
     own.head.step(pose, at, dt, headNow);
     own.last.set(pose.rotation);
     return pose;
@@ -242,6 +268,67 @@ export class Alive {
     return own.feet.putBack(pose, this.onGround(play, thing, walker, own, at, alpha), backNow);
   }
 
+  /**
+   * Somebody on the ground as it is, last of all that is done to them: up and down stairs, along a slope, and off the edge of a step. Answers whether it
+   * changed the pose.
+   */
+  laid(
+    play: Play,
+    thing: Thing,
+    skeleton: Skeleton,
+    pose: Pose,
+    at: Float32Array,
+    limits: JointLimits | undefined,
+    dt: number,
+  ): boolean {
+    const own = this.all.get(skeleton);
+    if (own === undefined || own.frame !== this.frame || !thing.on('person', 'steady'))
+      return false;
+    const under = own.on ? underfoot(play, thing, at) : null;
+    groundNow.on = under !== null;
+    groundNow.ground = under ?? NOWHERE;
+    groundNow.limits = limits;
+    return own.uneven.lay(pose, at, dt, groundNow);
+  }
+
+  /** What somebody looks at, a place in the world, or null: for their eyes, which go after it with the head. */
+  sees(skeleton: Skeleton): ArrayLike<number> | null {
+    const own = this.all.get(skeleton);
+    return own !== undefined && own.frame === this.frame && own.isSeeing ? own.sees : null;
+  }
+
+  /** A blow that somebody took since the picture before, and a landing. */
+  private jolted(
+    thing: Thing,
+    fighter: Fighter | undefined,
+    walker: Walker | undefined,
+    own: Own,
+  ): void {
+    if (walker?.stepped === true) {
+      if (!walker.grounded) own.falls = Math.max(0, -walker.controller.velY);
+      else if (own.falls > 0) {
+        if (own.falls > HARD) own.jolt.land(own.falls);
+        own.falls = 0;
+      }
+    }
+    if (fighter === undefined) return;
+    const took = fighter.taken - own.taken;
+    own.taken = fighter.taken;
+    const by = fighter.foe;
+    if (took <= 0 || by == null || fighter.state === 'down') return;
+    const s = Math.sin(by.heading);
+    const c = Math.cos(by.heading);
+    const much = Math.min(1.4, 0.35 + took / 30);
+    const tall = thing.number('person', 'height') || 1.75;
+    struck[0] = thing.x - s * 0.12;
+    struck[1] =
+      fighter.floor + fighter.y + (by.move === null ? tall * 0.62 : heightAt(by.move, tall));
+    struck[2] = thing.z - c * 0.12;
+    goes[0] = s * much;
+    goes[2] = c * much;
+    own.jolt.hit(struck, goes);
+  }
+
   private ownOf(thing: Thing, rig: Rig, skeleton: Skeleton): Own {
     const known = this.all.get(skeleton);
     if (known !== undefined) return known;
@@ -256,6 +343,13 @@ export class Alive {
       feet: new SteadyFeet(SKELETON_JOINTS, PERSON_PARTS, told.pose),
       weight: new LimbWeight(SKELETON_JOINTS, PERSON_PARTS),
       head: new AwakeHead(SKELETON_JOINTS, PERSON_PARTS, thing.serial),
+      jolt: new Jolt(SKELETON_JOINTS, PERSON_PARTS),
+      uneven: new UnevenGround(SKELETON_JOINTS, PERSON_PARTS, told.pose),
+      on: false,
+      taken: 0,
+      falls: 0,
+      isSeeing: false,
+      sees: new Float64Array(3),
       pose: createPose(JOINTS.length),
       told,
       last: new Float32Array(JOINTS.length * 4),
@@ -347,6 +441,16 @@ export class Alive {
 }
 
 const STILL = noTurns(JOINTS.length);
+const NOWHERE = (): number => Number.NaN;
+const groundNow = {
+  on: false,
+  ground: NOWHERE as GroundAt,
+  limits: undefined as JointLimits | undefined,
+};
+const struck = new Float64Array(3);
+const goes = new Float64Array(3);
+/** Coming down slower than this, in metres a second, is a step and no landing. */
+const HARD = 2.2;
 
 /** Where a body is, so far aside over the ground: one place, written over by the next that asks. */
 export function asideOf(at: Float32Array, x: number, z: number): Float32Array {

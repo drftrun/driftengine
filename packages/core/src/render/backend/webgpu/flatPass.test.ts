@@ -3,7 +3,7 @@ import { expect, test, vi } from 'vitest';
 import { DEPTH_OFFSET_SIGN, OVERLAY_DEPTH_UNITS } from '../../depthConvention.ts';
 import { SCENE_OPAQUE_OWN_SHADE } from '../../sceneCoverage.ts';
 import { LEANS_AFTER_FRAMES, PipelineCache } from './pipelineCache.ts';
-import { leanDraw, leanKey, type LeanDraw } from '../../shaders/flat/switches.ts';
+import { leanDraw, PART, type LeanDraw } from '../../shaders/flat/switches.ts';
 import {
   flatFragmentBindings,
   flatPipeline,
@@ -192,7 +192,7 @@ test('every variant that can bend declares the wind, and the instanced one decla
  * module lacks fails validation and drops the frame, the permutations without shadows included,
  * which read the glass switch nowhere. The models and halves are generated off, the lit features on.
  */
-test('EVERY LIT VARIANT DECLARES THE THIRTY-THREE SWITCHES ITS PIPELINES SET', () => {
+test('EVERY LIT VARIANT DECLARES THE THIRTY-FIVE SWITCHES ITS PIPELINES SET', () => {
   const variants = Object.entries(FLAT_FRAG_WGSL);
   expect(variants.length).toBe(16);
   const switches = [
@@ -255,18 +255,20 @@ test('EVERY LIT VARIANT DECLARES THE THIRTY-THREE SWITCHES ITS PIPELINES SET', (
       /@id\(25\) override IRIDESCENT_OVERLAY: bool = true;/,
     );
     expect(wgsl, `${variant}: BASE_DECALS`).toMatch(/@id\(26\) override BASE_DECALS: bool = true;/);
-    expect(wgsl, `${variant}: SURFACE_EXTRAS`).toMatch(
-      /@id\(27\) override SURFACE_EXTRAS: bool = true;/,
-    );
-    expect(wgsl, `${variant}: LAMPS`).toMatch(/@id\(28\) override LAMPS: bool = true;/);
-    expect(wgsl, `${variant}: LAMP_KINDS`).toMatch(/@id\(29\) override LAMP_KINDS: bool = true;/);
-    expect(wgsl, `${variant}: SURFACE_RELIEF`).toMatch(
-      /@id\(30\) override SURFACE_RELIEF: bool = true;/,
-    );
-    expect(wgsl, `${variant}: SURFACE_MIRROR`).toMatch(
-      /@id\(31\) override SURFACE_MIRROR: bool = true;/,
-    );
-    expect(wgsl, `${variant}: WEATHER`).toMatch(/@id\(32\) override WEATHER: bool = true;/);
+    [
+      'SURFACE_CUTS',
+      'SURFACE_GLASS',
+      'SURFACE_EXTRAS',
+      'LAMPS',
+      'LAMP_KINDS',
+      'SURFACE_RELIEF',
+      'SURFACE_MIRROR',
+      'WEATHER',
+    ].forEach((name, k) => {
+      expect(wgsl, `${variant}: ${name}`).toMatch(
+        new RegExp(`@id\\(${27 + k}\\) override ${name}: bool = true;`),
+      );
+    });
     const bindings = (FLAT_BINDINGS.flatFrag as Record<string, { overrides?: unknown }>)[variant];
     expect(bindings?.overrides, variant).toEqual({
       GLASS_SHADOWS: 0,
@@ -296,12 +298,14 @@ test('EVERY LIT VARIANT DECLARES THE THIRTY-THREE SWITCHES ITS PIPELINES SET', (
       EMISSIVE_FLOW: 24,
       IRIDESCENT_OVERLAY: 25,
       BASE_DECALS: 26,
-      SURFACE_EXTRAS: 27,
-      LAMPS: 28,
-      LAMP_KINDS: 29,
-      SURFACE_RELIEF: 30,
-      SURFACE_MIRROR: 31,
-      WEATHER: 32,
+      SURFACE_CUTS: 27,
+      SURFACE_GLASS: 28,
+      SURFACE_EXTRAS: 29,
+      LAMPS: 30,
+      LAMP_KINDS: 31,
+      SURFACE_RELIEF: 32,
+      SURFACE_MIRROR: 33,
+      WEATHER: 34,
     });
   }
 });
@@ -360,11 +364,20 @@ test('A LIT PIPELINE SETS ALL ITS SWITCHES, clustering from the profile and the 
   );
   const on = (k: number): string[] => switchesOf(descriptors[k]?.fragment);
   /* Every whole pipeline carries what a lean one goes without: `lean.ts`. */
-  expect(on(0)).toEqual(['CLUSTERED_LIGHTS', 'SURFACE_EXTRAS', 'LAMPS', 'LAMP_KINDS']);
+  expect(on(0)).toEqual([
+    'CLUSTERED_LIGHTS',
+    'SURFACE_CUTS',
+    'SURFACE_GLASS',
+    'SURFACE_EXTRAS',
+    'LAMPS',
+    'LAMP_KINDS',
+  ]);
   await cache.enable('DRIFT_LIGHT');
   expect(on(1)).toEqual([
     'CLUSTERED_LIGHTS',
     'DRIFT_LIGHT',
+    'SURFACE_CUTS',
+    'SURFACE_GLASS',
     'SURFACE_EXTRAS',
     'LAMPS',
     'LAMP_KINDS',
@@ -385,7 +398,7 @@ test('A LIT PIPELINE SETS ALL ITS SWITCHES, clustering from the profile and the 
   ].entries()) {
     await cache.enable(name as Parameters<typeof cache.enable>[0]);
     expect(on(k + 2), name).toContain(name);
-    expect(on(k + 2).length, name).toBe(k + 6);
+    expect(on(k + 2).length, name).toBe(k + 8);
   }
 });
 
@@ -467,11 +480,28 @@ test('A SKIN DRAWS ITS TWO HALVES THROUGH PIPELINES THAT SAY WHICH, the diffuse 
     );
   }
   const halves = (k: number) => switchesOf(descriptors[k]?.fragment);
-  expect(halves(0)).toEqual(['MODEL_SKIN', 'SURFACE_EXTRAS', 'LAMPS', 'LAMP_KINDS']);
-  expect(halves(1)).toEqual(['MODEL_SKIN', 'SKIN_SCREEN', 'SURFACE_EXTRAS', 'LAMPS', 'LAMP_KINDS']);
+  expect(halves(0)).toEqual([
+    'MODEL_SKIN',
+    'SURFACE_CUTS',
+    'SURFACE_GLASS',
+    'SURFACE_EXTRAS',
+    'LAMPS',
+    'LAMP_KINDS',
+  ]);
+  expect(halves(1)).toEqual([
+    'MODEL_SKIN',
+    'SKIN_SCREEN',
+    'SURFACE_CUTS',
+    'SURFACE_GLASS',
+    'SURFACE_EXTRAS',
+    'LAMPS',
+    'LAMP_KINDS',
+  ]);
   expect(halves(2)).toEqual([
     'MODEL_SKIN',
     'SKIN_DIFFUSE',
+    'SURFACE_CUTS',
+    'SURFACE_GLASS',
     'SURFACE_EXTRAS',
     'LAMPS',
     'LAMP_KINDS',
@@ -624,7 +654,7 @@ test('A LEAN PROGRAM CANNOT DISCARD A PIXEL AND HOLDS NO LAMP, where the whole o
   const layout = {} as unknown as GPUBindGroupLayout;
   const variant = 'directionalShadows+environmentProbe+pointShadows';
   const build = async (lean: LeanDraw | null): Promise<string> => {
-    const key = `flat:s0:u0${lean === null ? '' : leanKey(lean)}`;
+    const key = `flat:s0:u0${lean === null ? '' : lean.key}`;
     flatPipeline(
       cache,
       device,
@@ -658,19 +688,19 @@ test('A LEAN PROGRAM CANNOT DISCARD A PIXEL AND HOLDS NO LAMP, where the whole o
   const whole = await build(null);
   expect(whole).toContain('discard;');
   expect(whole).toContain('fn pointShadow');
-  const plain = await build(leanDraw(true, 'all'));
+  const plain = await build(leanDraw(0, 'all'));
   expect(plain).not.toContain('discard;');
   expect(plain, 'lamps light a plain surface too').toContain('fn pointShadow');
-  const bare = await build(leanDraw(true, 'bare'));
+  const bare = await build(leanDraw(0, 'bare'));
   expect(bare, 'a bare lamp still lights').toContain('uLightCount');
   expect(whole, 'where the whole one has rectangles').toContain('fn areaSignedForm');
   expect(bare, 'no rectangle').not.toContain('fn areaSignedForm');
   expect(bare, 'no cone').not.toContain('uLightCone[');
   expect(bare.length).toBeLessThan(plain.length);
-  const dark = await build(leanDraw(false, 'none'));
+  const dark = await build(leanDraw(PART.SURFACE_CUTS, 'none'));
   expect(dark, 'a leaf is cut out in the dark too').toContain('discard;');
   expect(dark).not.toContain('fn pointShadow');
-  const both = await build(leanDraw(true, 'none'));
+  const both = await build(leanDraw(0, 'none'));
   expect(both).not.toContain('discard;');
   /* Of the text. What is left names every map's read and every switch, which the device folds away. */
   expect(both.length, 'and much of the shader goes').toBeLessThan(whole.length * 0.62);
