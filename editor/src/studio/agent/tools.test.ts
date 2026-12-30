@@ -4,7 +4,7 @@ import { Session } from '../session.ts';
 import type { Library, StoredProject } from '../store/library.ts';
 import { makeMotion, movementOf } from '../animating/animator.ts';
 import { TOOLS, callTool, pathFrom } from './tools.ts';
-import type { ToolHost } from './tools.ts';
+import type { ModelAsked, ToolHost } from './tools.ts';
 
 function host(): ToolHost {
   const kept = {
@@ -265,5 +265,66 @@ describe('what an agent can do', () => {
     expect((await callTool(one, 'make_motion', { id: 'x', from: 'wave' })).text).toContain(
       'no animation called wave',
     );
+  });
+
+  it('MAKES A MODEL OUT OF STEPS, keeps it, and a second time changes that one and everything that wears it', async () => {
+    const one = host();
+    const { workOn } = await import('../modelling/open.ts');
+    const able = { ...one, model: (asked: ModelAsked) => workOn(one.session, asked) };
+    const made = await callTool(able, 'work_on_model', {
+      name: 'stool',
+      steps: [
+        { do: 'cylinder', name: 'seat', radius: 0.2, height: 0.04, at: [0, 0.45, 0] },
+        { do: 'cylinder', name: 'leg', radius: 0.02, height: 0.45, at: [0.14, 0, 0] },
+        { do: 'copy', what: 'leg', turn: [0, 120, 0], times: 2 },
+      ],
+    });
+    expect(made.failed).toBeUndefined();
+    expect(made.text).toMatch(/Kept as assets\/stool\.drft/);
+    expect(made.text).toMatch(/leg 3/);
+    const path = 'assets/stool.drft';
+    expect(one.session.project.assets[path]?.kind).toBe('model');
+    const before = one.session.assets.get(path)?.size;
+    await callTool(able, 'work_on_model', { file: path, steps: [{ do: 'remove', what: 'leg*' }] });
+    expect(one.session.assets.get(path)?.size).toBeLessThan(before ?? 0);
+    const wrong = await callTool(able, 'work_on_model', {
+      file: path,
+      steps: [{ do: 'move', what: 'leg', by: [0, 1, 0] }],
+    });
+    expect(wrong.failed).toBe(true);
+    expect(wrong.text).toMatch(/No part is called "leg" \(step 1, move\)\. There is seat/);
+    const guide = await callTool(able, 'guide', { topic: 'models' });
+    expect(guide.text).toMatch(/\*\*cut\*\* \([^)]*with!/);
+    expect(guide.text.length).toBeLessThan(14_000);
+    const two = await callTool(able, 'guide', { topic: 'models', part: 'cut, bevel, whittle' });
+    expect(two.text).toMatch(
+      /### cut[\s\S]*with \(parts, needed\)[\s\S]*There is no step "whittle"/,
+    );
+  });
+
+  it('BAKES THE LIGHT OF THE SCENE AND SEES IT BY ITSELF, and leaves the scene shown as it was', async () => {
+    const one = host();
+    const heard: unknown[] = [];
+    const lit = {
+      ...one,
+      light: {
+        bake: async (rays: number, isWhole: boolean) => {
+          heard.push(rays, isWhole);
+          return '900 points of light in 1 s';
+        },
+        age: () => null,
+        show: (as: string) => void heard.push(as),
+      },
+    };
+    const made = await callTool(lit, 'bake_light', { good: true });
+    expect(made).toMatchObject({
+      text: expect.stringMatching(/900 points of light/),
+      images: { length: 2 },
+    });
+    expect(heard).toEqual([256, true, 'all', 'alone', 'all']);
+    expect((await callTool(lit, 'bake_light', { only_look: true })).text).toMatch(
+      /no baked light yet/,
+    );
+    expect((await callTool(one, 'bake_light', {})).text).toMatch(/baked in the studio/);
   });
 });

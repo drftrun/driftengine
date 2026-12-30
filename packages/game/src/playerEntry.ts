@@ -6,7 +6,12 @@
  * for an editor that runs its own frames. Reading, editing and checking a game are `@driftengine/game`.
  */
 export { GameView } from './view/gameView.ts';
-export type { Overlay, ViewOptions } from './view/gameView.ts';
+export type { LightAge, Overlay, ViewOptions } from './view/gameView.ts';
+/* A scene's light in its file, for whoever bakes it. */
+export { packSceneLight, readSceneLight } from './light/sceneLight.ts';
+export type { LitPiece, SceneLight } from './light/sceneLight.ts';
+export type { Gathered, GatheredMesh, ModelMeshes } from './light/gather.ts';
+export type { LightShown } from './view/baked.ts';
 export type { Interface } from './interface/layer.ts';
 export { Doing } from './view/doing.ts';
 export type { During } from './view/doing.ts';

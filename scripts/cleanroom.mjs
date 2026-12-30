@@ -250,6 +250,8 @@ for (const p of manifests) {
 failed += await checkEditorCommand(path.join(modules, 'editor'), room);
 /* And the one that makes a model file small, which nothing imports, over a model of this repository's. */
 failed += checkPackCommand(path.join(modules, 'assets'), room);
+/* And the one for all the work round a game's code: its list, a model read by every reader it has, one made by steps, and light traced on threads of its own. */
+failed += checkEngineCommand(path.join(modules, 'cli'), room);
 
 const importFailures = failed;
 if (importFailures === 0) {
@@ -257,6 +259,54 @@ if (importFailures === 0) {
 }
 
 if (!KEEP) rmSync(room, { recursive: true, force: true });
+
+function checkEngineCommand(dir, at) {
+  process.stdout.write(`  ${'driftengine'.padEnd(34)}`);
+  const run = (...words) =>
+    execFileSync(process.execPath, [path.join(dir, 'bin', 'driftengine.mjs'), ...words], {
+      cwd: at,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  const asked = (...words) => {
+    const answer = JSON.parse(run(...words, '--json'));
+    if (answer.ok !== true)
+      throw new Error(`${words[0]}: ${JSON.stringify(answer.error ?? answer)}`);
+    return answer;
+  };
+  try {
+    if (!run('--help').includes('A running game')) throw new Error('it did not list its tasks');
+    asked(
+      'bake',
+      path.join(ROOT, 'scripts', 'fixtures', 'blend', 'rig.glb'),
+      '-o',
+      'rig.drft',
+      '--pack',
+    );
+    const steps = [
+      { do: 'rooms', rooms: [0, 0, 0, 3, 2.5, 3], outside: 'none' },
+      { do: 'lamp', name: 'lamp', at: [1.5, 2.2, 1.5] },
+      { do: 'solids' },
+    ];
+    writeFileSync(path.join(at, 'room.json'), JSON.stringify({ steps }));
+    asked('model', 'room.json', '-o', 'room.drft');
+    asked('light', 'room.drft', '--rays', '8', '--density', '2', '-o', 'lit.drft');
+    const { wrong } = asked('check-level', 'lit.drft');
+    if (wrong !== 0) throw new Error(`check-level found ${wrong} in a room that is whole`);
+    console.log('ok');
+    return 0;
+  } catch (error) {
+    console.log('FAILED');
+    console.log(
+      `      ${String(error.stderr || error.message)
+        .trim()
+        .split('\n')
+        .slice(0, 6)
+        .join('\n      ')}`,
+    );
+    return 1;
+  }
+}
 
 function checkPackCommand(dir, at) {
   process.stdout.write(`  ${'driftengine-pack'.padEnd(34)}`);

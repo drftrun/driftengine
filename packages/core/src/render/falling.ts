@@ -5,7 +5,13 @@ import type { Camera } from './camera.ts';
 import type { RendererApi } from './backend/api.ts';
 import { COVER_SIDE, CoverGrid } from './coverGrid.ts';
 import { computeLightMatrix } from './lightMatrix.ts';
-import { FALLING_CLASSES, FALLING_HAIL, FALLING_RAIN, FALLING_SNOW } from './shaders/falling.ts';
+import {
+  FALLING_BLOWS,
+  FALLING_CLASSES,
+  FALLING_HAIL,
+  FALLING_RAIN,
+  FALLING_SNOW,
+} from './shaders/falling.ts';
 import type { ShadowCasters } from './shadowCasters.ts';
 
 /**
@@ -183,6 +189,9 @@ export function createFallingNumbers(): FallingNumbers {
       uGone: new Float32Array(FALLING_CLASSES * 4),
       uSizes: new Float32Array(4),
       uCarries: new Float32Array(3),
+      uBlows: new Float32Array(FALLING_BLOWS * 4),
+      uBlowPush: new Float32Array(FALLING_BLOWS),
+      uBlowGoes: new Float32Array(FALLING_BLOWS),
     },
     lands: {
       uSplash: new Float32Array(4),
@@ -199,6 +208,16 @@ export function createFallingNumbers(): FallingNumbers {
     pieces: 0,
     splashes: 0,
   };
+}
+
+/** How a blow parts what falls: see `Precipitation.blow`. */
+export interface BlowOptions {
+  /** How far it reaches, in metres: 2 where absent. */
+  readonly radiusM?: number;
+  /** How far it pushes what is right beside it: 0.8 where absent. */
+  readonly pushM?: number;
+  /** How long until all of it falls as before: 0.9 where absent. */
+  readonly seconds?: number;
 }
 
 /** What a `Precipitation` is made with: a kind, where it lands, and whatever of its look is not the kind's own. */
@@ -243,6 +262,10 @@ export class Precipitation {
   private shelterAge = Infinity;
   private shelterEpoch = -1;
 
+  /** Blows that part it: where each is and how far it reaches, how far it pushes at the most, how long, and how old it is. */
+  private readonly blows = new Float64Array(FALLING_BLOWS * 7);
+  private nextBlow = 0;
+
   constructor(options: PrecipitationOptions = {}) {
     const { kind = 'rain', ground, groundY, ...asked } = options;
     this.kindNow = kind;
@@ -273,6 +296,26 @@ export class Precipitation {
   setAmount(amount: number): void {
     this.asked.amount = amount;
     (this.look as PrecipitationLook).amount = amount;
+  }
+
+  /**
+   * Part it: a blast, a wing, a hand swung through it. What falls within `radiusM` of a place is pushed away from there by up to
+   * `pushM`, the nearest the furthest, and falls back into line within `seconds`. Four at a time, the oldest gives way.
+   *
+   * The card places every drop, so moving them here would move nothing: this is how a game does. For what lasts, a fan or a
+   * helicopter over it, blow again before it is over.
+   */
+  blow(at: ArrayLike<number>, { radiusM = 2, pushM = 0.8, seconds = 0.9 }: BlowOptions = {}): void {
+    const { blows } = this;
+    const k = this.nextBlow * 7;
+    this.nextBlow = (this.nextBlow + 1) % FALLING_BLOWS;
+    blows[k] = at[0] as number;
+    blows[k + 1] = at[1] as number;
+    blows[k + 2] = at[2] as number;
+    blows[k + 3] = radiusM;
+    blows[k + 4] = pushM;
+    blows[k + 5] = seconds;
+    blows[k + 6] = 0;
   }
 
   /**
@@ -324,6 +367,7 @@ export class Precipitation {
     this.eye[2] = z;
     this.hasEye = true;
     this.shelterAge += step;
+    for (let k = 6; k < this.blows.length; k += 7) this.blows[k] = (this.blows[k] as number) + step;
     this.cover?.update(x, y, z);
   }
 
@@ -412,6 +456,22 @@ export class Precipitation {
       (falls['uSizes'] as Float32Array)[k] = sizes[k] as number;
     }
     set(falls['uCarries'], this.wind[0], 0, this.wind[1]);
+    for (let k = 0; k < FALLING_BLOWS; k++) {
+      const { blows } = this;
+      const at = k * 7;
+      /* Out at once and back slowly: at its furthest a fifth of the way through, and nothing left of it at the end. */
+      const long = blows[at + 5] as number;
+      const t = long > 0 ? (blows[at + 6] as number) / (long * 0.2) : 5;
+      const on = t < 5 ? 1 - (t / 5) ** 4 : 0;
+      const swell = t * Math.exp(1 - t) * on;
+      for (let c = 0; c < 4; c++)
+        (falls['uBlows'] as Float32Array)[k * 4 + c] = blows[at + c] as number;
+      (falls['uBlowPush'] as Float32Array)[k] = (blows[at + 4] as number) * swell;
+      (falls['uBlowGoes'] as Float32Array)[k] =
+        long > 0 && on > 0
+          ? ((blows[at + 4] as number) * (1 - t) * Math.exp(1 - t)) / (long * 0.2)
+          : 0;
+    }
 
     const knows = shelter.layer >= 0 || this.cover !== null || this.groundY !== null;
     const count = MOST_SPLASHES * Math.min(1, Math.max(0, look.splashes)) * amount;

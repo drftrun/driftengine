@@ -11,12 +11,19 @@
  * the body.
  */
 
+import { sizeOf } from '../ikMath.ts';
+
 /** How long a step is at least, in seconds, and how high its foot is picked up, in metres for legs of 0.8. */
 const LONG = 8 / 60;
 const LIFT = 0.035;
 /** No foot gains or loses speed faster than this, in metres a second and second for legs of 0.8, which is 20 millimetres off its way in a sixtieth of one; and so much more for each metre a second that its body goes, or a leg is too short for how far it is left behind. */
 const GAINS = 62;
 const EAGER = 15;
+/** As fast as a body goes at the most for that, in metres a second. */
+const HURRIED = 2;
+/** How far a body is taken to go on at the most while a foot is on its way, in metres, and how far round, in radians. */
+const GOES_ON = 0.4;
+const TURNS_ON = 1.8;
 /** Nearer to being down than this, in seconds, it is told of nothing more. */
 const SETTLED = LONG / 3;
 /** What a foot is from the middle at least, as that is reckoned with, in metres for legs of 0.8. */
@@ -95,16 +102,19 @@ export class StillStep {
     const { since, goes, to } = this;
     const out = Math.max(far, NEAR);
     const pace = Math.sqrt(x * x + z * z + (round * out) ** 2) / dtSec;
-    /* The longer it is on its way the more of a hurry it is in: one that takes just as long as it may was a hair late in every picture for whoever turned a little faster, and never came down. */
-    const most = (GAINS + EAGER * pace) * (1 + since / LONG / 2);
+    /* The longer it is on its way past what a step takes the more of a hurry it is in: one that takes just as long as it may was a hair late in every picture for whoever turned a little faster, and never came down. */
+    const most = (GAINS + EAGER * Math.min(pace, HURRIED)) * (1 + Math.max(0, since - LONG) / LONG);
     const spins = most / out;
     let lasts = Math.max(LONG - since, dtSec);
     /* Two rounds, since what takes longer has farther to go. */
     for (let k = 0; k <= 2; k += 1) {
       const on = lasts / dtSec;
-      to[0] = x * on - this.x;
-      to[1] = z * on - this.z;
-      to[2] = round * on - this.round;
+      /* No farther ahead than so much of either: nobody goes on turning as they do in the middle of a turn that is over in six pictures, and a foot sent three quarters round had to come all the way back. */
+      const gone = Math.min(1, GOES_ON / Math.max(1e-9, sizeOf(x, 0, z) * on));
+      const spun = Math.min(1, TURNS_ON / Math.max(1e-9, Math.abs(round) * on));
+      to[0] = x * on * gone - this.x;
+      to[1] = z * on * gone - this.z;
+      to[2] = round * on * spun - this.round;
       if (k === 2) break;
       lasts = Math.max(
         lasts,

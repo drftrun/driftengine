@@ -24,6 +24,9 @@ function fakeDevice() {
     rejectNow: (message: string) => {
       for (const handler of handlers) handler({ error: { message } });
     },
+    rejectWith: (error: unknown) => {
+      for (const handler of handlers) handler({ error });
+    },
   };
 }
 
@@ -157,6 +160,30 @@ describe('the gpu surface', () => {
   });
 
   /* A surface torn down on purpose has nothing to say, the same as it reports no loss. */
+  it('A CARD THAT IS FULL IS TOLD APART FROM A MISTAKE, and to the game every time', () => {
+    vi.stubGlobal('navigator', { gpu: { getPreferredCanvasFormat: () => 'bgra8unorm' } });
+    class GPUOutOfMemoryError {
+      constructor(readonly message: string) {}
+    }
+    vi.stubGlobal('GPUOutOfMemoryError', GPUOutOfMemoryError);
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const device = fakeDevice();
+    const surface = createGpuSurface(fakeCanvas().canvas, device as unknown as GPUDevice);
+    let heard = 0;
+    surface.memory.onOutOfMemory(() => (heard += 1));
+    device.rejectNow('a bind group does not match');
+    expect(heard).toBe(0);
+    const full = new GPUOutOfMemoryError('scene.colour');
+    device.rejectWith(full);
+    device.rejectWith(full);
+    expect(heard).toBe(2);
+    expect(said.mock.calls.map(([line]) => String(line).split(':')[0])).toEqual([
+      '[driftengine] the GPU rejected something, and drew nothing for it',
+      '[driftengine] the graphics card has no memory left for what was asked (0 MB are held here). See onOutOfMemory',
+    ]);
+    said.mockRestore();
+  });
+
   it('stays quiet about rejections once it has been disposed', () => {
     vi.stubGlobal('navigator', { gpu: { getPreferredCanvasFormat: () => 'bgra8unorm' } });
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});

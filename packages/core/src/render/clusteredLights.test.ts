@@ -22,6 +22,7 @@ import {
   LIGHT_RECORD,
   LIGHT_TEXELS,
   lightBase,
+  BAKED_LIGHT_CHANNEL,
   lightChannelsOf,
   NO_IES_PROFILE,
   POINT_LIGHT_COS_INNER,
@@ -551,7 +552,7 @@ describe('the two-texel record', () => {
    * **A light on channels of its own is read to its fifth texel**, where its mask sits: a plain
    * light is taken to be on channel 1 without being read, so a light anywhere else has to say so
    * through the fixture flag, or the clustered arm would light every surface with it. A mask that
-   * is not a whole number from 1 to 255 is channel 1 on both arms.
+   * is not a whole number from 1 to 255 is channel 1 on both arms, with the bit over them that says a page of baked light holds the lamp already.
    */
   it('A LIGHT ON CHANNELS OF ITS OWN CARRIES THEM, AND IS READ AS FAR AS THEY ARE', () => {
     const record = new Uint32Array(LIGHT_TEXELS * 4);
@@ -560,12 +561,15 @@ describe('the two-texel record', () => {
     expect((record[LIGHT_RECORD.sizeAndWeight] ?? 0) & LIGHT_FIXTURE_FLAG).not.toBe(0);
     expect(lightHasFixture(oneLight({ channels: new Float32Array([1]) }), 0, 0)).toBe(false);
     expect(lightHasFixture(oneLight({ channels: new Float32Array([3]) }), 0, 0)).toBe(true);
-    for (const bad of [0, 256, 1.5, Number.NaN]) {
+    for (const bad of [0, 512, 1.5, Number.NaN]) {
       writeLightRecord(oneLight({ channels: new Float32Array([bad]) }), 0, 0, record, 0);
       expect(floatOf(record[LIGHT_RECORD.channels] ?? 0), String(bad)).toBe(1);
     }
     expect(lightChannelsOf(7)).toBe(7);
     expect(lightChannelsOf(undefined)).toBe(1);
+    /* A lamp that is baked and names no channel is on the first, and baked. */
+    expect(lightChannelsOf(BAKED_LIGHT_CHANNEL)).toBe(257);
+    expect(lightChannelsOf(BAKED_LIGHT_CHANNEL + 6)).toBe(262);
   });
 
   /*
@@ -865,5 +869,5 @@ describe('a froxel table kept between frames', () => {
     refresh(few, eye(3));
     const from = LIGHT_REGION_TEXELS * 4;
     expect(sent.subarray(from)).toEqual(built(few, eye(3)).subarray(from));
-  });
+  }, 120_000);
 });

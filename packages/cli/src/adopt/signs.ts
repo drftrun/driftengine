@@ -1,0 +1,316 @@
+/**
+ * What a game is likely to have written for itself that the engine has by now: how it is known, what does it instead, and how to see that the two agree.
+ *
+ * What a file is for stands in its name and in the words at its top, and not in what it happens to mention: a maker of clothes says "slide" too. So `says` is looked for there, and the task with the most of its words is taken for the
+ * file's. `does` is for what only one kind of file ever calls. A sign is no proof all the same, and what comes of it is said as a guess.
+ */
+export interface Sign {
+  /** What it is for, in words. */
+  readonly task: string;
+  /** Words of its kind, in its name or in what it says of itself. */
+  readonly says?: RegExp;
+  /** All of these are somewhere in it. With `says` it needs both. */
+  readonly does?: readonly RegExp[];
+  /** Only among a project's tools, only in what players get, or in both. */
+  readonly in: 'tools' | 'game' | 'both';
+  readonly use: string;
+  readonly since: string;
+  /** How to see that it does the same, before the old one goes. */
+  readonly compare: string;
+}
+
+const DRIVES = /play\.mjs|puppeteer|playwright|captureScreenshot|cdp|headless/i;
+
+export const SIGNS: readonly Sign[] = [
+  {
+    task: 'Keeping files from being copied',
+    does: [/createCipheriv|AES-GCM|crypto\.subtle\.encrypt/, /drft|glb|asset|model/i],
+    in: 'both',
+    use: 'driftengine seal, and `keys` on the loader',
+    since: '4.34.0',
+    compare: 'Seal one file, load it, and look at what the network panel saves',
+  },
+  {
+    task: 'An address for the home network',
+    says: /home network|\blan\b|phone|https/gi,
+    does: [/networkInterfaces|x509|lan/i, /build|preview|serve/i],
+    in: 'tools',
+    use: 'driftengine lan, and driftengine phone for what goes wrong on one',
+    since: '4.34.0',
+    compare: 'Open both addresses on the same phone',
+  },
+  {
+    task: 'A version tagged, built and sent',
+    says: /version|release|send|publish|tag\b/gi,
+    does: [/['"]tag['"]|gh['"], ?\[|npm version|publish/],
+    in: 'tools',
+    use: 'driftengine release, and driftengine pack for what the Studio takes',
+    since: '4.34.0',
+    compare: 'driftengine release patch on a branch of its own, and read the tag',
+  },
+  {
+    task: 'Unfinished parts switched off in a build',
+    says: /switched (on|off)|flags|unfinished|live build/gi,
+    in: 'tools',
+    use: '"content" in driftengine.json, with driftengine:content in the code',
+    since: '4.34.0',
+    compare: 'driftengine pack, and look for the names of what is off in the folder',
+  },
+  {
+    task: 'How people move, looked over',
+    says: /skat\w*|slid(e|es|ing)|\b(foot|feet|ankle|toe)s?\b|stands? still|leaps?\b|sunk|crosses|moves? like|joints? .{0,30}(can't|cannot)|person's/gi,
+    does: [/pose|joint|bone|skeleton|ankle/i],
+    in: 'tools',
+    use: 'driftengine watch, or FigureWatch and checkClip in a test',
+    since: '4.34.0',
+    compare:
+      'Both on the same act: the watch names each moment, so look at one it names and at one only yours does',
+  },
+  {
+    task: 'What a picture costs',
+    says: /graphics card|hitch\w*|costs?\b|how long|longest|time .{0,30}picture|\bms\b|frames? (rate|time)|memory/gi,
+    does: [DRIVES],
+    in: 'tools',
+    use: 'driftengine measure',
+    since: '4.34.0',
+    compare: 'Both at the same place and size; measure tells the passes apart as well',
+  },
+  {
+    task: 'The game played by itself to its end',
+    says: /play(s|ed)? (itself|by itself|through|by chance)|thousands?|\bwins?\b|balance|bots?\b/gi,
+    does: [/\bseed/i],
+    in: 'tools',
+    use: 'driftengine tryout, with a round told in forTools',
+    since: '4.34.0',
+    compare: 'The same seeds with the same player: the shares have to agree',
+  },
+  {
+    task: 'Holes in a level, backs of walls, things that hang in the air',
+    says: /\bvoids?\b|\bholes?\b|sees? through|hang(s|ing)? in the air|the back of (a|its)|open edges?|sky .{0,20}(seen|visible)/gi,
+    does: [/ray|triangle|sky|normal/i],
+    in: 'tools',
+    use: 'driftengine check-level',
+    since: '4.34.0',
+    compare:
+      'Both on one level: its picture of the worst places says at once which of the two is right',
+  },
+  {
+    task: 'Every screen in every language',
+    says: /every (screen|language)|languages?\b|too (long|wide)|cut off|\bfits?\b|labels?|buttons?/gi,
+    does: [/locale|language|translat/i, DRIVES],
+    in: 'tools',
+    use: 'driftengine ui-check',
+    since: '4.34.0',
+    compare: 'Make one label twice as long and see both find it',
+  },
+  {
+    task: 'Light baked for a level',
+    says: /\blight\b|bounce|\bbak(e|ed|es|ing)\b|\bsun\b|lightmap|lamps?/gi,
+    does: [/object\.bake|lightmap|cycles/i],
+    in: 'tools',
+    use: 'driftengine light',
+    since: '4.34.0',
+    compare: 'driftengine shoot at the same place with either, and driftengine compare the two',
+  },
+  {
+    task: 'Clothes made for a body',
+    says: /\bcloth(es|ing)?\b|garment|\bwears?\b|worn|jacket|trousers|skirt|sleeve|boots?\b|gloves?|collar|fabric|knit|\bsew|drape|folds?\b|\bsuit\b|gear|wardrobe|tailor/gi,
+    in: 'tools',
+    use: 'the clothes of driftengine person, and driftengine worn',
+    since: '4.34.0',
+    compare:
+      'driftengine worn on what you have: it says where skin comes through and at which moment',
+  },
+  {
+    task: 'A person made: head, hair, skin, skeleton',
+    says: /\bhair|\bheads?\b|\bfaces?\b|eyelid|lids?\b|\bskin|brows?\b|flesh|skull|muscle|\bears?\b|visage|shoulder|skeleton|\brig\b|somebody's body/gi,
+    does: [/bpy|numpy|mesh|vert/i],
+    in: 'tools',
+    use: 'driftengine person, with a head and a body of your own if you have them',
+    since: '4.34.0',
+    compare: 'driftengine view on both files side by side',
+  },
+  {
+    task: 'Movements made or fitted to a character',
+    says: /movements?|motion|\btakes?\b|\bbvh\b|recordings?|\bposes?\b|stance|throws?\b|\bholds?\b|falls?\b|\bkeys?\b|\bleg\b|\bhips?\b|\bknees?\b/gi,
+    does: [/quat|rotation|fcurve|joint|bone|pose|frame/i],
+    in: 'tools',
+    use: 'driftengine motion with a plan for all of them: it cuts, times, turns, plants the feet, lays hands on, and fits two to each other',
+    since: '4.34.0',
+    compare:
+      'driftengine motion plan.json --look moves.png beside your own strip of the same moments',
+  },
+  {
+    task: 'Sounds made, evened out and packed',
+    says: /\bsounds?\b|\bnotes?\b|instrument|\bloud\w*|music|\bk?hz\b|\bwav\b|voices?|\bheard?\b|\bnoise of/gi,
+    does: [/ffmpeg|scipy|wave\b|wavfile|lufs|opus|OfflineAudio|\bdsp\b/i],
+    in: 'tools',
+    use: 'driftengine sound, and driftengine listen for how loud the game is',
+    since: '4.34.0',
+    compare: 'driftengine listen before and after: the loudness of each kind of sound has to stay',
+  },
+  {
+    task: 'Pictures for surfaces, painted or fetched',
+    says: /\bpaint\w*|textures?|\bpictures? (of|for)|\bstuffs?\b|\bsheets?\b|rough\w*|photograph|poly ?haven|ambientcg/gi,
+    does: [/\bPIL\b|\bsharp\b|imagemagick|numpy|png|webp/i],
+    in: 'tools',
+    use: 'driftengine texture',
+    since: '4.34.0',
+    compare: 'driftengine view with one and with the other on the same part',
+  },
+  {
+    task: 'Letters drawn into an atlas',
+    says: /\bfonts?\b|glyphs?|letters|\bm?sdf\b|atlas/gi,
+    does: [/font/i, /atlas|glyph/i],
+    in: 'tools',
+    use: 'driftengine font',
+    since: '4.34.0',
+    compare: 'The same words at the smallest size you use',
+  },
+  {
+    task: 'Things and places built by a script',
+    says: /\brooms?\b|\bwalls?\b|\bfloors?\b|stones?\b|pillars?|crates?|\bpieces?\b|\bbuilt\b|\bprops?\b|storey|bench|\bkit\b|\bplates?\b|a place\b|extrud\w*/gi,
+    does: [/bpy|bmesh|numpy|trimesh/i],
+    in: 'tools',
+    use: 'driftengine model, whose steps cut, bevel, mirror and join, or MeshBuilder and solids; the workshop to do it by hand',
+    since: '4.34.0',
+    compare: 'driftengine view on both, and driftengine diff',
+  },
+  {
+    task: 'A model brought out of another program',
+    says: /export|\bglb\b|gltf|fbx|blend/gi,
+    does: [/export_scene|\.glb|\.gltf|\.fbx/i],
+    in: 'tools',
+    use: 'driftengine bake',
+    since: '4.34.0',
+    compare: 'driftengine diff old.drft new.drft',
+  },
+  {
+    task: 'What changed between two pictures',
+    says: /compare|changed|differ\w*|before and after|same as/gi,
+    does: [/pixelmatch|decodePng|rgbaOf|readPng/i],
+    in: 'tools',
+    use: 'driftengine freeze, then driftengine compare',
+    since: '4.34.0',
+    compare: 'Change one colour and see both find it, and nothing where nothing was changed',
+  },
+  {
+    task: 'Pictures of the game',
+    says: /pictures?|photo\w*|screenshots?|strip|looks? at|shown?\b|close/gi,
+    does: [DRIVES],
+    in: 'tools',
+    use: 'driftengine shoot',
+    since: '4.34.0',
+    compare: 'The same place both ways; shoot gives the same pixels each time',
+  },
+  {
+    task: 'Saves of older versions',
+    says: /\bsaves?\b|progress|keeps?\b/gi,
+    does: [/localStorage|KeyValueStore|\bstore\.(read|write)/, /\bversion\b/i],
+    in: 'game',
+    use: 'SaveSlots, readSave and writeSave, and driftengine saves for all you ever published',
+    since: '4.34.0',
+    compare: 'driftengine saves on a folder with one save of each version, before and after',
+  },
+  {
+    task: 'Opening and saving files',
+    does: [/showSaveFilePicker|showOpenFilePicker|\.download ?=/],
+    in: 'game',
+    use: 'BrowserFileDialogs, which does both in every browser',
+    since: '4.34.0',
+    compare: 'In Firefox or Safari as well: that is where the two differ',
+  },
+  {
+    task: 'Arms and legs put where they belong',
+    says: /\bknees?\b|elbows?|\bjoints?\b|\blimbs?\b|\b(foot|feet|ankle)s?\b|\bhands?\b/gi,
+    does: [/Math\.(acos|atan2)|quat/, /knee|elbow|ankle|joint/i],
+    in: 'game',
+    use: 'PersonBody with UnevenGround for a whole person, solveTwoBone for one arm',
+    since: '4.31.0',
+    compare: 'driftengine watch on the same acts, on stairs and on a slope',
+  },
+  {
+    task: 'Cloth, hair and tails that swing',
+    says: /swing\w*|\bhair|\blocks?\b|ponytail|\btails?\b|\bcapes?\b|\bcoats?\b|\bcloth\b|hangs? off/gi,
+    does: [/verlet|spring|stiff|damp|weights? on|gravity/i],
+    in: 'game',
+    use: 'SkinnedCloth of @driftengine/physics, followers of @driftengine/animation, and @driftengine/hair',
+    since: '4.27.0',
+    compare: 'A run, a stop and a turn, side by side',
+  },
+  {
+    task: 'What people say, and its subtitles',
+    says: /subtitles?|dialogues?|\bspeak\w*|\btalks?\b|conversation|\blines?\b|voices?/gi,
+    does: [/speaker|subtitle|dialogue/i, /duration|seconds|wrap|language/i],
+    in: 'game',
+    use: 'Dialogue, Subtitles and Voices, with driftengine dialogue to look all of it through',
+    since: '4.34.0',
+    compare: 'The longest line on a phone held upright, and two people who speak at once',
+  },
+  {
+    task: 'Songs that play and go over into each other',
+    says: /\bmusic\b|\bsongs?\b|\btracks?\b|fades?|crossfad\w*|playlist|soundtrack/gi,
+    does: [
+      /createGain|linearRamp|setTargetAtTime|\.volume/,
+      /new Audio\(|createMediaElementSource|decodeAudioData|createBufferSource/,
+    ],
+    in: 'game',
+    use: 'Music for long songs, Score for layers that follow the game',
+    since: '4.34.0',
+    compare: 'The turn of a loop by ear, and the memory of the page after three songs',
+  },
+  {
+    task: 'Menus, settings and credits',
+    says: /\bmenus?\b|settings?|\bpause\w*|credits|\brebind\w*|sliders?|title screen/gi,
+    does: [/focus|selected|cursor|highlight/i, /Arrow(Up|Down)|gamepad|navigate|press/i],
+    in: 'game',
+    use: 'Menu with rows, soundRows, pictureRows, keyRows and creditsPage',
+    since: '4.34.0',
+    compare: 'With keys, with a pad and with a thumb at 390 by 844, driftengine ui-check over both',
+  },
+  {
+    task: 'The button to press, for what is in the hands',
+    says: /prompts?|glyphs?|\bbuttons?\b|\bpads?\b|gamepads?|which key/gi,
+    does: [/xbox|playstation|dualsense|nintendo/i],
+    in: 'game',
+    use: 'PromptFinder and PromptSigns',
+    since: '4.34.0',
+    compare: 'Take up a pad in the middle of play, and put an action on another key',
+  },
+  {
+    task: 'Holes, scorches and prints on what was hit',
+    says: /decals?|bullet holes?|\bholes?\b|scorch\w*|footprints?|\bmarks?\b|splats?|stains?/gi,
+    does: [/decal|createInstanced|drawInstanced/i],
+    in: 'game',
+    use: 'Marks, with markPictures for the pictures, and SoftGround for snow and sand',
+    since: '4.34.0',
+    compare: 'The same wall under a lamp that moves: marks have a relief of their own',
+  },
+  {
+    task: 'Small things that fall and lie',
+    says: /debris|\bchips?\b|\bshells?\b|casings?|\bshards?\b|\bbounc\w*|gibs?\b|rubble/gi,
+    does: [/gravity/i, /velocit/i],
+    in: 'game',
+    use: 'Debris, and Swarm for what runs on its own legs',
+    since: '4.34.0',
+    compare: 'Two hundred at once on stairs, and driftengine measure beside it',
+  },
+  {
+    task: 'Quality that follows the pace',
+    says: /quality|presets?|frame rate|\bfps\b|\bslow\w*|governor|adapt\w*/gi,
+    does: [/setQuality|maxDevicePixelRatio|RenderQualityOptions/, /fps|average|frameTime|\bdt\b/i],
+    in: 'game',
+    use: 'AutoLevel, and MemoryCare for how much a device may hold',
+    since: '4.34.0',
+    compare: 'driftengine measure --device slow-cpu, and the second start on the same machine',
+  },
+  {
+    task: 'Doors, lifts and platforms',
+    says: /\blifts?\b|elevators?|platforms?|\bdoors?\b|\bcarr(y|ies)\b|\bpress(es)?\b|pistons?/gi,
+    does: [/setPosition|BODY_KINEMATIC|setVelocity/],
+    in: 'game',
+    use: 'DrivenPart',
+    since: '4.34.0',
+    compare: 'Stand on it, under it and half in its way',
+  },
+];

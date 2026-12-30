@@ -220,3 +220,33 @@ describe('a field of rain handed over as lines', () => {
     expect(colour?.map((c) => Math.round(c * 100) / 100)).toEqual([0.25, 0.5, 1]);
   });
 });
+
+it('A BLOW PUSHES OUT AT ONCE AND LETS IT FALL BACK, and four at a time are kept', () => {
+  const rain = new Precipitation({ groundY: 0 });
+  const camera = new Camera();
+  camera.updateMatrices(1);
+  const out = createFallingNumbers();
+  const push = (): number[] => [
+    ...rain.resolve(camera, 720, createShelter(), out).falls.uBlowPush!,
+  ];
+  rain.update(1 / 60, 0, 1.7, 0);
+  expect(push()).toEqual([0, 0, 0, 0]);
+  rain.blow([3, 1, -2], { radiusM: 4, pushM: 1, seconds: 1 });
+  const seen: number[] = [];
+  for (let k = 0; k < 70; k++) {
+    rain.update(1 / 60, 0, 1.7, 0);
+    seen.push(push()[0]!);
+  }
+  const most = Math.max(...seen);
+  /* All of a metre, a fifth of the way through, and nothing of it after a second. */
+  expect(most).toBeGreaterThan(0.99);
+  expect(most).toBeLessThanOrEqual(1);
+  expect(Math.abs(seen.indexOf(most) + 1 - 12)).toBeLessThanOrEqual(1);
+  expect(seen.slice(60).every((x) => x === 0)).toBe(true);
+  expect([...out.falls.uBlows!].slice(0, 4)).toEqual([3, 1, -2, 4]);
+  for (let k = 0; k < 5; k++) rain.blow([k, 0, 0]);
+  rain.update(1 / 60, 0, 1.7, 0);
+  expect(push().every((x) => x > 0)).toBe(true);
+  /* The first of them gave way: 1 is where the second was. */
+  expect([0, 4, 8, 12].map((k) => out.falls.uBlows![k]).sort()).toEqual([1, 2, 3, 4]);
+});

@@ -3,7 +3,7 @@
    * The tools, typechecked separately from the engine.
    *
    * A second config rather than another entry in `include`, and the reason is the one line
-   * they differ by: these run in Node and the engine does not. `scripts/bake.ts` reads files,
+   * they differ by: these run in Node and the engine does not. the baker reads files,
    * writes files and parses `process.argv`, so it needs `@types/node`; `src/` must never
    * compile against those types, because a consumer bundles that source for a browser and a
    * stray `Buffer` would only fail once it was in somebody's game. So the engine's own config
@@ -73,6 +73,7 @@
     "packages/create/src/**/*.ts",
     "editor/player/src/serve.ts",
     "packages/mcp/src/**/*.ts",
+    "packages/cli/src/**/*.ts",
     "demo/native/**/*.ts",
     "demo/sprawl/bake/**/*.ts",
     "tools/**/*.ts"

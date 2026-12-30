@@ -56,6 +56,8 @@ export interface PackOptions {
   readonly uvError?: number;
   /** Keep what this engine's reader never looks at: shape keys' normals, coordinates no picture is placed by. */
   readonly keepUnread?: boolean;
+  /** Leave out sets of coordinates no picture is placed by, which is also what a set for baked light looks like. */
+  readonly dropUnplaced?: boolean;
   /** Leave triangles in the order they came. A blended material's are always left, since there the order is the picture. */
   readonly keepOrder?: boolean;
   /** Only pack the streams: no rounding, no joining, no new order. */
@@ -83,6 +85,8 @@ export interface PackReport {
   };
   /** What was left out because nothing reads it, and what was left as it was and why. One sentence each. */
   readonly left: readonly string[];
+  /** What was kept though nothing said what it is for: a set of coordinates for baked light looks like that. */
+  readonly kept: readonly string[];
 }
 
 /**
@@ -147,6 +151,7 @@ export async function packModel(
           normalBits,
           tangentBits,
           keepUnread: options.keepUnread === true,
+          dropUnplaced: options.dropUnplaced === true && options.keepUnread !== true,
           keepOrder: options.keepOrder === true || blended,
         });
       if (!known.has(key)) parts.push(packed.part);
@@ -207,6 +212,7 @@ export async function packModel(
             colour: 2 ** -13,
           },
       left,
+      kept: [...writer.kept],
     },
   };
 }

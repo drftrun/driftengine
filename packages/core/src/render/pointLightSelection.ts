@@ -3,6 +3,9 @@
 import {
   POINT_LIGHT_COS_INNER,
   POINT_LIGHT_COS_OUTER,
+  BAKED_LIGHT_CHANNEL,
+  DEFAULT_LIGHT_CHANNELS,
+  lightChannelsOf,
   lightFalloffExponentOf,
 } from './clusteredLights.ts';
 import { MAX_POINT_LIGHTS, POINT_SHADOW_POOL } from './lightBudget.ts';
@@ -213,6 +216,14 @@ export interface PointLightSource {
    */
   inLightField?: boolean;
   /**
+   * Whether this light is in the baked pages. It then lights everything that has no page, a character and a door that swings,
+   * and is left out on a surface whose page says that it holds lamps (`lightmapModel({ holds })`), so it is never counted twice.
+   * Hand the choice's `channels` to `LitEnvironment.lightChannels` for it.
+   */
+  inLightmap?: boolean;
+  /** The lighting channels it lights, a mask from 1 to 255: see `SurfaceMaterial.lightChannels`. 1 where absent. */
+  channels?: number;
+  /**
    * How the light fades with distance when it names its own way: `(1 - (d/R)^2)^n` with no distance
    * term, `R` its radius and `n` this. The usual falloff for a light without inverse-square
    * falloff, so a rig authored that way — a fill of brightness 160 across 164 m, a key at exponent
@@ -283,6 +294,8 @@ export interface PointLightBuffer {
    * `PointLightSource.falloffExponent`.
    */
   readonly falloffExponents: Float32Array;
+  /** One a light: the channels it lights and whether it is baked, for `LitEnvironment.lightChannels`. */
+  readonly channels: Float32Array;
   /** One per slot: a row of the photometric atlas, or −1 for a light with no profile. */
   readonly iesProfiles: Float32Array;
   /** Internal insertion-sort storage; exposed only to keep one flat object. */
@@ -335,6 +348,7 @@ export function createPointLightBuffer(capacity: number = MAX_POINT_LIGHTS): Poi
     directions: new Float32Array(shaded * 3),
     coneCos: new Float32Array(shaded * 2),
     falloffExponents: new Float32Array(shaded),
+    channels: new Float32Array(shaded).fill(DEFAULT_LIGHT_CHANNELS),
     /* −1 rather than 0, because row 0 is a real fixture and a light that asked for none must not
        be shaped by whichever profile happened to load first. */
     iesProfiles: new Float32Array(shaded).fill(-1),
@@ -616,6 +630,9 @@ function choose(
      */
     out.iesProfiles[slot] = light.iesProfile ?? -1;
     out.falloffExponents[slot] = lightFalloffExponentOf(light.falloffExponent);
+    out.channels[slot] =
+      (lightChannelsOf(light.channels) & 255) +
+      (light.inLightmap === true ? BAKED_LIGHT_CHANNEL : 0);
   }
   out.count = chosen;
 

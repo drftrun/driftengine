@@ -1,3 +1,5 @@
+import { LIT_WIND_PLACES, WIND_PLACES } from './windPlaces.ts';
+
 /**
  * The per-vertex channel's declaration and its wind displacement, authored once for two programs.
  *
@@ -37,6 +39,7 @@ uniform float uWindGust;
 uniform float uWindTime;
 /* Spatial frequency of the travelling gust, per metre. */
 uniform vec2 uWindSpatialPhase;
+${WIND_PLACES}
 `;
 
 /**
@@ -64,6 +67,7 @@ uniform float uWindGust; // wgsl:view
 uniform float uWindTime; // wgsl:view
 /* Spatial frequency of the travelling gust, per metre. */
 uniform vec2 uWindSpatialPhase; // wgsl:view
+${LIT_WIND_PLACES}
 `;
 
 /**
@@ -88,7 +92,7 @@ export const CHANNEL_BEND = `
 vec3 channelBend(vec3 worldPos, float sway) {
   if (sway <= 0.0) return worldPos;
   float phase = dot(worldPos.xz, uWindSpatialPhase) + uWindTime;
-  float bend = (uWindSpeed + uWindGust) * sin(phase) * sway;
+  float bend = (uWindSpeed + uWindGust) * windShare(worldPos) * sin(phase) * sway;
   return vec3(
     worldPos.x + uWindDirection.x * bend,
     worldPos.y,

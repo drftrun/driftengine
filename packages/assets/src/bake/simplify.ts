@@ -77,6 +77,7 @@ export function simplifyMesh(mesh: MeshData, options: SimplifyOptions): MeshData
 
 class Simplifier {
   private readonly mesh: MeshData;
+  private readonly sets: readonly Float32Array[];
   private readonly maxCost: number;
   private readonly p: Float64Array;
   private readonly faces: Uint32Array;
@@ -95,6 +96,7 @@ class Simplifier {
 
   constructor(mesh: MeshData, maxError: number, maxUvError: number) {
     this.mesh = mesh;
+    this.sets = [mesh.uvs, mesh.lightmapUvs].filter((set) => set !== undefined);
     this.maxCost = maxError * maxError;
     this.maxUvError = maxUvError;
     const v = mesh.positions.length / 3;
@@ -222,7 +224,8 @@ class Simplifier {
     if (!this.linkHolds(u, v, faces)) return false;
     const before = [0, 0, 0];
     const after = [0, 0, 0];
-    const uvs = this.mesh.uvs;
+    /* What lies on the surface by coordinates: its picture, and its baked light where it has any. */
+    const sets = this.sets;
     for (const face of faces) {
       if (this.hasVertex(face, v)) continue;
       const a = this.faces[face * 3] as number;
@@ -239,7 +242,8 @@ class Simplifier {
       if (areaAfter <= areaBefore * 1e-6) return false;
       const turn = before[0]! * after[0]! + before[1]! * after[1]! + before[2]! * after[2]!;
       if (turn < MIN_FACE_TURN) return false;
-      if (uvs !== undefined && areaBefore > 0) {
+      for (const uvs of sets) {
+        if (!(areaBefore > 0)) continue;
         const uvBefore = uvArea(uvs, a, b, c);
         const uvAfter = uvArea(uvs, a === u ? v : a, b === u ? v : b, c === u ? v : c);
         if (uvBefore !== 0 && Math.sign(uvBefore) !== Math.sign(uvAfter)) return false;
@@ -249,7 +253,7 @@ class Simplifier {
           return false;
       }
     }
-    return uvs === undefined || this.texturesHold(u, v, faces, uvs);
+    return sets.every((uvs) => this.texturesHold(u, v, faces, uvs));
   }
 
   /**

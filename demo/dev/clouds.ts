@@ -170,6 +170,8 @@ function frame(): void {
   renderer.endFrame();
   requestAnimationFrame(frame);
 }
+/* As behind a loading screen: a picture taken of the first frame has everything in it. */
+await renderer.ready();
 frame();
 stats.textContent = `${backend} · clouds · noise ${built.toFixed(0)} ms · ${location.search}`;
 Object.assign(globalThis, { __drawn: true });

@@ -63,6 +63,8 @@ export interface MeshRecord {
   readonly attributes: readonly EngineAttribute[];
   /** The last so many of its targets are ways round, and which target each is of: `MeshData.morphArcs`. */
   readonly arcs?: readonly number[];
+  /** Which `TEXCOORD_n` says where on its page of baked light a vertex is. */
+  readonly light?: number;
 }
 
 /** A node the export made up, which is no `NODE` entry and is left out of the hierarchy read back. */
@@ -112,6 +114,11 @@ export interface NodeRecord {
    */
   readonly entry?: number;
   readonly mesh?: number;
+  /**
+   * What the entry is called, where another node of the file is called the same: the one its mesh hangs on. An editor that wants every name once
+   * numbers the second (`table.001`), and a game that goes by the name would not find it.
+   */
+  readonly name?: string;
   readonly invented?: InventedRole;
   readonly light?: LightRecord;
 }

@@ -79,35 +79,149 @@ const COPLANAR_M = 1e-5;
  * mesh is megabytes and duplicating it serves nobody. A caller must not go on mutating them, which
  * is stated here because nothing enforces it.
  */
-export function meshShape(positions: Float32Array, indices: Uint32Array): ConvexShape {
-  if (indices.length === 0 || indices.length % 3 !== 0) {
-    throw new Error(
-      `meshShape: ${indices.length} indices is not a whole number of triangles, or is none at all`,
-    );
+export function meshShape(
+  positions: Float32Array,
+  indices: Uint32Array,
+  made?: MadeMesh,
+): ConvexShape {
+  const build = new MeshShapeBuild(positions, indices, made);
+  while (!build.step(Infinity));
+  return build.shape;
+}
+
+/**
+ * What takes the time in a mesh, worked out before: how its triangles are searched, and which of their edges fold outward. `madeMesh`
+ * says it of a shape, a level's file keeps it (`levelSolids` of `@driftengine/assets`), and the shape made with it is the same one.
+ */
+export interface MadeMesh {
+  readonly tree: Int32Array;
+  readonly convexEdges: Uint8Array;
+}
+
+/** What took the time in building a mesh to bump into, to be kept in a file and handed to `meshShape` the next time. */
+export function madeMesh(shape: ConvexShape): MadeMesh {
+  const { triangles } = shape;
+  if (triangles?.tree == null)
+    throw new Error('madeMesh: this shape is no mesh of triangles with a tree over them');
+  return { tree: triangles.tree.save(), convexEdges: triangles.convexEdges };
+}
+
+/**
+ * Which edge was met first, by its two ends: numbers in two flat arrays and no `Map`. A `Map` holds sixteen million of anything, which a
+ * city is past, and is four times as slow.
+ */
+class EdgeTable {
+  private readonly keys: Float64Array;
+  private readonly values: Int32Array;
+  private readonly mask: number;
+
+  constructor(most: number) {
+    let size = 16;
+    while (size < most * 1.5) size *= 2;
+    this.mask = size - 1;
+    this.keys = new Float64Array(size).fill(-1);
+    this.values = new Int32Array(size);
   }
-  const triangleCount = indices.length / 3;
-  const planes = new Float32Array(triangleCount * 4);
-  const convexEdges = new Uint8Array(triangleCount);
-  const tree = new DynamicTree(Math.max(64, triangleCount * 2));
 
-  let minX = Infinity;
-  let minY = Infinity;
-  let minZ = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  let maxZ = -Infinity;
-  const box: Aabb = { minX: 0, minY: 0, minZ: 0, maxX: 0, maxY: 0, maxZ: 0 };
+  /** Whoever claimed it before, or -1 where nobody did and it is now this one's. */
+  claim(key: number, value: number): number {
+    const { keys, values, mask } = this;
+    const low = key % 4294967296;
+    let at =
+      (Math.imul(low ^ (low >>> 15), 0x9e3779b1) ^
+        Math.imul((key - low) / 4294967296, 0x85ebca6b)) >>>
+      0;
+    at = (at ^ (at >>> 13)) & mask;
+    for (;;) {
+      const held = keys[at] as number;
+      if (held === key) return values[at] as number;
+      if (held < 0) {
+        keys[at] = key;
+        values[at] = value;
+        return -1;
+      }
+      at = (at + 1) & mask;
+    }
+  }
+}
 
-  /*
-   * Every undirected edge to the one triangle that has claimed it, so the second triangle to meet
-   * it finds the first. A `Map` rather than a sorted array because this is build-time and the key
-   * is a pair of indices; the value packs the triangle and which of its three edges it was.
-   */
-  const edges = new Map<number, number>();
-  const vertexCount = positions.length / 3;
-  const edgeKey = (a: number, b: number): number => (a < b ? a : b) * vertexCount + (a < b ? b : a);
+/** Three hundred thousand triangles are a second and a half on a desk and ten on a phone: so many at a time between two pictures. */
+const AT_ONCE = 512;
 
-  for (let t = 0; t < triangleCount; t++) {
+/**
+ * A mesh shape made a little at a time, for a level that is brought in while something is drawn: `step` with how many milliseconds it may
+ * take, until it answers that it is done.
+ */
+export class MeshShapeBuild {
+  private readonly count: number;
+  private readonly planes: Float32Array;
+  private readonly convexEdges: Uint8Array;
+  private tree: DynamicTree;
+  private readonly edges: EdgeTable;
+  private readonly box: Aabb = { minX: 0, minY: 0, minZ: 0, maxX: 0, maxY: 0, maxZ: 0 };
+  private readonly low = [Infinity, Infinity, Infinity];
+  private readonly high = [-Infinity, -Infinity, -Infinity];
+  private next = 0;
+  private made: MadeMesh | undefined;
+
+  constructor(
+    private readonly positions: Float32Array,
+    private readonly indices: Uint32Array,
+    made?: MadeMesh,
+  ) {
+    if (indices.length === 0 || indices.length % 3 !== 0) {
+      throw new Error(
+        `meshShape: ${indices.length} indices is not a whole number of triangles, or is none at all`,
+      );
+    }
+    this.count = indices.length / 3;
+    this.planes = new Float32Array(this.count * 4);
+    const restored =
+      made === undefined || made.convexEdges.length !== this.count
+        ? null
+        : DynamicTree.restore(made.tree, this.count, (t, box) => this.boxOf(t, box));
+    if (made !== undefined && restored === null)
+      throw new Error(
+        `meshShape: what was made before is of another mesh than these ${this.count} triangles; make it again`,
+      );
+    this.made = restored === null ? undefined : made;
+    this.edges = new EdgeTable(restored === null ? this.count * 3 : 0);
+    this.tree = restored ?? new DynamicTree(Math.max(64, this.count * 2));
+    this.convexEdges =
+      restored === null ? new Uint8Array(this.count) : (made as MadeMesh).convexEdges;
+  }
+
+  /** How much of it is done, 0 to 1. */
+  get done(): number {
+    return this.next / this.count;
+  }
+
+  private boxOf(t: number, into: Aabb): void {
+    const { positions: p, indices } = this;
+    const a = (indices[t * 3] ?? 0) * 3;
+    const b = (indices[t * 3 + 1] ?? 0) * 3;
+    const c = (indices[t * 3 + 2] ?? 0) * 3;
+    into.minX = Math.min(p[a] ?? 0, p[b] ?? 0, p[c] ?? 0);
+    into.minY = Math.min(p[a + 1] ?? 0, p[b + 1] ?? 0, p[c + 1] ?? 0);
+    into.minZ = Math.min(p[a + 2] ?? 0, p[b + 2] ?? 0, p[c + 2] ?? 0);
+    into.maxX = Math.max(p[a] ?? 0, p[b] ?? 0, p[c] ?? 0);
+    into.maxY = Math.max(p[a + 1] ?? 0, p[b + 1] ?? 0, p[c + 1] ?? 0);
+    into.maxZ = Math.max(p[a + 2] ?? 0, p[b + 2] ?? 0, p[c + 2] ?? 0);
+  }
+
+  /** Go on for as long as it may, by the clock whoever calls it hands in. Answers whether the shape is there. */
+  step(ms: number, now?: () => number): boolean {
+    const until = now === undefined ? Infinity : now() + ms;
+    while (this.next < this.count) {
+      const end = Math.min(this.count, this.next + AT_ONCE);
+      for (; this.next < end; this.next++) this.one(this.next);
+      if (now !== undefined && now() >= until) break;
+    }
+    return this.next >= this.count;
+  }
+
+  private one(t: number): void {
+    const { positions, indices, planes, convexEdges, tree, edges, box, low, high } = this;
     const i0 = indices[t * 3] ?? 0;
     const i1 = indices[t * 3 + 1] ?? 0;
     const i2 = indices[t * 3 + 2] ?? 0;
@@ -145,77 +259,63 @@ export function meshShape(positions: Float32Array, indices: Uint32Array): Convex
     planes[t * 4 + 2] = nz;
     planes[t * 4 + 3] = nx * ax + ny * ay + nz * az;
 
-    box.minX = Math.min(ax, bx, cx);
-    box.minY = Math.min(ay, by, cy);
-    box.minZ = Math.min(az, bz, cz);
-    box.maxX = Math.max(ax, bx, cx);
-    box.maxY = Math.max(ay, by, cy);
-    box.maxZ = Math.max(az, bz, cz);
+    this.boxOf(t, box);
+    low[0] = Math.min(low[0] as number, box.minX);
+    low[1] = Math.min(low[1] as number, box.minY);
+    low[2] = Math.min(low[2] as number, box.minZ);
+    high[0] = Math.max(high[0] as number, box.maxX);
+    high[1] = Math.max(high[1] as number, box.maxY);
+    high[2] = Math.max(high[2] as number, box.maxZ);
+    if (this.made !== undefined) return;
     tree.insert(t, box);
-    minX = Math.min(minX, box.minX);
-    minY = Math.min(minY, box.minY);
-    minZ = Math.min(minZ, box.minZ);
-    maxX = Math.max(maxX, box.maxX);
-    maxY = Math.max(maxY, box.maxY);
-    maxZ = Math.max(maxZ, box.maxZ);
 
-    /* Every edge starts convex; meeting a neighbour is what can take that away. */
+    /*
+     * Every undirected edge to the one triangle that has claimed it, so the second triangle to meet
+     * it finds the first. The value packs the triangle and which of its three edges it was.
+     * Every edge starts convex; meeting a neighbour is what can take that away.
+     */
+    const vertices = positions.length / 3;
     convexEdges[t] = 0b111;
     for (let e = 0; e < 3; e++) {
       const from = indices[t * 3 + e] ?? 0;
       const to = indices[t * 3 + ((e + 1) % 3)] ?? 0;
-      const key = edgeKey(from, to);
-      const seen = edges.get(key);
-      if (seen === undefined) {
-        edges.set(key, t * 3 + e);
-        continue;
-      }
+      const key = (from < to ? from : to) * vertices + (from < to ? to : from);
+      const seen = edges.claim(key, t * 3 + e);
+      if (seen < 0) continue;
       classify(positions, indices, planes, convexEdges, t, e, seen);
     }
   }
 
-  return {
+  /** The shape, once `step` has said that it is there. */
+  get shape(): ConvexShape {
+    if (this.next < this.count) throw new Error('meshShape: it is not all there yet');
+    const [minX, minY, minZ] = this.low as [number, number, number];
+    const [maxX, maxY, maxZ] = this.high as [number, number, number];
+    const { positions, indices, planes, convexEdges, tree, count: triangleCount } = this;
     /* The eight corners of the bounds, so everything that measures a shape measures the right box. */
-    vertices: new Float32Array([
-      minX,
-      minY,
-      minZ,
-      maxX,
-      minY,
-      minZ,
-      minX,
-      maxY,
-      minZ,
-      maxX,
-      maxY,
-      minZ,
-      minX,
-      minY,
-      maxZ,
-      maxX,
-      minY,
-      maxZ,
-      minX,
-      maxY,
-      maxZ,
-      maxX,
-      maxY,
-      maxZ,
-    ]),
-    faceNormals: new Float32Array(0),
-    edgeDirs: new Float32Array(0),
-    radius: 0,
-    sideRadius: 0,
-    boundRadius: Math.sqrt(
-      Math.max(minX * minX, maxX * maxX) +
-        Math.max(minY * minY, maxY * maxY) +
-        Math.max(minZ * minZ, maxZ * maxZ),
-    ),
-    facePlanes: new Float32Array(0),
-    faceVertexStart: new Uint16Array(0),
-    faceVertexIndices: new Uint16Array(0),
-    triangles: { positions, indices, triangleCount, planes, convexEdges, tree },
-  };
+    const vertices = new Float32Array(24);
+    for (let k = 0; k < 8; k++) {
+      vertices[k * 3] = k & 1 ? maxX : minX;
+      vertices[k * 3 + 1] = k & 2 ? maxY : minY;
+      vertices[k * 3 + 2] = k & 4 ? maxZ : minZ;
+    }
+    return {
+      vertices,
+      faceNormals: new Float32Array(0),
+      edgeDirs: new Float32Array(0),
+      radius: 0,
+      sideRadius: 0,
+      boundRadius: Math.sqrt(
+        Math.max(minX * minX, maxX * maxX) +
+          Math.max(minY * minY, maxY * maxY) +
+          Math.max(minZ * minZ, maxZ * maxZ),
+      ),
+      facePlanes: new Float32Array(0),
+      faceVertexStart: new Uint16Array(0),
+      faceVertexIndices: new Uint16Array(0),
+      triangles: { positions, indices, triangleCount, planes, convexEdges, tree },
+    };
+  }
 }
 
 /**

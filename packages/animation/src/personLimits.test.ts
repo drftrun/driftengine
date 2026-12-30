@@ -182,6 +182,34 @@ describe('how far a person goes', () => {
       }
   });
 
+  it('A FOREARM GIVES 20 TO ITS SIDE HOWEVER FAR THE ARM IS FOLDED: where a guard is held as well as where it hangs', () => {
+    for (const { past } of [kinds[0][1], kinds[1][1]])
+      for (const [side, s] of [
+        ['L', 1],
+        ['R', -1],
+      ] as const)
+        for (const fold of [0, 45, 90, 110, 125, 140, 150])
+          for (const [out, far] of [
+            [15, 0],
+            [-15, 0],
+            [19, 0],
+            [30, 10],
+            [-30, 10],
+          ] as const) {
+            /* Leant to its side about the line across it and across that it folds about, and then folded. As a ball, 140 and 15 was 41 past. */
+            const lean = quat.setAxisAngle(quat.create(), AHEAD, out * RAD);
+            const both = quat.setAxisAngle(quat.create(), [-0.954, -0.3 * s, 0], fold * RAD);
+            const axis: V = [0, 0, 0];
+            const by = quat.getAxisAngle(axis, quat.multiply(both, both, lean)) / RAD;
+            expect([side, fold, out, past({ [`fore.${side}`]: [axis, by] })]).toEqual([
+              side,
+              fold,
+              out,
+              far === 0 ? {} : { [`fore.${side}`]: far },
+            ]);
+          }
+  });
+
   it('AN ARM GOES UP AND ACROSS AND NOT THROUGH ITS OWN BACK, the left one as the right', () => {
     const { past } = kinds[0][1];
     for (const [side, s] of [

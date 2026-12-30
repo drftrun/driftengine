@@ -1,6 +1,6 @@
-import { kindOfKey, surfaceCodeWgsl } from '../../surfaceCode.ts';
+import { kindOfKey, surfaceCodeWgsl, switchesOf } from '../../surfaceCode.ts';
 import type { ModelKey } from '../../surfaceCode.ts';
-import { SURFACE_MODEL_SWITCH } from '../../surfaceModel.ts';
+
 import {
   leanDraw,
   leanSwitch,
@@ -387,12 +387,12 @@ function flatFragmentConstants(
   if (overrides?.['GLASS_SHADOWS'] === undefined) {
     throw new Error(`flatPass: variant "${variant}" has no glass switch`);
   }
-  const modelSwitch = model === null ? null : SURFACE_MODEL_SWITCH[kindOfKey(model)];
+  const modelSwitches = model === null ? [] : switchesOf(model);
   const constants: Record<string, number> = {};
   for (const [name, id] of Object.entries(overrides)) {
     /* A model's switch is the pipeline's own, set from its key rather than from the cache. */
     if (name.startsWith('MODEL_')) {
-      constants[String(id)] = name === modelSwitch ? 1 : 0;
+      constants[String(id)] = modelSwitches.includes(name) ? 1 : 0;
       continue;
     }
     /* Skin's halves under the screen-space blur, set from the key as a model's switch is. */

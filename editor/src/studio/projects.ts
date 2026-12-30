@@ -7,6 +7,8 @@ import { programIn } from './custom/files.ts';
 import type { Library, StoredProject } from './store/library.ts';
 import { FolderLink, canOpenFolders, handleAccess, mayUse, pickFolder } from './store/folder.ts';
 import { readZip } from './store/zip.ts';
+import { createProject } from '@driftengine/game';
+import { wantModel } from './modelling/wanted.ts';
 import { EMPTIES } from './templates/empties.ts';
 import { TEMPLATES } from './templates/index.ts';
 import type { Template } from './templates/index.ts';
@@ -94,6 +96,16 @@ export class Projects {
         },
         icon('add', 14),
         'Empty project',
+      ),
+      h(
+        'button',
+        {
+          class: 'button is-small',
+          title: 'Shapes, cuts and surfaces, or a model you bring, changed and kept as .drft',
+          on: { click: () => (wantModel(), void this.begin(createProject('Models'))) },
+        },
+        icon('model', 14),
+        'A model',
       ),
       h(
         'button',

@@ -12,7 +12,7 @@ import type { Skeleton } from './skeleton.ts';
 const DEG = 180 / Math.PI;
 /** How far apart the ways are that a limb is tried in, in degrees, and how often the edge between two of them is halved. */
 const STEP = 6;
-const HALVES = 10;
+const HALVES = 14;
 
 /**
  * Fold the middle joint of a limb until its end is `ratio` of its first bone from where the limb begins. False where the joint is not
@@ -57,6 +57,50 @@ export function foldTo(
   }
   limits.fold(mid, fold, rotation, mid * 4);
   return true;
+}
+
+/** How far a place is out of what a limb reaches, in metres: for it out straight, and for it folded as far as it folds. Both are nought where it can be there. */
+export interface ReachLacks {
+  tooFar: number;
+  tooNear: number;
+}
+/**
+ * How far a target `far` from where a limb begins is out of its reach, into `out`. Its bones are `upper` and `lower` long.
+ *
+ * **What is near is as much out of reach as what is far.** An arm of 27 and 22 centimetres whose elbow stops forty degrees short of shut has its hand nowhere nearer to its shoulder than seventeen, and folded as far as it goes it is somewhere else and says nothing. Without limits only the bones say what is near.
+ */
+export function reachLacks(
+  far: number,
+  upper: number,
+  lower: number,
+  limits: JointLimits | undefined,
+  pose: Pose,
+  mid: number,
+  tip: number,
+  out: ReachLacks,
+): void {
+  let [least, most] = [Math.abs(upper - lower), upper + lower];
+  if (limits !== undefined && limits.keeps(mid)) {
+    const { translation: t, scale: s, rotation } = pose;
+    for (let c = 0; c < 3; c += 1) {
+      BONE[c] = t[mid * 3 + c] as number;
+      END[c] = (t[tip * 3 + c] as number) * (s[mid * 3 + c] as number);
+    }
+    const [from, to] = [limits.foldsFrom(mid), limits.foldsTo(mid)];
+    const size = upper / Math.max(1e-9, vec3.length(BONE));
+    const [one, two] = [spanAt(limits, mid, rotation, from), spanAt(limits, mid, rotation, to)];
+    least = Math.sqrt(Math.min(one, two)) * size;
+    /* As long as both bones only where it may be straight. */
+    const middle = straightest(limits, mid, rotation);
+    if (Number.isNaN(within(middle, from, to))) most = Math.sqrt(Math.max(one, two)) * size;
+  }
+  out.tooFar = Math.max(0, far - most);
+  out.tooNear = Math.max(0, least - far);
+}
+/** At which fold the two ends of a limb are farthest apart, in degrees. */
+function straightest(limits: JointLimits, mid: number, rotation: Float32Array): number {
+  const [none, over] = [spanAt(limits, mid, rotation, 0), spanAt(limits, mid, rotation, 180)];
+  return Math.atan2(spanAt(limits, mid, rotation, 90) - (none + over) / 2, (none - over) / 2) * DEG;
 }
 
 /** How far apart the two ends of a limb are, squared and in its first joint's own measure, with its middle folded so far. */
@@ -112,11 +156,35 @@ export function swingClear(
       if (pastAt(limits, root, half) === 0) by = half;
       else out = half;
     }
+  } else {
+    /* The best there is, and between two of those that were tried: taken as it was tried an elbow went round in whole steps of them, and a hand that is short of its place with it. */
+    let [low, high] = [by - STEP, by + STEP];
+    let [one, two] = [high - GOLDEN * (high - low), low + GOLDEN * (high - low)];
+    let [first, second] = [pastAt(limits, root, one), pastAt(limits, root, two)];
+    for (let i = 0; i < CLOSER; i += 1)
+      if (first <= second) {
+        high = two;
+        two = one;
+        second = first;
+        one = high - GOLDEN * (high - low);
+        first = pastAt(limits, root, one);
+      } else {
+        low = one;
+        one = two;
+        first = second;
+        two = low + GOLDEN * (high - low);
+        second = pastAt(limits, root, two);
+      }
+    by = (low + high) / 2;
   }
   pastAt(limits, root, by);
   for (let c = 0; c < 4; c += 1) rotation[at + c] = TURN[c] as number;
   limits.hold(root, rotation, at, 'hard');
 }
+
+/** The golden section, by which each look is used twice, and how often it is looked: to within a five hundredth of a degree. */
+const GOLDEN = (Math.sqrt(5) - 1) / 2;
+const CLOSER = 18;
 
 /** How far the first joint would be past its limit, swung so many degrees round the line. Leaves how it is then turned in `TURN`. */
 function pastAt(limits: JointLimits, root: number, degrees: number): number {
@@ -157,8 +225,8 @@ export const weighed = {
       for (let c = 0; c < 4; c += 1)
         this.was[i * 4 + c] = pose.rotation[(this.joints[i] as number) * 4 + c] as number;
   },
-  back(pose: Pose, weight: number): void {
-    for (let i = 0; i < 3; i += 1) {
+  back(pose: Pose, weight: number, from = 0): void {
+    for (let i = from; i < 3; i += 1) {
       const at = (this.joints[i] as number) * 4;
       for (let c = 0; c < 4; c += 1) {
         FROM[c] = this.was[i * 4 + c] as number;
@@ -168,6 +236,10 @@ export const weighed = {
       else quat.slerp(TURN, FROM, TURN, weight);
       for (let c = 0; c < 4; c += 1) pose.rotation[at + c] = TURN[c] as number;
     }
+  },
+  /** Of a limb that went part of the way itself only what is at the end of it is left to do. */
+  tipBack(pose: Pose, weight: number): void {
+    this.back(pose, weight, 2);
   },
 };
 

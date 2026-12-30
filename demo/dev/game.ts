@@ -749,6 +749,49 @@ scenes['real'] = () => {
   };
   return made;
 };
+/** `?scene=signs`: pictures of the project's own on its shapes, one with holes, which are packed for the card and stand the right way up. */
+scenes['signs'] = () => {
+  const made = createProject('Signs');
+  const scene = made.scenes['main'] as NonNullable<(typeof made.scenes)[string]>;
+  scene.world = { hour: 11, clouds: 0, fog: 0, bloom: 0 };
+  const sign = (x: number, texture: string): EntityData => ({
+    name: texture,
+    position: [x, 1.2, 0],
+    components: { shape: { size: [2, 2, 0.2], color: '#ffffff', texture, textureScale: 0.5 } },
+  });
+  scene.entities = {
+    ground: box('Ground', [0, -0.5, 0], [60, 1, 60], '#8c8f94'),
+    camera: {
+      name: 'Camera',
+      position: [0, 1.3, 4.4],
+      components: { camera: { kind: 'still', fov: 45 } },
+    },
+    left: sign(-1.2, 'made/sign.png'),
+    right: sign(1.2, 'made/leaves.png'),
+  };
+  return made;
+};
+/** Files that are drawn here and are nowhere. */
+async function drawnFile(path: string): Promise<Blob | null> {
+  const on = new OffscreenCanvas(512, 512);
+  const pen = on.getContext('2d') as OffscreenCanvasRenderingContext2D;
+  if (path === 'made/sign.png') {
+    pen.fillStyle = '#22456b';
+    pen.fillRect(0, 0, 512, 512);
+    pen.fillStyle = '#ffd35c';
+    pen.font = 'bold 120px sans-serif';
+    pen.fillText('NORTH', 40, 160);
+    pen.fillRect(40, 400, 200, 20);
+  } else if (path === 'made/leaves.png')
+    for (let i = 0; i < 90; i += 1) {
+      pen.fillStyle = `hsl(${80 + ((i * 37) % 60)} 60% ${25 + ((i * 13) % 30)}%)`;
+      pen.beginPath();
+      pen.ellipse((i * 397) % 512, (i * 241) % 512, 40, 13, i, 0, Math.PI * 2);
+      pen.fill();
+    }
+  else return null;
+  return await on.convertToBlob();
+}
 scenes['screens'] = screensYard;
 scenes['hud'] = hudYard;
 const project = (template?.make ?? scenes[asked.get('scene') ?? 'yard'] ?? yard)();
@@ -774,6 +817,8 @@ if (canvas === null) throw new Error('no canvas');
 /* A file beside this page under `public/`, which is never committed: `assets/tmp/somebody.glb` is `public/tmp/somebody.glb`. */
 const assets = {
   read: async (path: string): Promise<Blob | null> => {
+    const drawn = await drawnFile(path);
+    if (drawn !== null) return drawn;
     const answer = await fetch(`/${path.replace(/^assets\//, '')}`);
     return answer.ok ? answer.blob() : null;
   },

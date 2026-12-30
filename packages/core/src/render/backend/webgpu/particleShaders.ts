@@ -3,6 +3,7 @@ import type { ParticleMaterial } from '../../particleMaterial.ts';
 import {
   PARTICLE_BINDINGS,
   PARTICLE_MOTE_FRAG_WGSL,
+  PARTICLE_PUFF_FRAG_WGSL,
   PARTICLE_SMOKE_FRAG_WGSL,
   PARTICLE_SPARK_FRAG_WGSL,
   PARTICLE_SPRITE_FRAG_WGSL,
@@ -34,5 +35,10 @@ export const PARTICLE_WGSL: Readonly<
     label: 'particle:sprite',
     vertexWgsl: PARTICLE_VERT_WGSL,
     fragmentWgsl: PARTICLE_SPRITE_FRAG_WGSL,
+  },
+  puff: {
+    label: 'particle:puff',
+    vertexWgsl: PARTICLE_VERT_WGSL,
+    fragmentWgsl: PARTICLE_PUFF_FRAG_WGSL,
   },
 };

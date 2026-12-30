@@ -33,6 +33,8 @@ export {
 } from './polymesh.ts';
 export type { NavPlacement, PolyMesh } from './polymesh.ts';
 export { NavMeshQuery, nearestPoly } from './query.ts';
+export { navMeshFor } from './build.ts';
+export type { NavWalker } from './build.ts';
 /* The doorways of a mesh, and a graph over their middles for whoever searches one with `NavSearch`. A query does without it. */
 export { attachGoal, attachStart, buildPortalGraph, dropPortalsPassed } from './portalGraph.ts';
 export type { PortalGraph } from './portalGraph.ts';

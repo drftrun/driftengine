@@ -1,12 +1,14 @@
+import { lampReach, type ReachingLamp } from './lampReach.ts';
 import { LIVE_POINT_SHADOW_MAPS } from './lightBudget.ts';
 import type { PointShadowSource, ResolvedPointShadows } from './pointShadowImage.ts';
 
 /**
  * Two live-caster cubemaps with a continuous handoff between owning lights.
  *
- * The steady state uses one map. The second is activated only while a nearer
- * light takes ownership, allowing the old shadow to fade out as the new one
- * fades in instead of switching a moving caster in one frame.
+ * The steady state uses one map, for the light that reaches the caster most. The second is
+ * activated only while another takes ownership, allowing the old shadow to fade out as the new one
+ * fades in instead of switching a moving caster in one frame. Asked for two lamps (`lamps`), each
+ * map has one of its own, and a lamp that is overtaken fades out before the next one fades in.
  *
  * **Generic over the map, because none of the handoff is about a device.** Which light owns
  * which slot, how long a crossfade has run and what weight each carries are the same answers
@@ -16,14 +18,11 @@ import type { PointShadowSource, ResolvedPointShadows } from './pointShadowImage
 
 /** A quick handoff reads as motion, not as a light switching off. */
 const TRANSITION_SECONDS = 0.18;
-/** A challenger must be 10% nearer before ownership changes. */
-const DISPLACE_RATIO = 0.81;
-
-interface PositionedLight {
-  x: number;
-  y: number;
-  z: number;
-}
+/** What the owner still has to give beside a challenger to stay. Enough that somebody half way between two lamps does not have them take turns. */
+const DISPLACE_RATIO = 0.9;
+/** A second lamp's shadow is worth its six faces from this much of the first one's light on, and kept down to the other. */
+const SECOND_FROM = 0.1;
+const SECOND_UNTIL = 0.06;
 
 export class LivePointShadowSet<M extends PointShadowSource> {
   private readonly maps: M[] = [];
@@ -35,6 +34,11 @@ export class LivePointShadowSet<M extends PointShadowSource> {
   private transitionToSlot = -1;
   private transitionSeconds = 0;
   private isCut = false;
+
+  /** How many lamps have a live map at a time: one, or two. See `RenderQualityOptions.movingLampShadows`. */
+  lamps = 1;
+  /** Whether the frame's lamps fall off by the inverse square: `RenderQualityOptions.pointLightFalloff`. */
+  inverseSquare = false;
 
   /**
    * `createMap` rather than a context and a size, so the pool never names a device.
@@ -55,7 +59,7 @@ export class LivePointShadowSet<M extends PointShadowSource> {
   }
 
   /**
-   * The camera is somewhere else: the next `update` takes the nearest lamp there and then. A hand-over is for a caster that is seen to move from one lamp to
+   * The camera is somewhere else: the next `update` takes the lamp there and then. A hand-over is for a caster that is seen to move from one lamp to
    * another, and nobody has seen this one under the last.
    */
   cut(): void {
@@ -63,7 +67,7 @@ export class LivePointShadowSet<M extends PointShadowSource> {
   }
 
   update(
-    lights: readonly PositionedLight[],
+    lights: readonly ReachingLamp[],
     sampled: Int32Array,
     sampledCount: number,
     x: number,
@@ -73,6 +77,10 @@ export class LivePointShadowSet<M extends PointShadowSource> {
   ): void {
     const isCut = this.isCut;
     this.isCut = false;
+    if (this.lamps > 1) {
+      this.updateTwo(lights, sampled, sampledCount, x, y, z, isCut ? Infinity : frameDt);
+      return;
+    }
     if (isCut) this.finishTransition();
     if (this.transitionFromSlot >= 0) {
       const fromOwner = this.owners[this.transitionFromSlot] ?? -1;
@@ -94,23 +102,20 @@ export class LivePointShadowSet<M extends PointShadowSource> {
       if (this.transitionFromSlot >= 0) return;
     }
 
-    let nearest = -1;
-    let nearestDistance = Infinity;
+    let most = -1;
+    let mostLight = -1;
     for (let slot = 0; slot < sampledCount; slot++) {
       const worldIndex = sampled[slot] ?? -1;
       const light = worldIndex >= 0 ? lights[worldIndex] : undefined;
       if (light === undefined) continue;
-      const dx = light.x - x;
-      const dy = light.y - y;
-      const dz = light.z - z;
-      const distance = dx * dx + dy * dy + dz * dz;
-      if (distance < nearestDistance) {
-        nearest = worldIndex;
-        nearestDistance = distance;
+      const reaches = lampReach(light, x, y, z, this.inverseSquare);
+      if (reaches > mostLight) {
+        most = worldIndex;
+        mostLight = reaches;
       }
     }
 
-    if (nearest < 0) {
+    if (most < 0) {
       this.owners.fill(-1);
       this.weights.fill(0);
       this.clearTransition();
@@ -121,7 +126,7 @@ export class LivePointShadowSet<M extends PointShadowSource> {
     if (isCut || current < 0 || !isSampled(current, sampled, sampledCount)) {
       this.owners.fill(-1);
       this.weights.fill(0);
-      this.owners[this.primarySlot] = nearest;
+      this.owners[this.primarySlot] = most;
       this.weights[this.primarySlot] = 1;
       /* The image in that map was baked around whichever light held the slot before, so it is
          another lamp's shadow standing under this one until a bake replaces it. See `take`. */
@@ -130,24 +135,83 @@ export class LivePointShadowSet<M extends PointShadowSource> {
       return;
     }
 
-    if (nearest === current) return;
+    if (most === current) return;
     const currentLight = lights[current];
-    if (currentLight !== undefined) {
-      const dx = currentLight.x - x;
-      const dy = currentLight.y - y;
-      const dz = currentLight.z - z;
-      const currentDistance = dx * dx + dy * dy + dz * dz;
-      if (nearestDistance >= currentDistance * DISPLACE_RATIO) return;
-    }
+    if (
+      currentLight !== undefined &&
+      lampReach(currentLight, x, y, z, this.inverseSquare) >= mostLight * DISPLACE_RATIO
+    )
+      return;
 
     const nextSlot = 1 - this.primarySlot;
     const displaced = this.owners[nextSlot] ?? -1;
-    this.owners[nextSlot] = nearest;
+    this.owners[nextSlot] = most;
     this.weights[nextSlot] = 0;
     this.take(nextSlot, displaced);
     this.transitionFromSlot = this.primarySlot;
     this.transitionToSlot = nextSlot;
     this.transitionSeconds = 0;
+  }
+
+  /**
+   * A map for each of the two lamps that reach the caster most. One that is overtaken has its shadow fade out first, since there is no third map to have the
+   * next one's in meanwhile: for a fifth of a second the caster has one shadow.
+   */
+  private updateTwo(
+    lights: readonly ReachingLamp[],
+    sampled: Int32Array,
+    sampledCount: number,
+    x: number,
+    y: number,
+    z: number,
+    dt: number,
+  ): void {
+    this.clearTransition();
+    let first = -1;
+    let second = -1;
+    let firstLight = 0;
+    let secondLight = 0;
+    for (let slot = 0; slot < sampledCount; slot++) {
+      const worldIndex = sampled[slot] ?? -1;
+      const light = worldIndex >= 0 ? lights[worldIndex] : undefined;
+      if (light === undefined) continue;
+      const reaches = lampReach(light, x, y, z, this.inverseSquare);
+      if (reaches > firstLight) {
+        second = first;
+        secondLight = firstLight;
+        first = worldIndex;
+        firstLight = reaches;
+      } else if (reaches > secondLight) {
+        second = worldIndex;
+        secondLight = reaches;
+      }
+    }
+    const step = dt / TRANSITION_SECONDS;
+    for (let slot = 0; slot < this.maps.length; slot++) {
+      const owner = this.owners[slot] ?? -1;
+      const light =
+        owner >= 0 && isSampled(owner, sampled, sampledCount) ? lights[owner] : undefined;
+      const reaches = light === undefined ? 0 : lampReach(light, x, y, z, this.inverseSquare);
+      const stays =
+        reaches > 0 &&
+        (owner === first ||
+          (reaches >= secondLight * DISPLACE_RATIO && reaches >= firstLight * SECOND_UNTIL));
+      const weight = this.weights[slot] ?? 0;
+      if (stays) {
+        this.weights[slot] = Math.min(1, weight + step);
+        continue;
+      }
+      /* A lamp that is not shaded any more has no shadow to fade. */
+      this.weights[slot] = light === undefined ? 0 : Math.max(0, weight - step);
+      if ((this.weights[slot] ?? 0) > 0) continue;
+      const other = this.owners[1 - slot] ?? -1;
+      const next =
+        other === first ? (secondLight >= firstLight * SECOND_FROM ? second : -1) : first;
+      this.owners[slot] = next;
+      if (next < 0) continue;
+      this.take(slot, owner);
+      if (dt === Infinity) this.weights[slot] = 1;
+    }
   }
 
   /**

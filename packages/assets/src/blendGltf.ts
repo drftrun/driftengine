@@ -156,6 +156,8 @@ export interface BlendGltfOptions {
    * document.
    */
   readonly imageUri?: (image: BlendStruct) => string;
+  /** Which UV map is for baked light, by its name or its number: written as `TEXCOORD_1`. */
+  readonly lightmapUv?: number | string;
 }
 
 /** Build the document. */
@@ -264,7 +266,16 @@ export function blendToGltf(blend: BlendData, options: BlendGltfOptions = {}): B
         `"${p.name}" is animated, and the direct reader draws the frame it was saved on`,
       );
     if (p.kind === OB_MESH) {
-      const mesh = meshOf(p, blend, refusals, warnings, gltfMaterial, builder, meshCache);
+      const mesh = meshOf(
+        p,
+        blend,
+        refusals,
+        warnings,
+        gltfMaterial,
+        builder,
+        meshCache,
+        options.lightmapUv,
+      );
       if (mesh !== null) node['mesh'] = mesh;
     } else if (p.kind === OB_LAMP) {
       const light = lightOf(p, warnings);
@@ -308,6 +319,7 @@ function meshOf(
   gltfMaterial: (material: BlendStruct) => number,
   builder: Builder,
   cache: Map<string, number>,
+  lightMap: number | string | undefined,
 ): number | null {
   const data = p.object.deref('data');
   if (data === null) return null;
@@ -330,6 +342,7 @@ function meshOf(
       vertexColor: surface?.vertexColor ?? null,
       uvMap: surface?.uvMap ?? null,
       uvTransform: surface?.uvTransform ?? null,
+      lightMap,
     };
   });
   const keys = shapeKeys(data, mesh.positions.length / 3);
@@ -343,6 +356,8 @@ function meshOf(
       NORMAL: builder.accessor(primitive.normals, 'VEC3'),
     };
     if (primitive.uvs !== null) attributes['TEXCOORD_0'] = builder.accessor(primitive.uvs, 'VEC2');
+    if (primitive.lights !== null)
+      attributes['TEXCOORD_1'] = builder.accessor(primitive.lights, 'VEC2');
     if (primitive.colors !== null)
       attributes['COLOR_0'] = builder.accessor(primitive.colors, 'VEC4');
     const out: Record<string, unknown> = {

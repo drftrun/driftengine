@@ -9,12 +9,19 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serveEditor } from './server.ts';
 
+/** What the workshop opens by itself. */
+const MODEL = /\.(drft|glb|gltf|fbx|obj|stl|usdz|usda|3mf|blend)$/i;
+
 export const USAGE = `driftengine-editor [folder] [--port N]
-driftengine-editor publish <folder> [--news "what is new"] [--words] [--over] [--dry]
+driftengine-editor <model> [--port N]
+driftengine-editor publish <folder> [--news "what is new"] [--words] [--over] [--dry] [--most 60]
 
   The DriftEngine editor on this computer, working in a folder of games: the
   folder given, or this one. A game in it opens at once; with none, one begun
   in the editor is kept there. Open the address it prints in any browser.
+
+  Given a model, hall.glb or hall.drft, it opens that by itself: its parts,
+  shapes, surfaces, light and movements. What is kept is hall.drft beside it.
 
   --port N   where to listen, 5700 unless said; a port in use moves on
 
@@ -24,7 +31,8 @@ driftengine-editor publish <folder> [--news "what is new"] [--words] [--over] [-
   --news     what is new in it, for whoever plays it
   --words    the name and description in game.json go to its page too
   --over     over a version that somebody made in the studio meanwhile
-  --dry      say what would be sent, and send nothing`;
+  --dry      say what would be sent and what of it the studio would refuse, and send nothing
+  --most     how many MB the game may have, where it may have more than anybody's 60`;
 
 export async function main(
   args: readonly string[],
@@ -55,8 +63,9 @@ export async function main(
     return 2;
   }
   const where = path.resolve(cwd, folder);
-  if (existsSync(where) && !statSync(where).isDirectory()) {
-    say(`${where} is a file, and the editor works in a folder.`);
+  const isFile = existsSync(where) && !statSync(where).isDirectory();
+  if (isFile && !MODEL.test(where)) {
+    say(`${where} is a file, and the editor works in a folder, or on a model.`);
     return 2;
   }
   if (!existsSync(where)) {
@@ -70,8 +79,14 @@ export async function main(
     );
     return 1;
   }
-  const serving = await serveEditor({ folder: where, app, port });
-  say(`DriftEngine Editor: ${serving.url}\nWorking in ${where}. Ctrl+C stops it.`);
+  const serving = await serveEditor(
+    isFile
+      ? { folder: path.dirname(where), app, port, model: path.basename(where) }
+      : { folder: where, app, port },
+  );
+  say(
+    `DriftEngine Editor: ${serving.url}\nWorking ${isFile ? 'on' : 'in'} ${where}. Ctrl+C stops it.`,
+  );
   const stop = (): void => void serving.close().then(() => process.exit(0));
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
@@ -118,7 +133,7 @@ async function publish(
   env: Readonly<Record<string, string | undefined>>,
   publishing: () => Promise<Publisher | null>,
 ): Promise<number> {
-  const valued = ['--news', '--to'];
+  const valued = ['--news', '--to', '--most'];
   const value = (name: string): string | undefined => {
     const at = args.indexOf(name);
     return at < 0 ? undefined : args[at + 1];
@@ -152,6 +167,7 @@ async function publish(
       words: args.includes('--words'),
       over: args.includes('--over'),
       dry: args.includes('--dry'),
+      ...(value('--most') === undefined ? {} : { mostMB: Number(value('--most')) }),
       tell: say,
     });
     if (said === null) return 0;

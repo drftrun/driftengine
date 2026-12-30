@@ -210,6 +210,7 @@ function passInputs() {
   const projection = mat4.perspective(mat4.create(), Math.PI / 2, 1, 1, 500);
   const view = mat4.lookAt(mat4.create(), [0, 0, 0], [0, 0, -1], [0, 1, 0]);
   const camera = {
+    view,
     viewProjection: mat4.multiply(mat4.create(), projection, view),
     projection,
     position: new Float32Array([0, 0, 0]),

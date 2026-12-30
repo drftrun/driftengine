@@ -168,29 +168,41 @@ export function createDepthResolveLayout(
   });
 }
 
+/** Its name in the cache and how it is made, for whoever has it compiled before the frame that needs it. */
+export function depthResolveKey(
+  device: GPUDevice,
+  layout: GPUBindGroupLayout,
+  multisampled: boolean,
+): [string, () => GPURenderPipelineDescriptor] {
+  return [
+    `post.depthResolve:${multisampled}`,
+    () => {
+      const module = shaderModule(device, {
+        label: 'post.depthResolve',
+        code: multisampled ? DEPTH_RESOLVE_WGSL : DEPTH_COPY_WGSL,
+      });
+      return {
+        label: `post.depthResolve:${multisampled}`,
+        layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+        vertex: { module, entryPoint: 'vertexMain' },
+        fragment: {
+          module,
+          entryPoint: 'fragmentMain',
+          targets: [{ format: RESOLVED_DEPTH_FORMAT }],
+        },
+        primitive: { topology: 'triangle-list' as const },
+      };
+    },
+  ];
+}
+
 export function depthResolvePipeline(
   cache: PipelineCache,
   device: GPUDevice,
   layout: GPUBindGroupLayout,
   multisampled: boolean,
 ): GPURenderPipeline {
-  return cache.get(`post.depthResolve:${multisampled}`, () => {
-    const module = shaderModule(device, {
-      label: 'post.depthResolve',
-      code: multisampled ? DEPTH_RESOLVE_WGSL : DEPTH_COPY_WGSL,
-    });
-    return {
-      label: `post.depthResolve:${multisampled}`,
-      layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
-      vertex: { module, entryPoint: 'vertexMain' },
-      fragment: {
-        module,
-        entryPoint: 'fragmentMain',
-        targets: [{ format: RESOLVED_DEPTH_FORMAT }],
-      },
-      primitive: { topology: 'triangle-list' as const },
-    };
-  });
+  return cache.get(...depthResolveKey(device, layout, multisampled));
 }
 
 /**

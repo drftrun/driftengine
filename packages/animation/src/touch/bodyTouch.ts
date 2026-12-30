@@ -74,7 +74,7 @@ export interface TouchLimb {
    */
   readonly fingers?: readonly (readonly JointRef[])[];
 }
-/** Another's body, for a hand that rests on it and not on whoever has it. */
+/** Another's body, for a hand that rests on it and not on whoever has it. It is read as it was posed last, so **whoever is held is shown first**, on the ground and with their joints held, and whoever holds them after: the other way round a hand is laid where they were. */
 export interface Another {
   readonly touch: BodyTouch;
   /** Where they stand, and where whoever rests on them does. */
@@ -176,6 +176,8 @@ interface Limb {
     parts: Uint8Array;
   };
   looked: number;
+  /** How often in a row that found nothing better than where it was. */
+  stuck: number;
   /** Its hand and its elbow on that, and how the hand is turned: see `remember`. */
   readonly lies: vec3;
   readonly elbow: vec3;
@@ -660,6 +662,7 @@ export class BodyTouch<Name extends string = string> {
     const was = turnIn(skeleton, limb.tip, WAS);
     vec3.set(NEED, 0, 0, 0);
     vec3.set(BEND, 0, 0, 0);
+    this.bends(limb, HAD);
     keep(limb, pose);
     let rounds = 0;
     let isAside = false;
@@ -783,10 +786,10 @@ export class BodyTouch<Name extends string = string> {
     return PRESSED;
   }
 
-  /** Put a limb's end where it was and as far on as `NEED`, turned as it was, and its bend as far round as `BEND`. */
+  /** Put a limb's end where it was and as far on as `NEED`, turned as it was, and its bend as far round as `BEND` from where that was before any of it: from where the last push left it, an elbow stood farther out for one that was found in two. */
   private move(limb: Limb, pose: Pose, turn: quat): void {
     vec3.add(TARGET, FROM, NEED);
-    this.bends(limb, POLE);
+    vec3.copy(POLE, HAD);
     /* The pole is several times as far out as the bend is, so it goes that much farther round. */
     vec3.scaleAndAdd(POLE, POLE, BEND, 4);
     this.solve(limb, pose, turn);
@@ -842,9 +845,8 @@ export class BodyTouch<Name extends string = string> {
       limb.looked = 0;
       laying.wrong = Infinity;
     } else this.carried(limb, laying, rider);
-    const isAll = this.isThorough || (isNew && weight > 0.2);
-    /* What was a good place as it came on may be a bad one by the time all of it is there. */
-    if (this.isThorough) limb.looked = 0;
+    /* What was a good place as it came on may be a bad one by the time all of it is there, so a thorough look goes on for as long as it lies: one other place in each frame, and round again. */
+    if (this.isThorough && limb.looked >= LOOKS_AT * STEPS) limb.looked = 0;
     WAS_AT.set(laying.at);
     if (again(laying, this.wrongAt)) {
       /* All at once it lies badly, since what it lies on is somewhere else: it is looked for all round, as at first. */
@@ -854,8 +856,12 @@ export class BodyTouch<Name extends string = string> {
       better(laying, this.wrongAt);
       if (laying.wrong === was) rests(laying);
     }
-    this.look(limb, isAll ? LOOKS_AT * STEPS : A_FRAME);
-    for (let k = 0; isAll && k < STEPS; k += 1) better(laying, this.wrongAt);
+    const isBad = isNew || laying.seconds === 0;
+    const isAll = isBad && (this.isThorough || (isNew && weight > 0.2));
+    this.look(limb, isAll ? LOOKS_AT * STEPS : this.isThorough ? STEPS : A_FRAME);
+    /* Twice in a row nothing near is better: that is so however often it is asked. */
+    for (let k = 0, no = 0; (isAll || this.isThorough) && k < STEPS && no < 2; k += 1)
+      no = better(laying, this.wrongAt) ? 0 : no + 1;
     if (isNew || laying.at.some(isMoved)) this.remember(limb, rider);
     follow(laying, dtSec);
     this.placeAt(laying.shown);
@@ -1294,7 +1300,8 @@ export class BodyTouch<Name extends string = string> {
         forget(other);
         other.wrong = Infinity;
         if (this.startAt(LANDS, limb.looked / STEPS)) offer(other, LANDS, this.wrongAt);
-      } else better(other, this.wrongAt);
+        limb.stuck = 0;
+      } else if (limb.stuck < 2) limb.stuck = better(other, this.wrongAt) ? 0 : limb.stuck + 1;
       limb.looked += 1;
       if (limb.looked % STEPS === 0) offer(laying, other.at, this.wrongAt);
     }
@@ -1774,6 +1781,7 @@ export class BodyTouch<Name extends string = string> {
       fending: createLaying(),
       stops: { whose: null, by: undefined, parts: ANY },
       looked: 0,
+      stuck: 0,
       lies: vec3.create(),
       elbow: vec3.create(),
       turned: quat.create(),
@@ -1900,6 +1908,8 @@ const LOCAL = vec3.create();
 const FROM = vec3.create();
 const TARGET = vec3.create();
 const POLE = vec3.create();
+/** And where the bend of a limb pointed before it was kept out of anything. */
+const HAD = vec3.create();
 const NEED = vec3.create();
 const BEND = vec3.create();
 const ALL_NEED = vec3.create();

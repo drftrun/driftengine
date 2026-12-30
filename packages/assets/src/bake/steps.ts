@@ -254,5 +254,10 @@ export function carriedChunks(carried: ModelImport['carried']): Partial<DrftSour
     ...(carried.navigation === undefined ? {} : { navigation: carried.navigation }),
     ...(carried.lightVolume === undefined ? {} : { lightVolume: carried.lightVolume }),
     ...(carried.dtex === undefined ? {} : { dtex: carried.dtex }),
+    ...(carried.lightPages === undefined ? {} : { lightPages: carried.lightPages }),
+    ...(carried.lightBinds === undefined ? {} : { lightBinds: carried.lightBinds }),
+    ...(carried.lightSamples === undefined ? {} : { lightSamples: carried.lightSamples }),
+    ...(carried.shadows === undefined ? {} : { shadows: carried.shadows }),
+    ...(carried.data === undefined ? {} : { data: carried.data }),
   };
 }

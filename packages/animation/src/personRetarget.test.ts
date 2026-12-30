@@ -248,3 +248,82 @@ describe('a movement of one person on another', () => {
       expect(far(place(THEIRS, out, name), place(THEIRS, plain, name)), name).toBeLessThan(0.002);
   });
 });
+
+describe('two skeletons that were built standing otherwise', () => {
+  /** The same person, built with their legs apart and their feet as flat as before, their hips lower for it. */
+  const apart = (() => {
+    const pose = createPose(THEIRS.length);
+    const places2 = OTHER.map(([name, , [x, y, z]]): V => {
+      const s = Math.sign(x);
+      if (/^(calf|foot|ball)/.test(name)) return [x + 0.2 * s, y, z];
+      /* The hips and all over them come down by what the legs lose. */
+      return [x, y - 0.06, z];
+    });
+    THEIRS.forEach(({ parent }, j) => {
+      const up = parent < 0 ? [0, 0, 0] : places2[parent]!;
+      for (let c = 0; c < 3; c += 1) pose.translation[j * 3 + c] = places2[j]![c]! - up[c]!;
+    });
+    return pose;
+  })();
+
+  it('STAND ON THE FLOOR ALL THE SAME: how high hips are is told by the legs and not by the pose of whoever built them', () => {
+    const mine = { joints: JOINTS, rest: standing(), person: PARTS };
+    const one = new PersonRetarget({ joints: THEIRS, rest: apart, person: PERSON }, mine);
+    /* Standing up straight, with their hips where straight legs put them. */
+    const stands = createPose(THEIRS.length);
+    THEIRS.forEach(({ parent }, j) => {
+      const at = OTHER[j]![2];
+      const up = parent < 0 ? [0, 0, 0] : OTHER[parent]![2];
+      for (let c = 0; c < 3; c += 1) stands.translation[j * 3 + c] = at[c]! - up[c]!;
+    });
+    const out = createPose(JOINTS.length);
+    one.apply(stands, out);
+    standIn(JOINTS, out);
+    expect(places[of('leftFoot') * 3 + 1]).toBeCloseTo(0.08, 2);
+    expect(places[of('hips') * 3 + 1]).toBeGreaterThan(0.88);
+    expect(places[of('hips') * 3 + 1]).toBeLessThan(0.925);
+  });
+});
+
+describe('an arm whose recording had it turned wrongly about itself', () => {
+  it('IS TURNED TO WHERE ITS ELBOW FOLDS, and its hand is where it was', () => {
+    const rest = standing();
+    const same = { joints: JOINTS, rest, person: PARTS };
+    const one = new PersonRetarget(same, same);
+    /* The forearm folded by eighty degrees; then the upper arm turned about its own bone by fifty, and the forearm back by as much, so that nothing but the sleeve is otherwise. */
+    const right = turned(standing(), 'leftForearm', about([-1, 0, 0], 80 / DEG));
+    const [upper, fore] = [of('leftUpperArm'), of('leftForearm')];
+    standIn(JOINTS, rest);
+    const bone = [0, 1, 2].map((c) => places[fore * 3 + c]! - places[upper * 3 + c]!) as V;
+    const long = Math.hypot(...bone);
+    const axis = bone.map((x) => x / long) as V;
+    const wrung = turned(standing(), 'leftUpperArm', about(axis, 30 / DEG));
+    const back = about(axis, -30 / DEG);
+    const [bx, by, bz, bw] = [0, 1, 2, 3].map((c) => right.rotation[fore * 4 + c]!) as Q;
+    const [ax, ay, az, aw] = back;
+    wrung.rotation.set(
+      [
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+        aw * bw - ax * bx - ay * by - az * bz,
+      ],
+      fore * 4,
+    );
+    const [a, b] = [createPose(JOINTS.length), createPose(JOINTS.length)];
+    one.apply(right, a);
+    one.apply(wrung, b);
+    const handOf = (pose: Pose): readonly number[] => {
+      standIn(JOINTS, pose);
+      return [0, 1, 2].map((c) => places[of('leftHand') * 3 + c]!);
+    };
+    handOf(a).forEach((x, c) => expect(handOf(b)[c]).toBeCloseTo(x, 4));
+    const off = Math.abs(
+      [0, 1, 2, 3].reduce(
+        (sum, c) => sum + a.rotation[upper * 4 + c]! * b.rotation[upper * 4 + c]!,
+        0,
+      ),
+    );
+    expect(2 * Math.acos(Math.min(1, off)) * DEG).toBeLessThan(3);
+  });
+});

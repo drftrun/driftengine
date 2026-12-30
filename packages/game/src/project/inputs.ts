@@ -5,6 +5,7 @@
  * in every game, and a game that names them itself has its own. A second player's are the first one's with `-2` after
  * them, on the other half of the keyboard and on the second pad, and a key one of those takes is taken from the first.
  */
+import { keyName as printedKey } from '@driftengine/core';
 import { defaultInput } from './create.ts';
 import { actionsUsed } from './references.ts';
 import type { InputAction, ProjectData } from './types.ts';
@@ -69,18 +70,10 @@ export function inputsOf(project: ProjectData): Record<string, InputAction> {
 /** A key as it is written on a keyboard, and a button of the mouse as somebody would say it. */
 export function keyName(code: string | undefined): string {
   if (code === undefined) return '';
-  const known: Record<string, string> = {
-    ArrowUp: '↑',
-    ArrowDown: '↓',
-    ArrowLeft: '←',
-    ArrowRight: '→',
-    Space: 'Space',
-    ShiftLeft: 'Shift',
-    Mouse0: 'Click',
-    Mouse1: 'Wheel',
-    Mouse2: 'Right click',
-    Enter: 'Enter',
-    Escape: 'Esc',
-  };
-  return known[code] ?? code.replace(/^(Key|Digit)/, '');
+  return MOUSE[code] ?? printedKey(code);
 }
+const MOUSE: Readonly<Record<string, string>> = {
+  Mouse0: 'Click',
+  Mouse1: 'Wheel',
+  Mouse2: 'Right click',
+};

@@ -2,22 +2,22 @@
 
 exports[`all sixteen fragment permutations are stable, by hash 1`] = `
 {
-  "directionalShadows": "ac8ca66a:360037",
-  "directionalShadows+environmentProbe": "67004faf:386593",
-  "directionalShadows+environmentProbe+nightEmissive": "3d1e0863:389138",
-  "directionalShadows+nightEmissive": "dcf30fc8:362582",
-  "environmentProbe": "3a40d706:353318",
-  "environmentProbe+nightEmissive": "5272db36:355863",
-  "nightEmissive": "92e52489:329307",
-  "none": "020f87bb:326762",
-  "pointShadows": "86b3b1a8:367670",
-  "pointShadows+directionalShadows": "f6883da9:400945",
-  "pointShadows+directionalShadows+environmentProbe": "95bb35a0:427501",
-  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "a081684e:430046",
-  "pointShadows+directionalShadows+nightEmissive": "80dc3115:403490",
-  "pointShadows+environmentProbe": "3e0081d1:394226",
-  "pointShadows+environmentProbe+nightEmissive": "bb4b5bf7:396771",
-  "pointShadows+nightEmissive": "503ea7f0:370215",
+  "directionalShadows": "2d7dafcf:365940",
+  "directionalShadows+environmentProbe": "c1a9add6:392496",
+  "directionalShadows+environmentProbe+nightEmissive": "ad3dff78:395041",
+  "directionalShadows+nightEmissive": "651a92c7:368485",
+  "environmentProbe": "9ac05b8d:357712",
+  "environmentProbe+nightEmissive": "9cbd222d:360257",
+  "nightEmissive": "b4b23eb0:333701",
+  "none": "d9a2574a:331156",
+  "pointShadows": "b72d3157:374967",
+  "pointShadows+directionalShadows": "9cf13c68:409751",
+  "pointShadows+directionalShadows+environmentProbe": "f3be025b:436307",
+  "pointShadows+directionalShadows+environmentProbe+nightEmissive": "25af3995:438852",
+  "pointShadows+directionalShadows+nightEmissive": "01c97da8:412296",
+  "pointShadows+environmentProbe": "837f80b6:401523",
+  "pointShadows+environmentProbe+nightEmissive": "59cb11fe:404068",
+  "pointShadows+nightEmissive": "0318a4a5:377512",
 }
 `;
 
@@ -355,9 +355,10 @@ uniform float uShadowMapSize;
 uniform float uShadowDepthSpan;
 /**
  * Horizontal world-space reach over which directional occlusion dissolves; and the most horizontal
- * projection per vertical metre a sun may have and still cast. One row for the two: see uFogMedium.
+ * projection per vertical metre a sun may have and still cast; then how much nearer the sun what shades a place has to be, in
+ * metres, in the still map and in the moving one (sunSlack, lightMatrix.ts). One row for the four: see uFogMedium.
  */
-uniform vec2 uShadowLimits;
+uniform vec4 uShadowLimits;
 /** Which layers past the static one hold anything: SUN_HAS_PEEL and SUN_HAS_MOVERS, shadowMap.ts. */
 uniform int uSunLayers;
 /** One sampling budget drives both directional and point-light filtering. */
@@ -980,6 +981,8 @@ uvec4 clusterTexel(int texel) {
  * iterates exactly what it did and never indexes its uniform arrays past their end.
  */
 #define LIGHT_LOOP_MAX MAX_LIGHTS_PER_CLUSTER
+/* A lamp whose light is in the baked pages, beside its channels: \`BAKED_LIGHT_CHANNEL\`. */
+#define BAKED_LIGHT 256
 uniform int uLightCount;
 /** 0 keeps the radius-shaped falloff; 1 is physical inverse-square with a soft cutoff. */
 uniform int uLightFalloff;
@@ -1442,6 +1445,9 @@ const float PENUMBRA_FADE = 1.6;
  */
 const float MAX_FILTER_RADIUS = 0.25;
 
+/* How far off a surface its place in a lamp's map is looked for, in metres. */
+const float LAMP_OFFSET = 0.015;
+
 /**
  * The weight below which a point light's shadow is not looked up at all.
  *
@@ -1856,6 +1862,49 @@ float tapStrength(float receiverDistance, float occluderDistance, float sourceRa
   return 1.0 - penumbra * penumbra;
 }
 
+/* How steep a surface may stand to a lamp and still be followed. With the surfaces' models, which come after this and are what says it: models.ts. */
+float lampSteepest();
+/* And with what radius it can bend at the most, in metres, whatever a triangle of it says. */
+float lampBendsWithin();
+
+/*
+ * The way the mesh faces here, and as long as the radius it bends with, in metres: written before the lamps are gone through, where a derivative may be taken.
+ *
+ * Two things in one, because both are held through all of that loop, where a card with few registers has none to spare: with the radius beside it every program with
+ * lamps kept a register in memory on an Intel one, and only the way a normal points is asked of it.
+ */
+vec3 lampFace;
+vec3 bentFace() {
+      /* From the eye, for the numbers that leaves far from the world's middle. And neither that nor the normal is asked for as the sun's half of this stage asks for it: what is
+     the same is worked out once and held from there to here, which was three registers through all of the sun's filter. */
+  float radius = min(length(fwidth(vWorldPos - uCameraPos)) / max(length(fwidth(vNormal)), 1e-6), lampBendsWithin());
+    return vNormal * max(radius, 1e-3);
+}
+
+/*
+ * The surface's own plane as a lamp sees it: how much farther its ray goes for a step across it, along each of the two ways taps are placed in. The normal
+ * the mesh has and not the one a map leans it by: a map says how a texel faces, and the surface is where it is.
+ */
+vec2 lampPlane(vec3 fwd, vec3 alongX, vec3 alongY) {
+  float facing = dot(lampFace, fwd);
+  vec2 lean = -vec2(dot(lampFace, alongX), dot(lampFace, alongY)) / (facing < 0.0 ? min(facing, -1e-6) : max(facing, 1e-6));
+  float steep = length(lean);
+  float steepest = lampSteepest();
+  return steep > steepest ? lean * (steepest / steep) : lean;
+}
+
+/*
+ * How much nearer the lamp what shades a place has to be, in metres: two centimetres, and what the map can be off by on a surface that steep (lampSlack.ts), which is
+ * never more than the radius the surface bends with. Nothing of a ball is more than that nearer than the edge it is seen by, and where nothing bends there is no end to it.
+ *
+ * Without that what the map can be off by was the whole answer. At eleven metres it is 85 cm on a surface that is nearly edge on: a floor needs it, and
+ * somebody thirty centimetres thick was shone through, as a bright patch inside of an arm. What it gives up is a flat thing that is thin, which says of itself
+ * what a floor does.
+ */
+float lampSlack(float dist, vec2 plane) {
+  return 0.02 + min(float(uLightFalloff >> 8) * 0.00001 * dist * length(plane), length(lampFace));
+}
+
 float pointShadow(
   highp sampler2DArray maps,
   float layer,
@@ -1893,12 +1942,6 @@ float pointShadow(
    * knob and the same meaning it has always had for the other side of the transaction.
    */
   if (dist <= near) return 1.0;
-
-  // Modest depth bias only. The heavy lifting is done by offsetting the
-  // sample position along the surface normal before this is called — see the
-  // call site — which is the cure for grazing receivers that depth bias alone
-  // cannot fix without peter-panning.
-  float bias = 0.04 + dist * 0.015;
 
   /*
    * Penumbra from the emitter's actual size.
@@ -1993,38 +2036,48 @@ float pointShadow(
    * \`gl_FragCoord.x\` is the pixel's centre, so truncating it is the pixel's own column.
    */
   float angle = float(int(gl_FragCoord.x) & 1) * PCF_PAIR_TURN;
-  float ca = cos(angle);
-  float sa = sin(angle);
+  float ca = cos(angle) * radius;
+  float sa = sin(angle) * radius;
+  /*
+   * **Each tap against the surface's own plane where the tap falls, and not all against the middle.** The disk is up to half a metre wide, and
+   * across that a floor seen at a slant is that much nearer and farther. Held against one distance, all of it had to be let be: a shadow began a hand's width
+   * from the foot that threw it.
+   */
+  vec2 lean = lampPlane(fwd, tu, tv);
+  float seen = dist - lampSlack(dist, lean);
+  /* Turned and as wide as the disk once, before the taps: numbers kept through all of them are registers, which this stage runs out of. */
+  vec3 across = tu * ca + tv * sa;
+  vec3 along = tv * ca - tu * sa;
+  vec2 plane = vec2(lean.x * ca + lean.y * sa, lean.y * ca - lean.x * sa);
 
   float lit = 0.0;
-  float taken = 0.0;
+  /* How many were read is where the count of them stops: a number of its own is a register more, and the plainest surface had one too many on some cards. */
+  int i = 0;
   float lowest = 1.0;
   float highest = 0.0;
-  for (int i = 0; i < 12; i++) {
+  for (; i < 12; i++) {
     if (i >= uShadowFilterTaps) break;
     /* Where the first taps agree the rest have nothing to add. See LAMP_RING_TAPS. */
     if (i == 4 && highest - lowest < 0.0039) break;
     vec2 disk = PCF_OFFSETS[i];
-    vec2 turned = vec2(disk.x * ca - disk.y * sa, disk.x * sa + disk.y * ca);
     // Perpendicular to the ray, and *not* scaled by its length: the offsets are
     // an angular perturbation of a direction, which is what the encoding takes.
-    vec3 sampleDir = toFrag + (tu * turned.x + tv * turned.y) * radius;
+    vec3 sampleDir = toFrag + across * disk.x + along * disk.y;
     float stored = textureLod(maps, vec3(octEncode(sampleDir), layer), 0.0).r;
     // Beyond the far plane nothing was rendered: lit.
     float tap = 1.0;
     float storedDistance = stored * far;
-    if (stored < 0.9999 && dist - bias > storedDistance) {
+    if (stored < 0.9999 && seen + dot(disk, plane) > storedDistance) {
       // A point shadow cannot outlive the finite light that casts it, so its
       // occlusion fades smoothly before the light's far plane.
       float reach = shadowReach(max(dist - storedDistance, 0.0), far);
       tap = 1.0 - reach * tapStrength(dist, storedDistance, sourceRadius);
     }
     lit += tap;
-    taken += 1.0;
     lowest = min(lowest, tap);
     highest = max(highest, tap);
   }
-  return lit / max(taken, 1.0);
+  return lit / max(float(i), 1.0);
 }
 
 /**
@@ -2076,8 +2129,6 @@ float areaShadow(
   /* The near plane says nothing this close to the emitter was rendered; see \`pointShadow\`. */
   if (dist <= near) return 1.0;
 
-  float bias = 0.04 + dist * 0.015;
-
   /*
    * The blocker search, one tap along the centre ray, exactly as the round filter does it. Similar
    * triangles turn the two distances into how much wider than the emitter the penumbra is.
@@ -2124,23 +2175,31 @@ float areaShadow(
   float angle = float(int(gl_FragCoord.x) & 1) * PCF_PAIR_TURN;
   float ca = cos(angle);
   float sa = sin(angle);
+  /* The surface's own plane, as for a lamp, and the two ways of the disk made ready. See \`pointShadow\`. */
+  vec2 lean = lampPlane(fwd, alongX, alongY);
+  float seen = dist - lampSlack(dist, lean);
+  alongX *= widthX;
+  alongY *= widthY;
+  lean *= vec2(widthX, widthY);
+  vec3 across = alongX * ca + alongY * sa;
+  vec3 along = alongY * ca - alongX * sa;
+  vec2 plane = vec2(lean.x * ca + lean.y * sa, lean.y * ca - lean.x * sa);
 
   float lit = 0.0;
-  float taken = 0.0;
+  int i = 0;
   float lowest = 1.0;
   float highest = 0.0;
-  for (int i = 0; i < 12; i++) {
+  for (; i < 12; i++) {
     if (i >= uShadowFilterTaps) break;
     /* Where the first taps agree the rest have nothing to add, as for a lamp. See LAMP_RING_TAPS. */
     if (i == 4 && highest - lowest < 0.0039) break;
     vec2 disk = PCF_OFFSETS[i];
-    vec2 turned = vec2(disk.x * ca - disk.y * sa, disk.x * sa + disk.y * ca);
-    vec3 sampleDir = toFrag + alongX * (turned.x * widthX) + alongY * (turned.y * widthY);
+    vec3 sampleDir = toFrag + across * disk.x + along * disk.y;
     float stored = textureLod(maps, vec3(octEncode(sampleDir), layer), 0.0).r;
     /* Beyond the far plane nothing was rendered: lit. */
     float tap = 1.0;
     float storedDistance = stored * far;
-    if (stored < 0.9999 && dist - bias > storedDistance) {
+    if (stored < 0.9999 && seen + dot(disk, plane) > storedDistance) {
       /* An area light's occlusion cannot outlive the map that carries it either. */
       float reach = shadowReach(max(dist - storedDistance, 0.0), far);
       /* The narrower half extent, for the reason in the header: it is what keeps a strip's
@@ -2148,11 +2207,10 @@ float areaShadow(
       tap = 1.0 - reach * tapStrength(dist, storedDistance, min(halfX, halfY));
     }
     lit += tap;
-    taken += 1.0;
     lowest = min(lowest, tap);
     highest = max(highest, tap);
   }
-  return lit / max(taken, 1.0);
+  return lit / max(float(i), 1.0);
 }
 
 /*
@@ -2241,7 +2299,6 @@ vec3 lampGlassTint(
   /* The opaque filter's own widest disk, so the check covers every tap it could take. */
   if (!lampGlassNear(tintLayer, toFrag, dist, MAX_FILTER_RADIUS + 0.012)) return vec3(1.0);
 
-  float bias = 0.04 + dist * 0.015;
   vec2 centreUv = octEncode(toFrag);
   float paneStored = textureLod(uPointShadows, vec3(centreUv, glassLayer), 0.0).r;
   float paneDistance = paneStored >= 0.9999 ? dist : paneStored * far;
@@ -2251,6 +2308,7 @@ vec3 lampGlassTint(
   vec3 lift = abs(fwd.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
   vec3 tu = normalize(cross(lift, fwd));
   vec3 tv = cross(fwd, tu);
+  float bias = lampSlack(dist, lampPlane(fwd, tu, tv));
   /* A round lamp: the opaque filter's radius, from the pane as its occluder, so a large lamp's
      tint is soft too. A rectangle: its two axes across the ray, each with its own width. */
   vec3 alongX = tu;
@@ -2562,8 +2620,8 @@ vec2 sunSpreadTexel(vec2 texel, vec2 pixel, float spread, int i, int count) {
   return floor(texel + pixel * along * spread + 0.5);
 }
 /* How much nearer the sun what shades a place may be before it counts, for a read that far from it: a seventh of the way there. */
-float sunLeeway(vec2 away, float spread) {
-  return 0.15 * length(away) * spread;
+float sunLeeway(float away, float spread) {
+  return 0.15 * away * spread;
 }
 
 /*
@@ -2585,26 +2643,36 @@ float movingSunFiltered(vec3 pm, vec2 gradient, vec2 pixel, float span, float to
   vec2 cell = pm.xy * uShadowMapSize - 0.5;
   vec2 low = floor(cell - reach) + 1.0;
   float slopeLimit = 13.9 / uShadowMapSize;
+  float slack = tolerance / span;
   float lit = 0.0;
   float taken = 0.0;
   for (int i = 0; i < 16; i++) {
     if (i >= aside * aside) break;
     vec2 texel = sunTexel(i, aside, low);
     vec2 near = reach - abs(texel - cell);
-    float weight = mix(max(near.x, 0.0) * max(near.y, 0.0), reach * reach * 0.25, spread);
-    vec2 texelCentre = (sunSpreadTexel(texel, pixel, spread, i, aside * aside) + 0.5) / uShadowMapSize;
+    float weight = max(near.x, 0.0) * max(near.y, 0.0);
+    float limit = slopeLimit;
+    float leeway = slack;
+    /* As in shadowFactor: only where the reads are spread. */
+    if (spread > 0.0) {
+      weight = mix(weight, reach * reach * 0.25, spread);
+      texel = sunSpreadTexel(texel, pixel, spread, i, aside * aside);
+      float off = length((texel + 0.5) / uShadowMapSize - pm.xy);
+      limit = max(slopeLimit, 4.9 * off);
+      leeway += sunLeeway(off, spread);
+    }
+    vec2 texelCentre = (texel + 0.5) / uShadowMapSize;
     vec2 away = texelCentre - pm.xy;
-    float limit = max(slopeLimit, 4.9 * length(away));
     float tapReceiverDepth = pm.z + clamp(dot(gradient, away), -limit, limit);
     float stored = textureLod(uSunShadows, vec3(texelCentre, 1.0), 0.0).r;
-    float compare = tapReceiverDepth - tolerance / span - sunLeeway(away, spread);
+    float compare = tapReceiverDepth - leeway;
     lit += directionalVisibilityAt(tapReceiverDepth, compare, stored, span) * weight;
     taken += weight;
   }
   return lit / max(taken, 1e-4);
 }
 
-/* \`tolerance\` is how much nearer the sun what shadows a point has to be, in metres: 14 cm for a surface (see the filter below). */
+/* \`tolerance\` is how much nearer the sun what shadows a point has to be, in metres: \`uShadowLimits.z\` for a surface (see the filter below). */
 float shadowFactor(float directionalNdl, float tolerance) {
   if (uShadowStrength <= 0.0) return 1.0;
 
@@ -2743,8 +2811,8 @@ float shadowFactor(float directionalNdl, float tolerance) {
   float own = 1.0;
   if (MOVING_SUN) {
     if (movers) {
-      /* A map with texels of a centimetre may stand closer to what casts: fourteen of them is a gap under a foot. */
-      own = movingSunFiltered(pm, movingGradient, movingPixel, movingSunSpan(), near > 0.0 ? min(tolerance, 0.045) : tolerance);
+      /* A map with texels of a centimetre may stand closer to what casts. */
+      own = movingSunFiltered(pm, movingGradient, movingPixel, movingSunSpan(), min(tolerance, uShadowLimits.w));
       if (near <= 0.0) own = mix(1.0, own, round);
     }
   }
@@ -2777,9 +2845,10 @@ float shadowFactor(float directionalNdl, float tolerance) {
   // Each PCF tap lands at a different point on the receiving plane. Following
   // that plane's depth removes the striped self-shadowing a single constant
   // comparison creates on large grazing surfaces, without increasing the
-  // contact gap. The residual 14 cm tolerance is projection-size independent;
-  // unlike the old normalised bias, it cannot silently grow toward a metre.
+  // contact gap. The residual tolerance is two of the map's texels and never over
+  // 14 cm; unlike the old normalised bias, it cannot silently grow toward a metre.
   float spread = sunSpread(pixel, aside);
+  float slack = tolerance / uShadowDepthSpan;
   float staticLit = 0.0;
   float peeledLit = 0.0;
   float dynamicLit = 0.0;
@@ -2788,16 +2857,26 @@ float shadowFactor(float directionalNdl, float tolerance) {
     if (i >= aside * aside || near >= 1.0) break;
     vec2 texel = sunTexel(i, aside, low);
     vec2 nearness = max(reach - abs(texel - cell), 0.0);
-    float weight = mix(nearness.x * nearness.y, reach * reach * 0.25, spread);
+    float weight = nearness.x * nearness.y;
+    /* Clamped, not the raw product: see slopeLimit above. Compensation this large is already past
+       the slope the receiver fade draws anything on, so the clamp costs no picture. */
+    float limit = slopeLimit;
+    float leeway = slack;
+    /* Spread over the pixel, where one covers more than the square does, and nowhere else: worked out for every read of every pixel it was one
+       twenty-fifth of a frame. A read that is farther off may climb as far as that slope takes it. */
+    if (spread > 0.0) {
+      weight = mix(weight, reach * reach * 0.25, spread);
+      texel = sunSpreadTexel(texel, pixel, spread, i, aside * aside);
+      float off = length((texel + 0.5) / uShadowMapSize - p.xy);
+      limit = max(slopeLimit, 4.9 * off);
+      leeway += sunLeeway(off, spread);
+    }
     /* The plane's depth is followed to the texel's own middle, since that is where the depth that is read was drawn. Followed to
        anywhere else in it, up to half a texel of slope goes uncompensated, and a grazing face shows it as ribs. */
-    vec2 texelCentre = (sunSpreadTexel(texel, pixel, spread, i, aside * aside) + 0.5) / uShadowMapSize;
+    vec2 texelCentre = (texel + 0.5) / uShadowMapSize;
     vec2 away = texelCentre - p.xy;
-    /* Clamped, not the raw product: see slopeLimit above. Compensation this large is already past
-       the slope the receiver fade draws anything on, so the clamp costs no picture. A read that is farther off may climb as far as that slope takes it. */
-    float limit = max(slopeLimit, 4.9 * length(away));
     float tapReceiverDepth = p.z + clamp(dot(depthGradient, away), -limit, limit);
-    float compare = tapReceiverDepth - tolerance / uShadowDepthSpan - sunLeeway(away, spread);
+    float compare = tapReceiverDepth - leeway;
     /*
      * \`textureLod\` rather than \`texture\`, by the rule \`AGENTS.md\` records on 2026-08-07:
      * this loop is reached through a branch on \`vLightPos\`, which is not uniform, and an
@@ -2928,7 +3007,7 @@ vec3 sunGlassLookup(float directionalNdl) {
   float strength = uShadowStrength * edgeFade * lowElevationFade;
   if (strength <= 0.0) return vec3(1.0);
 
-  float bias = 0.14 / uShadowDepthSpan;
+  float bias = uShadowLimits.z / uShadowDepthSpan;
   float texel = 1.35 / uShadowMapSize;
   vec3 staticTint = sunGlassLayer(p, 3.0, 0.0, bias, texel, uvPerMetre, uShadowDepthSpan);
   vec3 movingTint = MOVING_SUN && sunMapFade(pm) <= 0.0
@@ -2937,12 +3016,20 @@ vec3 sunGlassLookup(float directionalNdl) {
       pm,
       4.0,
       1.0,
-      MOVING_SUN ? 0.14 / movingSunSpan() : bias,
+      MOVING_SUN ? uShadowLimits.w / movingSunSpan() : bias,
       texel,
       movingPerMetre,
       MOVING_SUN ? movingSunSpan() : uShadowDepthSpan
     );
-  return mix(vec3(1.0), staticTint * movingTint, strength);
+    vec3 tint = staticTint * movingTint;
+  /* A near map holds the panes as well as everything else, so near the camera it takes the place of the static one, as it does for what is opaque:
+     multiplied, a pane took its colour out of the sun twice. What only moves is laid over the still panes, and comes and goes with its map. */
+  if (MOVING_SUN) {
+    float round = sunMapFade(pm);
+    float near = (uSunLayers & 4) != 0 ? round : 0.0;
+    tint = near > 0.0 ? mix(staticTint, movingTint, near) : staticTint * mix(vec3(1.0), movingTint, round);
+  }
+  return mix(vec3(1.0), tint, strength);
 }
 
 /* The way in, asking first whether this build reads glass at all (GLASS_SHADOWS). A constant, so
@@ -3570,7 +3657,19 @@ vec4 mirrorSeen(vec3 n, float roughness);
 /* Which model a pipeline shades by. Each off but where a material asks for it: see models.ts. */
 const bool MODEL_ANISOTROPIC = false;  // wgsl:override
 const bool MODEL_HAIR = false;  // wgsl:override
+
+/* Sixteen along a lamp's ray for one across it, where a surface has a sixteenth of the light. Hair is cards at every angle, none of them where the hair is,
+   and is followed no farther than across. See lampPlane in pointShadow.ts. */
+float lampSteepest() {
+  if (MODEL_HAIR) return 1.0;
+  return 16.0;
+}
 const bool MODEL_SKIN = false;  // wgsl:override
+/* Nobody is flat. A triangle in a fold has three corners that face one way, and said of itself that it was a floor: a lamp shone through an arm in that one triangle. */
+float lampBendsWithin() {
+  if (MODEL_SKIN) return 0.12;
+  return 1e3;
+}
 const bool MODEL_EYE = false;  // wgsl:override
 /*
  * Skin's screen-space scattering, as halves of one surface: the scene pass without its diffuse; a
@@ -4153,15 +4252,26 @@ vec3 paintedLight(vec3 c) {
 void finishSurface(vec3 at) {
   fSheen = uModelParams[0].rgb;
   fSheenRoughness = uModelParams[0].w;
-  fCoat = abs(uModelParams[1].x);
+    fCoat = abs(uModelParams[1].x);
   fCoatRoughness = uModelParams[1].y;
+  float facing = uModelParams[1].x;
+  /* Over a page of baked light, whose own numbers those are: the coat is in one lane, in hundredths, with its roughness behind the point. */
+  if (MODEL_LIGHTMAP) {
+    fSheen = vec3(0.0);
+    fSheenRoughness = 0.5;
+    facing = uModelParams[1].y;
+    float whole = floor(abs(facing) + 0.0001);
+    fCoat = whole * 0.01;
+    fCoatRoughness = abs(facing) - whole;
+  }
   /* The mesh's own normal, on the side of the surface that is being shaded. */
   vec3 outward = normalize(vNormal);
   fCoatNormal = dot(outward, mNormal) < 0.0 ? -outward : outward;
-  if (uModelParams[1].x < 0.0) fCoatNormal = mNormal;
+    if (facing < 0.0) fCoatNormal = mNormal;
   /* 1 the coat's amount, 8 its roughness, 4 its normal, and 2 a sheen's layer, which is the next one where
      any of those is in the first. A uniform, so a fetch here is in uniform control flow. */
-  int mapped = int(uModelParams[1].w + 0.5);
+    int mapped = int(uModelParams[1].w + 0.5);
+  if (MODEL_LIGHTMAP) mapped = 0;
   if ((mapped & 1) != 0) fCoat *= mMap.r;
   if ((mapped & 8) != 0) fCoatRoughness *= mMap.g;
   if ((mapped & 4) != 0) {
@@ -4361,7 +4471,10 @@ void modelSurface(vec3 n, vec3 albedo, float roughness, float metal, vec3 at) {
   mRoughness = roughness;
   mMetal = metal;
   mMap = vec4(0.5, 0.5, 1.0, 1.0);
-  if (uModelParams[1].w > 0.0) mMap = modelRead(at, vec2(1.0));
+    /* Under a page there is no map of the coat's: what is bound there is the light. */
+  bool hasMap = uModelParams[1].w > 0.0;
+  if (MODEL_LIGHTMAP) hasMap = false;
+  if (hasMap) mMap = modelRead(at, vec2(1.0));
   if (MODEL_ANISOTROPIC) anisotropicSurface();
   if (MODEL_HAIR) hairSurface(at);
   if (MODEL_SKIN) skinSurface();
@@ -4514,9 +4627,14 @@ vec3 bakedIrradianceAt(ivec3 texel) {
  * So the four texels around the sample are fetched, decoded and blended, as a bilinear sampler
  * clamped at the page's edge would. Fetches need no derivative, so the branch costs nothing there.
  */
-vec3 modelBaked(vec3 n, vec3 albedo, float metal) {
-  if (MODEL_LIGHTMAP) {
-    if (uModelParams[1].w <= 0.0) return vec3(0.0);
+/* Whether this surface's page holds a kind of light, by its bit: 1 the sun, 4 the sky, 8 lamps (LIGHT_HOLDS). */
+bool pageHolds(int kind) {
+  if (MODEL_LIGHTMAP) return uModelParams[1].w > 0.0 && (int(uModelParams[1].x) & kind) != 0;
+  return false;
+}
+
+/* One light of the page, by the first of its two layers. */
+vec3 bakedLight(vec3 n, int layer) {
     vec2 at = (vec2(-1.0) - vec2(vGrain, vRelief)) * uModelParams[0].xy + uModelParams[0].zw;
     ivec2 size = textureSize(uModelMap, 0).xy;
     vec2 texel = at * vec2(size) - 0.5;
@@ -4526,17 +4644,29 @@ vec3 modelBaked(vec3 n, vec3 albedo, float metal) {
     ivec2 lo = clamp(ivec2(corner), ivec2(0), last);
     ivec2 hi = clamp(ivec2(corner) + 1, ivec2(0), last);
     vec3 irradiance = mix(
-      mix(bakedIrradianceAt(ivec3(lo.x, lo.y, 0)), bakedIrradianceAt(ivec3(hi.x, lo.y, 0)), f.x),
-      mix(bakedIrradianceAt(ivec3(lo.x, hi.y, 0)), bakedIrradianceAt(ivec3(hi.x, hi.y, 0)), f.x),
+            mix(bakedIrradianceAt(ivec3(lo.x, lo.y, layer)), bakedIrradianceAt(ivec3(hi.x, lo.y, layer)), f.x),
+      mix(bakedIrradianceAt(ivec3(lo.x, hi.y, layer)), bakedIrradianceAt(ivec3(hi.x, hi.y, layer)), f.x),
       f.y
     );
     vec4 direction = mix(
-      mix(texelFetch(uModelMap, ivec3(lo.x, lo.y, 1), 0), texelFetch(uModelMap, ivec3(hi.x, lo.y, 1), 0), f.x),
-      mix(texelFetch(uModelMap, ivec3(lo.x, hi.y, 1), 0), texelFetch(uModelMap, ivec3(hi.x, hi.y, 1), 0), f.x),
+            mix(texelFetch(uModelMap, ivec3(lo.x, lo.y, layer + 1), 0), texelFetch(uModelMap, ivec3(hi.x, lo.y, layer + 1), 0), f.x),
+      mix(texelFetch(uModelMap, ivec3(lo.x, hi.y, layer + 1), 0), texelFetch(uModelMap, ivec3(hi.x, hi.y, layer + 1), 0), f.x),
       f.y
     );
-    vec4 d = direction * 2.0 - 1.0;
-    return albedo * (1.0 - metal) * irradiance * max(dot(d.xyz, n) + d.w, 0.0);
+        vec4 d = direction * 2.0 - 1.0;
+    return irradiance * max(dot(d.xyz, n) + d.w, 0.0);
+}
+
+vec3 modelBaked(vec3 n, vec3 albedo, float metal) {
+  if (MODEL_LIGHTMAP) {
+    if (uModelParams[1].w <= 0.0) return vec3(0.0);
+    vec3 light = bakedLight(n, 0);
+    /* The page's second light, by how much of it is there: over 1, which says that a page is bound. */
+    if (uModelParams[1].w > 1.0) light += (uModelParams[1].w - 1.0) * bakedLight(n, 2);
+    vec3 baked = albedo * (1.0 - metal) * light;
+    /* Under a coat as every other light is. */
+    if (MODEL_FINISH) baked *= fUnder;
+    return baked;
   }
   return vec3(0.0);
 }
@@ -4562,9 +4692,9 @@ const bool SURFACE_OVERLAY = true;  // wgsl:override
 /* The overlay's fifteen vectors; packSurfaceOverlay in surfaceOverlay.ts says what each holds. */
 uniform vec4 uOverlay[15]; // wgsl:material
 
-/* Whether the atlas is what the refraction slot holds: not where this draw refracts or is glass. */
+/* Whether the atlas is what the refraction slot holds: not where this draw refracts, is glass or fades into what is behind it. */
 bool overlayImagesBound() {
-  return uSeeThrough.x <= 0.0 && uSeeThrough.z <= 0.0;
+  return uSeeThrough.x == 0.0 && uSeeThrough.z <= 0.0;
 }
 
 /* One image of the atlas at uv, repeated within its region; zero where the region has no size. */
@@ -5514,7 +5644,7 @@ uniform vec4 uMirror[2]; // wgsl:material
 
 /* Not where this draw refracts or is glass, which reads the frame's copy in the same slot. */
 bool mirrored() {
-  if (SURFACE_MIRROR) return uMirror[1].z > 0.0 && uSeeThrough.x <= 0.0 && uSeeThrough.z <= 0.0;
+  if (SURFACE_MIRROR) return uMirror[1].z > 0.0 && uSeeThrough.x == 0.0 && uSeeThrough.z <= 0.0;
   return false;
 }
 
@@ -6481,19 +6611,25 @@ void main() {
        of hair had the whole of the sun through the skull. */
     float shadeNdl = max(surfaceNdl, 0.0);
     /* And by what is a few centimetres before it: a wall wants more than that to stay out of its own shadow, and a head is no thicker. */
-    float shadeTolerance = 0.14;
+    float shadeTolerance = uShadowLimits.z;
     if (MODEL_HAIR) {
       shadeNdl = 1.0;
       shadeTolerance = HAIR_OFFSET;
     }
     /* Skin takes light a little past where it turns from the sun, and is asked for there as anywhere else. Asked only of what is a metre
-       off, as a wall is that is nearly edge on, a neck in the shadow of its own chin had a line of light along where it turns. What may
-       shade it is farther off than a neck is thick, or it would be in its own. */
-    if (MODEL_SKIN) shadeNdl = 1.0;
+       off, as a wall is that is nearly edge on, a neck in the shadow of its own chin had a line of light along where it turns. What
+       shades it is farther off than the body it is of goes on behind it: see \`skinSlack\` in skinScatter.ts. */
+    if (MODEL_SKIN) {
+      shadeNdl = 1.0;
+      float turned = clamp((0.150 - surfaceNdl) / 0.450, 0.0, 1.0);
+      shadeTolerance += 0.140 * turned * turned;
+    }
     float sunShade = shadowFactor(shadeNdl, shadeTolerance);
     /* What the sun keeps through any glass on its way here: see sunGlassLookup. */
     vec3 sunGlass = sunGlassTint(max(surfaceNdl, 0.0));
     vec3 sunColor = uDirectionalColor * sunGlass;
+    /* What a page holds is not added again: see modelBaked. A metal keeps the ambient its rough reflection stands on. */
+    if (pageHolds(1)) sunColor = vec3(0.0);
     /*
      * **How much sky this vertex can see, applied to the sun and to nothing else.**
      *
@@ -6559,6 +6695,7 @@ void main() {
     if (uAmbientSH[6].w > 0.5) ambient = ambientHarmonics(n);
     /* Less of it where a layered material's mesh occlusion darkens the ambient light: layered.ts. */
     if (LAYERED && layered()) ambient *= layeredAmbient();
+    if (pageHolds(4)) ambient *= metal;
     /*
      * A metal keeps its ambient and loses its direct diffuse.
      *
@@ -7172,6 +7309,7 @@ void main() {
       // Point lights. Inverse-square-ish falloff clipped to a finite radius, so a
       // light can be culled without a visible seam.
       uvec4 packedIndices = uvec4(0u);
+            lampFace = bentFace();
       for (int slot = 0; slot < LIGHT_LOOP_MAX; slot++) {
         /*
          * **The two arms differ in where a light's numbers come from and in nothing else.**
@@ -7279,7 +7417,7 @@ void main() {
               uvec4 rec4 = clusterTexel(record + 4);
               uvec4 rec5 = clusterTexel(record + 5);
               shadowSlot = clusteredArea ? -1 : int(uintBitsToFloat(rec2.x));
-              areaTwoSided = uintBitsToFloat(rec2.x);
+              areaTwoSided = mod(uintBitsToFloat(rec2.x), 2.0);
               lightDir = vec3(
                 uintBitsToFloat(rec2.y), uintBitsToFloat(rec2.z), uintBitsToFloat(rec2.w));
               lightCone = vec2(uintBitsToFloat(rec3.x), uintBitsToFloat(rec3.y));
@@ -7330,6 +7468,8 @@ void main() {
          * is, and it skips only what the light would add; no derivative is taken past it.
          */
         int litChannels = int(lightChannels);
+        if ((litChannels & BAKED_LIGHT) != 0 && pageHolds(8)) continue;
+        litChannels &= 255;
         int surfaceChannels = int(uCutout.w);
         if (((litChannels == 0 ? 1 : litChannels) & (surfaceChannels == 0 ? 1 : surfaceChannels)) == 0) {
           continue;
@@ -7432,24 +7572,16 @@ void main() {
         if (ndl <= 0.0 && backNdl <= 0.0 && !modelledBehind) continue;
         lampsLit++;
 
-        /*
-         * Normal-offset bias.
-         *
-         * The deck is a single enormous flat plane, so the light grazes nearly all
-         * of it: one shadow texel covers a long stretch whose depth changes far
-         * faster than any depth bias can absorb. Pushing the *sample position*
-         * along the surface normal instead moves the receiver clear of its own
-         * occluder in the direction that actually matters, and it scales with how
-         * grazing the angle is. Without it the cubemap's face seams show as a
-         * diagonal cross and the whole plane bands.
-         */
         /* How present this light's shadow is. See \`POINT_SHADOW_MIN_WEIGHT\`. */
         float shadowWeight = clamp(falloff * 2.0, 0.0, 1.0);
-        float grazing = 1.0 - ndl;
-        float normalOffset = (0.06 + dist * 0.05) * grazing * grazing + 0.02;
-        /* Toward a lamp behind a thin surface, which is in the map itself: away from it, the surface
-           would stand in its own shadow. A pane is in no map, so glass keeps the usual side. */
-        vec3 receiverPoint = vWorldPos + (thin > 0.0 && ndl <= 0.0 ? -n : n) * normalOffset;
+        /*
+         * A little off the surface, so that its own edges are not in its way; how steep it stands to the lamp is \`lampPlane\`'s. It was up to six
+         * centimetres and five more for each metre of the way, and what stood nearer than that to a floor under a lamp had no shadow on it.
+         *
+         * Toward a lamp behind a thin surface, which is in the map itself: away from it, the surface
+         * would stand in its own shadow. A pane is in no map, so glass keeps the usual side.
+         */
+        vec3 receiverPoint = vWorldPos + (thin > 0.0 && ndl <= 0.0 ? -n : n) * LAMP_OFFSET;
         /* A card of hair turned from the lamp still has its light, so its shadow is looked for where it is: a little nearer the
            lamp, past the cards beside it, and not the offset's quarter of a metre round the head. */
         if (MODEL_HAIR) {
@@ -7548,6 +7680,8 @@ void main() {
           );
         }
         occl *= mix(1.0, liveOccl, liveWeight);
+        /* How much of a shadow this lamp has at all. */
+        float lampMapped = max(layer >= 0 ? uPointShadowWeight[shadowRead] : 0.0, liveWeight);
         /* Each map's glass faded in by that map's presence, as its occlusion is. */
         vec3 lampGlass = mix(vec3(1.0), staticGlass, uPointShadowWeight[shadowRead]) * mix(vec3(1.0), liveGlass, liveWeight);
 
@@ -7557,6 +7691,20 @@ void main() {
         float shaded = mix(1.0, occl, shadowWeight);
         /* And what stands up in a relief, between the lamp and where the eye landed: relief.ts. */
         if (SURFACE_RELIEF) shaded *= reliefLampShade(toLight / max(dist, 1e-4));
+        /*
+         * **A lamp with no shadow map lights a fold, a collar and a mouth from inside**, and a scene has more lamps than maps. What
+         * the material's own occlusion says of a place is used for it: a point that sees so much of the half sphere sees it round its
+         * normal, and a lamp beside that opening fades out (micro shadowing, after Brinck and Maximov 2016). A place that is half
+         * open has three quarters of a lamp straight above it and a third of one that grazes it. The fade is wide on purpose: half as wide it was the
+         * formula as published, and the texels of an occlusion picture stood out in it as stripes. As the map comes, it goes. What it gives up: a place that is closed on one side only is
+         * taken for one closed all round, a fold that a pose makes is in no picture, and where a surface has no occlusion of its own nothing is known, which is 1 here.
+         */
+        bool isClosed = ormOcclusion < 1.0;
+        if (MODEL_HAIR) isClosed = false;
+        if (isClosed) {
+          float open = clamp(ormOcclusion * ormOcclusion + 0.5 * abs(dot(n, toLight)) / max(dist, 1e-4), 0.0, 1.0);
+          shaded *= mix(open, 1.0, lampMapped);
+        }
         /*
          * The cone multiplies the distance falloff rather than replacing it, which is what makes a
          * spot a point light with a direction rather than a second kind of light. It is exactly 1
@@ -7814,6 +7962,11 @@ void main() {
       if (LAMP_KINDS) {
         for (int a = 0; a < MAX_AREA_LIGHTS; a++) {
           if (a >= uAreaLightCount) break;
+          float areaSides = uAreaLightTwoSided[a];
+          if (areaSides > 1.5) {
+            if (pageHolds(8)) continue;
+            areaSides -= 2.0;
+          }
           vec3 centre = uAreaLightPos[a];
           vec3 right = uAreaLightRight[a];
           vec3 up = uAreaLightUp[a];
@@ -7829,10 +7982,10 @@ void main() {
 
           /* The form factor and its sign, which is the sidedness: see \`areaSignedForm\`. */
           float signedForm = areaSignedForm(n, seenCentre, right, up, seenHalf);
-          float form = mix(max(0.0, signedForm), abs(signedForm), uAreaLightTwoSided[a]);
+          float form = mix(max(0.0, signedForm), abs(signedForm), areaSides);
           /* The form factor is linear in the normal, so the one seen from behind is its negation. */
           float backForm = seesBehind
-            ? mix(max(0.0, -signedForm), abs(signedForm), uAreaLightTwoSided[a])
+            ? mix(max(0.0, -signedForm), abs(signedForm), areaSides)
             : 0.0;
           if (form <= 0.0 && backForm <= 0.0) continue;
 
@@ -7862,22 +8015,8 @@ void main() {
            */
           float areaOccl = 1.0;
           vec3 areaGlass = vec3(1.0);
-          /*
-           * The sample position is pushed along the surface normal before the lookup, and it scales
-           * with how grazing the light is — the same cure and the same expression the point path uses a
-           * few hundred lines up. Depth bias alone cannot fix a grazing receiver without peter-panning,
-           * because one shadow texel then covers a stretch of floor whose depth changes faster than any
-           * constant. The direction to the rectangle's *centre* is what "grazing" means here, which is
-           * the same centre the map was baked from.
-           */
-          vec3 areaCentreVec = centre - vWorldPos;
-          float areaCentreDist = length(areaCentreVec);
-          float areaCentreNdl = areaCentreDist > 1e-4
-            ? max(dot(n, areaCentreVec / areaCentreDist), 0.0)
-            : 0.0;
-          float areaGrazing = 1.0 - areaCentreNdl;
-          float areaNormalOffset = (0.06 + areaCentreDist * 0.05) * areaGrazing * areaGrazing + 0.02;
-          vec3 areaShadowFrom = (vWorldPos + n * areaNormalOffset) - centre;
+          /* A little off the surface, as for a lamp; the centre is what the map was drawn from. */
+          vec3 areaShadowFrom = (vWorldPos + n * LAMP_OFFSET) - centre;
 
           /*
            * \`-1\` is a rectangle with no image: one that declined to cast, one that named no range,
@@ -8266,6 +8405,8 @@ void main() {
        */
       vec3 seenN = mat3(uView) * refractN;
       vec2 bend = vec2(seenN.x, seenN.y * uRefractTint.w);
+      /* Where a point lets the picture through, it bends it less as well. Faded alone, a bend is laid over the picture unbent, and a line behind its rim is seen twice. Glass keeps its own: it is as thick there as anywhere. */
+      if (glassTransmission <= 0.0) bend *= vAlpha;
       vec2 bent = clamp(screenUv + bend * uSeeThrough.x, vec2(0.0), vec2(1.0));
       /*
        * **An explicit level, and frost is what picks it** — the 2026-08-07 rule, and the reason a
@@ -8308,6 +8449,21 @@ void main() {
    * spends it on the screen door instead (\`uWriteMode.z\`), it was spent at the top and is 1 here.
    */
   float alpha = uOpacity * coverage * (uWriteMode.z != 0.0 ? 1.0 : vAlpha);
+  if (SURFACE_GLASS) {
+    /*
+     * Dust along the ground, mist over water: nothing where it meets what lies behind it, and all of it \`-uSeeThrough.x\` metres before that. Without it a sheet that is
+     * laid through a floor has a line where they cross. The frame's depth is in the place glass has the frame's colour in, and the numbers that make metres of it are
+     * where the bend's tint is: see TranslucentMeshOptions.softDepth.
+     */
+    if (uSeeThrough.x < 0.0) {
+      float behind = textureLod(uRefractScene, gl_FragCoord.xy * uSeeThrough.yw, 0.0).r;
+      if (!((behind <= 0.0))) {
+        float ndc = (1.0 - behind * 2.0);
+        float away = abs((uRefractTint.x * ndc + uRefractTint.y) / (uRefractTint.z * ndc + uRefractTint.w));
+        alpha *= clamp((away - 1.0 / gl_FragCoord.w) / -uSeeThrough.x, 0.0, 1.0);
+      }
+    }
+  }
 
   /*
    * **Order-independent transparency, when this draw is accumulating into it.**
@@ -8700,11 +8856,45 @@ uniform float uWindTime; // wgsl:view
 /* Spatial frequency of the travelling gust, per metre. */
 uniform vec2 uWindSpatialPhase; // wgsl:view
 
+uniform vec4 uWindPlaces[17]; // wgsl:view
+
+float windShare(vec3 at) {
+  vec4 head = uWindPlaces[0];
+  float share = 1.0;
+  if (head.z > 0.0) {
+    vec2 q = at.xz - head.xy;
+    share += head.z * (
+      0.6 * sin(q.x * 0.11 + q.y * 0.047 + 1.3 * sin(q.y * 0.083 - q.x * 0.031)) +
+      0.4 * sin(q.y * 0.19 - q.x * 0.067 + 2.1));
+  }
+  int count = int(head.w + 0.5);
+  for (int i = 0; i < 8; i++) {
+    if (i >= count) break;
+    vec4 a = uWindPlaces[1 + i * 2];
+    vec4 b = uWindPlaces[2 + i * 2];
+    vec2 d = uWindDirection;
+    vec2 from = at.xz - a.xy;
+    float along = dot(from, d);
+    float across = abs(from.x * d.y - from.y * d.x);
+    float wide = a.z * abs(d.y) + a.w * abs(d.x);
+    float deep = a.z * abs(d.x) + a.w * abs(d.y);
+    float high = max(b.x - b.y, 0.01);
+    float behind = max(along - deep, 0.0);
+    share *= 1.0 - b.z
+      * smoothstep(-deep - 0.5, -deep + 0.5, along)
+      * (1.0 - smoothstep(high * 2.0, high * 12.0, behind))
+      * (1.0 - smoothstep(wide * 0.85, wide + 0.3 + 0.12 * behind, across))
+      * (1.0 - smoothstep(b.x - high * 0.15, b.x + high * 0.2 + 0.05 * behind, at.y));
+  }
+  return max(share, 0.0);
+}
+
+
 
 vec3 channelBend(vec3 worldPos, float sway) {
   if (sway <= 0.0) return worldPos;
   float phase = dot(worldPos.xz, uWindSpatialPhase) + uWindTime;
-  float bend = (uWindSpeed + uWindGust) * sin(phase) * sway;
+  float bend = (uWindSpeed + uWindGust) * windShare(worldPos) * sin(phase) * sway;
   return vec3(
     worldPos.x + uWindDirection.x * bend,
     worldPos.y,
@@ -9085,11 +9275,45 @@ uniform float uWindTime; // wgsl:view
 /* Spatial frequency of the travelling gust, per metre. */
 uniform vec2 uWindSpatialPhase; // wgsl:view
 
+uniform vec4 uWindPlaces[17]; // wgsl:view
+
+float windShare(vec3 at) {
+  vec4 head = uWindPlaces[0];
+  float share = 1.0;
+  if (head.z > 0.0) {
+    vec2 q = at.xz - head.xy;
+    share += head.z * (
+      0.6 * sin(q.x * 0.11 + q.y * 0.047 + 1.3 * sin(q.y * 0.083 - q.x * 0.031)) +
+      0.4 * sin(q.y * 0.19 - q.x * 0.067 + 2.1));
+  }
+  int count = int(head.w + 0.5);
+  for (int i = 0; i < 8; i++) {
+    if (i >= count) break;
+    vec4 a = uWindPlaces[1 + i * 2];
+    vec4 b = uWindPlaces[2 + i * 2];
+    vec2 d = uWindDirection;
+    vec2 from = at.xz - a.xy;
+    float along = dot(from, d);
+    float across = abs(from.x * d.y - from.y * d.x);
+    float wide = a.z * abs(d.y) + a.w * abs(d.x);
+    float deep = a.z * abs(d.x) + a.w * abs(d.y);
+    float high = max(b.x - b.y, 0.01);
+    float behind = max(along - deep, 0.0);
+    share *= 1.0 - b.z
+      * smoothstep(-deep - 0.5, -deep + 0.5, along)
+      * (1.0 - smoothstep(high * 2.0, high * 12.0, behind))
+      * (1.0 - smoothstep(wide * 0.85, wide + 0.3 + 0.12 * behind, across))
+      * (1.0 - smoothstep(b.x - high * 0.15, b.x + high * 0.2 + 0.05 * behind, at.y));
+  }
+  return max(share, 0.0);
+}
+
+
 
 vec3 channelBend(vec3 worldPos, float sway) {
   if (sway <= 0.0) return worldPos;
   float phase = dot(worldPos.xz, uWindSpatialPhase) + uWindTime;
-  float bend = (uWindSpeed + uWindGust) * sin(phase) * sway;
+  float bend = (uWindSpeed + uWindGust) * windShare(worldPos) * sin(phase) * sway;
   return vec3(
     worldPos.x + uWindDirection.x * bend,
     worldPos.y,
@@ -9433,11 +9657,45 @@ uniform float uWindTime; // wgsl:view
 /* Spatial frequency of the travelling gust, per metre. */
 uniform vec2 uWindSpatialPhase; // wgsl:view
 
+uniform vec4 uWindPlaces[17]; // wgsl:view
+
+float windShare(vec3 at) {
+  vec4 head = uWindPlaces[0];
+  float share = 1.0;
+  if (head.z > 0.0) {
+    vec2 q = at.xz - head.xy;
+    share += head.z * (
+      0.6 * sin(q.x * 0.11 + q.y * 0.047 + 1.3 * sin(q.y * 0.083 - q.x * 0.031)) +
+      0.4 * sin(q.y * 0.19 - q.x * 0.067 + 2.1));
+  }
+  int count = int(head.w + 0.5);
+  for (int i = 0; i < 8; i++) {
+    if (i >= count) break;
+    vec4 a = uWindPlaces[1 + i * 2];
+    vec4 b = uWindPlaces[2 + i * 2];
+    vec2 d = uWindDirection;
+    vec2 from = at.xz - a.xy;
+    float along = dot(from, d);
+    float across = abs(from.x * d.y - from.y * d.x);
+    float wide = a.z * abs(d.y) + a.w * abs(d.x);
+    float deep = a.z * abs(d.x) + a.w * abs(d.y);
+    float high = max(b.x - b.y, 0.01);
+    float behind = max(along - deep, 0.0);
+    share *= 1.0 - b.z
+      * smoothstep(-deep - 0.5, -deep + 0.5, along)
+      * (1.0 - smoothstep(high * 2.0, high * 12.0, behind))
+      * (1.0 - smoothstep(wide * 0.85, wide + 0.3 + 0.12 * behind, across))
+      * (1.0 - smoothstep(b.x - high * 0.15, b.x + high * 0.2 + 0.05 * behind, at.y));
+  }
+  return max(share, 0.0);
+}
+
+
 
 vec3 channelBend(vec3 worldPos, float sway) {
   if (sway <= 0.0) return worldPos;
   float phase = dot(worldPos.xz, uWindSpatialPhase) + uWindTime;
-  float bend = (uWindSpeed + uWindGust) * sin(phase) * sway;
+  float bend = (uWindSpeed + uWindGust) * windShare(worldPos) * sin(phase) * sway;
   return vec3(
     worldPos.x + uWindDirection.x * bend,
     worldPos.y,
@@ -9879,11 +10137,45 @@ uniform float uWindTime; // wgsl:view
 /* Spatial frequency of the travelling gust, per metre. */
 uniform vec2 uWindSpatialPhase; // wgsl:view
 
+uniform vec4 uWindPlaces[17]; // wgsl:view
+
+float windShare(vec3 at) {
+  vec4 head = uWindPlaces[0];
+  float share = 1.0;
+  if (head.z > 0.0) {
+    vec2 q = at.xz - head.xy;
+    share += head.z * (
+      0.6 * sin(q.x * 0.11 + q.y * 0.047 + 1.3 * sin(q.y * 0.083 - q.x * 0.031)) +
+      0.4 * sin(q.y * 0.19 - q.x * 0.067 + 2.1));
+  }
+  int count = int(head.w + 0.5);
+  for (int i = 0; i < 8; i++) {
+    if (i >= count) break;
+    vec4 a = uWindPlaces[1 + i * 2];
+    vec4 b = uWindPlaces[2 + i * 2];
+    vec2 d = uWindDirection;
+    vec2 from = at.xz - a.xy;
+    float along = dot(from, d);
+    float across = abs(from.x * d.y - from.y * d.x);
+    float wide = a.z * abs(d.y) + a.w * abs(d.x);
+    float deep = a.z * abs(d.x) + a.w * abs(d.y);
+    float high = max(b.x - b.y, 0.01);
+    float behind = max(along - deep, 0.0);
+    share *= 1.0 - b.z
+      * smoothstep(-deep - 0.5, -deep + 0.5, along)
+      * (1.0 - smoothstep(high * 2.0, high * 12.0, behind))
+      * (1.0 - smoothstep(wide * 0.85, wide + 0.3 + 0.12 * behind, across))
+      * (1.0 - smoothstep(b.x - high * 0.15, b.x + high * 0.2 + 0.05 * behind, at.y));
+  }
+  return max(share, 0.0);
+}
+
+
 
 vec3 channelBend(vec3 worldPos, float sway) {
   if (sway <= 0.0) return worldPos;
   float phase = dot(worldPos.xz, uWindSpatialPhase) + uWindTime;
-  float bend = (uWindSpeed + uWindGust) * sin(phase) * sway;
+  float bend = (uWindSpeed + uWindGust) * windShare(worldPos) * sin(phase) * sway;
   return vec3(
     worldPos.x + uWindDirection.x * bend,
     worldPos.y,

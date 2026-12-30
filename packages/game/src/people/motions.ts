@@ -7,6 +7,8 @@
  */
 import { CHANNELS, mirrored, mix, rowOf } from './posture.ts';
 import type { Field, Posture, Row } from './posture.ts';
+import { DOWN_RUN, DOWN_WALK, UP_RUN, UP_WALK, posturesOfGait } from './stairGaits.ts';
+import type { FeetGait } from './stairGaits.ts';
 
 export interface Motion {
   readonly seconds: number;
@@ -17,6 +19,8 @@ export interface Motion {
   readonly rows: readonly Row[];
   /** Straight to the next posture and quickly, where it is a blow, and round and even where it is a walk. */
   readonly snap: boolean;
+  /** It is a pose that says where its feet are, as on one knee: each goes there, and is not left where it stood for being near. */
+  readonly ownPlaces?: boolean;
 }
 
 /** The same said of both sides: `both({ Arm: 10 })` is the left and the right arm ten degrees forward. */
@@ -264,6 +268,43 @@ const RUN = gait(
   }),
 );
 
+/** A gait that was laid down by its feet, `stairGaits.ts`. `swings` is how far the arms go, `out` how far from the body they are held, `looks` how far down the eyes are. */
+function onStairs(
+  feet: FeetGait,
+  {
+    swings,
+    out,
+    elbow,
+    looks,
+    stoops,
+    turns,
+  }: Readonly<Record<'swings' | 'out' | 'elbow' | 'looks' | 'stoops' | 'turns', number>>,
+): Motion {
+  const rows = posturesOfGait(feet, (p) => ({
+    /* The arm goes forward with the other side's leg. */
+    turn: -turns * wave(p),
+    spineTurn: turns * 0.9 * wave(p),
+    chestTurn: turns * 1.1 * wave(p),
+    headTurn: -turns * wave(p),
+    spineLean: stoops * 0.6,
+    chestLean: stoops * 0.4,
+    headLean: looks,
+    lArm: 4 - swings * wave(p),
+    rArm: 4 + swings * wave(p),
+    lElbow: elbow - swings * 0.3 * wave(p),
+    rElbow: elbow + swings * 0.3 * wave(p),
+    ...both({ ArmOut: out, ArmRoll: 18, Fist: 0.45, LegOut: 2, LegRoll: 5 }),
+  })).map((posture) => rowOf(posture, STAND));
+  return {
+    seconds: feet.seconds,
+    loop: true,
+    hit: 0,
+    snap: false,
+    at: rows.map((_, i) => (i / rows.length) * feet.seconds),
+    rows,
+  };
+}
+
 const ROWING = rowOf(
   both({ Leg: 78, Knee: 62, LegOut: 9, ArmOut: 14, ArmRoll: 10, Fist: 1, Hand: 0 }),
   STAND,
@@ -313,6 +354,11 @@ export const MOTIONS = {
   ),
   walk: WALK,
   run: RUN,
+  /* Short quick steps for stairs and steep ground, whose hips keep to their line and whose heels stay low. */
+  walkDown: onStairs(DOWN_WALK, { swings: 12, out: 14, elbow: 34, looks: 16, stoops: 4, turns: 3 }),
+  walkUp: onStairs(UP_WALK, { swings: 16, out: 10, elbow: 38, looks: 2, stoops: 12, turns: 4 }),
+  runDown: onStairs(DOWN_RUN, { swings: 20, out: 26, elbow: 78, looks: 16, stoops: 6, turns: 5 }),
+  runUp: onStairs(UP_RUN, { swings: 34, out: 14, elbow: 86, looks: -4, stoops: 14, turns: 7 }),
   jump: motion(0.5, [
     [
       0,
@@ -366,28 +412,57 @@ export const MOTIONS = {
     ],
     [0.3, {}],
   ]),
-  crouch: sway(
-    3,
-    rowOf(
-      {
-        lean: 6,
-        spineLean: 26,
-        chestLean: 12,
-        headLean: -24,
-        lLeg: 88,
-        lKnee: 116,
-        lAnkle: 26,
-        rLeg: 52,
-        rKnee: 128,
-        rAnkle: 26,
-        rToe: 34,
-        ...both({ Arm: 40, Elbow: 62, ArmOut: 14, LegOut: 12 }),
-      },
-      STAND,
+  crouch: {
+    ...sway(
+      3,
+      rowOf(
+        {
+          lean: 6,
+          spineLean: 26,
+          chestLean: 12,
+          headLean: -24,
+          lLeg: 88,
+          lKnee: 116,
+          lAnkle: 26,
+          rLeg: 52,
+          rKnee: 128,
+          rAnkle: 26,
+          rToe: 34,
+          ...both({ Arm: 40, Elbow: 62, ArmOut: 14, LegOut: 12 }),
+        },
+        STAND,
+      ),
+      { chestLean: 10 },
+      { chestLean: 14 },
     ),
-    { chestLean: 10 },
-    { chestLean: 14 },
-  ),
+    ownPlaces: true,
+  },
+  /* On the right knee, with the left foot flat ahead of it and the toes of the right one under them: for something on the ground, or to be out of sight. */
+  kneel: {
+    ...sway(
+      3.4,
+      rowOf(
+        {
+          lean: 4,
+          spineLean: 8,
+          chestLean: 6,
+          headLean: -10,
+          lLeg: 90,
+          lKnee: 93,
+          lAnkle: 3,
+          rLeg: 2,
+          rKnee: 100,
+          rAnkle: 8,
+          rToe: 52,
+          ...both({ Arm: 14, Elbow: 34, ArmOut: 12, LegOut: 9 }),
+        },
+        STAND,
+      ),
+      { chestLean: 4 },
+      { chestLean: 7 },
+    ),
+    ownPlaces: true,
+  },
   /* On a seat, a hand on each thigh, the forearms forward and apart: turned in, the hands met in the lap. */
   sit: sway(
     4,

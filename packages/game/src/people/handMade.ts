@@ -15,6 +15,7 @@ import type {
   Triple,
 } from '../project/types.ts';
 import { degreesFrom, quaternionFrom } from '../runtime/math.ts';
+import { gaitOf, ontoSlope } from './gait.ts';
 import { motionNamed, sampleMotion } from './motions.ts';
 import { CHANNELS, applyRow, createPlaced, rootOfRow, turnsOfRow } from './posture.ts';
 import type { Placed, Row } from './posture.ts';
@@ -344,7 +345,7 @@ export const UPPER: ReadonlySet<string> = new Set(
 
 /**
  * Whatever a name means for a person, read at a part of the way through it as turns and a move: an animation made here, or
- * one of the engine's motions. Answers whether the name meant either; `row` is room for a motion's posture.
+ * one of the engine's motions, whose walk and run are what they are on ground as steep as `slope`. Answers whether the name meant either; `row` is room for a motion's posture.
  */
 export function turnsOfName(
   project: ProjectData,
@@ -354,6 +355,7 @@ export function turnsOfName(
   row: Row,
   turns: Q[],
   move: [number, number, number],
+  slope = 0,
 ): boolean {
   const made = handMadeFor(project, name, (one) => one.skeleton === 'person');
   if (made !== null) {
@@ -365,6 +367,8 @@ export function turnsOfName(
   const motion = motionNamed(name);
   if (motion === undefined) return false;
   sampleMotion(motion, part * motion.seconds, row);
+  const gait = gaitOf(motion);
+  if (gait !== undefined) ontoSlope(gait, part, slope, row);
   turnsOfRow(row).forEach((q, j) => (turns[j] as Q).splice(0, 4, ...q));
   move.splice(0, 3, ...rootOfRow(rig, row));
   return true;

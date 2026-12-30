@@ -100,6 +100,30 @@ describe('a whole clip on a body it was not recorded on', () => {
     });
   });
 
+  it('SAYS WHICH JOINT IS PAST WHERE IT GOES, before and after, and not only how deep an arm is', () => {
+    const { touch, limits } = body({ hips: 0.29 });
+    /* The left elbow 50 the wrong way of how it was built, all along: a recording's own fault, and nothing that touches. */
+    const clip = clipOf(1, (t) => {
+      const pose = frames(walk())[Math.round(t * 29)] as Pose;
+      return bent(pose, 'leftForearm', X, 50);
+    });
+    const how = { person: PARTS, rest: REST } as const;
+    const { past, gave } = fitClip(clip, touch, { ...how, limits });
+    expect(past.joint).toBe('leftForearm');
+    const elbow = of('leftForearm');
+    const own = bent(standing(), 'leftForearm', X, 50).rotation;
+    expect(own.slice(elbow * 4, elbow * 4 + 4)).toEqual(
+      (frames(clip)[9] as Pose).rotation.slice(elbow * 4, elbow * 4 + 4),
+    );
+    expect(past.before).toBeGreaterThan(20);
+    expect(past.before).toBeCloseTo(limits.pastOf(elbow, own, elbow * 4), 3);
+    /* Asked to keep joints to how far they go it brings it most of the way back. */
+    expect(past.after).toBeLessThan(past.before / 3);
+    expect(gave.some(({ name }) => name === 'leftForearm')).toBe(true);
+    /* And without limits nobody can say. */
+    expect(fitClip(clip, touch, how).past).toEqual({ before: 0, after: 0, joint: '' });
+  });
+
   it('GIVES LEAST: what nothing touches is not turned at all, and a clip with nothing wrong is given back', () => {
     const { touch } = body();
     const clip = walk(0.02, 8);
@@ -140,6 +164,20 @@ describe('a whole clip on a body it was not recorded on', () => {
       /* The knees say it first: kept apart with both feet held, they bow out. */
       for (const knee of ['leftShin', 'rightShin'])
         parted = Math.max(parted, over(seen(was, knee), seen(now, knee)));
+    });
+    expect(parted).toBeLessThan(0.006);
+  });
+
+  it('LETS BY WHAT WAS BUILT IN EACH OTHER: thighs of somebody heavy, deeper than any that brush, which no turn of a leg can mend', () => {
+    /* Each of them four and a half centimetres over the middle: nine in the other as they stand. */
+    const { touch } = body({ hips: 0.2, apart: -0.045 });
+    const clip = walk(0.03, 9);
+    const { clip: fitted } = fitClip(clip, touch, { person: PARTS, rest: REST, gives: 'all' });
+    const [a, b] = [frames(clip), frames(fitted)];
+    let parted = 0;
+    a.forEach((was, f) => {
+      for (const joint of ['leftShin', 'rightShin', 'leftFoot', 'rightFoot', 'hips'])
+        parted = Math.max(parted, over(seen(was, joint), seen(b[f] as Pose, joint)));
     });
     expect(parted).toBeLessThan(0.006);
   });

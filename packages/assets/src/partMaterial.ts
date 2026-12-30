@@ -38,7 +38,16 @@ export function writePartMaterial(
   out.occlusionStrength = part.occlusionStrength;
   out.cutout = part.cutout;
   out.doubleSided = part.doubleSided;
-  out.model = part.finish;
-  out.modelMap = at(textures, part.finishMap);
+  /* The ends of strands come and go by dots and not at a line, and hair answers its surroundings less than what is flat does. */
+  const wasHair = out.model?.kind === 'hair';
+  const isHair = part.finish?.kind === 'hair';
+  if (isHair || wasHair) {
+    out.cutoutMode = isHair ? 'dithered' : 'hard';
+    out.environmentGain = isHair ? 0.6 : 1;
+  }
+  /* A material has one model: a surface with baked light has no coat and no sheen. */
+  const light = part.light ?? null;
+  out.model = light === null ? part.finish : light.model;
+  out.modelMap = light === null ? at(textures, part.finishMap) : light.page;
   return out;
 }

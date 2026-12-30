@@ -1,5 +1,6 @@
 import type { ScheduleClock } from '../ambientLoop.ts';
 import { clamp01 } from '../filters.ts';
+import { Written } from './written.ts';
 
 /**
  * One bus: everything that reaches it, through whatever it inserts, at whatever level it is set to.
@@ -103,7 +104,7 @@ export class MixBus {
    * disconnects `input` and would otherwise silently drop it the next time an insert is added.
    */
   private readonly inputTaps: AudioNode[] = [];
-  private readonly sends = new Map<MixBus, GainNode>();
+  private readonly sends = new Map<MixBus, { readonly node: GainNode; readonly gain: Written }>();
   /**
    * What each send was last asked for.
    *
@@ -112,6 +113,8 @@ export class MixBus {
    * going. A snapshot capturing sends would otherwise record whatever instant it happened to ask on.
    */
   private readonly sendAmounts = new Map<MixBus, number>();
+  /** Where the fader is at any moment, a film's included, which has no "now" to ask. See `written.ts`. */
+  private readonly gain: Written;
   private levelValue: number;
   private mutedValue = false;
   private soloedValue = false;
@@ -144,7 +147,8 @@ export class MixBus {
     this.parent = options.parent ?? null;
 
     this.input = context.createGain();
-    this.input.gain.value = this.levelValue;
+    this.gain = new Written(this.input.gain);
+    this.gain.begin(this.levelValue);
     this.tap = context.createGain();
     this.output = context.createGain();
 
@@ -188,14 +192,15 @@ export class MixBus {
    * node per frame is a graph that grows until the page stops.
    */
   send(returnBus: MixBus, amount: number): void {
-    let gain = this.sends.get(returnBus);
-    if (gain === undefined) {
-      gain = this.context.createGain();
+    let sent = this.sends.get(returnBus);
+    if (sent === undefined) {
+      const node = this.context.createGain();
+      sent = { node, gain: new Written(node.gain) };
       // At zero, then ramped: a send that springs into existence at full level is a click.
-      gain.gain.value = 0;
-      this.tap.connect(gain);
-      gain.connect(returnBus.input);
-      this.sends.set(returnBus, gain);
+      sent.gain.begin(0);
+      this.tap.connect(node);
+      node.connect(returnBus.input);
+      this.sends.set(returnBus, sent);
     }
     /*
      * Floored at zero and not ceilinged at one. A send above unity is ordinary on a console — it is
@@ -205,7 +210,7 @@ export class MixBus {
      */
     const floored = Number.isFinite(amount) ? Math.max(0, amount) : 0;
     this.sendAmounts.set(returnBus, floored);
-    this.ramp(gain.gain, floored);
+    sent.gain.toward(floored, this.scheduleAt(), RAMP);
   }
 
   /** What this bus was last asked to send to that return, or 0 if it has never sent to it. */
@@ -235,11 +240,10 @@ export class MixBus {
     this.levelValue = clamp01(level);
     const at = this.scheduleAt();
     const target = this.mutedValue ? 0 : this.levelValue * this.soloGateValue * this.duckFactor;
-    this.input.gain.cancelScheduledValues(at);
     // A third of the span as the time constant: `setTargetAtTime` is asymptotic, and three time
     // constants is where it is within five per cent of the target, which is where a listener
     // stops hearing it move.
-    this.input.gain.setTargetAtTime(target, at, Math.max(seconds, 1e-3) / 3);
+    this.gain.toward(target, at, Math.max(seconds, 1e-3) / 3);
   }
 
   /**
@@ -255,20 +259,19 @@ export class MixBus {
     this.duckFactor = clamp01(factor);
     const at = this.scheduleAt();
     const target = this.mutedValue ? 0 : this.levelValue * this.soloGateValue * this.duckFactor;
-    this.input.gain.cancelScheduledValues(at);
     if (seconds <= 0) {
-      this.input.gain.setTargetAtTime(target, at, RAMP);
+      this.gain.toward(target, at, RAMP);
       return;
     }
     /*
      * Linear, because a linear ramp actually *reaches* its target where `setTargetAtTime` only ever
      * approaches it — and a score still faintly audible under the next scene is the bug this is
-     * for. From wherever the parameter actually is rather than from where it was last set, because
+     * for. From wherever the level has got to rather than from where it was last set, because
      * cancelling a ramp mid-flight leaves the value between the two and a fade that starts by
-     * jumping back is an audible click.
+     * jumping back is an audible click. Asked of what was written and not of `gain.value`, which
+     * in an offline render says where the level began for the whole of it.
      */
-    this.input.gain.setValueAtTime(this.input.gain.value, at);
-    this.input.gain.linearRampToValueAtTime(target, at + Math.max(seconds, 0.001));
+    this.gain.line(target, at, Math.max(seconds, 0.001));
   }
 
   /** What this bus is ducked to, 1 when it is not. See `duck`. */
@@ -303,9 +306,10 @@ export class MixBus {
    * fader that sometimes does not take, and is nearly impossible to reproduce deliberately.
    */
   private applyGain(): void {
-    this.ramp(
-      this.input.gain,
+    this.gain.toward(
       this.mutedValue ? 0 : this.levelValue * this.soloGateValue * this.duckFactor,
+      this.scheduleAt(),
+      RAMP,
     );
   }
 
@@ -339,18 +343,6 @@ export class MixBus {
     }
     node.connect(this.output);
 
-    for (const gain of this.sends.values()) this.tap.connect(gain);
-  }
-
-  /**
-   * Every parameter move is ramped and every one lands on the console's instant.
-   *
-   * `scheduleAt`, never `currentTime`: offline there is no now, and a move left to the clock lands
-   * on instant zero along with every other move a render ever makes.
-   */
-  private ramp(param: AudioParam, value: number): void {
-    const at = this.scheduleAt();
-    param.cancelScheduledValues(at);
-    param.setTargetAtTime(value, at, RAMP);
+    for (const { node: send } of this.sends.values()) this.tap.connect(send);
   }
 }

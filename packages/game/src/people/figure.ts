@@ -43,6 +43,14 @@ export interface Figure {
     readonly shade: MeshData;
     /** What their hair is grown from, where that was asked for and they have any. */
     readonly comb?: Comb;
+    /** What their face does, where that was asked for: which point of the shared body each corner of `mesh` is, and how far each of the head's goes, a shape at a time (`real/does.ts`). */
+    readonly does?: {
+      readonly pointOf: readonly number[];
+      readonly first: number;
+      readonly moves: readonly Float32Array[];
+      readonly points: Float32Array;
+      readonly mouth: MeshData;
+    };
   };
 }
 

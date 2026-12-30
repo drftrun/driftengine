@@ -1,6 +1,6 @@
 ---
 title: Importing models
-description: Reading glTF, OBJ, STL, USD, 3MF, FBX and Blender files, at build time with the baker or in a worker when a player brings a file.
+description: Reading glTF, OBJ, STL, USD, 3MF, FBX and Blender files: baked into a .drft for what you ship, or in a worker when a player brings one.
 packages: ['@driftengine/assets']
 covers: ['Assets']
 areas: ['assets']
@@ -16,7 +16,7 @@ reaches the screen by one path.
 
 The example is a turntable with three models made for it, a lantern as glTF, a vase as OBJ with its
 material file, and a gear as STL, and it takes any model you drop on the page, with the files it
-names dropped beside it. It is 28.7 KB gzipped on top of core.
+names dropped beside it. It is 42.8 KB gzipped on top of core.
 
 <!-- run: models -->
 
@@ -265,29 +265,20 @@ reflectivity, cutout, blend, sidedness, glass and copies. `writePartMaterial` tu
 renderer's material, and `PartDraws` draws any list of them by the same rules as `draw()`. The
 [`.drft` chapter](drft.md) covers what else a container holds and how a loader streams it.
 
-## Baking for a release
+## Work in any format, ship .drft
 
-What ships should be baked: a `.drft` is laid out to be uploaded as it arrives, carries a coarse
-outline to draw while the rest streams, and needs none of the work above at load. The baker runs
-from a checkout of the engine:
-
-```sh
-npm run bake -- path/to/model.glb -o public/model.drft
-npm run bake -- ./a-bought-bundle -o public/model.drft
-```
-
-Given a folder, it takes the best-supported format in it and says what it passed over. It welds,
-quantises, builds the outline and the levels of detail, and can cap or re-encode textures, build
-colliders, and hand a `.blend` it cannot read to an installed Blender, saying which route each file
-took. [Command-line tools](cli.md) lists its options.
-
-A game that keeps a model as a `.glb`, because it dresses the meshes itself or swaps one character for
-another, ships that file packed instead:
+Keep the file you work on in whatever program made it, and ship what is baked from it. A `.drft` lies the way a graphics card
+takes it, so it is uploaded as it arrives. It has a coarse outline to draw while the rest streams, its pictures are inside, and
+nothing on this page has to be done while a player waits. It is a task of [`@driftengine/cli`](cli.md), which is installed first:
 
 ```sh
-npx driftengine-pack person.glb -o public/person.glb
+npx driftengine bake path/to/model.glb -o public/model.drft --pack
+npx driftengine bake ./a-bought-bundle -o public/model.drft
 ```
 
-It says the same in a fifth of the bytes, with its names, joints, shape keys and clips where they were,
-and `readModel` reads it as it read the other. [Command-line tools](cli.md) says what it rounds and by how
-much.
+[The plugin](cli.md#in-your-build) does the same in a build, for every model the game imports. Given a folder, `bake` takes the format it
+reads best and says what it passed over. [The driftengine command](cli.md#models) has the rest: smaller pictures, bodies to bump
+into, and what is done with a `.blend`.
+
+A game that dresses its meshes itself, or swaps one character for another, ships a `.drft` too. `readModel` reads it in the same
+shape as every other format, with its names, joints, shape keys and clips where they were, so only the file's name changes.

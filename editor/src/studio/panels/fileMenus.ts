@@ -32,6 +32,9 @@ export interface FileCalls {
   readonly put: (entity: EntityData) => void;
   /** A model downloaded as GLB or `.drft`, with the animations made here that it can do. */
   readonly export?: (path: string, as: 'glb' | 'drft') => void;
+  /** Work on a model by itself: its parts, surfaces and shapes. */
+  readonly model?: (path: string) => void;
+  readonly newModel?: () => void;
   /** Show a timeline, the moves of a fighter, a screen or a material where they are worked on. */
   readonly panel: (
     part: 'timelines' | 'moves' | 'screens' | 'materials' | 'animations',
@@ -39,6 +42,18 @@ export interface FileCalls {
   ) => void;
   /** Ask whether the game is to be a program of its own, and make it one. `gone` is what its scenes lose by it. */
   readonly custom: (why: string) => void;
+}
+
+/** Make a model the engine's own file, and say what came of it. */
+export async function makeDrft(session: Session, path: string): Promise<void> {
+  tell('Making it a .drft…');
+  try {
+    const { asDrft, saysOf } = await import('./asDrft.ts');
+    const made = await asDrft(session, path);
+    if (made !== null) tell(saysOf(made), 'good');
+  } catch (error) {
+    tell(error instanceof Error ? error.message : String(error), 'bad');
+  }
 }
 
 export function saveFile(blob: Blob | undefined, name: string): void {
@@ -113,7 +128,14 @@ function assetMenu(session: Session, path: string, calls: FileCalls): MenuEntry[
       : []),
     asset.kind === 'sound'
       ? { label: 'Listen', icon: 'play', act: listen }
-      : { label: 'Open', icon: 'eye', act: () => calls.look(path) },
+      : asset.kind === 'model' && calls.model !== undefined
+        ? {
+            label: 'Work on it…',
+            icon: 'model',
+            hint: 'Its parts, shapes, surfaces, light and movements',
+            act: () => calls.model?.(path),
+          }
+        : { label: 'Open', icon: 'eye', act: () => calls.look(path) },
     {
       label: 'Rename…',
       icon: 'text',
@@ -152,6 +174,16 @@ function assetMenu(session: Session, path: string, calls: FileCalls): MenuEntry[
       icon: 'download',
       act: () => saveFile(session.assets.get(path), name),
     },
+    ...(asset.kind !== 'model' || /\.drft$/i.test(path)
+      ? []
+      : ([
+          {
+            label: 'Make it a .drft',
+            icon: 'boxes',
+            hint: 'Smaller, and sooner there',
+            act: () => void makeDrft(session, path),
+          },
+        ] satisfies MenuEntry[])),
     ...(asset.kind !== 'model' || calls.export === undefined
       ? []
       : ([
@@ -217,7 +249,12 @@ function scriptMenu(session: Session, path: string, calls: FileCalls): MenuEntry
         const go = (): void =>
           void session.change({
             label: `Delete ${name}`,
-            edits: [{ remove: ['scripts', path] }],
+            edits: [
+              { remove: ['scripts', path] },
+              ...(session.project.drawings?.[path] === undefined
+                ? []
+                : [{ remove: ['drawings', path] }]),
+            ],
           });
         if (uses === 0) go();
         else
@@ -329,7 +366,15 @@ function shaderMenu(session: Session, path: string, calls: FileCalls): MenuEntry
       act: () => {
         const uses = wearing(session.project, type);
         const go = (): void =>
-          void session.change({ label: `Delete ${name}`, edits: [{ remove: ['shaders', path] }] });
+          void session.change({
+            label: `Delete ${name}`,
+            edits: [
+              { remove: ['shaders', path] },
+              ...(session.project.drawings?.[path] === undefined
+                ? []
+                : [{ remove: ['drawings', path] }]),
+            ],
+          });
         if (uses === 0) go();
         else
           void confirmFirst(
@@ -529,5 +574,7 @@ export function openFile(session: Session, path: string, calls: FileCalls): void
   if (part !== undefined && id !== undefined) return openPart(part as Part, id, calls);
   if (!path.startsWith('assets/')) return calls.text(path);
   if (session.project.assets[path]?.kind === 'sound') listenTo(session, path);
+  else if (session.project.assets[path]?.kind === 'model' && calls.model !== undefined)
+    calls.model(path);
   else calls.look(path);
 }

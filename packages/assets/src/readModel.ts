@@ -21,6 +21,7 @@
  * decision, and `demo/showroom.ts` runs it in a worker.
  */
 
+import { drftAsModel, isDrft } from './drftAsModel.ts';
 import type { MeshData } from '@driftengine/drft';
 import type { AnimationClip, DrftLight, DrftMaterial, DrftNode, DrftSkin } from '@driftengine/drft';
 import { DrftError } from '@driftengine/drft';
@@ -36,6 +37,7 @@ import { parseMtl, parseObj } from './obj.ts';
 import { parseStl } from './stl.ts';
 import { parseUsda, usdzToMeshes } from './usd.ts';
 import { threeMfToMeshes } from './threemf.ts';
+import { readBvh } from './bvh.ts';
 import { kn5ToMeshes, toDrftNodes } from './kn5.ts';
 import { describeRecognised, recognise } from './recognise.ts';
 import { readBlend } from './blend.ts';
@@ -65,6 +67,7 @@ export const MODEL_FORMATS: readonly { ext: string; tier: number; note: string }
     tier: 2,
     note: 'Blender, read directly; modifiers, rigs and constraints are refused and baked through Blender',
   },
+  { ext: '.bvh', tier: 2, note: 'BVH, a skeleton and one recorded movement, with nobody on it' },
 ];
 
 /** Whether this project has a reader for an extension. Lower case or not. */
@@ -120,6 +123,14 @@ export interface ModelSource {
    * file that was meant to be seen, the refusal says what it is instead. What comes back has a speck for a mesh.
    */
   readonly bareSkeletons?: boolean;
+  /**
+   * Which of the file's sets of coordinates says where on a page of baked light a vertex is: its number (glTF, FBX and Blender,
+   * 1 for the second) or its name (FBX, Blender, a USD primvar). It becomes `MeshData.lightmapUvs`.
+   *
+   * **Never guessed**: a second set is as often for occlusion or a decal, and light read by the wrong one is noise on every wall.
+   * A set that is there and not carried is named in `warnings`. A glTF whose material has a lightmap extension needs none of this.
+   */
+  readonly lightmapUv?: number | string;
 }
 
 /** What a reader found, before anything is oriented, welded or written. */
@@ -188,7 +199,7 @@ export interface ModelImport {
 
 function needed(ext: string, capability: string): DrftError {
   return new DrftError(
-    `${ext} needs a "${capability}" to be read. Bake it with \`npm run bake\`, which supplies one, ` +
+    `${ext} needs a "${capability}" to be read. Bake it with \`npx driftengine bake\`, which supplies one, ` +
       `or pass ${capability} to readModel.`,
   );
 }
@@ -212,7 +223,7 @@ export async function readModel(source: ModelSource): Promise<ModelImport> {
  * **This used to be left to the caller and the caller is where it went missing.** A reader
  * reports a texture as a *name* and fills `bytes` only where the format carried the image
  * inline, so a `.glb` was fine and every other format handed back references pointing at
- * nothing. Two hosts then wrote the same loop to fix that: `scripts/bake.ts` walks
+ * nothing. Two hosts then wrote the same loop to fix that: the baker walks
  * `assetCandidates` against the model's folder and a search root, and a browser consumer walked
  * the same candidates against a zip's entry list — after shipping for months without it, which
  * is what made a bought archive draw untextured with its images two folders away inside itself.
@@ -275,7 +286,12 @@ async function dispatch(source: ModelSource): Promise<ModelImport> {
   const { name, bytes } = source;
   /* Only glTF reads this today, and it is passed as the whole option object so a second field
      costs one line here rather than one per reader. */
-  const options = { deriveTangents: source.deriveTangents ?? true };
+  const { lightmapUv } = source;
+  const options = {
+    deriveTangents: source.deriveTangents ?? true,
+    ...(lightmapUv === undefined ? {} : { lightmapUv }),
+  };
+  const named = typeof lightmapUv === 'number' ? undefined : lightmapUv;
   const buffer = bytes.buffer.slice(
     bytes.byteOffset,
     bytes.byteOffset + bytes.byteLength,
@@ -287,6 +303,9 @@ async function dispatch(source: ModelSource): Promise<ModelImport> {
    * for should say so and name the export that works, rather than reaching a parser that
    * fails on bytes it was never going to understand.
    */
+  /* One of ours, by what it is and not by what it is called: baking a model asks nothing more of a game than another name. */
+  if (isDrft(bytes)) return drftAsModel(buffer);
+
   const foreign = recognise(bytes);
   if (foreign !== null) throw new DrftError(describeRecognised(foreign, name));
 
@@ -304,6 +323,21 @@ async function dispatch(source: ModelSource): Promise<ModelImport> {
   if (ext === '.gltf') {
     const { doc, buffers } = await openGltf(source);
     return complete({ ...gltfToMeshes(doc, buffers, options), ...readGltfSkins(doc, buffers) });
+  }
+
+  if (ext === '.bvh') {
+    const { skin, clip, scale, framesPerSec } = readBvh(
+      new TextDecoder().decode(bytes),
+      name.replace(/^.*[/\\]/, '').replace(/\.bvh$/i, ''),
+    );
+    const notes = [
+      `bvh: ${skin.joints.length} joints, ${clip.durationSec.toFixed(2)} s at ${Math.round(framesPerSec)} pictures a second`,
+    ];
+    if (scale !== 1)
+      notes.push(
+        `bvh: the format says no unit; its numbers were taken times ${scale.toPrecision(3)}, which makes this somebody of about 1.7 m`,
+      );
+    return complete({ meshes: [], warnings: [], skins: [skin], clips: [clip] }, notes);
   }
 
   if (ext === '.obj') {
@@ -366,7 +400,9 @@ async function dispatch(source: ModelSource): Promise<ModelImport> {
      * zip container that needs no decompressor at all.
      */
     const result =
-      ext === '.usdz' ? usdzToMeshes(buffer) : parseUsda(new TextDecoder().decode(bytes));
+      ext === '.usdz'
+        ? usdzToMeshes(buffer, named)
+        : parseUsda(new TextDecoder().decode(bytes), named);
     const notes =
       result.unitScale === 1
         ? []
@@ -407,7 +443,7 @@ async function dispatch(source: ModelSource): Promise<ModelImport> {
 
   if (ext === '.fbx') {
     if (source.inflate === undefined) throw needed('.fbx', 'inflate');
-    const result = fbxToMeshes(buffer, source.inflate, source.bareSkeletons === true);
+    const result = fbxToMeshes(buffer, source.inflate, source.bareSkeletons === true, lightmapUv);
     return {
       meshes: result.meshes,
       warnings: [
@@ -441,9 +477,13 @@ async function dispatch(source: ModelSource): Promise<ModelImport> {
      * it share every step after the document. A file needing evaluation throws
      * `BlendNeedsBlender`, which the baker answers by asking Blender.
      */
-    const result = await readBlend(bytes, source.decompress);
+    const result = await readBlend(bytes, source.decompress, lightmapUv);
     const parts = [result.binary];
-    const read = gltfToMeshes(result.doc, parts, options);
+    const read = gltfToMeshes(
+      result.doc,
+      parts,
+      lightmapUv === undefined ? options : { ...options, lightmapUv: 1 },
+    );
     const said = [...result.approximations, ...result.warnings];
     const shown = said.slice(0, 8);
     return complete(

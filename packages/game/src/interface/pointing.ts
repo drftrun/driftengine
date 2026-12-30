@@ -1,12 +1,13 @@
 /**
  * A pointer, the keys and a controller on one screen: what is under the first, what the others are on, and what a press says.
  *
- * Focus goes through what can be pressed in the order it is in the file, as `@driftengine/ui2d` has it. An arrow on a slider
- * moves the slider, and anywhere else it goes to the next one or the one before.
+ * Tab goes through what can be pressed in the order it is in the file, and an arrow goes to what stands that way on the screen, as `@driftengine/ui2d`
+ * has both. To the left and right on a slider it moves the slider.
  */
 import {
   resetUiInput,
   routeScrollWheel,
+  routeUiDirection,
   routeUiKey,
   routeUiPointer,
   scrollBy,
@@ -15,7 +16,7 @@ import {
   uiFocusPrevious,
   uiHitTest,
 } from '@driftengine/ui2d';
-import type { UiNode } from '@driftengine/ui2d';
+import type { UiDirection, UiNode } from '@driftengine/ui2d';
 import { slid } from '../runtime/screens.ts';
 import type { Made } from './made.ts';
 import { knobOf } from './paint.ts';
@@ -24,6 +25,13 @@ import type { Part } from './parts.ts';
 /** A part was pressed, or set to a value. */
 export type Pressed = (made: Made, part: Part, value: number | null) => void;
 
+/** Which way each arrow goes. */
+const WAYS: Readonly<Record<string, UiDirection>> = {
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+};
 /** Past so many pixels of its own a finger is moving a list and not pressing what is in it. */
 const DRAGS = 8;
 
@@ -139,11 +147,16 @@ export class Pointing {
         return true;
       }
     }
-    if (code === 'Tab' || code.startsWith('Arrow')) {
-      const back = code === 'Tab' ? shift : code === 'ArrowUp' || code === 'ArrowLeft';
+    const way = WAYS[code];
+    if (way !== undefined) {
+      routeUiDirection(input, stage, way);
+      this.reveal();
+      return true;
+    }
+    if (code === 'Tab') {
       setUiFocus(
         input,
-        back ? uiFocusPrevious(stage, input.focused) : uiFocusNext(stage, input.focused),
+        shift ? uiFocusPrevious(stage, input.focused) : uiFocusNext(stage, input.focused),
       );
       this.reveal();
       return true;

@@ -474,6 +474,14 @@ export interface RenderQuality {
    * than the frame it was taking. Six keeps the old behaviour exactly.
    */
   readonly liveShadowFacesPerFrame: number;
+  /**
+   * How many lamps at once shade what moves: 1, or 2.
+   *
+   * The one that lights the mover most always does. A second is worth it between two lamps of a street or in a room with one in each corner, where whoever
+   * walks has a shadow on either side. It costs six more faces a frame of what moves, and no memory: the map it takes is there for the hand-over from one
+   * lamp to the next, which with two is a fade out and a fade in instead of both at once. A lamp that gives under a tenth of the first one's light gets none.
+   */
+  readonly movingLampShadows: number;
   readonly water: boolean;
   /** Cells per side; the vertex count is this value plus one, squared. */
   readonly waterResolution: number;
@@ -734,6 +742,14 @@ export interface RenderQuality {
    * framebuffer that never completes.
    */
   readonly sceneSamples: number;
+  /**
+   * With several samples a pixel, whether each is weighed by how bright the eye finds it. WebGPU, with `screenEffects`.
+   *
+   * An edge between something dark and something much brighter is drawn too bright otherwise, and hair over lit skin in rows of bright pixels: `evenEdges.ts`
+   * says why. It costs one pass over the frame that reads every sample, and the samples being kept until then, which is what a phone's memory is short of.
+   * Off by default for that. WebGL2 cannot read a sample and keeps its plain average, whatever is said here.
+   */
+  readonly evenEdges: boolean;
   /**
    * Motion blur, 0 to 1. Off by default.
    *
@@ -1247,6 +1263,7 @@ export const DEFAULT_RENDER_QUALITY: Readonly<RenderQuality> = Object.freeze({
    * crosses between two lamps, which is the moment the handoff exists to smooth over.
    */
   liveShadowFacesPerFrame: 12,
+  movingLampShadows: 1,
   water: true,
   screenEffects: true,
   transparentCanvas: false,
@@ -1339,6 +1356,7 @@ export const DEFAULT_RENDER_QUALITY: Readonly<RenderQuality> = Object.freeze({
    * one at a time in all three consumers, so a device that misbehaves still names its own cause
    * in two reloads.
    */
+  evenEdges: false,
   discardResolvedAttachments: true,
   deferFramePass: true,
   frameGraph: true,
@@ -1425,6 +1443,7 @@ export function resolveRenderQuality(options: RenderQualityOptions = {}): Readon
       options.pointShadowFacesPerFrame ?? DEFAULT_RENDER_QUALITY.pointShadowFacesPerFrame,
     liveShadowFacesPerFrame:
       options.liveShadowFacesPerFrame ?? DEFAULT_RENDER_QUALITY.liveShadowFacesPerFrame,
+    movingLampShadows: options.movingLampShadows ?? DEFAULT_RENDER_QUALITY.movingLampShadows,
     water: options.water ?? DEFAULT_RENDER_QUALITY.water,
     screenEffects: options.screenEffects ?? DEFAULT_RENDER_QUALITY.screenEffects,
     sceneSamples: Math.max(
@@ -1501,6 +1520,7 @@ export function resolveRenderQuality(options: RenderQualityOptions = {}): Readon
       options.waterReflectionScale ?? DEFAULT_RENDER_QUALITY.waterReflectionScale,
     capabilityClamp: options.capabilityClamp ?? DEFAULT_RENDER_QUALITY.capabilityClamp,
     gpuTiming: options.gpuTiming ?? DEFAULT_RENDER_QUALITY.gpuTiming,
+    evenEdges: options.evenEdges ?? DEFAULT_RENDER_QUALITY.evenEdges,
     discardResolvedAttachments:
       options.discardResolvedAttachments ?? DEFAULT_RENDER_QUALITY.discardResolvedAttachments,
     deferFramePass: options.deferFramePass ?? DEFAULT_RENDER_QUALITY.deferFramePass,
@@ -1550,6 +1570,7 @@ export function resolveRenderQuality(options: RenderQualityOptions = {}): Readon
   nonNegative('pointShadowRebakeDistance', quality.pointShadowRebakeDistance);
   positiveInteger('pointShadowFacesPerFrame', quality.pointShadowFacesPerFrame);
   positiveInteger('liveShadowFacesPerFrame', quality.liveShadowFacesPerFrame);
+  positiveInteger('movingLampShadows', quality.movingLampShadows);
   positiveInteger('waterResolution', quality.waterResolution);
   positive('waterReflectionScale', quality.waterReflectionScale);
   positiveInteger('waterReflectionFilterTaps', quality.waterReflectionFilterTaps);

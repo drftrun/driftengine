@@ -1607,10 +1607,12 @@ export class Viewport {
   }
 
   private async begin(scene: string): Promise<void> {
+    /* A game is played as it is, however its light was being looked at. */
+    this.view.baked.show('all');
     this.marks.hidden = true;
     this.screens.element.hidden = true;
     const [compiled, { game }] = await Promise.all([
-      this.session.compile(),
+      this.session.compilePlayed(),
       this.session.compileCode(),
     ]);
     this.session.clearLog();

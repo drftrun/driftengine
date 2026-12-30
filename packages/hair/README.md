@@ -3,7 +3,7 @@
 Hair drawn hair by hair, for what is seen near by: some sixty thousand hairs grown on the device out of a few hundred locks, swinging,
 and shaded by each other. And cards that swing by the same locks, for everything else.
 
-**21,444 bytes gzipped over core**, measured by `scripts/size-gate.test.mjs` against `scripts/fixtures/size/core-and-hair.ts`.
+**25,186 bytes gzipped over core**, measured by `scripts/size-gate.test.mjs` against `scripts/fixtures/size/core-and-hair.ts`.
 
 ```ts
 import { Hair, hairRefusal } from '@driftengine/hair';

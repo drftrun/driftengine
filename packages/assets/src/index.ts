@@ -31,6 +31,7 @@ export { PartDraws } from './partDraws.ts';
  */
 export { dtexTileBytes, tileGridFromDtex } from './dtexTiles.ts';
 export type { DrftFit, DrftLoaderOptions } from './drftLoader.ts';
+export type { SecondLight } from './lightPages.ts';
 /*
  * The loader's own draw-call grouping, exported because a consumer counting draws needs it and was
  * keeping a copy that could not be kept in step. See `drawKey.ts`.
@@ -175,7 +176,7 @@ export type { AsyncInflate } from './fbxInflate.ts';
  * no array holding one repeated number. An importer emits a vertex per triangle corner, which
  * on a real asset is roughly six times more than the model has.
  */
-export { weldMesh, dropDefaultAttributes } from './weld.ts';
+export { weldMesh, dropDefaultAttributes, takeVertices } from './weld.ts';
 export { woundAgainst } from './winding.ts';
 export type { WoundAgainst } from './winding.ts';
 export { facingSheets } from './bake/facingSheets.ts';
@@ -219,6 +220,8 @@ export type { UpAxis } from './orient.ts';
 /* Skins and clips out of a glTF document. See the module for why it is not part of `gltf.ts`. */
 export { readGltfSkins } from './gltfSkin.ts';
 export { mixedPieces, refuseMixed } from './rigidParts.ts';
+/** What a joint's own `drift_limit`, `drift_follows` and `drift_rigid` say, for a file that says it beside the model. */
+export { jointRules } from './jointExtras.ts';
 export type { GltfAnimated, GltfSkin } from './gltfSkin.ts';
 
 /*
@@ -240,11 +243,11 @@ export type { PackOptions, PackPicture, PackReport } from './pack/packModel.ts';
 export type { PackedPart } from './pack/packMesh.ts';
 export { encodeMeshopt } from '@driftengine/drft';
 /*
- * **`drft bake` as a function**, between the read and the write: what `scripts/bake.ts` runs, and
+ * **The bake as a function**, between the read and the write: what `driftengine bake` runs, and
  * what a test or a host with no filesystem runs to bake the way the command does rather than a copy
  * of it. The command keeps only what needs a disk or a flag parser.
  */
-export { bakeModel } from './bake/model.ts';
+export { bakeModel, packing } from './bake/model.ts';
 export type { BakeModelHooks, BakeModelOptions } from './bake/model.ts';
 /* One of its steps on its own, for a host baking a separate level of detail the way the model is. */
 export { withTangentsIfMapped } from './bake/steps.ts';
@@ -373,3 +376,49 @@ export {
 } from './bake/hlod.ts';
 export type { Impostor, ProxyCell, ViewFrame } from './bake/hlod.ts';
 export type { ObjectSdf } from './bake/sdf.ts';
+export { drftAsModel, isDrft } from './drftAsModel.ts';
+/* What of a level is solid and what each triangle of it is, from what is drawn, kept in its file with the tree that searches it. */
+export { LevelSolids, isSolidsData, levelSolids, packSolids, solidsIn } from './levelSolids.ts';
+export { placesOf } from './levelPlaces.ts';
+export type { LevelPlace } from './levelPlaces.ts';
+export type { SolidPart, SolidRole, SolidsOptions } from './levelSolids.ts';
+/* Surfaces made from numbers, by a name, a seed and the years they have stood, and what they are worked out from. */
+export { surfacePattern } from './surface/patterns.ts';
+export type { Pattern, PatternOptions } from './surface/patterns.ts';
+export { PATTERNS } from './surface/patternNames.ts';
+export type { PatternName } from './surface/patternNames.ts';
+export {
+  blurred,
+  cells,
+  hollowsOf,
+  layered,
+  noise,
+  normalsOf,
+  scratches,
+  streaks,
+  surfaceMap,
+} from './surface/maps.ts';
+export type { SurfaceMap } from './surface/maps.ts';
+export type { BvhMotion } from './bvh.ts';
+export { isBvh, readBvh } from './bvh.ts';
+export { clothIn, packCloth } from './wornCloth.ts';
+export type { WornCloth } from './wornCloth.ts';
+export { encodeBc7 } from './bc7Encode.ts';
+export { loadSurfacePicture, SurfacePictures, surfacePicturesOf } from './surfacePictures.ts';
+export type {
+  PictureRenderer,
+  SurfacePicture,
+  SurfacePictureOptions,
+  SurfacePicturesOptions,
+} from './surfacePictures.ts';
+export { packPicture } from './pictureAnswer.ts';
+export type { PackAs } from './pictureAnswer.ts';
+export { writeKtx2 } from './ktx2Write.ts';
+export { Thing, jointProps, jointsOf } from './thing.ts';
+export type { ThingJoint } from './thing.ts';
+export { MARK_KINDS, markPictures } from './surface/marks.ts';
+export type { MarkKind, MarkPictures } from './surface/marks.ts';
+export { loadPuff } from './puffs.ts';
+export type { Puff } from './puffs.ts';
+export { sidesOf } from './bake/sidesOf.ts';
+export type { SidedPart, Sides, SidesOptions } from './bake/sidesOf.ts';

@@ -115,14 +115,14 @@ test("A LIGHT'S CHANNELS REACH THE UNIFORM PATH IN THE AXIS'S FOURTH LANE", () =
   const { gl, values } = fakeGl();
   const channels = new Float32Array(MAX_POINT_LIGHTS).fill(1);
   channels[0] = 2;
-  channels[1] = 300;
+  channels[1] = 600;
   const axes = new Float32Array(MAX_POINT_LIGHTS * 3);
   axes[1] = 1;
   const env = createEnvironment({ lightCount: 3, lightChannels: channels, lightIesAxes: axes });
   bindPointLights(gl, uniforms(), env, 'smooth');
   const sent = values.get('uLightIesAxis[0]') ?? new Float32Array(0);
   expect(Array.from(sent.subarray(0, 4)), 'the axis, then channel 2').toEqual([0, 1, 0, 2]);
-  expect(sent[7], 'a mask past 255 is channel 1').toBe(1);
+  expect(sent[7], 'a mask past what there are is channel 1').toBe(1);
   expect(sent[11], 'and an unnamed light is on channel 1').toBe(1);
 
   const { gl: plainGl, values: plain } = fakeGl();

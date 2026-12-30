@@ -2332,6 +2332,7 @@ button.link {
 }
 .brought {
   position: absolute;
+  z-index: 3;
   left: 10px;
   bottom: 10px;
   width: min(380px, calc(100% - 20px));
@@ -3842,14 +3843,23 @@ button.link {
 .diff .is-gap {
   color: var(--faint);
 }
+.shade-room {
+  container-type: inline-size;
+  height: 100%;
+}
 .shade {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(260px, 42%);
   height: 100%;
 }
-.shade > .code {
+.shade > .code,
+.shade > .flow {
   min-width: 0;
   overflow: hidden;
+}
+/* Nodes want the room, and a ball is as well seen in less of it. */
+.shade:has(> .flow:not([data-shown='words'])) {
+  grid-template-columns: minmax(0, 1fr) minmax(250px, 26%);
 }
 .shade-side {
   display: flex;
@@ -3929,7 +3939,8 @@ button.link {
   font-size: 13px;
 }
 @container (max-width: 620px) {
-  .shade {
+  .shade,
+  .shade:has(> .flow:not([data-shown='words'])) {
     grid-template-columns: none;
     grid-template-rows: 1fr 1fr;
   }
@@ -4346,4 +4357,1058 @@ button.live-command:hover {
   white-space: pre-wrap;
   word-break: break-all;
   user-select: text;
+}
+
+/* A model worked on by itself: what is in it, itself, and what is done to it. */
+.model-bench {
+  height: 100%;
+  min-height: 0;
+  container-type: size;
+}
+.model-grid {
+  display: grid;
+  grid-template:
+    'picture head' auto
+    'picture in' minmax(0, 38fr)
+    'picture to' minmax(0, 62fr) / minmax(0, 1fr) minmax(250px, 290px);
+  height: 100%;
+}
+.model-in,
+.model-to {
+  overflow: auto;
+  min-height: 0;
+  border-left: 1px solid var(--rule);
+  background: var(--surface);
+}
+.model-in {
+  grid-area: in;
+}
+.model-to {
+  grid-area: to;
+  border-top: 1px solid var(--rule);
+}
+.model-parts > .empty {
+  margin: 0;
+  padding: 0 12px 8px;
+}
+.model-grid h3 {
+  margin: 12px 12px 6px;
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 600;
+}
+.model-grid h3.is-warned {
+  color: var(--warn);
+}
+.model-parts {
+  flex: none;
+}
+.model-more {
+  padding-bottom: 14px;
+}
+.model-part,
+.model-line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 7px;
+  align-items: center;
+  width: 100%;
+  margin: 0;
+  padding: 4px 12px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+.model-line {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.model-part span,
+.model-line span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-part i,
+.model-line i {
+  color: var(--faint);
+  font-size: 11.5px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+.model-part:hover {
+  background: var(--hover);
+}
+.model-part.is-on {
+  background: var(--selection);
+}
+.model-part:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.model-wrong {
+  margin: 0;
+  padding: 3px 12px;
+  color: var(--dim);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.model-middle {
+  display: grid;
+  grid-area: picture;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  min-width: 0;
+  min-height: 0;
+}
+.model-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--surface);
+}
+.model-gap {
+  width: 8px;
+}
+.model-light {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 0 4px;
+  color: var(--dim);
+}
+.model-light input {
+  width: 74px;
+}
+.model-room {
+  position: relative;
+  min-height: 0;
+  background: #131418;
+}
+.model-stage,
+.model-stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.model-stage {
+  position: absolute;
+  inset: 0;
+}
+.model-stage canvas {
+  cursor: default;
+  outline: 0;
+  touch-action: none;
+}
+.model-stage canvas.is-held {
+  cursor: grab;
+}
+.model-stage canvas:active {
+  cursor: grabbing;
+}
+.model-stage canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.model-waits {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  margin: 0;
+  color: #a7a7b5;
+  pointer-events: none;
+}
+.model-waits[hidden] {
+  display: none;
+}
+.model-time {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+  border-top: 1px solid var(--rule);
+  background: var(--surface);
+}
+.model-time[hidden] {
+  display: none;
+}
+.model-facts {
+  margin: 0;
+  padding: 5px 12px;
+  border-top: 1px solid var(--rule);
+  background: var(--surface);
+  color: var(--dim);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.model-bench.is-busy .model-facts::after {
+  content: ', working on it';
+}
+.model-head {
+  display: flex;
+  grid-area: head;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--rule);
+  border-left: 1px solid var(--rule);
+  background: var(--surface);
+}
+.model-head b {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-head div {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+.model-chosen {
+  margin: 10px 12px 2px;
+  color: var(--accent);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.model-group {
+  border-bottom: 1px solid var(--rule);
+}
+.model-group summary {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 12px;
+  cursor: pointer;
+  font-size: 13px;
+  list-style: none;
+}
+.model-group summary::-webkit-details-marker {
+  display: none;
+}
+.model-group summary:hover {
+  background: var(--hover);
+}
+.model-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 2px 12px 12px;
+}
+.model-done {
+  margin: 0 0 14px;
+  padding: 0 6px 0 32px;
+  color: var(--faint);
+  font-size: 12.5px;
+}
+.model-done li > button:first-child {
+  max-width: calc(100% - 30px);
+  padding: 3px 4px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.model-done li > button:first-child:hover {
+  background: var(--hover);
+}
+.model-done .tool {
+  vertical-align: middle;
+}
+.model-form {
+  display: grid;
+  gap: 8px;
+  padding: 0 12px 14px;
+}
+.model-form h3 {
+  margin: 12px 0 0;
+  color: var(--ink);
+  font-size: 14px;
+}
+.model-form .model-chosen {
+  margin: 0;
+}
+.model-about {
+  margin: 0;
+  color: var(--dim);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.model-go {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.model-hand {
+  gap: 10px;
+  padding-top: 12px;
+}
+.hand-top {
+  display: grid;
+  gap: 1px;
+}
+.hand-top h3 {
+  margin: 0;
+}
+.hand-top p {
+  overflow: hidden;
+  margin: 0;
+  color: var(--dim);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Eight brushes, four to a line and all of one width, so that a hand finds them without looking. */
+.hand-brushes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+.hand-brushes button {
+  min-height: 32px;
+  padding: 0 2px;
+  border-radius: 6px;
+  background: var(--hover);
+  text-align: center;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.hand-brushes button:hover {
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+.hand-brushes button[aria-checked='true'] {
+  background: var(--fill);
+  color: var(--on-fill);
+}
+.hand-brushes button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* As many to a line as there is room for, and the last line as full as the rest. */
+.hand-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.hand-acts .button {
+  flex: 1 1 76px;
+}
+.hand-state {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 26px;
+  color: var(--dim);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.hand-few {
+  display: flex;
+  flex: none;
+}
+/* The two ways out are always in sight, however little room there is above them. */
+.hand-end {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  display: grid;
+  gap: 8px;
+  margin: 0 -12px -14px;
+  padding: 8px 12px 12px;
+  border-top: 1px solid var(--rule);
+  background: var(--surface);
+}
+.hand-foot {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+/* With room for it, what is in the model has a column of its own. */
+@container (min-width: 1000px) {
+  .model-grid {
+    grid-template:
+      'in picture head' auto
+      'in picture to' minmax(0, 1fr) / 210px minmax(0, 1fr) 290px;
+  }
+  .model-in {
+    border-right: 1px solid var(--rule);
+    border-left: 0;
+  }
+  .model-to {
+    border-top: 0;
+  }
+}
+/* On a narrow one the picture comes first, and what is done to it under it. */
+@container (max-width: 560px) {
+  .model-grid {
+    grid-template:
+      'picture picture' minmax(0, 1.1fr)
+      'head head' auto
+      'in to' minmax(0, 1fr) / 38% minmax(0, 1fr);
+  }
+  .model-in {
+    border-top: 1px solid var(--rule);
+    border-left: 0;
+  }
+}
+.model-alone {
+  display: grid;
+  grid-template-rows: 44px minmax(0, 1fr);
+  height: 100dvh;
+}
+.model-alone .bar b {
+  margin-left: 6px;
+}
+.model-alone .bar .empty {
+  padding: 0;
+}
+.model-alone-end {
+  justify-content: end;
+}
+
+/* ---------------------------------------------------------------- a script as nodes */
+
+.flow {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.flow-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--surface);
+}
+.flow-ways {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+.flow-ways button {
+  padding: 4px 12px;
+}
+.flow-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.flow-tools .button {
+  margin-right: 6px;
+}
+.flow[data-shown='words'] .flow-tools,
+.flow[data-shown='words'] .flow-side,
+.flow[data-shown='nodes'] .flow-body > .code {
+  display: none;
+}
+.flow-body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+.flow[data-shown='both'] .flow-body {
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+}
+.flow-body > .code {
+  min-width: 0;
+  overflow: hidden;
+}
+.flow-side {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+.flow[data-shown='both'] .flow-side {
+  border-left: 1px solid var(--rule);
+}
+.flow-stage {
+  height: 100%;
+}
+.flow-corner {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  width: clamp(220px, 34%, 420px);
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: #000;
+  box-shadow: var(--lift);
+  resize: both;
+}
+.flow-corner > * {
+  height: 100%;
+}
+/* What is worked on a scene with is no use on a picture this small. */
+.flow-corner .view-tools,
+.flow-corner .compass {
+  display: none;
+}
+.flow-said {
+  position: absolute;
+  inset: auto 12px 12px;
+  width: fit-content;
+  max-width: 60ch;
+  margin: 0 auto;
+  padding: 7px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--dim);
+  text-wrap: pretty;
+}
+.flow-said.is-bad {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+.flow-board {
+  --flow-zoom: 1;
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  outline: none;
+  background-color: var(--well);
+  background-image: radial-gradient(circle, var(--edge) 1px, transparent 1.2px);
+  background-position: var(--flow-x, 0) var(--flow-y, 0);
+  background-size: calc(24px * var(--flow-zoom)) calc(24px * var(--flow-zoom));
+  touch-action: none;
+  user-select: none;
+}
+.flow-board:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.flow-board.is-panned {
+  cursor: grabbing;
+}
+.flow-plane {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+.flow-wires {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+}
+.flow-wires path {
+  fill: none;
+  stroke-linecap: round;
+}
+.flow-touch {
+  stroke: transparent;
+  stroke-width: 14px;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.flow-line,
+.flow-pulling {
+  stroke: var(--flow, var(--dim));
+  stroke-width: 2px;
+  pointer-events: none;
+}
+.flow-wires [data-type='flow'] .flow-line,
+.flow-pulling[data-type='flow'] {
+  stroke-width: 2.5px;
+}
+.flow-wires g:hover .flow-line,
+.flow-wires g.is-picked .flow-line {
+  stroke-width: 4px;
+}
+.flow-wires g.is-picked .flow-line {
+  stroke: var(--accent);
+}
+.flow-wires g.is-quiet:not(.is-near, .is-picked) {
+  opacity: 0;
+  pointer-events: none;
+}
+.flow-row > em {
+  color: var(--z);
+  font: 600 11.5px var(--mono);
+}
+.flow-wires g.is-held .flow-line {
+  stroke-opacity: 0.2;
+}
+.flow-wires g.is-live .flow-line {
+  stroke: var(--accent);
+  stroke-dasharray: 10 8;
+  animation: flow-goes 0.5s linear infinite;
+}
+@keyframes flow-goes {
+  to {
+    stroke-dashoffset: -18px;
+  }
+}
+[data-type='flow'] {
+  --flow: var(--ink);
+}
+[data-type='number'] {
+  --flow: var(--code-number);
+}
+[data-type='flag'] {
+  --flow: var(--x);
+}
+[data-type='text'] {
+  --flow: var(--code-string);
+}
+[data-type='thing'] {
+  --flow: var(--z);
+}
+[data-type='any'] {
+  --flow: var(--dim);
+}
+[data-type='pair'] {
+  --flow: var(--y);
+}
+[data-type='three'] {
+  --flow: var(--code-string);
+}
+[data-type='four'] {
+  --flow: var(--code-keyword);
+}
+[data-type='picture'] {
+  --flow: var(--z);
+}
+[data-look='event'],
+[data-look='when'] {
+  --look: var(--x);
+}
+[data-look='do'] {
+  --look: var(--z);
+}
+[data-look='keep'] {
+  --look: var(--code-keyword);
+}
+[data-look='know'] {
+  --look: var(--y);
+}
+[data-look='choose'],
+[data-look='again'],
+[data-look='work'],
+[data-look='words'] {
+  --look: var(--dim);
+}
+.flow-node {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 1px solid color-mix(in srgb, var(--look) 45%, var(--edge));
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1;
+  box-shadow: var(--lift);
+  cursor: grab;
+}
+.flow-node:active {
+  cursor: grabbing;
+}
+.flow-node:focus-visible,
+.flow-node[aria-selected='true'] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.flow-node[data-loose] {
+  border-style: dashed;
+  background: var(--surface);
+}
+.flow-node.is-live {
+  border-color: var(--accent);
+}
+.flow-node > header {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  height: 29px;
+  padding: 0 11px;
+  border-radius: 7px 7px 0 0;
+  background: color-mix(in srgb, var(--look) 20%, var(--raised));
+}
+.flow-node b:has(> .icon) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.flow-node b > .icon {
+  flex: none;
+  color: color-mix(in srgb, var(--look) 70%, var(--ink));
+}
+.flow-node b > span {
+  overflow: hidden;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.flow-node > header b {
+  font-weight: 600;
+}
+.flow-node > header:has(small) {
+  height: 47px;
+}
+.flow-node > header small {
+  overflow: hidden;
+  color: var(--dim);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.flow-rows {
+  display: flex;
+  justify-content: space-between;
+}
+.flow-ins {
+  flex: 1;
+  min-width: 0;
+}
+.flow-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  color: var(--dim);
+}
+.flow-row > span {
+  white-space: nowrap;
+}
+.flow-row.is-in {
+  padding-right: 8px;
+}
+.flow-row.is-out {
+  flex-direction: row-reverse;
+}
+/* A pin's middle is on the node's edge, and what a finger can press is larger than what is seen of it. */
+.flow-pin {
+  position: relative;
+  flex: 0 0 20px;
+  width: 20px;
+  height: 24px;
+  margin-inline: -10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: crosshair;
+}
+.is-out > .flow-pin {
+  margin-inline: -10px;
+}
+.flow-pin::before {
+  position: absolute;
+  inset: 0;
+  width: 9px;
+  height: 9px;
+  margin: auto;
+  border: 2px solid var(--flow);
+  border-radius: 50%;
+  background: var(--raised);
+  content: '';
+}
+.flow-pin[data-type='flow']::before {
+  width: 11px;
+  height: 12px;
+  border: 0;
+  border-radius: 1px;
+  background: var(--flow);
+  clip-path: polygon(0 0, 55% 0, 100% 50%, 55% 100%, 0 100%);
+}
+.flow-pin.is-end {
+  position: absolute;
+  top: -12px;
+  left: -10px;
+  margin: 0;
+}
+.flow-pin.is-end[data-side='out'] {
+  top: -9px;
+  left: -9px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--flow);
+  border-radius: 50%;
+  background: var(--raised);
+  color: var(--flow);
+}
+.flow-pin.is-end[data-side='out']:hover {
+  background: var(--flow);
+  color: var(--raised);
+}
+.flow-pin.is-end[data-side='out']::before {
+  content: none;
+}
+/* An arrow head on the node's edge and over none of its title. */
+.flow-pin.is-end[data-side='in']::before {
+  inset: 3px 0 auto;
+  width: 12px;
+  height: 9px;
+  border-radius: 0;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.flow-colored {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+}
+.flow-color {
+  flex: 0 0 30px;
+  width: 30px;
+  height: 21px;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: none;
+  cursor: pointer;
+}
+.flow-color::-webkit-color-swatch-wrapper {
+  padding: 2px;
+}
+.flow-color::-webkit-color-swatch {
+  border: 0;
+  border-radius: 3px;
+}
+.flow-pin[aria-pressed='true']:not([data-type='flow'])::before,
+.flow-pin:hover::before {
+  background: var(--flow);
+}
+.flow-board.is-pulling .flow-pin:not(.is-open) {
+  opacity: 0.25;
+}
+.flow-board.is-pulling .flow-pin.is-open::before {
+  scale: 1.35;
+}
+.flow-value {
+  flex: 1;
+  width: 40px;
+  min-width: 34px;
+  height: 21px;
+  padding: 0 6px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--well);
+  color: var(--ink);
+  font: 500 11.5px var(--mono);
+  user-select: text;
+}
+.flow-value.is-text {
+  color: var(--code-string);
+}
+.flow-value:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+.flow-row input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--fill);
+}
+.flow-node pre {
+  height: calc(100% - 66px);
+  margin: 0 11px;
+  overflow: hidden;
+  color: var(--dim);
+  font: 11.5px/17px var(--mono);
+}
+.flow-node.is-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-radius: 15px;
+  background: color-mix(in srgb, var(--look) 13%, var(--raised));
+}
+.flow-node.is-pill > b {
+  overflow: hidden;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.flow-node.is-pill .flow-ins,
+.flow-node.is-pill .flow-outs {
+  flex: 0 0 20px;
+}
+.flow-node.is-sign {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  padding-block: 3px;
+}
+/* The pins stand on its edges and take nothing of the middle, so that the sign is in the middle. */
+.flow-node.is-sign .flow-row {
+  padding: 0;
+}
+.flow-node.is-sign .flow-row.is-in {
+  max-width: 92px;
+}
+.flow-node.is-sign .flow-value {
+  flex: 0 0 64px;
+}
+.flow-node.is-sign > b {
+  color: var(--ink);
+  font-size: 21px;
+  font-weight: 500;
+  text-align: center;
+}
+.flow-node.is-sign.is-word > b {
+  font-size: 13px;
+  font-weight: 600;
+}
+.flow-seen {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  max-width: 160px;
+  margin-top: 3px;
+  padding: 3px 6px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--fill);
+  color: var(--on-fill);
+  font: 600 11px var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.flow-box {
+  position: absolute;
+  border: 1px solid var(--accent);
+  background: var(--wash);
+  pointer-events: none;
+}
+.flow-picker {
+  width: min(300px, calc(100vw - 12px));
+  padding: 8px;
+}
+.flow-offers {
+  display: grid;
+  max-height: min(340px, 50vh);
+  margin-top: 6px;
+  overflow: auto;
+}
+.flow-offers button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+}
+.flow-offers button[aria-selected='true'] {
+  background: var(--hover);
+}
+.flow-offers button span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.flow-offers small,
+.flow-group {
+  color: var(--faint);
+  font-size: 11.5px;
+}
+.flow-group {
+  margin: 8px 8px 3px;
+  font-weight: 600;
+}
+.flow-dot {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  color: color-mix(in srgb, var(--look) 75%, var(--ink));
+}
+.flow-about {
+  min-height: 34px;
+  margin: 6px 8px 0;
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+@media (max-width: 760px) {
+  .flow[data-shown='both'] .flow-body {
+    grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .flow[data-shown='both'] .flow-side {
+    border-top: 1px solid var(--rule);
+    border-left: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flow-wires g.is-live .flow-line {
+    animation: none;
+  }
+}
+
+.brought-does {
+  display: grid;
+  gap: 6px;
+}
+.brought-script {
+  max-height: 40vh;
+  margin: 4px 0 14px;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--well);
+  font: 12px/1.5 var(--mono);
+}
+
+/* The light of a scene: what it is, the two ways to bake it, and three to look at it. */
+.lit {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 8px;
+  padding-top: 4px;
+}
+.lit .hint {
+  margin: 0;
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.lit-do {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lit-going {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.lit progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
 }

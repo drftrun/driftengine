@@ -4,6 +4,8 @@ import { FRAME, JOINTS, PARTS, about, at, far, seenAt, standing, turned } from '
 import type { V } from './alive/fixture.ts';
 import { FigureWatch } from './alive/figureWatch.ts';
 import { at as jointAt, joints, pinches, rest } from './alive/handsFixture.ts';
+import { LIMBS } from './alive/limbWeight.ts';
+import { REST, body as solidOf } from './fit/fixture.ts';
 import { PersonBody } from './personBody.ts';
 import type { PersonBodyOptions } from './personBody.ts';
 import type { Pose } from './pose.ts';
@@ -15,6 +17,21 @@ const body = (more: Partial<PersonBodyOptions> = {}): PersonBody =>
     rest: standing(),
     ...more,
   });
+/** One turn and then another before it. */
+const after = (
+  [ax, ay, az, aw]: ReturnType<typeof about>,
+  [bx, by, bz, bw]: ReturnType<typeof about>,
+): ReturnType<typeof about> => [
+  aw * bx + ax * bw + ay * bz - az * by,
+  aw * by - ax * bz + ay * bw + az * bx,
+  aw * bz + ax * by - ay * bx + az * bw,
+  aw * bw - ax * bx - ay * by - az * bz,
+];
+/** Somebody with a solid, and the touch of it. */
+interface Held {
+  readonly touch: ReturnType<typeof solidOf>['touch'];
+  readonly one: PersonBody;
+}
 const wear = (one: PersonBody, pose: Pose): void => {
   one.pose.translation.set(pose.translation);
   one.pose.rotation.set(pose.rotation);
@@ -316,4 +333,119 @@ describe('a person, whole', () => {
     };
     expect(shown({ palm: [0, -1, 0] })).toEqual(shown({}));
   });
+
+  it('HAS ONE SOURCE FOR WHERE A KNEE POINTS: a foot that is sent to where it is already leaves it there, turned out, bent or nearly straight, and it comes and goes with that', () => {
+    const ways: number[] = [];
+    for (let bent = 0; bent <= 60; bent += 3) {
+      /* A thigh lifted and turned out by thirty-five degrees, and the shin folded under it by twice as much as it is lifted. */
+      const half = (bent * Math.PI) / 360;
+      const pose = turned(
+        turned(standing(), 'leftThigh', after(about([0, 1, 0], 0.6), about([1, 0, 0], -half))),
+        'leftShin',
+        about([1, 0, 0], 2 * half),
+      );
+      const shown = (sent: number): V => {
+        const one = body({ limits: null, legs: false });
+        const m = at(0, 0, 0);
+        for (let k = 0; k < 3; k += 1) {
+          wear(one, pose);
+          if (sent > 0) one.reach('leftFoot', seenAt(pose, m, 'leftFoot'), { weight: sent });
+          one.show(m, FRAME, { stands: false, breathes: 0 });
+        }
+        return seenAt(one.shown, m, 'leftShin');
+      };
+      ways.push(far(shown(1), shown(0)));
+      expect(far(shown(0.5), shown(0)), `half of it, ${bent} degrees`).toBeLessThan(0.02);
+    }
+    /* A knee seven centimetres off the line from hip to ankle says all of it, and one on that line nothing. */
+    expect(Math.max(...ways.slice(8))).toBeLessThan(0.002);
+    expect(Math.max(...ways)).toBeLessThan(0.02);
+    ways.slice(1).forEach((way, k) => expect(Math.abs(way - ways[k]!)).toBeLessThan(0.006));
+  });
+
+  it('WHO IS HELD IS SHOWN FIRST: a hand on somebody who comes down a step stays on them, and laid before they are shown it leaps, since it was laid where they were', () => {
+    const slips = (isHeldFirst: boolean): number => {
+      const [mine, theirs] = [solidOf(), solidOf()].map(({ skeleton, touch, limits }) => ({
+        touch,
+        one: new PersonBody(skeleton, { person: PARTS, rest: REST, limits, touch }),
+      })) as [Held, Held];
+      const m = at(0, 0, 0);
+      /* Face to face, half a metre apart, and the one who is held comes down a step of twelve centimetres in a fifth of a second. */
+      const o = [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0.12, 0.5, 1];
+      let [most, was] = [0, 0];
+      for (let k = 0; k < 60; k += 1) {
+        const goes = Math.min(1, Math.max(0, (k - 30) / 12));
+        const arm = turned(standing(), 'leftUpperArm', about([1, 0, 0], -1.35));
+        wear(mine.one, arm);
+        wear(theirs.one, standing());
+        o[13] = 0.12 * (1 - goes);
+        const held = (): void =>
+          theirs.one.show(o, FRAME, { stands: true, breathes: 0, ground: () => 0.12 * (1 - goes) });
+        if (isHeldFirst) held();
+        mine.touch.rest('left', {
+          on: ['chest'],
+          of: { touch: theirs.touch, model: o, mine: m },
+        });
+        mine.one.show(m, FRAME, { stands: true, breathes: 0, ground: () => 0 });
+        if (!isHeldFirst) held();
+        const over =
+          seenAt(mine.one.shown, m, 'leftHand')[1] - seenAt(theirs.one.shown, o, 'chest')[1];
+        if (k > 25) most = Math.max(most, Math.abs(over - was));
+        was = over;
+      }
+      return most;
+    };
+    const [first, after] = [slips(true), slips(false)];
+    /* In metres a picture: it goes along them to where the arm has it easier, and never leaps. */
+    expect(first).toBeLessThan(0.005);
+    expect(after).toBeGreaterThan(0.03);
+  });
+});
+
+it('WITH EVERY LIMB FIRM, NO LIMITS AND NO LEAPS THEY ARE JUST AS THEY WERE TOLD, which is where a finished game begins to go over', () => {
+  const every = LIMBS.leftArm | LIMBS.rightArm | LIMBS.leftLeg | LIMBS.rightLeg | LIMBS.head;
+  const skeleton = new Skeleton([...JOINTS], new Float32Array(JOINTS.length * 16));
+  const person = new PersonBody(skeleton, {
+    person: PARTS,
+    rest: standing(),
+    limits: null,
+    leaps: 0,
+  });
+  const plays = (firm: number): number => {
+    let most = 0;
+    for (let k = 0; k < 120; k += 1) {
+      const told = turned(standing(), 'rightHand', about([1, 0, 0], 0.5 * Math.sin(k / 9)));
+      person.pose.rotation.set(told.rotation);
+      person.pose.translation.set(told.translation);
+      person.show(at(0, 0, k * 0.02), FRAME, { stands: false, breathes: 0, firm });
+      told.rotation.forEach((x, i) => {
+        most = Math.max(most, Math.abs(x - (person.shown.rotation[i] as number)));
+      });
+    }
+    return most;
+  };
+  expect(plays(every)).toBe(0);
+  /* An arm that is not firm is a little late, as an arm is. */
+  expect(plays(every & ~LIMBS.rightArm)).toBeGreaterThan(0.001);
+});
+
+it('A FOOT THAT SOMETHING OF THE GAME MOVES IS THERE FROM THEN ON, and is not back in the next picture', () => {
+  const skeleton = new Skeleton([...JOINTS], new Float32Array(JOINTS.length * 16));
+  const person = new PersonBody(skeleton, { person: PARTS, rest: standing() });
+  const model = at(0, 0, 0);
+  const stands = (pictures: number): void => {
+    for (let k = 0; k < pictures; k += 1) {
+      person.pose.rotation.set(standing().rotation);
+      person.pose.translation.set(standing().translation);
+      person.show(model, FRAME, { stands: true, breathes: 0 });
+    }
+  };
+  stands(60);
+  const [was] = seenAt(person.shown, model, 'leftFoot');
+  /* Three centimetres to their left, which is less than they step for. */
+  person.moves('left', 0.03, 0);
+  stands(1);
+  expect(seenAt(person.shown, model, 'leftFoot')[0] - was).toBeCloseTo(0.03, 2);
+  stands(60);
+  expect(seenAt(person.shown, model, 'leftFoot')[0] - was).toBeCloseTo(0.03, 2);
 });

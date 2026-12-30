@@ -1,109 +1,145 @@
 ---
-title: Command-line tools
-description: The baker and its options, exporting back to glTF, comparing two containers, a distance-field font, the visual gate, the frame audit and the dev servers.
-covers: ['Tooling']
+title: The driftengine command
+description: Every task of npx driftengine by what it is for: models, levels and their light, people, sound, a running game looked at, and a release.
+covers: ['Tooling', 'The driftengine command']
+packages: ['@driftengine/cli']
+areas: ['cli']
 ---
 
-# Command-line tools
+# The driftengine command
 
-The engine's tools run from a checkout of its repository, in Node, and none of them ships inside a
-package a game installs. They are what produces the files a game loads, a baked `.drft` or a font
-atlas, and what checks a change to the engine did what it says. Two are commands a game installs:
-`driftengine-pack`, which makes a model file small, with `@driftengine/assets`, and `drift-package`,
-the packager, with `@driftengine/package`.
+Much of making a game is not writing it. A model has to become a file that loads fast, a level has to
+be lit and looked over for holes, and somebody has to notice that a change in one room made another
+one dark. `npx driftengine` does that work, from a terminal, in a build and for a coding agent alike.
 
-## The baker
-
-```sh
-npm run bake -- path/to/model.glb -o public/model.drft
-npm run bake -- ./a-bought-bundle -o public/model.drft
-npm run bake -- ./a-bought-bundle --from obj -o public/model.drft
-```
-
-`bake` reads a model in any format [the importers](importing-models.md) read and writes a
-[`.drft` container](drft.md). Given a folder, it looks through it for every model, picks the
-best-supported format present, and prints what it chose and what it passed over, because a bought
-asset usually ships the same model several times over and the reader used should never be a
-surprise. `--from` names the format to take from a folder instead.
-
-On the way it welds the mesh to one vertex per distinct corner, drops attributes every vertex holds
-the same value of, derives tangents where a material has a normal map, finds copies an export merged
-into one mesh and writes them as one mesh drawn many times, quantises the geometry, embeds the
-pictures the model names, and builds the coarse outline a loader draws while the rest arrives. Every
-step it took and every warning is printed. One to act on: a piece whose triangles are wound against what they
-join shows its inside, so it is dark or not there. The baker says how large it is, what it is made of and where.
-Another: faces a few millimetres apart that look at each other, which is a page or a leaf made as two sheets with their insides out.
-
-| Option                        | What it does                                                                                                                                                                                                                               |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `-o file`                     | Where to write the container.                                                                                                                                                                                                              |
-| `--from ext`                  | Take this format from a folder, `obj` or `fbx` for example, instead of the best-supported one.                                                                                                                                             |
-| `--up axis`                   | Which way is up in the source, one of `+x`, `-x`, `+y`, `-y`, `+z`, `-z`, over what the file declares. It is never guessed; the baker warns when a model sits below its origin.                                                            |
-| `--lod cells`                 | The outline's grid resolution, 40 cells by default.                                                                                                                                                                                        |
-| `--no-lod`                    | Write no outline, for a model where the printed triangle count comes out absurd.                                                                                                                                                           |
-| `--no-levels`                 | Skip the separate level-of-detail files a bundle ships beside its model, each otherwise baked whole with its own pictures.                                                                                                                 |
-| `--max-texture px`            | Halve every picture until its longer side fits in `px`.                                                                                                                                                                                    |
-| `--texture-codec jpeg`        | Re-encode opaque PNGs as JPEG, normal maps excepted. `jpeg-all` takes the normal maps too.                                                                                                                                                 |
-| `--normals-directx`           | The normal maps point green down, as DirectX tools write them; turn each over on the way in.                                                                                                                                               |
-| `--decode-dds`                | Decode each DDS to a PNG rather than keep its BC blocks and mip chain, for a reader older than container 1.24.                                                                                                                             |
-| `--blend-as-cutout`           | Bake every blended material as a cutout at 0.5. Foliage is often exported blended; each conversion is printed so a pane of glass is caught.                                                                                                |
-| `--simplify m`                | Reduce every mesh to the triangles its shape needs, the surface moving no more than `m` metres.                                                                                                                                            |
-| `--sdf m`                     | Write a signed distance field over the static geometry at `m` metres a voxel, for [traced light](../rendering/driftray.md).                                                                                                                |
-| `--no-instances`              | Write merged copies as they came, without finding the repeats.                                                                                                                                                                             |
-| `--no-quantise`               | Write full-precision geometry. Quantised geometry is about a third of the size, within stated bounds.                                                                                                                                      |
-| `--pack`                      | Pack the geometry, shapes and clips, and put triangles in an order a device draws with less work. About a third of the bytes, read back to the bit, for a container that is downloaded. A reader before container 1.27 refuses it by name. |
-| `--collider none`             | The default: write no collision shape, since a bake should not invent one.                                                                                                                                                                 |
-| `--collider box`              | One box around the model.                                                                                                                                                                                                                  |
-| `--collider hull` or `hull:N` | Convex hulls decomposed from the model, 16 at most or `N`, up to 32, for [rigid bodies](../simulation/rigid-bodies.md).                                                                                                                    |
-| `--direct`                    | Read a `.blend` with the engine's own reader, whatever it has to approximate.                                                                                                                                                              |
-| `--via-blender`               | Export a `.blend` through an installed Blender, found on the path or named by the `BLENDER` environment variable.                                                                                                                          |
-
-`--limits body.json` says how far a character's joints go and what its hands do, and stops the bake for a clip no body
-could do, naming the joint, the frame and how far: see [A character's body](../simulation/bodies.md#told-when-it-is-made).
-
-A `.blend` is read directly first. When it holds something only Blender can evaluate, a rig, a
-constraint or a modifier, the baker hands it to Blender's own glTF exporter, and says which route it
-took and why. Without Blender installed, the direct read stands and the approximations are listed.
-
-## Packing a model file
+**Install `@driftengine/cli` first.** The command is in that package and is called `driftengine` once it is in your project; there is no
+package of that name to fetch. A project started with `npm create @driftengine` has it already.
 
 ```sh
-npx driftengine-pack person.glb -o public/person.glb
-npx driftengine-pack models/*.glb -o public/models/
+npm install --save-dev @driftengine/cli
+npx driftengine
+npx driftengine bake --help
 ```
 
-`driftengine-pack` takes a `.glb` or a `.gltf` and writes a `.glb` that says the same in a fifth of the
-bytes or less, for a game that loads the file with `readModel` rather than baking it. Nothing in the game
-changes but the file. It rounds every number to a step no picture shows, joins the corners that became
-one vertex, puts triangles in an order a device draws with less work, and packs what is left with
-`EXT_meshopt_compression`, which `readModel` has always read and most other tools read too. It prints the
-sizes and the most that anything moved. From a checkout of the engine it is `npm run pack:model -- `.
+After that, the second line prints the list below. The third says what one task takes, with examples. Everything
+runs on your own machine: there is no service to ask and no account to make, and you need not have a
+modelling program.
 
-| Option                 | What it does                                                                                                               |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `-o file` or `folder/` | Where to write it. Several models want a folder. Without it, `name.packed.glb` where you are.                              |
-| `--position-error n`   | The furthest a point may move, in the model's units. By default a 131,072nd of its size, 0.015 mm on a person.             |
-| `--uv-error n`         | The furthest a texture coordinate may move, 0.000015 by default.                                                           |
-| `--normal-bits n`      | Bits in each half of a normal, 8 to 16. 12 by default, which turns none by more than 0.061°.                               |
-| `--tangent-bits n`     | The same for tangents.                                                                                                     |
-| `--max-texture px`     | Halve every picture until its longer side fits. A JPEG or a WebP needs `@jsquash/jpeg` or `@jsquash/webp` in your project. |
-| `--keep-unread`        | Keep what the engine's reader never looks at: the normals of shape keys, and texture coordinates no picture is placed by.  |
-| `--keep-order`         | Leave triangles in the order they came. Those of a blended material are always left, since there the order is the picture. |
-| `--exact`              | Only pack the streams, every number kept to the bit, for about half the size rather than a fifth.                          |
+## Every task
 
-A packed file takes longer to open, 170 ms rather than 110 for a character of 300,000 vertices on a
-desktop, and far less time to arrive: 5 MB rather than 25. `packModel` is the same step as a function,
-and takes a `picture` hook for a host that can make pictures smaller itself.
+<!-- generated commands -->
+**A running game**
 
-The position error is a share of the model's size, so a large file moves its points further: half a millimetre on a
-64 m level. Pieces that have to meet, a kit of walls or floor tiles, want an error in the model's units small enough that
-no seam opens, such as `--position-error 0.0001` for a model in metres. One consumer's pieces stayed within 0.03 mm of
-each other that way.
+| Command | What it does |
+| --- | --- |
+| `shoot` | Pictures of the game: a place, something somebody does, a hand from near by |
+| `freeze` | Pictures of the game as it is now, kept under a name to compare with later |
+| `compare` | What changed in the pictures since they were frozen, side by side and marked |
+| `watch` | What nobody does in how people move: feet that slide, hands that leap |
+| `measure` | What a picture costs: processor, graphics card by pass, memory, late shaders |
+| `tryout` | The game played to its end thousands of times with nobody watching |
+| `ui-check` | Every screen of the interface at many sizes and in every language |
+| `saves` | Every save of every older version gone on from, each in turn |
+| `phone` | The game on a real phone at home, and what goes wrong there told here |
+| `lan` | The last build that passed its checks, at an address for your home |
+
+**Models**
+
+| Command | What it does |
+| --- | --- |
+| `bake` | A model file, or a folder with one in it, made into a .drft |
+| `model` | A model made or changed by steps: shapes, cuts, surfaces, collision, light |
+| `view` | A model, an effect or a sound alone: what is in it, what is wrong, a picture |
+| `export` | A .drft written as a .glb, to open it in a modelling tool |
+| `diff` | What two .drft files have, side by side |
+| `pack-model` | A .glb made small and left a .glb, for whoever has to have one |
+
+**Levels and their light**
+
+| Command | What it does |
+| --- | --- |
+| `check-level` | Holes, faces from behind, ground that is not solid, things that float |
+| `light` | A level's light baked into it, with no other program |
+
+**People**
+
+| Command | What it does |
+| --- | --- |
+| `person` | Somebody out of a description: body, clothes, hair, bones, a face |
+| `worn` | Clothes over every movement: skin through them, them in the body, stretched |
+| `motion` | Recorded movement (BVH, FBX, GLB) as clips on your own characters |
+
+**Pictures and effects**
+
+| Command | What it does |
+| --- | --- |
+| `pictures` | Pictures packed for desktop and phone cards, beside the ones they are of |
+| `texture` | A surface as pictures, made from a name and a seed, or fetched with its licence |
+| `fx` | Fire, dust, steam and a blast, baked as pictures that lamps can light |
+| `far` | Pictures of a model from all round it, for one card where it is far away |
+| `font` | A font's letters as one picture that stays sharp at any size |
+
+**Sound and talk**
+
+| Command | What it does |
+| --- | --- |
+| `sound` | A folder of recordings made into a bank of sounds, evened, cut and encoded |
+| `listen` | The game’s own mix measured: how loud, what clips, what nobody hears |
+| `dialogue` | A dialogue file and its recordings: missing, clipped, too fast, other words |
+| `lips` | What a mouth does beside a recording, for a face that speaks |
+
+**To players**
+
+| Command | What it does |
+| --- | --- |
+| `pack` | A game with code of its own, made into the folder DriftEngine Studio takes |
+| `credits` | Who made what is in the game, and under what terms, in one file |
+| `release` | A version of the game: checked, numbered, built, marked and sent, or none of it |
+| `key` | A key to seal files with, kept where git leaves it out |
+| `seal` | Files that open only with a key: models, pictures, sounds, texts |
+
+**Your own code**
+
+| Command | What it does |
+| --- | --- |
+| `adopt` | What of your own code the engine does by now, and what is new for this game |
+<!-- end generated -->
+
+## Models
+
+Work in any format you like, and ship `.drft`. That is the whole rule.
+
+```sh
+npx driftengine bake crate.glb -o public/crate.drft --pack
+npx driftengine bake ./a-bought-bundle -o public/props.drft --max-texture 1024 --collider hull
+npx driftengine bake public --all --dry
+```
+
+`bake` reads a model in any format [the importers](importing-models.md) read and writes a [`.drft`
+file](drft.md). Given a folder, it looks through it for every model, picks the format it reads best
+and says what it passed over, because a bought asset usually ships the same model several times.
+`--from` names the format instead. `--all` bakes every model in a folder beside itself, and with
+`--dry` it only says what each would weigh.
+
+On the way it joins corners that are the same, finds copies of one mesh and writes them once, rounds
+numbers to a step no picture shows, puts the pictures inside, and makes the coarse outline a loader
+draws while the rest arrives. Every step it takes is printed with what it changed, and what it could not read
+is named. `--pack` makes geometry, shapes and movements as small as they get, about a third of the bytes.
+`--max-texture` is the option to know: pictures are most of nearly every model.
+
+`--limits body.json` says how far a character's joints go and stops the bake for a movement no body
+could do, naming the joint and the moment: see [A character's
+body](../simulation/bodies.md#told-when-it-is-made). A `.blend` is read directly, and where it holds
+something only Blender can work out, such as a modifier, the Blender on your machine is asked. Without one,
+what was left out is listed.
+
+`view` says what is in a model and what looks wrong with it, and takes pictures of it from every side.
+`model` makes one, or changes one, by steps: [Models by steps](models-by-steps.md) is its page.
 
 ## The way back out
 
 ```sh
-npm run export -- public/model.drft -o model.glb
+npx driftengine export public/model.drft -o model.glb
 ```
 
 `export` writes a container as a glTF 2.0 binary, so a baked character or level opens in Blender or
@@ -121,33 +157,134 @@ pieces and a Gaussian splat capture are refused, since glTF has no form for eith
 held as raw texels or block-compressed goes out as PNG. In code, `drftToGlb` does the export and
 `bakeModel` is the bake the command runs.
 
-## Comparing two containers
+`diff` compares what two files mean and not how their bytes lie, so a `.glb` and an `.fbx` of the
+same thing can be shown to come out the same:
 
 ```sh
-npx tsx scripts/drft-diff.ts a.drft b.drft
+npx driftengine diff before.drft after.drft
 ```
 
-`drft-diff` compares what two containers mean, the geometry totals, the materials and the
-pictures, and ignores how their bytes are laid out, since two readers of one model can
-legitimately group its meshes differently. It is how a `.glb` and an `.fbx` of the same asset are
-shown to bake to the same thing, and `npm run bake:check` uses it to prove two bakes of one file
-agree.
+Two files with baked light are held against each other by that as well: how much of it differs, and by how much.
 
-## A distance-field font
+`pack-model` is for whoever has to ship a `.glb`: it stays one, in a fifth of the bytes or less, for
+any program that reads `EXT_meshopt_compression`. It is also there as `npx driftengine-pack`, out of
+`@driftengine/assets`, for a project that wants nothing else.
+
+## Levels and their light
+
+`check-level` stands wherever a player can stand, looks all the way round, and says where the sky
+comes through, where feet sink in and what floats. It ends with 1 where it found something, so a build
+can stop there. `light` works a level's light out beforehand. [A level in one
+file](a-level-in-one-file.md) and [Baked light](baked-light.md) go through both.
+
+## People
+
+`person` writes somebody out of a description, `motion` puts recorded movement on your own characters,
+and `worn` looks for skin that comes through clothes in any of it. [People as
+files](../simulation/people-as-files.md) has all three.
+
+## Pictures and effects
 
 ```sh
-npm run sdf-font -- --font ./Display.ttf --out ./public/fonts --glyphs ./glyphs.txt
+npx driftengine texture bricks --seed 3 --wear 0.5 -o public/surfaces
+npx driftengine texture "mossy cobblestone" --from polyhaven -o public/surfaces
+npx driftengine pictures public/surfaces
+npx driftengine fx fire -o public/effects
+npx driftengine far public/oak.drft
+npx driftengine font --font ./Display.ttf --glyphs ./glyphs.txt --out ./public/fonts
 ```
 
-`sdf-font` turns a TrueType font and a list of characters into the atlas and metrics that
-[distance-field text](../rendering/text-and-overlays.md) draws: `atlas.png`, and `metrics.json`,
-which `parseSdfFont` reads. It draws each glyph large through headless Chrome's own text stack and runs a
-distance transform over it, so it needs no font parser, and measures kerning by setting each pair.
-More `--font` arguments are fallbacks in order, `--runs` adds whole strings drawn as one entry, and
-`--size`, `--padding`, `--distance-range`, `--texels-per-em` and `--supersample` (4 by default) tune
-the atlas.
+- **`texture`** makes the three pictures of a surface out of a name and a number, which need no licence,
+  or fetches one that somebody photographed, with who made it written beside it for your credits.
+- **`pictures`** packs pictures beforehand for the cards of computers and of phones: see [Pictures and
+  memory](pictures-and-memory.md).
+- **`fx`** bakes fire, dust, steam and a blast as pictures that lamps can light, and **`far`** takes
+  pictures of a model from all round it, for one card where it is far away. Both are in [Marks and small
+  effects](../rendering/marks-and-effects.md).
+- **`font`** turns a TrueType font and a list of characters into the picture and the numbers that
+  [distance-field text](../rendering/text-and-overlays.md) draws. More fonts after the first are asked in
+  their order for what it has not got.
 
-## The visual gate
+`view` shows an effect by itself, with a lamp on each side of it and with none:
+
+```sh
+npx driftengine view public/effects/blast.fx.json -o blast.png
+```
+
+## Sound and talk
+
+`sound` makes a bank out of a folder of recordings and `listen` measures your game's own mix: both are in
+[Sounds from recordings](sounds.md). `view door.wav -o door.png` says how long and how loud one recording is and what is wrong with it,
+and draws it. `dialogue` and `lips` are for lines that somebody speaks: [Talk,
+voices and subtitles](../interface/dialogue.md).
+
+## A running game
+
+`shoot`, `freeze`, `compare`, `watch`, `measure`, `tryout`, `ui-check`, `saves`, `phone` and `lan` look at
+your game while it runs. They need one call in it, `forTools()`, and [Looking at a running
+game](../tools/looking-at-a-game.md) begins with that.
+
+## To your players
+
+`release` checks, numbers, builds and sends a version, or does none of it. `pack` makes the folder that
+DriftEngine Studio takes. `credits` writes down who made what is in the game. [From your machine to your
+players](../systems/shipping.md) goes through a release. `key` and `seal` keep a file shut until its key is
+given out: [Keeping files sealed](keeping-files-sealed.md).
+
+## Your own code
+
+```sh
+npx driftengine adopt
+```
+
+This reads your project and says which of its files do what the engine does by now. It changes nothing.
+[Before you write a tool](../tools/before-you-write-a-tool.md) is the same list by what you want to do.
+
+## In your build
+
+Vite can bake as it builds, so that nobody has to remember:
+
+```ts sample=snippets/vite-plugin.ts#plugin
+import { driftEngine } from '@driftengine/cli/vite';
+
+/** As `vite.config.ts` exports it. A model is then asked for as `import hall from './models/hall.glb?url'`. */
+export const config = { plugins: [driftEngine({ bake: { 'max-texture': 2048 } })] };
+```
+
+Every model the game imports is then shipped as a `.drft`, whatever it was made in. Whoever makes the
+model goes on in their own program and saves over the same file. It is baked again when it has changed.
+
+## For a program and for an agent
+
+Every task takes `--json` and answers with one object, however it ended:
+
+```json
+{
+  "task": "check-level",
+  "ok": false,
+  "said": ["public/hall.drft: 2 wrong and 0 to look at, from 77 places with 109,571 lines of sight in 1.0 s"],
+  "wrong": 2,
+  "found": [{ "kind": "hole", "at": [4.19, 1.56, -0.7], "from": [3.47, 1.68, 1.2] }],
+  "places": 77
+}
+```
+
+Where it could not do its work, `error` has `what` is wrong, `where`, and a `fix`. The exit code is 0
+where it went well, 1 where it did not, 2 where it was asked wrongly and 70 where the tool itself failed. An
+option that is spelt wrongly is refused with the one that was meant, and never passed over.
+
+What was made is kept in `node_modules/.cache/driftengine` by what it was made from. The same task on the
+same files answers at once, and deleting that folder costs nothing but time. Pictures a task takes go to
+`.driftengine`, which belongs in your `.gitignore`.
+
+A coding agent that uses [the engine's local server](../start/with-an-agent.md) runs the same tasks with
+its `run_tool`.
+
+## In a checkout of the engine
+
+What follows is for whoever changes the engine itself, and runs from its repository.
+
+### The visual gate
 
 A test cannot see a picture, so a change to rendering is checked by photographing held frames
 before and after it:
@@ -170,7 +307,7 @@ real.
 `probe-check.mjs` drives the backend acceptance probe and prints what it costs to compile every
 shader the engine ships on this machine.
 
-## The frame audit
+### The frame audit
 
 ```sh
 node scripts/frame-audit.mjs                       # a phone viewport
@@ -184,7 +321,7 @@ attachments are stored and loaded and how many bytes that is, by wrapping the pa
 calls before its scripts run. Those numbers are the same on every device, so they can be read here
 and trusted there.
 
-## The dev servers
+### The dev servers
 
 | Command            | What it serves                                                                                                  |
 | ------------------ | --------------------------------------------------------------------------------------------------------------- |

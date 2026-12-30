@@ -299,7 +299,7 @@ function shapes(mesh: MeshData): string[] {
 }
 
 test('CORNERS THAT ARE ONE VERTEX ARE JOINED, and what nothing reads is left out and said', async () => {
-  const { glb, report } = await pack(tube());
+  const { glb, report } = await pack(tube(), { dropUnplaced: true });
   /* The seam was written twice and three vertices belong to no triangle. */
   expect(report.parts[0]?.vertices).toEqual({ before: 60 * 41 + 3, after: 60 * 40 });
   const primitive = documentOf(glb).meshes?.[0]?.primitives[0];
@@ -315,6 +315,17 @@ test('CORNERS THAT ARE ONE VERTEX ARE JOINED, and what nothing reads is left out
   const all = documentOf((await pack(tube(), { keepUnread: true })).glb).meshes?.[0]?.primitives[0];
   expect(Object.keys(all?.attributes ?? {})).toContain('TEXCOORD_1');
   expect(Object.keys(all?.targets?.[0] ?? {})).toContain('NORMAL');
+});
+
+test('A SECOND SET OF COORDINATES IS KEPT UNLESS SOMEBODY SAYS OTHERWISE: that is what baked light lies by', async () => {
+  const { glb, report } = await pack(tube());
+  expect(Object.keys(documentOf(glb).meshes?.[0]?.primitives[0]?.attributes ?? {})).toContain(
+    'TEXCOORD_1',
+  );
+  expect(report.kept).toEqual([
+    'TEXCOORD_1, which no picture is placed by: it may be for baked light',
+  ]);
+  expect(report.left.join()).not.toContain('TEXCOORD');
 });
 
 test('A SHAPE THAT MOVES A PART OF A MESH IS WRITTEN FOR THAT PART', async () => {

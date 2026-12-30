@@ -20,6 +20,7 @@ import type { Joint } from '@driftengine/drft';
 
 import { sizeOf } from '../ikMath.ts';
 import type { Pose } from '../pose.ts';
+import { Settling, settle } from '../settling.ts';
 import type { PersonJoints } from './standing.ts';
 import {
   aboutInto,
@@ -54,6 +55,8 @@ const EYES_UP = 0.09;
 const EYES_AHEAD = 0.08;
 /** How soon a face is on what it minds: slower to begin than to go on, as a head is that weighs five kilos. */
 const TURNS = 9;
+/** How soon it wakes, and looks after what it only glances at. */
+const [WAKES, GLANCES] = [8.5, 12];
 /** How much of where it goes the neck does; and of going over to a side, where the head turns back over it: it is moved and not only leant. */
 const NECK = 0.5;
 const LEANS = 0.8;
@@ -94,9 +97,10 @@ export class AwakeHead {
   private readonly neck: number;
   private readonly head: number;
   private time: number;
-  private awake = 0;
-  private yaw = 0;
-  private pitch = 0;
+  private readonly wakes = new Settling();
+  /** To their left and up. */
+  private readonly glances = new Settling(2);
+  private readonly glance = new Float64Array(2);
   /** How far the face is turned to what it minds, as a line in the world and how far about it, and how fast that goes. */
   private readonly mind = new Float64Array(3);
   private readonly goes = new Float64Array(3);
@@ -120,7 +124,9 @@ export class AwakeHead {
 
   /** The body was put somewhere else, or is somebody else: it looks nowhere yet. */
   settle(): void {
-    this.awake = this.yaw = this.pitch = this.stirs = 0;
+    this.stirs = 0;
+    this.wakes.put(0);
+    this.glances.put(0);
     this.mind.fill(0);
     this.goes.fill(0);
     this.known = false;
@@ -140,8 +146,16 @@ export class AwakeHead {
     const asleep = awake <= 0 && (follows <= 0 || to === null);
     const { mind, goes } = this;
     const left = sizeOf(mind[0] as number, mind[1] as number, mind[2] as number);
-    if (asleep && this.awake + Math.abs(this.yaw) + Math.abs(this.pitch) + left < 1e-3) {
-      this.awake = this.yaw = this.pitch = 0;
+    if (
+      asleep &&
+      this.wakes.one +
+        Math.abs(this.glances.is[0] as number) +
+        Math.abs(this.glances.is[1] as number) +
+        left <
+        1e-3
+    ) {
+      this.wakes.put(0);
+      this.glances.put(0);
       mind.fill(0);
       goes.fill(0);
       this.known = false;
@@ -165,7 +179,7 @@ export class AwakeHead {
     );
     const tall = sizeOf(way[0] as number, way[1] as number, way[2] as number) || 1;
     const upright = within(((way[1] as number) / tall - 0.4) / 0.35, 0, 1);
-    this.awake += (awake * upright - this.awake) * (1 - Math.exp(-dtSec * 5));
+    this.wakes.comes(awake * upright, WAKES, dtSec);
 
     if (above < 0) one.set(body);
     else joinInto(one, 0, body, 0, turns, above * 4);
@@ -202,22 +216,40 @@ export class AwakeHead {
     }
     /* What is minded takes the glance's place. */
     const on = to !== null && follows > 0 ? within(minds, 0, 1) * follows * upright : 0;
-    const k = 1 - Math.exp(-dtSec * 7);
-    this.yaw += (aside * (1 - on) - this.yaw) * k;
-    this.pitch += (up * (1 - on) - this.pitch) * k;
+    this.glance[0] = aside * (1 - on);
+    this.glance[1] = up * (1 - on);
+    this.glances.comes(this.glance, GLANCES, dtSec);
     this.turnTo(to, on, at, size, above, fx, fy, fz, dtSec);
 
     const t = this.time;
-    const wy = drift(t, 0) * ROUND * this.awake;
-    const wr = drift(t * 0.9, 3) * OVER * this.awake;
-    const wn = (0.5 + 0.5 * drift(t * 0.8, 7)) * DOWN * this.awake;
+    const wy = drift(t, 0) * ROUND * this.wakes.one;
+    const wr = drift(t * 0.9, 3) * OVER * this.wakes.one;
+    const wn = (0.5 + 0.5 * drift(t * 0.8, 7)) * DOWN * this.wakes.one;
     /* Round straight up, down about what is across where it looks, and over about where it looks. */
     const ax = fz / flat;
     const az = -fx / flat;
     const px = fx / flat;
     const pz = fz / flat;
-    about3(lean, (this.yaw + wy) * NECK, ax, az, wn - this.pitch * NECK, px, pz, wr * LEANS);
-    about3(whole, this.yaw + wy, ax, az, wn * 0.5 - this.pitch, px, pz, wr * LEANT);
+    about3(
+      lean,
+      ((this.glances.is[0] as number) + wy) * NECK,
+      ax,
+      az,
+      wn - (this.glances.is[1] as number) * NECK,
+      px,
+      pz,
+      wr * LEANS,
+    );
+    about3(
+      whole,
+      (this.glances.is[0] as number) + wy,
+      ax,
+      az,
+      wn * 0.5 - (this.glances.is[1] as number),
+      px,
+      pz,
+      wr * LEANT,
+    );
     joinInto(neckNow, 0, lean, 0, neckNow, 0);
     joinInto(headNow, 0, whole, 0, headNow, 0);
     const turn = sizeOf(mind[0] as number, mind[1] as number, mind[2] as number);
@@ -295,13 +327,7 @@ export class AwakeHead {
       }
     }
     /* Softly off and softly there. */
-    const e = Math.exp(-TURNS * dtSec);
-    for (let c = 0; c < 3; c += 1) {
-      const off = (mind[c] as number) - (gone[c] as number);
-      const j = (goes[c] as number) + TURNS * off;
-      mind[c] = (gone[c] as number) + (off + j * dtSec) * e;
-      goes[c] = ((goes[c] as number) - TURNS * j * dtSec) * e;
-    }
+    for (let c = 0; c < 3; c += 1) settle(mind, goes, c, gone[c] as number, TURNS, dtSec);
   }
 
   /** How fast what it is on is turning, which is how lively a head is. Nobody's chest turns about in a frame: they were put there. */

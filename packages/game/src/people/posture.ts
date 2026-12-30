@@ -10,6 +10,7 @@
  * right. Turns to a side are plus to the left.
  */
 import type { Pose } from '@driftengine/animation';
+import { overBy } from '@driftengine/animation';
 import { ARM_OUT, JOINTS, LEG_OUT, PARENT, indexOf } from './rig.ts';
 import type { JointName, Rig } from './rig.ts';
 import { lowestSkin } from './support.ts';
@@ -224,6 +225,8 @@ const moved = (
   ];
 };
 
+/** How far before a sole is in the ground it begins to be brought up, in metres. */
+const SOFTLY = 5e-4;
 /** How far the ground has to stay from the middle of a hand, for a body as tall as one unit. */
 const HANDS: readonly (readonly [JointName, number])[] = [
   ['leftHand', 0.03],
@@ -321,7 +324,7 @@ function lift(rig: Rig, out: Placed, own: Q[], name: 'left' | 'right', by: numbe
   const shin = less(f, k);
   const [a, b] = [Math.sqrt(dot(thigh, thigh)), Math.sqrt(dot(shin, shin))];
   const line = less(want, h);
-  const far = Math.max(Math.abs(a - b) + 1e-4, Math.min(a + b - 1e-4, Math.sqrt(dot(line, line))));
+  const far = Math.max(Math.abs(a - b) + 1e-6, Math.min(a + b - 1e-6, Math.sqrt(dot(line, line))));
   const way = sized(line, 1 / (Math.sqrt(dot(line, line)) || 1));
   /*
    * Which way the knee points is what its hinge says, however little it is bent. Taken from where the knee is, it was the wrong way for a leg nearly straight: the line to the foot as it is brought up passes over the knee,
@@ -441,7 +444,9 @@ export function applyRow(rig: Rig, row: Row, out: Placed): void {
     place(root);
     (['left', 'right'] as const).forEach((name, i) => {
       const under = v('drop') * unit - ((least[i] as number) + (v('drop') * unit - stood) * held);
-      if (under > 1e-4 && held > 0.01) lift(rig, out, own, name, under * held);
+      /* From half a millimetre before it is needed. A tenth of one that was let by came and went at once as they breathed, and a leg that is nearly straight makes two millimetres at the knee of that. */
+      const by = overBy(under, SOFTLY) * held;
+      if (by > 0) lift(rig, out, own, name, by);
     });
   }
   restOnGround(rig, own, root, out);

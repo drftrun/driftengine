@@ -378,7 +378,8 @@ export class GpuTimestamps implements FrameTimer {
     this.trusted = false;
     this.lastSample = null;
     this.pending.length = 0;
-    console.warn(
+    /* Told and not warned of: nothing is wrong with what is drawn, and a check that a page is silent has nothing to find in it. */
+    console.info(
       `[driftengine] This browser's GPU timestamps are not believable here: a frame read ${Math.round(total)} ms of GPU time within ${Math.round(allowed)} ms. No GPU times are reported from now on, rather than invented ones.`,
     );
   }

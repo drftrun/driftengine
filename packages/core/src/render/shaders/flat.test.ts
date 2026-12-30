@@ -1603,7 +1603,9 @@ test("A SURFACE TURNED FROM THE SUN STAYS IN ITS ROOF'S SHADOW, whatever its nor
   expect(source).toContain('float shadeNdl = max(surfaceNdl, 0.0);');
   /* But for what is lit past where it turns from the sun: hair, and skin, which had a line of light along the turn of a neck in its chin's shadow. */
   expect(source).toMatch(/if \(MODEL_HAIR\) \{\s*shadeNdl = 1\.0;/);
-  expect(source).toContain('if (MODEL_SKIN) shadeNdl = 1.0;');
+  expect(source).toMatch(
+    /if \(MODEL_SKIN\) \{\s+shadeNdl = 1\.0;[^}]*clamp\(\(0\.150 - surfaceNdl\) \/ 0\.450, 0\.0, 1\.0\);\s+shadeTolerance \+= 0\.140 \* turned \* turned;/,
+  );
   expect(source).toContain('float sunShade = shadowFactor(shadeNdl, shadeTolerance);');
   expect(source).toContain('float sunFacing = smoothstep(0.0, 0.02, surfaceNdl);');
   /* The band where the fine filter cannot hold still takes the coarse test, not full sun. */
@@ -1627,15 +1629,15 @@ test('HAIR IS SHADOWED WHICHEVER WAY ITS CARD FACES, by a head no thicker than a
     nightEmissive: false,
   }).replace(/\s+/g, ' ');
   expect(source).toContain(
-    'float shadeTolerance = 0.14; if (MODEL_HAIR) { shadeNdl = 1.0; shadeTolerance = HAIR_OFFSET; }',
+    'float shadeTolerance = uShadowLimits.z; if (MODEL_HAIR) { shadeNdl = 1.0; shadeTolerance = HAIR_OFFSET; }',
   );
   const offset = Number(/const float HAIR_OFFSET = ([0-9.]+);/.exec(source)?.[1]);
   /* A child's head is some twelve centimetres through at the brow, and a lock lies a centimetre or two off it. */
   expect(offset).toBeGreaterThan(0.02);
   expect(offset).toBeLessThan(0.06);
-  expect(source).toContain(
-    'float compare = tapReceiverDepth - tolerance / uShadowDepthSpan - sunLeeway(away, spread);',
-  );
+  expect(source).toContain('float slack = tolerance / uShadowDepthSpan;');
+  expect(source).toContain('float leeway = slack;');
+  expect(source).toContain('float compare = tapReceiverDepth - leeway;');
   /* And a lamp's, where the card is turned from it. */
   expect(source).toContain(
     'if (MODEL_HAIR) { if (ndl <= 0.0) receiverPoint = vWorldPos + toLight / max(dist, 1e-4) * HAIR_OFFSET; }',

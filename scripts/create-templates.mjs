@@ -247,7 +247,8 @@ export function generate(root = ROOT) {
     const exampleDir = path.join(root, 'examples', template.example);
     const programs = [];
     for (const entry of readdirSync(exampleDir).sort()) {
-      if (NOT_THE_PROGRAM.has(entry)) continue;
+      /* What the tools leave in an example that was looked at or played, `.driftengine`, is no part of it. */
+      if (NOT_THE_PROGRAM.has(entry) || entry.startsWith('.')) continue;
       const source = read(root, path.join('examples', template.example, entry));
       if (entry === PLAYS) {
         out.set(`${name}/scripts/${PLAYS}`, source);

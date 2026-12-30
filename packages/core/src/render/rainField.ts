@@ -1,6 +1,6 @@
 import type { Vec3 } from '../math/color.ts';
 import { PRECIPITATION, Precipitation } from './falling.ts';
-import type { PrecipitationKind, PrecipitationLook } from './falling.ts';
+import type { BlowOptions, PrecipitationKind, PrecipitationLook } from './falling.ts';
 import type { FallingLines, LineSegments } from './linePoints.ts';
 import { coveredAbove } from '../physics/heightSurface.ts';
 import { createSurfaceHit } from '../physics/ribbonSurface.ts';
@@ -218,6 +218,14 @@ export class RainField {
     unread[at + 7] = this.streakSec;
     this.unreadCount += 1;
     this.drawn.renew();
+  }
+
+  /**
+   * Part it as a blast or a wing does: see `Precipitation.blow`. `segments` moved by hand are not drawn where they were moved to,
+   * since the card places what is drawn.
+   */
+  blow(at: ArrayLike<number>, options?: BlowOptions): void {
+    this.falling.blow(at, options);
   }
 
   /** What `drawLines` draws for the segments: this field's own numbers, and what the caller says of its lines. */

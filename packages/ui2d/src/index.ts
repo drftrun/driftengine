@@ -54,6 +54,9 @@ export { uiFocusNext, uiFocusOrder, uiFocusPrevious, uiHitTest } from './uiFocus
 export { createUiInput, resetUiInput, routeUiKey, routeUiPointer, setUiFocus } from './uiInput.ts';
 export type { UiInput } from './uiInput.ts';
 
+export { UiSteering, routeUiDirection, uiFocusToward } from './uiSteer.ts';
+export type { UiDirection, UiSteerOptions } from './uiSteer.ts';
+
 /*
  * The interface framework: what an editor needs from a 2D layer and a game's interface wants too.
  *

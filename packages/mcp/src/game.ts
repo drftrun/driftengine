@@ -1,3 +1,4 @@
+import type { PlayModule } from './play.ts';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -61,6 +62,24 @@ export class Game {
       this.project.load<{ connect(port: number): Promise<Client> }>(`${SCRIPTS}/cdp.mjs`, why),
     ]);
     return { ...look, ...browser, ...cdp };
+  }
+
+  /** What presses pads and glass. An engine from before 4.34 has neither, and is told so by whoever asks for one. */
+  async presses(): Promise<PlayModule> {
+    const module = await this.project.load<Partial<PlayModule>>(
+      `${SCRIPTS}/play.mjs`,
+      'playing the game',
+    );
+    const missing = (): never => {
+      throw new Error(
+        'gamepads and fingers need @driftengine/core 4.34 or later: npm install @driftengine/core@latest',
+      );
+    };
+    return {
+      padScript: module.padScript ?? (() => ''),
+      padTold: module.padTold ?? missing,
+      touchesBetween: module.touchesBetween ?? missing,
+    };
   }
 
   /** Run `use` with the address of the running game: `url` where one is given, or one served for it. */

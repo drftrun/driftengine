@@ -81,7 +81,7 @@ export interface DeviceParticles {
   readonly count: number;
 }
 
-function createParticleInstances(capacity: number): ParticleInstances {
+export function createParticleInstances(capacity: number): ParticleInstances {
   return {
     positions: new Float32Array(capacity * 3),
     sizes: new Float32Array(capacity),

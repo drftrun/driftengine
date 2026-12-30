@@ -1,5 +1,9 @@
+import type { SealedState } from '@driftengine/drft';
+import type { PartLight } from './lightPages.ts';
 import type {
   FinishModel,
+  HairModel,
+  SkinModel,
   GlassOptions,
   InstancedHandle,
   MeshHandle,
@@ -76,6 +80,11 @@ export interface DrftLoadProgress {
   readonly totalBytes: number;
   /** Present only when the phase is `failed` or `absent`. */
   readonly message: string;
+  /**
+   * Why a sealed file was not opened, where that is what failed: `'no key'` for a player who has none, a chapter that is not out or not
+   * theirs, apart from `'wrong key'`, a file that was `'changed'`, and `'no crypto'` for a page that is not on https.
+   */
+  readonly sealed?: SealedState;
 }
 
 /** One drawable piece of a loaded model. */
@@ -159,9 +168,10 @@ export interface DrftPart {
   readonly glass: GlassOptions | null;
   /**
    * The finish over this part, from its file: a clear coat, a sheen or both, as `SurfaceMaterial.model`
-   * takes it, or null for a part with neither. One object per merged group, like `glass`.
+   * takes it, or null for a part with neither. One object per merged group, like `glass`. Skin and hair are here as well,
+   * since a surface has one model.
    */
-  readonly finish: FinishModel | null;
+  readonly finish: FinishModel | SkinModel | HairModel | null;
   /** Which image scales it, `SurfaceMaterial.modelMap`, or -1 for none. */
   readonly finishMap: number;
   /**
@@ -173,6 +183,8 @@ export interface DrftPart {
    * they are. Null for every part of a file with no instances, which is every file before 1.18.
    */
   readonly instances: DrftPartInstances | null;
+  /** The page of baked light it wears; absent or null for a part that is lit live. */
+  readonly light?: PartLight | null;
   /**
    * 0 to 1 as this part arrives, for a caller that would rather it faded in than appeared.
    *

@@ -119,3 +119,21 @@ export function orthographicDepthSpan(m: ArrayLike<number>): number {
   const length = Math.hypot(m[2] as number, m[6] as number, m[10] as number);
   return length > 0 ? 2 / length : 1;
 }
+
+/** Nothing nearer the sun than this shades a place, whatever the map: what a mesh's own roundness is off by between its corners. */
+const SUN_SLACK_LEAST = 0.02;
+/** And farther off than this always does: what every map had, whatever its texels. */
+const SUN_SLACK_MOST = 0.14;
+
+/**
+ * How much nearer the sun what shades a place has to be, in metres, for a map of `size` texels a side drawn through `m`: two of its texels, and two centimetres.
+ *
+ * The lit shader follows the surface's plane from texel to texel, so what is left for this is where the surface is no plane within them. It was fourteen
+ * centimetres for every map, which is what a texel of six wants; under one of a centimetre a cup, a hand on a table and a foot had no shadow.
+ * What would make it wrong is a mesh whose faces stand off the round thing they stand for by more than two texels.
+ */
+export function sunSlack(m: ArrayLike<number>, size: number): number {
+  const across = Math.hypot(m[0] as number, m[4] as number, m[8] as number);
+  const texel = across > 0 ? 2 / (across * Math.max(1, size)) : Infinity;
+  return Math.min(SUN_SLACK_MOST, SUN_SLACK_LEAST + 2 * texel);
+}

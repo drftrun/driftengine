@@ -299,7 +299,8 @@ export class PointShadowSystem<M extends PointShadowSource> {
   /**
    * Select the live shadow around a moving caster and advance any ownership
    * crossfade. The position is caller-provided and has no gameplay meaning to
-   * the engine.
+   * the engine. `inverseSquare` and `lamps` are the profile's `pointLightFalloff` and
+   * `movingLampShadows`.
    */
   updateLiveSelection(
     lights: readonly ShadowLight[],
@@ -307,7 +308,11 @@ export class PointShadowSystem<M extends PointShadowSource> {
     y: number,
     z: number,
     frameDt: number,
+    inverseSquare = false,
+    lamps = 1,
   ): void {
+    this.live.inverseSquare = inverseSquare;
+    this.live.lamps = lamps;
     this.live.update(lights, this.chosen, this.chosenCount, x, y, z, frameDt);
   }
 

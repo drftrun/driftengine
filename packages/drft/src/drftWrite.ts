@@ -39,6 +39,7 @@ import {
   ATTR_CHANNEL,
   ATTR_JOINTS2,
   ATTR_WEIGHTS2,
+  ATTR_LIGHTMAP_UVS,
   CHUNK_ENTRY_BYTES,
   CHUNK_HEAD,
   CHUNK_ANIM,
@@ -75,6 +76,12 @@ import {
   CHUNK_MNAM,
   CHUNK_MNRM,
   CHUNK_TEXS,
+  CHUNK_DATA,
+  CHUNK_LMAP,
+  CHUNK_LMBD,
+  CHUNK_LPRB,
+  CHUNK_SHDE,
+  CHUNK_SHDW,
   FINISH_FOLLOWS,
   FINISH_READS_COAT,
   FINISH_READS_ROUGHNESS,
@@ -102,6 +109,15 @@ import { buildInstances } from './drftInstances.ts';
 import { buildRegion, planRegions } from './drftRegions.ts';
 import { buildLightVolume } from './drftLightVolume.ts';
 import type { DrftLightVolume } from './drftLightVolume.ts';
+import { buildData } from './drftData.ts';
+import type { DrftData } from './drftData.ts';
+import { buildShades } from './drftShade.ts';
+import { buildLightBinds } from './drftLightBinds.ts';
+import type { DrftLightBind } from './drftLightBinds.ts';
+import { buildLightPage } from './drftLightPage.ts';
+import type { DrftLightPage } from './drftLightPage.ts';
+import { buildLightSamples } from './drftLightSamples.ts';
+import type { DrftLightSamples } from './drftLightSamples.ts';
 import type { DrftRegion } from './drftRegions.ts';
 
 /** Whether a region names a mesh, as a level or a prop. */
@@ -117,6 +133,7 @@ import type { DrftLight } from './drftLights.ts';
 import { unpackedCode } from './drftPacked.ts';
 import type { ChunkPacker } from './drftPacked.ts';
 import { encodeQuantisedMesh } from './drftQuantised.ts';
+import type { Precision } from './drftQuantised.ts';
 import { assemblyBounds } from './assemble.ts';
 import {
   buildAssembly,
@@ -142,6 +159,13 @@ export interface DrftTextureSource {
   readonly width: number;
   readonly height: number;
   readonly bytes: Uint8Array;
+}
+
+/** A mesh that casts a shadow and is not drawn. */
+export interface DrftShadowMesh {
+  readonly mesh: MeshData;
+  /** A rod or a cord, worth its triangles only in the shadow map that is fine. */
+  readonly thin?: boolean;
 }
 
 /** What a caller hands over to be baked. */
@@ -245,6 +269,15 @@ export interface DrftSource {
    * `drftLightVolume.ts`.
    */
   readonly lightVolume?: DrftLightVolume;
+  /** Pages of baked light, and which mesh wears which: `lightBinds` names them by their place here. See `drftLightPage.ts`. */
+  readonly lightPages?: readonly DrftLightPage[];
+  readonly lightBinds?: readonly DrftLightBind[];
+  /** The light at places in the air, for whatever moves through them. See `drftLightSamples.ts`. */
+  readonly lightSamples?: DrftLightSamples;
+  /** Meshes that cast a shadow and are not drawn; a thin one only where shadows are fine. */
+  readonly shadows?: readonly DrftShadowMesh[];
+  /** The game's own numbers and words, by name. A file may be nothing else. See `drftData.ts`. */
+  readonly data?: readonly DrftData[];
   /** The lights the scene was authored with: one `LITE` chunk, optional. See `drftLights.ts`. */
   readonly lights?: readonly DrftLight[];
   /**
@@ -262,6 +295,14 @@ export interface DrftSource {
    * capture on a phone, does not carry the encoder to do it.
    */
   readonly pack?: ChunkPacker;
+  /**
+   * How exact the geometry has to be, for a file that is downloaded: numbers are then rounded to that and joints take a byte.
+   * `fineEnough(size)` is what nobody sees. A reader before 1.31 refuses such a file, so nothing is rounded unless this is
+   * said. Goes with `pack: packFiner(precision)`.
+   */
+  readonly precision?: Precision;
+  /** `false` leaves out how far shapes turn normals, which a loader works out as it does for a `.glb`: a third of a face's file. */
+  readonly morphNormals?: boolean;
   /** Skins, one `SKIN` chunk each, or absent for an asset that deforms nothing. */
   readonly skins?: readonly DrftSkin[];
   /** Clips, one `ANIM` chunk each, or absent for an asset that animates nothing. */
@@ -525,6 +566,41 @@ function buildHead(
   return { code: CHUNK_HEAD, flags: CHUNK_REQUIRED, bytes };
 }
 
+/** `SHDW`: the word that says whether it is thin, then the mesh as `MSHQ` has it. */
+export function buildShadowMesh(
+  { mesh, thin = false }: DrftShadowMesh,
+  precision?: Precision,
+): Uint8Array {
+  validateMeshData(mesh);
+  const payload = encodeQuantisedMesh(mesh, precision);
+  const bytes = new Uint8Array(4 + payload.length);
+  new DataView(bytes.buffer).setUint32(0, thin ? 1 : 0, true);
+  bytes.set(payload, 4);
+  return bytes;
+}
+
+/** Every binding names a page and a mesh there are, a mesh that knows where on its page it is, and copies as many as it has. */
+function checkBinds(
+  binds: readonly DrftLightBind[],
+  pages: number,
+  meshes: DrftSource['meshes'],
+): void {
+  const bound = new Set<number>();
+  for (const { mesh: ordinal, page } of binds) {
+    const mesh = meshes[ordinal];
+    if (mesh === undefined || page >= pages)
+      throw new DrftError(
+        `light is bound from page ${page} to mesh ${ordinal}, and there are ${pages} pages and ${meshes.length} meshes`,
+      );
+    if (isAssembly(mesh) || mesh.lightmapUvs === undefined)
+      throw new DrftError(
+        `mesh ${ordinal} wears light page ${page} and has no lightmapUvs to say where on it`,
+      );
+    if (bound.has(ordinal)) throw new DrftError(`mesh ${ordinal} wears two light pages`);
+    bound.add(ordinal);
+  }
+}
+
 /**
  * One mesh payload, under whichever FourCC is carrying it.
  *
@@ -559,6 +635,7 @@ function buildMesh(mesh: MeshData, code = CHUNK_MESH, flags = CHUNK_REQUIRED): P
   if (mesh.channel !== undefined) attributes |= ATTR_CHANNEL;
   if (mesh.joints2 !== undefined) attributes |= ATTR_JOINTS2;
   if (mesh.weights2 !== undefined) attributes |= ATTR_WEIGHTS2;
+  if (mesh.lightmapUvs !== undefined) attributes |= ATTR_LIGHTMAP_UVS;
 
   /* Order is frozen: mandatory arrays, then optional ones by ascending bit. */
   const arrays: (Float32Array | Uint32Array)[] = [
@@ -585,6 +662,8 @@ function buildMesh(mesh: MeshData, code = CHUNK_MESH, flags = CHUNK_REQUIRED): P
   /* And 1.24's second four influences, last. See ATTR_JOINTS2. */
   if (mesh.joints2 !== undefined) arrays.push(mesh.joints2);
   if (mesh.weights2 !== undefined) arrays.push(mesh.weights2);
+  /* And 1.31's place on a page of baked light. See ATTR_LIGHTMAP_UVS. */
+  if (mesh.lightmapUvs !== undefined) arrays.push(mesh.lightmapUvs);
   arrays.push(mesh.indices);
 
   const PREFIX = 16;
@@ -740,10 +819,12 @@ export function writeDrft(source: DrftSource): ArrayBuffer {
     source.meshes.length === 0 &&
     (source.splats === undefined || source.splats.count === 0) &&
     (source.networks?.length ?? 0) === 0 &&
-    (source.graphs?.length ?? 0) === 0
+    (source.graphs?.length ?? 0) === 0 &&
+    (source.data?.length ?? 0) === 0 &&
+    (source.skins?.length ?? 0) === 0
   ) {
     throw new DrftError(
-      'an asset must contain at least one mesh, a capture with splats in it, or a network',
+      'an asset must contain at least one mesh, a capture with splats in it, a network, a skeleton, or data of its own',
     );
   }
 
@@ -810,7 +891,11 @@ export function writeDrft(source: DrftSource): ArrayBuffer {
    */
   for (const level of source.levels ?? [])
     chunks.push({ code: CHUNK_LODF, flags: 0, bytes: level });
-  if (materials !== undefined && materials.length > 0) chunks.push(buildMaterials(materials));
+  if (materials !== undefined && materials.length > 0) {
+    const shades = buildShades(materials);
+    if (shades !== null) chunks.push({ code: CHUNK_SHDE, flags: 0, bytes: shades });
+    chunks.push(buildMaterials(materials));
+  }
   /*
    * After the paint and before the parts. Paint is a few kilobytes and turns everything after it
    * from grey into a finished surface; a capture is the place the parts stand in, and its first
@@ -854,6 +939,17 @@ export function writeDrft(source: DrftSource): ArrayBuffer {
   /* Small, and ahead of the geometry, so a streaming consumer can place its lamps early. */
   if ((source.lights?.length ?? 0) > 0) {
     chunks.push({ code: CHUNK_LITE, flags: 0, bytes: buildLights(source.lights ?? []) });
+  }
+  const { lightPages = [], lightBinds = [] } = source;
+  checkBinds(lightBinds, lightPages.length, source.meshes);
+  if (lightBinds.length > 0)
+    chunks.push({ code: CHUNK_LMBD, flags: CHUNK_REQUIRED, bytes: buildLightBinds(lightBinds) });
+  if (source.lightSamples !== undefined)
+    chunks.push({ code: CHUNK_LPRB, flags: 0, bytes: buildLightSamples(source.lightSamples) });
+  for (const block of source.data ?? []) {
+    if ((source.data ?? []).filter(({ name }) => name === block.name).length > 1)
+      throw new DrftError(`two blocks of data are called "${block.name}"`);
+    chunks.push({ code: CHUNK_DATA, flags: 0, bytes: buildData(block) });
   }
   for (const [ordinal, skin] of (source.skins ?? []).entries()) {
     const limits = buildLimits(skin, ordinal);
@@ -899,7 +995,18 @@ export function writeDrft(source: DrftSource): ArrayBuffer {
       throw new DrftError(`mesh ${group.mesh} is placed by INST and is also a region's`);
     }
   }
+  /* Its page just ahead of the first mesh that wears it, so that it is there when the mesh is. One nobody wears goes last. */
+  let pages = 0;
+  const pagesTo = (count: number): void => {
+    for (; pages < count; pages++)
+      chunks.push({
+        code: CHUNK_LMAP,
+        flags: CHUNK_REQUIRED,
+        bytes: buildLightPage(lightPages[pages] as DrftLightPage),
+      });
+  };
   source.meshes.forEach((mesh, ordinal) => {
+    for (const bind of lightBinds) if (bind.mesh === ordinal) pagesTo(bind.page + 1);
     for (const region of regionsBefore[ordinal] ?? []) {
       chunks.push({ code: CHUNK_REGN, flags: CHUNK_REQUIRED, bytes: buildRegion(region) });
     }
@@ -927,7 +1034,7 @@ export function writeDrft(source: DrftSource): ArrayBuffer {
           flags: 0,
           bytes: buildMorphArcs({ mesh: ordinal, of: mesh.morphArcs ?? [], deltas: round }),
         });
-      if (mesh.morphNormals !== undefined)
+      if (mesh.morphNormals !== undefined && source.morphNormals !== false)
         chunks.push({
           code: CHUNK_MNRM,
           flags: 0,
@@ -940,15 +1047,27 @@ export function writeDrft(source: DrftSource): ArrayBuffer {
           bytes: buildMorphNames({ mesh: ordinal, names: mesh.morphNames }),
         });
     }
-    if (source.quantise === true || source.pack !== undefined) {
+    if (source.quantise === true || source.pack !== undefined || source.precision !== undefined) {
       validateMeshData(mesh);
-      chunks.push({ code: CHUNK_MSHQ, flags: CHUNK_REQUIRED, bytes: encodeQuantisedMesh(mesh) });
+      chunks.push({
+        code: CHUNK_MSHQ,
+        flags: CHUNK_REQUIRED,
+        bytes: encodeQuantisedMesh(mesh, source.precision),
+      });
     } else {
       chunks.push(buildMesh(mesh));
     }
   });
   for (const region of regionsBefore[source.meshes.length] ?? []) {
     chunks.push({ code: CHUNK_REGN, flags: CHUNK_REQUIRED, bytes: buildRegion(region) });
+  }
+  pagesTo(lightPages.length);
+  for (const { mesh, thin = false } of source.shadows ?? []) {
+    chunks.push({
+      code: CHUNK_SHDW,
+      flags: 0,
+      bytes: buildShadowMesh({ mesh, thin }, source.precision),
+    });
   }
   if (source.lightVolume !== undefined) {
     chunks.push({ code: CHUNK_LVOL, flags: 0, bytes: buildLightVolume(source.lightVolume) });

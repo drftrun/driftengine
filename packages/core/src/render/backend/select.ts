@@ -2,6 +2,7 @@ import type { RenderBackend } from './api.ts';
 import { probeDevice } from './probe.ts';
 import { TIMED_OUT, withDeadline } from './deadline.ts';
 import { adapterRendererName } from '../gpuCapability.ts';
+import { betterOnWebGl2 } from '../../host/device.ts';
 
 /** What was chosen, what it was chosen with, and why. */
 export interface BackendChoice {
@@ -79,7 +80,7 @@ export const BACKEND_TIMEOUT_MS = 8_000;
  */
 export async function selectBackend(
   search: string,
-  preferWebGpu: boolean,
+  preferWebGpu: boolean | 'measured',
   wantsGpuTiming = false,
   shaders: readonly string[] = [],
   timeoutMs: number = BACKEND_TIMEOUT_MS,
@@ -94,7 +95,7 @@ export async function selectBackend(
     };
   }
 
-  const wanted = forced === 'webgpu' || preferWebGpu;
+  const wanted = forced === 'webgpu' || preferWebGpu !== false;
   if (!wanted)
     return { backend: 'webgl2', device: null, rendererName: null, reason: 'WebGPU not requested' };
 
@@ -115,7 +116,13 @@ export async function selectBackend(
    * of asking for a reproduction under a debugger.
    */
   const stage = { at: 'requesting an adapter' };
-  const acquisition = acquireWebGpu(gpu, wantsGpuTiming, shaders, stage);
+  const acquisition = acquireWebGpu(
+    gpu,
+    wantsGpuTiming,
+    shaders,
+    stage,
+    preferWebGpu === 'measured' && forced === null,
+  );
   const settled = await withDeadline(acquisition, timeoutMs);
   if (settled !== TIMED_OUT) return settled;
 
@@ -140,6 +147,7 @@ async function acquireWebGpu(
   wantsGpuTiming: boolean,
   shaders: readonly string[],
   stage: { at: string },
+  goesByMeasure: boolean,
 ): Promise<BackendChoice> {
   try {
     const adapter = await gpu.requestAdapter();
@@ -237,6 +245,14 @@ async function acquireWebGpu(
      * reads it gets an empty label.
      */
     const rendererName = adapterRendererName(adapter.info as GPUAdapterInfo | undefined);
+    const slower = goesByMeasure ? betterOnWebGl2(rendererName) : null;
+    if (slower !== null)
+      return {
+        backend: 'webgl2',
+        device: null,
+        rendererName,
+        reason: `WebGL2 is the faster of the two here: ${slower}`,
+      };
 
     const features: GPUFeatureName[] = [];
     /*

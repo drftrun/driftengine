@@ -36,6 +36,9 @@ export interface MeshBuildOptions {
   colorSpace?: 'linear' | 'srgb';
 }
 
+const MIXED_LIGHT =
+  'MeshBuilder: some of what was put together has lightmapUvs and some has none. Build what wears baked light apart from the rest.';
+
 /**
  * CPU-side accumulator that merges axis-aligned boxes into one static mesh —
  * the entire grey-box world becomes a single draw call.
@@ -107,6 +110,7 @@ export class MeshBuilder {
    * needs its own and cannot borrow them.
    */
   private readonly uvs = new GrowableF32();
+  private readonly lightmapUvs = new GrowableF32();
 
   private readonly indices = new GrowableU32();
   private vertexCount = 0;
@@ -180,6 +184,7 @@ export class MeshBuilder {
       this.relief.push(mesh.relief?.[i] ?? this.reliefState);
     }
     this.mergeUvs(mesh, base, count);
+    this.mergeLight(mesh, base);
     for (const index of mesh.indices) this.indices.push(base + index);
     this.vertexCount += count;
     return this;
@@ -259,6 +264,7 @@ export class MeshBuilder {
       this.relief.push(mesh.relief?.[i] ?? this.reliefState);
     }
     this.mergeUvs(mesh, base, count);
+    this.mergeLight(mesh, base);
     for (const index of mesh.indices) this.indices.push(base + index);
     this.vertexCount += count;
     return this;
@@ -1118,6 +1124,7 @@ export class MeshBuilder {
         : this.uvs.length > 0
           ? { uvs: this.paddedUvs() }
           : {}),
+      ...(this.lightmapUvs.length > 0 ? { lightmapUvs: this.wholeLight() } : {}),
       indices: this.indices.toTyped(),
     };
   }
@@ -1140,6 +1147,18 @@ export class MeshBuilder {
     for (let i = 0; i < count; i++) {
       this.uvs.push(mesh.uvs[i * 2] ?? 0, mesh.uvs[i * 2 + 1] ?? 0);
     }
+  }
+
+  /** Take where on its page of baked light a merged mesh is. There is no place for "none", so all of a mesh has one or none has. */
+  private mergeLight(mesh: MeshData, base: number): void {
+    if (mesh.lightmapUvs === undefined) return;
+    if (this.lightmapUvs.length !== base * 2) throw new Error(MIXED_LIGHT);
+    for (const at of mesh.lightmapUvs) this.lightmapUvs.push(at);
+  }
+
+  private wholeLight(): Float32Array {
+    if (this.lightmapUvs.length !== this.vertexCount * 2) throw new Error(MIXED_LIGHT);
+    return this.lightmapUvs.toTyped();
   }
 
   /**

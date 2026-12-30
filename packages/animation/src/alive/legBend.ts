@@ -9,6 +9,7 @@ import type { Joint } from '@driftengine/drft';
 
 import { sizeOf } from '../ikMath.ts';
 import type { Pose } from '../pose.ts';
+import { smooth } from './footing.ts';
 import type { SideJoints } from './standing.ts';
 import {
   aboutInto,
@@ -59,6 +60,8 @@ export function legOf(joints: readonly Joint[], side: SideJoints): LegJoints {
  * round by the side to the front, a hand's breadth in each of two pictures.
  */
 const AHEAD = 0.01;
+/** And so far off that line at the most a leg is so straight that its knee says little of where it points, the same way told: seven centimetres of a grown one's. */
+const NEARLY = 0.085;
 /** How far a heel comes up round the ball of its foot to let a leg reach, in radians. Past it the foot comes along. */
 const HEEL = 0.5;
 
@@ -121,8 +124,16 @@ export function bendLeg(
   wy /= far;
   wz /= far;
   const d = within(far, Math.abs(a - b) + 1e-6, most);
-  /* The way the knee points now, and a hair of the way the foot does, for a leg so straight that it says nothing. */
-  const toward = ((a + b) * 0.01) / long;
+  /*
+   * The way the knee points now, and nothing else: one place it is told from. Only a leg so straight that this says next to nothing has a hair of the way the foot points beside it, more and more the straighter it is. Added to every leg, one that was bent to where it was already had its knee aside by half a centimetre, all at once in the picture something first came to it.
+   */
+  const lx2 = tx + lx;
+  const ly2 = ty + ly;
+  const lz2 = tz + lz;
+  const on = (tx * lx2 + ty * ly2 + tz * lz2) / (lx2 * lx2 + ly2 * ly2 + lz2 * lz2 || 1);
+  const off = sizeOf(tx - lx2 * on, ty - ly2 * on, tz - lz2 * on);
+  const hair = 1 - smooth(off / ((a + b) * NEARLY));
+  const toward = ((a + b) * 0.01 * hair) / long;
   let px = (tx - lx) / 2 - ox * toward;
   let py = (ty - ly) / 2;
   let pz = (tz - lz) / 2 - oz * toward;

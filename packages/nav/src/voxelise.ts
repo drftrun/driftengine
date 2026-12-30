@@ -327,6 +327,7 @@ function pack(
   settings: VoxeliseSettings,
 ): VoxelField {
   const headroom = Math.ceil(settings.agentHeight / settings.cellHeight);
+  const reach = settings.maxStep ?? 1;
   const merged: number[][] = [];
 
   for (const samples of columns) {
@@ -336,6 +337,8 @@ function pack(
     const spans: number[] = [];
     /* Where each span's solid starts, which is the ceiling of the span below it. */
     const bottoms: number[] = [];
+    /* The highest place in the span at hand that somebody can stand on. */
+    let stood = -Infinity;
     for (const sample of samples) {
       const last = spans.length - SPAN_STRIDE;
       const top = spans[last] as number;
@@ -344,16 +347,22 @@ function pack(
        * The span stands on the highest top, and is walkable if anything ending within a cell of
        * that top is: a wall rising past a floor takes the floor over, and a floor's two triangles
        * at one height agree.
+       *
+       * **A rise no higher than a step takes nothing over.** The upright face of a kerb or of a stair is as
+       * steep as a wall's, and whoever steps that high goes up it, so the cell it stands in stays walkable. It was
+       * a wall from two cells up, and a kerb of 25 cm parted a street for somebody who steps 35.
        */
       if (last >= 0 && sample.bottom - top <= 1) {
         const flag = sample.walkable ? 1 : 0;
-        if (sample.top > top + 1) spans[last + 2] = flag;
+        if (sample.top > top + 1) spans[last + 2] = flag | (sample.top - stood <= reach ? 1 : 0);
         else if (sample.top >= top - 1) spans[last + 2] = (spans[last + 2] as number) | flag;
         spans[last] = Math.max(top, sample.top);
+        if (sample.walkable) stood = Math.max(stood, sample.top);
         continue;
       }
       spans.push(sample.top, Number.MAX_SAFE_INTEGER, sample.walkable ? 1 : 0);
       bottoms.push(sample.bottom);
+      stood = sample.walkable ? sample.top : -Infinity;
     }
     /* A span's ceiling is where the next solid starts. The topmost has open sky. */
     for (let at = 0, next = 1; at + SPAN_STRIDE < spans.length; at += SPAN_STRIDE, next += 1) {

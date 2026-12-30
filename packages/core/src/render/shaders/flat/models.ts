@@ -20,8 +20,8 @@
  * `specularLobe`), both before any shadow — the caller shadows the specular, and the diffuse through
  * `modelShade`, which is the identity but for skin, whose penumbra reddens.
  */
-import { SURFACE_MODEL_SWITCH } from '../../surfaceModel.ts';
-import type { SurfaceModelKind } from '../../surfaceModel.ts';
+import { switchesOf } from '../../surfaceCode.ts';
+import type { ModelKey } from '../../surfaceCode.ts';
 import { ANISOTROPIC_GLSL } from './anisotropic.ts';
 import { HAIR_GLSL } from './hair.ts';
 import { SKIN_GLSL } from './skin.ts';
@@ -35,7 +35,19 @@ const MODELS_HEAD = /* glsl */ `
 /* Which model a pipeline shades by. Each off but where a material asks for it: see models.ts. */
 const bool MODEL_ANISOTROPIC = false;  // wgsl:override
 const bool MODEL_HAIR = false;  // wgsl:override
+
+/* Sixteen along a lamp's ray for one across it, where a surface has a sixteenth of the light. Hair is cards at every angle, none of them where the hair is,
+   and is followed no farther than across. See lampPlane in pointShadow.ts. */
+float lampSteepest() {
+  if (MODEL_HAIR) return 1.0;
+  return 16.0;
+}
 const bool MODEL_SKIN = false;  // wgsl:override
+/* Nobody is flat. A triangle in a fold has three corners that face one way, and said of itself that it was a floor: a lamp shone through an arm in that one triangle. */
+float lampBendsWithin() {
+  if (MODEL_SKIN) return 0.12;
+  return 1e3;
+}
 const bool MODEL_EYE = false;  // wgsl:override
 /*
  * Skin's screen-space scattering, as halves of one surface: the scene pass without its diffuse; a
@@ -311,7 +323,10 @@ void modelSurface(vec3 n, vec3 albedo, float roughness, float metal, vec3 at) {
   mRoughness = roughness;
   mMetal = metal;
   mMap = vec4(0.5, 0.5, 1.0, 1.0);
-  if (uModelParams[1].w > 0.0) mMap = modelRead(at, vec2(1.0));
+    /* Under a page there is no map of the coat's: what is bound there is the light. */
+  bool hasMap = uModelParams[1].w > 0.0;
+  if (MODEL_LIGHTMAP) hasMap = false;
+  if (hasMap) mMap = modelRead(at, vec2(1.0));
   if (MODEL_ANISOTROPIC) anisotropicSurface();
   if (MODEL_HAIR) hairSurface(at);
   if (MODEL_SKIN) skinSurface();
@@ -464,9 +479,14 @@ vec3 bakedIrradianceAt(ivec3 texel) {
  * So the four texels around the sample are fetched, decoded and blended, as a bilinear sampler
  * clamped at the page's edge would. Fetches need no derivative, so the branch costs nothing there.
  */
-vec3 modelBaked(vec3 n, vec3 albedo, float metal) {
-  if (MODEL_LIGHTMAP) {
-    if (uModelParams[1].w <= 0.0) return vec3(0.0);
+/* Whether this surface's page holds a kind of light, by its bit: 1 the sun, 4 the sky, 8 lamps (LIGHT_HOLDS). */
+bool pageHolds(int kind) {
+  if (MODEL_LIGHTMAP) return uModelParams[1].w > 0.0 && (int(uModelParams[1].x) & kind) != 0;
+  return false;
+}
+
+/* One light of the page, by the first of its two layers. */
+vec3 bakedLight(vec3 n, int layer) {
     vec2 at = (vec2(-1.0) - vec2(vGrain, vRelief)) * uModelParams[0].xy + uModelParams[0].zw;
     ivec2 size = textureSize(uModelMap, 0).xy;
     vec2 texel = at * vec2(size) - 0.5;
@@ -476,17 +496,29 @@ vec3 modelBaked(vec3 n, vec3 albedo, float metal) {
     ivec2 lo = clamp(ivec2(corner), ivec2(0), last);
     ivec2 hi = clamp(ivec2(corner) + 1, ivec2(0), last);
     vec3 irradiance = mix(
-      mix(bakedIrradianceAt(ivec3(lo.x, lo.y, 0)), bakedIrradianceAt(ivec3(hi.x, lo.y, 0)), f.x),
-      mix(bakedIrradianceAt(ivec3(lo.x, hi.y, 0)), bakedIrradianceAt(ivec3(hi.x, hi.y, 0)), f.x),
+            mix(bakedIrradianceAt(ivec3(lo.x, lo.y, layer)), bakedIrradianceAt(ivec3(hi.x, lo.y, layer)), f.x),
+      mix(bakedIrradianceAt(ivec3(lo.x, hi.y, layer)), bakedIrradianceAt(ivec3(hi.x, hi.y, layer)), f.x),
       f.y
     );
     vec4 direction = mix(
-      mix(texelFetch(uModelMap, ivec3(lo.x, lo.y, 1), 0), texelFetch(uModelMap, ivec3(hi.x, lo.y, 1), 0), f.x),
-      mix(texelFetch(uModelMap, ivec3(lo.x, hi.y, 1), 0), texelFetch(uModelMap, ivec3(hi.x, hi.y, 1), 0), f.x),
+            mix(texelFetch(uModelMap, ivec3(lo.x, lo.y, layer + 1), 0), texelFetch(uModelMap, ivec3(hi.x, lo.y, layer + 1), 0), f.x),
+      mix(texelFetch(uModelMap, ivec3(lo.x, hi.y, layer + 1), 0), texelFetch(uModelMap, ivec3(hi.x, hi.y, layer + 1), 0), f.x),
       f.y
     );
-    vec4 d = direction * 2.0 - 1.0;
-    return albedo * (1.0 - metal) * irradiance * max(dot(d.xyz, n) + d.w, 0.0);
+        vec4 d = direction * 2.0 - 1.0;
+    return irradiance * max(dot(d.xyz, n) + d.w, 0.0);
+}
+
+vec3 modelBaked(vec3 n, vec3 albedo, float metal) {
+  if (MODEL_LIGHTMAP) {
+    if (uModelParams[1].w <= 0.0) return vec3(0.0);
+    vec3 light = bakedLight(n, 0);
+    /* The page's second light, by how much of it is there: over 1, which says that a page is bound. */
+    if (uModelParams[1].w > 1.0) light += (uModelParams[1].w - 1.0) * bakedLight(n, 2);
+    vec3 baked = albedo * (1.0 - metal) * light;
+    /* Under a coat as every other light is. */
+    if (MODEL_FINISH) baked *= fUnder;
+    return baked;
   }
   return vec3(0.0);
 }
@@ -549,11 +581,12 @@ export function lightmapRegionsBound(source: string): string {
 }
 
 /** A lit stage with one model's switch on: the same source, the constant flipped — WebGL2's way. */
-export function modelBound(source: string, kind: SurfaceModelKind): string {
-  const name = SURFACE_MODEL_SWITCH[kind];
-  const off = `const bool ${name} = false;`;
-  if (!source.includes(off)) {
-    throw new Error(`modelBound: this lit stage declares no ${name} constant`);
-  }
-  return source.replace(off, `const bool ${name} = true;`);
+export function modelBound(source: string, key: ModelKey): string {
+  return switchesOf(key).reduce((bound, name) => {
+    const off = `const bool ${name} = false;`;
+    if (!bound.includes(off)) {
+      throw new Error(`modelBound: this lit stage declares no ${name} constant`);
+    }
+    return bound.replace(off, `const bool ${name} = true;`);
+  }, source);
 }

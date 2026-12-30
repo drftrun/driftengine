@@ -23,7 +23,7 @@ describe('a surface made by code', () => {
         flatFrag({ pointShadows: true, directionalShadows: true } as Parameters<
           typeof flatFrag
         >[0]),
-        'custom',
+        code.key,
       ),
       code.key,
     );

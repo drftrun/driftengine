@@ -135,6 +135,7 @@ function limitOf(said: Told, joint: number, name: string): JointLimit {
       : {
           twists: { side, to: grid('to'), from: grid('from') },
         }),
+    ...(said['folds'] === true ? { folds: true } : {}),
   };
 }
 

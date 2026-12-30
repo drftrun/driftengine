@@ -62,6 +62,8 @@ export interface GameServices {
   goTo(scene: string): void;
   /** Which version of the game this is, as its maker numbers it. */
   version(): string;
+  /** Told, while somebody looks at a script drawn as nodes, that a step was come to and what something was. */
+  watched(which: number, value?: number | string | boolean): void;
 }
 
 const thing: CapabilityParam = { name: 'thing', type: 'Entity' };
@@ -91,6 +93,10 @@ const define = (
 /* The game's own state is simulation, as the entity world is, so it carries that world's effects and not a scene's. */
 const READ = ['ecs.read'] as const;
 const WRITE = ['ecs.write'] as const;
+
+/** What is said of the four that a script is given for as long as somebody watches it. */
+const WATCHED =
+  'Put in by the editor while a script is watched as nodes; one that is written has no use for it. ';
 
 /** Every function of `drift/game`, as DriftScript is told of it. */
 export const GAME_CAPABILITIES: readonly CapabilityDefinition[] = [
@@ -279,6 +285,31 @@ export const GAME_CAPABILITIES: readonly CapabilityDefinition[] = [
     WRITE,
     'Go to another scene. An empty name starts this one again.',
   ),
+  define('came', [{ name: 'which', type: 'i32' }], 'void', WRITE, `${WATCHED}A step was come to.`),
+  define(
+    'seen',
+    [{ name: 'which', type: 'i32' }, size('value')],
+    'f32',
+    READ,
+    `${WATCHED}What a number was, handed on as it is.`,
+  ),
+  define(
+    'seenText',
+    [{ name: 'which', type: 'i32' }, named('value')],
+    'String',
+    READ,
+    `${WATCHED}What a text was, handed on as it is.`,
+  ),
+  define(
+    'seenFlag',
+    [
+      { name: 'which', type: 'i32' },
+      { name: 'value', type: 'bool' },
+    ],
+    'bool',
+    READ,
+    `${WATCHED}Whether something was so, handed on as it is.`,
+  ),
 ];
 
 const option = (value: Entity | null): Option<Entity> =>
@@ -328,5 +359,9 @@ export function gameImplementation(game: GameServices): Record<string, unknown> 
     lose: (words: string) => game.end(false, words),
     goTo: (scene: string) => game.goTo(scene),
     version: () => game.version(),
+    came: (which: number) => game.watched(which),
+    seen: (which: number, value: number) => (game.watched(which, value), value),
+    seenText: (which: number, value: string) => (game.watched(which, value), value),
+    seenFlag: (which: number, value: boolean) => (game.watched(which, value), value),
   };
 }

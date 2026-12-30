@@ -11,6 +11,7 @@
  * The lobes are the lit shader's (`render/shaders/flat/hair.ts` of the engine), written again in WGSL and held to it by
  * `shade.test.ts`: hair is the same hair as cards and as this.
  */
+import { HAZE_WGSL } from '@driftengine/core';
 import { CELLS, MOST_LAMPS, PAST_WGSL, SHARED_WGSL } from './shared.ts';
 import { VEILED_WGSL } from './veil.ts';
 
@@ -79,7 +80,7 @@ export const SHADE_WGSL = /* wgsl */ `${SHARED_WGSL}
 @group(0) @binding(8) var lessLight: texture_3d<f32>;
 @group(0) @binding(9) var<storage, read> veil: array<u32>;
 @group(0) @binding(10) var sunMaps: texture_depth_2d_array;
-${PAST_WGSL}${LOBES_WGSL}${VEILED_WGSL}
+${PAST_WGSL}${LOBES_WGSL}${VEILED_WGSL}${HAZE_WGSL.replaceAll('haze.', 'frame.haze.')}
 /* One layer of the sun's maps, of four texels about a place in it. */
 fn sunLayer(at: vec3f, layer: i32) -> f32 {
   if (any(at < vec3f(0.0)) || any(at > vec3f(1.0))) { return 1.0; }
@@ -132,7 +133,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   /* Under other hair, or with the head itself before it. */
   let eye = turn * (frame.eye.xyz - frame.model[3].xyz) / scale;
   let away = length(eye - here.xyz);
-  if (isVeiled(here.xyz) || pastSolids(here.xyz, (eye - here.xyz) / away, away) <= 0.0) {
+  if (isVeiled(here.xyz) || pastSolids(here.xyz, (eye - here.xyz) / away, away, 0.0) <= 0.0) {
     shaded[id.x] = vec2u(0u, 0u);
     return;
   }
@@ -172,6 +173,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let up = hairAcross(t, v);
   let round = min(vec3f(1.0), 2.0 * hairLobes(t, v, up, albedo, shift, HAIR_AREA, 0.0));
   sum += round * mix(frame.ground.rgb, frame.ambient.rgb, up.y * 0.5 + 0.5) * hairShade(albedo, open);
+  /* Seen through what is between, as the skin it grows on is. */
+  let gone = length(world - frame.eye.xyz);
+  sum = throughMedium(sum, gone, world.y, (world - frame.eye.xyz) / max(gone, 1e-4));
   shaded[id.x] = vec2u(pack2x16float(min(sum.rg, vec2f(6e4))), pack2x16float(vec2f(min(sum.b, 6e4), 1.0)));
 }
 `;

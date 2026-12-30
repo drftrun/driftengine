@@ -114,7 +114,6 @@ vec3 lampGlassTint(
   /* The opaque filter's own widest disk, so the check covers every tap it could take. */
   if (!lampGlassNear(tintLayer, toFrag, dist, MAX_FILTER_RADIUS + 0.012)) return vec3(1.0);
 
-  float bias = 0.04 + dist * 0.015;
   vec2 centreUv = octEncode(toFrag);
   float paneStored = textureLod(uPointShadows, vec3(centreUv, glassLayer), 0.0).r;
   float paneDistance = paneStored >= 0.9999 ? dist : paneStored * far;
@@ -124,6 +123,7 @@ vec3 lampGlassTint(
   vec3 lift = abs(fwd.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
   vec3 tu = normalize(cross(lift, fwd));
   vec3 tv = cross(fwd, tu);
+  float bias = lampSlack(dist, lampPlane(fwd, tu, tv));
   /* A round lamp: the opaque filter's radius, from the pane as its occluder, so a large lamp's
      tint is soft too. A rectangle: its two axes across the ray, each with its own width. */
   vec3 alongX = tu;

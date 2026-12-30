@@ -7,12 +7,17 @@
 
 import type { DrftAsset } from '@driftengine/drft';
 import {
+  buildData,
   buildDtex,
+  buildLightBinds,
+  buildLightPage,
+  buildLightSamples,
   buildLightVolume,
   buildNavm,
   buildNgrf,
   buildNnet,
   buildSdfv,
+  buildShadowMesh,
 } from '@driftengine/drft';
 
 /** In the order a `.drft` writes them: the payloads `asset` holds of each chunk, empty for none. */
@@ -39,4 +44,15 @@ export const CARRIED_OUT: readonly {
   },
   { chunk: 'DTEX', take: (asset) => asset.dtex.map((entry) => buildDtex(entry)) },
   { chunk: 'LODF', take: (asset) => asset.levels },
+  { chunk: 'LMAP', take: (asset) => asset.lightPages.map((page) => buildLightPage(page)) },
+  {
+    chunk: 'LMBD',
+    take: (asset) => (asset.lightBinds.length === 0 ? [] : [buildLightBinds(asset.lightBinds)]),
+  },
+  {
+    chunk: 'LPRB',
+    take: (asset) => (asset.lightSamples === null ? [] : [buildLightSamples(asset.lightSamples)]),
+  },
+  { chunk: 'SHDW', take: (asset) => asset.shadows.map((shadow) => buildShadowMesh(shadow)) },
+  { chunk: 'DATA', take: (asset) => asset.data.map((block) => buildData(block)) },
 ];

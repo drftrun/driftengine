@@ -1,7 +1,7 @@
 /**
  * `drft bake` as a function: what a reader found, turned into what `writeDrft` writes.
  *
- * **One bake, whoever runs it.** `scripts/bake.ts` is the command, and owns what only a command
+ * **One bake, whoever runs it.** `driftengine bake` is the command, and owns what only a command
  * knows: which file in a bundle to read, where on disk a named picture is, the flags, and the file it
  * writes. Everything between the read and the write is here, so a test that bakes a model, or a host
  * with no filesystem, runs the steps the command runs rather than a copy that could drift from them.
@@ -19,7 +19,8 @@ import type {
   DrftTextureSource,
   MeshData,
 } from '@driftengine/drft';
-import { DrftError, packChunk } from '@driftengine/drft';
+import { DrftError, fineEnough, packFiner } from '@driftengine/drft';
+import type { ChunkPacker, Precision } from '@driftengine/drft';
 import type { AssetReference } from '../assetPath.ts';
 import type { UpAxis } from '../orient.ts';
 import {
@@ -64,6 +65,10 @@ export interface BakeModelOptions {
   readonly quantise?: boolean;
   /** `--pack`: triangles in the order a device draws with least work, and the chunks packed. */
   readonly pack?: boolean;
+  /** How exact the packed geometry is; `fineEnough` of the model's size where left out. */
+  readonly precision?: Partial<Precision>;
+  /** `false` leaves out how far shapes turn normals, which a loader works out from where they go. */
+  readonly morphNormals?: boolean;
   /** `--blend-as-cutout`. */
   readonly blendAsCutout?: boolean;
   /** `--simplify m`. */
@@ -95,6 +100,24 @@ export interface BakeModelHooks {
    * was asked for none, in which case any a `.drft` export carried stand.
    */
   readonly colliders?: (meshes: readonly MeshData[]) => Promise<Float32Array[] | undefined>;
+}
+
+/** What a writer is told to pack `meshes`: as exact as `asked`, and as nobody sees where nothing was. */
+export function packing(
+  meshes: readonly MeshData[],
+  asked: Partial<Precision> = {},
+): { readonly precision: Precision; readonly pack: ChunkPacker } {
+  const least = [Infinity, Infinity, Infinity];
+  const most = [-Infinity, -Infinity, -Infinity];
+  for (const { positions } of meshes)
+    for (let i = 0; i < positions.length; i++) {
+      const c = i % 3;
+      least[c] = Math.min(least[c] as number, positions[i] as number);
+      most[c] = Math.max(most[c] as number, positions[i] as number);
+    }
+  const size = Math.max(...most.map((far, c) => far - (least[c] as number)));
+  const precision = { ...fineEnough(size > 0 && Number.isFinite(size) ? size : 1), ...asked };
+  return { precision, pack: packFiner(precision) };
 }
 
 /** Bake what a reader found into the source `writeDrft` takes. */
@@ -250,7 +273,8 @@ export async function bakeModel(
   return {
     meshes: written,
     quantise: options.quantise !== false,
-    ...(options.pack === true ? { pack: packChunk } : {}),
+    ...(options.pack === true ? packing(written, options.precision) : {}),
+    ...(options.morphNormals === undefined ? {} : { morphNormals: options.morphNormals }),
     ...(field === null
       ? carried?.fields === undefined
         ? {}

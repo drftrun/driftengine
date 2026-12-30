@@ -1,0 +1,318 @@
+import type { AnimationClip } from '@driftengine/drft';
+import { describe, expect, it } from 'vitest';
+
+import { JOINTS, PARTS, at, far, of, seenAt, standing } from '../alive/fixture.ts';
+import type { V } from '../alive/fixture.ts';
+import type { Pose } from '../pose.ts';
+import { Skeleton } from '../skeleton.ts';
+import { REST, bent, body, clipOf } from './fixture.ts';
+import { fitPair } from './fitPair.ts';
+import type { PairFitted, PairHold, PairSide } from './fitPair.ts';
+import { sampled } from './search.ts';
+
+const X: V = [1, 0, 0];
+const Y: V = [0, 1, 0];
+const smooth = (t: number): number => {
+  const u = Math.max(0, Math.min(1, t));
+  return u * u * (3 - 2 * u);
+};
+/** Two seconds of somebody who stands, leans toward whom they look at and puts both arms out before them. */
+const embraces = (lean: number, arms: number): AnimationClip =>
+  clipOf(2, (t) => {
+    const pose = standing();
+    const much = smooth(t / 0.8);
+    bent(pose, 'spine', X, lean * much);
+    for (const [side, s] of [
+      ['left', 1],
+      ['right', -1],
+    ] as const) {
+      bent(pose, `${side}UpperArm`, X, -arms * much);
+      bent(pose, `${side}Forearm`, Y, -s * 25 * much);
+    }
+    return pose;
+  });
+type Built = Parameters<typeof body>[0];
+const sideOf = (clip: AnimationClip, how: Built): PairSide => ({
+  clip,
+  rest: REST,
+  person: PARTS,
+  ...body(how),
+});
+const HOLDS: readonly PairHold[] = (['left', 'right'] as const).map((hand) => ({
+  by: 0,
+  hand,
+  on: 'chest',
+  along: 0.3,
+  from: [0, 0, -1],
+  starts: 0.9,
+  ends: 1.8,
+}));
+const PLACE = [0, 0.21, Math.PI] as const;
+const BROAD = { hips: 0.19, chest: [0.18, 0.14], belly: 0.15 } as const;
+/** Where a joint of the first or the second is in the world. */
+const seen = (
+  { clips }: Pick<PairFitted, 'clips'>,
+  which: 0 | 1,
+  seconds: number,
+  name: string,
+): V =>
+  seenAt(
+    sampled(clips[which], seconds, REST) as Pose,
+    which === 0 ? at(0, 0, 0) : at(PLACE[0], PLACE[1], PLACE[2]),
+    name,
+  );
+
+describe('two who hold each other', () => {
+  const people: readonly (readonly [string, Built, Built])[] = [
+    ['slim on slim', { isRound: true }, { isRound: true }],
+    ['slim on broad', { isRound: true }, { ...BROAD, isRound: true }],
+    ['broad on slim', { ...BROAD, isRound: true }, { isRound: true }],
+  ];
+
+  it.each(people)(
+    'HAVE THEIR ARMS ROUND THE OTHER AND NOT THROUGH THEM, their hands on that back and their feet where they stood: %s',
+    (_, mine, theirs) => {
+      const fitted = fitPair(sideOf(embraces(8, 80), mine), sideOf(embraces(6, 20), theirs), {
+        place: PLACE,
+        holds: HOLDS,
+        rate: 30,
+      });
+      /* It was nine to eleven centimetres of forearm, and nothing said so. */
+      for (const { arm, hand } of fitted.inside) {
+        expect(arm).toBeLessThan(0.02);
+        expect(hand).toBeLessThan(0.02);
+      }
+      for (const off of fitted.off) expect(off).toBeLessThan(0.02);
+      /* On their back, which is behind the middle of them as the first one looks at them. */
+      for (const hand of ['leftHand', 'rightHand'])
+        expect(seen(fitted, 0, 1.3, hand)[2]).toBeGreaterThan(
+          seen(fitted, 1, 1.3, 'chest')[2] + 0.05,
+        );
+      /* Both stand all the while, and are drawn apart by what is seen. */
+      expect(fitted.before).toBeGreaterThan(0.045);
+      expect(fitted.apart).toBeGreaterThan(0.01);
+      for (const which of [0, 1] as const)
+        for (const toe of ['leftToe', 'rightToe'])
+          for (let t = 0.1; t < 1.95; t += 0.1) {
+            const [p, q] = [seen(fitted, which, 0.05, toe), seen(fitted, which, t, toe)];
+            expect(Math.hypot(q[0] - p[0], q[2] - p[2]), `${which} ${toe} ${t}`).toBeLessThan(
+              0.002,
+            );
+          }
+    },
+  );
+
+  /**
+   * How near the drawn skin of a hand is to the drawn skin of the trunk it holds, less than nought in it, in metres. Worked out from the boxes both are drawn as
+   * (`fixture.ts`), each told from the joint it hangs on, and not by what the fit itself asks.
+   */
+  const between = (
+    { clips }: PairFitted,
+    hand: 'left' | 'right',
+    seconds: number,
+    [wide, deep]: readonly [number, number],
+    belly: number,
+  ): number => {
+    const posed = clips.map((clip) => {
+      const skeleton = new Skeleton(JOINTS, new Float32Array(JOINTS.length * 16));
+      skeleton.applyPose(sampled(clip, seconds, REST) as Pose);
+      return skeleton.world;
+    }) as [Float32Array, Float32Array];
+    const round = (x: number, y: number, z: number): V[] =>
+      [15, 35, 55, 75].map((a) => [
+        x * Math.cos((a * Math.PI) / 180) * 1.035,
+        y,
+        z * Math.sin((a * Math.PI) / 180) * 1.035,
+      ]);
+    const trunk = [
+      ...round(wide, 0.1, deep).map((half) => ({ joint: 'chest', middle: [0, 0.09, 0], half })),
+      ...round(0.14, 0.09, (belly + 0.1) / 2).map((half) => ({
+        joint: 'spine',
+        middle: [0, 0.05, (belly - 0.1) / 2],
+        half,
+      })),
+    ];
+    const [c, s] = [Math.cos(PLACE[2]), Math.sin(PLACE[2])];
+    let near = Infinity;
+    const m = posed[0].subarray(of(`${hand}Hand`) * 16);
+    for (let i = -4; i <= 4; i += 1)
+      for (let j = -4; j <= 4; j += 1)
+        for (const k of [-1, 1]) {
+          const [x, y, z] = [0.015 * k, -0.04 + 0.01 * i, 0.01 + 0.01 * j];
+          const at = [0, 1, 2].map((r) => m[r]! * x + m[4 + r]! * y + m[8 + r]! * z + m[12 + r]!);
+          /* From the first one's to where the second stands. */
+          const [dx, dz] = [at[0]! - PLACE[0], at[2]! - PLACE[1]];
+          const there = [c * dx - s * dz, at[1]!, s * dx + c * dz];
+          for (const { joint, middle, half } of trunk) {
+            const t = posed[1].subarray(of(joint) * 16);
+            const by = there.map((v, r) => v - t[12 + r]!);
+            const q = [0, 1, 2].map(
+              (n) =>
+                Math.abs(
+                  t[n * 4]! * by[0]! + t[n * 4 + 1]! * by[1]! + t[n * 4 + 2]! * by[2]! - middle[n]!,
+                ) - half[n]!,
+            );
+            const out = Math.hypot(...q.map((v) => Math.max(0, v)));
+            near = Math.min(near, out + Math.min(0, Math.max(...q)));
+          }
+        }
+    return near;
+  };
+
+  /** Who is held bends their back in and out of it, by the joint under the one that is held. */
+  const sways = (): AnimationClip =>
+    clipOf(2, (t) => {
+      const pose = standing();
+      bent(pose, 'spine', X, 6 * smooth(t / 0.8));
+      bent(pose, 'chest', X, -14 * smooth((t - 1) / 0.4));
+      return pose;
+    });
+
+  it.each(people)(
+    'HAVE THEIR HANDS ON THAT BACK, SKIN TO SKIN, pressed in by a few millimetres in every picture and never over it: %s',
+    (_, mine, theirs) => {
+      const fitted = fitPair(sideOf(embraces(8, 80), mine), sideOf(sways(), theirs), {
+        place: PLACE,
+        holds: HOLDS,
+        rate: 30,
+      });
+      const { chest = [0.15, 0.11], belly = 0.11 } = theirs ?? {};
+      for (const hand of ['left', 'right'] as const)
+        for (let t = 0.9; t <= 1.8; t += 0.1) {
+          const near = between(fitted, hand, t, chest, belly) * 1000;
+          expect(near, `${hand} at ${t.toFixed(1)}`).toBeLessThan(-1);
+          expect(near, `${hand} at ${t.toFixed(1)}`).toBeGreaterThan(-7);
+        }
+    },
+  );
+
+  it('SAYS HOW DEEP AN ARM IS WHERE THERE IS NO WAY ROUND, though its hand arrived', () => {
+    /* A hand on the back of somebody three times as broad as an arm is long to go round. */
+    const { inside } = fitPair(
+      sideOf(embraces(8, 80), {}),
+      sideOf(embraces(0, 0), { hips: 0.3, chest: [0.42, 0.3], belly: 0.3 }),
+      { place: [0, 0.5, Math.PI], holds: HOLDS.slice(0, 1), rate: 30 },
+    );
+    expect(Math.max(inside[0]!.arm, inside[0]!.hand)).toBeGreaterThan(0.03);
+  });
+
+  /** A knee brought up before them, or a leg swung out ahead of them, by so many degrees at the hip and the knee, and down again. */
+  const lifts = (hip: number, knee: number): AnimationClip =>
+    clipOf(1.2, (t) => {
+      const pose = standing();
+      const much = smooth((t - 0.1) / 0.3) * (1 - smooth((t - 0.8) / 0.3));
+      bent(pose, 'rightThigh', X, -hip * much);
+      bent(pose, 'rightShin', X, knee * much);
+      return pose;
+    });
+  /** A boot to the body: the knee comes up first, and then the shin goes out, and back the same way. */
+  const kicks = (): AnimationClip =>
+    clipOf(1.4, (t) => {
+      const pose = standing();
+      const up = smooth((t - 0.1) / 0.3) * (1 - smooth((t - 1) / 0.3));
+      const out = smooth((t - 0.4) / 0.2) * (1 - smooth((t - 0.75) / 0.2));
+      bent(pose, 'rightThigh', X, -100 * up);
+      bent(pose, 'rightShin', X, (130 - 125 * out) * up);
+      return pose;
+    });
+  const told = ({ legs }: PairFitted) => legs.map(({ by, leg }) => `${by} ${leg}`);
+
+  it('SAYS HOW DEEP A LEG IS IN THE OTHER, before and after, and which of it: a knee in a belly was told by nobody', () => {
+    const them = sideOf(embraces(0, 0), {});
+    const knee = fitPair(sideOf(lifts(95, 140), {}), them, { place: [0, 0.42, Math.PI], rate: 30 });
+    expect(told(knee)).toEqual(['0 left', '0 right', '1 left', '1 right']);
+    const [still, up, met, other] = knee.legs;
+    /*
+     * Their belly ends 0.11 before their middle, which is 0.42 off, and the thigh is a box that reaches from the hip to the knee, 0.39 long and on by as
+     * much as the shin is deep: some eight to fourteen centimetres of it are in them.
+     */
+    expect(up!.before).toBeGreaterThan(0.07);
+    expect(up!.before).toBeLessThan(0.15);
+    expect(up!.joint).toMatch(/^right(Thigh|Shin)$/);
+    expect(up!.after).toBeLessThanOrEqual(up!.before + 1e-3);
+    /* On its way up the shin goes through the thigh that is before it, and that is told of both. The other two meet nothing. */
+    expect(met!.before).toBeGreaterThan(0.02);
+    for (const one of [still, other]) expect([one!.before, one!.after]).toEqual([0, 0]);
+    /* Out of reach of each other nobody's is in anybody. */
+    const far = fitPair(sideOf(lifts(95, 140), {}), them, { place: [0, 1.4, Math.PI], rate: 30 });
+    for (const { before, after } of far.legs) expect([before, after]).toEqual([0, 0]);
+  });
+
+  it('A KNEE OR A BOOT LANDS ON THEM AND NOT IN THEM: the two stand farther apart in time, and it still lands', () => {
+    for (const [name, lift, place] of [
+      ['knee', lifts(95, 140), 0.42],
+      ['boot', kicks(), 0.78],
+    ] as const) {
+      const { legs, clips } = fitPair(sideOf(lift, {}), sideOf(embraces(0, 0), {}), {
+        place: [0, place, Math.PI],
+        rate: 30,
+      });
+      const [, struck] = legs;
+      expect(struck!.before, name).toBeGreaterThan(0.06);
+      expect(struck!.after, name).toBeLessThan(0.03);
+      /* It lands: some of it is on them, and nobody backed away from it. */
+      expect(struck!.after, name).toBeGreaterThan(0.002);
+      /* Whoever stands goes on standing where they stood. */
+      const toe = (t: number): V => seen({ clips }, 0, t, 'leftToe');
+      for (let t = 0.1; t < 1.1; t += 0.1)
+        expect(Math.hypot(toe(t)[0] - toe(0)[0], toe(t)[2] - toe(0)[2]), name).toBeLessThan(0.002);
+    }
+  });
+
+  /** The right leg ahead and in behind the left leg of whom they stand before, whose left is on that side: its knee is through that leg, and its foot in the calf. */
+  const hooks = (): AnimationClip =>
+    clipOf(1.6, (t) => {
+      const pose = standing();
+      const much = smooth((t - 0.2) / 0.4) * (1 - smooth((t - 1) / 0.4));
+      bent(pose, 'rightThigh', Y, 25 * much);
+      bent(pose, 'rightThigh', X, -50 * much);
+      bent(pose, 'rightThigh', [0, 0, 1], -15 * much);
+      bent(pose, 'rightShin', X, 60 * much);
+      return pose;
+    });
+
+  it('A LEG THAT IS HOOKED BEHIND A LEG GOES ROUND IT AND NOT THROUGH IT, knee first, and nobody who stands is moved for it', () => {
+    const [one, two] = [sideOf(hooks(), {}), sideOf(embraces(0, 0), {})];
+    const { legs, clips, apart } = fitPair(one, two, { place: [0, 0.4, Math.PI], rate: 30 });
+    const [, hooked, met] = legs;
+    expect(hooked!.before).toBeGreaterThan(0.045);
+    expect(hooked!.after).toBeLessThan(0.02);
+    expect(met!.after).toBeLessThan(0.02);
+    /* They are not drawn apart for a leg in a leg. */
+    expect(apart).toBeLessThan(0.01);
+    const was = { clips: [hooks(), embraces(0, 0)] as const };
+    const off = (which: 0 | 1, name: string, t: number): V => {
+      const [p, q] = [seen({ clips }, which, t, name), seen(was, which, t, name)];
+      return [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+    };
+    let [foot, knee, jump] = [0, 0, 0];
+    for (let t = 0; t < 1.6; t += 1 / 30) {
+      foot = Math.max(foot, Math.hypot(...off(0, 'rightFoot', t)));
+      knee = Math.max(knee, Math.hypot(...off(0, 'rightShin', t)));
+      for (const name of ['rightShin', 'rightFoot'])
+        jump = Math.max(jump, far(off(0, name, t), off(0, name, t + 1 / 30)));
+      /* Three feet stand, and stand where they did. */
+      for (const [which, name] of [
+        [0, 'leftFoot'],
+        [1, 'leftFoot'],
+        [1, 'rightFoot'],
+      ] as const)
+        expect(Math.hypot(...off(which, name, t)), `${which} ${name}`).toBeLessThan(0.002);
+    }
+    expect(knee).toBeGreaterThan(0.03);
+    expect(foot).toBeLessThan(0.1);
+    /* It comes and goes over a fifth of a second, six pictures here, and eased: half as fast again in the middle as evenly. */
+    expect(jump).toBeLessThan((1.6 * Math.max(foot, knee)) / 6);
+  });
+
+  it('two whose legs do not meet are left as they were, to the last number', () => {
+    const [one, two] = [sideOf(hooks(), {}), sideOf(embraces(0, 0), {})];
+    const { clips, legs } = fitPair(one, two, { place: [0, 1.2, Math.PI], rate: 30 });
+    for (const { after } of legs) expect(after).toBe(0);
+    for (let t = 0; t < 1.6; t += 0.1)
+      for (const name of ['rightShin', 'rightFoot'])
+        expect(
+          far(seen({ clips }, 0, t, name), seen({ clips: [hooks(), hooks()] }, 0, t, name)),
+        ).toBeLessThan(1e-5);
+  });
+});

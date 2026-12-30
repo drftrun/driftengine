@@ -656,3 +656,24 @@ test('BUILDS ITS COLOURS AS GIVEN, OR DECODES THEM WHERE THEY WERE PICKED BY EYE
   expect(picked.emissiveColor?.[24 * 3]).toBeCloseTo(0.214041, 6);
   expect(plain.emissiveColor?.[24 * 3]).toBe(0.5);
 });
+
+test('A MESH WITH ITS PLACE ON A PAGE OF BAKED LIGHT KEEPS IT WHEN IT IS MERGED, and is not mixed with one that has none', () => {
+  const lit = { ...new MeshBuilder().addBox([0, 0, 0], [1, 1, 1], [1, 1, 1]).build() };
+  const count = lit.positions.length / 3;
+  const withLight = {
+    ...lit,
+    lightmapUvs: Float32Array.from({ length: count * 2 }, (_, i) => i / 100),
+  };
+  const two = new MeshBuilder()
+    .addMesh(withLight, 0, 0, 0, 1)
+    .addMesh(withLight, 5, 0, 0, 1)
+    .build();
+  expect(two.lightmapUvs?.length).toBe(count * 4);
+  expect(two.lightmapUvs?.[count * 2 + 3]).toBeCloseTo(0.03, 6);
+  expect(() =>
+    new MeshBuilder()
+      .addMesh(withLight, 0, 0, 0, 1)
+      .addBox([0, 0, 0], [1, 1, 1], [1, 1, 1])
+      .build(),
+  ).toThrow(/lightmapUvs/);
+});

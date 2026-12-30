@@ -256,6 +256,17 @@
  * **And for 4.33.0, on 2026-12-30.** `core-only` grew by 7.3 KB: the short shaders of what is prepared and the list of what was compiled late, a cover for each particle, the names of a caller's surface kept apart,
  * lamps' shadows finished at a cut, a highlight that goes out at the edge and a sun's shadow read all over a pixel in every copy of the lit shader, and a face shape added to a mesh. `core-and-animation` has 2.5 KB on top of that, for people whose feet keep their speed.
  */
+/*
+ * **Every entry taken again 2026-12-30, for 4.34.0**, and held against 4.33.0 module by module, so that each rise has a name.
+ *
+ * - `core-only` is 19,111 bytes over 4.33.0, and with it every entry that has core in it. Four fifths of that is the text of shaders: smoke that is lit from six sides (a fragment stage of its own, on both backends), wind by place in what sways and in its
+ *   shadow, occlusion, lamps that stay out of closed places. The rest is `heldMemory.ts`, which counts what a card holds, and is in every game because the renderer asks it.
+ * - `core-and-assets` is 7,926 more than that: pictures packed for the card in the background and kept within a budget, and files that are sealed.
+ * - `drft-only` is 3,579 more: runs that are packed in lanes, pages of baked light, their places in the air, a file's own data. A reader of a file with none of it pays for it as well, and that is what one reader for every file costs.
+ * - `capture-only` and `physics-only` moved with the container they write and with a tree for rays through many bodies.
+ * - `core-and-terrain` is core's own figure and the 1,397 bytes that terrain was measured at: it moved by 68 beside the rest without a line of it changed, and a README that says so would be a release of nothing.
+ * - `light-only` is new: a level's light traced and made into pages. No game has it; an editor in a page does.
+ */
 export const FLOORS = {
   /*
    * Raised 2026-08-22 by MATL's four texture indices: three more `setInt32`, three more guarded
@@ -450,7 +461,7 @@ export const FLOORS = {
    * Raised 2026-12-23 by 632: `MNRM` and `MARC`, how far a mesh's morph targets turn it and which of them go round something, and what puts
    * both to the mesh they are of.
    */
-  'drft-only': 20253,
+  'drft-only': 23832,
   /*
    * Raised 2026-08-22 by the normal map, and again the same day by the ORM map. Both splits are
    * measured rather than assumed.
@@ -1065,7 +1076,7 @@ export const FLOORS = {
    * sun's shadow on water, grass and smoke; the lamps in a block of their own; and a page's own loading plate. A page downloads
    * one backend, so WebGL2's gets none of the WGSL.
    */
-  'core-only': 914_171,
+  'core-only': 932_818,
   /**
    * **The gizmo, 2026-09-03: 4,642 bytes over core, which is 4.53 KB gzipped.**
    *
@@ -1093,7 +1104,7 @@ export const FLOORS = {
   /* Raised 2026-10-12 with `core-only`, for 4.13.3. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.4. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.5. */
-  'core-and-gizmo': 918_596,
+  'core-and-gizmo': 937_560,
   /**
    * **A skinned cloth, 2026-10-05: 14,393 bytes over core, paid only by a game that imports it.**
    *
@@ -1119,7 +1130,7 @@ export const FLOORS = {
    * cloth that does not turn inside out are two kernels of the device's solver and their CPU twins, 3,626, and the rest is the lit shader's asking of a
    * triangle which side of cloth is seen, as in every `core-*` entry. What came before it had stayed inside the tolerance release by release.
    */
-  'core-and-cloth': 944_621,
+  'core-and-cloth': 963_481,
   /*
    * Both carry the same drift as `core-only` — they are that bundle plus a package — and both sat
    * at 2.9% of their old floors, which is inside the tolerance and one commit from outside it. A
@@ -1151,7 +1162,7 @@ export const FLOORS = {
    * Raised 2026-12-20 by what it cost, 1,307 bytes measured before and after: a hold on every sound that is played, how
    * loud a recording is at each moment of it, and the song's clock and loop. The drift of core is not in it.
    */
-  'core-and-audio': 925_018,
+  'core-and-audio': 944_014,
   /*
    * **`@driftengine/splats`, measured 2026-08-25 on the commit that published it.** Core alone is
    * 524,402 and this is 536,676, so the whole package — two readers, the packing, the counting
@@ -1194,19 +1205,19 @@ export const FLOORS = {
    * floor that was here, and not read off the bundle: `core-only` has itself drifted by 2.6% since its floor was last taken, and
    * a floor here with that in it would have this package's README charge the renderer's growth to an animation.
    */
-  'core-and-animation': 932_506,
+  'core-and-animation': 952_432,
   /*
    * A character's whole body, over what an animated one costs (2026-12-22): limits, reaching within them, joints that follow, a body made
    * solid and its hands laid on it, a skin that is cut, and the object that runs all of it. 22,078 more than `core-and-animation`, measured as two
    * fixtures on one tree and added to that floor and to what it had moved by itself, and in a fixture of its own because a
    * game that plays clips carries none of it.
    */
-  'core-and-body': 964_431,
+  'core-and-body': 984_276,
   /*
    * A person in a world (2026-12-29): `PersonBody` with a skeleton and a clip, and so everything that is done to somebody between the two and the picture. Beside `core-and-body`
    * and not over it: neither has all of the other.
    */
-  'core-and-person': 973_836,
+  'core-and-person': 996_148,
   /*
    * **The four floors below moved with core rather than on their own account, 2026-08-25.** Each
    * is that bundle plus a package, so core's +5,342 for Track A is in every one of them — and each
@@ -1259,7 +1270,7 @@ export const FLOORS = {
   /* Raised 2026-12-20 by 463 bytes: a script holds a sound and asks where the song is. */
   /* Raised 2026-12-20 by 1,295, measured before and after as `core-and-animation` is: what keeps a body alive, bound. And by
      1,916: `drift/animation` binds a reel, and the reel comes with it. */
-  'core-and-script': 972_941,
+  'core-and-script': 993_136,
   /*
    * **`@driftengine/texture`, measured on the commit that published it.** Standalone, like
    * `drft-only` and `entities-only`: the package imports no renderer, so this is the whole of what
@@ -1347,7 +1358,7 @@ export const FLOORS = {
    * route has a slot for every portal of its polygon, and the portals a route only calls at are
    * taken out of it. Every query needs both, so there is no export path to put them behind.
    */
-  'nav-only': 10811,
+  'nav-only': 10837,
   /*
    * DriftAnimator: poses, the elbow search, recorded people and the checks (2026-12-20). Nothing else imports it, so a game that
    * plays what it made carries none of this.
@@ -1360,6 +1371,8 @@ export const FLOORS = {
    */
   /* Raised from 24,301 by 1.8 KB on 2026-12-22: every joint kept to its limits as a movement is made, with its hands and feet where they were. */
   'animator-only': 26605,
+  /* The whole of the baker, in Node or in a page: laid out, traced on threads, cleaned and graded. Measured on the commit that gave it a README. */
+  'light-only': 34146,
   /*
    * **The whole argument of Wave 5B Task 7, as a number.** The inspector, the console, the
    * profiler and the network panel, plus the command stack that makes their edits undoable — the
@@ -1470,7 +1483,7 @@ export const FLOORS = {
    * Raised 2026-10-11 by +143 for 4.13.0: a fit hands its colour over encoded, through the encode
    * and its slope for the l=1 band, both in the reproducible arithmetic the fit already carries.
    */
-  'capture-only': 75889,
+  'capture-only': 79876,
   /* Lowered 2026-09-30 twice with `core-only`: the generated WGSL stores each shared item once. */
   /* Raised 2026-10-01 with `core-only`: 4.6.0's engine fixes. */
   /* Raised 2026-10-01 with `core-only`, 4.6.1. */
@@ -1486,12 +1499,12 @@ export const FLOORS = {
   /* Raised 2026-10-12 with `core-only`, for 4.13.3. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.4. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.5. */
-  'core-and-splats': 931_243,
+  'core-and-splats': 949_830,
   /*
    * **`@driftengine/hair`, measured on the day it was made (2026-12-23)**: what it is over core alone is the package, half of it the seven
    * compute shaders and the two that draw. A game fetches it only when somebody's hair is drawn hair by hair.
    */
-  'core-and-hair': 935_615,
+  'core-and-hair': 958_004,
   /*
    * **Measured 2026-09-02, on the commit that published `@driftengine/terrain`.** Core alone is
    * 629,614 and this is the first number beside it, so the difference is the whole package: a
@@ -1523,7 +1536,7 @@ export const FLOORS = {
   /* Raised 2026-10-12 with `core-only`, for 4.13.3. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.4. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.5. */
-  'core-and-terrain': 915_568,
+  'core-and-terrain': 934_215,
   /**
    * **The 2D layer: 8.7 KB gzipped over core**, and it sits where Track D's price table says it
    * should.
@@ -1568,7 +1581,7 @@ export const FLOORS = {
   /* Raised 2026-10-12 with `core-only`, for 4.13.3. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.4. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.5. */
-  'core-and-ui2d': 925_524,
+  'core-and-ui2d': 944_166,
   /* Lowered 2026-09-30 twice with `core-only`: the generated WGSL stores each shared item once. */
   /*
    * Raised 2026-10-01 by +7,689: `core-only`'s 4,725, and 2,740 that predates it — the loader's
@@ -1589,7 +1602,7 @@ export const FLOORS = {
   /* Raised 2026-10-12 with `core-only`, for 4.13.4. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.5. */
   /* Raised 2026-12-20 by 3,066: the loader reads a packed container. The packer itself is not here. */
-  'core-and-assets': 950_076,
+  'core-and-assets': 976_649,
   /**
    * **What placing a sound in the world costs, published rather than hidden.**
    *
@@ -1616,7 +1629,7 @@ export const FLOORS = {
   /* Raised 2026-10-12 with `core-only`, for 4.13.4. */
   /* Raised 2026-10-12 with `core-only`, for 4.13.5. */
   /* Raised 2026-12-20 with `core-and-audio`, by its own 1,466 bytes: a placed sound is held the same way. */
-  'core-audio-spatial': 927_295,
+  'core-audio-spatial': 946_273,
   /**
    * **The entity model with no engine at all: 632 bytes gzipped.**
    *
@@ -1827,7 +1840,7 @@ export const FLOORS = {
    */
   /* Re-measured 2026-10-01, 2 bytes under: drift through its imports, not this package. */
   /* Lowered 2026-10-12 by a byte, for 4.13.5. */
-  'xr-only': 10_886,
+  'xr-only': 10_888,
   /* Raised 2026-10-01 by +240: a kerb a character steps off, and scenery colliding by region. */
   /*
    * **Re-measured 2026-10-04 at 48,153, and 1,052 of the 1,639 predate the change that tripped it.**
@@ -1845,7 +1858,7 @@ export const FLOORS = {
    * Raised 2026-12-23 by 2,064: a ragdoll as thick and as wide as whoever it is of, with bones for the joints that end in none, and the
    * solver's arithmetic written out where it was handed to a function a number at a time, which is what it left for the collector.
    */
-  'physics-only': 56_641,
+  'physics-only': 57_519,
   /**
    * **821 bytes, 2026-09-03, up from 633 when the rewind snapshot landed.**
    *
@@ -1914,7 +1927,7 @@ export const FLOORS = {
    * `flatFrag` already carries at 283.4 KB.
    */
   /* Re-measured 2026-10-01, 1 byte over: drift through its imports, not this package. */
-  'editor-only': 10681,
+  'editor-only': 10685,
   /*
    * **Measured 2026-08-26 on the commit that created the package**, Track P's CH-0: fifteen
    * elements and their atomic weights, the species registry, the species-by-element matrix,
@@ -2200,7 +2213,7 @@ export const FLOORS = {
    * Raised from 170,099 by 9,050 on 2026-12-22, 1,185 of it there at 4.26.0 already. The rest: the limits of a person's joints and of a model's, a body that falls within them, and what an animation says
    * rests, with the physics and the animation under them.
    */
-  'game-only': 187_552,
+  'game-only': 189_586,
   /*
    * Raised 2026-12-20 by 11.1 KB, measured before and after: every page that plays a game keeps its people alive. Half of it is
    * what `core-and-animation` grew by, and the rest is what a game says of a body and the place of one that was put somewhere.
@@ -2218,7 +2231,7 @@ export const FLOORS = {
    * file. Split as Vite splits it 18.7 KB of that is a file of its own, which only a game with a coat that hangs fetches, and what every game waits
    * for first went from 619,881 to 632,314.
    */
-  'core-and-game-player': 1_758_731,
+  'core-and-game-player': 1_813_069,
 };
 
 /** The data of the real people of `@driftengine/game`, gzipped as it is served. See `size-gate.test.mjs`. */

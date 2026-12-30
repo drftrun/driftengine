@@ -264,3 +264,17 @@ test('A COLLAPSE THAT WOULD FOLD A FACE UNDER IS REFUSED, even where it costs no
   expect(out.indices.length).toBeLessThan(fan.indices.length);
   for (let f = 0; f < out.indices.length / 3; f++) expect(faceNormalY(out, f)).toBeGreaterThan(0);
 });
+
+test('ITS BAKED LIGHT STAYS WHERE IT LAY TOO: a flat surface with a curved light mapping keeps it', () => {
+  const mesh = grid(24);
+  const { uvs: _, ...bare } = mesh;
+  const straight = simplifyMesh(
+    { ...bare, lightmapUvs: mesh.uvs as Float32Array },
+    { maxError: 0.01 },
+  );
+  expect(straight.indices.length / 3).toBe(2);
+  const bent = Float32Array.from(mesh.uvs as Float32Array, (x, i) => (i % 2 === 0 ? x * x : x));
+  const held = simplifyMesh({ ...bare, lightmapUvs: bent }, { maxError: 0.01 });
+  expect(held.indices.length / 3).toBeGreaterThan(20);
+  expect(held.lightmapUvs?.length).toBe((held.positions.length / 3) * 2);
+});

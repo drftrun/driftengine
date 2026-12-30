@@ -76,6 +76,24 @@ describe('what is wrong with the hands of a clip', () => {
     expect(checkTouch(blur, touch, { ...checked, jump: 9 })).toEqual([]);
   });
 
+  it('BEGINS WITH THEM AS THEY WERE BUILT WHERE NOBODY SAYS HOW THEY STAND, and not with every joint in one place', () => {
+    const { touch } = somebody();
+    /* It turns an arm, and says nothing of where any joint is: all of them at nought, a hand was in the chest. */
+    const out = clipOf([
+      [0, OUT],
+      [0.5, OUT],
+    ]);
+    expect(out.tracks.every(({ path }) => path === 'rotation')).toBe(true);
+    expect(checkTouch(out, touch)).toEqual([]);
+    expect(checkTouch(out, touch)).toEqual(checkTouch(out, touch, { rest: REST }));
+    const into = clipOf([
+      [0, IN],
+      [0.5, IN],
+    ]);
+    expect(checkTouch(into, touch)).toEqual(checkTouch(into, touch, { rest: REST }));
+    expect(checkTouch(settleClip(into, touch), touch)).toEqual([]);
+  });
+
   it('AND A HAND THAT IS SAID TO REST AND IS IN THE AIR, though a finger of it touches', () => {
     const { touch } = somebody();
     const rests = [{ joint: at('hand'), on: [at('hips')], from: 0.2, to: 0.8 }];

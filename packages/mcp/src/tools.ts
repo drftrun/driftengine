@@ -1,6 +1,7 @@
 import { Api, heldAs, shown, type Declaration } from './api.ts';
 import { Docs } from './docs.ts';
 import { Game, photograph } from './game.ts';
+import { engineTool } from './engineTools.ts';
 import { gameFileTools } from './gameFiles.ts';
 import { MEASURE, MEASURE_FLAGS, measure } from './measure.ts';
 import { describeModel } from './models.ts';
@@ -55,6 +56,7 @@ export function toolsFor(project: Project): Tool[] {
   const files = gameFileTools(project);
 
   const tools: Tool[] = [
+    engineTool(project),
     {
       name: 'search_docs',
       title: 'Search the DriftEngine manual',
@@ -271,7 +273,7 @@ export function toolsFor(project: Project): Tool[] {
     {
       name: 'play',
       title: 'Play the game',
-      description: `Run the game and do a list of steps in it: hold keys, click, drag, wait, read a value, take a picture. Returns what each step came to, the pictures and the console. Keys and clicks go to the page alone, never to the machine. At most ${MOST_SHOTS} pictures; with none asked for, one at the end.`,
+      description: `Run the game and do a list of steps in it: hold keys or a gamepad, click, drag, pinch, tilt, wait, read a value, take a picture. Returns what each step came to, the pictures and the console. All of it goes to the page alone. At most ${MOST_SHOTS} pictures; with none asked for, one at the end.`,
       inputSchema: {
         type: 'object',
         required: ['steps'],
@@ -286,13 +288,13 @@ export function toolsFor(project: Project): Tool[] {
                 keys: {
                   type: 'array',
                   items: { type: 'string' },
-                  description: 'Keys held together, by KeyboardEvent.code: KeyW, Space, ArrowLeft.',
+                  description: 'Held together, by KeyboardEvent.code: KeyW, Space.',
                 },
                 ms: {
                   type: 'number',
                   minimum: 0,
                   maximum: 30000,
-                  description: 'How long keys, a click or a drag last.',
+                  description: 'How long it lasts.',
                 },
                 click: {
                   type: 'array',
@@ -305,6 +307,46 @@ export function toolsFor(project: Project): Tool[] {
                   items: { type: 'number' },
                   maxItems: 4,
                   description: '[x, y, x, y], from and to.',
+                },
+                fingers: {
+                  type: 'array',
+                  items: { type: 'array', items: { type: 'number' } },
+                  description: 'Each [x, y, x, y]: two pinch.',
+                },
+                pad: {
+                  type: 'object',
+                  description: 'A gamepad, for ms.',
+                  properties: {
+                    left: {
+                      type: 'array',
+                      items: { type: 'number' },
+                      maxItems: 2,
+                      description: 'Left stick, -1 to 1; up is -1.',
+                    },
+                    right: {
+                      type: 'array',
+                      items: { type: 'number' },
+                      maxItems: 2,
+                      description: 'Right stick.',
+                    },
+                    buttons: {
+                      type: 'object',
+                      additionalProperties: { type: 'number' },
+                      description: '0 to 1 each: south, east, l1, r2, start, up …',
+                    },
+                  },
+                },
+                wheel: {
+                  type: 'array',
+                  items: { type: 'number' },
+                  maxItems: 3,
+                  description: '[x, y, down].',
+                },
+                tilt: {
+                  type: 'array',
+                  items: { type: 'number' },
+                  maxItems: 3,
+                  description: '[alpha, beta, gamma], degrees.',
                 },
                 wait: {
                   type: 'number',
@@ -341,16 +383,24 @@ export function toolsFor(project: Project): Tool[] {
       run: async ({ steps, url, backend, width, height }, { signal, progress }) => {
         const list = steps as Step[];
         progress(0, list.length, 'starting the game and a browser');
+        const presses = await game.presses();
         const options = {
           url: url as string | undefined,
           backend: String(backend ?? 'webgpu'),
           width: Number(width ?? 1280),
           height: Number(height ?? 720),
+          /* A pad is there only for whoever presses one: a game shows other signs as soon as it sees it. */
+          ...(list.some(({ pad }) => pad !== undefined) ? { beforeLoad: presses.padScript() } : {}),
           signal,
         };
         return await game.open(options, async (page) => {
-          const { said, pictures } = await play(game, page, list, signal, (done, what) =>
-            progress(done, list.length, what),
+          const { said, pictures } = await play(
+            game,
+            page,
+            list,
+            signal,
+            (done, what) => progress(done, list.length, what),
+            presses,
           );
           const loud = page.logs.filter((line) => !line.startsWith('debug:')).slice(-40);
           const console = loud.length === 0 ? 'console: empty' : `console:\n${loud.join('\n')}`;

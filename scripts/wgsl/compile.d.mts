@@ -13,3 +13,5 @@ export function compileToWgsl(
 ): Promise<{ wgsl: string; bindings: Bindings }>;
 /** Throw, naming the shader, unless naga accepts `wgsl` as it stands. */
 export function validateWgsl(wgsl: string, label?: string): void;
+/** The WGSL with every remainder of two whole numbers taken in whole numbers, and not by a division that may come out a hair short. */
+export function wholeRemainders(wgsl: string, label?: string): string;

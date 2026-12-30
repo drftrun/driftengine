@@ -18,6 +18,7 @@ const USAGE = `usage: driftengine-pack <model.glb|model.gltf> [more models] [-o 
   --tangent-bits <n>    the same for a tangent (12)
   --max-texture <px>    make every picture over this smaller, by halves
   --keep-unread         keep what the engine's reader never looks at
+  --drop-unplaced       leave out sets of coordinates no picture lies by, a lightmap's among them
   --keep-order          leave triangles in the order they are in
   --exact               no rounding, no joining, no new order: only packed`;
 
@@ -29,7 +30,12 @@ const VALUES = {
   '--tangent-bits': 'tangentBits',
   '--max-texture': 'maxTexture',
 };
-const SWITCHES = { '--keep-unread': 'keepUnread', '--keep-order': 'keepOrder', '--exact': 'exact' };
+const SWITCHES = {
+  '--drop-unplaced': 'dropUnplaced',
+  '--keep-unread': 'keepUnread',
+  '--keep-order': 'keepOrder',
+  '--exact': 'exact',
+};
 
 /** Runs the command and answers what the process should exit with. */
 export async function main(args, assets, say = console) {
@@ -90,7 +96,7 @@ export async function main(args, assets, say = console) {
   return 0;
 }
 
-function tell({ bytes, parts, within, left }, notes, from, to, say) {
+function tell({ bytes, parts, within, left, kept }, notes, from, to, say) {
   const sum = (of) => parts.reduce((all, part) => all + of(part), 0);
   const size = (count) =>
     count < 1024 * 1024
@@ -117,6 +123,7 @@ function tell({ bytes, parts, within, left }, notes, from, to, say) {
     );
   }
   for (const line of [...left, ...notes]) say.log(`  left: ${line}`);
+  for (const line of kept) say.log(`  kept: ${line}. --drop-unplaced leaves it out`);
   if (bytes.after >= bytes.before) {
     say.log(
       '  no smaller: a file this short is mostly its own description, so keep the one you had',

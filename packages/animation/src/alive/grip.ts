@@ -44,6 +44,10 @@ export interface GripOptions {
   /** How far each joint of a finger closes at most, in degrees, from the hand out, and each of a thumb. */
   readonly closes?: readonly number[];
   readonly thumb?: readonly number[];
+  /**
+   * How far under their skin a place is, in the model as the hand was built, for whoever knows: a `BodySolid` does (`handOn`). Then every finger is as thick as it is there and ends where its skin does, and `thick` is not asked.
+   */
+  readonly flesh?: Thing;
 }
 
 /** A hand as it is round something: how each joint of its fingers is turned. */
@@ -88,7 +92,61 @@ const THUMB = [42, 48, 60];
 const STEPS = 90;
 /** How far each joint of one opens at most that is in the thing as the hand was built, in degrees. */
 const OPENS = 40;
-const ALONG = [0.35, 0.7, 1];
+const ALONG = [0.35, 0.7, 1] as const;
+/** From a finger's last joint to the end of its skin, in lengths of the bone before it: measured on hands, 17 to 21 millimetres of 22 to 29. */
+const ENDS = 0.75;
+/** No finger is thinner than this about its bone, in metres, and none goes on for longer than that after its last joint. */
+const [THIN, LONGEST] = [0.003, 0.045];
+
+/** How far it is from a bone to the skin, that way. **To the skin that touches and not to the nearest**, which is at the back of a finger or beside it: a pad is thicker than that by half. */
+function outTo(
+  from: readonly [number, number, number],
+  way: ArrayLike<number>,
+  flesh: Thing,
+): number {
+  let by = 0;
+  while (
+    by < LONGEST &&
+    flesh(
+      from[0] + (way[0] as number) * by,
+      from[1] + (way[1] as number) * by,
+      from[2] + (way[2] as number) * by,
+    ) > 0.0002
+  )
+    by += 0.0005;
+  return Math.max(THIN, by);
+}
+
+/**
+ * The end of a finger from its last joint, and how thick it is there, toward `inner` where that is told: the side it touches with. **It ends where its skin does, with its bone a finger's thickness short of that**: taken to be nearly as long as the bone before it and as thick as itself beyond that, it touched a rail a centimetre before anything of it was there.
+ */
+export function endOf(
+  last: ArrayLike<number>,
+  before: ArrayLike<number>,
+  thick: number,
+  flesh?: Thing,
+  inner?: ArrayLike<number>,
+): { readonly at: Float64Array; readonly thick: number } {
+  const way = Float64Array.from([0, 1, 2], (c) => (last[c] as number) - (before[c] as number));
+  const bone = Math.hypot(way[0] as number, way[1] as number, way[2] as number) || 1;
+  const on = (by: number): [number, number, number] =>
+    [0, 1, 2].map((c) => (last[c] as number) + ((way[c] as number) / bone) * by) as [
+      number,
+      number,
+      number,
+    ];
+  let [ends, round] = [bone * ENDS, thick];
+  if (flesh !== undefined) {
+    let by = 0.002;
+    while (by < LONGEST && flesh(...on(by)) > 0.0005) by += 0.0005;
+    ends = by;
+    round =
+      inner === undefined
+        ? Math.max(THIN, flesh(...on(by * 0.5)))
+        : outTo(on(by * 0.5), inner, flesh);
+  }
+  return { at: Float64Array.from(on(Math.max(ends * 0.35, ends - round))), thick: round };
+}
 
 /** The grip of a hand on a thing that is in it, or a fist where that is null. `rest` is the skeleton as it was built, the hand open. */
 export function gripOn(
@@ -96,7 +154,7 @@ export function gripOn(
   rest: Pose,
   { hand, palm, fingers }: GripHand,
   thing: Thing | null,
-  { thick = 0.008, closes = CLOSES, thumb = THUMB }: GripOptions = {},
+  { thick = 0.008, closes = CLOSES, thumb = THUMB, flesh }: GripOptions = {},
 ): Grip {
   const { h, rows, middle, looks, ways, isThumb } = handShape(joints, rest, {
     hand,
@@ -129,7 +187,7 @@ export function gripOn(
     const most = row.map(
       (_, i) => (((isThumb[f] === true ? thumb : closes)[Math.min(i, 2)] ?? 60) * Math.PI) / 180,
     );
-    const shut = closed(row, axis, most, h, thing, thick);
+    const shut = closed(row, axis, most, h, thing, thick, flesh);
     row.forEach((j) => {
       const { parent } = joints[j] as Joint;
       const up = shut.get(parent) ?? turns.slice(parent * 4, parent * 4 + 4);
@@ -148,14 +206,35 @@ function closed(
   hand: number,
   thing: Thing | null,
   thick: number,
+  flesh: Thing | undefined,
 ): ReadonlyMap<number, Float64Array> {
   const built = row.map((j) => places.slice(j * 3, j * 3 + 3));
   const own = row.map((j) => turns.slice(j * 4, j * 4 + 4));
-  /* A last bone as long as the one before it, but for its nail. */
   const last = built.length - 1;
   const from = places.slice(hand * 3, hand * 3 + 3);
   const before = (last > 0 ? built[last - 1] : from) as Float64Array;
-  const end = (built[last] as Float64Array).map((x, c) => x + (x - (before[c] as number)) * 0.8);
+  /* The inner side of it, which it closes toward. */
+  const inner = new Float64Array(3);
+  cross(
+    axis,
+    (built[last] as Float64Array).map((x, c) => x - (before[c] as number)),
+    inner,
+  );
+  unit(inner);
+  const tip = endOf(built[last] as Float64Array, before, thick, flesh, inner);
+  const end = tip.at;
+  /* How thick it is at each place it is asked at. */
+  const thicks = row.map((_, i) =>
+    ALONG.map((t) => {
+      if (i === last && t === 1) return tip.thick;
+      if (flesh === undefined) return thick;
+      const [a, b] = [built[i] as Float64Array, (built[i + 1] ?? end) as Float64Array];
+      const p = [0, 1, 2].map(
+        (c) => (a[c] as number) + ((b[c] as number) - (a[c] as number)) * t,
+      ) as [number, number, number];
+      return outTo(p, inner, flesh);
+    }),
+  );
   const angles = row.map(() => 0);
   const stopped = row.map(() => false);
   const q = new Float64Array(4);
@@ -188,12 +267,13 @@ function closed(
   const touches = (): number => {
     if (thing === null) return -1;
     for (let i = 0; i < row.length; i += 1)
-      for (const t of ALONG) {
+      for (let n = 0; n < ALONG.length; n += 1) {
+        const t = ALONG[n] as number;
         const [a, b] = [seen[i] as Float64Array, seen[i + 1] as Float64Array];
         const p = [0, 1, 2].map(
           (c) => (a[c] as number) + ((b[c] as number) - (a[c] as number)) * t - (from[c] as number),
         ) as [number, number, number];
-        if (thing(...p) < thick) return i;
+        if (thing(...p) < ((thicks[i] as number[])[n] as number)) return i;
       }
     return -1;
   };

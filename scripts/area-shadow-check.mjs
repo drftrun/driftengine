@@ -166,7 +166,11 @@ async function read(base, backend, query, shot) {
     CSS_WIDTH,
     CSS_HEIGHT,
   );
-  await page.settled('globalThis.__points', { settleMs: 2500 });
+  await page.settled('globalThis.__points', { settleMs: 1000 });
+  /* A lamp's maps are filled a few faces a picture and then come in softly, so it is pictures that are waited for: on a busy machine two seconds were not enough of them. */
+  await page.eval(
+    'new Promise((done) => { let left = 150; const next = () => (left-- > 0 ? requestAnimationFrame(next) : done(true)); next(); })',
+  );
   const points = JSON.parse(await page.eval('JSON.stringify(globalThis.__points)'));
   await page.screenshot(shot);
   const complaints = page.complaints().filter((line) => !line.includes('404'));

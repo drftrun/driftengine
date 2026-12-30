@@ -27,13 +27,14 @@
 import { packClusters, type ClusterBuffers, type ClusterSource } from './clusterUpload.ts';
 
 /**
- * Floats a vertex in the buffer the GPU-driven pass uploads: position, normal, colour, uv, glow.
+ * Floats a vertex in the buffer the GPU-driven pass uploads: position, normal, colour, uv, glow, and where it is on its page of baked light.
  *
  * **One number read by four consumers** — the upload, the raster, the blended raster and the
  * shading pass — and `vertexLayout.test.ts` holds all four to it. It was nine until UVs arrived on
  * 2026-09-17, and eleven until the voxel sandbox's block light needed a glow a vertex on 2026-09-18.
+ * Thirteen since 4.34.0, for the light: see `lightPages.ts` for why that is one and not two.
  */
-export const GPU_DRIVEN_VERTEX_FLOATS = 12;
+export const GPU_DRIVEN_VERTEX_FLOATS = 13;
 
 /** One mesh of a GPU-driven scene: its vertices, its clusters, and which material shades it. */
 export interface GpuDrivenMesh {
@@ -58,6 +59,11 @@ export interface GpuDrivenMesh {
    * colour is multiplied by the sun. The forward path reads the same attribute from `MeshData`.
    */
   readonly emissive?: Float32Array;
+  /**
+   * Two floats a vertex, from 0 to 1: where it is on its material's page of baked light (`GpuDrivenMaterial.lightPage`), its region already in them. Optional: a mesh without
+   * them has none of the page's light, whatever its material says.
+   */
+  readonly lightmapUvs?: Float32Array;
   /** This mesh's clusters, with indices addressing *this mesh's* vertices. */
   readonly clusters: ClusterSource;
   /** Which material bin every cluster of this mesh shades in. */
@@ -99,6 +105,17 @@ export function glowOf(mesh: GpuDrivenMesh, at: number | string): Float32Array |
     );
   }
   return glow;
+}
+
+/** Where a mesh's vertices are on their page, refused by name when it is not two floats a vertex, for `glowOf`'s reason. */
+export function lightUvsOf(mesh: GpuDrivenMesh, at: number | string): Float32Array | undefined {
+  const uvs = mesh.lightmapUvs;
+  const count = mesh.positions.length / 3;
+  if (uvs !== undefined && uvs.length !== count * 2)
+    throw new Error(
+      `[driftengine] mesh ${at} carries ${uvs.length} light coordinates for ${count} vertices, which want two each`,
+    );
+  return uvs;
 }
 
 /**

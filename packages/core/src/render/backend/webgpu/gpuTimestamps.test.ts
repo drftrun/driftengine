@@ -407,7 +407,7 @@ describe('GpuTimestamps', () => {
     const stub = stubDevice();
     const clock = { at: 0 };
     const timer = timerOn(stub, clock);
-    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const warned = vi.spyOn(console, 'info').mockImplementation(() => undefined);
     const frame = async (gpuMs: number): Promise<void> => {
       stub.reset();
       timer.beginFrame();
@@ -438,7 +438,7 @@ describe('GpuTimestamps', () => {
     const stub = stubDevice();
     const clock = { at: 0 };
     const timer = timerOn(stub, clock);
-    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const warned = vi.spyOn(console, 'info').mockImplementation(() => undefined);
     /* A frame of 3,300 ms of GPU time that was begun and read back within 170 ms: what one browser on one GPU reported. */
     const frame = async (gpuMs: number): Promise<void> => {
       stub.reset();

@@ -19,7 +19,7 @@
  *     /sdf-text.html?backend=webgpu  the other one
  *
  * **Two fonts, because no one face on the machine this was built on covers both scripts.** Both
- * atlases are baked by `npm run sdf-font` from a system font, with only the glyphs this page
+ * atlases are baked by `driftengine font` from a system font, with only the glyphs this page
  * actually draws — see `public/fonts/README.md` for the exact command, the two licences, and
  * what a baked run can and cannot do for a script this engine has no shaper for.
  *
@@ -299,7 +299,7 @@ async function main(): Promise<void> {
    * three labels end to end rather than one string handed to `setSdfText` with a font switch
    * partway through. That part was never the bug, and it has not changed.
    *
-   * **`أبو` is one baked atlas cell now, not three isolated ones.** `scripts/sdf-font.ts --runs`
+   * **`أبو` is one baked atlas cell now, not three isolated ones.** `driftengine font --runs`
    * (Task A4) handed the whole string to the browser's own text stack at bake time; the browser
    * joined the letters into their contextual forms and set them right to left, and the result
    * was rasterised as a single cell with its own advance. Nothing below knew that was going to

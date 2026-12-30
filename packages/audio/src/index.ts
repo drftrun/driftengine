@@ -84,3 +84,19 @@ export type { AmbienceOptions } from './synth.ts';
 export type { AudioGraphOptions, MixLevels } from './graph.ts';
 export type { SoundSlot, SoundSource, SoundOrigin, FetchLike } from './registry.ts';
 export { RenderedPulse } from './rhythm/renderedPulse.ts';
+
+/* Many sounds in a few files, each of several takes: what `driftengine sound` writes. */
+export { SoundBank } from './bank.ts';
+export { Voices } from './voices.ts';
+export type { SayOptions, Speakable, Voice, VoicesOptions } from './voices.ts';
+export type { BankIndex, BankTake, PlayOptions, Playing, SoundRule } from './bank.ts';
+/* Music in layers that go round together, and moods that say how loud each is. */
+export { Score } from './score.ts';
+export type { MoodChange, ScoreOptions } from './score.ts';
+/* An echo from how far the walls are round whoever listens. */
+export { RoomEcho } from './spatial/roomEcho.ts';
+export type { Echo } from './spatial/roomEcho.ts';
+/* What was written to a parameter, and so where it is at any moment, in an offline render as well. */
+export { Written } from './mix/written.ts';
+export { Music } from './music.ts';
+export type { MusicOptions, SongElement, SongOptions } from './music.ts';

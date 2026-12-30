@@ -16,6 +16,11 @@
  * - raw floats, where exactness is the contract (joints) or where a "direction" is not unit length
  *   and an octahedral code would bend it into one: data already malformed is carried as it came.
  *
+ * Since 1.31, and only for a writer that was told how exact it has to be (`Precision`), since a reader before it refuses them:
+ * - whole numbers of a byte each, for joints;
+ * - steps: a whole count of a power of two from the least one there is, so two meshes that share an edge move it alike;
+ * - octahedral in fewer than sixteen bits, which leaves high bytes that pack to nothing.
+ *
  * Indices are 16-bit when the mesh has at most 65,536 vertices.
  *
  * What it gives up is exactness: a quantised mesh is within its bound of the source, not equal to it,
@@ -29,6 +34,7 @@ import {
   ATTR_JOINTS,
   ATTR_JOINTS2,
   ATTR_WEIGHTS2,
+  ATTR_LIGHTMAP_UVS,
   ATTR_RELIEF,
   ATTR_ROUGHNESS,
   ATTR_SPECULAR,
@@ -48,6 +54,35 @@ const CONSTANT = 1;
 const RANGE16 = 2;
 const OCTAHEDRAL = 3;
 const OCTAHEDRAL_SIGNED = 4;
+const BYTES = 5;
+const STEPS = 6;
+const OCTAHEDRAL_BITS = 7;
+const OCTAHEDRAL_BITS_SIGNED = 8;
+
+/** How exact a mesh has to be, for a file that is downloaded. Half of each step is the furthest a number moves. */
+export interface Precision {
+  /** Metres, or whatever the model is in. */
+  readonly position: number;
+  /** Of the width of a picture. */
+  readonly uv: number;
+  /** Bits in each half of a normal, 8 to 16. */
+  readonly normalBits: number;
+  readonly tangentBits: number;
+  /** For everything that goes from 0 to 1: colours, roughness, weights and the like. */
+  readonly value: number;
+}
+
+/**
+ * What nobody sees: a 131,072nd of the model's size, a sixteenth of a texel on a picture of 4096, six hundredths of a degree
+ * in a normal, and a four thousandth of a colour.
+ */
+export const fineEnough = (size: number): Precision => ({
+  position: size / 131_072,
+  uv: 0.000_015,
+  normalBits: 12,
+  tangentBits: 12,
+  value: 1 / 4096,
+});
 
 /** Header flag: the indices are 16-bit. */
 const INDICES_16 = 1;
@@ -69,7 +104,8 @@ type Name =
   | 'layers'
   | 'channel'
   | 'joints2'
-  | 'weights2';
+  | 'weights2'
+  | 'lightmapUvs';
 
 /** The frozen order `MESH` uses, with each optional array's bit: `FORMAT.md` §4.3. */
 const ORDER: readonly {
@@ -96,6 +132,7 @@ const ORDER: readonly {
   { name: 'channel', width: 4, bit: ATTR_CHANNEL, kind: 'value' },
   { name: 'joints2', width: 4, bit: ATTR_JOINTS2, kind: 'exact' },
   { name: 'weights2', width: 4, bit: ATTR_WEIGHTS2, kind: 'value' },
+  { name: 'lightmapUvs', width: 2, bit: ATTR_LIGHTMAP_UVS, kind: 'value' },
 ];
 
 /** A growing little-endian byte list, for the writer: offline, so it may allocate. */
@@ -132,6 +169,11 @@ class Bytes {
     this.view.setUint32(this.length, v, true);
     this.length += 4;
   }
+  i32(v: number): void {
+    this.room(4);
+    this.view.setInt32(this.length, v, true);
+    this.length += 4;
+  }
   f32(v: number): void {
     this.room(4);
     this.view.setFloat32(this.length, v, true);
@@ -146,7 +188,9 @@ class Bytes {
   }
 }
 
-export function encodeQuantisedMesh(mesh: MeshData): Uint8Array {
+export function encodeQuantisedMesh(given: MeshData, precision?: Precision): Uint8Array {
+  const mesh =
+    precision === undefined ? given : { ...given, ...wholeWeights(given, precision.value) };
   const vertices = mesh.positions.length / 3;
   let attributes = 0;
   for (const entry of ORDER)
@@ -163,7 +207,7 @@ export function encodeQuantisedMesh(mesh: MeshData): Uint8Array {
   for (const entry of ORDER) {
     const values = mesh[entry.name];
     if (values === undefined) continue;
-    writeAttribute(out, values, vertices, entry.width, entry.kind);
+    writeAttribute(out, values, vertices, entry, precision);
   }
   for (let i = 0; i < mesh.indices.length; i++) {
     const index = mesh.indices[i] as number;
@@ -177,10 +221,15 @@ function writeAttribute(
   out: Bytes,
   values: Float32Array,
   vertices: number,
-  width: number,
-  kind: 'value' | 'direction' | 'exact',
+  { name, width, kind }: (typeof ORDER)[number],
+  precision: Precision | undefined,
 ): void {
   const encoding = choose(values, vertices, width, kind);
+  if (
+    precision !== undefined &&
+    writeFine(out, encoding, values, vertices, { name, width, kind }, precision)
+  )
+    return;
   out.u8(encoding);
   out.u8(width);
   out.u16(0);
@@ -259,6 +308,134 @@ function choose(values: Float32Array, vertices: number, width: number, kind: str
   return RANGE16;
 }
 
+/** The power of two whose half is no more than `error`. */
+const powerFor = (error: number): number => Math.floor(Math.log2(error * 2));
+
+/** One of the ways of 1.31, where the numbers allow it; answers whether it was written. */
+function writeFine(
+  out: Bytes,
+  usual: number,
+  values: Float32Array,
+  vertices: number,
+  { name, width, kind }: Pick<(typeof ORDER)[number], 'name' | 'width' | 'kind'>,
+  precision: Precision,
+): boolean {
+  if (usual === CONSTANT) return false;
+  if (kind === 'exact') {
+    for (let i = 0; i < values.length; i++) {
+      const x = values[i] as number;
+      if (!(x >= 0 && x <= 255 && Number.isInteger(x))) return false;
+    }
+    out.u8(BYTES);
+    out.u8(width);
+    out.u16(0);
+    for (let i = 0; i < values.length; i++) out.u8(values[i] as number);
+    out.pad();
+    return true;
+  }
+  if (kind === 'direction') {
+    if (usual === RAW) return false;
+    const bits = name === 'tangents' ? precision.tangentBits : precision.normalBits;
+    if (bits >= 16) return false;
+    const most = 2 ** (bits - 1) - 1;
+    out.u8(width === 4 ? OCTAHEDRAL_BITS_SIGNED : OCTAHEDRAL_BITS);
+    out.u8(width);
+    out.u16(bits);
+    for (let v = 0; v < vertices; v++) {
+      const at = v * width;
+      const [u, w] = octEncode(
+        values[at] as number,
+        values[at + 1] as number,
+        values[at + 2] as number,
+        most,
+      );
+      out.i16(u);
+      out.i16(w);
+    }
+    if (width === 4) {
+      for (let v = 0; v < vertices; v++) out.u8((values[v * 4 + 3] as number) < 0 ? 1 : 0);
+      out.pad();
+    }
+    return true;
+  }
+  const power = powerFor(
+    name === 'positions'
+      ? precision.position
+      : name === 'uvs' || name === 'lightmapUvs'
+        ? precision.uv
+        : precision.value,
+  );
+  const steps = 2 ** -power;
+  const least = new Float64Array(width).fill(Infinity);
+  const most = new Float64Array(width).fill(-Infinity);
+  for (let i = 0; i < values.length; i++) {
+    const count = Math.round((values[i] as number) * steps);
+    const c = i % width;
+    if (count < (least[c] as number)) least[c] = count;
+    if (count > (most[c] as number)) most[c] = count;
+  }
+  let widest = 0;
+  for (let c = 0; c < width; c++) {
+    if (!(Math.abs(least[c] as number) < 2 ** 31) || !(Math.abs(most[c] as number) < 2 ** 31))
+      return false;
+    widest = Math.max(widest, (most[c] as number) - (least[c] as number));
+  }
+  /* Three numbers go as four, the last of them nought: an element then follows its own neighbour and packs far better. */
+  const wide = widest > 65_535;
+  out.u8(STEPS);
+  out.u8(width);
+  out.u8(power + 128);
+  out.u8(wide ? 4 : 2);
+  for (let c = 0; c < width; c++) out.i32(least[c] as number);
+  for (let v = 0; v < vertices; v++) {
+    for (let c = 0; c < width; c++) {
+      const code = Math.round((values[v * width + c] as number) * steps) - (least[c] as number);
+      if (wide) out.u32(code);
+      else out.u16(code);
+    }
+    if (width === 3) {
+      if (wide) out.u32(0);
+      else out.u16(0);
+    }
+  }
+  out.pad();
+  return true;
+}
+
+/**
+ * A vertex's weights in whole steps that still come to what they came to. Rounded each by itself they come to a little more or
+ * less than one, and a skinned point is then drawn that much further from or nearer to the middle of the world.
+ */
+function wholeWeights(mesh: MeshData, value: number): Pick<MeshData, 'weights' | 'weights2'> {
+  if (mesh.weights === undefined) return {};
+  const steps = 2 ** -powerFor(value);
+  const parts = mesh.weights2 === undefined ? [mesh.weights] : [mesh.weights, mesh.weights2];
+  const out = parts.map((part) => new Float32Array(part.length));
+  for (let v = 0; v < mesh.weights.length; v += 4) {
+    let sum = 0;
+    let told = 0;
+    let most = 0;
+    for (const [p, part] of parts.entries())
+      for (let c = 0; c < 4; c++) {
+        const weight = part[v + c] as number;
+        const count = Math.round(weight * steps);
+        (out[p] as Float32Array)[v + c] = count;
+        sum += weight;
+        told += count;
+        if (count > ((out[most >> 2] as Float32Array)[v + (most & 3)] as number)) most = p * 4 + c;
+      }
+    const heaviest = out[most >> 2] as Float32Array;
+    heaviest[v + (most & 3)] =
+      (heaviest[v + (most & 3)] as number) + Math.round(sum * steps) - told;
+    for (const part of out)
+      for (let c = 0; c < 4; c++) part[v + c] = (part[v + c] as number) / steps;
+  }
+  return { weights: out[0], ...(out[1] === undefined ? {} : { weights2: out[1] }) } as Pick<
+    MeshData,
+    'weights' | 'weights2'
+  >;
+}
+
 /**
  * Where each of a payload's arrays is and what its elements are, for `drftPacked.ts`: the layout `decodeQuantisedMesh`
  * reads, walked without reading it. Three numbers of two bytes are six, which no packed element is, so those go two
@@ -272,8 +449,8 @@ export function quantisedSections(bytes: Uint8Array): Section[] {
   const narrow = (view.getUint32(12, true) & INDICES_16) !== 0;
   const out: Section[] = [{ length: 16 }];
   let at = 16;
-  const take = (length: number, stride?: number): void => {
-    out.push(stride === undefined ? { length } : { length, as: 'vertices', stride });
+  const take = (length: number, stride?: number, unit: 1 | 2 | 4 = 1): void => {
+    out.push(stride === undefined ? { length } : { length, as: 'vertices', stride, unit });
     at += length;
   };
   for (const { bit, width } of ORDER) {
@@ -284,10 +461,17 @@ export function quantisedSections(bytes: Uint8Array): Section[] {
     else if (encoding === RAW) take(vertices * width * 4, width * 4);
     else if (encoding === RANGE16) {
       take(width * 8);
-      take(align(vertices * width * 2), width % 2 === 0 ? width * 2 : width * 4);
+      take(align(vertices * width * 2), width % 2 === 0 ? width * 2 : width * 4, 2);
+    } else if (encoding === BYTES) take(align(vertices * width), 4);
+    else if (encoding === STEPS) {
+      const number = view.getUint8(at - 1) as 2 | 4;
+      const each = number * (width === 3 ? 4 : width);
+      take(width * 4);
+      take(align(vertices * each), each % 4 === 0 ? each : each * 2, number);
     } else {
-      take(vertices * 4, 4);
-      if (encoding === OCTAHEDRAL_SIGNED) take(align(vertices), 4);
+      take(vertices * 4, 4, 2);
+      if (encoding === OCTAHEDRAL_SIGNED || encoding === OCTAHEDRAL_BITS_SIGNED)
+        take(align(vertices), 4);
     }
   }
   const stride = narrow ? 2 : 4;
@@ -302,7 +486,7 @@ const SNORM = 32767;
  * projection, measured by decoding each: the "precise" variant, whose worst over 200,000 directions
  * is 4.3e-5 rad. Rounding each coordinate alone does noticeably worse near the folds.
  */
-function octEncode(x: number, y: number, z: number): [number, number] {
+function octEncode(x: number, y: number, z: number, most = SNORM): [number, number] {
   const l1 = Math.abs(x) + Math.abs(y) + Math.abs(z);
   let u = x / l1;
   let w = y / l1;
@@ -311,15 +495,15 @@ function octEncode(x: number, y: number, z: number): [number, number] {
     u = (1 - Math.abs(w)) * (pu >= 0 ? 1 : -1);
     w = (1 - Math.abs(pu)) * (w >= 0 ? 1 : -1);
   }
-  const fu = Math.floor(u * SNORM);
-  const fw = Math.floor(w * SNORM);
+  const fu = Math.floor(u * most);
+  const fw = Math.floor(w * most);
   let best: [number, number] = [fu, fw];
   let bestDot = -2;
   for (let du = 0; du <= 1; du++) {
     for (let dw = 0; dw <= 1; dw++) {
-      const qu = Math.max(-SNORM, Math.min(SNORM, fu + du));
-      const qw = Math.max(-SNORM, Math.min(SNORM, fw + dw));
-      octDecode(qu, qw, OCT_SCRATCH, 0);
+      const qu = Math.max(-most, Math.min(most, fu + du));
+      const qw = Math.max(-most, Math.min(most, fw + dw));
+      octDecode(qu, qw, OCT_SCRATCH, 0, most);
       const dot =
         (OCT_SCRATCH[0] as number) * x +
         (OCT_SCRATCH[1] as number) * y +
@@ -339,9 +523,15 @@ function octEncode(x: number, y: number, z: number): [number, number] {
  */
 const OCT_SCRATCH = new Float64Array(3);
 
-function octDecode(qu: number, qw: number, out: Float32Array | Float64Array, at: number): void {
-  let x = Math.max(-1, qu / SNORM);
-  let y = Math.max(-1, qw / SNORM);
+function octDecode(
+  qu: number,
+  qw: number,
+  out: Float32Array | Float64Array,
+  at: number,
+  most = SNORM,
+): void {
+  let x = Math.max(-1, qu / most);
+  let y = Math.max(-1, qw / most);
   const z = 1 - Math.abs(x) - Math.abs(y);
   if (z < 0) {
     const px = x;
@@ -401,6 +591,8 @@ export function decodeQuantisedMesh(
     need(4, entry.name);
     const encoding = view.getUint8(at);
     const width = view.getUint8(at + 1);
+    const told = view.getUint8(at + 2);
+    const bytesEach = view.getUint8(at + 3);
     at += 4;
     if (width !== entry.width) {
       throw new DrftError(
@@ -431,14 +623,43 @@ export function decodeQuantisedMesh(
         }
       }
       at = align(at + width * 8 + vertices * width * 2);
-    } else if (encoding === OCTAHEDRAL || encoding === OCTAHEDRAL_SIGNED) {
+    } else if (encoding === BYTES) {
+      need(vertices * width, entry.name);
+      values.set(new Uint8Array(buffer, offset + at, vertices * width));
+      at = align(at + vertices * width);
+    } else if (encoding === STEPS) {
+      const across = width === 3 ? 4 : width;
+      need(width * 4 + vertices * across * bytesEach, entry.name);
+      if (bytesEach !== 2 && bytesEach !== 4)
+        throw new DrftError(`MSHQ ${entry.name} has steps of ${bytesEach} bytes`);
+      const step = 2 ** (told - 128);
+      const codes =
+        bytesEach === 2
+          ? wordsAt(Uint16Array, buffer, offset + at + width * 4, vertices * across)
+          : wordsAt(Uint32Array, buffer, offset + at + width * 4, vertices * across);
+      for (let c = 0; c < width; c++) {
+        const base = view.getInt32(at + c * 4, true);
+        for (let v = 0; v < vertices; v++)
+          values[v * width + c] = (base + (codes[v * across + c] as number)) * step;
+      }
+      at = align(at + width * 4 + vertices * across * bytesEach);
+    } else if (
+      encoding === OCTAHEDRAL ||
+      encoding === OCTAHEDRAL_SIGNED ||
+      encoding === OCTAHEDRAL_BITS ||
+      encoding === OCTAHEDRAL_BITS_SIGNED
+    ) {
+      const fewer = encoding === OCTAHEDRAL_BITS || encoding === OCTAHEDRAL_BITS_SIGNED;
+      if (fewer && (told < 2 || told > 16))
+        throw new DrftError(`MSHQ ${entry.name} has directions of ${told} bits`);
+      const most = fewer ? 2 ** (told - 1) - 1 : SNORM;
       need(vertices * 4, entry.name);
       const codes = wordsAt(Int16Array, buffer, offset + at, vertices * 2);
       for (let v = 0; v < vertices; v++) {
-        octDecode(codes[v * 2] as number, codes[v * 2 + 1] as number, values, v * width);
+        octDecode(codes[v * 2] as number, codes[v * 2 + 1] as number, values, v * width, most);
       }
       at += vertices * 4;
-      if (encoding === OCTAHEDRAL_SIGNED) {
+      if (encoding === OCTAHEDRAL_SIGNED || encoding === OCTAHEDRAL_BITS_SIGNED) {
         need(vertices, `${entry.name}' handedness`);
         for (let v = 0; v < vertices; v++) values[v * 4 + 3] = view.getUint8(at + v) === 1 ? -1 : 1;
         at = align(at + vertices);

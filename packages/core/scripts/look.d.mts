@@ -1,3 +1,4 @@
+import type { BadPixelCount } from './badPixels.mjs';
 import type { RgbaImage } from './png.d.mts';
 
 /** The backends `look` photographs by default, in the order a consumer runs them. */
@@ -52,6 +53,10 @@ export interface LookCapture {
     /** Triangles past the most it reads, which it did not look at. */
     readonly unseen: number;
   } | null;
+  /** The pixels of one frame that hold no colour, each of which is a problem: see `badPixels.mjs`. Null where nobody could say. */
+  readonly badPixels: BadPixelCount | null;
+  /** Models the page fetched as they were made, and not as `.drft`. No problem, and said once. */
+  readonly rawModels: readonly { readonly name: string; readonly bytes: number }[];
   readonly problems: readonly string[];
 }
 
@@ -90,6 +95,8 @@ export interface LookOptions {
    * makes the look fail; `'off'` does not look for them.
    */
   readonly surfaces?: 'warn' | 'fail' | 'off';
+  /** `'off'` says nothing of models that ship as they were made. */
+  readonly rawModels?: 'say' | 'off';
   /** Pairs of meshes meant to share a plane, by `MeshOptions.label`; `'*'` is any mesh. */
   readonly allow?: readonly (readonly [string, string])[];
 }
@@ -99,5 +106,9 @@ export function lookUrl(url: string, backend: string): string;
 export function frameStats(image: RgbaImage): FrameStats;
 export function changedShare(a: RgbaImage, b: RgbaImage, tolerance?: number): number;
 export function sortConsole(lines: readonly string[]): { errors: string[]; warnings: string[] };
+/** `badPixels.mjs` as text to be run before a page's own scripts; it is `globalThis.__driftengineBadPixels` there. */
+export function badPixelsWatch(): Promise<string>;
+/** What was found, in words, or null where every pixel is a colour. */
+export function badPixelsSaid(found: BadPixelCount | null): string | null;
 export function look(options: LookOptions): Promise<LookReport>;
 export function formatLook(report: LookReport): string;

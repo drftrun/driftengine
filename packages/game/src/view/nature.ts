@@ -202,6 +202,23 @@ export class Nature {
     return made;
   }
 
+  /** The ground of every landscape, as it is drawn. */
+  grounds(play: Play): MeshData[] {
+    return play.having('terrain').flatMap((thing) => {
+      const ground = thing.shown ? play.ground(thing) : undefined;
+      const c = thing.data('terrain');
+      return ground === undefined
+        ? []
+        : [
+            groundMesh(
+              ground,
+              [String(c['low']), String(c['high']), String(c['steep'])],
+              Number(c['height']),
+            ),
+          ];
+    });
+  }
+
   private growthOf(play: Play, thing: Thing, detail: number): Grown {
     const c = thing.data('scatter');
     const key = [

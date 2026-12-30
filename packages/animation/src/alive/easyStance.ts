@@ -20,6 +20,7 @@ import { mulberry32 } from '@driftengine/core';
 import type { Joint } from '@driftengine/drft';
 
 import type { Pose } from '../pose.ts';
+import { Settling } from '../settling.ts';
 import type { Went } from './armAlong.ts';
 import { ArmAlong, createWent } from './armAlong.ts';
 import { Footing } from './footing.ts';
@@ -85,6 +86,9 @@ const LEFT = 0.35;
 const [NECK, HEAD, ARM] = [0.5, 0.12, 0.55];
 /** How far the middle of a body goes for how far its hips do, since the feet stay and the legs only go part of the way. */
 const GOES = 0.866;
+/** How soon it comes and goes with what it is asked for, and how soon with their feet: gone as they set off, and there again once they stand. */
+const COMES_IN = 8.5;
+const [LEAVES, STANDS] = [15, 7];
 /** How far the hips go at the most, in legs, so that it is the same on somebody small. */
 const MOST = 0.08;
 /** How much lower they are for it, in legs. */
@@ -127,8 +131,8 @@ export class EasyStance {
   private readonly pelvis: Went = createWent();
   private readonly ribs: Went = createWent();
   private known = false;
-  private much = 0;
-  private gate = 0;
+  private readonly muches = new Settling();
+  private readonly gates = new Settling();
   /** Which leg they come from and which they are on, 1 for the left, since when, and how long they stay. */
   private from = 0;
   private to = 0;
@@ -189,13 +193,14 @@ export class EasyStance {
   settle(): void {
     this.known = false;
     this.footing.forget();
-    this.much = this.gate = 0;
+    this.muches.put(0);
+    this.gates.put(0);
   }
 
   /** Stand a pose at ease. Answers whether it changed it: one with none of it asked for, or no two feet to stand on, is left as it is to the last bit. */
   step(pose: Pose, dtSec: number, { amount, pace }: EaseNow): boolean {
     const wants = within(amount, 0, 1);
-    if (wants === 0 && this.much === 0) {
+    if (wants === 0 && this.muches.one === 0) {
       this.known = false;
       this.footing.forget();
       return false;
@@ -204,15 +209,15 @@ export class EasyStance {
     const share = this.footing.take();
     const gate = this.footing.stands(dtSec);
     if (!this.known) {
-      this.much = wants;
-      this.gate = gate;
+      this.muches.put(wants);
+      this.gates.put(gate);
     }
-    this.much += (wants - this.much) * (1 - Math.exp(-dtSec * 5));
-    this.gate += (gate - this.gate) * (1 - Math.exp(-dtSec * (gate < this.gate ? 9 : 4)));
+    this.muches.comes(wants, COMES_IN, dtSec);
+    this.gates.comes(gate, gate < this.gates.one ? LEAVES : STANDS, dtSec);
     this.known = true;
-    if (wants === 0 && this.much < 1e-3) this.much = 0;
-    if (gate === 0 && this.gate < 1e-3) this.gate = 0;
-    const k = this.much * this.gate;
+    if (wants === 0 && this.muches.one < 1e-4) this.muches.put(0);
+    if (gate === 0 && this.gates.one < 1e-4) this.gates.put(0);
+    const k = this.muches.one * this.gates.one;
     if (k === 0) {
       this.to = 0;
       return false;

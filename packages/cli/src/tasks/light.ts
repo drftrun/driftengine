@@ -1,0 +1,99 @@
+import { checkLight, lightFile } from '../light/light.ts';
+import { Refusal, defineTask } from '../task.ts';
+
+export const light = defineTask({
+  name: 'light',
+  about: "A level's light baked into it, with no other program",
+  takes: '<level.drft>',
+  examples: [
+    'driftengine light level.drft --lights lights.json -o public/level.drft',
+    'driftengine light level.drft --lights lights.json --rays 32 --density 6',
+    'driftengine light level.drft --lights lights.json --grade grade.json',
+    'driftengine light level.drft --lights lights.json --changed',
+    'driftengine light public/level.drft --check --lights lights.json',
+  ],
+  notes: [
+    'Without --lights the lamps in the file itself shine. A lights.json says it in the terms the game draws with:',
+    '  { "sun": { "toward": [0.4, 1, 0.3], "color": [3, 2.7, 2.3], "bake": "bounce" },',
+    '    "sky": { "above": [0.4, 0.5, 0.7], "below": [0.2, 0.2, 0.2] },',
+    '    "lamps": [{ "x": 2, "y": 2.4, "z": 1, "r": 3, "g": 2, "b": 1, "radius": 8, "sourceRadius": 0.05, "group": "candles" }],',
+    '    "meshes": { "floor*": { "density": 2 }, "curtain": { "role": "around" } } }',
+    'What was traced is kept. A new --grade makes new pages of it in a second.',
+  ],
+  options: {
+    out: {
+      kind: 'text',
+      short: 'o',
+      about: 'The .drft to write. Beside you, as level.lit.drft, where left out',
+    },
+    lights: {
+      kind: 'text',
+      about: 'A file that says what shines, and what is special about which mesh',
+    },
+    grade: {
+      kind: 'text',
+      about:
+        'A file with a strength and a tint for each part of the light, a limit and a least light',
+    },
+    density: { kind: 'number', least: 0.01, about: 'Texels a metre: 12 where left out' },
+    page: {
+      kind: 'number',
+      least: 64,
+      most: 8192,
+      about: 'The longest side of a page: 2048 where left out',
+    },
+    pages: { kind: 'number', least: 1, about: 'The most pages: 16 where left out' },
+    'when-full': {
+      kind: 'choice',
+      of: ['more pages', 'fewer texels'],
+      about: 'What gives where a page is full',
+    },
+    rays: {
+      kind: 'number',
+      least: 1,
+      about: 'Rays a texel: 32 to look, 256 for good, which is what it is where left out',
+    },
+    bounces: { kind: 'number', least: 0, about: 'How often light is given on: 6 where left out' },
+    around: {
+      kind: 'many',
+      about: 'A level beside this one: it shades and gives light back, and gets none',
+    },
+    only: { kind: 'many', about: 'A model that is there for the bake alone: a door that is shut' },
+    samples: {
+      kind: 'text',
+      about:
+        'Metres between the places in the air whose light is kept for whoever walks there, or none. 1.5 where left out',
+    },
+    parts: {
+      kind: 'text',
+      about: 'Where to keep what was traced, instead of in node_modules/.cache',
+    },
+    changed: {
+      kind: 'flag',
+      about:
+        'Trace only what changed since the last time, and what is round it: for while you work on it',
+    },
+    reach: {
+      kind: 'number',
+      least: 0.1,
+      about: 'How far round that is, in metres: 3 where left out',
+    },
+    threads: { kind: 'number', least: 0, about: 'Threads to trace on: all but one where left out' },
+    seed: { kind: 'number', about: 'Another number gives other noise' },
+    check: {
+      kind: 'flag',
+      about:
+        'Bake nothing: say whether its light still lies where it was baked. Ends with 1 where it does not',
+    },
+  },
+  async run({ given, options, root }) {
+    const [level] = given;
+    if (level === undefined)
+      throw new Refusal('No level was named', {
+        fix: 'driftengine light level.drft --lights lights.json',
+      });
+    return options.check === true
+      ? await checkLight(level, options, root)
+      : { ...(await lightFile(level, options, root)) };
+  },
+});

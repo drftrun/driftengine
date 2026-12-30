@@ -37,6 +37,10 @@ export interface FilmOptions {
   readonly each?: string | ((seconds: number, picture: number) => void) | null;
   /** What the page plays, which is what is meant where absent, or nothing of it. */
   readonly sound?: 'page' | 'none';
+  /** What answers in the page which keys are held from its first picture on, as text. */
+  readonly heldBy?: string | null;
+  /** Words over the pictures, white with a shadow, by the seconds of the film. */
+  readonly titles?: readonly FilmTitle[];
   /** A file laid under it from the first picture on, in anything the browser decodes. */
   readonly track?: string | null;
   readonly trackGain?: number;
@@ -55,6 +59,17 @@ export interface FilmOptions {
   readonly flags?: readonly string[] | null;
   readonly headless?: boolean;
   readonly say?: (line: string) => void;
+}
+
+/** Words over a film, in the middle of its width. A line break is one there too. */
+export interface FilmTitle {
+  readonly text: string;
+  /** When they come and how long they stay, in seconds: from the first picture to the last where absent. */
+  readonly at?: number;
+  readonly for?: number;
+  readonly place?: 'high' | 'middle' | 'low';
+  /** How tall a letter is, as a share of the picture's shorter side: 0.09 where absent. */
+  readonly size?: number;
 }
 
 export interface FilmReport {

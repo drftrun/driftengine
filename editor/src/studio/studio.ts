@@ -34,6 +34,7 @@ import { confirmFirst, tell } from './ui/popover.ts';
 import type { MenuEntry } from './ui/popover.ts';
 import type { Tab } from './ui/tabs.ts';
 import { Workbench } from './workbench.ts';
+import { takeWanted } from './modelling/wanted.ts';
 
 export interface StudioHost {
   /** What the editor is called on its pages. `DriftEngine Editor` unless a host names it otherwise. */
@@ -227,7 +228,13 @@ export async function openStudio(root: HTMLElement, host: StudioHost = {}): Prom
       turn: '',
       look: (view) => made.viewport.look(view),
       facts: (path) => made.viewport.view.models.facts(path),
+      light: {
+        bake: (rays, isWhole) => made.light.bake(rays, isWhole),
+        age: () => made.light.age(),
+        show: (as) => made.viewport.view.baked.show(as),
+      },
       animate: askMotion,
+      model: async (asked) => (await import('./modelling/open.ts')).workOn(session, asked),
       make: async (wish) => {
         const who = (await made.shop.whoFor(wish.making)).find((one) => one.key !== null);
         if (who === undefined || who.key === null)
@@ -288,6 +295,7 @@ export async function openStudio(root: HTMLElement, host: StudioHost = {}): Prom
     fill(root, made.element);
     try {
       await made.start();
+      if (takeWanted()) void made.modelWanted();
     } catch (error) {
       fill(
         root,

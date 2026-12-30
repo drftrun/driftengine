@@ -11,6 +11,7 @@
  *     /glassShadow.html?variant=area-frosted   ... frosted
  *     /glassShadow.html?variant=gpu-clear      the sun variants' floor and panes, drawn by the
  *     /glassShadow.html?variant=gpu-frosted    GPU-driven renderer: its glass against the forward's
+ *     &near=1                                  the sun's maps as a game with a near one has them
  *     &glassshadows=off|half                   the quality option; off is glass before this existed
  *     &lampcolour=0                            the lamp dark: the ambient a lamp's patch sits on
  *
@@ -174,11 +175,14 @@ async function main(): Promise<void> {
   /* `?lampcolour=0` leaves only the ambient term, which is what a patch's light is measured over. */
   const lampColour = Number(asked.get('lampcolour') ?? '1');
 
+  /* `?near=1`: a second map round the camera with everything in it again, the panes too. They tint the floor once all the same. */
+  const isNear = asked.get('near') === '1';
+
   /* The GPU-driven variants draw the same world through the second pipeline, and only that. */
   const gpu = variant.startsWith('gpu');
   const created = await createRenderer(
     canvas,
-    { ...askedQuality(), glassShadows },
+    { ...askedQuality(), glassShadows, ...(isNear ? { movingSun: true } : {}) },
     gpu ? { ...DEV_RENDERER, pipeline: 'gpu-driven' } : DEV_RENDERER,
   );
   await created.renderer.ready();
@@ -317,6 +321,8 @@ async function main(): Promise<void> {
     lightMatrix,
   );
   env.lightViewProj = lightMatrix;
+  const nearMatrix = new Float32Array(16);
+  computeLightMatrix(TO_SUN, 0.6, 1, -0.5, 6, renderer.shadowMapSize, nearMatrix);
 
   const drawGlass = (): void => {
     for (let i = 0; i < panes.length; i++) {
@@ -414,8 +420,16 @@ async function main(): Promise<void> {
       renderer.beginShadowPass(lightMatrix, 'static');
       renderer.drawShadowCasters(staticCasters);
       renderer.endShadowPass();
-      renderer.beginShadowPass(lightMatrix, 'dynamic');
-      renderer.drawShadowCasters(movingCasters);
+      if (isNear) {
+        renderer.beginShadowPass(nearMatrix, 'near');
+        renderer.drawShadowCasters((sink) => {
+          staticCasters(sink);
+          movingCasters(sink);
+        });
+      } else {
+        renderer.beginShadowPass(lightMatrix, 'dynamic');
+        renderer.drawShadowCasters(movingCasters);
+      }
       renderer.endShadowPass();
     }
     if (driven !== null) {

@@ -13,11 +13,16 @@
  * document that. Naming them makes the pairing explicit instead of leaving it to a caller to
  * match a source with the constants that suit it.
  */
-export type ParticleMaterial = 'smoke' | 'spark' | 'mote' | 'sprite';
+export type ParticleMaterial = 'smoke' | 'spark' | 'mote' | 'sprite' | 'puff';
 
-/** The two drawn as cards large enough to be seen cutting a floor, which fade there. See `ParticleBatchOptions.softDepth`. */
+/** The two that draw an image a caller gives. */
+export function drawsImage(material: ParticleMaterial): boolean {
+  return material === 'sprite' || material === 'puff';
+}
+
+/** The three drawn as cards large enough to be seen cutting a floor, which fade there. See `ParticleBatchOptions.softDepth`. */
 export function fadesAsCard(material: ParticleMaterial): boolean {
-  return material === 'smoke' || material === 'sprite';
+  return material === 'smoke' || drawsImage(material);
 }
 
 /**

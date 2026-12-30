@@ -18,6 +18,7 @@ import type {
   SceneData,
   ScreenData,
   TimelineData,
+  DrawingNotes,
 } from './types.ts';
 
 /** A file that could not be read into a project, and why. */
@@ -67,6 +68,12 @@ export function toFiles(project: ProjectData): Map<string, string> {
   for (const [id, one] of Object.entries(project.animations))
     files.set(`animations/${id}.json`, json(one));
   for (const [path, source] of Object.entries(project.scripts)) files.set(path, source);
+  for (const [path, notes] of Object.entries(project.drawings ?? {}))
+    if (
+      (project.scripts[path] ?? project.shaders[path]) !== undefined &&
+      (notes.loose.length > 0 || Object.keys(notes.at).length > 0)
+    )
+      files.set(path.replace(/\.(drs|glsl)$/, '.drawing.json'), json(notes));
   for (const [path, source] of Object.entries(project.code)) files.set(path, source);
   for (const [path, source] of Object.entries(project.shaders)) files.set(path, source);
   if (Object.keys(credits).length > 0) files.set('assets/credits.json', json(credits));
@@ -174,6 +181,15 @@ export function fromFiles(
       }
     } else if (/^scripts\/.+\.drs$/.test(path)) {
       project.scripts[path] = text(path) ?? '';
+    } else if (/^(scripts|shaders)\/.+\.drawing\.json$/.test(path)) {
+      const notes = read<Partial<DrawingNotes>>(path);
+      if (notes !== undefined)
+        (project.drawings ??= {})[
+          path.replace(/\.drawing\.json$/, path.startsWith('shaders/') ? '.glsl' : '.drs')
+        ] = {
+          at: notes.at ?? {},
+          loose: notes.loose ?? [],
+        };
     } else if (CODE.test(path)) {
       project.code[path] = text(path) ?? '';
     } else if (isShader(path)) {

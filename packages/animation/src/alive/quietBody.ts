@@ -16,6 +16,7 @@ import { mulberry32 } from '@driftengine/core';
 import type { Joint } from '@driftengine/drft';
 
 import type { Pose } from '../pose.ts';
+import { Settling } from '../settling.ts';
 import type { LegJoints } from './legBend.ts';
 import { ankle, ball, bendLeg, legOf } from './legBend.ts';
 import type { ArmNow, GripJoint } from './quietArm.ts';
@@ -48,6 +49,8 @@ export interface QuietNow {
 }
 
 const TAU = Math.PI * 2;
+/** How soon it comes and goes with what it is asked for. */
+const COMES_IN = 10;
 /** How fast a joint is going, in radians a second, as it begins to have enough to do, and when it has. */
 const SOME = 0.36;
 const ENOUGH = 1.8;
@@ -84,7 +87,7 @@ export class QuietBody {
   private known = false;
   private time: number;
   private breath: number;
-  private much = 0;
+  private readonly muches = new Settling();
   private stands = 0;
   private busy = 0;
   private walks = 0;
@@ -126,7 +129,8 @@ export class QuietBody {
   /** It is somebody else, or was not seen for a while: nothing of what it was doing is left. */
   settle(): void {
     this.known = false;
-    this.much = this.stands = 0;
+    this.stands = 0;
+    this.muches.put(0);
   }
 
   /**
@@ -136,28 +140,28 @@ export class QuietBody {
   step(pose: Pose, dtSec: number, { amount, worn, stands, firm }: QuietNow): boolean {
     this.time += dtSec;
     const wants = Math.max(0, amount);
-    if (!this.known) this.much = wants;
-    this.much += (wants - this.much) * (1 - Math.exp(-dtSec * 6));
-    if (wants === 0 && this.much < 1e-3) {
-      this.much = 0;
+    if (!this.known) this.muches.put(wants);
+    this.muches.comes(wants, COMES_IN, dtSec);
+    if (wants === 0 && this.muches.one < 1e-4) {
+      this.muches.put(0);
       this.known = false;
       return false;
     }
     this.listen(pose, dtSec, stands, firm);
     this.breath += dtSec * (BREATHS[0] + (BREATHS[1] - BREATHS[0]) * within(worn, 0, 1));
-    const deep = this.amounts.breath * (0.75 + 1.5 * within(worn, 0, 1)) * this.much;
+    const deep = this.amounts.breath * (0.75 + 1.5 * within(worn, 0, 1)) * this.muches.one;
     const breathes =
       (Math.sin(TAU * this.breath) + 0.22 * Math.sin(2 * TAU * this.breath + 0.8)) *
       deep *
       (1 - 0.7 * this.busy);
 
     this.shift(dtSec);
-    const moves = this.stands * (1 - this.walks) * this.much;
+    const moves = this.stands * (1 - this.walks) * this.muches.one;
     this.leans(pose, breathes);
     const { now } = this;
     now.time = this.time;
     now.dtSec = dtSec;
-    now.much = this.much;
+    now.much = this.muches.one;
     now.lies = this.lies();
     now.breathes = breathes;
     this.arms[0].step(pose, now);
@@ -222,7 +226,7 @@ export class QuietBody {
     const { trunk } = this;
     const many = trunk.length;
     const holds = Math.max((this.arms[0] as QuietArm).firm, (this.arms[1] as QuietArm).firm);
-    const free = (1 - this.busy) * this.much * (1 - 0.6 * holds) * this.lies();
+    const free = (1 - this.busy) * this.muches.one * (1 - 0.6 * holds) * this.lies();
     const much = (this.amounts.trunk / Math.sqrt(Math.max(1, many))) * 0.58 * free;
     let bent = 0;
     for (let i = 0; i < many; i += 1) {
@@ -270,7 +274,8 @@ export class QuietBody {
     const ahead = (wander(OF_HIPS + 1, this.time, amounts.sways * 0.9) + weight.at * 0.4) * much;
     /* Over one foot they are lower, and never higher than they were: a leg that is out straight has nothing to give. */
     const down =
-      (Math.abs(wander(OF_HIPS + 2, this.time, amounts.sways * 0.2)) + Math.abs(weight.at) * 0.2) *
+      (off(wander(OF_HIPS + 2, this.time, amounts.sways * 0.2), amounts.sways * 0.1) +
+        off(weight.at, amounts.sways * 0.5) * 0.2) *
       much;
     moveInto(pose, joints, hips, aside, -down, ahead);
     /* The legs hang from hips that were only moved and not turned, so what was read of them is good but for that. */
@@ -291,4 +296,6 @@ export class QuietBody {
     }
   }
 }
+/** How far from nought something is, without a corner there: hips that turn about in one picture are a knee that twitches by ten times as much. */
+const off = (x: number, wide: number): number => Math.sqrt(x * x + wide * wide) - wide;
 const enough = (speed: number): number => smooth((speed - SOME) / (ENOUGH - SOME));

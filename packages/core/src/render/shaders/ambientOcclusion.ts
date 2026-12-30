@@ -1,4 +1,5 @@
 import { glslIsFarDepth, glslSceneDepthToNdc } from '../depthConvention.ts';
+import { FOG_GLSL } from './fog.ts';
 /**
  * Ambient occlusion from depth: the estimate, and the blur that makes it usable.
  *
@@ -81,7 +82,14 @@ uniform float uRadius;
  * where x is below zero. See occlusionFade.ts.
  */
 uniform vec2 uFade;
-
+/**
+ * Which way is up in the world as the eye has it, for how high a point is, and 0 for a frame whose haze nobody told.
+ *
+ * **What the haze hides has no corners left to darken.** The estimate reads depth, which goes on as sharp in thick haze as in clear air, and laid over the finished picture it drew thin dark lines on what could hardly be seen.
+ * So it fades by as much as the haze takes of each pixel's surface, whatever the haze's own law: its start, how it thins with height, its second layer, the water. A distance alone (\`uFade\`) is right for one density only.
+ */
+uniform vec3 uUpInView;
+${FOG_GLSL}
 out float fragColor;
 
 /** Lines across the screen a pixel walks, each both ways. Fixed, so the cost is fixed. */
@@ -175,7 +183,12 @@ void main() {
   }
   /* How far past the caller's fade this pixel is, and open with no walk where it is all the way. */
   float faded = uFade.x < 0.0 ? 0.0 : clamp((length(p) - uFade.x) / max(uFade.y, 1e-4), 0.0, 1.0);
-  if (faded >= 1.0) {
+  if (dot(uUpInView, uUpInView) > 0.0) {
+    float hidden = mediumFog(length(p), uFogMedium.z + dot(p, uUpInView));
+    faded = max(faded, hidden);
+  }
+  /* A hundredth of a shade is none: thick haze pays for no walk at all. */
+  if (faded >= 0.99) {
     fragColor = AO_STORE;
     return;
   }

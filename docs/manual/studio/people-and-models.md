@@ -74,6 +74,10 @@ place of somebody already there, and it does every motion the engine's own peopl
 A file that holds only a motion, as the usual libraries give a take without its skin, is given to whoever
 should learn it.
 
+A large file that was made in another program says how large it is, and **Make it a .drft** turns it into the engine's own in its
+place: smaller, and sooner there for whoever plays. Everything that named the file goes on naming it. To change the model
+itself, open it in [the workshop](workshop.md).
+
 Its pictures may be PNG, JPEG or WebP, and also the TGA, DDS, EXR and KTX2 that shops and tools still
 write: the studio reads them itself, beside a model and as pictures of their own. An EXR is a sky that
 holds real light, as an HDR is, and colour wherever else it is used. EXR files saved with ZIP or no

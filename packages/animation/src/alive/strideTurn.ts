@@ -10,6 +10,7 @@
 import type { Joint } from '@driftengine/drft';
 
 import type { Pose } from '../pose.ts';
+import { Settling } from '../settling.ts';
 import type { PersonJoints } from './standing.ts';
 import {
   aboutInto,
@@ -28,8 +29,8 @@ const HIPS = 0.5;
 /** Past the first of these, in radians, they begin to walk backwards, and under the second they begin to walk ahead again. */
 const [BACK, AHEAD] = [1.75, 1.45];
 /** How soon the legs are round, a second. */
-const ROUND = 11;
-const NOTHING = 1e-4;
+const ROUND = 19;
+const NOTHING = 1e-6;
 
 const turn = new Float64Array(4);
 const all = new Float64Array(4);
@@ -43,7 +44,7 @@ export class StrideTurn {
   private readonly hips: number;
   private readonly trunk: readonly number[];
   private readonly thighs: readonly [number, number];
-  private round = 0;
+  private readonly rounds = new Settling();
 
   constructor(
     private readonly joints: readonly Joint[],
@@ -64,8 +65,8 @@ export class StrideTurn {
     const to = wrapped(way);
     this.pace = Math.abs(to) > (this.pace < 0 ? AHEAD : BACK) ? -1 : 1;
     const goes = this.pace < 0 ? to - Math.sign(to) * Math.PI : to;
-    this.round += (goes - this.round) * (1 - Math.exp(-ROUND * dtSec));
-    const by = this.round * within(weight, 0, 1);
+    this.rounds.comes(goes, ROUND, dtSec);
+    const by = this.rounds.one * within(weight, 0, 1);
     if (Math.abs(by) < NOTHING) return;
     standIn(joints, pose);
     this.turned(pose, hips, by * HIPS, 0);

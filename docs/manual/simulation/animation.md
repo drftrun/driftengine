@@ -8,7 +8,7 @@ areas: ['animation']
 
 # Animation
 
-`@driftengine/animation` is skeletons, clips, poses and the graphs over them, for 11.7 KB gzipped on
+`@driftengine/animation` is skeletons, clips, poses and the graphs over them, for 19.2 KB gzipped on
 top of core. Everything in it is a function of a time you hand it, and nothing in it reads a clock,
 so an animated character replays exactly and a playhead can scrub it backwards. It never touches
 the GPU either: it produces a palette, sixteen floats a joint, and core's renderer skins a mesh by
@@ -536,6 +536,19 @@ plays a pose on the other rig. Rotations transfer and translations do not, since
 different proportions share joint orientations and not bone lengths; the root's translation is the
 exception, as that is where a walk travels. A joint the target has and the source does not, a tail,
 is left as it was.
+
+## A movement for the other side
+
+A leap that was recorded off the left foot is a leap off the right one as well:
+
+```ts sample=snippets/before-a-wall.ts#mirror
+/** One leap was recorded, off the left foot. This is the one off the right. */
+export const leapRight = mirrorClip(leap, joints, inverseBind);
+```
+
+`mirrorClip` goes by how a joint is seen in the model and not by the numbers of its keys, so it is right on a skeleton of any tool. Which
+joint is across from which is read off their names, such as `arm.L` and `arm.R`; `otherSides` answers the same list, and `sides` takes one
+of yours. [`driftengine motion`](people-as-files.md#movement) does it with `"mirrored": true`.
 
 ## Root motion
 

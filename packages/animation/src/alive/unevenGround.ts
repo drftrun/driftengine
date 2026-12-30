@@ -19,6 +19,7 @@ import type { Joint } from '@driftengine/drft';
 import { sizeOf } from '../ikMath.ts';
 import type { JointLimits } from '../limits.ts';
 import type { Pose } from '../pose.ts';
+import { overBy, settle } from '../settling.ts';
 import { asBody, centre, inWorld, size, spot, standAt } from './bodyPlace.ts';
 import { smooth } from './footing.ts';
 import type { LegJoints } from './legBend.ts';
@@ -63,7 +64,7 @@ const [LEAVES, LEFT] = [0.1, 0.2];
 /** Two places this far apart in height and more, and so much for each metre between them, are two steps and no slope. */
 const [EDGE, STEEP] = [0.035, 0.45];
 /** Over what is under it by more than the first a foot begins to hang from its shin, and by both together it does. */
-const [ROOM, HANGS] = [0.05, 0.1];
+const [ROOM, HANGS] = [0.035, 0.08];
 /** A foot this high is on its way, and so is one that goes over the ground by so much and that share of the body's own pace. */
 const RAISED = 0.03;
 const [SWINGS, OUTGOES] = [0.12, 0.35];
@@ -74,7 +75,7 @@ const STOOPS = 0.2;
 const STRAIGHT = 0.985;
 /** And over how much of it a leg comes to being straight, of somebody who walks. */
 const EASES = 0.04;
-/** How soon each comes and goes: so many times a second. */
+/** How soon each comes and goes: so many times a second. How fast the ground rises is told by the steps that go by, so whoever is faster knows it sooner, `paces` for each metre a second. */
 const RATE = {
   down: 16,
   tilt: 26,
@@ -86,10 +87,22 @@ const RATE = {
   aside: 13,
   hangs: 13,
   goes: 10,
-  climbs: 5,
+  climbs: 3.5,
+  paces: 2,
+  keeps: 1,
+  steep: 5,
 };
-/** Where the ground is asked for the line that hips go along, ahead of the body, and higher than this is no step, for legs of 0.8 metres. */
-const LINE = [-0.2, -0.05, 0.1, 0.25, 0.4];
+/**
+ * Where the ground is asked for the line that hips go along, ahead of the body, for legs of 0.8 metres; how much each place counts; and how much of each is how steep it is. They count least at both ends, so that the edge of a step comes in by and by: of five that counted alike two went up a step at once on treads of
+ * 30 centimetres, and an even stair was read as steep and flat by turns.
+ */
+const LINE = Array.from({ length: 9 }, (_, i) => -0.35 + 0.1125 * i);
+const COUNTS = LINE.map((_, i) => (2 / 9) * Math.sin((Math.PI * (i + 0.5)) / 9) ** 2);
+const LEANS = LINE.map((_, i) => -Math.sin((2 * Math.PI * (i + 0.5)) / 9));
+const LEANING = LEANS.reduce((sum, c, i) => sum + c * (LINE[i] as number), 0);
+/** From how steep it is a stair and is gone up as one, height for each metre. */
+const STAIR = 0.3;
+/** And higher than this is no step. */
 const STEPS = 0.45;
 /** How far a heel comes up for a foot that is left behind. */
 const HEELS = 0.08;
@@ -97,6 +110,10 @@ const HEELS = 0.08;
 const [SHIFT, SHIFTS] = [0.026, 9];
 /** Faster than this over the ground, in metres a second, nobody stands. */
 const WALKS = 0.8;
+/** No nearer than this share of its length a leg brings its ankle to its hip: a knee that is bent by a hundred and twenty-five degrees. */
+const FOLDS = 0.46;
+/** Over how much of its length it comes to that. */
+const SOFTLY = 0.25;
 /** A sole on its edge by more than this is meant to be, and one is not turned farther than an ankle goes. */
 const EDGED = 0.7;
 const TIPS = 0.6;
@@ -146,7 +163,7 @@ export class UnevenGround {
   private readonly goes = new Float64Array(2);
   private readonly hips: number;
   private readonly leg: number;
-  private sunk = 0;
+  private readonly sunk = new Float64Array(1);
   private stoops = 0;
   private known = false;
   /** How far the body went up since the last picture. */
@@ -155,7 +172,12 @@ export class UnevenGround {
   private eases = 0;
   /** How fast it goes up on the whole, and how fast its hips do, in metres a second. */
   private climbs = 0;
-  private sinking = 0;
+  /** How high the ground was on the whole in the picture before, in the world. */
+  private level = 0;
+  private readonly sinking = new Float64Array(1);
+  /** How steep the ground is by what it was asked for in this picture, and that evened out. */
+  private leans = 0;
+  private steep = 0;
   private readonly at = new Float64Array(3);
   /** What it was given on this frame, and how large it is beside legs of 0.8 metres. */
   private ground: GroundAt = () => Number.NaN;
@@ -177,7 +199,8 @@ export class UnevenGround {
   /** The body was put somewhere else, or was not seen for a while: it stands on what is there at once. */
   settle(): void {
     this.known = false;
-    this.climbs = this.sinking = 0;
+    this.climbs = this.steep = 0;
+    this.sinking[0] = 0;
     for (const one of this.swings) one.forget();
   }
 
@@ -205,11 +228,7 @@ export class UnevenGround {
      */
     const rose = this.known && now.on ? (centre[1] as number) - (this.at[1] as number) : 0;
     this.rose = Math.abs(rose) < FAR * k ? rose : 0;
-    this.sunk -= this.rose;
-    this.climbs =
-      this.known && now.on && dtSec > 1e-5
-        ? toward(this.climbs, this.rose / dtSec, RATE.climbs, dtSec)
-        : 0;
+    this.sunk[0] = (this.sunk[0] as number) - this.rose;
     if (this.known && dtSec > 1e-5 && went < FAR * k)
       for (const c of [0, 1] as const) {
         const by = ((centre[c * 2] as number) - (this.at[c * 2] as number)) / dtSec;
@@ -218,6 +237,25 @@ export class UnevenGround {
     else this.goes.fill(0);
     for (const one of this.swings) one.rose(this.rose);
     this.at.set(centre);
+    /*
+     * How fast all of it goes up is told by the ground, over what lies from a little behind them to a stride ahead, and not by the body: that is put up step by step, or goes down at once where a stair begins, and somebody who runs off the top of one was a
+     * quarter of a metre over it until they had learned that it goes down.
+     */
+    this.leans = 0;
+    const line = still < 1 ? this.line() : 0;
+    this.steep = toward(this.steep, now.on ? this.leans * (1 - still) : 0, RATE.steep, dtSec);
+    const level = (centre[1] as number) + line * (1 - still);
+    this.climbs =
+      this.known && now.on && dtSec > 1e-5 && Math.abs(level - this.level) < FAR * k
+        ? toward(
+            this.climbs,
+            (level - this.level) / dtSec,
+            RATE.climbs +
+              (RATE.paces * sizeOf(this.goes[0] as number, 0, this.goes[1] as number)) / k,
+            dtSec,
+          )
+        : 0;
+    this.level = level;
     this.eases = EASES * (1 - still);
     const left = soles[0];
     const right = soles[1];
@@ -234,7 +272,7 @@ export class UnevenGround {
      * That is of somebody who stands. Who walks is carried up a stair along the line of its edges: they begin to rise before they are over the next step, the heel behind comes up, and the knee ahead takes the rest. Down to the
      * lower foot and up with the higher one at every step, they went half a metre up and down on a stair; and after each step only once they were on it, they sat a hand's breadth low.
      */
-    const goes = low * still + (still < 1 ? this.line() : 0) * (1 - still);
+    const goes = low * still + line * (1 - still);
     const rate = RATE.hips * still + RATE.walks * (1 - still);
     this.sinks(now.on ? goes : 0, rate, dtSec);
     const heels = HEELS * k * (1 - still);
@@ -243,11 +281,18 @@ export class UnevenGround {
     this.stoops = toward(
       this.stoops,
       stoop,
-      stoop > this.stoops ? RATE.stoops : RATE.stands,
+      /*
+       * Whoever walks up a stair is low enough for all of a stride, and not down and up again in each. That is of a stair: kept on the flat as well they went over a landing with their hips twelve centimetres low, as if
+       * they were about to sit down, and were metres on before they stood up.
+       */
+      stoop > this.stoops
+        ? RATE.stoops
+        : RATE.stands +
+            (RATE.keeps - RATE.stands) * (1 - still) * Math.min(1, Math.abs(this.steep) / STAIR),
       dtSec,
     );
 
-    const sinks = this.sunk - this.stoops;
+    const sinks = (this.sunk[0] as number) - this.stoops;
     const isAny = Math.abs(sinks) > NOTHING || isMoved(left) || isMoved(right);
     if (!isAny) return false;
     moveInto(pose, joints, hips, 0, sinks / size, 0);
@@ -258,27 +303,36 @@ export class UnevenGround {
     return true;
   }
 
+  /**
+   * How steep the ground is on the whole along the way they go: height for each metre, more than nought up. A stair of 17 centimetres to 34 is half, whatever one step of it does. It is what a gait for stairs is mixed in by; of somebody who stands it is nought, since they go no way.
+   */
+  get slope(): number {
+    return this.steep;
+  }
+
   /** How high the ground is on the whole, from a little behind the body to a stride ahead of it the way it goes. What is no step and no slope is not walked on. */
   private line(): number {
     const [x, z] = this.goes as unknown as [number, number];
     const pace = sizeOf(x, 0, z);
+    this.leans = 0;
     if (pace < 1e-6) return 0;
     let sum = 0;
-    for (const ahead of LINE) {
-      const by = (ahead * this.k) / pace;
+    let leans = 0;
+    for (let i = 0; i < LINE.length; i += 1) {
+      const by = ((LINE[i] as number) * this.k) / pace;
       const y = this.up((centre[0] as number) + x * by, (centre[2] as number) + z * by);
-      if (Math.abs(y) < STEPS * this.k) sum += y;
+      if (!(Math.abs(y) < STEPS * this.k)) continue;
+      sum += y * (COUNTS[i] as number);
+      leans += y * (LEANS[i] as number);
     }
-    return sum / LINE.length;
+    this.leans = leans / (LEANING * this.k);
+    return sum;
   }
 
   /** Hips come to where they are to be as something heavy does, as fast as all of them goes up, and never at another speed from one picture to the next. */
   private sinks(to: number, rate: number, dtSec: number): void {
-    const off = this.sunk - to;
-    const by = (this.sinking - this.climbs + rate * off) * dtSec;
-    const left = Math.exp(-rate * dtSec);
-    this.sinking = this.climbs + (this.sinking - this.climbs - rate * by) * left;
-    this.sunk = to + (off + by) * left;
+    /* Told from the body, which has gone up by as much since: where they were to be a picture ago was so much lower, and counted once as a place and once as a speed they came to rest a hand's breadth low on a stair and high going down one. */
+    settle(this.sunk, this.sinking, 0, to, rate, dtSec, this.climbs);
   }
 
   /** How high the ground is there, from the body's own, or not a number where there is none within reach. */
@@ -353,8 +407,9 @@ export class UnevenGround {
         (this.up(tx + fz * wide, tz - fx * wide) - this.up(tx - fz * wide, tz + fx * wide)) /
         (2 * wide);
       const side = Math.abs(across) < STEEP ? across : 0;
-      leanX = -(rise * fx + side * fz) * s.down;
-      leanZ = -(rise * fz - side * fx) * s.down;
+      const lies = Math.max(s.down, s.nears * (1 - still));
+      leanX = -(rise * fx + side * fz) * lies;
+      leanZ = -(rise * fz - side * fx) * lies;
     }
     const was = s.lift - this.rose;
     if (!on) {
@@ -389,9 +444,14 @@ export class UnevenGround {
         this.under,
       );
     }
-    /* By and by: over the edge of a step the ground is a whole step nearer from one picture to the next. */
+    /* By and by, and for being in the air at all: over the edge of a step the ground is a whole step nearer from one picture to the next, and there is little under a foot that goes close over it. Held as it left the ground until there was, its ankle let go by forty degrees at once. */
     const room = on ? smooth((high + s.lift - under - ROOM * k) / (HANGS * k)) : 0;
-    s.free = toward(s.free, room * (1 - swing.lands), RATE.hangs, rate);
+    s.free = toward(
+      s.free,
+      Math.max(room * (1 - swing.lands), swing.hangs * (1 - still)),
+      RATE.hangs,
+      rate,
+    );
     s.leanX = toward(s.leanX, leanX, RATE.tilt, rate);
     s.leanZ = toward(s.leanZ, leanZ, RATE.tilt, rate);
 
@@ -452,15 +512,15 @@ export class UnevenGround {
     const own = smooth((s.high - (LEAVES + LEFT)) / LEFT);
     if (own >= 1) return;
     for (let c = 0; c < 4; c += 1) hung[c] = pose.rotation[s.foot * 4 + c] as number;
-    this.laid(s, pose, own, sunk, limits);
-    this.hangs(s, pose, own, sunk);
+    const share = this.laid(s, pose, own, sunk, limits);
+    this.hangs(s, pose, own, sunk, share);
   }
 
   /**
    * A foot in the air hangs from its shin as the movement had it, and is laid flat as it comes down. Kept as flat as the floor all the way, its toes were pulled up by thirty degrees over every step, going down as well.
-   * It goes about its ball, whose way over the edge of the step was found already.
+   * It goes about its ball, whose way over the edge of the step was found already. `share` is how much of the ground it was laid along: from there it hangs, and not from all of it, or it tipped by thirty degrees in the picture its ankle came to its end.
    */
-  private hangs(s: Sole, pose: Pose, own: number, sunk: number): void {
+  private hangs(s: Sole, pose: Pose, own: number, sunk: number, share: number): void {
     const { free } = s;
     if (free <= 0) return;
     const { rotation } = pose;
@@ -483,7 +543,7 @@ export class UnevenGround {
       over[3] as number,
     );
     for (let c = 0; c < 4; c += 1) over[c] = (over[c] as number) / long;
-    this.bent(s, pose, own, sunk, 1, over);
+    this.bent(s, pose, own, sunk, share, over);
   }
 
   private laid(
@@ -492,13 +552,13 @@ export class UnevenGround {
     own: number,
     sunk: number,
     limits: JointLimits | undefined,
-  ): void {
+  ): number {
     this.bent(s, pose, own, sunk, 1);
-    if (limits === undefined || !limits.has(s.foot)) return;
+    if (limits === undefined || !limits.has(s.foot)) return 1;
     /* As much of the ground as its ankle has room for: laid so far and no farther, it is on its ball where it was to be, and only its sole is not flat. */
     const { rotation } = pose;
     const at = s.foot * 4;
-    if (limits.pastOf(s.foot, rotation, at) <= SLACK) return;
+    if (limits.pastOf(s.foot, rotation, at) <= SLACK) return 1;
     let little = 0;
     let much = 1;
     for (let half = 0; half < 5; half += 1) {
@@ -508,6 +568,7 @@ export class UnevenGround {
       else much = share;
     }
     this.bent(s, pose, own, sunk, little);
+    return little;
   }
 
   /** The same with so much of its sole laid over, from the pose that was read last. */
@@ -539,7 +600,28 @@ export class UnevenGround {
       ankle[c] =
         (ankle[c] as number) + ((s.at[c + 3] as number) - goes - (ankle[c] as number)) * own;
     }
+    this.folds(s, sunk);
     bendLeg(s, pose, 0, tilt, this.eases);
+  }
+
+  /**
+   * Down with a foot whose ankle would be nearer to the hip than a leg folds, where the movement did not have it as near itself. A heel that a run kicks up behind, lifted by the next step as well, met the hip, and there a thigh has no way it points: it spun about in one picture.
+   */
+  private folds(s: Sole, sunk: number): void {
+    const o = s.thigh * 3;
+    const [hx, hy, hz] = [places[o] as number, places[o + 1] as number, places[o + 2] as number];
+    const x = (ankle[0] as number) - hx;
+    const z = (ankle[2] as number) - hz;
+    const least = FOLDS * this.leg;
+    /* As high as a leg folds to right there, come to less and less from a hand's breadth before it, since a foot that is carried forward comes under there within three pictures. */
+    const is = (ankle[1] as number) - hy;
+    const off = is + Math.sqrt(Math.max(0, least * least - x * x - z * z));
+    /* And never lower than the movement itself has it: who draws a knee up on a floor does. */
+    const own = is - ((s.at[4] as number) - sunk - hy);
+    const over = Math.min(overBy(off, SOFTLY * this.leg), own);
+    if (over <= 0) return;
+    ankle[1] = (ankle[1] as number) - over;
+    ball[1] = (ball[1] as number) - over;
   }
 
   /** How much farther down than they are the hips would have to be for a leg to come to its foot, `more` of which its heel does. */
@@ -551,7 +633,7 @@ export class UnevenGround {
     const h = s.thigh * 3;
     const x = ((ankle[0] as number) - (places[h] as number)) * size;
     const z = ((ankle[2] as number) - (places[h + 2] as number)) * size;
-    const y = ((places[h + 1] as number) - (ankle[1] as number)) * size + this.sunk;
+    const y = ((places[h + 1] as number) - (ankle[1] as number)) * size + (this.sunk[0] as number);
     const long = (between(s.thigh, s.shin) + between(s.shin, s.foot)) * size * STRAIGHT;
     /* One that is posed straighter than that is not pulled out by the ground. */
     const posed = ((places[h + 1] as number) - (s.at[4] as number)) * size;

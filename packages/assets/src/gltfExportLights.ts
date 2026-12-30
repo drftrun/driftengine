@@ -51,11 +51,17 @@ export function placeLights(
       const entry = entries[home] as DrftNode;
       const node = nodes[offset + home] as Json;
       node['extensions'] = { KHR_lights_punctual: { light: i } };
-      node['extras'] = recordExtras({
-        entry: home,
-        ...(entry.mesh < 0 ? {} : { mesh: entry.mesh }),
-        light: record,
-      } satisfies NodeRecord);
+      /* Beside what its author wrote on it, and what it is called where a mesh is called the same. */
+      const isDoubled = nodes.slice(0, offset).some((one) => one['name'] === entry.name);
+      node['extras'] = {
+        ...entry.props,
+        ...recordExtras({
+          entry: home,
+          ...(entry.mesh < 0 ? {} : { mesh: entry.mesh }),
+          ...(isDoubled ? { name: entry.name } : {}),
+          light: record,
+        } satisfies NodeRecord),
+      };
       return;
     }
     roots.push(nodes.length);

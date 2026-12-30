@@ -44,6 +44,7 @@
  * **What it gives up**: the shape stays the mesh's, and a surface that throws points away (`discard`) still
  * casts the shadow of the whole, since the shadow maps are drawn by another program.
  */
+import { SURFACE_MODEL_SWITCH, hasCoat } from './surfaceModel.ts';
 import type { SurfaceModel, SurfaceModelKind } from './surfaceModel.ts';
 import { ownNames } from './surfaceNames.ts';
 
@@ -82,17 +83,28 @@ export function surfaceCode(texts: { readonly glsl: string; readonly wgsl: strin
 }
 
 /** Which program a model is shaded by: its kind, and for code of the caller's, which. */
-export type ModelKey = Exclude<SurfaceModelKind, 'custom'> | `custom:${string}`;
+export type ModelKey = Exclude<SurfaceModelKind, 'custom'> | 'lightmap:coat' | `custom:${string}`;
 
 export function modelKeyOf(model: SurfaceModel | null | undefined): ModelKey | null {
   if (model === null || model === undefined) return null;
   /* Asked at every draw, so nothing is put together here. */
+  if (model.kind === 'lightmap') return hasCoat(model) ? 'lightmap:coat' : 'lightmap';
   return model.kind === 'custom' ? model.code.key : model.kind;
 }
 
 /** The kind a key is of. */
 export const kindOfKey = (key: ModelKey): SurfaceModelKind =>
-  key.startsWith('custom:') ? 'custom' : (key as SurfaceModelKind);
+  key.startsWith('custom:')
+    ? 'custom'
+    : key === 'lightmap:coat'
+      ? 'lightmap'
+      : (key as SurfaceModelKind);
+
+/** The lit stage's switches that a key turns on: one, and two for a page under a coat. */
+export const switchesOf = (key: ModelKey): readonly string[] =>
+  key === 'lightmap:coat'
+    ? [SURFACE_MODEL_SWITCH.lightmap, SURFACE_MODEL_SWITCH.finish]
+    : [SURFACE_MODEL_SWITCH[kindOfKey(key)]];
 
 const codeOf = (key: ModelKey): SurfaceCode => {
   const code = known.get(key.slice('custom:'.length));

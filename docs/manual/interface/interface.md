@@ -23,6 +23,83 @@ switches move the menu and change its theme.
 
 <!-- run: interface -->
 
+## Menus made of rows
+
+A title, a pause, settings, keys and credits are the same in every game, down to what goes wrong in them on a phone. `Menu`
+makes them out of rows:
+
+```ts sample=snippets/menus.ts#menu
+const signs = new PromptSigns(atlas, new PromptFinder(actions, input));
+const menu = new Menu(atlas, {
+  actions,
+  signs,
+  look: { accent: [0.9, 0.6, 0.2, 1] },
+  pages: {
+    title: {
+      title: 'The Harbour',
+      rows: [
+        { kind: 'do', label: 'Begin', does: begin },
+        { kind: 'go', label: 'Settings', to: 'settings' },
+        { kind: 'go', label: 'Credits', to: 'credits' },
+      ],
+    },
+    settings: {
+      title: 'Settings',
+      rows: [
+        ...pictureRows('Picture', ['Light', 'Middle', 'Full'], {
+          get: () => auto.level,
+          set: (level) => auto.choose(level),
+        }),
+        ...soundRows(mix, { music: 'Music', effects: 'Effects', voice: 'Voices' }),
+        ...keyRows(actions, { jump: 'Jump', use: 'Open' }, 'As they were'),
+        { kind: 'back', label: 'Back' },
+      ],
+    },
+    credits: creditsPage({ 'A game by': ['You'] }, 'Back'),
+  },
+});
+menu.open('title');
+```
+
+A row is `go` to another page, `do` something, `back`, a `switch`, a `choice`, a `slide`, a key to `bind`, a `head` or
+`words`. A setting is a name, a way to read it and a way to write it, so a page always shows what is so now. `soundRows`,
+`pictureRows`, `keyRows` and `creditsPage` are the ones every game has.
+
+```ts sample=snippets/menus.ts#frame
+/** Once a picture. `read` takes keys, pads and what is bound, and the pointer is told by `point`. */
+export function drawMenu(dt: number): void {
+  if (!menu.isOpen) return;
+  menu.read(input, dt);
+  menu.step(dt);
+  menu.draw(batch, renderer.cssWidth, renderer.cssHeight, devicePixelRatio);
+}
+addEventListener('pointermove', ({ clientX, clientY, buttons }) =>
+  menu.point(clientX, clientY, buttons === 1),
+);
+```
+
+It goes by arrows, a pad, a pointer or a finger, scrolls what does not fit, waits for a key where one is being set, and lies
+differently on a phone that is held upright. Its `look` is a handful of colours and two typefaces. The rest of this page is what it
+is built on, for screens that are not a list.
+
+![The settings of a game as rows: the quality of the picture, subtitles, sliders for the sound and the keys, with the row that is chosen lit.](pictures/menu.webp)
+
+### The button in somebody's hands
+
+```ts sample=snippets/menus.ts#sign
+/** Beside a door: the key they chose for it, or the button on the pad they hold. */
+export const beside = (x: number, y: number) => signs.draw(batch, 'use', x, y, 28);
+```
+
+"Press E" is wrong for whoever holds a pad, and for whoever put that action on another key. `PromptFinder` knows which device was
+used last and what an action is bound to, `keyName` names a key as that keyboard has it, and `PromptSigns` draws it, keys,
+mouse, the three makes of pad in their colours, a finger, without a picture of any.
+
+### As sharp as the screen
+
+A renderer that draws fewer pixels to hold its pace blurs the letters with the rest. `InterfaceCanvas` is a canvas for the
+interface alone, over the game's, with every pixel the screen has. It is drawn again only when something on it changed.
+
 ## A tree of nodes
 
 ```ts sample=interface/main.ts#tree

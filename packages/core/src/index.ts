@@ -1,6 +1,7 @@
 /*! DriftEngine | Copyright 2026 Drift Technologies | Apache-2.0 | https://github.com/drftrun/driftengine */
 /** Public engine surface. Game code imports from '@driftengine/core' only. */
 
+export { BetweenSteps } from './core/betweenSteps.ts';
 export { startLoop } from './core/loop.ts';
 export type { LoopHooks, FrameSource, LoopOptions } from './core/loop.ts';
 export { StepBudget } from './core/stepBudget.ts';
@@ -14,6 +15,18 @@ export type { KeyValueStore } from './core/storage.ts';
 /* The same seam over a backend that answers later, with the queue, the retry and the status. */
 export { RemoteSaveStore, defaultSaveTimer } from './core/remoteSave.ts';
 export type { RemoteSaveOptions, SaveBackend, SaveStatus, SaveTimer } from './core/remoteSave.ts';
+/* What is in a save: its version, whether it is whole, and which of two is the later. */
+export { SaveSlots, meetSaves, readSave, writeSave } from './core/saves.ts';
+export type {
+  SaveFound,
+  SaveLines,
+  SaveMark,
+  SaveRead,
+  SaveRefused,
+  SaveSchema,
+  SaveSlot,
+  SaveSlotOptions,
+} from './core/saves.ts';
 /*
  * The rest of the capability seam, on `KeyValueStore`'s pattern and for its reason: the engine
  * declares what it needs and a host supplies it, so nothing under `src/` ever names a shell.
@@ -23,6 +36,10 @@ export type { RemoteSaveOptions, SaveBackend, SaveStatus, SaveTimer } from './co
  * itself. `PlatformServices` has no default implementation on purpose: there is nothing honest a
  * browser can do with an achievement, and a consumer that never asks for one ships nothing.
  */
+export { betterOnWebGl2, describeDevice, deviceKindOf } from './host/device.ts';
+export type { Device, DeviceFacts, DeviceKind } from './host/device.ts';
+export { MemoryCare, pictureBudgetOf } from './host/memoryCare.ts';
+export type { MemoryCareOptions } from './host/memoryCare.ts';
 export { BrowserDisplay } from './host/display.ts';
 export type { DisplayControl, DisplayInfo, WindowMode } from './host/display.ts';
 /*
@@ -140,6 +157,7 @@ export type { Vec3 } from './math/color.ts';
 
 export { Camera } from './render/camera.ts';
 export { ThirdPersonCamera } from './render/thirdPersonCamera.ts';
+export { boomInWorld } from './render/boomInWorld.ts';
 export { CinematicCamera } from './render/cinematicCamera.ts';
 export type { ShotKind, ShotParams } from './render/cinematicCamera.ts';
 export type { BoomObstruction, ThirdPersonCameraOptions } from './render/thirdPersonCamera.ts';
@@ -337,6 +355,7 @@ export {
   VERTEX_FLOATS,
 } from './render/backend/webgpu/gpuDrivenPass.ts';
 export type {
+  GpuDrivenLight,
   GpuDrivenList,
   GpuDrivenMaterial,
   GpuDrivenShadowOptions,
@@ -524,6 +543,8 @@ export type { ProbeVerdict } from './render/backend/probe.ts';
  * migrating a consumer that holds both.
  */
 export type { CompiledShader } from './render/compiledSince.ts';
+export type { HeldBytes } from './render/heldMemory.ts';
+export { HAZE_FLOATS, HAZE_STRUCT_WGSL, HAZE_WGSL, writeHaze } from './render/hazeForPasses.ts';
 export type {
   BoltHandle,
   CausticsHandle,
@@ -565,6 +586,7 @@ export {
   eyeModel,
   finishModel,
   hairModel,
+  coatedPage,
   lightmapModel,
   skinModel,
 } from './render/surfaceModel.ts';
@@ -581,6 +603,8 @@ export type {
   SurfaceModel,
   SurfaceModelKind,
 } from './render/surfaceModel.ts';
+/** What light a baked page may hold: see `lightmapModel`. */
+export type { LightKind } from '@driftengine/drft';
 export { skinCurvature, withSkinCurvature } from './render/skinCurvature.ts';
 /* And one the caller writes itself, in GLSL and WGSL, lit as every other surface is: `customModel`. */
 export { surfaceCode } from './render/surfaceCode.ts';
@@ -604,7 +628,10 @@ export type {
  * A baked lightmap: the page a consumer decoded, which `createLightmap` uploads as a lightmapped
  * material's `modelMap`, and the region of it a material or an instance reads.
  */
-export { WHOLE_PAGE } from './render/lightmap.ts';
+export { WHOLE_PAGE, halfLightPage } from './render/lightmap.ts';
+/** The light at a place in the air, out of the places it was baked at. */
+export { createLightSampler } from './render/lightSampler.ts';
+export type { LightSampler } from './render/lightSampler.ts';
 export type { LightmapPage, LightmapRegion } from './render/lightmap.ts';
 /*
  * A skinned cloth solved where the renderer can: compute on WebGPU, the CPU under WebGL2. A function
@@ -712,6 +739,10 @@ export { MAX_ENV_PROBES, ProbeGrid, createProbeBlend, nearestProbes } from './re
 export type { ProbeBlend, ProbeGridOptions } from './render/probeGrid.ts';
 export { IES_ATLAS_WIDTH, packIesAtlas } from './render/iesProfile.ts';
 export { MAX_AREA_LIGHTS, createAreaLightBuffer, selectAreaLights } from './render/areaLights.ts';
+/** How much of a lamp's colour arrives at a distance, by the arithmetic the lit stage has: what a bake of light goes by. */
+export { pointLightShape } from './render/driftLight/falloff.ts';
+export type { PointLightFalloff } from './render/driftLight/falloff.ts';
+export { packRgb9e5, unpackRgb9e5 } from './render/rgb9e5.ts';
 export type { AreaLightBuffer, AreaLightSource } from './render/areaLights.ts';
 /**
  * A rectangle's occlusion. Exported because a consumer sizing its own storage budget needs the
@@ -794,6 +825,10 @@ export type { SettleOptions } from './render/settled.ts';
 export { whenSettled } from './render/settled.ts';
 export type { DensityControl } from './render/densityGovernor.ts';
 export { DEFAULT_LEVEL_LIMITS, LevelGovernor } from './render/levelGovernor.ts';
+export { AutoLevel, firstLevel } from './render/autoLevel.ts';
+export type { AutoLevelOptions } from './render/autoLevel.ts';
+export { openScope } from './render/levelScope.ts';
+export type { LevelScope } from './render/levelScope.ts';
 export type { LevelControl, LevelLimits } from './render/levelGovernor.ts';
 export { DEFAULT_GOVERNOR_LIMITS, ResolutionGovernor } from './render/resolutionGovernor.ts';
 export type { GovernorLimits } from './render/resolutionGovernor.ts';
@@ -893,6 +928,21 @@ export {
   transformSolid,
 } from './geometry/solid.ts';
 export type { Solid } from './geometry/solid.ts';
+export { buildLevel } from './geometry/level/buildLevel.ts';
+export type {
+  Level,
+  LevelDressing,
+  LevelMesh,
+  LevelOptions,
+  LevelPart,
+  LevelStyle,
+} from './geometry/level/buildLevel.ts';
+export type { LevelVolume } from './geometry/level/levelCells.ts';
+export { floorOf } from './geometry/level/floorOf.ts';
+export { SoftGround } from './geometry/level/softGround.ts';
+export type { SoftGroundOptions, SoftTile } from './geometry/level/softGround.ts';
+export { looseGround, looseStone } from './geometry/level/looseGround.ts';
+export type { LooseGround, LooseGroundOptions } from './geometry/level/looseGround.ts';
 export {
   solidBox,
   solidExtrude,
@@ -1032,6 +1082,7 @@ export type { GizmoMode, GizmoSpace } from './render/gizmo.ts';
 export { RainField } from './render/rainField.ts';
 export { PRECIPITATION, Precipitation } from './render/falling.ts';
 export type {
+  BlowOptions,
   PrecipitationKind,
   PrecipitationLook,
   PrecipitationOptions,
@@ -1050,6 +1101,19 @@ export {
   buildBehaviorTree,
 } from './behavior/behaviorTree.ts';
 export { projectDecal } from './geometry/decal.ts';
+export { BURSTS, Bursts, writeBurst } from './render/burst.ts';
+export type { BurstBegun, BurstPlan } from './render/burst.ts';
+export { HOT_AIR, hotAirMesh, hotAirMoves, hotAirPicture } from './render/hotAir.ts';
+export { Debris } from './render/debris.ts';
+export type { DebrisOptions, DebrisThrown } from './render/debris.ts';
+export { Swarm } from './render/swarm.ts';
+export type { SwarmOptions } from './render/swarm.ts';
+export { asksWorld } from './render/surfaceAsk.ts';
+export type { Met, SurfaceAsk } from './render/surfaceAsk.ts';
+export { FarAway } from './render/farAway.ts';
+export type { FarSheet } from './render/farAway.ts';
+export { Marks, markMesh } from './render/marks.ts';
+export type { Mark, MarkCell, MarksOptions } from './render/marks.ts';
 export type { DecalOptions } from './geometry/decal.ts';
 export { DecalProjector } from './render/decalProjector.ts';
 export type { DecalBox, DecalProjectorOptions } from './render/decalProjector.ts';
@@ -1129,6 +1193,9 @@ export { DEFAULT_DEADZONE } from './input/gamepadMapping.ts';
 export { MAX_RUMBLE_MS } from './input/rumble.ts';
 export type { GamepadAxis, GamepadButton } from './input/gamepadMapping.ts';
 export { ActionMap } from './input/actionMap.ts';
+export { keyName, keyboardLayout } from './input/keyNames.ts';
+export { PromptFinder } from './input/prompts.ts';
+export type { Prompt, PromptOptions } from './input/prompts.ts';
 export type {
   ActionDefinition,
   ActionMapOptions,
@@ -1239,6 +1306,8 @@ export { classifyRightGesture } from './input/rightGesture.ts';
 export type { RightGesture, RightGestureOptions } from './input/rightGesture.ts';
 export { createWindState, sampleWind } from './render/wind.ts';
 export { advanceWindField, createWindField } from './render/windField.ts';
+export { WindPlaces } from './render/windPlaces.ts';
+export type { WindHere, WindPlacesOptions, WindShelter } from './render/windPlaces.ts';
 export type { WindField } from './render/windField.ts';
 export { seaStateForAgitation, seaStateForWind } from './render/seaState.ts';
 export type { SeaState } from './render/seaState.ts';
@@ -1399,3 +1468,28 @@ export {
 export type { FreezableWorld, FrozenCell, FrozenCells } from './world/freeze.ts';
 export { HLOD_NONE, HlodSet, createHlodDraws, projectionScaleOf } from './world/hlod.ts';
 export type { HlodDraws, HlodOptions } from './world/hlod.ts';
+export { forTools } from './forTools.ts';
+export type {
+  GameForTools,
+  ToolAct,
+  ToolBox,
+  ToolFigure,
+  ToolPose,
+  ToolRound,
+  ToolView,
+} from './forTools.ts';
+
+export { Dialogue, readingLength, recordingOf, secondsToRead } from './dialogue/dialogue.ts';
+export type {
+  DialogueFile,
+  DialogueLine,
+  DialogueOptions,
+  DialogueSpeaker,
+  HeardFile,
+  MouthTrack,
+  Said,
+  TalkStep,
+  Words,
+} from './dialogue/dialogue.ts';
+export { subtitlePages } from './dialogue/subtitleText.ts';
+export type { SubtitlePage, SubtitleRoom } from './dialogue/subtitleText.ts';

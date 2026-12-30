@@ -35,6 +35,7 @@ import { readGltfSkins } from './gltfSkin.ts';
 import { writeInfluences } from './influences.ts';
 import type { MeshRecord } from './driftExtras.ts';
 import {
+  isNumbered,
   authoredProps,
   carriedAttributes,
   inContract,
@@ -908,6 +909,17 @@ export interface GltfReadOptions {
    * A frame the file supplies is kept either way. This gates inventing one, never believing one.
    */
   readonly deriveTangents?: boolean;
+  /** Which set of coordinates is where on a page of baked light a vertex is: see `ModelSource.lightmapUv`. */
+  readonly lightmapUv?: number | string;
+}
+
+/** The set a lightmap extension on a material names: `MOZ_lightmap` has a picture of its own and says which set it lies by. */
+function lightSetOf(material: GltfMaterial | undefined): number | undefined {
+  const said = (
+    material?.extensions as Record<string, { texCoord?: unknown } | undefined> | undefined
+  )?.['MOZ_lightmap'];
+  if (said === undefined) return undefined;
+  return typeof said.texCoord === 'number' ? said.texCoord : 1;
 }
 
 /** The required extensions this reader implements, or follows far enough to fail loudly. */
@@ -1057,6 +1069,9 @@ export function gltfToMeshes(
 
     const entry = invented ? parentNode : nodes.length;
     if (!invented) {
+      /* A copy somebody made of it has its record as well, and is not the one a game goes by. */
+      const isFirst = record?.entry === undefined || !positions.includes(record.entry);
+      const was = isFirst ? record?.name : undefined;
       positions.push(record?.entry);
       links.push(record?.mesh ?? -1);
       const props = authoredProps(node.extras);
@@ -1075,7 +1090,10 @@ export function gltfToMeshes(
         ],
         scale: [node.scale?.[0] ?? 1, node.scale?.[1] ?? 1, node.scale?.[2] ?? 1],
         mesh: -1,
-        name: node.name ?? `node ${nodeIndex}`,
+        name:
+          was !== undefined && isNumbered(node.name, was)
+            ? was
+            : (node.name ?? `node ${nodeIndex}`),
         ...(props === undefined ? {} : { props }),
       });
     }
@@ -1104,6 +1122,7 @@ export function gltfToMeshes(
           skin,
           options?.deriveTangents ?? true,
           record,
+          options?.lightmapUv,
         );
         if (built !== null) {
           if (skin !== undefined && (saidRigid(node.extras) || saidRigid(mesh.extras)))
@@ -1238,6 +1257,8 @@ function buildPrimitive(
   deriveTangents = true,
   /** The record a `.drft` export left on this primitive's mesh, or undefined for any other file. */
   carried?: MeshRecord,
+  /** The set that is asked for as the place on a page of baked light. */
+  lightmapUv?: number | string,
 ): { mesh: MeshData; material: DrftMaterial; substance?: string } | null {
   const mode = primitive.mode ?? MODE_TRIANGLES;
   if (mode !== MODE_TRIANGLES) {
@@ -1352,7 +1373,30 @@ function buildPrimitive(
     primitive.attributes[`TEXCOORD_${placement.set}`] === undefined
       ? 'TEXCOORD_0'
       : `TEXCOORD_${placement.set}`;
-  const uvIndex = primitive.attributes[uvName];
+  /*
+   * Where on a page of baked light a vertex is: the set that was asked for, or that the file's own record or a lightmap
+   * extension on its material names. **Never guessed**: a second set is as often for occlusion or a decal.
+   */
+  const told = lightSetOf(doc.materials?.[primitive.material ?? -1]);
+  const lightSet = carried?.light ?? lightmapUv ?? told;
+  const lightName =
+    lightSet === undefined
+      ? undefined
+      : typeof lightSet === 'number'
+        ? `TEXCOORD_${lightSet}`
+        : lightSet;
+  const lightIndex = lightName === undefined ? undefined : primitive.attributes[lightName];
+  const lightmapUvs =
+    lightIndex === undefined
+      ? undefined
+      : accessorFloats(doc, buffers, lightIndex, `${label} ${lightName}`);
+  for (const name of Object.keys(primitive.attributes)) {
+    if (!name.startsWith('TEXCOORD_') || name === uvName || name === lightName) continue;
+    const said = `${label}: ${name} is not carried. Where it is for baked light, take it with lightmapUv: ${name.slice(9)}`;
+    if (!warnings.includes(said)) warnings.push(said);
+  }
+  const uvIndex =
+    uvName === lightName && carried?.light !== undefined ? undefined : primitive.attributes[uvName];
   const uvs =
     uvIndex === undefined ? undefined : accessorFloats(doc, buffers, uvIndex, `${label} ${uvName}`);
   if (uvs !== undefined) place(uvs, placement);
@@ -1619,6 +1663,7 @@ function buildPrimitive(
       emissive: engine?.emissive ?? emissive,
       indices,
       ...(uvs === undefined ? {} : { uvs }),
+      ...(lightmapUvs === undefined ? {} : { lightmapUvs }),
       ...(tangents === undefined ? {} : { tangents }),
       ...(joints === undefined || weights === undefined ? {} : { joints, weights }),
       ...(joints2 === undefined || weights2 === undefined ? {} : { joints2, weights2 }),

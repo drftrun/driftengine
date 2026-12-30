@@ -348,10 +348,12 @@ export function clipSections(bytes: Uint8Array): Section[] {
   const out: Section[] = [{ length: headerAt + count * TRACK_ENTRY_BYTES }];
   for (let i = 0; i < count; i++) {
     const at = headerAt + i * TRACK_ENTRY_BYTES;
-    const stride = PATHS[view.getUint32(at + 4, true)] === 'rotation' ? 16 : 12;
+    const turns = PATHS[view.getUint32(at + 4, true)] === 'rotation';
+    const stride = turns ? 16 : 12;
     const keys = view.getUint32(at + 8, true);
-    out.push({ length: keys * 4, as: 'vertices', stride: 4 });
-    out.push({ length: keys * stride, as: 'vertices', stride });
+    out.push({ length: keys * 4, as: 'vertices', stride: 4, unit: 4 });
+    /* A turn in steps of a 65,536th is right to a two thousandth of a degree. */
+    out.push({ length: keys * stride, as: 'vertices', stride, count: turns ? -16 : 'position' });
   }
   return out;
 }

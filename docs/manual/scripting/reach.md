@@ -19,7 +19,7 @@ The page links each module to the chapters whose examples import it. The languag
 types, records and the rest, is at [script.driftengine.dev](https://script.driftengine.dev/docs).
 
 <!-- generated script-reach -->
-26 modules and 476 functions, written from `capabilities.json` by `npm run manual:sync`.
+26 modules and 480 functions, written from `capabilities.json` by `npm run manual:sync`.
 
 | Module | Functions | Deterministic | Bound from |
 |---|---|---|---|
@@ -35,7 +35,7 @@ types, records and the rest, is at [script.driftengine.dev](https://script.drift
 | [`drift/ecs`](#driftecs) | 17 | 11 | `services.entities` |
 | [`drift/editor`](#drifteditor) | 43 | 0 | arguments |
 | [`drift/events`](#driftevents) | 3 | 3 | arguments |
-| [`drift/game`](#driftgame) | 41 | 36 | `services.game` |
+| [`drift/game`](#driftgame) | 45 | 40 | `services.game` |
 | [`drift/input`](#driftinput) | 19 | 0 | arguments |
 | [`drift/navigation`](#driftnavigation) | 12 | 12 | `services.navigation` |
 | [`drift/network`](#driftnetwork) | 9 | 2 | arguments |
@@ -477,6 +477,10 @@ Bound when the host passes `services.game` to `bindModule`; without it, an impor
 | `win` | `fn(words: String) -> void` | yes | End the game, won, with words on the screen. |
 | `lose` | `fn(words: String) -> void` | yes | End the game, lost, with words on the screen. |
 | `goTo` | `fn(scene: String) -> void` | yes | Go to another scene. |
+| `came` | `fn(which: i32) -> void` | yes | Put in by the editor while a script is watched as nodes; one that is written has no use for it. |
+| `seen` | `fn(which: i32, value: f32) -> f32` | yes | Put in by the editor while a script is watched as nodes; one that is written has no use for it. |
+| `seenText` | `fn(which: i32, value: String) -> String` | yes | Put in by the editor while a script is watched as nodes; one that is written has no use for it. |
+| `seenFlag` | `fn(which: i32, value: bool) -> bool` | yes | Put in by the editor while a script is watched as nodes; one that is written has no use for it. |
 
 ### drift/input
 

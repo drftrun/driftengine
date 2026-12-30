@@ -8,7 +8,7 @@ import { BlendNeedsBlender } from './blend.ts';
 import { BlendData } from './blendData.ts';
 
 /*
- * The fixtures are authored by `scripts/blender/fixtures.py` and each sits beside Blender's own glTF
+ * The fixtures are authored by `packages/cli/blender/fixtures.py` and each sits beside Blender's own glTF
  * export of it. The expectation is that export: a separate implementation — Blender evaluating its
  * own file — so these compare two readings of one scene rather than this reader with itself.
  */

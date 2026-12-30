@@ -1,9 +1,9 @@
 /**
- * Slowing time down for a moment, as a part of the game's own state.
+ * Slowing time down for a moment, as a part of the game's own state, and a number that the rules count.
  *
  * A snippet, typechecked with the examples and quoted by the manual's page on the loop.
  */
-import { startLoop } from '@driftengine/core';
+import { BetweenSteps, startLoop } from '@driftengine/core';
 
 // #region slow
 /** How fast time goes is a number in the game's state, so a replay or a rollback has it as well. */
@@ -32,4 +32,21 @@ export function run(draw: (x: number, dt: number) => void): () => void {
     },
   });
 }
+// #endregion
+
+// #region counted
+/** How far through a climb somebody is, from 0 to 1, as the rules count it and as it is drawn. */
+const through = new BetweenSteps();
+
+export const climbs = (climbed: (through: number) => void): (() => void) =>
+  startLoop({
+    simulate(dt) {
+      if (through.now < 1) through.step(Math.min(1, through.now + dt / 1.2));
+      /* It begins again: said to, or it would run back through the whole of it. */
+      else through.cut(0);
+    },
+    render(alpha) {
+      climbed(through.at(alpha));
+    },
+  });
 // #endregion

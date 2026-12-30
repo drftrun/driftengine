@@ -6,7 +6,7 @@
  */
 import { saveFile } from './panels/fileMenus.ts';
 import { storedPng } from './deliver/png.ts';
-import { animationOfClip } from '@driftengine/game';
+import { BEHAVIOUR, behaviourOf, behaviourText, animationOfClip } from '@driftengine/game';
 import { askMotion } from './animating/animatorClient.ts';
 import { startPainting } from './animating/painting.ts';
 import { startRigging } from './animating/rigging.ts';
@@ -38,9 +38,12 @@ import type {
 } from '@driftengine/game';
 import { codeEditor, isThere } from './panels/code.ts';
 import type { CodeEditor } from './panels/code.ts';
+import { flowEditor } from './graphing/panel.ts';
 import { shaderEditor } from './shading/editor.ts';
 import { newShader } from './shading/new.ts';
 import { ShaderPreview } from './shading/preview.ts';
+import type { ModelBench } from './modelling/bench.ts';
+import type { ModelStage } from './modelling/stage.ts';
 import { fileTree } from './panels/fileTree.ts';
 import type { FileTree } from './panels/fileTree.ts';
 import type { FileCalls } from './panels/fileMenus.ts';
@@ -77,6 +80,7 @@ import { makeTabs, sash } from './ui/tabs.ts';
 import type { Tab, Tabs } from './ui/tabs.ts';
 import { askName, chooseOne, openDialog, openMenu, tell, under } from './ui/popover.ts';
 import type { MenuEntry, MenuItem, PlaceAt, Popover } from './ui/popover.ts';
+import { LightCard } from './lighting/card.ts';
 import { SIDES } from './viewport/compass.ts';
 import type { Tool } from './viewport/handles.ts';
 import { Viewport } from './viewport/viewport.ts';
@@ -134,6 +138,8 @@ const FINGERS: readonly (readonly [string, string])[] = [
 export class Workbench {
   readonly element: HTMLElement;
   readonly viewport: Viewport;
+  /** The light of the scene: see `lighting/card.ts`. */
+  readonly light: LightCard;
   readonly side: Tabs;
   readonly bottom: Tabs;
   private readonly middle: Tabs;
@@ -168,8 +174,14 @@ export class Workbench {
     private readonly parts: WorkbenchParts,
     private readonly kept: Kept,
   ) {
+    this.light = new LightCard(session, () =>
+      this.viewport?.view === undefined || this.viewport.scene === undefined
+        ? null
+        : { view: this.viewport.view, play: this.viewport.scene.play },
+    );
     const context: ControlContext = (this.context = {
       session,
+      light: this.light.element,
       importFile: async (kind) =>
         (await bringIn(session, await chooseFiles(kind, kind === 'model')))[0] ?? null,
       takePicture: async () => {
@@ -237,6 +249,8 @@ export class Workbench {
       },
       custom: (why) => void makeProgram(session, why),
       export: (path, as) => void this.exportModel(path, as),
+      model: (path) => void this.openModel(path),
+      newModel: () => void this.openModel(null),
     };
     const files = filesPanel(session, fileCalls, () => openMaking(this.shop));
     this.files = fileTree(session, {
@@ -1382,6 +1396,12 @@ export class Workbench {
           act: () => void newShader(session).then((path) => path !== null && this.openScript(path)),
         },
         {
+          label: 'Model…',
+          icon: 'model',
+          hint: 'Made here, out of shapes, cuts and surfaces',
+          act: () => void this.openModel(null),
+        },
+        {
           label: 'Library from npm…',
           icon: 'boxes',
           hint: 'Anything a browser can run, for your code',
@@ -1488,7 +1508,11 @@ export class Workbench {
       sized === null
         ? null
         : `It was ${said(sized.was)} across, so it ${sized.unit === null ? 'is' : `was taken to be in ${sized.unit} and is`} ${said(sized.now)} now.`,
-      { focus: (one) => this.viewport.focusOn([one]), rig: (one, file) => this.rig(one, file) },
+      {
+        focus: (one) => this.viewport.focusOn([one]),
+        rig: (one, file) => this.rig(one, file),
+        open: (file) => this.openScript(file),
+      },
     );
     this.viewport.element.append(this.brought);
     this.viewport.focusOn([id]);
@@ -1542,6 +1566,83 @@ export class Workbench {
     this.middle.show(path);
   }
 
+  /** The models that are worked on, by what their tabs are called, and the one picture they share. */
+  private readonly benches = new Map<string, ModelBench>();
+  private stage: ModelStage | null = null;
+
+  /** Work on a model by itself: one of the project's, or a new one where none is named. */
+  async openModel(path: string | null): Promise<ModelBench | null> {
+    let name = path?.replace(/^assets\//, '').replace(/\.[^.]+$/, '') ?? null;
+    if (path !== null && this.benches.has(path)) {
+      this.middle.show(path);
+      return this.benches.get(path) ?? null;
+    }
+    name ??= await askName('A new model', 'Name', 'model', 'Begin');
+    if (name === null) return null;
+    const { session } = this;
+    const id = path ?? `model:${name}`;
+    try {
+      const [{ openModel }, { ModelStage }] = await Promise.all([
+        import('./modelling/open.ts'),
+        import('./modelling/stage.ts'),
+      ]);
+      const { bench } = await openModel(
+        session,
+        path,
+        name,
+        () => (this.stage ??= new ModelStage((text) => tell(text, 'bad'))),
+        () => {},
+      );
+      this.benches.set(id, bench);
+      const close = (): void => {
+        const shut = (): void => {
+          this.benches.delete(id);
+          bench.dispose();
+          this.middle.set(this.middle.tabs.filter((tab) => tab.id !== id));
+        };
+        if (!bench.isChanged) return shut();
+        void chooseOne(`Close ${name}?`, 'What was changed is not kept yet.', [
+          { id: 'keep', label: 'Keep it' },
+          { id: 'leave', label: 'Close without', danger: true },
+        ]).then(async (way) => {
+          if (way === null) return;
+          if (way === 'keep') await bench.keep();
+          shut();
+        });
+      };
+      this.middle.set([
+        ...this.middle.tabs,
+        { id, label: name, icon: 'model', body: bench.element, close },
+      ]);
+      this.middle.show(id);
+      return bench;
+    } catch (error) {
+      tell(error instanceof Error ? error.message : String(error), 'bad');
+      return null;
+    }
+  }
+
+  /** For whoever came for a model alone: one of their files, or one begun with nothing. */
+  async modelWanted(): Promise<void> {
+    const way = await chooseOne(
+      'A model',
+      'Bring one to change, or begin with nothing and build it.',
+      [
+        { id: 'file', label: 'Choose a file' },
+        { id: 'new', label: 'Begin a new one' },
+      ],
+    );
+    if (way === 'new') return void (await this.openModel(null));
+    if (way === null) return;
+    const files = await chooseFiles('model', true);
+    const before = new Set(Object.keys(this.session.project.assets));
+    await bringIn(this.session, files);
+    const path = Object.entries(this.session.project.assets).find(
+      ([one, { kind }]) => kind === 'model' && !before.has(one),
+    )?.[0];
+    if (path !== undefined) await this.openModel(path);
+  }
+
   openScript(path: string, line?: number | { readonly from: number }): void {
     if ((this.session.project.code[path]?.length ?? 0) > MOST_WRITTEN) return this.openLook(path);
     let editor = this.codes.get(path);
@@ -1552,13 +1653,15 @@ export class Workbench {
       const made = (editor = isShader(path)
         ? shaderEditor(
             this.session,
-            words,
+            flowEditor(this.session, words),
             () =>
               (this.shade ??= new ShaderPreview(this.session.source, (text) => tell(text, 'bad'))),
             this.context,
             (shader, settings) => this.wear(shader, settings),
           )
-        : words);
+        : path.endsWith('.drs')
+          ? flowEditor(this.session, words, () => this.viewport.element)
+          : words);
       this.codes.set(path, made);
       giveMenu(made.element, () => made.menu());
       const close = (): void => {
@@ -1596,7 +1699,7 @@ export class Workbench {
         if (file !== undefined) beside[one.split('/').at(-1) ?? one] = await file.arrayBuffer();
       }
       const clips = this.viewport.view.models.clipsMade(session.project, path);
-      const [{ readDrft, writeDrft }, { drftToGlb }] = await Promise.all([
+      const [{ readDrft, sourceOf, writeDrft }, { drftToGlb }] = await Promise.all([
         import('@driftengine/drft'),
         import('@driftengine/assets'),
       ]);
@@ -1605,22 +1708,46 @@ export class Workbench {
       const drft =
         read === null
           ? await convertModel({ name: path, bytes: await blob.arrayBuffer(), beside, clips })
-          : writeDrft({
-              meshes: read.meshes,
-              materials: read.materials,
-              textures: read.textures,
-              nodes: read.nodes,
-              lights: read.lights,
-              skins: read.skins,
-              clips: [...read.clips, ...clips],
-            });
-      if (as === 'drft') return saveFile(new Blob([drft]), `${base}.drft`);
+          : writeDrft(sourceOf(read, { clips: [...read.clips, ...clips] }));
+      if (as === 'drft') {
+        /* With what the thing in the scene does by its scripts, so that it does it in another game too. */
+        const [id] = this.session.selection;
+        const picked =
+          this.pickedModel() === path
+            ? session.entities[id ?? '']
+            : Object.values(session.entities).find(
+                (one) =>
+                  one.components?.['model']?.['file'] === path &&
+                  behaviourOf(session.project, one, session.scripts.components) !== null,
+              );
+        const does =
+          picked === undefined
+            ? null
+            : behaviourOf(session.project, picked, session.scripts.components);
+        if (does === null) return saveFile(new Blob([drft]), `${base}.drft`);
+        const whole = readDrft(drft);
+        const data = [
+          ...whole.data.filter((one) => one.name !== BEHAVIOUR),
+          { name: BEHAVIOUR, values: behaviourText(does) },
+        ];
+        tell(`With its script: ${Object.keys(does.wears).join(', ')}.`, 'good');
+        return saveFile(new Blob([writeDrft(sourceOf(whole, { data }))]), `${base}.drft`);
+      }
       const made = drftToGlb(readDrft(drft), { encodePng: storedPng });
       saveFile(new Blob([made.glb.slice()]), `${base}.glb`);
       for (const warning of made.warnings.slice(0, 2)) tell(warning);
     } catch (error) {
       tell(error instanceof Error ? error.message : String(error), 'bad');
     }
+  }
+
+  /** The file of the model that is picked in the scene, where there is one. */
+  private pickedModel(): string | null {
+    const [id] = this.session.selection;
+    const file = this.session.entities[id ?? '']?.components?.['model']?.['file'];
+    return typeof file === 'string' && this.session.project.assets[file] !== undefined
+      ? file
+      : null;
   }
 
   /** The rigging under way, where a model is being given a skeleton. */
@@ -1727,7 +1854,7 @@ export class Workbench {
       viewport.stop();
       return;
     }
-    this.middle.show('scene');
+    if (this.codes.get(this.middle.current ?? '')?.isDrawn?.() !== true) this.middle.show('scene');
     this.timeline.leave();
     const scene = session.place[0] === 'scenes' ? session.place[1] : session.project.game.start;
     if (this.custom && !hasRun(session.project)) {
@@ -2160,6 +2287,16 @@ export class Workbench {
         icon: 'shader',
         act: () => void newShader(session).then((path) => path !== null && this.openScript(path)),
       },
+      { name: 'New model', icon: 'model', act: () => void this.openModel(null) },
+      ...(this.pickedModel() === null
+        ? []
+        : [
+            {
+              name: 'Work on its model',
+              icon: 'model',
+              act: () => void this.openModel(this.pickedModel()),
+            } satisfies Command,
+          ]),
       { name: 'Libraries from npm', icon: 'boxes', act: () => void openLibraries(session) },
       { name: 'Deliver and download', icon: 'rocket', act: () => this.parts.deliver() },
       {
@@ -2413,6 +2550,8 @@ export class Workbench {
     for (const code of this.codes.values()) code.dispose();
     for (const letGo of this.looks.values()) letGo();
     this.shade?.dispose();
+    for (const bench of this.benches.values()) bench.dispose();
+    this.stage?.dispose();
     for (const drop of this.drops) drop();
     this.viewport.dispose();
     await this.session.close();

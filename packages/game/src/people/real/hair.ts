@@ -477,7 +477,10 @@ export function hairOf(
     }
     if (cut !== 'beard') liftCards(cards.positions, before, skin);
   }
-  if (hangs > 0) for (let c = 0; c < 3; c += 1) from[c] = (from[c] as number) / hangs;
+  /* Hair that nothing of swings has its joint in the head, and not at the feet of whoever wears it. */
+  const none = stance.at[head] as V;
+  for (let c = 0; c < 3; c += 1)
+    from[c] = hangs > 0 ? (from[c] as number) / hangs : (none[c] as number);
 
   const mark = (k: number): V => {
     const v = (file.head.marks[k] as number) * 3;

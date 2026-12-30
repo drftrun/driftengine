@@ -67,6 +67,33 @@ export interface ToolHost {
   readonly make?: (wish: Wish) => Promise<string>;
   /** Work a movement out, off the page's thread where there is one to be off. */
   readonly animate?: (asked: MotionAsked) => Promise<MotionMade>;
+  /** Make or change a model by steps, and take its picture. */
+  readonly model?: (asked: ModelAsked) => Promise<ModelMade>;
+  /** Bake the light of the scene that is open, quick or for good, and show it as asked while a picture is taken. */
+  readonly light?: {
+    readonly bake: (rays: number, isWhole: boolean) => Promise<string>;
+    readonly age: () => string | null;
+    readonly show: (as: 'all' | 'alone' | 'points') => void;
+  };
+}
+
+/** A model asked for by steps, or only looked at. */
+export interface ModelAsked {
+  /** One that is in the project, or null to begin with nothing. */
+  readonly file: string | null;
+  readonly name: string;
+  readonly steps: readonly ({ readonly do: string } & Readonly<Record<string, unknown>>)[];
+  readonly as: string;
+  readonly from?: readonly number[];
+  readonly part?: string;
+}
+export interface ModelMade {
+  /** Where it is kept, where anything was done to it. */
+  readonly path: string | null;
+  /** What is in it now, and what looks wrong. */
+  readonly said: string;
+  readonly notes: readonly string[];
+  readonly pictures: readonly Blob[];
 }
 
 export interface LookAt {
@@ -228,9 +255,12 @@ export const TOOLS: readonly ToolSpec[] = [
   {
     name: 'guide',
     description:
-      'The manual: "format" is every component, rule and setting with its fields explained, "motions" is how a movement is told in poses for make_motion, "scripts" is DriftScript and every function a script may call, "code" is TypeScript in code/ with the whole engine, "shaders" is GLSL for what something is made of, over the screen, or a sky. Or one part of the format by its name, with part: a component, a rule step, a screen item, or world, entity, prefab, screens, timelines, animations, game.',
+      'The manual: "format" is every component, rule and setting with its fields explained, "motions" is how a movement is told in poses for make_motion, "scripts" is DriftScript and every function a script may call, "code" is TypeScript in code/ with the whole engine, "shaders" is GLSL for what something is made of, over the screen, or a sky, "models" is every step work_on_model takes in a line each, and with part, "cut, bevel", those in full. Or one part of the format by its name, with part: a component, a rule step, a screen item, or world, entity, prefab, screens, timelines, animations, game.',
     inputSchema: object({
-      topic: { type: 'string', enum: ['format', 'motions', 'scripts', 'code', 'shaders'] },
+      topic: {
+        type: 'string',
+        enum: ['format', 'motions', 'models', 'scripts', 'code', 'shaders'],
+      },
       part: text,
     }),
   },
@@ -336,6 +366,53 @@ export const TOOLS: readonly ToolSpec[] = [
       },
       ['id'],
     ),
+  },
+  {
+    name: 'bake_light',
+    description:
+      'Work out the light of the scene that is open once and keep it in a file: soft shade in corners, light that comes off a coloured wall. For scenes whose lamps and walls stand still, and best last, since what is moved or painted afterwards is lit as it goes until it is baked again. How fine, and whether the sun and the sky are in it, is the world’s bakeTexels, bakeSun and bakeSky. Answers what came of it and a picture of the light by itself: look for blotches, for light under a door, for a corner that should be darker.',
+    inputSchema: object({
+      good: {
+        type: 'boolean',
+        description:
+          'As sure as a game that is given to somebody wants it. Without it, a first look in seconds',
+      },
+      only_look: { type: 'boolean', description: 'Bake nothing: say how old it is, and show it' },
+      from: { ...place, description: "Look from here instead of from the game's camera" },
+      towards: { ...place, description: 'And at this' },
+    }),
+  },
+  {
+    name: 'work_on_model',
+    description:
+      'Make a 3D model out of shapes, or change one that is in the project, by steps: boxes, turned and pushed shapes, walls with openings, cuts, mirrors, copies, surfaces, collision, lamps, baked light, movements cut to length. Costs nothing and needs no service: use it for furniture, tools, buildings, props, vehicles, and to mend or trim what was brought in. Read guide "models" before the first. It answers what is in the model now, what looks wrong, and pictures of it; look at them and go on until it is right. Without steps it only looks. What was made is kept as assets/<name>.drft, and a thing wears it as components.model.file.',
+    inputSchema: object({
+      file: {
+        ...text,
+        description:
+          'A model of the project to change or look at, as assets/hall.glb. Left out, it begins with nothing',
+      },
+      name: { ...text, description: 'What a new one is called' },
+      steps: {
+        type: 'array',
+        items: { type: 'object', properties: { do: text }, required: ['do'] },
+        description:
+          'In turn, as {"do":"box","name":"top","size":[1.4,0.05,0.8],"at":[0,0.7,0],"round":0.01,"colour":"#7a5230"}',
+      },
+      see: {
+        type: 'string',
+        enum: ['look', 'clay', 'parts', 'normals', 'picture', 'triangles', 'light'],
+        description: 'How the pictures show it: as it looks unless said',
+      },
+      from: {
+        type: 'array',
+        items: number,
+        minItems: 2,
+        maxItems: 2,
+        description: 'One picture from there: degrees round it and up. From two sides unless said',
+      },
+      part: { ...text, description: 'Parts to draw a line round in the pictures' },
+    }),
   },
   {
     name: 'make_asset',
@@ -768,12 +845,49 @@ export async function callTool(host: ToolHost, name: string, input: unknown): Pr
           said: 'Looked at it',
         };
       }
+      case 'bake_light': {
+        const { light } = host;
+        if (light === undefined)
+          throw new Error('Light is baked in the studio, with the scene open');
+        const isGood = args['good'] === true;
+        const says =
+          args['only_look'] === true
+            ? (light.age() ?? 'This scene has no baked light yet.')
+            : await light.bake(isGood ? 256 : 32, isGood);
+        const images: string[] = [];
+        for (const way of ['all', 'alone'] as const) {
+          light.show(way);
+          /* The light is put on again another way, which takes a moment. */
+          await new Promise((ready) => setTimeout(ready, 700));
+          const picture = await host.look({
+            from: args['from'] === undefined ? 'game' : 'place',
+            at: triple(args['from']),
+            towards: triple(args['towards']),
+            seconds: 0,
+            scene: sceneNamed(session, undefined),
+          });
+          if (picture !== null) images.push(await blobToBase64(picture));
+        }
+        light.show('all');
+        return {
+          text: `${says} The scene, and its light by itself.`,
+          images,
+          said: 'Baked the light',
+        };
+      }
       case 'look_up': {
         const words = String(args['name'] ?? '');
         await session.coder.update(session.project.code);
         return { text: await session.coder.lookUp(words), said: `Looked up ${words}` };
       }
       case 'guide': {
+        if (args['topic'] === 'models')
+          return {
+            text: (await import('@driftengine/cli/model')).guideOf(
+              typeof args['part'] === 'string' && args['part'] !== '' ? args['part'] : undefined,
+            ),
+            said: 'Read about models',
+          };
         if (typeof args['part'] === 'string' && args['part'] !== '')
           return { text: partGuide(args['part']), said: `Read about ${args['part']}` };
         if (args['topic'] === 'motions')
@@ -801,6 +915,42 @@ export async function callTool(host: ToolHost, name: string, input: unknown): Pr
       }
       case 'make_motion':
         return await motion(host, args);
+      case 'work_on_model': {
+        if (host.model === undefined)
+          return { text: 'No model can be worked on here.', failed: true };
+        const steps = args['steps'] ?? [];
+        if (!Array.isArray(steps)) throw new Error('steps is a list, each {"do": …}.');
+        const file = typeof args['file'] === 'string' && args['file'] !== '' ? args['file'] : null;
+        if (file !== null && session.project.assets[file]?.kind !== 'model') {
+          const there = Object.entries(session.project.assets).flatMap(([path, { kind }]) =>
+            kind === 'model' ? [path] : [],
+          );
+          throw new Error(
+            `There is no model ${file}. ${there.length === 0 ? 'The project has none.' : `There are ${there.join(', ')}.`}`,
+          );
+        }
+        if (file === null && steps.length === 0)
+          throw new Error('Say which file to look at, or give steps to make one.');
+        const name = typeof args['name'] === 'string' ? args['name'] : 'model';
+        const { from } = args;
+        const made = await host.model({
+          file,
+          name,
+          steps: steps as ModelAsked['steps'],
+          as: typeof args['see'] === 'string' ? args['see'] : 'look',
+          ...(Array.isArray(from) && from.length === 2 ? { from: from.map(Number) } : {}),
+          ...(typeof args['part'] === 'string' ? { part: args['part'] } : {}),
+        });
+        const said = [...made.notes, made.said].join('\n');
+        return {
+          text: made.path === null ? said : await settled(host, `Kept as ${made.path}.\n${said}`),
+          images: await Promise.all(made.pictures.map(blobToBase64)),
+          said:
+            made.path === null
+              ? 'Looked at a model'
+              : `Worked on ${made.path.replace('assets/', '')}`,
+        };
+      }
       case 'make_asset': {
         if (host.make === undefined)
           return {

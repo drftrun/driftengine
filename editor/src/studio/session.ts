@@ -9,6 +9,8 @@ import {
   applyEdits,
   shaped,
   compileScripts,
+  flowWatch,
+  watchedScript,
   componentKind,
   entitiesAt,
   idFrom,
@@ -352,7 +354,17 @@ export class Session {
     if (next === path) return path;
     this.change({
       label: `Rename ${path.replace('scripts/', '')}`,
-      edits: [{ set: ['scripts', next], to: text }, { remove: ['scripts', path] }],
+      edits: [
+        { set: ['scripts', next], to: text },
+        { remove: ['scripts', path] },
+        /* Where its nodes were put goes with it. */
+        ...(this.project.drawings?.[path] === undefined
+          ? []
+          : [
+              { set: ['drawings', next], to: this.project.drawings[path] },
+              { remove: ['drawings', path] },
+            ]),
+      ],
     });
     return next;
   }
@@ -495,6 +507,58 @@ export class Session {
       });
     }
     return this.shaders;
+  }
+
+  /** The scripts that are open as nodes, which are watched when the game is played. */
+  private readonly drawnNow = new Set<string>();
+  /** Of the game that is played, each script that is watched: as it was then, and under which number each of its nodes is seen. See `flow/watch.ts`. */
+  watching: ReadonlyMap<
+    string,
+    { readonly source: string; readonly numbers: ReadonlyMap<string, number> }
+  > = new Map();
+  watches(path: string, on: boolean): void {
+    if (on) this.drawnNow.add(path);
+    else this.drawnNow.delete(path);
+  }
+
+  /** The scripts for the game that is about to be played, those that are open as nodes with the words in them they are watched by. */
+  async compilePlayed(): Promise<CompiledScripts> {
+    const plain = await this.compile();
+    this.watching = new Map();
+    const open = [...this.drawnNow].filter(
+      (path) =>
+        this.project.scripts[path] !== undefined &&
+        !plain.diagnostics.some((one) => one.path === path && one.severity === 'error'),
+    );
+    if (open.length === 0) return plain;
+    const [{ parse }, { engineRegistry }] = await Promise.all([
+      import('driftscript/compiler'),
+      import('@driftengine/script'),
+    ]);
+    const options = {
+      parse: (source: string) => parse(source, 'script.drs'),
+      calls: engineRegistry().all(),
+    };
+    /* With what everything is, and where that does not compile with the steps alone. */
+    for (const steps of [false, true]) {
+      const watching = new Map<string, { source: string; numbers: ReadonlyMap<string, number> }>();
+      const sources = { ...this.project.scripts };
+      let first = 0;
+      for (const path of open) {
+        const source = sources[path] as string;
+        const watched = watchedScript(source, options, first, steps);
+        first = watched.next;
+        sources[path] = watched.source;
+        watching.set(path, { source, numbers: watched.numbers });
+      }
+      const made = await compileScripts(sources);
+      if (made.diagnostics.some((one) => one.severity === 'error' && open.includes(one.path)))
+        continue;
+      flowWatch.clear();
+      this.watching = watching;
+      return { ...made, diagnostics: plain.diagnostics };
+    }
+    return plain;
   }
 
   private compileSoon(wait: number): void {

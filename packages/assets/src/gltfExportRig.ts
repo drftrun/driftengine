@@ -68,6 +68,7 @@ export function buildNodeGraph(
   });
 
   const offset = nodes.length;
+  const ofMeshes = new Set(meshNames);
   checkHierarchy(entries);
   entries.forEach((entry, k) => {
     nodes.push({
@@ -81,6 +82,7 @@ export function buildNodeGraph(
         ...recordExtras({
           entry: k,
           ...(entry.mesh < 0 ? {} : { mesh: entry.mesh }),
+          ...(ofMeshes.has(entry.name) ? { name: entry.name } : {}),
         } satisfies NodeRecord),
       },
     });

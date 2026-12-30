@@ -169,7 +169,12 @@ export async function connect(port, { timeoutMs = 10_000 } = {}) {
     on((message) => {
       if (message.sessionId !== sessionId) return;
       if (message.method === 'Log.entryAdded') {
-        logs.push(`${message.params.entry.level}: ${message.params.entry.text}`);
+        const { level, text, url = '', source } = message.params.entry;
+        /* A browser asks for this one by itself, for its tab, and no page is wrong for not having it. */
+        if (source === 'network' && url.endsWith('/favicon.ico')) return;
+        logs.push(
+          `${level}: ${text}${source !== 'network' || text.includes(url) ? '' : ` ${url}`}`,
+        );
       }
       if (message.method === 'Runtime.consoleAPICalled') {
         const text = message.params.args

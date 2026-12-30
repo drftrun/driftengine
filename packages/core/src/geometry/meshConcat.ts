@@ -16,22 +16,36 @@
 import { ABSENT_ATTRIBUTE } from '../render/vertexDefaults.ts';
 import type { MeshData } from '../render/mesh.ts';
 
-/** The optional per-vertex attributes, with how many floats a vertex each carries. */
-const OPTIONAL = [
-  ['specular', 1],
-  ['tangents', 4],
-  ['uvs', 2],
-  ['emissiveColor', 3],
-  ['roughness', 1],
-  ['grain', 1],
-  ['relief', 1],
-  ['channel', 4],
-  ['joints', 4],
-  ['weights', 4],
-  ['joints2', 4],
-  ['weights2', 4],
-  ['layers', 1],
-] as const;
+/** What a mesh may have for every vertex, asked of the mesh itself. The shapes it morphs to are the caller's to join. */
+type PerVertex = Exclude<
+  {
+    [Field in keyof MeshData]-?: undefined extends MeshData[Field]
+      ? Float32Array extends MeshData[Field]
+        ? Field
+        : never
+      : never;
+  }[keyof MeshData],
+  'morphTargets' | 'morphNormals'
+>;
+
+/** How many floats a vertex each carries. One that is added to `MeshData` and not here does not compile. */
+const WIDTHS: Readonly<Record<PerVertex, number>> = {
+  specular: 1,
+  tangents: 4,
+  uvs: 2,
+  emissiveColor: 3,
+  roughness: 1,
+  grain: 1,
+  relief: 1,
+  channel: 4,
+  joints: 4,
+  weights: 4,
+  joints2: 4,
+  weights2: 4,
+  layers: 1,
+  lightmapUvs: 2,
+};
+const OPTIONAL = Object.entries(WIDTHS) as readonly (readonly [PerVertex, number])[];
 
 /**
  * `mesh` scaled uniformly and then moved by `x, y, z`. The same object when the fit is the
@@ -50,7 +64,12 @@ export function placeMesh(mesh: MeshData, x: number, y: number, z: number, scale
   return { ...mesh, positions };
 }
 
-/** `meshes` as one, in order, each member's indices moved past the vertices before it. */
+/**
+ * `meshes` as one, in order, each member's indices moved past the vertices before it.
+ *
+ * Throws where some have `lightmapUvs` and some have none: no place on a page means "no baked light", so the ones without
+ * would be drawn in the light of whatever has the page's first corner.
+ */
 export function concatMeshes(meshes: readonly MeshData[]): MeshData {
   const only = meshes[0];
   if (meshes.length === 1 && only !== undefined) return only;
@@ -67,6 +86,12 @@ export function concatMeshes(meshes: readonly MeshData[]): MeshData {
     emissive: new Float32Array(vertices),
     indices: new Uint32Array(indexCount),
   };
+  const lit = meshes.filter((mesh) => mesh.lightmapUvs !== undefined).length;
+  if (lit > 0 && lit < meshes.length) {
+    throw new Error(
+      `concatMeshes: ${lit} of ${meshes.length} meshes have lightmapUvs. Join the ones with baked light apart from the ones without.`,
+    );
+  }
   const optional = out as unknown as Record<string, Float32Array | undefined>;
   for (const [key, width] of OPTIONAL) {
     if (meshes.some((mesh) => mesh[key] !== undefined)) {

@@ -91,6 +91,7 @@ export function worldPanel(session: Session, context: ControlContext): HTMLEleme
                   {
                     Sky: 'sun',
                     Light: 'light',
+                    'Baked light': 'light',
                     Air: 'water',
                     Look: 'palette',
                     Music: 'music',
@@ -118,6 +119,7 @@ export function worldPanel(session: Session, context: ControlContext): HTMLEleme
               });
               if (!live) session.doc.seal();
             }),
+            group.label === 'Baked light' && context.light !== undefined ? context.light : null,
           ),
         );
       }),

@@ -251,6 +251,37 @@ Against bodies the controller steps up any lip within `stepHeight` and slides do
 than `slopeCos`. A dynamic body it walks into is pushed, by `pushStrength`. The example's circuit
 climbs the steps and walks off the platform onto the slab, where it slides to the bank.
 
+## Doors, lifts and presses
+
+A lift that goes through whoever stands under it, or leaves whoever stood on it hanging in the air, is the first thing a
+player finds. `DrivenPart` drives a body between two places and minds who is about:
+
+```ts sample=snippets/doors.ts#lift
+const platform = world.addBody({ type: BODY_KINEMATIC, shape: boxShape(1, 0.1, 1), y: 0.1 });
+const lift = new DrivenPart(world, {
+  body: platform,
+  from: { x: 0, y: 0.1, z: 0 },
+  to: { x: 0, y: 4.1, z: 0 },
+  seconds: 3,
+  whenBlocked: 'back',
+  onSqueezed: warn,
+});
+
+export const callLift = (isUp: boolean) => lift.go(isUp ? 1 : 0);
+
+/** Each step: the lift first, then whoever is on it or in its way, then themselves, then the world. */
+export function step(dt: number): void {
+  lift.step(dt);
+  lift.carry(player);
+  world.step(dt);
+}
+```
+
+It takes along who stands on it and pushes what is loose. Where that has nowhere to go, `whenBlocked` says what
+happens: `stop` waits, `back` turns round, as a lift's doors do, and `crush` goes on. `onSqueezed` tells who was between,
+once each time, which is where a press does what a press does. An end can be turned as well as moved, so a door on a hinge
+is the same part with `qy` and `qw` at its other end.
+
 ## Water
 
 ```ts sample=character/main.ts#water

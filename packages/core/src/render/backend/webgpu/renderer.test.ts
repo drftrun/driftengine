@@ -15,6 +15,7 @@ import {
   FLAT_ANIMATED_VERT_FIELDS,
   FLAT_VIEW_FIELDS,
   flatFragmentBindings,
+  FLAT_VIEW_SIZE,
   flatFragmentScratch,
   flatVariant,
 } from './flatPass.ts';
@@ -3547,10 +3548,13 @@ describe('the webgpu renderer', () => {
     const { camera, env } = stubScene();
     const at = flatFragmentScratch(variantFor(quality)).fields['uLightFalloff']?.offset;
     if (at === undefined) throw new Error('no uLightFalloff in the pass block');
-    const falloff = (): number | undefined => {
+    const row = (): number => {
       renderer.bindMeshPass(camera, env);
-      return new Int32Array(materialBlock(renderer, device))[at / 4];
+      return new Int32Array(materialBlock(renderer, device))[at / 4] ?? 0;
     };
+    /* How far a lamp's map may be off is above the two: lampSlack.ts. */
+    expect(row() >> 8).toBeGreaterThan(0);
+    const falloff = (): number => row() & 0xff;
     expect(falloff()).toBe(1);
     renderer.showLampCounts(true);
     expect(falloff()).toBe(3);
@@ -4115,6 +4119,37 @@ describe('the webgpu renderer', () => {
         isMadeBefore ? [] : ['depth', 'line.additive'],
       );
     }
+  });
+
+  /* Somebody who first fades in the middle of a game had three shaders made there: the screen door is a part of the lean ones. */
+  it('WHAT IS SAID TO FADE HAS THE SHADER IT FADES WITH MADE BEFOREHAND, and is whole after', async () => {
+    const made = async (fades: boolean): Promise<string[]> => {
+      const stub = stubSurface();
+      const labels: string[] = [];
+      Object.assign(stub.device, {
+        createRenderPipelineAsync: ({ label }: GPURenderPipelineDescriptor) => {
+          labels.push(String(label));
+          return Promise.resolve({ getBindGroupLayout: () => ({}) });
+        },
+      });
+      const renderer = new WebGPURenderer(
+        stub.surface,
+        resolveRenderQuality({ leanShaders: true }),
+      );
+      const mesh = stubMesh(renderer);
+      await renderer.prepareMesh(mesh, null, { fades });
+      await renderer.ready({ leanShaders: 'all', lamps: ['none'] });
+      const dials = renderer as unknown as {
+        perFrameFloats: Float32Array;
+        materialField(name: string): number;
+      };
+      expect(dials.perFrameFloats[dials.materialField('uWriteMode') + 1]).toBe(0);
+      return labels;
+    };
+    const [without, withIt] = [await made(false), await made(true)];
+    expect(withIt.filter((one) => /cuts/.test(one)).length).toBeGreaterThan(
+      without.filter((one) => /cuts/.test(one)).length,
+    );
   });
 
   /*
@@ -9051,7 +9086,7 @@ describe('static draws', () => {
     expect(sent('static.passes')).toEqual([
       slot(flatFragmentScratch(variantFor(resolveRenderQuality({}))).passSize),
     ]);
-    expect(sent('static.views')).toEqual([256]);
+    expect(sent('static.views')).toEqual([slot(FLAT_VIEW_SIZE)]);
     expect(sent('static.draws'), 'and the draws, recorded once, nothing').toEqual([]);
   });
 

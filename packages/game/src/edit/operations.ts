@@ -260,6 +260,10 @@ export function renameShader(project: ProjectData, path: string, to: string): Ch
   const edits: Edit[] = [
     { set: ['shaders', to], to: project.shaders[path] ?? '' },
     { remove: ['shaders', path] },
+    /* Where its nodes were put goes with it. */
+    ...(project.drawings?.[path] === undefined
+      ? []
+      : [{ set: ['drawings', to], to: project.drawings[path] }, { remove: ['drawings', path] }]),
   ];
   const label = `Rename ${path.replace('shaders/', '')}`;
   /* Two names of a file can make one name of a component, and then nothing else says anything new. */

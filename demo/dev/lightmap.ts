@@ -16,6 +16,12 @@
  *     /lightmap.html?mode=flatref    the floor alone with no page and its own ambient 0.5 higher,
  *                                    through `setAmbientSH`: the control for `flat`
  *
+ *     /lightmap.html?mode=driven     the room through the GPU-driven pipeline (WebGPU), which reads the same page: the same
+ *                                    picture as `room`, whose reference it is
+ *     /lightmap.html?second=1        the page as two halves of its light, the second of which is that strong: 1 is `room`, and 0 half of it.
+ *                                    It comes to that over the first pictures, as a lamp that is turned
+ *     /lightmap.html?coat=1&rough=0.05&lamp=1   the floor and the walls lacquered over their page, and a live lamp to be seen in it
+ *
  * **The two controls are the claims.** `tiles` against `each` is the instance's region against the
  * material's, and `flat` against `flatref` is the page's units against the ambient's: a page whose
  * irradiance is 0.25 and whose direction is straight up with a constant of one adds twice that to a
@@ -27,23 +33,33 @@
  */
 import {
   Camera,
+  GpuDrivenPass,
   MeshBuilder,
   createEnvironment,
   createMeshInstances,
+  createPointLightBuffer,
   createRenderer,
   lightmapModel,
+  selectPointLights,
+  streamingScene,
 } from '../../packages/core/src/index';
 import type {
+  GpuDrivenView,
   LightmapPage,
   LightmapRegion,
   MeshData,
   RendererApi,
   Vec3,
 } from '../../packages/core/src/index';
+import { clustered } from '../gpuDrivenRig';
 import { DEV_RENDERER, askedQuality } from './askedQuality';
 
 const BACKGROUND: Vec3 = [0.02, 0.022, 0.026];
 const mode = new URLSearchParams(location.search).get('mode') ?? 'room';
+const toldSecond = new URLSearchParams(location.search).get('second');
+const asked = new URLSearchParams(location.search);
+const coat = Number(asked.get('coat') ?? '0');
+const coatRoughness = Number(asked.get('rough') ?? '0.05');
 const fade = Number(new URLSearchParams(location.search).get('fade') ?? '1');
 /** Texels a side of each of the page's three regions. */
 const SIDE = 64;
@@ -188,7 +204,12 @@ const third = (k: number): LightmapRegion => [1 / 3, 1, k / 3, 0];
 async function main(): Promise<void> {
   const canvas = document.getElementById('canvas') as HTMLCanvasElement;
   const stats = document.getElementById('stats') as HTMLElement;
-  const created = await createRenderer(canvas, askedQuality(), DEV_RENDERER);
+  const isDriven = mode === 'driven';
+  const created = await createRenderer(
+    canvas,
+    askedQuality(),
+    isDriven ? { ...DEV_RENDERER, pipeline: 'gpu-driven' } : DEV_RENDERER,
+  );
   const renderer: RendererApi = created.renderer;
   const flat = mode === 'flat' || mode === 'flatref';
   const ambient = 0.15;
@@ -202,6 +223,37 @@ async function main(): Promise<void> {
     ambientGround: [ambient, ambient, ambient],
     fogDensity: 0,
   });
+  /* A lamp that is live, for a coat to have something to show: high at the back, so that it is seen in the floor. */
+  if (asked.get('lamp') === '1') {
+    const lights = createPointLightBuffer();
+    selectPointLights(
+      [
+        {
+          x: 1.4,
+          y: 2.4,
+          z: -2.6,
+          r: 1.2,
+          g: 1.1,
+          b: 1,
+          radius: 12,
+          sourceRadius: 0.06,
+          flicker: 0,
+          shadowNear: 0.05,
+        },
+      ],
+      0,
+      0,
+      5,
+      lights,
+      0,
+    );
+    env.lightCount = lights.count;
+    env.lightPositions = lights.positions;
+    env.lightColors = lights.colors;
+    env.lightRadii = lights.radii;
+    env.lightSourceRadii = lights.sourceRadii;
+    env.lightWeights = lights.weights;
+  }
   const camera = new Camera();
   camera.fovYDeg = 50;
   camera.position[0] = 1.2;
@@ -211,13 +263,20 @@ async function main(): Promise<void> {
   renderer.resize();
   camera.updateMatrices(canvas.height > 0 ? canvas.width / canvas.height : 1);
 
-  const page = renderer.createLightmap(flat ? flatPage() : bake());
+  const whole = flat ? flatPage() : bake();
+  const halved = {
+    ...whole,
+    irradiance: Float32Array.from(whole.irradiance as Float32Array, (one) => one / 2),
+  };
+  const second = toldSecond === null ? undefined : { strength: 0 };
+  const page = renderer.createLightmap(
+    second === undefined ? whole : { ...halved, second: halved },
+  );
   const floor = renderer.createMesh(floorMesh());
   const back = renderer.createMesh(backMesh());
   const left = renderer.createMesh(leftMesh());
-  const box = renderer.createMesh(
-    new MeshBuilder().addBox(BOX_CENTRE, BOX_HALF, [0.5, 0.35, 0.25]).build(),
-  );
+  const boxData = new MeshBuilder().addBox(BOX_CENTRE, BOX_HALF, [0.5, 0.35, 0.25]).build();
+  const box = renderer.createMesh(boxData);
   const tile = renderer.createMesh(tileMesh());
   const batch = renderer.createInstanced(tile, TILES * TILES);
   const instances = {
@@ -262,15 +321,80 @@ async function main(): Promise<void> {
   const identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
   const baked = mode !== 'off' && mode !== 'flatref';
   const regionMaterial = (region: LightmapRegion): Parameters<RendererApi['setMaterial']>[0] =>
-    baked ? { model: lightmapModel({ region }), modelMap: page } : null;
+    baked
+      ? {
+          model: lightmapModel({
+            region,
+            coat,
+            coatRoughness,
+            ...(second === undefined ? {} : { second }),
+          }),
+          modelMap: page,
+        }
+      : null;
   const floorMaterial = regionMaterial(flat ? [1, 1, 0, 0] : third(0));
   const backMaterial = regionMaterial(third(1));
   const leftMaterial = regionMaterial(third(2));
   const eachMaterials = tileRegions.map(regionMaterial);
 
+  /* Each mesh with its region already in its coordinates, since that is all a vertex here has of the page. */
+  const drivenMeshes = [floorMesh(), backMesh(), leftMesh(), boxData].map((data, k) => ({
+    ...clustered({
+      positions: data.positions,
+      normals: data.normals,
+      colours: data.colors,
+      indices: data.indices,
+      material: k < 3 ? 1 : 0,
+    }),
+    ...(k < 3 && data.lightmapUvs !== undefined
+      ? { lightmapUvs: data.lightmapUvs.map((x, i) => (i % 2 === 0 ? (x + k) / 3 : x)) }
+      : {}),
+  }));
+  const driven = isDriven
+    ? (() => {
+        const places = new Float32Array(drivenMeshes.length * 16);
+        for (let m = 0; m < drivenMeshes.length; m++) places.set(identity, m * 16);
+        const pass = new GpuDrivenPass(
+          streamingScene(drivenMeshes, places),
+          [
+            { tint: [1, 1, 1], emissive: 0 },
+            { tint: [1, 1, 1], emissive: 0, lightPage: 0 },
+          ],
+          {},
+          { pages: [bake()] },
+        );
+        return { pass, handle: renderer.registerPass(pass) };
+      })()
+    : null;
+  const view: GpuDrivenView = {
+    viewProj: camera.viewProjection,
+    eye: [camera.position[0] ?? 0, camera.position[1] ?? 0, camera.position[2] ?? 0],
+    lightDir: env.directionalDir,
+    lightColour: env.directionalColor,
+    ambient: env.ambient,
+    ambientGround: env.ambientGround ?? env.ambient,
+    lodThreshold: 1.5,
+    fovY: (camera.fovYDeg * Math.PI) / 180,
+    shadowStrength: 0,
+  };
+
   const frame = (): void => {
+    if (second !== undefined)
+      second.strength += Math.min(0.1, Math.max(-0.1, Number(toldSecond) - second.strength));
+    if (driven !== null) {
+      driven.pass.resize(renderer.sceneWidth, renderer.sceneHeight);
+      driven.pass.setView(view);
+    }
     renderer.beginFrame(BACKGROUND);
     renderer.bindMeshPass(camera, env);
+    if (driven !== null) {
+      renderer.drawPass(driven.handle);
+      renderer.endFrame();
+      drawn += 1;
+      if (drawn === 40) (globalThis as unknown as { __drawn?: boolean }).__drawn = true;
+      requestAnimationFrame(frame);
+      return;
+    }
     if (mode === 'tiles') {
       renderer.setMaterial(floorMaterial);
       if (fade < 1) renderer.setDitherOpacity(true);

@@ -205,6 +205,7 @@ describe('the detail a player chooses', () => {
       'waterResolution',
       'globalMediumSteps',
       'shadowFilterTaps',
+      'movingLampShadows',
     ];
     /* Not a beam's samples: sixty-four moved four pixels of a million by one level against High's thirty-two. */
     for (const field of more)

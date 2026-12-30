@@ -29,7 +29,7 @@ export function importsIn(source) {
     if (!/\b(?:from|import)\b/.test(code[i] ?? '')) continue;
     /* A parenthesis only after `import`, for a dynamic import: `Array.from('…')` is a call. */
     for (const match of (raw[i] ?? '').matchAll(
-      /(?:\bfrom\s*|\bimport\s*\(?\s*)['"]([^'"]+)['"]/g,
+      /(?:(?<!['"])\bfrom\s*|(?<!['"])\bimport\s*\(?\s*)['"]([^'"]+)['"]/g,
     )) {
       found.push(match[1]);
     }

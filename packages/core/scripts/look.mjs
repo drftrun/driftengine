@@ -39,6 +39,7 @@
  *     console.log(formatLook(report));
  *     process.exitCode = report.ok ? 0 : 1;
  */
+import { keepOutOfGit } from './ownFolder.mjs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -181,6 +182,8 @@ const ADAPTER = `(async () => {
  * that is a probe, not the game; one appended later is counted then.
  */
 const WATCH = `(() => {
+  /* A browser remembers 250 of what was fetched, and a development server hands out more modules than that. */
+  performance.setResourceTimingBufferSize(20000);
   const seen = (window.__driftengineLook = { contexts: [] });
   const getContext = HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
@@ -204,7 +207,9 @@ async function surfacesWatch(allow) {
   const source = await readFile(new URL('./surfaces.mjs', import.meta.url), 'utf8');
   return `(() => {
 ${source.replaceAll(/^export /gm, '')}
+const told = globalThis.__driftengineRenderer;
 globalThis.__driftengineRenderer = (renderer) => {
+  told?.(renderer);
   globalThis.__driftengineSurfaces = watchSurfaces(renderer, {
     report: () => {},
     allow: ${JSON.stringify(allow)},
@@ -212,6 +217,40 @@ globalThis.__driftengineRenderer = (renderer) => {
 };
 })();
 //# sourceURL=driftengine-surfaces`;
+}
+
+/** `badPixels.mjs` put into the page before its own scripts, as `globalThis.__driftengineBadPixels`. */
+export async function badPixelsWatch() {
+  const source = await readFile(new URL('./badPixels.mjs', import.meta.url), 'utf8');
+  return `(() => {
+${source.replaceAll(/^export /gm, '')}
+const told = globalThis.__driftengineRenderer;
+globalThis.__driftengineRenderer = (renderer) => {
+  told?.(renderer);
+  globalThis.__driftengineBadPixels = watchBadPixels(renderer);
+};
+})();
+//# sourceURL=driftengine-bad-pixels`;
+}
+
+/** In words, or null where every pixel is a colour. */
+export function badPixelsSaid(found) {
+  if (found === null || found.count === 0) return null;
+  const { count: many, at, width, height } = found;
+  const places = at.slice(0, 3).map(([x, y]) => `${x}, ${y}`);
+  return `${count(many, 'pixel')} of the frame ${many === 1 ? 'is' : 'are'} no colour (not a number, without end or below nought), at ${places.join(' and at ')} of ${width} by ${height}: with bloom each is a black or white square. badPixelsPass() shows them`;
+}
+
+/** What the next frame holds that is no colour; null where nobody can say. */
+async function badPixelsOf(page) {
+  try {
+    return await page.eval(`Promise.race([
+      globalThis.__driftengineBadPixels?.look() ?? null,
+      new Promise((resolve) => setTimeout(resolve, 5000, null)),
+    ])`);
+  } catch {
+    return null;
+  }
 }
 
 /** How long the next frame and the arithmetic over it may take, for a frame of two million triangles. */
@@ -239,6 +278,11 @@ async function surfacesOf(page) {
   }
   return await page.eval('globalThis.__driftengineFound');
 }
+
+/** The models the page fetched as they were made, which a player fetches as well. */
+const RAW_MODELS = `performance.getEntriesByType('resource')
+  .map(({ name, encodedBodySize, decodedBodySize }) => ({ name: new URL(name).pathname.split('/').at(-1), bytes: encodedBodySize || decodedBodySize }))
+  .filter(({ name }) => /\\.(glb|gltf|fbx|obj|stl|usdz|usda|3mf|blend)$/i.test(name))`;
 
 /** Hides everything on the page except its canvases, so a frame's statistics are the canvas's. */
 const CANVAS_ONLY = `(() => {
@@ -288,6 +332,7 @@ export async function look({
   flags = gpuFlagsFor(),
   headless = true,
   surfaces = 'warn',
+  rawModels = 'say',
   allow = [],
 } = {}) {
   if (!['warn', 'fail', 'off'].includes(surfaces)) {
@@ -301,6 +346,7 @@ export async function look({
     );
   }
   await mkdir(out, { recursive: true });
+  keepOutOfGit(process.cwd());
 
   const browser = await launch({ flags, headless });
   const report = { url, gpu: '', captures: [], problems: [], ok: false };
@@ -309,11 +355,15 @@ export async function look({
     try {
       report.gpu = await requireHardwareGpu(client);
       const timing = { bootMs, settleMs, drawMs, moveMs };
-      const beforeLoad = surfaces === 'off' ? WATCH : `${WATCH}\n${await surfacesWatch(allow)}`;
+      const beforeLoad = [
+        WATCH,
+        surfaces === 'off' ? '' : await surfacesWatch(allow),
+        await badPixelsWatch(),
+      ].join('\n');
       for (const backend of backends) {
         report.captures.push(
           await lookAt(client, {
-            ...{ url, backend, out, width, height, surfaces, beforeLoad },
+            ...{ url, backend, out, width, height, surfaces, rawModels, beforeLoad },
             ...timing,
           }),
         );
@@ -335,7 +385,7 @@ export async function look({
 
 async function lookAt(client, options) {
   const { url, backend, out, width, height, bootMs, settleMs, drawMs, moveMs } = options;
-  const { surfaces, beforeLoad } = options;
+  const { surfaces, rawModels, beforeLoad } = options;
   const address = lookUrl(url, backend);
   const file = path.join(out, `${backend}.png`);
   const canvasFile = path.join(out, `${backend}.canvas.png`);
@@ -350,6 +400,8 @@ async function lookAt(client, options) {
     warnings: [],
     logs: [],
     surfaces: null,
+    badPixels: null,
+    rawModels: [],
     problems: [],
   };
   const page = await client.page(address, width, height, { beforeLoad });
@@ -389,6 +441,10 @@ async function lookAt(client, options) {
           count(capture.surfaces.found.length, 'pair') + ' of coincident surfaces',
         );
       }
+      capture.badPixels = await badPixelsOf(page);
+      if (rawModels !== 'off') capture.rawModels = await page.eval(RAW_MODELS);
+      const bad = badPixelsSaid(capture.badPixels);
+      if (bad !== null) capture.problems.push(bad);
       await photograph(page, file);
       capture.stats = frameStats(second);
       capture.moved = changedShare(first, second);
@@ -460,6 +516,16 @@ export function formatLook(report) {
       );
     }
     lines.push(...surfaceLines(capture, report.captures));
+    if (
+      (capture.rawModels?.length ?? 0) > 0 &&
+      capture === report.captures.find((one) => (one.rawModels?.length ?? 0) > 0)
+    ) {
+      const bytes = capture.rawModels.reduce((sum, one) => sum + one.bytes, 0);
+      const names = capture.rawModels.slice(0, 4).map(({ name }) => name);
+      lines.push(
+        `  models: ${count(capture.rawModels.length, 'model')} came as made, ${(bytes / 1e6).toFixed(1)} MB (${names.join(', ')}${capture.rawModels.length > 4 ? ' …' : ''}). As .drft they load sooner and weigh less: npx driftengine bake --all says by how much. look({ rawModels: 'off' }) leaves this out`,
+      );
+    }
     for (const line of capture.errors) lines.push(`  ${line}`);
     for (const line of capture.warnings) lines.push(`  ${line}`);
     for (const problem of capture.problems) lines.push(`  problem: ${problem}`);

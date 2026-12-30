@@ -9,6 +9,8 @@ export { McpServer, serve } from './protocol.ts';
 export type { CallContext, Content, Schema, ServerOptions, Tool, ToolResult } from './protocol.ts';
 export { toolsFor } from './tools.ts';
 export { ANNOUNCED } from './studio.ts';
+export { inPage } from './frameProbe.ts';
+export { MEASURE, MEASURE_FLAGS, quantile } from './measure.ts';
 export type {
   LiveAbout,
   LiveAsk,

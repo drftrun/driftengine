@@ -18,8 +18,9 @@ import { DrftError } from './drftFormat.ts';
  * Every number is an f32, so an angle comes back as the nearest one there is. A grid of twists that two joints share is written once.
  */
 
-/** u32 joint, u32 kind, i32 grid, f32x3 axis, f32x3 about, f32x3 toward, f32x6 ends. */
-const LIMIT_BYTES = 72;
+/** u32 joint, u32 kind, i32 grid, f32x3 axis, f32x3 about, f32x3 toward, f32x6 ends, u32 whether it folds. The last came later: a reader of the first 72 takes it for a ball that does not. */
+const LIMIT_BYTES = 76;
+const LIMIT_LEAST = 72;
 /** u32 joint, u32 of, i32 in, u32 turn, f32 share, f32x3 axis. */
 const FOLLOW_BYTES = 32;
 const TURNS = ['all', 'twist', 'swing'] as const;
@@ -71,6 +72,7 @@ export function buildLimits(skin: DrftSkin, ordinal: number): Uint8Array | null 
       floats(at + 24, limit.about ?? limit.axis);
       floats(at + 36, limit.toward);
       floats(at + 48, [...limit.swing, ...limit.twist]);
+      view.setUint32(at + 72, limit.folds === true ? 1 : 0, true);
     }
     at += LIMIT_BYTES;
   }
@@ -107,7 +109,7 @@ export function readLimits(buffer: ArrayBuffer, offset: number, byteLength: numb
     (_, i) => view.getUint32(i * 4, true),
   ) as [number, number, number, number, number, number];
   /* Strides are read and not assumed, as `NODE` reads its own: a later minor version may widen either. */
-  if (limitStride < LIMIT_BYTES || followStride < FOLLOW_BYTES)
+  if (limitStride < LIMIT_LEAST || followStride < FOLLOW_BYTES)
     throw new DrftError(`LIMT entries of ${limitStride} and ${followStride} bytes are too short`);
   const gridsAt = 24 + limitCount * limitStride + followCount * followStride;
   if (gridsAt > byteLength) throw new DrftError('LIMT names more joints than it holds');
@@ -153,6 +155,7 @@ export function readLimits(buffer: ArrayBuffer, offset: number, byteLength: numb
       swing: [ends[0], ends[1], ends[2], ends[3]],
       twist: [ends[4], ends[5]],
       ...(twists === undefined ? {} : { twists }),
+      ...(limitStride >= LIMIT_BYTES && view.getUint32(o + 72, true) === 1 ? { folds: true } : {}),
     };
     limits.push(ball);
   }

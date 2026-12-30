@@ -14,6 +14,7 @@
 
 import { clothApartWrong } from './clothApart.ts';
 import type { ClothSelfCollision } from './clothApart.ts';
+import { sayGoesBetween } from './clothBetween.ts';
 import { clothUprightWrong } from './clothUpright.ts';
 import type { ClothUprightSetup } from './clothUpright.ts';
 import type { ClothStrain } from './clothStrain.ts';
@@ -187,6 +188,11 @@ export interface SkinnedClothParameters {
   readonly maxDistanceScale?: number;
   /** Metres added to every collider's radius, beyond a particle's own thickness. Default 0. */
   readonly margin?: number;
+  /**
+   * Has every round collider push as much farther out as it takes for the cloth between its points to stay off it as well, and not the points alone: a heel under a hem, a finger, a strap.
+   * Default false, since a garment that is fitted to its body would stand off it by that; a collider too thin for its net is said once in the console. See `clothBetween.ts`.
+   */
+  readonly keepsBetween?: boolean;
   /**
    * How hard it slides on what it lies on, as a coefficient: what holds it is at most so many times what presses it. Cloth on cloth is about
    * 0.4. Default 0, on which it slides as on ice.
@@ -447,6 +453,7 @@ export function validateClothSetup(setup: SkinnedClothSetup): void {
   const upright = clothUprightWrong(setup);
   if (upright !== null) fail(upright);
   sayFacesIn(setup);
+  sayGoesBetween(setup);
   if ((setup.parameters.friction ?? 0) < 0) fail(`friction is ${setup.parameters.friction}`);
   (setup.colliders ?? []).forEach((collider, k) => {
     const { joint, radius, plane, box } = collider;

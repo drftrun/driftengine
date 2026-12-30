@@ -141,6 +141,139 @@ export class DynamicTree {
     return found > out.length ? out.length : found;
   }
 
+  /**
+   * Every proxy whose stored box a ray goes through, nearer than `max`: `meet` is told each and answers how far is still worth looking.
+   *
+   * **In the order `query` finds them**, and not from near to far, which would let more of the tree be passed over: of two things a ray
+   * meets at one distance the first wins, and a simulation that is played again has to choose as it chose before.
+   */
+  ray(
+    ox: number,
+    oy: number,
+    oz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    max: number,
+    meet: (proxy: number, max: number) => number,
+  ): void {
+    if (this.root === NIL) return;
+    const ix = dx === 0 ? Infinity : 1 / dx;
+    const iy = dy === 0 ? Infinity : 1 / dy;
+    const iz = dz === 0 ? Infinity : 1 / dz;
+    let far = max;
+    let top = 0;
+    this.stack[top++] = this.root;
+    while (top > 0) {
+      const node = this.stack[--top] ?? NIL;
+      const at = node * 6;
+      let near = 0;
+      let last = far;
+      for (let c = 0; c < 3; c++) {
+        const o = c === 0 ? ox : c === 1 ? oy : oz;
+        const inverse = c === 0 ? ix : c === 1 ? iy : iz;
+        const low = this.bounds[at + c] ?? 0;
+        const high = this.bounds[at + c + 3] ?? 0;
+        if (inverse === Infinity) {
+          if (o < low || o > high) near = Infinity;
+          continue;
+        }
+        const a = (low - o) * inverse;
+        const b = (high - o) * inverse;
+        const enter = a < b ? a : b;
+        const leave = a < b ? b : a;
+        if (enter > near) near = enter;
+        if (leave < last) last = leave;
+      }
+      if (near > last) continue;
+      if (this.child1[node] === NIL) {
+        far = meet(this.proxy[node] ?? 0, far);
+        continue;
+      }
+      if (top + 2 > this.stack.length) this.stack = growInt(this.stack, this.stack.length * 2);
+      this.stack[top++] = this.child1[node] ?? NIL;
+      this.stack[top++] = this.child2[node] ?? NIL;
+    }
+  }
+
+  /**
+   * How it stands, to be kept in a file: its nodes from the root down, first child first, -1 for one with children and otherwise which
+   * proxy it is. The boxes are not in it, since whoever has the triangles has them.
+   */
+  save(): Int32Array {
+    const out = new Int32Array(this.nodeCount);
+    if (this.root === NIL) return out;
+    const stack = [this.root];
+    for (let i = 0; stack.length > 0; i++) {
+      const node = stack.pop() as number;
+      out[i] = this.proxy[node] ?? 0;
+      if (this.child1[node] === NIL) continue;
+      stack.push(this.child2[node] ?? NIL, this.child1[node] ?? NIL);
+    }
+    return out;
+  }
+
+  /**
+   * A tree as `save` said it, with the box of every proxy from `boxOf`: the same tree to a query, node for node, in the time it takes to
+   * go over it once. Null where what is given is no tree of so many.
+   */
+  static restore(
+    saved: Int32Array,
+    count: number,
+    boxOf: (proxy: number, into: Aabb) => void,
+  ): DynamicTree | null {
+    if (saved.length !== count * 2 - 1) return null;
+    const tree = new DynamicTree(saved.length + 1);
+    const { bounds, parent, child1, child2, proxy, height } = tree;
+    const box: Aabb = { minX: 0, minY: 0, minZ: 0, maxX: 0, maxY: 0, maxZ: 0 };
+    const open: number[] = [];
+    let leaves = 0;
+    for (let node = 0; node < saved.length; node++) {
+      const id = saved[node] ?? -1;
+      const up = open.at(-1) ?? NIL;
+      if (up === NIL && node > 0) return null;
+      parent[node] = up;
+      child1[node] = NIL;
+      child2[node] = NIL;
+      proxy[node] = id;
+      height[node] = 0;
+      if (up !== NIL) {
+        if (child1[up] === NIL) child1[up] = node;
+        else {
+          child2[up] = node;
+          open.pop();
+        }
+      }
+      if (id < 0) {
+        open.push(node);
+        continue;
+      }
+      if (id >= count) return null;
+      leaves += 1;
+      boxOf(id, box);
+      const at = node * 6;
+      bounds[at] = box.minX - MARGIN;
+      bounds[at + 1] = box.minY - MARGIN;
+      bounds[at + 2] = box.minZ - MARGIN;
+      bounds[at + 3] = box.maxX + MARGIN;
+      bounds[at + 4] = box.maxY + MARGIN;
+      bounds[at + 5] = box.maxZ + MARGIN;
+    }
+    if (open.length > 0 || leaves !== count) return null;
+    /* A child stands after its parent, so from the end every node's own are known before it. */
+    for (let node = saved.length - 1; node >= 0; node--) {
+      const [a, b] = [child1[node] ?? NIL, child2[node] ?? NIL];
+      if (a === NIL) continue;
+      tree.union(node, a, b);
+      const [h1, h2] = [height[a] ?? 0, height[b] ?? 0];
+      height[node] = (h1 > h2 ? h1 : h2) + 1;
+    }
+    tree.root = 0;
+    tree.nodeCount = saved.length;
+    tree.resetFreeList(saved.length);
+    return tree;
+  }
+
   private insertLeaf(leaf: number): void {
     if (this.root === NIL) {
       this.root = leaf;

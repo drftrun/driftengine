@@ -19,3 +19,7 @@ export function personBytes(): Promise<Uint8Array<ArrayBuffer>> {
   });
   return unpacked;
 }
+
+/** What has to be said of where they come from, for a file that somebody made of them is saved in. */
+export const personNotice = (): Promise<string> =>
+  import('./data.ts').then(({ PERSON }) => PERSON.notice);

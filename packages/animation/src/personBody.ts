@@ -39,7 +39,7 @@ import type { HowToReach } from './alive/armReach.ts';
 import { AwakeEyes } from './alive/awakeEyes.ts';
 import type { EyesOptions } from './alive/awakeEyes.ts';
 import { AwakeHead } from './alive/awakeHead.ts';
-import { asBody, body as facing, centre, inBody, spot, standAt } from './alive/bodyPlace.ts';
+import { body as facing, centre, inBody, spot, standAt } from './alive/bodyPlace.ts';
 import { EasyStance } from './alive/easyStance.ts';
 import { smooth } from './alive/footing.ts';
 import { HangingChain } from './alive/hangingChain.ts';
@@ -51,11 +51,14 @@ import type { Outline } from './alive/overGround.ts';
 import { personBars } from './alive/personBars.ts';
 import { QuietBody } from './alive/quietBody.ts';
 import type { PersonJoints } from './alive/standing.ts';
-import { jointOf, turnInto, withinInto } from './alive/standing.ts';
+import { jointOf, standIn, turnInto, withinInto } from './alive/standing.ts';
+import { kneePole } from './alive/kneePole.ts';
+import { foldOf } from './alive/legBend.ts';
 import { SteadyFeet } from './alive/steadyFeet.ts';
 import { Stoop } from './alive/stoop.ts';
 import { UnevenGround } from './alive/unevenGround.ts';
 import type { GroundAt } from './alive/unevenGround.ts';
+import type { WallAt } from './alive/wallBefore.ts';
 import { CarryOver } from './carryOver.ts';
 import type { CutOptions } from './carryOver.ts';
 import { CharacterBody } from './characterBody.ts';
@@ -63,6 +66,9 @@ import type { Weighted } from './checkSkin.ts';
 import type { JointFollowers } from './followers.ts';
 import { BendSide, solveTwoBone } from './ik.ts';
 import { sizeOf } from './ikMath.ts';
+import { HumanLegs } from './alive/humanLegs.ts';
+import type { LegRoom } from './alive/humanLegs.ts';
+import type { ReachLacks } from './ikKept.ts';
 import { JointLimits } from './limits.ts';
 import { personLimits } from './personLimits.ts';
 import type { Pose } from './pose.ts';
@@ -89,6 +95,8 @@ export interface PersonBodyOptions {
   };
   /** How far their joints go. A person's unless said, eased; null is not at all. */
   readonly limits?: JointLimits | null;
+  /** Their legs are ones a person could have, whatever posed them, with their ankles where they were: see `HumanLegs`. For legs that are led by a game's own rules. Not done unless said; `true`, or how far they go where that is another. */
+  readonly legs?: boolean | Partial<LegRoom>;
   readonly followers?: JointFollowers;
   /** What keeps their hands out of them and lays them on, with its limbs called `left` and `right`. */
   readonly touch?: BodyTouch;
@@ -112,6 +120,10 @@ export interface PersonNow {
   readonly stands: boolean;
   /** How high the ground is, where it is not flat at their feet. */
   readonly ground?: GroundAt | undefined;
+  /** How much their pose is one that says where its feet are, 0 to 1, as on one knee: bring it up as that comes in, and each foot takes a small step there. See `FeetNow.ownPlaces`. */
+  readonly ownPlaces?: number;
+  /** What stands in a foot's way: see `WallAt`. Feet go through walls unless said. */
+  readonly wall?: WallAt | undefined;
   /** What they look at, a place in the world. */
   readonly looksAt?: ArrayLike<number> | null;
   /** How much of them is on that, 0 to 1: nought is a glance after it, and 1 is reading it or looking where a hand is about to go. Nought unless said, and all of it for what they hold to read themselves. */
@@ -190,6 +202,12 @@ export class PersonBody {
   /** Which arms were sent somewhere in this picture. */
   private sent = 0;
   /** Which side each knee was on when its foot was sent somewhere last. */
+  /** Which way each knee goes, as its thigh has it. */
+  private readonly folds: Readonly<Record<'leftFoot' | 'rightFoot', Float64Array>>;
+  private readonly lacking = {
+    leftFoot: { tooFar: 0, tooNear: 0 },
+    rightFoot: { tooFar: 0, tooNear: 0 },
+  };
   private readonly knees = { leftFoot: new BendSide(), rightFoot: new BendSide() } as const;
   private readonly head: AwakeHead;
   private readonly ground: UnevenGround;
@@ -215,6 +233,7 @@ export class PersonBody {
     Record<'leftFoot' | 'rightFoot', readonly [number, number, number]>
   >;
   private readonly wishes: Readonly<Record<Reaches, Wish>>;
+  private readonly human: HumanLegs | null;
   private readonly followers: JointFollowers | undefined;
   private readonly touch: BodyTouch | undefined;
   private readonly told: Pose;
@@ -224,7 +243,13 @@ export class PersonBody {
   private since = 0;
   /** What each part is told, written to again. */
   private readonly standing = { x: 0, y: 0, z: 0, facing: 0 };
-  private readonly feetNow = { on: false, left: 0, told: null as Pose | null };
+  private readonly feetNow = {
+    on: false,
+    left: 0,
+    told: null as Pose | null,
+    wall: undefined as WallAt | undefined,
+    ownPlaces: 0,
+  };
   private readonly quietNow = { amount: 0, worn: 0, stands: false, firm: 0 };
   private readonly easeNow = { amount: 0, pace: 1 };
   private readonly weightNow = { amount: 1, loose: 0, firm: 0 };
@@ -271,6 +296,9 @@ export class PersonBody {
       this.limits = new JointLimits(joints, rest, personLimits(joints, rest, person));
       this.limits.setMode('soft');
     } else this.limits = options.limits;
+    const { legs = false } = options;
+    this.human =
+      legs === false ? null : new HumanLegs(joints, person, rest, legs === true ? {} : legs);
     this.followers = followers;
     this.touch = touch;
     this.carry = new CarryOver(joints);
@@ -325,6 +353,11 @@ export class PersonBody {
       jointOf(joints, person[side].foot),
     ];
     this.legs = { leftFoot: leg('left'), rightFoot: leg('right') };
+    standIn(joints, rest);
+    this.folds = {
+      leftFoot: foldOf(this.legs.leftFoot[0]),
+      rightFoot: foldOf(this.legs.rightFoot[0]),
+    };
     this.wishes = { left: wish(), right: wish(), leftFoot: wish(), rightFoot: wish() };
   }
 
@@ -336,6 +369,11 @@ export class PersonBody {
   /** How far a hand that was sent somewhere is from there, in metres: 0 where it has it. */
   shortOf(hand: 'left' | 'right'): number {
     return this.arms[hand].short;
+  }
+
+  /** How far where a hand or a foot was sent last is out of its reach, in metres: too far for it out straight, or too near for it folded. Both nought where it can have it, and a check fails on it with `WatchNow.reaches`. */
+  lacksOf(what: 'left' | 'right' | 'leftFoot' | 'rightFoot'): ReachLacks {
+    return what === 'left' || what === 'right' ? this.arms[what].lacks : this.lacking[what];
   }
 
   /** What the game writes from the next frame on is another movement: this one goes on into it. */
@@ -438,9 +476,18 @@ export class PersonBody {
     out[15] = 1;
   }
 
+  /** How steep the ground is that they walk or run over, height for each metre along their way: more than nought up. A gait for stairs is mixed in by it. Nought of somebody who stands. */
+  get slope(): number {
+    return this.ground.slope;
+  }
+
   /** They are struck at a place in the world by something that goes that way, as heavy as that is long: see `Jolt.hit`. */
   hit(place: ArrayLike<number>, by: ArrayLike<number>): void {
     this.jolt.hit(place, by);
+  }
+  /** A foot was taken so far over the ground by something of the game's own, in the world, and is there from now on: a belt, ice, a shove. Before `show`. See `SteadyFeet.moves`. */
+  moves(side: 'left' | 'right', x: number, z: number): void {
+    this.feet.moves(side, x, z);
   }
   /** They come down on their feet, so fast, in metres a second. */
   land(speed: number): void {
@@ -508,6 +555,8 @@ export class PersonBody {
     this.feetNow.on = stands;
     this.feetNow.left = left;
     this.feetNow.told = left > 0 ? told : null;
+    this.feetNow.wall = now.wall;
+    this.feetNow.ownPlaces = now.ownPlaces ?? 0;
     this.feet.step(pose, model, dtSec, this.feetNow);
     this.weightNow.loose = loose;
     this.weightNow.firm = firm;
@@ -524,6 +573,7 @@ export class PersonBody {
       this.ground.lay(pose, model, dtSec, this.groundNow);
     }
     this.reached(model, dtSec, stands, firm);
+    this.human?.apply(pose);
     this.limits?.apply(pose);
     if (this.momentum !== null) {
       /* Whoever flies or falls is as they are thrown. */
@@ -537,7 +587,7 @@ export class PersonBody {
     /* One that was sent somewhere is there. Of the others whatever was done to them is no more than an arm does. */
     this.skeleton.applyPose(pose);
     this.calm.step(pose, dtSec, firm | this.sent);
-    this.over?.hold(pose, model, ground);
+    this.over?.hold(pose, model, ground, dtSec);
     if (this.eyes !== null) {
       this.eyesNow.to = looksAt;
       this.eyesNow.isSteady = firm !== 0;
@@ -565,6 +615,7 @@ export class PersonBody {
     this.quiet.settle();
     this.ease.settle();
     this.ground.settle();
+    this.over?.forget();
     this.jolt.forget();
     this.arms.left.forget();
     this.arms.right.forget();
@@ -582,17 +633,13 @@ export class PersonBody {
       const [root, mid, tip] = this.legs[what];
       this.asBodyHas(one);
       skeleton.applyPose(pose);
-      /* A knee goes ahead. */
-      asBody(model[8] as number, 0, model[10] as number);
-      for (let c = 0; c < 3; c += 1)
-        POLE[c] =
-          (skeleton.world[root * 16 + 12 + c] as number) +
-          (spot[c] as number) +
-          (c === 1 ? 0.2 : 0);
+      /* Its knee where they have it, and ahead as their thigh does where they have it nowhere. */
+      kneePole(skeleton, root, mid, tip, this.folds[what], POLE);
       HOW.weight = one.weight;
       HOW.tipTurn = one.isTurned ? TURN : undefined;
       if (this.limits !== null) HOW.limits = this.limits;
       HOW.side = this.knees[what];
+      HOW.lacks = this.lacking[what];
       solveTwoBone(skeleton, pose, root, mid, tip, PLACE, POLE, HOW);
     }
     const down = stands ? this.goesDown() : 0;
@@ -679,6 +726,7 @@ const HOW: {
   tipTurn: ArrayLike<number> | undefined;
   limits?: JointLimits;
   side?: BendSide;
+  lacks?: ReachLacks;
 } = {
   weight: 1,
   tipTurn: undefined,

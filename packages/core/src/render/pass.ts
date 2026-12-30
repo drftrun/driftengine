@@ -433,6 +433,14 @@ export interface PassDefinition {
   /** Build pipelines, buffers and textures. Called once, when the pass is registered. */
   init?(device: PassDevice): void;
   /**
+   * What this pass still compiles before it can draw, for `renderer.ready()` to wait for with its own shaders.
+   *
+   * A pass that starts its compiles in `init`, with `createRenderPipelineAsync` or by linking without asking, answers here
+   * when they have landed. One without this is compiled where it first draws, in a frame, which stands still for it. Shaders only: a file or a
+   * worker that a pass waits for is the game's to wait for, or a loading screen stands for something that may never come.
+   */
+  ready?(): Promise<unknown>;
+  /**
    * Keep what a draw is to show, where it is asked for, and answer a number for it. `draw` is handed it back as
    * `PassContext.kept`.
    *

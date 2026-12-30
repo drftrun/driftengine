@@ -1,4 +1,7 @@
 import { setViewport } from './glViewport.ts';
+import { bindAtmosphere } from './atmosphere.ts';
+import type { Atmosphere } from './atmosphere.ts';
+import type { OverEye } from './waveOverEye.ts';
 import { AO_STORE } from './occlusionStore.ts';
 import { halfOf } from './ambientOcclusionSize.ts';
 import {
@@ -27,6 +30,15 @@ interface HalfSize {
   height: number;
   fullWidth: number;
   fullHeight: number;
+}
+
+/** What lies between the eye and the frame, as its lit pass was told: the estimate fades by what of a surface that hides. Kept by the renderer and written over each frame. */
+export interface OcclusionAir {
+  env: Atmosphere | null;
+  eyeY: number;
+  water: boolean | OverEye;
+  /** Which way is up, as the eye has it. */
+  readonly up: Float32Array;
 }
 
 /**
@@ -64,6 +76,7 @@ export class AmbientOcclusionPass {
    */
   private unavailable = false;
 
+  private air: OcclusionAir | null = null;
   private readonly estimateProgram: WebGLProgram;
   private readonly estimateUniforms: Record<string, WebGLUniformLocation | null>;
   private readonly blurProgram: WebGLProgram;
@@ -158,7 +171,9 @@ export class AmbientOcclusionPass {
     invProjection: Float32Array,
     fade: Float32Array,
     halved = false,
+    air: OcclusionAir | null = null,
   ): WebGLTexture | null {
+    this.air = air;
     const half = halved && !this.refusesHalf ? this.halfSize(width, height) : null;
     if (half === null)
       return this.measure(depth, width, height, radius, projScale, invProjection, fade);
@@ -307,6 +322,19 @@ export class AmbientOcclusionPass {
     gl.uniform2fv(this.estimateUniforms['uProjScale'] ?? null, projScale);
     gl.uniform1f(this.estimateUniforms['uRadius'] ?? null, radius);
     gl.uniform2fv(this.estimateUniforms['uFade'] ?? null, fade);
+    const { air } = this;
+    if (air === null || air.env === null)
+      gl.uniform3f(this.estimateUniforms['uUpInView'] ?? null, 0, 0, 0);
+    else {
+      gl.uniform3fv(this.estimateUniforms['uUpInView'] ?? null, air.up);
+      bindAtmosphere(
+        gl,
+        this.estimateUniforms as Record<string, WebGLUniformLocation>,
+        air.env,
+        air.eyeY,
+        air.water,
+      );
+    }
     gl.uniformMatrix4fv(this.estimateUniforms['uInvProjection'] ?? null, false, invProjection);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 

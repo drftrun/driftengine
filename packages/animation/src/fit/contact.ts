@@ -6,7 +6,7 @@
  * they grow from. Asked for that, a walk had both legs turned by thirty degrees to put right what nobody sees.
  *
  * **Legs may be in each other as deep as they were recorded, up to `brush`**: thighs brush in everybody who walks. Pushed apart until nothing touched, feet
- * go on two tracks a foot from each other and the hips swing from one to the other.
+ * go on two tracks a foot from each other and the hips swing from one to the other. **And as deep as they are where both were built in one** (`builtAs`), which is who they are, and no turn of a leg is the cure.
  */
 import type { AnimationClip } from '@driftengine/drft';
 import { mat4, vec3 } from 'gl-matrix';
@@ -17,7 +17,7 @@ import type { Skeleton } from '../skeleton.ts';
 import type { BodyTouch } from '../touch/bodyTouch.ts';
 import { around, ask, fromSkin, groundOf, pointsOf } from '../touch/ground.ts';
 import type { Ground, Points } from '../touch/ground.ts';
-import { FAR, PART } from '../touch/solid.ts';
+import { FAR, PART, farInto } from '../touch/solid.ts';
 import type { Pushes } from './pushes.ts';
 
 /** One lot of places that may not be in some parts. */
@@ -31,6 +31,8 @@ interface Asking {
   readonly arm: number;
   /** For legs, which of the places a recording is asked for: where they begin among all of those. −1 for the rest. */
   readonly brushes: number;
+  /** For legs, how deep each place may be for how they were built. */
+  readonly built: Float32Array | null;
 
   /** The middle of these places at rest, the joint most of them go with, and how far any is from there. */
   readonly middle: vec3;
@@ -41,6 +43,10 @@ interface Asking {
 const AT = vec3.create();
 const MIDDLE = vec3.create();
 const HIT = new Float64Array(5);
+const SEAM = new Float64Array(3);
+/** So far to the front and to the back both legs are looked through where they meet, in metres, and in such steps. */
+const THROUGH = 0.2;
+const STEP = 0.01;
 /** How many places of each: an arm below its elbow, an upper arm, a thigh for a belly, a leg for the other one. */
 const ARM = 130;
 const UPPER = 40;
@@ -98,6 +104,17 @@ export class Contact {
       Uint8Array.from(solid.joints, (joint) => (is(joint) ? 1 : 0));
     const askings: Asking[] = [];
     let brushing = 0;
+    /* Halfway between both thighs, and from one to the other, as they were built. */
+    const [one, two] = sides.map(({ leg: [thigh] }) => builtAt(skeleton, thigh)) as [vec3, vec3];
+    const between = vec3.lerp(vec3.create(), one, two, 0.5);
+    const across = vec3.normalize(vec3.create(), vec3.subtract(vec3.create(), one, two));
+    const [
+      {
+        leg: [thigh, shin],
+      },
+    ] = sides as [(typeof sides)[number]];
+    const down = vec3.subtract(vec3.create(), builtAt(skeleton, shin), builtAt(skeleton, thigh));
+    const ahead = vec3.normalize(vec3.create(), vec3.cross(vec3.create(), across, down));
     const add = (
       points: Points,
       parts: Uint8Array,
@@ -114,6 +131,7 @@ export class Contact {
         costs,
         arm,
         brushes: isLeg ? brushing : -1,
+        built: isLeg ? this.builtAs(points, between, across, ahead) : null,
         ...middleOf(points),
       });
       if (isLeg) brushing += points.count;
@@ -216,7 +234,29 @@ export class Contact {
     });
   }
 
-  /** How deep each place of a leg is in the other one, as it was recorded, up to `most`. */
+  /**
+   * How deep each place of a leg may be for how they were built: as deep as they are at the deepest halfway between both legs, at its own height. Of somebody whose legs are two that is air; of somebody heavy both thighs are one, and a place on the front of one that comes a little past the middle is as deep as all of that. `ahead` is from back to front through there.
+   */
+  private builtAs(places: Points, between: vec3, across: vec3, ahead: vec3): Float32Array {
+    const { solid } = this.ground;
+    return Float32Array.from({ length: places.count }, (_, i) => {
+      let [off, on] = [0, 0];
+      for (let c = 0; c < 3; c += 1) {
+        const by = (places.at[i * 3 + c] as number) - between[c]!;
+        off += by * across[c]!;
+        on += by * ahead[c]!;
+      }
+      let most = 0;
+      for (let k = -THROUGH; k <= THROUGH; k += STEP) {
+        for (let c = 0; c < 3; c += 1)
+          SEAM[c] = (places.at[i * 3 + c] as number) - across[c]! * off + ahead[c]! * (k - on);
+        if (farInto(solid, SEAM, HIT)) most = Math.max(most, -(HIT[FAR] as number));
+      }
+      return most;
+    });
+  }
+
+  /** How deep each place of a leg is in the other one, as it was recorded, up to `most` or as deep as it was built. */
   brushed(out: Float32Array, from: number, most: number): void {
     for (const asking of this.askings) {
       if (asking.brushes < 0) continue;
@@ -224,7 +264,8 @@ export class Contact {
       for (let i = 0; i < asking.points.count; i += 1) {
         this.placeOf(asking.points, i);
         const deep = ask(this.ground, parts, AT, HIT) ? -(HIT[FAR] as number) : 0;
-        out[from + asking.brushes + i] = Math.max(0, Math.min(most, deep));
+        const may = Math.max(most, asking.built?.[i] ?? 0);
+        out[from + asking.brushes + i] = Math.max(0, Math.min(may, deep));
       }
     }
   }
@@ -354,6 +395,14 @@ export class Contact {
         (palette[m + 12 + c] as number);
     return around(this.ground, parts, MIDDLE, reach);
   }
+}
+
+/** Where a joint is as they were built. */
+function builtAt({ inverseBind }: Skeleton, joint: number): vec3 {
+  const bound = mat4.create();
+  for (let i = 0; i < 16; i += 1) bound[i] = inverseBind[joint * 16 + i] as number;
+  mat4.invert(bound, bound);
+  return vec3.fromValues(bound[12], bound[13], bound[14]);
 }
 
 /** So many of some places, evenly out of all of them. */

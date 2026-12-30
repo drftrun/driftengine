@@ -92,3 +92,26 @@ export function skinTransmission(
 ): number {
   return transmission * Math.exp(-thickness / Math.max(d, 1e-6)) * Math.max(backNdl, 0);
 }
+
+/** As far as a ray goes through a neck, a leg or a chest before it is out again, in metres: what can be behind skin that is turned from the sun and is still it. */
+export const SKIN_THICK = 0.14;
+/** Where that begins, by `n·l`: a little before the turn, since a mesh is flat between its corners. */
+export const SKIN_TURNS_FROM = 0.15;
+/** And over how much of `n·l` it grows to all of `SKIN_THICK`. */
+export const SKIN_TURNS_OVER = 0.45;
+
+/**
+ * How much nearer the sun what shades skin has to be, in metres, by how far the skin faces it: `slack` is what any surface is let be off by (`sunSlack`).
+ *
+ * Skin takes light a little past where it turns from the sun, and is asked for a shadow there as anywhere else. From there a ray to the sun goes through
+ * the body itself, for as long as twice its radius times how far it is turned away, which is nothing at the turn and grows from it. It was all of
+ * `SKIN_THICK` from an `n·l` of 0.15 down and some of it up to 0.4, and a chin is two to eleven centimetres off the neck it shades: its shadow was cut off
+ * along a line in the middle of the neck, where a third of the sun was left, from one corner of the mesh to the next.
+ *
+ * What it gives up is what shades skin that is turned away from nearer than the body is thick, which has a tenth of the light. What would make it wrong is
+ * somebody four times as large as people are.
+ */
+export function skinSlack(facing: number, slack: number): number {
+  const turned = Math.min(Math.max((SKIN_TURNS_FROM - facing) / SKIN_TURNS_OVER, 0), 1);
+  return slack + SKIN_THICK * turned * turned;
+}

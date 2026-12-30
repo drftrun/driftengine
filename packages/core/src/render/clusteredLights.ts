@@ -167,15 +167,21 @@ export const LIGHT_RECORD = {
 export const DEFAULT_LIGHT_CHANNELS = 1;
 
 /**
- * A light's channels as the shader compares them: a whole mask from 1 to 255, or the default where
+ * Beside a light's channels: its light is in the baked pages already, so a surface whose page holds lamps leaves it out
+ * (`PointLightSource.inLightmap`). A bit over the eight a caller may name, in a lane that has room for it.
+ */
+export const BAKED_LIGHT_CHANNEL = 256;
+
+/**
+ * A light's channels as the shader compares them: a whole mask from 1 to 255, `BAKED_LIGHT_CHANNEL` beside it, or the default where
  * none was named or what was named is not one. The froxel record and the uniform path both write
  * this, so a light named badly is on channel 1 in both rather than on two different guesses.
  */
 export function lightChannelsOf(value: number | undefined): number {
-  if (value === undefined || !Number.isInteger(value) || value < 1 || value > 255) {
+  if (value === undefined || !Number.isInteger(value) || value < 1 || value > 511) {
     return DEFAULT_LIGHT_CHANNELS;
   }
-  return value;
+  return value === BAKED_LIGHT_CHANNEL ? BAKED_LIGHT_CHANNEL + DEFAULT_LIGHT_CHANNELS : value;
 }
 
 /** A material's lamp limit as the shader reads it: a whole number from 1, or 0 for no limit. See `SurfaceMaterial.lampLimit`. */
@@ -770,7 +776,9 @@ function writeAreaRecord(
   out[at + LIGHT_RECORD.iesAxisX] = floatBits(up?.[a * 3] ?? 0);
   out[at + LIGHT_RECORD.iesAxisY] = floatBits(up?.[a * 3 + 1] ?? 1);
   out[at + LIGHT_RECORD.iesAxisZ] = floatBits(up?.[a * 3 + 2] ?? 0);
-  out[at + LIGHT_RECORD.channels] = floatBits(DEFAULT_LIGHT_CHANNELS);
+  out[at + LIGHT_RECORD.channels] = floatBits(
+    DEFAULT_LIGHT_CHANNELS + ((areas?.twoSided[a] ?? 0) > 1 ? BAKED_LIGHT_CHANNEL : 0),
+  );
   out[at + LIGHT_RECORD.falloffExponent] = 0;
   out[at + LIGHT_RECORD.barnDoorCos] = floatBits(areas?.barnDoors?.[a * 2] ?? 0);
   out[at + LIGHT_RECORD.barnDoorLength] = floatBits(areas?.barnDoors?.[a * 2 + 1] ?? 0);

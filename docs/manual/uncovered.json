@@ -14,6 +14,6 @@
     "The editor opens",
     "The script editor"
   ],
-  "packages": ["@driftengine/editor"],
+  "packages": [],
   "areas": ["editor"]
 }

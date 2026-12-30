@@ -4,10 +4,9 @@
  *
  * **Counted as a purse is**: each thing a program carries takes a share of what there is, in hundredths, and one that comes to a
  * hundred is long. The shares are fitted to what Mesa's own compiler says of it, which runs without the card (`scripts/intel-registers.ts`):
- * of 136 programs it had not been fitted to and that did keep registers in memory it names 134, and the other two kept one and two. Fitted again
- * on 2026-12-30, when a shadow's reads were spread over what a pixel covers and a highlight was given its fall-off.
+ * of the 1,114 that keep registers in memory out of twelve drawings of 140 programs it names every one, 268 of them in three drawings it had not been fitted to. The shares are the most careful of six fits and not the closest: a fit to ten drawings had missed ten of the next 280. Fitted again on 2026-12-30, once the lit stage of 4.34.0 was done, with what nearly every scene has weighing most.
  *
- * What it gives up is a wait for some that need none, 5 of 64 there, since a wait costs that card a little time and a missed one
+ * What it gives up is a wait for some that need none, 77 of 558 there, since a wait costs that card a little time and a missed one
  * shows. Meshes were taken to carry everything a mesh can. From Skylake to Lunar Lake it holds as well; with such a mesh Skylake keeps
  * one register more where the others keep none, and with an ordinary one it does not. What would make it wrong is a lit stage grown since, which the script finds;
  * another driver's compiler; and WebGL2, whose shaders a browser writes again before the driver sees them, and where no more hangs on it
@@ -24,49 +23,55 @@ import {
 
 const LIMIT = 100;
 
-const LAMPS_TAKE: Readonly<Record<FrameLamps, number>> = { none: 0, bare: 16, all: 66 };
+const LAMPS_TAKE: Readonly<Record<FrameLamps, number>> = { none: 0, bare: 21, all: 92 };
 
 /** What the scene has on, and what a surface has of its own. */
 const TAKES: Readonly<Record<LitSwitch | SurfacePart, number>> = {
-  CLUSTERED_LIGHTS: 86,
-  WEATHER: 70,
-  MOVING_SUN: 30,
-  GLASS_SHADOWS: 26,
-  DRIFT_LIGHT: 6,
+  CLUSTERED_LIGHTS: 81,
+  WEATHER: 66,
+  MOVING_SUN: 55,
+  GLASS_SHADOWS: 27,
+  DRIFT_LIGHT: 21,
   LIGHT_FIXTURES: 0,
-  BASE_DECALS: 0,
-  PHYSICAL_SPECULAR: 0,
-  REFLECTION_MAPS: 0,
+  BASE_DECALS: 20,
+  PHYSICAL_SPECULAR: 6,
+  REFLECTION_MAPS: 1,
   SURFACE_GLASS: 100,
   SURFACE_RELIEF: 100,
-  SURFACE_EFFECTS: 72,
-  SURFACE_OVERLAY: 74,
-  LAYERED: 70,
-  WORLD_UVS: 52,
-  SURFACE_MIRROR: 36,
-  SURFACE_EXTRAS: 27,
-  EMISSIVE_FLOW: 16,
-  SURFACE_CUTS: 4,
-  SURFACE_DETAIL: 3,
-  IRIDESCENT_OVERLAY: 3,
+  SURFACE_EFFECTS: 42,
+  SURFACE_OVERLAY: 75,
+  LAYERED: 53,
+  WORLD_UVS: 33,
+  SURFACE_MIRROR: 52,
+  SURFACE_EXTRAS: 20,
+  EMISSIVE_FLOW: 0,
+  SURFACE_CUTS: 5,
+  SURFACE_DETAIL: 0,
+  IRIDESCENT_OVERLAY: 0,
   LAYER_LOOKS: 0,
 };
 
-/** What some take beside that under a lamp of any kind, whose loop they are in. */
-const TAKES_MORE: readonly (readonly [LitSwitch, number])[] = [
+/**
+ * What some take beside that under lamps that cast, whose loop they are in; and less than nothing where the two are never held at once: the sun's own map near the camera is read and
+ * done with before the lamps begin.
+ */
+const TAKES_MORE: readonly (readonly [LitSwitch | SurfacePart, number])[] = [
   ['LIGHT_FIXTURES', 36],
   ['BASE_DECALS', 36],
   ['DRIFT_LIGHT', 30],
   ['GLASS_SHADOWS', 10],
+  ['MOVING_SUN', -56],
+  ['SURFACE_CUTS', -1],
 ];
 
 const MODEL_TAKES: Readonly<Record<string, number>> = {
   finish: 100,
-  hair: 76,
-  skin: 64,
-  anisotropic: 70,
-  eye: 12,
-  lightmap: 0,
+  hair: 81,
+  skin: 59,
+  anisotropic: 65,
+  eye: 10,
+  lightmap: 21,
+  'lightmap:coat': 100,
 };
 
 /**
@@ -80,12 +85,12 @@ export function isLong(
 ): boolean {
   if (lean === null) return true;
   let taken = LAMPS_TAKE[lean.lamps] + (model === null ? 0 : (MODEL_TAKES[model] ?? LIMIT));
-  for (const name of Object.keys(TAKES) as (LitSwitch | SurfacePart)[]) {
+  const has = (name: LitSwitch | SurfacePart): boolean => {
     const bit = PART[name as SurfacePart];
-    if (bit === undefined ? sceneHas(name as LitSwitch) : (lean.parts & bit) !== 0)
-      taken += TAKES[name];
-  }
-  if (lean.lamps === 'all')
-    for (const [name, more] of TAKES_MORE) if (sceneHas(name)) taken += more;
+    return bit === undefined ? sceneHas(name as LitSwitch) : (lean.parts & bit) !== 0;
+  };
+  for (const name of Object.keys(TAKES) as (LitSwitch | SurfacePart)[])
+    if (has(name)) taken += TAKES[name];
+  if (lean.lamps === 'all') for (const [name, more] of TAKES_MORE) if (has(name)) taken += more;
   return taken >= LIMIT;
 }

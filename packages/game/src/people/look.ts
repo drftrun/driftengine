@@ -1,4 +1,5 @@
 /** What somebody looks like, as the numbers and colours a person sets. */
+import type { Features } from './real/named.ts';
 export const HAIR = [
   'none',
   'buzz',
@@ -23,6 +24,8 @@ export interface Look {
   readonly body: (typeof BODIES)[number];
   /** Whose face a real one has: each number is somebody else, and 0 is the average of everybody. */
   readonly face: number;
+  /** And what of it is otherwise, by name: `{ noseLong: 1, jawWide: -0.5 }`. 1 is as much as people mostly differ. A real one's: see `FEATURES`. */
+  readonly features?: Features;
   readonly height: number;
   /** 0 is thin and 1 is heavy. */
   readonly build: number;

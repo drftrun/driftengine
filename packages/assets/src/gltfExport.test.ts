@@ -9,7 +9,14 @@ import type {
   JointTrack,
   MeshData,
 } from '@driftengine/drft';
-import { CODEC_JPEG, CODEC_PNG, nnetWeightCount, readDrft, writeDrft } from '@driftengine/drft';
+import {
+  CODEC_JPEG,
+  CODEC_PNG,
+  nnetWeightCount,
+  placesOn,
+  readDrft,
+  writeDrft,
+} from '@driftengine/drft';
 import { bakeModel } from './bake/model.ts';
 import { CARRIED_OUT } from './carriedOut.ts';
 import { CARRIED_IN } from './carriedPayloads.ts';
@@ -554,6 +561,51 @@ function expectSameChunks(baked: ArrayBuffer, original: ArrayBuffer): void {
 }
 
 describe('a .drft exported to glTF and baked again', () => {
+  it('A LEVEL WITH ITS LIGHT BAKED COMES BACK WITH EVERY CHUNK EQUAL: pages, who wears them, the air, shadows and data', async () => {
+    const lit = (count: number, seed: number): MeshData => {
+      const mesh = strip(count, seed);
+      return {
+        ...mesh,
+        lightmapUvs: Float32Array.from({ length: count * 2 }, (_, i) => ((i * 7 + seed) % 31) / 31),
+      };
+    };
+    const { uvs: _, tangents: __, ...bare } = lit(9, 2);
+    const meshes = [lit(12, 1), bare, strip(7, 3)];
+    const original = writeDrft({
+      head: { name: 'lit', generator: 'drft bake' },
+      meshes,
+      lightPages: [5, 9].map((width) => ({
+        width,
+        height: 3,
+        irradiance: Uint32Array.from({ length: width * 3 }, (_, i) => (i * 2654435761) >>> 0),
+        ...(width === 5
+          ? { direction: Uint8Array.from({ length: width * 12 }, (_, i) => i * 3) }
+          : {}),
+        holds: ['bounce', 'lamps'] as const,
+      })),
+      lightBinds: [
+        { mesh: 0, page: 0, region: [0.5, 1, 0.25, 0], places: placesOn(meshes[0] as MeshData) },
+        { mesh: 1, page: 1, region: [1, 1, 0, 0], places: placesOn(meshes[1] as MeshData) },
+      ],
+      lightSamples: {
+        positions: f32([1, 2, 3]),
+        light: new Float32Array(27).fill(0.25),
+        holds: ['sky'],
+      },
+      shadows: [{ mesh: strip(5, 8) }, { mesh: strip(4, 9), thin: true }],
+      data: [
+        { name: 'grips', values: f32([1, 2, 3, 4]), width: 2 },
+        { name: 'said', values: '{"by":"nobody"}' },
+      ],
+    });
+    const { glb, baked } = await roundTrip(original, false);
+    expectSameChunks(baked, original);
+    const [first, second] = readGlb(glb.slice().buffer).json.meshes ?? [];
+    expect(Object.keys(first?.primitives[0]?.attributes ?? {})).toContain('TEXCOORD_1');
+    /* Sets have no gaps, so one that is alone is the first. */
+    expect(Object.keys(second?.primitives[0]?.attributes ?? {})).toContain('TEXCOORD_0');
+  });
+
   it('A CHARACTER COMES BACK WITH EVERY CHUNK EQUAL, BIT FOR BIT', async () => {
     const original = writeDrft(character(true));
     const { baked } = await roundTrip(original, false);
@@ -927,5 +979,61 @@ describe('a record restores only what nothing changed', () => {
     expect(imported.carried?.fields).toBeUndefined();
     expect(imported.carried?.outline).toHaveLength(1);
     expect(imported.warnings.join('\n')).toMatch(/the carried SDFV is not in the buffer/);
+  });
+
+  /** What the nodes and the meshes of the level are called, an entry by the mesh it names and a node of a mesh by that mesh. */
+  const called = (source: DrftSource): { meshes: string[]; nodes: string[] } => {
+    const { json } = readGlb(drftToGlb(readDrft(writeDrft(source))).glb.slice().buffer);
+    const nodes = (json.nodes ?? []).filter((node) => node.mesh !== undefined);
+    return {
+      meshes: (json.meshes ?? []).slice(0, 5).map(({ name }) => name ?? ''),
+      nodes: nodes.map(({ name }) => name ?? ''),
+    };
+  };
+
+  it('CALLS A MESH WHAT ITS OBJECT IS CALLED, and by its surface only where no object is its own', () => {
+    /* Floor and Pillar are objects; the house and the crate of the region are nobody's. */
+    const names = ['Floor', 'Pillar', 'house', 'house far', 'crate'];
+    expect(called(level())).toEqual({ meshes: names, nodes: names });
+    /* The second surface of one object, which the reader hung under it as "Pillar#2": as whoever made it would say it. */
+    const { nodes = [], ...rest } = level();
+    const second: DrftNode = { ...(nodes[0] as DrftNode), parent: 2, mesh: 2, name: 'Pillar#2' };
+    expect(called({ ...rest, nodes: [...nodes, second] }).nodes[2]).toBe('Pillar.house');
+  });
+
+  it('KEEPS THE NAMES A GAME GOES BY where an editor numbers the second of two, and takes one that somebody changed', async () => {
+    const renamed = async (
+      by: Readonly<Record<string, string>>,
+    ): Promise<(string | undefined)[]> => {
+      const glb = edited(level(), (json) => {
+        const nodes = json['nodes'] as { name: string; mesh?: number }[];
+        for (const node of nodes)
+          if (node.mesh === undefined) node.name = by[node.name] ?? node.name;
+      });
+      const { nodes } = await readModel({ name: 'edited.glb', bytes: glb, deriveTangents: false });
+      return (nodes ?? []).map(({ name }) => name);
+    };
+    expect(await renamed({ Floor: 'Floor.001', Pillar: 'Pillar.012' })).toEqual([
+      'Level',
+      'Floor',
+      'Pillar',
+    ]);
+    expect(await renamed({ Floor: 'Ground', Pillar: 'Pillar.left' })).toEqual([
+      'Level',
+      'Ground',
+      'Pillar.left',
+    ]);
+    /* One that is in no danger of it is left as it is found: nothing was recorded for it. */
+    expect(await renamed({ Level: 'Level.001' })).toEqual(['Level.001', 'Floor', 'Pillar']);
+  });
+
+  it('KEEPS WHAT WAS WRITTEN ON THE NODE OF A LAMP, beside where the lamp is', async () => {
+    const source = level('entries');
+    const nodes = (source.nodes ?? []).map((node) =>
+      node.name === 'beam' ? { ...node, props: { opens: 'door' } } : node,
+    );
+    const { glb } = drftToGlb(readDrft(writeDrft({ ...source, nodes })));
+    const back = await readModel({ name: 'lit.glb', bytes: glb, deriveTangents: false });
+    expect(back.nodes?.find(({ name }) => name === 'beam')?.props).toEqual({ opens: 'door' });
   });
 });

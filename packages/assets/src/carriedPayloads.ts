@@ -22,19 +22,35 @@
 
 import type { DrftSource, MeshData } from '@driftengine/drft';
 import {
+  readData,
   readDtex,
+  readLightBinds,
+  readLightPage,
+  readLightSamples,
   readLightVolume,
   readNavm,
   readNgrf,
   readNnet,
   readSdfv,
+  readShadowMesh,
 } from '@driftengine/drft';
 
 /** What a carried chunk restores: a `DrftSource` field, or the outline. */
 export type CarriedFields = Partial<
   Pick<
     DrftSource,
-    'fields' | 'networks' | 'graphs' | 'navigation' | 'lightVolume' | 'dtex' | 'levels'
+    | 'fields'
+    | 'networks'
+    | 'graphs'
+    | 'navigation'
+    | 'lightVolume'
+    | 'dtex'
+    | 'levels'
+    | 'lightPages'
+    | 'lightBinds'
+    | 'lightSamples'
+    | 'shadows'
+    | 'data'
   >
 > & { readonly outline?: readonly MeshData[] };
 
@@ -69,5 +85,40 @@ export const CARRIED_IN: readonly {
   {
     chunk: 'LODF',
     give: (bytes, into) => ({ ...into, levels: [...(into.levels ?? []), new Uint8Array(bytes)] }),
+  },
+  {
+    chunk: 'LMAP',
+    give: (bytes, into) => ({
+      ...into,
+      lightPages: [...(into.lightPages ?? []), readLightPage(...whole(bytes))],
+    }),
+  },
+  {
+    chunk: 'LMBD',
+    give: (bytes, into) => ({ ...into, lightBinds: readLightBinds(...whole(bytes)) }),
+  },
+  {
+    chunk: 'LPRB',
+    give: (bytes, into) => ({ ...into, lightSamples: readLightSamples(...whole(bytes)) }),
+  },
+  {
+    chunk: 'SHDW',
+    give: (bytes, into) => ({
+      ...into,
+      shadows: [
+        ...(into.shadows ?? []),
+        readShadowMesh(bytes, {
+          code: 0,
+          offset: 0,
+          byteLength: bytes.byteLength,
+          flags: 0,
+          index: 0,
+        }),
+      ],
+    }),
+  },
+  {
+    chunk: 'DATA',
+    give: (bytes, into) => ({ ...into, data: [...(into.data ?? []), readData(...whole(bytes))] }),
   },
 ];

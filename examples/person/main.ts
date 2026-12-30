@@ -6,7 +6,14 @@
  */
 import { OnEdge, PersonBody, Skeleton, createPose } from '@driftengine/animation';
 import type { Edge, GroundAt } from '@driftengine/animation';
-import { MeshBuilder, computeLightMatrix, createEnvironment, srgbColor } from '@driftengine/core';
+import {
+  MeshBuilder,
+  computeLightMatrix,
+  createEnvironment,
+  forTools,
+  srgbColor,
+} from '@driftengine/core';
+import type { ToolView } from '@driftengine/core';
 import {
   JOINTS,
   PERSON_PARTS,
@@ -14,6 +21,7 @@ import {
   createPlaced,
   figureOf,
   personLook,
+  playGait,
   playMotion,
   restOfRig,
 } from '@driftengine/game';
@@ -87,6 +95,9 @@ const ON_RAIL = { palm: [0, -1, 0], fingers: [1, 0, 0.5], thick: 0.018 };
 const WALKING = { stands: true, ground: onStairs, looksAt: AHEAD };
 // #endregion
 const PACE = 0.8;
+/** How many rounds of both feet are over, and how far one goes. */
+let gone = 0;
+let goes = 1;
 
 function walk(now: number, dt: number): void {
   const { rig, person, model } = walks as Person;
@@ -95,7 +106,9 @@ function walk(now: number, dt: number): void {
   const y = evenly(z);
   put(model, STAIRS_X, y, z - LONG / 2, 0);
   // #region walk
-  playMotion(rig, 'walk', now * 0.78, placed);
+  /* By how steep it is where they walk. A round of both feet goes so far then, and no foot slides. */
+  gone += (PACE * dt) / goes;
+  goes = playGait(rig, 'walk', gone, person.slope, placed);
   person.pose.translation.set(placed.pose.translation);
   person.pose.rotation.set(placed.pose.rotation);
   /* A little ahead of them on the rail, which goes up with the stairs: a palm on it from above, and fingers round it. */
@@ -254,6 +267,32 @@ const light = new Float32Array(16);
 env.lightViewProj = light;
 env.shadowStrength = 0.75;
 const everybody = [walks, climbs, stands] as readonly Person[];
+// #region tools
+/**
+ * Who is in the picture, for `npx driftengine watch`: it looks at every picture that is drawn and says what nobody does, a foot that slides on a
+ * step or a hand that leaps, with pictures of it. A built game has none of this.
+ */
+let toolView: ToolView | null = null;
+const figure = (name: string, { rest, person, model }: Person, ground: GroundAt) => ({
+  name,
+  joints: SKELETON_JOINTS,
+  person: PERSON_PARTS,
+  rest,
+  pose: () => person.pose,
+  at: () => model,
+  ground,
+});
+if (import.meta.env.DEV)
+  forTools({
+    ready: () => true,
+    acts: { stairs: { seconds: 5 } },
+    figures: () => [
+      figure('walks', walks as Person, onStairs),
+      figure('stands', stands as Person, onSlope),
+    ],
+    camera: (view) => (toolView = view),
+  });
+// #endregion
 let time = 0;
 let shown = 0;
 
@@ -273,6 +312,10 @@ stage.run({
     camera.position[1] = 2.6;
     camera.position[2] = 8;
     camera.lookAt(0.1, 1.75, -0.2);
+    if (toolView !== null) {
+      [camera.position[0], camera.position[1], camera.position[2]] = toolView.eye;
+      camera.lookAt(...toolView.at);
+    }
     env.shadowDepthSpan = computeLightMatrix(
       env.directionalDir,
       0,

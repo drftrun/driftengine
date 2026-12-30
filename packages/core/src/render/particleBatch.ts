@@ -1,6 +1,6 @@
 import { compileProgram, uniformLocations } from './shader.ts';
 import { resolveParticleCover } from './particleCover.ts';
-import { particleShaders, type ParticleMaterial } from './particleMaterial.ts';
+import { drawsImage, particleShaders, type ParticleMaterial } from './particleMaterial.ts';
 import { PARTICLE_GLSL } from './shaders/particles.ts';
 import { PARTICLE_BLADES, PARTICLE_INDICES, PARTICLE_VERTS } from './particleQuad.ts';
 import type { ParticleInstances } from './particlePool.ts';
@@ -27,8 +27,7 @@ const PARTICLE_UNIFORMS: readonly string[] = [
   'uFogEnabled',
   'uSprite',
   'uStretchSec',
-  'uAmbient',
-  'uAmbientGround',
+  'uSides[0]',
   'uCameraPos',
   'uDirectionalColor',
   'uDirectionalDir',
@@ -171,6 +170,10 @@ export interface ParticleBatchOptions {
   /**
    * The image a `'sprite'` draws: a surface texture, its first layer. **Required by the sprite** and
    * ignored by the procedural materials. Colour is the particle's times the image's, unlit.
+   *
+   * A `'puff'`'s is three layers of one size (`createSurfaceTextureArray`, `linear`): its colour and opacity,
+   * and how bright each place of it is with a light from each of six sides, which is what it is then lit
+   * by. `driftengine fx` bakes them. See `PARTICLE_PUFF_FRAG`.
    */
   texture?: SurfaceTexture;
   /**
@@ -304,8 +307,10 @@ export class ParticleBatch {
     this.cameraOffset = options.cameraOffset ?? 0;
     this.order = options.sort === true ? createParticleSort(capacity) : null;
     this.spriteStaging = new Float32Array(capacity * SPRITE_FLOATS);
-    if (options.material === 'sprite' && this.texture === null) {
-      throw new Error("createParticles: a 'sprite' draws an image, and was given no `texture`");
+    if (drawsImage(options.material) && this.texture === null) {
+      throw new Error(
+        `createParticles: a '${options.material}' draws an image, and was given no \`texture\``,
+      );
     }
 
     const corners = new Float32Array(PARTICLE_VERTS * 2);

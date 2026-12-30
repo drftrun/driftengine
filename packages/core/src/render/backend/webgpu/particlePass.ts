@@ -1,5 +1,10 @@
 import { DEPTH_COMPARE } from '../../depthConvention.ts';
-import { fadesAsCard, particleShaders, type ParticleMaterial } from '../../particleMaterial.ts';
+import {
+  drawsImage,
+  fadesAsCard,
+  particleShaders,
+  type ParticleMaterial,
+} from '../../particleMaterial.ts';
 import { PARTICLE_WGSL } from './particleShaders.ts';
 import { PARTICLE_BINDINGS } from '../../shaders/generated/particle.wgsl.ts';
 import { PARTICLE_BLADES, PARTICLE_INDICES, PARTICLE_VERTS } from '../../particleQuad.ts';
@@ -49,7 +54,9 @@ export function particleFragBindings(material: ParticleMaterial): {
         ? PARTICLE_BINDINGS.PARTICLE_MOTE_FRAG
         : material === 'sprite'
           ? PARTICLE_BINDINGS.PARTICLE_SPRITE_FRAG
-          : PARTICLE_BINDINGS.PARTICLE_SMOKE_FRAG;
+          : material === 'puff'
+            ? PARTICLE_BINDINGS.PARTICLE_PUFF_FRAG
+            : PARTICLE_BINDINGS.PARTICLE_SMOKE_FRAG;
   return { fields: stage.fields as UniformFields, size: stage.uniformSize };
 }
 
@@ -361,7 +368,7 @@ export function createParticleBindGroupLayout(
   fragSize: number,
   material: ParticleMaterial,
 ): GPUBindGroupLayout {
-  const { uSprite } = PARTICLE_BINDINGS.PARTICLE_SPRITE_FRAG.textures;
+  const uSprite = imageBinding(material);
   return device.createBindGroupLayout({
     label: `particle.layout:${material}`,
     entries: [
@@ -377,7 +384,7 @@ export function createParticleBindGroupLayout(
       },
       ...shadowMapLayout(SUN_MAP, VISIBILITY_VERTEX),
       /* The image, filtered. */
-      ...(material === 'sprite'
+      ...(drawsImage(material)
         ? [
             {
               binding: uSprite.texture,
@@ -415,9 +422,17 @@ function depthBinding(material: ParticleMaterial): { texture: number; sampler: n
   const stage =
     material === 'sprite'
       ? PARTICLE_BINDINGS.PARTICLE_SPRITE_FRAG
-      : PARTICLE_BINDINGS.PARTICLE_SMOKE_FRAG;
+      : material === 'puff'
+        ? PARTICLE_BINDINGS.PARTICLE_PUFF_FRAG
+        : PARTICLE_BINDINGS.PARTICLE_SMOKE_FRAG;
   return stage.textures.uDepth;
 }
+/** And its image, for the same reason. */
+const imageBinding = (material: ParticleMaterial): { texture: number; sampler: number } =>
+  (material === 'puff'
+    ? PARTICLE_BINDINGS.PARTICLE_PUFF_FRAG
+    : PARTICLE_BINDINGS.PARTICLE_SPRITE_FRAG
+  ).textures.uSprite;
 
 /**
  * The bind group of a batch that fades: its uniforms, a sprite's image, and the frame's depth copy — or any
@@ -434,7 +449,7 @@ export function createFadingBindGroup(
   sunMap: GPUTextureView,
   shadowSampler: GPUSampler,
 ): GPUBindGroup {
-  const { uSprite } = PARTICLE_BINDINGS.PARTICLE_SPRITE_FRAG.textures;
+  const uSprite = imageBinding(batch.material);
   const at = depthBinding(batch.material);
   return device.createBindGroup({
     label: `particle.bindGroup:${batch.material}`,
@@ -444,7 +459,7 @@ export function createFadingBindGroup(
       { binding: FRAG_BINDING, resource: { buffer: batch.fragUniforms, size: fragSize } },
       ...shadowMapEntries(SUN_MAP, sunMap, shadowSampler),
       /* By the material and not by whether there is one: smoke that was given an image ignores it. */
-      ...(batch.material === 'sprite'
+      ...(drawsImage(batch.material)
         ? [
             { binding: uSprite.texture, resource: batch.texture as GPUTextureView },
             { binding: uSprite.sampler, resource: linear },

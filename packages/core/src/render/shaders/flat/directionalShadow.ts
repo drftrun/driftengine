@@ -117,8 +117,8 @@ vec2 sunSpreadTexel(vec2 texel, vec2 pixel, float spread, int i, int count) {
   return floor(texel + pixel * along * spread + 0.5);
 }
 /* How much nearer the sun what shades a place may be before it counts, for a read that far from it: a seventh of the way there. */
-float sunLeeway(vec2 away, float spread) {
-  return 0.15 * length(away) * spread;
+float sunLeeway(float away, float spread) {
+  return 0.15 * away * spread;
 }
 
 /*
@@ -140,26 +140,36 @@ float movingSunFiltered(vec3 pm, vec2 gradient, vec2 pixel, float span, float to
   vec2 cell = pm.xy * uShadowMapSize - 0.5;
   vec2 low = floor(cell - reach) + 1.0;
   float slopeLimit = 13.9 / uShadowMapSize;
+  float slack = tolerance / span;
   float lit = 0.0;
   float taken = 0.0;
   for (int i = 0; i < 16; i++) {
     if (i >= aside * aside) break;
     vec2 texel = sunTexel(i, aside, low);
     vec2 near = reach - abs(texel - cell);
-    float weight = mix(max(near.x, 0.0) * max(near.y, 0.0), reach * reach * 0.25, spread);
-    vec2 texelCentre = (sunSpreadTexel(texel, pixel, spread, i, aside * aside) + 0.5) / uShadowMapSize;
+    float weight = max(near.x, 0.0) * max(near.y, 0.0);
+    float limit = slopeLimit;
+    float leeway = slack;
+    /* As in shadowFactor: only where the reads are spread. */
+    if (spread > 0.0) {
+      weight = mix(weight, reach * reach * 0.25, spread);
+      texel = sunSpreadTexel(texel, pixel, spread, i, aside * aside);
+      float off = length((texel + 0.5) / uShadowMapSize - pm.xy);
+      limit = max(slopeLimit, 4.9 * off);
+      leeway += sunLeeway(off, spread);
+    }
+    vec2 texelCentre = (texel + 0.5) / uShadowMapSize;
     vec2 away = texelCentre - pm.xy;
-    float limit = max(slopeLimit, 4.9 * length(away));
     float tapReceiverDepth = pm.z + clamp(dot(gradient, away), -limit, limit);
     float stored = textureLod(uSunShadows, vec3(texelCentre, ${SUN_DYNAMIC_LAYER}.0), 0.0).r;
-    float compare = tapReceiverDepth - tolerance / span - sunLeeway(away, spread);
+    float compare = tapReceiverDepth - leeway;
     lit += directionalVisibilityAt(tapReceiverDepth, compare, stored, span) * weight;
     taken += weight;
   }
   return lit / max(taken, 1e-4);
 }
 
-/* \`tolerance\` is how much nearer the sun what shadows a point has to be, in metres: 14 cm for a surface (see the filter below). */
+/* \`tolerance\` is how much nearer the sun what shadows a point has to be, in metres: \`uShadowLimits.z\` for a surface (see the filter below). */
 float shadowFactor(float directionalNdl, float tolerance) {
   if (uShadowStrength <= 0.0) return 1.0;
 
@@ -298,8 +308,8 @@ float shadowFactor(float directionalNdl, float tolerance) {
   float own = 1.0;
   if (MOVING_SUN) {
     if (movers) {
-      /* A map with texels of a centimetre may stand closer to what casts: fourteen of them is a gap under a foot. */
-      own = movingSunFiltered(pm, movingGradient, movingPixel, movingSunSpan(), near > 0.0 ? min(tolerance, 0.045) : tolerance);
+      /* A map with texels of a centimetre may stand closer to what casts. */
+      own = movingSunFiltered(pm, movingGradient, movingPixel, movingSunSpan(), min(tolerance, uShadowLimits.w));
       if (near <= 0.0) own = mix(1.0, own, round);
     }
   }
@@ -332,9 +342,10 @@ float shadowFactor(float directionalNdl, float tolerance) {
   // Each PCF tap lands at a different point on the receiving plane. Following
   // that plane's depth removes the striped self-shadowing a single constant
   // comparison creates on large grazing surfaces, without increasing the
-  // contact gap. The residual 14 cm tolerance is projection-size independent;
-  // unlike the old normalised bias, it cannot silently grow toward a metre.
+  // contact gap. The residual tolerance is two of the map's texels and never over
+  // 14 cm; unlike the old normalised bias, it cannot silently grow toward a metre.
   float spread = sunSpread(pixel, aside);
+  float slack = tolerance / uShadowDepthSpan;
   float staticLit = 0.0;
   float peeledLit = 0.0;
   float dynamicLit = 0.0;
@@ -343,16 +354,26 @@ float shadowFactor(float directionalNdl, float tolerance) {
     if (i >= aside * aside || near >= 1.0) break;
     vec2 texel = sunTexel(i, aside, low);
     vec2 nearness = max(reach - abs(texel - cell), 0.0);
-    float weight = mix(nearness.x * nearness.y, reach * reach * 0.25, spread);
+    float weight = nearness.x * nearness.y;
+    /* Clamped, not the raw product: see slopeLimit above. Compensation this large is already past
+       the slope the receiver fade draws anything on, so the clamp costs no picture. */
+    float limit = slopeLimit;
+    float leeway = slack;
+    /* Spread over the pixel, where one covers more than the square does, and nowhere else: worked out for every read of every pixel it was one
+       twenty-fifth of a frame. A read that is farther off may climb as far as that slope takes it. */
+    if (spread > 0.0) {
+      weight = mix(weight, reach * reach * 0.25, spread);
+      texel = sunSpreadTexel(texel, pixel, spread, i, aside * aside);
+      float off = length((texel + 0.5) / uShadowMapSize - p.xy);
+      limit = max(slopeLimit, 4.9 * off);
+      leeway += sunLeeway(off, spread);
+    }
     /* The plane's depth is followed to the texel's own middle, since that is where the depth that is read was drawn. Followed to
        anywhere else in it, up to half a texel of slope goes uncompensated, and a grazing face shows it as ribs. */
-    vec2 texelCentre = (sunSpreadTexel(texel, pixel, spread, i, aside * aside) + 0.5) / uShadowMapSize;
+    vec2 texelCentre = (texel + 0.5) / uShadowMapSize;
     vec2 away = texelCentre - p.xy;
-    /* Clamped, not the raw product: see slopeLimit above. Compensation this large is already past
-       the slope the receiver fade draws anything on, so the clamp costs no picture. A read that is farther off may climb as far as that slope takes it. */
-    float limit = max(slopeLimit, 4.9 * length(away));
     float tapReceiverDepth = p.z + clamp(dot(depthGradient, away), -limit, limit);
-    float compare = tapReceiverDepth - tolerance / uShadowDepthSpan - sunLeeway(away, spread);
+    float compare = tapReceiverDepth - leeway;
     /*
      * \`textureLod\` rather than \`texture\`, by the rule \`AGENTS.md\` records on 2026-08-07:
      * this loop is reached through a branch on \`vLightPos\`, which is not uniform, and an
@@ -483,7 +504,7 @@ vec3 sunGlassLookup(float directionalNdl) {
   float strength = uShadowStrength * edgeFade * lowElevationFade;
   if (strength <= 0.0) return vec3(1.0);
 
-  float bias = 0.14 / uShadowDepthSpan;
+  float bias = uShadowLimits.z / uShadowDepthSpan;
   float texel = 1.35 / uShadowMapSize;
   vec3 staticTint = sunGlassLayer(p, ${SUN_GLASS_STATIC_LAYER}.0, 0.0, bias, texel, uvPerMetre, uShadowDepthSpan);
   vec3 movingTint = MOVING_SUN && sunMapFade(pm) <= 0.0
@@ -492,12 +513,20 @@ vec3 sunGlassLookup(float directionalNdl) {
       pm,
       ${SUN_GLASS_MOVING_LAYER}.0,
       1.0,
-      MOVING_SUN ? 0.14 / movingSunSpan() : bias,
+      MOVING_SUN ? uShadowLimits.w / movingSunSpan() : bias,
       texel,
       movingPerMetre,
       MOVING_SUN ? movingSunSpan() : uShadowDepthSpan
     );
-  return mix(vec3(1.0), staticTint * movingTint, strength);
+    vec3 tint = staticTint * movingTint;
+  /* A near map holds the panes as well as everything else, so near the camera it takes the place of the static one, as it does for what is opaque:
+     multiplied, a pane took its colour out of the sun twice. What only moves is laid over the still panes, and comes and goes with its map. */
+  if (MOVING_SUN) {
+    float round = sunMapFade(pm);
+    float near = (uSunLayers & ${SUN_HAS_NEAR}) != 0 ? round : 0.0;
+    tint = near > 0.0 ? mix(staticTint, movingTint, near) : staticTint * mix(vec3(1.0), movingTint, round);
+  }
+  return mix(vec3(1.0), tint, strength);
 }
 
 /* The way in, asking first whether this build reads glass at all (GLASS_SHADOWS). A constant, so

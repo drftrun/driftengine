@@ -9,7 +9,7 @@
  * It goes by the pose alone and by nothing before or after it. So two clips that meet in one pose still do, whether they are done together or a year apart, and one with
  * nothing to carry is given back. What that gives up is a shoulder that comes a moment after its arm, as a tired one does.
  *
- * What a movement has of it already is taken off, so one that knows of shoulders is not given twice as much. `PersonRetarget` carries them by itself where the other
+ * What a movement has of it already is taken off, so one that knows of shoulders is not given twice as much; and of how far ahead they come it is given nothing at all, where its own collar bones are moved: that was added to clips that had it from whoever they were recorded of, seven to fourteen degrees of it. `PersonRetarget` carries them by itself where the other
  * skeleton had none. What would make it wrong is a skeleton with a shoulder blade of its own: here a collar bone stands for all of the shoulder.
  */
 import type { AnimationClip, Joint } from '@driftengine/drft';
@@ -54,6 +54,8 @@ const BEGINS = 20;
 const STOPS = 6;
 /** Less than this is nothing, in degrees. */
 const TOLD = 0.01;
+/** A collar bone that is this far from how it was built was moved by the recording itself, in degrees. */
+const KNOWS = 10;
 
 /** `x` where it is more than nought and nought where it is less, with a bend `wide` long between the two. */
 const past = (x: number, wide: number): number =>
@@ -143,7 +145,10 @@ export function carryCollars(
       const [high, fore] = liesOf(side);
       const is = { up: high - side.lies[0], ahead: fore - side.lies[1] };
       const rises = lacks(upTo(share * past(lifted - from, BEGINS), most), is.up);
-      const comes = lacks(ahead * Math.max(0, dot(points, before)) ** 2, is.ahead);
+      /* One that moved this collar bone knew how far ahead it was, and one that brought it up and not ahead saw it stay. */
+      const knows = Math.min(1, Math.hypot(is.up, is.ahead) / KNOWS);
+      const comes =
+        lacks(ahead * Math.max(0, dot(points, before)) ** 2, is.ahead) * (1 - knows) ** 2;
       one.most = Math.max(one.most, rises, comes);
       /* Its outer end up, about the way they look, and to the front, about their own height. */
       const [a, b] = [new Float64Array(3), new Float64Array(3)];

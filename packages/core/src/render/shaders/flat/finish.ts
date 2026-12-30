@@ -64,15 +64,26 @@ vec3 paintedLight(vec3 c) {
 void finishSurface(vec3 at) {
   fSheen = uModelParams[0].rgb;
   fSheenRoughness = uModelParams[0].w;
-  fCoat = abs(uModelParams[1].x);
+    fCoat = abs(uModelParams[1].x);
   fCoatRoughness = uModelParams[1].y;
+  float facing = uModelParams[1].x;
+  /* Over a page of baked light, whose own numbers those are: the coat is in one lane, in hundredths, with its roughness behind the point. */
+  if (MODEL_LIGHTMAP) {
+    fSheen = vec3(0.0);
+    fSheenRoughness = 0.5;
+    facing = uModelParams[1].y;
+    float whole = floor(abs(facing) + 0.0001);
+    fCoat = whole * 0.01;
+    fCoatRoughness = abs(facing) - whole;
+  }
   /* The mesh's own normal, on the side of the surface that is being shaded. */
   vec3 outward = normalize(vNormal);
   fCoatNormal = dot(outward, mNormal) < 0.0 ? -outward : outward;
-  if (uModelParams[1].x < 0.0) fCoatNormal = mNormal;
+    if (facing < 0.0) fCoatNormal = mNormal;
   /* 1 the coat's amount, 8 its roughness, 4 its normal, and 2 a sheen's layer, which is the next one where
      any of those is in the first. A uniform, so a fetch here is in uniform control flow. */
-  int mapped = int(uModelParams[1].w + 0.5);
+    int mapped = int(uModelParams[1].w + 0.5);
+  if (MODEL_LIGHTMAP) mapped = 0;
   if ((mapped & 1) != 0) fCoat *= mMap.r;
   if ((mapped & 8) != 0) fCoatRoughness *= mMap.g;
   if ((mapped & 4) != 0) {

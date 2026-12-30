@@ -15,10 +15,9 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { bundleCode, fromFiles, mainOf } from '@driftengine/game';
 import type { CodeBundle, ProjectData } from '@driftengine/game';
+import { STUDIO_TAKES, refusedBy } from '@driftengine/cli/src/release/takes.ts';
 
 export const STUDIO = 'https://studio.driftengine.dev';
-/** The largest file the studio takes. */
-const MOST_FILE = 25 * 1024 * 1024;
 /** At a time: the studio counts how many files it is sent in a minute. */
 const TOGETHER = 4;
 
@@ -67,9 +66,9 @@ export async function readFolder(folder: string): Promise<ReadFolder> {
   const files = new Map<string, Held>();
   for (const one of Object.keys(project.assets)) {
     const bytes = readFileSync(join(folder, one));
-    if (bytes.length > MOST_FILE)
+    if (bytes.length > STUDIO_TAKES.file)
       throw new PublishRefused(
-        `${one} is ${(bytes.length / 1048576).toFixed(1)} MB, and a file can be ${MOST_FILE / 1048576}.`,
+        `${one} is ${(bytes.length / 1048576).toFixed(1)} MB, and a file can be ${STUDIO_TAKES.file / 1048576}.`,
       );
     files.set(one, { hash: createHash('sha256').update(bytes).digest('hex'), bytes });
   }
@@ -145,7 +144,9 @@ export interface SendOptions {
   readonly words?: boolean;
   /** Over a version somebody made in the studio meanwhile. */
   readonly over?: boolean;
-  /** Say what would be sent, and send nothing. */
+  /** How large the game may be, in MB, where it may be larger than anybody's. */
+  readonly mostMB?: number;
+  /** Say what would be sent and what of it would be refused, and send nothing. */
   readonly dry?: boolean;
   readonly tell?: (line: string) => void;
   /** How the studio is asked. The platform's own unless said. */
@@ -173,6 +174,17 @@ export async function sendFolder(
   tell(
     `${project.game.name} ${project.game.version}: ${files.size} ${files.size === 1 ? 'file' : 'files'}, ${(size / 1048576).toFixed(1)} MB${code === null ? '' : `, ${(code.code.length / 1048576).toFixed(1)} MB of code`}`,
   );
+  /* Before anything is sent: a refusal after four hundred files is one nobody waits for twice. The studio's own games may be larger. */
+  const wrong = refusedBy(
+    [...files].map(([path, { bytes }]) => ({ path, size: bytes.length })),
+    code?.code.length ?? 0,
+    options.mostMB === undefined ? {} : { game: options.mostMB * 1048576 },
+  );
+  if (wrong.length > 0) {
+    const says = `The studio would not take it:\n${wrong.map((one) => `  ${one}`).join('\n')}`;
+    if (dry || options.mostMB !== undefined) throw new PublishRefused(says);
+    tell(says);
+  }
   if (dry) return null;
   if (key === undefined || !key.startsWith('driftkey_'))
     throw new PublishRefused(

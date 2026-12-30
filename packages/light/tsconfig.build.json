@@ -1,0 +1,7 @@
+{
+  "extends": "../../tsconfig.build.json",
+  /* Node's types too, for the threads it traces with there; in a page it has workers. */
+  "compilerOptions": { "rootDir": "src", "outDir": "dist", "types": ["node"] },
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts"]
+}

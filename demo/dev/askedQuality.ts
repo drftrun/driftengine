@@ -505,6 +505,8 @@ export function askedQuality(search: string = location.search): RenderQualityOpt
       ? { outputTransform: transform }
       : {}),
     ...(samples === undefined ? {} : { sceneSamples: Math.round(samples) }),
+    /* `?evenedges=1`: each sample of a pixel weighed by how bright it is. */
+    ...(asked.get('evenedges') === '1' ? { evenEdges: true } : {}),
     ...(occlusion === undefined ? {} : { ambientOcclusion: Math.min(1, occlusion) }),
     ...(asked.get('aohalf') === '1' ? { ambientOcclusionHalfResolution: true } : {}),
     /* `?ssr=1`: every opaque lit surface reflects the frame by its own material. Needs the scene's

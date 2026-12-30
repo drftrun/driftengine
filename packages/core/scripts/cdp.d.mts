@@ -26,3 +26,6 @@ export interface CdpClient {
 
 export function sleep(ms: number): Promise<void>;
 export function connect(port: number, options?: { timeoutMs?: number }): Promise<CdpClient>;
+
+/** A phone, for `page`'s `device`. */
+export const MOBILE_DEVICE: Readonly<Record<string, unknown>>;

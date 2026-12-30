@@ -138,6 +138,20 @@ describe('collar bones that go with the arms', () => {
     expect(carried(shrug)).toBe(shrug);
   });
 
+  it('BRINGS NO SHOULDER AHEAD THAT ITS OWN RECORDING MOVES: whoever wore a marker on it knew how far it came', () => {
+    /* An arm that reaches ahead, once with a collar bone nobody recorded and once with one that is up by 15 of the 20 it would be. */
+    const own = (pose: Pose, t: number): void => {
+      bent(pose, 'leftCollar', Z, 15 * t);
+      turnedOver(pose, 'leftUpperArm', Z, -15 * t);
+    };
+    const [bare, known] = [lifts(90, 'ahead'), lifts(90, 'ahead', own)];
+    /* Seventeen degrees ahead of 14 centimetres where nothing is known, and less than a fifth of that where something is. */
+    expect(went(bare, carried(bare), 1, 'left')[2]).toBeGreaterThan(0.035);
+    expect(went(known, carried(known), 1, 'left')[2]).toBeLessThan(0.007);
+    /* The right one nobody recorded either. */
+    expect(went(known, carried(known), 1, 'right')[2]).toBeGreaterThan(0.035);
+  });
+
   it('CLIPS THAT MEET IN ONE POSE STILL DO, whatever comes before it, and joints may be told by their places', () => {
     const quick = lifts(110, 'aside');
     const slow = clipOf(0.5, () => sampled(quick, 1, REST));

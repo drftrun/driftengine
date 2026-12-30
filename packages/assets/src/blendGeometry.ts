@@ -25,6 +25,8 @@ export interface SlotNeeds {
   readonly vertexColor: string | null;
   /** Which UV map to carry as `TEXCOORD_0`, by name, or null for the render map. */
   readonly uvMap: string | null;
+  /** Which UV map is for baked light, by its name or its number, or absent. */
+  readonly lightMap?: number | string | undefined;
   /** A 3x3 affine transform applied to that map in Blender's UV space, or null. */
   readonly uvTransform: readonly number[] | null;
 }
@@ -35,6 +37,8 @@ export interface BlendPrimitive {
   readonly positions: Float32Array;
   readonly normals: Float32Array;
   readonly uvs: Float32Array | null;
+  /** Where on a page of baked light each vertex is, where that was asked for. */
+  readonly lights: Float32Array | null;
   readonly colors: Float32Array | null;
   readonly indices: Uint32Array;
   /** The source vertex each exported vertex came from, for shape keys and weights. */
@@ -182,6 +186,13 @@ function build(
 ): BlendPrimitive {
   const uv = uvLayer(mesh, need.uvMap);
   const color = colorLayer(mesh, need.vertexColor);
+  const light =
+    need.lightMap === undefined
+      ? null
+      : ((typeof need.lightMap === 'number'
+          ? mesh.uvs[need.lightMap]
+          : mesh.uvs.find((set) => set.name === need.lightMap)
+        )?.uv ?? null);
   const t = need.uvTransform;
   const verts = mesh.positions.length / 3;
   /* Exported copies of each source vertex, as a chain: head per vertex, next per copy. */
@@ -193,6 +204,8 @@ function build(
   const same = (a: number, b: number): boolean => {
     for (let k = 0; k < 3; k++) if (normals[a * 3 + k] !== normals[b * 3 + k]) return false;
     if (uv !== null) for (let k = 0; k < 2; k++) if (uv[a * 2 + k] !== uv[b * 2 + k]) return false;
+    if (light !== null)
+      for (let k = 0; k < 2; k++) if (light[a * 2 + k] !== light[b * 2 + k]) return false;
     if (color !== null && color.domain !== POINT)
       for (let k = 0; k < 4; k++) if (color.rgba[a * 4 + k] !== color.rgba[b * 4 + k]) return false;
     return true;
@@ -221,6 +234,7 @@ function build(
   const outNormals = new Float32Array(count * 3);
   const uvs = uv === null ? null : new Float32Array(count * 2);
   const colors = color === null ? null : new Float32Array(count * 4);
+  const lights = light === null ? null : new Float32Array(count * 2);
   const p = mesh.positions;
   for (let e = 0; e < count; e++) {
     const c = corner[e] as number;
@@ -245,6 +259,10 @@ function build(
       uvs[e * 2] = u;
       uvs[e * 2 + 1] = 1 - w;
     }
+    if (lights !== null && light !== null) {
+      lights[e * 2] = light[c * 2] as number;
+      lights[e * 2 + 1] = 1 - (light[c * 2 + 1] as number);
+    }
     if (colors !== null && color !== null) {
       const at = color.domain === POINT ? v : c;
       for (let k = 0; k < 4; k++) colors[e * 4 + k] = color.rgba[at * 4 + k] as number;
@@ -255,6 +273,7 @@ function build(
     positions,
     normals: outNormals,
     uvs,
+    lights,
     colors,
     indices,
     sourceVertex: Int32Array.from(source),

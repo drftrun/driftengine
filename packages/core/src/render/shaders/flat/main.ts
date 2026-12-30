@@ -1,4 +1,6 @@
 /** The fragment entry point, which assembles everything above into a colour. */
+import { glslIsFarDepth, glslSceneDepthToNdc } from '../../depthConvention.ts';
+import { SKIN_THICK, SKIN_TURNS_FROM, SKIN_TURNS_OVER } from '../../skinScatter.ts';
 import { LIGHT_MOST } from '../heldLight.ts';
 
 export const MAIN_GLSL = `void main() {
@@ -516,15 +518,19 @@ export const MAIN_GLSL = `void main() {
        of hair had the whole of the sun through the skull. */
     float shadeNdl = max(surfaceNdl, 0.0);
     /* And by what is a few centimetres before it: a wall wants more than that to stay out of its own shadow, and a head is no thicker. */
-    float shadeTolerance = 0.14;
+    float shadeTolerance = uShadowLimits.z;
     if (MODEL_HAIR) {
       shadeNdl = 1.0;
       shadeTolerance = HAIR_OFFSET;
     }
     /* Skin takes light a little past where it turns from the sun, and is asked for there as anywhere else. Asked only of what is a metre
-       off, as a wall is that is nearly edge on, a neck in the shadow of its own chin had a line of light along where it turns. What may
-       shade it is farther off than a neck is thick, or it would be in its own. */
-    if (MODEL_SKIN) shadeNdl = 1.0;
+       off, as a wall is that is nearly edge on, a neck in the shadow of its own chin had a line of light along where it turns. What
+       shades it is farther off than the body it is of goes on behind it: see \`skinSlack\` in skinScatter.ts. */
+    if (MODEL_SKIN) {
+      shadeNdl = 1.0;
+      float turned = clamp((${SKIN_TURNS_FROM.toFixed(3)} - surfaceNdl) / ${SKIN_TURNS_OVER.toFixed(3)}, 0.0, 1.0);
+      shadeTolerance += ${SKIN_THICK.toFixed(3)} * turned * turned;
+    }
     float sunShade = shadowFactor(shadeNdl, shadeTolerance);
     /* What the sun keeps through any glass on its way here: see sunGlassLookup. */
     vec3 sunGlass = sunGlassTint(max(surfaceNdl, 0.0));
@@ -533,6 +539,8 @@ export const MAIN_GLSL = `void main() {
     vec3 sunGlass = vec3(1.0);
 #endif
     vec3 sunColor = uDirectionalColor * sunGlass;
+    /* What a page holds is not added again: see modelBaked. A metal keeps the ambient its rough reflection stands on. */
+    if (pageHolds(1)) sunColor = vec3(0.0);
     /*
      * **How much sky this vertex can see, applied to the sun and to nothing else.**
      *
@@ -600,6 +608,7 @@ export const MAIN_GLSL = `void main() {
     if (uAmbientSH[6].w > 0.5) ambient = ambientHarmonics(n);
     /* Less of it where a layered material's mesh occlusion darkens the ambient light: layered.ts. */
     if (LAYERED && layered()) ambient *= layeredAmbient();
+    if (pageHolds(4)) ambient *= metal;
     /*
      * A metal keeps its ambient and loses its direct diffuse.
      *
@@ -1219,7 +1228,9 @@ export const MAIN_GLSL = `void main() {
       // Point lights. Inverse-square-ish falloff clipped to a finite radius, so a
       // light can be culled without a visible seam.
       uvec4 packedIndices = uvec4(0u);
-#if !POINT_SHADOWS
+#if POINT_SHADOWS
+            lampFace = bentFace();
+#else
       vec3 lampLit = vec3(0.0);
 #endif
       for (int slot = 0; slot < LIGHT_LOOP_MAX; slot++) {
@@ -1329,7 +1340,7 @@ export const MAIN_GLSL = `void main() {
               uvec4 rec4 = clusterTexel(record + 4);
               uvec4 rec5 = clusterTexel(record + 5);
               shadowSlot = clusteredArea ? -1 : int(uintBitsToFloat(rec2.x));
-              areaTwoSided = uintBitsToFloat(rec2.x);
+              areaTwoSided = mod(uintBitsToFloat(rec2.x), 2.0);
               lightDir = vec3(
                 uintBitsToFloat(rec2.y), uintBitsToFloat(rec2.z), uintBitsToFloat(rec2.w));
               lightCone = vec2(uintBitsToFloat(rec3.x), uintBitsToFloat(rec3.y));
@@ -1380,6 +1391,8 @@ export const MAIN_GLSL = `void main() {
          * is, and it skips only what the light would add; no derivative is taken past it.
          */
         int litChannels = int(lightChannels);
+        if ((litChannels & BAKED_LIGHT) != 0 && pageHolds(8)) continue;
+        litChannels &= 255;
         int surfaceChannels = int(uCutout.w);
         if (((litChannels == 0 ? 1 : litChannels) & (surfaceChannels == 0 ? 1 : surfaceChannels)) == 0) {
           continue;
@@ -1482,25 +1495,17 @@ export const MAIN_GLSL = `void main() {
         if (ndl <= 0.0 && backNdl <= 0.0 && !modelledBehind) continue;
         lampsLit++;
 
-        /*
-         * Normal-offset bias.
-         *
-         * The deck is a single enormous flat plane, so the light grazes nearly all
-         * of it: one shadow texel covers a long stretch whose depth changes far
-         * faster than any depth bias can absorb. Pushing the *sample position*
-         * along the surface normal instead moves the receiver clear of its own
-         * occluder in the direction that actually matters, and it scales with how
-         * grazing the angle is. Without it the cubemap's face seams show as a
-         * diagonal cross and the whole plane bands.
-         */
         /* How present this light's shadow is. See \`POINT_SHADOW_MIN_WEIGHT\`. */
         float shadowWeight = clamp(falloff * 2.0, 0.0, 1.0);
 #if POINT_SHADOWS
-        float grazing = 1.0 - ndl;
-        float normalOffset = (0.06 + dist * 0.05) * grazing * grazing + 0.02;
-        /* Toward a lamp behind a thin surface, which is in the map itself: away from it, the surface
-           would stand in its own shadow. A pane is in no map, so glass keeps the usual side. */
-        vec3 receiverPoint = vWorldPos + (thin > 0.0 && ndl <= 0.0 ? -n : n) * normalOffset;
+        /*
+         * A little off the surface, so that its own edges are not in its way; how steep it stands to the lamp is \`lampPlane\`'s. It was up to six
+         * centimetres and five more for each metre of the way, and what stood nearer than that to a floor under a lamp had no shadow on it.
+         *
+         * Toward a lamp behind a thin surface, which is in the map itself: away from it, the surface
+         * would stand in its own shadow. A pane is in no map, so glass keeps the usual side.
+         */
+        vec3 receiverPoint = vWorldPos + (thin > 0.0 && ndl <= 0.0 ? -n : n) * LAMP_OFFSET;
         /* A card of hair turned from the lamp still has its light, so its shadow is looked for where it is: a little nearer the
            lamp, past the cards beside it, and not the offset's quarter of a metre round the head. */
         if (MODEL_HAIR) {
@@ -1599,11 +1604,14 @@ export const MAIN_GLSL = `void main() {
           );
         }
         occl *= mix(1.0, liveOccl, liveWeight);
+        /* How much of a shadow this lamp has at all. */
+        float lampMapped = max(layer >= 0 ? uPointShadowWeight[shadowRead] : 0.0, liveWeight);
         /* Each map's glass faded in by that map's presence, as its occlusion is. */
         vec3 lampGlass = mix(vec3(1.0), staticGlass, uPointShadowWeight[shadowRead]) * mix(vec3(1.0), liveGlass, liveWeight);
 #else
         float occl = 1.0;
         vec3 lampGlass = vec3(1.0);
+        float lampMapped = 0.0;
 #endif
 
         // Blend occlusion out as the light fades, so a shadow can never be more
@@ -1612,6 +1620,20 @@ export const MAIN_GLSL = `void main() {
         float shaded = mix(1.0, occl, shadowWeight);
         /* And what stands up in a relief, between the lamp and where the eye landed: relief.ts. */
         if (SURFACE_RELIEF) shaded *= reliefLampShade(toLight / max(dist, 1e-4));
+        /*
+         * **A lamp with no shadow map lights a fold, a collar and a mouth from inside**, and a scene has more lamps than maps. What
+         * the material's own occlusion says of a place is used for it: a point that sees so much of the half sphere sees it round its
+         * normal, and a lamp beside that opening fades out (micro shadowing, after Brinck and Maximov 2016). A place that is half
+         * open has three quarters of a lamp straight above it and a third of one that grazes it. The fade is wide on purpose: half as wide it was the
+         * formula as published, and the texels of an occlusion picture stood out in it as stripes. As the map comes, it goes. What it gives up: a place that is closed on one side only is
+         * taken for one closed all round, a fold that a pose makes is in no picture, and where a surface has no occlusion of its own nothing is known, which is 1 here.
+         */
+        bool isClosed = ormOcclusion < 1.0;
+        if (MODEL_HAIR) isClosed = false;
+        if (isClosed) {
+          float open = clamp(ormOcclusion * ormOcclusion + 0.5 * abs(dot(n, toLight)) / max(dist, 1e-4), 0.0, 1.0);
+          shaded *= mix(open, 1.0, lampMapped);
+        }
         /*
          * The cone multiplies the distance falloff rather than replacing it, which is what makes a
          * spot a point light with a direction rather than a second kind of light. It is exactly 1
@@ -1887,6 +1909,11 @@ export const MAIN_GLSL = `void main() {
       if (LAMP_KINDS) {
         for (int a = 0; a < MAX_AREA_LIGHTS; a++) {
           if (a >= uAreaLightCount) break;
+          float areaSides = uAreaLightTwoSided[a];
+          if (areaSides > 1.5) {
+            if (pageHolds(8)) continue;
+            areaSides -= 2.0;
+          }
           vec3 centre = uAreaLightPos[a];
           vec3 right = uAreaLightRight[a];
           vec3 up = uAreaLightUp[a];
@@ -1902,10 +1929,10 @@ export const MAIN_GLSL = `void main() {
 
           /* The form factor and its sign, which is the sidedness: see \`areaSignedForm\`. */
           float signedForm = areaSignedForm(n, seenCentre, right, up, seenHalf);
-          float form = mix(max(0.0, signedForm), abs(signedForm), uAreaLightTwoSided[a]);
+          float form = mix(max(0.0, signedForm), abs(signedForm), areaSides);
           /* The form factor is linear in the normal, so the one seen from behind is its negation. */
           float backForm = seesBehind
-            ? mix(max(0.0, -signedForm), abs(signedForm), uAreaLightTwoSided[a])
+            ? mix(max(0.0, -signedForm), abs(signedForm), areaSides)
             : 0.0;
           if (form <= 0.0 && backForm <= 0.0) continue;
 
@@ -1936,22 +1963,8 @@ export const MAIN_GLSL = `void main() {
           float areaOccl = 1.0;
           vec3 areaGlass = vec3(1.0);
 #if POINT_SHADOWS
-          /*
-           * The sample position is pushed along the surface normal before the lookup, and it scales
-           * with how grazing the light is — the same cure and the same expression the point path uses a
-           * few hundred lines up. Depth bias alone cannot fix a grazing receiver without peter-panning,
-           * because one shadow texel then covers a stretch of floor whose depth changes faster than any
-           * constant. The direction to the rectangle's *centre* is what "grazing" means here, which is
-           * the same centre the map was baked from.
-           */
-          vec3 areaCentreVec = centre - vWorldPos;
-          float areaCentreDist = length(areaCentreVec);
-          float areaCentreNdl = areaCentreDist > 1e-4
-            ? max(dot(n, areaCentreVec / areaCentreDist), 0.0)
-            : 0.0;
-          float areaGrazing = 1.0 - areaCentreNdl;
-          float areaNormalOffset = (0.06 + areaCentreDist * 0.05) * areaGrazing * areaGrazing + 0.02;
-          vec3 areaShadowFrom = (vWorldPos + n * areaNormalOffset) - centre;
+          /* A little off the surface, as for a lamp; the centre is what the map was drawn from. */
+          vec3 areaShadowFrom = (vWorldPos + n * LAMP_OFFSET) - centre;
 
           /*
            * \`-1\` is a rectangle with no image: one that declined to cast, one that named no range,
@@ -2345,6 +2358,8 @@ export const MAIN_GLSL = `void main() {
        */
       vec3 seenN = mat3(uView) * refractN;
       vec2 bend = vec2(seenN.x, seenN.y * uRefractTint.w);
+      /* Where a point lets the picture through, it bends it less as well. Faded alone, a bend is laid over the picture unbent, and a line behind its rim is seen twice. Glass keeps its own: it is as thick there as anywhere. */
+      if (glassTransmission <= 0.0) bend *= vAlpha;
       vec2 bent = clamp(screenUv + bend * uSeeThrough.x, vec2(0.0), vec2(1.0));
       /*
        * **An explicit level, and frost is what picks it** — the 2026-08-07 rule, and the reason a
@@ -2387,6 +2402,21 @@ export const MAIN_GLSL = `void main() {
    * spends it on the screen door instead (\`uWriteMode.z\`), it was spent at the top and is 1 here.
    */
   float alpha = uOpacity * coverage * (uWriteMode.z != 0.0 ? 1.0 : vAlpha);
+  if (SURFACE_GLASS) {
+    /*
+     * Dust along the ground, mist over water: nothing where it meets what lies behind it, and all of it \`-uSeeThrough.x\` metres before that. Without it a sheet that is
+     * laid through a floor has a line where they cross. The frame's depth is in the place glass has the frame's colour in, and the numbers that make metres of it are
+     * where the bend's tint is: see TranslucentMeshOptions.softDepth.
+     */
+    if (uSeeThrough.x < 0.0) {
+      float behind = textureLod(uRefractScene, gl_FragCoord.xy * uSeeThrough.yw, 0.0).r;
+      if (!(${glslIsFarDepth('behind')})) {
+        float ndc = ${glslSceneDepthToNdc('behind')};
+        float away = abs((uRefractTint.x * ndc + uRefractTint.y) / (uRefractTint.z * ndc + uRefractTint.w));
+        alpha *= clamp((away - 1.0 / gl_FragCoord.w) / -uSeeThrough.x, 0.0, 1.0);
+      }
+    }
+  }
 
   /*
    * **Order-independent transparency, when this draw is accumulating into it.**

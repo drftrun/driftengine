@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { LIGHTMAP_LAYERS, lightmapTexels, withLightmapUvs } from './lightmap.ts';
-import { MODEL_PARAM_FLOATS, lightmapModel, packModel } from './surfaceModel.ts';
+import { LIGHTMAP_LAYERS, halfLightPage, lightmapTexels, withLightmapUvs } from './lightmap.ts';
+import {
+  MODEL_PARAM_FLOATS,
+  coatedPage,
+  finishModel,
+  lightmapModel,
+  packModel,
+} from './surfaceModel.ts';
 
 describe('a lightmap page as both backends upload it', () => {
   /*
@@ -94,6 +100,63 @@ describe('the second coordinates on the lanes they ride', () => {
   it('hands back a mesh with none exactly as it came', () => {
     const data = twoVertices();
     expect(withLightmapUvs(data)).toBe(data);
+  });
+});
+
+describe('A SECOND LIGHT OVER A PAGE, WHICH CAN GO OUT', () => {
+  const page = (light: number, turned: number) => ({
+    irradiance: new Float32Array([light, light, light, light, light, light]),
+    direction: new Uint8Array(8).fill(turned),
+  });
+
+  it('lies in two layers of its own under those of the page', () => {
+    const { layers } = lightmapTexels({ width: 2, height: 1, ...page(1, 10), second: page(2, 20) });
+    expect(layers).toHaveLength(4);
+    expect([layers[1]?.[0], layers[3]?.[0]]).toEqual([10, 20]);
+    expect(layers[0]).not.toEqual(layers[2]);
+  });
+
+  it('is refused by the same words where it is not the page’s size', () => {
+    expect(() =>
+      lightmapTexels({
+        width: 2,
+        height: 1,
+        ...page(1, 10),
+        second: { ...page(1, 1), direction: new Uint8Array(3) },
+      }),
+    ).toThrow('3 direction bytes');
+  });
+
+  it('is halved with it for a small device', () => {
+    const half = halfLightPage({ width: 2, height: 1, ...page(1, 10), second: page(4, 20) });
+    expect([half.width, half.second?.irradiance.length, half.second?.direction[0]]).toEqual([
+      1, 1, 20,
+    ]);
+  });
+
+  it('is as strong as the object says that every material of a room was given, from one picture to the next', () => {
+    const lamps = { strength: 1 };
+    const model = lightmapModel({ second: lamps });
+    const strengthOf = (mapped: boolean): number => {
+      const out = new Float32Array(MODEL_PARAM_FLOATS);
+      packModel(model, mapped, out);
+      return out[7] as number;
+    };
+    expect(strengthOf(true)).toBe(2);
+    lamps.strength = 0.25;
+    expect(strengthOf(true)).toBe(1.25);
+    lamps.strength = -3;
+    expect(strengthOf(true)).toBe(1);
+    /* With no page bound there is nothing to be strong. */
+    expect(strengthOf(false)).toBe(0);
+  });
+});
+
+describe('A LACQUERED FLOOR OVER A PAGE THAT CAN GO OUT', () => {
+  it('goes out with it', () => {
+    const lamps = { strength: 0.5 };
+    const coated = coatedPage(lightmapModel({ second: lamps }), finishModel({ coat: 1 }));
+    expect([coated.coat, coated.second]).toEqual([1, lamps]);
   });
 });
 

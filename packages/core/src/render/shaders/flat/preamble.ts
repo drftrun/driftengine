@@ -3,6 +3,7 @@ import { WEATHER_ROWS } from './weatherRows.ts';
 import { COOKIE_TILE } from '../../lightBudget.ts';
 import { IES_ATLAS_WIDTH } from '../../iesProfile.ts';
 import {
+  BAKED_LIGHT_CHANNEL,
   CLUSTER_TEXELS,
   CLUSTER_X,
   CLUSTER_Y,
@@ -373,9 +374,10 @@ uniform float uShadowMapSize;
 uniform float uShadowDepthSpan;
 /**
  * Horizontal world-space reach over which directional occlusion dissolves; and the most horizontal
- * projection per vertical metre a sun may have and still cast. One row for the two: see uFogMedium.
+ * projection per vertical metre a sun may have and still cast; then how much nearer the sun what shades a place has to be, in
+ * metres, in the still map and in the moving one (sunSlack, lightMatrix.ts). One row for the four: see uFogMedium.
  */
-uniform vec2 uShadowLimits;
+uniform vec4 uShadowLimits;
 /** Which layers past the static one hold anything: SUN_HAS_PEEL and SUN_HAS_MOVERS, shadowMap.ts. */
 uniform int uSunLayers;
 #endif
@@ -819,6 +821,8 @@ uvec4 clusterTexel(int texel) {
  * iterates exactly what it did and never indexes its uniform arrays past their end.
  */
 #define LIGHT_LOOP_MAX MAX_LIGHTS_PER_CLUSTER
+/* A lamp whose light is in the baked pages, beside its channels: \`BAKED_LIGHT_CHANNEL\`. */
+#define BAKED_LIGHT ${BAKED_LIGHT_CHANNEL}
 uniform int uLightCount;
 /** 0 keeps the radius-shaped falloff; 1 is physical inverse-square with a soft cutoff. */
 uniform int uLightFalloff;

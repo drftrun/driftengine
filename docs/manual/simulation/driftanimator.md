@@ -12,7 +12,7 @@ An animation of a person is usually hundreds of joint angles somebody set or som
 DriftAnimator makes one from a few poses that say where things are: the hips here, the left hand there on frame ten, the right foot in
 the air. What happens between them comes from recorded people, so the knee leads a kick and the weight goes before the step.
 
-It is a tool for making movements, `@driftengine/animator`, 25.6 KB gzipped. A game plays the result as any clip and carries nothing
+It is a tool for making movements, `@driftengine/animator`, 26.0 KB gzipped. A game plays the result as any clip and carries nothing
 of it. In [DriftEngine Studio](/docs/studio/people-and-models) the agent makes movements with it, and **Do it like a person** runs an
 animation through it.
 

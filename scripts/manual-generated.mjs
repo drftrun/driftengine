@@ -14,6 +14,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 
+import { TASKS } from '../packages/cli/src/tasks/index.ts';
 import { COMPONENTS } from '../packages/game/src/project/componentTable.ts';
 import { HUD } from '../packages/game/src/project/hudTable.ts';
 import { DOS, IFS, WHENS } from '../packages/game/src/project/rulesTable.ts';
@@ -313,7 +314,27 @@ function studioShortcuts(root) {
   return ['| To | Press |', '| --- | --- |', ...rows].join('\n');
 }
 
+/** Every command of `npx driftengine` by what somebody wants, as its own `--help` has them: a command that is new is in the manual on the day it is added. */
+function commands() {
+  const groups = [...new Set(TASKS.map(({ group }) => group))];
+  const cell = (text) => text.replaceAll('|', '\\|');
+  return groups
+    .flatMap((group) => [
+      `**${group}**`,
+      '',
+      '| Command | What it does |',
+      '| --- | --- |',
+      ...TASKS.filter((task) => task.group === group).map(
+        ({ name, about }) => `| \`${name}\` | ${cell(about)} |`,
+      ),
+      '',
+    ])
+    .slice(0, -1)
+    .join('\n');
+}
+
 export const GENERATORS = {
+  commands,
   'script-reach': scriptReach,
   'game-components': () => kindTables(COMPONENTS, (kind) => `${kind.label} (\`${kind.type}\`)`),
   'game-when': () => stepTable(WHENS),

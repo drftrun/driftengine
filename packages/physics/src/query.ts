@@ -41,10 +41,15 @@ export interface RayHit {
   nx: number;
   ny: number;
   nz: number;
+  /**
+   * Which triangle of a mesh it was, or of a field of heights, by its place in the shape's own; -1 for a body that has none. What a level
+   * is made of there is asked with it: `LevelSolids.at` of `@driftengine/assets`.
+   */
+  triangle?: number;
 }
 
 export function createRayHit(): RayHit {
-  return { body: -1, fraction: 1, x: 0, y: 0, z: 0, nx: 0, ny: 0, nz: 0 };
+  return { body: -1, fraction: 1, x: 0, y: 0, z: 0, nx: 0, ny: 0, nz: 0, triangle: -1 };
 }
 
 /** Which bodies a query is allowed to see. */
@@ -181,6 +186,7 @@ export function raycastWorld(
   const n = candidates(tree, box);
   out.body = -1;
   out.fraction = 1;
+  out.triangle = -1;
   let best = Infinity;
   for (let k = 0; k < n; k++) {
     const i = hits[k] ?? 0;
@@ -199,6 +205,7 @@ export function raycastWorld(
       out.nx = RAY[1];
       out.ny = RAY[2];
       out.nz = RAY[3];
+      out.triangle = shape.triangles === undefined ? -1 : RAY_AT.triangle;
     }
   }
   return out.body >= 0;
@@ -404,12 +411,9 @@ const INSIDE = new Float64Array(7);
  * A ray against a static triangle mesh: the segment's own box against the tree, then every
  * candidate.
  *
- * **The tree is queried with the whole segment's bounds rather than walked**, and that is a cost
- * stated rather than hidden: a long ray across a large mesh returns candidates along a box that is
- * mostly empty, where a descent testing the ray against each node's box would return a handful.
- * *What it buys* is that nothing new had to be built — `DynamicTree.query` is the tested thing this
- * package already has. *What would make it wrong* is a consumer casting long rays through a dense
- * level every frame, at which point the tree grows a ray descent and this calls it instead.
+ * **The tree is walked with the ray**, and only the boxes it goes through are opened. Until 4.34.0 it was asked with the whole
+ * segment's bounds, which for a long shot across a level is most of the level. It is walked in the order `DynamicTree.query` finds things
+ * in and not from near to far, so a tie between two triangles falls as it always fell and a stored replay plays.
  *
  * Möller-Trumbore per triangle, which needs only the arithmetic the determinism gate permits: four
  * cross products, three dots and one divide, with no transcendental anywhere. **Two-sided here**,
@@ -439,40 +443,45 @@ function rayMesh(
   const dx = RAY_LOCAL[3];
   const dy = RAY_LOCAL[4];
   const dz = RAY_LOCAL[5];
-  const ex = lx + dx * maxDistance;
-  const ey = ly + dy * maxDistance;
-  const ez = lz + dz * maxDistance;
-  box.minX = Math.min(lx, ex);
-  box.minY = Math.min(ly, ey);
-  box.minZ = Math.min(lz, ez);
-  box.maxX = Math.max(lx, ex);
-  box.maxY = Math.max(ly, ey);
-  box.maxZ = Math.max(lz, ez);
-  /* A tree for a level, an index range for a heightfield. Both fill to the buffer's length and
-     stop, so the grow-and-retry is the same either way. See `heightfieldShape.ts`. */
-  const ask = (): number =>
-    mesh.field !== undefined
-      ? fieldCandidates(mesh.field, box, hits)
-      : (mesh.tree?.query(box, hits) ?? 0);
-  let found = ask();
-  while (found === hits.length) {
-    hits = new Int32Array(hits.length * 2);
-    found = ask();
-  }
-
   let best = maxDistance;
   let triangle = -1;
-  for (let i = 0; i < found; i++) {
-    const t = hits[i] ?? 0;
-    const distance = rayTriangle(mesh, t, lx, ly, lz, dx, dy, dz);
-    if (distance >= 0 && distance < best) {
-      best = distance;
-      triangle = t;
+  if (mesh.field === undefined) {
+    if (mesh.tree === null || mesh.tree === undefined) return false;
+    RAY_AT.mesh = mesh;
+    RAY_AT.triangle = -1;
+    mesh.tree.ray(lx, ly, lz, dx, dy, dz, maxDistance, meetTriangle);
+    triangle = RAY_AT.triangle;
+    best = RAY_AT.best;
+    RAY_AT.mesh = null;
+  } else {
+    const ex = lx + dx * maxDistance;
+    const ey = ly + dy * maxDistance;
+    const ez = lz + dz * maxDistance;
+    box.minX = Math.min(lx, ex);
+    box.minY = Math.min(ly, ey);
+    box.minZ = Math.min(lz, ez);
+    box.maxX = Math.max(lx, ex);
+    box.maxY = Math.max(ly, ey);
+    box.maxZ = Math.max(lz, ez);
+    /* An index range fills to the buffer's length and stops, so it is asked again with a longer one. */
+    let found = fieldCandidates(mesh.field, box, fieldHits);
+    while (found === fieldHits.length) {
+      fieldHits = new Int32Array(fieldHits.length * 2);
+      found = fieldCandidates(mesh.field, box, fieldHits);
+    }
+    for (let i = 0; i < found; i++) {
+      const t = fieldHits[i] ?? 0;
+      const distance = rayTriangle(mesh, t, lx, ly, lz, dx, dy, dz);
+      if (distance >= 0 && distance < best) {
+        best = distance;
+        triangle = t;
+      }
     }
   }
   if (triangle < 0) return false;
 
   RAY[0] = best;
+  RAY_AT.triangle = triangle;
   /* The face normal, turned to face the ray: a hit from behind reports the side it was hit on. */
   trianglePlane(mesh, triangle, RAY_PLANE);
   rotatePose(pose, RAY_PLANE[0] ?? 0, RAY_PLANE[1] ?? 0, RAY_PLANE[2] ?? 0, RAY_LOCAL, 6);
@@ -482,6 +491,36 @@ function rayMesh(
   RAY[2] = RAY_LOCAL[7] * sign;
   RAY[3] = RAY_LOCAL[8] * sign;
   return true;
+}
+
+/** Its own list, since the bodies a ray is still to be tried on are in the other. */
+let fieldHits = new Int32Array(256);
+/** What a walk of the tree has met so far. One, since a ray is cast from start to end before the next. */
+const RAY_AT: {
+  mesh: NonNullable<ConvexShape['triangles']> | null;
+  triangle: number;
+  best: number;
+} = {
+  mesh: null,
+  triangle: -1,
+  best: 0,
+};
+function meetTriangle(t: number, max: number): number {
+  if (RAY_AT.mesh === null) return max;
+  const distance = rayTriangle(
+    RAY_AT.mesh,
+    t,
+    RAY_LOCAL[0],
+    RAY_LOCAL[1],
+    RAY_LOCAL[2],
+    RAY_LOCAL[3],
+    RAY_LOCAL[4],
+    RAY_LOCAL[5],
+  );
+  if (distance < 0 || distance >= max) return max;
+  RAY_AT.triangle = t;
+  RAY_AT.best = distance;
+  return distance;
 }
 
 const RAY_LOCAL = new Float64Array(9);
@@ -766,6 +805,67 @@ export function overlapWorld(
   return found;
 }
 
+/** What `towardMesh` answers beside a step: that something is touched, and that nothing lies ahead. */
+const TOUCHES = -1;
+const CLEAR = -2;
+
+/**
+ * How far a swept shape at `poseA` may go on before it meets a mesh at `poseB`, as a share of the travel; or that it touches one of its
+ * triangles that lies ahead, with the plane of it in `manifold`.
+ *
+ * **Every triangle is a body of its own, and the step is the least that any of them allows.** Each has a plane that separates the two by a
+ * gap, and they cannot meet before the travel has closed that gap along it. One the shape goes away from, or along, is never met on this
+ * travel, since how far two convex things are apart falls and then rises along a line and never falls again: so a floor somebody stands on
+ * says nothing about the wall they walk into. Until 4.34.0 the step was the gap to whichever triangle the tree named first. That one was
+ * often not the nearest, and a ball sent at two sheets with a crack between them went through both.
+ *
+ * A mesh answers with eight planes at the most. Where it has more to say than that it is asked nearer by, and the shape goes no further
+ * than was asked.
+ */
+function towardMesh(
+  shape: ConvexShape,
+  other: ConvexShape,
+  dx: number,
+  dy: number,
+  dz: number,
+  travel: number,
+  t: number,
+): number {
+  let reach = travel * (1 - t) + 1e-4;
+  let met = collideMesh(shape, poseA, other, poseB, reach, MESH_SET);
+  const isAll = met < MESH_SET.length;
+  while (!isAll && reach > 1e-3) {
+    reach *= 0.5;
+    met = collideMesh(shape, poseA, other, poseB, reach, MESH_SET);
+    /* Fewer than it can hold is all there are that near. */
+    if (met < MESH_SET.length) break;
+  }
+  let step = isAll ? Infinity : reach / travel;
+  let blocking = -1;
+  let into = 1e-9;
+  for (let m = 0; m < met; m++) {
+    const held = MESH_SET[m];
+    if (held === undefined) continue;
+    const closing = dx * held.nx + dy * held.ny + dz * held.nz;
+    if (closing <= 1e-9) continue;
+    let gap = Infinity;
+    for (let c = 0; c < held.count; c++) gap = Math.min(gap, held.separations[c] ?? gap);
+    if (gap < 1e-4) {
+      /* Of all it touches, the one that stands most in its way is what stopped it. */
+      if (closing > into) {
+        into = closing;
+        blocking = m;
+      }
+    } else step = Math.min(step, gap / closing);
+  }
+  const chosen = blocking < 0 ? undefined : MESH_SET[blocking];
+  if (chosen !== undefined) {
+    copyManifold(chosen, manifold);
+    return TOUCHES;
+  }
+  return step === Infinity ? CLEAR : step;
+}
+
 /**
  * Sweep a shape from one point to another and report the first body it touches.
  *
@@ -810,7 +910,8 @@ export function shapecastWorld(
     let t = 0;
     let touched = false;
     let brushing = false;
-    for (let step = 0; step < 24; step++) {
+    const ofMesh = isMesh(shape) || isMesh(other);
+    for (let step = 0; step < (ofMesh ? 64 : 24); step++) {
       poseA.x = startX + dx * t;
       poseA.y = startY + dy * t;
       poseA.z = startZ + dz * t;
@@ -818,47 +919,18 @@ export function shapecastWorld(
       poseA.qy = pose.qy;
       poseA.qz = pose.qz;
       poseA.qw = pose.qw;
-      /*
-       * A mesh fills a set and the advance wants the *nearest* plane, which is the deepest
-       * separation of the first entry the tree returned — good enough for a conservative step,
-       * since a step short of the true one converges rather than missing.
-       */
-      if (isMesh(shape) || isMesh(other)) {
-        /*
-         * **Asked for within the travel that is left, not within everything.** The margin inflates
-         * the tree query's box, so a margin of a billion metres makes every triangle of the mesh a
-         * candidate — which is both the whole mesh's cost per step and the reason the set that came
-         * back was arbitrary. Nothing further away than the sweep can reach can stop it.
-         */
-        const reach = travel * (1 - t) + 1e-4;
-        const met = collideMesh(shape, poseA, other, poseB, reach, MESH_SET);
-        if (met === 0) break;
-        /*
-         * **Two different questions, and one manifold cannot answer both.** How far the sweep may
-         * advance is bounded by the *nearest* surface, whichever way it faces. Which surface
-         * *stopped* it is the nearest one facing back along the travel — and near a crease, where a
-         * wall meets a floor, those are not the same triangle. Answering the first for both is what
-         * made a capsule walking at a captured step sink through the floor: the wall beside it was
-         * always the nearer contact, so every downward sweep reported a horizontal normal and
-         * nothing ever stopped the fall. On box bodies, which have one manifold, the same walk is
-         * fine — which is why this only ever showed on a mesh.
-         */
-        let blocking = -1;
-        let into = 1e-9;
-        for (let m = 0; m < met; m++) {
-          const held = MESH_SET[m];
-          if (held === undefined) continue;
-          if ((held.separations[0] ?? 0) >= 1e-4) continue;
-          const opposes = dx * held.nx + dy * held.ny + dz * held.nz;
-          if (opposes > into) {
-            into = opposes;
-            blocking = m;
-          }
+      if (ofMesh) {
+        const next = towardMesh(shape, other, dx, dy, dz, travel, t);
+        if (next === TOUCHES) {
+          touched = true;
+          break;
         }
-        const chosen = MESH_SET[blocking >= 0 ? blocking : 0];
-        if (chosen === undefined) break;
-        copyManifold(chosen, manifold);
-      } else if (!collideShapes(shape, poseA, other, poseB, 1e9, manifold)) break;
+        if (next === CLEAR) break;
+        t += next;
+        if (t > 1) break;
+        continue;
+      }
+      if (!collideShapes(shape, poseA, other, poseB, 1e9, manifold)) break;
       /*
        * **The nearest contact, not the first one written.** A capsule's manifold holds a point per
        * end, and the first is its lower end: reading only that advanced the sweep by the distance
@@ -888,17 +960,12 @@ export function shapecastWorld(
        * closed that much along it. Dividing by the whole travel was always safe and crawled
        * wherever the travel grazes the surface: a ball dropping past the lip of a step closes on it
        * at a sixth of its speed, and twenty-four steps ended before it arrived, so the sweep said
-       * nothing was there. A mesh keeps the old step, since one triangle's normal does not separate
-       * the whole mesh.
+       * nothing was there.
        */
-      if (isMesh(shape) || isMesh(other)) {
-        t += gap / travel;
-      } else {
-        const closing = dx * manifold.nx + dy * manifold.ny + dz * manifold.nz;
-        // Not closing along the normal that separates them, so they never meet on this travel.
-        if (closing <= 1e-12) break;
-        t += gap / closing;
-      }
+      const closing = dx * manifold.nx + dy * manifold.ny + dz * manifold.nz;
+      // Not closing along the normal that separates them, so they never meet on this travel.
+      if (closing <= 1e-12) break;
+      t += gap / closing;
       if (t > 1) break;
     }
     if (brushing || !touched || t > 1) continue;

@@ -107,6 +107,10 @@ first screen on both backends, and ends each step.
 - **It is fair.** What kills the player was on the screen beforehand. Chance is seeded with `mulberry32`, so a round can be played again.
 - **It is not grey.** Plain boxes on a flat plane under white light look unfinished whatever the rules are. Pick colours for the
   place and time of day, let the sun be warm and the shade cool, build a thing out of several shapes and not one box, and give the ground some variation.
+- **Every file in it is made for a game.** Work in any format and ship `.drft`: `npx driftengine bake thing.glb -o public/thing.drft --pack`
+  (the command is in `@driftengine/cli`, which a started project has).
+  Before you write a script that makes, checks or photographs anything, read the manual's "Before you write a tool"
+  (`tools/before-you-write-a-tool`). It is most likely a task of `npx driftengine` already.
 - **Everything in it may be shipped.** Shapes and sounds made in code need no licence. A model, a sound or a
   font from anywhere else does: use those that allow it, and keep a list of what came from where. Never a character, a name, a logo or music
   that belongs to somebody else's game.

@@ -47,7 +47,7 @@ uniform vec4 uMirror[2]; // wgsl:material
 
 /* Not where this draw refracts or is glass, which reads the frame's copy in the same slot. */
 bool mirrored() {
-  if (SURFACE_MIRROR) return uMirror[1].z > 0.0 && uSeeThrough.x <= 0.0 && uSeeThrough.z <= 0.0;
+  if (SURFACE_MIRROR) return uMirror[1].z > 0.0 && uSeeThrough.x == 0.0 && uSeeThrough.z <= 0.0;
   return false;
 }
 

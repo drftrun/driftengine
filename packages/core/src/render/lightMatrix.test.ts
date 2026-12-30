@@ -4,6 +4,7 @@ import {
   computeLightMatrix,
   computeLightMatrixForBounds,
   orthographicDepthSpan,
+  sunSlack,
 } from './lightMatrix.ts';
 import type { Vec3 } from '../math/color.ts';
 
@@ -160,4 +161,17 @@ test('A BOX FITTED BY ITS BOUNDS LIES WHOLE INSIDE THE MAP, FROM ANY SUN', () =>
     expect(Math.abs(corner[0]), `the rod's end at ${x}`).toBeLessThanOrEqual(1);
     expect(Math.abs(corner[0]), `and near the edge, or the check is slack`).toBeGreaterThan(0.99);
   }
+});
+
+test("THE SUN'S SLACK IS TWO TEXELS OF ITS MAP AND TWO CENTIMETRES, and never over the fourteen it always was", () => {
+  const m = mat4.create();
+  /* Twenty metres a side: at 2048 a texel is 9.77 mm. */
+  mat4.ortho(m, -10, 10, -10, 10, 0, 50);
+  expect(sunSlack(m, 2048)).toBeCloseTo(0.02 + 2 * 0.009766, 5);
+  expect(sunSlack(m, 4096)).toBeCloseTo(0.02 + 0.009766, 5);
+  /* Turned, as a sun's is, it is the same. */
+  mat4.rotate(m, m, 0.7, [0.3, 1, 0.2]);
+  expect(sunSlack(m, 2048)).toBeCloseTo(0.02 + 2 * 0.009766, 5);
+  mat4.ortho(m, -200, 200, -200, 200, 0, 500);
+  expect(sunSlack(m, 1024)).toBe(0.14);
 });

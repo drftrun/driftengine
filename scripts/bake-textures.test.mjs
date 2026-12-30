@@ -151,7 +151,16 @@ function bakeDocument(doc, extra = [], files = {}) {
     for (const [name, bytes] of Object.entries(files)) writeFileSync(path.join(dir, name), bytes);
     execFileSync(
       'npx',
-      ['tsx', '--conditions=drift-source', 'scripts/bake.ts', model, '-o', out, ...extra],
+      [
+        'tsx',
+        '--conditions=drift-source',
+        'packages/cli/src/main.ts',
+        'bake',
+        model,
+        '-o',
+        out,
+        ...extra,
+      ],
       { stdio: 'pipe' },
     );
     return readFileSync(out);
@@ -322,7 +331,16 @@ function bakeWith(doc, extra) {
     writeFileSync(model, JSON.stringify(doc));
     const log = execFileSync(
       'npx',
-      ['tsx', '--conditions=drift-source', 'scripts/bake.ts', model, '-o', out, ...extra],
+      [
+        'tsx',
+        '--conditions=drift-source',
+        'packages/cli/src/main.ts',
+        'bake',
+        model,
+        '-o',
+        out,
+        ...extra,
+      ],
       { stdio: 'pipe' },
     ).toString();
     return { container: readFileSync(out), log };
@@ -593,7 +611,16 @@ function bakeFolder(files, extra = []) {
     const out = path.join(dir, 'model.drft');
     execFileSync(
       'npx',
-      ['tsx', '--conditions=drift-source', 'scripts/bake.ts', root, '-o', out, ...extra],
+      [
+        'tsx',
+        '--conditions=drift-source',
+        'packages/cli/src/main.ts',
+        'bake',
+        root,
+        '-o',
+        out,
+        ...extra,
+      ],
       { stdio: 'pipe' },
     );
     return readFileSync(out);

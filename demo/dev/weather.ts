@@ -11,6 +11,7 @@
  *     /weather.html?field=1               the older `RainField`, drawn as lines, which draws the same
  *     /weather.html?wet=0.8&puddles=0.5&snow=0.7   what the ground keeps of it, by default what is falling leaves
  *     /weather.html?walk=2                the eye goes ahead, metres a second
+ *     /weather.html?blow=0.8              a blast two metres before the eye, so far it pushes; twelve pictures before it is held
  *     /weather.html?frames=120            held after so many sixtieths of a second
  *
  * Deterministic: a sixtieth of a second a frame and no clock. Nothing under `src/` may import this.
@@ -184,6 +185,11 @@ async function main(): Promise<void> {
     camera.updateMatrices(canvas.width / Math.max(1, canvas.height));
     const [x, y, z] = camera.position as unknown as Vec3;
     const step = frame < FRAMES ? 1 / 60 : 0;
+    if (number('blow', 0) > 0 && frame === FRAMES - 12) {
+      const blow = { radiusM: 2.4, pushM: number('blow', 0), seconds: 1 };
+      falls?.blow([x - 0.3, y - 0.2, z - 3], blow);
+      field?.blow([x - 0.3, y - 0.2, z - 3], blow);
+    }
     falls?.update(step, x, y, z, WIND[0], WIND[1]);
     field?.update(step, x, y, z, WIND[0], WIND[1]);
 

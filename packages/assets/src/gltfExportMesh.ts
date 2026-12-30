@@ -52,11 +52,13 @@ export function writeMesh(
   const vertexColours = !uniformColour(mesh.colors, colour);
   if (vertexColours)
     attributes['COLOR_0'] = addAccessor(parts, mesh.colors, 'VEC3', FLOAT, 'vertex');
-  /* One set of coordinates: `MESH` has no bit for a second, so a mesh read from a file never holds
-     a lightmap's, and `docs/CAPABILITIES.md` keeps that absence under a sentinel. */
   if (mesh.uvs !== undefined) {
     attributes['TEXCOORD_0'] = addAccessor(parts, mesh.uvs, 'VEC2', FLOAT, 'vertex');
   }
+  /* Where on a page of baked light it is: the second set, or the first where there is no other, since sets have no gaps. */
+  const light = mesh.lightmapUvs === undefined ? undefined : mesh.uvs === undefined ? 0 : 1;
+  if (mesh.lightmapUvs !== undefined)
+    attributes[`TEXCOORD_${light}`] = addAccessor(parts, mesh.lightmapUvs, 'VEC2', FLOAT, 'vertex');
   if (mesh.tangents !== undefined) {
     attributes['TANGENT'] = addAccessor(parts, mesh.tangents, 'VEC4', FLOAT, 'vertex');
   }
@@ -96,6 +98,7 @@ export function writeMesh(
     ordinal,
     attributes: carried,
     ...(mesh.morphArcs === undefined ? {} : { arcs: mesh.morphArcs }),
+    ...(light === undefined ? {} : { light }),
   };
   return {
     json: {

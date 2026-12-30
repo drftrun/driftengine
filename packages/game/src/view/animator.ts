@@ -30,7 +30,7 @@ const row = new Float32Array(CHANNELS);
 /**
  * The thing posed through its animator, where that has something to mix: its state's animation, walking and running by
  * how fast it goes, its upper body over that. `doing` is what it is seen doing, `part` how far through it, `speed` how
- * fast it goes in metres a second and `tall` its height over a person's. Answers whether it posed it.
+ * fast it goes in metres a second, `tall` its height over a person's and `slope` how steep the ground is along its way. Answers whether it posed it.
  */
 export function animated(
   play: Play,
@@ -43,12 +43,13 @@ export function animated(
   tall: number,
   seconds: number,
   out: Placed,
+  slope = 0,
 ): boolean {
   if (!thing.components.has('animator')) return false;
   const upper = thing.text('animator', 'upper');
   const blends = thing.number('animator', 'bySpeed') !== 0 && (doing === 'walk' || doing === 'run');
   if (upper === '' && !blends) return false;
-  if (!turnsOfName(play.project, rig, name, part, row, base as Q[], baseMove)) return false;
+  if (!turnsOfName(play.project, rig, name, part, row, base as Q[], baseMove, slope)) return false;
   if (blends) {
     const walk = stateNamed(thing, 'walk') || 'walk';
     const run = stateNamed(thing, 'run') || 'run';
@@ -59,7 +60,7 @@ export function animated(
     if (
       from === name &&
       amount > 0.001 &&
-      turnsOfName(play.project, rig, to, part, row, other as Q[], otherMove)
+      turnsOfName(play.project, rig, to, part, row, other as Q[], otherMove, slope)
     ) {
       mixTurns(base as Q[], other as Q[], amount);
       for (let k = 0; k < 3; k += 1)

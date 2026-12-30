@@ -39,6 +39,8 @@ export interface PrimitiveOptions {
   readonly positionPower: number;
   readonly uvError: number;
   readonly normalBits: number;
+  /** Leave out sets of coordinates no picture is placed by. */
+  readonly dropUnplaced: boolean;
   readonly tangentBits: number;
   readonly keepUnread: boolean;
   readonly keepOrder: boolean;
@@ -196,9 +198,13 @@ function* attributeColumns(
     } else if (name === 'TANGENT') {
       yield [name, directionColumn(writer, at, read(name, at), 4, options.tangentBits, used)];
     } else if (name.startsWith('TEXCOORD_')) {
-      if (!options.keepUnread && name !== 'TEXCOORD_0' && !placed.has(Number(name.slice(9)))) {
-        writer.left.add(`${name}, which no picture is placed by`);
-        continue;
+      if (name !== 'TEXCOORD_0' && !placed.has(Number(name.slice(9)))) {
+        /* What a set for baked light looks like from here, so it goes only where somebody said so. */
+        if (options.dropUnplaced) {
+          writer.left.add(`${name}, which no picture is placed by`);
+          continue;
+        }
+        writer.kept.add(`${name}, which no picture is placed by: it may be for baked light`);
       }
       yield [name, stepColumn(writer, read(name, at), 2, stepPower(options.uvError), false)];
     } else if (name.startsWith('COLOR_')) {

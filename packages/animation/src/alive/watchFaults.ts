@@ -13,7 +13,7 @@ export type FaultKind =
   | 'leaps'
   /** Faster than a person's goes, in metres a second. */
   | 'races'
-  /** There and back from each picture to the next, in millimetres. */
+  /** There and back from each picture to the next: how far to either side of its middle, in millimetres. */
   | 'shakes'
   /** Turning otherwise than a picture ago, more than what it was given does, in degrees. */
   | 'jerks'
@@ -28,6 +28,10 @@ export type FaultKind =
   | 'floats'
   /** Past its limit, in degrees. */
   | 'past'
+  /** What they hold beside the hand that has it, in millimetres. */
+  | 'drops'
+  /** Where a limb is sent, out of its reach: too far for it out straight or too near for it folded, in millimetres. */
+  | 'misses'
   /** A limb in the rest of them, in millimetres. */
   | 'inside'
   /** Not a number, in what the watch was told. */
@@ -71,6 +75,8 @@ const LASTS: Readonly<Record<FaultKind, number>> = {
   sinks: 0.045,
   floats: 0.195,
   past: 0.045,
+  drops: 0,
+  misses: 0.045,
   inside: 0.045,
   lost: 0,
 };
@@ -85,6 +91,8 @@ const UNIT: Readonly<Record<FaultKind, string>> = {
   sinks: 'mm in the ground',
   floats: 'mm over the ground',
   past: 'degrees past where it goes',
+  drops: 'mm beside the hand that has it',
+  misses: 'mm out of its reach',
   inside: 'mm inside of them',
   lost: 'is not a number',
 };

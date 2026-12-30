@@ -9,6 +9,8 @@
 
 import type { DisplayRange, DisplayRangeChoice } from '../../displayRange.ts';
 import { hearDevice } from '../../compiledSince.ts';
+import { countDevice } from '../../heldMemory.ts';
+import type { HeldMemory } from '../../heldMemory.ts';
 import { waitAfterLong } from './waitAfterLong.ts';
 
 /** A canvas nobody asked to extend. */
@@ -48,6 +50,8 @@ export interface GpuSurface {
   readonly lost: boolean;
   /** Called when the device is lost. Fires immediately if it already has been. */
   onLost(listener: () => void): void;
+  /** What is held on the device, and who hears when there was no more. */
+  readonly memory: HeldMemory;
   /** Resize the drawing buffer and reconfigure the swap chain. */
   configure(width: number, height: number): void;
   /** Tear down on purpose. A disposed surface never reports a loss. */
@@ -92,6 +96,7 @@ export function createGpuSurface(
 ): GpuSurface {
   waitAfterLong(device);
   hearDevice(device);
+  const memory = countDevice(device);
   const context = canvas.getContext('webgpu') as GPUCanvasContext | null;
   if (context === null) {
     throw new Error('createGpuSurface: the canvas would not give a webgpu context');
@@ -151,8 +156,20 @@ export function createGpuSurface(
   device.addEventListener('uncapturederror', (event) => {
     const { error } = event as GPUUncapturedErrorEvent;
     const message = error.message;
-    if (disposed || said.has(message)) return;
+    if (disposed) return;
+    /* A card that is full is no mistake of whoever asked, and there is something to be done about it: a level lower, a picture let go of. */
+    const isFull =
+      typeof GPUOutOfMemoryError !== 'undefined' && error instanceof GPUOutOfMemoryError;
+    if (isFull) memory.ranOut();
+    if (said.has(message)) return;
     said.add(message);
+    if (isFull) {
+      const mb = Math.round(memory.read().total / 1_048_576).toLocaleString('en');
+      console.error(
+        `[driftengine] the graphics card has no memory left for what was asked (${mb} MB are held here). See onOutOfMemory:\n${message}`,
+      );
+      return;
+    }
     console.error(`[driftengine] the GPU rejected something, and drew nothing for it:\n${message}`);
   });
 
@@ -210,6 +227,7 @@ export function createGpuSurface(
     get lost() {
       return lost;
     },
+    memory,
     onLost(listener: () => void): void {
       /* Late is the normal case for a renderer built after a driver reset, not an edge one. */
       if (lost) {

@@ -426,6 +426,37 @@ export const shot = () =>
   });
 ```
 
+A trailer of many shots is a list. Each is filmed by itself, cut on the beat of the music, joined, and made in every size a store asks for:
+
+```json
+{
+  "url": "http://localhost:4173/",
+  "out": "trailer.mp4",
+  "sizes": { "wide": "1920x1080", "tall": "1080x1920" },
+  "music": { "file": "song.opus", "bpm": 112, "begins": 0.35 },
+  "shots": [
+    {
+      "name": "gate",
+      "beats": 8,
+      "place": "gate",
+      "camera": [
+        { "eye": [0, 2, 9], "at": [0, 1.5, 0] },
+        { "eye": [3, 2.4, 6], "at": [0, 1.5, 0], "fov": 40 }
+      ]
+    },
+    { "name": "run", "beats": 4, "place": "bridge", "act": "run", "title": { "text": "OUT NOW", "at": 0.4, "for": 1.6 } }
+  ]
+}
+```
+
+```sh
+node node_modules/@driftengine/media/scripts/film.mjs trailer.json
+```
+
+`place`, `act` and `camera` are what your game told [the tools](../tools/looking-at-a-game.md) with `forTools()`. A shot may press keys with a
+`script` as well, or have a `url` of its own. Run it again and only what has changed is filmed: a shot by what the list says of it, and the page
+by its first file, which names the code of a build. On a page that is being worked on, `--again` films all of them. It needs ffmpeg, which joins them.
+
 - **What goes by the film's clock** is animation frames, `performance.now`, `Date`, timers, CSS animations and every `AudioContext`. A
   worker's own clock, a server and an `<audio>` or `<video>` element do not. The two elements are silent in the film, and it says so.
 - **What is heard** is what the page plays, rendered as far as each picture. A sound starts within 3 ms of the picture that starts it. It

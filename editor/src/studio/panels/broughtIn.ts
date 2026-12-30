@@ -5,15 +5,25 @@
  * It is not a window in the way of the scene. The model is already standing there, where it was dropped, and each thing
  * said here is seen happening to it. Whoever knows what they want closes it, or leaves it and goes on.
  */
-import { addComponent, removeComponent, setField } from '@driftengine/game';
-import type { ComponentData, Edit, EntityData } from '@driftengine/game';
+import {
+  BEHAVIOUR,
+  NotLetIn,
+  addComponent,
+  behaviourFrom,
+  lettingIn,
+  removeComponent,
+  setField,
+} from '@driftengine/game';
+import type { Behaviour, ComponentData, Edit, EntityData } from '@driftengine/game';
 import type { AboutModel } from '@driftengine/game/player';
 import type { Session } from '../session.ts';
+import { makeDrft } from './fileMenus.ts';
 import { numberField } from '../ui/controls.ts';
 import { fill, h } from '../ui/dom.ts';
+import type { Child } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import type { IconName } from '../ui/icons.ts';
-import { openMenu, under } from '../ui/popover.ts';
+import { openDialog, openMenu, tell, under } from '../ui/popover.ts';
 
 /** More than this and a telephone will not keep up with one of them, let alone six. */
 const HEAVY = 120_000;
@@ -63,12 +73,95 @@ const USES: readonly {
   },
 ];
 
+/** From how large on a file as it was made is worth a word. */
+const WORTH_SAYING = 1e6;
+
 const TAKEN = ['body', 'character', 'mind', 'fighter', 'health'] as const;
 
 export interface BroughtCalls {
   readonly focus: (id: string) => void;
   /** Give the model a skeleton, where it has none. */
   readonly rig: (id: string, path: string) => void;
+  /** Opens a script of the game. */
+  readonly open: (path: string) => void;
+}
+
+/** What a model of ours does by a script in its file, or null where it has none. */
+async function behaviourIn(session: Session, path: string): Promise<Behaviour | null> {
+  const file = /\.drft$/i.test(path) ? session.assets.get(path) : undefined;
+  if (file === undefined) return null;
+  const { readDrft } = await import('@driftengine/drft');
+  try {
+    return behaviourFrom(
+      readDrft(await file.arrayBuffer()).data.find((one) => one.name === BEHAVIOUR)?.values,
+    );
+  } catch {
+    /* What is wrong with a file is said by whoever shows it. */
+    return null;
+  }
+}
+
+/** That a file brings a script, what is in it to be read, and the button that makes it the game's. */
+function behaviourRow(
+  does: Behaviour,
+  isIn: boolean,
+  letIn: () => void,
+  open: (path: string) => void,
+  session: Session,
+): Child {
+  const names = Object.keys(does.wears);
+  const paths = Object.keys(does.scripts);
+  const said =
+    names.length === 0
+      ? paths.map((one) => one.replace('scripts/', '')).join(', ')
+      : names.join(', ');
+  const read = (): void =>
+    void openDialog(
+      'What its script says',
+      paths.map((path) => [
+        h('h3', null, path),
+        h('pre', { class: 'brought-script' }, does.scripts[path]),
+      ]),
+      { wide: true },
+    );
+  const own = session.scripts.components.find((one) => names.includes(one.name))?.path;
+  return h(
+    'div',
+    { class: 'brought-does' },
+    h(
+      'p',
+      null,
+      icon('script', 14),
+      isIn
+        ? `Its script is in the game: ${said}.`
+        : `It brings a script: ${said}. It does nothing until you let it in.`,
+    ),
+    h(
+      'div',
+      { class: 'brought-uses' },
+      isIn
+        ? h(
+            'button',
+            { class: 'button is-small', on: { click: () => own !== undefined && open(own) } },
+            icon('script', 13),
+            'Open it',
+          )
+        : [
+            h(
+              'button',
+              { class: 'button is-small is-main', on: { click: letIn } },
+              icon('check', 13),
+              'Let it in',
+            ),
+            h(
+              'button',
+              { class: 'button is-small', on: { click: read } },
+              icon('text', 13),
+              'Read it',
+            ),
+          ],
+    ),
+  );
 }
 
 export function broughtIn(
@@ -87,7 +180,45 @@ export function broughtIn(
     if (file !== path) close();
     else draw();
   });
+  /* What it does is in its file, in words, and is asked about before any of it is the game's. */
+  let does: Behaviour | null = null;
+  void behaviourIn(session, path).then((found) => {
+    does = found;
+    if (found !== null && element.isConnected) draw();
+  });
+  const letIn = (): void => {
+    if (does === null) return;
+    try {
+      session.change({
+        label: `Let the script of ${name} in`,
+        edits: [
+          ...lettingIn(
+            session.project,
+            session.place as readonly string[],
+            id,
+            name.replace(/\.[^.]+$/, ''),
+            does,
+            session.scripts.components,
+          ),
+        ],
+      });
+    } catch (error) {
+      if (!(error instanceof NotLetIn)) throw error;
+      tell(error.message, 'bad');
+    }
+  };
+  /** Which of its scripts are the game's already. */
+  const isIn = (): boolean =>
+    does !== null &&
+    Object.keys(does.wears).every(
+      (one) =>
+        entity()?.components?.[one] !== undefined &&
+        session.scripts.components.some((other) => other.name === one),
+    );
+  /* Whether it is the game's is known once it is compiled. */
+  const heard = session.on('scripts', () => does !== null && draw());
   const close = (): void => {
+    heard();
     stop?.();
     element.remove();
   };
@@ -163,6 +294,14 @@ export function broughtIn(
         'is-warning',
       ]);
     if (sized !== null) said.push(['warning', sized]);
+    /* Any format works. What one weighs is what everybody who plays waits for. */
+    const file = session.assets.get(path);
+    const isRaw = file !== undefined && file.size > WORTH_SAYING && !/\.drft$/i.test(path);
+    if (isRaw)
+      said.push([
+        'boxes',
+        `It is ${(file.size / 1e6).toFixed(1)} MB as it was made. As a .drft it is smaller and sooner there.`,
+      ]);
     if (human === true)
       said.push([
         'check',
@@ -184,6 +323,7 @@ export function broughtIn(
         h('button', { class: 'tool', title: 'Close', on: { click: close } }, icon('close', 14)),
       ),
       said.map(([face, text, tone]) => h('p', { class: tone ?? '' }, icon(face, 14), text)),
+      does === null ? null : behaviourRow(does, isIn(), letIn, calls.open, session),
       about.visible
         ? h(
             'label',
@@ -242,6 +382,19 @@ export function broughtIn(
                   },
                   icon('body', 13),
                   'Give it a skeleton…',
+                )
+              : null,
+            isRaw
+              ? h(
+                  'button',
+                  {
+                    class: 'button is-small',
+                    title:
+                      'The same model in the engine’s own file. One step back has the other again',
+                    on: { click: () => (close(), void makeDrft(session, path)) },
+                  },
+                  icon('boxes', 13),
+                  'Make it a .drft',
                 )
               : null,
             USES.filter((use) => !use.people || human === true).map((use) =>

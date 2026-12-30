@@ -19,6 +19,45 @@ export function installFilmPictures(page, film, { width, height, canvas }) {
   ink.imageSmoothingQuality = 'high';
   let encoder = null;
   let file = null;
+  let titles = [];
+  let rate = 60;
+  /** How long words take to come and to go, in seconds, and how large they are where nothing is said. */
+  const FADE = 0.25;
+  const LARGE = 0.09;
+  /** The words that are over this picture, in the middle of its width, with a shadow of their own so that they are read over snow. */
+  const words = (index) => {
+    const now = index / rate;
+    for (const {
+      text: said,
+      at = 0,
+      for: lasts = Infinity,
+      place = 'middle',
+      size = LARGE,
+    } of titles) {
+      const shown = Math.min(1, (now - at) / FADE, (at + lasts - now) / FADE);
+      if (!(shown > 0)) continue;
+      const tall = Math.round(size * Math.min(height, width));
+      ink.save();
+      ink.globalAlpha = shown;
+      ink.fillStyle = '#fff';
+      ink.textAlign = 'center';
+      ink.textBaseline = 'middle';
+      ink.font = `700 ${tall}px system-ui, sans-serif`;
+      ink.shadowColor = 'rgb(0 0 0 / 0.65)';
+      ink.shadowBlur = tall * 0.35;
+      const lines = String(said).split('\n');
+      const middle = { high: 0.18, middle: 0.5, low: 0.82 }[place] * height;
+      lines.forEach((line, i) =>
+        ink.fillText(
+          line,
+          width / 2,
+          middle + (i - (lines.length - 1) / 2) * tall * 1.2,
+          width * 0.92,
+        ),
+      );
+      ink.restore();
+    }
+  };
 
   const drawnOn = () => {
     if (canvas !== null) return page.document.querySelector(canvas);
@@ -63,11 +102,17 @@ export function installFilmPictures(page, film, { width, height, canvas }) {
       });
       return encoder.audioCodec;
     },
+    /** Words that go over the pictures from here on, by the film's own seconds. */
+    write(list, fps) {
+      titles = list;
+      rate = fps;
+    },
     /** The canvas as it is at this moment. Encoded where an encoder is open, and otherwise what is returned. */
     take(index) {
       const from = drawnOn();
       if (from === null) throw new Error('there is no canvas in the page to film');
       put(from, from.width, from.height);
+      words(index);
       if (encoder !== null) return encode(index).then(() => null);
       return new Promise((resolve) => sheet.toBlob(resolve, 'image/jpeg', QUALITY)).then(text);
     },
@@ -75,6 +120,7 @@ export function installFilmPictures(page, film, { width, height, canvas }) {
     async give(index, png) {
       const picture = await page.createImageBitmap(await (await bytes(png)).blob());
       put(picture, picture.width, picture.height);
+      words(index);
       picture.close();
       await encode(index);
     },

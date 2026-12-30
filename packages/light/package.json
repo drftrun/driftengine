@@ -1,0 +1,59 @@
+{
+  "name": "@driftengine/light",
+  "version": "4.34.0",
+  "description": "The light of a DriftEngine level baked with no other program: laid out, path traced, cleaned and made into pages",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "drift-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./workers": {
+      "drift-source": "./src/workers.ts",
+      "types": "./dist/workers.d.ts",
+      "default": "./dist/workers.js"
+    },
+    "./package.json": "./package.json",
+    "./*": "./*"
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.test.ts",
+    "native",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "sideEffects": false,
+  "author": "Drift Technologies",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/drftrun/driftengine.git",
+    "directory": "packages/light"
+  },
+  "homepage": "https://github.com/drftrun/driftengine#readme",
+  "bugs": "https://github.com/drftrun/driftengine/issues",
+  "keywords": [
+    "driftengine",
+    "lightmap",
+    "light-baking",
+    "path-tracing",
+    "game-engine"
+  ],
+  "scripts": {
+    "prepack": "node ../../scripts/build.mjs @driftengine/light"
+  },
+  "dependencies": {
+    "@driftengine/assets": "^4.34.0",
+    "@driftengine/core": "^4.34.0",
+    "@driftengine/drft": "^4.34.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

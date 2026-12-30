@@ -60,6 +60,8 @@ describe('the draws WebGL2 holds back', () => {
     'unregisterPickable',
     'onContextLost',
     'onContextRestored',
+    'onOutOfMemory',
+    'heldBytes',
     'textWidth',
     'snapTextCellSize',
     'compiledSinceReady',

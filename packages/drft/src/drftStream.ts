@@ -29,6 +29,13 @@ import {
   CHUNK_INST,
   CHUNK_REGN,
   CHUNK_LVOL,
+  CHUNK_DATA,
+  CHUNK_LMAP,
+  CHUNK_LMBD,
+  CHUNK_LPRB,
+  CHUNK_SEAL,
+  CHUNK_SHDE,
+  CHUNK_SHDW,
   CHUNK_LITE,
   CHUNK_SDFV,
   CHUNK_COLL,
@@ -48,7 +55,14 @@ import {
   CHUNK_MNRM,
 } from './drftFormat.ts';
 import type { DrftChunk, DrftHead, DrftMaterial, DrftSplatBlock } from './drftFormat.ts';
-import { readHead, readMaterials, readMesh, readSplatBlock, readTexture } from './drftRead.ts';
+import {
+  readHead,
+  readMaterials,
+  readMesh,
+  readShadowMesh,
+  readSplatBlock,
+  readTexture,
+} from './drftRead.ts';
 import type { DrftTexture } from './drftRead.ts';
 import type { AnimationClip, DrftSkin } from './animationData.ts';
 import type { DrftNode } from './drftSkin.ts';
@@ -79,6 +93,17 @@ import { RegionLedger, readRegion } from './drftRegions.ts';
 import { readLightVolume } from './drftLightVolume.ts';
 import type { DrftLightVolume } from './drftLightVolume.ts';
 import type { DrftRegion } from './drftRegions.ts';
+import { readData } from './drftData.ts';
+import type { DrftData } from './drftData.ts';
+import { readShades, withShades } from './drftShade.ts';
+import { readLightBinds } from './drftLightBinds.ts';
+import type { DrftLightBind } from './drftLightBinds.ts';
+import { readLightPage } from './drftLightPage.ts';
+import type { DrftLightPage } from './drftLightPage.ts';
+import { readLightSamples } from './drftLightSamples.ts';
+import type { DrftLightSamples } from './drftLightSamples.ts';
+import type { DrftShadowMesh } from './drftWrite.ts';
+import { SealedError } from './sealed.ts';
 import { type NavPolyMesh, readNavm } from './navm.ts';
 import { type EntsScene, readEnts } from './ents.ts';
 
@@ -183,6 +208,15 @@ export interface DrftStreamHandlers {
   readonly onRegion?: (region: DrftRegion) => void;
   /** A world's summed lights, once, when `LVOL` lands. See `drftLightVolume.ts`. */
   readonly onLightVolume?: (volume: DrftLightVolume) => void;
+  /** Which mesh wears which page of baked light: ahead of every mesh. */
+  readonly onLightBinds?: (binds: readonly DrftLightBind[]) => void;
+  /** A page of baked light: ahead of the first mesh that wears it. */
+  readonly onLightPage?: (page: DrftLightPage, ordinal: number) => void;
+  readonly onLightSamples?: (samples: DrftLightSamples) => void;
+  /** A mesh that casts a shadow and is not drawn. */
+  readonly onShadow?: (shadow: DrftShadowMesh, ordinal: number) => void;
+  /** A block of the game's own. */
+  readonly onData?: (block: DrftData) => void;
   /** The lights the scene was authored with, once, when `LITE` lands. See `drftLights.ts`. */
   readonly onLights?: (lights: readonly DrftLight[]) => void;
   /**
@@ -271,6 +305,7 @@ export class DrftStream {
   private head: DrftHead | null = null;
   private meshCount = 0;
   private materialCount = 0;
+  private shades: ReturnType<typeof readShades> | null = null;
   private textureCount = 0;
   private splatBlockCount = 0;
   private manifestSent = false;
@@ -570,6 +605,23 @@ export class DrftStream {
       const region = readRegion(buffer, chunk.offset, chunk.byteLength, meshes);
       this.regions.admit(region);
       this.handlers.onRegion?.(region);
+    } else if (chunk.code === CHUNK_LMBD) {
+      this.handlers.onLightBinds?.(readLightBinds(buffer, chunk.offset, chunk.byteLength));
+    } else if (chunk.code === CHUNK_LMAP) {
+      this.handlers.onLightPage?.(
+        readLightPage(buffer, chunk.offset, chunk.byteLength),
+        chunk.index,
+      );
+    } else if (chunk.code === CHUNK_LPRB) {
+      this.handlers.onLightSamples?.(readLightSamples(buffer, chunk.offset, chunk.byteLength));
+    } else if (chunk.code === CHUNK_SHDE) {
+      this.shades = readShades(buffer, chunk.offset, chunk.byteLength);
+    } else if (chunk.code === CHUNK_SHDW) {
+      this.handlers.onShadow?.(readShadowMesh(buffer, chunk), chunk.index);
+    } else if (chunk.code === CHUNK_DATA) {
+      this.handlers.onData?.(readData(buffer, chunk.offset, chunk.byteLength));
+    } else if (chunk.code === CHUNK_SEAL) {
+      throw new SealedError('no key');
     } else if (chunk.code === CHUNK_LVOL) {
       this.handlers.onLightVolume?.(readLightVolume(buffer, chunk.offset, chunk.byteLength));
     } else if (chunk.code === CHUNK_COLL) {
@@ -604,7 +656,7 @@ export class DrftStream {
       /* The level the file gave it, not the order it happened to arrive in. */
       this.handlers.onLod?.(readMesh(buffer, chunk), chunk.index);
     } else if (chunk.code === CHUNK_MATL) {
-      const materials = readMaterials(buffer, chunk);
+      const materials = withShades(readMaterials(buffer, chunk), this.shades);
       this.materialCount = materials.length;
       this.handlers.onMaterials?.(materials);
     } else if (chunk.code === CHUNK_TEXS) {

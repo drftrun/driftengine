@@ -17,7 +17,7 @@ areas: ['capture']
 `@driftengine/capture` turns a video of a place into a scene: a surface, a collider a character can
 stand on, the surface's colours separated from the light they were filmed under, and the scene cut
 into regions proposed as entities. It runs on the player's own device, in a browser or on the
-native host, and never fetches: the models' weights are files a game ships. It costs 72,615 bytes
+native host, and never fetches: the models' weights are files a game ships. It costs 79,876 bytes
 gzipped, and nothing in core imports it.
 
 Each stage states its maturity, measured on real handheld clips, and this chapter repeats those

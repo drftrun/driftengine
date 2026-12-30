@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { packGlyphs, metricsDocument, runSet } from './sdf-font-lib.mjs';
+import { packGlyphs, metricsDocument, runSet } from '../packages/cli/src/font/lib.mjs';
 
 /*
  * The packer is the part with arithmetic in it, so it is the part that gets tested. The

@@ -20,6 +20,10 @@
  *       ],
  *     });
  *
+ * or from a list of shots, which it cuts on the beat, joins and makes in every size a store wants (`filmShots.mjs`):
+ *
+ *     node node_modules/@driftengine/media/scripts/film.mjs trailer.json
+ *
  * A screen recorder keeps what a machine managed. Here the page's clock stands still between two pictures (`filmClock.mjs`), so every one of them is
  * there and each is exactly one picture later than the one before, on a machine that draws eight a second as on one that draws two hundred. What the page
  * sounds like is rendered by the same clock (`filmSound.mjs`), so it is as exact. Nothing is asked of the page: a deployed build is filmed as it is.
@@ -76,6 +80,10 @@ export async function film({
   script = [],
   /** Done in the page before every picture, with the seconds of the film and the picture's number: a function that names nothing outside itself, or its text. */
   each = null,
+  /** What answers in the page which keys are held from its first picture on, as text: for whoever knows what is done and not which keys that is. */
+  heldBy = null,
+  /** Words over the pictures: `{ text, at, for, place, size }`, in seconds, `place` being `middle`, `low` or `high` and `size` a share of its height. */
+  titles = [],
   /** `page` for what the page plays, or `none`. */
   sound = 'page',
   /** A file to lay under it from its first picture on, in anything the browser can decode. */
@@ -133,6 +141,9 @@ export async function film({
         scratch,
       });
       const player = playerOf(page);
+      if (titles.length > 0)
+        await page.eval(`film.pictures.write(${JSON.stringify(titles)}, ${fps}), 0`);
+      if (heldBy !== null) await player({ hold: await page.eval(heldBy) });
       const from = await page.eval('film.now() / 1000');
       for (let i = -before; i < pictures; i += 1) {
         for (const what of plan.get(i) ?? []) await player(what);
@@ -523,7 +534,12 @@ async function main() {
       },
       ...{ script: text, sound: text, track: text, 'track-gain': text, canvas: text, scale: text },
       ...{ backend: text, bitrate: text, encoder: text },
-      ...{ page: { type: 'boolean' }, phone: { type: 'boolean' }, headed: { type: 'boolean' } },
+      ...{
+        page: { type: 'boolean' },
+        phone: { type: 'boolean' },
+        headed: { type: 'boolean' },
+        again: { type: 'boolean' },
+      },
     },
   });
   /* A script is a list of moments, or an object with that and any other option. What is typed goes before what is written. */
@@ -553,6 +569,13 @@ async function main() {
   if (values['track-gain'] !== undefined) typed.trackGain = Number(values['track-gain']);
   if (values.headed) typed.headless = false;
   if (values.size !== undefined) [typed.width, typed.height] = values.size.split('x').map(Number);
+  /* A list of shots is a file and no address. */
+  if (positionals[0]?.endsWith('.json')) {
+    const list = JSON.parse(await readFile(positionals[0], 'utf8'));
+    const { filmShots } = await import('./filmShots.mjs');
+    await filmShots({ ...list, ...typed }, { film, again: values.again === true });
+    return;
+  }
   if (positionals[0] !== undefined) typed.url = positionals[0];
   await film({ ...written, ...typed });
 }

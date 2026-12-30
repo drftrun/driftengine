@@ -1,3 +1,4 @@
+import type * as Played from '@driftengine/core/scripts/play.mjs';
 import type { Game, Page } from './game.ts';
 import type { Content } from './protocol.ts';
 
@@ -12,10 +13,21 @@ export interface Step {
   readonly ms?: number;
   readonly click?: readonly number[];
   readonly drag?: readonly number[];
+  /** Fingers on glass, each `[x, y, x, y]`, all at once: one is a swipe, two a pinch. */
+  readonly fingers?: readonly (readonly number[])[];
+  /** A gamepad held like this for `ms`, and let go of. */
+  readonly pad?: Played.PadTold;
+  /** `[x, y, down]`, in pixels. */
+  readonly wheel?: readonly number[];
+  /** `[alpha, beta, gamma]` in degrees, and it stays so. */
+  readonly tilt?: readonly number[];
   readonly wait?: number;
   readonly eval?: string;
   readonly shot?: string;
 }
+
+/** The part of the installed engine's `play.mjs` this goes by. */
+export type PlayModule = Pick<typeof Played, 'padScript' | 'padTold' | 'touchesBetween'>;
 
 export const MOST_SHOTS = 6;
 
@@ -89,6 +101,7 @@ export async function play(
   steps: readonly Step[],
   signal: AbortSignal,
   tell: (done: number, said: string) => void,
+  { padTold, touchesBetween }: PlayModule,
 ): Promise<{ readonly said: string[]; readonly pictures: Content[] }> {
   const said: string[] = [];
   const pictures: Content[] = [];
@@ -138,6 +151,56 @@ export async function play(
       }
       await pointer(page, 'mouseReleased', x1, y1);
       said.push(`dragged from ${x0}, ${y0} to ${x1}, ${y1}`);
+    }
+    if (step.fingers !== undefined) {
+      const ways = step.fingers.map(
+        (one) => [pair(one, 0, 'a finger'), pair(one, one.length > 2 ? 2 : 0, 'a finger')] as const,
+      );
+      const moves = Math.max(2, Math.round((step.ms ?? 300) / 16));
+      let on = new Map<number, { x: number; y: number }>();
+      const go = async (t: number | null): Promise<void> => {
+        const next = new Map(
+          t === null
+            ? []
+            : ways.map(([a, b], id) => [
+                id,
+                { x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t },
+              ]),
+        );
+        for (const told of touchesBetween(on, next))
+          await page.call('Input.dispatchTouchEvent', told);
+        on = next;
+      };
+      for (let m = 0; m <= moves; m++) {
+        await go(m / moves);
+        await sleep(16);
+      }
+      await go(null);
+      said.push(`${ways.length} ${ways.length === 1 ? 'finger' : 'fingers'} over the glass`);
+    }
+    if (step.pad !== undefined) {
+      await page.eval(padTold(step.pad));
+      await sleep(step.ms ?? 100);
+      await page.eval(padTold({}));
+      said.push(`a gamepad held ${JSON.stringify(step.pad)} for ${step.ms ?? 100} ms`);
+    }
+    if (step.wheel !== undefined) {
+      const [x, y] = pair(step.wheel, 0, 'wheel');
+      await page.call('Input.dispatchMouseEvent', {
+        type: 'mouseWheel',
+        x,
+        y,
+        deltaX: 0,
+        deltaY: step.wheel[2] ?? 100,
+      });
+      await sleep(50);
+      said.push(`turned the wheel by ${step.wheel[2] ?? 100} at ${x}, ${y}`);
+    }
+    if (step.tilt !== undefined) {
+      const [alpha = 0, beta = 0, gamma = 0] = step.tilt;
+      await page.call('DeviceOrientation.setDeviceOrientationOverride', { alpha, beta, gamma });
+      await sleep(50);
+      said.push(`held the device at ${alpha}, ${beta}, ${gamma} degrees`);
     }
     if (step.wait !== undefined) {
       await sleep(step.wait);

@@ -90,3 +90,41 @@ export function ambientFromSH(
     out[c] = Math.max(sum, 0);
   }
 }
+
+/** Floats of `sidesOfAmbient`: four to a side, the last of them nothing. */
+export const AMBIENT_SIDES_FLOATS = 24;
+const SIDES = [1, 0, 0, -1, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 1, 0, 0, -1] as const;
+
+/**
+ * The ambient from each of six sides, x and against it, y and z alike, into `out`: what smoke is lit by, which has no one way it faces. From a draw's own nine coefficients where `packed` has them (`setAmbientSH`), so a puff in a dark
+ * cellar is dark; and the frame's one ambient from every side where it has not, which is what smoke was always lit by. A side's light is never less than none, whatever the coefficients swing to.
+ */
+export function sidesOfAmbient(
+  packed: Float32Array,
+  ambient: ArrayLike<number>,
+  out: Float32Array,
+): void {
+  const isOwn = packed[AMBIENT_SH_VALUES] === 1;
+  for (let side = 0; side < 6; side += 1) {
+    const x = SIDES[side * 3] as number;
+    const y = SIDES[side * 3 + 1] as number;
+    const z = SIDES[side * 3 + 2] as number;
+    for (let c = 0; c < 3; c += 1) {
+      out[side * 4 + c] = isOwn
+        ? Math.max(
+            0,
+            0.282095 * (packed[c] as number) +
+              0.488603 *
+                BAND[1] *
+                (y * (packed[3 + c] as number) +
+                  z * (packed[6 + c] as number) +
+                  x * (packed[9 + c] as number)) +
+              BAND[2] *
+                (0.315392 * (3 * z * z - 1) * (packed[18 + c] as number) +
+                  0.546274 * (x * x - y * y) * (packed[24 + c] as number)),
+          )
+        : (ambient[c] as number);
+    }
+    out[side * 4 + 3] = 0;
+  }
+}

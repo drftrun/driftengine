@@ -99,7 +99,7 @@ attribution, and this entry is here because the work deserves one. The file made
 **These and the fonts below are the only third-party-derived files actually committed to this tree**,
 which is why this entry matters more than those above it. `demo/dev/public/fonts/latin/atlas.png` and
 `demo/dev/public/fonts/arabic-run/atlas.png` are signed-distance-field atlases baked by
-`npm run sdf-font` from two system fonts. A rasterised, distance-transformed atlas is a derivative
+`driftengine font` from two system fonts. A rasterised, distance-transformed atlas is a derivative
 of the original outlines, so each carries its original's licence.
 
 - **DejaVu Sans** — `latin/`. **Bitstream Vera License**, with the DejaVu changes themselves in the

@@ -29,7 +29,8 @@ import { cullCutoff } from './cullClusters.ts';
 import { INSTANCE_FLOATS, instanceSphereInto } from './instances.ts';
 import { RangeAlloc } from './rangeAlloc.ts';
 import { sceneShadowBounds } from './shadowCamera.ts';
-import { GPU_DRIVEN_VERTEX_FLOATS, glowOf } from './sceneUpload.ts';
+import { packLightUv } from './lightPages.ts';
+import { GPU_DRIVEN_VERTEX_FLOATS, glowOf, lightUvsOf } from './sceneUpload.ts';
 
 import type { GpuDrivenMesh } from './sceneUpload.ts';
 
@@ -323,6 +324,7 @@ export class StreamingScene {
     /* The interleave the pass used to do at construction, in the order its shaders index. */
     const uvs = mesh.uvs;
     const glow = glowOf(mesh, 'added');
+    const light = lightUvsOf(mesh, 'added');
     const rows = this.rowsFor(vertexCount);
     for (let v = 0; v < vertexCount; v += 1) {
       const to = v * GPU_DRIVEN_VERTEX_FLOATS;
@@ -334,6 +336,8 @@ export class StreamingScene {
       rows[to + 9] = uvs === undefined ? 0 : (uvs[v * 2] as number);
       rows[to + 10] = uvs === undefined ? 0 : (uvs[v * 2 + 1] as number);
       rows[to + 11] = glow === undefined ? 0 : (glow[v] as number);
+      rows[to + 12] =
+        light === undefined ? 0 : packLightUv(light[v * 2] as number, light[v * 2 + 1] as number);
     }
 
     /* **Rebased onto the scene**, because the indices arrive addressing the mesh they came from. */

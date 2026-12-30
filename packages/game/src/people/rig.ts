@@ -7,35 +7,12 @@
  * A person faces +z with y up, so their left is +x. They are built with the arms half raised, because a body built with
  * its arms down has no skin between the arm and the side to lift.
  */
+import { PERSON_JOINTS } from '@driftengine/animation';
 import type { Joint } from '@driftengine/drft';
 import type { Support } from './support.ts';
 
 /** The bones every made person has, by name, each after the one it hangs from. */
-export const JOINTS = [
-  'hips',
-  'spine',
-  'chest',
-  'neck',
-  'head',
-  'leftShoulder',
-  'leftUpperArm',
-  'leftLowerArm',
-  'leftHand',
-  'leftFingers',
-  'rightShoulder',
-  'rightUpperArm',
-  'rightLowerArm',
-  'rightHand',
-  'rightFingers',
-  'leftUpperLeg',
-  'leftLowerLeg',
-  'leftFoot',
-  'leftToe',
-  'rightUpperLeg',
-  'rightLowerLeg',
-  'rightFoot',
-  'rightToe',
-] as const;
+export const JOINTS = PERSON_JOINTS;
 export type JointName = (typeof JOINTS)[number];
 
 const PARENTS: Readonly<Record<JointName, JointName | null>> = {

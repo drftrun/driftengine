@@ -177,6 +177,11 @@ test('the package count the root README states is the number of packages', () =>
     'twenty-eight': 28,
     'twenty-nine': 29,
     thirty: 30,
+    'thirty-one': 31,
+    'thirty-two': 32,
+    'thirty-three': 33,
+    'thirty-four': 34,
+    'thirty-five': 35,
   };
   const stated = WORDS[match[1].toLowerCase()];
   assert.ok(stated !== undefined, `unrecognised number word "${match[1]}"`);
@@ -243,6 +248,7 @@ const QUOTED = {
   texture: { fixture: 'texture-only', over: null },
   nav: { fixture: 'nav-only', over: null },
   animator: { fixture: 'animator-only', over: null },
+  light: { fixture: 'light-only', over: null },
   hair: { fixture: 'core-and-hair', over: 'core-only' },
   tools: { fixture: 'tools-only', over: null },
   capture: { fixture: 'capture-only', over: null },
@@ -311,6 +317,36 @@ test('the sizes in the root README table are the measured ones too', () => {
 });
 
 /**
+ * The manual quotes the same costs, a page for each package, and nothing read them until 2026-12-30: ten pages did, and nine were wrong, `drft` by two fifths. A page may quote the size of any package it says it is about.
+ */
+test('a page of the manual that quotes a size quotes the measured one', () => {
+  const manual = path.join(ROOT, 'docs', 'manual');
+  const wrong = [];
+  let quoted = 0;
+  for (const name of readdirSync(manual, { recursive: true, encoding: 'utf8' })) {
+    if (!name.endsWith('.md')) continue;
+    const text = readFileSync(path.join(manual, name), 'utf8');
+    const about = [
+      ...(/^packages: \[(.*)\]$/m.exec(text)?.[1] ?? '').matchAll(/@driftengine\/([\w-]+)/g),
+    ]
+      .map(([, dir]) => sizeStrings(dir))
+      .filter((sizes) => sizes !== null);
+    for (const [, said, unit] of text.matchAll(/([0-9][0-9.,]*) (KB|bytes)\s+gzipped/g)) {
+      quoted += 1;
+      if (!about.some(({ kb, bytes }) => [kb, bytes].includes(`${said} ${unit}`)))
+        wrong.push(
+          `${name}: says ${said} ${unit}; ${about.map(({ kb }) => kb).join(', ') || 'no package named'}`,
+        );
+    }
+  }
+  assert.ok(
+    quoted > 5,
+    'no page quotes a size: they are written another way now, and this reads nothing',
+  );
+  assert.deepEqual(wrong, [], `stale sizes in the manual:\n  ${wrong.join('\n  ')}`);
+});
+
+/**
  * Every package's cost, in the root table's own column.
  *
  * **The column exists because the prose did not work.** A size used to be a bolded phrase at the
@@ -328,6 +364,7 @@ const COLUMN = {
   texture: { fixture: 'texture-only' },
   nav: { fixture: 'nav-only' },
   animator: { fixture: 'animator-only' },
+  light: { fixture: 'light-only' },
   hair: { fixture: 'core-and-hair', over: 'core-only' },
   tools: { fixture: 'tools-only' },
   capture: { fixture: 'capture-only' },
@@ -353,6 +390,8 @@ const COLUMN = {
   create: { words: 'a command' },
   /* Started by a coding agent on a developer's machine, and the same. */
   mcp: { words: 'a command' },
+  /* What a developer and their agent type, in a project or in its build. */
+  cli: { words: 'a command' },
 };
 
 test('the root README states a cost for every package, and it is the measured one', () => {
@@ -542,10 +581,10 @@ test('every package declares the licence the tree carries', () => {
  * symlink into the tree, where every file exists whatever `files` says. The defect only appears
  * once somebody installs from the registry, which is the worst possible moment to find it.
  *
- * Excluded: tests, snapshots and TypeScript configs, which a consumer never reaches for.
+ * Excluded: tests, what they alone read with (`test/`), snapshots and TypeScript configs, which a consumer never reaches for.
  */
 test('a package ships every file it tracks', () => {
-  const SKIP = /(\.test\.(ts|mjs)$)|(__snapshots__\/)|(^tsconfig)|(\.tsbuildinfo$)/;
+  const SKIP = /(\.test\.(ts|mjs)$)|(^test\/)|(__snapshots__\/)|(^tsconfig)|(\.tsbuildinfo$)/;
   const missing = [];
   for (const { dir } of packages()) {
     const root = path.join(PACKAGES, dir);

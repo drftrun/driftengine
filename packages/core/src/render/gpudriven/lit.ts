@@ -85,6 +85,10 @@ export interface LitSurface {
    * stated cost.
    */
   readonly occlusion?: number;
+  /** What a page of baked light has here, answered by the normal, before the surface's own colour: `bakedLight` of the shading pass. */
+  readonly baked?: readonly [number, number, number];
+  /** 1 where that page holds the light from every side, which is then not added again but for what a metal stands on. */
+  readonly ambientHeld?: number;
 }
 
 /** The frame's one directional light and its hemispheric fill. */
@@ -315,7 +319,10 @@ export function litColour(
      */
     const base =
       albedo *
-        (ambient + (environment.lightColour[channel] as number) * ndl * shade * (1 - metal)) +
+        (ambient * (1 - (surface.ambientHeld ?? 0) * (1 - metal)) +
+          ((environment.lightColour[channel] as number) * ndl * shade +
+            (surface.baked?.[channel] ?? 0)) *
+            (1 - metal)) +
       highlight * (1 - metal);
     /*
      * **What a metal reflects is the room through itself**, which is the other half of "a metal is

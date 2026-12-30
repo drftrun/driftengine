@@ -44,6 +44,8 @@ export class PackWriter {
   readonly needs = new Set<string>();
   /** What was left out or left alone, one sentence each, for the person packing. */
   readonly left = new Set<string>();
+  /** What was kept though this could not say what it is for, one sentence each. */
+  readonly kept = new Set<string>();
   private length = 0;
   private plain = 0;
   private readonly carried = new Map<number, number>();

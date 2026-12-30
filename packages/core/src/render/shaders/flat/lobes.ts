@@ -123,6 +123,9 @@ const float PENUMBRA_FADE = 1.6;
  */
 const float MAX_FILTER_RADIUS = 0.25;
 
+/* How far off a surface its place in a lamp's map is looked for, in metres. */
+const float LAMP_OFFSET = 0.015;
+
 /**
  * The weight below which a point light's shadow is not looked up at all.
  *

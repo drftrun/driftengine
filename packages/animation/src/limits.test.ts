@@ -132,6 +132,48 @@ describe('a ball', () => {
     expect(apart(out, oblique(108.206, 6.983))).toBeLessThan(0.05);
   });
 
+  it('AN ELBOW IS OUT OF THE PLANE IT FOLDS IN BY AS MUCH HOWEVER FAR IT IS FOLDED, and turned over by as much', () => {
+    const elbow: JointLimit = {
+      ...SHOULDER,
+      swing: [155, 5, 20, 20],
+      twist: [-60, 70],
+      folds: true,
+    };
+    const limits = new JointLimits(JOINTS, createPose(2), [elbow], 'report');
+    /* Folded about the line across it, then leant to its side about the line across both, and then turned over about its own length. */
+    const elbowAt = (fold: number, out: number, over = 0): quat =>
+      chain(ahead(fold), turn(Z, out), turn([0, -1, 0], over));
+    const past = (fold: number, out: number, over = 0): number =>
+      limits.pastOf(0, elbowAt(fold, out, over));
+    /* As a ball, folded by 140 and 15 out of it was 41 past, and one of 150 was 57. */
+    for (const fold of [0, 45, 90, 110, 125, 140, 150]) {
+      for (const out of [0, 5, 10, 15, 19.9]) {
+        expect([fold, out, past(fold, out)]).toEqual([fold, out, 0]);
+        expect([fold, -out, past(fold, -out)]).toEqual([fold, -out, 0]);
+      }
+      expect(past(fold, 25), `${fold}`).toBeCloseTo(5, 1);
+      expect(past(fold, 10, 69.9), `${fold}`).toBe(0);
+      expect(past(fold, 10, 80), `${fold}`).toBeCloseTo(10, 1);
+      expect(past(fold, -10, -80), `${fold}`).toBeCloseTo(20, 1);
+      expect(limits.foldOf(0, elbowAt(fold, 12, 30)).map((x) => Math.round(x * 100) / 100)).toEqual(
+        [fold, -12, 30],
+      );
+    }
+    /* Straight, and the wrong way by more than it goes; folded farther than it does. */
+    expect(past(-4.9, 0)).toBe(0);
+    expect(past(-15, 10)).toBeCloseTo(10, 1);
+    expect(past(165, 0)).toBeCloseTo(10, 1);
+    /* Put right each by itself, the others as they were. */
+    const [back, far] = held(elbow, elbowAt(140, 35, 90));
+    expect(far).toBeCloseTo(20, 1);
+    expect(apart(back, elbowAt(140, 20, 70))).toBeLessThan(0.05);
+    const [soft] = held(elbow, elbowAt(140, 35, 0), 'soft');
+    const [fold, out, over] = limits.foldOf(0, soft);
+    expect(Math.abs(fold! - 140) + Math.abs(over!)).toBeLessThan(0.05);
+    expect(Math.abs(out!)).toBeGreaterThan(17);
+    expect(Math.abs(out!)).toBeLessThan(20);
+  });
+
   it('TWISTS ABOUT ITS BONE only so far, wherever the bone points', () => {
     const [out, past] = held(SHOULDER, chain(ahead(90), turn([0, -1, 0], 130)));
     expect(past).toBeCloseTo(40, 1);

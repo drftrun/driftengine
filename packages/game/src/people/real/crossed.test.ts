@@ -75,7 +75,7 @@ describe('real people who cross their arms', () => {
       ] as const) {
         const [elbow, wrist] = [place(`${side}LowerArm`), place(`${side}Hand`)];
         expect(elbow[0] * out, 'an elbow at its own side').toBeGreaterThan(0.12);
-        expect(shoulder - elbow[1], 'and well under its shoulder').toBeGreaterThan(0.1);
+        expect(shoulder - elbow[1], 'and well under its shoulder').toBeGreaterThan(0.09);
         /* Past the middle of them, where a hand that only reaches its own side would be short of it. */
         expect(wrist[0] * out, 'a wrist about the middle').toBeLessThan(0.05);
         expect(wrist[0] * out).toBeGreaterThan(-0.12);

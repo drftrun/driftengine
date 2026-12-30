@@ -78,6 +78,8 @@ test('prose that mentions an import is prose', () => {
   assert.deepEqual(importsIn("// import { a } from 'pkg';"), []);
   assert.deepEqual(importsIn("/**\n * Reached by `import x from 'pkg'`.\n */"), []);
   assert.deepEqual(importsIn('throw new Error(\'cannot import "pkg" here\');'), []);
+  /* The word as a name and in quotes on one line, with another string after it. */
+  assert.deepEqual(importsIn("const from = args['from'] === undefined ? 'here' : 'there';"), []);
   assert.deepEqual(importsIn('const label = `the delta ${from.name} in the root`;'), []);
 });
 

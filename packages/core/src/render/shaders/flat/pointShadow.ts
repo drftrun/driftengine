@@ -13,6 +13,7 @@
  * picture and is its own change.
  */
 import { MAX_SHADOW_FILTER_TAPS } from '../../renderQuality.ts';
+import { LAMP_SLACK_SHIFT, LAMP_SLACK_STEP } from '../../lampSlack.ts';
 import { LAMP_RING_TAPS, TAPS_AGREE } from '../../shadowMap.ts';
 import { LIT_OUTPUT_TRANSFORM_GLSL } from '../outputTransform.ts';
 import { LAMP_GLASS_GLSL } from './lampGlass.ts';
@@ -48,6 +49,49 @@ float tapStrength(float receiverDistance, float occluderDistance, float sourceRa
   float spread = max(receiverDistance - occluderDistance, 0.0) / max(occluderDistance, 0.05);
   float penumbra = clamp(sourceRadius * spread * PENUMBRA_FADE, 0.0, 1.0);
   return 1.0 - penumbra * penumbra;
+}
+
+/* How steep a surface may stand to a lamp and still be followed. With the surfaces' models, which come after this and are what says it: models.ts. */
+float lampSteepest();
+/* And with what radius it can bend at the most, in metres, whatever a triangle of it says. */
+float lampBendsWithin();
+
+/*
+ * The way the mesh faces here, and as long as the radius it bends with, in metres: written before the lamps are gone through, where a derivative may be taken.
+ *
+ * Two things in one, because both are held through all of that loop, where a card with few registers has none to spare: with the radius beside it every program with
+ * lamps kept a register in memory on an Intel one, and only the way a normal points is asked of it.
+ */
+vec3 lampFace;
+vec3 bentFace() {
+      /* From the eye, for the numbers that leaves far from the world's middle. And neither that nor the normal is asked for as the sun's half of this stage asks for it: what is
+     the same is worked out once and held from there to here, which was three registers through all of the sun's filter. */
+  float radius = min(length(fwidth(vWorldPos - uCameraPos)) / max(length(fwidth(vNormal)), 1e-6), lampBendsWithin());
+    return vNormal * max(radius, 1e-3);
+}
+
+/*
+ * The surface's own plane as a lamp sees it: how much farther its ray goes for a step across it, along each of the two ways taps are placed in. The normal
+ * the mesh has and not the one a map leans it by: a map says how a texel faces, and the surface is where it is.
+ */
+vec2 lampPlane(vec3 fwd, vec3 alongX, vec3 alongY) {
+  float facing = dot(lampFace, fwd);
+  vec2 lean = -vec2(dot(lampFace, alongX), dot(lampFace, alongY)) / (facing < 0.0 ? min(facing, -1e-6) : max(facing, 1e-6));
+  float steep = length(lean);
+  float steepest = lampSteepest();
+  return steep > steepest ? lean * (steepest / steep) : lean;
+}
+
+/*
+ * How much nearer the lamp what shades a place has to be, in metres: two centimetres, and what the map can be off by on a surface that steep (lampSlack.ts), which is
+ * never more than the radius the surface bends with. Nothing of a ball is more than that nearer than the edge it is seen by, and where nothing bends there is no end to it.
+ *
+ * Without that what the map can be off by was the whole answer. At eleven metres it is 85 cm on a surface that is nearly edge on: a floor needs it, and
+ * somebody thirty centimetres thick was shone through, as a bright patch inside of an arm. What it gives up is a flat thing that is thin, which says of itself
+ * what a floor does.
+ */
+float lampSlack(float dist, vec2 plane) {
+  return 0.02 + min(float(uLightFalloff >> ${LAMP_SLACK_SHIFT}) * ${LAMP_SLACK_STEP} * dist * length(plane), length(lampFace));
 }
 
 float pointShadow(
@@ -87,12 +131,6 @@ float pointShadow(
    * knob and the same meaning it has always had for the other side of the transaction.
    */
   if (dist <= near) return 1.0;
-
-  // Modest depth bias only. The heavy lifting is done by offsetting the
-  // sample position along the surface normal before this is called — see the
-  // call site — which is the cure for grazing receivers that depth bias alone
-  // cannot fix without peter-panning.
-  float bias = 0.04 + dist * 0.015;
 
   /*
    * Penumbra from the emitter's actual size.
@@ -187,38 +225,48 @@ float pointShadow(
    * \`gl_FragCoord.x\` is the pixel's centre, so truncating it is the pixel's own column.
    */
   float angle = float(int(gl_FragCoord.x) & 1) * PCF_PAIR_TURN;
-  float ca = cos(angle);
-  float sa = sin(angle);
+  float ca = cos(angle) * radius;
+  float sa = sin(angle) * radius;
+  /*
+   * **Each tap against the surface's own plane where the tap falls, and not all against the middle.** The disk is up to half a metre wide, and
+   * across that a floor seen at a slant is that much nearer and farther. Held against one distance, all of it had to be let be: a shadow began a hand's width
+   * from the foot that threw it.
+   */
+  vec2 lean = lampPlane(fwd, tu, tv);
+  float seen = dist - lampSlack(dist, lean);
+  /* Turned and as wide as the disk once, before the taps: numbers kept through all of them are registers, which this stage runs out of. */
+  vec3 across = tu * ca + tv * sa;
+  vec3 along = tv * ca - tu * sa;
+  vec2 plane = vec2(lean.x * ca + lean.y * sa, lean.y * ca - lean.x * sa);
 
   float lit = 0.0;
-  float taken = 0.0;
+  /* How many were read is where the count of them stops: a number of its own is a register more, and the plainest surface had one too many on some cards. */
+  int i = 0;
   float lowest = 1.0;
   float highest = 0.0;
-  for (int i = 0; i < ${MAX_SHADOW_FILTER_TAPS}; i++) {
+  for (; i < ${MAX_SHADOW_FILTER_TAPS}; i++) {
     if (i >= uShadowFilterTaps) break;
     /* Where the first taps agree the rest have nothing to add. See LAMP_RING_TAPS. */
     if (i == ${LAMP_RING_TAPS} && highest - lowest < ${TAPS_AGREE}) break;
     vec2 disk = PCF_OFFSETS[i];
-    vec2 turned = vec2(disk.x * ca - disk.y * sa, disk.x * sa + disk.y * ca);
     // Perpendicular to the ray, and *not* scaled by its length: the offsets are
     // an angular perturbation of a direction, which is what the encoding takes.
-    vec3 sampleDir = toFrag + (tu * turned.x + tv * turned.y) * radius;
+    vec3 sampleDir = toFrag + across * disk.x + along * disk.y;
     float stored = textureLod(maps, vec3(octEncode(sampleDir), layer), 0.0).r;
     // Beyond the far plane nothing was rendered: lit.
     float tap = 1.0;
     float storedDistance = stored * far;
-    if (stored < 0.9999 && dist - bias > storedDistance) {
+    if (stored < 0.9999 && seen + dot(disk, plane) > storedDistance) {
       // A point shadow cannot outlive the finite light that casts it, so its
       // occlusion fades smoothly before the light's far plane.
       float reach = shadowReach(max(dist - storedDistance, 0.0), far);
       tap = 1.0 - reach * tapStrength(dist, storedDistance, sourceRadius);
     }
     lit += tap;
-    taken += 1.0;
     lowest = min(lowest, tap);
     highest = max(highest, tap);
   }
-  return lit / max(taken, 1.0);
+  return lit / max(float(i), 1.0);
 }
 
 /**
@@ -270,8 +318,6 @@ float areaShadow(
   /* The near plane says nothing this close to the emitter was rendered; see \`pointShadow\`. */
   if (dist <= near) return 1.0;
 
-  float bias = 0.04 + dist * 0.015;
-
   /*
    * The blocker search, one tap along the centre ray, exactly as the round filter does it. Similar
    * triangles turn the two distances into how much wider than the emitter the penumbra is.
@@ -318,23 +364,31 @@ float areaShadow(
   float angle = float(int(gl_FragCoord.x) & 1) * PCF_PAIR_TURN;
   float ca = cos(angle);
   float sa = sin(angle);
+  /* The surface's own plane, as for a lamp, and the two ways of the disk made ready. See \`pointShadow\`. */
+  vec2 lean = lampPlane(fwd, alongX, alongY);
+  float seen = dist - lampSlack(dist, lean);
+  alongX *= widthX;
+  alongY *= widthY;
+  lean *= vec2(widthX, widthY);
+  vec3 across = alongX * ca + alongY * sa;
+  vec3 along = alongY * ca - alongX * sa;
+  vec2 plane = vec2(lean.x * ca + lean.y * sa, lean.y * ca - lean.x * sa);
 
   float lit = 0.0;
-  float taken = 0.0;
+  int i = 0;
   float lowest = 1.0;
   float highest = 0.0;
-  for (int i = 0; i < ${MAX_SHADOW_FILTER_TAPS}; i++) {
+  for (; i < ${MAX_SHADOW_FILTER_TAPS}; i++) {
     if (i >= uShadowFilterTaps) break;
     /* Where the first taps agree the rest have nothing to add, as for a lamp. See LAMP_RING_TAPS. */
     if (i == ${LAMP_RING_TAPS} && highest - lowest < ${TAPS_AGREE}) break;
     vec2 disk = PCF_OFFSETS[i];
-    vec2 turned = vec2(disk.x * ca - disk.y * sa, disk.x * sa + disk.y * ca);
-    vec3 sampleDir = toFrag + alongX * (turned.x * widthX) + alongY * (turned.y * widthY);
+    vec3 sampleDir = toFrag + across * disk.x + along * disk.y;
     float stored = textureLod(maps, vec3(octEncode(sampleDir), layer), 0.0).r;
     /* Beyond the far plane nothing was rendered: lit. */
     float tap = 1.0;
     float storedDistance = stored * far;
-    if (stored < 0.9999 && dist - bias > storedDistance) {
+    if (stored < 0.9999 && seen + dot(disk, plane) > storedDistance) {
       /* An area light's occlusion cannot outlive the map that carries it either. */
       float reach = shadowReach(max(dist - storedDistance, 0.0), far);
       /* The narrower half extent, for the reason in the header: it is what keeps a strip's
@@ -342,11 +396,10 @@ float areaShadow(
       tap = 1.0 - reach * tapStrength(dist, storedDistance, min(halfX, halfY));
     }
     lit += tap;
-    taken += 1.0;
     lowest = min(lowest, tap);
     highest = max(highest, tap);
   }
-  return lit / max(taken, 1.0);
+  return lit / max(float(i), 1.0);
 }
 ${LAMP_GLASS_GLSL}
 #endif

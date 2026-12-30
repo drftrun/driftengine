@@ -38,7 +38,8 @@ describe('a step of somebody who turns where they stand', () => {
       ] as const) {
         const { round, high } = steps(turns, stops, rate);
         const say = `${turns} until ${stops} at ${rate}`;
-        expect(round.length / rate, say).toBeLessThan(0.3);
+        /* Three tenths of a second, and a picture more for whoever spins on at five hundred and seventy degrees in one: in more of a hurry a foot was thrown where they stop. */
+        expect(round.length / rate, say).toBeLessThan(0.32);
         const goes = round.slice(1).map((one, k) => one - (round[k] as number));
         /* As far as it is off its way in a sixtieth of a second, in metres, with the foot 0.2 from the middle. */
         const off = [0, ...goes, 0]

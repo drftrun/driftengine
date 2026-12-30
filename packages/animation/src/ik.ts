@@ -1,7 +1,9 @@
 import { quat, vec3 } from 'gl-matrix';
 
+import { reachPartly } from './ikPartly.ts';
 import { bendTowardPole } from './ikStraight.ts';
-import { foldTo, keepTip, swingClear, weighed } from './ikKept.ts';
+import { foldTo, keepTip, reachLacks, swingClear, weighed } from './ikKept.ts';
+import type { ReachLacks } from './ikKept.ts';
 import {
   EPSILON,
   angleBetween,
@@ -49,6 +51,20 @@ export interface ReachOptions {
   readonly isPosed?: boolean;
   /** What remembers which side its middle was on, for a pole that comes to lie along the limb. */
   readonly side?: BendSide;
+  /**
+   * The line its middle folds about, as a way in the model, three numbers: a right hand whose thumb goes along it curls as the limb folds, and for both knees of somebody who looks along +z that is +x. **A pole says less and less as it comes to lie along the limb**, a foot kicked up behind and a knee asked for ahead, and then nothing: there the knee is where it folds to about that
+   * line, and it goes over from the one to the other as the angle between limb and pole closes under sixty degrees. Unlike `side` it needs no picture before this one. A pole that was read off the pose by `kneePole` needs neither.
+   */
+  readonly hinge?: ArrayLike<number>;
+  /**
+   * It goes over from how it is posed to the pole as a limb does, folded, swung and rolled by as much as `weight` says, and its joints are not blended (`ikPartly.ts`). **Say it for one that begins to reach with its elbow
+   * elsewhere than the pole asks**: without it an arm that is nearly straight can turn half round about itself from one picture to the next, with elbow and hand where they should be and the skin wrung. The same for all of its
+   * reach and not from a weight of 1 on: elbow and hand are where they are without it, and the upper arm is turned by how its elbow folds, which is the other way to have it there. With `side` it also knows which way an arm
+   * that is all but straight folds, and goes on the way round it began.
+   */
+  readonly startsPosed?: boolean;
+  /** Written to: how far the target is out of its reach, too far for it out straight or too near for it folded as far as it goes. What a check is to fail on, since a limb goes as far as it can and is drawn all the same. */
+  readonly lacks?: ReachLacks;
 }
 /**
  * Which side the middle of a limb was on when it reached last, for a pole that says nothing of it now: one within `WEAK` of the line from where the limb begins to its target is as good to one side as to the other,
@@ -60,9 +76,15 @@ export class BendSide {
   /** Which way the middle was off the line, in the model, of length one. */
   readonly toward = new Float64Array(3);
   isKnown = false;
+  /** The line its middle folds about, in the first bone's own space, and whether that is known: what an arm that is all but straight has no other way to say. */
+  readonly fold = new Float64Array(3);
+  hasFold = false;
+  /** Which way round it goes from the side it is posed on to the pole's: 1 or -1, and 0 before it has. */
+  way = 0;
   /** The limb was put somewhere else: the next pole is believed whatever it is. */
   forget(): void {
-    this.isKnown = this.isWeak = false;
+    this.isKnown = this.isWeak = this.hasFold = false;
+    this.way = 0;
   }
 }
 /** The sine of twenty degrees. */
@@ -94,7 +116,16 @@ export function solveTwoBone(
   poleHint: ArrayLike<number>,
   options: ReachOptions = PLAIN,
 ): boolean {
-  const { limits, weight = 1, tipTurn, ease = 0, isPosed = false, side } = options;
+  const {
+    limits,
+    weight = 1,
+    tipTurn,
+    ease = 0,
+    isPosed = false,
+    side,
+    hinge,
+    startsPosed = false,
+  } = options;
   const joints = skeleton.joints;
   if (joints[mid]?.parent !== root || joints[tip]?.parent !== mid) {
     throw new Error(
@@ -133,9 +164,45 @@ export function solveTwoBone(
     Math.max(slowed(reach, longest, ease), shortest + EPSILON),
     longest - EPSILON,
   );
+  if (options.lacks !== undefined)
+    reachLacks(reach, upper, lower, limits, pose, mid, tip, options.lacks);
   if (weight < 1) weighed.keep(pose, root, mid, tip);
-  const pole = side === undefined ? poleHint : sided(side, poleHint, longest);
+  const asked = hinge === undefined ? poleHint : hinged(poleHint, hinge, longest);
+  const pole = side === undefined ? asked : sided(side, asked, longest);
 
+  if (startsPosed) {
+    reachPartly(skeleton, pose, root, mid, tip, TARGET, pole, distance, weight, limits, side);
+    vec3.subtract(TO_TARGET, TARGET, ROOT_POS);
+    vec3.normalize(TO_TARGET, TO_TARGET);
+  } else reachWholly(skeleton, pose, root, mid, tip, pole, distance, upper, lower, limits);
+  if (limits !== undefined) {
+    swingClear(limits, skeleton, pose, root, TO_TARGET);
+    skeleton.applyPose(pose, root);
+    worldPosition(skeleton, tip, TIP_POS);
+    /* What a joint would not do is told as a hand that is not there. */
+    if (vec3.distance(TIP_POS, TARGET) > longest * SHORT) reachable = false;
+  }
+  if (side !== undefined) seen(side, skeleton, mid);
+  if (tipTurn !== undefined || limits !== undefined) keepTip(limits, skeleton, pose, tip, tipTurn);
+  if (startsPosed) weighed.tipBack(pose, weight);
+  else if (weight < 1) weighed.back(pose, weight);
+  if (weight < 1 || tipTurn !== undefined || limits !== undefined) skeleton.applyPose(pose, root);
+  return reachable;
+}
+
+/** All the way there, in three steps whose order matters. Reads `ROOT_POS`, `MID_POS`, `TIP_POS` and `TARGET`, and leaves `TO_TARGET` as where the limb points. */
+function reachWholly(
+  skeleton: Skeleton,
+  pose: Pose,
+  root: number,
+  mid: number,
+  tip: number,
+  pole: ArrayLike<number>,
+  distance: number,
+  upper: number,
+  lower: number,
+  limits: JointLimits | undefined,
+): void {
   /*
    * **The mid joint first, and the order is the whole of it.** Rotating the root turns its entire
    * subtree, so it changes where the chain *points* and never how long it is — only the mid joint
@@ -182,19 +249,42 @@ export function solveTwoBone(
    */
   rollTowardPole(skeleton, pose, root, mid, pole);
   skeleton.applyPose(pose, root);
-  if (limits !== undefined) {
-    swingClear(limits, skeleton, pose, root, TO_TARGET);
-    skeleton.applyPose(pose, root);
-    worldPosition(skeleton, tip, TIP_POS);
-    /* What a joint would not do is told as a hand that is not there. */
-    if (vec3.distance(TIP_POS, TARGET) > longest * SHORT) reachable = false;
-  }
-  if (side !== undefined) seen(side, skeleton, mid);
-  if (tipTurn !== undefined || limits !== undefined) keepTip(limits, skeleton, pose, tip, tipTurn);
-  if (weight < 1) weighed.back(pose, weight);
-  if (weight < 1 || tipTurn !== undefined || limits !== undefined) skeleton.applyPose(pose, root);
-  return reachable;
 }
+
+/** The pole, and the less it says the more of where the limb folds to about its own line. Reads `ROOT_POS` and `TO_TARGET`. */
+function hinged(
+  poleHint: ArrayLike<number>,
+  hinge: ArrayLike<number>,
+  long: number,
+): ArrayLike<number> {
+  vec3.set(POLE, poleHint[0] as number, poleHint[1] as number, poleHint[2] as number);
+  vec3.subtract(POLE, POLE, ROOT_POS);
+  vec3.normalize(CHAIN_DIR, TO_TARGET);
+  const far = vec3.length(POLE);
+  projectOntoPlane(POLE, CHAIN_DIR, POLE_FLAT);
+  const off = vec3.length(POLE_FLAT);
+  const says = far > EPSILON ? off / far : 0;
+  if (says >= CLEAR) return poleHint;
+  vec3.set(UPPER_DIR, hinge[0] as number, hinge[1] as number, hinge[2] as number);
+  vec3.cross(UPPER_DIR, CHAIN_DIR, UPPER_DIR);
+  /* A limb that lies along its own hinge says nothing by that either. */
+  if (vec3.length(UPPER_DIR) <= EPSILON) return poleHint;
+  vec3.normalize(UPPER_DIR, UPPER_DIR);
+  if (off > EPSILON) vec3.scale(POLE_FLAT, POLE_FLAT, 1 / off);
+  const share = (says / CLEAR) ** 2 * (3 - (2 * says) / CLEAR);
+  /* Where the two are right against each other there is no way between them, and it is the hinge's. */
+  const against = vec3.dot(UPPER_DIR, POLE_FLAT) < -0.999;
+  for (let c = 0; c < 3; c += 1)
+    HINGED[c] =
+      (ROOT_POS[c] as number) +
+      ((UPPER_DIR[c] as number) * (against ? 1 : 1 - share) +
+        (POLE_FLAT[c] as number) * (against ? 0 : share)) *
+        long;
+  return HINGED;
+}
+const HINGED = new Float64Array(3);
+/** The sine of sixty degrees: a pole that is farther off the limb than that says all there is to say. */
+const CLEAR = 0.86;
 
 /** The pole, or where it says nothing as much of the side that was as it says too little. Reads `ROOT_POS` and `TO_TARGET`. */
 function sided(side: BendSide, poleHint: ArrayLike<number>, long: number): ArrayLike<number> {

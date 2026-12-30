@@ -135,6 +135,8 @@ export interface ControlContext {
   readonly takePicture?: () => Promise<string | null>;
   /** What the parts of a model are called, once it has been read. */
   readonly partNames?: (file: string) => Promise<readonly string[]>;
+  /** The light of the scene, baked and looked at. Absent where there is no view. */
+  readonly light?: HTMLElement;
   /** Show a material where it can be changed. */
   readonly openMaterial?: (id: string) => void;
   /** Whether `this` and `the one that touched it` can be said here. */

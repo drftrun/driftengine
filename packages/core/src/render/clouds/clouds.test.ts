@@ -173,6 +173,93 @@ describe('the numbers the shaders read', () => {
   });
 });
 
+/** A device that makes whatever it is asked for, and says which programs it was asked to compile ahead, and which on the spot. */
+function fakeDevice() {
+  const [ahead, atOnce, landing]: [string[], string[], (() => void)[]] = [[], [], []];
+  const texture = () => ({ createView: () => ({}), destroy: () => undefined });
+  const pass = { setPipeline: vi.fn(), setBindGroup: vi.fn(), draw: vi.fn(), end: vi.fn() };
+  const device = {
+    createShaderModule: () => ({}),
+    createSampler: () => ({}),
+    createTexture: texture,
+    createBuffer: texture,
+    createBindGroupLayout: () => ({}),
+    createPipelineLayout: () => ({}),
+    createBindGroup: () => ({}),
+    createRenderPipeline: ({ label }: { label: string }) => (atOnce.push(label), {}),
+    createRenderPipelineAsync: ({ label }: { label: string }) => {
+      ahead.push(label);
+      return new Promise((done) => landing.push(() => done({})));
+    },
+    queue: { writeTexture: () => undefined, writeBuffer: () => undefined },
+  };
+  return { device, ahead, atOnce, landing, pass, encoder: { beginRenderPass: () => pass } };
+}
+
+describe('when they are compiled', () => {
+  it('AS SOON AS THERE ARE ANY AND NOT WHEN THEIR NOISE COMES, which may be seconds into a game; ready waits for them, and nothing is compiled in a frame', async () => {
+    const { device, ahead, atOnce, landing, pass, encoder } = fakeDevice();
+    const passes: Parameters<CloudRenderer['registerPass']>[0][] = [];
+    const renderer: CloudRenderer = {
+      sceneWidth: 800,
+      sceneHeight: 600,
+      registerPass: (made) => {
+        passes.push(made);
+        made.init({
+          backend: 'webgpu',
+          device,
+          format: 'rgba16float',
+          depthFormat: 'depth32float',
+          samples: 4,
+          depthCorrection: GL_DEPTH_REMAP,
+        } as unknown as PassDevice);
+        return 1 as never;
+      },
+      unregisterPass: () => undefined,
+      drawPass: () => undefined,
+    };
+    let arrives: (noise: CloudNoise) => void = () => undefined;
+    const clouds = new Clouds(renderer, { noise: new Promise((done) => (arrives = done)) });
+    const [own] = passes;
+    expect(ahead).toHaveLength(4);
+    let isReady = false;
+    const waited = own?.ready?.().then(() => (isReady = true));
+    await Promise.resolve();
+    expect(isReady).toBe(false);
+    const picture = () => {
+      clouds.update(new Camera(), {
+        sunDir: [0, 1, 0],
+        sun: [1, 1, 1],
+        sky: [0.2, 0.2, 0.2],
+        ground: [0.1, 0.1, 0.1],
+        driftX: 0,
+        driftZ: 0,
+        time: 0,
+      });
+      own?.prepare({
+        backend: 'webgpu',
+        encoder,
+        sceneDepth: null,
+        jitter: new Float32Array(2),
+      } as never);
+    };
+    clouds.set({ layers: [{ base: 900, top: 2000, cover: 0.5 }] });
+    arrives(noise());
+    await Promise.resolve();
+    /* Their noise is there and their programs are not: a frame goes on without them. */
+    picture();
+    expect([atOnce.length, pass.draw.mock.calls.length]).toEqual([0, 0]);
+    for (const land of landing) land();
+    await waited;
+    picture();
+    /* Their shadow and their picture: a shadow whose turn came while they waited is drawn now, or clouds that stand still never throw one. */
+    expect(pass.draw).toHaveBeenCalledTimes(2);
+    picture();
+    expect(pass.draw).toHaveBeenCalledTimes(3);
+    expect(atOnce).toEqual([]);
+  });
+});
+
 describe('when they draw', () => {
   function setUp(noise: CloudNoise | Promise<CloudNoise>) {
     const passes: Parameters<CloudRenderer['registerPass']>[0][] = [];

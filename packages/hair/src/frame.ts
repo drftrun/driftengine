@@ -1,5 +1,5 @@
 /** One frame of hair told to the device: the eye, the light, and how the hair looks, in the numbers `shaders/shared.ts` lays out. */
-import { jitterClip } from '@driftengine/core';
+import { jitterClip, writeHaze } from '@driftengine/core';
 import type { Environment, PassSunShadow } from '@driftengine/core';
 import { mat4 } from 'gl-matrix';
 import {
@@ -153,6 +153,7 @@ export class HairFrame {
 
   /** The light of the frame, the strongest lamps first. */
   light(env: Environment, falloff: 'shaped' | 'inverse-square'): void {
+    writeHaze(env, this.floats[FRAME.eye + 1] as number, this.floats, FRAME.haze);
     const f = this.floats;
     const [x, y, z] = env.directionalDir;
     const long = Math.sqrt(x * x + y * y + z * z) || 1;

@@ -1,3 +1,4 @@
+import { quat } from 'gl-matrix';
 import { describe, expect, it } from 'vitest';
 
 import { BendSide, solveTwoBone } from './ik.ts';
@@ -498,5 +499,157 @@ describe('a limb that is nearly straight', () => {
     /* Told clearly again, it goes there. */
     expect(at([2, 0.5, 0])[0]).toBeGreaterThan(0.6);
     expect(side.isWeak).toBe(false);
+  });
+});
+
+/**
+ * Two arms of people in a game, 3.6 degrees from straight, whose hands were sent where the elbow has to fold by 17. The pole is the
+ * elbow where it is: "as it bends now". Swung with the target it came to stand on the far side, the bend was taken for a joint past
+ * straight, and the arm was folded the other way: 16.7 degrees the wrong way round.
+ */
+describe('a limb that bends a little and is asked to keep to it', () => {
+  it.each([
+    [
+      [-0.13141, 1.31604, 0.20533],
+      [0.03683, 1.32686, 0.45347],
+      [0.19161, 1.35296, 0.67316],
+      [0.05759, 1.15318, 0.71036],
+    ],
+    [
+      [-0.11401, 1.20921, 0.24572],
+      [0.0321, 1.19892, 0.45628],
+      [0.16993, 1.20411, 0.64963],
+      [0.04626, 1.09364, 0.69146],
+    ],
+  ])('FOLDS THE WAY IT WAS BENT, about its own hinge', (root, mid, tip, target) => {
+    const less = (a: number[], b: number[]): number[] => a.map((x, i) => x - b[i]!);
+    const cross = (a: number[], b: number[]): number[] => [
+      a[1]! * b[2]! - a[2]! * b[1]!,
+      a[2]! * b[0]! - a[0]! * b[2]!,
+      a[0]! * b[1]! - a[1]! * b[0]!,
+    ];
+    const dot = (a: number[], b: number[]): number => a.reduce((sum, x, i) => sum + x * b[i]!, 0);
+    const skeleton = armSkeleton();
+    const pose = armPose();
+    pose.translation.set([...root, ...less(mid, root), ...less(tip, mid)]);
+    /* The line it folds about before anything is done, which turns with the upper bone. */
+    const hinge = cross(less(mid, root), less(tip, mid));
+    const turned = (q: Float32Array, v: number[]): number[] => {
+      const t = cross([q[0]!, q[1]!, q[2]!], v).map((x) => 2 * x);
+      const u = cross([q[0]!, q[1]!, q[2]!], t);
+      return v.map((x, i) => x + q[3]! * t[i]! + u[i]!);
+    };
+    expect(solveTwoBone(skeleton, pose, 0, 1, 2, target, mid)).toBe(true);
+    const [a, b, c] = [0, 1, 2].map((j) => worldOf(skeleton, j)) as [number[], number[], number[]];
+    const now = cross(less(b, a), less(c, b));
+    const was = turned(pose.rotation.subarray(0, 4) as Float32Array, hinge);
+    const along = dot(now, was) / Math.hypot(...now) / Math.hypot(...was);
+    expect(along, 'the cosine between the line it folds about and its hinge').toBeGreaterThan(0.99);
+  });
+});
+
+describe('an arm that is nearly straight and posed the other way of its pole', () => {
+  it('DOES NOT TURN ABOUT ITS OWN LENGTH FROM ONE PICTURE TO THE NEXT, its elbow where it was', () => {
+    /* An arm of 0.24 and 0.24 that points where it reaches, bent by so much, its elbow so far round the line from where the pole asks for it. */
+    const joints = [
+      { name: 'upper', parent: -1 },
+      { name: 'fore', parent: 0 },
+      { name: 'hand', parent: 1 },
+    ];
+    const eye = new Float32Array(48).map((_, i) => ((i % 16) % 5 === 0 ? 1 : 0));
+    const skeleton = new Skeleton(joints, eye);
+    const [target, pole] = [
+      [0, 0, 0.42],
+      [0, -1, 0.2],
+    ];
+    const armAt = (bend: number, round: number): Pose => {
+      const pose = createPose(3);
+      pose.translation.set([0, 0, 0, 0, 0, 0.24, 0, 0, 0.24]);
+      const half = (bend * Math.PI) / 360;
+      const roll = quat.setAxisAngle(quat.create(), [0, 0, 1], (round * Math.PI) / 180);
+      /* Out by half of its bend, about x, with its elbow down where the roll is nought. */
+      pose.rotation.set(
+        quat.multiply(roll, roll, quat.setAxisAngle(quat.create(), [1, 0, 0], half)),
+        0,
+      );
+      pose.rotation.set(quat.setAxisAngle(quat.create(), [1, 0, 0], -2 * half), 4);
+      return pose;
+    };
+    const worst: string[] = [];
+    /* How much more it turns than it was turned: two degrees a picture, at every bend but the one where both ways meet. */
+    for (const bend of [1, 3, 5, 7, 9, 11, 13, 17, 19, 22, 24, 26, 40]) {
+      let was: quat | null = null;
+      for (let round = -180; round <= 180; round += 2) {
+        const pose = armAt(bend, round);
+        solveTwoBone(skeleton, pose, 0, 1, 2, target, pole);
+        const now = quat.clone(pose.rotation.subarray(0, 4) as unknown as quat);
+        if (was !== null) {
+          const turns = (2 * Math.acos(Math.min(1, Math.abs(quat.dot(was, now)))) * 180) / Math.PI;
+          if (turns > 25) worst.push(`${bend} bent, ${round} round: ${turns.toFixed(0)}`);
+        }
+        was = now;
+      }
+    }
+    expect(worst).toEqual([]);
+  });
+});
+
+describe('a knee whose foot goes behind the hip', () => {
+  /* A leg of 0.42 and 0.42 whose knee is asked for ahead of its hip, as every knee is. */
+  const joints = [
+    { name: 'thigh', parent: -1 },
+    { name: 'shin', parent: 0 },
+    { name: 'foot', parent: 1 },
+  ];
+  const skeleton = new Skeleton(
+    joints,
+    new Float32Array(48).map((_, i) => ((i % 16) % 5 === 0 ? 1 : 0)),
+  );
+  const kneeAt = (target: readonly number[], hinge?: readonly number[]): number[] => {
+    const pose = createPose(3);
+    pose.translation.set([0, 0, 0, 0, -0.42, 0, 0, -0.42, 0]);
+    pose.rotation.set(quat.setAxisAngle(quat.create(), [1, 0, 0], 0.3), 4);
+    solveTwoBone(
+      skeleton,
+      pose,
+      0,
+      1,
+      2,
+      target,
+      [0, 0.2, 1],
+      hinge === undefined ? {} : { hinge },
+    );
+    return [...skeleton.world.subarray(28, 31)];
+  };
+  /** A heel that is kicked up behind, level with the hip and a little past it, two centimetres to one side and to the other as it goes. */
+  const kick = (hinge?: readonly number[]): { most: number; low: number } => {
+    let [most, low] = [0, Infinity];
+    let was: number[] | null = null;
+    for (let i = 0; i <= 40; i += 1) {
+      const up = -0.5 + (i / 40) * 0.55;
+      const now = kneeAt([0.02 * Math.sin(i * 0.4), up, -Math.sqrt(0.6 ** 2 - up ** 2)], hinge);
+      if (was !== null) most = Math.max(most, Math.hypot(...now.map((x, c) => x - was![c]!)));
+      /* Under the line from the hip to the foot, where a knee is that is bent about its own hinge. */
+      if (i > 30) low = Math.min(low, -now[1]!);
+      was = now;
+    }
+    return { most, low };
+  };
+
+  it('GOES BY ITS OWN HINGE WHERE THE POLE LIES ALONG THE LEG, and does not flick to its side and back', () => {
+    /* By the pole alone it goes a hand's breadth and more in one picture. */
+    expect(kick().most).toBeGreaterThan(0.1);
+    const { most, low } = kick([1, 0, 0]);
+    expect(most).toBeLessThan(0.03);
+    expect(low).toBeGreaterThan(0.2);
+  });
+
+  it('and by the pole as ever where that says something: a leg that stands is where it was to the last bit', () => {
+    for (const target of [
+      [0, -0.75, 0],
+      [0.05, -0.7, 0.2],
+      [-0.1, -0.6, 0.1],
+    ])
+      expect(kneeAt(target, [1, 0, 0])).toEqual(kneeAt(target));
   });
 });

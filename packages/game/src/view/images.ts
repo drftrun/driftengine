@@ -1,5 +1,8 @@
 /** Pictures from the project's files, as textures, each made once and given back when nobody draws with it. */
-import { decodeOtherPicture, otherPictureKind } from '@driftengine/assets';
+import { SurfacePictures, decodeOtherPicture, otherPictureKind } from '@driftengine/assets';
+import type { SurfacePicture } from '@driftengine/assets';
+import { spawnPictureWorker } from '@driftengine/assets/pictureWorkers';
+import { describeDevice, pictureBudgetOf } from '@driftengine/core';
 import type { RendererApi, SurfaceTextureHandle } from '@driftengine/core';
 import { PATTERNS } from '../project/patternNames.ts';
 import type { PatternName } from '../project/patternNames.ts';
@@ -20,6 +23,8 @@ export interface LoadedImage {
   width: number;
   height: number;
   ready: boolean;
+  /** Where it is one of `SurfacePictures`, which gives it back. */
+  held?: SurfacePicture | null;
 }
 
 /** A pattern on the device: what a material takes in place of a picture. */
@@ -42,6 +47,17 @@ export async function decodable(path: string, blob: Blob): Promise<Blob | ImageD
   return new ImageData(new Uint8ClampedArray(data), width, height);
 }
 
+/** The middle of what a screen shows, as light. */
+function middleOf(texels: ArrayLike<number>): [number, number, number] {
+  const sum: [number, number, number] = [0, 0, 0];
+  for (let i = 0; i < texels.length; i += 4)
+    for (let c = 0; c < 3; c += 1) {
+      const s = (texels[i + c] as number) / 255;
+      sum[c] = (sum[c] as number) + (s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4);
+    }
+  return sum.map((x) => (x * 4) / texels.length) as [number, number, number];
+}
+
 export class Images {
   private readonly known = new Map<string, LoadedImage>();
   private readonly patterns = new Map<PatternName, PatternMaps>();
@@ -54,12 +70,20 @@ export class Images {
     patternOf,
   );
 
+  /** The project's own pictures: packed for the card, and all of them within what this device has for them. */
+  readonly pictures: SurfacePictures;
+
   constructor(
     private readonly renderer: RendererApi,
     private readonly source: AssetSource,
     private readonly report: (message: string) => void,
     private readonly during: During = (_, work) => work,
-  ) {}
+  ) {
+    this.pictures = new SurfacePictures(renderer, {
+      budget: pictureBudgetOf(describeDevice()),
+      worker: spawnPictureWorker,
+    });
+  }
 
   /** A surface made from numbers, or null until it has been drawn, or where there is none of that name. */
   pattern(name: string): PatternMaps | null {
@@ -67,6 +91,41 @@ export class Images {
     const known = this.patterns.get(name as PatternName);
     if (known === undefined) void this.drawn(name as PatternName);
     return known ?? null;
+  }
+
+  private readonly averages = new Map<string, Promise<[number, number, number]>>();
+
+  /** The middle of what a surface's picture or pattern looks like, linear: white where it has neither. */
+  averageOf(surface: Readonly<Record<string, unknown>>): Promise<[number, number, number]> {
+    const [texture, pattern] = [surface['texture'], String(surface['pattern'] ?? 'none')];
+    const isPicture = typeof texture === 'string' && texture !== '';
+    if (!isPicture && !Object.hasOwn(PATTERNS, pattern)) return Promise.resolve([1, 1, 1]);
+    const key = isPicture ? texture : pattern;
+    const known = this.averages.get(key);
+    if (known !== undefined) return known;
+    const made = (
+      isPicture
+        ? this.texelsOf(texture)
+        : this.pool.make(pattern as PatternName).then(({ color }) => color)
+    ).then(middleOf, () => [1, 1, 1] as [number, number, number]);
+    this.averages.set(key, made);
+    return made;
+  }
+
+  /** A picture of the project as a small one: a middle needs no more. */
+  private async texelsOf(path: string): Promise<Uint8ClampedArray> {
+    const blob = await this.source.read(path);
+    if (blob === null) throw new Error(`there is no ${path}`);
+    const image = await createImageBitmap(blob, {
+      resizeWidth: 32,
+      resizeHeight: 32,
+      resizeQuality: 'medium',
+    });
+    const pen = new OffscreenCanvas(32, 32).getContext('2d', { willReadFrequently: true });
+    if (pen === null) throw new Error('no canvas');
+    pen.drawImage(image, 0, 0);
+    image.close();
+    return pen.getImageData(0, 0, 32, 32).data;
   }
 
   /** Draw one now, and answer when it is on the device. */
@@ -146,20 +205,32 @@ export class Images {
     try {
       const blob = await this.source.read(path);
       if (blob === null) throw new Error('it is not in the project');
-      const bitmap = await createImageBitmap(await decodable(path, blob), {
-        imageOrientation: 'flipY',
-        premultiplyAlpha: 'none',
-      });
-      into.width = bitmap.width;
-      into.height = bitmap.height;
-      const old = into.texture;
-      into.texture = this.renderer.createSurfaceTexture(bitmap, {
-        colorSpace: numbers ? 'linear' : 'srgb',
-        wrap: flat ? 'clamp' : 'repeat',
+      const old = { texture: into.texture, held: into.held ?? null };
+      const how = {
+        colorSpace: numbers ? ('linear' as const) : ('srgb' as const),
+        wrap: flat ? ('clamp' as const) : ('repeat' as const),
         mipmap: true,
-      });
-      bitmap.close();
-      if (old !== null) this.renderer.disposeSurfaceTexture(old);
+      };
+      const file = await decodable(path, blob);
+      if (file instanceof Blob) {
+        const held = await this.pictures.load(file, { ...how, flipY: true });
+        Object.assign(into, {
+          held,
+          texture: held.texture,
+          width: held.width,
+          height: held.height,
+        });
+      } else {
+        const bitmap = await createImageBitmap(file, {
+          imageOrientation: 'flipY',
+          premultiplyAlpha: 'none',
+        });
+        const texture = this.renderer.createSurfaceTexture(bitmap, how);
+        Object.assign(into, { held: null, texture, width: bitmap.width, height: bitmap.height });
+        bitmap.close();
+      }
+      if (old.held !== null) this.pictures.release(old.held);
+      else if (old.texture !== null) this.renderer.disposeSurfaceTexture(old.texture);
     } catch (error) {
       this.report(
         `${path} cannot be shown: ${error instanceof Error ? error.message : String(error)}.`,
@@ -185,7 +256,9 @@ export class Images {
         if (one !== null) this.renderer.disposeSurfaceTexture(one);
     this.patterns.clear();
     for (const one of this.known.values())
-      if (one.texture !== null) this.renderer.disposeSurfaceTexture(one.texture);
+      if (one.texture !== null && (one.held ?? null) === null)
+        this.renderer.disposeSurfaceTexture(one.texture);
     this.known.clear();
+    this.pictures.dispose();
   }
 }

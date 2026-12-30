@@ -23,6 +23,7 @@ import { HAIR_JOINTS, hairOf, shellOf } from './hair.ts';
 import { locksOf, skullOf } from './locks.ts';
 import type { Fineness } from './hair.ts';
 import type { PersonFile } from './file.ts';
+import { doesOf } from './does.ts';
 import { amountsOf, dice, facing, mixed, stanceOf, stood } from './shape.ts';
 
 type Colour = [number, number, number];
@@ -51,6 +52,8 @@ class Made {
   readonly uvs: number[] = [];
   readonly indices: number[] = [];
   readonly zones: ZoneRun[] = [];
+  /** Which point of the surface each corner is. */
+  readonly pointOf: number[] = [];
 
   /** Triangles of a surface, with the points they use and no others. */
   add(
@@ -77,6 +80,7 @@ class Made {
       at = this.positions.length / 3;
       now.set(copy, at);
       const i = origin(copy);
+      this.pointOf.push(zone === 'skin' ? i : -1);
       for (let k = 0; k < 3; k += 1) {
         this.positions.push(from.points[i * 3 + k] as number);
         this.normals.push(from.normals[i * 3 + k] as number);
@@ -257,6 +261,7 @@ export function realFigureOf(
   look: Look,
   fineness: Fineness,
   combed = false,
+  face?: PersonFile,
 ): Figure {
   const amounts = amountsOf(look, file.head.ways);
   const stance = stanceOf(file, look, amounts);
@@ -371,6 +376,8 @@ export function realFigureOf(
   const under = UNDER[look.hair] ?? 1;
   const hidden = new Uint8Array(open.length);
   for (const { piece } of worn) {
+    /* Under what is hardly there the skin is all there, for whoever puts something over it. */
+    if (piece === 'underwear' || piece === 'underTop') continue;
     const bits = file.whole(`${piece}.hides`);
     for (let i = 0; i < hidden.length; i += 1)
       if (
@@ -604,6 +611,11 @@ export function realFigureOf(
       /* As light as there is, and a little inside: a cheek's own flat sides would otherwise lie in patches on it. */
       shade: withHair(body(2, 0.004 * size).mesh(), shellOf(file, grown, points, normals, stance)),
       ...(comb === null ? {} : { comb }),
+      ...(face === undefined
+        ? {}
+        : {
+            does: doesOf(face, file, stance, points, made.pointOf),
+          }),
     },
   };
 }

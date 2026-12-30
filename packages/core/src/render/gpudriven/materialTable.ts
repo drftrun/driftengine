@@ -1,5 +1,6 @@
 /** A GPU-driven material as the shading pass reads it: seven blocks, one of them integers. */
 
+import { LIGHT_HOLDS } from '@driftengine/drft';
 import type { GpuDrivenMaterial } from '../backend/webgpu/gpuDrivenPass.ts';
 import { emissiveGainOf } from '../emissiveGain.ts';
 import { resolveGlass, type ResolvedGlass } from '../glass.ts';
@@ -91,6 +92,11 @@ export const MATERIAL_GLASS_FROST = 22;
 export const MATERIAL_EMISSIVE_GAIN = 23;
 /** The colour light takes through the glass: three lanes, white where the material is not glass. */
 export const MATERIAL_GLASS_TINT = 24;
+/**
+ * Which page of baked light it wears, one more than its number so that nought is none, and 256 times what light the page holds (`LIGHT_HOLDS`), which the frame then does not add
+ * again. The last lane there was.
+ */
+export const MATERIAL_LIGHT_PAGE = 27;
 
 /**
  * Where a material's emissive program is: the fourth program lane, which the table reserved and
@@ -187,6 +193,12 @@ export function writeMaterialTable(
     float(m, MATERIAL_GLASS_TINT, glassScratch.tint[0]);
     float(m, MATERIAL_GLASS_TINT + 1, glassScratch.tint[1]);
     float(m, MATERIAL_GLASS_TINT + 2, glassScratch.tint[2]);
+    const held = (material.lightHolds ?? []).reduce((all, kind) => all | LIGHT_HOLDS[kind], 0);
+    float(
+      m,
+      MATERIAL_LIGHT_PAGE,
+      material.lightPage === undefined ? 0 : material.lightPage + 1 + held * 256,
+    );
   });
   return buffer;
 }

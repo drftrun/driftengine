@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import {
   AMBIENT_SH_FLOATS,
   AMBIENT_SH_VALUES,
+  AMBIENT_SIDES_FLOATS,
   ambientFromSH,
   packAmbientSH,
+  sidesOfAmbient,
 } from './ambientHarmonics.ts';
 
 /** Nine coefficients with only `index` set, the same in all three channels. */
@@ -69,4 +71,29 @@ describe('a draw’s own ambient', () => {
     expect(() => packAmbientSH(new Array(9).fill(1), out)).toThrow(/27/);
     expect(() => packAmbientSH(new Array(12).fill(1), out)).toThrow(/27/);
   });
+});
+
+it('SMOKE IS LIT BY THE LIGHT OF ITS PLACE FROM SIX SIDES: as a face there would be, and by the frame’s one ambient where there is none', () => {
+  const coefficients = Float32Array.from({ length: 27 }, (_, i) => 1.2 - ((i * 7) % 11) * 0.17);
+  const packed = new Float32Array(AMBIENT_SH_FLOATS);
+  const [sides, face] = [new Float32Array(AMBIENT_SIDES_FLOATS), new Float32Array(3)];
+  packAmbientSH(coefficients, packed);
+  sidesOfAmbient(packed, [9, 9, 9], sides);
+  [
+    [1, 0, 0],
+    [-1, 0, 0],
+    [0, 1, 0],
+    [0, -1, 0],
+    [0, 0, 1],
+    [0, 0, -1],
+  ].forEach(([x, y, z], side) => {
+    ambientFromSH(coefficients, x!, y!, z!, face);
+    for (let c = 0; c < 3; c += 1) expect(sides[side * 4 + c]).toBeCloseTo(face[c]!, 5);
+  });
+  packAmbientSH(null, packed);
+  sidesOfAmbient(packed, [0.1, 0.2, 0.3], sides);
+  for (let side = 0; side < 6; side += 1)
+    expect([...sides.subarray(side * 4, side * 4 + 3)]).toEqual([
+      ...Float32Array.of(0.1, 0.2, 0.3),
+    ]);
 });

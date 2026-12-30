@@ -21,6 +21,7 @@
  * working while it plays. A hardware GPU is wanted, as by `look`: a game drawn by a software rasteriser runs at a few frames a second, and nobody
  * could win it.
  */
+import { keepOutOfGit } from './ownFolder.mjs';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -93,6 +94,57 @@ export function touchesBetween(before, after) {
   return said;
 }
 
+/** A pad's buttons by name, in the order a browser has them. */
+export const PAD_BUTTONS = Object.freeze([
+  'south',
+  'east',
+  'west',
+  'north',
+  'l1',
+  'r1',
+  'l2',
+  'r2',
+  'select',
+  'start',
+  'l3',
+  'r3',
+  'up',
+  'down',
+  'left',
+  'right',
+  'home',
+]);
+
+/**
+ * A gamepad for a page, given to it before its own scripts run: it is there from the start and does what `padTold` says.
+ *
+ * A browser shows a real one only once somebody has pressed a button of it, and there is none on a machine that builds. So the page is
+ * asked for its pads as ever and is answered with this one.
+ */
+export function padScript() {
+  return `(() => {
+  const pad = { id: 'DriftEngine test pad', index: 0, connected: false, mapping: 'standard', timestamp: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: ${PAD_BUTTONS.length} }, () => ({ pressed: false, touched: false, value: 0 })), vibrationActuator: null };
+  Object.setPrototypeOf(pad, Object.create(null));
+  const real = Navigator.prototype.getGamepads;
+  Navigator.prototype.getGamepads = function () { return pad.connected ? [pad, null, null, null] : real.call(this); };
+  globalThis.__driftenginePad = (told) => {
+    const was = pad.connected;
+    pad.connected = told !== null;
+    pad.timestamp = performance.now();
+    pad.axes = told === null ? [0, 0, 0, 0] : [...(told.left ?? [0, 0]), ...(told.right ?? [0, 0])];
+    const names = ${JSON.stringify(PAD_BUTTONS)};
+    pad.buttons = names.map((name) => { const value = Number(told?.buttons?.[name] ?? 0); return { pressed: value > 0.5, touched: value > 0, value }; });
+    if (was !== pad.connected) { const event = new Event(pad.connected ? 'gamepadconnected' : 'gamepaddisconnected'); event.gamepad = pad; dispatchEvent(event); }
+  };
+})();`;
+}
+export function padTold(pad) {
+  for (const name of Object.keys(pad?.buttons ?? {}))
+    if (!PAD_BUTTONS.includes(name))
+      throw new Error(`a pad has no button "${name}". It has ${PAD_BUTTONS.join(', ')}`);
+  return `globalThis.__driftenginePad(${JSON.stringify(pad)})`;
+}
+
 /** Whoever plays, on one page. */
 class Player {
   constructor(page, backend, isPhone, out, say) {
@@ -149,6 +201,48 @@ class Player {
       await this.page.call('Input.dispatchTouchEvent', message);
     this.fingers = after;
     await this.page.frames(2);
+  }
+
+  /** Have a gamepad be this: `{ left: [0, -1], buttons: { south: true } }`, sticks from -1 to 1. `pad(null)` pulls it out. */
+  async pad(pad) {
+    await this.page.eval(padTold(pad));
+    await this.page.frames(2);
+  }
+
+  /** Turn the wheel over a place, in pixels: down is more. */
+  async wheel(x, y, across, down) {
+    await this.page.call('Input.dispatchMouseEvent', {
+      type: 'mouseWheel',
+      x,
+      y,
+      deltaX: across,
+      deltaY: down,
+    });
+    await this.page.frames(2);
+  }
+
+  /** Hold the device this way, in degrees, as `deviceorientation` tells it. */
+  async tilt(alpha, beta, gamma) {
+    await this.page.call('DeviceOrientation.setDeviceOrientationOverride', { alpha, beta, gamma });
+    await this.page.frames(2);
+  }
+
+  /** Turn a phone on its side, or back. */
+  async turn() {
+    const [width, height] = await this.page.eval('[innerHeight, innerWidth]');
+    await this.page.call('Emulation.setDeviceMetricsOverride', {
+      width,
+      height,
+      deviceScaleFactor: 1,
+      mobile: this.isPhone,
+      screenWidth: width,
+      screenHeight: height,
+      screenOrientation: {
+        type: width > height ? 'landscapePrimary' : 'portraitPrimary',
+        angle: width > height ? 90 : 0,
+      },
+    });
+    await this.page.frames(4);
   }
 
   /** What an expression is in the page, such as `globalThis.game.round.remaining`. A promise is waited for, no longer than `answerMs`. */
@@ -216,6 +310,7 @@ export async function play(
 ) {
   if (typeof url !== 'string') throw new Error('play: pass the address of the running game as url');
   await mkdir(out, { recursive: true });
+  keepOutOfGit(process.cwd());
   const browser = await launch({ flags, headless, cache });
   let ok = true;
   try {
@@ -229,7 +324,7 @@ export async function play(
           lookUrl(url, backend),
           isPhone ? 390 : width,
           isPhone ? 844 : height,
-          isPhone ? { device: MOBILE_DEVICE } : {},
+          { beforeLoad: padScript(), ...(isPhone ? { device: MOBILE_DEVICE } : {}) },
         );
         const player = new Player(page, backend, isPhone, out, say);
         try {

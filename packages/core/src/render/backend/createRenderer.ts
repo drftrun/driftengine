@@ -3,7 +3,7 @@ import type { RenderBackend, RendererApi } from './api.ts';
 import { BACKEND_TIMEOUT_MS, forcedBackend, selectBackend } from './select.ts';
 import { loadWebGl2Backend, loadWebGpuBackend, preloadBackend } from './preload.ts';
 import { TIMED_OUT, withDeadline } from './deadline.ts';
-import { mountSplash, type MountedSplash, type SplashOptions } from '../../ui/splash.ts';
+import { mountSplash, type SplashOptions } from '../../ui/splash.ts';
 import { gpuDrivenRefusal, gpuDrivenSupported } from '../gpudriven/pipeline.ts';
 import { browserHighDynamicRange, chooseDisplayRange } from '../displayRange.ts';
 import { drawsOverPage } from '../sceneCoverage.ts';
@@ -105,8 +105,13 @@ export interface CreateRendererOptions {
    * old boot exactly. **What would make it wrong** is an adapter request slow enough to be felt
    * at startup on a device that was never going to yield a device anyway; nothing measured here
    * shows that, and the fallback is silent when it happens.
+   *
+   * `'measured'` tries it everywhere but on the few cards that were measured to draw more pictures a
+   * second through WebGL2 (`betterOnWebGl2`), a phone with one of them four times as many. Not the
+   * default, because what only WebGPU has is lost there with it: a game that needs traced light or
+   * reconstruction says `true`, and one that asks for neither has only frames to gain.
    */
-  readonly preferWebGpu?: boolean;
+  readonly preferWebGpu?: boolean | 'measured';
   /**
    * Which pipeline to draw with. **Defaults to `'forward'`.**
    *
@@ -248,19 +253,32 @@ export interface CreatedRenderer {
  * learn something that is true exactly once, and puts the splash's name in `render/`, which is the
  * boundary this whole module sits outside of.
  */
-function presentOnFirstFrame(renderer: RendererApi, splash: MountedSplash): void {
-  const target = renderer as RendererApi & { endFrame(): void };
-  const inherited = target.endFrame.bind(target);
+export function presentOnFirstFrame(
+  renderer: { endFrame(): void },
+  splash: { present(): void },
+): void {
+  const target = renderer as { endFrame?: () => void };
+  const inherited = renderer.endFrame.bind(renderer);
+  const before = Object.getOwnPropertyDescriptor(target, 'endFrame');
+  let isDone = false;
+  const once = (): void => {
+    inherited();
+    if (isDone) return;
+    isDone = true;
+    /* Before `present`, not after: the badge's removal must not be able to leave the patch
+       behind if it throws. Deleting an own property uncovers the prototype's.
+       **Only while it is still this one**: an instrument that watches from outside has put its own over
+       it by now and calls this from there. Taking that away left whoever measures with one picture. */
+    if (Object.getOwnPropertyDescriptor(target, 'endFrame')?.value === once) {
+      if (before === undefined) delete target.endFrame;
+      else Object.defineProperty(target, 'endFrame', before);
+    }
+    splash.present();
+  };
   Object.defineProperty(target, 'endFrame', {
     configurable: true,
     writable: true,
-    value(): void {
-      inherited();
-      /* Before `present`, not after: the badge's removal must not be able to leave the patch
-         behind if it throws. Deleting an own property uncovers the prototype's. */
-      delete (target as Partial<Record<'endFrame', unknown>>).endFrame;
-      splash.present();
-    },
+    value: once,
   });
 }
 
@@ -308,7 +326,10 @@ export async function createRenderer(
 
   /* Started beside the question of which, and not after it: see `likelyBackend`. */
   const budgetMs = options.backendTimeoutMs ?? BACKEND_TIMEOUT_MS;
-  const fetching = preloadBackend({ search, preferWebGpu: options.preferWebGpu ?? true });
+  const fetching = preloadBackend({
+    search,
+    preferWebGpu: options.preferWebGpu !== false,
+  });
   void sayWhenBackendIsLate(fetching, budgetMs);
   const webgl2 = async (): Promise<RendererApi> =>
     (await loadWebGl2Backend()).create(canvas, qualityFor('webgl2'));
@@ -380,7 +401,7 @@ export async function createRenderer(
   const choice = await selectBackend(
     search,
     options.preferWebGpu ?? true,
-    (options.preferWebGpu ?? true) ? (qualityFor('webgpu').gpuTiming ?? false) : false,
+    options.preferWebGpu !== false ? (qualityFor('webgpu').gpuTiming ?? false) : false,
     options.probeShaders ?? [],
     budgetMs,
   );

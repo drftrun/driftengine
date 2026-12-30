@@ -1,6 +1,7 @@
 import { FOG_GLSL } from './fog.ts';
 import { OUTPUT_TRANSFORM_GLSL } from './outputTransform.ts';
 import { SUN_SHADE_GLSL } from './sunShade.ts';
+import { WIND_PLACES } from './windPlaces.ts';
 
 /**
  * Instanced scatter: grass, flowers, foliage — anything there are thousands of.
@@ -34,6 +35,7 @@ uniform float uWindGust;
 uniform float uWindTime;
 /* Spatial frequency of the travelling gust, per metre. */
 uniform vec2 uWindSpatialPhase;
+${WIND_PLACES}
 /*
  * Where something heavy has just been: xyz world position, w how pressed, 0 unused.
  *
@@ -77,7 +79,7 @@ vec3 scatterOffset(
    */
   float phase = dot(instancePos.xz, uWindSpatialPhase) + uWindTime + windResponse.z;
   float rooted = clamp(rotated.y * windResponse.x, 0.0, 1.0);
-  float bend = (uWindSpeed + uWindGust * windResponse.y) * sin(phase) * rooted * rooted;
+  float bend = (uWindSpeed + uWindGust * windResponse.y) * windShare(instancePos + vec3(0.0, rotated.y, 0.0)) * sin(phase) * rooted * rooted;
   rotated.xz += uWindDirection * bend;
 
   /*

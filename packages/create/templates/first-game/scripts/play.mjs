@@ -64,6 +64,12 @@ async function round(game) {
     `${stopped.toFixed(2)} and ${later.toFixed(2)}`,
   );
   await game.tap('KeyP');
+
+  /* A shader that is made while somebody plays can hold a picture. What a game has drawn once behind its loading screen has them all by then. */
+  const late = await game.read(
+    'globalThis.game.renderer.compiledSinceReady().map(({ shader, frame }) => `${shader} at picture ${frame}`)',
+  );
+  game.check('no shader is made while it is played', late.length === 0, late.join(', '));
 }
 
 const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0 } });
@@ -71,7 +77,7 @@ await server.listen();
 try {
   const url = server.resolvedUrls?.local[0];
   const headless = !process.argv.includes('--headed');
-  const ok = await play({ url, headless, phone: true, ready: 'globalThis.game' }, round);
+  const ok = await play({ url, headless, phone: true, ready: 'globalThis.game?.ready()' }, round);
   console.log(
     ok ? 'ok: open the pictures in .driftengine/play too' : 'not everything was as it should be',
   );

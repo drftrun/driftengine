@@ -10,6 +10,7 @@ import type { Joint } from '@driftengine/drft';
 
 import { sizeOf } from '../ikMath.ts';
 import type { Pose } from '../pose.ts';
+import { Settling } from '../settling.ts';
 import { smooth } from './footing.ts';
 import type { PersonJoints } from './standing.ts';
 import { jointOf, places, standIn, trunkOf, turnInto, within } from './standing.ts';
@@ -69,7 +70,8 @@ export class ElbowSwing {
   /** Told in the hand: which way its forearm goes on into it, and the line that folds about as it was built. */
   private readonly along = new Float64Array(3);
   private readonly folds = new Float64Array(3);
-  private swivel = Number.NaN;
+  private readonly swings = new Settling();
+  private isFound = false;
 
   /** `wrist` is how far a hand is bent at most, in radians, and `spares` how much an elbow does for that, 0 to 1. */
   constructor(
@@ -128,7 +130,7 @@ export class ElbowSwing {
   }
 
   forget(): void {
-    this.swivel = Number.NaN;
+    this.isFound = false;
   }
 
   /**
@@ -215,13 +217,16 @@ export class ElbowSwing {
       const bow = before - 2 * least + after;
       if (bow > 1e-9) to += within((before - after) / (2 * bow), -0.5, 0.5) * APART;
     }
-    if (Number.isNaN(this.swivel)) this.swivel = to;
+    if (!this.isFound) this.swings.put(to);
     else {
-      const most = HURRIES * dtSec;
-      this.swivel += within((to - this.swivel) * (1 - Math.exp(-SWINGS * dtSec)), -most, most);
+      /* No farther ahead of it than is gone at the most in the time it takes: where another place is the better one all at once, it is nowhere near. */
+      const most = HURRIES / SWINGS;
+      const { one: is } = this.swings;
+      this.swings.comes(is + within(to - is, -most, most), 2 * SWINGS, dtSec);
     }
-    const c1 = Math.cos(this.swivel);
-    const s1 = Math.sin(this.swivel);
+    this.isFound = true;
+    const c1 = Math.cos(this.swings.one);
+    const s1 = Math.sin(this.swings.one);
     for (let c = 0; c < 3; c += 1)
       pole[c] =
         (shoulder[c] as number) +
@@ -240,7 +245,7 @@ export class ElbowSwing {
     }
     const inward = Math.max(0, -Math.sign(by) * dot(two, out));
     let cost = COST.off * by * by * (1 + (INWARD - 1) * inward);
-    if (!Number.isNaN(this.swivel)) cost += COST.moves * (by - this.swivel) ** 2;
+    if (this.isFound) cost += COST.moves * (by - this.swings.one) ** 2;
     cost += COST.inside * (this.inside(0) + this.inside(this.lower / 2));
     if (isTurned && this.spares > 0) {
       /* Past what a wrist does it is not bent at all, so that costs no more. */

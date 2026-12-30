@@ -12,6 +12,7 @@ import type { ComponentRegistry, GameServices } from '@driftengine/script';
 import { componentKind } from '../project/componentTable.ts';
 import { shove, walkerOf } from './character.ts';
 import type { Walker } from './character.ts';
+import { watch } from '../flow/watch.ts';
 import type { LinkedScript } from './compile.ts';
 import { damage, healthOf } from './harm.ts';
 import { headingFrom, quaternionFrom } from './math.ts';
@@ -364,6 +365,7 @@ export class DriftScripts implements ScriptHost {
       play: (timeline) => game().timelines.start(timeline, 'play', null),
       end: (won, words) => game().end(won, words, null),
       version: () => game().project.game.version,
+      watched: (which, value) => watch.tell(which, value),
       goTo: (scene) =>
         game().cue({ kind: 'scene', scene: scene === '' ? null : scene, reset: false }),
     };

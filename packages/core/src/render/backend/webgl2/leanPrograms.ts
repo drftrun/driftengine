@@ -170,9 +170,10 @@ export class LeanPrograms {
     which: true | 'all',
     onLanded: () => void = () => {},
     signal?: AbortSignal,
+    everyMs = 0,
   ): Promise<void> {
     const next = () => [...this.askedFor(which)].find(([key]) => this.isMissing(key));
-    await this.makeEach(next, onLanded, signal);
+    await this.makeEach(next, onLanded, signal, everyMs);
   }
 
   /** One after another, for as long as `nextOne` has one. */
@@ -180,6 +181,8 @@ export class LeanPrograms {
     nextOne: () => [string, Asked] | undefined,
     onLanded: () => void = () => {},
     signal?: AbortSignal,
+    /** So long between one landing and the next one begun. */
+    everyMs = 0,
   ): Promise<void> {
     const isStopped = (): boolean => signal?.aborted === true;
     while (!isStopped()) {
@@ -201,6 +204,8 @@ export class LeanPrograms {
       if (isStopped()) return;
       if (this.started !== null) this.finish();
       onLanded();
+      // platform: browser default — a pause between two compiles, in a browser module
+      if (everyMs > 0) await new Promise<void>((resolve) => setTimeout(resolve, everyMs));
     }
   }
 

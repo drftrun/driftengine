@@ -3,6 +3,7 @@ import { glSceneDepthFormat } from './depthConvention.ts';
 import { clampGrain, clampVignette, grainSeed } from './shaders/filmLook.ts';
 import { FRINGE_FLOATS, resolveFringe } from './shaders/fringe.ts';
 import { AmbientOcclusionPass } from './ambientOcclusionPass.ts';
+import type { OcclusionAir } from './ambientOcclusionPass.ts';
 import { ExposurePass } from './exposurePass.ts';
 import { clampAutoExposure } from './shaders/exposure.ts';
 import { LOCAL_EXPOSURE_FLOATS, resolveLocalExposure } from './shaders/localExposure.ts';
@@ -853,6 +854,8 @@ export class SceneTarget {
       readonly offset?: Float32Array;
       /** Worked out at half the size: `ambientOcclusionHalfResolution`. */
       readonly halved?: boolean;
+      /** What the haze hides of it: see the shader's `uUpInView`. */
+      readonly air?: OcclusionAir;
     },
     bloom?: {
       readonly strength: number;
@@ -988,6 +991,7 @@ export class SceneTarget {
         ao.invProjection,
         ao.fade,
         ao.halved,
+        ao.air,
       );
     }
 

@@ -78,6 +78,7 @@ import { Camera } from '../../camera.ts';
 import { PickableSet } from '../../pickable.ts';
 import type { PickHit, PickableSource } from '../../pickable.ts';
 import type { ReadyOptions, RendererApi } from '../api.ts';
+import { passesReady, type PassesReady } from '../passReady.ts';
 import { countsReady } from '../readyProgress.ts';
 import { GpuTimestamps } from './gpuTimestamps.ts';
 import { clampForPart } from '../../gpuCapability.ts';
@@ -100,7 +101,12 @@ import {
   type ResolvedAtmosphere,
 } from '../../atmosphere.ts';
 import { AIR_SKY_FIELDS, AirSkyPass } from './airSkyPass.ts';
-import { AMBIENT_SH_FLOATS, packAmbientSH } from '../../ambientHarmonics.ts';
+import {
+  AMBIENT_SH_FLOATS,
+  packAmbientSH,
+  AMBIENT_SIDES_FLOATS,
+  sidesOfAmbient,
+} from '../../ambientHarmonics.ts';
 import {
   lightmapTexels,
   warnRegionsWithoutPage,
@@ -146,6 +152,7 @@ import type { WindStreakOptions } from '../../windStreakRenderer.ts';
 import type { WindField } from '../../windField.ts';
 import type { FlockParams } from '../../flockRenderer.ts';
 import { expandBoltSegments } from '../../segmentQuads.ts';
+import { lampSlackBits } from '../../lampSlack.ts';
 import { LIVE_POINT_SHADOW_MAPS, MAX_POINT_LIGHTS, POINT_SHADOW_POOL } from '../../lightBudget.ts';
 import { roughnessForLevel } from '../../prefilterEnvMap.ts';
 import { equirectToCubeFaces } from '../../equirectToCube.ts';
@@ -254,7 +261,7 @@ import {
 import { PROJECTION_FLOATS, packSurfaceProjection } from '../../surfaceProjection.ts';
 import { resolveTransmission } from '../../transmission.ts';
 import { resolveOcclusionFade } from '../../occlusionFade.ts';
-import { orthographicDepthSpan } from '../../lightMatrix.ts';
+import { orthographicDepthSpan, sunSlack } from '../../lightMatrix.ts';
 import {
   LAYER_FLOATS,
   layerMaskMap,
@@ -373,6 +380,7 @@ import type { UniformFields } from './scatterPass.ts';
 import {
   createDepthResolveLayout,
   createPostStageLayout,
+  depthResolveKey,
   depthResolvePipeline,
   postPipeline,
   postPipelineTargets,
@@ -500,12 +508,14 @@ import {
   insetPipeline,
   INSET_UNIFORM_SIZE,
 } from './insetPass.ts';
+import { EvenEdges } from './evenEdges.ts';
+import { SoftDepth } from './softDepth.ts';
 import { wholePipeline } from './wholePass.ts';
 import type { BoltSegments } from '../../boltPool.ts';
 import type { LineSegments } from '../../linePoints.ts';
 import { buildPlumeGeometry } from '../../plumeGeometry.ts';
 import { emissiveGainOf, resolveEmission } from '../../emissiveGain.ts';
-import { fadesAsCard, type ParticleMaterial } from '../../particleMaterial.ts';
+import { fadesAsCard, type ParticleMaterial, drawsImage } from '../../particleMaterial.ts';
 import { facingCode, type ParticleBatchOptions } from '../../particleBatch.ts';
 import {
   DEVICE_PARTICLE_FLOATS,
@@ -520,6 +530,8 @@ import {
   resolveScatterDeform,
   type ScatterDeform,
 } from '../../scatterDeform.ts';
+import { NO_WIND_PLACES } from '../../windPlaces.ts';
+import type { WindPlaces } from '../../windPlaces.ts';
 import {
   createResolvedPointLights,
   resolvePointLights,
@@ -545,7 +557,7 @@ import type { GlobalMediumSettings, ResolvedGlobalMedium } from '../../globalMed
 import type { MeshData } from '../../mesh.ts';
 import { castsDepth, glassOf } from '../../shadowCasters.ts';
 import { materialHasMaps, noteMapsWithoutUvs } from '../../mapsWithoutUvs.ts';
-import { VIEW_MODEL_DEPTH_SHARE, viewModelDepthRange } from '../../viewModel.ts';
+import { VIEW_MODEL_DEPTH_SHARE, fartherCamera, viewModelDepthRange } from '../../viewModel.ts';
 import { GlassCasterList, type GlassReplaySink } from '../../glassCasters.ts';
 import { GpuGlassTint } from './glassTintPass.ts';
 import {
@@ -557,6 +569,8 @@ import {
   type SunShadowLayer,
 } from '../../shadowMap.ts';
 import { SunLayersFilled } from '../../sunLayersFilled.ts';
+import { SunPasses } from '../../sunPasses.ts';
+import type { HeldBytes } from '../../heldMemory.ts';
 import type { SceneCasterMaterial, ShadowCasterSink, ShadowCasters } from '../../shadowCasters.ts';
 import {
   VERTEX_LAYOUT,
@@ -1831,6 +1845,7 @@ export class WebGPURenderer implements RendererApi {
   async ready({
     leanShaders = false,
     lamps = [],
+    everyMs = 0,
     onProgress,
     signal,
   }: ReadyOptions = {}): Promise<void> {
@@ -1839,12 +1854,18 @@ export class WebGPURenderer implements RendererApi {
       this.lampsNamed.add(kind);
     }
     const caches = this.pipelineCaches();
+    let passes: PassesReady | null = null;
     const onLanded = countsReady(
-      () => caches.reduce((left, cache) => left + cache.left(leanShaders), 0),
+      () =>
+        caches.reduce((left, cache) => left + cache.left(leanShaders), 0) + (passes?.left() ?? 0),
       onProgress,
     );
+    passes = passesReady(this.passes.definitions, onLanded);
     onLanded();
-    await Promise.all(caches.map((cache) => cache.ready({ leanShaders, onLanded, signal })));
+    await Promise.all([
+      passes.settled,
+      ...caches.map((cache) => cache.ready({ leanShaders, everyMs, onLanded, signal })),
+    ]);
     this.compiled.begin();
   }
 
@@ -2040,6 +2061,7 @@ export class WebGPURenderer implements RendererApi {
         /* The same: one named now is compiled now, and one left out stays, as after its first use. */
         for (const feature of quality.litFeatures) this.enableLit(LIT_FEATURE_SWITCH[feature]);
         return;
+      case 'evenEdges':
       case 'globalMediumSteps':
       case 'globalMediumHalfResolution':
       case 'ambientOcclusionHalfResolution':
@@ -3254,6 +3276,7 @@ export class WebGPURenderer implements RendererApi {
   /** The multisampled twin, when the profile asks for samples. Resolved into `sceneColor`. */
   private sceneColorMsaa: GPUTexture | null = null;
   private sceneColorMsaaView: GPUTextureView | null = null;
+  private evenEdges: EvenEdges | null = null;
   /** Sample zero of the depth, as something the generated shaders can read. See `postPass.ts`. */
   private resolvedDepth: GPUTexture | null = null;
   private resolvedDepthView: GPUTextureView | null = null;
@@ -3550,6 +3573,9 @@ export class WebGPURenderer implements RendererApi {
   private readonly aoFloats = new Float32Array(this.aoStaging);
   /** Where occlusion fades out with distance, `uFade`: none until a caller sets one. */
   private readonly aoFade = new Float32Array([-1, 0]);
+  /** The haze and the up of the frame's own eye, for what of the occlusion is left in it. */
+  private readonly aoMedium = createResolvedAtmosphere();
+  private readonly aoUp = new Float32Array(3);
   private aoBindGroup: GPUBindGroup | null = null;
   private readonly aoBlurLayout: GPUBindGroupLayout;
   /**
@@ -3835,6 +3861,7 @@ export class WebGPURenderer implements RendererApi {
     refraction: number;
     refractTint: Vec3 | undefined;
     thicknessM: number;
+    softDepth: number;
     glass: GlassOptions | undefined;
   } = {
     lit: true,
@@ -3846,6 +3873,7 @@ export class WebGPURenderer implements RendererApi {
     refraction: 0,
     refractTint: undefined,
     thicknessM: 0,
+    softDepth: 0,
     glass: undefined,
   };
 
@@ -6018,8 +6046,10 @@ export class WebGPURenderer implements RendererApi {
   createParticles(capacity: number, options: ParticleBatchOptions): GpuParticles {
     const layout = this.particleLayoutFor(options.material);
     const texture = (options.texture ?? null) as unknown as GpuSurfaceTexture | null;
-    if (options.material === 'sprite' && texture === null) {
-      throw new Error("createParticles: a 'sprite' draws an image, and was given no `texture`");
+    if (drawsImage(options.material) && texture === null) {
+      throw new Error(
+        `createParticles: a '${options.material}' draws an image, and was given no \`texture\``,
+      );
     }
     this.ahead((cache) =>
       particlePipeline(
@@ -6188,7 +6218,10 @@ export class WebGPURenderer implements RendererApi {
     f.set(camera.position, atF('uCameraPos'));
     if (has('uDirectionalDir')) f.set(env.directionalDir, atF('uDirectionalDir'));
     if (has('uDirectionalColor')) f.set(env.directionalColor, atF('uDirectionalColor'));
-    if (has('uAmbient')) f.set(env.ambient, atF('uAmbient'));
+    if (has('uSides')) {
+      sidesOfAmbient(this.ambientSH, env.ambient, this.ambientSides);
+      scatterInto(f, fields['uSides'], this.ambientSides, 4);
+    }
     if (has('uNoiseOctaves')) i[atF('uNoiseOctaves')] = this.quality.plumeNoiseOctaves;
     if (has('uErosion')) f[atF('uErosion')] = batch.erosion;
     if (has('uCoreGain')) f[atF('uCoreGain')] = batch.coreGain;
@@ -6770,6 +6803,7 @@ export class WebGPURenderer implements RendererApi {
     if (this.waterDepthTaken) return true;
     if (this.probePassActive || this.framePresented || this.openPass() === null) return false;
     this.volumeDepthTaken = false;
+    this.softDepthTaken = false;
     this.waterDepthTaken = this.takeVolumeDepth();
     return this.waterDepthTaken;
   }
@@ -8059,6 +8093,15 @@ export class WebGPURenderer implements RendererApi {
     this.shadowDraws.writeFloat(slot, DEPTH_VERT_FIELDS.uWindGust.offset, d.gust);
     this.shadowDraws.writeFloat(slot, DEPTH_VERT_FIELDS.uWindTime.offset, d.time);
     this.shadowDraws.writeFloats(slot, DEPTH_VERT_FIELDS.uWindSpatialPhase.offset, d.spatialPhase);
+    this.shadowDraws.writeFloats(slot, DEPTH_VERT_FIELDS.uWindPlaces.offset, this.windPlaces);
+  }
+
+  /** What the frame's wind is at a place: see `WindPlaces`. */
+  private windPlaces: Float32Array = NO_WIND_PLACES;
+  /** From here on what sways stands in the lee of these and has their gusts go over it; null for the same wind everywhere. */
+  setWindPlaces(places: WindPlaces | null): void {
+    this.windPlaces = places?.packed ?? NO_WIND_PLACES;
+    this.reopenViews();
   }
 
   /** Refilled per frame rather than allocated; see `resolvePointLights`. */
@@ -8204,6 +8247,7 @@ export class WebGPURenderer implements RendererApi {
   private shadowLayerIsPeel = false;
   /** Which of the sun's layers this frame may read: see `SunLayersFilled`. */
   private readonly sunFilled = new SunLayersFilled();
+  private readonly sunPasses = new SunPasses();
   /** One slot per caster, the same trick `perDraw` uses and for the same reason. */
   private readonly shadowDraws: UniformRing;
   private shadowEncoder: GPUCommandEncoder | null = null;
@@ -8795,6 +8839,7 @@ export class WebGPURenderer implements RendererApi {
       v[at('uWindGust')] = d.gust;
       v[at('uWindTime')] = d.time;
       v.set(d.spatialPhase, at('uWindSpatialPhase'));
+      v.set(this.windPlaces, at('uWindPlaces'));
       v[at('uTrampleRadius')] = d.trampleRadius;
       v[at('uTrampleDepth')] = d.trampleDepth;
       scatterInto(v, SCATTER_DEPTH_FIELDS['uTrample'], d.trample, 4);
@@ -9573,7 +9618,11 @@ export class WebGPURenderer implements RendererApi {
         /* Or a surface overlay's atlas, or a material's mirror, in the twin a draw with one binds:
            `overlayGroup`. */
         if (this.overlayBinding) {
-          const held = this.overlayMaps?.layerView() ?? this.mirrorHeld?.view ?? null;
+          const held =
+            this.softDepthBound?.view ??
+            this.overlayMaps?.layerView() ??
+            this.mirrorHeld?.view ??
+            null;
           return { view: held ?? blankView, sampler: this.refractSampler };
         }
         return { view: this.refractSnapshotView ?? blankView, sampler: this.refractSampler };
@@ -10474,6 +10523,7 @@ export class WebGPURenderer implements RendererApi {
       this.resize();
     }
     this.hasBegun = true;
+    this.sunPasses.began();
     this.waveOver.begin();
     this.cullFrame += 1;
     for (const cache of this.pipelineTargets) cache.countFrame();
@@ -10542,6 +10592,7 @@ export class WebGPURenderer implements RendererApi {
     this.reflectionPassActive = false;
     /* Last frame's snapshot is last frame's scene. See `volumeDepthTaken`. */
     this.volumeDepthTaken = false;
+    this.softDepthTaken = false;
     this.waterDepthTaken = false;
     /* A frame that ended without its run added (a lost surface) does not hand it to the next. */
     if (this.halfVolumes !== null) this.halfVolumes.held = false;
@@ -11153,6 +11204,10 @@ export class WebGPURenderer implements RendererApi {
    * data in one buffer.
    */
   bindMeshPass(camera: Camera, env: Environment): void {
+    if (!this.seesFarther) {
+      this.boundCamera = camera;
+      this.boundEnvironment = env;
+    }
     if (this.surface.lost) return;
     /* The matrix every receiver projects through: the environment's, as WebGL2's. See the field. */
     this.receiverLightViewProj.set(env.lightViewProj as Float32Array);
@@ -11261,6 +11316,7 @@ export class WebGPURenderer implements RendererApi {
     };
 
     f.set(env.directionalDir, at('uDirectionalDir'));
+    this.sunPasses.litWith(env);
     f.set(env.directionalColor, at('uDirectionalColor'));
     f.set(env.ambient, at('uAmbient'));
     f.set(env.ambientGround ?? env.ambient, at('uAmbientGround'));
@@ -11561,6 +11617,9 @@ export class WebGPURenderer implements RendererApi {
     f[at('uOutputExposure')] = this.passGradeExposure();
     /* The projection occlusion needs, settled by the pass that has a camera. */
     this.frameProjection = camera.projection as Float32Array;
+    resolveAtmosphere(env, this.atmosphereHeight(camera), this.waterHere, this.aoMedium);
+    /* The world's up is the second column of what takes the world to the eye. */
+    for (let c = 0; c < 3; c += 1) this.aoUp[c] = camera.view[4 + c] as number;
 
     /*
      * The point lights, scattered rather than copied.
@@ -11577,7 +11636,10 @@ export class WebGPURenderer implements RendererApi {
      */
     const lights = resolvePointLights(env, this.quality.pointLightFalloff, this.lights);
     i[at('uLightCount')] = lights.count;
-    i[at('uLightFalloff')] = lights.falloff | (this.lampCounts ? LAMP_COUNTS : 0);
+    i[at('uLightFalloff')] =
+      lights.falloff |
+      (this.lampCounts ? LAMP_COUNTS : 0) |
+      lampSlackBits(this.quality.pointShadowFaceSize);
     this.bindClusters(camera, env, f, i, at);
     scatterInto(f, this.fragment.fields['uLightPos'], lights.positions, 3);
     scatterInto(f, this.fragment.fields['uLightColor'], lights.colors, 3);
@@ -11674,6 +11736,11 @@ export class WebGPURenderer implements RendererApi {
       f[at('uMovingShadowDepthSpan')] = orthographicDepthSpan(moving);
       f[at('uShadowLimits')] = this.quality.directionalShadowMaxDistance;
       f[at('uShadowLimits') + 1] = this.quality.directionalShadowMaxSlope;
+      f[at('uShadowLimits') + 2] = sunSlack(
+        env.lightViewProj,
+        this.quality.directionalShadowMapSize,
+      );
+      f[at('uShadowLimits') + 3] = sunSlack(moving, this.quality.directionalShadowMapSize);
       /* Sampled only where a pass filled it — see `SunLayersFilled` for why existing is not enough. */
       i[at('uSunLayers')] = this.sunFilled.read();
     }
@@ -11885,6 +11952,7 @@ export class WebGPURenderer implements RendererApi {
     ring.writeFloat(slot, FLAT_VIEW_FIELDS.uWindGust.offset, d.gust);
     ring.writeFloat(slot, FLAT_VIEW_FIELDS.uWindTime.offset, d.time);
     ring.writeFloats(slot, FLAT_VIEW_FIELDS.uWindSpatialPhase.offset, d.spatialPhase);
+    ring.writeFloats(slot, FLAT_VIEW_FIELDS.uWindPlaces.offset, this.windPlaces);
   }
 
   private warnMaterialsFull(): void {
@@ -12277,6 +12345,8 @@ export class WebGPURenderer implements RendererApi {
       pose.cloth = this.cloth;
       pose.material = this.materialSet;
       pose.reflectivity = this.passReflectivity;
+      /* Now, since the frame's pass is not left while the set is drawn. */
+      if ((options.softDepth ?? 0) > 0) this.takeSoftDepth();
       this.translucentQueue.record(mesh, model, opacity, options, pose);
       return;
     }
@@ -12385,6 +12455,11 @@ export class WebGPURenderer implements RendererApi {
     this.skipCompiling(true);
     try {
       startIn(this.pipelines, false);
+      if (options.fades === true) {
+        this.setDitherFade(0.5);
+        startIn(this.pipelines, false);
+        this.setDitherFade(0);
+      }
       if (options.translucent === true) {
         startIn(this.pipelines, true);
         /* A blended draw in a reconstructing frame lands in the late pass, whose cache is its own. */
@@ -13120,7 +13195,8 @@ export class WebGPURenderer implements RendererApi {
   private bindSeeThrough(options: TranslucentMeshOptions): boolean {
     const refraction = options.refraction ?? 0;
     const glassy = resolveGlass(options.glass, this.glassScratch);
-    if ((refraction <= 0 && !glassy) || !this.takeRefractSnapshot()) return false;
+    if (refraction <= 0 && !glassy) return this.bindSoftDepth(options.softDepth ?? 0);
+    if (!this.takeRefractSnapshot()) return false;
     this.seeThroughBound = true;
     const glass = this.glassScratch;
     /* Strength, path thickness, transmission, frost: one vector, for the budget the shader states. */
@@ -13143,9 +13219,70 @@ export class WebGPURenderer implements RendererApi {
     return true;
   }
 
+  /** The frame's depth where glass has its colour, for a draw that fades into what is behind it. `releaseSeeThrough` puts it back. */
+  private bindSoftDepth(over: number): boolean {
+    if (!(over > 0) || this.frameProjection === null || !this.takeSoftDepth()) return false;
+    this.softDepthBound = this.softDepth;
+    const seeAt = this.materialField('uSeeThrough');
+    const { canvas } = this.surface;
+    const ratio = this.drawsLate() || !this.reconstructionWanted ? 1 : this.quality.reconstruction;
+    const width = Math.max(1, Math.floor(canvas.width));
+    const height = Math.max(1, Math.floor(canvas.height));
+    this.perFrameFloats[seeAt] = -over;
+    this.perFrameFloats[seeAt + 1] =
+      1 / (ratio > 1 ? Math.max(1, Math.ceil(width / ratio)) : width);
+    this.perFrameFloats[seeAt + 2] = 0;
+    this.perFrameFloats[seeAt + 3] =
+      1 / (ratio > 1 ? Math.max(1, Math.ceil(height / ratio)) : height);
+    mat4.invert(this.cardInverseProjection, this.frameProjection);
+    const inverse = this.cardInverseProjection;
+    const tintAt = this.materialField('uRefractTint');
+    this.perFrameFloats[tintAt] = inverse[10] ?? 0;
+    this.perFrameFloats[tintAt + 1] = inverse[14] ?? 0;
+    this.perFrameFloats[tintAt + 2] = inverse[11] ?? 0;
+    this.perFrameFloats[tintAt + 3] = inverse[15] ?? 1;
+    return true;
+  }
+
+  /** The depth written over into something a lit draw can bind, once a frame. False where the frame keeps none, or inside a mirror or a probe. */
+  private takeSoftDepth(): boolean {
+    if (this.softDepthTaken) return true;
+    if (
+      this.oitReplaying ||
+      this.reflectionPassActive ||
+      this.probePassActive ||
+      this.capturePassActive
+    )
+      return false;
+    if (this.openPass() === null || !this.takeVolumeDepth()) return false;
+    const { encoder, resolvedDepth, resolvedDepthView } = this;
+    if (
+      encoder === null ||
+      resolvedDepth === null ||
+      resolvedDepthView === null ||
+      this.pass === null
+    )
+      return false;
+    if (this.quality.frameGraph) this.flushGraph();
+    this.pass.end();
+    this.softDepth ??= new SoftDepth(this.surface.device);
+    if (
+      this.softDepth.record(encoder, resolvedDepthView, resolvedDepth.width, resolvedDepth.height)
+    )
+      this.overlayGroups.clear();
+    this.pass = this.reopenFramePass('softDepth.taken');
+    this.softDepthTaken = true;
+    return true;
+  }
+  private softDepth: SoftDepth | null = null;
+  private softDepthTaken = false;
+  /** The same, while a draw that reads it is made: what `overlayGroup` binds in the refraction's place. */
+  private softDepthBound: SoftDepth | null = null;
+
   /** Put the scratch back after `bindSeeThrough`: refraction and glass off. */
   private releaseSeeThrough(): void {
     this.seeThroughBound = false;
+    this.softDepthBound = null;
     const seeAt = this.materialField('uSeeThrough');
     this.perFrameFloats[seeAt] = 0;
     this.perFrameFloats[seeAt + 2] = 0;
@@ -13624,6 +13761,7 @@ export class WebGPURenderer implements RendererApi {
     verts.writeFloat(slot, atV('uWindGust'), d.gust);
     verts.writeFloat(slot, atV('uWindTime'), d.time);
     verts.writeFloats(slot, atV('uWindSpatialPhase'), d.spatialPhase);
+    verts.writeFloats(slot, atV('uWindPlaces'), this.windPlaces);
     verts.writeFloat(slot, atV('uTrampleRadius'), d.trampleRadius);
     verts.writeFloat(slot, atV('uTrampleDepth'), d.trampleDepth);
     /* `vec4[8]` at the block's own stride, for the reason `scatter` documents. */
@@ -13731,7 +13869,7 @@ export class WebGPURenderer implements RendererApi {
     const shelter = layer === 'shelter';
     if (shelter && !this.quality.directionalShadows) return false;
     let view = peel ? this.peelView : dynamic ? this.dynamicView : this.shadowView;
-    if (view === null) return false;
+    if (view === null || !this.sunPasses.wants(layer)) return false;
     /*
      * Bracketed here and closed in `endShadowPass`, as WebGL2 does: the two have to attribute the
      * same passes to the same slot or their numbers cannot be compared. **After the refusal above**,
@@ -14636,9 +14774,9 @@ export class WebGPURenderer implements RendererApi {
   endShadowPass(): void {
     if (this.surface.lost || this.shadowPass === null || this.shadowEncoder === null) return;
     this.shadowPass.end();
-    /* The peel keeps no glass: its layer is the second opaque occluder and nothing else. Nor does the near one, whose
-       panes are in the static pass already and would tint the light twice. */
-    if (!this.shadowLayerIsPeel && !this.shadowLayerIsNear && !this.shadowLayerIsShelter) {
+    /* The peel keeps no glass: its layer is the second opaque occluder and nothing else. The near one's takes the place of the
+       static one's near the camera, as everything else in it does: see `sunGlassLookup`. */
+    if (!this.shadowLayerIsPeel && !this.shadowLayerIsShelter) {
       this.flushSunGlass(this.shadowEncoder, this.shadowLayerIsDynamic ? 'dynamic' : 'static');
     }
     this.shadowDraws.flush();
@@ -14714,7 +14852,7 @@ export class WebGPURenderer implements RendererApi {
    */
   private readonly overlayGroups = new Map<
     GPUBindGroup,
-    Map<GpuSurfaceTexture | GpuMirror, GPUBindGroup>
+    Map<GpuSurfaceTexture | GpuMirror | SoftDepth, GPUBindGroup>
   >();
   /** True while a twin is built: what `flatTextures` hands the refraction slot then. */
   private overlayBinding = false;
@@ -14908,7 +15046,15 @@ export class WebGPURenderer implements RendererApi {
     const isCut = this.lampsCut;
     this.lampsCut = false;
     if (isCut) pool.cut();
-    pool.updateLiveSelection(lights, liveX, liveY, liveZ, frameDt);
+    pool.updateLiveSelection(
+      lights,
+      liveX,
+      liveY,
+      liveZ,
+      frameDt,
+      this.quality.pointLightFalloff === 'inverseSquare',
+      this.quality.movingLampShadows,
+    );
     /*
      * Before the bakes, so an image that completes this frame is bound at no presence at all
      * and ramps from there. Advancing afterwards would give it a frame's worth on the frame it
@@ -15209,7 +15355,7 @@ export class WebGPURenderer implements RendererApi {
    * the shader asks the same of `uSeeThrough` (`overlayImagesBound`) — said once.
    */
   private overlayGroup(): GPUBindGroup {
-    const maps = this.overlayMaps ?? this.mirrorHeld;
+    const maps = this.softDepthBound ?? this.overlayMaps ?? this.mirrorHeld;
     if (maps === null) return this.bindGroup;
     if (this.staticRecording !== null && this.mirrorHeld !== null) this.staticMirrors = true;
     if (this.seeThroughBound) {
@@ -15590,6 +15736,24 @@ export class WebGPURenderer implements RendererApi {
   }
 
   /** Close the pass and present. A no-op when no frame was begun. */
+  /** The frame's samples weighed by how bright they are, once all of them are drawn and before anything reads the picture. See `evenEdges.ts`. */
+  private runEvenEdges(encoder: GPUCommandEncoder, scene: GPUTextureView): void {
+    const samples = this.sceneColorMsaaView;
+    if (!this.quality.evenEdges || samples === null) return;
+    if (this.evenEdges?.format !== this.pipelines.format) {
+      this.evenEdges?.dispose();
+      this.softDepth?.dispose();
+      this.evenEdges = new EvenEdges(this.surface.device, this.pipelines.format);
+    }
+    this.evenEdges.run(
+      encoder,
+      samples,
+      scene,
+      this.exposure,
+      this.gpuTimer.writesFor('evenEdges'),
+    );
+  }
+
   /**
    * The scene from its off-screen target onto the canvas, with everything that happens on the way.
    *
@@ -15657,6 +15821,7 @@ export class WebGPURenderer implements RendererApi {
      * them rather than after is the same picture and one copy instead of two.
      */
     if (this.compositeWantsDepth()) this.resolveDepth(encoder);
+    this.runEvenEdges(encoder, scene);
     /*
      * **The marks, before the translucent set.** After every opaque draw is in, because a mark is
      * decided from the depth buffer, and before the glass, so a pane is drawn over the mark rather
@@ -17158,6 +17323,7 @@ export class WebGPURenderer implements RendererApi {
         options.refraction = draw.refraction;
         options.refractTint = draw.refractTint as unknown as Vec3 | undefined;
         options.thicknessM = draw.thicknessM;
+        options.softDepth = draw.softDepth;
         options.glass = draw.glass ?? undefined;
         this.skinPaletteSlot = draw.pose.paletteSlot;
         this.skinPaletteData = draw.pose.palette;
@@ -17387,6 +17553,8 @@ export class WebGPURenderer implements RendererApi {
     const at = (name: string): number => this.postField(AO_FRAG_FIELDS, name);
     f[at('uRadius')] = this.quality.ambientOcclusionRadius;
     f.set(this.aoFade, at('uFade'));
+    f.set(this.aoUp, at('uUpInView'));
+    writeMediumFields(AO_FRAG_FIELDS, f, this.aoMedium);
     f.set(this.aoProjScale, at('uProjScale'));
     f.set(this.aoInvProjection, at('uInvProjection'));
     device.queue.writeBuffer(this.aoUniforms, 0, this.aoStaging);
@@ -18935,6 +19103,14 @@ export class WebGPURenderer implements RendererApi {
     this.surface.onLost(listener);
   }
 
+  onOutOfMemory(listener: () => void): void {
+    this.surface.memory.onOutOfMemory(listener);
+  }
+
+  heldBytes(): HeldBytes {
+    return this.surface.memory.read();
+  }
+
   /* -- Visibility ----------------------------------------------------------------------- */
 
   /** Rebuilt once per `bindMeshPass`, never per draw. */
@@ -19338,9 +19514,17 @@ export class WebGPURenderer implements RendererApi {
     this.passReadsUnion |= reads;
     /* The colour copy a reader needs, now rather than at its first draw: see `passColour`. */
     if ((reads & COLOR_SNAPSHOT) !== 0 && this.passColour === null) this.allocatePassColour();
+    /* And the program that copies the depth one reads, which is otherwise compiled in the frame it first draws in. */
+    if ((reads & DEPTH_SNAPSHOT) !== 0 && this.quality.screenEffects) this.askDepthCopy();
     if (definition.prepare !== undefined) this.preparingPasses++;
     definition.init?.(this.passDevice());
     return handle;
+  }
+
+  private askDepthCopy(): void {
+    void this.pipelines
+      .getAsync(...depthResolveKey(this.surface.device, this.depthResolveLayout, this.samples > 1))
+      .catch(() => {});
   }
 
   /**
@@ -19897,14 +20081,32 @@ export class WebGPURenderer implements RendererApi {
     return w / h;
   }
 
+  /** The camera and the light the pass is bound with, and whether it is one that a far view model is seen through. */
+  private boundCamera: Camera | null = null;
+  private boundEnvironment: Environment | null = null;
+  private seesFarther = false;
+  private readonly farther = fartherCamera();
+
+  /** Bind the pass again with depth that begins at `nearest`, or as it was at 0. */
+  private seeFarther(nearest: number): void {
+    const { boundCamera: camera, boundEnvironment: env } = this;
+    if (camera === null || env === null || (nearest <= camera.near && !this.seesFarther)) return;
+    this.seesFarther = nearest > camera.near;
+    this.bindMeshPass(this.farther.of(camera, nearest), env);
+  }
+
   /**
    * Draw what follows as a **view model**, in the nearest sliver of depth, until `endViewModel`.
    *
    * The twin of the WebGL2 method, which carries the reasons. Here the squeeze is the viewport's
    * depth bounds, which are pass state applied when a draw is issued, so both ends flush the graph
    * as an inset's do, and a pass opened in between is given the bounds again in `openPass`.
+   *
+   * `nearest` is for one that is far away, a marker over a map: how many metres off the nearest of it is, or a little less. Its
+   * depth begins there, and it keeps its own order at any distance; what lies nearer is cut off.
    */
-  beginViewModel(share = VIEW_MODEL_DEPTH_SHARE): void {
+  beginViewModel(share = VIEW_MODEL_DEPTH_SHARE, nearest = 0): void {
+    this.seeFarther(nearest);
     if (this.quality.frameGraph) this.flushGraph();
     viewModelDepthRange(this.reversedDepth, share, this.viewModelRange);
     this.viewModelActive = true;
@@ -19915,6 +20117,7 @@ export class WebGPURenderer implements RendererApi {
 
   /** Give the whole depth range back. Safe to call without a matching `beginViewModel`. */
   endViewModel(): void {
+    this.seeFarther(0);
     if (!this.viewModelActive) return;
     if (this.quality.frameGraph) this.flushGraph();
     this.viewModelActive = false;
@@ -20117,6 +20320,7 @@ export class WebGPURenderer implements RendererApi {
   private bloomScale = 1;
   /** The draw's own ambient, as `packAmbientSH` writes it; zeros are the frame's. */
   private readonly ambientSH = new Float32Array(AMBIENT_SH_FLOATS);
+  private readonly ambientSides = new Float32Array(AMBIENT_SIDES_FLOATS);
   /** The ramp and each level's tint, as `resolveBloomResponse` writes them; the subtraction and white. */
   private readonly bloomResponse = defaultBloomResponse();
   /** The response before the last `setBloom`, to tell whether the blocks need writing again. */
@@ -21942,7 +22146,8 @@ export class WebGPURenderer implements RendererApi {
             size: [width, height],
             format,
             sampleCount: this.samples,
-            usage: 0x10,
+            /* Read as well where the samples are weighed: see `EvenEdges`. */
+            usage: this.quality.evenEdges ? 0x10 | 0x4 : 0x10,
           })
         : null;
     this.sceneColorMsaaView = this.sceneColorMsaa?.createView() ?? null;
@@ -22554,6 +22759,7 @@ export class WebGPURenderer implements RendererApi {
     this.runInstances?.dispose();
     this.casterInstances?.dispose();
     this.skinScatter?.dispose();
+    this.evenEdges?.dispose();
     this.motionPass?.dispose();
     this.motionPass = null;
     this.latePass?.dispose();

@@ -16,6 +16,7 @@
  * matrices, the skin matrices and the colliders' ends — and `position`, `normal` and `latest` then
  * hold the rest pose and are not to be read.
  */
+import { netEdge, roundOf } from './clothBetween.ts';
 import { placeCollider, placeColliders, skinMatrices, skinParticles } from './clothPose.ts';
 import { ASIDE, BOX_RADIUS, NO_RADIUS, PLANE_RADIUS } from './skinnedClothSetup.ts';
 import type { ClothCollider, ClothObstacle, SkinnedClothSetup } from './skinnedClothSetup.ts';
@@ -59,6 +60,8 @@ export class ClothTargets {
   private readonly known: Int32Array;
   private readonly found: Uint8Array;
   private readonly garmentFriction: number;
+  /** How far apart the points are where what is between them is kept out as well, or 0. */
+  private readonly edge: number;
 
   constructor(
     private readonly setup: SkinnedClothSetup,
@@ -77,6 +80,7 @@ export class ClothTargets {
     this.known = new Int32Array(places).fill(-1);
     this.found = new Uint8Array(places);
     this.garmentFriction = setup.parameters.friction ?? 0;
+    this.edge = setup.parameters.keepsBetween === true ? netEdge(setup) : 0;
     this.colliderEnds = new Float32Array(all * 6);
     this.colliderRadii = new Float32Array(all * 2).fill(NO_RADIUS);
     this.colliderFrom = new Float32Array(all * 6);
@@ -162,10 +166,11 @@ export class ClothTargets {
 
   /** What a collider is, but where. */
   private describe(one: ClothCollider | ClothObstacle, k: number): void {
-    const radius = one.radius ?? 0;
+    const radius = roundOf(one.radius ?? 0, this.edge);
     this.colliderRadii[k * 2] =
       one.plane === true ? PLANE_RADIUS : one.box !== undefined ? BOX_RADIUS : radius;
-    this.colliderRadii[k * 2 + 1] = one.radius2 ?? radius;
+    this.colliderRadii[k * 2 + 1] =
+      one.radius2 === undefined ? radius : roundOf(one.radius2, this.edge);
     this.colliderFriction[k] =
       one.isAside === true ? ASIDE : (one.friction ?? this.garmentFriction);
   }

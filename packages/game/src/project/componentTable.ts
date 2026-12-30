@@ -960,6 +960,12 @@ export const COMPONENTS: readonly ComponentKind[] = [
       ),
       number('flicker', 'Flicker', 0, 'A flame is about 0.3.', { min: 0, max: 1, step: 0.05 }),
       toggle('night', 'Only at night', false, 'Off by day, and on as it gets dark.'),
+      toggle(
+        'baked',
+        'In the baked light',
+        true,
+        'What it gives to still things is baked with the scene, where the scene has baked light. It goes on lighting whoever moves. One that flickers, moves or is lit only at night never is.',
+      ),
       noise(
         'sound',
         'While it is on',

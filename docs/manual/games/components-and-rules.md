@@ -27,7 +27,7 @@ A simple solid with a colour or a picture on it.
 | `size` | `[x, y, z]`, from 0.001 (m) | `[1,1,1]` | Width, height and depth in metres. |
 | `material` | material | nothing | One of the project’s own. With one, its surface is the material’s, and what it says itself waits until it is taken off. |
 | `color` | `#rrggbb` | `"#b8bcc4"` | The colour of the surface, or the tint of its picture. |
-| `pattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `corrugated`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows` | `"none"` | What it is made of: joints, grain and relief under its own colour. A picture goes over it. |
+| `pattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `corrugated`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows`, `blocks`, `gravel`, `snow`, `marble`, `leather`, `rust` | `"none"` | What it is made of: joints, grain and relief under its own colour. A picture goes over it. |
 | `texture` | a path under `assets/` | nothing | A picture laid over the surface. |
 | `tiling` | number, 0.01 to 20 | `1` | How many times a picture repeats across a metre. For a pattern 1 is its true size, and 2 half of it. |
 | `roughness` | number, 0.02 to 1 | `0.8` | 0 is a mirror, 1 is chalk. |
@@ -314,6 +314,7 @@ A lamp: it lights in every direction, or in a cone along its forward arrow.
 | `shadowFrom` | number, 0.01 to 10 (m) | `0.1` | Nothing nearer than this stands in its way: the lamp itself, its glass, its shade. |
 | `flicker` | number, 0 to 1 | `0` | A flame is about 0.3. |
 | `night` | true or false | `false` | Off by day, and on as it gets dark. |
+| `baked` | true or false | `true` | What it gives to still things is baked with the scene, where the scene has baked light. It goes on lighting whoever moves. One that flickers, moves or is lit only at night never is. |
 | `sound` | sound | `"none"` | Goes on: the buzz of a tube, the hiss of a gas lamp. |
 | `loud` | number, 0 to 3 | `1` | Of its sounds. 0 is silent. |
 | `soundRange` | number, 0 to 2000 (m) | `10` | How far its sound carries. 0 is everywhere. |
@@ -754,7 +755,7 @@ Hills to walk on, made from a number.
 | `low` | `#rrggbb` | `"#5d7f45"` | Of the valleys. |
 | `high` | `#rrggbb` | `"#8d8a78"` | Of the tops. |
 | `steep` | `#rrggbb` | `"#6f675c"` | Where it is too steep to grow. |
-| `pattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `corrugated`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows` | `"grass"` | What it looks like from near. |
+| `pattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `corrugated`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows`, `blocks`, `gravel`, `snow`, `marble`, `leather`, `rust` | `"grass"` | What it looks like from near. |
 
 ### Road (`road`)
 
@@ -775,7 +776,7 @@ A road through points. The ground under it is made level, it leans into its bend
 | `lampColor` | `#rrggbb` | `"#ffc98a"` | Of their light. |
 | `grip` | number, 0 to 3 | `1` | Below 1 it is wet, and below 0.4 it is ice. |
 | `color` | `#rrggbb` | `"#4a4b50"` | Of its surface. |
-| `pattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `corrugated`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows` | `"asphalt"` | What it is made of. |
+| `pattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `corrugated`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows`, `blocks`, `gravel`, `snow`, `marble`, `leather`, `rust` | `"asphalt"` | What it is made of. |
 
 ### Street (`buildings`)
 
@@ -1266,6 +1267,10 @@ In `world` of a scene.
 | `sunColor` | `#rrggbb` | `"#fff1dc"` | The colour of the light. |
 | `ambient` | number, 0 to 5 | `1` | How bright the shade is. |
 | `shadows` | number, 5 to 400 (m) | `45` | How far from the camera the sun casts shadows. Less is sharper. |
+| `bakedLight` | a path under `assets/` | nothing | Worked out once and kept in a file: soft shade in corners, and light that goes round them. It costs a game less than lamps do. Whatever moves is lit as ever, and so is a still thing that was changed since. |
+| `bakeTexels` | number, 0.5 to 64 (/m) | `8` | Points of light to a metre: 4 for a landscape, 16 for a room. |
+| `bakeSun` | true or false | `true` | Light that fell on something and goes on from there. The sun itself stays, with its moving shadows. |
+| `bakeSky` | true or false | `true` | Not for a scene whose hour goes by: its sky changes and this would not. |
 | `fog` | number, 0 to 1 | `0.15` | How soon the distance fades. |
 | `weather` | `clear`, `rain`, `storm`, `snow`, `hail` | `"clear"` | What falls from the sky. Nothing of it falls under a roof. |
 | `fall` | number, 0 to 1 | `0.7` | How hard it falls: a drizzle at 0.2, a cloudburst at 1. |
@@ -1311,7 +1316,7 @@ In `world` of a scene.
 | `floor` | number, -10000 to 10000 (m) | `-30` | Whatever falls under this height is gone, and a player starts again. |
 | `ground` | true or false | `false` | A plain floor at height 0 that nothing falls through. |
 | `groundColor` | `#rrggbb` | `"#6f8f5a"` | Of the endless floor. |
-| `groundPattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `corrugated`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows` | `"none"` | What it is made of. |
+| `groundPattern` | `none`, `planks`, `wood`, `bricks`, `cobbles`, `tiles`, `concrete`, `plaster`, `asphalt`, `plates`, `corrugated`, `grass`, `dirt`, `sand`, `rock`, `cloth`, `check`, `rooftiles`, `windows`, `blocks`, `gravel`, `snow`, `marble`, `leather`, `rust` | `"none"` | What it is made of. |
 <!-- end generated -->
 
 ## The game

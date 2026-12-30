@@ -67,6 +67,8 @@ export class ArmAlong {
   private readonly hip = new Float64Array(3);
   private hung = 0;
   private down = 0;
+  /** How far it was from the shoulder. */
+  private own = 0;
 
   constructor(
     joints: readonly Joint[],
@@ -92,6 +94,7 @@ export class ArmAlong {
     this.near = smooth((FREE - Math.min(low, high)) / (FREE - AT));
     this.low = 1 - smooth((this.up() - WAIST) / (RIBS - WAIST));
     for (let c = 0; c < 3; c += 1) this.hip[c] = places[this.thigh * 3 + c] as number;
+    this.own = from(hand, upper, upper);
     this.down = within(((this.hip[1] as number) - (this.place[1] as number)) / long, 0, 1);
     this.hung = smooth(this.down / THIGH);
   }
@@ -158,8 +161,15 @@ export class ArmAlong {
     wx /= far;
     wy /= far;
     wz /= far;
-    /* An arm that hangs out straight has nothing to give, and is not bent the other way to find some. */
-    const d = within(far, Math.abs(a - b) + 1e-6, (a + b) * 0.9995);
+    /*
+     * An arm that hangs out straight has nothing to give, and is not bent the other way to find some. What it has left from how it was posed it gives slower and slower: at a corner there, an elbow went from nothing to a hand's breadth out as fast as a trunk leans.
+     */
+    const left = Math.max(1e-6, (a + b) * 0.9995 - this.own);
+    const more = far - this.own;
+    const d = Math.max(
+      more > 0 ? this.own + left * (1 - Math.exp(-more / left)) : far,
+      Math.abs(a - b) + 1e-6,
+    );
     let px = ux - fx;
     let py = uy - fy;
     let pz = uz - fz;

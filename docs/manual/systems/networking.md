@@ -3,7 +3,7 @@ title: Networking and rollback
 description: Two peers simulating one match over a lossy link, inputs as bytes, a rewind that replays a wrong guess, and an authority with clients that predict.
 packages: ['@driftengine/network', '@driftengine/entities', '@driftengine/script']
 areas: ['network']
-plain: ['Pilot', 'Craft', 'Ball', 'Score', 'Session', 'Rewind']
+plain: ['Pilot', 'Craft', 'Ball', 'Session', 'Rewind']
 ---
 
 # Networking and rollback

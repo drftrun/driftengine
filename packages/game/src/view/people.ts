@@ -51,6 +51,7 @@ import { barsOf } from '../people/doll.ts';
 import { clothOf } from '../people/drape.ts';
 import { ORDINARY, lookFrom } from '../people/look.ts';
 import type { Look } from '../people/look.ts';
+import { gaitOf, ontoSlope, roundOf } from '../people/gait.ts';
 import { MOTIONS, motionNamed, sampleMotion } from '../people/motions.ts';
 import type { Motion } from '../people/motions.ts';
 import {
@@ -179,6 +180,8 @@ interface Body {
   readonly from: Row;
   motion: Motion;
   seconds: number;
+  /** How much faster their rounds go than on a floor, on stairs, where each is shorter. */
+  hurries: number;
   serial: number;
   readonly aiming: Aiming;
   /** How much of the last motion is left, from 1 down, and how fast it goes. */
@@ -777,6 +780,7 @@ export class People {
       from: known?.from ?? new Float32Array(CHANNELS),
       motion: known?.motion ?? MOTIONS.stand,
       seconds: known?.seconds ?? 0,
+      hurries: known?.hurries ?? 1,
       serial: known?.serial ?? 0,
       aiming: known?.aiming ?? { aside: 0, up: 0, way: 1 },
       left: known?.left ?? 0,
@@ -945,7 +949,7 @@ export class People {
       const pace = handMade === null ? rate : thing.number('person', 'speed');
       body.seconds =
         acting === undefined
-          ? body.seconds + dt * pace * (aims ? body.aiming.way : 1)
+          ? body.seconds + dt * pace * (aims ? body.aiming.way : body.hurries)
           : momentOf(acting, alpha);
       if (body.seconds < 0) body.seconds += motion.seconds;
       /* One that ends begins again after a rest, so that it can be watched in the editor. */
@@ -955,6 +959,16 @@ export class People {
         motion.loop || acting !== undefined ? body.seconds : body.seconds % rest,
         body.row,
       );
+      /* The engine's own walk and run are others on stairs, with shorter rounds: as many more of them as keep the feet with the ground. */
+      const gait =
+        acting === undefined && handMade === null && lent === null && !aims
+          ? gaitOf(motion)
+          : undefined;
+      const slope = gait === undefined ? 0 : this.alive.slopeOf(body.skeleton);
+      body.hurries =
+        gait === undefined
+          ? 1
+          : roundOf(gait) / ontoSlope(gait, body.seconds / motion.seconds, slope, body.row);
       if (acting?.mirrored === true) body.row.set(mirrored(body.row, flipped));
       const arms = acting === undefined && free(motion) ? armsOf(thing) : NOTHING;
       layOver(body.row, arms);
@@ -1008,6 +1022,7 @@ export class People {
           thing.number('person', 'height') / 1.75,
           body.seconds,
           body.placed,
+          slope,
         );
       }
       body.carried = Math.max(0, body.carried - dt / body.fade);

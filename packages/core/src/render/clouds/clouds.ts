@@ -51,6 +51,7 @@ export interface CloudRenderer {
     prepare(ctx: PrepareContext): void;
     draw(ctx: PassContext): void;
     dispose(): void;
+    ready?(): Promise<unknown>;
   }): PassHandle;
   unregisterPass(handle: PassHandle): void;
   drawPass(handle: PassHandle): void;
@@ -76,11 +77,16 @@ export class Clouds {
   private gl: CloudsGl | null = null;
   private gpu: CloudsGpu | null = null;
   private noise: CloudNoise | null = null;
+  private noiseFresh = false;
+  /** Whether they were ever drawn: from then on a frame waits for a program rather than be without them. */
+  private wereDrawn = false;
   private map: MassMap | null = null;
   private mapFresh = false;
   private any = false;
   /** Set by `update` and taken by the frame, so that a frame nobody updated draws nothing stale. */
   private ready = false;
+  /** Whether this frame's picture of them was made. */
+  private isPainted = false;
   private shadowAge = SHADOW_EVERY;
   private shadowNow = true;
   private readonly shadowOf = new Float64Array(8);
@@ -95,16 +101,16 @@ export class Clouds {
     this.values.uStride.set([28 / fineness, 0.0045 / fineness]);
     this.values.uShadowPlan[2] = Math.max(options.shadowReach ?? 20_000, 100);
     if (options.noise instanceof Promise) {
-      void options.noise.then((noise) => {
-        this.noise = noise;
-      });
-    } else this.noise = options.noise;
+      void options.noise.then((noise) => this.carve(noise));
+    } else this.carve(options.noise);
     this.handle = renderer.registerPass({
       label: 'clouds',
       reads: ['depthSnapshot'],
       init: (device) => {
         this.device = device;
+        this.begin(device);
       },
+      ready: async () => (this.gl ?? this.gpu)?.compiled,
       prepare: (ctx) => this.prepare(ctx),
       draw: (ctx) => this.lay(ctx),
       dispose: () => {
@@ -117,13 +123,28 @@ export class Clouds {
     });
   }
 
+  private carve(noise: CloudNoise): void {
+    this.noise = noise;
+    this.noiseFresh = true;
+  }
+
+  /** Have their programs compiled, whatever else they still wait for. */
+  private begin(device: PassDevice): void {
+    this.noiseFresh = this.noise !== null;
+    this.mapFresh = this.map !== null;
+    this.oweShadow();
+    if (device.backend === 'webgpu') this.gpu = new CloudsGpu(device);
+    else if (device.gl.getExtension('EXT_color_buffer_float') !== null)
+      this.gl = new CloudsGl(device.gl);
+    else console.warn('clouds: this context cannot draw into half floats, so there are none');
+  }
+
   /** What the sky holds from now on. Not a per-frame call: what is put by hand is worked out here. */
   set(cover: CloudCover): void {
     this.map = writeCover(cover, this.values);
     this.mapFresh = true;
     this.any = (this.values.uHeights[1] as number) > (this.values.uHeights[0] as number);
-    this.shadowAge = SHADOW_EVERY;
-    this.shadowOf.fill(Number.NaN);
+    this.oweShadow();
   }
 
   /**
@@ -149,12 +170,19 @@ export class Clouds {
 
   /** Lay them over the frame, and their shadow under them. After `drawSky`, with the other blended draws. */
   draw(): void {
-    if (this.ready && (this.gl !== null || this.gpu !== null)) this.renderer.drawPass(this.handle);
+    if (this.ready && this.isPainted) this.renderer.drawPass(this.handle);
     this.ready = false;
+    this.isPainted = false;
   }
 
   dispose(): void {
     this.renderer.unregisterPass(this.handle);
+  }
+
+  /** Have the shadow map drawn at the next chance, whatever has moved since. */
+  private oweShadow(): void {
+    this.shadowAge = SHADOW_EVERY;
+    this.shadowOf.fill(Number.NaN);
   }
 
   /** The shadow map follows the camera a texel at a time, so that its shadows do not crawl. */
@@ -192,20 +220,19 @@ export class Clouds {
   }
 
   private prepare(ctx: PrepareContext): void {
-    const { noise, device } = this;
-    if (!this.ready || noise === null || device === null) return;
-    if (this.gl === null && this.gpu === null) {
-      if (device.backend === 'webgl2') {
-        if (device.gl.getExtension('EXT_color_buffer_float') === null) {
-          console.warn('clouds: this context cannot draw into half floats, so there are none');
-          this.any = false;
-          return;
-        }
-        this.gl = new CloudsGl(device.gl, noise);
-      } else this.gpu = new CloudsGpu(device, noise);
-    }
+    const { noise } = this;
     const on = this.gl ?? this.gpu;
-    if (on === null) return;
+    if (!this.ready || on === null) return;
+    if (noise === null || (!on.isCompiled && !this.wereDrawn)) {
+      this.oweShadow();
+      return;
+    }
+    this.wereDrawn = true;
+    this.isPainted = true;
+    if (this.noiseFresh) {
+      on.setNoise(noise);
+      this.noiseFresh = false;
+    }
     if (this.mapFresh) {
       on.setMasses(this.map);
       this.mapFresh = false;

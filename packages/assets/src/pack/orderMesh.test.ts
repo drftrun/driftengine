@@ -1,5 +1,4 @@
 import { expect, test } from 'vitest';
-import { packChunk } from '@driftengine/drft';
 import type { MeshData } from '@driftengine/drft';
 
 import { bakeModel } from '../bake/model.ts';
@@ -66,7 +65,8 @@ test('A BAKE PUTS ITS MESHES IN ORDER WHERE IT IS ASKED TO PACK, and leaves a bl
     const material = { name: 'one', color: [1, 1, 1], blend };
     const read = { meshes: [sheet()], warnings: [], notes: [], materials: [material] };
     const source = await bakeModel(read as never, { name: 'sheet', lodCells: null, pack });
-    expect(source.pack).toBe(pack ? packChunk : undefined);
+    expect(source.pack !== undefined).toBe(pack);
+    expect(source.precision !== undefined, 'packed as finely as nobody sees').toBe(pack);
     return (source.meshes[0] as MeshData).indices;
   };
   const plain = await bake(false, false);

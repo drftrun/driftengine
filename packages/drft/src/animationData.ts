@@ -146,6 +146,11 @@ export interface BallLimit {
   readonly twist: readonly [from: number, to: number];
   /** And where that is not the same wherever it points. Then this is asked and `twist` is not. */
   readonly twists?: TwistGrid;
+  /**
+   * It folds, as an elbow does: `toward` and `away` are how far about one line, `aside` and `other` how far the bone is out of the plane it folds in, and the twist is what it is turned over by once it is folded. Each by itself and **the same however far it is folded**, where the room of a ball is an ellipse: that
+   * is as wide as it says for a straight arm, and next to nothing for one that is folded up, where a guard is held.
+   */
+  readonly folds?: true;
 }
 
 /**

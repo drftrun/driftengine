@@ -27,6 +27,7 @@
  * it, and it is what turns "leaks accumulate forever" into "at most one leak per still-running
  * process."
  */
+import { roomOnGpu, watchGpu } from './gpuRoom.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import {
@@ -305,6 +306,20 @@ export function copyShaderCaches(from, to) {
  * **`cache` is a folder to keep the browser's compiled shaders in from one launch to the next.** Each launch has a new profile, which is what makes two of them the same, and so each compiles every shader again: what
  * a start costs somebody who comes back cannot be measured that way. With it they are laid into the profile first and taken out again as the browser closes. The driver has a cache of its own beside this one.
  */
+/** How many browsers of these tools, whoever's, were opened in the last quarter of a minute: they have not taken what they will of the card. */
+function openedJustNow() {
+  let count = 0;
+  for (const name of readdirSync(tmpdir())) {
+    if (!name.startsWith(PROFILE_PREFIX)) continue;
+    try {
+      if (Date.now() - statSync(path.join(tmpdir(), name, OWNER_FILE)).mtimeMs < 15_000) count += 1;
+    } catch {
+      /* it closed meanwhile */
+    }
+  }
+  return count;
+}
+
 export async function launch({
   flags = GPU_FLAGS,
   headless = true,
@@ -314,6 +329,7 @@ export async function launch({
   /* A launch that begins by clearing the last run's corpse is what bounds the leaked count at
      one per still-running process instead of letting it grow across every session that forgot. */
   reapOrphanProfiles();
+  if (process.env.DRIFTENGINE_GPU_ROOM !== '0') await roomOnGpu({ young: openedJustNow });
 
   const binary = chromePath();
   const profile = mkdtempSync(path.join(tmpdir(), PROFILE_PREFIX));
@@ -349,6 +365,7 @@ export async function launch({
   const cleanup = () => {
     if (cleaned) return;
     cleaned = true;
+    unwatch();
     killTree(child.pid);
     try {
       rmSync(profile, { recursive: true, force: true });
@@ -363,6 +380,9 @@ export async function launch({
   };
   process.once('exit', cleanup);
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, onSignal);
+
+  const unwatch =
+    process.env.DRIFTENGINE_GPU_ROOM === '0' ? () => {} : watchGpu(() => killTree(child.pid));
 
   const portFile = path.join(profile, 'DevToolsActivePort');
   const started = Date.now();
@@ -387,6 +407,7 @@ export async function launch({
     port,
     binary,
     async close() {
+      unwatch();
       if (!cleaned) {
         cleaned = true;
         /* Asked to go rather than killed where its cache is kept, since it writes that as it goes. */

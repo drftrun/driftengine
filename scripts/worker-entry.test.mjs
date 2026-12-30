@@ -65,6 +65,9 @@ function workerEntries() {
       }
       if (!full.endsWith('.ts') || full.endsWith('.test.ts')) continue;
       const source = stripComments(readFileSync(full, 'utf8'));
+      /* And so is one whose starter takes `Worker` from Node by name, as the commands' do. By what the file imports and not by its folder: the commands have pages of their own, whose workers do meet a bundler. */
+      if (/import\s*\{[^}]*\bWorker\b[^}]*\}\s*from\s*['"]node:worker_threads['"]/.test(source))
+        continue;
       for (const [, spec] of source.matchAll(/new Worker\(\s*new URL\(\s*['"]([^'"]+)['"]/g)) {
         const target = path.resolve(path.dirname(full), spec);
         /* A specifier that resolves to nothing is a scanning bug, not a worker. Asserted rather

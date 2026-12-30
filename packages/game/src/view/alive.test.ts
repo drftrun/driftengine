@@ -409,4 +409,88 @@ describe('what begins', () => {
     expect(gone.down).toBeGreaterThan(0);
     expect(gone.down).toBeLessThan(0.08);
   });
+
+  it('STOP BEFORE A WALL WITH NO FOOT IN IT, whoever walks at it', () => {
+    const run = new Drawn(
+      scene({
+        wall: {
+          name: 'Wall',
+          position: [0, 1.5, 3],
+          scale: [6, 3, 0.2],
+          components: { shape: { shape: 'box' }, body: { kind: 'fixed' } },
+        },
+        a: person(
+          { awake: 0, weight: 0, breathes: 0, eases: 0 },
+          { components: { character: { control: 'player', speed: 1.5 } } },
+        ),
+      }),
+      people,
+    ).step(30);
+    /* Whichever way ahead is for them is the way to it. */
+    const ahead = { ...NO_INPUT, sticks: { move: [0, -1] as [number, number] } };
+    let most = -Infinity;
+    for (let f = 0; f < 240; f += 1) {
+      run.play.step(ahead);
+      run.people.update(run.play, 1, 1 / 60);
+      for (const toe of ['leftToe', 'rightToe'] as const)
+        most = Math.max(most, run.seen('a', toe)[2]);
+    }
+    /* It begins at 2.9, and the end of a shoe is nine centimetres past its ball. */
+    expect(run.seen('a', 'hips')[2]).toBeGreaterThan(2);
+    expect(most).toBeLessThan(2.9 - 0.09);
+  });
+
+  it('WALK DOWN A STEEP RAMP WITH SHORTER STEPS AND MORE OF THEM, as somebody goes down a stair, and on a floor as ever', () => {
+    const stepsIn = (tilted: number, height: number): number => {
+      const run = new Drawn(
+        scene({
+          ramp: {
+            name: 'Ramp',
+            position: [0, height, 0],
+            scale: [4, 0.2, 40],
+            rotation: [tilted, 0, 0],
+            components: { shape: { shape: 'box' }, body: { kind: 'fixed' } },
+          },
+          a: person(
+            { awake: 0, weight: 0, breathes: 0, eases: 0 },
+            {
+              position: [0, height + 0.6, 0],
+              components: { character: { control: 'player', speed: 1.5 } },
+            },
+          ),
+        }),
+        people,
+      ).step(60);
+      const ahead = { ...NO_INPUT, sticks: { move: [0, 1] as [number, number] } };
+      /* A second and a half of it before they are counted, so that they are on their way. */
+      for (let f = 0; f < 90; f += 1) {
+        run.play.step(ahead);
+        run.people.update(run.play, 1, 1 / 60);
+      }
+      const from = run.seen('a', 'hips');
+      let [steps, was] = [0, 0];
+      let to = from;
+      for (let f = 0; f < 600 && over(from, to) < 6; f += 1) {
+        run.play.step(ahead);
+        run.people.update(run.play, 1, 1 / 60);
+        to = run.seen('a', 'hips');
+        /* Which foot is ahead of the other, the way they go. */
+        const [left, right] = [run.seen('a', 'leftFoot'), run.seen('a', 'rightFoot')];
+        const first = Math.sign(
+          (left[0] - right[0]) * (to[0] - from[0]) + (left[2] - right[2]) * (to[2] - from[2]),
+        );
+        if (first !== was && was !== 0) steps += 1;
+        was = first;
+      }
+      expect(over(from, to)).toBeGreaterThan(5.9);
+      return steps;
+    };
+    /* Half a metre down for each metre along is 26.57 degrees. Six metres are eight steps of 75 centimetres, and twelve and a half of 48. */
+    const flat = stepsIn(0, 0.5);
+    expect(Math.abs(flat - 8)).toBeLessThanOrEqual(1);
+    const down = stepsIn(26.57, 14);
+    const other = stepsIn(-26.57, 14);
+    /* Down one of them and up the other, whichever way ahead is. */
+    for (const steps of [down, other]) expect(Math.abs(steps - 12)).toBeLessThanOrEqual(1);
+  });
 });

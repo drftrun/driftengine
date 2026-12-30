@@ -121,6 +121,84 @@ describe('a camera that cuts', () => {
   });
 });
 
+describe("THE LIVE SHADOW IS THE LAMP'S THAT LIGHTS THE CASTER MOST", () => {
+  /* A candle beside somebody, and a floodlight behind it: the shadow anybody sees is the floodlight's. */
+  const candle = { x: 1, y: 0, z: 0, r: 0.2, g: 0.15, b: 0.1, radius: 6 };
+  const flood = { x: 5, y: 0, z: 0, r: 6, g: 6, b: 6, radius: 30 };
+  const setOf = (lamps: number) => {
+    const maps: (PointShadowSource & { bake(): void })[] = [];
+    const set = new LivePointShadowSet(
+      (layer) => {
+        const map = stubMap(layer);
+        maps.push(map);
+        return map;
+      },
+      () => {},
+    );
+    set.lamps = lamps;
+    set.inverseSquare = true;
+    return { set, maps };
+  };
+
+  it("and not the nearest one's", () => {
+    const { set } = setOf(1);
+    const both = new Int32Array([0, 1]);
+    set.update([candle, flood], both, 2, 0, 0, 0, 1 / 60);
+    expect(set.owner(0, both, 2)).toBe(1);
+  });
+
+  it('ASKED FOR TWO, HAS BOTH, and a third comes in when the weaker one has gone', () => {
+    const { set, maps } = setOf(2);
+    const all = new Int32Array([0, 1, 2]);
+    const lights = [
+      { ...flood, x: -5 },
+      { ...flood, x: 6 },
+      { ...flood, x: 20 },
+    ];
+    const weights = (): number[] => {
+      const out = createResolvedPointShadows(8);
+      set.resolve(all, all, 3, out);
+      return [0, 1, 2].map((k) => out.liveWeights[k] ?? 0);
+    };
+    const go = (x: number, frames: number): void => {
+      for (let k = 0; k < frames; k += 1) {
+        set.update(lights, all, 3, x, 0, 0, 1 / 60);
+        set.advance(1 / 60);
+        for (const map of maps) map.bake();
+      }
+    };
+    go(0, 60);
+    expect(weights()).toEqual([1, 1, 0]);
+    go(14, 5);
+    const [left, stays, come] = weights() as [number, number, number];
+    expect(left, 'the one left behind fades').toBeGreaterThan(0.3);
+    expect(left).toBeLessThan(0.8);
+    expect([stays, come]).toEqual([1, 0]);
+    go(14, 60);
+    expect(weights()).toEqual([0, 1, 1]);
+  });
+
+  it('but none for a lamp that hardly reaches', () => {
+    const { set } = setOf(2);
+    const both = new Int32Array([0, 1]);
+    for (let k = 0; k < 60; k += 1) set.update([candle, flood], both, 2, 4, 0, 0, 1 / 60);
+    expect([0, 1].map((slot) => set.owner(slot, both, 2)).sort()).toEqual([-1, 1]);
+  });
+
+  it('and a cut has both there and then', () => {
+    const { set, maps } = setOf(2);
+    const both = new Int32Array([0, 1]);
+    const lights = [{ ...flood, x: -5 }, flood];
+    set.cut();
+    set.update(lights, both, 2, 0, 0, 0, 1 / 60);
+    for (const map of maps) map.bake();
+    set.advance(Infinity);
+    const out = createResolvedPointShadows(8);
+    set.resolve(both, both, 2, out);
+    expect([out.liveWeights[0], out.liveWeights[1]]).toEqual([1, 1]);
+  });
+});
+
 describe('the live shadow pair', () => {
   /*
    * **A live map that is never advanced is a live map that never contributes anything.**

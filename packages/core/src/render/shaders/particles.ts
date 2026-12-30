@@ -2,6 +2,7 @@
 import type { ParticleMaterial } from '../particleMaterial.ts';
 import {
   PARTICLE_MOTE_FRAG,
+  PARTICLE_PUFF_FRAG,
   PARTICLE_SMOKE_FRAG,
   PARTICLE_SPARK_FRAG,
   PARTICLE_SPRITE_FRAG,
@@ -27,5 +28,10 @@ export const PARTICLE_GLSL: Readonly<
     label: 'particle:sprite',
     vertexSource: PARTICLE_VERT,
     fragmentSource: PARTICLE_SPRITE_FRAG,
+  },
+  puff: {
+    label: 'particle:puff',
+    vertexSource: PARTICLE_VERT,
+    fragmentSource: PARTICLE_PUFF_FRAG,
   },
 };

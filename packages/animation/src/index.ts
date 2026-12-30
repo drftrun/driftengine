@@ -19,7 +19,7 @@ export { createPose, restPose } from './pose.ts';
 export { bindPose, invertedMatrix, matrixProduct, turnOfMatrix } from './bindPose.ts';
 export { packPose, poseLanes, poseWidth, unpackPose } from './poseLanes.ts';
 export type { AnimationClip, JointTrack, TrackPath } from './clip.ts';
-export { sampleClip } from './clip.ts';
+export { sampleClip, sampleHeld } from './clip.ts';
 export type { RootMotion } from './rootMotion.ts';
 export { createRootMotion, extractRootMotion, stripRootMotion } from './rootMotion.ts';
 export { RigidAnimation, applyPoseToNode } from './rigid.ts';
@@ -29,8 +29,18 @@ export type { BlendNode } from './blendTree.ts';
 export { AnimationStateMachine } from './stateMachine.ts';
 export type { CutOptions, Standing } from './carryOver.ts';
 export { CarryOver } from './carryOver.ts';
+export type { MirrorOptions } from './mirrorClip.ts';
+export { mirrorClip, otherSides } from './mirrorClip.ts';
+export type { BuiltJoints, OtherBody } from './sameBody.ts';
+export { otherBody } from './sameBody.ts';
+export { Settling, overBy, settle } from './settling.ts';
+export type { CarryGoalOptions, GoalNow } from './carryGoal.ts';
+export { CarryGoal } from './carryGoal.ts';
+export type { EvenOptions, StandsFrom } from './alive/evenAhead.ts';
+export { EvenAhead } from './alive/evenAhead.ts';
 export type { AnimationState, AnimationTransition } from './stateMachine.ts';
 export type { ReachOptions } from './ik.ts';
+export type { ReachLacks } from './ikKept.ts';
 export { BendSide, readTwoBone, solveTwoBone } from './ik.ts';
 export type { AimOptions, ChainOptions } from './ikChain.ts';
 export { solveAim, solveChain } from './ikChain.ts';
@@ -47,7 +57,19 @@ export { JointLimits } from './limits.ts';
 export type { PersonDegrees, PersonPart } from './personLimits.ts';
 export { personLimits } from './personLimits.ts';
 export type { ClipChecking, PastLimit } from './checkClip.ts';
+export { freeAxes } from './freeAxes.ts';
+export type { FreeAxis } from './freeAxes.ts';
 export { checkClip, refuseClips } from './checkClip.ts';
+export type {
+  ShownBody,
+  ShownChecking,
+  ShownFault,
+  ShownMove,
+  ShownNow,
+  ShownPlay,
+  ShownRate,
+} from './checkShown.ts';
+export { SHOWN_RATES, checkShown, checkShownMoves, unevenPictures } from './checkShown.ts';
 export { JointFollowers } from './followers.ts';
 export type { Shrunk, SkinChecking, Weighted } from './checkSkin.ts';
 export { checkSkin } from './checkSkin.ts';
@@ -65,6 +87,8 @@ export { SteadyFeet } from './alive/steadyFeet.ts';
 export type { ArmReachOptions, HowToReach } from './alive/armReach.ts';
 export { ArmReach } from './alive/armReach.ts';
 export type { GroundAt, UnevenNow } from './alive/unevenGround.ts';
+export type { WallAt } from './alive/wallBefore.ts';
+export { kneePole } from './alive/kneePole.ts';
 export { UnevenGround } from './alive/unevenGround.ts';
 export type { Bar, HangNow, HangOptions } from './alive/hangingChain.ts';
 export { HangingChain } from './alive/hangingChain.ts';
@@ -88,9 +112,11 @@ export type {
   FaultKind,
   FigureFault,
   FigureFound,
+  Reaching,
   WatchNow,
   WatchOptions,
 } from './alive/figureWatch.ts';
+export type { Hold } from './alive/figureWatch.ts';
 export { FigureWatch, watchClip } from './alive/figureWatch.ts';
 export type { PartRarity, RareMoment, Rarity, RarityOptions, RarityPart } from './poseRarity.ts';
 export { PoseRarity } from './poseRarity.ts';
@@ -156,11 +182,14 @@ export type { CarriedCollars } from './fit/carryCollars.ts';
 export { fitClip } from './fit/fitClip.ts';
 export type { Fitted, Fitting, Kept } from './fit/fitClip.ts';
 export type { Held } from './fit/measured.ts';
+export { oneGrip } from './fit/oneGrip.ts';
 export { restsOf } from './fit/restsOf.ts';
 export type { RestsFrom } from './fit/restsOf.ts';
 export type { BodySolid, ClipRest } from '@driftengine/drft';
 export type { FarHit, SolidOptions } from './touch/solid.ts';
 export { bakeSolid, farAt } from './touch/solid.ts';
+export { litresOf } from './touch/hollow.ts';
+export type { Hollow } from './touch/hollow.ts';
 export { personHands } from './touch/personHands.ts';
 export type {
   FaceEye,
@@ -177,3 +206,21 @@ export type { OnEyesOptions } from './face/lidsOnEyes.ts';
 export { lidsOnEyes } from './face/lidsOnEyes.ts';
 export type { CastOptions, MadeEye, MadeFace } from './face/faceMaker.ts';
 export { FaceMaker } from './face/faceMaker.ts';
+export type { Finger, JointName, Named } from './person/nameJoints.ts';
+export { PERSON_JOINTS, nameJoints, personOf, readName } from './person/nameJoints.ts';
+export { calmed, withoutBuilt } from './take/recorded.ts';
+export type { Footfall, Side } from './take/footfalls.ts';
+export type { Take, TakeNotes, TakeOptions } from './take/takeClip.ts';
+export { takeClip } from './take/takeClip.ts';
+export { metresAt, secondsAt } from './take/byDistance.ts';
+export type { LegRoom, LegStands } from './alive/humanLegs.ts';
+export { HumanLegs, LEG_ROOM } from './alive/humanLegs.ts';
+export type { FootfallOptions, Step } from './alive/footfalls.ts';
+export { Footfalls } from './alive/footfalls.ts';
+export type { FarFrom } from './touch/thingOf.ts';
+export { farFrom } from './touch/thingOf.ts';
+export type { HandOn, HandOnOptions } from './touch/handOn.ts';
+export { gripFrom, handOn } from './touch/handOn.ts';
+export type { PairFitted, PairHold, PairOptions, PairSide } from './fit/fitPair.ts';
+export type { PairLeg } from './fit/pairLegs.ts';
+export { fitPair } from './fit/fitPair.ts';

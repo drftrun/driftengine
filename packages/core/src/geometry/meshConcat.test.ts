@@ -62,3 +62,16 @@ test('JOINED MESHES KEEP THEIR TEXTURE-ARRAY LAYERS, and a member without them w
   const joined = concatMeshes([a, triangle(5, true)]);
   expect([...(joined.layers ?? [])]).toEqual([3, 3, 3, 0, 0, 0]);
 });
+
+test('JOINED MESHES KEEP THEIR PLACE ON A PAGE OF BAKED LIGHT, and one that has none is not given a corner of it', () => {
+  const lit = (from: number) => ({
+    ...triangle(0, true),
+    lightmapUvs: new Float32Array([from, 0, from + 0.1, 0, from, 0.1]),
+  });
+  const joined = concatMeshes([lit(0.25), lit(0.5)]);
+  expect(joined.lightmapUvs?.length).toBe(12);
+  expect(joined.lightmapUvs?.[0]).toBe(0.25);
+  expect(joined.lightmapUvs?.[6]).toBe(0.5);
+  /* There is no place that means "no baked light": 0, 0 is somebody else's texel. */
+  expect(() => concatMeshes([lit(0.25), triangle(5, true)])).toThrow(/lightmapUvs/);
+});

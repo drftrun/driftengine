@@ -15,10 +15,11 @@
  *     npx tsx --conditions=drift-source scripts/intel-registers.ts --shim=build/src/intel/tools/libintel_noop_drm_shim.so
  *
  * `--card=skl` is another generation by Mesa's name for it, an Iris Xe (RPL-U) unless told; `--seed=2` other programs, `--count=300` as many.
+ * `--say=kept.json` writes down what each kept, to fit the shares to again.
  * WebGPU's programs only: a browser writes WebGL2's again before a driver sees them.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, writeSync } from 'node:fs';
+import { existsSync, writeFileSync, writeSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
@@ -194,6 +195,26 @@ if (found.size < count * 0.95) {
   console.error(`only ${found.size} of ${count} programs were compiled, which says nothing`);
   process.exit(2);
 }
+/* What each kept, for `--say=<file>`: what the shares in `registers.ts` are fitted to again. */
+const say = argOf('say', '');
+if (say !== '')
+  writeFileSync(
+    say,
+    JSON.stringify(
+      programs().flatMap(({ scene, parts, lamps, model }, k) =>
+        found.has(k)
+          ? [
+              {
+                kept: found.get(k),
+                lamps,
+                model,
+                has: [...scene, ...SURFACE_PARTS.filter((part) => (parts & PART[part]) !== 0)],
+              },
+            ]
+          : [],
+      ),
+    ),
+  );
 const tally = { caught: 0, missed: 0, alone: 0, forNothing: 0 };
 let worst = 0;
 for (const [k, { scene, parts, lamps, model }] of programs().entries()) {

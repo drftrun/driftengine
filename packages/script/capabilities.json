@@ -7661,6 +7661,90 @@
       "implementation": "drift/game.goTo"
     },
     {
+      "module": "drift/game",
+      "name": "came",
+      "signature": "fn(which: i32) -> void",
+      "params": [
+        {
+          "name": "which",
+          "type": "i32"
+        }
+      ],
+      "returns": "void",
+      "effects": [
+        "ecs.write"
+      ],
+      "deterministic": true,
+      "doc": "Put in by the editor while a script is watched as nodes; one that is written has no use for it. A step was come to.",
+      "implementation": "drift/game.came"
+    },
+    {
+      "module": "drift/game",
+      "name": "seen",
+      "signature": "fn(which: i32, value: f32) -> f32",
+      "params": [
+        {
+          "name": "which",
+          "type": "i32"
+        },
+        {
+          "name": "value",
+          "type": "f32"
+        }
+      ],
+      "returns": "f32",
+      "effects": [
+        "ecs.read"
+      ],
+      "deterministic": true,
+      "doc": "Put in by the editor while a script is watched as nodes; one that is written has no use for it. What a number was, handed on as it is.",
+      "implementation": "drift/game.seen"
+    },
+    {
+      "module": "drift/game",
+      "name": "seenText",
+      "signature": "fn(which: i32, value: String) -> String",
+      "params": [
+        {
+          "name": "which",
+          "type": "i32"
+        },
+        {
+          "name": "value",
+          "type": "String"
+        }
+      ],
+      "returns": "String",
+      "effects": [
+        "ecs.read"
+      ],
+      "deterministic": true,
+      "doc": "Put in by the editor while a script is watched as nodes; one that is written has no use for it. What a text was, handed on as it is.",
+      "implementation": "drift/game.seenText"
+    },
+    {
+      "module": "drift/game",
+      "name": "seenFlag",
+      "signature": "fn(which: i32, value: bool) -> bool",
+      "params": [
+        {
+          "name": "which",
+          "type": "i32"
+        },
+        {
+          "name": "value",
+          "type": "bool"
+        }
+      ],
+      "returns": "bool",
+      "effects": [
+        "ecs.read"
+      ],
+      "deterministic": true,
+      "doc": "Put in by the editor while a script is watched as nodes; one that is written has no use for it. Whether something was so, handed on as it is.",
+      "implementation": "drift/game.seenFlag"
+    },
+    {
       "module": "drift/input",
       "name": "down",
       "signature": "fn(actions: Actions, action: String) -> bool",

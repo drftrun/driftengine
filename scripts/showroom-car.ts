@@ -148,7 +148,7 @@ function main(): void {
 
   if (bake) {
     const out = path.join(target, 'car.drft');
-    const bakeArgs = ['tsx', 'scripts/bake.ts', chosen, '-o', out];
+    const bakeArgs = ['tsx', 'packages/cli/src/main.ts', 'bake', chosen, '-o', out];
     if (upIndex !== -1 && args[upIndex + 1] !== undefined)
       bakeArgs.push('--up', args[upIndex + 1] as string);
     const run = spawnSync('npx', bakeArgs, { stdio: 'inherit' });

@@ -69,7 +69,8 @@ function bake(doc, extra = []) {
       [
         'tsx',
         '--conditions=drift-source',
-        'scripts/bake.ts',
+        'packages/cli/src/main.ts',
+        'bake',
         model,
         '-o',
         out,

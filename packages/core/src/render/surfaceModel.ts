@@ -18,6 +18,8 @@
  * the draw's model matrix and the eye's joint each draw, with `eyeAxisInWorld`.
  */
 import type { Vec3 } from '../math/color.ts';
+import { LIGHT_HOLDS } from '@driftengine/drft';
+import type { LightKind } from '@driftengine/drft';
 import { lightmapRegionOf } from './lightmap.ts';
 import type { LightmapRegion } from './lightmap.ts';
 import type { SurfaceCode } from './surfaceCode.ts';
@@ -111,6 +113,23 @@ export interface LightmapModel {
   readonly kind: 'lightmap';
   /** Where this material's surfaces are on the page: `uv2 * scale + bias`. See `LightmapRegion`. */
   readonly region: LightmapRegion;
+  /**
+   * What light the page holds, which is then left out of what the frame adds to this surface: `'sky'` its ambient, `'sun'` the
+   * sun, `'lamps'` every lamp marked `inLightmap`. Nothing where empty, so the page is added to all of it.
+   */
+  readonly holds: readonly LightKind[];
+  /**
+   * A clear coat over it, as `FinishModel.coat` is: how much of it, to the hundredth, 0 for none; how rough it is; and whether it faces as the mesh does or as the surface's normal
+   * map says. One number each and no map, since the page is where a finish's map would be.
+   */
+  readonly coat: number;
+  readonly coatRoughness: number;
+  readonly coatNormal: 'mesh' | 'surface';
+  /**
+   * How much of the page's second light is there, 1 for as it was baked and 0 for none. The one thing of a model that changes in place: give every material of a
+   * room the same object, set its `strength`, and all of them follow with the next frame.
+   */
+  readonly second: { strength: number } | null;
 }
 
 /**
@@ -168,6 +187,37 @@ export type SurfaceModel =
   AnisotropicModel | HairModel | SkinModel | EyeModel | LightmapModel | FinishModel | CustomModel;
 /** A model's name, which also picks its pipeline switch: `SURFACE_MODEL_SWITCH`. */
 export type SurfaceModelKind = SurfaceModel['kind'];
+
+/**
+ * A page of baked light under a surface's own finish: its coat, which is all of a finish that goes over a page. The same page where there is no coat, and one model for the same two,
+ * so that a material set every frame makes none.
+ */
+export function coatedPage(
+  page: LightmapModel,
+  finish: SurfaceModel | null | undefined,
+): LightmapModel {
+  if (finish?.kind !== 'finish' || finish.coat <= 0) return page;
+  let known = coatedPages.get(page);
+  if (known === undefined) coatedPages.set(page, (known = new WeakMap()));
+  let made = known.get(finish);
+  if (made === undefined) {
+    const { coat, coatRoughness, coatNormal } = finish;
+    made = lightmapModel({
+      region: page.region,
+      holds: page.holds,
+      coat,
+      coatRoughness,
+      coatNormal: coatNormal === 'surface' ? 'surface' : 'mesh',
+      ...(page.second === null ? {} : { second: page.second }),
+    });
+    known.set(finish, made);
+  }
+  return made;
+}
+const coatedPages = new WeakMap<LightmapModel, WeakMap<FinishModel, LightmapModel>>();
+
+/** Whether a page is under a coat, which is another program. */
+export const hasCoat = ({ coat }: LightmapModel): boolean => coat >= 0.005;
 
 /** Every kind, in the order the lit stage declares their switches. */
 export const SURFACE_MODEL_KINDS: readonly SurfaceModelKind[] = [
@@ -317,12 +367,28 @@ export function eyeModel(
  * A baked surface, reading its region of a lightmap page: the whole page where none is named. An
  * instanced batch's regions compose with this one, each instance's applied first: see
  * `MeshInstances.lightmapRegions`.
+ *
+ * `holds` says what light is in the page, so that one environment serves the baked walls and whoever walks between them.
  */
-export function lightmapModel(options: { region?: LightmapRegion } = {}): LightmapModel {
+export function lightmapModel(
+  options: {
+    region?: LightmapRegion;
+    holds?: readonly LightKind[];
+    coat?: number;
+    coatRoughness?: number;
+    coatNormal?: 'mesh' | 'surface';
+    second?: { strength: number };
+  } = {},
+): LightmapModel {
   const region = lightmapRegionOf(options.region);
   return Object.freeze({
     kind: 'lightmap',
     region: Object.freeze([region[0], region[1], region[2], region[3]]) as LightmapRegion,
+    holds: Object.freeze([...(options.holds ?? [])]),
+    coat: check('lightmapModel', 'coat', options.coat ?? 0, 0, 1),
+    coatRoughness: check('lightmapModel', 'coatRoughness', options.coatRoughness ?? 0.03, 0, 1),
+    coatNormal: options.coatNormal ?? 'mesh',
+    second: options.second ?? null,
   });
 }
 
@@ -406,7 +472,8 @@ const FINISH_MAP: Readonly<Record<FinishMap, number>> = {
  * - hair: shift, scatter, backlit, direction offset · −, −, −, map
  * - skin: the scatter colour, radius / `SKIN_MEAN_EXIT` · transmission, profile, −, map
  * - eye: iris radius, iris depth, ior, cornea roughness · the axis, map
- * - lightmap: the region's scale and bias · −, −, physical, map
+ * - lightmap: the region's scale and bias · what light the page holds, its coat in hundredths with its
+ *   roughness behind the point (below nothing where it faces as the surface does), physical, map
  * - custom: six values · its time, one more than it is and negative where the highlight is the look's, its pictures
  * - finish: the sheen's colour and roughness · coat (below nothing where it faces as the surface does),
  *   coat roughness, physical, what the map holds
@@ -473,6 +540,12 @@ export function packModel(
       out[1] = model.region[1];
       out[2] = model.region[2];
       out[3] = model.region[3];
+      for (const kind of model.holds ?? []) out[4] = (out[4] as number) | LIGHT_HOLDS[kind];
+      if (hasCoat(model))
+        out[5] =
+          (Math.round(model.coat * 100) + Math.min(model.coatRoughness, 0.998)) *
+          (model.coatNormal === 'surface' ? -1 : 1);
+      if (mapped && model.second !== null) out[7] = 1 + Math.max(0, model.second.strength);
       out[6] = highlight;
       return;
     case 'finish':

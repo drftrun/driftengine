@@ -3,7 +3,7 @@
 Model readers, the loader that streams a `.drft` file onto the screen, and the textures a phone
 samples.
 
-**Cost: 35.1 KB gzipped on top of core.** Measured by `scripts/size-gate.test.mjs`, which fails if it
+**Cost: 42.8 KB gzipped on top of core.** Measured by `scripts/size-gate.test.mjs`, which fails if it
 drifts more than 3% — the number is a fact about the build rather than a claim in a document.
 
 - **Readers.** glTF and GLB, OBJ, STL, USD and 3MF, and experimentally FBX and Blender's `.blend`,
@@ -36,7 +36,7 @@ drifts more than 3% — the number is a fact about the build rather than a claim
   bakes back to the same `.drft`: what glTF has no field for rides in `extras.drift` records that
   `readModel` returns as `ModelImport.carried`. `npm run export` is the command, and
   [`docs/FORMAT.md`](../../docs/FORMAT.md) §3.4 lists what is exact, what rounds and what is refused.
-- **The bake as a function.** `bakeModel` is everything `npm run bake` does between reading a model
+- **The bake as a function.** `bakeModel` is everything `driftengine bake` does between reading a model
   and writing a container — weld, tangents, copies found again, the outline, the pictures — so a
   test or a host with no filesystem bakes the way the command does rather than a copy of it.
 

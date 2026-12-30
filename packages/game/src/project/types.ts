@@ -1,3 +1,4 @@
+import type { Loose } from '../flow/types.ts';
 /**
  * A game as data: what `game.json`, a scene, a prefab and a timeline hold.
  *
@@ -300,6 +301,12 @@ export interface AnimationData {
   events?: { at: number; message: string }[];
 }
 
+/** What a script drawn as nodes has beside its words. */
+export interface DrawingNotes {
+  readonly at: Readonly<Record<string, readonly [number, number]>>;
+  readonly loose: readonly Loose[];
+}
+
 /** A whole project but for the bytes of its assets. Every edit the editor makes is made to this. */
 export interface ProjectData {
   game: GameData;
@@ -316,6 +323,8 @@ export interface ProjectData {
   animations: Record<string, AnimationData>;
   /** DriftScript source by path, `scripts/door.drs`. */
   scripts: Record<string, string>;
+  /** Of a script that is worked on as nodes, where they were put and what lies loose beside it, by the script's path. The script is whole without it. */
+  drawings?: Record<string, DrawingNotes>;
   /** The game's own code by path, `code/main.ts`: TypeScript, and what it imports as text, such as a shader. */
   code: Record<string, string>;
   /** The game's own shaders by path, `shaders/force-field.glsl`: each is a component, and says its settings itself. */

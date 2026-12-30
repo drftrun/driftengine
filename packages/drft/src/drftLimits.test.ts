@@ -39,6 +39,16 @@ const LIMITS: readonly JointLimit[] = [
     twists: { ...TWISTS },
   },
 ];
+/** An elbow, which folds. */
+const FOLDS: JointLimit = {
+  joint: 2,
+  kind: 'ball',
+  axis: [0, 1, 0],
+  toward: [0, 0, 1],
+  swing: [155, 5, 20, 20],
+  twist: [-90, 90],
+  folds: true,
+};
 const FOLLOWS: readonly JointFollow[] = [
   { joint: 3, of: 2, in: 0, share: 0.25 },
   { joint: 1, of: 2, share: -0.5, turn: 'twist', axis: [0, 1, 0] },
@@ -70,11 +80,22 @@ describe("what a skeleton's joints may do, in a file", () => {
     ]);
   });
 
+  it('KEEPS THAT AN ELBOW FOLDS, and reads a file whose limits were written before any did', () => {
+    const bytes = buildLimits(skin({ limits: [FOLDS] }), 0)!;
+    expect(readLimits(bytes.buffer as ArrayBuffer, 0, bytes.length).limits).toEqual([FOLDS]);
+    /* The same without the last four of its bytes, which is what 1.30 wrote. */
+    const old = new Uint8Array(24 + 72);
+    old.set(bytes.subarray(0, 24 + 72));
+    new DataView(old.buffer).setUint32(8, 72, true);
+    const { folds: _, ...ball } = FOLDS;
+    expect(readLimits(old.buffer, 0, old.length).limits).toEqual([ball]);
+  });
+
   it('keeps one grid for two joints that have the same', () => {
     const [one, two] = [LIMITS.slice(2, 3), LIMITS.slice(2)].map(
       (limits) => (buildLimits(skin({ limits }), 0) as Uint8Array).length,
     ) as [number, number];
-    expect(two - one).toBe(72);
+    expect(two - one).toBe(76);
   });
 
   it('writes nothing for a skin that says nothing, byte for byte as before', () => {

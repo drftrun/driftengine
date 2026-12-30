@@ -9,10 +9,11 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { packages } = JSON.parse(readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
@@ -65,8 +66,10 @@ test('both native bindings are in the lockfile and unpack with the folder here',
 });
 
 test('an archive piped into `extract` is on the disk when it says it has finished', async () => {
-  const { create } =
-    await import('../tools/tar-stream/node_modules/tar/dist/esm/server/index.min.js');
+  /* The one that the folder here has, by its name: where its files are inside of it is its own affair, and has changed between two of its versions. */
+  const { create } = await import(
+    pathToFileURL(createRequire(path.join(ROOT, 'tools/tar-stream/index.js')).resolve('tar')).href
+  );
   const { extract } = await import('../tools/tar-stream/index.js');
   const into = mkdtempSync(path.join(tmpdir(), 'tar-stream-'));
   try {

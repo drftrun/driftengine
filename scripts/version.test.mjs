@@ -26,6 +26,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -227,7 +228,8 @@ test("every engine manifest carries a release's number: the private ones this on
    */
   /* **Raised to 29 on 2026-12-20 by `@driftengine/animator`**, which had landed under it, found by the snippet. */
   /* **Raised to 30 on 2026-12-23 by `@driftengine/hair`, in the release that made it**, counted with the snippet. */
-  assert.ok(engine.length >= 30, `only ${engine.length} engine manifests found`);
+  /* **Raised to 32 on 2026-12-30 by `@driftengine/cli` and `@driftengine/light`**, counted with the snippet before their first release. */
+  assert.ok(engine.length >= 32, `only ${engine.length} engine manifests found`);
 });
 
 /*
@@ -353,7 +355,8 @@ test('every engine range is a caret that the package it names meets here, and th
   /* **And to 98 by things that burn**: its peer on chemistry, fetched only by a game with something to burn. */
   /* **Raised to 100 on 2026-12-20 by a game's own screens**: its peer on ui2d, over one the animator had added before. */
   /* **Raised to 103 on 2026-12-23 by `@driftengine/hair`**: its peer on core, and the game's and the editor application's on it. */
-  assert.ok(engineRanges >= 103, `only ${engineRanges} engine ranges found`);
+  /* 119 on 2026-12-30: ten and a peer of the command's, three of the baker's, and the editor application's on both. */
+  assert.ok(engineRanges >= 119, `only ${engineRanges} engine ranges found`);
 
   /*
    * The language pins, which are now pins on a published package.
@@ -425,7 +428,15 @@ test('the newest release names exactly the packages that carry its number', () =
     Array.isArray(head.packages),
     `${root} does not say which packages it published (packages)`,
   );
+  /*
+   * A package begun since that release carries its number too, as the ranges of its neighbours have to be met, and was not in it. That is known only from the release's own tag: where there is none, on the commit that is
+   * about to be it, every one has to be named, so a new package that is left out of its first release is still found.
+   */
+  const git = (...args) => spawnSync('git', args, { cwd: ROOT, stdio: 'ignore' }).status === 0;
+  const isReleased = git('rev-parse', '--verify', `v${root}^{commit}`);
+  const isNew = (path) => isReleased && !git('cat-file', '-e', `v${root}:${path}`);
   const carrying = manifests()
+    .filter((path) => !isNew(path))
     .map((path) => read(path))
     .filter((manifest) => manifest.private !== true && manifest.version === root)
     .map((manifest) => manifest.name)

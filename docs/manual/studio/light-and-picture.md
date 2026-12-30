@@ -75,6 +75,25 @@ such as the shape of a window, or shine as the `.ies` file of a real lamp says.
 > Something that glows does not light what is around it. Put a lamp inside it, or turn on
 > **Bounced light** in the settings below.
 
+## Light that is baked
+
+Light that has come off a red wall is a little red, and a corner is darker than the middle of a wall. Working that out takes longer than a picture
+has, so for what stands still it is worked out once and kept.
+
+Open **World**, **Baked light**, and press **Bake the light**. It runs on your own computer, on every part of its processor, and takes from a few seconds to a few
+minutes. The scene is drawn with it at once, and so is the game you deliver, on a phone as well.
+
+- **Bake what changed** traces only what is another since the last time, and what is round it. It is for while you build.
+- **Bake it for good** traces all of it, with eight times as many rays. Do that last, before you deliver.
+- **Scene**, **Light** and **Points** show the scene as it is played, the light alone on white, and how finely it is kept.
+
+What moves, glass and water have no baked light and are lit as they go. So is a thing that was moved or painted since: the card says how
+many there are, and nothing looks wrong until you bake again. Whether a lamp is in it is said at the lamp, **In the baked light**. How fine it is, and
+whether the sun and the sky are part of it, is said in **World**.
+
+> [!TIP]
+> Bake with quick rays while you look for the right lamps, and for good once they stay where they are.
+
 ## The surfaces
 
 Under **Shape**: a colour, a pattern or a picture, how rough and how metal it is, and a **Finish**, for

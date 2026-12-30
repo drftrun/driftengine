@@ -17,7 +17,39 @@ export { validateMeshData } from './meshData.ts';
 export { decodeMeshopt } from './meshopt.ts';
 export type { MeshoptFilter, MeshoptMode, MeshoptView } from './meshopt.ts';
 export { encodeMeshopt } from './meshoptEncode.ts';
-export { packChunk } from './drftPacked.ts';
+export { packFiner, packChunk } from './drftPacked.ts';
+export { fineEnough } from './drftQuantised.ts';
+export type { Precision } from './drftQuantised.ts';
+export { LIGHT_HOLDS, evenDirection } from './drftLightPage.ts';
+export { buildLightBinds, movedSince, placesOn, readLightBinds } from './drftLightBinds.ts';
+export { buildLightPage, readLightPage } from './drftLightPage.ts';
+export { buildLightSamples, readLightSamples } from './drftLightSamples.ts';
+export { buildData, readData } from './drftData.ts';
+export { buildShadowMesh } from './drftWrite.ts';
+export { readShadowMesh } from './drftRead.ts';
+export type { DrftLightBind, LightRegion } from './drftLightBinds.ts';
+export { LIGHT_SAMPLE } from './drftLightSamples.ts';
+export type { DrftLightSamples } from './drftLightSamples.ts';
+export { dataNamed } from './drftData.ts';
+export { floatOf, halfOf } from './half.ts';
+export type { DataNumbers, DrftData } from './drftData.ts';
+export type { DrftShadowMesh } from './drftWrite.ts';
+export { SealedError } from './sealed.ts';
+export type { SealedState } from './sealed.ts';
+export {
+  Unsealer,
+  isSealed,
+  openDrft,
+  opened,
+  openFile,
+  resealed,
+  sealDrft,
+  sealFile,
+} from './seal.ts';
+export type { SealWith } from './seal.ts';
+export { gameKey, keysFromDate, keysFromServer, keysInBuild, newGameKey } from './sealKeys.ts';
+export type { KeySource } from './sealKeys.ts';
+export type { DrftLightPage, LightKind } from './drftLightPage.ts';
 export type { ChunkPacker } from './drftPacked.ts';
 
 /* What a rig and its clips are. Here because `SKIN` and `ANIM` are chunks — see the module. */
@@ -172,6 +204,7 @@ export type { DrftAsset, DrftTexture } from './drftRead.ts';
 export { DEFAULT_STREAM_SLICE_MS, DrftStream, streamDrft } from './drftStream.ts';
 export type { DrftManifest, DrftStreamHandlers, DrftStreamPacing } from './drftStream.ts';
 export { writeDrft } from './drftWrite.ts';
+export { sourceOf } from './sourceOf.ts';
 export type { DrftSource, DrftTextureSource } from './drftWrite.ts';
 export { DrftError, DRFT_VERSION_MAJOR, DRFT_VERSION_MINOR } from './drftFormat.ts';
 /* A consumer decoding an embedded texture has to know which codec it is holding. */
@@ -189,6 +222,7 @@ export { bcChainLength, bcLevelBytes, readBcPayload, writeBcPayload } from './dr
 export type { BcImage } from './drftBc.ts';
 export type {
   DrftFinish,
+  DrftShade,
   DrftHead,
   DrftMaterial,
   DrftSplatBlock,

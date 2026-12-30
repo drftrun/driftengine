@@ -36,8 +36,10 @@ const [TIPS, BENDS] = [0.2, 1.12];
 const USED = 0.9;
 const LEANS = 0.15;
 const [NEAR, FAR] = [1.2, 1.9];
-/** How often it is halved, to a tenth of a millimetre: at half a centimetre whoever breathes while they are down trembled in their knees. */
-const HALVINGS = 12;
+/** How often it is halved, before what is left is told by a line: to half a centimetre alone whoever breathes while they are down trembled in their knees. */
+const HALVINGS = 8;
+/** From how far under their hips on a place is worth going down for, in metres for legs of 0.8. */
+const UNDER = 0.08;
 
 const about = new Float64Array(4);
 const own = new Float64Array(4);
@@ -101,8 +103,10 @@ export class Stoop {
       (place[0] as number) - (places[root * 3] as number),
       (place[2] as number) - (places[root * 3 + 2] as number),
     );
-    const useful = 1 - smooth((ahead / long - NEAR) / (FAR - NEAR));
-    if (useful <= 0 || (place[1] as number) > (places[this.hips * 3 + 1] as number)) return 0;
+    /* And less and less for what is as high as their hips, over which nobody goes down for anything. */
+    const under = (places[this.hips * 3 + 1] as number) - (place[1] as number);
+    const useful = (1 - smooth((ahead / long - NEAR) / (FAR - NEAR))) * smooth(under / (UNDER * k));
+    if (useful <= 0) return 0;
     /** How much farther than its arm the hand would have to go, from where the shoulder is now. */
     const lacks = (): number =>
       Math.hypot(
@@ -112,17 +116,28 @@ export class Stoop {
       ) -
       long * USED -
       LEANS * k;
-    if (lacks() <= 0) return 0;
+    let over = lacks();
+    if (over <= 0) return 0;
     this.keeps(pose);
     let short = 0;
     let does = 1;
-    for (let n = 0; n < HALVINGS; n += 1) {
+    this.goes(pose, 1);
+    let enough = lacks();
+    for (let n = 0; n < HALVINGS && enough < 0; n += 1) {
       const half = (short + does) / 2;
       this.goes(pose, half);
-      if (lacks() > 0) short = half;
-      else does = half;
+      const is = lacks();
+      if (is > 0) {
+        short = half;
+        over = is;
+      } else {
+        does = half;
+        enough = is;
+      }
     }
-    this.down = does * much * useful;
+    /* And between the two by how much each lacks. By halves alone they went down in steps of a tenth of a millimetre, and a trunk that leans after a hand made a twitch of that at the other one. */
+    const down = enough < 0 ? short + ((does - short) * over) / (over - enough) : 1;
+    this.down = down * much * useful;
     this.goes(pose, this.down);
     this.stands(pose, limits);
     return this.down;

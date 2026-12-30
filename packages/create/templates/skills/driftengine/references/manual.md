@@ -32,10 +32,12 @@ The editor, in a browser tab: your first game from nothing, scenes, rules, menus
 - `studio/rules-and-timelines.md`: **Rules and timelines.** Say what happens in a game without code: rules that read as sentences, variables, messages, and timelines for doors, cameras, lights and cut scenes.
 - `studio/screens.md`: **Menus and screens.** Make a menu, a shop, a health bar or a sign in the world out of parts, and have the engine draw it: in recordings, under your shaders, on a desk and on a phone.
 - `studio/people-and-models.md`: **People, models and fights.** Put people in a game with DriftEngine Studio, bring in models and motions made elsewhere, give one the other's moves, and edit a fighter's frames.
+- `studio/workshop.md`: **The model workshop.** A model opened by itself in DriftEngine Studio: taken hold of, cut, painted, sculpted and lit, with every change kept as a step you can say otherwise.
 - `studio/light-and-picture.md`: **Light and picture.** Set the hour, the weather, haze, lamps, surfaces and lenses in DriftEngine Studio, and choose what the renderer does on a desktop and on a phone.
 - `studio/sounds.md`: **Sounds, music and effects.** Give every step, shot, splash, engine and fire in a DriftEngine Studio game its own sound and effect, and every scene its music.
 - `studio/online.md`: **Play with others.** Make a multiplayer game in DriftEngine Studio: rooms joined by a link or a code, scores for each player, and a way to try it as two on one computer.
 - `studio/code.md`: **Scripts and code.** Write DriftScript and TypeScript in DriftEngine Studio with the whole engine's names known, and keep a project in a folder of your own, in step both ways.
+- `studio/nodes.md`: **Scripts and shaders as nodes.** See a DriftScript or a shader as nodes and wires in DriftEngine Studio, change it by hand, and watch it work. It stays one script, or one shader.
 - `studio/agent.md`: **With an agent.** Have an agent build in DriftEngine Studio: the one in the panel with your own key, one that runs on your computer, or the Claude, ChatGPT or Codex you have.
 - `studio/your-own-project.md`: **Open a project of your own.** Open any DriftEngine project from its folder in the studio: its code, its running game, its light and camera in hand, and an agent on the same files.
 - `studio/publishing.md`: **Deliver and publish.** Take a game out of DriftEngine Studio: a web page, a desktop or Android app, a kit for each store, or a page of its own where others play it and vote.
@@ -102,6 +104,7 @@ Everything that puts pixels on the screen: meshes and materials, lights and shad
 - `rendering/drifttr.md`: **DriftTR.** Draw the scene at a fraction of the output size and rebuild the full picture from this frame and the ones before it, on WebGPU.
 - `rendering/gpu-driven.md`: **The GPU-driven pipeline.** A second pipeline for very large scenes on WebGPU: the device culls, picks detail and draws clusters, and shades once per material.
 - `rendering/particles.md`: **Particles.** Sparks, smoke and motes from a pool and a batch, sprites and flipbooks, flames that cover and glow in one draw, particles placed by your own plan, and birds.
+- `rendering/marks-and-effects.md`: **Marks and small effects.** Holes, scorches and footprints, snow that is pressed in, chips that lie, smoke that lamps can light, hot air, gusts and a wood of cards.
 - `rendering/text-and-overlays.md`: **Text and overlays.** A built-in pixel font for heads-up displays, panels and keycaps, a portrait in a box of its own, and text in the world, flat or in solid letters.
 - `rendering/picking.md`: **Picking.** What is under the pointer, from meshes registered for it, with the hit's point and distance, moving pickables, and a set of your own.
 - `rendering/custom-passes.md`: **Custom passes and compute.** Add a draw pass of your own, fill targets it owns before the frame opens, dispatch compute on WebGPU, and keep a pass right on both backends.
@@ -134,6 +137,7 @@ Everything that moves on the fixed clock: rigid bodies and their queries, charac
 - `simulation/animation.md`: **Animation.** Skeletons, clips sampled at a time you supply, blend trees, state machines, two-bone IK, retargeting, root motion, springs and morph targets.
 - `simulation/bodies.md`: **A character's body.** How far joints go, limbs that reach, hands kept out of a body and laid on it, falling and getting up again, and joints that break, all in one object.
 - `simulation/people-in-a-world.md`: **People in a world.** Feet on stairs, hands on rails, blows, eyes, climbing, aiming and ponytails, told by what looks wrong with a character and what cures it.
+- `simulation/people-as-files.md`: **People as files.** Somebody made out of a description, recorded movement put on your own characters by a plan, hair and clothes by measures, and a check for skin.
 - `simulation/driftanimator.md`: **DriftAnimator.** A person's movement made out of a few poses, done the way recorded people do it, with every joint looked after and what no body could do said.
 - `simulation/navigation.md`: **Navigation.** Routes over a graph of lanes and roads, and over a navigation mesh built from a level's geometry, with the following of a route in DriftScript.
 - `simulation/entities.md`: **Entities.** Generational handles, components as typed columns, systems that declare what they touch, prefabs, saved scenes and rewinds, from DriftScript and TypeScript.
@@ -144,10 +148,16 @@ Everything that moves on the fixed clock: rigid bodies and their queries, charac
 
 Getting what artists make into a game: importing models, the .drft container and how it streams, sound and music, and the tools that bake and check them.
 
-- `content/importing-models.md`: **Importing models.** Reading glTF, OBJ, STL, USD, 3MF, FBX and Blender files, at build time with the baker or in a worker when a player brings a file.
+- `content/importing-models.md`: **Importing models.** Reading glTF, OBJ, STL, USD, 3MF, FBX and Blender files: baked into a .drft for what you ship, or in a worker when a player brings one.
 - `content/drft.md`: **The .drft container.** The engine's own file: loaded without parsing, streamed onto the screen as it arrives, and opened by every future reader.
+- `content/models-by-steps.md`: **Models by steps.** A model made or changed by a list of steps in a file: shapes, cuts, surfaces, wear, hinges, bodies, gone through again on every new export.
+- `content/a-level-in-one-file.md`: **A level in one file.** What is seen, stood on and walked over in one .drft, with where one starts and its light: made from boxes or a model, and checked for holes.
+- `content/baked-light.md`: **Baked light.** A level's light traced once and kept in its file: what shines, a bake to look at in seconds, a look changed without tracing, and people lit by the same bake.
+- `content/pictures-and-memory.md`: **Pictures and memory.** Every picture packed for the card and kept within a budget, a level let go of in one call, and quality that finds its height and remembers it.
+- `content/keeping-files-sealed.md`: **Keeping files sealed.** Models, pictures, sounds and texts that open only with a key: what it is good for, a key of your own, sealing in a build, and opening.
 - `content/audio.md`: **Sound and music.** A mix of buses and snapshots, sounds by name, music whose kick drives lights, sounds placed among rooms and walls, and scripts that play it all.
-- `content/cli.md`: **Command-line tools.** The baker and its options, exporting back to glTF, comparing two containers, a distance-field font, the visual gate, the frame audit and the dev servers.
+- `content/sounds.md`: **Sounds from recordings.** A folder of recordings made into a bank a game plays by name, music that follows the game, long songs, an echo out of the room, and a measured mix.
+- `content/cli.md`: **The driftengine command.** Every task of npx driftengine by what it is for: models, levels and their light, people, sound, a running game looked at, and a release.
 
 ## Interface
 
@@ -157,6 +167,7 @@ How a player reaches the game, and what they see: every input device through one
 - `interface/cameras.md`: **Cameras and cinematics.** The camera, a rig that cuts between shots for replays and cinematics, cinematics written as data, keyed camera paths, and re-timing a stretch of play.
 - `interface/sprites.md`: **Sprites and tilemaps.** The 2D layer: textured quads batched in the order drawn, sheets cut into frames, tilemaps that cost the view, and a camera for a 2D world.
 - `interface/interface.md`: **Interfaces.** Menus and heads-up displays as a retained tree: layout without coordinates, focus, routing, clipping and scrolling, themes, text, and scripts.
+- `interface/dialogue.md`: **Talk, voices and subtitles.** Everything that is said in a game in one file, subtitles a player can read, voices that take turns, and a mouth that moves with a recording.
 - `interface/xr.md`: **XR.** Asking a browser what it can present, entering a WebXR session, and reading the head, controllers and hands each frame. Drawing into a headset is not built yet.
 
 ## Systems
@@ -168,12 +179,16 @@ What a game keeps, shares and ships: saves and preferences, networking and rollb
 - `systems/playing-online.md`: **Rooms, matches and ranks.** Rooms by a code, the quickest way between players, people who watch, quick matches, and ranked ones with ratings, boards and seasons.
 - `systems/recording.md`: **Recording and clips.** Saving a still, recording a clip as it plays with the mix underneath, and rendering one frame by frame with every frame stamped at its own instant.
 - `systems/display.md`: **Display and the host.** The window, the screen and the shell as capabilities a game asks about: window mode and size, orientation, focus and quitting, files, and the boot badge.
+- `systems/shipping.md`: **From your machine to your players.** A release as one command that checks, numbers, builds and sends or does none of it, parts of a game that are not out yet, and the credits.
 - `systems/packaging.md`: **Packaging an application.** Turning a web build into a desktop, mobile or native application with drift-package, and the one host a game writes its settings and its exit against.
 
 ## Tools
 
 Looking inside a running game: the panels a shipped build can carry, and the instruments beside them.
 
+- `tools/looking-at-a-game.md`: **Looking at a running game.** One call in a game, and then pictures of any moment, what a change changed, what a picture costs, and the game on a phone or played by a script.
+- `tools/before-you-write-a-tool.md`: **Before you write a tool.** By what you want to do: the command, or the part of the engine, that does it already, so that a game's own code is about the game.
+- `tools/moving-a-game-to-the-engines-tools.md`: **Moving a game to the engine's tools.** Job by job for a game that has tools of its own: what to run instead, how to see that the two agree, what differs, and what can be deleted then.
 - `tools/in-game-tools.md`: **In-game tools.** An inspector, a console, a profiler and a network panel over a running game on a key, with undoable edits, plus core's frame meter and contact probe.
 
 ## Coming from another engine

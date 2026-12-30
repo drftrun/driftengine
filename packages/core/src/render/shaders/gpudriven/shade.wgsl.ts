@@ -1,3 +1,4 @@
+import { LIGHT_PAGES_WGSL } from '../../gpudriven/lightPages.ts';
 import { GPU_DRIVEN_VERTEX_FLOATS } from '../../gpudriven/sceneUpload.ts';
 import { EMISSIVE_SHADOW_SHARE, MIN_LOBE_ALPHA } from '../flat/lobes.ts';
 import { RELIEF_ROUGHNESS } from '../flat/preamble.ts';
@@ -386,6 +387,9 @@ struct LitSurface {
   metalness: f32,
   /* A crevice's share of everything below, as flat/main.ts applies ormOcclusion. See lit.ts. */
   occlusion: f32,
+  /* A page's light here and whether it holds the ambient. Nought where nobody says. */
+  baked: vec3<f32>,
+  ambientHeld: f32,
 }
 
 struct LitEnvironment {
@@ -447,7 +451,8 @@ fn litColour(surface: LitSurface, env: LitEnvironment) -> vec3<f32> {
    * its own sunShade and what its comment says the wider version costs. A metal keeps its ambient
    * and loses its direct diffuse; the honest two terms cancel into this one.
    */
-  let base = albedo * (ambient + lightColour * ndl * shade * (1.0 - metal)) + highlight * (1.0 - metal);
+    let around = ambient * (1.0 - surface.ambientHeld * (1.0 - metal));
+  let base = albedo * (around + (lightColour * ndl * shade + surface.baked) * (1.0 - metal)) + highlight * (1.0 - metal);
   /*
    * **The dielectric's highlight goes underneath the blend and the metal's goes on top**, which is
    * flat/main.ts's two lines with the mix between them. Underneath, the blend dims it by the
@@ -480,7 +485,7 @@ fn litColour(surface: LitSurface, env: LitEnvironment) -> vec3<f32> {
 export const SHADE_MATERIAL_WGSL = `${SHADE_SURFACE_WGSL}${SHADE_LIGHTING_WGSL}
 const VIS_TRIANGLE_BITS: u32 = 7u;
 const VIS_EMPTY: u32 = 0xffffffffu;
-/** Floats a vertex: position, normal, colour, uv, glow. One buffer, for the storage budget. */
+/** Floats a vertex: position, normal, colour, uv, glow, and its place on a page of light. One buffer, for the storage budget. */
 const VERTEX_FLOATS: u32 = ${GPU_DRIVEN_VERTEX_FLOATS}u;
 
 ${FRAME_BLOCK_WGSL}
@@ -529,6 +534,8 @@ ${decodeResourcesWgsl({ group: 0, latents: 14, clampSampler: 15, repeatSampler: 
 @group(0) @binding(19) var glassDepthMap: texture_depth_2d;
 @group(0) @binding(20) var glassTints: texture_2d<f32>;
 @group(0) @binding(21) var glassSampler: sampler;
+/* Every page of baked light, two layers each, or one dark texel: lightPages.ts. */
+@group(0) @binding(22) var lightPages: texture_2d_array<f32>;
 
 fn decodeLatentSize() -> f32 {
   return frame.size.w;
@@ -627,6 +634,7 @@ fn emissiveOf(vertex: u32) -> f32 {
   return vertices[vertex * VERTEX_FLOATS + 11u];
 }
 
+${LIGHT_PAGES_WGSL}
 ${MESH_TRANSFORM_WGSL}
 
 @compute @workgroup_size(64)
@@ -787,12 +795,21 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   litSurface.shade = shade;
   litSurface.reflectivity = entry.surface.z;
   litSurface.metalness = metalness;
-  litSurface.occlusion = occlusion;
+    litSurface.occlusion = occlusion;
+  /* What was baked, and what of the frame's own light it holds: 1 the sun, 4 what comes from every side. A mesh with no place on a page has nought there. */
+  let worn = u32(entry.glassTint.w);
+  let isLit = (worn & 255u) != 0u && vertices[i0 * VERTEX_FLOATS + 12u] != 0.0;
+  let holds = select(0u, worn >> 8u, isLit);
+  if (isLit) {
+    let place = lightUvOf(i0) * weights.c.x + lightUvOf(i1) * weights.c.y + lightUvOf(i2) * weights.c.z;
+    litSurface.baked = bakedLight((worn & 255u) - 1u, place, shadingNormal);
+    litSurface.ambientHeld = f32((holds >> 2u) & 1u);
+  }
 
   var room: LitEnvironment;
   room.lightDir = frame.lightDir.xyz;
   /* The sun's colour through whatever glass stands between it and here, as flat/main.ts's is. */
-  room.lightColour = frame.lightColour.xyz * sunGlassAt(lightPos);
+    room.lightColour = frame.lightColour.xyz * sunGlassAt(lightPos) * f32(1u - (holds & 1u));
   room.sky = frame.sky.xyz;
   room.ground = frame.ground.xyz;
   /*

@@ -42,7 +42,9 @@ const WALKING = { stands: true, ground: onStairs, looksAt: AHEAD };
 ```
 
 ```ts sample=person/main.ts#walk
-playMotion(rig, 'walk', now * 0.78, placed);
+/* By how steep it is where they walk. A round of both feet goes so far then, and no foot slides. */
+gone += (PACE * dt) / goes;
+goes = playGait(rig, 'walk', gone, person.slope, placed);
 person.pose.translation.set(placed.pose.translation);
 person.pose.rotation.set(placed.pose.rotation);
 /* A little ahead of them on the rail, which goes up with the stairs: a palm on it from above, and fingers round it. */
@@ -74,12 +76,16 @@ it by.
 | ------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
 | A foot slides while it stands, goes back as it is picked up, or through the other leg       | `SteadyFeet`                                            |
 | A foot is in the stair, or over it; hips jump from step to step; soles are level on a slope | `UnevenGround`, with `ground`                           |
+| They go down a stair with long strides and their heels kicked up, as they run on a floor    | `playGait` \*, by `slope`                               |
 | A knee, a back or a hand is in the floor                                                    | `OverGround`, with `skin`                               |
 | An arm swings through a pose nobody was in as one movement goes over to the next            | `CarryOver`, by `begins`                                |
 | A hand stops short with the arm out straight, or lies beside the rail                       | `reach` with `palm`, which is `ArmReach` and `HandTurn` |
 | A hand is inside a coat, or jumps from the front of them to the side                        | `BodyTouch`, with `touch`                               |
 | A leg, a back or a head is turned another way in the next picture, and nobody said why      | `Momentum`                                              |
 | A hand is a hand's breadth somewhere else in the next picture                               | `CalmHands`                                             |
+| A hand or an elbow is somewhere else in the next picture, for it was told another goal      | `CarryGoal` \*                                          |
+| A knee jerks as its foot passes close to its own hip, in a climb that is worked out         | `EvenAhead` \*                                          |
+| They go forward in jolts at 144 pictures a second, and evenly at 60                         | `BetweenSteps` \*, found by `checkShown`                |
 | A knee or an elbow falls out to the side, or changes sides                                  | limits, and `BendSide` for `solveTwoBone`               |
 | A wrist is wrung, an elbow or a shoulder goes thin                                          | `helperJoints` \*                                       |
 | They are hit and nothing of them moves but the clip                                         | `Jolt`, by `hit` and `land`                             |
@@ -93,7 +99,90 @@ it by.
 | A weapon is aimed from the chest, a hand's breadth under the eye                            | `Aiming` with `eye` and `sights` \*                     |
 | A blow misses whoever is taller                                                             | `OntoMark` \*                                           |
 | Two of them stand in each other                                                             | `KeptApart`, then `BodyTouch.keepOff` \*                |
+| A foot is in a wall they stop at                                                            | `SteadyFeet`, with `wall`                               |
+| They kneel with both knees in the air                                                       | `ownPlaces`, as the pose comes in                       |
+| They climb through a low ceiling                                                            | `edgeBefore` \*, before `OnEdge`                        |
+| A knee or an elbow twitches with every breath of somebody who stands                        | `settle` and `overBy` in what you put right yourself \* |
+| A knee flies round as a leg goes straight out to the side or straight up                    | `HumanLegs`, with `legs`                                |
+| A hand is folded against a chest, or short of a handle, and nothing says so                 | `lacksOf`, and `reaches` for the watch \*               |
 | Something looks wrong and you cannot say what                                               | `FigureWatch` \*                                        |
+
+### A hand that is told another goal
+
+`CarryOver` has a movement go on into the next. A hand that you send to a place yourself goes by a goal, and
+when that is another place from one frame to the next, `CarryGoal` has it go on from where it is, with the
+speed it had. A goal that only moves is followed at once, however fast:
+
+```ts sample=snippets/people.ts#goal
+const hold = new CarryGoal();
+/** A hand on whatever the game says, which may be another thing in the next picture. */
+export function holdsOn(
+  pose: Pose,
+  place: ArrayLike<number>,
+  turn: ArrayLike<number>,
+  shoulder: ArrayLike<number>,
+  elbow: ArrayLike<number>,
+  dt: number,
+): void {
+  hold.see(place, dt, { turn, root: shoulder, pole: elbow });
+  solveTwoBone(skeleton, pose, arm.upper, arm.fore, arm.hand, hold.at, hold.pole, {
+    tipTurn: hold.turn,
+  });
+}
+```
+
+### Stairs have a gait of their own
+
+A run made on a floor has strides as long as three treads and a heel that comes up to the hip. On a stair that is
+wrong however well each foot is put down. The engine has four more gaits for it: `walkDown`, `walkUp`, `runDown`
+and `runUp`, with short quick steps, feet that go close over the edges, and hips that keep to the line of the
+stair. `playMotion` plays them by name.
+
+`playGait` chooses for you. It is told how steep the ground is, which `PersonBody` knows as `slope`, and poses the
+flat gait, the one for stairs, or some of both. A round of both feet goes less far on a stair, so it answers how
+far, and you go on by that before the next picture:
+
+```ts sample=person/main.ts#walk
+/* By how steep it is where they walk. A round of both feet goes so far then, and no foot slides. */
+gone += (PACE * dt) / goes;
+goes = playGait(rig, 'walk', gone, person.slope, placed);
+person.pose.translation.set(placed.pose.translation);
+person.pose.rotation.set(placed.pose.rotation);
+/* A little ahead of them on the rail, which goes up with the stairs: a palm on it from above, and fingers round it. */
+RAIL[0] = STAIRS_X + 0.36;
+RAIL[1] = evenly(z + 0.2) + 0.9;
+RAIL[2] = z - LONG / 2 + 0.2;
+person.reach('left', RAIL, ON_RAIL);
+person.show(model, dt, WALKING);
+```
+
+Up to a rise of one in seven nothing changes, and from three in eight it is all stairs. A single step is walked over
+with the flat walk. For somebody of another height, multiply what it answers by their height over 1.75.
+
+### A movement that is known when it begins
+
+A climb, a step over a log, a reach for a handle: worked out from a few places, its knees and elbows jerk where
+those change. What evens a limb as it goes comes late. `EvenAhead` looks both ways, since it is told the whole of
+it at once, and puts each foot that stands back to where you had it:
+
+```ts sample=snippets/people.ts#ahead
+const evens = new EvenAhead(skeleton, person);
+/** A step up onto a ledge that is worked out when it begins: `climbs` writes the pose of any second of it. */
+export function stepsUp(climbs: (second: number, out: Pose) => void): void {
+  evens.begin(1.1, climbs, [
+    { foot: 'right', from: 0, to: 0.55 },
+    { foot: 'left', from: 0.45, to: 1.1 },
+  ]);
+}
+export function showsStep(
+  climbs: (second: number, out: Pose) => void,
+  second: number,
+  pose: Pose,
+): void {
+  climbs(second, pose);
+  evens.apply(pose, second);
+}
+```
 
 ### Something thin between their fingers
 
@@ -184,6 +273,64 @@ stride in eight, and on one leg. Play what you check from several moments of it,
 at 30 pictures a second as well as at 144. And look at it, close and from two sides: a posture that nobody
 would have is a number in no test.
 
+### Somebody who holds still
+
+What is let by of somebody who moves hides all that is wrong with somebody who does not. Thirty degrees and four
+centimetres are right for a run, and a knee that twitches by four millimetres with every breath is nowhere near them,
+and seen by everybody. Tell `checkShown` from when on they hold still:
+
+```ts sample=snippets/people.ts#still
+/** Somebody who comes to a stand and holds still from two and a half seconds on: nothing of them may twitch. */
+export const holdsStill = (begins: () => ShownPlay): void =>
+  refuseClips(checkShown('waits', skeleton.joints, begins, { seconds: 8, still: { from: 2.5 } }));
+```
+
+From then on no joint may go more than a millimetre and a half farther in a sixtieth of a second than in the one
+before. Have them walk there first and begin a second after they stopped, since what shakes was mostly put there by
+the way they came. Try a floor, a slope and a stair, and both 57 and 110 pictures a second.
+
+### Two orders
+
+What somebody did before is still in them: a foot on its way, a spring that has a speed. A run and a kneel can each be
+right by itself, and a run out of a kneel throw a leg.
+
+```ts sample=snippets/people.ts#orders
+/** The moves of a game one after another on one body, and by itself once more the other way round. */
+export const inAnyOrder = (somebody: () => ShownBody): void =>
+  refuseClips(
+    checkShownMoves(
+      [
+        { name: 'walk', seconds: 1.3 },
+        { name: 'kneel', seconds: 1.2 },
+        { name: 'run', seconds: 1.2 },
+      ],
+      skeleton.joints,
+      somebody,
+    ),
+  );
+```
+
+`checkShownMoves` plays them on one body without beginning anew, in the order you tell them and then the other way
+round, and says with each finding which order it was in. One that is alone is played twice. Give `orders` for those
+that your game has. A body here is what plays a named movement: `plays(name)` once, and `show` in every picture.
+
+### A place nobody can reach
+
+A hand that is sent where it cannot be is drawn as near as it comes, so no picture says that something is missing. The
+watch does, once it is told:
+
+```ts sample=snippets/people.ts#reaches
+/** Beside what is drawn, by how much a hand cannot be where it was sent. */
+export function seenReaching(watch: FigureWatch, person: PersonBody, dt: number): void {
+  watch.see(person.shown, model, dt, {
+    stands: true,
+    reaches: [{ name: 'the hand on the door', lacks: person.lacksOf('right') }],
+  });
+}
+```
+
+`misses` is what it finds, too far and too near by themselves, from a centimetre on.
+
 ### A pose nobody ever stood in
 
 A pose can break no rule and still be strange: an arm out behind them, a trunk bent one way over legs that go the
@@ -259,6 +406,8 @@ export const holds = (pose: Pose, share: number): void => grip.apply(pose, share
 
 An arm that somebody else has hold of comes along by where it is held, with `LedLimb`. A hand that rests on
 a hip or on somebody else is `BodyTouch`, in [A character's body](bodies.md).
+Of two people, show whoever is held first and whoever holds them after: a hand is laid on somebody where they are,
+and until they were shown that is where they were in the last picture.
 
 ### Down for something on the ground
 
@@ -280,6 +429,33 @@ export function takesUp(person: PersonBody, thing: ArrayLike<number>, share: num
 
 The hand that is not sent lies on their knee meanwhile. `stoops: 0` leaves them standing, for somebody who only
 points at it. Let `weight` come over half a second or more, and go again the same way.
+
+### Down on one knee
+
+A kneel is three things in turn: they walk there, **stand for three tenths of a second** so that both feet arrive,
+and go down over six tenths. Set down in one step they are on their knees with their feet on the way.
+
+```ts sample=snippets/people.ts#kneels
+/** So long they stand before they go down, and so long that takes, in seconds. */
+const [ARRIVES, DOWN] = [0.3, 0.6];
+/** `at` is how long it is since they stopped walking. What they are to do, and how much of it is one that says where its feet are. */
+export function goesDown(
+  person: PersonBody,
+  at: number,
+  was: string,
+): { readonly name: string; readonly ownPlaces: number } {
+  const name = at < ARRIVES ? 'stand' : 'kneel';
+  if (name !== was) person.begins({ seconds: name === 'kneel' ? DOWN : 0.2 });
+  return { name, ownPlaces: Math.min(1, Math.max(0, (at - ARRIVES) / DOWN)) };
+}
+```
+
+`ownPlaces` says that the pose is one that has its feet somewhere of its own. Whoever only stands is let by ten
+centimetres and thirty degrees before a foot steps, or they would step all the time, and a kneel from close by would
+leave both feet where they are and both knees in the air. At 1 it is two and a half centimetres, and each foot takes a
+small step, one after the other. Bring it up with the pose. `kneel` and `crouch` are movements of the engine's own
+people and say it by themselves, in a game made of files as well. Sitting on heels, a machine that is worked with a
+foot and a stance on a board are poses of the same kind.
 
 ### An arm that is left over
 
@@ -309,9 +485,99 @@ lies there, of somebody who sits, kneels or is down on their heels.
 Turn one joint and only what hangs from it has changed: `skeleton.applyPose(pose, joint)` resolves that limb
 and nothing else, and `isPosed` has `solveTwoBone` do the same. A person has eighty joints, and an arm eight.
 
+**Take the pole from the pose, and from nowhere else.** Told from straight ahead of the body for a foot that is sent
+and from the movement for one that is not, a knee is in two places, and goes from the one to the other in the picture
+where you begin or end. `kneePole` reads it off the pose there is, blended or not. For a leg that is all but straight,
+within seven centimetres of the line from hip to ankle, it comes over to where the thigh faces, little by little.
+
+```ts sample=snippets/people.ts#lacks
+const lacks: ReachLacks = { tooFar: 0, tooNear: 0 };
+/** A foot of something with legs of its own on its place, with its knee where it had it. Says what it cannot have. */
+export function steps(
+  pose: Pose,
+  leg: { readonly thigh: number; readonly shin: number; readonly foot: number },
+  fold: ArrayLike<number>,
+  place: ArrayLike<number>,
+  limits: JointLimits,
+): string | null {
+  skeleton.applyPose(pose);
+  kneePole(skeleton, leg.thigh, leg.shin, leg.foot, fold, pole);
+  solveTwoBone(skeleton, pose, leg.thigh, leg.shin, leg.foot, place, pole, { limits, lacks });
+  if (lacks.tooNear > 0.01) return `${(lacks.tooNear * 100).toFixed(0)} cm too near to fold to`;
+  return lacks.tooFar > 0.01 ? `${(lacks.tooFar * 100).toFixed(0)} cm too far` : null;
+}
+const pole = new Float64Array(3);
+```
+
+`lacks` is by how much a limb cannot be there. An unreachable place still gives a picture: too far, and the arm is out
+straight short of it; too near, and it is folded as far as it folds and the hand is somewhere else. An arm of 27 and 22
+centimetres whose elbow stops 40 degrees before shut reaches nothing nearer than 17. Both bodies answer the same with
+`lacksOf('right')`.
+
+### Putting something right without a twitch
+
+Whatever you correct yourself, two things make it be seen.
+
+- **Leaving it while it is small.** Off by less than two millimetres is let by, comes to two millimetres, and is put
+  right all at once; with every breath it comes and goes. `overBy(by, wide)` is what is past a limit without a corner
+  where that begins: nothing well before it, all of it well after. A leg that is nearly straight makes ten times as much
+  of whatever its foot is off by, at its knee.
+- **Beginning at full speed.** A share of what is left in every picture is quickest in the first one. `settle` and
+  `Settling` begin from rest, never go past, and are worked out, so thirty pictures a second and a hundred and
+  forty-four come to the same.
+
+```ts sample=snippets/people.ts#settles
+/** A lamp that is held up toward whatever is looked at, by something of the game's own. */
+const lamp = new Settling(3);
+export function holdsUp(wants: ArrayLike<number>, isCut: boolean, dt: number): Float64Array {
+  if (isCut) lamp.put(wants);
+  /* Within a hundredth of it after 6.6 divided by that: half a second. */
+  else lamp.comes(wants, 13, dt);
+  return lamp.is;
+}
+/** How far a hand is to be moved for a table, by how deep it is in it: from a centimetre before it touches. */
+export const outOf = (deep: number): number => overBy(deep, 0.01);
+```
+
+What has to be there in this very picture, a hand on a rail, is put there. What led to it settles. And a search by
+halves has to go on to a hundredth of a millimetre, or end in a straight line between the last two: in steps of a
+tenth of one a knee moves by two.
+
+### A foot stops before a wall
+
+A stride knows nothing of what is before it, so whoever stops at a wall has the foot that was ahead in it. Say what
+stands in the way and it comes down before it, beside it where they turn about, and is slowed and not stopped at once:
+
+```ts sample=snippets/people.ts#wall
+const hit = createRayHit();
+/** What stands in the way of a foot: a ray into the world the game has already. */
+export const wallIn =
+  (world: PhysicsWorld, solid: number): WallAt =>
+  (x, y, z, dx, dz, far, looks) => {
+    if (!world.raycast(x, y, z, dx, 0, dz, far, hit, { mask: solid })) return Infinity;
+    looks[0] = hit.nx;
+    looks[1] = hit.nz;
+    return far * hit.fraction;
+  };
+/** And told with the ground, as they are shown. */
+export function onTheirWay(
+  person: PersonBody,
+  model: Float32Array,
+  dt: number,
+  wall: WallAt,
+  ground: GroundAt,
+): void {
+  person.show(model, dt, { stands: true, ground, wall });
+}
+```
+
+It is asked twice a foot, at the height of a shin, since what is lower than that is ground. Hands and knees are not
+kept out of a wall by it. Whoever is led by `SteadyFeet` alone gives it the same `wall`, and people in games made of
+files have it from everything that is solid and stands still.
+
 ### A foot that something of yours moves
 
-A belt, ice, a shove: `feet.moves('left', x, z)` says that a foot was taken so far over the ground and is there
+A belt, ice, a shove: `person.moves('left', x, z)`, or `moves` of a `SteadyFeet` of your own, says that a foot was taken so far over the ground and is there
 from now on. All that is remembered of it goes along. Moved in the pose alone, it is back in the next picture.
 What holds a leg aside in every picture anew needs `putBack` after it instead.
 
@@ -405,6 +671,27 @@ const atEdge = new OnEdge((climbs as Person).skeleton, PERSON_PARTS, (climbs as 
 const edge: Edge = { at: [0.2, LEDGE, -0.6], out: [0, 0, 1] };
 const HANGING = { weight: 1, hasWall: true };
 ```
+
+`edgeBefore` finds the one before somebody in a `PhysicsWorld`, and measures the air on both sides of it. Room on top
+is half of it: they are over the edge with head and back before any of them is in over it, so what hangs low on the
+side they come from is in their way as well.
+
+```ts sample=snippets/people.ts#ledge
+const edge = createEdgeFound();
+/** Whether there is an edge before them to get up on to: one that is found is where `OnEdge` has it, and `climbs` says whether they have the room. */
+export const climbsHere = (
+  world: PhysicsWorld,
+  feet: ArrayLike<number>,
+  toward: ArrayLike<number>,
+  own: number,
+): EdgeFound | null =>
+  edgeBefore(world, { from: feet, toward, filter: { ignore: own } }, edge) && edge.climbs
+    ? edge
+    : null;
+```
+
+`before` and `above` are how much air there is, up to what they need, and `hasWall` is what `hang` asks for. An edge
+without the room is still one to hang from.
 
 While they hang there, put the body `hangs` under the edge and `clear` of the wall. Moved along it, they go
 hand over hand:
@@ -634,6 +921,23 @@ more, with a finger's breadth round it, since cloth moves.
   take out whatever of the band is outside the skin above it in any of them. Unchecked, it comes through under the
   jaw the moment a head is tilted, and the five ways that find a hole do not find that.
 
+## Two who hold each other
+
+`fitPair(one, two, { place, holds })` brings two movements that belong together on to the two bodies they are for: a hand
+on a back lies on that back, whoever it is. It chooses one place and one way for the elbow for all of a hold, so that
+an arm goes round and not through, draws the two apart where they are in each other and lets them come back, and leaves
+their feet where they stand.
+
+- `off` is how far each hold is from its place, and `inside` how deep its hand and its forearm are, in metres. Have your
+  build stop on a forearm that is deeper than a few centimetres: somebody small does not get round everybody.
+- `from` is the side the hand comes from, as the other one stands built, and `along` how far down the bone it lies.
+- Two of one kind need a skeleton and a `BodyTouch` each.
+
+In a game, show whoever is held first. For a hand on a thing, `handOn` finds once how it lies there out of the thing's
+own mesh, each finger shut until its skin touches, and answers with numbers to keep with the thing. Give `at` for
+something it is laid on and `about` for something it goes round: a rail lies at the roots of the fingers and not in the
+palm. `gaps` and `deep` say how near each finger came and how deep anything is.
+
 ## Bringing in a movement
 
 A recording or a bought clip is of somebody else's skeleton. What is to be done to it, in the order in which
@@ -646,8 +950,8 @@ each has what it needs:
 3. `bakeSolid` makes them solid as they are dressed, and `personHands` finds their hands, for a `BodyTouch`.
 4. `restsOf` reads off it which hand lies on what, on the body it was made on. Look that over before you keep
    it: a hand held still a finger over a knee is taken for one that lies there.
-5. `fitClip` has no arm in anything, what lies on something still on it, and no joint of an arm past where it goes,
-   by whatever gives least: every joint from the collar bones to the hands a little, all of them together and over
+5. `fitClip` lays a grip that was told in pieces in one place, where that is no worse (`oneGrip`). After it no arm
+   is in anything, what lies on something is on it still, and no joint of an arm is past where it goes, by whatever gives least: every joint from the collar bones to the hands a little, all of them together and over
    the whole of the clip. It takes about a second for each second of it, once, in your build.
 6. `watchClip` says what is left.
 
@@ -727,6 +1031,57 @@ export const mirrored = (clip: AnimationClip, theirs: RetargetPerson): Animation
 ```
 
 `cutSkin` is for another day: it cuts somebody's skin at a joint, for an arm that comes off.
+
+## Moving a finished game over, a part at a time
+
+A game that moves its people by code of its own goes over to `PersonBody` in steps, each of which can be played, and
+each of which takes something out. Two of a kind fight: a foot that your code holds and `SteadyFeet` holds as well is
+pulled to and fro between them. So the rule for every step is the same: **turn the part on, take yours out in the same
+step, and compare.**
+
+**Before the first step**, have numbers. Play the game's movements through `checkShownMoves` with what you draw today,
+once standing still and once in two orders, and keep what it finds. Without that every later picture is an opinion.
+
+1. **Nothing at all.** Write your finished pose into `person.pose` and have every limb `firm`, with no limits and no
+   leaps. What comes out is what you wrote, to the last bit: the sample is below. Draw from `skeleton.palette`. If a
+   picture has changed, the pose goes in somewhere other than you think, and now is the time to find that.
+2. **From one movement into the next.** Call `begins()` in the picture another one starts, and take your blend out. Write
+   the new movement alone into `pose`. Call `placed()` where they are put somewhere else.
+3. **Feet.** Say `stands` truthfully: not in the air, not sitting, not hanging. Your foot lock goes, and so does
+   whatever shifted hips for it. Play a gait as fast as the body really goes from its first step on; most of what slides
+   is that.
+4. **The ground.** Give `ground`, then `wall`. Your rays for each foot go; the one function that asks your world stays.
+   Where you had a way of your own for stairs, `playGait` is the last of it.
+5. **How far joints go.** Leave `limits` out now, and they are a person's. Clips that were let through before are named by
+   `checkClip`: mend those and not the limits. For legs that your rules lead, `legs: true`.
+6. **Hands.** `reach` in place of your own solving, one hand at a time. An arm that your code still poses stays `firm`:
+   it is neither late nor calmed, and goes over when you are ready. What they hold is `holds`.
+7. **What they do beside that.** `hit`, `land`, `looksAt`, `idles`, `tails`. These take nothing out, so they come late.
+8. **Flesh.** `skin` keeps them out of the ground and `touch` keeps hands out of clothes. Last, since both put right what
+   the others leave.
+
+The first step, whole. Without `firm` it would not be nothing: limbs have weight, and a hand is calmed.
+
+```ts sample=snippets/people.ts#nothing
+/** Everything of them goes just as it is told. Take a limb out of it as it goes over. */
+const EVERY = LIMBS.leftArm | LIMBS.rightArm | LIMBS.leftLeg | LIMBS.rightLeg | LIMBS.head;
+export const asItWas = new PersonBody(skeleton, { person, rest, limits: null, leaps: 0 });
+export function first(finished: Pose, dt: number): void {
+  asItWas.pose.translation.set(finished.translation);
+  asItWas.pose.rotation.set(finished.rotation);
+  asItWas.pose.scale.set(finished.scale);
+  asItWas.show(model, dt, { stands: false, breathes: 0, firm: EVERY });
+}
+```
+
+After each step play the same check again. A number that went up is that step's, and there is only the one to look at.
+Look at it as well, close and from two sides, before you go on.
+
+What stays yours: which movement, how fast, where the body is, and when. What a game writes after `show` nothing here
+knows of, and it is back in the next picture; a foot that something of yours moves is told with `person.moves`.
+
+Halfway is a place to stay. A game whose feet and ground went over and whose arms are its own is whole, and can be
+shipped.
 
 ## From a script
 
@@ -821,7 +1176,8 @@ names each. [What a script can reach](../scripting/reach.md#driftanimation) has 
 
 ## In a game made of files
 
-People in the Studio have all of this without being asked. They stand on stairs and slopes with their feet,
+People in the Studio have all of this without being asked. They stand on stairs and slopes with their feet, walk
+and run up and down them with the gaits for that,
 fold and reel with a blow, give at the knees as they land, and look at whom their head turns to. `Steady
 feet`, `Weight`, `Awake` and `Breathes`, under Alive, say how much. See
 [People, fights and races](../games/people-fights-and-races.md).

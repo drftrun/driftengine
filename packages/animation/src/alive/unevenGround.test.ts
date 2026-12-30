@@ -132,6 +132,27 @@ describe('a body on ground that is not flat', () => {
    * A foot that swings low over the ground meets the edge of a step before it is over it. Lifted once it is, it is there in a single
    * picture, with its toes in the stone before that.
    */
+  it('KEEPS THE HIPS AS HIGH OVER A SLOPE AS OVER A FLOOR, however fast somebody goes up or down it', () => {
+    /* Of somebody who is carried along a slope, after a second and a half of it: how high the hips are over it, beside a floor. */
+    const over = (rise: number, pace: number): number => {
+      const uneven = feet();
+      let high = 0;
+      for (let k = 0; k < 90; k += 1) {
+        const z = k * FRAME * pace;
+        const pose = standing();
+        const m = at(0, z, 0, z * rise);
+        uneven.lay(pose, m, FRAME, { on: true, ground: slope(rise) });
+        high = seenAt(pose, m, 'hips')[1] - z * rise;
+      }
+      return high;
+    };
+    const level = over(0, 1.6);
+    for (const rise of [0.5, -0.5])
+      for (const pace of [1.6, 4.85])
+        /* The ground is asked a little ahead, where it is up to six centimetres higher or lower. */
+        expect(Math.abs(over(rise, pace) - level), `${rise} at ${pace}`).toBeLessThan(0.09);
+  });
+
   it('LIFTS A SWINGING FOOT BEFORE THE STEP IT COMES TO, and never has a sole in the stone', () => {
     const uneven = feet();
     const ground = step(0.35);

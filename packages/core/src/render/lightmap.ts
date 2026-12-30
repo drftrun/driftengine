@@ -26,11 +26,11 @@
  * the standard model, unchanged. The second coordinates ride the grain and relief attributes
  * (`MeshData.lightmapUvs`, stored below zero by `withLightmapUvs`), and an instance's region rides
  * its tint and opacity (`MeshInstances.lightmapRegions`). **What it gives up**: a lightmapped
- * surface has no procedural grain or relief, no other shading model, and an instanced batch with
- * regions no tint. **What it does not do**: the GPU-driven pipeline and splats read no page.
+ * surface has no procedural grain or relief, no other shading model but a clear coat over it (`lightmapModel`'s `coat`, or
+ * `coatedPage` with a finish), and an instanced batch with regions no tint. **What it does not do**: splats read no page. The GPU-driven pipeline has its own way in, `GpuDrivenLight`.
  */
 import type { MeshData } from '@driftengine/drft';
-import { packRgb9e5 } from './rgb9e5.ts';
+import { packRgb9e5, unpackRgb9e5 } from './rgb9e5.ts';
 
 /** One page as a consumer decoded it. */
 export interface LightmapPage {
@@ -48,9 +48,15 @@ export interface LightmapPage {
    * this engine's world axes, each value stored as `v * 0.5 + 0.5` — xyz the axis, w the constant.
    */
   readonly direction: Uint8Array;
+  /**
+   * More light over it, at the same places, which can be turned down while the game runs: the lamps of a room that go out, or what comes in at a door that opens.
+   * Baked apart, since light only adds up; how much of it is there is `lightmapModel`'s `second`. It takes as much memory again, and four fetches a
+   * layer more where it is on.
+   */
+  readonly second?: Pick<LightmapPage, 'irradiance' | 'direction'>;
 }
 
-/** Layers a page is uploaded as: the irradiance, then the direction. */
+/** Layers a page is uploaded as: the irradiance, then the direction; and two more of its second light. */
 export const LIGHTMAP_LAYERS = 2;
 
 /**
@@ -98,6 +104,19 @@ export function isLightmapTexels(source: unknown): source is LightmapTexels {
  * irradiance is packed once, here.
  */
 export function lightmapTexels(page: LightmapPage): LightmapTexels {
+  if (page.second !== undefined) {
+    const { width, height, second } = page;
+    const [own, over] = [
+      { ...page, second: undefined },
+      { width, height, ...second },
+    ];
+    return {
+      kind: 'lightmap-texels',
+      width,
+      height,
+      layers: [...lightmapTexels(own as LightmapPage).layers, ...lightmapTexels(over).layers],
+    };
+  }
   const { width, height } = page;
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) {
     throw new Error(`createLightmap: a ${width} by ${height} page has nothing in it`);
@@ -137,6 +156,55 @@ export function lightmapTexels(page: LightmapPage): LightmapTexels {
     width,
     height,
     layers: [littleEndianBytes(words), page.direction],
+  };
+}
+
+/**
+ * A page half as wide and as high, for a device with little memory: each texel is the light of the four it stands for, and
+ * comes from where most of that light came from. An odd last row or column is kept as it is.
+ */
+export function halfLightPage(page: LightmapPage): LightmapPage {
+  const { width, height, irradiance, direction } = page;
+  const w = Math.max(1, Math.ceil(width / 2));
+  const h = Math.max(1, Math.ceil(height / 2));
+  const packed = irradiance instanceof Uint32Array;
+  const words = new Uint32Array(w * h);
+  const turned = new Uint8Array(w * h * 4);
+  const one = [0, 0, 0];
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const sum = [0, 0, 0];
+      const from = [0, 0, 0, 0];
+      let weight = 0;
+      let count = 0;
+      for (let k = 0; k < 4; k++) {
+        const at =
+          Math.min(height - 1, y * 2 + (k >> 1)) * width + Math.min(width - 1, x * 2 + (k & 1));
+        if (packed) unpackRgb9e5(irradiance[at] as number, one);
+        else for (let c = 0; c < 3; c++) one[c] = irradiance[at * 3 + c] as number;
+        const bright = (one[0] as number) + (one[1] as number) + (one[2] as number) + 1e-9;
+        for (let c = 0; c < 3; c++) sum[c] = (sum[c] as number) + (one[c] as number);
+        for (let c = 0; c < 4; c++)
+          from[c] = (from[c] as number) + (direction[at * 4 + c] as number) * bright;
+        weight += bright;
+        count += 1;
+      }
+      const to = y * w + x;
+      words[to] = packRgb9e5(
+        (sum[0] as number) / count,
+        (sum[1] as number) / count,
+        (sum[2] as number) / count,
+      );
+      for (let c = 0; c < 4; c++) turned[to * 4 + c] = Math.round((from[c] as number) / weight);
+    }
+  return {
+    width: w,
+    height: h,
+    irradiance: words,
+    direction: turned,
+    ...(page.second === undefined
+      ? {}
+      : { second: halfLightPage({ width, height, ...page.second }) }),
   };
 }
 

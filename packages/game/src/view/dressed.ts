@@ -2,9 +2,10 @@
  * A surface, as it is said, put on a material of the renderer's: its numbers once, and its pictures at every draw, because
  * one that was asked for is there a moment later.
  */
-import { anisotropicModel, finishModel } from '@driftengine/core';
+import { anisotropicModel, coatedPage, finishModel } from '@driftengine/core';
 import type {
   GlassOptions,
+  LightmapModel,
   SurfaceRelief,
   SurfaceMaterial,
   SurfaceModel,
@@ -96,6 +97,9 @@ export class Dressed {
   /** How it is looked into, but for the picture of its heights, which is there a moment later. Null for a flat one. */
   private readonly deep: Omit<SurfaceRelief<SurfaceTextureHandle>, 'heights'> | null;
   private looked: SurfaceRelief<SurfaceTextureHandle> | null = null;
+  /** Without its picture, for looking at the light on it. */
+  private isBare = false;
+  private finish: SurfaceModel | null = null;
 
   constructor(
     private readonly images: Images,
@@ -157,6 +161,22 @@ export class Dressed {
     return this.opacity < 1 || this.glass !== null;
   }
 
+  /** Wear light that was baked, under the coat of its finish where it has one. A sheen and a brushing give way to it. */
+  wearLight({
+    model,
+    page,
+    isBare,
+  }: {
+    readonly model: LightmapModel;
+    readonly page: SurfaceTextureHandle;
+    readonly isBare: boolean;
+  }): void {
+    if (this.material.model?.kind === 'finish') this.finish = this.material.model;
+    this.material.model = coatedPage(model, this.finish);
+    this.material.modelMap = page;
+    this.isBare = isBare;
+  }
+
   /** The material as it is now. `night` is how much of one it is, from 0 to 1. */
   now(night: number): SurfaceMaterial<SurfaceTextureHandle> {
     const { material, images } = this;
@@ -174,6 +194,7 @@ export class Dressed {
     )
       material.uScale = material.vScale = this.tiling;
     if (texture !== null) material.albedo = images.get(texture).texture;
+    if (this.isBare) material.albedo = null;
     /* These are numbers and not colours, so they are read as they are. */
     if (bumps !== null) material.normal = images.get(bumps, false, true).texture;
     if (surfaceMap !== null)

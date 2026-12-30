@@ -36,6 +36,7 @@ const EQUAL = [
   'emissiveColor',
   'channel',
   'layers',
+  'lightmapUvs',
 ] as const;
 
 /**

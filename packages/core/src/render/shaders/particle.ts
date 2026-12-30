@@ -347,6 +347,21 @@ void main() {
  * flat bottom along the floor and a straight line down each leg. Over no more than half its own width, because dust begins
  * small and on the ground, and a distance made for the cloud it grows into would leave nothing of it there.
  */
+const SIDES_OF_AMBIENT = `
+/** The ambient from x and against it, from y and z alike: see \`sidesOfAmbient\`. */
+uniform vec4 uSides[6];
+`;
+/** What a face that looks this way has of them, each by how far it looks there. All of them alike is that, whichever way it looks. */
+const AMBIENT_TOWARD = `
+vec3 ambientToward(vec3 n) {
+  vec3 share = n * n;
+  return share.x * (n.x >= 0.0 ? uSides[0].rgb : uSides[1].rgb)
+    + share.y * (n.y >= 0.0 ? uSides[2].rgb : uSides[3].rgb)
+    + share.z * (n.z >= 0.0 ? uSides[4].rgb : uSides[5].rgb);
+}
+`;
+
+/** How the `smoke` material is coloured, for a pass of your own that is to look like it. */
 export const PARTICLE_SMOKE_FRAG = `#version 300 es
 precision highp float;
 
@@ -367,8 +382,7 @@ in float vSun;
 uniform float uTime;
 uniform vec3 uDirectionalDir;
 uniform vec3 uDirectionalColor;
-uniform vec3 uAmbient;
-uniform vec3 uCameraPos;
+${SIDES_OF_AMBIENT}uniform vec3 uCameraPos;
 uniform int uNoiseOctaves;
 /** How strongly the noise eats into the puff. 0 is a plain soft ball. */
 uniform float uErosion;
@@ -376,7 +390,7 @@ ${PARTICLE_FADES}
 ${LAMP_SLOTS_GLSL}
 
 ${FOG_GLSL}
-${PARTICLE_NOISE}
+${PARTICLE_NOISE}${AMBIENT_TOWARD}
 
 out vec4 outColor;
 ${OUTPUT_TRANSFORM_GLSL}${PARTICLE_COVER}
@@ -412,7 +426,7 @@ void main() {
    * which is exactly the "coloured box" failure the fidelity rules name.
    */
   float ndl = dot(n3, uDirectionalDir) * 0.5 + 0.5;
-  vec3 lit = uAmbient + uDirectionalColor * (ndl * vSun);
+  vec3 lit = ambientToward(n3) + uDirectionalColor * (ndl * vSun);
 
   /*
    * Each lamp as it lights the ground beside the puff: its own exponent or the world's falloff, and its cone. A spot lit
@@ -674,5 +688,115 @@ void main() {
     color = throughMediumBy(color, cover, dist, vWorldPos.y, normalize(vWorldPos - uCameraPos));
   }
   outColor = laid(applyOutputTransform(color), alpha, cover);
+}
+`;
+
+/**
+ * A puff that says how it is lit: an image with the light of six sides in it, so one card is lit as the cloud it was made from. A sprite is as bright as its image wherever it is, and dust in a dark hall glowed; smoke that is made here
+ * is a soft ball with noise in it, and a real billow has a lit crown and a dark underside of its own, from any side a lamp stands.
+ *
+ * Three layers of one array, made \`linear\`. The first is its colour, as a screen has it and decoded here, with its opacity. The second is how bright each place is with a light from the right, the left, above and below; the third with
+ * one from in front, with one from behind, and how much of its colour it gives off itself, which \`coreGain\` makes strong. Between two sides the light is of both, each by the square of how much it comes from there, which adds up to one.
+ *
+ * **Turned as the card is turned.** Which way is right is read off the card itself, by how its coordinates run across the screen: both run the other way where a backend counts upward, and what is asked is one over the other.
+ */
+export const PARTICLE_PUFF_FRAG = `#version 300 es
+precision highp float;
+
+/* Every output of the vertex stage, in its order, read or not: see the sprite's. */
+in vec2 vUv;
+in vec3 vColor;
+in float vAlpha;
+in float vAge;
+in float vSeed;
+in float vOwnCover;
+in vec3 vWorldPos;
+in vec3 vNormal;
+in float vFrame;
+in float vViewDepth;
+in float vHalfWidth;
+in float vSun;
+
+/** Three layers: see above. */
+uniform mediump sampler2DArray uSprite;
+/** Columns, rows, and 1 to blend between cells. */
+uniform vec4 uCells;
+uniform vec3 uDirectionalDir;
+uniform vec3 uDirectionalColor;
+uniform vec3 uCameraPos;
+uniform float uCoreGain;
+${SIDES_OF_AMBIENT}${PARTICLE_FADES}
+${LAMP_SLOTS_GLSL}
+
+${FOG_GLSL}
+
+out vec4 outColor;
+${OUTPUT_TRANSFORM_GLSL}${PARTICLE_COVER}
+
+vec2 cellUv(int cell, vec2 uv) {
+  int columns = max(int(uCells.x + 0.5), 1);
+  int rows = max(int(uCells.y + 0.5), 1);
+  int wrapped = cell % (columns * rows);
+  int column = wrapped % columns;
+  int row = wrapped / columns;
+  return (vec2(float(column), float(row)) + uv) / vec2(float(columns), float(rows));
+}
+
+/** How bright this place is with a light from a way of the card's own: right, up, and toward the eye. */
+float fromSix(vec3 way, vec4 sides, vec4 ends) {
+  vec3 share = way * way;
+  return share.x * (way.x >= 0.0 ? sides.r : sides.g)
+    + share.y * (way.y >= 0.0 ? sides.b : sides.a)
+    + share.z * (way.z >= 0.0 ? ends.r : ends.g);
+}
+
+void main() {
+  vec2 uv = vec2(vUv.x * 0.5 + 0.5, 0.5 - vUv.y * 0.5);
+  float frame = max(vFrame, 0.0);
+  int first = int(floor(frame));
+  vec2 here = cellUv(first, uv);
+  vec2 after = uCells.z > 0.5 ? cellUv(first + 1, uv) : here;
+  float along = uCells.z > 0.5 ? fract(frame) : 0.0;
+  vec4 image = mix(texture(uSprite, vec3(here, 0.0)), texture(uSprite, vec3(after, 0.0)), along);
+  vec4 sides = mix(texture(uSprite, vec3(here, 1.0)), texture(uSprite, vec3(after, 1.0)), along);
+  vec4 ends = mix(texture(uSprite, vec3(here, 2.0)), texture(uSprite, vec3(after, 2.0)), along);
+
+  vec3 px = dFdx(vWorldPos);
+  vec3 py = dFdy(vWorldPos);
+  vec2 ux = dFdx(vUv);
+  vec2 uy = dFdy(vUv);
+  float det = ux.x * uy.y - uy.x * ux.y;
+  vec3 right = (px * uy.y - py * ux.y) * sign(det);
+  vec3 up = (py * ux.x - px * uy.x) * sign(det);
+  right = right / max(length(right), 1e-9);
+  up = up / max(length(up), 1e-9);
+  vec3 toEye = uCameraPos - vWorldPos;
+  vec3 front = cross(right, up);
+  front *= dot(front, toEye) < 0.0 ? -1.0 : 1.0;
+  mat3 card = mat3(right, up, front);
+
+  float alpha = vAlpha * image.a * cardFade(vViewDepth, min(uFade.x, vHalfWidth));
+  if (alpha <= 0.001) discard;
+
+  vec3 lit = uDirectionalColor * (fromSix(uDirectionalDir * card, sides, ends) * vSun);
+  for (int i = 0; i < 6; i++) {
+    float against = i % 2 == 0 ? 1.0 : -1.0;
+    vec3 way = vec3(i / 2 == 0 ? against : 0.0, i / 2 == 1 ? against : 0.0, i / 2 == 2 ? against : 0.0);
+    lit += uSides[i].rgb * (fromSix(way * card, sides, ends) / 6.0);
+  }
+  for (int i = 0; i < MAX_LIGHTS; i++) {
+    if (i >= uLightCount) break;
+    vec3 toward;
+    float reach = lampReach(i, vWorldPos, true, toward);
+    if (reach <= 0.0) continue;
+    lit += uLightColor[i] * (reach * fromSix(toward * card, sides, ends));
+  }
+
+  vec3 color = pow(max(image.rgb, vec3(0.0)), vec3(2.2)) * vColor;
+  vec3 shaded = color * (lit + vec3(ends.b * uCoreGain));
+  float dist = length(toEye);
+  float cover = coverShare(vAge);
+  vec3 seen = throughMediumBy(shaded, cover, dist, vWorldPos.y, -toEye / max(dist, 1e-4));
+  outColor = laid(applyOutputTransform(seen), alpha, cover);
 }
 `;

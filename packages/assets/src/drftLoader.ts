@@ -1,10 +1,19 @@
 /** Loading a `.drft` into drawable parts progressively, without stalling the frame. */
 
 import type { MeshData } from '@driftengine/drft';
-import type { MeshHandle, MeshOptions, RendererApi, ShadowCasters, Vec3 } from '@driftengine/core';
+import type {
+  MeshHandle,
+  MeshOptions,
+  RendererApi,
+  ShadowCasterSink,
+  ShadowCasters,
+  Vec3,
+} from '@driftengine/core';
 import type {
   CompressedTextureSource,
   FinishModel,
+  HairModel,
+  SkinModel,
   GlassOptions,
   SurfaceTextureHandle,
 } from '@driftengine/core';
@@ -12,6 +21,9 @@ import {
   MeshBuilder,
   computeLightMatrixForBounds,
   concatMeshes,
+  hairModel,
+  skinModel,
+  coatedPage,
   finishModel,
   placeMesh,
 } from '@driftengine/core';
@@ -28,7 +40,15 @@ import type { Etc2Encoder } from './etc2Load.ts';
 import type { BcDecoder, BcWorker } from './bcLoad.ts';
 import { decodeBc } from './bcDecode.ts';
 import { isCompressedSource, uploadsCompressed } from '@driftengine/core';
-import { CODEC_BC, codecName, readBcPayload, withMorphParts } from '@driftengine/drft';
+import {
+  CODEC_BC,
+  SealedError,
+  codecName,
+  opened,
+  readBcPayload,
+  withMorphParts,
+} from '@driftengine/drft';
+import type { KeySource } from '@driftengine/drft';
 import type { BcImage } from '@driftengine/drft';
 import { drawKeyOf, resolveDrawGrouping } from './drawKey.ts';
 import type { DrawGrouping, DrawSurfaceOverride } from './drawKey.ts';
@@ -50,8 +70,19 @@ import type {
   DrftNode,
   DrftSkin,
 } from '@driftengine/drft';
-import type { DrftLightVolume, EntsScene, NavPolyMesh } from '@driftengine/drft';
+import type {
+  DrftData,
+  DrftLightPage,
+  DrftLightSamples,
+  DrftLightVolume,
+  DrftShadowMesh,
+  EntsScene,
+  NavPolyMesh,
+} from '@driftengine/drft';
 import type { DrftLoadProgress, DrftPart } from './loadProgress.ts';
+import { LightPages } from './lightPages.ts';
+import type { SecondLight } from './lightPages.ts';
+import type { PartLight } from './lightPages.ts';
 import { RegionStore, fitCopies } from './regionStore.ts';
 import type { LoadedRegion } from './regionStore.ts';
 import {
@@ -104,6 +135,8 @@ export interface DrftLoaderOptions {
    * the default.
    */
   readonly fetchImpl?: FetchLike;
+  /** Where the key of a sealed file comes from, by its name: `keysInBuild`, `keysFromServer`, `keysFromDate`, or a game's own. */
+  readonly keys?: KeySource;
   /**
    * What starts the worker a BC texture the device cannot take as blocks is decoded in:
    * `spawnBcWorker`, from `@driftengine/assets/bcWorkers`. Absent, they decode on the main
@@ -253,11 +286,33 @@ export interface DrftLoaderOptions {
    * fade, which a taken mesh leaves to the consumer.
    */
   readonly onMesh?: (mesh: MeshData, ordinal: number) => boolean;
+  /** Take a page of baked light instead of the loader: true for one that was taken, whose parts it then draws without. */
+  readonly onLightmap?: (page: DrftLightPage, ordinal: number) => boolean;
+  /** Pages of baked light at half their width and height, a quarter of the memory, for a device that has little. */
+  readonly halfLight?: boolean;
+  /**
+   * Another bake of the same level laid over its own light, and the one number it is turned down by: the lamps that go out, for one. Its pages are the `lightPages` of
+   * what `readDrft` answers for that file, baked or graded with nothing in them but what is to be turned down.
+   */
+  readonly secondLight?: SecondLight;
+  /**
+   * Say in the console where a mesh was moved after its light was baked. It looks at every triangle, so it is for while a game
+   * is made: `checkLight: import.meta.env.DEV`.
+   */
+  readonly checkLight?: boolean;
+  /**
+   * What `casters` casts for a file that carries meshes for shadows alone: `'both'` those and what is drawn, `'shadows'` those
+   * and nothing else, `'drawn'` what is drawn and nothing else. `'both'` where absent.
+   */
+  readonly cast?: 'both' | 'shadows' | 'drawn';
 }
 
 /** `shadowFit`'s fitted bounds, rewritten in place on each call. */
 const FIT_MIN: Vec3 = [0, 0, 0];
 const FIT_MAX: Vec3 = [0, 0, 0];
+
+/** Where a mesh for shadows alone stands: as it lies in the file, which was placed as it was uploaded. */
+const IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
 /**
  * A `.drft` loaded progressively: the model builds up on screen instead of appearing.
@@ -352,8 +407,9 @@ export class DrftLoader {
       doubleSided: boolean;
       /** Built once when the group is made, and shared by every part drawn from it. */
       glass: GlassOptions | null;
-      finish: FinishModel | null;
+      finish: FinishModel | SkinModel | HairModel | null;
       finishMap: number;
+      light: PartLight | null;
       /** The group's parts, placed, joined once when the group is built. See `concatMeshes`. */
       members: MeshData[];
       /** A morphed mesh's targets, which its group keeps as its own. */
@@ -454,6 +510,11 @@ export class DrftLoader {
   private disposed = false;
   private arrived = 0;
   /** A streamed world's regions, kept apart from the parts and never merged. See `regionStore.ts`. */
+  private readonly light: LightPages;
+  private readonly shadowQueue: DrftShadowMesh[] = [];
+  private readonly shadowMeshes: { readonly mesh: MeshHandle; readonly thin: boolean }[] = [];
+  private loadedLightSamples: DrftLightSamples | null = null;
+  private readonly loadedData: DrftData[] = [];
   private readonly regionStore: RegionStore;
   /** What `draw`, `casters` and `prepare` do with the parts. See `partDraws.ts`. */
   private readonly partDraws: PartDraws;
@@ -463,6 +524,7 @@ export class DrftLoader {
     this.options = options;
     this.regionStore = new RegionStore(renderer, () => this.fit);
     this.partDraws = new PartDraws(renderer);
+    this.light = new LightPages(renderer, options);
   }
 
   get progress(): DrftLoadProgress {
@@ -732,8 +794,42 @@ export class DrftLoader {
    * decal, which would shadow its own surface, each with its material so a cutout casts the shape
    * in its texture, glass as glass and copies as copies. Always this frame's parts.
    */
-  readonly casters: ShadowCasters = (sink) =>
-    this.partDraws.cast(sink, this.revealed, this.textureSet);
+  readonly casters: ShadowCasters = (sink) => this.cast(sink, false);
+
+  /** The same with the thin ones among the meshes for shadows alone, for the map that is fine enough for a cord. */
+  readonly nearCasters: ShadowCasters = (sink) => this.cast(sink, true);
+
+  private cast(sink: ShadowCasterSink, isNear: boolean): void {
+    const which = this.options.cast ?? 'both';
+    if (which !== 'shadows' || this.shadowMeshes.length === 0)
+      this.partDraws.cast(sink, this.revealed, this.textureSet);
+    if (which === 'drawn') return;
+    for (const { mesh, thin } of this.shadowMeshes) if (isNear || !thin) sink.mesh(mesh, IDENTITY);
+  }
+
+  /** The light at places in the air, where the file has any: for `createLightSampler`. Placed as the model is. */
+  get lightSamples(): DrftLightSamples | null {
+    const { loadedLightSamples: samples, fit } = this;
+    if (
+      samples === null ||
+      fit === null ||
+      (fit.scale === 1 && fit.x === 0 && fit.y === 0 && fit.z === 0)
+    )
+      return samples;
+    const by = [fit.x, fit.y, fit.z];
+    const positions = samples.positions.map((at, i) => at * fit.scale + (by[i % 3] as number));
+    return { ...samples, positions };
+  }
+
+  /** The game's own numbers and words in the file: see `dataNamed`. */
+  get data(): readonly DrftData[] {
+    return this.loadedData;
+  }
+
+  /** What the pages of baked light take on the device. */
+  get lightBytes(): number {
+    return this.light.bytes;
+  }
 
   /**
    * Compile what every part's draw will take, off the frame, and wait for it. Call it once the load
@@ -815,7 +911,11 @@ export class DrftLoader {
       await this.consume(response, fitTo);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.set({ phase: 'failed', message });
+      this.set({
+        phase: 'failed',
+        message,
+        ...(error instanceof SealedError ? { sealed: error.state } : {}),
+      });
     }
   }
 
@@ -831,7 +931,8 @@ export class DrftLoader {
    */
   async consume(response: Response, fitTo: DrftFit): Promise<void> {
     try {
-      await streamDrft(response, {
+      const { keys } = this.options;
+      await streamDrft(keys === undefined ? response : opened(response, keys), {
         onMorph: (morph) => {
           this.loadedMorphs.push(morph);
         },
@@ -865,6 +966,21 @@ export class DrftLoader {
         },
         onInstances: (groups) => {
           for (const group of groups) this.loadedInstances.set(group.mesh, group.transforms);
+        },
+        onLightBinds: (binds) => {
+          this.light.bound(binds);
+        },
+        onLightPage: (page, ordinal) => {
+          if (!this.disposed) this.light.arrived(page, ordinal);
+        },
+        onLightSamples: (samples) => {
+          this.loadedLightSamples = samples;
+        },
+        onShadow: (shadow) => {
+          if (!this.disposed) this.shadowQueue.push(shadow);
+        },
+        onData: (block) => {
+          this.loadedData.push(block);
         },
         onLightVolume: (volume) => {
           this.loadedLightVolume = volume;
@@ -1048,7 +1164,11 @@ export class DrftLoader {
       this.streamed = true;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.set({ phase: 'failed', message });
+      this.set({
+        phase: 'failed',
+        message,
+        ...(error instanceof SealedError ? { sealed: error.state } : {}),
+      });
     }
   }
 
@@ -1094,6 +1214,13 @@ export class DrftLoader {
       begun++;
     }
 
+    /* Pages before the meshes that wear them, one a frame at the least: a mesh waits for its own below. */
+    while (this.light.isBusy && mayBeginMore(begun, performance.now() - startedMs, msBudget)) {
+      this.light.uploadNext();
+      changed = true;
+      begun++;
+    }
+
     const budget = this.options.uploadsPerFrame ?? DEFAULT_UPLOADS_PER_FRAME;
     for (
       let spent = 0;
@@ -1102,8 +1229,9 @@ export class DrftLoader {
       mayBeginMore(begun, performance.now() - startedMs, msBudget);
       spent++
     ) {
-      const next = this.queue.shift();
-      if (next === undefined) break;
+      const next = this.queue[0];
+      if (next === undefined || this.light.isAwaited(next.ordinal)) break;
+      this.queue.shift();
       if (this.uploadOne(next.mesh, next.material, next.instances, next.ordinal)) changed = true;
       begun++;
     }
@@ -1181,6 +1309,24 @@ export class DrftLoader {
       }
     }
 
+    while (
+      this.shadowQueue.length > 0 &&
+      mayBeginMore(begun, performance.now() - startedMs, msBudget)
+    ) {
+      const { mesh, thin = false } = this.shadowQueue.shift() as DrftShadowMesh;
+      const fit = this.fit ?? { scale: 1, x: 0, y: 0, z: 0 };
+      try {
+        this.shadowMeshes.push({
+          mesh: this.renderer.createMesh(placeMesh(mesh, fit.x, fit.y, fit.z, fit.scale)),
+          thin,
+        });
+      } catch (error) {
+        console.warn('DrftLoader: a mesh for shadows alone would not upload and casts none', error);
+      }
+      changed = true;
+      begun++;
+    }
+
     const revealSec = this.options.revealSec ?? DEFAULT_REVEAL_SEC;
     for (const part of this.revealed) {
       if (part.reveal >= 1) continue;
@@ -1231,6 +1377,7 @@ export class DrftLoader {
       this.merged &&
       this.state.phase !== 'ready' &&
       this.imageQueue.length === 0 &&
+      this.shadowQueue.length === 0 &&
       this.state.imagesDone >= this.state.imagesTotal
     ) {
       this.set({ phase: 'ready', fraction: 1 });
@@ -1268,7 +1415,11 @@ export class DrftLoader {
     }
     this.instancedParts.length = 0;
     if (this.outlineMesh !== null) meshes.add(this.outlineMesh);
+    for (const { mesh } of this.shadowMeshes) meshes.add(mesh);
     for (const mesh of meshes) this.renderer.disposeMesh(mesh);
+    this.shadowMeshes.length = 0;
+    this.shadowQueue.length = 0;
+    this.light.dispose();
     this.revealed.length = 0;
     this.arrivals.length = 0;
     this.finished.length = 0;
@@ -1360,7 +1511,8 @@ export class DrftLoader {
     const dressed = this.options.transform?.(mesh, material) ?? mesh;
     /* The file's mesh itself where the fit is the identity, with its tangents and every other
        attribute it carried. It went through a builder here, which copied it and dropped them. */
-    const placed = placeMesh(dressed, fit.x, fit.y, fit.z, fit.scale);
+    const placed = placeMesh(this.light.placed(dressed, ordinal), fit.x, fit.y, fit.z, fit.scale);
+    const light = this.light.of(ordinal);
     const override = this.options.surface?.(material);
     /*
      * **The resolution and the key both live in `drawKey.ts`, and that is the point of them.**
@@ -1412,6 +1564,7 @@ export class DrftLoader {
           ...finishOf(g),
           reveal: 1,
           instances: null,
+          light: underCoat(light, g),
         });
         return true;
       } catch (error) {
@@ -1425,23 +1578,30 @@ export class DrftLoader {
      * in one frame.
      */
     if (instances !== null) {
-      return this.uploadInstanced(placed, instances, fit, {
-        name,
-        albedo,
-        orm,
-        normal,
-        emissive,
-        opacity,
-        reflectivity,
-        roughnessScale,
-        metallicScale,
-        occlusionStrength,
-        cutout,
-        blend,
-        doubleSided,
-        glass: glassOf(g),
-        ...finishOf(g),
-      });
+      return this.uploadInstanced(
+        placed,
+        instances,
+        this.light.copiesOf(ordinal, instances.length / 16),
+        fit,
+        {
+          light: underCoat(light, g),
+          name,
+          albedo,
+          orm,
+          normal,
+          emissive,
+          opacity,
+          reflectivity,
+          roughnessScale,
+          metallicScale,
+          occlusionStrength,
+          cutout,
+          blend,
+          doubleSided,
+          glass: glassOf(g),
+          ...finishOf(g),
+        },
+      );
     }
 
     /*
@@ -1451,7 +1611,8 @@ export class DrftLoader {
      * every group instead was disposed with the rest at the merge, and a face vanished at `ready`.
      */
     const alike = drawKeyOf(material, override);
-    const merged = this.options.named === true ? `${alike}|${name}` : alike;
+    const merged =
+      (this.options.named === true ? `${alike}|${name}` : alike) + this.light.keyOf(ordinal);
     const key = dressed.morphTargets === undefined ? merged : `${merged}|morph:${ordinal}`;
     let group = this.groups.get(key);
     /* Those that have a weight: a way round goes along with the target it is of. */
@@ -1473,6 +1634,7 @@ export class DrftLoader {
         doubleSided,
         glass: glassOf(g),
         ...finishOf(g),
+        light: underCoat(light, g),
         members: [],
         meshes: [],
         ...(dressed.morphTargetCount === undefined
@@ -1526,6 +1688,7 @@ export class DrftLoader {
         glass: group.glass,
         finish: group.finish,
         finishMap: group.finishMap,
+        light: group.light,
         reveal: 0,
         instances: null,
       };
@@ -1557,12 +1720,14 @@ export class DrftLoader {
   private uploadInstanced(
     prototype: MeshData,
     instances: Float32Array,
+    regions: Float32Array | null,
     fit: { scale: number; x: number; y: number; z: number },
     surface: Omit<DrftPart, 'mesh' | 'reveal' | 'instances'>,
   ): boolean {
     try {
       const uploaded = this.renderer.createMesh(prototype);
-      const data = fitCopies(instances, fit);
+      const copies = fitCopies(instances, fit);
+      const data = regions === null ? copies : { ...copies, lightmapRegions: regions };
       const batch = this.renderer.createInstanced(uploaded, data.count);
       this.renderer.uploadInstanced(batch, data);
       const part: DrftPart = { mesh: uploaded, ...surface, reveal: 0, instances: { batch, data } };
@@ -1616,6 +1781,7 @@ export class DrftLoader {
         glass: group.glass,
         finish: group.finish,
         finishMap: group.finishMap,
+        light: group.light,
         reveal: 1,
         instances: null,
       });
@@ -2028,8 +2194,30 @@ async function decodeImage(texture: DrftTexture, longestSide?: number): Promise<
  * renderer, and a file has them as images of their own size. Where both are named the coat's is read,
  * since a coat's edge is drawn and a sheen's fades, and the sheen keeps its colour and roughness whole.
  */
-function finishOf(g: DrawGrouping): { finish: FinishModel | null; finishMap: number } {
-  const { finish } = g;
+function underCoat(light: PartLight | null, g: DrawGrouping): PartLight | null {
+  if (light === null) return null;
+  const model = coatedPage(light.model, finishOf(g).finish);
+  return model === light.model ? light : { ...light, model };
+}
+
+function finishOf(g: DrawGrouping): {
+  finish: FinishModel | SkinModel | HairModel | null;
+  finishMap: number;
+} {
+  const { finish, shade } = g;
+  if (shade?.kind === 'skin') {
+    const { radius, transmission } = shade;
+    const [r, green, b] = shade.scatterColor;
+    return {
+      finish: skinModel({ scatterColor: [r, green, b], radius, transmission }),
+      finishMap: -1,
+    };
+  }
+  if (shade?.kind === 'hair')
+    return {
+      finish: hairModel({ shift: shade.shift, scatter: shade.scatter, backlit: shade.backlit }),
+      finishMap: shade.map,
+    };
   if (finish === null) return { finish: null, finishMap: -1 };
   const { coat, coatRoughness, coatFollows, coatMap, coatMapReads, sheen, sheenRoughness } = finish;
   const coated = coatMap >= 0 && coat > 0;

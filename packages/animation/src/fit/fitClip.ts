@@ -28,9 +28,10 @@ import { checkTouch, settleClip } from '../touch/checkTouch.ts';
 import type { TouchChecking } from '../touch/checkTouch.ts';
 import { atItsPlaces } from './atItsPlaces.ts';
 import { FixedPlaces } from './fixedPlaces.ts';
-import type { Held, Measured } from './measured.ts';
+import type { Held, Measured, PastEnd } from './measured.ts';
 import { measured } from './measured.ts';
 import { turnedBy } from './pushes.ts';
+import { oneGrip } from './oneGrip.ts';
 import { Search, sampled } from './search.ts';
 import { lineAt, smoothLine } from './smoothLine.ts';
 import { momentsOf, withinEnds } from './spans.ts';
@@ -82,6 +83,8 @@ export interface Fitting {
   readonly rate?: number;
   /** Whether `settleClip` lays palms flat after it where the clip says what rests, which is some seconds a hand for each second of it. True unless said. */
   readonly settles?: boolean;
+  /** Whether a grip that `rests` tells in pieces is laid in one place where that is no worse: `oneGrip`. True unless said. */
+  readonly isOneGrip?: boolean;
 }
 /** What came of it. */
 export interface Fitted {
@@ -90,6 +93,10 @@ export interface Fitted {
   /** How deep the deepest of the arms, or of a belly in a thigh, was in anything, past what flesh and cloth give, in metres: as it came, and as it is in any picture of `clip`. */
   readonly before: number;
   readonly after: number;
+  /**
+   * How far the worst of the joints that may give was past where it goes, in degrees, as it came and as it is, and which one is or was that: nought without `limits`. **An arm that is out of a belly with its elbow the wrong way is no better for it**, and `after` says nothing of that.
+   */
+  readonly past: { readonly before: number; readonly after: number; readonly joint: string };
   /** When `after` is, in seconds: at either end of a clip whose ends were kept, it is what those have in them. */
   readonly when: number;
   /** How it went with each of `keeps`, in their order. */
@@ -111,9 +118,13 @@ const MOVED = 0.0004;
 const DEG = 180 / Math.PI;
 
 /** `clip` put on the body of `touch`, which it need not have been made on: all of it at once, its arms changed by as little as will do. */
-export function fitClip(clip: AnimationClip, touch: BodyTouch, fitting: Fitting): Fitted {
+export function fitClip(asked: AnimationClip, touch: BodyTouch, fitting: Fitting): Fitted {
   const { rest, rate = 60, rounds = 200, places = 4, settles = true, ends = 0 } = fitting;
-  const { original = clip } = fitting;
+  const { original = asked, isOneGrip = true } = fitting;
+  const rests = isOneGrip ? oneGrip(asked, touch, { person: fitting.person, rest }) : asked.rests;
+  /* The very clip that was given where its grips are one each already. */
+  const clip =
+    rests === undefined || rests === (asked.rests ?? rests) ? asked : { ...asked, rests };
   const { skeleton } = touch;
   const { joints } = skeleton;
   const keeps = (fitting.keeps ?? []).map(({ joint, from = -Infinity, to = Infinity }) => ({
@@ -127,15 +138,23 @@ export function fitClip(clip: AnimationClip, touch: BodyTouch, fitting: Fitting)
   const { seconds, times } = moments;
   const count = times.length;
   const measure = (one: AnimationClip): Measured =>
-    measured(one, seconds, { skeleton, contact, rest, keeps, original });
-  const { deep: before, when, held } = measure(clip);
+    measured(one, seconds, {
+      skeleton,
+      contact,
+      rest,
+      keeps,
+      original,
+      gives,
+      limits: fitting.limits,
+    });
+  const { deep: before, when, held, past: was } = measure(clip);
   if (
     before <= NOTHING &&
     search.furthest() <= AT_END &&
     (clip.rests ?? []).length === 0 &&
     held.every(({ off }) => off <= MOVED)
   )
-    return { clip, before, after: before, when, held, gave: [] };
+    return { clip, before, after: before, past: told(was, was), when, held, gave: [] };
   for (let round = 0; round < rounds; round += 1) search.step(round / rounds);
 
   /*
@@ -178,11 +197,11 @@ export function fitClip(clip: AnimationClip, touch: BodyTouch, fitting: Fitting)
   if (far > MOVED) tracks.push({ joint: hips, path: 'translation', times, values: moved });
   const isNew = ({ joint, path }: JointTrack): boolean =>
     !tracks.some((one) => one.joint === joint && one.path === path);
-  const told: AnimationClip = { ...clip, tracks: [...clip.tracks.filter(isNew), ...tracks] };
+  const given: AnimationClip = { ...clip, tracks: [...clip.tracks.filter(isNew), ...tracks] };
   const laid =
-    settles && (clip.rests ?? []).length > 0 ? laidFlat(told, touch, { rest, rate }) : told;
+    settles && (clip.rests ?? []).length > 0 ? laidFlat(given, touch, { rest, rate }) : given;
   /* What was given comes and goes at the ends already, and a palm that was laid flat after it does not. */
-  const eased = laid === told ? 0 : ends;
+  const eased = laid === given ? 0 : ends;
   const fitted =
     keeps.length > 0 || eased > 0
       ? atItsPlaces(laid, moments, {
@@ -202,15 +221,23 @@ export function fitClip(clip: AnimationClip, touch: BodyTouch, fitting: Fitting)
           ends: eased,
         })
       : laid;
-  const { deep: after, ...how } = measure(fitted);
+  const { deep: after, past: is, ...how } = measure(fitted);
   return {
     clip: fitted,
     before,
     after,
+    past: told(was, is),
     ...how,
     gave: gaveOf(clip, fitted, seconds, gives, touch, rest),
   };
 }
+
+/** The worst as it came and as it is: the joint that is past still, or the one that was. */
+const told = (was: PastEnd, is: PastEnd): Fitted['past'] => ({
+  before: was.far,
+  after: is.far,
+  joint: is.joint === '' ? was.joint : is.joint,
+});
 
 /** How far each joint is turned from how it was at most, those that are at all, most first. */
 function gaveOf(

@@ -28,6 +28,19 @@ npm run play       # play a round by a script, with keys and thumbs, into .drift
 npm run build      # static files in dist/, servable from any host
 ```
 
+## Files, and the work around the code
+
+`npx driftengine` is this project's command for everything that is not code: it lists what there is, and
+`npx driftengine <task> --help` says what one takes. `--json` answers any of them with one object.
+
+- **Work in any format, ship `.drft`.** A model comes as `.glb`, `.fbx`, `.blend` or whatever it was made in, and
+  `npx driftengine bake model.glb -o public/model.drft --pack` makes the file the game loads. Never ship the original.
+- **Before you write a script** that changes models, bakes light, takes pictures of the game, looks for holes in a level,
+  cuts sounds or makes a release, read the manual's "Before you write a tool" (`tools/before-you-write-a-tool`). It is
+  most likely there.
+- `npx driftengine shoot` photographs any moment of the game, and `freeze` with `compare` says what a change changed, once
+  the game has told the tools about itself with `forTools()`.
+
 ## Done means looked at
 
 A change is done when `npm run check` passes **and** you have opened `.driftengine/look/webgpu.png`

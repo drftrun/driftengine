@@ -85,6 +85,11 @@ export class PersonRetarget {
   private readonly hips: readonly [number, number];
   private readonly hipsAt: readonly [Float64Array, Float64Array];
   private readonly long: number;
+  /**
+   * How much higher my hips are over my feet than theirs, for how each of us was bound and nothing else: a skeleton that was built with its legs apart has
+   * its hips lower than anybody who stands on them, by six centimetres in a well known set of recordings, and whoever took that for their size walked over the floor.
+   */
+  private readonly built: number;
   private readonly legs: readonly {
     readonly theirs: LegJoints;
     readonly mine: LegJoints;
@@ -95,6 +100,7 @@ export class PersonRetarget {
     readonly arm: number;
     readonly side: 1 | -1;
   }[];
+  private readonly hinges: readonly Hinge[];
   private readonly mine: Float64Array;
 
   constructor(
@@ -115,6 +121,7 @@ export class PersonRetarget {
     this.hips = [theirs.hips, mine.hips];
     this.hipsAt = [theirs.at(theirs.hips), mine.at(mine.hips)];
     this.long = mine.leg / theirs.leg;
+    this.built = feet ? stands(mine) - stands(theirs) * this.long : 0;
 
     const all: Turned[] = [];
     /** One of mine that goes by one of theirs, or by what is between two, and points where that points. */
@@ -164,6 +171,7 @@ export class PersonRetarget {
     add(mine.head, theirs.head, theirs.head, 0, null);
     const collars: { joint: number; arm: number; side: 1 | -1 }[] = [];
     const legs: { theirs: LegJoints; mine: LegJoints; low: number }[] = [];
+    const hinges: Hinge[] = [];
     for (const side of ['left', 'right'] as const) {
       const its = isMirrored ? (side === 'left' ? 'right' : 'left') : side;
       const [a, b] = [theirs[its], mine[side]];
@@ -190,7 +198,8 @@ export class PersonRetarget {
         return v;
       };
       add(b.foot, a.foot, a.foot, 0, [level(mine, b.foot, b.toe), level(theirs, a.foot, a.toe)]);
-      add(b.toe, a.toe, a.toe, 0, null);
+      add(b.toe, a.toe, a.toe, 0, [level(mine, b.foot, b.toe), level(theirs, a.foot, a.toe)]);
+      hinges.push(hingeOf(mine, b));
       if (feet)
         legs.push({
           theirs: legOf(from.joints, from.person[its]),
@@ -201,6 +210,7 @@ export class PersonRetarget {
     /* Whatever hangs from another comes after it. */
     this.all = all.sort((x, y) => x.joint - y.joint);
     this.collars = collars;
+    this.hinges = hinges;
     this.legs = legs;
   }
 
@@ -232,7 +242,7 @@ export class PersonRetarget {
       ((places[h + 2] as number) - (was[2] as number)) * long,
     );
     const hipX = (is[0] as number) + (way[0] as number);
-    const hipY = (is[1] as number) + (way[1] as number);
+    const hipY = (is[1] as number) + (way[1] as number) - this.built;
     const hipZ = (is[2] as number) + (way[2] as number);
     this.legs.forEach(({ theirs }, i) => {
       const f = theirs.foot * 3;
@@ -274,6 +284,7 @@ export class PersonRetarget {
       }
       for (let c = 0; c < 4; c += 1) mine[joint * 4 + c] = q[c] as number;
     }
+    for (const hinge of this.hinges) this.folds(hinge, out);
     /* The hips where they are, in whatever they hang from. */
     const hips = this.hips[1];
     standIn(to.joints, out);
@@ -303,7 +314,13 @@ export class PersonRetarget {
         FEET[i * 3 + 2] as number,
       );
       ankle[0] = hipX + (way[0] as number);
-      ankle[1] = hipY + (way[1] as number) + low + (was[1] as number) * long - (is[1] as number);
+      ankle[1] =
+        hipY +
+        this.built +
+        (way[1] as number) +
+        low +
+        (was[1] as number) * long -
+        (is[1] as number);
       ankle[2] = hipZ + (way[2] as number);
       for (let c = 0; c < 3; c += 1)
         ball[c] =
@@ -312,6 +329,47 @@ export class PersonRetarget {
           (places[leg.foot * 3 + c] as number);
       bendLeg(leg, out, 0);
     });
+  }
+
+  /**
+   * An upper arm turned about itself to where its elbow folds.
+   *
+   * An elbow is a hinge, so which way a forearm goes says how the arm above it is turned; and how it is turned is what a recording knows least of, since the markers
+   * on an upper arm slide with the skin. Taken as it was told, a runner's elbows were bent forty-five degrees to their side, which shows as a sleeve that is wrung. Nothing
+   * goes anywhere else for it. A straight arm says nothing of it, and is left as it was told.
+   */
+  private folds({ upper, forearm, bone, fold, low }: Hinge, out: Pose): void {
+    const { mine, all, to } = this;
+    turnInto(way, 0, mine, upper * 4, bone[0] as number, bone[1] as number, bone[2] as number);
+    turnInto(LOW, 0, mine, forearm * 4, low[0] as number, low[1] as number, low[2] as number);
+    const along =
+      (LOW[0] as number) * (way[0] as number) +
+      (LOW[1] as number) * (way[1] as number) +
+      (LOW[2] as number) * (way[2] as number);
+    const bent = Math.acos(Math.max(-1, Math.min(1, along)));
+    const much = smooth((bent - FOLDS_FROM) / (FOLDS_AT - FOLDS_FROM));
+    if (much <= 0) return;
+    turnInto(IS, 0, mine, upper * 4, fold[0] as number, fold[1] as number, fold[2] as number);
+    for (let c = 0; c < 3; c += 1) LOW[c] = (LOW[c] as number) - (way[c] as number) * along;
+    const [x, y, z] = [
+      (IS[1] as number) * (LOW[2] as number) - (IS[2] as number) * (LOW[1] as number),
+      (IS[2] as number) * (LOW[0] as number) - (IS[0] as number) * (LOW[2] as number),
+      (IS[0] as number) * (LOW[1] as number) - (IS[1] as number) * (LOW[0] as number),
+    ];
+    const off = Math.atan2(
+      x * (way[0] as number) + y * (way[1] as number) + z * (way[2] as number),
+      (IS[0] as number) * (LOW[0] as number) +
+        (IS[1] as number) * (LOW[1] as number) +
+        (IS[2] as number) * (LOW[2] as number),
+    );
+    /* Past a quarter of the way round it is an elbow that folds backwards, which is no slipped marker. */
+    if (Math.abs(off) > Math.PI / 2) return;
+    aboutInto(q, 0, way[0] as number, way[1] as number, way[2] as number, off * much);
+    joinInto(mine, upper * 4, q, 0, mine, upper * 4);
+    for (const joint of [upper, forearm]) {
+      this.hangs((to.joints[joint] as Joint).parent, all, all.length);
+      withinInto(out.rotation, joint * 4, above, 0, mine, joint * 4);
+    }
   }
 
   /** How what a joint hangs from is turned, into `above`: as it was turned just now, or as it hangs where nobody said. */
@@ -355,6 +413,41 @@ export class PersonRetarget {
     joinInto(done, 0, done, 0, other, 0);
     joinInto(q, 0, q, 0, done, 0);
   }
+}
+/** Which way an arm goes and its elbow folds, in the upper arm's own measure, and which way the forearm goes in its own. */
+interface Hinge {
+  readonly upper: number;
+  readonly forearm: number;
+  readonly bone: Float64Array;
+  readonly fold: Float64Array;
+  readonly low: Float64Array;
+}
+/** From so many radians of bend on an elbow says how its arm is turned, and from so many on all of it. */
+const FOLDS_FROM = 0.2;
+const FOLDS_AT = 0.7;
+const LOW = new Float64Array(3);
+const IS = new Float64Array(3);
+
+function hingeOf(one: Parts, { upperArm: upper, forearm, hand }: Parts['left']): Hinge {
+  const [bone, low] = [one.points(upper, forearm), one.points(forearm, hand)];
+  const own = (j: number, v: Float64Array): Float64Array => {
+    const undone = new Float64Array(4);
+    for (let c = 0; c < 4; c += 1)
+      undone[c] = (one.turns[j * 4 + c] as number) * (c === 3 ? 1 : -1);
+    const out = new Float64Array(3);
+    turnInto(out, 0, undone, 0, v[0] as number, v[1] as number, v[2] as number);
+    return out;
+  };
+  const across = (v: Float64Array): Float64Array => {
+    const by = v.reduce((sum, x, c) => sum + x * (bone[c] as number), 0);
+    return v.map((x, c) => x - (bone[c] as number) * by);
+  };
+  /* As it was built bent; and one that was built straight folds to where they look. */
+  let fold = across(low);
+  if (Math.hypot(...fold) < 0.06)
+    fold = across(new Float64Array([Math.sin(one.yaw), 0, Math.cos(one.yaw)]));
+  unit(fold);
+  return { upper, forearm, bone: own(upper, bone), fold: own(upper, fold), low: own(forearm, low) };
 }
 const FEET = new Float64Array(6);
 const ARMS = new Float64Array(6);
@@ -470,6 +563,13 @@ function partsOf({ joints, rest, person }: RetargetPerson) {
     leg: far(left.thigh, left.shin) + far(left.shin, left.foot),
   };
 }
+
+/** How high a thigh begins over the foot it ends at, as they were bound. */
+const stands = ({ at, left, right }: Parts): number =>
+  [left, right].reduce(
+    (sum, { thigh, foot }) => sum + ((at(thigh)[1] as number) - (at(foot)[1] as number)) / 2,
+    0,
+  );
 
 function childOf(joints: readonly Joint[], j: number): number {
   for (let i = j + 1; i < joints.length; i += 1) if (joints[i]?.parent === j) return i;

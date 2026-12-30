@@ -194,3 +194,12 @@ test('A COPY ON ANOTHER TEXTURE-ARRAY LAYER IS A DIFFERENT OBJECT, not a repeat'
   layers.fill(5, 4);
   expect(findRepeats({ ...mesh, layers }, [2])).toBeNull();
 });
+
+test('A COPY WITH ITS OWN PLACE ON A PAGE OF BAKED LIGHT IS NOT A REPEAT: it would be drawn in the light of the first', () => {
+  const mesh = merged(2, (k, p) => [p[0] + 10 * k, p[1], p[2]]);
+  const page = (second: number) =>
+    Float32Array.from({ length: 16 }, (_, i) => (i % 8) / 32 + (i < 8 ? 0 : second));
+  expect(findRepeats({ ...mesh, lightmapUvs: page(0.5) }, [2])).toBeNull();
+  /* Two that share a place share their light too. */
+  expect(findRepeats({ ...mesh, lightmapUvs: page(0) }, [2])?.count).toBe(2);
+});

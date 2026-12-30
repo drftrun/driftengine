@@ -3,21 +3,13 @@ import { setViewport } from './glViewport.ts';
 import { mat3 } from 'gl-matrix';
 
 import { createEmptyTexture2D } from './emptyTexture.ts';
-import { LIVE_POINT_SHADOW_MAPS, POINT_SHADOW_POOL } from './lightBudget.ts';
+import { LIVE_POINT_SHADOW_MAPS, OCTAHEDRAL_EDGE, POINT_SHADOW_POOL } from './lightBudget.ts';
 import { PointGlassTint } from './pointGlassTint.ts';
 import { pointShadowFaceRotation } from './pointShadowImage.ts';
 import { compileProgram, uniformLocations } from './shader.ts';
 import { OCTAHEDRAL_RESOLVE_FRAG, OCTAHEDRAL_RESOLVE_VERT } from './shaders/octahedralResolve.ts';
 
-/**
- * The edge of one light's octahedral map.
- *
- * Matching a 512 cube face's angular density would need `512 * sqrt(6)`, about 1254, because a
- * cube face covers a sixth of the sphere inside its own square. This is 1024, so texels are about
- * 1.2x coarser in the worst direction — chosen because the wider filter this whole change unlocks
- * is blurring the result anyway, and because 1024 costs 4.19 MB a layer against a cube's 6.29 MB.
- */
-export const OCTAHEDRAL_EDGE = 1024;
+export { OCTAHEDRAL_EDGE };
 
 /** Filled per resolved face, at module scope, because a bake runs inside the frame's budget. */
 const faceRotation = mat3.create();

@@ -3,7 +3,7 @@
  *
  *     /aoCoverage.html?ao=1                  occlusion on
  *     /aoCoverage.html                       the control: occlusion off
- *     ...&backend=webgl2, ...&taa=1, ...&recon=1.5
+ *     ...&backend=webgl2, ...&taa=1, ...&recon=1.5, ...&fog=0.34&fogstart=2.6
  *
  * A floor meeting a wall, which the occlusion darkens along the join, and three stretches of that
  * join: on the left a pane drawn at 0.85 opacity in front of it, in the middle nothing, and on the
@@ -84,7 +84,11 @@ async function main(): Promise<void> {
   env.directionalColor = [1, 0.97, 0.9];
   env.ambient = [0.45, 0.47, 0.5];
   env.shadowStrength = 0;
-  env.fogDensity = 0;
+  /* `?fog=0.34&fogstart=2.6`: a haze that all but hides the join, which leaves the occlusion nothing to darken. */
+  const asked = new URLSearchParams(location.search);
+  env.fogDensity = Number(asked.get('fog') ?? 0);
+  env.fogStart = Number(asked.get('fogstart') ?? 0);
+  env.fogColor = CLEAR;
 
   const camera = new Camera();
   camera.fovYDeg = 46;
@@ -117,7 +121,9 @@ async function main(): Promise<void> {
   renderer.drawParticles(smoke, data, camera, env, 0);
   renderer.endFrame();
 
-  stats.textContent = `${renderer.backend}`;
+  const { textures, targets, buffers, total } = renderer.heldBytes();
+  const mb = (bytes: number): string => (bytes / 1_048_576).toFixed(1);
+  stats.textContent = `${renderer.backend}, ${mb(total)} MB held: ${mb(targets)} targets, ${mb(textures)} textures, ${mb(buffers)} buffers`;
   (window as unknown as { __aoCoverageReady: boolean }).__aoCoverageReady = true;
 }
 

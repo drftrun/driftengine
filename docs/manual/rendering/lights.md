@@ -119,6 +119,7 @@ function chooseLights(focusX: number, focusZ: number): void {
   env.lightConeCos = chosen.coneCos;
   env.lightIesProfiles = chosen.iesProfiles;
   env.lightFalloffExponents = chosen.falloffExponents;
+  env.lightChannels = chosen.channels;
   env.activeLightWorldIndices = chosen.sourceIndex;
   for (let slot = 0; slot < chosen.count; slot += 1) {
     const spot = chosen.sourceIndex[slot] === SPOT;

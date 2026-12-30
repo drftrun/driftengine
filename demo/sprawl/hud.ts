@@ -8,7 +8,7 @@
  * when its string differs, so a steady frame builds no string and lays out nothing.
  *
  * The built-in pixel font, over plates: the reference's face is a licence decision taken where
- * `scripts/sdf-font.ts` runs, and this costs no asset until it is taken.
+ * `driftengine font` runs, and this costs no asset until it is taken.
  */
 import { DEFAULT_TEXT_STYLE, textWidthPx } from '../../packages/core/src/index';
 import type {

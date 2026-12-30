@@ -1,5 +1,5 @@
 /** Somebody solid with legs, for the tests of what a whole clip is fitted by: the person `alive/fixture` stands, in boxes, as broad as a test likes. */
-import type { AnimationClip, MeshData } from '@driftengine/drft';
+import type { AnimationClip, BodySolid, MeshData } from '@driftengine/drft';
 import { mat4, vec3 } from 'gl-matrix';
 
 import { JOINTS, PARTS, about, copy, of, standing } from '../alive/fixture.ts';
@@ -60,12 +60,21 @@ function built(mesh: MeshData): MeshData {
   return mesh;
 }
 
-/** Them, with hips and thighs so much of a metre from the middle to each side, a belly so far ahead, and a chest so wide to each side and so deep. */
+/** Them, with hips and thighs so much of a metre from the middle to each side, a belly so far ahead, a chest so wide to each side and so deep, and the inside of each thigh so far from the middle: less than nought where they are built in each other. `isRound` has a trunk without corners, for whoever has an arm round it. */
+const SOLIDS = new Map<string, BodySolid>();
 export function body({
   hips = 0.15,
   belly = 0.11,
   chest = [0.15, 0.11],
-}: { hips?: number; belly?: number; chest?: readonly [wide: number, deep: number] } = {}) {
+  apart = 0.04,
+  isRound = false,
+}: {
+  hips?: number;
+  belly?: number;
+  chest?: readonly [wide: number, deep: number];
+  apart?: number;
+  isRound?: boolean;
+} = {}) {
   type Box = readonly [middle: readonly number[], half: readonly number[], joint: number];
   const between = (a: string, b: string, wide: number, deep: number, share = 0.5): Box => {
     const [p, q] = [a, b].map((name) => AT.subarray(of(name) * 3, of(name) * 3 + 3)) as [
@@ -78,11 +87,24 @@ export function body({
       of(a),
     ];
   };
+  /* As wide as that and as deep, and at both at once only as a round thing is. */
+  const rounded = ([middle, [wide, high, deep], joint]: Box): Box[] =>
+    isRound
+      ? [15, 35, 55, 75].map((a) => [
+          middle,
+          [
+            wide! * Math.cos((a * Math.PI) / 180) * 1.035,
+            high!,
+            deep! * Math.sin((a * Math.PI) / 180) * 1.035,
+          ],
+          joint,
+        ])
+      : [[middle, [wide!, high!, deep!], joint]];
   const mesh = boxes(
     [
-      [[0, 0.93, 0], [hips, 0.09, 0.11], of('hips')],
-      [[0, 1.1, (belly - 0.1) / 2], [0.14, 0.09, (belly + 0.1) / 2], of('spine')],
-      [[0, 1.29, 0], [chest[0], 0.1, chest[1]], of('chest')],
+      ...rounded([[0, 0.93, 0], [hips, 0.09, 0.11], of('hips')]),
+      ...rounded([[0, 1.1, (belly - 0.1) / 2], [0.14, 0.09, (belly + 0.1) / 2], of('spine')]),
+      ...rounded([[0, 1.29, 0], [chest[0], 0.1, chest[1]], of('chest')]),
       [[0, 1.6, 0.02], [0.08, 0.1, 0.09], of('head')],
       ...(['left', 'right'] as const).flatMap((side): Box[] => {
         const s = side === 'left' ? 1 : -1;
@@ -91,8 +113,8 @@ export function body({
           between(`${side}Forearm`, `${side}Hand`, 0.03, 0.03),
           between(`${side}Hand`, `${side}Fingers`, 0.015, 0.04),
           [
-            [0.02 * s + (hips / 2) * s, 0.67, 0.025],
-            [hips / 2 - 0.02, 0.19, 0.075],
+            [((hips + apart) / 2) * s, 0.67, 0.025],
+            [(hips - apart) / 2, 0.19, 0.075],
             of(`${side}Thigh`),
           ],
           between(`${side}Shin`, `${side}Foot`, 0.045, 0.05),
@@ -104,12 +126,11 @@ export function body({
   );
   const skeleton = new Skeleton(JOINTS, BIND);
   const limits = new JointLimits(JOINTS, REST, personLimits(JOINTS, REST, PARTS));
-  const touch = new BodyTouch(
-    skeleton,
-    bakeSolid([built(mesh)], { cell: 0.01 }),
-    personHands(JOINTS, REST, PARTS),
-    { limits },
-  );
+  /* Baked once for each build there is, and a touch of their own for everybody: it remembers how their hands lie. */
+  const key = JSON.stringify([hips, belly, chest, apart, isRound]);
+  const solid = SOLIDS.get(key) ?? bakeSolid([built(mesh)], { cell: 0.01 });
+  SOLIDS.set(key, solid);
+  const touch = new BodyTouch(skeleton, solid, personHands(JOINTS, REST, PARTS), { limits });
   return { skeleton, touch, limits };
 }
 

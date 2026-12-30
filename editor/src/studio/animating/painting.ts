@@ -208,22 +208,14 @@ export function startPainting(
     if (read === null) return;
     fill(card, h('p', { class: 'working' }, 'Keeping its weights…'));
     try {
-      const { writeDrft } = await import('@driftengine/drft');
+      const { sourceOf, writeDrft } = await import('@driftengine/drft');
       const meshes = read.meshes.map((mesh) => {
         const part = parts.find((one) => one.mesh === mesh);
         if (part === undefined) return mesh;
         const { joints2: _j, weights2: _w, ...rest } = mesh;
         return { ...rest, joints: part.skin.joints, weights: part.skin.weights };
       });
-      const drft = writeDrft({
-        meshes,
-        materials: read.materials,
-        textures: read.textures,
-        nodes: read.nodes,
-        lights: read.lights,
-        skins: read.skins,
-        clips: read.clips,
-      });
+      const drft = writeDrft(sourceOf(read, { meshes }));
       const blob = new Blob([drft]);
       if (/\.drft$/i.test(path)) {
         await session.putFile(path, blob);

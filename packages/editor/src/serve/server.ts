@@ -27,6 +27,8 @@ export interface Serving {
 export interface ServeOptions {
   /** The folder of games the page works in. */
   readonly folder: string;
+  /** One model of the folder, to be worked on by itself. */
+  readonly model?: string;
   /** The built editor's pages. */
   readonly app: string;
   /** 0 asks the system for any free port; a port in use moves on to the next of the following twenty. */
@@ -59,7 +61,12 @@ const TYPES: Readonly<Record<string, string>> = {
   '.wav': 'audio/wav',
 };
 
-export async function serveEditor({ folder, app, port = 5700 }: ServeOptions): Promise<Serving> {
+export async function serveEditor({
+  folder,
+  app,
+  port = 5700,
+  model,
+}: ServeOptions): Promise<Serving> {
   const root = await realpath(folder);
   const pages = await realpath(app);
   const token = randomUUID();
@@ -79,7 +86,11 @@ export async function serveEditor({ folder, app, port = 5700 }: ServeOptions): P
     const method = request.method ?? 'GET';
     if (!asked.pathname.startsWith('/local/')) return page(asked.pathname, response);
     if (asked.pathname === '/local/hello')
-      return json(response, { name: path.basename(root), token });
+      return json(response, {
+        name: path.basename(root),
+        token,
+        ...(model === undefined ? {} : { model }),
+      });
     if (asked.pathname === '/local/files') return json(response, await listed(root));
     if (asked.pathname !== '/local/file') return refuse(response, 404, 'Nothing here.');
     const where = await inside(root, asked.searchParams.get('path') ?? '');

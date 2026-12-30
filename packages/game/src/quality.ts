@@ -1,7 +1,7 @@
 /** How much work a frame of a game is, from what is in it, what it runs on and what its maker asked for. */
 import type { Fineness } from './people/real/hair.ts';
 import type { MirrorCare } from './view/mirrors.ts';
-import { DEFAULT_RENDER_QUALITY } from '@driftengine/core';
+import { DEFAULT_RENDER_QUALITY, describeDevice } from '@driftengine/core';
 import type { RenderQualityOptions } from '@driftengine/core';
 import { defaultsOf } from './project/fields.ts';
 import { SETTINGS } from './project/worldTable.ts';
@@ -35,13 +35,11 @@ export function detailFrom(kept: unknown): Detail {
 /** At least `high`: what a desk is given, which `extra` adds to. */
 const finest = (grade: Grade): boolean => grade === 'high' || grade === 'extra';
 
-/** A phone or a tablet gets the middle of it, and anything with a mouse the top. A maker's choice goes over both. */
+/** A phone or a tablet gets the middle of it, with a pen or without, and a computer the top. A maker's choice goes over both. */
 export function gradeFor(project: ProjectData): Grade {
   const asked = project.game.settings['quality'];
   if (asked === 'low' || asked === 'medium' || asked === 'high' || asked === 'extra') return asked;
-  // platform: feature probe — a host with no pointer to ask about is a desk
-  const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-  return coarse ? 'medium' : 'high';
+  return describeDevice().kind === 'computer' ? 'high' : 'medium';
 }
 
 /** What the scenes of a project have in them that a renderer has to be built for. */
@@ -247,6 +245,10 @@ export function qualityFor(
     pointShadowRebakeDistance: number('lampDrift'),
     pointShadowFacesPerFrame: number('lampShadowPace'),
     liveShadowFacesPerFrame: number('moverShadowPace'),
+    /* Whoever walks between two lamps has a shadow of either. */
+    movingLampShadows: extra ? 2 : 1,
+    /* Dark hair over a lit face, a railing before a window: even at the edge, where a pixel has samples to weigh. */
+    evenEdges: high,
     /* Nine of the sun's texels for each shadowed pixel at High, and at Extra all sixteen that are within reach. */
     shadowFilterTaps: level(EDGE, 'shadowEdge', extra ? 16 : low ? 4 : 8) as 4 | 8 | 16,
     glassShadows: one(GLASS, ask('glassShadows')) ?? 'full',

@@ -71,6 +71,80 @@ writing without a live record.
 A `PreferenceStore` writes to the default store unless it is given another. Preferences that should
 follow a player from one machine to the next go to a store like the one below.
 
+## A save that outlives its version
+
+The first update that changes what is saved reads an old save as a new one, and somebody loses an evening. So a save
+carries the number of the version that wrote it, and one function leads from each version to the next:
+
+```ts sample=snippets/lasting-saves.ts#schema
+interface Progress {
+  readonly gold: number;
+  readonly places: readonly string[];
+}
+
+/** Version 2 has a list of places where version 1 had one. A step leads from each version to the next, and none is touched again. */
+const PROGRESS: SaveSchema<Progress> = {
+  version: 2,
+  steps: {
+    1: (old) => {
+      const { gold, place } = old as { gold: number; place: string };
+      return { gold, places: [place] };
+    },
+  },
+  check: (state) => (Array.isArray((state as Progress).places) ? null : 'it has no places'),
+};
+const saves = new SaveSlots<Progress>(defaultStore(), PROGRESS, { key: 'harbour' });
+```
+
+A save of version 1 goes through every step there is up to the version of now. A new version adds a function, and none
+that was written is touched again. `check` looks at what came out, and `before` reads saves from the time before a game
+used any of this.
+
+```ts sample=snippets/lasting-saves.ts#use
+export function save(progress: Progress): void {
+  saves.write('evening', progress);
+}
+
+/** What was there, or why it is not: `damaged`, `newer` or `unreadable`, with a sentence for the player. */
+export function load(): Progress | string | null {
+  const found = saves.read('evening');
+  if (found === null) return null;
+  return found.ok ? found.state : found.says;
+}
+```
+
+`SaveSlots` keeps the save before each one beside it. A tab that was closed in the middle of a write leaves half a save:
+that is noticed, and `read` answers with the one before and says so with `isBefore`. A save of a version to come is
+refused as `newer`, and not written over.
+
+Somebody plays on the train and then at their desk. Which of the two saves is the later is not asked of a clock, which
+may be wrong on either. Each save knows how often each device has written it, so one that grew out of the other is known for
+it. Where both went on by themselves there is no later one, and whoever plays is asked:
+
+```ts sample=snippets/lasting-saves.ts#devices
+/** A save of the same slot that came from an account, a file or another device. */
+export async function bring(text: string): Promise<void> {
+  if (saves.bring('evening', text) !== 'both') return;
+  /* Played on here and there since they were one. No clock can say which is meant. */
+  const isTheirs = await ask('Both this device and the other one played on. Take the other one?');
+  saves.bring('evening', text, (mine, theirs) => (isTheirs ? theirs : mine));
+}
+```
+
+`readSave`, `writeSave` and `meetSaves` are the same three things for a game that keeps its text somewhere of its own.
+
+**Keep one save of every version you publish** in a folder of the project, and let a command go on from each of them, with [`@driftengine/cli`](../content/cli.md) installed:
+
+```sh
+npx driftengine saves saves/
+```
+
+It fails where the game stops, says something on the console or never gets ready, which is the update that would have lost
+somebody their evening. The game takes a save through [`forTools()`](../tools/looking-at-a-game.md#one-call-in-the-game).
+
+For a save as a file, `BrowserFileDialogs` opens and saves files in every browser: with the browser's own window where
+there is one, and as a download and a file field in the others.
+
 ## A server that answers later
 
 ```ts sample=saves/main.ts#server

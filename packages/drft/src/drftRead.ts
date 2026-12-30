@@ -53,6 +53,7 @@ import {
   ATTR_CHANNEL,
   ATTR_JOINTS2,
   ATTR_WEIGHTS2,
+  ATTR_LIGHTMAP_UVS,
   CHUNK_ENTRY_BYTES,
   CHUNK_HEAD,
   CHUNK_LODM,
@@ -96,6 +97,13 @@ import {
   CHUNK_MNAM,
   CHUNK_MNRM,
   CHUNK_COLL,
+  CHUNK_DATA,
+  CHUNK_LMAP,
+  CHUNK_LMBD,
+  CHUNK_LPRB,
+  CHUNK_SEAL,
+  CHUNK_SHDE,
+  CHUNK_SHDW,
 } from './drftFormat.ts';
 import type {
   DrftChunk,
@@ -119,6 +127,17 @@ import type { DrftAssembly } from './drftAssembly.ts';
 import { readLightVolume } from './drftLightVolume.ts';
 import type { DrftLightVolume } from './drftLightVolume.ts';
 import type { DrftRegion } from './drftRegions.ts';
+import { readData } from './drftData.ts';
+import type { DrftData } from './drftData.ts';
+import { readShades, withShades } from './drftShade.ts';
+import { readLightBinds } from './drftLightBinds.ts';
+import type { DrftLightBind } from './drftLightBinds.ts';
+import { readLightPage } from './drftLightPage.ts';
+import type { DrftLightPage } from './drftLightPage.ts';
+import { readLightSamples } from './drftLightSamples.ts';
+import type { DrftLightSamples } from './drftLightSamples.ts';
+import type { DrftShadowMesh } from './drftWrite.ts';
+import { SealedError } from './sealed.ts';
 import { readInstances } from './drftInstances.ts';
 import type { DrftInstanceGroup } from './drftInstances.ts';
 import { readLights } from './drftLights.ts';
@@ -261,6 +280,14 @@ export interface DrftAsset {
   readonly regions: readonly DrftRegion[];
   /** A world's summed lights, or null for a file carrying no `LVOL`. Defined at 1.22. */
   readonly lightVolume: DrftLightVolume | null;
+  /** Pages of baked light, which mesh wears which, and the light at places in the air. All empty for a file without. */
+  readonly lightPages: readonly DrftLightPage[];
+  readonly lightBinds: readonly DrftLightBind[];
+  readonly lightSamples: DrftLightSamples | null;
+  /** Meshes that cast a shadow and are not drawn. */
+  readonly shadows: readonly DrftShadowMesh[];
+  /** The game's own numbers and words: see `dataNamed`. */
+  readonly data: readonly DrftData[];
   /**
    * The meshes that are kit pieces, ascending, or empty. `KITS`, defined at 1.23. A piece is in
    * `meshes` like any other, and is drawn only as copies inside the assemblies.
@@ -316,6 +343,16 @@ export function readHead(buffer: ArrayBuffer, chunk: DrftChunk): DrftHead {
   };
 }
 
+/** A mesh that only casts a shadow: its word, then a quantised mesh. */
+export function readShadowMesh(buffer: ArrayBuffer, chunk: DrftChunk): DrftShadowMesh {
+  if (chunk.byteLength < 4) throw new DrftError('SHDW is too short to hold its word');
+  const thin = (new DataView(buffer).getUint32(chunk.offset, true) & 1) !== 0;
+  return {
+    mesh: decodeQuantisedMesh(buffer, chunk.offset + 4, chunk.byteLength - 4),
+    ...(thin ? { thin } : {}),
+  };
+}
+
 export function readMesh(buffer: ArrayBuffer, chunk: DrftChunk): MeshData {
   const view = new DataView(buffer);
   if (chunk.byteLength < 16) throw new DrftError('MESH is too short to hold its header');
@@ -362,6 +399,9 @@ export function readMesh(buffer: ArrayBuffer, chunk: DrftChunk): MeshData {
   const joints2 = (attributes & ATTR_JOINTS2) !== 0 ? floats(vertices * 4, 'joints2') : undefined;
   const weights2 =
     (attributes & ATTR_WEIGHTS2) !== 0 ? floats(vertices * 4, 'weights2') : undefined;
+  /* A place on a page of baked light, 1.31, last. See ATTR_LIGHTMAP_UVS. */
+  const lightmapUvs =
+    (attributes & ATTR_LIGHTMAP_UVS) !== 0 ? floats(vertices * 2, 'lightmapUvs') : undefined;
 
   const indexBytes = indexCount * 4;
   if (at + indexBytes > limit) {
@@ -388,6 +428,7 @@ export function readMesh(buffer: ArrayBuffer, chunk: DrftChunk): MeshData {
     ...(channel === undefined ? {} : { channel }),
     ...(joints2 === undefined ? {} : { joints2 }),
     ...(weights2 === undefined ? {} : { weights2 }),
+    ...(lightmapUvs === undefined ? {} : { lightmapUvs }),
   };
 
   /*
@@ -446,6 +487,12 @@ export function readDrft(buffer: ArrayBuffer): DrftAsset {
     throw new DrftError(`a table of ${chunkCount} chunks runs past the end of the file`);
   }
 
+  const lightPages: DrftLightPage[] = [];
+  let lightBinds: readonly DrftLightBind[] = [];
+  let lightSamples: DrftLightSamples | null = null;
+  const shadows: DrftShadowMesh[] = [];
+  const data: DrftData[] = [];
+  let shades: ReturnType<typeof readShades> | null = null;
   const meshes: MeshData[] = [];
   /** Held with their level ordinals, because the table's order is a bake-time choice. */
   const levels: { level: number; mesh: MeshData }[] = [];
@@ -579,9 +626,20 @@ export function readDrft(buffer: ArrayBuffer): DrftAsset {
     else if (chunk.code === CHUNK_NGRF) graphs = readNgrf(buffer, chunk.offset, chunk.byteLength);
     else if (chunk.code === CHUNK_COLL)
       colliders = readColliders(buffer, chunk.offset, chunk.byteLength);
+    else if (chunk.code === CHUNK_LMAP)
+      lightPages.push(readLightPage(buffer, chunk.offset, chunk.byteLength));
+    else if (chunk.code === CHUNK_LMBD)
+      lightBinds = readLightBinds(buffer, chunk.offset, chunk.byteLength);
+    else if (chunk.code === CHUNK_LPRB)
+      lightSamples = readLightSamples(buffer, chunk.offset, chunk.byteLength);
+    else if (chunk.code === CHUNK_SHDE) shades = readShades(buffer, chunk.offset, chunk.byteLength);
+    else if (chunk.code === CHUNK_SHDW) shadows.push(readShadowMesh(buffer, chunk));
+    else if (chunk.code === CHUNK_DATA) data.push(readData(buffer, chunk.offset, chunk.byteLength));
+    else if (chunk.code === CHUNK_SEAL) throw new SealedError('no key');
     /* Every other known chunk is defined but not yet carried; see docs/FORMAT.md phase table. */
   }
 
+  if (shades !== null) materials = withShades(materials, shades);
   if (head === null) throw new DrftError('no HEAD chunk — every asset must describe itself');
   /*
    * **A capture counts as content, which is why this is not simply a `MESH` check any more.** A
@@ -594,7 +652,9 @@ export function readDrft(buffer: ArrayBuffer): DrftAsset {
     meshes.length === 0 &&
     splatBlocks.length === 0 &&
     (nnet?.networks.length ?? 0) === 0 &&
-    graphs.length === 0
+    graphs.length === 0 &&
+    data.length === 0 &&
+    skins.length === 0
   ) {
     throw new DrftError(
       'no MESH, SPLT, NNET or NGRF chunk — an asset with no geometry, capture or network',
@@ -626,6 +686,7 @@ export function readDrft(buffer: ArrayBuffer): DrftAsset {
       ['emissive', material.emissiveMap],
       ['coat', material.finish?.coatMap ?? -1],
       ['sheen', material.finish?.sheenMap ?? -1],
+      ['strands', material.shade?.kind === 'hair' ? material.shade.map : -1],
     ] as const) {
       if (index >= textures.length) {
         throw new DrftError(
@@ -695,6 +756,12 @@ export function readDrft(buffer: ArrayBuffer): DrftAsset {
     if (ledger.names(o)) throw new DrftError(`mesh ${o} is a kit piece and a region's`);
   }
 
+  for (const { mesh, page } of lightBinds)
+    if (mesh >= meshes.length || page >= lightPages.length)
+      throw new DrftError(
+        `LMBD binds page ${page} to mesh ${mesh}, and the file has ${lightPages.length} pages and ${meshes.length} meshes`,
+      );
+
   /* By the ordinal the file gave them rather than by where they sat, coarsest first. */
   levels.sort((a, b) => a.level - b.level);
   const lods = levels.map((entry) => entry.mesh);
@@ -728,6 +795,11 @@ export function readDrft(buffer: ArrayBuffer): DrftAsset {
     colliders,
     regions,
     lightVolume,
+    lightPages,
+    lightBinds,
+    lightSamples,
+    shadows,
+    data,
     kit,
     assemblies,
     dtex,

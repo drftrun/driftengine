@@ -330,6 +330,36 @@ export class ActionMap {
     return false;
   }
 
+  /** The stick of an analog action and the first key of each of its directions, for saying which they are: null where it has no such key, and for an action that is no direction. */
+  directionOf(action: string): {
+    readonly stick: 'left' | 'right';
+    readonly up: string | null;
+    readonly down: string | null;
+    readonly left: string | null;
+    readonly right: string | null;
+  } | null {
+    const definition = this.definitions[action];
+    if (definition === undefined || !isAnalog(definition)) return null;
+    const known = this.directions.get(action);
+    if (known !== undefined) return known;
+    const first = (codes: string | readonly string[] | undefined): string | null =>
+      (typeof codes === 'string' ? codes : codes?.[0]) ?? null;
+    const { stick, up, down, left, right } = definition;
+    const made = {
+      stick,
+      up: first(up),
+      down: first(down),
+      left: first(left),
+      right: first(right),
+    };
+    this.directions.set(action, made);
+    return made;
+  }
+  private readonly directions = new Map<
+    string,
+    NonNullable<ReturnType<ActionMap['directionOf']>>
+  >();
+
   /** What currently satisfies an action. */
   bindingsFor(action: string): readonly Binding[] {
     return this.bindings.get(action) ?? [];
@@ -356,6 +386,21 @@ export class ActionMap {
     if (own === undefined) return displaced;
     if (!own.some((held) => sameBinding(held, binding))) own.push(binding);
     return displaced;
+  }
+
+  /**
+   * `rebind`, and what this action had before from the same hand is gone: `isSame` says which that is. What a page of keys does: a player who chooses another key for jumping wants that one and not both, and keeps the pad's button.
+   */
+  rebindInstead(
+    action: string,
+    binding: Binding,
+    isSame: (held: Binding) => boolean,
+  ): readonly string[] {
+    const own = this.bindings.get(action);
+    if (own !== undefined)
+      for (let at = own.length - 1; at >= 0; at -= 1)
+        if (isSame(own[at] as Binding)) own.splice(at, 1);
+    return this.rebind(action, binding);
   }
 
   /** Put one action, or every action, back to what the game shipped with. */

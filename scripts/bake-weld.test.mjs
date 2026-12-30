@@ -119,7 +119,8 @@ function bakedVertices(normalMapped) {
       [
         'tsx',
         '--conditions=drift-source',
-        'scripts/bake.ts',
+        'packages/cli/src/main.ts',
+        'bake',
         model,
         '-o',
         path.join(dir, 'model.drft'),

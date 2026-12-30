@@ -4,6 +4,7 @@
  */
 import type { AnimationClip } from '@driftengine/drft';
 
+import { bindPose } from '../bindPose.ts';
 import { sampleHeld } from '../clip.ts';
 import type { Pose } from '../pose.ts';
 import { createPose } from '../pose.ts';
@@ -25,7 +26,7 @@ export interface TouchFound {
 }
 /** How closely it is looked at. */
 export interface TouchChecking {
-  /** The pose of whatever the clip says nothing of. */
+  /** The pose of whatever the clip says nothing of. As the skeleton was built unless said. */
   readonly rest?: Pose;
   /** How many times a second. 60 where absent. */
   readonly rate?: number;
@@ -42,9 +43,10 @@ const OUTSIDE = { depth: 0, into: -1, by: -1 };
 export function checkTouch(
   clip: AnimationClip,
   touch: BodyTouch,
-  { rest, rate = 60, deep = 0.014, frames = 3, jump = 0.3 }: TouchChecking = {},
+  { rest: told, rate = 60, deep = 0.014, frames = 3, jump = 0.3 }: TouchChecking = {},
 ): TouchFound[] {
   const { skeleton } = touch;
+  const rest = told ?? bindPose(skeleton.joints, skeleton.inverseBind);
   const pose = createPose(skeleton.jointCount);
   const last = Math.max(0, Math.round(clip.durationSec * rate));
   const names = touch.names;
@@ -60,7 +62,7 @@ export function checkTouch(
   }));
   for (let f = 0; f <= last; f += 1) {
     const seconds = Math.min(f / rate, clip.durationSec);
-    if (rest !== undefined) copy(rest, pose);
+    copy(rest, pose);
     sampleHeld(clip, seconds, pose);
     skeleton.applyPose(pose);
     for (const { name, joints, rests, inside, jumps, ways } of limbs) {
@@ -159,8 +161,8 @@ export function settleClip(
   touch: BodyTouch,
   checking: TouchChecking = {},
 ): AnimationClip {
-  const { rest, rate = 60 } = checking;
   const { skeleton } = touch;
+  const { rest = bindPose(skeleton.joints, skeleton.inverseBind), rate = 60 } = checking;
   const n = skeleton.jointCount;
   const last = Math.max(1, Math.round(clip.durationSec * rate));
   const pose = createPose(n);
@@ -170,7 +172,7 @@ export function settleClip(
   for (const isKept of [false, true])
     for (let f = 0; f <= last; f += 1) {
       const seconds = Math.min(f / rate, clip.durationSec);
-      if (rest !== undefined) copy(rest, pose);
+      copy(rest, pose);
       sampleHeld(clip, seconds, pose);
       if (isKept) was.push(pose.rotation.slice());
       touch.restIn(clip, seconds);

@@ -128,6 +128,7 @@ export function manifest(
     dependencies[name] = versionOf(versions, name);
   }
   const devDependencies: Record<string, string> = {
+    '@driftengine/cli': versionOf(versions, '@driftengine/cli'),
     '@driftengine/mcp': versionOf(versions, '@driftengine/mcp'),
     '@types/node': versionOf(versions, '@types/node'),
     typescript: versionOf(versions, 'typescript'),

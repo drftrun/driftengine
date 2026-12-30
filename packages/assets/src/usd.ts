@@ -427,7 +427,12 @@ function readMaterial(
  * vertex here exactly as it does in the OBJ and FBX paths: welding is the baker's job and it
  * already has a module for it.
  */
-function readMesh(prim: Prim, world: Float32Array, warnings: string[]): MeshData | null {
+function readMesh(
+  prim: Prim,
+  world: Float32Array,
+  warnings: string[],
+  lightmapUv: string | undefined,
+): MeshData | null {
   const points = numbers(
     attribute(prim.body, 'point3f[] points') ?? attribute(prim.body, 'points') ?? '',
   );
@@ -454,6 +459,17 @@ function readMesh(prim: Prim, world: Float32Array, warnings: string[]): MeshData
   const normals = normalSpan === null ? [] : numbers(normalSpan);
   const uvs = uvSpan === null ? [] : numbers(uvSpan);
   const uvIndices = numbers(attribute(prim.body, 'primvars:st:indices') ?? '');
+  /* The primvar somebody named for baked light. USD has no numbers for its sets, so it goes by its name alone. */
+  const lightSpan =
+    lightmapUv === undefined
+      ? null
+      : (attribute(prim.body, `texCoord2f[] primvars:${lightmapUv}`) ??
+        attribute(prim.body, `float2[] primvars:${lightmapUv}`));
+  const lights = lightSpan === null ? [] : numbers(lightSpan);
+  const lightIndices =
+    lightmapUv === undefined
+      ? []
+      : numbers(attribute(prim.body, `primvars:${lightmapUv}:indices`) ?? '');
 
   const pointCount = Math.floor(points.length / 3);
   const cornerCount = indices.length;
@@ -464,6 +480,7 @@ function readMesh(prim: Prim, world: Float32Array, warnings: string[]): MeshData
   const outPositions: number[] = [];
   const outNormals: number[] = [];
   const outUvs: number[] = [];
+  const outLights: number[] = [];
   const outIndices: number[] = [];
 
   let corner = 0;
@@ -508,6 +525,15 @@ function readMesh(prim: Prim, world: Float32Array, warnings: string[]): MeshData
          */
         outUvs.push(uvs[uvAt * 2] ?? 0, 1 - (uvs[uvAt * 2 + 1] ?? 0));
       }
+      if (lights.length > 0) {
+        const lightAt =
+          lightIndices.length > 0
+            ? (lightIndices[at] ?? 0)
+            : lights.length / 2 === pointCount && lights.length / 2 !== cornerCount
+              ? point
+              : at;
+        outLights.push(lights[lightAt * 2] ?? 0, 1 - (lights[lightAt * 2 + 1] ?? 0));
+      }
     }
     /* Fan triangulation, which is what a convex polygon from an exporter wants. */
     for (let i = 1; i + 1 < count; i++) outIndices.push(base, base + i, base + i + 1);
@@ -527,12 +553,13 @@ function readMesh(prim: Prim, world: Float32Array, warnings: string[]): MeshData
     colors: new Float32Array(vertices * 3).fill(1),
     emissive: new Float32Array(vertices),
     ...(outUvs.length === vertices * 2 ? { uvs: Float32Array.from(outUvs) } : {}),
+    ...(outLights.length === vertices * 2 ? { lightmapUvs: Float32Array.from(outLights) } : {}),
     indices: Uint32Array.from(outIndices),
   };
 }
 
 /** Read a `.usda` document. */
-export function parseUsda(text: string): UsdResult {
+export function parseUsda(text: string, lightmapUv?: string): UsdResult {
   if (!text.trimStart().startsWith('#usda')) {
     throw new DrftError('usda: the file does not begin with #usda, so it is not ASCII USD');
   }
@@ -559,7 +586,7 @@ export function parseUsda(text: string): UsdResult {
   const materials: DrftMaterial[] = [];
   for (const { prim, world } of flat) {
     if (prim.type !== 'Mesh') continue;
-    const mesh = readMesh(prim, world, warnings);
+    const mesh = readMesh(prim, world, warnings, lightmapUv);
     if (mesh === null) continue;
     meshes.push(mesh);
 
@@ -606,7 +633,7 @@ export function parseUsda(text: string): UsdResult {
  * and is a separate reader; half-reading it would be exactly the partial import tier 1
  * forbids.
  */
-export function usdzToMeshes(buffer: ArrayBuffer): UsdResult {
+export function usdzToMeshes(buffer: ArrayBuffer, lightmapUv?: string): UsdResult {
   const entries = readZip(buffer);
   const ascii = entries.find((entry) => entry.name.toLowerCase().endsWith('.usda'));
   if (ascii === undefined) {
@@ -622,7 +649,7 @@ export function usdzToMeshes(buffer: ArrayBuffer): UsdResult {
     );
   }
 
-  const result = parseUsda(new TextDecoder().decode(ascii.bytes));
+  const result = parseUsda(new TextDecoder().decode(ascii.bytes), lightmapUv);
 
   /*
    * Images travel inside the archive, so a texture the stage names is resolved here rather

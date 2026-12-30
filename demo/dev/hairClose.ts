@@ -13,7 +13,7 @@
  * `as=strands` draws the same cut hair by hair and not as cards (`@driftengine/hair`), 60,000 of them or `count=`. WebGPU alone.
  * `full=8` combs it into eight times as many locks, a few millimetres beside one another, and `guides=400` works out so many of them and has the rest go
  * after these. `sway=1` turns the head, by frames and not by the clock, so two pictures at one `frames=` are of one moment. `window.__hairMoveMs` is the
- * median time the locks took on the processor.
+ * median time the locks took on the processor. `sheet=1` hangs what is long of it on seven strings.
  *
  * Nothing under `src/` may import this.
  */
@@ -149,7 +149,9 @@ async function main(): Promise<void> {
   env.directionalColor = [1.9, 1.8, 1.65];
   env.ambient = [0.32, 0.34, 0.4];
   env.shadowStrength = 0;
-  env.fogDensity = 0;
+  /* `fog=1.2`: haze as thick as in a storm, in which cards and strands have to fade alike. */
+  env.fogDensity = number('fog', 0);
+  env.fogColor = [0.75, 0.5, 0.25];
 
   const up = number('up', 1.62);
   /* `lamps=12`: as many small ones round the head, for what a game lights somebody by. */
@@ -199,7 +201,11 @@ async function main(): Promise<void> {
     if (comb === undefined) throw new Error(`hairClose: there is no cut called ${look.hair}`);
     const guides = number('guides', 0);
     hairs = new Hair(fuller(comb.locks, number('full', 1)), {
-      ...(guides > 0 ? { motion: { guides } } : {}),
+      ...(asked.get('sheet') === '1'
+        ? { motion: { sheet: true } }
+        : guides > 0
+          ? { motion: { guides } }
+          : {}),
       hairs: number('count', 60000),
       look: {
         color: comb.color as [number, number, number],

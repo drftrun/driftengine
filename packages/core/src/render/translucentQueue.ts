@@ -90,6 +90,8 @@ export interface TranslucentDraw {
   /** What survives one metre of the medium. Null where the draw named none; otherwise a copy. */
   refractTint: Float32Array | null;
   thicknessM: number;
+  /** Over how many metres it fades into what is behind it. */
+  softDepth: number;
   /** Glass, resolved, or null for a draw that is not glass. See `glass.ts`. */
   glass: ResolvedGlass | null;
   /** What posed it. See `TranslucentPose`. */
@@ -125,6 +127,7 @@ function newRecord(): PooledDraw {
     refraction: 0,
     refractTint: null,
     thicknessM: 0,
+    softDepth: 0,
     refractTintStore: new Float32Array(3),
     glass: null,
     glassStore: { transmission: 0, frost: 0, tint: [1, 1, 1] },
@@ -215,6 +218,7 @@ export class TranslucentQueue {
     if (glassy) this.glassing++;
     if (record.refraction > 0 || glassy) this.refracting++;
     record.thicknessM = options.thicknessM ?? 0;
+    record.softDepth = options.softDepth ?? 0;
     const refractTint = options.refractTint ?? null;
     if (refractTint === null) {
       record.refractTint = null;

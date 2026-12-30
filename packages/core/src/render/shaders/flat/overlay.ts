@@ -30,9 +30,9 @@ const bool SURFACE_OVERLAY = true;  // wgsl:override
 /* The overlay's fifteen vectors; packSurfaceOverlay in surfaceOverlay.ts says what each holds. */
 uniform vec4 uOverlay[15]; // wgsl:material
 
-/* Whether the atlas is what the refraction slot holds: not where this draw refracts or is glass. */
+/* Whether the atlas is what the refraction slot holds: not where this draw refracts, is glass or fades into what is behind it. */
 bool overlayImagesBound() {
-  return uSeeThrough.x <= 0.0 && uSeeThrough.z <= 0.0;
+  return uSeeThrough.x == 0.0 && uSeeThrough.z <= 0.0;
 }
 
 /* One image of the atlas at uv, repeated within its region; zero where the region has no size. */

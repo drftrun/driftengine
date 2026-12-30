@@ -13,7 +13,7 @@
  * out would bake back as a different asset with nothing in it to say so.
  */
 
-import type { DrftAsset, DrftMaterial } from '@driftengine/drft';
+import type { DrftAsset, DrftMaterial, DrftNode } from '@driftengine/drft';
 import { DrftError } from '@driftengine/drft';
 import { meshDigest, recordExtras } from './driftExtras.ts';
 import type { MaterialRecord } from './driftExtras.ts';
@@ -73,7 +73,7 @@ export function drftToGlb(asset: DrftAsset, options: GlbExportOptions = {}): Glb
 
   const parts = createGlbParts();
   const pictures = writeTextures(parts, asset.textures, options.encodePng, warnings);
-  const names = asset.meshes.map((_, m) => meshName(asset.materials[m], m));
+  const names = meshNames(asset);
   const meshes = asset.meshes.map((mesh, m) =>
     writeMesh(parts, mesh, m, names[m] as string, asset.materials[m]),
   );
@@ -146,9 +146,21 @@ export function drftToGlb(asset: DrftAsset, options: GlbExportOptions = {}): Glb
   return { glb: packGlb(document, parts), warnings };
 }
 
-/** A glTF mesh's name: its material's, which is what an artist recognises, or its ordinal. */
-function meshName(material: DrftMaterial | undefined, ordinal: number): string {
-  return material !== undefined && material.name.length > 0 ? material.name : `mesh ${ordinal}`;
+/**
+ * What each glTF mesh is called: its object's name, which is what whoever opens the file looks for, or its material's where no object is its own, or its
+ * ordinal. The second surface of an object, which the reader hung under it as `table#4`, is that object's with its material's: `table.oak`.
+ */
+function meshNames({ meshes, materials, nodes }: DrftAsset): string[] {
+  const own = new Map<number, DrftNode>();
+  for (const node of nodes) if (node.mesh >= 0 && !own.has(node.mesh)) own.set(node.mesh, node);
+  return meshes.map((_, m) => {
+    const surface = materials[m]?.name ?? '';
+    const node = own.get(m);
+    if (node === undefined || node.name === '') return surface === '' ? `mesh ${m}` : surface;
+    const above = nodes[node.parent]?.name;
+    const isPart = surface !== '' && above !== undefined && node.name === `${above}#${m}`;
+    return isPart ? `${above}.${surface}` : node.name;
+  });
 }
 
 function substanceOf(asset: DrftAsset, material: number): string | undefined {

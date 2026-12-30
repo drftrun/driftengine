@@ -8,7 +8,7 @@
  * - `climb`: hands pull and then push, a foot comes up on to it with the knee high, the weight goes over that, and the other leg follows. Any height from a belt to a wall that is hung from.
  *
  * Told for legs of 0.8 metres and as much larger or smaller for others. What it gives up is hurry: it is one way of getting up, and somebody who vaults or is pulled has another. What would make it wrong is an
- * edge one cannot hold, which the game says by not asking.
+ * edge one cannot hold or has no room to get up at, which the game says by not asking: `edgeBefore` of `@driftengine/physics` finds one, and tells how much air there is on either side of it.
  */
 import { solveTwoBone } from '../ik.ts';
 import { JointLimits } from '../limits.ts';
@@ -16,6 +16,7 @@ import { personLimits } from '../personLimits.ts';
 import type { Pose } from '../pose.ts';
 import type { Skeleton } from '../skeleton.ts';
 import { personHands } from '../touch/personHands.ts';
+import { Settling } from '../settling.ts';
 import { ArmReach } from './armReach.ts';
 import { asBody, centre, inBody, inWorld, size, spot, standAt } from './bodyPlace.ts';
 import { smooth } from './footing.ts';
@@ -160,8 +161,8 @@ export class OnEdge {
   private readonly tall: number;
   private readonly sole: number;
   private isHanging = false;
-  private sway = 0;
-  private braced = 0;
+  private readonly sways = new Settling();
+  private readonly braces = new Settling();
   private along = 0;
   /** How far along the edge they were as they set out, where they stand in the end. */
   private beside = 0;
@@ -269,7 +270,9 @@ export class OnEdge {
       ((centre[2] as number) - (edge.at[2] as number)) * lz;
     const far = (centre[0] as number) * lx + (centre[2] as number) * lz;
     if (!this.isHanging) {
-      this.sway = this.braced = this.along = 0;
+      this.along = 0;
+      this.sways.put(0);
+      this.braces.put(0);
       for (const hand of hands) {
         this.holdsAt(hand, edge, s + hand.side * HOLDS * k, k);
         hand.from.set(hand.at);
@@ -312,29 +315,29 @@ export class OnEdge {
       lifts = Math.max(lifts, Math.sin(Math.PI * hand.goes));
     }
     /* Under the hands that hold, and up a little into each reach. */
-    this.sway += (middle * 0.75 - this.sway) * (1 - Math.exp(-12 * dtSec));
-    this.braced += ((hasWall ? 1 : 0) - this.braced) * (1 - Math.exp(-9 * dtSec));
+    this.sways.comes(middle * 0.75, 20, dtSec);
+    this.braces.comes(hasWall ? 1 : 0, 15, dtSec);
     if (!(much > 0)) return;
-    this.shifted(pose, this.sway * much, 0, lifts * 0.03 * k * much);
+    this.shifted(pose, this.sways.one * much, 0, lifts * 0.03 * k * much);
     aboutInto(
       turn,
       0,
       ahead[0] as number,
       ahead[1] as number,
       ahead[2] as number,
-      this.sway * 0.7 * much,
+      this.sways.one * 0.7 * much,
     );
     this.turns(pose, this.hips, turn);
-    if (this.braced > 0.01)
+    if (this.braces.one > 1e-4)
       this.legs.forEach((leg, i) => {
         const side = i === 0 ? 1 : -1;
         this.placed(
           edge,
-          s + this.sway + side * 0.115 * k,
+          s + this.sways.one + side * 0.115 * k,
           -0.17 * k,
           -this.hangs * size + (this.sole + 0.07 * this.k) * size,
         );
-        this.foot(pose, leg, i, side, 0.12, 0.35, this.braced * much);
+        this.foot(pose, leg, i, side, 0.12, 0.35, this.braces.one * much);
       });
     for (const hand of hands) {
       const t = smooth(hand.goes);

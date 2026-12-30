@@ -130,6 +130,41 @@ export const WORLD_GROUPS: readonly WorldGroup[] = [
     ],
   },
   {
+    label: 'Baked light',
+    fields: [
+      asset(
+        'bakedLight',
+        'The light of still things',
+        null,
+        'Worked out once and kept in a file: soft shade in corners, and light that goes round them. It costs a game less than lamps do. Whatever moves is lit as ever, and so is a still thing that was changed since.',
+        { asset: 'model' },
+      ),
+      number(
+        'bakeTexels',
+        'How fine',
+        8,
+        'Points of light to a metre: 4 for a landscape, 16 for a room.',
+        {
+          min: 0.5,
+          max: 64,
+          unit: '/m',
+        },
+      ),
+      toggle(
+        'bakeSun',
+        'What the sun gives back',
+        true,
+        'Light that fell on something and goes on from there. The sun itself stays, with its moving shadows.',
+      ),
+      toggle(
+        'bakeSky',
+        'The sky',
+        true,
+        'Not for a scene whose hour goes by: its sky changes and this would not.',
+      ),
+    ],
+  },
+  {
     label: 'Air',
     fields: [
       number('fog', 'Haze', 0.15, 'How soon the distance fades.', { min: 0, max: 1, step: 0.01 }),

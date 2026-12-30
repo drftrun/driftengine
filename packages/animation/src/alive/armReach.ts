@@ -19,6 +19,8 @@
 import { weighed } from '../ikKept.ts';
 import { solveTwoBone } from '../ik.ts';
 import { sizeOf } from '../ikMath.ts';
+import { reachLacks } from '../ikKept.ts';
+import type { ReachLacks } from '../ikKept.ts';
 import type { JointLimits } from '../limits.ts';
 import type { Pose } from '../pose.ts';
 import type { Skeleton } from '../skeleton.ts';
@@ -81,6 +83,8 @@ export class ArmReach {
   /** How far the hand was from where it was sent the last time, in metres, and how far its wrist would have had to bend for it, in degrees. */
   short = 0;
   bent = 0;
+  /** And how far that was out of what the arm reaches, once the trunk had helped. */
+  readonly lacks: ReachLacks = { tooFar: 0, tooNear: 0 };
   /** Its joints: where it hangs, its bend and its hand. */
   readonly root: number;
   readonly mid: number;
@@ -127,12 +131,19 @@ export class ArmReach {
     const { skeleton, limits, root, mid, tip } = this;
     const { joints } = skeleton;
     const { turn, weight = 1, trunk = 1 } = how;
-    this.short = this.bent = 0;
+    this.short = this.bent = this.lacks.tooFar = this.lacks.tooNear = 0;
     if (weight <= 0) return 0;
     for (let c = 0; c < 3; c += 1) goal[c] = target[c] as number;
     standIn(joints, pose);
     const long = this.elbow.upper + this.elbow.lower;
     if (trunk > 0) this.trunk.toward(pose, goal, long, trunk * weight);
+    placed(root, shoulder);
+    const far = sizeOf(
+      (goal[0] as number) - (shoulder[0] as number),
+      (goal[1] as number) - (shoulder[1] as number),
+      (goal[2] as number) - (shoulder[2] as number),
+    );
+    reachLacks(far, this.elbow.upper, this.elbow.lower, limits, pose, mid, tip, this.lacks);
     this.elbow.find(goal, turn, how.pole, dtSec);
     weighed.keep(pose, root, mid, tip);
     solveTwoBone(skeleton, pose, root, mid, tip, goal, pole, this.how);

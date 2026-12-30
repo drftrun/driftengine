@@ -264,6 +264,25 @@ the shape its alpha leaves, so a leaf card casts a leaf. A glass material writes
 `glassShadows` on it casts coloured light instead, as [Translucent and additive
 meshes](translucency.md) describes.
 
+## One sun for all of a level
+
+A level is often several files: a square, and the rooms under it, each made and lit for itself. Walked through as one, the
+light in a window, the beam behind it and the patch on the floor all say where the sun is, and they have to say the same
+place. So a room under an open place takes that place's sun: the direction in `directionalDir`, the one its light is baked
+with, the one its beams run along and the one a rule asks for shade.
+
+`driftengine check-level square.drft --also cellar.drft` compares the suns in the files and names each that stands
+somewhere else, with how high and from where. `--sun 0.4,0.7,-0.5` holds all of them to the one the game shades by.
+
+## Two lamps for whoever walks
+
+Somebody who walks between two street lamps has a shadow on either side. What moves is shaded by the one lamp that lights it most, and by two
+of them with `movingLampShadows: 2` in the quality of the renderer. That draws six more faces of what moves in each picture, 0.4 to 0.7
+milliseconds in a game at 2560 by 1440 on a Radeon 9070 XT, and takes no more memory.
+
+A lamp that has no map of its own shines through walls, and into the fold of a coat. Where a material's picture says that a place is closed, in the red of its
+`orm`, such a lamp is held back there. What a pose folds, an elbow or a hip, is in no picture, and there a lamp wants a map.
+
 ## Quality
 
 | Option                         | Default  | What it does                                                                                                              |

@@ -19,7 +19,7 @@ import {
   UnevenGround,
   createPose,
 } from '@driftengine/animation';
-import type { GroundAt, JointLimits, Pose, Skeleton } from '@driftengine/animation';
+import type { GroundAt, JointLimits, Pose, Skeleton, WallAt } from '@driftengine/animation';
 import { BODY_STATIC } from '@driftengine/physics';
 import type { Fighter } from '../fight/fighter.ts';
 import { heightAt } from '../fight/hits.ts';
@@ -37,7 +37,7 @@ import type { Play } from '../runtime/play.ts';
 import type { Thing } from '../runtime/thing.ts';
 import { ARMS, atEase, attend, firmOf, looseness, onFeet, whoOf } from './bearing.ts';
 import { between } from './placing.ts';
-import { underfoot } from './underfoot.ts';
+import { inTheirWay, underfoot } from './underfoot.ts';
 
 const HIPS = indexOf('hips');
 const LEGS = (['left', 'right'] as const).flatMap((side) =>
@@ -118,7 +118,13 @@ interface Own {
   frame: number;
 }
 
-const feetNow = { on: true, left: 0, told: null as Pose | null };
+const feetNow = {
+  on: true,
+  left: 0,
+  told: null as Pose | null,
+  ownPlaces: 0,
+  wall: undefined as WallAt | undefined,
+};
 const weightNow = { amount: 1, loose: 0, firm: 0 };
 const easeNow = { amount: 0, pace: 1 };
 const quietNow = { amount: 1, worn: 0, stands: true, firm: 0 };
@@ -222,10 +228,16 @@ export class Alive {
       }
       if (left <= 0) feetNow.told = null;
       feetNow.left = left;
+      /* As the pose comes in, so do the places of its feet. */
+      const isOwn = posed.motion.ownPlaces === true && !posed.clip && posed.handMade === null;
+      feetNow.ownPlaces = isOwn ? 1 - left : 0;
       feetNow.on = on;
       /* The feet alone know that the body was drawn aside, and step for it if they must. A limb that knew would be left behind by it. */
       const stood = asideOf(at, posed.asideX, posed.asideZ);
-      own.feet.step(pose, this.onGround(play, thing, walker, own, stood, alpha), dt, feetNow);
+      const stands = this.onGround(play, thing, walker, own, stood, alpha);
+      /* On whatever goes, their feet are told where they are on that, and walls stand in the world. */
+      feetNow.wall = own.ground === null ? inTheirWay(play, thing) : undefined;
+      own.feet.step(pose, stands, dt, feetNow);
     }
 
     weightNow.amount = weight;
@@ -289,6 +301,12 @@ export class Alive {
     groundNow.ground = under ?? NOWHERE;
     groundNow.limits = limits;
     return own.uneven.lay(pose, at, dt, groundNow);
+  }
+
+  /** How steep the ground is that somebody walks over, as they were drawn last: height for each metre along their way. */
+  slopeOf(skeleton: Skeleton): number {
+    const own = this.all.get(skeleton);
+    return own !== undefined && own.on ? own.uneven.slope : 0;
   }
 
   /** What somebody looks at, a place in the world, or null: for their eyes, which go after it with the head. */

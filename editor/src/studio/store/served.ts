@@ -12,6 +12,8 @@ import type { FolderAccess } from './folder.ts';
 export interface Served {
   readonly name: string;
   readonly token: string;
+  /** The one model the command was started on, and then there is no game. */
+  readonly model?: string;
 }
 
 interface Listed {
@@ -27,7 +29,11 @@ export async function servedFolder(ask: typeof fetch = fetch): Promise<Served | 
     if (!answer.ok) return null;
     const said = (await answer.json()) as Partial<Served>;
     return typeof said.name === 'string' && typeof said.token === 'string'
-      ? { name: said.name, token: said.token }
+      ? {
+          name: said.name,
+          token: said.token,
+          ...(typeof said.model === 'string' ? { model: said.model } : {}),
+        }
       : null;
   } catch {
     return null;

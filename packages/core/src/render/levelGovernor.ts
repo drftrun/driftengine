@@ -26,6 +26,8 @@ export interface LevelControl {
   readonly levels: number;
   /** The level in force when this is handed over. */
   readonly start: number;
+  /** The highest that may be climbed to, where one above it was too much for this machine before: `highest` of the last time. */
+  readonly highest?: number;
   /** Draw at a new level from the next frame. */
   apply(level: number): void;
 }
@@ -90,8 +92,13 @@ export class LevelGovernor {
     limits: Partial<LevelLimits> = {},
   ) {
     this.limits = withDefaults(DEFAULT_LEVEL_LIMITS, limits);
-    this.ceiling = Math.max(0, control.levels - 1);
+    this.ceiling = Math.max(0, Math.min(control.levels - 1, control.highest ?? Infinity));
     this.current = Math.min(this.ceiling, Math.max(0, Math.round(control.start)));
+  }
+
+  /** The highest level that may still be climbed to: kept for the next time, one that was too much is not tried again. */
+  get highest(): number {
+    return this.ceiling;
   }
 
   /** The level in force. */

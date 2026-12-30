@@ -7,13 +7,18 @@
  *
  * **What it is made from is not one closed surface**, and that is most of what is here. There is skin under the shirt, a shirt with no
  * bottom to it, and a belt with air behind it that is thinner than the grid. So a place is inside where most ways out of it meet a
- * surface from behind; every surface is drawn into the grid as well, whatever is behind it; gaps of a centimetre are closed; and how far
+ * surface from behind, and the inside of a cloth is none of them (`linedBy`); every surface is drawn into the grid as well, whatever is behind it; gaps of a centimetre are closed; and how far
  * a place is, is told from the triangles that are on the outside of all that, exactly, and from no other.
  *
  * What it gives up is whatever a person's own shape does as they move, the muscle that comes up and the skirt that swings: it is them at
  * rest, a part at a time.
  */
 import type { BodySolid, MeshData } from '@driftengine/drft';
+
+import { hollowOf } from './hollow.ts';
+import type { Hollow } from './hollow.ts';
+import { linedBy } from './lined.ts';
+import { windingOf } from './winding.ts';
 
 /** How a body is made solid. */
 export interface SolidOptions {
@@ -25,6 +30,10 @@ export interface SolidOptions {
   readonly parts?: readonly number[];
   /** What each joint hangs from, which `parts` is told by. */
   readonly parents?: ArrayLike<number>;
+  /** What each joint is called, for what is said of them. */
+  readonly names?: readonly string[];
+  /** Hears of somebody who is hollow. They are told in the console unless something hears it. */
+  readonly hears?: (hollow: Hollow) => void;
 }
 /** What a place is told. */
 export interface FarHit {
@@ -44,9 +53,9 @@ const NOBODY = 255;
 /** Make a body solid of the meshes it is dressed in, leaving out what is not: hair, and whatever is to be reached through. */
 export function bakeSolid(
   meshes: readonly MeshData[],
-  { cell = 0.008, reach = 0.03, parts, parents }: SolidOptions = {},
+  { cell = 0.008, reach = 0.03, parts, parents, names, hears = tell }: SolidOptions = {},
 ): BodySolid {
-  const { corners, normals, whose } = gathered(meshes, parts, parents);
+  const { corners, normals, whose, holder } = gathered(meshes, parts, parents);
   const count = whose.length;
   if (count === 0) throw new Error('bakeSolid: there is nothing to make solid');
   const low: [number, number, number] = [Infinity, Infinity, Infinity];
@@ -70,14 +79,16 @@ export function bakeSolid(
     cells: size[0] * size[1] * size[2],
   };
 
-  const filled = votes(grid, corners, normals);
+  const { inside: lining, bones, isUnder } = linedBy(corners, normals, holder);
+  const filled = votes(grid, corners, normals, lining);
   drawn(grid, corners, (at) => (filled[at] = Math.max(filled[at] ?? 0, DRAWN)));
   close(grid, filled);
-  /* On the outside is whatever looks out on air: a cell and a half ahead of it there is none of all this. */
+  /* On the outside is whatever looks out on air: a cell and a half ahead of it there is none of all this, and nothing else is worn over it that close. A shirt a centimetre under a vest looked past that. */
   const outside = new Uint8Array(count);
   drawn(grid, corners, (at, t) => {
     if (outside[t] === 0 && looksOut(grid, filled, at, normals, t * 3)) outside[t] = 1;
   });
+  for (let t = 0; t < count; t += 1) if (outside[t] === 1 && isUnder(t, 2 * cell)) outside[t] = 0;
   const { near, far } = nearest(grid, corners, normals, outside, filled, reach + cell);
 
   /* Only the cubes that are near something, and a cell's worth of the ones round them, which is what is read between two of them. */
@@ -108,7 +119,40 @@ export function bakeSolid(
     outPart[o] = partOf.get(whose[t] ?? 0) ?? NOBODY;
   }
   const { skin, skinPart } = skinOf(corners, normals, outside, whose, partOf);
-  return { cell, low, cubes, at, far: outFar, part: outPart, joints, skin, skinPart };
+  const solid = { cell, low, cubes, at, far: outFar, part: outPart, joints, skin, skinPart };
+  const hollow = hollowOf(solid, roundBy(corners, normals, outside, whose, holder, bones), names);
+  if (hollow !== null) hears(hollow);
+  return solid;
+}
+const tell = ({ says }: Hollow): void => console.warn(`bakeSolid: ${says}.`);
+
+/** How many litres the outside of each part goes round, out from its bone. What looks at that goes round nothing. */
+function roundBy(
+  corners: Float64Array,
+  normals: Float64Array,
+  outside: Uint8Array,
+  whose: readonly number[],
+  holder: readonly number[],
+  bones: ReadonlyMap<number, readonly number[]>,
+): Map<number, number> {
+  const holds = new Map<number, number>();
+  for (let t = 0; t < whose.length; t += 1) {
+    const bone = bones.get(holder[t] as number);
+    if (outside[t] === 0 || bone === undefined) continue;
+    const at = (k: number, c: number): number => corners[t * 9 + k * 3 + c] ?? 0;
+    const [ab, ac] = [1, 2].map((k) => [0, 1, 2].map((c) => at(k, c) - at(0, c))) as [
+      number[],
+      number[],
+    ];
+    const area = Math.hypot(...cross(ab, ac)) / 2;
+    let looks = 0;
+    for (let c = 0; c < 3; c += 1) looks += (at(0, c) - (bone[c] ?? 0)) * (normals[t * 3 + c] ?? 0);
+    if (looks > 0) {
+      const part = whose[t] as number;
+      holds.set(part, (holds.get(part) ?? 0) + (looks * area * 1000) / 3);
+    }
+  }
+  return holds;
 }
 
 /** How far a place is, of the body at rest, into `hit`. False where it is near nothing of it, and `hit` is left as it was. */
@@ -206,13 +250,15 @@ interface Grid {
 /** What a cell is: air, only a surface or what is between two that are close, or inside by what is seen from it. */
 const DRAWN = 1;
 const INSIDE = 2;
+/** Most of what is round a place inside of something is that, whatever holes it has. */
+const MOST = 0.5;
 
-/** Every triangle of every mesh as its three corners, which way it faces, and the joint that holds the most of it. */
+/** Every triangle of every mesh as its three corners, which way it faces, the part it goes with and the joint that holds the most of it. */
 function gathered(
   meshes: readonly MeshData[],
   parts: readonly number[] | undefined,
   parents: ArrayLike<number> | undefined,
-): { corners: Float64Array; normals: Float64Array; whose: number[] } {
+): { corners: Float64Array; normals: Float64Array; whose: number[]; holder: number[] } {
   const isPart = parts === undefined ? null : new Set(parts);
   const partOf = (joint: number): number => {
     for (let up = joint; up >= 0 && isPart !== null; up = parents?.[up] ?? -1)
@@ -222,6 +268,7 @@ function gathered(
   const corners: number[] = [];
   const normals: number[] = [];
   const whose: number[] = [];
+  const holder: number[] = [];
   for (const { positions, indices, joints, weights } of meshes) {
     if (joints === undefined || weights === undefined)
       throw new Error(
@@ -245,19 +292,21 @@ function gathered(
           if (w > much) [much, most] = [w, joints[(indices[i + k] ?? 0) * 4 + lane] ?? 0];
         }
       whose.push(partOf(most));
+      holder.push(most);
     }
   }
-  return { corners: new Float64Array(corners), normals: new Float64Array(normals), whose };
+  return { corners: new Float64Array(corners), normals: new Float64Array(normals), whose, holder };
 }
 
 /**
  * What is inside by what is seen from it: of the six ways along the grid, how many meet a surface from behind before anything else. Four of
- * them are enough, which is what a shirt with no bottom has, and a sleeve.
+ * them are enough, which is what a shirt with no bottom has, and a sleeve; and where it is two or three, the others through holes, it is asked how much of all that is round it is seen from behind. The side of a cloth that looks at who wears it is not asked, or it would be met first and from the front.
  */
 function votes(
   { size, low, cell, step, cells }: Grid,
   corners: Float64Array,
   normals: Float64Array,
+  lining: Uint8Array,
 ): Uint8Array {
   const seen = new Uint8Array(cells);
   for (let axis = 0; axis < 3; axis += 1) {
@@ -266,6 +315,7 @@ function votes(
     /* Along each line of cells this way, where it goes through a surface, and whether into it or out of it. */
     const lines: (number[] | undefined)[] = [];
     for (let t = 0; t < normals.length / 3; t += 1) {
+      if (lining[t] === 1) continue;
       const facing = normals[t * 3 + axis] ?? 0;
       if (Math.abs(facing) < 1e-9) continue;
       const at = (k: number, c: number): number =>
@@ -310,7 +360,17 @@ function votes(
       }
     });
   }
-  return seen.map((n) => (n >= 4 ? INSIDE : 0));
+  const behind = windingOf(corners, normals, lining);
+  const [sx, sy] = size;
+  return seen.map((n, i) => {
+    if (n >= 4) return INSIDE;
+    if (n < 2) return 0;
+    const [x, y, z] = [i % sx, Math.floor(i / sx) % sy, Math.floor(i / (sx * sy))];
+    return behind(low[0] + (x + 0.5) * cell, low[1] + (y + 0.5) * cell, low[2] + (z + 0.5) * cell) >
+      MOST
+      ? INSIDE
+      : 0;
+  });
 }
 
 /** Go over every surface in steps smaller than a cell, and hear of every cell it is in. */

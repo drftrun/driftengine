@@ -87,6 +87,9 @@ interface Compiling {
 const NOT_YET = {} as GPURenderPipeline;
 
 /** Once `signal` is aborted, and at once where it is. */
+// platform: browser default — a pause between two compiles, in a module only a page loads
+const inSoMany = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
 function whenAborted(signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.resolve();
   return new Promise((resolve) =>
@@ -333,10 +336,13 @@ export class PipelineCache {
    */
   async ready({
     leanShaders = false,
+    everyMs = 0,
     onLanded,
     signal,
   }: {
     readonly leanShaders?: boolean | 'all';
+    /** Begins one so often at the most and never two at a time, or 0 for as fast as it goes. */
+    readonly everyMs?: number;
     /** Once it is aborted no other lean one is begun for this. */
     readonly signal?: AbortSignal | undefined;
     /** Told each time something has landed, wanted or not, before this resolves. `left` says what of it is left. */
@@ -348,6 +354,7 @@ export class PipelineCache {
     const until = (all: Promise<unknown>): Promise<unknown> =>
       stopped === null ? all : Promise.race([all, stopped]);
     const isStopped = (): boolean => signal?.aborted === true;
+    let isPaced = false;
     /* Again until nothing is left: a switch turned on meanwhile compiles the whole ones again and throws away the lean ones. */
     do {
       while (this.compiling.size > 0 && !isStopped()) {
@@ -361,12 +368,16 @@ export class PipelineCache {
         if (!this.isMissing(key) || this.leansCompiling.has(key)) continue;
         /* All of them a few at a time, so that there is something to stop: what waits in line for the device is begun. */
         while (
-          leanShaders === 'all' &&
+          (leanShaders === 'all' || everyMs > 0) &&
           !isStopped() &&
-          this.leansCompiling.size >= COMPILES_AT_ONCE
+          this.leansCompiling.size >= (everyMs > 0 ? 1 : COMPILES_AT_ONCE)
         )
           await until(Promise.race(this.leansCompiling.values()));
+        if (everyMs > 0 && isPaced && !isStopped()) await until(inSoMany(everyMs));
+        isPaced = true;
         if (isStopped()) break;
+        /* A draw may have had it made meanwhile. */
+        if (everyMs > 0 && (!this.isMissing(key) || this.leansCompiling.has(key))) continue;
         this.startLean(key, met, WANTED.first);
       }
       await until(Promise.all([...asked.keys()].map((key) => this.leansCompiling.get(key))));

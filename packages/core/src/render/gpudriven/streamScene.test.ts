@@ -1,3 +1,4 @@
+import { unpackLightUv } from './lightPages.ts';
 import { mat4 } from 'gl-matrix';
 import { describe, expect, test } from 'vitest';
 
@@ -183,7 +184,8 @@ describe('a glow a vertex', () => {
    * material's glow unchanged, and what keeps every existing scene the picture it was.
    */
   test('A VERTEX\u2019S GLOW IS PACKED AT FLOAT ELEVEN, and a mesh that carries none packs zero', () => {
-    expect(GPU_DRIVEN_VERTEX_FLOATS).toBe(12);
+    /* Eleven before it, itself, and the place on a page of light after it. */
+    expect(GPU_DRIVEN_VERTEX_FLOATS).toBe(13);
     const lit = {
       ...cube(1),
       emissive: Float32Array.from([0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 1]),
@@ -199,6 +201,17 @@ describe('a glow a vertex', () => {
       );
       expect(sink.vertices[(plain.vertexBase + v) * GPU_DRIVEN_VERTEX_FLOATS + 11]).toBe(0);
     }
+    /* What has no page is nowhere on one, and what has says where. */
+    expect(sink.vertices[glowing.vertexBase * GPU_DRIVEN_VERTEX_FLOATS + 12]).toBe(0);
+    const paged = { ...cube(3), lightmapUvs: new Float32Array(16).fill(0.25) };
+    const third = scene.add(paged, at(8), 0) as StreamHandle;
+    const [u, v] = unpackLightUv(
+      sink.vertices[third.vertexBase * GPU_DRIVEN_VERTEX_FLOATS + 12] as number,
+    );
+    expect([u, v]).toEqual([expect.closeTo(0.25, 4), expect.closeTo(0.25, 4)]);
+    expect(() => scene.add({ ...cube(3), lightmapUvs: new Float32Array(8) }, at(8), 0)).toThrow(
+      'light coordinates',
+    );
     /* And the uv before it is still the uv: the glow went after it, not over it. */
     expect(sink.vertices[(glowing.vertexBase + 4) * GPU_DRIVEN_VERTEX_FLOATS + 9]).toBe(4 / 8);
   });
@@ -264,7 +277,7 @@ describe('a scene that changes', () => {
     });
     expect(scene.heldBytes).toBe(0);
     expect(scene.add(cube(0), at(0), 0)).not.toBeNull();
-    expect(scene.heldBytes).toBe(8 * 48 + 12 * 4);
+    expect(scene.heldBytes).toBe(8 * 52 + 12 * 4);
   });
 
   test('a refusal on a later axis releases the ranges the earlier ones already took', () => {
@@ -420,12 +433,12 @@ describe('where the geometry goes', () => {
     expect(scene.heldBytes).toBe(0);
     scene.add(cube(0), at(0), 0);
     scene.add(cube(3), at(4), 0);
-    /* Two cubes staged: eight vertices of forty-eight bytes and twelve indices of four, each. */
-    expect(scene.heldBytes).toBe(2 * (8 * 48 + 12 * 4));
+    /* Two cubes staged: eight vertices of fifty-two bytes and twelve indices of four, each. */
+    expect(scene.heldBytes).toBe(2 * (8 * 52 + 12 * 4));
     scene.attach(mirrorSink(CAPACITY));
     expect(scene.heldBytes).toBe(0);
     scene.add(cube(5), at(8), 0);
-    expect(scene.heldBytes).toBe(8 * 48 + 12 * 4);
+    expect(scene.heldBytes).toBe(8 * 52 + 12 * 4);
   });
 
   test('WHILE ATTACHED, A REMOVED MESH’S RANGES WAIT FOR THE NEXT UPLOAD', () => {

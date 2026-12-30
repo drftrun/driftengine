@@ -47,6 +47,9 @@ import { Surroundings } from './surroundings.ts';
 import { Still, standing } from './still.ts';
 import type { Casting } from './still.ts';
 import { Models } from './models.ts';
+import type { Gathered, ModelMeshes } from '../light/gather.ts';
+import { lookOfLamp, lookOfModel, lookOfShape, skySaid } from '../light/looks.ts';
+import { Baked } from './baked.ts';
 import { Beams } from './beams.ts';
 import type { Interface } from '../interface/layer.ts';
 import { drawsInterface } from '../project/screenTable.ts';
@@ -95,6 +98,15 @@ const NEAR_SHADOW = 9;
 /** The sea's wind for this frame, written in place. */
 const sea: [number, number] = [0, 0];
 
+/** What was changed in a scene since its light was baked, by the ids of its things. */
+export interface LightAge {
+  readonly changed: readonly string[];
+  /** Still things that are not in it at all. */
+  readonly fresh: readonly string[];
+  readonly lamps: readonly string[];
+  readonly isSkyOld: boolean;
+}
+
 /** What draws a run: the meshes, the lights, the sky and the water, brought up to date once a frame. */
 export class GameView {
   readonly camera = new Camera();
@@ -102,6 +114,8 @@ export class GameView {
   readonly images: Images;
   readonly people: People;
   readonly models: Models;
+  /** The light that was baked for the scene, where it has any. */
+  readonly baked: Baked;
   readonly sparks: Sparks;
   private readonly birds: Birds;
   private readonly marks: Marks;
@@ -184,12 +198,23 @@ export class GameView {
     this.captures = new Captures(renderer, source, report);
     this.shading = new Shading(renderer, this.images, source, report, during);
     const { images, shading } = this;
-    this.models = new Models(renderer, source, report, options.siblings, images, during, shading);
+    this.baked = new Baked(renderer, source, report, during);
+    const { baked } = this;
+    this.models = new Models(
+      renderer,
+      source,
+      report,
+      options.siblings,
+      images,
+      during,
+      shading,
+      baked,
+    );
     this.people = new People(renderer, this.models, images, during, shading, options.people ?? 0);
     this.bodies = [this.people, this.models];
-    this.shapes = new Shapes(renderer, images, shading);
+    this.shapes = new Shapes(renderer, images, shading, baked);
     this.fixtures = new Fixtures(renderer, source, report);
-    this.lamps = new Lamps(renderer, this.fixtures);
+    this.lamps = new Lamps(renderer, this.fixtures, baked);
     this.nature = new Nature(renderer, this.images);
     this.roads = new Roads(renderer, this.images);
     this.cars = new Cars(renderer);
@@ -254,6 +279,7 @@ export class GameView {
     this.captures.renew(path);
     this.shading.renew(path);
     this.panorama.renew(path);
+    this.baked.renew(path);
     this.fixtures.renew(path);
     this.models.forget(path);
   }
@@ -287,6 +313,74 @@ export class GameView {
         .filter((name): name is PatternName => Object.hasOwn(PATTERNS, name))
         .map((name) => this.images.drawn(name)),
     ]);
+  }
+
+  /**
+   * Everything of the scene that is shown which light is baked for, and what shines on it: for an editor, which bakes it. `modelOf` says what is in a model's file; `bytesOf` of `models` has the file.
+   */
+  async gatherLight(
+    play: Play,
+    modelOf: (path: string) => Promise<ModelMeshes>,
+  ): Promise<Gathered> {
+    const { gatherLight } = await import('../light/gather.ts');
+    return gatherLight(
+      play,
+      {
+        env: this.air.env,
+        isShaded: (thing) => this.shading.on(thing) !== null,
+        placed: (thing) => this.models.standsAt(thing),
+        averageOf: (surface) => this.images.averageOf(surface),
+        lampOf: (thing) => this.lamps.sourceOf(thing),
+        grounds: (one) => this.nature.grounds(one),
+        falloff: this.renderer.quality.pointLightFalloff,
+      },
+      modelOf,
+    );
+  }
+
+  /**
+   * What of the scene is not as it was when its light was baked: things that were changed or moved, lamps, and the sun and the sky. Null where the scene has no baked light.
+   */
+  lightAge(play: Play): LightAge | null {
+    const { baked } = this;
+    if (baked.light === null) return null;
+    const changed = new Set<string>();
+    const fresh: string[] = [];
+    const judge = (
+      thing: Thing,
+      look: string | null,
+      at: ArrayLike<number>,
+      isShape: boolean,
+    ): void => {
+      const copies = baked.of(thing.id);
+      if (look === null || !thing.shown) return;
+      if (copies.length === 0) fresh.push(thing.id);
+      else if (
+        !(isShape
+          ? copies.every((one) => baked.isAsLit(one, look, at))
+          : copies.every(({ worn, copy }) => baked.worn[worn]?.piece.looks[copy] === look))
+      )
+        changed.add(thing.id);
+    };
+    for (const thing of play.having('shape'))
+      if (this.shading.on(thing) === null)
+        judge(thing, lookOfShape(play.project, thing), thing.node.worldMatrix, true);
+    for (const thing of play.having('model')) {
+      const at = this.shading.on(thing) === null ? this.models.standsAt(thing) : null;
+      if (at !== null) judge(thing, lookOfModel(thing, at), at, false);
+    }
+    const lamps = play.having('light').flatMap((thing) => {
+      const [was, is] = [baked.light?.lamps[thing.id], thing.shown ? lookOfLamp(thing) : null];
+      return (was ?? null) === is ? [] : [thing.id];
+    });
+    for (const id of Object.keys(baked.light.lamps))
+      if (!play.things.some((thing) => thing.id === id)) lamps.push(id);
+    const sky = skySaid(
+      this.air.env,
+      play.world['bakeSun'] !== false,
+      play.world['bakeSky'] !== false,
+    );
+    return { changed: [...changed], fresh, lamps, isSkyOld: sky !== baked.light.sky };
   }
 
   /** Every model a scene uses, read before it starts: what stands on one has to know how large it is. */
@@ -350,6 +444,7 @@ export class GameView {
     /* What is held is where it was drawn, and in a picture it has a place of its own. */
     if (!again) this.held.update(play, this.holder);
 
+    this.baked.want(play.world['bakedLight'] as string | null);
     const pictured = play.world['sky'] === 'picture';
     this.panorama.want(pictured ? (play.world['skyPicture'] as string | null) : null);
     air.update(play, seconds, frameDt, this.panorama.sky);
@@ -642,6 +737,7 @@ export class GameView {
     this.mirrors.dispose();
     this.shading.dispose();
     this.models.dispose();
+    this.baked.dispose();
     this.birds.dispose();
     this.captures.dispose();
     this.marks.dispose();

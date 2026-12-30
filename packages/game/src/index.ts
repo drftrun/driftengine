@@ -130,6 +130,65 @@ export type {
   ScriptField,
 } from './runtime/compile.ts';
 export { DriftScripts, HOST_COMPONENTS } from './runtime/scriptHost.ts';
+export { readFlows } from './flow/read.ts';
+export { GLSL as SHADER_FLOWS } from './flow/glsl/language.ts';
+export { shaderOffers } from './flow/glsl/offers.ts';
+export type { ReadOptions as FlowOptions } from './flow/read.ts';
+export {
+  NotDrawn,
+  begin as beginFlow,
+  flowOf,
+  join as joinNodes,
+  lay as layLoose,
+  part as partNodes,
+  put as putSteps,
+  remove as removeNodes,
+  wireInto,
+  write as writePin,
+  readDrawn,
+} from './flow/change.ts';
+export type {
+  ChangeOptions as FlowChange,
+  Drawn,
+  FlowLanguage,
+  Place as FlowPlace,
+} from './flow/change.ts';
+export { fits as offerFits, offers as flowOffers, sought as soughtOffers } from './flow/palette.ts';
+export type { Offer as FlowOffer } from './flow/palette.ts';
+export {
+  carried as carriedSpots,
+  matched as matchedNodes,
+  pinAt,
+  shapeOf as nodeShape,
+  sizeOf as nodeSize,
+  spotsOf,
+  isEnd as isEndPin,
+} from './flow/place.ts';
+export {
+  BEHAVIOUR,
+  NotLetIn,
+  behaviourFrom,
+  behaviourOf,
+  behaviourText,
+  lettingIn,
+} from './flow/behaviour.ts';
+export type { Behaviour } from './flow/behaviour.ts';
+export { emptyOf as emptyPin, joins as pinsJoin } from './flow/pins.ts';
+export { watch as flowWatch, watchedScript } from './flow/watch.ts';
+export type { Seen as FlowSeen, Watched as WatchedScript } from './flow/watch.ts';
+export type {
+  Callable,
+  Drawing as FlowDrawing,
+  Flow,
+  FlowComponent,
+  FlowNode,
+  Loose,
+  NamesOf,
+  NodeLook,
+  Pin as FlowPin,
+  PinType,
+  Wire,
+} from './flow/types.ts';
 export { component, field } from './code/component.ts';
 export type { OwnField } from './code/component.ts';
 export { defineCode } from './code/contract.ts';
@@ -175,6 +234,8 @@ export type { Move } from './fight/fighter.ts';
 export { readCommand } from './fight/commands.ts';
 export { MOTIONS, motionNamed } from './people/motions.ts';
 export { playMotion } from './people/playMotion.ts';
+export { playGait, steepnessOf } from './people/gait.ts';
+export type { Gait } from './people/gait.ts';
 /*
  * A person made out of nothing, as a game's `person` is: their mesh, held by the joints below, and what they are as something solid.
  */
@@ -210,3 +271,9 @@ export { Memento } from './runtime/memento.ts';
 export { PLAYER, seatFor } from './runtime/seats.ts';
 export type { Role, Seat } from './runtime/seats.ts';
 export { sumOf } from './online/instep.ts';
+export { hairSurface, personModel } from './people/personModel.ts';
+export type { PersonModelOptions } from './people/personModel.ts';
+export { FEATURES } from './people/real/named.ts';
+export type { Feature, Features } from './people/real/named.ts';
+export { FACE_SHAPES } from './people/real/does.ts';
+export { goesRound, motionClips } from './people/motionClips.ts';

@@ -179,6 +179,18 @@ the pace and save: the villagers keep where they are and walk by the new rule.
 
 ## A navigation mesh
 
+For ground out of a level's own triangles and somebody of a size, one call is all of it:
+
+```ts sample=snippets/before-a-wall.ts#ways
+/** The ground of a level for somebody of a size, in metres, and the ways over it. */
+const ways = navMeshFor(town, { height: 1.8, radius: 0.3, step: 0.35 });
+export const query = new NavMeshQuery(ways);
+```
+
+A kerb no higher than `step` is walked up, and does not cut the ground in two. A level can have this ground in its file, worked out
+beforehand: [the step `walkable`](../content/a-level-in-one-file.md). What follows is the same in its parts, for a game that wants to
+set each of them.
+
 ```ts sample=navigation/main.ts#square
 /** Four buildings round a cross of streets, a fountain in the middle, and four market stalls. */
 const BUILDINGS: [number, number][] = [
@@ -280,5 +292,5 @@ reuse it, and a new mesh needs a new query.
 What a mesh does not do is avoidance: the dogs run through the villagers and through each other.
 How an agent moves along a path is the game's, as with a graph.
 
-`@driftengine/nav` is 8.8 KB gzipped, and nothing in core imports it; the graph, the search and
+`@driftengine/nav` is 10.6 KB gzipped, and nothing in core imports it; the graph, the search and
 `NavPath` are core's.

@@ -148,6 +148,7 @@ describe('resolveDrawGrouping', () => {
       frost: 0,
       tint: [1, 1, 1],
       finish: null,
+      shade: null,
     });
   });
 
@@ -169,6 +170,7 @@ describe('resolveDrawGrouping', () => {
       frost: 0,
       tint: [1, 1, 1],
       finish: null,
+      shade: null,
     });
   });
 });

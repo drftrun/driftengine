@@ -1,5 +1,591 @@
 [
   {
+    "version": "4.34.0",
+    "date": "2026-12-30",
+    "packages": [
+      "@driftengine/animation",
+      "@driftengine/assets",
+      "@driftengine/audio",
+      "@driftengine/cli",
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/drft",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/hair",
+      "@driftengine/light",
+      "@driftengine/mcp",
+      "@driftengine/media",
+      "@driftengine/nav",
+      "@driftengine/physics",
+      "@driftengine/script",
+      "@driftengine/splats",
+      "@driftengine/ui2d"
+    ],
+    "entries": [
+      {
+        "kind": "added",
+        "text": "One command for the work around a game's code. `npx driftengine`, out of `@driftengine/cli`, bakes, changes and compares models, lights and checks levels, makes people, movement, surfaces and sound, photographs and measures a running game, and sends a release. Each task says what it takes with `--help`, answers a program with `--json`, and refuses an option it does not know with the one that was meant. Projects started with `npm create @driftengine` have it.",
+        "short": "`npx driftengine`: one command for models, levels, light, people, sound, a running game looked at, and a release."
+      },
+      {
+        "kind": "added",
+        "text": "Light baked for a level with no other program. `driftengine light` traces the sun, the sky, lamps and what glows on every processor thread and keeps the light in the level's own `.drft`, where `DrftLoader` draws it with no code in the game. Each part of it is kept apart, so other strengths and tints are new pages in a second. The light at places in the air is kept as well, for whoever walks there (`createLightSampler`). `--changed` traces only what is another since the last time, and `--check` says which wall was moved since. In code it is `@driftengine/light`.",
+        "short": "`driftengine light` bakes a level's light into its file, on your machine; another look takes a second."
+      },
+      {
+        "kind": "added",
+        "text": "Baked light in DriftEngine Studio. World, Baked light works out the light of a whole scene on your own computer and keeps it in the game: what stands still wears it, what moves is lit as it goes, and a thing that was moved since says so. An agent can bake it and look at it.",
+        "short": "The Studio bakes the light of a whole scene, on your own computer; what was changed since is lit as it goes."
+      },
+      {
+        "kind": "added",
+        "text": "A workshop for models in the editor. It opens a model by itself, puts everything that can be done with it beside it, and keeps each change as a step that can be said otherwise or taken out. There is a brush to sculpt with, and faces, edges and points to take hold of. `npx @driftengine/editor hall.glb` opens a file without a game round it and follows it while another program writes it.",
+        "short": "A model workshop in the editor: shapes, cuts, a brush, a hand, and every change a step you can say otherwise."
+      },
+      {
+        "kind": "added",
+        "text": "Scripts and shaders as nodes in the editor. A DriftScript can be read as nodes and wires, changed by pulling them, and watched while the game runs, and so can a surface, a picture over the screen and a sky. The text stays the only copy, so what is written by hand, by an agent and by drawing is one thing.",
+        "short": "Scripts and shaders seen and changed as nodes in the editor, with their text as the only copy."
+      },
+      {
+        "kind": "added",
+        "text": "People as files. `driftengine person` writes somebody out of a description, with skin, hair, clothes, a skeleton with fingers and a face that does ten things. Steps grow a haircut from a few lengths, sew a top or trousers by their measures, hang stiff things on one bone, and lay your own sculpt or scan of a head on the body. `driftengine worn` holds clothes against skin in every pose of every movement. It ends with 1 where skin comes through.",
+        "short": "`driftengine person`: somebody with a face, hair and clothes out of a description, and a check for skin through cloth."
+      },
+      {
+        "kind": "added",
+        "text": "Recorded movement on your own characters by a plan. `driftengine motion` takes BVH, FBX and GLB, or one of 59 movements of the engine's own, finds the joints by their names, cuts, loops, mirrors, sets feet on the ground and arms out of the body, and fits two who hold each other to any two bodies. How far each movement goes is in the file, so that a walk is played by distance and no foot slides (`secondsAt`). One that no body could do is named and not written.",
+        "short": "`driftengine motion`: BVH, FBX and GLB on your own characters by a plan, looped, mirrored and with feet that stay."
+      },
+      {
+        "kind": "added",
+        "text": "A build can ship every model as a `.drft` by itself. `driftEngine()` of `@driftengine/cli/vite` bakes each model a game imports, in whatever format it was made, bakes it again when it has changed, and can seal those that are not out yet. `readModel` opens a `.drft` in the shape of every other format, so a game that dresses its own meshes changes a file's name and nothing else.",
+        "short": "A Vite plugin that ships every imported model as a `.drft`, and `readModel` that reads one like any other format."
+      },
+      {
+        "kind": "added",
+        "text": "Pictures of a running game that are the same each time. A game says once, with `forTools()`, where somebody can be put, what they can do and whose camera it is. `driftengine shoot` then photographs any moment with the clock standing still, `freeze` and `compare` say what a change changed at every place in the game, and `measure` what a picture costs by pass and which shaders came late.",
+        "short": "`shoot`, `freeze`, `compare` and `measure`: the same pictures each time, what a change changed, and what it costs."
+      },
+      {
+        "kind": "added",
+        "text": "`driftengine watch` plays everything people in a game do, at 30, 60, 144 and uneven pictures a second and from several moments of a stride, and names what nobody does: a foot that slides while it stands, a hand that leaps, a joint that goes further than one goes. Each has a strip of pictures.",
+        "short": "`driftengine watch` finds feet that slide and hands that leap, at every frame rate, with pictures of each."
+      },
+      {
+        "kind": "added",
+        "text": "`driftengine adopt` reads a project and names the files in it that do what the engine does by now, what does it instead and how to see that the two agree. After an update it says what is new among the things this game uses. It changes nothing.",
+        "short": "`driftengine adopt`: which of your own files the engine does by now, and what is new in what your game uses."
+      },
+      {
+        "kind": "added",
+        "text": "People have gaits for stairs. Walking and running, up and down, go over into them by how steep the ground is and by themselves in a game made of files: a foot is laid along the tread, the hips keep to the line of the stair and not to its steps, and the legs take shorter steps and more of them. `playGait` gives the same to a game's own characters, with `PersonBody.slope` for how steep it is. Running down a stair the hips went eight centimetres up and down and a thigh turned by 154 degrees in one picture; now it is one centimetre and 28 degrees. Down a slope of 26.6 degrees at 4.85 metres a second the hips are within half a centimetre of its line. **People on stairs stand at another height than before**, up to thirty centimetres lower on the way down at a run, which is where they belong.",
+        "short": "Walking and running have gaits for stairs and slopes, taken by how steep the ground is, with hips on the line of the stair."
+      },
+      {
+        "kind": "added",
+        "text": "Marks with a colour, a relief and a roughness of their own. `Marks` is a store of up to hundreds, drawn at once and lit by every lamp; footprints in one store never push the holes out of another, and the oldest fade before their place is needed. `markPictures` of `@driftengine/assets` draws six kinds from numbers: hole, crack, scorch, splash, scrape, footprint.",
+        "short": "`Marks`: hundreds of holes, scorches, splashes and footprints in stores of their own, with relief and lit by every lamp."
+      },
+      {
+        "kind": "added",
+        "text": "Ground that remembers. `SoftGround` is snow, sand or mud that a foot, a wheel or a body presses in, with a rim of what was pushed out, and that slowly fills again. Rules ask the same ground they see (`heightAt`), and only the squares somebody stepped on are sent to the card.",
+        "short": "`SoftGround`: snow, sand and mud that keep footprints and wheel tracks, with a rim, and slowly fill again."
+      },
+      {
+        "kind": "added",
+        "text": "Menus from lists. `Menu` of `@driftengine/ui2d/interface` takes pages made of rows (a button, a choice, a slider, a switch, a key to set, a line of text) and does the rest: focus by arrows, pad, pointer or finger, scrolling, waiting for a key, and a layout for a desk and for a phone held upright. `soundRows`, `pictureRows`, `keyRows` and `creditsPage` are the settings and credits every game needs, and the look is a handful of colours. `uiFocusToward` moves the focus of any interface tree by direction, to the nearest thing that way.",
+        "short": "Menus made of rows: title, pause, settings, keys and credits, by keys, pad, pointer or finger, in your own colours."
+      },
+      {
+        "kind": "added",
+        "text": "Dialogue lives in one file. `Dialogue` of `@driftengine/core` reads who speaks, what they say in each language, which recording goes with it and which lines make a talk, and tells how long a line stays when there is no recording. `subtitlePages` breaks a line into even pages, never after an article or inside a name, and in Japanese and Chinese where those break. `driftengine dialogue talk.json` looks a whole file through with its recordings: what is missing in which language, what is said too fast, and a recording that belongs to another line.",
+        "short": "Dialogue in one file: speakers, languages and recordings, with a command that finds what is missing or mixed up."
+      },
+      {
+        "kind": "added",
+        "text": "Subtitles are drawn by `Subtitles` of `@driftengine/ui2d/interface`: the speaker's name in their colour, lines of even length, a size a player can choose, an outline or a box behind the letters so they are read over snow and over night, and kept inside the safe edges of a screen with a notch. Letters have an outline with an edge of its own now (`UiTextInk.grow`).",
+        "short": "Subtitles with the speaker's name, even lines, a chosen size, an outline or a box, inside the screen's safe edges."
+      },
+      {
+        "kind": "added",
+        "text": "`driftengine lips line.wav --text \"Meet me by the pond\"` listens to a recording and writes how the mouth moves: how far it opens, how wide and how round it is, teeth on the lip, and shut on every M, B and P. It is played by `Speaking` of `@driftengine/animation` in the engine's own ten shapes of a face. With the words it follows the letters through the sound; without them it goes by ear alone, which finds about a third of the closed lips. Everything runs on your machine, no model and no service.",
+        "short": "`driftengine lips` turns a recording and its words into a mouth's movement, shut on M, B and P, on your own machine."
+      },
+      {
+        "kind": "added",
+        "text": "`Voices` of `@driftengine/audio` keeps talk in order: one line at a time for each speaker, ranks for who may interrupt whom, lines that wait their turn or are dropped when they come too late, and the music stepping back while somebody speaks.",
+        "short": "`Voices`: one line at a time for each speaker, who may interrupt whom, and the music steps back while they talk."
+      },
+      {
+        "kind": "added",
+        "text": "Prompts show the right thing for the hands on the game. `PromptFinder` knows which device was used last and which key a player put an action on, `keyName` names it as their own keyboard has it, and `PromptSigns` draws it without a picture: keys, a mouse with its button lit, the buttons of the three makes of pad in their colours, sticks, a finger's touch.",
+        "short": "Prompts for the device last used and the player's own keys, drawn without a picture: keys, mouse, pads, touch."
+      },
+      {
+        "kind": "added",
+        "text": "`InterfaceCanvas` gives an interface a canvas of its own over the game's. When a renderer draws fewer pixels to keep its pace, letters stay as sharp as the screen, and it is drawn again only when something on it changed.",
+        "short": "`InterfaceCanvas`: letters stay as sharp as the screen when the picture under them is drawn smaller."
+      },
+      {
+        "kind": "added",
+        "text": "`loadSurfacePicture` and `SurfacePictures` of `@driftengine/assets` load every picture of a game in one place, and not only those inside models: a few at a time, decoded and packed for the card in workers (BC7 on a computer, ETC2 on a phone), and all of them within a budget. Where they do not fit the largest are made smaller first, those already shown as well, and they come back when there is room. Three pictures of 1024 take 4.2 MB where they took 16.8. Games made of files load through it by themselves.",
+        "short": "`loadSurfacePicture`: every picture packed for the card in the background, and all of them within a budget of memory."
+      },
+      {
+        "kind": "added",
+        "text": "`driftengine pictures public/surfaces` packs pictures beforehand, for desktop and phone cards, beside the ones they are of. A game asks for `wall.png` with `packed: true` and gets the right one, already packed, or the PNG where there is none. The files are ordinary KTX2.",
+        "short": "`driftengine pictures` packs pictures beforehand for desktop and phone cards, as ordinary KTX2 files."
+      },
+      {
+        "kind": "added",
+        "text": "Memory is looked after from one start to the next. `MemoryCare` gives a budget for pictures that goes by the device, notes how much is held as it grows, and where the last run was gone in the middle of play with a lot in its hands, the next one starts with half; five good runs give it back. `openScope(renderer)` is a renderer that remembers what was made with it, by you or by a loader, and lets go of all of it in one call.",
+        "short": "A memory budget that goes by the device, half of it after a crash, and `openScope`: a level let go of in one call."
+      },
+      {
+        "kind": "added",
+        "text": "`AutoLevel` is automatic quality from the first start to the hundredth: a first guess from the device, the highest level it holds from there, what a player chose instead, and a level that was too much once is not tried again on that card. `describeDevice` tells phones, tablets and computers apart, a phone with a pen and an iPad that calls itself a Mac among them. `createRenderer(canvas, quality, { preferWebGpu: 'measured' })` takes WebGL2 on the few cards that were measured to be faster with it.",
+        "short": "`AutoLevel` remembers what a card could not hold, and `describeDevice` tells phones, tablets and computers apart."
+      },
+      {
+        "kind": "added",
+        "text": "`Music` of `@driftengine/audio` plays long songs as they arrive, so four minutes hold a few seconds in memory and not eighty megabytes. The next song comes in while the last goes, and one goes round from its end to where the tune begins. What has to be on one beat stays with `AudioGraph`.",
+        "short": "`Music` plays long songs as they arrive, fades from one into the next and loops to where the tune begins."
+      },
+      {
+        "kind": "added",
+        "text": "`buildLevel` makes a place out of plain boxes. Say where the rooms are, what stands in them and where the doors are, and get walls, floors and ceilings of laid stone, brick, tile or board, with worn edges and courses that go on round every corner. The same boxes give what is bumped into and a plain solid for the shadow: two rooms are 35,000 triangles to look at, 136 for their shadow and 27 boxes to walk against, in 60 ms. In the workshop it is the step `rooms`.",
+        "short": "`buildLevel`: rooms and doors said as boxes become laid stone, brick and board, with collision and shadow from the same."
+      },
+      {
+        "kind": "added",
+        "text": "`looseGround` lays sand, snow, dust or rubble with stones on any floor: it stops where the floor stops and thins out against a wall. `floorOf` finds the floor of a hall made of triangles. In the workshop it is the step `loose`.",
+        "short": "Sand, snow, dust or rubble on any floor, which stops where the floor stops and thins out against a wall."
+      },
+      {
+        "kind": "added",
+        "text": "Two steps of the workshop make a clean shape look used. `round` takes every sharp edge of a part off a little, so light catches on it. `weather` wears the paint off its edges, leaves dirt where nothing wipes it away and shade where it is narrow, in the part's own colours, with more points only where the look changes. In code they are `weathered` and `finerMesh` of `@driftengine/light`.",
+        "short": "Workshop steps `round` and `weather`: edges rounded, paint worn off them, dirt and shade in the corners."
+      },
+      {
+        "kind": "added",
+        "text": "Things with parts that move keep that in their file. A hinge or a slide with its limits, and places with names such as a handle, are written on the file's objects by the workshop's steps `hinge` and `spot`, or as custom properties in Blender. `new Thing(nodes)` of `@driftengine/assets` then turns `door` to forty degrees and says where `handle` is.",
+        "short": "Hinges, slides, their limits and named places kept in the `.drft`, and `Thing` to move them by name."
+      },
+      {
+        "kind": "added",
+        "text": "Wind by place. `WindPlaces` adds gusts that travel with the wind and the lee of the eight nearest walls, and `renderer.setWindPlaces` gives it to grass, leaves and all that sways, in the picture and in the shadow. Rules, flames and sounds ask the same function with `at(x, y, z)`.",
+        "short": "`WindPlaces`: gusts that travel and shelter behind walls, the same for grass, leaves and rules."
+      },
+      {
+        "kind": "added",
+        "text": "`DrivenPart` of `@driftengine/physics` is a door, a lift or a press. It takes along who stands on it, pushes what is loose, and where that has nowhere to go it waits, goes back or goes on and says who was between, characters included.",
+        "short": "`DrivenPart`: doors, lifts and presses that carry, push and know when somebody is caught between."
+      },
+      {
+        "kind": "added",
+        "text": "Smoke and dust are lit from six sides. The particle material `'puff'` takes a picture that says how it looks with a light from each side, so a cloud is bright where the lamp is and dark in a dark hall. Smoke and puffs take the baked light of their place where `setAmbientSH` was given one. `driftengine fx` bakes fire, dust, steam and a blast out of a small simulation of air, and `loadPuff` reads them.",
+        "short": "Smoke and dust lit from every side and by baked light, and `driftengine fx` to bake fire, dust, steam and a blast."
+      },
+      {
+        "kind": "added",
+        "text": "`Bursts` tells a burst by its seed and the time: the same moment of it whenever it is asked for, so slow motion, a pause, a rewind and a replay show the same sparks. `BURSTS` has dust, sparks, grit, smoke and a blast to begin with.",
+        "short": "`Bursts`: particles told by a seed and the time, so slow motion, pause and replay show the same ones."
+      },
+      {
+        "kind": "added",
+        "text": "Hot air over a fire or a road: `hotAirMesh`, `hotAirPicture` and `HOT_AIR` are a card that bends what is behind it, with no edge to be seen, by a share of the picture and so alike on a small screen and a large one. A draw with `refraction` now bends less where its own points let more through.",
+        "short": "Hot air that wavers without an edge, as much on a small screen as on a large one."
+      },
+      {
+        "kind": "added",
+        "text": "`Debris` is hundreds of chips, shells or coins that fall, bounce and lie where they end up. `Swarm` is beetles or rats that run over floors, up walls and round edges, toward what draws them and away from who comes near.",
+        "short": "`Debris` that falls, bounces and lies, and a `Swarm` that runs over floors and up walls."
+      },
+      {
+        "kind": "added",
+        "text": "`driftengine check-level` says where one file of a level has another sun than the rest, and `--sun` holds all of them to the one the game shades by.",
+        "short": "`check-level` says where a room has another sun than the place above it."
+      },
+      {
+        "kind": "added",
+        "text": "Far-away versions of things. `driftengine far oak.drft` takes pictures of a model from all round it, its colour and which way it looks everywhere, and `FarAway` of `@driftengine/core` shows the one of the side that is looked at, on a card that is lit by the sun as the model is: two triangles in place of thousands, for a wood on a hill or a town across a bay.",
+        "short": "`driftengine far` and `FarAway`: a card with the right side of a thing where it is far away, lit as the thing is."
+      },
+      {
+        "kind": "added",
+        "text": "Models made and changed by a list of steps in a file. `driftengine model` cuts, joins, rounds, paints, hinges and gives bodies to a model by some seventy steps, begins with nothing or with a file in any format, and goes through the same steps again when the model is exported anew. `driftengine view` says what is in a model, what looks wrong with it, and photographs it from every side.",
+        "short": "`driftengine model` changes a model by steps in a file, again on every new export; `driftengine view` looks at it."
+      },
+      {
+        "kind": "added",
+        "text": "A level's file holds what is solid, places by their names and the ground somebody can walk on, worked out from what is drawn. `solidsIn` and `levelSolids` answer the body for a physics world, which part each triangle is of and what it is made of; `placesOf` the places; `navMeshFor` the ground for somebody of a size. In the workshop they are the steps `solids`, `role`, `spot` and `walkable`.",
+        "short": "What is solid, named places and walkable ground in a level's own file, worked out from what is drawn."
+      },
+      {
+        "kind": "added",
+        "text": "`driftengine check-level` stands everywhere a player can stand and looks all the way round. It says where the sky comes through, where a face is seen from behind, where feet sink in or stand over the floor, what floats and which shadow belongs to nothing, each with where to stand to see it. It ends with 1 where something is wrong, so a build can stop there.",
+        "short": "`driftengine check-level` finds holes, backs of walls, floating things and ground that is not where feet are."
+      },
+      {
+        "kind": "added",
+        "text": "Files that open only with a key. `driftengine key` makes one where git leaves it out, and `driftengine seal` shuts models, pictures, sounds and texts with AES-256-GCM. A sealed `.drft` streams as an open one does. The game says where its keys come from: a server, not before a day, or its own build. It keeps out who finds the files and tools that rip models, and not somebody determined who plays the game.",
+        "short": "`driftengine seal`: files that open only with a key, which still stream, with keys from a server or on a day."
+      },
+      {
+        "kind": "added",
+        "text": "The container carries baked light, meshes that only cast a shadow, how skin and hair are shaded, and a game's own numbers and words under a name (`DATA`). Packed as small as nobody sees, a real character that was 13.6 MB is 8.2, which is 60% of it. This is container 1.31. An older reader refuses a level with baked light by name, since without it the level would be nearly black, and passes over the rest.",
+        "short": "`.drft` 1.31: baked light, shadow-only meshes, skin and hair, a game's own data, and a character of 13.6 MB packed into 8.2."
+      },
+      {
+        "kind": "added",
+        "text": "`driftengine tryout` plays rounds of a game by a script with nothing drawn and says how many were won, which got stuck and with which seed. `ui-check` looks at every screen in every size and language for text that is cut off and buttons that lie on each other. `phone` has the game on a real phone with what goes wrong there told in your terminal, and `lan` keeps the last build that passed its checks at an address for your home.",
+        "short": "`tryout`, `ui-check`, `phone` and `lan`: rounds by script, every screen in every language, and real phones."
+      },
+      {
+        "kind": "added",
+        "text": "Saves that outlive their version. `SaveSlots` keeps a save with the number of the version that wrote it, goes through one function for each version since, keeps the one before beside it, and knows a save that was cut off. Of two devices it knows whose save grew out of the other without asking a clock, and where both went on it says so. `driftengine saves` goes on from one save of every version you published.",
+        "short": "`SaveSlots`: saves that go on from every older version and know the later of two devices without a clock."
+      },
+      {
+        "kind": "added",
+        "text": "`driftengine release` checks, numbers, builds, tags and sends a version of a game, and takes all of it back where a step fails before it was sent. `driftengine pack` makes the folder DriftEngine Studio takes, with parts of a game switched off in one file, and `driftengine credits` writes down who made what is in it and under which terms.",
+        "short": "`driftengine release`: checked, numbered, built, tagged and sent, or none of it; `pack` and `credits` beside it."
+      },
+      {
+        "kind": "added",
+        "text": "Sounds out of a folder of recordings. `driftengine sound` cuts each take where it begins, makes it as loud to an ear as the others and packs all of them as Opus; `SoundBank` plays them by name, another take each time. `Score` plays music in layers by moods, taken up on the next bar. `RoomEcho` works out how a place rings from the walls round the listener. `driftengine listen` measures the game's own mix.",
+        "short": "`driftengine sound` and `SoundBank`, music by moods with `Score`, an echo out of the room, and a measured mix."
+      },
+      {
+        "kind": "added",
+        "text": "Surfaces out of a name and a number. `driftengine texture bricks --seed 3 --wear 0.5` draws the colour, the relief and the roughness of 24 kinds of surface, which a game can also draw by itself with `surfacePattern` and download nothing, or fetches a photographed one with its author written beside it for the credits.",
+        "short": "`driftengine texture`: 24 surfaces from a name, a seed and their age, or photographed ones with their licence."
+      },
+      {
+        "kind": "added",
+        "text": "An agent's `play` holds a gamepad, pinches and turns with two fingers, turns the wheel and tilts the device, and `run_tool` runs any task of the `driftengine` command from the server for coding agents.",
+        "short": "An agent plays with a gamepad, pinches, the wheel and tilt, and runs every task of the `driftengine` command."
+      },
+      {
+        "kind": "added",
+        "text": "Two people who are fitted to each other are told how deep a leg of either is in the other, before and after (`PairFitted.legs`), and `driftengine motion` stops for it unless the joint is named in `except`. A knee or a boot lands on the other and not in them: the two stand farther apart, in time, with their feet where they stood. A leg that is hooked goes round the other's, knee first. What does not come out that way is left as it was and told.",
+        "short": "Fitting two people keeps legs out of each other: a knee lands on, a hooked leg goes round, and the rest is told."
+      },
+      {
+        "kind": "added",
+        "text": "A hand that holds somebody lies on their back, skin to skin, all through the hold: how far its palm is pressed in, some three millimetres, is found as they move, by the skin that is drawn where `PairSide.drawn` has it, as `driftengine motion` does. A body made solid is a centimetre thicker than it is drawn behind a shoulder whose arm has come down.",
+        "short": "A hand that holds somebody is on them, skin to skin, all through the hold."
+      },
+      {
+        "kind": "added",
+        "text": "`handOn` lays the thumb on a thing as it lays the fingers, down on to a table or up out of it from its first joint, and no finger goes in by more than flesh gives.",
+        "short": "`handOn` lays the thumb on a thing as it lays the fingers, and none of them goes into it."
+      },
+      {
+        "kind": "added",
+        "text": "A game's own motion can lead a head of hair (`HairMoves`), with `ledBy` for which lock goes after which guide; long loose hair hangs as one sheet on a few strings; and `growCut` grows a haircut from a few lengths on any head.",
+        "short": "A game can lead hair by its own motion (`HairMoves`), and haircuts are a few numbers on any head."
+      },
+      {
+        "kind": "added",
+        "text": "A blended mesh fades into what is behind it over as many metres as it is told, so water at a shore and smoke at a wall have no hard line.",
+        "short": "A see-through mesh can fade into what is behind it instead of cutting it with a line."
+      },
+      {
+        "kind": "added",
+        "text": "Samples of a pixel can be weighed by how bright they are, for a game that asks for it, so a bright lamp behind a dark edge no longer frays it.",
+        "short": "Edges against very bright things can be smoothed by weighing each sample by its brightness."
+      },
+      {
+        "kind": "added",
+        "text": "Rain, snow and hail part before a blast and fall back into line.",
+        "short": "Rain, snow and hail part before a blast."
+      },
+      {
+        "kind": "added",
+        "text": "`checkShown` takes a movement as a game shows it: played at several rates, with even pictures and uneven ones, as on a real screen. It finds what is counted in whole steps, what leaps and what turns otherwise from one picture to the next, and with `still` it asks of somebody who holds still that nothing twitches, which the limits for somebody who moves never see. A build stops on what it finds. `driftengine watch --uneven` plays a page so.",
+        "short": "`checkShown`: a movement checked as it is shown, at even and uneven picture rates, and that nobody twitches who holds still."
+      },
+      {
+        "kind": "added",
+        "text": "`settle` and `Settling` bring anything to where it is to be from rest and never past it, the same at every picture rate: one critically damped spring for every correction. `overBy` is what is past a limit without a corner where that begins. The engine's own corrections all go by the two now.",
+        "short": "`settle`, `Settling` and `overBy`: a correction that begins from rest, never goes past, and is the same at any picture rate."
+      },
+      {
+        "kind": "added",
+        "text": "A foot stops before a wall. `PersonBody`, `SteadyFeet` and people in games made of files are told what stands in a foot's way with `wall`, and a stride that would end 23 centimetres in it ends before it, slowed and not stopped at once, beside it where somebody turns about. Hands and knees are not kept out by it.",
+        "short": "Feet stop before a wall: a stride that would end in it comes down before it, in games made of files by itself."
+      },
+      {
+        "kind": "added",
+        "text": "`edgeBefore` of `@driftengine/physics` finds the edge before somebody and says whether they can get up on to it: where it is, how high, whether there is a wall under it, and how much air there is on top and on the side they come from. That second one is what is usually forgotten, and a body goes up through a low ceiling. What it finds is what `OnEdge` hangs from and climbs.",
+        "short": "`edgeBefore`: the edge before somebody, how high it is, and whether there is room to climb it on both of its sides."
+      },
+      {
+        "kind": "added",
+        "text": "Somebody can go down on one knee: `kneel` is a movement of the engine's own people. And a pose that says where its feet are has them there: with `ownPlaces` each foot takes a small step to its place as the pose comes in, where whoever only stands is let by a hand's breadth. Without it a kneel from close by is a squat with both knees in the air.",
+        "short": "A `kneel` movement, and `ownPlaces`: feet step to where a pose has them as it comes in."
+      },
+      {
+        "kind": "added",
+        "text": "Two who hold each other have their arms round and not through them. `fitPair` chooses a place and a way for the elbow for all of a hold, draws the two apart in time where they are in each other, keeps their feet where they stand, and says in `inside` how deep each hand and forearm still is.",
+        "short": "`fitPair` puts arms round somebody and not through them, and says how deep each hand and forearm is."
+      },
+      {
+        "kind": "added",
+        "text": "A grip that a clip tells in pieces is one. A hand told as on the belly, then the hips, then the belly again was given three places and slid from one to the next, 12.6 centimetres; `fitClip` lays it in one, 1.5 centimetres, where that is no worse, and `oneGrip` does it for a clip that is played as it is. Laying a hand on somebody in a fit takes a quarter of the time, with the same answer.",
+        "short": "`fitClip` lays a grip told in pieces in one place, and lays hands four times as quickly."
+      },
+      {
+        "kind": "added",
+        "text": "`handOn` lays a hand on a thing by its skin: each finger ends where its own skin touches, the ball of the thumb is as thick as one, and `about` takes the middle of a handle in the roots of the fingers and not in the palm. A finger on a rail was 6 to 11 millimetres off it and is 0 to 3.",
+        "short": "`handOn`: fingers end at their skin, 0 to 3 mm from what they hold, and a handle lies at the roots of the fingers."
+      },
+      {
+        "kind": "added",
+        "text": "`CarryGoal` has a hand that is told another goal go on from where it is, with its speed, its turn and the side its elbow is on. `EvenAhead` evens a movement that is known when it begins, both ways in time, with its ends and standing feet where they were told: a step up, a climb. `BetweenSteps` draws a number that the rules count between two of their steps.",
+        "short": "`CarryGoal`, `EvenAhead` and `BetweenSteps`: goals that change, movements known in full, and rules drawn between steps."
+      },
+      {
+        "kind": "added",
+        "text": "What a limb is out of reach by is told, in metres. An arm of 27 and 22 centimetres whose elbow stops 40 degrees before shut reaches nothing nearer than 17, and was drawn folded somewhere else without a word. `solveTwoBone` takes `lacks`, `PersonBody` and `CharacterBody` answer with `lacksOf`, and `FigureWatch` finds it as `misses` once it is told what `reaches`.",
+        "short": "Places a hand or a foot cannot reach are told, too far and too near, in metres, by the solver, both bodies and the watch."
+      },
+      {
+        "kind": "added",
+        "text": "Movements are checked one after another on one body. `checkShownMoves` plays them in the order they are told and then the other way round, and says with each finding which order it was in: what somebody did before is still in them, and a run and a kneel can each be right by itself and wrong after each other.",
+        "short": "`checkShownMoves` checks movements one after another on one body, in two orders, and says which order a finding was in."
+      },
+      {
+        "kind": "added",
+        "text": "A garment has folds. The step `drape` of `driftengine model` and of the workshop sews it a little larger than it lies, lets it fall once as silk, wool or denim on whoever wears it, standing or in a moment of one of their movements, and keeps how it came to rest as a normal map. It has the triangles and the bones it had, and a pattern or a weave it had on is drawn anew where it was. It takes about half a minute for a shirt.",
+        "short": "The model step `drape` lets a garment fall once on whoever wears it and keeps its folds as a normal map."
+      },
+      {
+        "kind": "added",
+        "text": "`PersonBody.moves` says that something of the game took a foot along, a belt or ice, which only a `SteadyFeet` of one's own could be told. And with every limb `firm`, no limits and no leaps a `PersonBody` draws just what it is told: the manual goes through moving a finished game over from there, a part at a time.",
+        "short": "`PersonBody.moves` takes a foot along with a belt or ice, and the manual shows moving a finished game over a part at a time."
+      },
+      {
+        "kind": "added",
+        "text": "A surface with baked light can be lacquered. A clear coat lies over its page: by `coat` and `coatRoughness` of `lightmapModel`, by `coatedPage(page, finish)` for a finish you have, and by itself where a model's material or a thing in a game has one. Until now the page took the place of the coat, and a polished floor in a baked room was dull. A sheen, hair and skin still do not go together with a page.",
+        "short": "A polished floor or lacquered wood keeps its shine in baked light."
+      },
+      {
+        "kind": "added",
+        "text": "The GPU-driven pipeline reads baked light. The pass takes the pages, a material names the one it wears (`lightPage`) and what it holds, and a mesh says where on it its vertices are. It draws the same picture as the ordinary path to one step in 255. A vertex is four bytes larger for it.",
+        "short": "Baked light in the GPU-driven pipeline, for very large worlds, the same picture as the ordinary path's."
+      },
+      {
+        "kind": "added",
+        "text": "What a level builds out of the pieces of a kit can be opened when it is lit (`\"kits\": \"opened\"` in the lights), so that each copy has a place of its own on a page and light of its own. Left as they are, such pieces go on being lit live, and `driftengine light` says so by name.",
+        "short": "Levels built from a kit can have baked light on every copy of a piece."
+      },
+      {
+        "kind": "added",
+        "text": "The editor says what a model weighs as it was made and turns it into a `.drft` with one press, from the file's menu or where it is brought in, and everything that uses it follows.",
+        "short": "The editor turns any model into a `.drft` with one press, and what uses it follows."
+      },
+      {
+        "kind": "added",
+        "text": "A thing in a `.drft` can bring its own script as text, a door with its hinge and what opens it. The editor says so when it is brought in, shows it, and runs none of it until whoever makes the game lets it in. `driftengine model` adds one with the step `behave`.",
+        "short": "Models can bring their own script, which runs only once you have let it in."
+      },
+      {
+        "kind": "added",
+        "text": "`renderer.heldBytes()` says how much is held on the card, by kind, and a game is told when the card is full, apart from every other error. `look` and `shoot` count bad pixels, infinite or no numbers, before they reach the glow and spread.",
+        "short": "A renderer says what it holds on the card and when that is full, and bad pixels are counted."
+      },
+      {
+        "kind": "added",
+        "text": "Baked light can go out while a game runs. A page of light takes a second one over it, baked apart: the lamps of a room, or what comes in at a door. Give every material of the room the same `second: { strength: 1 }` in `lightmapModel` and turn that one number, and the lamps flicker, fade and are out, with their bounced light and their soft shadows, for the price of four more reads where they are on. At 1 it looks as the whole bake does, to within a sixth of a percent.",
+        "short": "Baked lamps can flicker, fade and go out while the game runs, with all their bounced light."
+      },
+      {
+        "kind": "added",
+        "text": "A trailer is a list of shots. `film.mjs trailer.json` of `@driftengine/media` films each by itself and picture by picture, cuts them on the beat of your music, lays the music under, puts words over them and makes the whole in every size a store asks for. A shot names one of the game's places, what is done there and where the camera goes through. Run it again and only the shots that have changed are filmed.",
+        "short": "A trailer out of a list of shots: cut on the beat, with a camera, words, music and every size, and only changed shots filmed again."
+      },
+      {
+        "kind": "added",
+        "text": "`driftengine view` opens an effect and a sound as well as a model. An effect is shown with a lamp to its right, over it and behind it, and by what it gives off itself. A sound is told by how long and how loud it is, where it was cut off as it was recorded, where it clicks and how much silence is before and after it, and drawn along time.",
+        "short": "driftengine view shows an effect under a lamp from each side, and a sound with how loud it is and what is wrong with it."
+      },
+      {
+        "kind": "added",
+        "text": "A movement is known to be for another body. A clip made for somebody a hand smaller has as many joints, plays without a word, and passes every check for the wrong person. `otherBody` of `@driftengine/animation` lays the bones it was made for against those of who plays it and says how much smaller they were and which bone is off by how much, and `driftengine worn` refuses such a file by name.",
+        "short": "A movement made for somebody of another size is found by the length of its bones, before it is judged on the wrong body."
+      },
+      {
+        "kind": "added",
+        "text": "A part of a game that is not out yet can say what it has in `public/`: `\"chapter3\": { \"in\": false, \"public\": [\"chapters/three\"] }` in `driftengine.json`. Its code was taken out of a build already; now its files are as well. A folder that is not there stops the build, since a name that is wrong is a part that ships.",
+        "short": "Files in public/ that belong to a part that is not out yet stay out of the build with its code."
+      },
+      {
+        "kind": "changed",
+        "text": "Lamps that have no shadow map are held back where a material's own picture says that a place is closed, the red of its `orm`: the inside of a sleeve, the gap behind a drawer. Such a lamp shone into them as if nothing were there. What a pose folds is in no picture, and there a lamp still wants a map. `movingLampShadows: 2` gives whoever moves a shadow from two lamps, for 0.4 to 0.7 ms in a game at 2560 by 1440 on a Radeon 9070 XT.",
+        "short": "Lamps without a shadow map stay out of places a material says are closed; two lamps can shadow what moves."
+      },
+      {
+        "kind": "changed",
+        "text": "A kerb no higher than a step is no wall to a navigation mesh any more, so a pavement and its street are one ground. `navMeshFor` makes the mesh out of triangles for somebody of a size in one call. A game that kept walkers off a kerb by its height gives a lower `step`.",
+        "short": "Kerbs no higher than a step are walked over in navigation meshes, and `navMeshFor` builds one in one call."
+      },
+      {
+        "kind": "changed",
+        "text": "The loader and the renderer count each lamp and the sky once where a surface wears a page of baked light: what the page says it holds is left out of the frame's own. Lamps that are in a page say so with `inLightmap`, and light everything that has no page.",
+        "short": "Surfaces with baked light leave out what their page holds, so no lamp and no sky is counted twice."
+      },
+      {
+        "kind": "changed",
+        "text": "What moves has the shadow of the lamp that lights it most, and of two lamps where `movingLampShadows` is 2. The hand-over from one lamp to the next is a fade.",
+        "short": "What moves has the shadow of the lamp that lights it most, or of two."
+      },
+      {
+        "kind": "changed",
+        "text": "An elbow folds as an elbow does. How far it folds, how far out of that plane and how far the forearm turns over are asked each by itself and are the same at every fold, where one measure for all three let a bent elbow by and stopped a straight one. The limits of a person's elbows are 155 degrees of fold and 90 of turning over either way. A `.drft` baked before keeps the limits it has; bake it again for the new ones. `freeAxes` names every way of a joint that nobody limited, and a bake says it.",
+        "short": "Elbow limits tell fold, side and turning over apart; `freeAxes` and a bake name every way nobody limited."
+      },
+      {
+        "kind": "changed",
+        "text": "A pass of a game's own can say what it still compiles (`PassDefinition.ready`), and `renderer.ready()` waits for it. Clouds make their shaders with themselves and not when their noise arrives, which in one scene was a standstill of 867 milliseconds five seconds into the game and is none now. Clouds that stand still have their shadow whenever their noise came late.",
+        "short": "No standstill when clouds first appear: a pass says what it compiles, and `ready()` waits for it."
+      },
+      {
+        "kind": "changed",
+        "text": "Which shaders an Intel card is given time for is fitted again to all 1,118 kinds of surface that were compiled for it: one in 279 was missed where it was one in 27, and half as many are waited for without need. A missed one shows as single bright pixels on whatever is drawn next.",
+        "short": "Fewer waits and no stray bright pixels on Intel graphics with the new surfaces."
+      },
+      {
+        "kind": "fixed",
+        "text": "On WebGPU a sheet of pictures shows all of its pictures on every card. The place of a picture in its sheet is a remainder of whole numbers, and the shaders took it by a division that comes out a hair short on cards which divide by a reciprocal: the first picture of every row was read from beside the sheet, so a flipbook of six across faded out for two pictures of every six. The same sum finds a row in the textures of skinned crowds, morphs, cloth and splats, and it is exact everywhere now. WebGL2 was right all along.",
+        "short": "On WebGPU, flipbooks no longer lose the first picture of every row on some cards; the same sum is exact for crowds, morphs, cloth and splats."
+      },
+      {
+        "kind": "fixed",
+        "text": "A chin throws its shadow on the neck under it. What shades skin had to be fourteen centimetres nearer the sun, as for any surface, and a chin is two to eleven off the neck. Now that is what the body behind it is thick where skin turns from the sun, and a few centimetres where it faces it.",
+        "short": "A chin throws its shadow on the neck under it."
+      },
+      {
+        "kind": "fixed",
+        "text": "A mesh in an exported `.glb` is called what its object is called, and no longer what its surface is. An editor that wants each name once numbers the second, `table.001`, and a game that goes by the name has it back when the file is baked again. What was written on the node of a lamp goes along too.",
+        "short": "Meshes in an exported `.glb` have their object's name, and a game's own names survive a trip through an editor."
+      },
+      {
+        "kind": "fixed",
+        "text": "A lamp's shadow begins at the foot of what throws it. How far a shadow keeps off what it falls on is worked out from the size of the lamp's map and the slant of the surface, where it was a guess that grew with the distance: at eleven metres nothing under twenty centimetres had a shadow, which is a hand, a foot or a cup.",
+        "short": "A lamp's shadow begins at the foot of what throws it, and small things have one from across a room."
+      },
+      {
+        "kind": "fixed",
+        "text": "The sun's shadow keeps two texels of its map off what it falls on, and the reads of it are spread over a pixel only where a pixel needs that, so shadows stand closer to what throws them.",
+        "short": "The sun's shadows stand closer to what throws them."
+      },
+      {
+        "kind": "fixed",
+        "text": "Occlusion leaves alone what haze hides, by the haze's own law, on both backends, so no dark edges stand in a fog.",
+        "short": "No dark edges of occlusion in thick haze."
+      },
+      {
+        "kind": "fixed",
+        "text": "Hair goes pale in haze as meshes do, a pass of a game's own can do the same (`writeHaze`, `HAZE_WGSL`), hair behind a head has a shadow as soft as it is far off, and there are no sun shadows where there is no sun.",
+        "short": "Hair goes pale in haze as everything else does, and its shadows are as soft as they are far."
+      },
+      {
+        "kind": "fixed",
+        "text": "Shaders that are still wanted are made one every so often while somebody plays, and what fades has its own made beforehand. A pass says what it still compiles and `ready()` waits for it: clouds and hair do, so nothing of theirs is made in the middle of a game.",
+        "short": "Clouds, hair and what fades have their shaders made while a game loads and not while it is played."
+      },
+      {
+        "kind": "fixed",
+        "text": "A shape that is swept against a mesh stops where it first touches. It stopped at the triangle the tree named first, which was not always the nearest, so a fast body could go into a wall. The arm of a camera is kept out of a physics world by the same sweep (`boomInWorld`).",
+        "short": "A shape swept against a mesh stops at the nearest triangle; `boomInWorld` keeps a camera's arm out of walls."
+      },
+      {
+        "kind": "fixed",
+        "text": "On WebGL2 what is held back for one draw is drawn before the lens of a view model changes, and a view model far from the camera keeps its own order when it is told how near it begins.",
+        "short": "View models far from the camera keep their order, and WebGL2 draws with the right lens beside them."
+      },
+      {
+        "kind": "fixed",
+        "text": "A collider that is thinner than a cloth's points are apart is said, and pushes as far out as the cloth between the points needs.",
+        "short": "Thin colliders no longer come through cloth between its points."
+      },
+      {
+        "kind": "fixed",
+        "text": "Whoever stands still stands still. A knee twitched by three millimetres with every breath, an elbow by twelve as the weight went over, another by sixteen while the other hand lay on a hip, and in a crouch on a slope a toe leapt by a hand's breadth. Each was a correction that was left off while it was small and put in all at once, or looked for in steps. None is any more: over a floor, a slope and a stair, at 57 and at 110 pictures a second, no joint changes its speed by more than two millimetres a picture.",
+        "short": "Whoever stands or crouches still no longer twitches: knees, elbows and toes that jumped by up to a hand's breadth with every breath."
+      },
+      {
+        "kind": "fixed",
+        "text": "A leg that a rule or a clip throws anywhere stays a leg. `HumanLegs` kept how far a thigh is lifted, spread and turned each by itself, and straight out to the side or straight up one of those means nothing: a knee that went a hand's breadth in the clip went half a metre in one picture, and somewhere on the ball round a hip up to a metre and a half. Where a thigh may point is a place on that ball now. Nowhere on it does a leg leap: a degree of the clip is at most eight centimetres of a knee, and mostly half of one. A leg thrown far past straight up comes back down in front.",
+        "short": "`HumanLegs`: no knee leaps any more for a leg that goes straight out to the side or straight up."
+      },
+      {
+        "kind": "fixed",
+        "text": "Very quick changes throw no leg. Half a turn within a tenth of a second had a foot 151 millimetres off its way in one picture and has 81 now; setting off to a run in a quarter of a second went from 119 to 89, which is what a run has by itself, and setting off to a walk from 91 to 42. Half a turn in 0.2 seconds, at 54, and stopping dead from a walk, at 48 to 58, are as they were.",
+        "short": "Half a turn in a tenth of a second and setting off to a walk or a run no longer throw a foot or a knee."
+      },
+      {
+        "kind": "fixed",
+        "text": "Where a knee points has one source. A foot that was sent to where it already was moved its knee by up to 145 millimetres, since the way to send it went by straight ahead and the movement by the pose. It is always read off the pose now, and only for a leg that is all but straight off where its thigh faces: `kneePole`, for a game's own legs as well.",
+        "short": "A foot that is sent somewhere no longer moves its knee aside: where a knee points is read off the pose."
+      },
+      {
+        "kind": "fixed",
+        "text": "A foot that swings past the one that stands is kept clear of it in the picture it lands as well. It sprang back by as much as it had been taken aside, 79 millimetres in a narrow stance, just as it touched the ground.",
+        "short": "A foot kept clear of the other one no longer springs back as it lands."
+      },
+      {
+        "kind": "fixed",
+        "text": "Limbs that are nearly straight behave. An arm posed the other way of its pole turned about itself by 90 to 130 degrees from one picture to the next, a knee kicked up behind went to one side, and a leg that was bent to the very place it was in had its knee moved. `solveTwoBone` takes the joint's own `hinge` for a pole that says nothing.",
+        "short": "Nearly straight arms and legs no longer turn about themselves; `solveTwoBone` can go by the joint's own hinge."
+      },
+      {
+        "kind": "fixed",
+        "text": "Somebody in two-sided clothes is solid. The inside of a cloth was taken for the outside of a body, so whoever wore a shirt or a skirt with two faces was hollow: hands went through them and nothing said so. A coat has 115 litres now where it had 75. Linings are left out, layers are one body, and a body that is still hollow is said by name as it is baked; `litresOf` asks any. A file baked before that is hollow is made again by the command and said.",
+        "short": "Bodies in two-sided clothes are solid: hands no longer pass through a shirt or a coat, and a hollow body is named."
+      },
+      {
+        "kind": "fixed",
+        "text": "`FigureWatch` and `driftengine watch` see more and cry wolf less: a slide at the very end of a movement, a toe that is deep in a stair by the shortest way out, a landing that is no slide. A shake is let by in the measure it is told in, and joints can be left out.",
+        "short": "The watch finds slides at a movement's end and toes in stairs, and no longer takes a landing for a slide."
+      },
+      {
+        "kind": "fixed",
+        "text": "A fit says how far the worst joint is past where it goes, before and after, in `past`: an arm that is out of a belly with its elbow the wrong way was called better. And `carryCollars` no longer brings a collar bone ahead that a recording moves itself.",
+        "short": "A fit says how far the worst joint is past its limit, before and after."
+      },
+      {
+        "kind": "fixed",
+        "text": "What comes up out of the ground comes one way. A sole that was in a slope stayed 30 millimetres in it for as long as it was on its way out and then tipped by 20 degrees in one picture, and what is deepest on a slope is told by the slope and not by what is lowest.",
+        "short": "A sole in a slope tips out of it evenly, and no longer all at once."
+      },
+      {
+        "kind": "fixed",
+        "text": "A heel that is up because its ankle goes no farther rises and sinks. It was there in one picture and gone in another, by 65 millimetres; it goes by 23 at most now, and comes down by 10.",
+        "short": "A heel raised for an ankle at its limit rises and sinks in place of being there in one picture and gone in the next."
+      },
+      {
+        "kind": "fixed",
+        "text": "Glass that moves throws its colours in a game that draws a second sun map near the camera. That map kept no glass at all, so a window that slid open or a car that drove by let the sun through as if there were none; near the camera all glass is now read from the finer map.",
+        "short": "Moving glass throws coloured shadows in games with a fine sun map near the camera, where it had none."
+      },
+      {
+        "kind": "fixed",
+        "text": "A mouth that opens wide is closed behind the lips. The lining stood free of them, and whoever looked from the side saw past the corner of the mouth to what was behind the head. The two are joined all the way round now, for every shape of the face.",
+        "short": "No more looking past the corner of an open mouth to what is behind the head."
+      },
+      {
+        "kind": "fixed",
+        "text": "A strong lamp behind somebody no longer shines through them. How far off a lamp's shadow map may be grew with the distance and the slant, up to 85 centimetres at eleven metres, which is more than a trunk is thick: the inside of an arm was a bright patch with a headlight behind it. It is never more than the radius the surface bends with now, and on skin twelve centimetres. A floor, which does not bend, keeps what it needs, so it has no stripes.",
+        "short": "A strong lamp behind somebody no longer shines through their body as a bright patch inside of an arm."
+      }
+    ]
+  },
+  {
     "version": "4.33.0",
     "date": "2026-12-30",
     "packages": [

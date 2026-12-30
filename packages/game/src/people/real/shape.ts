@@ -7,6 +7,8 @@ import { JOINTS, makeRig } from '../rig.ts';
 import type { Rig } from '../rig.ts';
 import type { Look } from '../look.ts';
 import type { PersonFile } from './file.ts';
+import { eyesFeatured, featured } from './named.ts';
+import type { Features } from './named.ts';
 
 /** Numbers that are the same for a face every time it is asked for, between 0 and 1. */
 export function dice(seed: number): () => number {
@@ -27,6 +29,8 @@ export interface Amounts {
   readonly strong: number;
   /** How far along each of the ways that faces differ. */
   readonly ways: readonly number[];
+  /** And what was asked for by name. */
+  readonly features?: Features;
 }
 
 /** The middle of the sliders is the body as it was sculpted. Thinner than that goes less far than heavier does. */
@@ -42,6 +46,7 @@ export function amountsOf(look: Look, ways: number): Amounts {
     heavy: about(look.build, 0.35, 0.42),
     strong: about(look.muscle, 0.4, 0.5),
     ways: own.map((one) => (look.face === 0 ? 0 : one)),
+    ...(look.features === undefined ? {} : { features: look.features }),
   };
 }
 
@@ -64,6 +69,7 @@ export function mixed(file: PersonFile, amounts: Amounts, piece = ''): Float32Ar
       for (let i = 0; i < by.length; i += 1)
         out[first + i] = (out[first + i] as number) + (by[i] as number) * much;
     });
+    if (amounts.features !== undefined) featured(file, out, amounts.features);
   }
   return out;
 }
@@ -106,6 +112,15 @@ export function stanceOf(file: PersonFile, look: Look, amounts: Amounts): Stance
   const from = male.map((p, j) =>
     p.map((one, k) => one + ((female[j]?.[k] ?? one) - one) * amounts.woman),
   );
+  if (amounts.features !== undefined) {
+    const [left, right] = eyesFeatured(file, amounts.features);
+    names.forEach((name, j) => {
+      if (/Eye|Lid/.test(name))
+        (name.startsWith('left') ? left : right).forEach((by, k) => {
+          (from[j] as number[])[k] = ((from[j] as number[])[k] as number) + by;
+        });
+    });
+  }
   const index = (name: string): number => names.indexOf(name);
   const scale = rig.unit / 1.75;
   const size = scale * rig.proportions.head;

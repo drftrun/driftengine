@@ -11,6 +11,7 @@
  * its movement, and in a bent one next to nothing of that is seen.
  */
 import { sizeOf } from '../ikMath.ts';
+import { settle } from '../settling.ts';
 import { apartOf } from './footing.ts';
 import type { LegJoints } from './legBend.ts';
 import { ankle } from './legBend.ts';
@@ -19,7 +20,9 @@ import { ontoInto, places, within } from './standing.ts';
 /** How soon a knee is where its foot has it: a spring that never goes past it, in radians a second. By this a step on the spot has it 20 millimetres off its way at most. */
 const QUICK = 30;
 /** So near to it, in roots of a metre, there is nothing left to even out: a thousandth of a millimetre of a leg. */
-const THERE = 1e-3;
+const THERE = 1e-5;
+/** And of a foot in the air, whose stride goes on: held to the other number it was never done with a step while somebody ran, and the leg swung to and fro by a hand's breadth in every picture. */
+const FLYING = 1e-3;
 /** How far a foot is tipped for it, in radians. */
 const TIPS = 0.4;
 /** No leg is bent for a foot farther off than this much of it, as `bendLeg` has it. */
@@ -45,8 +48,8 @@ export class EvenKnee {
   /** Whether a knee is still on its way to where its foot has it. */
   isBusy = false;
   /** How much more the leg is bent than its movement has it, as a root, and how fast that goes. And what it was told last, and whether it stood then. */
-  private is = 0;
-  private goes = 0;
+  private readonly is = new Float64Array(1);
+  private readonly goes = new Float64Array(1);
   private told = 0;
   private stood = false;
   /** How far its movement has it bent by itself. */
@@ -56,7 +59,7 @@ export class EvenKnee {
   /** Nothing is known of how it was. */
   forget(): void {
     this.isBusy = false;
-    this.is = this.goes = this.told = 0;
+    this.is[0] = this.goes[0] = this.told = 0;
     this.stood = false;
   }
 
@@ -65,7 +68,7 @@ export class EvenKnee {
     const own = shortOf(leg);
     if (whole !== this.isWhole) {
       const more = whole ? own : -own;
-      this.is += more;
+      this.is[0] = (this.is[0] as number) + more;
       this.told += more;
       this.isWhole = whole;
     }
@@ -87,20 +90,23 @@ export class EvenKnee {
     this.told = to;
     this.stood = held;
     if (!this.isBusy) {
-      this.goes = runs;
-      this.is = to;
+      this.goes[0] = runs;
+      this.is[0] = to;
       return;
     }
-    const off = this.is - (runs === 0 ? to : was);
-    const fast = this.goes - runs;
-    const by = (fast + QUICK * off) * dtSec;
-    const left = Math.exp(-QUICK * dtSec);
-    this.goes = runs + (fast - QUICK * by) * left;
-    this.is = to + (off + by) * left;
-    if ((held || flies) && Math.abs(this.is - to) + Math.abs(this.goes - runs) * dtSec < THERE) {
+    /* No faster toward it than a spring still stops in: a goal that fell away and stands leaves it with a speed that takes it past, and past it the leg was held straighter than its foot has it, with its heel tipped for that. */
+    const off = (this.is[0] as number) - to + runs * dtSec;
+    const over = runs - QUICK * off - (this.goes[0] as number);
+    if (flies && off > 0 && over > 0) this.goes[0] = (this.goes[0] as number) + over * 0.5;
+    settle(this.is, this.goes, 0, to, QUICK, dtSec, runs);
+    if (
+      (held || flies) &&
+      Math.abs((this.is[0] as number) - to) + Math.abs((this.goes[0] as number) - runs) * dtSec <
+        (flies ? FLYING : THERE)
+    ) {
       this.isBusy = false;
-      this.is = to;
-      this.goes = runs;
+      this.is[0] = to;
+      this.goes[0] = runs;
       return;
     }
     this.lay(leg, x, y, z, dtSec);
@@ -111,7 +117,7 @@ export class EvenKnee {
     const h = leg.thigh * 3;
     const hx = (ankle[0] as number) - (places[h] as number);
     const hz = (ankle[2] as number) - (places[h + 2] as number);
-    const far = Math.max(0, longOf(leg) - Math.max(0, this.own + this.is) ** 2);
+    const far = Math.max(0, longOf(leg) - Math.max(0, this.own + (this.is[0] as number)) ** 2);
     const down = Math.sqrt(Math.max(0, far * far - hx * hx - hz * hz));
     const rx = (ankle[0] as number) - x;
     const ry = (ankle[1] as number) - y;
@@ -129,9 +135,9 @@ export class EvenKnee {
     ontoInto(this.tilt, 0, rx, ry, rz, rx * k, Math.sin(tips) * long, rz * k);
     if (tips === to) return;
     /* It was as far as it goes, and what is not to be had is not made up for later. */
-    const was = this.is;
-    this.is = shortOf(leg) - this.own;
-    this.goes += (this.is - was) / dtSec;
+    const was = this.is[0] as number;
+    this.is[0] = shortOf(leg) - this.own;
+    this.goes[0] = (this.goes[0] as number) + (this.is[0] - was) / dtSec;
   }
 }
 

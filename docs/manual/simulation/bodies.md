@@ -58,6 +58,19 @@ The same numbers hold everywhere: `solveTwoBone` and `solveChain` take them as `
 is built from them, and DriftAnimator makes movements within them. A joint that nobody said a limit
 of goes anywhere, as before.
 
+An elbow is a ball that `folds`: how far it folds, how far out of that plane its bone goes and how far it turns over
+are asked each by itself, and are the same at every fold. One room for all three let a bent elbow go where no elbow
+goes and stopped a straight one. A person's folds by 155 degrees and turns over by 90 either way.
+
+`freeAxes(joints, limits)` names every way of a joint that nobody said a limit of. A joint with a limit and one way
+left free is mostly a slip of whoever wrote it, so a bake says those by itself.
+
+**A leg has a reader of its own**, since a knee to its side is within every limit there is. `new HumanLegs(joints, parts,
+rest)` keeps the ankle where it is and brings the knee round to where a person's goes, and `legs: true` has `PersonBody`
+do it. Its `room` is how far most people's go: a thigh turned in 12 degrees and out 16, or 42 with the leg drawn up;
+spread 30, or 45 drawn up; lifted 122. Give others for a dancer. Recorded people keep well within it: standing, nine
+of ten are turned between -7 and 20 degrees and spread between 7 and 29.
+
 ## All of it in one object
 
 ```ts sample=body/main.ts#body
@@ -222,6 +235,9 @@ for a material of its own.
 Every joint of an arm can be right and its hand be inside a coat. `bakeSolid(meshes)` makes somebody
 solid, dressed as they are: how far any place near them is from their outside, and which joint that
 part of the outside goes with. It is made once, takes a second or two, and answers in any pose.
+Clothes with two faces are no trouble: their insides are left out, and layers count as one body. `litresOf(solid)`
+says how much there is of somebody: about as many litres as they have kilograms, and more in a coat. One that is
+hollow, which hands go through, is named as it is made.
 
 `new BodyTouch(skeleton, solid, hands, { limits })` then does two things. It brings a hand or a
 forearm that is too deep out to the surface, starting a little before it is needed and letting go
@@ -267,10 +283,21 @@ that are past their ends, `checkTouch` finds a hand that is inside the body, one
 and is in the air, and one that jumps, and `refuseClips` throws with all of it. `checkSkin` finds
 hard parts that shrink because two joints share them.
 
-The baker does the same from a file beside the model:
+`checkShown` asks the same of a movement as your game plays it: with the rules in steps, a hand bent onto
+something, and frames that are not all as long as each other. It answers with a joint that turns another
+way from one frame to the next, one that is off the way it was going, and one that stands still in one frame and
+goes twice as far in the next:
+
+```ts sample=snippets/people.ts#shown
+/** A climb as the game plays it: the rules in steps, a picture between two of them, at four rates of pictures, two of them uneven. A build stops on what is past. */
+export const climbIsShown = (begins: () => ShownPlay): void =>
+  refuseClips(checkShown('climb', skeleton.joints, begins, { seconds: 1.4, degrees: 20 }));
+```
+
+The baker, a task of [`@driftengine/cli`](../content/cli.md), does the same from a file beside the model:
 
 ```sh
-npx tsx scripts/bake.ts person.glb --limits body.json
+npx driftengine bake person.glb --limits body.json
 ```
 
 ```json

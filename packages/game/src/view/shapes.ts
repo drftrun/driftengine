@@ -17,8 +17,11 @@ import type {
   SurfaceTextureHandle,
 } from '@driftengine/core';
 import { linearColor } from '../runtime/math.ts';
+import type { ComponentData } from '../project/types.ts';
 import type { Play } from '../runtime/play.ts';
 import type { Thing } from '../runtime/thing.ts';
+import type { Baked, LitCopy } from './baked.ts';
+import { lookOfShape } from '../light/looks.ts';
 import type { Images } from './images.ts';
 import { surfaceOf } from '../project/surfaceTable.ts';
 import { Dressed } from './dressed.ts';
@@ -53,6 +56,8 @@ interface Batch {
   readonly mirror: { of: MirrorHandle; readonly strength: number };
   /** Which places its things were last drawn at: one put somewhere at once never moved, and is there all the same. */
   stood: number;
+  /** Which of the lit meshes it is drawn with, for things that wear baked light. */
+  readonly worn: number | null;
 }
 
 const MAPS = ['bumps', 'surfaceMap', 'glowMap', 'heights'] as const;
@@ -75,6 +80,12 @@ const LOOKS = [
   'mirror',
   'glow',
 ] as const;
+
+/** Room for so many, with a place on a page of light for each where they wear one. */
+const roomFor = (capacity: number, isLit: boolean): MeshInstances => ({
+  ...createMeshInstances(capacity),
+  ...(isLit ? { lightmapRegions: new Float32Array(capacity * 4) } : {}),
+});
 
 const tint: [number, number, number] = [1, 1, 1];
 const round = (value: number): string => value.toFixed(3);
@@ -108,13 +119,25 @@ export class Shapes {
     private readonly renderer: RendererApi,
     private readonly images: Images,
     private readonly shading: Shading,
+    private readonly baked: Baked | null = null,
   ) {}
+
+  /** Where on the baked light a thing is, or null for one that is lit live. */
+  private litOf(play: Play, thing: Thing): LitCopy | null {
+    const [copy] = this.baked?.of(thing.id) ?? [];
+    if (copy === undefined || this.baked === null || this.shading.on(thing) !== null) return null;
+    const look = lookOfShape(play.project, thing);
+    return look !== null && this.baked.isAsLit(copy, look, thing.node.worldMatrix) ? copy : null;
+  }
 
   private keyOf(play: Play, thing: Thing): string {
     const c = surfaceOf(play.project, thing.data('shape'));
     const size = thing.triple('shape', 'size');
     const opacity = Number(c['opacity']);
+    const lit = this.litOf(play, thing);
     return [
+      /* What wears baked light is drawn with a mesh of its own, whose corners say where on a page they are. */
+      lit === null ? '' : `lit ${this.baked?.version} ${lit.worn}`,
       size.map(round).join('x'),
       ...LOOKS.map((name) => c[name] ?? ''),
       c['texture'] === null && c['pattern'] === 'none' && !MAPS.some((name) => c[name] != null)
@@ -165,7 +188,7 @@ export class Shapes {
       old.dirty = true;
       if (old.data.capacity < things.length) {
         this.renderer.disposeInstanced(old.handle);
-        old.data = createMeshInstances(Math.ceil(things.length * 1.5));
+        old.data = roomFor(Math.ceil(things.length * 1.5), old.worn !== null);
         old.handle = this.renderer.createInstanced(old.mesh, old.data.capacity);
       }
       return old;
@@ -175,6 +198,20 @@ export class Shapes {
     const size = first.triple('shape', 'size');
     const surface = new Dressed(this.images, c, { doubleSided: c['kind'] === 'plane' });
     const { lit } = surface;
+    const inLight = this.litOf(play, first);
+    const worn = inLight === null ? undefined : this.baked?.worn[inLight.worn];
+    if (worn !== undefined) {
+      const room = roomFor(Math.max(4, Math.ceil(things.length * 1.25)), true);
+      surface.wearLight(worn);
+      return {
+        ...this.plainBatch(c, size, surface, first, things),
+        meshKey: '',
+        mesh: worn.mesh,
+        data: room,
+        handle: this.renderer.createInstanced(worn.mesh, room.capacity, { cull: true }),
+        worn: inLight?.worn ?? null,
+      };
+    }
     const meshKey = `${String(c['kind'])}|${size.map(round).join('x')}${lit ? '|lit' : ''}`;
     let shared = this.meshes.get(meshKey);
     if (shared === undefined) {
@@ -189,10 +226,24 @@ export class Shapes {
     shared.users += 1;
     const data = createMeshInstances(Math.max(4, Math.ceil(things.length * 1.25)));
     return {
+      ...this.plainBatch(c, size, surface, first, things),
       meshKey,
       mesh: shared.mesh,
       data,
       handle: this.renderer.createInstanced(shared.mesh, data.capacity, { cull: true }),
+      worn: null,
+    };
+  }
+
+  /** What a batch is whatever it is drawn with. */
+  private plainBatch(
+    c: Readonly<ComponentData>,
+    size: readonly [number, number, number],
+    surface: Dressed,
+    first: Thing,
+    things: readonly Thing[],
+  ): Omit<Batch, 'meshKey' | 'mesh' | 'data' | 'handle' | 'worn'> {
+    return {
       things: [...things],
       surface,
       shadow: c['shadow'] === true,
@@ -252,7 +303,10 @@ export class Shapes {
     for (const thing of play.having('shape'))
       looks +=
         (thing.memory.has('roams') ? 3 : 0) + thing.look + (thing.shown ? 1 : 0) * 7 + thing.serial;
-    looks += this.shading.version * 101;
+    looks +=
+      this.shading.version * 101 +
+      (this.baked?.version ?? 0) * 1009 +
+      (this.baked?.isOff === true ? 13 : 0);
     if (play !== this.last || play.census !== this.census || looks !== this.looks) {
       this.last = play;
       this.census = play.census;
@@ -267,6 +321,8 @@ export class Shapes {
         moving ||= moved(thing);
       }
       if (!moving && !batch.dirty && stood === batch.stood) continue;
+      /* Something in it was put somewhere else, so it wears that light no more: sorted again for the next picture. */
+      if (batch.worn !== null && stood !== batch.stood && batch.stood !== 0) this.looks = -1;
       batch.dirty = moving;
       batch.stood = stood;
       const { data } = batch;
@@ -277,6 +333,11 @@ export class Shapes {
         const { color } = surfaceOf(play.project, thing.data('shape'));
         linearColor(String(color), tint);
         data.tints.set(tint, i * 3);
+        if (batch.worn === null || data.lightmapRegions === undefined) continue;
+        const copy = this.baked?.of(thing.id)[0]?.copy ?? 0;
+        const regions = this.baked?.worn[batch.worn]?.piece.regions;
+        if (regions !== undefined)
+          data.lightmapRegions.set(regions.subarray(copy * 4, copy * 4 + 4), i * 4);
       }
       this.renderer.uploadInstanced(batch.handle, data);
     }

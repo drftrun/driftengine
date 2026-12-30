@@ -21,7 +21,7 @@ import { LIMBS } from './limbWeight.ts';
 /** How much a hand's speed changes in a second at most, in metres a second, for arms of half a metre: what people who throw and strike do is under it. */
 const MOST = 125;
 /** Nearer than this to where it is to be, in metres, it is there. */
-const THERE = 1e-4;
+const THERE = 1e-6;
 
 interface Hand {
   readonly root: number;

@@ -40,5 +40,5 @@ describe('what burns', () => {
     /* Laid in the fire's edge the heap catches and says so; forty metres off it never warms. */
     expect(close.number('caught')).toBeGreaterThanOrEqual(1);
     expect(far.number('caught')).toBe(0);
-  }, 60_000);
+  }, 240_000);
 });

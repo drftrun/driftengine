@@ -83,6 +83,8 @@ import type { AssetSource } from './view/images.ts';
 const NAME = 'driftgame:name';
 /** Where the player's choice of detail is kept: a grade, or auto. */
 const DETAIL = 'driftgame:detail';
+/** The highest grade this machine held, by the card it was held on: one that was too much is not tried again the next time. */
+const HIGHEST = 'driftgame:highest';
 
 /** A line for the console: what a script printed, or what went wrong. */
 export interface LogLine {
@@ -1229,11 +1231,25 @@ export class GamePlayer {
 
   /** A governor over the grades, from the one in force. See `LevelGovernor`. */
   private governLevels(): LevelGovernor {
-    return new LevelGovernor({
+    const { store } = this.options;
+    const card = this.view.renderer.rendererName;
+    const [on, highest] = (store?.read(HIGHEST) ?? '').split('|');
+    const governor = new LevelGovernor({
       levels: GRADES.length,
       start: GRADES.indexOf(this.grade),
-      apply: (level) => this.applyGrade(GRADES[level] ?? this.grade),
+      ...(on === card && GRADES.includes(highest as Grade)
+        ? { highest: GRADES.indexOf(highest as Grade) }
+        : {}),
+      apply: (level) => {
+        this.applyGrade(GRADES[level] ?? this.grade);
+        if (governor.highest < GRADES.length - 1)
+          store?.write(HIGHEST, `${card}|${GRADES[governor.highest]}`);
+      },
     });
+    /* It was built for more than this machine held the last time. */
+    const start = GRADES[governor.level] ?? this.grade;
+    if (start !== this.grade) this.applyGrade(start);
+    return governor;
   }
 
   /** A grade, while the game plays: what the renderer is asked for, and the view's own work. */

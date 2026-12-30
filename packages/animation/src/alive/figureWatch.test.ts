@@ -4,7 +4,10 @@ import { JointLimits } from '../limits.ts';
 import { personLimits } from '../personLimits.ts';
 import type { Pose } from '../pose.ts';
 import { FRAME, JOINTS, PARTS, about, at, of, standing, turned } from './fixture.ts';
+import { Skeleton } from '../skeleton.ts';
+import { unevenPictures } from '../checkShown.ts';
 import { FigureWatch } from './figureWatch.ts';
+import type { GroundAt } from './unevenGround.ts';
 import type { FigureFound, WatchOptions } from './figureWatch.ts';
 
 /** Everything that is found of so many pictures of somebody. */
@@ -26,6 +29,17 @@ const kinds = (all: readonly FigureFound[]): string[] =>
 /** How a joint hangs from the one above it. */
 const pose3 = (pose: Pose, name: string, by: readonly [number, number, number]): void =>
   pose.translation.set(by, of(name) * 3);
+
+/** How far ahead a joint of somebody who stands at nought is. */
+const standIn = (name: string): number => {
+  const pose = standing();
+  const skeleton = new Skeleton(
+    JOINTS,
+    new Float32Array(JOINTS.length * 16).map((_, i) => ((i % 16) % 5 === 0 ? 1 : 0)),
+  );
+  skeleton.applyPose(pose);
+  return skeleton.world[of(name) * 16 + 14]!;
+};
 
 describe('a figure that is watched as it is drawn', () => {
   it('HAS NOTHING SAID OF IT WHERE NOTHING IS WRONG: somebody who breathes, and walks with feet that stay', () => {
@@ -63,6 +77,62 @@ describe('a figure that is watched as it is drawn', () => {
     ).toEqual([]);
   });
 
+  it('LETS BY OF A SHAKE AS MUCH AS IT SAYS, in the measure a shake is told in', () => {
+    /* A hand that goes so many millimetres to either side of where it is, there in one picture and back in the next. */
+    const shakes = (mm: number, options: WatchOptions = {}): readonly FigureFound[] =>
+      found(
+        60,
+        (k) => {
+          const pose = standing();
+          const [x, y, z] = pose.translation.subarray(of('leftHand') * 3, of('leftHand') * 3 + 3);
+          pose3(pose, 'leftHand', [x! + ((k % 2) * 2 - 1) * (mm / 1000), y!, z!]);
+          return { pose };
+        },
+        options,
+      );
+    expect(shakes(1.5)).toEqual([]);
+    const [one] = shakes(2.5);
+    expect(one).toMatchObject({ kind: 'shakes', name: 'leftHand' });
+    expect(one!.much).toBeCloseTo(2.5, 2);
+    expect(kinds(shakes(0.6, { lets: { shakes: 0.5 } }))).toContain('shakes leftHand');
+    expect(shakes(0.4, { lets: { shakes: 0.5 } })).toEqual([]);
+  });
+
+  it('FINDS NOTHING IN A QUICK MOVEMENT FOR ITS PICTURES BEING UNEVEN, a short one after a long one', () => {
+    /* A forearm that comes back at the end of a throw: the same whether each picture is as long as the next or not. */
+    const throws = (t: number): Pose =>
+      turned(standing(), 'leftUpperArm', about([1, 0, 0], -1.1 + 1.1 * Math.cos(t * 15)));
+    for (const next of [() => 1 / 60, unevenPictures(57), unevenPictures(45)]) {
+      const watch = new FigureWatch(JOINTS, PARTS, standing());
+      let t = 0;
+      for (let k = 0; k < 200; k += 1) {
+        const dt = next();
+        t += dt;
+        watch.see(throws(t), at(0, 0, 0), dt, { stands: true });
+      }
+      expect(watch.found().map(({ says }) => says)).toEqual([]);
+    }
+  });
+
+  it('LEAVES WHAT IT IS TOLD TO, and all that hangs from that, but for a number that is none', () => {
+    const wild = (k: number): Pose =>
+      turned(standing(), 'leftUpperArm', about([1, 0, 0], k < 30 ? 0 : -1.2));
+    expect(kinds(found(60, (k) => ({ pose: wild(k) })))).toContain('leaps leftHand');
+    expect(found(60, (k) => ({ pose: wild(k) }), { leaves: ['leftUpperArm'] })).toEqual([]);
+    /* The arm turns and the hand is not watched: the arm is still said. */
+    expect(kinds(found(60, (k) => ({ pose: wild(k) }), { leaves: ['leftForearm'] }))).toEqual([
+      'jerks leftUpperArm',
+    ]);
+    const none = standing();
+    none.rotation[of('leftHand') * 4] = Number.NaN;
+    expect(kinds(found(3, () => ({ pose: none }), { leaves: ['leftHand'] }))).toEqual([
+      'lost leftHand',
+    ]);
+    expect(() => new FigureWatch(JOINTS, PARTS, standing(), { leaves: ['noTail'] })).toThrow(
+      /noTail/,
+    );
+  });
+
   it('SAYS WHICH FOOT SLIDES WHILE IT STANDS, and which is in the ground or over it', () => {
     const skates = found(60, (k) => ({ m: at(0, 0.8 * k * FRAME, 0) }));
     expect(kinds(skates)).toEqual(expect.arrayContaining(['slides leftToe', 'slides rightToe']));
@@ -73,11 +143,58 @@ describe('a figure that is watched as it is drawn', () => {
     expect(kinds(found(60, () => ({ m: at(0, 0, 0, 0.08) }), { ground: () => 0 }))).toEqual([
       'floats feet',
     ]);
+    /* On the edge of a step with the toes over the drop they stand, and a hand farther out they do not. */
+    const edge =
+      (z: number): GroundAt =>
+      (_x, at) =>
+        at < z ? 0 : -0.3;
+    const [toe, heel] = ['leftToe', 'leftFoot'].map((name) => standIn(name));
+    expect(toe).toBeGreaterThan(heel!);
+    expect(found(60, () => ({}), { ground: edge((toe! + heel!) / 2) })).toEqual([]);
+    expect(kinds(found(60, () => ({}), { ground: edge(heel! - 0.05) }))).toEqual(['floats feet']);
     /* By the ground as it is, where that is told. */
     const watch = new FigureWatch(JOINTS, PARTS, standing(), { ground: () => 0.5 });
     for (let k = 0; k < 60; k += 1)
       watch.see(standing(), at(0, 0, 0, 0.5), FRAME, { stands: true });
     expect(watch.found()).toEqual([]);
+  });
+
+  it('TELLS HOW DEEP A TOE IS IN THE FACE OF A STEP BY THE SHORTEST WAY OUT, and not by how high the step is', () => {
+    const toe = standIn('leftToe');
+    /* A step 17 centimetres high, whose face is so far behind the ball of a foot that stands before it. */
+    const step =
+      (into: number): GroundAt =>
+      (_x, z) =>
+        z > toe - into ? 0.17 : 0;
+    expect(found(60, () => ({}), { ground: step(0.01) })).toEqual([]);
+    const deep = found(60, () => ({}), { ground: step(0.06) });
+    expect(kinds(deep)).toEqual(['sinks leftToe', 'sinks rightToe']);
+    /* Six centimetres back and it is out. In a floor it is as deep as it is under it. */
+    expect(Math.abs(deep[0]!.much - 60)).toBeLessThanOrEqual(10);
+    const floor = found(60, () => ({ m: at(0, 0, 0, -0.06) }), { ground: () => 0 });
+    expect(floor[0]!.much).toBeCloseTo(60, 0);
+    /* And one that is brought through the face of a step, high over the lower one, goes along no ground there. */
+    const through = found(20, (k) => ({ m: at(0, 3 * k * FRAME - 0.5, 0, 0.05) }), {
+      ground: step(0),
+      lets: { leaps: 999, floats: 999, sinks: 999 },
+    });
+    expect(through).toEqual([]);
+  });
+
+  it('SAYS NOTHING OF THE LAST PICTURES BEFORE A FOOT IS DOWN, in which it is low and still goes ahead, and of a foot that goes along at one height it does', () => {
+    /* The ball of it 30, 20, 11, 6 and 1 millimetres over the floor while it comes to rest: 1.2, 0.9, 0.6, 0.38 and 0.12 metres a second. */
+    const highs = [0.03, 0.02, 0.011, 0.006, 0.001, 0, 0];
+    const goes = [0, 0.02, 0.035, 0.045, 0.0514, 0.0534, 0.0534];
+    const comes = (at0: readonly number[]) => (k: number) => {
+      const i = Math.max(0, Math.min(6, k - 20));
+      const pose = standing();
+      pose.translation[of('leftToe') * 3 + 1]! += at0[i] as number;
+      pose.translation[of('leftToe') * 3 + 2]! += (goes[i] as number) - 0.0534;
+      return { pose };
+    };
+    const lets = { leaps: 999, shakes: 999, jerks: 999, slides: 120 };
+    expect(found(60, comes(highs), { lets })).toEqual([]);
+    expect(kinds(found(60, comes([0, 0, 0, 0, 0, 0, 0]), { lets }))).toEqual(['slides leftToe']);
   });
 
   it('SAYS WHICH JOINT IS PAST WHERE IT GOES, by its limits, and what is not a number', () => {
@@ -316,6 +433,29 @@ describe('a figure that is watched as it is drawn', () => {
     for (let k = 0; k < 90; k += 1)
       watch.see(cut(k), at(0, 0, 0), FRAME, { stands: true, told: cut(k) });
     expect(kinds(watch.found())).toContain('leaps leftHand');
+  });
+
+  it('ASKS OF WHAT IS DRAWN ALONE WHERE THE MOVEMENT IT WAS GIVEN IS SUDDENLY ANOTHER, and lets it go as far as the hardest there is', () => {
+    /* Somebody who is told to do something else from one picture to the next, and is drawn going over to it, a share of what is left in each. */
+    const goes = (share: number, by: number): readonly string[] => {
+      const watch = new FigureWatch(JOINTS, PARTS, standing(), { lets: { jerks: 999 } });
+      let left = 1;
+      for (let k = 0; k < 90; k += 1) {
+        const told = turned(standing(), 'leftUpperArm', about([1, 0, 0], k < 45 ? 0 : by));
+        if (k >= 45) left *= 1 - share;
+        const pose = turned(
+          standing(),
+          'leftUpperArm',
+          about([1, 0, 0], k < 45 ? 0 : by * (1 - left)),
+        );
+        watch.see(pose, at(0, 0, 0), FRAME, { stands: true, told });
+      }
+      return kinds(watch.found());
+    };
+    /* The hand is 40 cm somewhere else at once, and is drawn 13 cm of that farther on in the first picture. */
+    expect(goes(0.3, -0.8)).toEqual([]);
+    expect(goes(0.6, -0.8)).toContain('leaps leftHand');
+    expect(goes(1, -0.8)).toContain('leaps leftHand');
   });
 
   it('LEAVES OUT A PICTURE THAT CAME A MOMENT AFTER THE LAST, and has its time in the next one', () => {

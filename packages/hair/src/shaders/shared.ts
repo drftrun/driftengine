@@ -1,4 +1,5 @@
 /** What every step of drawing hair reads: the frame, its lamps, and how light passes through hair. WGSL, written by hand: compute has no other backend. */
+import { HAZE_FLOATS, HAZE_STRUCT_WGSL } from '@driftengine/core';
 import { SEED_FLOATS } from '../grow.ts';
 
 export const MOST_LAMPS = 16;
@@ -39,11 +40,13 @@ export const FRAME = {
   veil: 108 + 32,
   /** How large a place of that picture is at the head, in metres, and how far the head is. */
   more: 108 + 36,
+  /** What lies between the eye and it: `writeHaze` of the engine. */
+  haze: 108 + 40,
 } as const;
-export const FRAME_FLOATS = FRAME.more + 4;
+export const FRAME_FLOATS = FRAME.haze + HAZE_FLOATS;
 export const LAMP_FLOATS = 16;
 
-export const SHARED_WGSL = /* wgsl */ `
+export const SHARED_WGSL = /* wgsl */ `${HAZE_STRUCT_WGSL}
 struct Frame {
   clip: mat4x4f,
   model: mat4x4f,
@@ -63,6 +66,7 @@ struct Frame {
   solids: array<vec4f, ${MOST_SOLIDS * 2}>,
   veil: vec4f,
   more: vec4f,
+  haze: Haze,
 }
 struct Lamp {
   /* Where it is and how far it reaches; its colour and how large it is; where it points and the cosine it ends at; the cosine it is whole to, a falloff of its own. */
@@ -84,8 +88,11 @@ if (SEED_FLOATS !== 16) throw new Error('hair: a seed is four rows, and the shad
 
 /** What the solids leave of what sets out along a way. */
 export const PAST_WGSL = /* wgsl */ `
-/* What the head, the neck and the shoulders leave of light that comes along \`toward\`, soft at their edges as light is. */
-fn pastSolids(p: vec3f, toward: vec3f, far: f32) -> f32 {
+/*
+ * What the head, the neck and the shoulders leave of light that comes along \`toward\`, soft at their edges as light is: over a finger's width where the hair
+ * lies on them, and over \`soft\` more for each metre it hangs behind. Over the one width everywhere, a lamp behind a head drew a line across its crown.
+ */
+fn pastSolids(p: vec3f, toward: vec3f, far: f32, soft: f32) -> f32 {
   var left = 1.0;
   for (var k = 0u; k < u32(frame.counts.w); k++) {
     let a = frame.solids[k * 2u];
@@ -104,7 +111,8 @@ fn pastSolids(p: vec3f, toward: vec3f, far: f32) -> f32 {
     if (t <= 0.0 || t >= far) { continue; }
     let miss = length(p + toward * t - a.xyz - u * s);
     /* What lies on it is not in it: from a hair's own place outward it is clear. */
-    left *= smoothstep(0.84, 1.04, miss / a.w);
+    let half = 0.1 + soft * t / a.w;
+    left *= smoothstep(0.94 - half, 0.94 + half, miss / a.w);
   }
   return left;
 }

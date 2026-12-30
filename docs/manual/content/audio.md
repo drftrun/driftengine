@@ -10,7 +10,7 @@ plain: ['AnalyserNode']
 
 `@driftengine/audio` is the engine's sound: a mix built as a tree of buses, sounds addressed by
 name, layered music with live kick detection, sounds placed in the world with rooms and walls
-between them, and synthesis, so a game is never silent while its files are missing. It is 10.4 KB
+between them, and synthesis, so a game is never silent while its files are missing. It is 10.9 KB
 gzipped on top of core, and a build that never places a sound in the world does not carry the
 panner.
 

@@ -35,6 +35,8 @@ export interface CodeEditor {
   goTo(place: number | { readonly from: number }): void;
   /** What the right button offers over the code. */
   menu(): MenuEntry[];
+  /** Of a script that is seen as nodes: whether it is just now, so that a game that is started is played beside them and not in their place. */
+  isDrawn?(): boolean;
   dispose(): void;
 }
 

@@ -11,7 +11,8 @@ import { answerEtc2Request } from './etc2Answer.ts';
 import type { Etc2Request } from './etc2Answer.ts';
 import { DrftLoader, imageTypeFor, isRawCodec } from './drftLoader.ts';
 import type { DrftLoaderOptions } from './drftLoader.ts';
-import { writeDrft } from '@driftengine/drft';
+import { gameKey, keysInBuild, newGameKey, sealDrft, writeDrft } from '@driftengine/drft';
+import type { KeySource } from '@driftengine/drft';
 import type { DrftMaterial } from '@driftengine/drft';
 import type { MeshData, RendererApi, ShadowCasterSink } from '@driftengine/core';
 
@@ -611,6 +612,31 @@ test('a model is fetched through the capability rather than the global', async (
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+test('A SEALED MODEL LOADS WITH ITS KEY, and without one a game can say that and nothing else', async () => {
+  const text = newGameKey();
+  const plain = writeDrft({ meshes: [triangle()], materials: [material({ name: 'wall' })] });
+  const sealed = await sealDrft(plain, { key: await gameKey(text), id: 'chapter-2' });
+  const loaded = async (keys?: KeySource): Promise<DrftLoader> => {
+    const loader = new DrftLoader(fakeRenderer(), {
+      fetchImpl: () => Promise.resolve(new Response(sealed.slice(0))),
+      ...(keys === undefined ? {} : { keys }),
+    });
+    await loader.load('hall.drft', { fit: 'none' });
+    for (let i = 0; i < 20; i++) loader.update(1 / 60);
+    return loader;
+  };
+  const open = await loaded(keysInBuild({ 'chapter-2': text }));
+  expect(open.progress.partsDone).toBe(1);
+  expect(open.progress.sealed).toBeUndefined();
+  const none = await loaded(keysInBuild({}));
+  expect([none.progress.phase, none.progress.sealed]).toEqual(['failed', 'no key']);
+  expect((await loaded(keysInBuild({ 'chapter-2': newGameKey() }))).progress.sealed).toBe(
+    'wrong key',
+  );
+  /* And a game that never heard of keys is told what the file is, where it said an unknown chunk. */
+  expect((await loaded()).progress.sealed).toBe('no key');
 });
 
 /**

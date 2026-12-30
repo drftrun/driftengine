@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { modelKeyOf, switchesOf } from './surfaceCode.ts';
 import {
   SKIN_MEAN_EXIT,
   anisotropicModel,
@@ -7,6 +8,7 @@ import {
   eyeModel,
   finishModel,
   hairModel,
+  lightmapModel,
   packModel,
   skinModel,
   skinProfileDistance,
@@ -109,6 +111,40 @@ describe('packModel', () => {
     expect(packed(hairModel(), false, out, true)[6]).toBe(0);
     expect(packed(skinModel(), false, out, true)[6]).toBe(0);
     expect(packed(null, false, out)).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+  });
+
+  it('A COAT OVER A PAGE IS SAID IN THE ONE LANE THAT IS LEFT, how much and how rough, and which way it faces by its sign', () => {
+    const out = new Float32Array(8);
+    const lane = (options: Parameters<typeof lightmapModel>[0]): number => {
+      packModel(lightmapModel(options), true, out);
+      return out[5] as number;
+    };
+    const read = (x: number): readonly [number, number] => {
+      const whole = Math.floor(Math.abs(x) + 1e-4);
+      return [whole / 100, Math.abs(x) - whole];
+    };
+    expect(lane({})).toBe(0);
+    for (const [coat, coatRoughness] of [
+      [1, 0.03],
+      [0.4, 0],
+      [0.02, 0.8],
+    ] as const) {
+      const [much, rough] = read(lane({ coat, coatRoughness }));
+      expect(much).toBeCloseTo(coat, 5);
+      expect(rough).toBeCloseTo(coatRoughness, 4);
+    }
+    /* As rough as can be is not the next coat with none. */
+    expect(read(lane({ coat: 0.5, coatRoughness: 1 }))).toEqual([0.5, expect.closeTo(1, 2)]);
+    expect(lane({ coat: 0.5, coatNormal: 'surface' })).toBeLessThan(0);
+    expect(() => lightmapModel({ coat: 2 })).toThrow('coat');
+    /* A program of its own, so that a page without a coat goes on paying for none. */
+    expect([modelKeyOf(lightmapModel()), modelKeyOf(lightmapModel({ coat: 1 }))]).toEqual([
+      'lightmap',
+      'lightmap:coat',
+    ]);
+    expect([switchesOf('lightmap'), switchesOf('lightmap:coat'), switchesOf('custom:abc')]).toEqual(
+      [['MODEL_LIGHTMAP'], ['MODEL_LIGHTMAP', 'MODEL_FINISH'], ['MODEL_CUSTOM']],
+    );
   });
 
   it('refuses a number out of its range by name, and freezes what it makes', () => {

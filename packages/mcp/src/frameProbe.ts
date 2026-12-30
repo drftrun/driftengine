@@ -291,8 +291,10 @@ export function timeFrames(): void {
   };
 }
 
-/** A function as the browser is given it: its own source, called with what can be written as JSON. */
+/** A function as the browser is given it: its own source, called with what can be written as JSON, and what it answers. */
 export const inPage = <G extends readonly unknown[]>(
-  probe: (...given: G) => void,
+  probe: (...given: G) => unknown,
   ...given: G
-): string => `(${probe.toString()})(${given.map((one) => JSON.stringify(one)).join(', ')});`;
+): string =>
+  /* A compiler that keeps functions' names calls this for each, and there is none in the page. */
+  `(() => { const __name = (made) => made; return (${probe.toString()})(${given.map((one) => JSON.stringify(one)).join(', ')}); })();`;

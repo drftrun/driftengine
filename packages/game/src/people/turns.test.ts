@@ -1,5 +1,6 @@
 /** One of the people made here who turns where they stand, sets off and stops, watched as they are drawn: no knee twitches as a foot is picked up, and no foot loses its speed in the air as one movement becomes another. */
-import { FigureWatch, PersonBody, Skeleton, createPose } from '@driftengine/animation';
+import { FigureWatch, PersonBody, Skeleton, checkShown, createPose } from '@driftengine/animation';
+import type { ShownPlay } from '@driftengine/animation';
 import { describe, expect, it } from 'vitest';
 
 import { figureOf } from './figure.ts';
@@ -108,4 +109,80 @@ describe('somebody whose movement becomes another', () => {
       }
     },
   );
+});
+
+describe('somebody in a very quick change', () => {
+  /** From six tenths of a second on, over so many. */
+  const over = (t: number, lasts: number): number =>
+    lasts > 0 ? Math.min(1, Math.max(0, (t - 0.6) / lasts)) : t >= 0.6 ? 1 : 0;
+  /** So fast, which way they face, what they do and how fast that is played, at any second. */
+  type Quick = (t: number) => readonly [v: number, yaw: number, name: string, rate: number];
+  const turns =
+    (lasts: number, degrees: number): Quick =>
+    (t) => [0, (over(t, lasts) * degrees * Math.PI) / 180, 'stand', 1];
+  const sets =
+    (name: string, pace: number, rate: number, lasts: number, begins: boolean): Quick =>
+    (t) => {
+      const u = over(t, lasts);
+      return [pace * (begins ? u : 1 - u), 0, t >= 0.6 === begins ? name : 'stand', rate];
+    };
+  const played = (goes: Quick, into: number) => (): ShownPlay => {
+    const skeleton = new Skeleton(SKELETON_JOINTS, rig.inverseBind);
+    const person = new PersonBody(skeleton, {
+      person: PERSON_PARTS,
+      rest,
+      limits: bodyLimits(rig),
+    });
+    const told = createPlaced(createPose(JOINTS.length));
+    let [was, at, z] = ['', 0, 0];
+    return {
+      show(_, dt, t) {
+        const [v, yaw, name, rate] = goes(t);
+        const { seconds } = motionNamed(name) ?? { seconds: 1 };
+        z += v * dt;
+        if (name !== was) {
+          at = into * seconds;
+          if (was !== '') person.begins({ seconds: 0.2 });
+          was = name;
+        }
+        at += rate * dt;
+        playMotion(rig, name, at % seconds, told);
+        person.pose.translation.set(told.pose.translation);
+        person.pose.rotation.set(told.pose.rotation);
+        person.pose.scale.set(told.pose.scale);
+        const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
+        const model = [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, z, 1];
+        person.show(model, dt, { stands: true });
+        return { pose: person.shown, at: model };
+      },
+    };
+  };
+  /* A walk by itself has twenty-seven, and a run eighty-one. The joint of a hip that is turned with its body has 29, 38 and 57 of its own in the three turns, which no leg can do anything about. It was 52, 72, 151, 119, 101, 91 and 48. */
+  it.each([
+    ['is round in 0.2 seconds', turns(0.2, 180), 60, 20],
+    ['is round in 0.15', turns(0.15, 180), 68, 20],
+    ['is round in a tenth', turns(0.1, 180), 90, 36],
+    ['sets off to a run in a quarter of one', sets('run', 4.9, 4.9 / 4.3, 0.27, true), 96, 22],
+    ['is at a run at once', sets('run', 4.9, 4.9 / 4.3, 0, true), 106, 24],
+    ['sets off to a walk', sets('walk', 1.42, 1, 0.13, true), 56, 19],
+    ['stops dead from a walk', sets('walk', 1.42, 1, 0, false), 60, 15],
+  ] as const)('HAS NO LEG THROWN who %s', (what, goes, millimetres, degrees) => {
+    for (let k = 0; k < 6; k += 1) {
+      const found = checkShown(what, SKELETON_JOINTS, played(goes, k / 6), {
+        seconds: 1.6,
+        rates: [
+          { hz: 57, isUneven: false },
+          { hz: 110, isUneven: false },
+        ],
+        millimetres,
+        degrees,
+      });
+      expect(
+        found
+          .filter(({ name, kind }) => LEGS.test(name) && kind !== 'stands still')
+          .map(({ says }) => says),
+        `from ${k} of 6`,
+      ).toEqual([]);
+    }
+  });
 });

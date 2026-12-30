@@ -76,6 +76,29 @@ const playerBefore = { x: 0, y: 0, z: 0 };
 
 and copies the current position into it at the start of each step, before moving.
 
+The same goes for every number a picture is worked out from: how far through a climb somebody is, how
+long ago a blow was, how full a bar. Read as the rules left it, such a number stands still in one
+frame and goes twice as far in the next, and the pose that is worked out from it does the same. At an
+even 60 Hz every frame falls on a step and you see nothing of it, so look at 144. `BetweenSteps` keeps
+the last two of a number:
+
+```ts sample=snippets/loop.ts#counted
+/** How far through a climb somebody is, from 0 to 1, as the rules count it and as it is drawn. */
+const through = new BetweenSteps();
+
+export const climbs = (climbed: (through: number) => void): (() => void) =>
+  startLoop({
+    simulate(dt) {
+      if (through.now < 1) through.step(Math.min(1, through.now + dt / 1.2));
+      /* It begins again: said to, or it would run back through the whole of it. */
+      else through.cut(0);
+    },
+    render(alpha) {
+      climbed(through.at(alpha));
+    },
+  });
+```
+
 ## Animating what isn't simulated
 
 `frameDt` is the time since the last drawn frame, clamped by `maxFrameTime` (a quarter of a second
@@ -97,6 +120,11 @@ function follow(x: number, y: number, z: number, frameDt: number): void {
   camera.position[1] = eye.y;
   camera.position[2] = eye.z;
   camera.lookAt(x, y + 0.6, z);
+  camera.fovYDeg = toolView?.fovYDeg ?? 55;
+  if (toolView !== null) {
+    [camera.position[0], camera.position[1], camera.position[2]] = toolView.eye;
+    camera.lookAt(...toolView.at);
+  }
   camera.updateMatrices(renderer.cssHeight > 0 ? renderer.cssWidth / renderer.cssHeight : 1);
 }
 ```
@@ -115,6 +143,11 @@ menu instead of freezing on whatever frame was last drawn.
 
 ```ts sample=first-game/main.ts#loop
 newRound();
+// One picture of all there is, so that the engine knows what to make shaders for. They are made
+// behind its own splash, and none is left to be made while somebody plays.
+render(1, 0);
+const shaders = renderer.ready({ leanShaders: true }).then(() => (isReady = true));
+holdSplash(shaders);
 startLoop({ simulate, render, shouldSimulate: () => !paused });
 ```
 

@@ -119,7 +119,12 @@ export function shaderEditor(
     session.on('shaders', draw),
     session.on('select', () => ((shown = undefined), draw())),
   ];
-  const element = h('div', { class: 'shade' }, editor.element, side);
+  /* The outer one is what the inner one is measured by: beside one another where there is room, and under one another on a phone. */
+  const element = h(
+    'div',
+    { class: 'shade-room' },
+    h('div', { class: 'shade' }, editor.element, side),
+  );
   /* It comes into the window a moment after it is made, and takes the picture from whichever had it. */
   const seen = new IntersectionObserver((all) => all.some((one) => one.isIntersecting) && draw());
   seen.observe(element);

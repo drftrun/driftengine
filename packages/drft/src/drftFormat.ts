@@ -23,7 +23,7 @@ export const DRFT_VERSION_MAJOR = 1;
  * Additive revisions within a generation: new optional chunks, new attribute bits, new
  * enum values with a defined fallback. Never a changed meaning.
  */
-export const DRFT_VERSION_MINOR = 30;
+export const DRFT_VERSION_MINOR = 31;
 
 /** Bytes before the chunk table. */
 export const HEADER_BYTES = 32;
@@ -331,6 +331,33 @@ export const CHUNK_MRPP = fourCC('MRPP');
 export const CHUNK_ANMP = fourCC('ANMP');
 
 /**
+ * One page of baked light. **Required**: without it a level is nearly black, which is wrong and not merely less. Written just
+ * ahead of the first mesh that wears it. See `drftLightPage.ts`. Added in 1.31.
+ */
+export const CHUNK_LMAP = fourCC('LMAP');
+/** Which mesh wears which page, and where on it. **Required**, one a file, ahead of the geometry. See `drftLightBinds.ts`. Added in 1.31. */
+export const CHUNK_LMBD = fourCC('LMBD');
+/** The light at places in the air. Optional. See `drftLightSamples.ts`. Added in 1.31. */
+export const CHUNK_LPRB = fourCC('LPRB');
+/**
+ * A mesh that casts a shadow and is not drawn: a flag word, then an `MSHQ` payload. Optional, and a chunk of its own rather than
+ * a flag on `MESH`, since a reader that ignored the flag would draw it. Bit 0 of the word is a thin part, a rod or a cord, that
+ * is worth its triangles only where shadows are fine. `SHDP` is the same packed. Added in 1.31.
+ */
+export const CHUNK_SHDW = fourCC('SHDW');
+export const CHUNK_SHDP = fourCC('SHDP');
+/** Skin and hair, by material. Optional. See `drftShade.ts`. Added in 1.31. */
+export const CHUNK_SHDE = fourCC('SHDE');
+/** A game's own numbers or words, by name; `DATP` is one packed. Optional. See `drftData.ts`. Added in 1.31. */
+export const CHUNK_DATA = fourCC('DATA');
+export const CHUNK_DATP = fourCC('DATP');
+/**
+ * What opens a sealed file: **required**, and the first chunk of one, so a reader that cannot open it refuses it by name. See
+ * `seal.ts`. Added in 1.31.
+ */
+export const CHUNK_SEAL = fourCC('SEAL');
+
+/**
  * How far one skin's joints go and which go along with others. Optional, one per skin that has any, ahead of its `SKIN`. See
  * `drftLimits.ts`. Added in 1.28.
  */
@@ -396,10 +423,21 @@ export const KNOWN_CHUNKS: ReadonlySet<number> = new Set([
   CHUNK_MSHP,
   CHUNK_MRPP,
   CHUNK_ANMP,
+  CHUNK_LMAP,
+  CHUNK_LMBD,
+  CHUNK_LPRB,
+  CHUNK_SHDW,
+  CHUNK_SHDP,
+  CHUNK_SHDE,
+  CHUNK_DATA,
+  CHUNK_DATP,
+  CHUNK_SEAL,
 ]);
 
 /** Chunk flags. */
 export const CHUNK_REQUIRED = 1 << 0;
+/** The bytes of this one are sealed: see `seal.ts`. A file that has any begins with a `SEAL`, which an older reader refuses. */
+export const CHUNK_SEALED = 1 << 1;
 
 /** File flags. Bit 0 is set on every file this engine writes. */
 export const FLAG_LITTLE_ENDIAN = 1 << 0;
@@ -518,6 +556,14 @@ export const ATTR_JOINTS2 = 1 << 11;
 /** How much each of `ATTR_JOINTS2`' four influences moves the vertex. */
 export const ATTR_WEIGHTS2 = 1 << 12;
 
+/**
+ * Added in 1.31: where on its page of baked light a vertex is, two floats a vertex. See `MeshData.lightmapUvs`.
+ *
+ * Until then a mesh that had them was written without them and nothing said so, and the level came back unlit. Appended
+ * last like every attribute since 1.20, with the same consequence: a 1.30 reader takes them for indices and refuses the mesh.
+ */
+export const ATTR_LIGHTMAP_UVS = 1 << 13;
+
 /** Everything this version defines, so a reader can spot bits from a later writer. */
 export const ATTR_KNOWN =
   ATTR_SPECULAR |
@@ -532,7 +578,8 @@ export const ATTR_KNOWN =
   ATTR_LAYERS |
   ATTR_CHANNEL |
   ATTR_JOINTS2 |
-  ATTR_WEIGHTS2;
+  ATTR_WEIGHTS2 |
+  ATTR_LIGHTMAP_UVS;
 
 /**
  * How a `TEXS` payload is encoded.
@@ -756,7 +803,28 @@ export interface DrftMaterial {
   readonly tint?: readonly [number, number, number];
   /** What lies over the surface: a clear coat, a sheen, or both. 1.25. Absent or null is neither. */
   readonly finish?: DrftFinish | null;
+  /** Skin or hair, which light goes into. 1.31. Absent or null is a surface like any other. */
+  readonly shade?: DrftShade | null;
 }
+
+/** How a surface that light goes into is shaded: the engine's `skinModel` and `hairModel`, as numbers. */
+export type DrftShade =
+  | {
+      readonly kind: 'skin';
+      /** The colour light keeps as it travels under it, how far it does, in metres, and how much of a lamp behind shows through a thin part, of 1. */
+      readonly scatterColor: readonly [number, number, number];
+      readonly radius: number;
+      readonly transmission: number;
+    }
+  | {
+      readonly kind: 'hair';
+      /** How far the scales of a strand tilt, in radians, and how much of the light goes on from strand to strand, and through from behind. */
+      readonly shift: number;
+      readonly scatter: number;
+      readonly backlit: number;
+      /** The picture of which way each strand goes, or -1. */
+      readonly map: number;
+    };
 
 /**
  * A clear coat over a surface, a sheen on it, or both, in the terms of glTF's `KHR_materials_clearcoat`

@@ -28,6 +28,16 @@ Open **Agent** on the right and choose who it is:
 A key stays in your browser and is sent to nobody but the one it is for. What the agent uses is paid for
 in that account, and the panel shows how much was read and written.
 
+## What it can do beside building
+
+It works with the same things you do, and looks at what comes out:
+
+- **Models**: makes them from shapes and mends those you brought, in [the workshop](workshop.md)'s own steps.
+- **Baked light**: bakes the light of the scene and looks at it by itself.
+- **Playing**: plays your game with keys, a gamepad, fingers that pinch and turn, the wheel, and a phone that is tilted, and
+  takes pictures of what happens.
+- **Scripts**: reads them as steps, a line for each, and writes them.
+
 ## Ask well
 
 - Say what it should feel like, and not how to build it: _too easy_, _like the first warm evening of the

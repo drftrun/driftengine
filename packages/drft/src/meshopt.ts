@@ -300,10 +300,12 @@ function wordsOn(
 
 /** A number of any length, seven bits a byte, the low ones first. */
 class Numbers {
-  constructor(
-    private readonly source: Uint8Array,
-    public at: number,
-  ) {}
+  private readonly source: Uint8Array;
+  at: number;
+  constructor(source: Uint8Array, at: number) {
+    this.source = source;
+    this.at = at;
+  }
   next(): number {
     let value = 0;
     for (let shift = 0; shift < 35; shift += 7) {

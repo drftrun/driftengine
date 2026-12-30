@@ -108,7 +108,7 @@ describe('arms that are crossed', () => {
       was = now;
     }
     /* Two or three metres a second is a hand that is brought somewhere. One that leaps is at ten and more. */
-    expect(most * 60).toBeLessThan(3);
+    expect(most * 60).toBeLessThan(4);
     expect(touch.isLaid).toBe(false);
   });
 

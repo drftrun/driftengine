@@ -14,8 +14,8 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/@driftengine/core"><img alt="npm" src="https://img.shields.io/npm/v/@driftengine/core?logo=npm&label=%40driftengine%2Fcore&style=flat-square&labelColor=16161a&color=1c9b7c"></a>
   <a href="https://www.npmjs.com/package/@driftengine/core"><img alt="Downloads" src="https://img.shields.io/npm/dm/@driftengine/core?label=downloads&style=flat-square&labelColor=16161a&color=1c9b7c"></a>
-  <a href="https://www.npmjs.com/org/driftengine"><img alt="Packages" src="https://img.shields.io/badge/packages-28-1c9b7c?style=flat-square&labelColor=16161a"></a>
-  <a href="packages/core/README.md"><img alt="Core size" src="https://img.shields.io/badge/core%20gzipped-892.7%20KB-1c9b7c?style=flat-square&labelColor=16161a"></a>
+  <a href="https://www.npmjs.com/org/driftengine"><img alt="Packages" src="https://img.shields.io/badge/packages-30-1c9b7c?style=flat-square&labelColor=16161a"></a>
+  <a href="packages/core/README.md"><img alt="Core size" src="https://img.shields.io/badge/core%20gzipped-911.0%20KB-1c9b7c?style=flat-square&labelColor=16161a"></a>
   <a href="LICENSE"><img alt="Licence" src="https://img.shields.io/npm/l/@driftengine/core?label=licence&style=flat-square&labelColor=16161a&color=1c9b7c"></a>
   <a href="https://github.com/drftrun/driftengine/actions/workflows/test.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/drftrun/driftengine/test.yml?branch=main&label=tests&style=flat-square&labelColor=16161a"></a>
 </p>
@@ -113,6 +113,12 @@ colours, sizes and time, so what you build keeps its own shape, and a piece you 
 - **Crowds and big scenes**: instanced batches that cull, crowds animated from bone textures in the
   vertex stage, static draws recorded once into render bundles, and worlds larger than a float whose
   simulation never rebases.
+- **Light baked by the engine itself**: a level's light traced on every processor thread, kept in its file and drawn on a phone for the
+  price of a picture, with another look in a second and people lit by the same bake.
+- **What a place keeps of what happened there**: holes and scorches with a relief of their own, snow that is pressed in, chips that lie
+  where they fell, smoke a lamp can light, hot air, gusts with a lee behind walls, and a wood of cards that the sun lights.
+- **Pictures within a budget**: every one packed for the card as it loads, the largest made smaller first, and a level let go of in
+  one call.
 - **Textures a phone samples**: BC, ETC2, EAC and ASTC blocks upload as they are; a KTX2 file passes
   through as its blocks; and a BC texture loaded on a device without BC is re-encoded as ETC2 in a
   worker and swapped in behind the handle it was drawn with.
@@ -128,16 +134,18 @@ colours, sizes and time, so what you build keeps its own shape, and a piece you 
   motion sampled at any time, so it scrubs backwards with the playhead.
 - **Everything around a game**: input from every device through one action map, cameras that cut,
   audio buses with placed sounds and rooms, entities and prefabs, navigation meshes, lockstep and
-  rollback netcode, a 2D layer for sprites and menus, saves through a store the game supplies, and
-  WebXR sessions.
+  rollback netcode, a 2D layer for sprites, and WebXR sessions.
+- **What every game has**: menus made of rows with settings, keys and credits, the right button drawn for the pad in somebody's hands,
+  dialogue with subtitles and voices that take turns, music that follows the game, doors and lifts that mind who is in them, and
+  saves that go on from every version you ever published.
 - **DriftScript**, the engine's scripting language, compiled by the bundler, hot-reloaded in place,
   and bound to the engine through `drift/*` modules.
 
 **Content**
 
 - **`.drft`**, a streaming container that glTF, OBJ, STL, USD, 3MF, FBX and Blender files bake into: quantised meshes,
-  instanced copies, textures kept as their blocks, and regions that stream nearest first. It took the
-  courtyard above from 1.67 GB to 355 MB.
+  instanced copies, textures kept as their blocks, baked light, what is solid and where one can walk, and regions that stream nearest
+  first. It took the courtyard below from 1.67 GB to 355 MB. A file can be sealed until its key is given out.
 - **Gaussian splats** drawn among meshes, **DriftTexture** materials decoded on the device, and
   **DriftCapture**, which turns a video clip into a walkable surface with colliders on the player's
   own machine.
@@ -149,11 +157,40 @@ colours, sizes and time, so what you build keeps its own shape, and a piece you 
   agent in a browser tab, and a game that is delivered to the web, a desktop or a store. On your own
   computer with `npx @driftengine/editor@latest <folder>`, or online as DriftEngine Studio at
   studio.driftengine.dev.
+- **The `driftengine` command**: models, levels, light, people, movement, sound and pictures made and checked, a running game
+  photographed, measured and compared, and a release that is whole or does not happen. Each task answers a program with `--json`.
 - **Tooling**: an editor with undo, play-in-editor and a scrubber that runs the simulation
-  backwards; in-game inspector, console and profiler panels; and a visual gate that photographs
-  scenes over the DevTools protocol on the hardware GPU.
+  backwards; scripts and shaders as nodes; and in-game inspector, console and profiler panels.
 
 </details>
+
+## Everything around the code, too
+
+Most of the work on a game is not writing it. A model has to become a file that loads fast, a level has to be lit and looked over
+for holes, somebody has to notice that a change in one room made another one dark. One command does it, on your own machine:
+
+```sh
+npm install --save-dev @driftengine/cli            # the command is in this package
+npx driftengine                                    # what there is, by what it is for
+npx driftengine bake crate.glb -o public/crate.drft --pack
+npx driftengine light level.drft --lights lights.json -o public/level.drft
+npx driftengine shoot --at hall --act walk --count 6
+```
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><a href="docs/manual/content/a-level-in-one-file.md"><img src="docs/manual/content/pictures/hall.webp" alt="A hall of laid stone with a pillar, sand along its walls and a brick room behind a doorway" width="100%"></a><br><b><a href="docs/manual/content/a-level-in-one-file.md">A level out of twenty lines</a></b><br><sub>Rooms said as boxes come out laid in stone, with what is stood on, where one starts, where somebody can walk and its light in one file, and a command that stands everywhere in it and looks for holes.</sub></td>
+    <td width="50%" valign="top"><a href="docs/manual/simulation/people-as-files.md"><img src="docs/manual/simulation/pictures/moves.webp" alt="A walk and a run on the same person, eight moments of each" width="100%"></a><br><b><a href="docs/manual/simulation/people-as-files.md">People, and how they move</a></b><br><sub>Somebody out of a description, with a face that moves. Any recording on any character, cut, looped, mirrored and with its feet on the ground, and skin that comes through a jacket found before a player finds it.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><a href="docs/manual/studio/workshop.md"><img src="docs/manual/studio/pictures/workshop.webp" alt="The model workshop with a wooden table in it" width="100%"></a><br><b><a href="docs/manual/studio/workshop.md">A workshop for models</a></b><br><sub>Cut, bevel, sculpt, paint and hinge in a browser tab. Every change is a step you can say otherwise, and all of them go again over the next version of the file.</sub></td>
+    <td width="50%" valign="top"><a href="docs/manual/tools/looking-at-a-game.md"><img src="docs/manual/tools/pictures/shoot.webp" alt="Six moments of one walk through a small game, on one sheet" width="100%"></a><br><b><a href="docs/manual/tools/looking-at-a-game.md">Your game, looked at</a></b><br><sub>The same picture each time, what a change changed, what a picture costs by pass, every screen in every language, a thousand rounds played by a script, and the game on the phone in your hand.</sub></td>
+  </tr>
+</table>
+
+**Work in any format, ship `.drft`.** Before you write a tool of your own, look [whether it is there](docs/manual/tools/before-you-write-a-tool.md).
+A game that has tools already asks `npx driftengine adopt`, which names what the engine does instead, and
+[moves over one job at a time](docs/manual/tools/moving-a-game-to-the-engines-tools.md).
 
 ## Measured in a browser
 
@@ -194,10 +231,10 @@ npm create @driftengine@latest my-game -- --template first-game
 cd my-game && npm install && npm run dev
 ```
 
-That is a Vite and TypeScript project with the engine, DriftScript, a test runner and
+That is a Vite and TypeScript project with the engine, DriftScript, the `driftengine` command, a test runner and
 `npm run check`, which typechecks, tests, and photographs the game on WebGPU and on WebGL2 into
 `.driftengine/look/`. To add the engine to a project you already have, `npm install
-@driftengine/core`.
+@driftengine/core`, and `npm install --save-dev @driftengine/cli` for the command.
 
 ### With a coding agent
 
@@ -255,7 +292,7 @@ project, because the packages' relative imports name `.ts` files.
 
 ## Packages
 
-**Twenty-eight packages, and a consumer takes only what it uses:**
+**Thirty packages, and a consumer takes only what it uses:**
 
 <details>
 <summary><b>All twenty-eight, and what each weighs</b></summary>
@@ -263,33 +300,35 @@ project, because the packages' relative imports name `.ts` files.
 
 | Package                                                      | What it is                                                                                                                                              | Gzipped               |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
-| [`@driftengine/core`](packages/core/README.md)               | The runtime: loop, both renderers, cameras, input, scene graph, geometry and text. Re-exports physics                                                   | **892.7 KB**          |
-| [`@driftengine/physics`](packages/physics/README.md)         | Rigid bodies, joints, queries, a character controller, a vehicle, ragdolls and cloth. Imports nothing else                                              | **55.3 KB**           |
-| [`@driftengine/animation`](packages/animation/README.md)     | Skeletons, clips sampled at a time you supply, blend trees, IK, morph targets, springs, and feet, limbs and a head that are alive                       | **17.9 KB over core** |
+| [`@driftengine/core`](packages/core/README.md)               | The runtime: loop, both renderers, cameras, input, scene graph, geometry and text. Re-exports physics                                                   | **911.0 KB**          |
+| [`@driftengine/physics`](packages/physics/README.md)         | Rigid bodies, joints, queries, a character controller, a vehicle, ragdolls and cloth. Imports nothing else                                              | **56.2 KB**           |
+| [`@driftengine/animation`](packages/animation/README.md)     | Skeletons, clips sampled at a time you supply, blend trees, IK, morph targets, springs, and feet, limbs and a head that are alive                       | **19.2 KB over core** |
 | [`@driftengine/animator`](packages/animator/README.md)       | DriftAnimator: a person's movement from a few poses, done the way recorded people do it, and a check of what no body can do                             | **26.0 KB**           |
-| [`@driftengine/hair`](packages/hair/README.md)               | Hair drawn hair by hair out of a few hundred locks, swinging and shaded by itself, and cards that swing by the same locks                               | **20.9 KB over core** |
-| [`@driftengine/audio`](packages/audio/README.md)             | Buses and stems, placed sounds, rooms, synthesis and rhythm analysis                                                                                    | **10.6 KB over core** |
-| [`@driftengine/assets`](packages/assets/README.md)           | Model readers, the streaming loader, KTX2, and ETC2 encoding for phones                                                                                 | **35.1 KB over core** |
-| [`@driftengine/drft`](packages/drft/README.md)               | The `.drft` container. Declares no runtime dependency                                                                                                   | **19.8 KB**           |
-| [`@driftengine/splats`](packages/splats/README.md)           | Gaussian splat captures: readers, view-dependent colour, an off-frame sort and a pass among meshes                                                      | **16.7 KB over core** |
+| [`@driftengine/hair`](packages/hair/README.md)               | Hair drawn hair by hair out of a few hundred locks, swinging and shaded by itself, and cards that swing by the same locks                               | **24.6 KB over core** |
+| [`@driftengine/audio`](packages/audio/README.md)             | Buses and stems, placed sounds, rooms, synthesis and rhythm analysis                                                                                    | **10.9 KB over core** |
+| [`@driftengine/assets`](packages/assets/README.md)           | Model readers, the streaming loader, KTX2, and ETC2 encoding for phones                                                                                 | **42.8 KB over core** |
+| [`@driftengine/light`](packages/light/README.md)             | The light of a level traced beforehand and made into pages, in Node or in a page, with no other program                                                 | **33.3 KB**           |
+| [`@driftengine/drft`](packages/drft/README.md)               | The `.drft` container. Declares no runtime dependency                                                                                                   | **23.3 KB**           |
+| [`@driftengine/splats`](packages/splats/README.md)           | Gaussian splat captures: readers, view-dependent colour, an off-frame sort and a pass among meshes                                                      | **16.6 KB over core** |
 | [`@driftengine/texture`](packages/texture/README.md)         | DriftTexture: a material as a latent and a decode program sampled on the device, in content-addressed tiles                                             | **2.3 KB**            |
-| [`@driftengine/capture`](packages/capture/README.md)         | DriftCapture: a video to a surface, colliders, a navigation mesh and proposed entities, on the player's device                                          | **74.1 KB**           |
+| [`@driftengine/capture`](packages/capture/README.md)         | DriftCapture: a video to a surface, colliders, a navigation mesh and proposed entities, on the player's device                                          | **78.0 KB**           |
 | [`@driftengine/terrain`](packages/terrain/README.md)         | Heightfields whose patches meet at different detail without cracks, and a query that answers the drawn surface                                          | **1.4 KB over core**  |
 | [`@driftengine/nav`](packages/nav/README.md)                 | Navigation meshes baked from geometry, and the shortest paths over them                                                                                 | **10.6 KB**           |
 | [`@driftengine/ui2d`](packages/ui2d/README.md)               | Batched sprites, sheets, tilemaps, an interface tree with layout and focus, and what draws one                                                          | **11.1 KB over core** |
 | [`@driftengine/entities`](packages/entities/README.md)       | Entities with generational identity, components, queries, systems, prefabs and scenes                                                                   | **0.9 KB**            |
 | [`@driftengine/network`](packages/network/README.md)         | One rewind core for lockstep and prediction, rooms by a code, matches with strangers, and desyncs named by tick. No renderer                            | **2.4 KB**            |
-| [`@driftengine/script`](packages/script/README.md)           | The `drift/*` bindings that describe the engine to DriftScript                                                                                          | **57.4 KB over core** |
+| [`@driftengine/script`](packages/script/README.md)           | The `drift/*` bindings that describe the engine to DriftScript                                                                                          | **58.9 KB over core** |
 | [`@driftengine/chemistry`](packages/chemistry/README.md)     | Thermochemistry of bulk matter: heat, phase changes, burning, an atmosphere and smoke                                                                   | **18.1 KB**           |
 | [`@driftengine/ai`](packages/ai/README.md)                   | Provider-neutral agent sessions, typed tools and budgets, with a loop that never waits on a provider                                                    | **1.7 KB**            |
 | [`@driftengine/xr`](packages/xr/README.md)                   | WebXR sessions, eye views and projections, controllers and hand joints                                                                                  | **10.6 KB**           |
 | [`@driftengine/editor`](packages/editor/README.md)           | The editor for games made of files, as `npx @driftengine/editor@latest <folder>`; and the model of a scene editor: a tree, an inspector, play-in-editor | **10.4 KB**           |
-| [`@driftengine/game`](packages/game/README.md)               | A game as files: scenes, components, rules and timelines, editing with undo, and the player that runs them                                              | **183.2 KB**          |
+| [`@driftengine/game`](packages/game/README.md)               | A game as files: scenes, components, rules and timelines, editing with undo, and the player that runs them                                              | **185.1 KB**          |
 | [`@driftengine/tools`](packages/tools/README.md)             | The inspector, console, profiler and network panel a shipped game can carry, over an undo stack                                                         | **5.6 KB**            |
 | [`@driftengine/media`](packages/media/README.md)             | Clip encoding and frame delivery. Carries `mp4-muxer` so core does not                                                                                  | **11.3 KB**           |
 | [`@driftengine/package`](packages/package/README.md)         | Turns a built game into an installable Linux, Windows, macOS, Android or iOS application                                                                | **a build tool**      |
 | [`@driftengine/native-host`](packages/native-host/README.md) | The engine on a native window and device — Node, Dawn and SDL — for the packager's native target                                                        | **a Node host**       |
 | [`@driftengine/create`](packages/create/README.md)           | Starts a game: a Vite and TypeScript project, its instructions for a coding agent, and the engine's skill                                               | **a command**         |
+| [`@driftengine/cli`](packages/cli/README.md)                 | `npx driftengine`: models, light, sound and movement made, checked and packed, and a running game photographed, measured and compared                   | **a command**         |
 | [`@driftengine/mcp`](packages/mcp/README.md)                 | Local tools for a coding agent: the manual and API of the installed version, and the game to look at, play and measure                                  | **a command**         |
 
 The sizes are the floors `scripts/size-gate.test.mjs` asserts, measured from a real bundle, and
@@ -384,7 +423,7 @@ To look at a model in the demo harness, bake it first; nothing under `models/` o
 `demo/dev/public/` is committed:
 
 ```sh
-npm run bake -- path/to/model.glb -o demo/dev/public/car.drft
+npm run driftengine -- bake path/to/model.glb -o demo/dev/public/car.drft
 ```
 
 ## Licence

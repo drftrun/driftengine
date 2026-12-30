@@ -47,6 +47,18 @@ interface Stage {
   group: GPUBindGroup | null;
 }
 
+/** What a program draws into. */
+interface Target {
+  readonly targets: GPUColorTargetState[];
+  readonly samples?: number;
+  readonly depthStencil?: GPUDepthStencilState;
+}
+
+/** The clouds' own pictures: `count` of them at once. */
+const PICTURE = (count: number): Target => ({
+  targets: Array.from({ length: count }, () => ({ format: 'rgba16float' as const })),
+});
+
 export class CloudsGpu implements CloudBackend {
   private readonly device: GPUDevice;
   private readonly shadow: Stage;
@@ -68,11 +80,10 @@ export class CloudsGpu implements CloudBackend {
   private height = 0;
   private depth: GPUTextureView | null = null;
   private readonly none: GPUTextureView;
+  isCompiled = false;
+  readonly compiled: Promise<unknown>;
 
-  constructor(
-    private readonly on: Device,
-    noise: CloudNoise,
-  ) {
+  constructor(private readonly on: Device) {
     const { device } = on;
     this.device = device;
     this.vertex = device.createShaderModule({ label: 'clouds.vert', code: FULLSCREEN_VERT_WGSL });
@@ -93,9 +104,7 @@ export class CloudsGpu implements CloudBackend {
     this.walk = this.stage('CLOUD_WALK_FRAG', CLOUD_WALK_FRAG_WGSL);
     this.shade = this.stage('CLOUD_SHADE_FRAG', CLOUD_SHADE_FRAG_WGSL);
     this.over = this.stage('CLOUD_DRAW_FRAG', CLOUD_DRAW_FRAG_WGSL);
-    this.views.set('uShape', this.levels('clouds.shape', noise.shape, SHAPE_SIZE, true));
-    this.views.set('uDetail', this.levels('clouds.detail', noise.detail, DETAIL_SIZE, true));
-    this.views.set('uGround', this.levels('clouds.ground', noise.ground, GROUND_SIZE, false));
+
     const shadow = this.target('clouds.shadow', SHADOW_SIZE, SHADOW_SIZE);
     this.held.push(shadow);
     this.views.set('uShadow', shadow.createView());
@@ -110,6 +119,30 @@ export class CloudsGpu implements CloudBackend {
     this.none = none.createView();
     this.shadowPass = this.into('clouds.shadow', [shadow]);
     this.setMasses(null);
+    /* All four now, for the frame as it is: one that is drawn into another kind of target later is compiled there. */
+    const { format, depthFormat, samples } = on;
+    const ahead = async (stage: Stage, at: Target): Promise<void> => {
+      const made = await device.createRenderPipelineAsync(this.describe(stage, at));
+      stage.pipeline ??= made;
+    };
+    this.compiled = Promise.all([
+      ahead(this.shadow, PICTURE(1)),
+      ahead(this.walk, PICTURE(2)),
+      ...[this.shade, this.over].map((stage) => {
+        Object.assign(stage, { format, samples, covers: false });
+        return ahead(stage, this.frameOf(stage, format, depthFormat, samples, false));
+      }),
+    ]).then(() => {
+      this.isCompiled = true;
+    });
+  }
+
+  setNoise(noise: CloudNoise): void {
+    this.views.set('uShape', this.levels('clouds.shape', noise.shape, SHAPE_SIZE, true));
+    this.views.set('uDetail', this.levels('clouds.detail', noise.detail, DETAIL_SIZE, true));
+    this.views.set('uGround', this.levels('clouds.ground', noise.ground, GROUND_SIZE, false));
+    this.shadow.group = null;
+    this.walk.group = null;
   }
 
   setMasses(map: MassMap | null): void {
@@ -192,9 +225,7 @@ export class CloudsGpu implements CloudBackend {
     values: CloudValues,
   ): void {
     this.write(stage, values);
-    stage.pipeline ??= this.pipeline(stage, {
-      targets: Array.from(into.colorAttachments, () => ({ format: 'rgba16float' as const })),
-    });
+    stage.pipeline ??= this.pipeline(stage, PICTURE(stage === this.walk ? 2 : 1));
     const pass = encoder.beginRenderPass(into);
     pass.setPipeline(stage.pipeline);
     pass.setBindGroup(0, this.groupOf(stage));
@@ -231,12 +262,26 @@ export class CloudsGpu implements CloudBackend {
     stage.format = format;
     stage.samples = samples;
     stage.covers = covers;
+    stage.pipeline = this.pipeline(
+      stage,
+      this.frameOf(stage, format, depthFormat, samples, covers),
+    );
+    return stage.pipeline;
+  }
+
+  private frameOf(
+    stage: Stage,
+    format: GPUTextureFormat,
+    depthFormat: GPUTextureFormat,
+    samples: number,
+    covers: boolean,
+  ): Target {
     const shades = stage === this.shade;
     const color: GPUBlendComponent = shades
       ? { srcFactor: 'zero', dstFactor: 'src', operation: 'add' }
       : { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' };
     const alpha = shades ? SCENE_ALPHA_KEEPS : covers ? CANVAS_ALPHA_COVERS : SCENE_ALPHA_COVERS;
-    stage.pipeline = this.pipeline(stage, {
+    return {
       targets: [{ format, blend: { color, alpha } }],
       samples,
       depthStencil: {
@@ -244,15 +289,15 @@ export class CloudsGpu implements CloudBackend {
         depthWriteEnabled: false,
         depthCompare: shades ? 'always' : DEPTH_COMPARE,
       },
-    });
-    return stage.pipeline;
+    };
   }
 
-  private pipeline(
-    stage: Stage,
-    at: { targets: GPUColorTargetState[]; samples?: number; depthStencil?: GPUDepthStencilState },
-  ): GPURenderPipeline {
-    return this.device.createRenderPipeline({
+  private pipeline(stage: Stage, at: Target): GPURenderPipeline {
+    return this.device.createRenderPipeline(this.describe(stage, at));
+  }
+
+  private describe(stage: Stage, at: Target): GPURenderPipelineDescriptor {
+    return {
       label: `clouds.${stage.name}`,
       layout: this.device.createPipelineLayout({ bindGroupLayouts: [stage.layout] }),
       vertex: { module: this.vertex, entryPoint: 'main' },
@@ -260,7 +305,7 @@ export class CloudsGpu implements CloudBackend {
       primitive: { topology: 'triangle-list' },
       multisample: { count: at.samples ?? 1 },
       ...(at.depthStencil === undefined ? {} : { depthStencil: at.depthStencil }),
-    });
+    };
   }
 
   private stage(name: Name, code: string): Stage {

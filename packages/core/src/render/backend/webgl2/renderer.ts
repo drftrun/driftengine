@@ -158,7 +158,7 @@ import {
 import { PROJECTION_FLOATS, packSurfaceProjection, projects } from '../../surfaceProjection.ts';
 import { resolveTransmission } from '../../transmission.ts';
 import { resolveOcclusionFade } from '../../occlusionFade.ts';
-import { orthographicDepthSpan } from '../../lightMatrix.ts';
+import { orthographicDepthSpan, sunSlack } from '../../lightMatrix.ts';
 import {
   LAYER_FLOATS,
   layerMaskMap,
@@ -217,7 +217,12 @@ import type { ColourGradeLut } from '../../colourGrade.ts';
 import { FILM_LOOK_WITHOUT_COMPOSITE } from '../../shaders/filmLook.ts';
 import { AirSkyDraw } from '../../airSkyDraw.ts';
 import type { SkyAir } from '../../../environment/skylight.ts';
-import { AMBIENT_SH_FLOATS, packAmbientSH } from '../../ambientHarmonics.ts';
+import {
+  AMBIENT_SH_FLOATS,
+  packAmbientSH,
+  AMBIENT_SIDES_FLOATS,
+  sidesOfAmbient,
+} from '../../ambientHarmonics.ts';
 import {
   bloomProfileWarning,
   bloomThresholdOf,
@@ -256,6 +261,7 @@ import { createDriftLightUniforms, resolveDriftLight } from '../../driftLight/un
  */
 
 import type { ReadyOptions, RendererApi } from '../api.ts';
+import { passesReady, type PassesReady } from '../passReady.ts';
 import { countsReady } from '../readyProgress.ts';
 import { flatFrag, flatVert } from '../../shaders/flat/index.ts';
 import { skinEight } from '../../shaders/skinning.ts';
@@ -268,13 +274,14 @@ import {
   resolvePointLights,
   LAMP_COUNTS,
 } from '../../lightBudget.ts';
+import { lampSlackBits } from '../../lampSlack.ts';
 import {
   MODEL_PARAM_FLOATS,
   eyeAxisInWorld,
   packModel,
   skinProfileDistance,
 } from '../../surfaceModel.ts';
-import { kindOfKey, modelKeyOf, surfaceCodeGlsl } from '../../surfaceCode.ts';
+import { modelKeyOf, surfaceCodeGlsl } from '../../surfaceCode.ts';
 import type { ModelKey, SurfaceCode } from '../../surfaceCode.ts';
 import { lightmapRegionsBound, modelBound, skinHalfBound } from '../../shaders/flat/models.ts';
 import {
@@ -352,6 +359,10 @@ import {
 import { OCTAHEDRAL_EDGE, PointShadowArray, strideLayers } from '../../pointShadowArray.ts';
 import { SunShadowArray, type SunShadowLayer } from '../../shadowMap.ts';
 import { SunLayersFilled } from '../../sunLayersFilled.ts';
+import { SunPasses } from '../../sunPasses.ts';
+import type { OcclusionAir } from '../../ambientOcclusionPass.ts';
+import { checkContext, countContext } from '../../heldMemory.ts';
+import type { HeldBytes, HeldMemory } from '../../heldMemory.ts';
 import { POINT_SHADOW_SAMPLER, PointShadowSystem } from '../../pointShadowSystem.ts';
 import type { ShadowLight } from '../../pointShadowSystem.ts';
 import { castsDepth, glassOf } from '../../shadowCasters.ts';
@@ -422,6 +433,8 @@ import {
 import { createWaterShade, resolveWaterShade, type WaterShading } from '../../waterShade.ts';
 import { createEnvironment } from '../../environment.ts';
 import { createScatterDeform, resolveScatterDeform } from '../../scatterDeform.ts';
+import { NO_WIND_PLACES } from '../../windPlaces.ts';
+import type { WindPlaces } from '../../windPlaces.ts';
 import type { ScatterDeform } from '../../scatterDeform.ts';
 import {
   CLEAR_AIR,
@@ -499,7 +512,7 @@ import type { CutoutResolve } from '../../cutoutDither.ts';
 import type { CutoutCaster } from '../../cutoutCaster.ts';
 import type { SurfaceTextureHandle } from '../api.ts';
 import { materialHasMaps, noteMapsWithoutUvs } from '../../mapsWithoutUvs.ts';
-import { VIEW_MODEL_DEPTH_SHARE, viewModelDepthRange } from '../../viewModel.ts';
+import { VIEW_MODEL_DEPTH_SHARE, fartherCamera, viewModelDepthRange } from '../../viewModel.ts';
 import { createFallingNumbers, createShelter, type Precipitation } from '../../falling.ts';
 import { FallingRenderer, type FallingProgram } from '../../fallingRenderer.ts';
 import {
@@ -941,6 +954,15 @@ export interface TranslucentMeshOptions {
    * nothing through, is not glass. See `glass.ts`; `refraction` still bends what a pane shows.
    */
   readonly glass?: GlassOptions;
+  /**
+   * Over how many metres this draw fades where it comes near what is behind it: dust and sand along the ground, mist over water, smoke through a door. 0, a hard edge, unless said.
+   *
+   * **It reads the frame's depth as it stands at this draw**, so what is to show through comes first, and it needs `screenEffects`. Not together with `refraction` or `glass`, which have
+   * the same place in the shader: those win, and the edge is hard. In a mirror and a probe it is hard as well.
+   *
+   * For a sheet that thins out toward its rim give its corners an opacity of their own: the third number of the four in `MeshData.channel`, where 1 is all of it.
+   */
+  readonly softDepth?: number;
   /**
    * Whether this draw writes depth. `true`, which is what it has always done, unless a caller
    * says otherwise.
@@ -1530,6 +1552,7 @@ export class WebGL2Renderer implements RendererApi {
     refraction: number;
     refractTint: Vec3 | undefined;
     thicknessM: number;
+    softDepth: number;
     glass: GlassOptions | undefined;
   } = {
     lit: true,
@@ -1541,6 +1564,7 @@ export class WebGL2Renderer implements RendererApi {
     refraction: 0,
     refractTint: undefined,
     thicknessM: 0,
+    softDepth: 0,
     glass: undefined,
   };
 
@@ -1549,6 +1573,7 @@ export class WebGL2Renderer implements RendererApi {
   private bloomScale = 1;
   /** The draw's own ambient, as `packAmbientSH` writes it; zeros are the frame's. */
   private readonly ambientSH = new Float32Array(AMBIENT_SH_FLOATS);
+  private readonly ambientSides = new Float32Array(AMBIENT_SIDES_FLOATS);
   /** Scratch for a sprite's depth conversion, so a particle draw allocates nothing. */
   private readonly cardInverseProjection = mat4.create();
   /**
@@ -1648,6 +1673,12 @@ export class WebGL2Renderer implements RendererApi {
   private readonly aoOffset = new Float32Array(2);
   /** Where occlusion fades out with distance, `uFade`: none until a caller sets one. */
   private readonly aoFade = new Float32Array([-1, 0]);
+  private readonly aoAir: OcclusionAir = {
+    env: null,
+    eyeY: 0,
+    water: false,
+    up: new Float32Array(3),
+  };
   /**
    * Whether this frame has already been resolved to the canvas.
    *
@@ -2079,6 +2110,8 @@ export class WebGL2Renderer implements RendererApi {
   private activeDepthPeel = false;
   /** Which of the sun's layers this frame may read: see `SunLayersFilled`. */
   private readonly sunFilled = new SunLayersFilled();
+  private readonly sunPasses = new SunPasses();
+  private readonly memory: HeldMemory;
   /**
    * Whether the depth pass this scatter draw interrupts wants back-face culling.
    *
@@ -2756,6 +2789,14 @@ export class WebGL2Renderer implements RendererApi {
    */
   onContextLost(listener: () => void): void {
     this.contextLostListeners.push(listener);
+  }
+
+  onOutOfMemory(listener: () => void): void {
+    this.memory.onOutOfMemory(listener);
+  }
+
+  heldBytes(): HeldBytes {
+    return this.memory.read();
   }
 
   /**
@@ -3559,6 +3600,7 @@ export class WebGL2Renderer implements RendererApi {
 
     this.gl = gl;
     hearContext(gl);
+    this.memory = countContext(gl);
     listenCompiled(gl, this.compiled);
     holdsScene(gl, this.overPage);
     this.canvas = canvas;
@@ -4095,19 +4137,27 @@ export class WebGL2Renderer implements RendererApi {
   async ready({
     leanShaders = false,
     lamps = [],
+    everyMs = 0,
     onProgress,
     signal,
   }: ReadyOptions = {}): Promise<void> {
     this.releaseRun();
     for (const kind of lamps) this.lampsNamed.add(kind);
     const leans = this.quality.leanShaders ? leanShaders : false;
+    let passes: PassesReady | null = null;
     const onLanded = countsReady(
-      () => this.modelPending.size + (leans === false ? 0 : this.leans.left(leans)),
+      () =>
+        this.modelPending.size +
+        (leans === false ? 0 : this.leans.left(leans)) +
+        (passes?.left() ?? 0),
       onProgress,
     );
+    passes = passesReady(this.passes.definitions, onLanded);
     onLanded();
     await this.modelsAdopted(() => signal?.aborted !== true, onLanded);
-    if (leans !== false && !this.contextLost) await this.leans.make(leans, onLanded, signal);
+    if (!this.contextLost) await passes.settled;
+    if (leans !== false && !this.contextLost)
+      await this.leans.make(leans, onLanded, signal, everyMs);
     this.compiled.begin();
   }
 
@@ -4872,7 +4922,7 @@ export class WebGL2Renderer implements RendererApi {
   prepareMesh(
     mesh: Mesh,
     material: SurfaceMaterial | null,
-    _options: PrepareOptions = {},
+    options: PrepareOptions = {},
   ): Promise<void> {
     this.releaseRun();
     if (this.contextLost) return Promise.resolve();
@@ -4885,7 +4935,7 @@ export class WebGL2Renderer implements RendererApi {
     const variants = mesh.morph !== null ? [plain, morphed] : [plain];
     /* A skin under the screen-space blur is drawn in halves, which have none. */
     const splits = kind === 'skin' && this.skinScatter !== null && this.sceneTarget !== null;
-    const leans = splits ? Promise.resolve() : this.prepareLeans(mesh, variants, false);
+    const leans = splits ? Promise.resolve() : this.prepareLeans(mesh, variants, false, options);
     if (kind !== null) {
       for (const variant of variants) {
         wanted.add(modelProgramKey(variant, kind));
@@ -4905,10 +4955,20 @@ export class WebGL2Renderer implements RendererApi {
   }
 
   /** The lean programs a draw of `mesh` in the open material takes, for `prepareMesh` and `prepareInstanced`. */
-  private prepareLeans(mesh: Mesh, variants: readonly string[], tinted: boolean): Promise<void> {
+  private prepareLeans(
+    mesh: Mesh,
+    variants: readonly string[],
+    tinted: boolean,
+    { fades = false }: PrepareOptions,
+  ): Promise<void> {
     const keys: string[] = (this.leansPrepared = []);
     try {
       for (const variant of variants) this.leanProgram(variant, mesh, tinted);
+      if (fades) {
+        this.setDitherFade(0.5);
+        for (const variant of variants) this.leanProgram(variant, mesh, tinted);
+        this.setDitherFade(0);
+      }
     } finally {
       this.leansPrepared = null;
     }
@@ -4919,7 +4979,7 @@ export class WebGL2Renderer implements RendererApi {
   prepareInstanced(
     batch: InstancedBatch,
     material: SurfaceMaterial | null,
-    _options: PrepareOptions = {},
+    options: PrepareOptions = {},
   ): Promise<void> {
     this.releaseRun();
     if (this.contextLost) return Promise.resolve();
@@ -4933,6 +4993,7 @@ export class WebGL2Renderer implements RendererApi {
       batch.mesh,
       [animated ? 'animated' : 'instanced'],
       !batch.untinted,
+      options,
     );
     this.setMaterial(null);
     const wanted = kind === null ? '' : modelProgramKey(animated ? 'animated' : 'instanced', kind);
@@ -5009,7 +5070,7 @@ export class WebGL2Renderer implements RendererApi {
 
   /** The fragment stage of a model's program: its switch on, and the caller's code in it where it is one of those. */
   private modelFragment(kind: ModelKey, half: SkinHalf): string {
-    const bound = modelBound(this.flatFragSource, kindOfKey(kind));
+    const bound = modelBound(this.flatFragSource, kind);
     return skinHalfBound(surfaceCodeGlsl(bound, kind), half);
   }
 
@@ -6639,7 +6700,7 @@ export class WebGL2Renderer implements RendererApi {
     const { gl } = this;
     const refraction = options.refraction ?? 0;
     const glassy = resolveGlass(options.glass, this.glassScratch);
-    if (refraction <= 0 && !glassy) return false;
+    if (refraction <= 0 && !glassy) return this.bindSoftDepth(u, options.softDepth ?? 0);
     if (this.probePassActive || this.reflectionPassActive || this.capturePassActive) return false;
     const snapshot = this.sceneTarget?.snapshotColor(false, glassy) ?? null;
     if (snapshot === null) return false;
@@ -6668,6 +6729,30 @@ export class WebGL2Renderer implements RendererApi {
     return true;
   }
 
+  /** The frame's depth where glass has its colour, for a draw that fades into what is behind it. `unbindSeeThrough` puts it back. */
+  private bindSoftDepth(u: Record<string, WebGLUniformLocation>, over: number): boolean {
+    if (!(over > 0) || this.frameProjection === null) return false;
+    if (this.probePassActive || this.reflectionPassActive || this.capturePassActive) return false;
+    const depth = this.sceneTarget?.snapshotDepth(!this.cardDepthTaken) ?? null;
+    this.cardDepthTaken = depth !== null;
+    if (depth === null) return false;
+    const { gl } = this;
+    gl.activeTexture(gl.TEXTURE0 + REFRACT_SCENE_TEXTURE_UNIT);
+    gl.bindTexture(gl.TEXTURE_2D, depth);
+    const { drawingBufferWidth: width, drawingBufferHeight: height } = gl;
+    gl.uniform4f(u['uSeeThrough'] ?? null, -over, 1 / width, 0, 1 / height);
+    mat4.invert(this.cardInverseProjection, this.frameProjection);
+    const inverse = this.cardInverseProjection;
+    gl.uniform4f(
+      u['uRefractTint'] ?? null,
+      inverse[10] ?? 0,
+      inverse[14] ?? 0,
+      inverse[11] ?? 0,
+      inverse[15] ?? 1,
+    );
+    return true;
+  }
+
   /** `uGlassTint` as the current material leaves it. See `transmission`. */
   private writeTransmission(u: Record<string, WebGLUniformLocation>): void {
     const t = this.transmission;
@@ -6677,7 +6762,9 @@ export class WebGL2Renderer implements RendererApi {
   /** What of `SURFACE_PARTS` a blended draw has beside its material: what is seen through it, and its weight in a replay. */
   private partsOfBlended(options: TranslucentMeshOptions): number {
     const seenThrough =
-      (options.refraction ?? 0) > 0 || resolveGlass(options.glass, this.glassScratch);
+      (options.refraction ?? 0) > 0 ||
+      (options.softDepth ?? 0) > 0 ||
+      resolveGlass(options.glass, this.glassScratch);
     return (
       (seenThrough ? PART.SURFACE_GLASS : 0) | (this.oitWeight !== 0 ? PART.SURFACE_EXTRAS : 0)
     );
@@ -7168,8 +7255,11 @@ export class WebGL2Renderer implements RendererApi {
        pass does, or a scene with a composite grades its particles twice. */
     gl.uniform1i(u['uOutputTransform'] ?? null, this.passGrade());
     gl.uniform1f(u['uOutputExposure'] ?? null, this.passGradeExposure());
-    gl.uniform3fv(u['uAmbient'] ?? null, env.ambient);
-    gl.uniform3fv(u['uAmbientGround'] ?? null, env.ambientGround ?? env.ambient);
+    const sides = u['uSides[0]'];
+    if (sides !== undefined) {
+      sidesOfAmbient(this.ambientSH, env.ambient, this.ambientSides);
+      gl.uniform4fv(sides, this.ambientSides);
+    }
     gl.uniform1i(u['uNoiseOctaves'] ?? null, this.quality.plumeNoiseOctaves);
     /*
      * The same point lights the world is lit by. Smoke that ignored them was the
@@ -7566,6 +7656,7 @@ export class WebGL2Renderer implements RendererApi {
     gl.uniform1f(u['uWindGust'] ?? null, d.gust);
     gl.uniform1f(u['uWindTime'] ?? null, d.time);
     gl.uniform2fv(u['uWindSpatialPhase'] ?? null, d.spatialPhase);
+    gl.uniform4fv(u['uWindPlaces[0]'] ?? u['uWindPlaces'] ?? null, this.windPlaces);
   }
 
   /**
@@ -7578,6 +7669,15 @@ export class WebGL2Renderer implements RendererApi {
   setWind(windX: number, windZ: number, windGust: number, timeSeconds: number): void {
     this.releaseRun();
     resolveScatterDeform(windX, windZ, windGust, timeSeconds, null, this.frameWind);
+  }
+
+  /** What the frame's wind is at a place: see `WindPlaces`. Read as it is when something is drawn, so `follow` once a frame is enough. */
+  private windPlaces: Float32Array = NO_WIND_PLACES;
+
+  /** From here on what sways stands in the lee of these and has their gusts go over it; null for the same wind everywhere. */
+  setWindPlaces(places: WindPlaces | null): void {
+    this.releaseRun();
+    this.windPlaces = places?.packed ?? NO_WIND_PLACES;
   }
 
   /** The point-shadow set, chosen by the pool and bound below. Refilled, never allocated. */
@@ -8584,14 +8684,14 @@ export class WebGL2Renderer implements RendererApi {
    * emitting, because a stale map must never be sampled.
    *
    * **Answers whether there is a pass to draw into.** False where the profile holds no map for the
-   * layer, directional shadows off or a peel asked of one depth layer, and while the context is
-   * lost. The casters drawn after a false and its `endShadowPass` do nothing, so a caller may ignore
+   * layer, directional shadows off or a peel asked of one depth layer, while the context is lost, and
+   * for a map that is drawn every frame while the sun gives no light (`sunPasses.ts`). The casters drawn after a false and its `endShadowPass` do nothing, so a caller may ignore
    * the answer; one that prepares its casters first can read it and not.
    */
   beginShadowPass(lightViewProj: ReadonlyMat4, layer: SunShadowLayer = 'static'): boolean {
     this.releaseRun();
     const sun = this.contextLost ? null : this.sunShadows;
-    if (sun === null || (layer === 'static-peel' && !sun.hasPeel)) {
+    if (sun === null || (layer === 'static-peel' && !sun.hasPeel) || !this.sunPasses.wants(layer)) {
       this.shadowPassActive = false;
       this.activeSunLayer = null;
       return false;
@@ -9000,8 +9100,8 @@ export class WebGL2Renderer implements RendererApi {
     this.sunFilled.closed(layer);
     if (layer === 'shelter') this.drawingGlassDepth = false;
     /* The peel keeps no glass: its layer is the second opaque occluder and nothing else. */
-    if (layer !== 'near' && layer !== 'static-peel' && layer !== 'shelter')
-      this.flushSunGlass(layer === 'dynamic' ? 'dynamic' : 'static');
+    if (layer !== 'static-peel' && layer !== 'shelter')
+      this.flushSunGlass(layer === 'dynamic' || layer === 'near' ? 'dynamic' : 'static');
     /* The first glass moves it: see `SunShadowArray.growForGlass`. */
     this.shelter.layer = sun.shelterLayer;
     /* Back to the frame's sense; see `beginShadowPass` for why it left it. */
@@ -9526,7 +9626,15 @@ export class WebGL2Renderer implements RendererApi {
     const isCut = this.lampsCut;
     this.lampsCut = false;
     if (isCut) pointShadows.cut();
-    pointShadows.updateLiveSelection(lights, liveX, liveY, liveZ, frameDt);
+    pointShadows.updateLiveSelection(
+      lights,
+      liveX,
+      liveY,
+      liveZ,
+      frameDt,
+      this.quality.pointLightFalloff === 'inverseSquare',
+      this.quality.movingLampShadows,
+    );
     /*
      * Before the bakes below, so an image that completes this frame is bound at no
      * presence at all and ramps from there. Advancing afterwards would give it a
@@ -9909,6 +10017,20 @@ export class WebGL2Renderer implements RendererApi {
     this.restoreViewport();
   }
 
+  /** The camera and the light the pass is bound with, and whether it is one that a far view model is seen through. */
+  private boundCamera: Camera | null = null;
+  private boundEnvironment: Environment | null = null;
+  private seesFarther = false;
+  private readonly farther = fartherCamera();
+
+  /** Bind the pass again with depth that begins at `nearest`, or as it was at 0. */
+  private seeFarther(nearest: number): void {
+    const { boundCamera: camera, boundEnvironment: env } = this;
+    if (camera === null || env === null || (nearest <= camera.near && !this.seesFarther)) return;
+    this.seesFarther = nearest > camera.near;
+    this.bindMeshPass(this.farther.of(camera, nearest), env);
+  }
+
   /**
    * Draw what follows as a **view model**, in the nearest sliver of depth, until `endViewModel`.
    *
@@ -9919,9 +10041,13 @@ export class WebGL2Renderer implements RendererApi {
    * up, which includes temporal reconstruction: draw a view model with multisampling.
    *
    * Not inside an inset: an inset has its own depth, cleared for it, and needs no squeeze.
+   *
+   * `nearest` is for one that is far away, a marker over a map: how many metres off the nearest of it is, or a little less. Its
+   * depth begins there, and it keeps its own order at any distance; what lies nearer is cut off.
    */
-  beginViewModel(share = VIEW_MODEL_DEPTH_SHARE): void {
+  beginViewModel(share = VIEW_MODEL_DEPTH_SHARE, nearest = 0): void {
     this.releaseRun();
+    this.seeFarther(nearest);
     if (this.contextLost) return;
     viewModelDepthRange(this.reversedDepth, share, this.viewModelRange);
     this.gl.depthRange(this.viewModelRange[0], this.viewModelRange[1]);
@@ -9931,6 +10057,7 @@ export class WebGL2Renderer implements RendererApi {
   /** Give the whole depth range back. Safe to call without a matching `beginViewModel`. */
   endViewModel(): void {
     this.releaseRun();
+    this.seeFarther(0);
     this.viewModelActive = false;
     if (this.contextLost) return;
     this.gl.depthRange(0, 1);
@@ -10587,6 +10714,7 @@ export class WebGL2Renderer implements RendererApi {
       this.resize();
     }
     this.hasBegun = true;
+    this.sunPasses.began();
     this.waveOver.begin();
     this.gpuTimer.drawing();
     this.leans.countFrame();
@@ -10691,6 +10819,7 @@ export class WebGL2Renderer implements RendererApi {
    */
   endFrame(): void {
     this.releaseRun();
+    if (!this.contextLost) checkContext(this.gl, this.memory);
     this.skipped.endFrame();
     this.compiled.endFrame();
     if (this.contextLost) return;
@@ -10795,6 +10924,7 @@ export class WebGL2Renderer implements RendererApi {
           fade: Float32Array;
           offset: Float32Array;
           halved: boolean;
+          air: OcclusionAir;
         }
       | undefined;
     if (aoStrength > 0 && projection !== null) {
@@ -10820,6 +10950,7 @@ export class WebGL2Renderer implements RendererApi {
         fade: this.aoFade,
         offset: this.aoOffset,
         halved: this.quality.ambientOcclusionHalfResolution,
+        air: this.aoAir,
       };
     }
 
@@ -11035,6 +11166,7 @@ export class WebGL2Renderer implements RendererApi {
           options.refraction = draw.refraction;
           options.refractTint = draw.refractTint as unknown as Vec3 | undefined;
           options.thicknessM = draw.thicknessM;
+          options.softDepth = draw.softDepth;
           options.glass = draw.glass ?? undefined;
           this.setSkinPalette(draw.pose.palette);
           this.morphWeights = draw.pose.weights;
@@ -11245,6 +11377,10 @@ export class WebGL2Renderer implements RendererApi {
   /** Bind the flat pass once per frame; then issue any number of drawMesh calls. */
   bindMeshPass(camera: Camera, env: Environment): void {
     this.releaseRun();
+    if (!this.seesFarther) {
+      this.boundCamera = camera;
+      this.boundEnvironment = env;
+    }
     this.clustersDue = true;
     /* The pass's own material is reopened, so the next draw opens one. See `materialChanges.ts`. */
     this.materials.dirty();
@@ -11312,6 +11448,12 @@ export class WebGL2Renderer implements RendererApi {
        * scene better, which is what settled it.
        */
       this.frameProjection = camera.projection;
+      const { aoAir } = this;
+      aoAir.env = env;
+      aoAir.eyeY = this.mediumHeight(camera);
+      aoAir.water = this.waterHere;
+      /* The world's up is the second column of what takes the world to the eye. */
+      for (let c = 0; c < 3; c += 1) aoAir.up[c] = camera.view[4 + c] as number;
     }
     /*
      * The frustum, once a frame rather than once a draw.
@@ -11638,6 +11780,7 @@ export class WebGL2Renderer implements RendererApi {
       through[3] ?? 0,
     );
     gl.uniform3fv(u['uDirectionalDir'] ?? null, env.directionalDir);
+    this.sunPasses.litWith(env);
     gl.uniform3fv(u['uDirectionalColor'] ?? null, env.directionalColor);
     gl.uniform3fv(u['uAmbient'] ?? null, env.ambient);
     /*
@@ -11746,10 +11889,12 @@ export class WebGL2Renderer implements RendererApi {
     const moving = this.movingLightFor(env);
     gl.uniformMatrix4fv(u['uMovingLightViewProj'] ?? null, false, moving);
     gl.uniform1f(u['uMovingShadowDepthSpan'] ?? null, orthographicDepthSpan(moving));
-    gl.uniform2f(
+    gl.uniform4f(
       u['uShadowLimits'] ?? null,
       this.quality.directionalShadowMaxDistance,
       this.quality.directionalShadowMaxSlope,
+      sunSlack(env.lightViewProj, this.quality.directionalShadowMapSize),
+      sunSlack(moving, this.quality.directionalShadowMapSize),
     );
     gl.uniform1i(u['uSunLayers'] ?? null, this.sunFilled.read());
     gl.uniform1i(u['uShadowFilterTaps'] ?? null, this.quality.shadowFilterTaps);
@@ -11779,7 +11924,9 @@ export class WebGL2Renderer implements RendererApi {
     gl.uniform1i(u['uLightCount'] ?? null, passLights.count);
     gl.uniform1i(
       u['uLightFalloff'] ?? null,
-      passLights.falloff | (this.lampCounts ? LAMP_COUNTS : 0),
+      passLights.falloff |
+        (this.lampCounts ? LAMP_COUNTS : 0) |
+        lampSlackBits(this.quality.pointShadowFaceSize),
     );
     this.bindClusters(u, camera, env);
     this.bindIesAtlas(u);

@@ -24,6 +24,10 @@ import type { Skeleton } from './skeleton.ts';
  * **One that is bent the other way is bent back through straight**, as long as it is no more than `BENT`: no knee goes further past
  * straight than that, and an elbow that does is asked for from behind.
  *
+ * **A bend the pole agrees with is meant**, however small it is, from a degree or two on. A game that wants an elbow kept as it is gives
+ * the elbow itself for a pole, and once the target has swung that pole round the limb it may well stand on the far side: bent back through
+ * straight, such an arm folded the other way. So the pole is looked at where the limb is now as well.
+ *
  * What it gives up is a limb whose bend of a few degrees was meant and whose pole says otherwise: the pole is believed. What would make it
  * wrong is a limb with a joint that says how it folds (`JointLimits`), and that never comes here.
  */
@@ -32,8 +36,12 @@ const DEGREE = Math.PI / 180;
 /** Bent by so little, it is only a place to bend from; by so much, it is bent. */
 const NEARLY = 5 * DEGREE;
 const BENT = 25 * DEGREE;
-/** So far from the pole it is taken to be bent the wrong way. Past a quarter, so that a pole square to the bend is no toss-up. */
-const WRONG_WAY = 100 * DEGREE;
+/** From here on a bend is meant where the pole agrees with it, and from the second for all it is worth. */
+const MEANT = 1 * DEGREE;
+const MEANT_WHOLLY = 3 * DEGREE;
+/** So near the pole the bend is said to agree with it: the cosine of 45 degrees, and of 60, where none of it counts. */
+const AGREES = 0.7071;
+const DISAGREES = 0.5;
 /** What a limb with no bend at all is given to have a plane, as a share of its length: nothing anybody sees, and folded further at once. */
 const LEAST = 1e-3;
 
@@ -64,25 +72,31 @@ export function bendTowardPole(
   /* The pole as it stands to the limb once that has been swung to its target, which is where it is to point. */
   vec3.set(POLE, poleHint[0] as number, poleHint[1] as number, poleHint[2] as number);
   vec3.subtract(POLE, POLE, ROOT);
+  projectOntoPlane(UPPER, ALONG, OUT);
+  const out = vec3.length(OUT);
+  projectOntoPlane(POLE, ALONG, HERE);
+  const away = vec3.length(HERE) * out;
+  const agrees = away > EPSILON * EPSILON ? vec3.dot(HERE, OUT) / away : 0;
+  const meant =
+    eased((bent - MEANT) / (MEANT_WHOLLY - MEANT)) *
+    eased((agrees - DISAGREES) / (AGREES - DISAGREES));
   quat.conjugate(BACK, onto(SWING, ALONG, TO));
   vec3.transformQuat(POLE, POLE, BACK);
   projectOntoPlane(POLE, ALONG, POLE);
   if (vec3.length(POLE) <= EPSILON) return;
   vec3.normalize(POLE, POLE);
 
-  projectOntoPlane(UPPER, ALONG, OUT);
-  const out = vec3.length(OUT);
   if (out <= long * EPSILON) vec3.copy(OUT, POLE);
   else vec3.scale(OUT, OUT, 1 / out);
   vec3.cross(ACROSS, OUT, POLE);
-  let angle = Math.atan2(vec3.dot(ACROSS, ALONG), clampCosine(vec3.dot(OUT, POLE)));
-  if (Math.abs(angle) > WRONG_WAY) {
-    vec3.negate(OUT, OUT);
-    angle -= Math.sign(angle) * Math.PI;
-  }
-  const share = Math.min(1, Math.max(0, (bent - NEARLY) / (BENT - NEARLY)));
-  angle *= 1 - share * share * (3 - 2 * share);
-  quat.setAxisAngle(SWING, ALONG, angle);
+  const angle = Math.atan2(vec3.dot(ACROSS, ALONG), clampCosine(vec3.dot(OUT, POLE)));
+  /*
+   * How much of that is a turn: none of it for one that is nearly straight and all of it for one that is bent, and between the two as the sum of both ways points. **There is one bend, of fifteen degrees, at which a limb that is bent right away from its pole goes over from being bent back through straight to being turned round**, and at any other
+   * the turn grows as evenly as the limb is posed. Told by how far from the pole it was, a hundred degrees, every limb bent by five to twenty-five turned about itself by a quarter and more in the picture it went past that, with its middle and its end where they had been.
+   */
+  const share = Math.max(meant, eased((bent - NEARLY) / (BENT - NEARLY)));
+  const turn = Math.atan2(share * Math.sin(angle), 1 - share + share * Math.cos(angle));
+  quat.setAxisAngle(SWING, ALONG, angle - turn);
   vec3.transformQuat(OUT, OUT, SWING);
 
   /* Its middle in the new place, as far along and as far out as it was: the upper bone swung there, the lower one back to the end. */
@@ -96,6 +110,12 @@ export function bendTowardPole(
   vec3.subtract(TO, TIP, MID);
   swing(skeleton, pose, mid, LOWER, TO);
 }
+
+/** From 0 to 1 with nothing sudden at either end. */
+const eased = (t: number): number => {
+  const share = Math.min(1, Math.max(0, t));
+  return share * share * (3 - 2 * share);
+};
 
 /** Turns a joint by the least that takes `from` to `to`. */
 function swing(skeleton: Skeleton, pose: Pose, joint: number, from: vec3, to: vec3): void {
@@ -114,6 +134,7 @@ const LOWER = vec3.create();
 const ALONG = vec3.create();
 const TO = vec3.create();
 const POLE = vec3.create();
+const HERE = vec3.create();
 const OUT = vec3.create();
 const ACROSS = vec3.create();
 const WANTED = vec3.create();

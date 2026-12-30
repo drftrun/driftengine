@@ -25,13 +25,15 @@ import {
   createEnvironment,
   createRenderer,
   damp,
+  forTools,
+  holdSplash,
   lerp,
   mulberry32,
   scaleColor,
   srgbColor,
   startLoop,
 } from '@driftengine/core';
-import type { ShadowCasters, Vec3 } from '@driftengine/core';
+import type { ShadowCasters, ToolView, Vec3 } from '@driftengine/core';
 import { bindModule } from '@driftengine/script';
 import { loadModule, patchModule } from 'driftscript';
 import * as roundScript from './round.drs';
@@ -277,8 +279,28 @@ if (import.meta.hot) {
   });
 }
 
-// What a player goes by, for the script that plays a round (`npm run play`). A built game has none of it.
-if (import.meta.env.DEV) Object.assign(globalThis, { game: { round, player, orbs } });
+// What a player goes by, for the script that plays a round (`npm run play`), and what the tools go by: where to put somebody, what they can
+// do and whose camera it is. `npx driftengine shoot --at tower --act jump --count 6` needs no more. A built game has none of it.
+let toolView: ToolView | null = null;
+/** Whether every shader of what there is to see is made. */
+let isReady = false;
+const PLACES: Readonly<Record<string, Vec3>> = {
+  start: START,
+  tower: [-6, 3, -6],
+  corner: [9, 1, 9],
+};
+if (import.meta.env.DEV) {
+  const ready = () => isReady;
+  Object.assign(globalThis, { game: { round, player, orbs, renderer, ready } });
+  forTools({
+    ready,
+    places: Object.keys(PLACES),
+    put: (place) => player.teleport(...(PLACES[place] ?? START)),
+    acts: { walk: { held: ['KeyW'] }, jump: { held: ['Space'], seconds: 1 } },
+    camera: (view) => (toolView = view),
+    state: () => ({ gathered: round.gathered, remaining: round.remaining, phase: round.phase.tag }),
+  });
+}
 
 let paused = false;
 
@@ -349,6 +371,11 @@ function follow(x: number, y: number, z: number, frameDt: number): void {
   camera.position[1] = eye.y;
   camera.position[2] = eye.z;
   camera.lookAt(x, y + 0.6, z);
+  camera.fovYDeg = toolView?.fovYDeg ?? 55;
+  if (toolView !== null) {
+    [camera.position[0], camera.position[1], camera.position[2]] = toolView.eye;
+    camera.lookAt(...toolView.at);
+  }
   camera.updateMatrices(renderer.cssHeight > 0 ? renderer.cssWidth / renderer.cssHeight : 1);
 }
 
@@ -495,4 +522,9 @@ function drawHud(): void {
 }
 
 newRound();
+// One picture of all there is, so that the engine knows what to make shaders for. They are made
+// behind its own splash, and none is left to be made while somebody plays.
+render(1, 0);
+const shaders = renderer.ready({ leanShaders: true }).then(() => (isReady = true));
+holdSplash(shaders);
 startLoop({ simulate, render, shouldSimulate: () => !paused });

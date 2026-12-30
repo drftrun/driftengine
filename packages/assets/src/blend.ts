@@ -30,7 +30,7 @@ export class BlendNeedsBlender extends DrftError {
     const more = reasons.length > 6 ? `\n  …and ${reasons.length - 6} more` : '';
     super(
       `blend: this file needs Blender to evaluate it, and the direct reader draws nothing rather than ` +
-        `the wrong shape:\n${shown}${more}\nBake it with \`npm run bake\` on a machine with Blender ` +
+        `the wrong shape:\n${shown}${more}\nBake it with \`npx driftengine bake\` on a machine with Blender ` +
         'installed, which hands it to Blender, or apply these in Blender and save again.',
     );
     this.name = 'BlendNeedsBlender';
@@ -50,8 +50,12 @@ export async function openBlend(
 export async function readBlend(
   bytes: Uint8Array,
   decompress?: BlendDecompress,
+  lightmapUv?: number | string,
 ): Promise<BlendGltf> {
-  const result = blendToGltf(await openBlend(bytes, decompress));
+  const result = blendToGltf(
+    await openBlend(bytes, decompress),
+    lightmapUv === undefined ? {} : { lightmapUv },
+  );
   if (result.refusals.length > 0) throw new BlendNeedsBlender(result.refusals);
   return result;
 }

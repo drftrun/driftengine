@@ -1,6 +1,7 @@
 import type { Precipitation } from '../falling.ts';
 import type { Bounds } from '../../math/bounds.ts';
 import type { CompiledShader } from '../compiledSince.ts';
+import type { HeldBytes } from '../heldMemory.ts';
 import type { LineStroke } from '../lineStroke.ts';
 import type { Vec3 } from '../../math/color.ts';
 import type { Camera } from '../camera.ts';
@@ -267,6 +268,12 @@ export interface ReadyOptions {
    */
   readonly leanShaders?: boolean | 'all';
   /**
+   * With `leanShaders`, begins one shader every so many milliseconds at the most, and one after another: for making the exact ones while somebody plays. A driver holds the picture
+   * for some tens of milliseconds now and then as it takes one in; made all at once that is two dozen pictures in seven seconds, and with 1000 here one a second at the most, which nobody sees in
+   * a scene that is not all movement. 0, as fast as the machine makes them, unless said, which is for a loading screen or a menu.
+   */
+  readonly everyMs?: number;
+  /**
    * Stops the waiting, and with `leanShaders` the making: for a menu that is closed before all are made. Those under way are finished and kept, no
    * other is begun, and `ready` resolves at once. It never rejects.
    */
@@ -297,6 +304,11 @@ export interface PrepareOptions {
    * near is otherwise left out of the first frames in which it hangs, under `pipelineCompile: 'skip'`. WebGL2 has its programs from the binding.
    */
   readonly cloth?: boolean;
+  /**
+   * And as it is drawn while it comes or goes (`setDitherFade`): the screen door is a part of its shader, and somebody who first fades in the middle of a game otherwise has
+   * theirs made there. Its shadow is not cut and needs nothing.
+   */
+  readonly fades?: boolean;
 }
 
 /** What a mesh needs to be told at creation that its geometry cannot say. */
@@ -650,6 +662,16 @@ export type RendererApi = Omit<
    * 256, and costs nothing while nothing is compiled.
    */
   compiledSinceReady(): readonly CompiledShader[];
+  /**
+   * How many bytes everything that was made on the graphics card is, by kind: what this renderer made, what other packages did and what the game did itself. Less than a measure from outside, which has what the browser and
+   * the driver hold for themselves as well. A new object each time: for a readout and not for every frame.
+   */
+  heldBytes(): HeldBytes;
+  /**
+   * Called every time the graphics card had no memory left for something that was asked for. What was asked for is not there then, and what draws with it draws nothing, so this is the moment to go on with less: a lower
+   * quality (`setQuality`), a level let go of. **It is the browser that says so, and not every full card is told of**: one that is filled by everything together may only slow down, or lose the device (`onContextLost`).
+   */
+  onOutOfMemory(listener: () => void): void;
 
   /** `prepareMesh` for an instanced batch drawn in `material`, its own pipelines being its own. */
   prepareInstanced(

@@ -397,8 +397,8 @@ function readLayer(
   valueName: string,
   indexName: string,
   components: number,
+  node: FbxNode | undefined = findChild(geometry, element),
 ): Layer | null {
-  const node = findChild(geometry, element);
   if (node === undefined) return null;
   const values = numbers(findChild(node, valueName));
   if (values === null) return null;
@@ -522,6 +522,8 @@ export function fbxToMeshes(
   inflate: Inflate,
   /** Take a file that is a skeleton and its takes with no mesh, which is otherwise refused. */
   bare = false,
+  /** Which set of coordinates is for baked light, by its number or its name: see `ModelSource.lightmapUv`. */
+  lightmapUv?: number | string,
 ): {
   meshes: MeshData[];
   warnings: string[];
@@ -629,6 +631,24 @@ export function fbxToMeshes(
     const normalLayer = readLayer(geometry, 'LayerElementNormal', 'Normals', 'NormalsIndex', 3);
     const uvLayer = readLayer(geometry, 'LayerElementUV', 'UV', 'UVIndex', 2);
     const colorLayer = readLayer(geometry, 'LayerElementColor', 'Colors', 'ColorIndex', 4);
+    /* A set asked for by its number or its name is where on a page of baked light a corner is. */
+    const uvSets = geometry.children.filter((child) => child.name === 'LayerElementUV');
+    const nameOf = (set: FbxNode): string => String(findChild(set, 'Name')?.properties[0] ?? '');
+    const lightSet =
+      lightmapUv === undefined
+        ? undefined
+        : typeof lightmapUv === 'number'
+          ? uvSets[lightmapUv]
+          : uvSets.find((set) => nameOf(set) === lightmapUv);
+    const lightLayer =
+      lightSet === undefined
+        ? null
+        : readLayer(geometry, 'LayerElementUV', 'UV', 'UVIndex', 2, lightSet);
+    for (const [at, set] of uvSets.entries())
+      if (at > 0 && set !== lightSet)
+        warnings.push(
+          `${name}: its coordinates "${nameOf(set)}" are not carried. Where they are for baked light, take them with lightmapUv: ${at}`,
+        );
 
     /*
      * Which material each polygon wears.
@@ -693,6 +713,7 @@ export function fbxToMeshes(
       const outNormals: number[] = [];
       const outColors: number[] = [];
       const outUvs: number[] | null = uvLayer === null ? null : [];
+      const outLight: number[] | null = lightLayer === null ? null : [];
       const outJoints: number[] | null = skin === null ? null : [];
       const outWeights: number[] | null = skin === null ? null : [];
       /* The fifth to eighth influences, kept only if some vertex needed them. See influences.ts. */
@@ -790,6 +811,11 @@ export function fbxToMeshes(
           v = 1 - (uvLayer.values[uvAt + 1] as number);
         }
 
+        const lightAt =
+          lightLayer === null ? -1 : layerAt(lightLayer, polygonVertex, vertexIndex, at);
+        const lu = lightAt < 0 ? 0 : (lightLayer?.values[lightAt] as number);
+        const lv = lightAt < 0 ? 0 : 1 - (lightLayer?.values[lightAt + 1] as number);
+
         const candidates = shared?.get(vertexIndex);
         let found = -1;
         for (const candidate of candidates ?? []) {
@@ -800,7 +826,9 @@ export function fbxToMeshes(
             outColors[candidate * 3] === r &&
             outColors[candidate * 3 + 1] === g &&
             outColors[candidate * 3 + 2] === b &&
-            (outUvs === null || (outUvs[candidate * 2] === u && outUvs[candidate * 2 + 1] === v))
+            (outUvs === null || (outUvs[candidate * 2] === u && outUvs[candidate * 2 + 1] === v)) &&
+            (outLight === null ||
+              (outLight[candidate * 2] === lu && outLight[candidate * 2 + 1] === lv))
           ) {
             found = candidate;
             break;
@@ -821,6 +849,7 @@ export function fbxToMeshes(
         outNormals.push(normalX, normalY, normalZ);
         outColors.push(r, g, b);
         if (outUvs !== null) outUvs.push(u, v);
+        if (outLight !== null) outLight.push(lu, lv);
 
         if (
           outJoints !== null &&
@@ -877,6 +906,7 @@ export function fbxToMeshes(
         emissiveColor: repeatTriple(count, material.emissiveColor),
         indices: Uint32Array.from(indices),
         ...(outUvs === null ? {} : { uvs: Float32Array.from(outUvs) }),
+        ...(outLight === null ? {} : { lightmapUvs: Float32Array.from(outLight) }),
         ...(outJoints === null || outWeights === null
           ? {}
           : { joints: Float32Array.from(outJoints), weights: Float32Array.from(outWeights) }),

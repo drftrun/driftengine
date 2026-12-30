@@ -58,6 +58,7 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const BROWSER_MODULES = [
   // The seam directory itself: each of these is the `Browser*` half of an interface a host replaces.
   ['packages/core/src/host/display.ts', '`BrowserDisplay`, the browser half of `DisplayControl`'],
+  ['packages/core/src/host/files.ts', '`BrowserFileDialogs`, the browser half of `FileDialogs`'],
   ['packages/core/src/host/lifecycle.ts', '`BrowserLifecycle`, the browser half of `Lifecycle`'],
   ['packages/core/src/host/screen.ts', 'the browser half of `ScreenPresentation`'],
 
@@ -117,6 +118,7 @@ const BROWSER_MODULES = [
 
   // A game as files on a page. Off one, `Play` runs it and `GameView` draws it, and both are scanned.
   ['packages/game/src/player.ts', '`GamePlayer` is the page: its canvas, its events, its focus'],
+  ['packages/cli/src/', 'the command line: Node, and the pages it opens and writes itself'],
   ['packages/mcp/src/liveProbe.ts', 'sent to a page as its own source, and run nowhere else'],
   ['packages/game/src/hud/', 'what is written over the game, in elements, so it can be read out'],
 

@@ -59,6 +59,8 @@ export class JointLimits {
   private readonly place: Int32Array;
   private readonly modes: Uint8Array;
   private readonly hinges: Uint8Array;
+  /** Those that fold: see `BallLimit.folds`. */
+  private readonly folding: Uint8Array;
   /** The twists of those that depend on where their bone points, as sines of half angles: all of `from`, and then all of `to`. */
   private readonly grids: readonly (Float64Array | null)[];
 
@@ -80,6 +82,9 @@ export class JointLimits {
     this.place = new Int32Array(joints.length).fill(-1);
     this.modes = new Uint8Array(joints.length);
     this.hinges = Uint8Array.from(limits, ({ kind }) => (kind === 'hinge' ? 1 : 0));
+    this.folding = Uint8Array.from(limits, (one) =>
+      one.kind === 'ball' && one.folds === true ? 1 : 0,
+    );
     this.grids = limits.map((limit) => gridOf(limit, joints[limit.joint]?.name ?? ''));
     limits.forEach((limit, i) => {
       const name = joints[limit.joint]?.name;
@@ -155,6 +160,62 @@ export class JointLimits {
     says(frames, i * FRAMES, 0, Math.sin(half), Math.cos(half), kept * HALF, rotation, at);
   }
 
+  /**
+   * How a joint is turned, told as an elbow is: how far it is folded, `toward` its first way; how far its bone is out of the plane of that, to `middle x toward`; and how far it is turned over about itself then. In degrees, into `out`, from the middle of its room. Of any ball, whether or not its limit is told so.
+   */
+  foldOf(joint: number, rotation: ArrayLike<number>, at = 0, out: number[] = [0, 0, 0]): number[] {
+    told(this.frames, this.placeOf(joint) * FRAMES, rotation, at);
+    folded();
+    for (let c = 0; c < 3; c += 1) out[c] = F[c] as number;
+    return out;
+  }
+
+  /** One that folds, against its turn: each of the three by itself. */
+  private keepFold(i: number, r: Numbers, at: number, mode: number, weight: number): number {
+    const { frames, ends } = this;
+    const e = i * ENDS;
+    told(frames, i * FRAMES, r, at);
+    folded();
+    let past = 0;
+    let isMoved = false;
+    for (let c = 0; c < 3; c += 1) {
+      /* Its ends are kept as the sines of half of them, but for the twist. */
+      const from =
+        c === 2 ? (ends[e + 4] as number) : -2 * DEG * Math.asin(ends[e + 1 + c * 2] as number);
+      const to = c === 2 ? (ends[e + 5] as number) : 2 * DEG * Math.asin(ends[e + c * 2] as number);
+      const is = along(F[c] as number, from, to);
+      past = Math.max(past, is - to, from - is);
+      const middle = (from + to) / 2;
+      const half = (to - from) / 2;
+      const ease = mode === SOFT ? Math.min(this.ease, half / 2) : 0;
+      const off = eased(Math.abs(is - middle), half, ease);
+      const kept = is + (middle + (is < middle ? -off : off) - is) * weight;
+      if (Math.abs(kept - is) > NONE) isMoved = true;
+      F[c] = kept;
+    }
+    if (mode > REPORT && weight > 0 && isMoved) {
+      const [a, b, c] = [F[0] * HALF, -F[1] * HALF, F[2] * HALF];
+      /* About z, then y, then x: the fold, how far out of it, and turned over. */
+      const [sa, ca, sb, cb, sc, cc] = [
+        Math.sin(a),
+        Math.cos(a),
+        Math.sin(b),
+        Math.cos(b),
+        Math.sin(c),
+        Math.cos(c),
+      ];
+      quat.set(
+        R,
+        ca * cb * sc - sa * sb * cc,
+        ca * sb * cc + sa * cb * sc,
+        sa * cb * cc - ca * sb * sc,
+        ca * cb * cc + sa * sb * sc,
+      );
+      put(frames, i * FRAMES, r, at);
+    }
+    return past > AT ? past : 0;
+  }
+
   /** How far a joint twists with its bone swung so, in sines of half its angle: into `ENDS_AT`, in degrees. */
   private twistsAt(i: number, toward: number, aside: number): void {
     const grid = this.grids[i] ?? null;
@@ -221,6 +282,7 @@ export class JointLimits {
 
   /** One limit against one turn: how far past it is, in degrees, and in the last two modes put right by `weight`. */
   private keep(i: number, r: Numbers, at: number, mode: number, weight: number): number {
+    if (this.folding[i] === 1) return this.keepFold(i, r, at, mode, weight);
     const { frames, ends } = this;
     const e = i * ENDS;
     told(frames, i * FRAMES, r, at);
@@ -342,6 +404,31 @@ function told(f: Float64Array, o: number, r: ArrayLike<number>, at: number): voi
   for (let c = 0; c < 4; c += 1) T[c] = (R[c] as number) * sign;
 }
 
+/** What is in `T` as an elbow is told, into `F`: how far it is folded, how far its bone is out of that, and how far it is turned over then, in degrees. */
+function folded(): void {
+  const [x, y, z, w] = T;
+  /* Where the bone goes. */
+  const ahead = 1 - 2 * (y * y + z * z);
+  const toward = 2 * (x * y + z * w);
+  const aside = 2 * (x * z - y * w);
+  const fold = Math.atan2(toward, ahead);
+  const out = Math.asin(Math.max(-1, Math.min(1, aside)));
+  /* What is left once both are taken back is about the bone. */
+  const [sa, ca, sb, cb] = [
+    Math.sin(fold / 2),
+    Math.cos(fold / 2),
+    Math.sin(out / 2),
+    Math.cos(out / 2),
+  ];
+  const [ux, uw] = [ca * x + sa * y, ca * w + sa * z];
+  const [uy, uz] = [ca * y - sa * x, ca * z - sa * w];
+  F[0] = fold * DEG;
+  F[1] = out * DEG;
+  F[2] = 2 * DEG * Math.atan2(cb * ux + sb * uz, cb * uw - sb * uy);
+  if (F[2] > 180) F[2] -= 360;
+  else if (F[2] < -180) F[2] += 360;
+}
+
 /** The other way about: a swing and half a twist in those axes, as the joint's turn in the one above it. */
 function says(
   f: Float64Array,
@@ -356,6 +443,11 @@ function says(
   const ts = Math.sin(half);
   const tc = Math.cos(half);
   quat.set(R, sw * ts, sy * tc + sz * ts, sz * tc - sy * ts, sw * tc);
+  put(f, o, out, at);
+}
+
+/** What is in `R`, told in a joint's own axes, as its turn in the one above it. */
+function put(f: Float64Array, o: number, out: Numbers, at: number): void {
   quat.set(A, f[o] as number, f[o + 1] as number, f[o + 2] as number, f[o + 3] as number);
   quat.multiply(R, A, R);
   quat.set(
@@ -462,6 +554,7 @@ function direction(told: JointDirection, name: string, what: string): vec3 {
 /* Module scope, claimed once: a crowd is kept every frame. */
 const T = new Float64Array(4) as Float64Array & [number, number, number, number];
 const E = new Float64Array(4) as Float64Array & [number, number, number, number];
+const F = new Float64Array(3) as Float64Array & [number, number, number];
 const ENDS_AT = new Float64Array(2) as Float64Array & [number, number];
 const A = quat.create();
 const B = quat.create();

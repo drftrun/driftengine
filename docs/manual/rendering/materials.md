@@ -602,6 +602,10 @@ them, and says its own normal, roughness and glow. `albedo` is the colour it's h
 
 ## Baked lightmaps
 
+The engine bakes a level's light itself and draws it out of the level's file: [Baked
+light](../content/baked-light.md) is that, and most games need nothing else. This is what lies under it, for
+pages of your own.
+
 A stage built in another tool often carries its static light baked: the light bounced off its
 walls, the soft shadow in its corners, most of the colour a reference render shows. A lightmap
 brings that bake in. Decode it into pages, each an image of irradiance and an image of the
@@ -672,9 +676,11 @@ What a lightmap gives up, because everything it would take was already spent:
   procedural grain or relief, and a mesh naming both is refused. They are stored below zero, so the
   same mesh drawn without its page simply has neither.
 - An instance's region rides its tint and opacity, so a lightmapped batch has no per-instance tint.
-- A lightmapped material takes no other shading model, since the page is its model map.
-- No importer reads a second set of coordinates yet and the `.drft` container does not carry them,
-  so the mesh is built by your own code; the GPU-driven pipeline reads no page.
+- A lightmapped material takes no other shading model, since the page is its model map, but for a clear coat:
+  `lightmapModel({ region, coat: 1, coatRoughness: 0.05 })` is a lacquered floor in baked light, and
+  `coatedPage(page, finish)` lays the coat of a finish you have over a page. A sheen, hair and skin do not go together with one.
+- In the GPU-driven pipeline the pages of a scene are all of one size, a material names its own (`lightPage`, with `lightHolds` for what is in
+  it) and a mesh has its `lightmapUvs`. Glass wears none there.
 
 ## Surface dials
 

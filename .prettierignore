@@ -13,6 +13,7 @@ package-lock.json
 docs/manual/scripting/reach.md
 docs/manual/games/components-and-rules.md
 docs/manual/studio/shortcuts.md
+docs/manual/content/cli.md
 # Copied from the examples and the skill by `npm run create:templates`, and a gate compares them
 # to the generator's output; the examples they come from are formatted where they are written.
 packages/create/templates/

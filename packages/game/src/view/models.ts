@@ -17,7 +17,7 @@ import type { AnimationClip, JointLimits, Pose } from '@driftengine/animation';
 import { jointsGo, keepBut, limitsOfModel } from '../people/limits.ts';
 import { DrftLoader, extensionOf, readerFor, writePartMaterial } from '@driftengine/assets';
 import type { DrftPart } from '@driftengine/assets';
-import { createMeshInstances } from '@driftengine/core';
+import { coatedPage, createMeshInstances } from '@driftengine/core';
 import type {
   Camera,
   InstancedHandle,
@@ -72,7 +72,10 @@ import type { During } from './doing.ts';
 import type { AssetSource, Images } from './images.ts';
 import { materialOf, partsOf } from '../project/surfaceTable.ts';
 import type { AnimationData, ProjectData } from '../project/types.ts';
+import type { Baked } from './baked.ts';
 import { Dressed } from './dressed.ts';
+import { LitModels } from './litModels.ts';
+import type { LitBatch } from './litModels.ts';
 import type { Shading } from './shading.ts';
 import { bare, namesOf } from './dressable.ts';
 import { actingOf, clipCalled, free, momentOf, nameOf, seenDoing } from './acting.ts';
@@ -208,6 +211,7 @@ const SHAPED_SKIN = {
 };
 
 export class Models {
+  private readonly lit: LitModels | null;
   private readonly loaded = new Map<string, Loaded>();
   private readonly reading = new Map<string, Promise<void>>();
   private readonly material: SurfaceMaterial<SurfaceTextureHandle> = {};
@@ -224,7 +228,10 @@ export class Models {
     private readonly during: During = (_, work) => work,
     /** The shaders of the game, which any of them may wear. */
     private readonly shading: Shading | null = null,
-  ) {}
+    baked: Baked | null = null,
+  ) {
+    this.lit = baked === null ? null : new LitModels(renderer, baked);
+  }
 
   /** How much of a night it is, from 0 to 1, for windows that come on with it. */
   night = 0;
@@ -470,6 +477,19 @@ export class Models {
       for (const batch of batches.values()) this.renderer.disposeInstanced(batch.handle);
       one.batches.delete(wears);
     }
+  }
+
+  /** A model's file as a container, whatever it was made in. */
+  bytesOf(path: string): Promise<ArrayBuffer> {
+    return this.container(path);
+  }
+
+  /** Where a thing's model stands, or null while it is not there or where a skeleton moves it. */
+  standsAt(thing: Thing): Float32Array | null {
+    const one = this.loaded.get(thing.text('model', 'file'));
+    return one === undefined || one.facts === null || one.loader.skins.length > 0
+      ? null
+      : this.placed(thing, one.facts, 1);
   }
 
   private async container(path: string): Promise<ArrayBuffer> {
@@ -918,6 +938,10 @@ export class Models {
 
   /** Ready every model for this frame that has no skeleton, after what is held is where it is held. */
   update(play: Play, alpha: number): void {
+    this.lit?.gather(play.having('model'), (thing) => {
+      const facts = this.loaded.get(thing.text('model', 'file'))?.facts;
+      return facts == null ? null : this.placed(thing, facts, 1);
+    });
     const groups = new Map<Loaded, Map<string, Thing[]>>();
     for (const thing of play.having('model')) {
       const path = thing.text('model', 'file');
@@ -1002,6 +1026,9 @@ export class Models {
     if (batches === undefined) one.batches.set(wears, (batches = new Map()));
     const own = part.instances?.data;
     const each = own?.count ?? 1;
+    /* What wears baked light is drawn out of the meshes that were lit. */
+    if (this.lit !== null)
+      things = things.filter((thing) => this.lit?.covers(thing.id, part.name) !== true);
     const count = things.length * each;
     let batch = batches.get(part);
     if (batch === undefined || batch.data.capacity < count) {
@@ -1033,7 +1060,47 @@ export class Models {
     this.renderer.uploadInstanced(batch.handle, data);
   }
 
+  /** The part of a model a lit batch wears the material of, or null where it is not there yet. */
+  private partOf(
+    play: Play,
+    { path, surface, thing, data }: LitBatch,
+  ): { one: Loaded; part: DrftPart; over: Dressed | null } | null {
+    const one = this.loaded.get(path);
+    if (one === undefined || thing === null || data.count === 0) return null;
+    const i = one.loader.parts.findIndex((part) => part.name === surface);
+    const part = one.loader.parts[i];
+    return part === undefined
+      ? null
+      : { one, part, over: this.dress(play, one, thing.text('model', 'wears'))[i] ?? null };
+  }
+
+  private drawLit(play: Play): void {
+    for (const batch of this.lit?.batches ?? []) {
+      const of = this.partOf(play, batch);
+      if (of === null) continue;
+      const { one, part, over } = of;
+      const material =
+        over === null
+          ? writePartMaterial(part, one.loader.textures, this.material)
+          : over.now(this.night);
+      material.weathered = 1;
+      /* A lacquered part keeps its lacquer: what is under it is lit by the page. */
+      material.model = coatedPage(batch.worn.model, material.model);
+      material.modelMap = batch.worn.page;
+      if (batch.worn.isBare) material.albedo = null;
+      this.renderer.setMaterial(material);
+      this.renderer.setSurfaceReflectivity(over?.reflectivity ?? part.reflectivity);
+      this.renderer.drawInstanced(batch.handle, batch.data);
+    }
+  }
+
   cast(play: Play, sink: ShadowCasterSink, casting: Casting = 'all'): void {
+    if (casting !== 'roaming')
+      for (const batch of this.lit?.batches ?? []) {
+        const of = this.partOf(play, batch);
+        if (of !== null)
+          sink.instanced?.(batch.handle, batch.data, this.shadowOf(of.one, of.part, of.over));
+      }
     for (const one of this.loaded.values()) {
       if (!wanted(casting, one.roaming)) continue;
       for (const [wears, batches] of one.batches)
@@ -1136,7 +1203,10 @@ export class Models {
   }
 
   draw(play: Play, blended: boolean, casting: Casting = 'all'): void {
-    if (!blended && casting !== 'roaming') this.drawWorlds(play);
+    if (!blended && casting !== 'roaming') {
+      this.drawWorlds(play);
+      this.drawLit(play);
+    }
     const see = (part: DrftPart, over: Dressed | null, thing: Thing | undefined): boolean =>
       (over === null ? part.blend || part.opacity < 1 : over.clear) ||
       (thing !== undefined && this.shading?.on(thing)?.shader.clear === true);
@@ -1192,6 +1262,7 @@ export class Models {
   }
 
   dispose(): void {
+    this.lit?.dispose();
     for (const one of this.loaded.values()) this.release(one);
     this.loaded.clear();
     this.reading.clear();

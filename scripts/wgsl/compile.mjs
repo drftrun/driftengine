@@ -89,10 +89,32 @@ export async function compileToWgsl(glsl, stage, label = 'shader') {
         .trim();
       throw new Error(`${label}: naga refused the SPIR-V. ${stderr}`);
     }
-    return { wgsl: withCentroids(readFileSync(out, 'utf8'), source, stage), bindings };
+    const wgsl = wholeRemainders(readFileSync(out, 'utf8'), label);
+    return { wgsl: withCentroids(wgsl, source, stage), bindings };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
+}
+
+/**
+ * The WGSL with every remainder of two whole numbers taken in whole numbers.
+ *
+ * naga writes GLSL's `a % b` as `a - i32(floor(f32(a) / f32(b))) * b`, and a card that divides by multiplying with a reciprocal answers a hair under 1 for 6 / 6, so the remainder comes out as 6 where it is 0. WGSL's own `%` is exact.
+ *
+ * What it gives up is a negative number: the two answer it differently, and GLSL ES 3.00 says that its own answer is undefined there, so no shader here may ask. One that is written in a way this does not know is refused, since it
+ * would be right on some cards.
+ */
+export function wholeRemainders(wgsl, label = 'shader') {
+  const whole = wgsl.replace(
+    /\((\w+) - \(i32\(floor\(\(f32\(\1\) \/ f32\((\w+)\)\)\)\) \* \2\)\)/g,
+    '($1 % $2)',
+  );
+  const left = /.*- \(i32\(floor\(\(f32\(.*/.exec(whole);
+  if (left !== null)
+    throw new Error(
+      `${label}: a remainder is written in a way wholeRemainders does not know: ${left[0].trim()}`,
+    );
+  return whole;
 }
 
 /**

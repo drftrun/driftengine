@@ -19,7 +19,7 @@ layout(location = 4) in vec4 aColor;
 layout(location = 5) in vec4 aLine;
 /** What cuts it, in pixels from its own corner: left, top, right, bottom. */
 layout(location = 6) in vec4 aClip;
-/** What it is, how wide its line is, how soft its edge. */
+/** What it is, how wide its line is or how far a letter is grown, how soft its edge. */
 layout(location = 7) in vec4 aKind;
 
 /** From the plane to clip space, with the backend's own correction in it already. */
@@ -102,7 +102,9 @@ void main() {
     float away = (far - 0.50196) * 2.0 * uReach / texel;
     float cover = soft > 0.0
       ? smoothstep(0.5 - 0.5 * soft, 0.5 + 0.5 * soft, far)
-      : clamp(away + 0.5, 0.0, 1.0);
+      : clamp(away + vKind.y / pixel + 0.5, 0.0, 1.0);
+    /* Its distances end where its box does, so one that is grown past them ends there too and not in a straight cut. */
+    if (vKind.y > 0.0) cover *= smoothstep(0.0, 0.06, far);
     colour = vec4(vColor.rgb, 1.0) * vColor.a * cover;
   } else if (kind == 2.0) {
     colour = picture * vColor.a;

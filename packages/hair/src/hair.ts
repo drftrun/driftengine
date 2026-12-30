@@ -34,7 +34,7 @@ import { SEED_FLOATS, growHairs } from './grow.ts';
 import type { GrowOptions, Hairs } from './grow.ts';
 import { countLocks, lengthOfLock } from './locks.ts';
 import type { HairLocks } from './locks.ts';
-import type { Followers } from './follow.ts';
+import type { HairFollowers, HairMoves } from './led.ts';
 import { HairMotion } from './motion.ts';
 import type { HairMotionOptions, HairSolids } from './motion.ts';
 import { drawWgsl } from './shaders/draw.ts';
@@ -50,6 +50,8 @@ import { VEIL_DEPTHS, VEIL_SIDE, VEIL_WGSL } from './shaders/veil.ts';
 export interface HairOptions extends GrowOptions {
   readonly look?: Partial<HairLook>;
   readonly motion?: HairMotionOptions;
+  /** What moves it in place of the engine's own swing, for a game with guides or rules of its own: `led.ts`. */
+  readonly moves?: HairMoves;
   /** Places along each hair. Left out, by how long the longest lock is: one every two centimetres, from 6 to 24. */
   readonly places?: number;
   /** How the lamps fall off, which is the renderer's `lightFalloff`. */
@@ -101,6 +103,7 @@ interface Draws {
 /** A head of hair drawn hair by hair with WebGPU. The top of this file has how it goes into a frame. */
 export class Hair {
   readonly look: HairLook;
+  /** The engine's own swing. Where `HairOptions.moves` was given it stands still and that one moves the hair. */
   readonly motion: HairMotion;
   /** Done once it can be drawn: its shaders are compiled away from the frame, and until then nothing of it is. */
   readonly ready: Promise<void>;
@@ -112,7 +115,8 @@ export class Hair {
   private readonly frame = new HairFrame();
   private readonly lockRows: Float32Array;
   /** How far the guides have gone, where the rest go after them. */
-  private readonly gone: Float32Array;
+  private gone = new Float32Array(0);
+  private readonly own: HairMoves | null;
   private readonly grade = new ArrayBuffer(16);
   private readonly falloff: 'shaped' | 'inverse-square';
   private readonly reach: number;
@@ -120,6 +124,8 @@ export class Hair {
   private readonly draws = new Map<string, Draws>();
   private readonly asked = new Set<string>();
   private isReady: () => void = () => undefined;
+  /** The pipelines under way, landed or refused: what a renderer's `ready` waits for. */
+  private compiling: Promise<unknown> = Promise.resolve();
   private isGrown = false;
   private isSeen = false;
   private shown = 0;
@@ -137,6 +143,7 @@ export class Hair {
     const count = countLocks(locks);
     this.look = { ...ORDINARY_HAIR, ...options.look };
     this.motion = new HairMotion(locks, options.motion);
+    this.own = options.moves ?? null;
     this.hairs = growHairs(locks, options);
     this.falloff = options.falloff ?? 'shaped';
     let long = 0;
@@ -158,9 +165,6 @@ export class Hair {
         this.lockRows[o + 3] = locks.wide[k * 2] as number;
         this.lockRows[o + 7] = locks.wide[k * 2 + 1] as number;
       }
-    this.gone = new Float32Array(
-      this.followers === null ? 0 : this.motion.guides.length * locks.steps * 8,
-    );
     this.ready = new Promise((done) => {
       this.isReady = done;
     });
@@ -174,6 +178,11 @@ export class Hair {
     return this.shown;
   }
 
+  /** What moves it. A game may have put one of its own in place of `motion` as well, which goes on working. */
+  private get moves(): HairMoves {
+    return this.own ?? this.motion;
+  }
+
   /**
    * So much later, with the head there. `head` is the placement of what the locks were modelled on, `solids` what the hair is kept out of
    * and what keeps light from it, the head itself first; see `HairSolids`.
@@ -184,19 +193,19 @@ export class Hair {
     solids?: HairSolids,
     wind?: ArrayLike<number>,
   ): void {
-    this.motion.step(head, dtSec, solids, wind);
+    this.moves.step(head, dtSec, solids, wind);
     this.solidsNow = solids;
     this.head.set(head);
   }
   /** Where the joints are that some of it is tied to, before `move`: see `HairMotionOptions.tied` and `tiedJoints`. */
   tell(joints: ArrayLike<number> | null): void {
-    this.motion.tell(joints);
+    this.moves.tell(joints);
   }
   private readonly head = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
   /** As it was modelled and still, for a cut to another shot. One that puts the head somewhere else does this by itself. */
   reset(): void {
-    this.motion.reset();
+    this.moves.reset();
   }
 
   /** Who looks at it, in what light. `height` is the picture's in pixels. Before `beginFrame`, in every frame it is drawn in. */
@@ -223,6 +232,7 @@ export class Hair {
 
   readonly pass: PassDefinition = {
     label: 'hair',
+    ready: () => this.compiling,
     init: (on) => this.init(on),
     reconfigure: (on) => {
       if (on.backend !== 'webgpu') return;
@@ -353,8 +363,8 @@ export class Hair {
    * What goes after guides, or null. None as well in a motion that has no word of it: a game may have put one of its own in place of `motion`, which until
    * 4.30.1 was asked for `line`, `out` and `hasMoved` and nothing else. What it gives up is telling somebody who meant to have them that they are missing.
    */
-  private get followers(): Followers | null {
-    return this.motion.followers ?? null;
+  private get followers(): HairFollowers | null {
+    return this.moves.followers ?? null;
   }
 
   /** What puts the locks where their guides have gone, and the locks as they were modelled, sent once; null where each is worked out by itself. */
@@ -374,6 +384,7 @@ export class Hair {
     const { followers } = this;
     if (followers === null) return null;
     const ties = followers.ties();
+    this.gone = new Float32Array(this.moves.guides.length * this.locks.steps * 8);
     const gone = buffer('gone', this.gone.byteLength, STORAGE);
     const modelled = buffer('modelled', this.lockRows.byteLength, STORAGE);
     const tied = buffer('ties', ties.byteLength, STORAGE);
@@ -398,7 +409,7 @@ export class Hair {
     this.asked.add(key);
     const { device } = made;
     const module = device.createShaderModule({ label: 'hair', code: drawWgsl(samples) });
-    void device
+    const landed = device
       .createRenderPipelineAsync({
         label: `hair ${key}`,
         layout: 'auto',
@@ -434,6 +445,7 @@ export class Hair {
       .catch((error: unknown) =>
         console.error('[driftengine] hair could not be made ready:', error),
       );
+    this.compiling = Promise.all([this.compiling, landed]);
   }
 
   private prepare(ctx: PrepareContext): void {
@@ -444,16 +456,16 @@ export class Hair {
     this.frame.sunMap(ctx.sunShadow);
     this.drawnFrames = (this.drawnFrames + 1) % 64;
     floats[FRAME.dims + 2] = this.isAveraged ? (this.drawnFrames * 0.618034) % 1 : 0;
-    const hasMoved = this.motion.hasMoved || !this.isGrown;
+    const hasMoved = this.moves.hasMoved || !this.isGrown;
     if (hasMoved) {
       const { followers } = this;
       if (made.follow !== null && followers !== null) {
-        const { guideLine, guideOut } = this.motion;
-        this.frame.bound(followers.boxes(this.motion), this.reach);
+        const { guideLine, guideOut } = this.moves;
+        this.frame.bound(followers.boxes(this.moves), this.reach);
         followers.send(guideLine, guideOut, this.gone);
         device.queue.writeBuffer(made.follow.gone, 0, this.gone as Float32Array<ArrayBuffer>);
       } else {
-        const { line, out } = this.motion;
+        const { line, out } = this.moves;
         this.frame.bound(line, this.reach);
         const rows = this.lockRows;
         for (let i = 0, o = 0; i < line.length; i += 3, o += 8) {

@@ -27,6 +27,8 @@ import { OUTPUT_TRANSFORM_GLSL } from './outputTransform.ts';
 
 /** Sizes, speeds and shells come in fours: `falling.ts` fills four of each. */
 export const FALLING_CLASSES = 4;
+/** How many blows may part it at once: a number of each for one vector. */
+export const FALLING_BLOWS = 4;
 /** What a kind is drawn as, which the fragment asks. */
 export const FALLING_RAIN = 0;
 export const FALLING_SNOW = 1;
@@ -141,6 +143,10 @@ uniform vec4 uGone[${FALLING_CLASSES}];
 uniform vec4 uSizes;
 /* The wind that carries it, in metres a second. */
 uniform vec3 uCarries;
+/* Blows that part it: where each is and how far it reaches; how far it pushes now, in metres; and how fast that grows. */
+uniform vec4 uBlows[${FALLING_BLOWS}];
+uniform vec4 uBlowPush;
+uniform vec4 uBlowGoes;
 ${SHARED}
 
 out vec2 vUv;
@@ -185,6 +191,17 @@ void main() {
     velocity.z -= sin(when * 0.83 + own.x * 5.0) * far * turn * 0.83;
     vec3 eddy = sin(at.zxy * 0.55 + vec3(0.7, 0.5, 0.9) * uBox.w);
     at += eddy * uSight.z * 1.4;
+  }
+
+  /* Away from a blow, the nearest the furthest, and leaning as it goes. */
+  for (int k = 0; k < ${FALLING_BLOWS}; k++) {
+    if (uBlowPush[k] == 0.0) continue;
+    vec3 away = at - uBlows[k].xyz;
+    float apart = max(length(away), 1.0e-3);
+    float near = max(1.0 - apart / uBlows[k].w, 0.0);
+    near *= near;
+    at += away / apart * near * uBlowPush[k];
+    velocity += away / apart * near * uBlowGoes[k];
   }
 
   vec3 toEye = uCameraPos - at;

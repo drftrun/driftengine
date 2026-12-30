@@ -10,14 +10,20 @@ Everything below has been run. Where a number appears it was measured rather tha
 ## The one-minute version
 
 ```sh
-npm run bake -- <file-or-folder> -o demo/dev/public/thing.drft   # source → .drft
-npm run demo                                                     # look at it
+npx driftengine bake thing.glb -o demo/dev/public/thing.drft   # source → .drft
+npm run demo                                                   # look at it
 ```
 
 then in a browser, `?scene=6&model=thing` loads `demo/dev/public/thing.drft`.
 
 If it comes out on its side, add `--up z`. If it comes out upside down, add `--up -y`. The
 baker prints what it did, always; read that line before changing anything else.
+
+---
+
+**`driftengine` is the command for all of it**, out of `@driftengine/cli`: `npx driftengine` lists what it does, and the manual has a page for each part, from [models by steps](manual/content/models-by-steps.md) to [baked light](manual/content/baked-light.md). In a checkout of the engine, `npm run bake --`, `npm run export --` and `npm run driftengine --` run the same from its source.
+
+**Work in any format, and ship `.drft`.**
 
 ---
 
@@ -29,11 +35,12 @@ The whole of it on one screen. Everything below this section is the same materia
 
 ```sh
 npm run demo                       # scene picker at localhost:5173, ?scene=N opens one
-npm run bake -- <file|folder> -o out.drft
+npx driftengine bake thing.glb -o out.drft     # or a folder with a model in it
+npx driftengine view out.drft                  # what is in it, and what looks wrong with it
 npm run typecheck                  # strict tsc over src/ and demo/, then over scripts/
 npm test                           # vitest
 npx vitest run src/asset           # just the files you touched
-npx tsx scripts/drft-diff.ts a.drft b.drft
+npx driftengine diff a.drft b.drft
 npm run changelog                  # release notes for the current version
 ```
 
@@ -66,7 +73,7 @@ very large footprint to mean "no scaling"**: `Number.MAX_SAFE_INTEGER` is a scal
 identity, and a car drawn nine quadrillion metres wide looks from inside exactly like a model that
 failed to load. `loader.placement` reports what was decided either way.
 
-`npm run bake -- <model> --no-lod` writes no coarse version. `--up -y` stands up a model whose
+`npx driftengine bake <model> --no-lod` writes no coarse version. `--up -y` stands up a model whose
 file declares the wrong axis, which the baker now warns about rather than detects.
 `--max-texture 1024` halves every image over 1024 on its longer side until it fits, re-encoded in
 the codec it arrived in; on a bought 4K scene it took the textures from 1.94 GB to 128 MB. A DDS is
@@ -141,7 +148,7 @@ and its 21 MB fewer are two seconds of a 100 Mbit line, so it is slower only fro
 and drawing cost what they did. `packModel` in `@driftengine/assets` is the step as a function, for a
 build of your own, and the editor runs it on a `.glb` over a megabyte as it is brought in.
 
-**A `.drft` is packed by the same encoder**, with `npm run bake -- person.glb -o person.drft --pack`: that
+**A `.drft` is packed by the same encoder**, with `npx driftengine bake person.glb -o person.drft --pack`: that
 character goes from 20.7 MB to 6.6 MB, and is read in 165 to 190 ms rather than 125 to 130, the first time,
 on a desktop. What is read is the quantised mesh it would have been, to the bit, so nothing about its bounds
 changes. It is asked for and not the default, because a reader before 1.27 refuses the file by name.
@@ -398,7 +405,7 @@ been unreliable here.
 conversions, and exactly one of them is the best thing to read:
 
 ```sh
-npm run bake -- ./tomb-props -o tomb-props.drft
+npx driftengine bake ./tomb-props -o tomb-props.drft
 #   tomb-props/ — found glb, gltf, fbx, usdz
 #   Using glb (tier 1). fbx would have been tier 2.
 ```
@@ -710,31 +717,30 @@ the wall once it lets the eye through; leave it opaque.
 
 ---
 
-### Baked light, which no bake carries yet
+### Baked light, of which a file carries the coordinates
 
 A model built in another tool may carry a lightmap: a second set of texture coordinates and a page
-of baked light. **Neither survives a bake today.** The glTF reader does not read `TEXCOORD_1`, and
-the container has no place for a second set of coordinates, so a mesh baked to `.drft` arrives
-without them and draws with the dynamic lights alone. A lightmapped surface is built by your own
-code: decode the page into a `LightmapPage`, give the `MeshData` its `lightmapUvs`, and draw it with
-a `lightmapModel` material, as the manual's materials chapter shows. A page's irradiance may stay as a
-bake hands it over when that is rgb9e5, as many bakers emit it: a `Uint32Array` of packed words
-uploads where it lies, at eight bytes a texel with its direction. `docs/CAPABILITIES.md` keeps
-this as an absent row, so the release that carries it has to say so.
+of baked light. **A `.drft` keeps the coordinates and has no place for the page.** A `MeshData` with
+`lightmapUvs` is written with them and read back with them, plain, quantised and packed. The glTF
+reader does not read `TEXCOORD_1`, so a mesh from a glTF gets them from your own code, and the page
+travels beside the file: decode it into a `LightmapPage` and draw the mesh with a `lightmapModel`
+material, as the manual's materials chapter shows. A page's irradiance may stay as a bake hands it
+over when that is rgb9e5, as many bakers emit it: a `Uint32Array` of packed words uploads where it
+lies, at eight bytes a texel with its direction. `docs/CAPABILITIES.md` keeps both as absent rows.
 
 ## 5. Proving two bakes agree
 
 This is the tool to reach for whenever a reader changes.
 
 ```sh
-npm run bake -- "models/Sigma Girl/Sigma girl .obj" -o /tmp/a.drft
-npm run bake -- "models/Sigma Girl/Sigma girl .fbx" -o /tmp/b.drft
-npx tsx scripts/drft-diff.ts /tmp/a.drft /tmp/b.drft
+npx driftengine bake "models/figure/figure.obj" -o /tmp/a.drft
+npx driftengine bake "models/figure/figure.fbx" -o /tmp/b.drft
+npx driftengine diff /tmp/a.drft /tmp/b.drft
 ```
 
 Known-good figures, so a regression is obvious:
 
-- **Sigma Girl**, as OBJ and as FBX: **111,668 vertices, 154,543 triangles** either way, with
+- **One figure**, as OBJ and as FBX: **111,668 vertices, 154,543 triangles** either way, with
   the same seven colour maps embedded.
 - **`models/varied`**, one model as glb, obj, stl and fbx: **1,994,358 triangles**, all four.
 

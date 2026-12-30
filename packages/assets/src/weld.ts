@@ -312,9 +312,8 @@ export function weldMesh(mesh: MeshData): MeshData {
 /**
  * `mesh` with only the vertices `keep` names, renumbered, and `indices` already in the new numbers.
  *
- * `keep[old]` is the vertex's new index, or -1 where it goes; `count` is how many stay. Every
- * attribute the mesh carries is carried, through the same table the weld keys on, so a vertex
- * leaves with everything it arrived with. For a pass that removes vertices without merging them.
+ * `keep[old]` is the vertex's new index, or -1 where it goes; `count` is how many stay. For a pass that removes vertices without
+ * merging them.
  */
 export function keepVertices(
   mesh: MeshData,
@@ -322,6 +321,18 @@ export function keepVertices(
   count: number,
   indices: Uint32Array,
 ): MeshData {
+  const from = new Uint32Array(count);
+  for (let i = 0; i < keep.length; i++) if ((keep[i] as number) >= 0) from[keep[i] as number] = i;
+  return takeVertices(mesh, from, indices);
+}
+
+/**
+ * A mesh of `mesh`'s vertices, the ones `from` names in that order, any of them as often as it is named; `indices` already in
+ * the new numbers. Every attribute the mesh carries is carried, through the same table the weld keys on, so a vertex leaves
+ * with everything it arrived with.
+ */
+export function takeVertices(mesh: MeshData, from: Uint32Array, indices: Uint32Array): MeshData {
+  const count = from.length;
   const present = NAMES.filter((name) => mesh[name] !== undefined);
   const morphStride = mesh.morphTargets === undefined ? 0 : (mesh.morphTargetCount ?? 0) * 3;
   const positions = new Float32Array(count * 3);
@@ -333,9 +344,8 @@ export function keepVertices(
   const morphs: { [K in (typeof MORPH_ARRAYS)[number]]?: Float32Array } = {};
   for (const name of MORPH_ARRAYS)
     if (morphStride > 0 && mesh[name] != null) morphs[name] = new Float32Array(count * morphStride);
-  for (let i = 0; i < keep.length; i++) {
-    const to = keep[i] as number;
-    if (to < 0) continue;
+  for (let to = 0; to < count; to++) {
+    const i = from[to] as number;
     for (let c = 0; c < 3; c++) {
       positions[to * 3 + c] = mesh.positions[i * 3 + c] as number;
       normals[to * 3 + c] = mesh.normals[i * 3 + c] as number;
@@ -343,10 +353,10 @@ export function keepVertices(
     }
     emissive[to] = mesh.emissive[i] as number;
     for (const name of present) {
-      const from = mesh[name] as Float32Array;
+      const source = mesh[name] as Float32Array;
       const into = copies[name] as Float32Array;
       const stride = ATTRIBUTES[name];
-      for (let c = 0; c < stride; c++) into[to * stride + c] = from[i * stride + c] as number;
+      for (let c = 0; c < stride; c++) into[to * stride + c] = source[i * stride + c] as number;
     }
     for (const name of MORPH_ARRAYS)
       morphs[name]?.set(

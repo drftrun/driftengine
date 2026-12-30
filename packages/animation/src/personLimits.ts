@@ -67,7 +67,10 @@ const PERSON: Readonly<Record<PersonPart, PersonDegrees>> = {
     twist: [NO_LESS, NO_MORE],
     twists: { side: 9, from: around(ARM_FROM, NO_LESS), to: around(ARM_TO, NO_MORE) },
   },
-  /* From a straight arm: folded, the wrong way, and to its sides. Half of a palm's turning over is here in most rigs. */
+  /*
+   * From a straight arm: folded, the wrong way, and out of the plane it folds in. Half of a palm's turning over is here in most rigs, and all of it in some: from palm up to palm down is 170. Each is asked by itself, however far it is folded (`BallLimit.folds`): as a ball it had 20 to its sides straight and next to nothing folded,
+   * and a guard that is held up at 140 with its forearm 15 out was told as 41 past, and put right by 13 centimetres of wrist.
+   */
   elbow: { swing: [155, 5, 20, 20], twist: [-90, 90] },
   /* From in line with the forearm: to the palm, to the back of the hand, to the little finger, to the thumb. */
   wrist: { swing: [80, 80, 50, 55], twist: [-100, 75] },
@@ -150,6 +153,7 @@ export function personLimits(
     side: 1 | -1 = 1,
     about?: V,
     off = 0,
+    folds = false,
   ): void => {
     const far = (x: number): number => Math.max(-180, Math.min(180, x));
     out.push({
@@ -161,6 +165,7 @@ export function personLimits(
       swing: side > 0 ? [a, b, c, d] : [a, b, d, c],
       twist: side > 0 ? [far(from - off), far(to - off)] : [far(off - to), far(off - from)],
       ...(twists === undefined ? {} : { twists: gridOf(twists, side, off, far) }),
+      ...(folds ? { folds } : {}),
     });
   };
   /** How far a limb is turned over as it was built and lifted to the middle of its room, from what is counted as not at all, in degrees. */
@@ -204,7 +209,7 @@ export function personLimits(
     const folds = long(bent) > STRAIGHT ? bent : ahead;
     const over = built(arm, folds, REACHES, ELBOW_FOLDS, side);
     ball(upper, arm, up, told.shoulder, side, way(REACHES, side), over);
-    ball(fore, lower, folds, told.elbow, side, arm);
+    ball(fore, lower, folds, told.elbow, side, arm, 0, true);
     /* A hand goes where its first finger bone that is not a thumb's does, which is as near to its middle as a list tells. */
     const fingers = joints.flatMap(({ parent }, j) => (parent === hand ? [j] : []));
     const far = Math.max(0, ...fingers.map((j) => long(minus(p(j), p(hand)))));
@@ -231,7 +236,15 @@ export function personLimits(
     const sole = unit(flat(minus(p(toe), p(foot)), up));
     ball(foot, sole, times(up, -1), told.ankle, side);
     const [curl, lift] = told.toes.swing;
-    out.push({ joint: toe, kind: 'hinge', axis: own(toe, cross(up, sole)), from: -lift, to: curl });
+    /* A shoe gives to its sides as well, a little. */
+    out.push({
+      joint: toe,
+      kind: 'hinge',
+      axis: own(toe, cross(up, sole)),
+      from: -lift,
+      to: curl,
+      play: 10,
+    });
   };
 
   const spine = chain(hips, chest);

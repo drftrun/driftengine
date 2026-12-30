@@ -90,6 +90,8 @@ export {
   resetJointImpulses,
   solveJoints,
 } from './joints.ts';
+export type { EdgeFound, EdgeSearch } from './edgeBefore.ts';
+export { createEdgeFound, edgeBefore } from './edgeBefore.ts';
 export type { QueryFilter, RayHit } from './query.ts';
 export { createRayHit, isStaticBody, overlapWorld, raycastWorld, shapecastWorld } from './query.ts';
 export type { EventKind } from './events.ts';
@@ -184,8 +186,8 @@ export { ColliderSet, boxCollider, colliderFromShape } from './colliderSet.ts';
 export { fingerprintBodies, fingerprintColliders } from './fingerprint.ts';
 export type { MassProperties } from './mass.ts';
 export { combineMassProperties, createMassProperties, shapeMassProperties } from './mass.ts';
-export type { TriangleMesh } from './meshShape.ts';
-export { meshShape } from './meshShape.ts';
+export type { MadeMesh, TriangleMesh } from './meshShape.ts';
+export { MeshShapeBuild, madeMesh, meshShape } from './meshShape.ts';
 /*
  * A heightfield as a collider: the samples, and every triangle generated from them.
  *
@@ -226,3 +228,5 @@ export {
   SUPPORT_DIRECTIONS,
   decomposeConvex,
 } from './decompose.ts';
+export { DrivenPart } from './drivenPart.ts';
+export type { DrivenEnd, DrivenPartOptions } from './drivenPart.ts';

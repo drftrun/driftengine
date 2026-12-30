@@ -22,6 +22,8 @@ import { wheelOf } from '../runtime/carShape.ts';
 import { linearColor } from '../runtime/math.ts';
 import type { Play } from '../runtime/play.ts';
 import type { Thing } from '../runtime/thing.ts';
+import { lookOfLamp } from '../light/looks.ts';
+import type { Baked } from './baked.ts';
 import type { Fixtures } from './fixtures.ts';
 
 const color: [number, number, number] = [1, 1, 1];
@@ -36,6 +38,7 @@ export class Lamps {
   constructor(
     private readonly renderer: RendererApi,
     private readonly fixtures: Fixtures,
+    private readonly baked: Baked | null = null,
   ) {
     this.chosen = createPointLightBuffer(renderer.shadedLights);
   }
@@ -91,6 +94,7 @@ export class Lamps {
     env.lightDirections = this.chosen.directions;
     env.lightConeCos = this.chosen.coneCos;
     env.lightFalloffExponents = this.chosen.falloffExponents;
+    env.lightChannels = this.chosen.channels;
     env.lightIesProfiles = this.chosen.iesProfiles;
     env.activeLightWorldIndices = this.chosen.sourceIndex;
     /* A picture is thrown with its right to the spot's own right, and one that is told no way round is not thrown. */
@@ -174,33 +178,59 @@ export class Lamps {
     for (const thing of lit) {
       const on = thing.on('light', 'night') ? Math.min(1, night * night * 1.5) : 1;
       const strength = thing.number('light', 'strength') * on;
-      if (strength <= 0) continue;
-      const m = thing.drawn;
-      linearColor(thing.text('light', 'color'), color);
-      const long = (i: number): number =>
-        Math.hypot(m[i] as number, m[i + 1] as number, m[i + 2] as number) || 1;
-      const [rx, uy] = [long(0), long(4)];
-      panels.push({
-        x: m[12] as number,
-        y: m[13] as number,
-        z: m[14] as number,
-        r: color[0] * strength,
-        g: color[1] * strength,
-        b: color[2] * strength,
-        /* It lights along its own -z as a spot does, so seen from the front its right is its own left. */
-        rightX: -(m[0] as number) / rx,
-        rightY: -(m[1] as number) / rx,
-        rightZ: -(m[2] as number) / rx,
-        upX: (m[4] as number) / uy,
-        upY: (m[5] as number) / uy,
-        upZ: (m[6] as number) / uy,
-        halfWidth: thing.number('light', 'width') / 2,
-        halfHeight: thing.number('light', 'tall') / 2,
-        twoSided: thing.on('light', 'both'),
-        castsShadow: thing.on('light', 'shadow'),
-        shadowRange: thing.number('light', 'range'),
-      });
+      if (strength > 0) this.panelOf(thing, strength);
     }
+  }
+
+  private panelOf(thing: Thing, strength: number): void {
+    const { panels } = this;
+    const m = thing.drawn;
+    linearColor(thing.text('light', 'color'), color);
+    const long = (i: number): number =>
+      Math.hypot(m[i] as number, m[i + 1] as number, m[i + 2] as number) || 1;
+    const [rx, uy] = [long(0), long(4)];
+    panels.push({
+      x: m[12] as number,
+      y: m[13] as number,
+      z: m[14] as number,
+      r: color[0] * strength,
+      g: color[1] * strength,
+      b: color[2] * strength,
+      /* It lights along its own -z as a spot does, so seen from the front its right is its own left. */
+      rightX: -(m[0] as number) / rx,
+      rightY: -(m[1] as number) / rx,
+      rightZ: -(m[2] as number) / rx,
+      upX: (m[4] as number) / uy,
+      upY: (m[5] as number) / uy,
+      upZ: (m[6] as number) / uy,
+      halfWidth: thing.number('light', 'width') / 2,
+      halfHeight: thing.number('light', 'tall') / 2,
+      twoSided: thing.on('light', 'both'),
+      castsShadow: thing.on('light', 'shadow'),
+      shadowRange: thing.number('light', 'range'),
+      inLightmap: this.isBaked(thing),
+    });
+  }
+
+  /** One lamp as the renderer is given it, for whoever bakes its light. */
+  sourceOf(thing: Thing): PointLightSource | AreaLightSource | null {
+    const strength = thing.number('light', 'strength');
+    if (strength <= 0) return null;
+    if (thing.text('light', 'kind') === 'panel') {
+      const at = this.panels.length;
+      this.panelOf(thing, strength);
+      return this.panels.splice(at)[0] ?? null;
+    }
+    const i = this.sources.length;
+    this.write(i, thing, strength);
+    return this.sources.splice(i)[0] ?? null;
+  }
+
+  /** Whether still things have this lamp's light on them already. */
+  private isBaked(thing: Thing): boolean {
+    if (this.baked === null || this.baked.light === null) return false;
+    const look = lookOfLamp(thing);
+    return look !== null && this.baked.hasLamp(thing.id, look);
   }
 
   private at(i: number): PointLightSource {
@@ -305,6 +335,7 @@ export class Lamps {
     source.castsShadow = thing.on('light', 'shadow');
     source.sourceRadius = thing.number('light', 'bulb');
     source.shadowNear = thing.number('light', 'shadowFrom');
+    source.inLightmap = this.isBaked(thing);
     /* A spot shines along its own -z, as a camera looks. */
     source.dirX = spot ? -(m[8] as number) : 0;
     source.dirY = spot ? -(m[9] as number) : 0;

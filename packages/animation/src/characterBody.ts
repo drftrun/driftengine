@@ -22,6 +22,7 @@ import type { JointFollowers } from './followers.ts';
 import { solveTwoBone } from './ik.ts';
 import type { ReachOptions } from './ik.ts';
 import { placedTurn } from './ikMath.ts';
+import type { ReachLacks } from './ikKept.ts';
 import type { JointLimits } from './limits.ts';
 import type { Pose } from './pose.ts';
 import { createPose, restPose } from './pose.ts';
@@ -79,7 +80,13 @@ interface Wish {
   readonly pole: ArrayLike<number>;
   readonly target: vec3;
   /** The limb's own, written over each time it reaches. */
-  readonly how: { limits?: JointLimits; weight: number; tipTurn?: ArrayLike<number>; ease: number };
+  readonly how: {
+    limits?: JointLimits;
+    weight: number;
+    tipTurn?: ArrayLike<number>;
+    ease: number;
+    readonly lacks: ReachLacks;
+  };
   asked: boolean;
 }
 
@@ -137,7 +144,7 @@ export class CharacterBody<Limb extends string = string> {
         tip: tip as number,
         pole: limb.pole,
         target: vec3.create(),
-        how: { weight: 1, ease: 0 },
+        how: { weight: 1, ease: 0, lacks: { tooFar: 0, tooNear: 0 } },
         asked: false,
       };
     }
@@ -180,6 +187,13 @@ export class CharacterBody<Limb extends string = string> {
     wish.how.tipTurn = options.tipTurn;
     wish.how.ease = options.ease ?? 0;
     wish.asked = true;
+  }
+
+  /** How far where a limb was sent last is out of its reach, in metres: too far for it out straight, or too near for it folded as far as it goes. Both nought where it can have it. */
+  lacksOf(limb: Limb): ReachLacks {
+    const wish = this.wishes[limb];
+    if (wish === undefined) throw new Error(`CharacterBody: nobody said which joints ${limb} is`);
+    return wish.how.lacks;
   }
 
   /** Have a hand lie on some part of them, or of another, in the next `show` and in that one alone. See `BodyTouch.rest`. */

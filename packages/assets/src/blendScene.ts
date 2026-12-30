@@ -1,7 +1,7 @@
 /**
  * Which objects of a `.blend` are drawn, and where: the scene walk, in Blender's coordinates.
  *
- * **"Drawn" means what a render of the open scene shows**, the same rule `scripts/blender/
+ * **"Drawn" means what a render of the open scene shows**, the same rule `packages/cli/blender/
  * export_gltf.py` applies before it hands the scene to Blender's exporter, so both routes into
  * the engine agree on what an asset contains. An object is drawn when it is linked into the scene
  * through at least one collection that is neither excluded from the view layer nor disabled for

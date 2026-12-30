@@ -552,6 +552,26 @@ describe('lean pipelines', () => {
     expect(made).toHaveLength(4);
   });
 
+  it('OR ONE EVERY SO OFTEN WHILE SOMEBODY PLAYS: never two at a time, and a pause between', async () => {
+    const { cache, landings } = leanCache();
+    const { made, as } = noting();
+    const surfaces = ['a', 'b', 'c'];
+    for (const key of surfaces) cache.compileLean(key, leanDraw(SURFACE_CUTS, 'all'), as(key));
+    const waited = cache.ready({ leanShaders: 'all', everyMs: 40 });
+    await settled();
+    expect(made, 'the first at once').toHaveLength(1);
+    landings.shift()?.({});
+    await settled();
+    expect(made, 'and the next one not').toHaveLength(1);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(made).toHaveLength(2);
+    landings.shift()?.({});
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    landings.shift()?.({});
+    await waited;
+    expect(made).toEqual(surfaces.map((key) => `${key}|cuts`));
+  });
+
   it('ONE THAT IS THERE STANDS IN FOR A SHORTER ONE of its surface, and never for a longer', async () => {
     const { cache, landings } = leanCache();
     const { as } = noting();

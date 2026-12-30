@@ -92,7 +92,7 @@ export async function bringIn(session: Session, files: Iterable<File>): Promise<
 
 const ACCEPT: Readonly<Record<string, string>> = {
   model:
-    '.drft,.glb,.gltf,.fbx,.obj,.stl,.usdz,.3mf,.bin,.mtl,.png,.jpg,.jpeg,.webp,.tga,.dds,.ktx2',
+    '.drft,.glb,.gltf,.fbx,.obj,.stl,.usdz,.usda,.3mf,.blend,.bin,.mtl,.png,.jpg,.jpeg,.webp,.tga,.dds,.ktx2',
   image: '.png,.jpg,.jpeg,.webp,.gif,.avif,.svg,.hdr,.exr,.tga,.dds,.ktx2',
   sound: '.mp3,.ogg,.opus,.wav,.m4a,.flac',
   font: '.woff2,.woff,.ttf,.otf',
@@ -528,6 +528,16 @@ export function filesPanel(session: Session, calls: FileCalls, make: () => void)
       hint: 'What something is made of, over the whole screen, or a sky',
       act: () => void newShader(session).then((path) => path !== null && calls.text(path)),
     },
+    ...(calls.newModel === undefined
+      ? []
+      : [
+          {
+            label: 'New model…',
+            icon: 'model',
+            hint: 'Made here, out of shapes, cuts and surfaces',
+            act: calls.newModel,
+          } satisfies MenuEntry,
+        ]),
     {
       label: 'Library from npm…',
       icon: 'boxes',

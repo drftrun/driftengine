@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { Skeleton } from '../skeleton.ts';
 import type { Pose } from '../pose.ts';
-import { JOINTS, PARTS, about, at, of, seenAt, standing, turned } from './fixture.ts';
+import { JOINTS, PARTS, about, at, far, of, seenAt, standing, turned } from './fixture.ts';
+import type { V } from './fixture.ts';
 import { OverGround, bodyOutline } from './overGround.ts';
 import type { Outline } from './overGround.ts';
 import { places, standIn, turnInto, turns } from './standing.ts';
@@ -87,6 +88,37 @@ describe('a body over the ground, by its flesh and not by its joints', () => {
     for (let c = 0; c < 3; c += 1) expect(now[c]).toBeCloseTo(foot[c]!, 2);
   });
 
+  it('IS NOT LIFTED FOR A SHIN THAT TOUCHES THE EDGE OF THE STEP BEHIND, whose knee is high over the ground', () => {
+    /* A leg left behind as they go down a stair: the thigh a little ahead, the shin back from it by sixty degrees. */
+    const pose = standing();
+    turned(pose, 'leftThigh', about([1, 0, 0], -0.35));
+    turned(pose, 'leftShin', about([1, 0, 0], 1.4));
+    const [knee, foot] = [seenAt(pose, M, 'leftShin'), seenAt(pose, M, 'leftFoot')];
+    expect(knee[1]).toBeGreaterThan(0.3);
+    /* A step whose edge is in the flesh of that shin, a third of its way down from the knee, and under its foot as well. Under the other one is none of it. */
+    const edge = knee[2] + (foot[2] - knee[2]) / 3;
+    const high = knee[1] + (foot[1] - knee[1]) / 3 - 0.02;
+    const ground = (x: number, z: number): number => (x > 0 && z < edge ? high : 0);
+    /* Flesh all the way down that shin, four centimetres before and behind it. */
+    const long = Math.hypot(...foot.map((x, c) => x - knee[c]!));
+    const shin = [0.2, 0.35, 0.5].flatMap((part) => [
+      0,
+      -part * long,
+      -0.04,
+      0,
+      -part * long,
+      0.04,
+    ]);
+    const flesh = FLESH.map((one, j) => (j === of('leftShin') ? new Float32Array(shin) : one));
+    const hips = [...seenAt(pose, M, 'hips')];
+    new OverGround(
+      new Skeleton([...JOINTS], new Float32Array(JOINTS.length * 16)),
+      PARTS,
+      flesh,
+    ).hold(pose, M, ground);
+    expect(seenAt(pose, M, 'hips')).toEqual(hips);
+  });
+
   it('TIPS UP TOES THAT POINT INTO THE FLOOR BEFORE IT LIFTS THE LEG', () => {
     const pose = turned(standing(), 'leftFoot', about([1, 0, 0], 0.3));
     expect(under(pose, /leftToe/)).toBeGreaterThan(0.03);
@@ -95,6 +127,48 @@ describe('a body over the ground, by its flesh and not by its joints', () => {
     expect(under(pose, /leftToe|leftFoot/)).toBeLessThan(0.0135);
     const now = seenAt(pose, M, 'leftShin');
     expect(Math.hypot(now[0] - knee[0], now[1] - knee[1], now[2] - knee[2])).toBeLessThan(0.012);
+  });
+
+  it('COMES OUT OF IT SLOWLY AND TO THE SAME PLACE, whatever it is that comes up, and nothing of it leaps as it arrives', () => {
+    const lies = turned(standing(), 'hips', about([1, 0, 0], -Math.PI / 2));
+    lies.translation.set([0, 0.03, 0], of('hips') * 3);
+    const toes = turned(standing(), 'leftFoot', about([1, 0, 0], 0.5));
+    const reaches = turned(standing(), 'leftUpperArm', about([1, 0, 0], -0.4));
+    reaches.translation.set([0, 0.62, 0], of('hips') * 3);
+    for (const [what, told] of Object.entries({ toes, lies, reaches })) {
+      const copyOf = (pose: Pose): Pose => ({
+        translation: pose.translation.slice(),
+        rotation: pose.rotation.slice(),
+        scale: pose.scale.slice(),
+      });
+      const whole = copyOf(told);
+      expect(over().hold(whole, M), what).toBe(true);
+      const one = over();
+      const names = JOINTS.map(({ name }) => name);
+      const seen: V[][] = [];
+      let shown = copyOf(told);
+      for (let k = 0; k < 220; k += 1) {
+        shown = copyOf(told);
+        one.hold(shown, M, undefined, 1 / 110);
+        seen.push(names.map((name) => seenAt(shown, M, name)));
+      }
+      names.forEach((name, j) => {
+        expect(
+          far(seenAt(shown, M, name), seenAt(whole, M, name)),
+          `${what}: ${name}`,
+        ).toBeLessThan(0.002);
+        let most = 0;
+        for (let k = 2; k < seen.length; k += 1)
+          most = Math.max(
+            most,
+            ...[0, 1, 2].map((c) =>
+              Math.abs(seen[k]![j]![c]! - 2 * seen[k - 1]![j]![c]! + seen[k - 2]![j]![c]!),
+            ),
+          );
+        /* From rest over a twentieth of a second. It was four centimetres in the picture it arrived in. */
+        expect(most, `${what}: ${name}`).toBeLessThan(0.006);
+      });
+    }
   });
 
   it('goes by the ground as it is where that is said', () => {

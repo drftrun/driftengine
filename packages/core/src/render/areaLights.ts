@@ -42,6 +42,8 @@ export interface AreaLightSource {
    * it is set into is lit by it and reads as glowing.
    */
   twoSided?: boolean;
+  /** Whether this rectangle is in the baked pages: see `PointLightSource.inLightmap`. */
+  inLightmap?: boolean;
   /**
    * Whether this rectangle is worth a shadow layer at all. **Default false**, which is the
    * opposite of what a point light's identically named field defaults to.
@@ -277,7 +279,8 @@ export function selectAreaLights(
     /* Never zero: a rectangle with no extent has no solid angle and no light. */
     out.sizes[slot * 2] = Math.max(1e-4, light.halfWidth);
     out.sizes[slot * 2 + 1] = Math.max(1e-4, light.halfHeight);
-    out.twoSided[slot] = light.twoSided === true ? 1 : 0;
+    /* Two facts in one lane, since a rectangle has no other to spare: 2 more for one that is baked. */
+    out.twoSided[slot] = (light.twoSided === true ? 1 : 0) + (light.inLightmap === true ? 2 : 0);
     if (out.ranges !== undefined) {
       out.ranges[slot] =
         light.range !== undefined && light.range > 0

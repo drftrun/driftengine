@@ -75,6 +75,8 @@ export function nodeRecord(extras: unknown, index: number): NodeRecord | undefin
   if (entry !== undefined && !(Number.isInteger(entry) && (entry as number) >= 0)) {
     throw malformed(where, 'its entry is not a position');
   }
+  const name = raw['name'];
+  if (name !== undefined && typeof name !== 'string') throw malformed(where, 'its name is no text');
   const light = raw['light'] as Record<string, unknown> | undefined;
   const lightRecord: LightRecord | undefined =
     light === undefined
@@ -91,9 +93,14 @@ export function nodeRecord(extras: unknown, index: number): NodeRecord | undefin
     ...(invented === undefined ? {} : { invented }),
     ...(entry === undefined ? {} : { entry: entry as number }),
     ...(mesh === undefined ? {} : { mesh: mesh as number }),
+    ...(name === undefined ? {} : { name }),
     ...(lightRecord === undefined ? {} : { light: lightRecord }),
   };
 }
+
+/** Whether an editor made `now` out of `was` by numbering it, as Blender does with the second of one name: `table.001`. */
+export const isNumbered = (now: string | undefined, was: string): boolean =>
+  now !== undefined && now.startsWith(was) && /^\.\d{3,}$/.test(now.slice(was.length));
 
 /** A mesh's record: the engine attributes its primitive was written with. */
 export function meshRecord(extras: unknown, index: number): MeshRecord | undefined {
@@ -112,10 +119,14 @@ export function meshRecord(extras: unknown, index: number): MeshRecord | undefin
   const arcs = raw['arcs'];
   if (arcs !== undefined && !(Array.isArray(arcs) && arcs.every((one) => Number.isInteger(one))))
     throw malformed(where, 'its ways round are not of targets');
+  const light = raw['light'];
+  if (light !== undefined && light !== 0 && light !== 1)
+    throw malformed(where, 'its coordinates for baked light are in no set there is');
   return {
     ordinal: ordinal as number,
     attributes: listed as EngineAttribute[],
     ...(arcs === undefined ? {} : { arcs: arcs as number[] }),
+    ...(light === undefined ? {} : { light }),
   };
 }
 

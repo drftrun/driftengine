@@ -102,6 +102,7 @@ screens/<id>.json     { name, holds?, shown?, theme?, root }: an interface: a me
 materials/<id>.json   { name, surface }: a look that shapes and parts of models share
 animations/<id>.json  { name, length, loop?, skeleton, bones }: a motion made by hand
 scripts/<name>.drs    DriftScript, for what rules cannot say
+scripts/<name>.drawing.json  where its nodes stand when it is shown as nodes, and shaders/<name>.drawing.json; written by the editor, and never needed
 shaders/<name>.glsl   a shader of the game's own: what something is made of, a picture over the screen, or a sky
 code/main.ts          TypeScript with the whole engine, for what none of those can
 assets/...            models (drft, glb, gltf, fbx, obj, stl, usdz, 3mf), images, sounds, fonts

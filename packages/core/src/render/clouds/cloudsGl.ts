@@ -1,7 +1,7 @@
 /** The clouds on WebGL2: four programs, the noise they read, and the pictures they keep between them. */
 import { setViewport } from '../glViewport.ts';
 import { blendCovering, blendKeeping, endBlend } from '../sceneCoverage.ts';
-import { compileProgram, uniformLocations } from '../shader.ts';
+import { finishProgram, startProgram, uniformLocations, type StartedProgram } from '../shader.ts';
 import {
   CLOUD_DRAW_FRAG,
   CLOUD_SHADE_FRAG,
@@ -23,13 +23,16 @@ interface Program {
   readonly uniforms: Record<string, WebGLUniformLocation>;
 }
 
+/** How often the driver is asked whether it is done, in milliseconds, and how often at the most before it is waited for. */
+const [POLL_MS, POLLS] = [16, 1200];
+
 export class CloudsGl implements CloudBackend {
-  private readonly shadow: Program;
-  private readonly walk: Program;
-  private readonly shade: Program;
-  private readonly over: Program;
+  /** Compiling, and asked about by nobody who would have to wait. */
+  private started: readonly StartedProgram[];
+  private programs: readonly Program[] = [];
+  readonly compiled: Promise<unknown>;
   private readonly vao: WebGLVertexArrayObject | null;
-  private readonly noise: (WebGLTexture | null)[];
+  private noise: (WebGLTexture | null)[] = [];
   private masses: WebGLTexture | null = null;
   private readonly shadowMap: WebGLTexture | null;
   private readonly shadowInto: WebGLFramebuffer | null;
@@ -39,27 +42,72 @@ export class CloudsGl implements CloudBackend {
   private width = 0;
   private height = 0;
 
-  constructor(
-    private readonly gl: WebGL2RenderingContext,
-    noise: CloudNoise,
-  ) {
-    const program = (fragment: string, label: string): Program => {
-      const built = compileProgram(gl, FULLSCREEN_VERT, fragment, label);
-      return { program: built, uniforms: uniformLocations(gl, built, label) };
-    };
-    this.shadow = program(CLOUD_SHADOW_FRAG, 'clouds.shadow');
-    this.walk = program(CLOUD_WALK_FRAG, 'clouds.walk');
-    this.shade = program(CLOUD_SHADE_FRAG, 'clouds.shade');
-    this.over = program(CLOUD_DRAW_FRAG, 'clouds.over');
+  constructor(private readonly gl: WebGL2RenderingContext) {
+    const start = (fragment: string, label: string): StartedProgram =>
+      startProgram(gl, FULLSCREEN_VERT, fragment, label);
+    this.started = [
+      start(CLOUD_SHADOW_FRAG, 'clouds.shadow'),
+      start(CLOUD_WALK_FRAG, 'clouds.walk'),
+      start(CLOUD_SHADE_FRAG, 'clouds.shade'),
+      start(CLOUD_DRAW_FRAG, 'clouds.over'),
+    ];
+    this.compiled = this.waited();
     this.vao = gl.createVertexArray();
+    this.setMasses(null);
+    this.shadowMap = this.target(SHADOW_SIZE, SHADOW_SIZE, gl.LINEAR);
+    this.shadowInto = this.framebuffer([this.shadowMap]);
+  }
+
+  get isCompiled(): boolean {
+    return this.started.length === 0;
+  }
+
+  setNoise(noise: CloudNoise): void {
     this.noise = [
       this.levels(noise.shape, SHAPE_SIZE, true, true),
       this.levels(noise.detail, DETAIL_SIZE, true, true),
       this.levels(noise.ground, GROUND_SIZE, false, true),
     ];
-    this.setMasses(null);
-    this.shadowMap = this.target(SHADOW_SIZE, SHADOW_SIZE, gl.LINEAR);
-    this.shadowInto = this.framebuffer([this.shadowMap]);
+  }
+
+  /** Ask the driver now and then whether they are linked, which waits for nothing where it can be asked, and take them once they are. */
+  private async waited(): Promise<void> {
+    const { gl } = this;
+    const asks = gl.getExtension('KHR_parallel_shader_compile');
+    for (let polls = 0; asks !== null && polls < POLLS && !this.isCompiled; polls += 1) {
+      const isDone = this.started.every(
+        ({ program }) => gl.getProgramParameter(program, asks.COMPLETION_STATUS_KHR) !== false,
+      );
+      if (isDone) break;
+      // platform: browser default — a yield between two asks of the driver, in a browser module
+      await new Promise((done) => setTimeout(done, POLL_MS));
+    }
+    this.finish();
+  }
+
+  /** Take what is linked, waiting for what is not. */
+  private finish(): void {
+    if (this.isCompiled) return;
+    const { gl, started } = this;
+    this.started = [];
+    if (gl.isContextLost()) return;
+    this.programs = started.map((one) => {
+      const program = finishProgram(gl, one);
+      return { program, uniforms: uniformLocations(gl, program, one.label) };
+    });
+  }
+
+  private get shadow(): Program {
+    return this.programs[0] as Program;
+  }
+  private get walk(): Program {
+    return this.programs[1] as Program;
+  }
+  private get shade(): Program {
+    return this.programs[2] as Program;
+  }
+  private get over(): Program {
+    return this.programs[3] as Program;
   }
 
   setMasses(map: MassMap | null): void {
@@ -83,6 +131,8 @@ export class CloudsGl implements CloudBackend {
 
   prepare(values: CloudValues, shadow: boolean): void {
     const { gl } = this;
+    this.finish();
+    if (this.programs.length === 0) return;
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
     gl.disable(gl.CULL_FACE);
@@ -107,6 +157,7 @@ export class CloudsGl implements CloudBackend {
 
   draw(values: CloudValues, shades: boolean, grade: CloudGrade, depth: WebGLTexture | null): void {
     const { gl } = this;
+    if (this.programs.length === 0) return;
     gl.bindVertexArray(this.vao);
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND);
@@ -138,9 +189,9 @@ export class CloudsGl implements CloudBackend {
   dispose(): void {
     const { gl } = this;
     this.letGo();
-    for (const { program } of [this.shadow, this.walk, this.shade, this.over]) {
-      gl.deleteProgram(program);
-    }
+    for (const { program } of [...this.programs, ...this.started]) gl.deleteProgram(program);
+    this.programs = [];
+    this.started = [];
     for (const texture of [...this.noise, this.masses, this.shadowMap]) gl.deleteTexture(texture);
     gl.deleteFramebuffer(this.shadowInto);
     gl.deleteVertexArray(this.vao);

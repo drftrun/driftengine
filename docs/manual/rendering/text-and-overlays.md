@@ -178,7 +178,7 @@ color, opacity)` draws it inside the mesh pass at a model matrix, with the frame
 on a wall or a name over a character is part of the scene. It stays sharp close up, where the pixel
 font would show its cells.
 
-The engine repository's `npm run sdf-font` makes a font's atlas and metrics from a TTF or OTF file,
+With [`@driftengine/cli`](../content/cli.md) installed, `npx driftengine font` makes a font's atlas and metrics from a TTF or OTF file,
 and can bake pre-shaped runs of a script that joins or reorders its letters, since the engine itself
 does no shaping. Whoever runs it is responsible for that font's licence.
 

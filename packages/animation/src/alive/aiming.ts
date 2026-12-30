@@ -12,6 +12,7 @@ import type { Joint } from '@driftengine/drft';
 
 import { sizeOf } from '../ikMath.ts';
 import type { Pose } from '../pose.ts';
+import { Settling } from '../settling.ts';
 import { asBody, size, spot, standAt } from './bodyPlace.ts';
 import type { PersonJoints } from './standing.ts';
 import {
@@ -98,7 +99,7 @@ export class Aiming {
   private readonly eye: Float64Array | null = null;
   private round = 0;
   /** Up, aside and back: where each is and how fast it goes. */
-  private readonly kicked = new Float64Array(6);
+  private readonly kicked = new Settling(3);
   private readonly middle = new Float64Array(3);
   private isSet = false;
 
@@ -147,15 +148,15 @@ export class Aiming {
   kick({ up = 0, aside = 0, back = 0 }: Kick): void {
     /* From rest a speed of `x * COMES * e` takes a spring that does not go past to `x`. */
     const by = COMES * Math.E;
-    this.kicked[1] = (this.kicked[1] as number) + up * RAD * by;
-    this.kicked[3] = (this.kicked[3] as number) + aside * RAD * by;
-    this.kicked[5] = (this.kicked[5] as number) + back * by;
+    this.kicked.goes[0] = (this.kicked.goes[0] as number) + up * RAD * by;
+    this.kicked.goes[1] = (this.kicked.goes[1] as number) + aside * RAD * by;
+    this.kicked.goes[2] = (this.kicked.goes[2] as number) + back * by;
   }
 
   /** What is held is where they are at once: they were put somewhere else. */
   forget(): void {
     this.isSet = false;
-    this.kicked.fill(0);
+    this.kicked.put(0);
   }
 
   /** On by `dtSec`, and the trunk and the head turned in `pose`: after the legs and before the arms. `m` is where the body is, as a matrix of one size every way. */
@@ -170,13 +171,13 @@ export class Aiming {
     asBody(along[0] as number, along[1] as number, along[2] as number);
     const yaw = Math.atan2(spot[0] as number, spot[2] as number);
     const pitch = Math.atan2(spot[1] as number, sizeOf(spot[0] as number, 0, spot[2] as number));
-    for (let i = 0; i < 6; i += 2) this.comes(i, dtSec);
+    kicked.comes(0, COMES, dtSec);
     const much = within(up, 0, 1);
     const to = within(yaw, -this.most, this.most) * much;
     this.round += (to - this.round) * (1 - Math.exp(-ROUND * dtSec));
     standIn(joints, pose);
     if (much > 0) {
-      const back = (kicked[4] as number) * SHOVED;
+      const back = (kicked.is[2] as number) * SHOVED;
       /* The chest as somebody who stands and aims has it, and some of how the stride has it. */
       eulerInto(goal, this.round + this.blade * much, -pitch * BACK * much - back);
       joinInto(goal, 0, goal, 0, this.chestRest, 0);
@@ -220,8 +221,8 @@ export class Aiming {
         2;
       middle[c] = (middle[c] as number) + (between - (middle[c] as number)) * floats;
     }
-    eulerInto(goal, yaw + (kicked[2] as number), -pitch - (kicked[0] as number));
-    turnInto(way, 0, goal, 0, 0, 0, -(kicked[4] as number) / size);
+    eulerInto(goal, yaw + (kicked.is[1] as number), -pitch - (kicked.is[0] as number));
+    turnInto(way, 0, goal, 0, 0, 0, -(kicked.is[2] as number) / size);
     for (let c = 0; c < 3; c += 1) frame[c] = (middle[c] as number) + (way[c] as number);
     const share = this.eye === null ? 0 : within(sights, 0, 1);
     if (this.eye !== null && share > 0) {
@@ -242,17 +243,6 @@ export class Aiming {
     for (let c = 0; c < 3; c += 1) out[c] = (frame[c] as number) + (way[c] as number);
     joinInto(out, 3, frame, 3, told, 3);
     return out;
-  }
-
-  /** A spring that never goes past, on by so much, exactly. */
-  private comes(i: number, dt: number): void {
-    const { kicked } = this;
-    const x = kicked[i] as number;
-    const v = kicked[i + 1] as number;
-    const e = Math.exp(-COMES * dt);
-    const by = v + COMES * x;
-    kicked[i] = (x + by * dt) * e;
-    kicked[i + 1] = (v - COMES * by * dt) * e;
   }
 }
 

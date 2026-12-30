@@ -11,6 +11,18 @@ import {
 } from './clusteredLights.ts';
 
 /**
+ * The edge of one light's octahedral map.
+ *
+ * Matching a 512 cube face's angular density would need `512 * sqrt(6)`, about 1254, because a
+ * cube face covers a sixth of the sphere inside its own square. This is 1024, so texels are about
+ * 1.2x coarser in the worst direction — chosen because the wider filter this whole change unlocks
+ * is blurring the result anyway, and because 1024 costs 4.19 MB a layer against a cube's 6.29 MB.
+ *
+ * Here and not in `pointShadowArray.ts`, which draws: a shader's text is made with it, by the generator as well, and Node reads no module that a card's program is compiled in.
+ */
+export const OCTAHEDRAL_EDGE = 1024;
+
+/**
  * How many point lights the shading pass shades against at once.
  *
  * It was eight, and eight is what an ordinary lamp-lit courtyard broke over: six lamps

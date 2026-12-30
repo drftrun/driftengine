@@ -228,6 +228,11 @@ export interface UiTextInk {
   opacity: number;
   /** From 0 to 1, how far it is spread, as far as its distances reach: a shadow under it. */
   soft: number;
+  /**
+   * How much fatter it is all round, with an edge, in the units it is laid out in: an outline, drawn under the same words in their own colour. As far as its distances reach, a seventh of its size. The whole of a text is drawn
+   * grown before any of it is drawn as it is, or each letter's outline is over the one before it.
+   */
+  grow?: number;
 }
 
 function letter(batch: UiBatch, glyph: AtlasGlyph, ink: UiTextInk): void {
@@ -247,7 +252,7 @@ function letter(batch: UiBatch, glyph: AtlasGlyph, ink: UiTextInk): void {
   f[at + 19] = coverOf(color) * ink.opacity;
   f[at + 20] = f[at + 21] = f[at + 22] = f[at + 23] = 0;
   f[at + 28] = glyph.colored ? COLORED : LETTER;
-  f[at + 29] = 0;
+  f[at + 29] = ink.soft > 0 ? 0 : Math.min(ink.grow ?? 0, ink.size / 7);
   f[at + 30] = ink.soft;
   f[at + 31] = 0;
 }

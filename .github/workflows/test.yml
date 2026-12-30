@@ -45,6 +45,8 @@ concurrency:
 
 permissions:
   contents: read
+  # To ask whether the commit before was green.
+  actions: read
 
 jobs:
   test:
@@ -74,16 +76,24 @@ jobs:
       # **Only the tests a push can reach** (the maintainer, 2026-12-15): a change to the game cannot break core's tests,
       # since core imports nothing of the game. `scripts/affected.mjs` compares the push with the commit before it, or a
       # pull request with its base, and answers `changed` where every file changed is a module only imports reach; then
-      # `vitest run --changed` runs the tests that import them, from the module graph. Anything a test can reach another
-      # way (a manifest, the lockfile, a config, a workflow, a fixture) runs the whole suite, as a manual run does.
+      # `vitest related` runs the tests that import them, from the module graph. Anything a test can reach another
+      # way (a manifest, the lockfile, a config, a workflow, a fixture) runs the whole suite, as a manual run does, and
+      # so does a push onto a commit with no green run: what failed there would not be asked again.
       - name: What this push can reach
         id: scope
-        run: node scripts/affected.mjs "${{ github.event.pull_request.base.sha || github.event.before }}" >> "$GITHUB_OUTPUT"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          GREEN=$(gh run list --workflow test.yml --commit "$BASE" --status success --json databaseId --jq length || echo 0)
+          node scripts/affected.mjs "$BASE" "$GREEN" >> "$GITHUB_OUTPUT"
 
       - name: Test
+        env:
+          FILES: ${{ steps.scope.outputs.files }}
         run: |
           if [ "${{ steps.scope.outputs.run }}" = changed ]; then
-            npx vitest run --changed "${{ steps.scope.outputs.base }}" --passWithNoTests
+            npx vitest related --run $FILES
           else
             npm test
           fi

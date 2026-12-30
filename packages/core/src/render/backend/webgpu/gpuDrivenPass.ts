@@ -60,6 +60,9 @@
  * reads as a culling problem. `PassDevice` carries both matrices and says which is which.
  */
 
+import type { LightKind } from '@driftengine/drft';
+import type { LightmapPage } from '../../lightmap.ts';
+import { checkLightPages, uploadLightPages } from '../../gpudriven/lightPages.ts';
 import { timingAsked } from './deviceTiming.ts';
 import {
   DEPTH_CLEAR,
@@ -401,6 +404,18 @@ export interface GpuDrivenMaterial {
    * buffer holds one surface a pixel and glass is the pane and what is behind it.
    */
   readonly glass?: GlassOptions;
+  /**
+   * Which page of baked light its meshes wear, by its place among the pages the pass was given: see `GpuDrivenLight`. Each mesh says where on it its vertices are
+   * (`GpuDrivenMesh.lightmapUvs`). The forward path's `lightmapModel`, but for glass, which wears none here.
+   */
+  readonly lightPage?: number;
+  /** What light that page holds, which the frame then does not add again: `lightmapModel`'s `holds`. */
+  readonly lightHolds?: readonly LightKind[];
+}
+
+/** The baked light of a scene: its pages, all of one size, since they are layers of one texture. */
+export interface GpuDrivenLight {
+  readonly pages: readonly LightmapPage[];
 }
 
 /** What the pass needs told once a frame, before `beginFrame`. */
@@ -749,6 +764,8 @@ export class GpuDrivenPass implements PassDefinition {
    */
   private emptyEnvironment: GPUTexture | null = null;
   private emptyEnvironmentView: GPUTextureView | null = null;
+  private readonly baked: GpuDrivenLight;
+  private lightTexture: GPUTexture | null = null;
   private emptySampler: GPUSampler | null = null;
   /** The probe the last frame offered, so the bind group is rebuilt only when it changes. */
   private environmentView: GPUTextureView | null = null;
@@ -1004,7 +1021,15 @@ export class GpuDrivenPass implements PassDefinition {
     scene: StreamingScene,
     materials: readonly GpuDrivenMaterial[],
     shadow: GpuDrivenShadowOptions = {},
+    light: GpuDrivenLight = { pages: [] },
   ) {
+    checkLightPages(light.pages);
+    for (const [m, { lightPage }] of materials.entries())
+      if (lightPage !== undefined && !(lightPage >= 0 && lightPage < light.pages.length))
+        throw new Error(
+          `[driftengine] material ${m} wears light page ${lightPage}, and the pass was given ${light.pages.length}`,
+        );
+    this.baked = light;
     if (materials.length > MATERIAL_SLOTS) {
       throw new Error(
         `[driftengine] the gpu-driven pass holds ${MATERIAL_SLOTS} materials and was given ` +
@@ -2517,6 +2542,12 @@ export class GpuDrivenPass implements PassDefinition {
           resource: this.glassTintSampled ?? (this.glassTintNone as GPUTexture).createView(),
         },
         { binding: 21, resource: this.glassSamplerFor(device) },
+        {
+          binding: 22,
+          resource: (this.lightTexture ??= uploadLightPages(device, this.baked.pages)).createView({
+            dimension: '2d-array',
+          }),
+        },
       ],
     });
 
@@ -3598,6 +3629,8 @@ export class GpuDrivenPass implements PassDefinition {
     this.shadowTexture?.destroy();
     this.glassTintTexture?.destroy();
     this.glassTintNone?.destroy();
+    this.lightTexture?.destroy();
+    this.lightTexture = null;
     this.emptyEnvironment?.destroy();
     this.latents?.destroy();
     this.queries?.destroy();

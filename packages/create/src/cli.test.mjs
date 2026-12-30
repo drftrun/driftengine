@@ -69,6 +69,8 @@ test('A NEW PROJECT IS A RUNNABLE GAME, ITS AGENT INSTRUCTIONS AND THE SKILL IN 
   /* The language exactly, never a range: two compilers in one tree refuse every script. */
   assert.match(manifest.dependencies.driftscript, /^\d+\.\d+\.\d+$/);
   assert.equal(manifest.devDependencies['@driftengine/mcp'], VERSIONS['@driftengine/mcp']);
+  /* `npx driftengine` is this package's command, and without it npx asks npm for a package of that name. */
+  assert.equal(manifest.devDependencies['@driftengine/cli'], VERSIONS['@driftengine/cli']);
   assert.equal(manifest.scripts.check, 'npm run typecheck && npm test && npm run look');
 
   /* The placeholder is gone everywhere the name goes. */
@@ -210,6 +212,7 @@ test('A NEW PROJECT ASKS FOR EACH ENGINE PACKAGE AT ITS OWN VERSION, which a rel
   const versions = {
     driftscript: '1.17.0',
     '@driftengine/core': '^4.20.0',
+    '@driftengine/cli': '^4.21.0',
     '@driftengine/mcp': '^4.21.0',
     '@types/node': '^26.2.0',
     typescript: '^7.0.2',

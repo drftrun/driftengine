@@ -12,6 +12,7 @@ import { sizeOf } from '../ikMath.ts';
 import type { JointLimits } from '../limits.ts';
 import type { Pose } from '../pose.ts';
 import type { Skeleton } from '../skeleton.ts';
+import { settle } from '../settling.ts';
 import type { JointRef } from './standing.ts';
 import { jointOf, places, standIn, turnInto, turns, within } from './standing.ts';
 
@@ -37,7 +38,9 @@ export interface HeldBy {
 const [COMES, GOES] = [0.16, 0.3];
 /** How often it is looked at again how far the place that is held is from there. */
 const LOOKS = 4;
-const NOTHING = 5e-4;
+const NOTHING = 1e-6;
+/** And so near, in metres, a hand is where it is held for it to be looked at no further. */
+const NEAR = 5e-5;
 
 const goal = new Float64Array(3);
 const pole = new Float64Array(3);
@@ -97,7 +100,7 @@ export class LedLimb {
           far += by * by;
           wants[c] = (wants[c] as number) + by;
         }
-        if (far < NOTHING * NOTHING) break;
+        if (far < NEAR * NEAR) break;
         for (let c = 0; c < 3; c += 1) goal[c] = (from[c] as number) + (wants[c] as number);
         solveTwoBone(skeleton, pose, root, mid, tip, goal, pole, HOW);
       }
@@ -109,14 +112,9 @@ export class LedLimb {
     }
     /* As something with a weight goes there, and never past it: worked out for any length of time. */
     const k = 4 / (weight > 0 ? COMES : GOES);
-    const e = Math.exp(-k * dtSec);
     let much = 0;
     for (let c = 0; c < 3; c += 1) {
-      const y = (off[c] as number) - (wants[c] as number);
-      const v = fast[c] as number;
-      const t = (v + k * y) * dtSec;
-      fast[c] = (v - k * t) * e;
-      off[c] = (wants[c] as number) + (y + t) * e;
+      settle(off, fast, c, wants[c] as number, k, dtSec);
       much += Math.abs(off[c] as number);
     }
     if (much > NOTHING) {

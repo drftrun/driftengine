@@ -542,6 +542,11 @@ function follow(x: number, y: number, z: number, frameDt: number): void {
   camera.position[1] = eye.y;
   camera.position[2] = eye.z;
   camera.lookAt(x, y + 0.6, z);
+  camera.fovYDeg = toolView?.fovYDeg ?? 55;
+  if (toolView !== null) {
+    [camera.position[0], camera.position[1], camera.position[2]] = toolView.eye;
+    camera.lookAt(...toolView.at);
+  }
   camera.updateMatrices(renderer.cssHeight > 0 ? renderer.cssWidth / renderer.cssHeight : 1);
 }
 ```
@@ -731,10 +736,20 @@ changes the size of a cell.
 
 ```ts sample=first-game/main.ts#loop
 newRound();
+// One picture of all there is, so that the engine knows what to make shaders for. They are made
+// behind its own splash, and none is left to be made while somebody plays.
+render(1, 0);
+const shaders = renderer.ready({ leanShaders: true }).then(() => (isReady = true));
+holdSplash(shaders);
 startLoop({ simulate, render, shouldSimulate: () => !paused });
 ```
 
 A round, then the loop, with pause wired to `shouldSimulate`.
+
+What stands between them is for the graphics card. A shader is compiled when something is first drawn, and the one that fits it
+exactly a little later, which can hold a picture in the middle of play. So everything is drawn once, and `ready` waits for the
+shaders of what was drawn. `holdSplash` keeps the engine's splash up until then. [Quality](../concepts/quality.md) has more of it,
+for a game with several places.
 
 ## Where to take it
 

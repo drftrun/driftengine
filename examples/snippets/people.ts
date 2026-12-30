@@ -6,6 +6,8 @@
 import {
   Aiming,
   BodyTouch,
+  CarryGoal,
+  EvenAhead,
   ArmReach,
   AwakeFace,
   FaceMaker,
@@ -23,6 +25,9 @@ import {
   Speaking,
   bakeSolid,
   carryCollars,
+  checkShown,
+  refuseClips,
+  solveTwoBone,
   StrideTurn,
   barOf,
   gripOn,
@@ -42,26 +47,39 @@ import {
   watchClip,
   skinInSight,
   withoutHidden,
+  Settling,
+  overBy,
+  kneePole,
+  checkShownMoves,
+  LIMBS,
+  PersonBody,
 } from '@driftengine/animation';
 import type {
   FaceMarks,
+  GroundAt,
   MadeFace,
   Outline,
-  PersonBody,
   PersonJoints,
   Pinch,
   Pose,
   RetargetPerson,
   SpeechTrack,
+  ShownPlay,
+  WallAt,
+  ReachLacks,
+  ShownBody,
 } from '@driftengine/animation';
 import { addMorphTarget } from '@driftengine/core';
 import type { AnimationClip, MeshData } from '@driftengine/drft';
+import { createEdgeFound, createRayHit, edgeBefore } from '@driftengine/physics';
+import type { EdgeFound, PhysicsWorld } from '@driftengine/physics';
 
 declare const skeleton: Skeleton;
 declare const rest: Pose;
 declare const person: PersonJoints;
 declare const outline: Outline;
 declare const model: Float32Array;
+declare const arm: { readonly upper: number; readonly fore: number; readonly hand: number };
 
 // #region watch
 /** In a test that plays the game, on what was drawn: every one of them is a sentence with the joint and the second. */
@@ -91,6 +109,177 @@ export function strange(shown: Pose, second: number): string | null {
 /** And where a clip is rarest that was made or brought in, the rarest part of it first. */
 export const rarestIn = (clip: AnimationClip): readonly string[] =>
   rarity.rarestIn(clip).map(({ says }) => says);
+// #endregion
+
+// #region shown
+/** A climb as the game plays it: the rules in steps, a picture between two of them, at four rates of pictures, two of them uneven. A build stops on what is past. */
+export const climbIsShown = (begins: () => ShownPlay): void =>
+  refuseClips(checkShown('climb', skeleton.joints, begins, { seconds: 1.4, degrees: 20 }));
+// #endregion
+
+// #region goal
+const hold = new CarryGoal();
+/** A hand on whatever the game says, which may be another thing in the next picture. */
+export function holdsOn(
+  pose: Pose,
+  place: ArrayLike<number>,
+  turn: ArrayLike<number>,
+  shoulder: ArrayLike<number>,
+  elbow: ArrayLike<number>,
+  dt: number,
+): void {
+  hold.see(place, dt, { turn, root: shoulder, pole: elbow });
+  solveTwoBone(skeleton, pose, arm.upper, arm.fore, arm.hand, hold.at, hold.pole, {
+    tipTurn: hold.turn,
+  });
+}
+// #endregion
+
+// #region ahead
+const evens = new EvenAhead(skeleton, person);
+/** A step up onto a ledge that is worked out when it begins: `climbs` writes the pose of any second of it. */
+export function stepsUp(climbs: (second: number, out: Pose) => void): void {
+  evens.begin(1.1, climbs, [
+    { foot: 'right', from: 0, to: 0.55 },
+    { foot: 'left', from: 0.45, to: 1.1 },
+  ]);
+}
+export function showsStep(
+  climbs: (second: number, out: Pose) => void,
+  second: number,
+  pose: Pose,
+): void {
+  climbs(second, pose);
+  evens.apply(pose, second);
+}
+// #endregion
+
+// #region ledge
+const edge = createEdgeFound();
+/** Whether there is an edge before them to get up on to: one that is found is where `OnEdge` has it, and `climbs` says whether they have the room. */
+export const climbsHere = (
+  world: PhysicsWorld,
+  feet: ArrayLike<number>,
+  toward: ArrayLike<number>,
+  own: number,
+): EdgeFound | null =>
+  edgeBefore(world, { from: feet, toward, filter: { ignore: own } }, edge) && edge.climbs
+    ? edge
+    : null;
+// #endregion
+
+// #region kneels
+/** So long they stand before they go down, and so long that takes, in seconds. */
+const [ARRIVES, DOWN] = [0.3, 0.6];
+/** `at` is how long it is since they stopped walking. What they are to do, and how much of it is one that says where its feet are. */
+export function goesDown(
+  person: PersonBody,
+  at: number,
+  was: string,
+): { readonly name: string; readonly ownPlaces: number } {
+  const name = at < ARRIVES ? 'stand' : 'kneel';
+  if (name !== was) person.begins({ seconds: name === 'kneel' ? DOWN : 0.2 });
+  return { name, ownPlaces: Math.min(1, Math.max(0, (at - ARRIVES) / DOWN)) };
+}
+// #endregion
+
+// #region settles
+/** A lamp that is held up toward whatever is looked at, by something of the game's own. */
+const lamp = new Settling(3);
+export function holdsUp(wants: ArrayLike<number>, isCut: boolean, dt: number): Float64Array {
+  if (isCut) lamp.put(wants);
+  /* Within a hundredth of it after 6.6 divided by that: half a second. */
+  else lamp.comes(wants, 13, dt);
+  return lamp.is;
+}
+/** How far a hand is to be moved for a table, by how deep it is in it: from a centimetre before it touches. */
+export const outOf = (deep: number): number => overBy(deep, 0.01);
+// #endregion
+
+// #region lacks
+const lacks: ReachLacks = { tooFar: 0, tooNear: 0 };
+/** A foot of something with legs of its own on its place, with its knee where it had it. Says what it cannot have. */
+export function steps(
+  pose: Pose,
+  leg: { readonly thigh: number; readonly shin: number; readonly foot: number },
+  fold: ArrayLike<number>,
+  place: ArrayLike<number>,
+  limits: JointLimits,
+): string | null {
+  skeleton.applyPose(pose);
+  kneePole(skeleton, leg.thigh, leg.shin, leg.foot, fold, pole);
+  solveTwoBone(skeleton, pose, leg.thigh, leg.shin, leg.foot, place, pole, { limits, lacks });
+  if (lacks.tooNear > 0.01) return `${(lacks.tooNear * 100).toFixed(0)} cm too near to fold to`;
+  return lacks.tooFar > 0.01 ? `${(lacks.tooFar * 100).toFixed(0)} cm too far` : null;
+}
+const pole = new Float64Array(3);
+// #endregion
+
+// #region still
+/** Somebody who comes to a stand and holds still from two and a half seconds on: nothing of them may twitch. */
+export const holdsStill = (begins: () => ShownPlay): void =>
+  refuseClips(checkShown('waits', skeleton.joints, begins, { seconds: 8, still: { from: 2.5 } }));
+// #endregion
+
+// #region orders
+/** The moves of a game one after another on one body, and by itself once more the other way round. */
+export const inAnyOrder = (somebody: () => ShownBody): void =>
+  refuseClips(
+    checkShownMoves(
+      [
+        { name: 'walk', seconds: 1.3 },
+        { name: 'kneel', seconds: 1.2 },
+        { name: 'run', seconds: 1.2 },
+      ],
+      skeleton.joints,
+      somebody,
+    ),
+  );
+// #endregion
+
+// #region reaches
+/** Beside what is drawn, by how much a hand cannot be where it was sent. */
+export function seenReaching(watch: FigureWatch, person: PersonBody, dt: number): void {
+  watch.see(person.shown, model, dt, {
+    stands: true,
+    reaches: [{ name: 'the hand on the door', lacks: person.lacksOf('right') }],
+  });
+}
+// #endregion
+
+// #region nothing
+/** Everything of them goes just as it is told. Take a limb out of it as it goes over. */
+const EVERY = LIMBS.leftArm | LIMBS.rightArm | LIMBS.leftLeg | LIMBS.rightLeg | LIMBS.head;
+export const asItWas = new PersonBody(skeleton, { person, rest, limits: null, leaps: 0 });
+export function first(finished: Pose, dt: number): void {
+  asItWas.pose.translation.set(finished.translation);
+  asItWas.pose.rotation.set(finished.rotation);
+  asItWas.pose.scale.set(finished.scale);
+  asItWas.show(model, dt, { stands: false, breathes: 0, firm: EVERY });
+}
+// #endregion
+
+// #region wall
+const hit = createRayHit();
+/** What stands in the way of a foot: a ray into the world the game has already. */
+export const wallIn =
+  (world: PhysicsWorld, solid: number): WallAt =>
+  (x, y, z, dx, dz, far, looks) => {
+    if (!world.raycast(x, y, z, dx, 0, dz, far, hit, { mask: solid })) return Infinity;
+    looks[0] = hit.nx;
+    looks[1] = hit.nz;
+    return far * hit.fraction;
+  };
+/** And told with the ground, as they are shown. */
+export function onTheirWay(
+  person: PersonBody,
+  model: Float32Array,
+  dt: number,
+  wall: WallAt,
+  ground: GroundAt,
+): void {
+  person.show(model, dt, { stands: true, ground, wall });
+}
 // #endregion
 
 // #region reach

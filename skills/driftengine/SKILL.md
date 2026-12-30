@@ -65,6 +65,24 @@ list, prefer them to searching `node_modules` or the web: they answer for the in
 
 Without them, everything below works from the command line.
 
+## Models, light, sound and the rest: `npx driftengine`
+
+`@driftengine/cli` is the command for the work that is not code. A started project has it; in another one,
+`npm install --save-dev @driftengine/cli` first. `npx driftengine` lists its tasks, `--help` after one says what it takes, and
+`--json` answers with one object.
+
+- **Work in any format, ship `.drft`.** `npx driftengine bake crate.glb -o public/crate.drft --pack` reads glTF, FBX, OBJ, USD,
+  3MF, STL and `.blend`. `DrftLoader` streams the result onto the screen, and `readModel` reads it for a game that dresses its
+  own meshes. Do not ship a `.glb`, and do not write a loader for one.
+- **Before you write a tool**, read the manual's page of that name (`read_docs` on `tools/before-you-write-a-tool`): by what is
+  wanted, the command or the class that does it. Scripts that clean models, bake lightmaps, photograph the game, find holes in a
+  level, fit recorded movement, pack sounds, check saves or make a release are there already. In a project that has such scripts,
+  `npx driftengine adopt` names them and what does each instead.
+- **A level is one file**: what is seen, what is solid, where one starts, where somebody can walk and its light.
+  `npx driftengine model`, `light` and `check-level` make it and look it over (`content/a-level-in-one-file`).
+- **To see a moment of the game**, `npx driftengine shoot --at hall --act walk`; to know what a change did, `freeze` before it and
+  `compare` after. The game says where and what with one call, `forTools()`.
+
 ## Check every change with `npm run check`
 
 `npm run check` runs `typecheck`, then `test` (vitest, in Node, no GPU), then `look`. `look` serves
