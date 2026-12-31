@@ -5,7 +5,9 @@
  * fails, and what is read from it is something else. So a few thousand texels of each picture, spread over all of it and its smaller levels (of one in blocks over the largest), are mixed into 256 numbers where they lie, once
  * right after it was put there and then again, one picture every half a second and all of them when the page comes back to the front, which is when a phone has had its memory for others.
  *
- * What is wrong is put there again where what it was made of is still somewhere (`WeakRef`, so nothing is kept for it), and whoever listens is told either way.
+ * What is wrong is put there again where what it was made of is still somewhere (`WeakRef`, so nothing is kept for it), and where that is gone and whoever made it said how to come by it once more
+ * (`again`), it is fetched and put there then. Whoever listens is told when it is right again, or that it is not. **Where one was lost others were as well**, so all of them are asked at once from there on,
+ * those that are drawn before those that are not.
  *
  * What it gives up is what lies between the texels it looks at: a fault smaller than some twenty by twenty of a page of two thousand may be missed. **It costs a draw of 256 pixels, and nobody
  * waits for the answer**, which is read some pictures later. What would make it wrong is a card that answers the same question with two answers, so one that differs is asked a second time before a word is said.
@@ -25,6 +27,8 @@ export interface LostPicture {
   readonly height: number;
   /** Put there again already. Where not, whoever made it has to make it again. */
   readonly isPutBack: boolean;
+  /** Where `again` was asked and did not bring it: what it said. */
+  readonly why?: string;
 }
 
 /** So many cells to a side, each mixing so many texels. */
@@ -37,6 +41,8 @@ const PAUSE = 500;
 const AWAY = 4000;
 /** So many pictures are drawn after one was put there before it is looked at: where it lies is the driver's to settle first. */
 const RESTS = 4;
+/** Of those that are asked in turn, every so-manieth is one that nobody draws. */
+const UNSEEN = 4;
 
 const VERTEX = `#version 300 es
 void main() {
@@ -81,6 +87,8 @@ interface Known {
   isDoubted: boolean;
   /** How many pictures have been drawn since it was put there. */
   age: number;
+  /** It was lost and is on its way again: not asked until it is there. */
+  isComing: boolean;
 }
 
 export class PictureCheck {
@@ -100,6 +108,7 @@ export class PictureCheck {
     readonly corners: WebGLVertexArrayObject;
   } | null = null;
   private next = 0;
+  private turns = 0;
   private asked = -Infinity;
   private stepped = -Infinity;
   /** Those that are to be asked one a picture, without a pause, and who waits for which of them. */
@@ -123,21 +132,21 @@ export class PictureCheck {
       numbers: null,
       isDoubted: false,
       age: 0,
+      isComing: false,
     });
   }
 
-  /** Ask all of them, one a picture. Resolves with those that were not what they had been. */
-  all(): Promise<readonly LostPicture[]> {
+  /** Ask all of them, one a picture, `first` before the rest. Resolves with those that were not what they had been, once each is there again or is known not to come. */
+  all(first: readonly object[] = []): Promise<readonly LostPicture[]> {
     this.forget();
     if (this.known.length === 0) return Promise.resolve([]);
-    for (const one of this.known) this.owed.add(one);
+    this.owesAll(new Set(first));
     return new Promise((done) => this.waiting.push({ left: new Set(this.known), found: [], done }));
   }
 
   /** Once a picture of the game's, when it is drawn: take the answer that is there, and ask the next question where it is time to. */
   step(now: number): void {
-    if (now - this.stepped > AWAY && this.stepped > 0)
-      for (const one of this.known) this.owed.add(one);
+    if (now - this.stepped > AWAY && this.stepped > 0) this.owesAll();
     this.stepped = now;
     if (this.asking !== null) {
       this.answered();
@@ -150,14 +159,43 @@ export class PictureCheck {
     if (of === undefined && this.owed.size === 0 && !isTime) return;
     this.asked = now;
     this.forget();
-    if (of === undefined) for (const one of this.owed) if (one.age > RESTS) of ??= one;
-    if (of === undefined && isTime) {
-      this.next = (this.next + 1) % Math.max(1, this.known.length);
-      of = this.known[this.next];
-    }
-    if (of === undefined || of.age <= RESTS) return;
+    if (of === undefined)
+      for (const one of this.owed) if (one.age > RESTS && !one.isComing) of ??= one;
+    if (of === undefined && isTime) of = this.nextInTurn();
+    if (of === undefined || of.age <= RESTS || of.isComing) return;
     const texture = of.texture.deref();
-    if (texture !== undefined) this.ask(of, texture);
+    if (texture === undefined) return;
+    this.ask(of, texture);
+    /* Its own look at it counts for nothing. */
+    texture.isSeen = false;
+  }
+
+  /** The one that is asked next where nothing presses: of those that are drawn, and now and then of the others. */
+  private nextInTurn(): Known | undefined {
+    const { known } = this;
+    this.turns += 1;
+    const wants = this.turns % UNSEEN !== 0;
+    for (let i = 1; i <= known.length; i++) {
+      const at = (this.next + i) % known.length;
+      if (known[at]?.texture.deref()?.isSeen !== wants) continue;
+      this.next = at;
+      return known[at];
+    }
+    this.next = (this.next + 1) % Math.max(1, known.length);
+    return known[this.next];
+  }
+
+  /** All of them are to be asked at once: `first`, then those that are drawn, then the rest. What was owed already stays before them. */
+  private owesAll(first: ReadonlySet<object> = new Set()): void {
+    const rank = ({ texture }: Known): number => {
+      const it = texture.deref();
+      return it !== undefined && first.has(it) ? 0 : it?.isSeen === true ? 1 : 2;
+    };
+    const before = first.size > 0 ? [...this.owed] : [];
+    if (first.size > 0) this.owed.clear();
+    for (const wanted of [0, 1, 2])
+      for (const one of this.known) if (rank(one) === wanted) this.owed.add(one);
+    for (const one of before) this.owed.add(one);
   }
 
   dispose(): void {
@@ -264,7 +302,6 @@ export class PictureCheck {
     this.asking = null;
     const { of } = asking;
     const texture = of.texture.deref();
-    let lost: LostPicture | null = null;
     if (state !== gl.WAIT_FAILED && texture !== undefined && !texture.isDisposed) {
       const numbers = new Uint8Array(BYTES);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, asking.answer);
@@ -283,7 +320,9 @@ export class PictureCheck {
       } else if (!of.numbers.every((x, i) => x === numbers[i])) {
         if (of.isDoubted) {
           of.isDoubted = false;
-          lost = this.tell(of, texture);
+          gl.deleteBuffer(asking.answer);
+          this.lost(of, texture);
+          return;
         } else {
           of.isDoubted = true;
           this.owed.add(of);
@@ -293,7 +332,7 @@ export class PictureCheck {
       } else of.isDoubted = false;
     }
     gl.deleteBuffer(asking.answer);
-    this.settled(of, lost);
+    this.settled(of, null);
   }
 
   /** Nothing more is to be asked of this one, and whoever waited for all of them has them where it was the last. */
@@ -308,19 +347,40 @@ export class PictureCheck {
     }
   }
 
-  private tell(of: Known, texture: SurfaceTexture): LostPicture {
-    const isPutBack = texture.putBack(this.gl);
+  /** It is not what it was: put it there again, now or when it has been fetched. */
+  private lost(of: Known, texture: SurfaceTexture): void {
+    /* A card that took this one took others in the same moment. */
+    this.owesAll();
+    if (texture.putBack(this.gl)) return this.tell(of, texture, true);
+    const coming = texture.bringBack(this.gl);
+    if (coming === null) return this.tell(of, texture, false);
+    of.isComing = true;
+    this.owed.delete(of);
+    const arrives = (isPutBack: boolean, why?: string): void => {
+      of.isComing = false;
+      /* Let go of while it was on its way: nobody's any more. */
+      if (texture.isDisposed) return this.forget();
+      this.tell(of, texture, isPutBack, why);
+    };
+    coming.then(arrives, (error: unknown) =>
+      arrives(false, error instanceof Error ? error.message : String(error)),
+    );
+  }
+
+  private tell(of: Known, texture: SurfaceTexture, isPutBack: boolean, why?: string): void {
     /* Whatever is in it from here on is what it is held to: a fault is told once. */
     of.numbers = null;
     of.filling = -1;
+    of.age = 0;
     const lost: LostPicture = {
       texture,
       kind: texture.isLightPage ? 'light page' : 'picture',
       width: texture.size[0],
       height: texture.size[1],
       isPutBack,
+      ...(why === undefined ? {} : { why }),
     };
     for (const listener of this.listeners) listener(lost);
-    return lost;
+    this.settled(of, lost);
   }
 }

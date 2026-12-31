@@ -40,6 +40,7 @@ import type { Etc2Encoder } from './etc2Load.ts';
 import type { BcDecoder, SpawnsWorker } from './bcLoad.ts';
 import { decodeBc } from './bcDecode.ts';
 import { isCompressedSource, uploadsCompressed } from '@driftengine/core';
+import type { SurfaceTextureOptions } from '@driftengine/core';
 import {
   CODEC_BC,
   SealedError,
@@ -48,7 +49,7 @@ import {
   readBcPayload,
   withMorphParts,
 } from '@driftengine/drft';
-import type { KeySource } from '@driftengine/drft';
+import type { DrftAsked, KeySource } from '@driftengine/drft';
 import type { BcImage } from '@driftengine/drft';
 import { drawKeyOf, resolveDrawGrouping } from './drawKey.ts';
 import type { DrawGrouping, DrawSurfaceOverride } from './drawKey.ts';
@@ -80,6 +81,7 @@ import type {
   NavPolyMesh,
 } from '@driftengine/drft';
 import type { DrftLoadProgress, DrftPart } from './loadProgress.ts';
+import { DrftAgain } from './drftAgain.ts';
 import { LightPages } from './lightPages.ts';
 import type { SecondLight } from './lightPages.ts';
 import type { PartLight } from './lightPages.ts';
@@ -511,6 +513,8 @@ export class DrftLoader {
   private arrived = 0;
   /** A streamed world's regions, kept apart from the parts and never merged. See `regionStore.ts`. */
   private readonly light: LightPages;
+  /** Where single pictures and pages come from once more, when a card lost them. Null for bytes that came from nowhere they could be asked for again. */
+  private again: DrftAgain | null = null;
   private readonly shadowQueue: DrftShadowMesh[] = [];
   private readonly shadowMeshes: { readonly mesh: MeshHandle; readonly thin: boolean }[] = [];
   private loadedLightSamples: DrftLightSamples | null = null;
@@ -524,7 +528,10 @@ export class DrftLoader {
     this.options = options;
     this.regionStore = new RegionStore(renderer, () => this.fit);
     this.partDraws = new PartDraws(renderer);
-    this.light = new LightPages(renderer, options);
+    this.light = new LightPages(renderer, options, () => {
+      const { again } = this;
+      return again === null ? null : (ordinal) => again.page(ordinal);
+    });
   }
 
   get progress(): DrftLoadProgress {
@@ -908,7 +915,13 @@ export class DrftLoader {
         this.set({ phase: 'absent', message: `${url} is a page, not a model` });
         return;
       }
-      await this.consume(response, fitTo);
+      await this.consume(response, fitTo, (from, to) =>
+        // platform: browser default — `DrftLoaderOptions.fetchImpl` is the seam
+        (this.options.fetchImpl ?? fetch)(url, {
+          cache: 'no-store',
+          headers: { Range: `bytes=${from}-${to}` },
+        }),
+      );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.set({
@@ -928,10 +941,21 @@ export class DrftLoader {
    * be a second copy of the stream, the upload budget, the fade and the merge, kept in step by
    * hand. A `Response` is the seam because it is what `streamDrft` already takes, and one can
    * be built over an `ArrayBuffer` with no copy and no server.
+   *
+   * `again` answers with the same container once more, or with the stretch of it that is asked for: a phone's
+   * graphics card loses single pictures and pages of light, and without it such a one stays lost.
    */
-  async consume(response: Response, fitTo: DrftFit): Promise<void> {
+  async consume(response: Response, fitTo: DrftFit, again?: DrftAsked): Promise<void> {
     try {
       const { keys } = this.options;
+      if (again !== undefined)
+        this.again = new DrftAgain(
+          /* A sealed file opens from its beginning and in no other way, so all of it is asked for. */
+          keys === undefined
+            ? again
+            : async () => opened(await again(0, Number.MAX_SAFE_INTEGER), keys),
+          () => this.state.totalBytes,
+        );
       await streamDrft(keys === undefined ? response : opened(response, keys), {
         onMorph: (morph) => {
           this.loadedMorphs.push(morph);
@@ -1893,9 +1917,30 @@ export class DrftLoader {
         ...(anisotropy === undefined ? {} : { anisotropy }),
         ...(wrap === undefined ? {} : { wrap }),
         colorSpace,
+        ...this.comesAgain(ordinal, colorSpace === 'srgb'),
       });
     });
     bitmapOf(arrived)?.close();
+  }
+
+  /** How a picture is got once more, out of its file and through the same decoders, for a card that lost it. */
+  private comesAgain(ordinal: number, srgb: boolean): Pick<SurfaceTextureOptions, 'again'> {
+    const { again } = this;
+    if (again === null) return {};
+    return {
+      again: async () => {
+        const texture = await again.picture(ordinal);
+        if (texture.codec !== CODEC_BC) return await decodeImage(texture);
+        const image = readBcPayload(texture.width, texture.height, texture.bytes);
+        const { width, height } = image;
+        if (bcPlan(image, srgb, this.renderer.compressedFormats) === 'blocks') return image;
+        this.bcDecoder ??= createBcDecoder(this.options.bcWorker ?? null);
+        const pixels = imageDataOf(await this.bcDecoder.decode(image, false), width, height);
+        /* And packed again after that, as it was. */
+        this.encodeLater(image, ordinal, srgb);
+        return pixels;
+      },
+    };
   }
 
   /**

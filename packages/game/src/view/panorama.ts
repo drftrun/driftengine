@@ -218,6 +218,8 @@ export class Panorama {
         colorSpace: 'srgb',
         wrap: 'clamp',
         mipmap: true,
+        /* The sky it was read from is kept for its light. */
+        again: () => shown(picture).image,
       });
       if (old !== null) this.renderer.disposeSurfaceTexture(old);
       this.gain = gain;

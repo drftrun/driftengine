@@ -430,7 +430,19 @@ export interface SurfaceTextureOptions {
    * on a machine without the extension the clamp below silently leaves it at 1.
    */
   anisotropy?: number;
+  /**
+   * How to get what it was made of once more, for a card that lost it.
+   *
+   * A phone takes back a picture it was given and says nothing, and a wall is black from there on (`pictureCheck.ts`). The engine finds that and fills it
+   * again with what it was made of, where that is still in memory. **A game that lets go of its pictures once they are on the card, as one for a phone
+   * should, says here how to come by them again**: fetch the file, read the page, draw the canvas. It is called when one was lost and never before,
+   * and the handle stays what it was.
+   */
+  again?: () => Remade | Promise<Remade>;
 }
+
+/** What a picture is filled with again: of as many layers as it has. */
+export type Remade = SurfaceSource | readonly SurfaceSource[];
 
 const DEFAULT_ANISOTROPY = 4;
 
@@ -445,7 +457,7 @@ const DEFAULT_ANISOTROPY = 4;
  */
 export class SurfaceTexture {
   private texture: WebGLTexture | null;
-  private readonly mipmapped: boolean;
+  private mipmapped: boolean;
   /** Whether the sampler decodes sRGB on fetch. See `colorSpace`. */
   private readonly srgb: boolean;
 
@@ -470,6 +482,12 @@ export class SurfaceTexture {
   private madeOf: readonly Source[] = [];
   /** Whether it is a baked page of light. */
   readonly isLightPage: boolean;
+  /** Drawn with since it was last asked for what is in it. Set by every bind, and for `PictureCheck` to put down. */
+  isSeen = false;
+  /** How it was asked for, and what blocks the card takes, for when it is made again. */
+  private readonly how: SurfaceTextureOptions;
+  private readonly takes: readonly CompressedTextureFormat[];
+  private readonly again: (() => Filling | Promise<Filling>) | null;
   /** Layer 0 as a plain 2D texture, made by `flatLayer` and dropped when the pixels change. */
   private flat: WebGLTexture | null = null;
 
@@ -483,7 +501,11 @@ export class SurfaceTexture {
     source: SurfaceSource | readonly SurfaceSource[] | LightmapTexels | SceneCaptureTexels,
     options: SurfaceTextureOptions = {},
     compressed: readonly CompressedTextureFormat[] = [],
+    again: (() => Filling | Promise<Filling>) | null = options.again ?? null,
   ) {
+    this.how = options;
+    this.takes = compressed;
+    this.again = again;
     /* A scene capture's target: one empty layer the renderer draws into. See `sceneCapture.ts`. */
     const capture = isSceneCaptureTexels(source) ? source : null;
     this.capture = capture !== null;
@@ -564,6 +586,8 @@ export class SurfaceTexture {
       /* The stored chain, or level 0 alone where no chain was asked for. Nothing is generated:
          `generateMipmap` cannot write a compressed format. */
       this.layers = blocks.length;
+      this.width = (blocks[0] as CompressedTextureSource).width;
+      this.height = (blocks[0] as CompressedTextureSource).height;
       this.blockFormat = (blocks[0] as CompressedTextureSource).format;
       this.storage = gl.NONE;
       this.mipmapped = (options.mipmap ?? true) && plan.levels > 1 && imageWayOf(gl).chain;
@@ -807,12 +831,80 @@ export class SurfaceTexture {
     }
   }
 
+  /**
+   * Fill it with what it was made of, got once more from where that comes from. Null where nobody said how; else whether it is right again, and a rejection
+   * with the reason where it did not come. Into a texture of its own behind the same handle: what a card did to the one it had is not known.
+   */
+  bringBack(gl: WebGL2RenderingContext): Promise<boolean> | null {
+    const { again, fillings } = this;
+    if (again === null || this.texture === null) return null;
+    return Promise.resolve()
+      .then(again)
+      .then((source) => {
+        if (this.texture === null) return false;
+        /* Whoever made it was quicker. */
+        if (this.fillings === fillings) this.fillAnew(gl, source);
+        return true;
+      });
+  }
+
+  private fillAnew(gl: WebGL2RenderingContext, source: Filling): void {
+    const { effects: _, ...how } = this.how;
+    const made = new SurfaceTexture(gl, source, how, this.takes, null);
+    if (made.layers !== this.layers || made.isLightPage !== this.isLightPage) {
+      made.dispose(gl);
+      throw new Error(`it came back with ${made.layers} layers and had ${this.layers}`);
+    }
+    this.dropFlat(gl);
+    gl.deleteTexture(this.texture);
+    this.texture = made.texture;
+    this.mipmapped = made.mipmapped;
+    this.blockFormat = made.blockFormat;
+    this.storage = made.storage;
+    this.width = made.width;
+    this.height = made.height;
+    this.madeOf = made.madeOf;
+    this.fillings += 1;
+  }
+
+  /** Have the card hold nothing in it, as one that lost it does, and say nothing. For a test of what comes after. */
+  lose(gl: WebGL2RenderingContext): void {
+    if (this.texture === null || this.capture) return;
+    this.dropFlat(gl);
+    if (this.blockFormat !== null) {
+      /* Blocks cannot be cleared: another texture in its place, as large, with nothing in it. */
+      gl.deleteTexture(this.texture);
+      this.texture = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture);
+      const { width, height, layers } = this;
+      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, width, height, layers);
+      this.applySampling(gl);
+    } else {
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture);
+      gl.texImage3D(
+        gl.TEXTURE_2D_ARRAY,
+        0,
+        this.isLightPage ? gl.RGBA8 : this.srgb ? gl.SRGB8_ALPHA8 : gl.RGBA,
+        this.width,
+        this.height,
+        this.layers,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        null,
+      );
+      if (this.mipmapped) gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+    }
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+  }
+
   attachColor(gl: WebGL2RenderingContext): void {
     gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.texture, 0, 0);
   }
 
   /** Bind to a unit for sampling. Engine-internal: the renderer owns unit assignment. */
   bind(gl: WebGL2RenderingContext, unit: number): void {
+    this.isSeen = true;
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture);
   }
@@ -871,6 +963,9 @@ export class SurfaceTexture {
     this.effectsTable = null;
   }
 }
+
+/** Whatever a texture is filled with that is not drawn by the renderer. */
+type Filling = Remade | LightmapTexels;
 
 /** What a layer was filled with, held by nobody here: a picture, or a stretch of somebody's bytes, where the memory is asked for and not the view, which is made for the one upload. */
 interface Source {

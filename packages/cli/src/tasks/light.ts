@@ -20,7 +20,11 @@ export const light = defineTask({
     '    "meshes": { "floor*": { "density": 2 }, "curtain": { "role": "around" } } }',
     '  Lamps out of another program with a very large radius want "falloff": "inverseSquare" beside those, or none of them fades.',
     '  Places in the air of your own, in a shaft or on a stair: "samples": { "at": [[2, 1.6, 4], [2, 4.6, 4]] }.',
-    'What was traced is kept. A new --grade makes new pages of it in a second.',
+    'A wall built from code is laid out best by whoever built it: lightmapUvs of its own, its pieces flat and in metres, are taken',
+    '  as they are. "meshes": { "wall": { "layout": "charts" } } has them worked out all the same, and "shared" lets pieces lie on each other.',
+    'What was traced is kept. A new --grade makes new pages of it in a second:',
+    '  { "strength": { "sky": 1.4, "candles": 0.7 }, "tint": { "bounce": [0.9, 1, 1.05] }, "limit": 4, "least": 0.01 }',
+    '  Light that went from one yellow wall to the next six times is red. That tint on what the walls give back takes it out again.',
   ],
   options: {
     out: {

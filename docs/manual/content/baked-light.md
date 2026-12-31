@@ -73,6 +73,45 @@ While you move walls about, `--changed` traces only what changed since the last 
 within three metres of it. Light that comes a long way round stays as it was, so the bake that
 players get is a whole one.
 
+## Walls that are laid out by whoever built them
+
+A page is made of flat pieces, each with a rim of its own. For a model they are worked out from its triangles. A wall that is
+built from code is better laid out by the code, which knows that a stone's face and its bevels belong together. Write
+`lightmapUvs` into the mesh, every piece flat and in metres, anywhere you like as long as no two lie on each other:
+
+```ts sample=snippets/baked-light.ts#own
+/** A wall `long` metres by `high` with its light laid out by whoever built it: one piece, flat, and in metres. */
+export function wall(long: number, high: number): MeshData {
+  return {
+    positions: new Float32Array([0, 0, 0, long, 0, 0, long, high, 0, 0, high, 0]),
+    normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
+    colors: new Float32Array(12).fill(0.7),
+    emissive: new Float32Array(4),
+    indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
+    lightmapUvs: new Float32Array([0, 0, long, 0, long, high, 0, high]),
+  };
+}
+```
+
+They are taken as they are. Triangles that share a corner stay one piece, and the pieces are put on a page for you. In one level of
+laid stone that took 1.75 million texels where pieces worked out from the triangles took 4.2 million, and it leaves no dark
+line where a bevel had its place apart from its stone. In the lights, or in the model as an object's own property, a mesh is told
+otherwise:
+
+| In the lights, under `meshes` | As a property of the object | What it does                                                   |
+| ----------------------------- | --------------------------- | -------------------------------------------------------------- |
+| `"layout": "charts"`          | `lightLayout`               | works the pieces out, though it has `lightmapUvs`              |
+| `"layout": "shared"`          | `lightLayout`               | lets its pieces lie on each other, as all leaves of a tree may |
+| `"density": 2`                | `lightDensity`              | twice as fine as the rest                                      |
+| `"role": "around"`            | `lightRole`                 | shades and gives light back, and gets none                     |
+
+Two pieces that lie on each other without `shared` stop the bake, with the name of the mesh and on how many texels they do. Four
+texels at a corner are only said.
+
+**A large file is mostly a matter of pieces.** Each keeps two texels free on every side, so a leaf of five centimetres takes 36 texels
+for the 4 it covers, and fewer texels a metre change little there. Where rims take more than half of the pages, the bake says so
+and names the meshes. Lay such pieces together, or give them the role `around` and let the frame light them.
+
 ## The look, without tracing again
 
 What was traced is kept, each part of it by itself. A file with strengths and tints makes new pages out
@@ -95,6 +134,10 @@ The parts are `sun`, which is its own light, `bounce`, which is what the walls g
 `glow` and every `group` of lamps. `limit` is what light comes
 nearer to and never passes, so that a wall beside a lamp keeps its colour. `least` is what the darkest
 corner still has.
+
+Colour adds up as light goes from wall to wall. Between yellow walls, light that was given back six times has lost most of its green and
+is red. That is what paint does, and seldom what you had in mind: tint the bounce the other way, `"tint": { "bounce": [0.9, 1, 1.05] }`,
+until the far corner has the colour of the wall.
 
 ## In the game
 

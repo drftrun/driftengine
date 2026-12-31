@@ -9,12 +9,13 @@
  */
 import type { WornCloth } from '@driftengine/assets';
 import type { DrftSkin, MeshData } from '@driftengine/drft';
-import { fromNeck, measured } from './body.ts';
+import { fromNeck, measured, napeOf } from './body.ts';
 import type { Measured } from './body.ts';
 import { farFrom } from '@driftengine/animation';
 import type { PersonJoints } from '@driftengine/animation';
 import { besides, cutBy, rimsOf, sheetOf } from './cut.ts';
 import { evenlyHeld } from './holds.ts';
+import { loopsOn, sheetsJoined } from './loops.ts';
 import { biggest, lifted } from './lift.ts';
 import type { V } from './lift.ts';
 import { folded, meshOf, smooth } from './sew.ts';
@@ -45,6 +46,8 @@ export interface Measures {
   readonly hem?: number;
   /** How wide a band there is at its edges, a part by itself: at the neck, the hem and the cuffs of a top, and at the waist of anything else. 0 is none. */
   readonly bands?: number;
+  /** Whether there are belt loops on its waist: they are with its bands, or that part by themselves. */
+  readonly loops?: boolean;
 }
 export interface Garment {
   readonly mesh: MeshData;
@@ -58,6 +61,10 @@ export interface Garment {
   readonly cloth?: WornCloth;
 }
 
+/** From so far under the hips on down a leg is as loose as it was asked for, in metres. */
+const LOOSE = 0.14;
+/** A leg ends where this much of the skin goes with the foot: from there on down a foot that is bent comes through whatever ends there. */
+const BARE = 0.15;
 /** Air between what is worn and what goes over it: a hem that is folded in is behind the cloth there, and has to be off it as well. */
 const OVER = 0.007;
 
@@ -77,6 +84,7 @@ export function garmentOn(
     flare = 0,
     hem = 0.018,
     bands = 0,
+    loops = false,
   }: Measures,
   worn: readonly { readonly mesh: MeshData; readonly goes: boolean }[] = [],
 ): Garment {
@@ -91,7 +99,10 @@ export function garmentOn(
     const t = Math.max(0, Math.min(1, 0.5 + (z - middle) / 0.12));
     return neckBehind + (neck - neckBehind) * t * t * (3 - 2 * t);
   };
-  const roundNeck = (x: number, y: number, z: number): number => far(x, y, z) - open(z);
+  const evenly = (x: number, y: number, z: number): number => far(x, y, z) - open(z);
+  const nape = napeOf(whole, neckAt, headAt, middle, far, neckBehind);
+  const roundNeck = (x: number, y: number, z: number): number =>
+    Math.max(evenly(x, y, z), nape(x, y, z));
   /** How far inside of the line of every edge each corner of something is. */
   const inside = ({ positions, held }: Sheet): Float64Array =>
     Float64Array.from(held, (own, v) => {
@@ -105,7 +116,7 @@ export function garmentOn(
       for (const { line, own: arm, hand, foot } of limbs) {
         const much = share(arm);
         /* A leg ends where a foot begins, however long it was asked for. */
-        if (kind !== 'top') is = Math.min(is, 0.5 - much, 0.5 - share(foot));
+        if (kind !== 'top') is = Math.min(is, 0.5 - much, BARE - share(foot));
         else if (much > 0.5)
           is = Math.min(is, (sleeves > 0.02 ? sleeves : 0.02) - alongArm(line, q));
         if (share(hand) > 0.5) is = Math.min(is, -1);
@@ -246,6 +257,14 @@ export function garmentOn(
   const beside = besides(sheet);
   for (let round = 0; kind !== 'belt' && round < 4; round += 1)
     sheet.held = sheet.held.map((own, v) => mixed([own, ...beside[v]!.map((w) => sheet.held[w]!)]));
+  /* A wide leg hangs from the thigh and is on no knee: held as finely as the skin under it, a turn of that shin turned a piece of it inside out. */
+  const loose = kind === 'trousers' ? Math.min(40, Math.round(flare * 700)) : 0;
+  for (let round = 0; round < loose; round += 1)
+    sheet.held = sheet.held.map((own, v) =>
+      sheet.positions[v * 3 + 1]! > hipY - LOOSE
+        ? own
+        : mixed([own, ...beside[v]!.map((w) => sheet.held[w]!)]),
+    );
   /* A hem that ends below the hips goes with either thigh, and evened as strictly as an armpit it goes with neither, and both come through it. */
   if (kind === 'top' || kind === 'trousers')
     evenlyHeld(sheet, skin, (_, y) => (kind === 'top' && y < hipY + 0.06 ? 2.2 : 1));
@@ -276,6 +295,11 @@ export function garmentOn(
           }
         : null,
     );
+  const loopsAt = (of: readonly MeshData[]): Sheet =>
+    loopsOn(of, top, top - Math.max(bands, 0.036), [
+      (who.thighs[0][0] + who.thighs[1][0]) / 2,
+      (who.thighs[0][2] + who.thighs[1][2]) / 2,
+    ]);
   if (bands > 0 && kind !== 'belt') {
     /* As wide as its hem at the least, or what is folded in shows under it. */
     const wide = Math.max(bands, hem + 0.004);
@@ -288,7 +312,10 @@ export function garmentOn(
       ),
     ];
     if (band.indices.length > 0 && rest.indices.length > 0) {
-      const [mesh, bandMesh] = [meshOf(rest, threads(rest)), meshOf(band, threads(band, true))];
+      const mesh = meshOf(rest, threads(rest));
+      const plain = meshOf(band, threads(band, true));
+      const looped = loops && kind !== 'top' ? sheetsJoined(band, loopsAt([mesh, plain])) : band;
+      const bandMesh = looped === band ? plain : meshOf(looped, threads(looped, true));
       return {
         mesh,
         bands: bandMesh,
@@ -299,8 +326,10 @@ export function garmentOn(
     }
   }
   const mesh = meshOf(sheet, kind === 'belt' ? undefined : threads(sheet));
+  const stands = loops && (kind === 'trousers' || kind === 'skirt') ? loopsAt([mesh]) : null;
   return {
     mesh,
+    ...(stands === null ? {} : { bands: meshOf(stands, threads(stands)) }),
     hides,
     holds: holding([mesh]),
     ...(cloth === undefined ? {} : { cloth }),

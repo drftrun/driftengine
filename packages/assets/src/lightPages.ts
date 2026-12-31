@@ -8,7 +8,13 @@
  */
 import type { DrftLightBind, DrftLightPage, MeshData } from '@driftengine/drft';
 import { evenDirection, movedSince } from '@driftengine/drft';
-import type { LightmapModel, RendererApi, SurfaceTextureHandle } from '@driftengine/core';
+import type {
+  LightmapModel,
+  LightmapOptions,
+  LightmapPage,
+  RendererApi,
+  SurfaceTextureHandle,
+} from '@driftengine/core';
 import { halfLightPage, lightmapModel } from '@driftengine/core';
 
 /** What a part wears: its page on the device, and the model that reads it. */
@@ -45,9 +51,11 @@ export class LightPages {
   /** What the pages take on the device, eight bytes a texel. */
   bytes = 0;
 
+  /** `again` reads a page out of its file once more, where there is a file to read it from. */
   constructor(
     private readonly renderer: RendererApi,
     private readonly options: LightPageOptions,
+    private readonly again: () => ((ordinal: number) => Promise<DrftLightPage>) | null = () => null,
   ) {}
 
   bound(binds: readonly DrftLightBind[]): void {
@@ -67,13 +75,7 @@ export class LightPages {
   uploadNext(): void {
     const next = this.waiting.shift();
     if (next === undefined) return;
-    const {
-      width,
-      height,
-      irradiance,
-      direction = evenDirection(width * height),
-      holds,
-    } = next.page;
+    const { width, height, holds } = next.page;
     const { secondLight } = this.options;
     const over = secondLight?.pages[next.ordinal];
     const fits = over !== undefined && over.width === width && over.height === height;
@@ -81,6 +83,32 @@ export class LightPages {
       console.warn(
         `DrftLoader: page ${next.ordinal} of the second light is ${over.width} by ${over.height} and the level's is ${width} by ${height}, so it is another bake and is left out`,
       );
+    const page = this.made(next.page, next.ordinal);
+    try {
+      this.worn.set(next.ordinal, {
+        page: this.renderer.createLightmap(page, this.comesAgain(next.ordinal)),
+        model: lightmapModel({
+          holds: fits ? [...new Set([...holds, ...over.holds])] : holds,
+          ...(fits && secondLight !== undefined ? { second: secondLight.by } : {}),
+        }),
+      });
+      this.bytes += page.width * page.height * (fits ? 16 : 8);
+    } catch (error) {
+      console.warn(
+        `DrftLoader: light page ${next.ordinal} would not upload; its parts are lit live`,
+        error,
+      );
+      this.worn.set(next.ordinal, null);
+    }
+  }
+
+  /** A page as it goes onto the device: with the second light over it, and half as large where that was asked for. */
+  private made(
+    { width, height, irradiance, direction = evenDirection(width * height) }: DrftLightPage,
+    ordinal: number,
+  ): LightmapPage {
+    const over = this.options.secondLight?.pages[ordinal];
+    const fits = over !== undefined && over.width === width && over.height === height;
     const whole = {
       width,
       height,
@@ -95,23 +123,14 @@ export class LightPages {
           }
         : {}),
     };
-    const page = this.options.halfLight === true ? halfLightPage(whole) : whole;
-    try {
-      this.worn.set(next.ordinal, {
-        page: this.renderer.createLightmap(page),
-        model: lightmapModel({
-          holds: fits ? [...new Set([...holds, ...over.holds])] : holds,
-          ...(fits && secondLight !== undefined ? { second: secondLight.by } : {}),
-        }),
-      });
-      this.bytes += page.width * page.height * (fits ? 16 : 8);
-    } catch (error) {
-      console.warn(
-        `DrftLoader: light page ${next.ordinal} would not upload; its parts are lit live`,
-        error,
-      );
-      this.worn.set(next.ordinal, null);
-    }
+    return this.options.halfLight === true ? halfLightPage(whole) : whole;
+  }
+
+  /** In a place of its own, so that it holds a number and never the page that is on its way out of memory. */
+  private comesAgain(ordinal: number): LightmapOptions {
+    const again = this.again();
+    if (again === null) return {};
+    return { again: async () => this.made(await again(ordinal), ordinal) };
   }
 
   /** Whether a mesh's page is still on its way. */

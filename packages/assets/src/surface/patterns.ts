@@ -105,6 +105,45 @@ const stitch = (x: number, y: number): number => {
   return most;
 };
 
+/** A cable of a jumper: where its middle is, how far its two strands go to either side, how wide each is, how often they go round in a repeat and which way. Metres. */
+interface Cable {
+  readonly at: number;
+  readonly sways: number;
+  readonly half: number;
+  readonly turns: number;
+  readonly way: 1 | -1;
+}
+/** One down the middle and one half way to the next, which twists the other way, and a thin one between any two of them. */
+const CABLES: readonly Cable[] = [
+  { at: 0, sways: 0.0085, half: 0.0095, turns: 3, way: 1 },
+  { at: 0.08, sways: 0.0085, half: 0.0095, turns: 3, way: -1 },
+  { at: 0.04, sways: 0.003, half: 0.0042, turns: 8, way: 1 },
+  { at: -0.04, sways: 0.003, half: 0.0042, turns: 8, way: -1 },
+];
+/** How wide a repeat of them is, and how deep the ground lies beside them, in metres. */
+const CABLED = 0.16;
+/** Two strands that go round each other as those of a rope do: how high the nearer of them stands at a place, 0 to 1, and how its stitches lie. Nought beside them. */
+const cabled = (x: number, v: number): { readonly high: number; readonly yarn: number } => {
+  let [high, yarn] = [0, 0];
+  for (const { at, sways, half, turns, way } of CABLES) {
+    const from = x - at;
+    const off = from - CABLED * Math.round(from / CABLED);
+    if (Math.abs(off) > sways + half) continue;
+    for (const strand of [0, 1]) {
+      const turn = (v * turns + strand / 2) * Math.PI * 2;
+      const beside = (off - way * sways * Math.sin(turn)) / half;
+      if (Math.abs(beside) >= 1) continue;
+      const round = Math.sqrt(1 - beside * beside);
+      /* Over the other one where it comes round to the front, and under it where it goes behind. */
+      const own = (0.35 + 0.65 * round) * (0.62 + 0.38 * Math.cos(turn));
+      if (own <= high) continue;
+      high = own;
+      yarn = stitch(part((beside + 1) * (half > 0.006 ? 1.5 : 1)), part(v * 40));
+    }
+  }
+  return { high, yarn };
+};
+
 const RECIPES: Readonly<Record<PatternName, Recipe>> = {
   planks: {
     metres: [2.4, 1.12],
@@ -507,6 +546,28 @@ const RECIPES: Readonly<Record<PatternName, Recipe>> = {
       const fibre = noise(u, v, 96, 96, 73) - 0.5;
       to.h = rib * 0.0017 + yarn * rib * 0.0006 + fibre * 0.00015;
       grey(to, 0.42 + rib * 0.38 + yarn * rib * 0.16 + fibre * 0.1);
+      to.rough = 1;
+    },
+  },
+  /* A fisherman's jumper: cables down it, on a ground of the backs of stitches. The middle of a repeat's edge is the middle of a chest. */
+  cables: {
+    metres: [CABLED, CABLED],
+    gathers: 0.5,
+    draw: (u, v, to) => {
+      const { high, yarn } = cabled(u * CABLED, v);
+      const fibre = noise(u, v, 192, 192, 79) - 0.5;
+      /* The back of a knit: a short bow over every stitch, each row set off by half of one. */
+      const row = Math.floor(v * 40);
+      const bow =
+        Math.sin(part(v * 40) * Math.PI) *
+        (0.55 + 0.45 * Math.sin(part(u * 32 + (row % 2) * 0.5) * Math.PI));
+      if (high > 0) {
+        to.h = 0.0011 + high * 0.0034 + yarn * 0.0006 + fibre * 0.00015;
+        grey(to, 0.4 + high * 0.38 + yarn * 0.18 + fibre * 0.1);
+      } else {
+        to.h = bow * 0.0008 + fibre * 0.00015;
+        grey(to, 0.34 + bow * 0.3 + fibre * 0.1);
+      }
       to.rough = 1;
     },
   },

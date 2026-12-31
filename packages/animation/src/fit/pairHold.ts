@@ -22,7 +22,7 @@ import { createPose } from '../pose.ts';
 import type { Pose } from '../pose.ts';
 import type { Skeleton } from '../skeleton.ts';
 import type { BodyTouch } from '../touch/bodyTouch.ts';
-import { ask, boundAt, groundOf, pointsOf } from '../touch/ground.ts';
+import { ask, boundAt, fromSkin, groundOf, pointsOf } from '../touch/ground.ts';
 import type { Ground, Points } from '../touch/ground.ts';
 import { FAR } from '../touch/solid.ts';
 import { DrawnSkin } from './drawnSkin.ts';
@@ -50,6 +50,7 @@ export interface Inside {
 type V = [number, number, number];
 const HIT = new Float64Array(5);
 const AT = vec3.create();
+const LOOKS = vec3.create();
 const M = mat4.create();
 const FARS = new Float64Array(MANY);
 
@@ -73,6 +74,10 @@ const GIVES = 0.03;
 const [ROOTS, LONG, TILTS] = [0.006, 0.075, 0.7];
 /** How far the skin of a hand that holds is pressed into theirs, in metres: less hovers, and more is in them. */
 const PRESS = 0.003;
+/** The middle of a palm that lies on somebody is off them by no more than this, in metres: it is hollow, and they are round. */
+const HOLLOW = 0.015;
+/** One that is farther off them than this has gone off their skin, in metres, and is brought back. */
+const STRAYED = 0.025;
 /** Which way an elbow hangs, out to its own side, up and ahead. */
 const HANGS: V = [0.6, -0.8, 0];
 /** Which ways an elbow may go, out to its own side, up and ahead, as whoever holds stands: down and out first, which is where one hangs. */
@@ -106,6 +111,8 @@ export class HoldOn {
   private readonly was: Pose;
   private readonly there: Pose;
   private readonly ground: Ground;
+  /** Which arm of theirs it is on, or null where it is on none. */
+  readonly onArm: 'left' | 'right' | null;
   /** The parts of them it is on, and all of them: an arm of theirs that hangs is in the way of one that comes round it. */
   readonly theirs: Uint8Array;
   private readonly all: Uint8Array;
@@ -125,6 +132,9 @@ export class HoldOn {
   private lifted = 0;
   private tilted = 0;
   private lifts: Float64Array | null = null;
+  /** How far the place itself has gone off their skin in each picture that was asked, and by how much it is brought back in every one: three numbers each, in the joint it is told in. */
+  private readonly strays = new Map<number, V>();
+  private brings: Float64Array | null = null;
 
   constructor(
     readonly hold: PairHold,
@@ -192,6 +202,7 @@ export class HoldOn {
       jointOf(other.skeleton.joints, upperArm),
     );
     const own = arms.find((top) => under(other, on, top));
+    this.onArm = own === undefined ? null : own === arms[0] ? 'left' : 'right';
     this.all = new Uint8Array(other.touch.solid.joints.length).fill(1);
     this.theirs = Uint8Array.from(other.touch.solid.joints, (joint) =>
       (own === undefined ? !arms.some((top) => under(other, joint, top)) : under(other, joint, own))
@@ -355,6 +366,7 @@ export class HoldOn {
    * **A place on a back goes with one joint and the skin round it with three**, so a hand that was laid once is a centimetre over it two steps on, and held like that is what everybody sees.
    */
   presses(needs: Float64Array, wide: number): void {
+    this.goesAlong(needs.length, wide);
     const was = this.lifts ?? new Float64Array(needs.length).fill(this.lifted);
     const known = Array.from(needs, (_, f) => f).filter((f) => !Number.isNaN(needs[f]));
     if (known.length === 0) return;
@@ -372,6 +384,29 @@ export class HoldOn {
     });
   }
 
+  /** The place brought back onto their skin in every picture: between those that were asked evenly, and then evened as the palm is. */
+  private goesAlong(count: number, wide: number): void {
+    const asked = [...this.strays].sort(([a], [b]) => a - b);
+    this.strays.clear();
+    if (this.brings === null && asked.every(([, by]) => by.every((x) => x === 0))) return;
+    const was = this.brings ?? new Float64Array(count * 3);
+    const filled = Float64Array.from({ length: count * 3 }, (_, i) => {
+      const [f, c] = [Math.floor(i / 3), i % 3];
+      const next = asked.findIndex(([at]) => at >= f);
+      const [a, b] = [asked[next < 0 ? asked.length - 1 : Math.max(0, next - 1)], asked.at(next)];
+      if (a === undefined || b === undefined) return was[i] as number;
+      const t = b[0] > a[0] ? Math.max(0, Math.min(1, (f - a[0]) / (b[0] - a[0]))) : 1;
+      return (was[i] as number) + (a[1][c] as number) * (1 - t) + (b[1][c] as number) * t;
+    });
+    this.brings = filled.map((_, i) => {
+      const f = Math.floor(i / 3);
+      const [a, b] = [Math.max(0, f - wide), Math.min(count - 1, f + wide)];
+      let sum = 0;
+      for (let k = a; k <= b; k += 1) sum += filled[k * 3 + (i % 3)] as number;
+      return sum / (b - a + 1);
+    });
+  }
+
   /** How much farther out its palm is to be, from how deep the skin of that palm is in what it holds now: less than nought where it hovers. **Of the palm and not of the fingers**, or a hand is held off a chest by the tip of one, with all the rest of it in the air. **Of that and of no arm of theirs**, whose shoulder is told as it was with the arm held out, and a hand was lifted off a back for it. */
   wants(): number {
     const seen = this.drawnPalm?.deep();
@@ -379,8 +414,50 @@ export class HoldOn {
     this.farOf(this.flat, this.theirs);
     let most = -Infinity;
     for (let i = 0; i < this.flat.count; i += 1) most = Math.max(most, -(FARS[i] as number));
-    /* Near nothing of them, which is not how far: pressed in by all there is it went through a thigh. */
+    /* Near nothing of them, which is not how far: pressed in by all there is it went through a thigh. How far that is, `hovers` tells. */
     return most <= -NOWHERE ? 0 : most - PRESS;
+  }
+
+  /** How far the middle of its palm is from their skin, from however far off, and 0 in them. */
+  private awayFrom(looks?: vec3): number {
+    const { mine, other, palm } = this;
+    const middle: V = [0, 0, 0];
+    for (let i = 0; i < palm.count; i += 1) {
+      const o = (palm.joints[i] as number) * 16;
+      const m = mine.skeleton.palette.subarray(o, o + 16);
+      const at = here(
+        told(m, palm.at.subarray(i * 3, i * 3 + 3) as never, 1),
+        mine.at,
+        other.at,
+        1,
+      );
+      for (let c = 0; c < 3; c += 1) middle[c] = (middle[c] as number) + at[c]! / palm.count;
+    }
+    vec3.set(AT, ...middle);
+    if (ask(this.ground, this.theirs, AT, HIT)) return Math.max(0, HIT[FAR] as number);
+    return fromSkin(this.ground, this.theirs, AT, HIT, looks) ? (HIT[FAR] as number) : NOWHERE;
+  }
+
+  /**
+   * Remember where the place is to go for its palm to be on them in this picture, where it is a hand's thickness off them or more. **A place goes along with one joint and the skin round it with three**: on
+   * a thigh that lifts from its hip, or an upper arm that is swung up, it was ten centimetres over them, with the arm long enough all the while. To the nearest of their skin that looks at that palm, and not
+   * straight on, which goes past a thigh.
+   */
+  asksPlace(picture: number): void {
+    const { place, other, hold } = this;
+    if (place === null) return;
+    const joint = jointOf(other.skeleton.joints, hold.on) * 16;
+    const m = other.skeleton.world.subarray(joint, joint + 16);
+    const out = told(m, place.out, 0);
+    vec3.set(LOOKS, -out[0], -out[1], -out[2]);
+    const far = this.awayFrom(LOOKS);
+    if (far < STRAYED || far >= NOWHERE * 2) {
+      this.strays.set(picture, [0, 0, 0]);
+      return;
+    }
+    const by = far - HOLLOW / 2;
+    mat4.invert(M, m as unknown as mat4);
+    this.strays.set(picture, told(M, [0, 1, 2].map((c) => -(HIT[c] as number) * by) as V, 0));
   }
 
   /** Take what of them is drawn near this hand and this arm, as both are posed now. */
@@ -390,9 +467,12 @@ export class HoldOn {
     this.drawnArm?.choose();
   }
 
-  /** How far its palm is from their skin now, in metres, and 0 where it is on it or in it. */
+  /**
+   * How far its palm is from their skin now, in metres, and 0 where it is on it or in it. **By the middle of the palm as well as by what of that hand is the nearest**: one that stood on its edge beside
+   * a forearm touched it, and was told as lying there.
+   */
   hovers(): number {
-    return Math.max(0, -(this.wants() + PRESS));
+    return Math.max(0, -(this.wants() + PRESS), this.awayFrom() - HOLLOW);
   }
 
   /** Remember how deep the hand and the forearm are now where that is more than ever before: by what is drawn, where that is told. */
@@ -419,7 +499,9 @@ export class HoldOn {
     if (place === null || weight <= 0) return 0;
     const joint = jointOf(other.skeleton.joints, this.hold.on);
     const m = other.skeleton.world.subarray(joint * 16, joint * 16 + 16);
-    const [at, out, fingers] = [place.at, place.out, place.fingers].map((v, k) =>
+    const { brings } = this;
+    const gone = place.at.map((x, c) => x + (brings?.[picture * 3 + c] ?? 0)) as V;
+    const [at, out, fingers] = [gone, place.out, place.fingers].map((v, k) =>
       here(told(m, v, k === 0 ? 1 : 0), other.at, mine.at, k === 0 ? 1 : 0),
     ) as [V, V, V];
     const palm: V = [-out[0], -out[1], -out[2]];
@@ -445,11 +527,12 @@ export class HoldOn {
      * As it comes and goes the hand and the elbow go the way between where they were and where they hold, and not each joint by itself: from a hand on somebody to one that has swung round
      * behind them is half a turn of an upper arm, which way about is anybody's guess from one picture to the next, and a hand was seventy centimetres off in one of them.
      */
-    this.was.rotation.set(mine.pose.rotation);
+    /* As it was before anybody reached in this picture. The second time over the arm holds already, and gone on from there an elbow went one way round by the first and another by the second. */
+    if (trunk > 0) this.was.rotation.set(mine.pose.rotation);
     const short = arm.reach(mine.pose, wrist, dt, { turn, trunk: trunk * weight, pole });
     if (weight < 1) {
       this.there.rotation.set(mine.pose.rotation);
-      this.comes.blend(mine.pose, this.was, this.there, weight);
+      this.comes.blend(mine.pose, this.was, this.there, trunk > 0 ? weight : 1 - (1 - weight) ** 2);
     }
     mine.skeleton.applyPose(mine.pose);
     return short;

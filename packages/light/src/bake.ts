@@ -92,11 +92,14 @@ export async function bakeLight(level: BakeScene, options: BakeOptions = {}): Pr
   );
   const lit = placed.filter(({ mesh }) => layout.meshes[mesh] !== null);
   const texels = texelsOf(layout, lit);
-  /* A texel here and there is a corner that was rounded; from one in two hundred on, somebody laid pieces over each other. */
+  /*
+   * A texel here and there is a corner that was rounded, and on a small mesh the four of one corner are a large share; from one
+   * in two hundred on, somebody laid pieces over each other. What this lets by is said below, by name.
+   */
   const own = new Uint32Array(lit.length);
   for (const i of texels.placed) own[i] = own[i]! + 1;
   const said = texels.twice.map(({ placed: i, texels: n }) => ({
-    isWrong: n > own[i]! / 200,
+    isWrong: n > own[i]! / 4 || n > Math.max(4, own[i]! / 200),
     text: `mesh ${lit[i]!.mesh} has pieces that lie on each other in its lightmapUvs, on ${n} texels of ${own[i]}`,
   }));
   const wrong = said.filter(({ isWrong }) => isWrong);

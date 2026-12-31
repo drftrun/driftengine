@@ -151,7 +151,7 @@ export function unfold(mesh: MeshData): Unfolded {
 }
 
 /**
- * The charts of a mesh whose maker laid it out: every stretch of triangles that share vertices is one, where it lies in metres.
+ * The charts of a mesh whose maker laid it out: every stretch of triangles that share corners is one, where it lies in metres.
  * With `isShared`, all of it is one and may lie on itself.
  */
 export function unfolded(mesh: MeshData, isShared: boolean): Unfolded {
@@ -160,13 +160,7 @@ export function unfolded(mesh: MeshData, isShared: boolean): Unfolded {
   const count = indices.length / 3;
   const lists = isShared
     ? [Array.from({ length: count }, (_, t) => t)]
-    : together(
-        Array.from({ length: count }, (_, t) => t),
-        neighbours(
-          indices,
-          Uint32Array.from({ length: mesh.positions.length / 3 }, (_, v) => v),
-        ),
-      );
+    : byCorner(indices, mesh.positions.length / 3);
   const flat = new Float32Array(lightmapUvs);
   const charts = lists.map((list): Chart => {
     const vertices = new Set(list.flatMap((t) => corners(indices, t)));
@@ -283,6 +277,28 @@ export function neighbours(indices: Uint32Array, same: Uint32Array): Int32Array 
     out[other] = Math.floor(e / 3);
   }
   return out;
+}
+
+/**
+ * All triangles as the stretches that share corners. By edges would be too few: a corner has one place in a layout, so two pieces
+ * that meet in nothing else are laid as one all the same, and taken apart the one would pull that corner out of the other.
+ */
+function byCorner(indices: Uint32Array, corners: number): number[][] {
+  const root = Uint32Array.from({ length: corners }, (_, v) => v);
+  const of = (v: number): number => {
+    while (root[v] !== v) v = root[v] = root[root[v]!]!;
+    return v;
+  };
+  for (let t = 0; t < indices.length; t += 3)
+    for (const k of [1, 2]) root[of(indices[t + k]!)] = of(indices[t]!);
+  const out = new Map<number, number[]>();
+  for (let t = 0; t < indices.length; t += 3) {
+    const at = of(indices[t]!);
+    const list = out.get(at);
+    if (list === undefined) out.set(at, [t / 3]);
+    else list.push(t / 3);
+  }
+  return [...out.values()];
 }
 
 /** A list of triangles as the stretches that hang together. */

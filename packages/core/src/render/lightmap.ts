@@ -32,6 +32,16 @@
 import type { MeshData } from '@driftengine/drft';
 import { packRgb9e5, unpackRgb9e5 } from './rgb9e5.ts';
 
+/** What `createLightmap` is told beside the page. */
+export interface LightmapOptions {
+  /**
+   * How to get the page once more, for a card that lost it: read it out of its file again. **A page's arrays are the largest thing a game loads, so one for a phone lets go of
+   * them once they are on the card, and then this is the only way back**: without it a wall whose page was lost is dark until the game is opened anew. Called when it was lost
+   * and never before. As large as it was. See `pictureCheck.ts`.
+   */
+  readonly again?: () => LightmapPage | Promise<LightmapPage>;
+}
+
 /** One page as a consumer decoded it. */
 export interface LightmapPage {
   readonly width: number;

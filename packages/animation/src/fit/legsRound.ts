@@ -132,6 +132,8 @@ function goes(side: Swung, leg: 'left' | 'right', { by, aside }: Way, much: numb
  *
  * `holds` are the hands of either on the other: **a leg that somebody has hold of does not go out of that hand**, whatever it is in.
  *
+ * Answers how deep the deepest of their legs still is in the other one, picture by picture.
+ *
  * A foot that neither stands nor lands on anybody, one that is hooked behind a calf, may be in that calf itself. It goes a hand's breadth aside at the most, where its knee alone does not do.
  */
 export function legsRound(
@@ -143,7 +145,7 @@ export function legsRound(
   poseBoth: (picture: number) => void,
   rate = 60,
   holds: readonly Holding[] = [],
-): void {
+): Float64Array {
   /* What is wrong in a picture as both are posed: legs in each other, and hands that no longer get to what they hold. */
   const wrong = (f: number): number =>
     holds.reduce((sum, hold) => {
@@ -212,6 +214,11 @@ export function legsRound(
       /* Between two moments it may go through what it was not in: then it is left where it was. */
       if (is > was * (1 - HELPS) || isMost > wasMost + FLESH) side.frames.turns.set(kept, a * n);
     }
+  });
+  return Float64Array.from({ length: count }, (_, f) => {
+    poseBoth(f);
+    legs.follow();
+    return Math.max(...legs.legs.map((leg) => legs.deep(leg)));
   });
 }
 

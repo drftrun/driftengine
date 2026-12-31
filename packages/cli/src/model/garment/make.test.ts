@@ -71,6 +71,106 @@ test('A GARMENT IS AS LONG AS IT WAS ASKED FOR, AND NONE OF IT IS IN THE BODY', 
   expect(rimsOf({ indices: Array.from(own.indices, (v) => at[v]!) })).toHaveLength(4);
 }, 60_000);
 
+test('A WIDE LEG HANGS FROM ITS THIGH AND DOES NOT TURN INSIDE OUT WITH THE KNEE IN IT', async () => {
+  const mesh = partOf(await done(bare, { ...trousers, flare: 0.05 }, hands), 'trousers');
+  const { joints, inverseBind } = bare.skins![0]!;
+  const pose = bindPose(joints, inverseBind);
+  /* Down on both heels: each thigh up by a right angle and more, and each shin as far under it. */
+  const turn = (name: RegExp, by: number): void =>
+    joints.forEach((one, j) => {
+      if (!name.test(one.name)) return;
+      const [x, y, z, w] = pose.rotation.subarray(j * 4, j * 4 + 4) as unknown as number[];
+      const [s, c] = [Math.sin(by / 2), Math.cos(by / 2)];
+      pose.rotation.set(
+        [c * x! + s * w!, c * y! - s * z!, c * z! + s * y!, c * w! - s * x!],
+        j * 4,
+      );
+    });
+  turn(/^(left|right)?(thigh|upperleg|upleg)/i, -1.9);
+  turn(/^(left|right)?(shin|lowerleg|calf)/i, 2.3);
+  const skeleton = new Skeleton(joints, inverseBind);
+  skeleton.applyPose(pose);
+  const skinnedOf = (of: ArrayLike<number>, place: 0 | 1): Float64Array => {
+    const out = new Float64Array(of.length);
+    for (let v = 0; v < of.length / 3; v += 1)
+      for (let q = 0; q < 8; q += 1) {
+        const much = (q < 4 ? mesh.weights : mesh.weights2)?.[v * 4 + (q % 4)] ?? 0;
+        if (much === 0) continue;
+        const m = skeleton.palette.subarray(
+          (q < 4 ? mesh.joints : mesh.joints2)![v * 4 + (q % 4)]! * 16,
+        );
+        for (let r = 0; r < 3; r += 1)
+          out[v * 3 + r]! +=
+            much *
+            (m[r]! * of[v * 3]! +
+              m[4 + r]! * of[v * 3 + 1]! +
+              m[8 + r]! * of[v * 3 + 2]! +
+              m[12 + r]! * place);
+      }
+    return out;
+  };
+  const [p, n] = [skinnedOf(mesh.positions, 1), skinnedOf(mesh.normals, 0)];
+  let [inside, all] = [0, 0];
+  for (let i = 0; i < mesh.indices.length; i += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => mesh.indices[i + k]! * 3) as [number, number, number];
+    const [e, f] = [b, c].map((o) => [0, 1, 2].map((k) => p[o + k]! - p[a + k]!)) as [
+      number[],
+      number[],
+    ];
+    const g = [
+      e[1]! * f[2]! - e[2]! * f[1]!,
+      e[2]! * f[0]! - e[0]! * f[2]!,
+      e[0]! * f[1]! - e[1]! * f[0]!,
+    ];
+    const area = Math.hypot(...g);
+    all += area;
+    if (g.reduce((sum, x, k) => sum + x * (n[a + k]! + n[b + k]! + n[c + k]!), 0) < 0)
+      inside += area;
+  }
+  expect(inside / all).toBeLessThan(0.007);
+});
+
+test('BELT LOOPS STAND ON A WAISTBAND, five round it, off the cloth where a belt goes through and on it at both ends', async () => {
+  const [plain, looped] = [
+    await done(bare, { ...trousers, bands: 0.04 }, hands),
+    await done(bare, { ...trousers, bands: 0.04, loops: true }, hands),
+  ];
+  const [band, own] = [partOf(plain, 'trousers-bands'), partOf(looped, 'trousers-bands')];
+  expect(partOf(looped, 'trousers').indices.length).toBe(partOf(plain, 'trousers').indices.length);
+  /* What is more than the band: five strips of six lengths, each three ways round. */
+  expect((own.indices.length - band.indices.length) / 3).toBe(5 * 6 * 3 * 2);
+  const far = farFrom(band, 0.03);
+  const added = Array.from(
+    { length: (own.positions.length - band.positions.length) / 3 },
+    (_, i) => band.positions.length / 3 + i,
+  );
+  const offs = added.map((v) =>
+    far(own.positions[v * 3]!, own.positions[v * 3 + 1]!, own.positions[v * 3 + 2]!),
+  );
+  expect(Math.max(...offs)).toBeGreaterThan(0.004);
+  expect(Math.max(...offs)).toBeLessThan(0.009);
+  /* And without a band they are a part by themselves. */
+  expect(
+    partOf(await done(bare, { ...trousers, loops: true }, hands), 'trousers-bands').indices.length,
+  ).toBe(5 * 6 * 3 * 2 * 3);
+});
+
+test('NO TROUSERS REACH DOWN TO WHERE A FOOT BENDS, however long they were asked for: a bare one came four centimetres through its hem', async () => {
+  const { indices, joints, weights } = partOf(
+    await done(bare, { ...trousers, long: 1.2 }, hands),
+    'trousers',
+  );
+  const feet = bare.skins![0]!.joints.map(({ name }) => /foot|toe|ball/i.test(name));
+  /* Nothing of them goes with a foot by more than a fifth. */
+  let most = 0;
+  for (const v of new Set(indices)) {
+    let share = 0;
+    for (let q = 0; q < 4; q += 1) if (feet[joints![v * 4 + q]!]) share += weights![v * 4 + q]!;
+    most = Math.max(most, share);
+  }
+  expect(most).toBeLessThan(0.2);
+});
+
 test('A SHIRT OVER TROUSERS IS CUT FROM THE HIPS THAT ARE UNDER THEM', async () => {
   /* The trousers take out the skin of the hips. Cut from what was left, a shirt ended where they began. */
   const over = await done(await done(bare, trousers, hands), shirt, hands);
@@ -237,6 +337,40 @@ test('A NECK IS OPEN ROUND THE NECK AND NOT ROUND ITS BONE, which on many bodies
     expect(Math.abs(is[1] - was[1]), `before, ${by} back`).toBeLessThan(0.006);
   }
 });
+
+test('ACROSS A NAPE IT IS ALL BUT LEVEL, whatever stands up beside it: on somebody with the shoulders for it a collar was five centimetres lower in the middle than beside that', async () => {
+  /* The muscles from the neck to the shoulders, six centimetres to either side behind, up by three. */
+  const broad = (model: Model): Model => ({
+    ...model,
+    meshes: (model.meshes as MeshData[]).map((mesh) => {
+      const positions = mesh.positions.slice();
+      for (let i = 0; i < positions.length; i += 3) {
+        const [x, y, z] = [positions[i]!, positions[i + 1]!, positions[i + 2]!];
+        const beside = Math.exp(-(((Math.abs(x) - 0.065) / 0.022) ** 2));
+        const there = Math.exp(-(((y - NECK) / 0.05) ** 2)) * (z < -0.01 ? 1 : 0);
+        positions[i + 1] = y + 0.03 * beside * there;
+      }
+      return { ...mesh, positions };
+    }),
+  });
+  const skin = bare.skins![0]!;
+  const NECK = -skin.inverseBind[skin.joints.findIndex(({ name }) => name === 'neck') * 16 + 13]!;
+  const { positions: p, indices } = partOf(
+    await done(broad(bare), { ...shirt, neck: 0.012, room: 0.01 }, hands),
+    'shirt',
+  );
+  /* How high it goes in the middle behind, and beside that. */
+  const top = (from: number, to: number): number => {
+    let most = -Infinity;
+    for (const v of indices) {
+      const aside = Math.abs(p[v * 3]!);
+      if (aside >= from && aside <= to && p[v * 3 + 2]! < -0.02)
+        most = Math.max(most, p[v * 3 + 1]!);
+    }
+    return most;
+  };
+  expect(top(0.05, 0.07) - top(0, 0.012)).toBeLessThan(0.03);
+}, 60_000);
 
 test('and it may be open less behind than before, as a tailor cuts it', async () => {
   const skin = bare.skins![0]!;

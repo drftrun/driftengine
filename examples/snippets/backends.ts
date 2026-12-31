@@ -5,7 +5,7 @@
  * quote it, and it is not a page anybody runs. The manual's chapter on backends is built from it.
  */
 import { createRenderer, describeGpu, keepRenderer, startLoop } from '@driftengine/core';
-import type { RenderBackend, RendererApi } from '@driftengine/core';
+import type { LightmapPage, RenderBackend, RendererApi } from '@driftengine/core';
 
 // #region profile
 /** A quality profile per backend: the function is called once, with the backend that was built. */
@@ -47,6 +47,13 @@ export function reportBudget(renderer: RendererApi): void {
       );
     }
   }
+}
+// #endregion
+
+// #region again
+/** A page of light whose numbers are not kept: read out of its file, and read once more if a phone's card loses it. */
+export async function lightOf(renderer: RendererApi, read: () => Promise<LightmapPage>) {
+  return renderer.createLightmap(await read(), { again: read });
 }
 // #endregion
 

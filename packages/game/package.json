@@ -1,6 +1,6 @@
 {
   "name": "@driftengine/game",
-  "version": "4.35.2",
+  "version": "4.35.3",
   "description": "A game as files, and the player that runs them: scenes, components, rules, scripts and timelines",
   "license": "Apache-2.0",
   "type": "module",
@@ -64,12 +64,12 @@
     "prepack": "node ../../scripts/build.mjs @driftengine/game"
   },
   "peerDependencies": {
-    "@driftengine/animation": "^4.35.2",
-    "@driftengine/assets": "^4.35.2",
+    "@driftengine/animation": "^4.35.3",
+    "@driftengine/assets": "^4.35.3",
     "@driftengine/audio": "^4.34.0",
     "@driftengine/chemistry": "^4.20.0",
-    "@driftengine/core": "^4.35.2",
-    "@driftengine/drft": "^4.35.0",
+    "@driftengine/core": "^4.35.3",
+    "@driftengine/drft": "^4.35.3",
     "@driftengine/entities": "^4.20.0",
     "@driftengine/hair": "^4.35.0",
     "@driftengine/nav": "^4.34.0",

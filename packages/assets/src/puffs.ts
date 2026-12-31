@@ -48,20 +48,26 @@ export async function loadPuff(
   const { picture, cells, frames, seconds, loops } = (await (
     await answered(address)
   ).json()) as Said;
-  const file = await (await answered(address.replace(/[^/]*$/, '') + picture)).blob();
   /* Numbers and not colours, some of them in the alpha: nothing of them may be multiplied or matched to a screen. */
   const how: ImageBitmapOptions = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
-  // platform: browser default — a page's own decoder
-  const whole = await createImageBitmap(file, how);
-  const side = whole.height / 3;
-  const layers = await Promise.all(
-    [0, 1, 2].map((layer) => createImageBitmap(whole, 0, layer * side, whole.width, side, how)),
-  );
+  const read = async (): Promise<ImageBitmap[]> => {
+    const file = await (await answered(address.replace(/[^/]*$/, '') + picture)).blob();
+    // platform: browser default — a page's own decoder
+    const whole = await createImageBitmap(file, how);
+    const side = whole.height / 3;
+    const layers = await Promise.all(
+      [0, 1, 2].map((layer) => createImageBitmap(whole, 0, layer * side, whole.width, side, how)),
+    );
+    whole.close();
+    return layers;
+  };
+  const layers = await read();
   const texture = renderer.createSurfaceTextureArray(layers, {
     colorSpace: 'linear',
     wrap: 'clamp',
+    again: read,
   });
-  for (const one of [whole, ...layers]) one.close();
+  for (const one of layers) one.close();
   return {
     texture,
     particles: { material: 'puff', texture, cells, blendCells: true },

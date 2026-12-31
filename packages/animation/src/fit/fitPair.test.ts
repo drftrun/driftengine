@@ -225,6 +225,58 @@ describe('two who hold each other', () => {
     for (const off of fitted.off) expect(off).toBeLessThan(0.005);
   });
 
+  it('A HAND STAYS ON SOMEBODY WHO MOVES UNDER IT, and off says so: a place goes along with one joint, and what they are there may hang from another', () => {
+    /* A plate hangs from their hips before a thigh, and that thigh goes out to its side from behind it. */
+    const spreads = (): AnimationClip =>
+      clipOf(2, (t) => bent(standing(), 'rightThigh', [0, 0, 1], -75 * smooth((t - 1.25) / 0.4)));
+    const fitted = fitPair(
+      sideOf(embraces(30, 45), {}),
+      sideOf(spreads(), {
+        wears: [{ joint: 'hips', at: [-0.1, -0.2, 0.17], half: [0.09, 0.16, 0.012] }],
+      }),
+      {
+        place: [0.05, 0.5, Math.PI],
+        holds: [
+          {
+            by: 0,
+            hand: 'left',
+            on: 'rightThigh',
+            along: 0.6,
+            from: [0, 0, 1],
+            starts: 0.6,
+            ends: 1.8,
+          },
+        ],
+        rate: 30,
+      },
+    );
+    expect(fitted.off[0]).toBeLessThan(0.015);
+  });
+
+  it('A HAND THAT IS TO HOLD ELSEWHERE NEXT HOLDS ON UNTIL THEN: it was drawn off by the hold to come while it still had this one', () => {
+    const first: PairHold = { ...HOLDS[0]!, ends: 1.3 };
+    const next: PairHold = {
+      ...first,
+      on: 'hips',
+      along: 0,
+      from: [0.7, 0, -0.7],
+      starts: 1.36,
+      ends: 1.9,
+    };
+    const fitted = fitPair(
+      sideOf(embraces(8, 80), { isRound: true }),
+      sideOf(embraces(6, 20), { isRound: true }),
+      { place: PLACE, holds: [first, next], rate: 60 },
+    );
+    /* Where it is on their back, who stand still by then. */
+    const on = (t: number): V => {
+      const [hand, chest] = [seen(fitted, 0, t, 'leftHand'), seen(fitted, 1, t, 'chest')];
+      return hand.map((x, c) => x - chest[c]!) as V;
+    };
+    for (const t of [1.15, 1.22, 1.29]) expect(far(on(t), on(1.05)), `${t}`).toBeLessThan(0.02);
+    expect(fitted.off[1]).toBeLessThan(0.02);
+  });
+
   it('SAYS HOW DEEP AN ARM IS WHERE THERE IS NO WAY ROUND, though its hand arrived', () => {
     /* A hand on the back of somebody three times as broad as an arm is long to go round. */
     const { inside } = fitPair(
@@ -367,6 +419,27 @@ describe('two who hold each other', () => {
     expect(foot).toBeLessThan(0.1);
     /* It comes and goes over a fifth of a second, six pictures here, and eased: half as fast again in the middle as evenly. */
     expect(jump).toBeLessThan((1.6 * Math.max(foot, knee)) / 6);
+  });
+
+  it('TWO WHOSE LEGS ARE STUCK IN EACH OTHER GO FARTHER APART, where no knee goes round: one who had fallen lay with a shin in the shin of whoever stood there', () => {
+    /* Straight before them from the hip, all four side by side: a straight leg has no knee to go round with. */
+    const sits = (): AnimationClip =>
+      clipOf(1.2, () => {
+        const pose = standing();
+        for (const side of ['left', 'right']) bent(pose, `${side}Thigh`, X, -55);
+        return pose;
+      });
+    const { legs, before, apart } = fitPair(sideOf(sits(), {}), sideOf(sits(), {}), {
+      place: [0.04, 0.75, Math.PI],
+      rate: 30,
+    });
+    /* The rest of them is in each other by less than two who lean, so it is for their legs alone. */
+    expect(before).toBeLessThan(0.035);
+    for (const one of legs) {
+      expect(one.before, `${one.by} ${one.leg}`).toBeGreaterThan(0.035);
+      expect(one.after, `${one.by} ${one.leg}`).toBeLessThan(0.025);
+    }
+    expect(apart).toBeLessThan(0.3);
   });
 
   it('two whose legs do not meet are left as they were, to the last number', () => {

@@ -175,11 +175,17 @@ A jumper is more than a brown surface. All of this is said in the same recipe:
 - **`bands`** of `wear` is how wide a band there is at the neck, the hem and the cuffs of a top, or at the waist of trousers and a skirt.
   It is a part by itself, named after the garment, so it is dyed with `bandColour` and has a fabric of its own. The cloth over it stands
   out a little, as it does where a cuff holds it together.
-- **`knit`, `rib`, `twill` and `cloth`** of `pattern` are fabrics in their real size: a stitch of a jumper is five millimetres wide.
+- **`knit`, `rib`, `cables`, `twill` and `cloth`** of `pattern` are fabrics in their real size: a stitch of a jumper is five millimetres wide,
+  and `cables` has one of its cables down the middle of the chest.
   At 2048 texels a side they can be told from near by; a small picture shows their colour and not their threads.
 - **`gathers`** of `drape` is how much longer sleeves or legs are sewn over their cuffs: sleeves that are pushed up, trousers gathered at
   the ankle.
-- **`seams`** draws the lines it is sewn by: down both sides, over the shoulders, round the armholes, through the fork.
+- **`seams`** draws the lines it is sewn by: down both sides, over the shoulders, round the armholes, through the fork. **`stitched`** puts a
+  row of stitches to either side of them.
+- **`pockets`** and **`fly`** draw what is sewn on: two patches behind and two slanted pockets before on trousers, one on the chest of a
+  top, and the fly of trousers. They are in the same picture as the folds, so they cost nothing more, and want 2048 texels a side.
+- **`loops`** of `wear` sets five belt loops on the waist of trousers or a skirt. They are built and not drawn, since they are seen from
+  the side, and are part of the band: `"jeans-bands"`.
 
 To look at the cut alone, `driftengine model guard.json -o guard.drft --quick` leaves out what takes long and changes no shape: the folds, and
 baked light.

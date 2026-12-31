@@ -292,7 +292,7 @@ import {
   warnUnpagedLightmap,
   withLightmapUvs,
 } from '../../lightmap.ts';
-import type { LightmapPage } from '../../lightmap.ts';
+import type { LightmapOptions, LightmapPage } from '../../lightmap.ts';
 import type { SkinHalf } from '../../shaders/flat/switches.ts';
 import { GlSkinScatter } from './skinScatter.ts';
 import {
@@ -3604,11 +3604,15 @@ export class WebGL2Renderer implements RendererApi {
     hearContext(gl);
     this.memory = countContext(gl);
     this.pictures = new PictureCheck(gl);
-    this.pictures.onLost(({ kind, width, height, isPutBack }) => {
+    this.pictures.onLost(({ kind, width, height, isPutBack, why }) => {
       this.lostPictures += 1;
       const says =
         `the graphics card had other numbers in ${this.lostPictures === 1 ? 'a stored picture' : `${this.lostPictures} stored pictures`} than were put there, the last a ${kind} of ${width} by ${height}, ` +
-        (isPutBack ? 'which was put there again' : 'and what it was made of is gone');
+        (isPutBack
+          ? 'which was put there again'
+          : why === undefined
+            ? 'and what it was made of is gone: say how to get it once more (`again`)'
+            : `and it did not come again: ${why}`);
       this.imageFault = this.imageFaultAtFirst === '' ? says : `${this.imageFaultAtFirst}; ${says}`;
       console.warn(`WebGL2: ${says}.`);
     });
@@ -4595,16 +4599,28 @@ export class WebGL2Renderer implements RendererApi {
 
   /**
    * Ask the card whether every picture and every page of light on it is still what was put there, and get those that are not. **It goes on by itself as well**, one picture every half a
-   * second and all of them when the page was away: this is for a game that wants to know now, and for a report. A picture is drawn meanwhile, or no answer comes.
+   * second and all of them when the page was away or one was lost: this is for a game that wants to know now, and for a report. `first` are asked before the rest: what it is about to draw. A picture is drawn meanwhile, or no answer comes.
    *
    * WebGL2's alone, where a phone was seen to lose single stones of a floor. On WebGPU nothing is asked and the answer is none.
    */
-  checkPictures(): Promise<readonly LostPicture[]> {
-    return this.contextLost ? Promise.resolve([]) : this.pictures.all();
+  checkPictures(first: readonly object[] = []): Promise<readonly LostPicture[]> {
+    return this.contextLost ? Promise.resolve([]) : this.pictures.all(first);
   }
 
   /**
-   * Told of each picture that was not what it had been. Where `isPutBack` it is right again, from what it was made of; where not, that is gone, and whoever made it makes it anew:
+   * Have the card hold nothing in a picture or a page of light, as a phone's does that took it back, and say nothing of it: for a test of what your game does then. Look at it, call
+   * `checkPictures`, and look again. **Let the garbage collector run in between** (`--expose-gc`, or a heap snapshot), or what it was made of is still in memory and it is put back from
+   * there, which on a phone it is not. Answers whether there is anything to lose: never on WebGPU.
+   */
+  losePicture(texture: object): boolean {
+    this.releaseRun();
+    if (this.contextLost || !(texture instanceof SurfaceTexture)) return false;
+    texture.lose(this.gl);
+    return true;
+  }
+
+  /**
+   * Told of each picture that was not what it had been. Where `isPutBack` it is right again, from what it was made of or from what `again` brought; where not, that is gone, and whoever made it makes it anew:
    * `updateSurfaceTexture`, or another in its place.
    */
   onPictureLost(listener: (lost: LostPicture) => void): void {
@@ -4642,10 +4658,16 @@ export class WebGL2Renderer implements RendererApi {
   }
 
   /** A baked lightmap page, as a `lightmapModel` material's `modelMap`. See `RendererApi`. */
-  createLightmap(page: LightmapPage): SurfaceTexture {
+  createLightmap(page: LightmapPage, { again }: LightmapOptions = {}): SurfaceTexture {
     this.releaseRun();
     return this.watched(
-      new SurfaceTexture(this.gl, lightmapTexels(page), { wrap: 'clamp', mipmap: false }),
+      new SurfaceTexture(
+        this.gl,
+        lightmapTexels(page),
+        { wrap: 'clamp', mipmap: false },
+        [],
+        again === undefined ? null : async () => lightmapTexels(await again()),
+      ),
     );
   }
 

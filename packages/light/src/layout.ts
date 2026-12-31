@@ -6,6 +6,7 @@
  */
 import type { LightRegion, MeshData } from '@driftengine/drft';
 import { type Unfolded, unfold, unfolded } from './charts.ts';
+import { mostlyGutters } from './gutters.ts';
 import { type Box, Page } from './packing.ts';
 import type { BakeMesh } from './scene.ts';
 
@@ -35,6 +36,9 @@ export interface LaidMesh {
   readonly density: number;
   readonly charts: Unfolded['charts'];
   readonly isShared: boolean;
+  /** Texels it takes with the ones kept free round its charts, for all of its copies, and how many of them are those. */
+  readonly room: number;
+  readonly free: number;
 }
 
 /** Where on which page everything has its light. */
@@ -88,6 +92,8 @@ export function layOut(meshes: readonly BakeMesh[], options: LayoutOptions = {})
         notes.push(
           `${most} ${most === 1 ? 'page' : 'pages'} of ${page} hold the level at ${at.toFixed(1)} texels a metre and not at ${density}`,
         );
+      const gutters = mostlyGutters(laid.meshes);
+      if (gutters !== null) notes.push(gutters);
       return { ...laid, density: at, notes };
     }
     at *= 0.94;
@@ -161,10 +167,11 @@ export function layOut(meshes: readonly BakeMesh[], options: LayoutOptions = {})
       const uvs = new Float32Array(one.mesh.lightmapUvs!.length);
       const inside = within?.spots ?? spots;
       const over = within?.size ?? size;
+      let used = 0;
       one.charts.forEach((chart, k) => {
         const { across, down, isTurned } = fitted[k]!;
         charts += 1;
-        surface += (across + 1) * (down + 1) * (within === null ? 1 : spots.length);
+        used += (across + 1) * (down + 1) * (within === null ? 1 : spots.length);
         if (across === 0 && down === 0) tiny += 1;
         const wide = isTurned ? chart.height : chart.width;
         const high = isTurned ? chart.width : chart.height;
@@ -177,6 +184,7 @@ export function layOut(meshes: readonly BakeMesh[], options: LayoutOptions = {})
           uvs[v * 2 + 1] = (inside[k]!.y + gutter + 0.5 + along(y, high, down, each)) / over.height;
         }
       });
+      surface += used;
       const regions =
         within === null
           ? null
@@ -194,6 +202,8 @@ export function layOut(meshes: readonly BakeMesh[], options: LayoutOptions = {})
         density: each / scale[i]!,
         charts: one.charts,
         isShared: one.isShared,
+        room: unit.size,
+        free: unit.size - used,
       };
       if (thinner[i]! < 0.999)
         notes.push(

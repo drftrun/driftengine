@@ -1,6 +1,6 @@
 {
   "name": "@driftengine/cli",
-  "version": "4.35.2",
+  "version": "4.35.3",
   "description": "The driftengine command: bake and compare models, photograph and measure a running game, make movement, light and sound, and pack it for players",
   "license": "Apache-2.0",
   "type": "module",
@@ -62,21 +62,21 @@
     "prepack": "node ../../scripts/build.mjs @driftengine/cli"
   },
   "dependencies": {
-    "@driftengine/animation": "^4.35.2",
-    "@driftengine/assets": "^4.35.2",
+    "@driftengine/animation": "^4.35.3",
+    "@driftengine/assets": "^4.35.3",
     "@driftengine/audio": "^4.34.0",
-    "@driftengine/core": "^4.35.2",
-    "@driftengine/drft": "^4.35.0",
+    "@driftengine/core": "^4.35.3",
+    "@driftengine/drft": "^4.35.3",
     "@driftengine/hair": "^4.35.0",
-    "@driftengine/light": "^4.35.0",
-    "@driftengine/mcp": "^4.35.2",
+    "@driftengine/light": "^4.35.3",
+    "@driftengine/mcp": "^4.35.3",
     "@driftengine/nav": "^4.34.0",
     "@driftengine/physics": "^4.34.0",
     "@jsquash/jpeg": "1.6.0",
     "@jsquash/webp": "1.5.0"
   },
   "peerDependencies": {
-    "@driftengine/game": "^4.35.2"
+    "@driftengine/game": "^4.35.3"
   },
   "peerDependenciesMeta": {
     "@driftengine/game": {

@@ -7,6 +7,7 @@ import { layOut } from '@driftengine/light';
 import { skinned } from './fall.ts';
 import { lies, placeOf } from './net.ts';
 import type { Net } from './net.ts';
+import type { SewnOn } from './sewnOn.ts';
 
 /** How it is drawn. */
 export interface Drawing {
@@ -17,6 +18,8 @@ export interface Drawing {
   readonly strength: number;
   /** The lines it is sewn by, which are drawn into it: how far each corner of it is from each of them (`seams.ts`). */
   readonly seams?: (mesh: MeshData) => readonly Float32Array[];
+  /** What is sewn onto it, drawn into it as well. */
+  readonly sewn?: (mesh: MeshData) => readonly SewnOn[];
 }
 /** What was drawn. */
 export interface Folds {
@@ -46,7 +49,7 @@ export function drawn(
   net: Net,
   folds: Float32Array,
   skin: DrftSkin,
-  { pose, size, strength, seams }: Drawing,
+  { pose, size, strength, seams, sewn }: Drawing,
 ): Folds {
   const { positions: p, indices } = mesh;
   let area = 0;
@@ -69,6 +72,7 @@ export function drawn(
   const { lightmapUvs, ...whole } = laid.meshes[0]!.mesh;
   const own = deriveTangentsFor({ ...whole, uvs: lightmapUvs! });
   const lines = seams?.(own) ?? [];
+  const patches = sewn?.(own) ?? [];
   const skeleton = new Skeleton(skin.joints, skin.inverseBind);
   skeleton.applyPose(pose);
   const by = {
@@ -105,8 +109,17 @@ export function drawn(
       .filter(
         (off) => off.every((x) => Math.abs(x) < 0.5) && Math.min(...off.map(Math.abs)) < 0.03,
       );
+    const stands = patches
+      .map(({ across, up, high }) => ({
+        a: three.map((v) => across[v]!) as [number, number, number],
+        b: three.map((v) => up[v]!) as [number, number, number],
+        high,
+      }))
+      .filter(({ a, b }) => ![...a, ...b].some(Number.isNaN));
     const texel =
-      here.length === 0 ? 1 : Math.sqrt(areaOf(p3(own.positions, three)) / (Math.abs(whole2) / 2));
+      here.length === 0 && stands.length === 0
+        ? 1
+        : Math.sqrt(areaOf(p3(own.positions, three)) / (Math.abs(whole2) / 2));
     /* Every texel it touches, and those just beyond its edge where nothing else is. */
     const [x0, x1] = [
       Math.floor(Math.min(ax, bx, cx)) - GUTTER,
@@ -156,6 +169,23 @@ export function drawn(
           const [e, f] = [off[1] - off[0], off[2] - off[0]];
           sx -= (slope * (e * (cy - ay) - f * (by_ - ay))) / whole2 / texel;
           sy -= (slope * (f * (bx - ax) - e * (cx - ax))) / whole2 / texel;
+        }
+        for (const { a, b, high } of stands) {
+          const mean = (q: readonly number[]): number =>
+            share[0]! * q[0]! + share[1]! * q[1]! + share[2]! * q[2]!;
+          /* How fast each way goes along the picture and up it, a texel at a time. */
+          const goes = (q: readonly [number, number, number]): readonly [number, number] => {
+            const [e, f] = [q[1] - q[0], q[2] - q[0]];
+            return [
+              (e * (cy - ay) - f * (by_ - ay)) / whole2,
+              (f * (bx - ax) - e * (cx - ax)) / whole2,
+            ];
+          };
+          const [u, w] = [mean(a), mean(b)];
+          const [ux, uy] = goes(a);
+          const [wx, wy] = goes(b);
+          sx -= ((high(u + ux / 2, w + wx / 2) - high(u - ux / 2, w - wx / 2)) / texel) * strength;
+          sy -= ((high(u + uy / 2, w + wy / 2) - high(u - uy / 2, w - wy / 2)) / texel) * strength;
         }
         if (isIn) degrees.push((Math.atan(Math.min(steep, STEEP)) * 180) / Math.PI);
         put(normal, o, sx, sy);

@@ -92,6 +92,7 @@ export interface Lit {
   readonly pages: readonly string[];
   readonly density: number;
   readonly full: number;
+  readonly charts: number;
   readonly texels: number;
   readonly samples: number;
   readonly seconds: number;
@@ -185,6 +186,7 @@ export async function lightFile(named: string, told: LightGiven, root: string): 
   const numbers = JSON.parse(dataNamed(level.data, NUMBERS) as string) as {
     density: number;
     full: number;
+    charts: number;
     texels: number;
   };
   const lit: Lit = {
@@ -198,7 +200,7 @@ export async function lightFile(named: string, told: LightGiven, root: string): 
   };
   say(
     `${lit.file}: ${(bytes.length / 1e6).toFixed(1)} MB, ${pages.length} ${pages.length === 1 ? 'page' : 'pages'} (${lit.pages.join(', ')}) at ` +
-      `${lit.density.toFixed(1)} texels a metre, ${Math.round(lit.full * 100)}% full; ${lit.samples} places in the air; ${lit.seconds} s`,
+      `${lit.density.toFixed(1)} texels a metre, ${Math.round(lit.full * 100)}% full with ${lit.charts.toLocaleString('en-US')} ${lit.charts === 1 ? 'chart' : 'charts'}; ${lit.samples} places in the air; ${lit.seconds} s`,
   );
   if (samples === null)
     say(
@@ -253,6 +255,11 @@ async function traced(
     told.samples === 'none' || plan.samples === false
       ? undefined
       : placesOf(asset, plan.samples, told.samples);
+  /* The baker counts meshes; whoever reads it knows them by name. */
+  const named = (text: string): string =>
+    text.replace(/mesh (\d+)/g, (all, i: string) =>
+      level.names[Number(i)] ? `"${level.names[Number(i)]}" (${all})` : all,
+    );
   let last = 0;
   try {
     const baked = await bakeLight(
@@ -280,16 +287,11 @@ async function traced(
           : `  ${((again / texels) * 100).toFixed(again > 0 && again * 10 < texels ? 1 : 0)}% of it was traced again; light that comes a long way round is as it was. Bake it whole before players get it`,
       );
     }
-    for (const note of baked.notes)
-      warn(
-        note.replace(/mesh (\d+)/g, (all, i: string) =>
-          level.names[Number(i)] ? `"${level.names[Number(i)]}" (${all})` : all,
-        ),
-      );
+    for (const note of baked.notes) warn(named(note));
     return { ...baked, binds: baked.binds.filter(({ mesh }) => mesh < asset.meshes.length) };
   } catch (error) {
     const said = error instanceof Error ? error.message : String(error);
-    throw /lie on each other|does not fit/.test(said) ? new Refusal(said) : error;
+    throw /lie on each other|does not fit/.test(said) ? new Refusal(named(said)) : error;
   }
 }
 
@@ -415,7 +417,12 @@ function madeFrom(plan: unknown, asset: DrftAsset): string {
 }
 
 const numbersOf = ({ layout, numbers }: BakedLight): string =>
-  JSON.stringify({ density: layout.density, full: layout.full, texels: numbers.texels });
+  JSON.stringify({
+    density: layout.density,
+    full: layout.full,
+    charts: layout.charts,
+    texels: numbers.texels,
+  });
 
 function written(asset: DrftAsset, source: DrftSource, numbers: string, from: string): ArrayBuffer {
   const others = asset.data.filter(({ name }) => name !== NUMBERS && name !== FROM);

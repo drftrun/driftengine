@@ -137,10 +137,29 @@ smaller levels or, last, without smoothing, whichever is the first that reads ri
 everywhere else, so put it beside `rendererName` where a player reports a problem. It is asked of surface textures, not of sprites or of an interface's
 pictures, and a renderer you construct yourself has not asked.
 
-What is on the card is looked at again while the game runs, one picture every half a second, and all of them when the page was away: a phone was seen to
-lose single stones of a floor after an hour. A picture that is no longer what was put there is filled again from what it was made of, where your
-game still has that, and `renderer.imageFault` says it. `renderer.onPictureLost` tells you of each; where `isPutBack` is false, make that one again yourself. The
-pictures of `SurfacePictures` are made again without you. `await renderer.checkPictures()` asks all of them now.
+## Pictures a phone loses
+
+What is on the card is looked at again while the game runs, one picture every half a second, those you draw before those you do not, and all of them
+when the page was away or one was lost: a phone was seen to lose single stones of a floor after an hour. A picture that is no longer what was put there is
+filled again from what it was made of, where your game still has that, and `renderer.imageFault` says it.
+
+**A game that lets go of its pictures once they are on the card, as one for a phone should, says how to come by them again.** Without that a wall is dark
+until the game is opened anew:
+
+```ts sample=snippets/backends.ts#again
+/** A page of light whose numbers are not kept: read out of its file, and read once more if a phone's card loses it. */
+export async function lightOf(renderer: RendererApi, read: () => Promise<LightmapPage>) {
+  return renderer.createLightmap(await read(), { again: read });
+}
+```
+
+`createSurfaceTexture` and `createSurfaceTextureArray` take the same `again` among their options. It is called when one was lost and never before, and the
+handle stays what it was. Have it fetch and not remember: one that closes over the numbers keeps them in memory.
+Whatever comes by `DrftLoader`, `SurfacePictures` or a game made of files is got again without you.
+
+`renderer.onPictureLost` tells you of each; where `isPutBack` is false, `why` has the reason, and that one is yours to make again.
+`await renderer.checkPictures()` asks all of them now, and `checkPictures([page, wall])` those before the rest: what you are about to draw, after a change of place. To see what your game does,
+`renderer.losePicture(texture)` has the card hold nothing in one. Collect the garbage in between, from the browser's memory tools: what is still in memory is put back from there, and on a phone it is not.
 
 ## When the graphics card is taken away
 

@@ -690,12 +690,19 @@ export class People {
       data: Uint8ClampedArray<ArrayBuffer>;
     }): ImageData => new ImageData(made.data, made.width, made.height);
     const drawn = strands();
+    /* Drawn once more where the card lost one, and not kept for that. */
     const hair = this.renderer.createSurfaceTexture(picture(drawn.color), {
       colorSpace: 'srgb',
       wrap: 'clamp',
+      again: () => picture(strands().color),
     });
-    const way = this.renderer.createSurfaceTexture(picture(drawn.way), { wrap: 'clamp' });
-    const skin = this.renderer.createSurfaceTexture(picture(pores()));
+    const way = this.renderer.createSurfaceTexture(picture(drawn.way), {
+      wrap: 'clamp',
+      again: () => picture(strands().way),
+    });
+    const skin = this.renderer.createSurfaceTexture(picture(pores()), {
+      again: () => picture(pores()),
+    });
     this.close = {
       skin: {
         model: skinModel({ radius: 0.007, transmission: 0.22 }),

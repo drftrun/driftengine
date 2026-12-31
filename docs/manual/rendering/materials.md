@@ -643,7 +643,8 @@ harmonic in the engine's axes, each value stored as `v * 0.5 + 0.5`. `createLigh
 two layers of four bytes a texel: the irradiance packed as an rgb9e5 word, three 9-bit mantissas
 over a shared exponent, and the direction. Hand `irradiance` over as three floats a texel, or as a
 `Uint32Array` of words already packed, which is how a bake usually arrives and which uploads with
-no copy. A material made with `lightmapModel({ region })` takes it as its `modelMap`,
+no copy. Let go of its arrays after that and say with `again` how to
+come by them once more, for a phone whose card loses the page ([backends](../concepts/backends.md#pictures-a-phone-loses)). A material made with `lightmapModel({ region })` takes it as its `modelMap`,
 and `region` says where the material's surfaces are on the page: `uv2 * scale + bias`, the whole
 page by default. The surface adds `albedo * (1 - metal) * irradiance * max(0, dot(d, n) + w)` to
 its diffuse, with `n` its shading normal, on top of the dynamic lights and the ambient. A bake that

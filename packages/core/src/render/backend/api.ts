@@ -16,7 +16,7 @@ import type { SurfaceMaterial } from '../surfaceTexture.ts';
 import type { SurfaceCode } from '../surfaceCode.ts';
 import type { SurfaceOverlay } from '../surfaceOverlay.ts';
 import type { CompressedTextureSource, SurfaceSource } from '../compressedSource.ts';
-import type { LightmapPage } from '../lightmap.ts';
+import type { LightmapOptions, LightmapPage } from '../lightmap.ts';
 import type { DeviceParticles } from '../particlePool.ts';
 import type { ClothBindingData } from '../clothBindingData.ts';
 import type { PointSkinData } from '../pointSkin.ts';
@@ -529,10 +529,11 @@ export type RendererApi = Omit<
    * `modelMap`: two layers of four bytes a texel, the irradiance as an rgb9e5 word and the
    * direction, which the lit stage decodes and filters itself, clamped at the page's edges, with no
    * mip chain. A page whose irradiance arrives packed uploads where it lies. Disposed as any texture is, with
-   * `disposeSurfaceTexture`; `updateSurfaceTexture` refuses it, as it refuses any array. See
+   * `disposeSurfaceTexture`; `updateSurfaceTexture` refuses it, as it refuses any array. **Whoever lets
+   * go of a page's arrays says with `again` how to come by it once more**, or a phone that loses it leaves the wall dark. See
    * `lightmap.ts` for what a surface does with it.
    */
-  createLightmap(page: LightmapPage): SurfaceTextureHandle;
+  createLightmap(page: LightmapPage, options?: LightmapOptions): SurfaceTextureHandle;
 
   /**
    * A texture the scene can be drawn into from a camera of the caller's (`captureScene`), which a

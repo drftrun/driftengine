@@ -355,6 +355,15 @@ test('PIECES THAT LIE ON EACH OTHER ARE REFUSED BY NAME, unless they are meant t
   );
   const shared = await bakeLight({ meshes: [{ mesh: both, layout: 'shared' }], sky }, QUICK);
   expect(shared.pages.length).toBe(1);
+  /* Laid so that they have one corner in common, a quarter of a metre each way: 2 texels by 2 of some 160, and no reason to stop. */
+  const touching = {
+    ...both,
+    lightmapUvs: both.lightmapUvs.map((x, i) => (i < 8 ? x : x + 0.75)),
+  };
+  const baked = await bakeLight({ meshes: [{ mesh: touching }], sky }, { ...QUICK, density: 8 });
+  expect(baked.notes).toEqual([
+    expect.stringMatching(/^mesh 0 .*on each other in its lightmapUvs, on [1-4] texels of 1\d\d/),
+  ]);
 });
 
 test('A PAGE THAT ASKS FOR THREADS HANDS OVER WHAT BEGINS ONE, and is told so where it did not; one that asks for none bakes', async () => {

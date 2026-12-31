@@ -98,3 +98,42 @@ it('AT EITHER END IT IS THAT POSE, and close to it there is no step', () => {
     }
   }
 });
+
+it('AN ELBOW THAT IS TO COME OUT ON THE OTHER SIDE OF ITS ARM GOES ROUND IT, a little in every picture: straight across, it was there in one', () => {
+  const skeleton = new Skeleton([...JOINTS], new Float32Array(JOINTS.length * 16));
+  const arm = new LimbBlend(skeleton, LIMB);
+  const a = folded();
+  const [shoulder, hand] = [seenAt(a, M, 'leftUpperArm'), seenAt(a, M, 'leftHand')];
+  const line = hand.map((x, c) => x - shoulder[c]!) as V;
+  const long = Math.hypot(...line);
+  /* The same arm swung about the line from its shoulder to its hand, so that hand is where it was. */
+  const swung = (by: number): Pose => {
+    const q = about(line.map((x) => x / long) as V, by);
+    const pose = copy(a);
+    const o = LIMB.root * 4;
+    pose.rotation.set(both(q, Array.from(pose.rotation.subarray(o, o + 4)) as Q), o);
+    return pose;
+  };
+  const pose = createPose(JOINTS.length);
+  const PICTURES = 24;
+  /* And the pose it goes to is a movement too: first a little short of opposite, and then a little past it. */
+  for (const drift of [0, 0.12, -0.12]) {
+    arm.forget();
+    let last = seenAt(a, M, 'leftForearm');
+    let [most, all] = [0, 0];
+    for (let f = 1; f < PICTURES; f += 1) {
+      const t = f / PICTURES;
+      const b = swung(Math.PI + drift * (t - 0.5));
+      blendPoses(a, b, t, pose);
+      arm.blend(pose, a, b, t);
+      const is = seenAt(pose, M, 'leftForearm');
+      most = Math.max(most, far(is, last));
+      all += far(is, last);
+      last = is;
+      expect(far(seenAt(pose, M, 'leftHand'), hand), `hand ${f}`).toBeLessThan(0.002);
+    }
+    /* Evenly it is a twenty-fourth of the way in each: no picture has more than twice that. */
+    expect(most, `drift ${drift}`).toBeLessThan((2 * all) / PICTURES);
+    expect(all, `drift ${drift}`).toBeGreaterThan(0.2);
+  }
+});

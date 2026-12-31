@@ -114,7 +114,7 @@ import {
   warnUnpagedLightmap,
   withLightmapUvs,
 } from '../../lightmap.ts';
-import type { LightmapPage } from '../../lightmap.ts';
+import type { LightmapOptions, LightmapPage } from '../../lightmap.ts';
 import {
   BLOOM_FILTER_RADIUS_UV,
   BLOOM_LEVELS,
@@ -1779,8 +1779,12 @@ export class WebGPURenderer implements RendererApi {
   /** See `RendererApi.imageFault`. Never asked here: no device has been found at fault on this backend. */
   readonly imageFault = '';
   /** See the WebGL2 half. Nothing is asked here, for the same reason. */
-  checkPictures(): Promise<readonly LostPicture[]> {
+  checkPictures(_first?: readonly object[]): Promise<readonly LostPicture[]> {
     return Promise.resolve([]);
+  }
+  /** There is none to lose here: the pictures are the device's own to look after. */
+  losePicture(_texture: object): boolean {
+    return false;
   }
   /** Never told: see `checkPictures`. */
   onPictureLost(_listener: (lost: LostPicture) => void): void {}
@@ -4405,7 +4409,7 @@ export class WebGPURenderer implements RendererApi {
   }
 
   /** A baked lightmap page, as a `lightmapModel` material's `modelMap`. See `RendererApi`. */
-  createLightmap(page: LightmapPage): GpuSurfaceTexture {
+  createLightmap(page: LightmapPage, _options?: LightmapOptions): GpuSurfaceTexture {
     return new GpuSurfaceTexture(this.surface.device, this.pipelines, lightmapTexels(page), {
       wrap: 'clamp',
       mipmap: false,

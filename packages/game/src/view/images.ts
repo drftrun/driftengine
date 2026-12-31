@@ -140,22 +140,35 @@ export class Images {
       const make = (
         data: Uint8ClampedArray<ArrayBuffer>,
         colorSpace: 'srgb' | 'linear',
+        which: 'color' | 'normal' | 'orm' | 'light',
       ): SurfaceTextureHandle =>
         this.renderer.createSurfaceTexture(new ImageData(data, size, size), {
           colorSpace,
           wrap: 'repeat',
           mipmap: true,
+          again: this.drawnAgain(name, which),
         });
       this.patterns.set(name, {
-        albedo: make(color, 'srgb'),
-        normal: make(normal, 'linear'),
-        orm: make(orm, 'linear'),
-        emissive: light === null ? null : make(light, 'srgb'),
+        albedo: make(color, 'srgb', 'color'),
+        normal: make(normal, 'linear', 'normal'),
+        orm: make(orm, 'linear', 'orm'),
+        emissive: light === null ? null : make(light, 'srgb', 'light'),
         metres,
       });
     });
     this.drawing.set(name, drawing);
     return drawing;
+  }
+
+  /** One of a pattern's pictures drawn once more, for a card that lost it. A method of its own, so that nothing of the first drawing is kept for it. */
+  private drawnAgain(
+    name: PatternName,
+    which: 'color' | 'normal' | 'orm' | 'light',
+  ): () => Promise<ImageData> {
+    return async () => {
+      const made = await this.pool.make(name);
+      return new ImageData(made[which] as Uint8ClampedArray<ArrayBuffer>, made.size, made.size);
+    };
   }
 
   /** How closely this renderer looks into a surface with depth. See `RenderQuality.reliefSteps`. */
@@ -221,11 +234,17 @@ export class Images {
           height: held.height,
         });
       } else {
-        const bitmap = await createImageBitmap(file, {
-          imageOrientation: 'flipY',
-          premultiplyAlpha: 'none',
+        const drawn = (from: ImageData): Promise<ImageBitmap> =>
+          createImageBitmap(from, { imageOrientation: 'flipY', premultiplyAlpha: 'none' });
+        const bitmap = await drawn(file);
+        const texture = this.renderer.createSurfaceTexture(bitmap, {
+          ...how,
+          again: async () => {
+            const more = await this.source.read(path);
+            if (more === null) throw new Error(`${path} is not in the project any more`);
+            return drawn((await decodable(path, more)) as ImageData);
+          },
         });
-        const texture = this.renderer.createSurfaceTexture(bitmap, how);
         Object.assign(into, { held: null, texture, width: bitmap.width, height: bitmap.height });
         bitmap.close();
       }

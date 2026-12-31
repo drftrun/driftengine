@@ -389,6 +389,11 @@ const wear = defineStep({
       about:
         'How wide a band there is at its neck, hem and cuffs, or at its waist: a part by itself, "sweater-bands", to be dyed and knitted otherwise',
     },
+    loops: {
+      kind: 'flag',
+      about:
+        'Belt loops on the waist of trousers or a skirt: with its band, or "trousers-bands" by themselves',
+    },
     colour: { kind: 'colour', otherwise: '#3b4654', about: 'What it is dyed' },
     bandColour: { kind: 'colour', about: 'What its bands are dyed: as it is where left out' },
     name: { kind: 'text', about: 'What it is called: what it is where left out' },
@@ -412,6 +417,7 @@ const wear = defineStep({
       flare,
       hem,
       bands,
+      loops = false,
       colour,
       bandColour = colour,
       name = kind,
@@ -457,6 +463,7 @@ const wear = defineStep({
         flare,
         hem,
         bands,
+        loops,
       },
       model.meshes.flatMap((other, i) =>
         i === part ||

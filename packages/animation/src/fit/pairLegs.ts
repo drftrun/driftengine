@@ -52,20 +52,24 @@ export class PairLegs {
   private readonly grounds: readonly Ground[];
   private readonly parts: readonly Uint8Array[];
   private readonly trunks: readonly Uint8Array[];
+  private readonly under: readonly Uint8Array[];
 
   constructor(private readonly both: readonly [Legged, Legged]) {
     this.grounds = both.map(({ touch, skeleton }) => groundOf(touch.solid, skeleton));
     this.parts = both.map(({ touch }) => new Uint8Array(touch.solid.joints.length).fill(1));
-    /* What of each is neither an arm nor a leg. */
-    this.trunks = both.map(({ touch, skeleton: { joints }, person }) => {
-      const limbs = [person.left, person.right].flatMap(({ upperArm, thigh }) =>
-        [upperArm, thigh].map((ref) => jointOf(joints, ref)),
-      );
-      return Uint8Array.from(touch.solid.joints, (joint) => {
-        for (let j = joint; j >= 0; j = joints[j]?.parent ?? -1) if (limbs.includes(j)) return 0;
-        return 1;
+    /* What of each hangs from one of some joints, or from none of them. */
+    const hangs = (from: readonly ('upperArm' | 'thigh')[], is: 0 | 1): readonly Uint8Array[] =>
+      both.map(({ touch, skeleton: { joints }, person }) => {
+        const tops = [person.left, person.right].flatMap((side) =>
+          from.map((name) => jointOf(joints, side[name])),
+        );
+        return Uint8Array.from(touch.solid.joints, (joint) => {
+          for (let j = joint; j >= 0; j = joints[j]?.parent ?? -1) if (tops.includes(j)) return is;
+          return 1 - is;
+        });
       });
-    });
+    this.trunks = hangs(['upperArm', 'thigh'], 0);
+    this.under = hangs(['thigh'], 1);
     this.legs = both.flatMap(({ touch: { solid }, skeleton, person }, by) =>
       (['left', 'right'] as const).map((leg): Leg => {
         const { joints } = skeleton;
@@ -126,6 +130,10 @@ export class PairLegs {
   }
   deepInTrunk(leg: Leg): number {
     return this.deep(leg, undefined, this.trunks);
+  }
+  /** And in a leg of theirs: an arm makes way for a leg by itself. */
+  deepInLeg(leg: Leg): number {
+    return this.deep(leg, undefined, this.under);
   }
 
   /** Each leg at its deepest in all of so many pictures, `poseAt` posing both. */

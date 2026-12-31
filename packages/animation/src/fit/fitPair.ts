@@ -121,6 +121,10 @@ const TRIES: readonly (readonly [reach: number, counts: Counts])[] = [
   [0.07, 'room'],
   [0, 'nothing'],
 ];
+/** A leg that is still so deep in the other one after its knee went round is stuck there, in metres. */
+const STUCK = 0.02;
+/** And for that they go no farther than whoever holds reaches with so much of a lean, in metres. */
+const FOR_LEGS = 0.07;
 /** So little is as good as nothing, in metres by seconds: then nothing more is tried. */
 const HARDLY = 0.002;
 /** What a metre in each other is beside one that a hand is off: at the deepest, and for a second. */
@@ -217,10 +221,12 @@ function fitWithin(
   withLegs: boolean,
 ): { readonly fitted: PairFitted; readonly pressed: number } {
   const [a, b] = both;
-  both.forEach(({ frames }, i) => {
-    frames.turns.set((given[i] as { turns: Float32Array }).turns);
-    frames.moves.set((given[i] as { moves: Float32Array }).moves);
-  });
+  const asRecorded = (): void =>
+    both.forEach(({ frames }, i) => {
+      frames.turns.set((given[i] as { turns: Float32Array }).turns);
+      frames.moves.set((given[i] as { moves: Float32Array }).moves);
+    });
+  asRecorded();
   /* What a body was kept off in the attempt before is nothing to this one. */
   for (const { touch } of both) touch.forget();
   const dt = 1 / rate;
@@ -233,8 +239,20 @@ function fitWithin(
   );
   const { before } = ways;
   const reaches = holds.map((hold) => new Reach(hold, both, ease));
-  const most = drawnApart(both, count, ways.choose([...reaches, ...lands], reach, counts), stood);
-  if (withLegs)
+  const apart = (stuck: ((picture: number) => boolean) | null): number =>
+    drawnApart(
+      both,
+      count,
+      ways.choose(
+        [...reaches, ...lands],
+        /* For a leg nobody lets go: here an arm counts, however far it was let reach for a trunk. */
+        stuck === null ? reach : Math.min(reach, FOR_LEGS),
+        counts,
+        stuck,
+      ),
+      stood,
+    );
+  const round = (): Float64Array =>
     legsRound(
       both,
       legs,
@@ -245,6 +263,16 @@ function fitWithin(
       rate,
       reaches,
     );
+  let most = apart(null);
+  if (withLegs) {
+    /* A knee first, which moves nobody; and where that is not enough, a leg in a leg is as good a reason to stand farther apart as a knee in a belly. */
+    const left = round();
+    if (left.some((deep) => deep > STUCK)) {
+      asRecorded();
+      most = apart((f) => (left[f] as number) > STUCK);
+      round();
+    }
+  }
 
   /* Asked of what comes out: an arm that reaches takes its trunk along, and into whom it was just drawn out of. */
   const told = (): void => {
@@ -258,6 +286,7 @@ function fitWithin(
     on: new HoldOn(hold, both[hold.by], both[hold.by === 0 ? 1 : 0]),
     starts: hold.starts ?? -Infinity,
     ends: hold.ends ?? Infinity,
+    ...easesOf(hold, holds, ease),
     isChosen: false,
   }));
   let after = 0;
@@ -280,6 +309,31 @@ function fitWithin(
     for (let f = 0; f < count; f += 1) low.writes(f, frames.turns, f * joints.length * 4);
   }
 
+  /** Whether somebody has hold of an arm of theirs in a picture: moved after that, it is drawn out of the hand that has it. */
+  const isHeld = (by: number, arm: 'left' | 'right', f: number): boolean =>
+    grips.some(
+      ({ on, starts, ends }) =>
+        on.hold.by !== by && on.onArm === arm && f / rate > starts - ease && f / rate < ends + ease,
+    );
+  /** Hands and elbows that leap, evened: of an arm that somebody has hold of before that hand is put there, and of the others after. */
+  const evens = (isAfter: boolean): void =>
+    both.forEach((side, i) => {
+      const { turns } = given[i] as { turns: Float32Array };
+      const stands = (f: number): void => poses(side, f);
+      const stays = (arm: 'left' | 'right', f: number): boolean => isAfter && isHeld(i, arm, f);
+      const holds = (hand: 'left' | 'right', f: number): boolean =>
+        grips.some(
+          ({ on: { hold }, starts, ends }) =>
+            hold.by === i && hold.hand === hand && f / rate >= starts && f / rate <= ends,
+        );
+      evenHands(side, turns, count, rate, stands, (hand, f) => stays(hand, f) || holds(hand, f));
+      evenElbows(side, turns, count, rate, stands, stays);
+    });
+  if (grips.some(({ on }) => on.onArm !== null)) {
+    evens(false);
+    /* And it goes round whoever has it before that, or it is through them in the hand that holds it. */
+    armsRound(both, { count, ease: Math.round(BEFORE * rate), rate }, isHeld, poseBoth);
+  }
   /* An arm that reaches takes the trunk along, and the other arm with it: where somebody holds with both, each is chosen once more with the other one where it is. */
   for (const grip of [
     ...grips,
@@ -321,10 +375,10 @@ function fitWithin(
     for (let f = 0; f < count; f += 1) {
       const now = f / rate;
       for (const side of both) poses(side, f);
-      const there = grips.map(({ on, starts, ends }, i) => ({
-        on,
+      const there = grips.map((grip, i) => ({
+        on: grip.on,
         needs: needs[i] as Float64Array,
-        weight: Math.min(ease3((now - starts + ease) / ease), ease3((ends + ease - now) / ease)),
+        weight: weightOf(grip, now),
       }));
       const holding = there.filter(({ weight }) => weight > 0);
       /* Twice where both hands of somebody hold: the second takes the trunk along, and the first with it. */
@@ -340,7 +394,10 @@ function fitWithin(
         if (weight < 1) continue;
         on.follow();
         if (isLast) on.off = Math.max(on.off, on.hovers());
-        else own[f] = on.wants();
+        else {
+          own[f] = on.wants();
+          on.asksPlace(f);
+        }
       }
       if (!isLast) continue;
       for (const { frames, joints, pose } of both) {
@@ -352,7 +409,7 @@ function fitWithin(
     }
     if (!isLast) grips.forEach(({ on }, i) => on.presses(needs[i] as Float64Array, wide));
   }
-  laysFingers(both, grips, { count, rate, ease, wide }, poseBoth);
+  laysFingers(both, grips, { count, rate, wide }, poseBoth);
   for (const one of lands) one.aims(poseBoth, rate);
   for (let f = 0; f < count && lands.length > 0; f += 1) {
     const now = f / rate;
@@ -364,17 +421,7 @@ function fitWithin(
     for (const { frames, joints, pose } of both)
       frames.turns.set(pose.rotation, f * joints.length * 4);
   }
-  both.forEach((side, i) => {
-    const { turns } = given[i] as { turns: Float32Array };
-    const stands = (f: number): void => poses(side, f);
-    evenHands(side, turns, count, rate, stands, (hand, f) =>
-      grips.some(
-        ({ on: { hold }, starts, ends }) =>
-          hold.by === i && hold.hand === hand && f / rate >= starts && f / rate <= ends,
-      ),
-    );
-    evenElbows(side, turns, count, rate, stands);
-  });
+  evens(true);
   /* An arm that holds nobody and strikes nobody goes round whom it would go through. The last of all: evened after it, it was back in them. */
   armsRound(
     both,
@@ -386,12 +433,24 @@ function fitWithin(
           hold.hand === hand &&
           f / rate > starts - ease &&
           f / rate < ends + ease,
-      ) && !lands.some((one) => one.isWith(by, hand, f / rate)),
+      ) &&
+      !isHeld(by, hand, f) &&
+      !lands.some((one) => one.isWith(by, hand, f / rate)),
     poseBoth,
   );
   for (let f = 0; f < count && grips.length === 0; f += 1) {
     poseBoth(f);
     told();
+  }
+  /* How far off each hand is as it all came out, and not as it was when it was put there. */
+  for (let f = 0; f < count; f += wide) {
+    const holding = grips.filter(({ starts, ends }) => f / rate >= starts && f / rate <= ends);
+    if (holding.length === 0) continue;
+    poseBoth(f);
+    for (const { on } of holding) {
+      on.follow();
+      on.off = Math.max(on.off, on.hovers());
+    }
   }
   const clips = both.map(({ frames, clip, rest }) =>
     clipOf({ ...frames, count }, clip.name, rest),
@@ -483,15 +542,42 @@ interface Grip {
   readonly on: HoldOn;
   readonly starts: number;
   readonly ends: number;
+  /** Over how long its hand comes there before, and goes after, in seconds. */
+  readonly comes: number;
+  readonly goes: number;
 }
+/** No hand comes or goes in less than this, in seconds. */
+const SOONEST = 0.07;
+/**
+ * How long before a hold its hand sets out and how long after it that is on its way: over `ease`, and **not while the same hand still holds somewhere else**. The next hold drew it off for a sixth of a second in
+ * which it was told to hold on, and the arm was thrown from the one to the other.
+ */
+function easesOf(
+  { by, hand, starts = -Infinity, ends = Infinity }: PairHold,
+  all: readonly PairHold[],
+  ease: number,
+): Pick<Grip, 'comes' | 'goes'> {
+  let [comes, goes] = [ease, ease];
+  for (const other of all) {
+    if (other.by !== by || other.hand !== hand) continue;
+    const [from, to] = [other.starts ?? -Infinity, other.ends ?? Infinity];
+    if (to <= starts && from < starts) comes = Math.min(comes, Math.max(SOONEST, starts - to));
+    if (from >= ends && to > ends) goes = Math.min(goes, Math.max(SOONEST, from - ends));
+  }
+  return { comes, goes };
+}
+/** How wholly it holds at a time, from nought to one. */
+const weightOf = ({ starts, ends, comes, goes }: Grip, now: number): number =>
+  Math.min(ease3((now - starts + comes) / comes), ease3((ends + goes - now) / goes));
 /** The fingers of every hand that holds laid on whom it holds, one by one, and then how deep that hand and its arm are in them. */
 function laysFingers(
   both: readonly [Side, Side],
   grips: readonly Grip[],
-  { count, rate, ease, wide }: { count: number; rate: number; ease: number; wide: number },
+  { count, rate, wide }: { count: number; rate: number; wide: number },
   poseBoth: (picture: number) => void,
 ): void {
-  for (const { on, starts, ends } of grips) {
+  for (const grip of grips) {
+    const { on, starts, ends } = grip;
     const { mine, other, hold } = on;
     const side = both[hold.by];
     const hand = jointOf(side.joints, side.person[hold.hand].hand);
@@ -505,10 +591,7 @@ function laysFingers(
     fingers.settles(wide);
     for (let f = 0; f < count; f += 1) {
       const now = f / rate;
-      const weight = Math.min(
-        ease3((now - starts + ease) / ease),
-        ease3((ends + ease - now) / ease),
-      );
+      const weight = weightOf(grip, now);
       if (weight <= 0) continue;
       poseBoth(f);
       fingers.lays(side.pose, f, weight);

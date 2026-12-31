@@ -635,7 +635,7 @@ export { WHOLE_PAGE, halfLightPage } from './render/lightmap.ts';
 /** The light at a place in the air, out of the places it was baked at. */
 export { createLightSampler } from './render/lightSampler.ts';
 export type { LightSampler } from './render/lightSampler.ts';
-export type { LightmapPage, LightmapRegion } from './render/lightmap.ts';
+export type { LightmapOptions, LightmapPage, LightmapRegion } from './render/lightmap.ts';
 /*
  * A skinned cloth solved where the renderer can: compute on WebGPU, the CPU under WebGL2. A function
  * rather than a renderer method so only a game that imports it carries the solver.

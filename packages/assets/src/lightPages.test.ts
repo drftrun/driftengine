@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { placesOn, writeDrft } from '@driftengine/drft';
 import type { DrftLightPage, DrftSource, MeshData } from '@driftengine/drft';
-import type { MeshInstances, RendererApi } from '@driftengine/core';
+import type { LightmapOptions, LightmapPage, MeshInstances, RendererApi } from '@driftengine/core';
 import { DrftLoader } from './drftLoader.ts';
 import { LightPages } from './lightPages.ts';
 import type { DrftLoaderOptions } from './drftLoader.ts';
@@ -190,4 +190,53 @@ test('A SECOND BAKE LIES OVER THE FIRST, page by page, as strong as the one obje
   expect(light.of(1)?.model.second).toBeNull();
   expect(said.mock.calls.flat().join(' ')).toContain('page 1');
   said.mockRestore();
+});
+
+test('A PAGE AND A PICTURE THE CARD LOST COME OUT OF THE FILE ONCE MORE, made as they were, and only then is it read again', async () => {
+  const words = (seed: number, count: number): Uint32Array =>
+    Uint32Array.from({ length: count }, (_, i) => Math.imul(i + seed, 0x9e3779b1) >>> 5);
+  const own = { ...page(8), irradiance: words(3, 32) };
+  const file = new Uint8Array(
+    writeDrft({
+      meshes: [square(0)],
+      lightPages: [page(16), own],
+      lightBinds: [bind(0, 1)],
+    }),
+  );
+  const asked: string[] = [];
+  const fetchImpl = (_: string, init?: RequestInit): Promise<Response> => {
+    const range = new Headers(init?.headers).get('range');
+    asked.push(range ?? 'all of it');
+    const [from, to] = (range?.slice(6).split('-') ?? [0, Infinity]).map(Number) as [
+      number,
+      number,
+    ];
+    return Promise.resolve(
+      new Response(file.slice(from, to + 1), { status: range === null ? 200 : 206 }),
+    );
+  };
+  const at = device();
+  const made: { page: LightmapPage; again?: LightmapOptions['again'] }[] = [];
+  const renderer = {
+    ...at.renderer,
+    createLightmap: (one: LightmapPage, options: LightmapOptions = {}) => {
+      made.push({ page: one, again: options.again });
+      return {};
+    },
+  } as unknown as RendererApi;
+  const loader = new DrftLoader(renderer, { fetchImpl });
+  await loader.load('/level.drft', { fit: 'none' });
+  for (let frame = 0; frame < 24; frame++) loader.update(1 / 60);
+  expect(asked).toEqual(['all of it']);
+  const both = await Promise.all(made.map(({ again }) => again!()));
+  expect(both.map(({ irradiance, direction }) => [irradiance, direction])).toEqual(
+    made.map(({ page: { irradiance, direction } }) => [irradiance, direction]),
+  );
+  expect(both[1]!.irradiance).toEqual(own.irradiance);
+  /* And bytes that came from nowhere have no way back, which is said by there being none. */
+  made.length = 0;
+  const other = new DrftLoader(renderer, {});
+  await other.consume(new Response(file), { fit: 'none' });
+  for (let frame = 0; frame < 24; frame++) other.update(1 / 60);
+  expect(made.map(({ again }) => again)).toEqual([undefined, undefined]);
 });

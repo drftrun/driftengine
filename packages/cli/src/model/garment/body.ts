@@ -133,6 +133,51 @@ export function fromNeck(
   return { far, middle: middle[0]! };
 }
 
+/** Where the back of a neck is no longer that: so far to a side of the middle an edge is looked for, and by no more than this it is lower in the middle, in metres. */
+const [FROM_SIDE, TO_SIDE, DIPS] = [0.045, 0.07, 0.015];
+/** Skin that is no farther from a neck than this is that neck's. */
+const SHUT = 0.002;
+/** Over so much from the middle of a neck to behind it that comes in, in metres. */
+const COMES = 0.03;
+
+/**
+ * How far under the line across a nape a place is, in metres: an edge goes across there and does not go down to where a neck has its joint. **In the middle of a back there is nothing beside a neck to be away from**, so an edge that
+ * is as far from it all round was five centimetres lower there than on the muscles to either side, which stand up beside it. `far` is how far a place is from the neck, and `open` how far that is to be open behind.
+ */
+export function napeOf(
+  { positions }: Pick<Mesh, 'positions'>,
+  neckAt: V,
+  headAt: V,
+  middle: number,
+  far: (x: number, y: number, z: number) => number,
+  open: number,
+): (x: number, y: number, z: number) => number {
+  /* Where the edge is beside the middle, and where it would be if it were not open at all. */
+  const [beside, shut] = [
+    [-Infinity, -Infinity],
+    [-Infinity, -Infinity],
+  ];
+  for (let i = 0; i < positions.length; i += 3) {
+    const [x, y, z] = [positions[i]!, positions[i + 1]!, positions[i + 2]!];
+    const aside = Math.abs(x - neckAt[0]);
+    if (aside < FROM_SIDE || aside > TO_SIDE || z > middle || y > headAt[1] || y < neckAt[1] - NEAR)
+      continue;
+    const s = x < neckAt[0] ? 0 : 1;
+    const is = y > beside[s]! || y > shut[s]! ? far(x, y, z) : 0;
+    if (is >= open) beside[s] = Math.max(beside[s]!, y);
+    if (is >= SHUT) shut[s] = Math.max(shut[s]!, y);
+  }
+  /* The lower of the two, or it is over a muscle that only one side has. */
+  const high = Math.min(...beside, ...shut.map((y) => y - open));
+  return (x, y, z) => {
+    const aside = (x - neckAt[0]) / TO_SIDE;
+    if (high === -Infinity || Math.abs(aside) >= 1 || z > middle) return -Infinity;
+    /* Not all at once beside a neck: where that begins the line is far under what it is behind. */
+    const there = Math.min(1, (middle - z) / COMES);
+    return high - DIPS * (1 - aside * aside) - 0.1 * (1 - there) - y;
+  };
+}
+
 /** Where a joint is as the skeleton was built. */
 function placeOf({ inverseBind }: DrftSkin, j: number): V {
   const m = inverseBind.subarray(j * 16, j * 16 + 16);

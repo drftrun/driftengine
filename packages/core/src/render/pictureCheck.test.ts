@@ -30,6 +30,11 @@ function card() {
     isLightPage = false;
     size = [64, 64] as const;
     keepsSource = true;
+    /** How it is got once more, or null where nobody said how. */
+    again: (() => Promise<void>) | null = null;
+    /** Drawn with by the game since it was asked last. */
+    isSeen = false;
+    asked = 0;
     private isRight = true;
     /** Read wrong this once and right again. */
     slips = 0;
@@ -46,6 +51,15 @@ function card() {
     }
     bind(): void {
       on.picture = this;
+      this.asked += 1;
+    }
+    bringBack(): Promise<boolean> | null {
+      if (this.again === null) return null;
+      return this.again().then(() => {
+        this.isRight = true;
+        this.filling += 1;
+        return true;
+      });
     }
     putBack(): boolean {
       if (!this.keepsSource) return false;
@@ -108,4 +122,76 @@ test('ALL OF THEM ARE ASKED WHEN THE PAGE WAS AWAY, one a picture, and whoever a
   draw(80);
   expect((await found).map(({ texture }) => texture).sort()).toEqual([all[5], all[6]].sort());
   expect(await new PictureCheck({} as WebGL2RenderingContext).all()).toEqual([]);
+});
+
+test('WHAT IT WAS MADE OF IS GONE AND IS GOT ONCE MORE, by whoever said how, and nobody is told before it is there', async () => {
+  const { check, told, draw, picture } = card();
+  const page = picture(10);
+  page.isLightPage = true;
+  page.keepsSource = false;
+  let arrives = (): void => {};
+  let times = 0;
+  page.again = () => {
+    times += 1;
+    return new Promise((done) => void (arrives = done));
+  };
+  draw(100);
+  page.spoil();
+  const found = check.all();
+  draw(300);
+  /* It is on its way: asked for once and not at every look at it, and no word of it yet. */
+  expect([times, told]).toEqual([1, []]);
+  arrives();
+  await Promise.resolve();
+  expect(await found).toMatchObject([{ texture: page, kind: 'light page', isPutBack: true }]);
+  expect(told).toHaveLength(1);
+  /* And it is looked after again. */
+  draw(100);
+  page.spoil();
+  draw(200);
+  expect(times).toBe(2);
+});
+
+test('ONE THAT DOES NOT COME BACK IS TOLD WITH THE REASON, and is asked for no more than that once', async () => {
+  const { told, draw, picture } = card();
+  const page = picture(10);
+  page.keepsSource = false;
+  let times = 0;
+  page.again = () => {
+    times += 1;
+    return Promise.reject(new Error('no net'));
+  };
+  draw(100);
+  page.spoil();
+  draw(200);
+  await new Promise((done) => setTimeout(done, 0));
+  draw(400);
+  expect(told).toMatchObject([{ texture: page, isPutBack: false, why: 'no net' }]);
+  expect(times).toBe(1);
+});
+
+test('WHERE ONE IS LOST THE OTHERS ARE ASKED AT ONCE, those that are drawn before those that are not', () => {
+  const { told, draw, picture } = card();
+  const all = Array.from({ length: 60 }, (_, i) => picture(i + 1));
+  draw(400);
+  for (const at of [7, 21, 58]) all[at]!.spoil();
+  for (const one of all) one.isSeen = false;
+  for (const at of [21, 58]) all[at]!.isSeen = true;
+  /* A round of sixty is half a minute at one every half a second; the two that are seen are found within three seconds. */
+  draw(180);
+  expect(told.map(({ texture }) => texture)).toEqual(expect.arrayContaining([all[21], all[58]]));
+  draw(200);
+  expect(told).toHaveLength(3);
+});
+
+test('WHOEVER ASKS CAN SAY WHICH FIRST: a game that knows what it is about to draw', async () => {
+  const { check, draw, picture } = card();
+  const all = Array.from({ length: 40 }, (_, i) => picture(i + 1));
+  draw(300);
+  for (const one of all) one.asked = 0;
+  void check.all([all[33]!, all[2]!]);
+  draw(5);
+  expect(all.flatMap(({ asked }, i) => (asked > 0 ? [i] : []))).toEqual(
+    expect.arrayContaining([2, 33]),
+  );
 });

@@ -10,6 +10,7 @@ import { measured } from './garment/body.ts';
 import { draped, drawnAnew, overWeave } from './garment/drape.ts';
 import type { Texels } from './garment/drape.ts';
 import { gatheredOver, seamsOf } from './garment/seams.ts';
+import { sewnOn } from './garment/sewnOn.ts';
 import { standing } from './garment/stands.ts';
 import { threadsKept } from './garment/threads.ts';
 import { meant } from './parts.ts';
@@ -75,11 +76,30 @@ export const drape = defineStep({
       kind: 'flag',
       about: 'Draw the lines it is sewn by: sides, shoulders, armholes, fork',
     },
+    stitched: { kind: 'flag', about: 'Draw a row of stitches to either side of those lines' },
+    pockets: {
+      kind: 'flag',
+      about: 'Draw pockets: two behind and two before on trousers, one on the chest of a top',
+    },
+    fly: { kind: 'flag', about: 'Draw the fly of trousers' },
   },
   example: { what: 'shirt', of: 'shirt', full: 0.05 },
   async run(
     model,
-    { what, of, full, clip, at, size, strength, gathers, seams = false },
+    {
+      what,
+      of,
+      full,
+      clip,
+      at,
+      size,
+      strength,
+      gathers,
+      seams = false,
+      stitched = false,
+      pockets = false,
+      fly = false,
+    },
     { png, texels, note },
   ) {
     if (png === undefined) throw new Refusal('There is nothing here that writes a picture');
@@ -124,6 +144,12 @@ export const drape = defineStep({
         strength,
         ...(gathers > 0 ? { gathers: gatheredOver(mesh, who, gathers) } : {}),
         ...(seams ? { seams: (of: MeshData) => seamsOf(of, who) } : {}),
+        ...(stitched || pockets || fly
+          ? {
+              sewn: (of: MeshData) =>
+                sewnOn(of, who, { pockets, fly, stitched }, stitched ? seamsOf(of, who) : []),
+            }
+          : {}),
       });
       const { width, height } = made;
       const put = async (name: string, rgba: Uint8Array): Promise<number> => {

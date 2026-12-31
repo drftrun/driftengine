@@ -22,18 +22,14 @@ put(
   'lights.json',
   JSON.stringify({ sky: { above: [1, 1, 1], below: [0, 0, 0] }, samples: { at: [[1.5, 1, 1.5]] } }),
 );
-const bake = async (told: LightGiven) => {
+const bake = async (told: LightGiven, level = 'level.drft') => {
   const heard: string[] = [];
   const voice = {
     say: (line: string) => void heard.push(line),
     warn: (line: string) => void heard.push(line),
   };
   const lit = await heardBy(voice, () =>
-    lightFile(
-      'level.drft',
-      { lights: 'lights.json', rays: 8, density: 2, threads: 0, ...told },
-      root,
-    ),
+    lightFile(level, { lights: 'lights.json', rays: 8, density: 2, threads: 0, ...told }, root),
   );
   return { lit, heard: heard.join('\n') };
 };
@@ -65,4 +61,33 @@ it('a place in the air of one own is kept, and a level without any says that not
 it('a folder for --parts is answered with a file in it, and not with a stack trace', async () => {
   mkdirSync(path.join(root, 'kept'));
   await expect(bake({ parts: 'kept' })).rejects.toThrow('kept is a folder');
+});
+
+it('PIECES THAT LIE ON EACH OTHER ARE SAID BY THE NAME OF THEIR MESH where the bake stops for them, and a summary counts the charts', async () => {
+  const level = (name: string, lightmapUvs: Float32Array): void =>
+    put(
+      name,
+      new Uint8Array(
+        writeDrft({
+          meshes: [{ ...FLOOR, lightmapUvs }],
+          nodes: [
+            {
+              name: 'north wall',
+              parent: -1,
+              mesh: 0,
+              translation: [0, 0, 0],
+              rotation: [0, 0, 0, 1],
+              scale: [1, 1, 1],
+            },
+          ],
+        }),
+      ),
+    );
+  /* Folded along its diagonal, so that one half lies on the other. */
+  level('folded.drft', new Float32Array([0, 0, 0, 3, 3, 3, 0, 3]));
+  await expect(bake({}, 'folded.drft')).rejects.toThrow(
+    /"north wall" \(mesh 0\) has pieces that lie on each other/,
+  );
+  level('flat.drft', new Float32Array([0, 0, 0, 3, 3, 3, 3, 0]));
+  expect((await bake({}, 'flat.drft')).heard).toContain('full with 1 chart;');
 });

@@ -35,6 +35,8 @@ const NEARER = [0.02, 0.01];
 /** Trunks press into each other by so much and a knee that lands by so much, in metres. */
 export const PRESS = 0.035;
 const LANDS = 0.012;
+/** And the thighs of two of whom one holds the other by this much, in metres. */
+const THIGHS = 0.027;
 /** Whoever has a joint lower than this over the ground is on it, and is not lifted. */
 const ON_GROUND = 0.12;
 /** What a metre of each costs: of a trunk in the other, and more the deeper it is; of a leg, and of a leg no more than so much of it; of an arm that is too short; of the way; and of the way from one moment to the next, by the square of it. */
@@ -43,8 +45,9 @@ const COSTS = {
   deeper: 12,
   leg: 0.5,
   legMost: 0.12,
+  limb: 0.5,
   short: 3,
-  lands: 1.2,
+  lands: 2.4,
   way: 0.1,
   goes: 2.2,
 };
@@ -54,6 +57,9 @@ const STRAIGHT = 0.98;
 const LEANS = 0.7;
 /** Or they are drawn apart by so much more than they need, in metres, and lean into that. */
 const SPARE = 0.05;
+
+/** Legs that are out of each other for no longer than this were never apart, in seconds. */
+const TOGETHER = 0.15;
 
 /** Eight ways along the ground, the same eight up and down by as much, and straight up and down. How the second goes from the first. */
 const WAYS: readonly (readonly [number, number, number])[] = [
@@ -96,6 +102,10 @@ export class PairWays {
   private readonly known: Float32Array;
   /** And how deep their trunks are in each other there. */
   private readonly depths: Float32Array;
+  /** What legs in legs cost there, asked for only where a knee that goes round does not do. */
+  private limbs: Float32Array | null = null;
+  private stuck: Uint8Array | null = null;
+  private isHeld = new Uint8Array(0);
   private readonly mayLift: Uint8Array;
 
   constructor(
@@ -132,7 +142,9 @@ export class PairWays {
     holds: readonly Holding[],
     lean: number,
     counts: 'nothing' | 'lean' | 'room' = 'nothing',
+    stuck: ((picture: number) => boolean) | null = null,
   ): readonly [Float64Array, Float64Array] {
+    this.asksLimbs(stuck, holds);
     this.leaning = counts === 'lean' ? LEANS : 0;
     this.spare = counts === 'room' ? SPARE : 0;
     const { moments, count, step } = this;
@@ -144,7 +156,7 @@ export class PairWays {
           TRIED,
           holds,
           lean,
-          this.known.slice(m * TRIED.length, (m + 1) * TRIED.length),
+          this.withLimbs(m, this.known.slice(m * TRIED.length, (m + 1) * TRIED.length)),
           this.depths.subarray(m * TRIED.length, (m + 1) * TRIED.length),
         ),
       ),
@@ -159,6 +171,11 @@ export class PairWays {
           this.at(m);
           const depths = new Float32Array(ways.length);
           const costs = this.costs(m, ways, new Float32Array(ways.length), depths);
+          if (this.stuck !== null) {
+            const limbs = this.limbsOf(m, ways, new Float32Array(ways.length));
+            const from = this.excused(m);
+            limbs.forEach((x, i) => (costs[i] = (costs[i] as number) + Math.max(0, x - from)));
+          }
           return this.short(m, ways, holds, lean, costs, depths);
         }),
       );
@@ -185,6 +202,75 @@ export class PairWays {
       if (up > 0) out[1][o + 1] = up;
       else out[0][o + 1] = -up;
     }
+    return out;
+  }
+
+  /** Has every way asked what it does to legs in legs, once, and keeps where a knee was not enough. */
+  private asksLimbs(stuck: ((picture: number) => boolean) | null, holds: readonly Holding[]): void {
+    if (stuck === null) {
+      this.stuck = null;
+      return;
+    }
+    const { moments, step, count } = this;
+    if (this.limbs === null) {
+      this.isHeld = Uint8Array.from({ length: moments }, (_, m) => {
+        this.at(m);
+        const now = Math.min(count - 1, m * step) / this.rate;
+        return holds.some((one) => one.isExact !== true && one.toward(now) !== null) ? 1 : 0;
+      });
+      this.limbs = new Float32Array(moments * TRIED.length);
+      for (let m = 0; m < moments; m += 1) {
+        this.at(m);
+        this.limbsOf(m, TRIED, this.limbs.subarray(m * TRIED.length, (m + 1) * TRIED.length));
+      }
+    }
+    const { limbs } = this;
+    const isIn = Array.from({ length: moments }, (_, m) => (limbs[m * TRIED.length] as number) > 0);
+    this.stuck = new Uint8Array(moments);
+    /* All of the time their legs are in each other at a stretch, or they go apart for one half of it and together for the other. */
+    const near = Math.max(1, Math.round((TOGETHER * this.rate) / step));
+    for (let m = 0; m < moments; m += 1) {
+      if (!isIn[m]) continue;
+      let [to, isStuck] = [m, false];
+      for (let k = m; k < moments && k - to <= near; k += 1) if (isIn[k]) to = k;
+      for (let f = m * step; f < Math.min(count, (to + 1) * step); f += 1)
+        if (stuck(f)) isStuck = true;
+      if (isStuck) this.stuck.fill(1, m, to + 1);
+      m = to;
+    }
+  }
+  /** What of it is no reason to go anywhere: where a knee does, what was there before; more than that is one everywhere. */
+  private excused(moment: number): number {
+    if (this.stuck?.[moment] === 1) return 0;
+    return this.limbs?.[moment * TRIED.length] ?? 0;
+  }
+  private withLimbs(moment: number, costs: Float32Array): Float32Array {
+    if (this.stuck === null || this.limbs === null) return costs;
+    const from = this.excused(moment);
+    const own = moment * TRIED.length;
+    for (let i = 0; i < costs.length; i += 1)
+      costs[i] = (costs[i] as number) + Math.max(0, (this.limbs[own + i] as number) - from);
+    return costs;
+  }
+  /** What legs that are in the other one's cost for each of `ways`, both posed for that moment. */
+  private limbsOf(moment: number, ways: readonly Way[], out: Float32Array): Float32Array {
+    const free = this.isHeld[moment] === 1 ? THIGHS : LANDS;
+    const { at } = this.both[1];
+    const from = [at[12], at[13], at[14]] as [number, number, number];
+    const own = this.legs.legs.map((leg) => this.legs.deepInLeg(leg));
+    ways.forEach(([x, y, z], i) => {
+      at[12] = from[0] + x;
+      at[13] = from[1] + y;
+      at[14] = from[2] + z;
+      const long = Math.hypot(x, y, z);
+      let sum = 0;
+      this.legs.legs.forEach((leg, k) => {
+        if ((own[k] as number) + long > free)
+          sum += Math.min(COSTS.legMost, Math.max(0, this.legs.deepInLeg(leg) - free));
+      });
+      out[i] = COSTS.limb * sum;
+    });
+    [at[12], at[13], at[14]] = from;
     return out;
   }
 

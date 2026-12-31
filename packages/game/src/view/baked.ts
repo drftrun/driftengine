@@ -7,6 +7,8 @@
 import { lightmapModel, packRgb9e5 } from '@driftengine/core';
 import { evenDirection } from '@driftengine/drft';
 import type {
+  LightmapOptions,
+  LightmapPage,
   LightmapModel,
   MeshHandle,
   RendererApi,
@@ -111,6 +113,31 @@ export class Baked {
     return !this.isOff && this.light?.lamps[thing] === said;
   }
 
+  /** A page as it goes onto the card: its light, or its texels to look at. */
+  private worked(page: SceneLight['pages'][number]): LightmapPage {
+    const { width, height } = page;
+    return {
+      ...page,
+      direction: page.direction ?? evenDirection(width * height),
+      ...(this.shown === 'points'
+        ? { irradiance: board(width, height), direction: evenDirection(width * height) }
+        : {}),
+    };
+  }
+
+  /** How a page is got once more where the card lost it: out of the project's file, of which nothing is kept for it. */
+  private comesAgain(path: string, at: number): LightmapOptions {
+    return {
+      again: async () => {
+        const blob = await this.source.read(path);
+        const page =
+          blob === null ? undefined : readSceneLight(await blob.arrayBuffer())?.pages[at];
+        if (page === undefined) throw new Error(`${path} has no such page any more`);
+        return this.worked(page);
+      },
+    };
+  }
+
   private async load(path: string): Promise<void> {
     try {
       const blob = await this.source.read(path);
@@ -119,17 +146,8 @@ export class Baked {
       if (path !== this.asked) return;
       this.clear();
       if (light === null) throw new Error('it holds no light of a scene. Bake one');
-      this.pages = light.pages.map((page) =>
-        this.renderer.createLightmap({
-          ...page,
-          direction: page.direction ?? evenDirection(page.width * page.height),
-          ...(this.shown === 'points'
-            ? {
-                irradiance: board(page.width, page.height),
-                direction: evenDirection(page.width * page.height),
-              }
-            : {}),
-        }),
+      this.pages = light.pages.map((page, i) =>
+        this.renderer.createLightmap(this.worked(page), this.comesAgain(path, i)),
       );
       const models = light.pages.map(({ holds }) => lightmapModel({ holds }));
       const isBare = this.shown !== 'all';

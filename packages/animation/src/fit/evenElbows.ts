@@ -58,17 +58,19 @@ interface Whose {
   readonly frames: Frames;
 }
 
-/** Both arms of somebody in all of their frames. `told` is how they were recorded, in the same frames, and `pose` has them stand as they do in a picture. */
+/** Both arms of somebody in all of their frames. `told` is how they were recorded, in the same frames, `pose` has them stand as they do in a picture, and an arm that `stays` in one is left there: somebody has hold of it. */
 export function evenElbows(
   { skeleton: { joints }, person, pose, frames }: Whose,
   told: Float32Array,
   count: number,
   rate: number,
   poses: (picture: number) => void,
+  stays: (side: 'left' | 'right', picture: number) => boolean = () => false,
 ): void {
   const n = joints.length * 4;
   const wide = Math.max(1, Math.round(EVENS * rate));
-  for (const side of [person.left, person.right]) {
+  for (const name of ['left', 'right'] as const) {
+    const side = person[name];
     const [root, mid, tip] = [side.upperArm, side.forearm, side.hand].map((ref) =>
       jointOf(joints, ref),
     ) as [number, number, number];
@@ -122,7 +124,7 @@ export function evenElbows(
         for (let k = -2 * wide; k <= 2 * wide; k += 1)
           if (isLeap[f + k] === true)
             much = Math.max(much, Math.min(1, (2 * wide + 1 - Math.abs(k)) / wide));
-        if (much === 0) continue;
+        if (much === 0 || stays(name, f)) continue;
         let [sum, all] = [0, 0];
         for (let k = -wide; k <= wide; k += 1) {
           const g = Math.max(0, Math.min(count - 1, f + k));
@@ -137,7 +139,72 @@ export function evenElbows(
         frames.turns.set(pose.rotation, f * n);
       }
     }
+    /*
+     * And what is left by where the elbow is in the room. A hand that is drawn past its own shoulder turns the line between the two by eighty degrees in two pictures, and an elbow that keeps its side of that is
+     * thrown about by it: there it goes where it was on its way to, as near as its hand lets it. Kept where that made it less.
+     */
+    const over = (
+      from: number,
+      to: number,
+    ): { arms: ReturnType<typeof placesOf>[]; most: number } => {
+      const [a, b] = [Math.max(0, from - 1), Math.min(count - 1, to + 1)];
+      const arms = Array.from({ length: b - a + 1 }, (_, k) => {
+        poses(a + k);
+        return placesOf();
+      });
+      const leaps = leapsOf(arms.map(({ mid: at }) => at));
+      return { arms, most: Math.max(...leaps.map((by, k) => by - was[a + k]! - LEAPS)) };
+    };
+    const all = over(0, count - 1).arms;
+    const leaps = leapsOf(all.map(({ mid: at }) => at));
+    for (let f = 0; f < count; f += 1) {
+      if (leaps[f]! <= was[f]! + LEAPS) continue;
+      /* One leap is two or three pictures that are off, one after the other. */
+      let end = f;
+      for (let k = f; k < count && k - end <= wide; k += 1)
+        if (leaps[k]! > was[k]! + LEAPS) end = k;
+      const [a, b] = [Math.max(1, f - wide), Math.min(count - 2, end + wide)];
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const before = over(a - wide, b + wide);
+        const first = Math.max(0, a - wide - 1);
+        const kept = frames.turns.slice(a * n, (b + 1) * n);
+        for (let g = a; g <= b; g += 1) {
+          if (stays(name, g)) continue;
+          const much = Math.min(1, (Math.min(g - a, b - g) + 1) / wide);
+          const mean: V = [0, 0, 0];
+          let weights = 0;
+          for (let k = -wide; k <= wide; k += 1) {
+            const one = before.arms[Math.max(0, Math.min(before.arms.length - 1, g + k - first))]!;
+            const w = wide + 1 - Math.abs(k);
+            for (let c = 0; c < 3; c += 1) mean[c] = mean[c]! + w * one.mid[c]!;
+            weights += w;
+          }
+          poses(g);
+          const by = toward(before.arms[g - first]!, mean.map((x) => x / weights) as V) * much;
+          if (Math.abs(by) < 1e-4) continue;
+          swings(joints, pose, root, mid, tip, by);
+          frames.turns.set(pose.rotation, g * n);
+        }
+        if (over(a - wide, b + wide).most < before.most * 0.98) continue;
+        frames.turns.set(kept, a * n);
+        break;
+      }
+      f = b;
+    }
   }
+}
+
+/** By how much an elbow has to go round the line from its shoulder to its hand to be as near a place as it gets, in radians. */
+function toward({ root, mid, tip }: { root: V; mid: V; tip: V }, place: V): number {
+  const line = unit(minus(tip, root));
+  const across = (at: V): V => {
+    const v = minus(at, root);
+    const on = dot(v, line);
+    return [v[0] - on * line[0], v[1] - on * line[1], v[2] - on * line[2]];
+  };
+  const [is, wants] = [across(mid), across(place)];
+  if (Math.hypot(...is) < 0.01 || Math.hypot(...wants) < 0.01) return 0;
+  return Math.atan2(dot(cross(is, wants), line), dot(is, wants));
 }
 
 /** By how much more than it was recorded a hand may, and over so long to either side it is taken from where it was to where it is, in seconds. */

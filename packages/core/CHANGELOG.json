@@ -1,5 +1,88 @@
 [
   {
+    "version": "4.35.3",
+    "date": "2026-12-31",
+    "packages": [
+      "@driftengine/animation",
+      "@driftengine/assets",
+      "@driftengine/cli",
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/drft",
+      "@driftengine/editor",
+      "@driftengine/game",
+      "@driftengine/light",
+      "@driftengine/mcp"
+    ],
+    "entries": [
+      {
+        "kind": "fixed",
+        "text": "A phone's graphics card loses single pictures and pages of baked light, and says nothing. The engine found them and filled them again from what they were made of, but only where that was still in memory, and a game that is careful with a phone's memory lets go of it: its walls went dark and stayed dark until it was opened anew. Now whatever `DrftLoader` brought is read out of its file once more, that page or that picture alone and not the level, and so is what a game made of files shows. Where one was lost all of them are looked at at once, those that are drawn before those that are not; at one every half a second a round took more than a minute.",
+        "short": "Pictures and baked light that a phone's graphics card loses come back, though the game kept nothing of them: walls went dark and stayed so until it was opened anew."
+      },
+      {
+        "kind": "added",
+        "text": "`createLightmap(page, { again })`, and `again` among the options of `createSurfaceTexture` and `createSurfaceTextureArray`, says how to come by the same picture once more. It is called when the card lost it and never before, and the handle stays what it was, for images, arrays and compressed blocks alike. `checkPictures([page, wall])` asks those before the rest, for a game that knows what it is about to draw. `losePicture(texture)` has the card hold nothing in one, to see what a game does then. `onPictureLost` tells `why` where one did not come. `DrftLoader.consume` takes a third argument that fetches its container again. WebGL2 alone: no WebGPU device was found at fault.",
+        "short": "`again` for createLightmap and surface textures: how to come by a picture once more when a phone's card lost it. And `losePicture`, to see what your game does then."
+      },
+      {
+        "kind": "fixed",
+        "text": "`fitPair` counted a leg in somebody's trunk when it chose how far apart two people are, and a leg in a leg not at all, so where one had fallen and the other stood over them a shin was in a shin for half a second and more. A knee still goes round first, which moves nobody. Where that is not enough they stand farther apart for all of the time their legs are in each other, and by no more than the hands that hold allow. Over eighteen of the hardest throws of a game there is a third less leg in the other one.",
+        "short": "Two people fitted to each other stand a third less in each other's legs: a shin stood in a shin for as long as one lay and the other stood there."
+      },
+      {
+        "kind": "fixed",
+        "text": "A hand held a place that went along with one bone, and the skin there goes with three, so on a thigh that lifted or an arm that swung up it was ten centimetres over them. The place goes along with the skin now. An arm that somebody had hold of was led out of that hand after it had been put there, and is led round before. And `off`, which told such a hand as being where it belongs, is measured at the middle of the palm, on the two as they come out. In eighteen hard throws three pictures of holds are left with a hand in the air, of thirty-nine. What it costs: a hand that gets to where it holds takes its arm along, and over the same throws there is a third more arm in the other one than before.",
+        "short": "A hand that holds somebody stays on them as they move, in all but a few pictures, and `off` says how far it really is: ten centimetres in the air were told as none."
+      },
+      {
+        "kind": "fixed",
+        "text": "An elbow that was to come out on the other side of its arm went there in a straight line, which leads through the arm, and was thirty centimetres on in one picture. `LimbBlend`, which takes any arm from one pose into another, has it go round. A hand with two holds one after the other set out for the second a sixth of a second before it was to let go of the first, and holds on until then. Where a hand passes its own shoulder the elbow is evened by where it is in the room. Over eighteen hard throws seven large jumps of an arm are left, of eleven.",
+        "short": "Elbows are thrown from one side of their arm to the other less often, and no hand sets out for its next hold while it still has this one."
+      },
+      {
+        "kind": "fixed",
+        "text": "`driftengine light` took a mesh's own `lightmapUvs` apart by the edges its triangles share. Two pieces that share no more than a corner have one place for it, so the one pulled that corner out of the other: laid well apart they still lay on each other, and the bake stopped. They are one piece now and stay as they were laid. Four texels at a corner are a note and no reason to stop, and what is said names the mesh.",
+        "short": "A mesh with its own `lightmapUvs` keeps its pieces as they were laid where two share a corner: they were bent into each other, and the bake stopped for it."
+      },
+      {
+        "kind": "changed",
+        "text": "Every piece of surface on a page of light has a rim that nothing else may use, so eighty thousand leaves fill pages that no thinner light makes smaller. `driftengine light` counts the pieces, and where rims take more than half of large pages it says so and names the meshes. Its help and the manual now tell what they left out: `lightmapUvs` of your own, flat and in metres, are taken as they are, which took one level of laid stone from 4.2 million texels to 1.75; and light that goes from one yellow wall to the next six times is red, which a tint on `bounce` takes out again.",
+        "short": "A bake of light says how many pieces its pages hold, and which meshes fill them with rims; its help and the manual say how to lay out walls that are built from code."
+      },
+      {
+        "kind": "fixed",
+        "text": "The edge of a neck is as far from the neck all round, and in the middle of a back there is nothing beside a neck to be away from. So on somebody whose muscles stand up beside it a collar went down to where the neck has its joint, five centimetres lower than to either side. It goes across there now, a centimetre and a half lower in the middle at the most where the shoulders are, and as far open as `neckBehind` says.",
+        "short": "The collar of a sewn top is all but level across the nape: on somebody with strong shoulders it was five centimetres lower in the middle than beside it."
+      },
+      {
+        "kind": "fixed",
+        "text": "Trousers from `driftengine model` reached down to where half of the skin goes with the foot, and a foot that was bent came four centimetres through the hem on nine of the eleven people they were tried on. They end about two centimetres higher, where the skin still goes with the leg, however long they are asked for. One that was made before is as it was until it is made again.",
+        "short": "Sewn trousers end above where a foot bends: a bare one came four centimetres through their hems."
+      },
+      {
+        "kind": "added",
+        "text": "`cables` is a pattern like `knit` and `rib`: two strands that go round each other as those of a rope do, a thin cable between any two of them, on a ground of the backs of stitches. It is drawn from numbers when it is asked for and costs a download nothing. On a top from `driftengine model` its threads run round whoever wears it, so one cable goes down the middle of the chest. A game made of files has it for any surface as well.",
+        "short": "Cable knit as a pattern: a fisherman's jumper with cables down it, one of them down the middle of the chest."
+      },
+      {
+        "kind": "added",
+        "text": "The `drape` step of `driftengine model` draws what is sewn onto a garment into its folds: `pockets` are two patches behind and two slanted ones before on trousers and one on the chest of a top, `fly` is the fly of trousers, and `stitched` puts a row of stitches to either side of every seam, thread by thread as finely as the picture has texels. They cost no triangle and no picture more. `loops` in the `wear` step sets five belt loops on a waistband, small strips of cloth that stand off it and go with it.",
+        "short": "Pockets, a fly and rows of stitches drawn into the folds of a sewn garment, and belt loops that stand on its waistband."
+      },
+      {
+        "kind": "fixed",
+        "text": "Wide trousers from `driftengine model` turned pieces of themselves inside out as a knee bent: they were held by the thigh and the shin as finely as the skin under them. Below the hips a leg is held the more evenly the wider it was asked for, and over all movements of the one it was found on two fifths as much of it is inside out as before. Narrow ones are as they were.",
+        "short": "Wide sewn trousers turn less than half as much of themselves inside out as a knee bends."
+      },
+      {
+        "kind": "fixed",
+        "text": "Water that is given a large `edge.shallows`, how deep it has to be to have all of its colour, no longer draws a seam down a post, a wall or somebody who stands in it. The water beside a thing that stands in it is thinned to a film, and that film went by the same depth: whether a face stands there is asked face by face, so with a large value one facet of a round post was seen as if there were no water before it and the next one through all of it. The film beside a thing has a thickness of its own now, whatever the depth. At 0.15 m, which is what water has that says nothing, and below it, every picture is what it was.",
+        "short": "Water with a large `edge.shallows` no longer draws a seam down whatever stands in it."
+      }
+    ]
+  },
+  {
     "version": "4.35.2",
     "date": "2026-12-31",
     "packages": [

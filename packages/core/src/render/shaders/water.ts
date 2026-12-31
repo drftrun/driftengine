@@ -479,7 +479,9 @@ void main() {
     } else off = 1e3;
     /* The film it thins to: beside a wall, and wherever there is less of it than its maker says it takes to have its colour. */
     float shallow = uEdge.w > 0.0 ? 1.0 - smoothstep(0.2 * uEdge.w, uEdge.w, deep) : 0.0;
-    bodied = mix(1.0, 1.0 - exp(-through * 0.75 / max(uEdge.w, 0.15)), max(shallow, besideWall));
+    bodied = mix(1.0, 1.0 - exp(-through * 0.75 / max(uEdge.w, 0.15)), shallow);
+    /* Beside a wall it is a film of its own, however deep this water has to be for its colour: whether a face stands there is asked face by face, and thinned by that depth the one was clear and the next was not. */
+    bodied = min(bodied, mix(1.0, 1.0 - exp(-through * 5.0), besideWall));
     sheet = mix(1.0, smoothstep(0.0, 0.05, deep), gentle);
     if (uEdge.x > 1.5) {
       vec3 near = besideIt(vWorldPos, view, length(dpx));

@@ -2,6 +2,7 @@ import { MeshBuilder } from '@driftengine/core';
 import type { MeshData } from '@driftengine/drft';
 import { expect, test } from 'vitest';
 import { unfold, unfolded } from './charts.ts';
+import { layOut } from './layout.ts';
 import { Page } from './packing.ts';
 
 /** The area of a triangle on the surface and on its chart. */
@@ -133,6 +134,21 @@ test('A LAYOUT ITS MAKER GAVE IS KEPT, piece by piece, wherever the pieces were 
   expect(unfolded(moved, true).charts.length).toBe(1);
 });
 
+test('PIECES THAT SHARE ONE CORNER STAY AS THEY WERE LAID, since that corner has one place for both of them', () => {
+  /* Two squares of a metre, the second on from the first one's far corner, which they have in common. */
+  const mesh: MeshData = {
+    positions: new Float32Array([0, 0, 0, 0, 0, 1, 1, 0, 1, 1, 0, 0, 1, 0, 2, 2, 0, 2, 2, 0, 1]),
+    normals: new Float32Array(21).map((_, i) => (i % 3 === 1 ? 1 : 0)),
+    colors: new Float32Array(21).fill(0.5),
+    emissive: new Float32Array(7),
+    lightmapUvs: new Float32Array([0, 0, 0, 1, 1, 1, 1, 0, 1, 2, 2, 2, 2, 1]),
+    indices: new Uint32Array([0, 1, 2, 0, 2, 3, 2, 4, 5, 2, 5, 6]),
+  };
+  const { charts, mesh: laid } = unfolded(mesh, false);
+  expect(charts.map(({ width, height }) => [width, height])).toEqual([[2, 2]]);
+  expect([...laid.lightmapUvs!]).toEqual([...mesh.lightmapUvs!]);
+});
+
 test('A PAGE FILLS TO NINE TENTHS WITH ALL SORTS OF BOXES, and none lies on another', () => {
   let state = 7;
   const next = (): number => (state = (Math.imul(state, 1103515245) + 12345) >>> 0) / 2 ** 32;
@@ -164,4 +180,33 @@ test('A PAGE FILLS TO NINE TENTHS WITH ALL SORTS OF BOXES, and none lies on anot
     ]),
   ).toBe(null);
   expect(full.put([{ width: 10, height: 10 }])).toEqual([{ x: 0, y: 0 }]);
+});
+
+test('A PAGE THAT WENT TO THE ROOM ROUND ITS PIECES SAYS WHOSE THEY ARE, and one that went to surfaces says nothing', () => {
+  const wall = new MeshBuilder().addBox([0, 0, 0], [20, 5, 20], [1, 1, 1]).build();
+  /* Leaves of five centimetres, each a triangle by itself: 2 texels by 2 in a box of 6 by 6. */
+  const leaves = 30_000;
+  const at = Array.from({ length: leaves }, (_, i) => [(i % 200) * 0.1, Math.floor(i / 200) * 0.1]);
+  const tree: MeshData = {
+    positions: Float32Array.from(
+      at.flatMap(([x, z]) => [x!, 9, z!, x!, 9, z! + 0.05, x! + 0.05, 9, z!]),
+    ),
+    normals: Float32Array.from(at.flatMap(() => [0, 1, 0, 0, 1, 0, 0, 1, 0])),
+    colors: new Float32Array(leaves * 9).fill(0.5),
+    emissive: new Float32Array(leaves * 3),
+    indices: Uint32Array.from({ length: leaves * 3 }, (_, i) => i),
+  };
+  expect(layOut([{ mesh: wall }]).notes).toEqual([]);
+  /*
+   * The leaves take 36 texels each, 1,080,000, of which 32 are rim. The box is 40 by 10 by 40 metres: two sides of 485 by 485 and
+   * four of 485 by 125 are 712,950, and 17,424 of those are. So 60% is the leaves', and 977,424 of 1,792,950 is rim.
+   */
+  expect(layOut([{ mesh: wall }, { mesh: tree }]).notes).toEqual([
+    expect.stringMatching(
+      /^30,006 charts, and 55% of .*: mesh 1 has 30,000 of them on 60% of all that is used\. /,
+    ),
+  ]);
+  /* A tenth of them are no page's worth, whatever they are made of. */
+  const few = { ...tree, indices: tree.indices.slice(0, 9_000) };
+  expect(layOut([{ mesh: wall }, { mesh: few }]).notes).toEqual([]);
 });

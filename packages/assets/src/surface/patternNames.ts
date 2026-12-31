@@ -26,6 +26,7 @@ export const PATTERNS = {
   rust: 'Rusty metal',
   knit: 'Knitwear',
   rib: 'Ribbing',
+  cables: 'Cable knit',
   twill: 'Twill',
 } as const;
 /** The name of a surface that is made from numbers. */

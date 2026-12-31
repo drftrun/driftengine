@@ -4,7 +4,7 @@
  * A snippet, typechecked with the examples and quoted by the manual's page about baked light.
  */
 import { createLightSampler } from '@driftengine/core';
-import type { LightSampler, PointLightSource, RendererApi } from '@driftengine/core';
+import type { LightSampler, MeshData, PointLightSource, RendererApi } from '@driftengine/core';
 import { DrftLoader } from '@driftengine/assets';
 import { readDrft } from '@driftengine/drft';
 
@@ -69,4 +69,18 @@ export function lightAt(renderer: RendererApi, level: DrftLoader, x: number, y: 
 
 /** And after them, for what is lit by the environment again. */
 export const lightEverywhere = (renderer: RendererApi) => renderer.setAmbientSH(null);
+// #endregion
+
+// #region own
+/** A wall `long` metres by `high` with its light laid out by whoever built it: one piece, flat, and in metres. */
+export function wall(long: number, high: number): MeshData {
+  return {
+    positions: new Float32Array([0, 0, 0, long, 0, 0, long, high, 0, 0, high, 0]),
+    normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
+    colors: new Float32Array(12).fill(0.7),
+    emissive: new Float32Array(4),
+    indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
+    lightmapUvs: new Float32Array([0, 0, long, 0, long, high, 0, high]),
+  };
+}
 // #endregion

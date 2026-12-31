@@ -202,6 +202,8 @@ export type { EntsScene } from './ents.ts';
 export { readDrft } from './drftRead.ts';
 export type { DrftAsset, DrftTexture } from './drftRead.ts';
 /* Reading one while it is still arriving, for a scene that would rather show a model build. */
+export { pickDrft } from './drftPick.ts';
+export type { DrftAsked, DrftPicked, DrftWanted } from './drftPick.ts';
 export { DEFAULT_STREAM_SLICE_MS, DrftStream, streamDrft } from './drftStream.ts';
 export type { DrftManifest, DrftStreamHandlers, DrftStreamPacing } from './drftStream.ts';
 export { writeDrft } from './drftWrite.ts';

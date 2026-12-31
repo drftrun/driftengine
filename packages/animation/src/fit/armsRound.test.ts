@@ -90,4 +90,23 @@ describe('an arm that holds nobody', () => {
     expect(most(is)).toBeLessThan(0.02);
     expect(fastest(is)).toBeLessThan(fastest(was) * 1.3);
   });
+
+  it('ONE THAT SOMEBODY HAS HOLD OF GOES ROUND THEM IN THAT HAND, and not out of it: led round after the hand was put there, it left it in the air', () => {
+    const { off, clips } = fitPair(sideOf(stands()), sideOf(sweeps(0.3)), {
+      place: PLACE,
+      holds: [
+        {
+          by: 0,
+          hand: 'left',
+          on: 'rightForearm',
+          along: 0.5,
+          from: [0, 0, 1],
+          starts: 0.5,
+          ends: 1.15,
+        },
+      ],
+    });
+    expect(off[0]).toBeLessThan(0.012);
+    expect(Math.max(...TIMES.map((t) => told(clips, t).deep))).toBeLessThan(0.04);
+  });
 });
