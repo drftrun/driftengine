@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Held } from './held.ts';
 import type { Place } from './held.ts';
 
@@ -24,14 +24,15 @@ class Browser {
     const text = this.files.get(path);
     if (wrong !== undefined || text === undefined)
       return new Response(null, { status: wrong ?? 404 });
-    const answer = new Response(text, { headers: { 'content-type': 'image/webp' } });
-    const { blob } = answer;
-    answer.blob = async () => {
-      if (this.held + text.length > this.most) throw new TypeError('Failed to fetch');
-      this.held += text.length;
-      return blob.call(answer);
-    };
-    return answer;
+    return new Response(text, { headers: { 'content-type': 'image/webp' } });
+  };
+
+  /** Bytes as a Blob, for as many as there may be. */
+  pack = async (parts: BlobPart[], type: string): Promise<Blob> => {
+    const blob = new Blob(parts, { type });
+    if (this.held + blob.size > this.most) throw new TypeError('Failed to fetch');
+    this.held += blob.size;
+    return blob;
   };
 
   place = async (): Promise<Place | null> =>
@@ -53,6 +54,7 @@ class Browser {
   hold(): Held {
     return new Held({
       get: this.get,
+      pack: this.pack,
       place: this.place,
       room: this.room,
       wait: async (ms) => void this.waited.push(ms),
@@ -138,5 +140,190 @@ describe('the files of a game while it is played', () => {
     const held = browser.hold();
     await held.load('gone');
     expect([await held.read('gone'), browser.asked, browser.waited]).toEqual([null, ['gone'], []]);
+  });
+});
+
+/** A line that brings some of a file and then nothing, and does not say so: a phone that goes from wifi to a mast. */
+describe('a line that goes quiet', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  const line = (answers: readonly ((signal: AbortSignal) => Promise<Response>)[]) => {
+    const asked: AbortSignal[] = [];
+    const held = new Held({
+      get: (_path, signal) => {
+        asked.push(signal);
+        return (answers[asked.length - 1] ?? answers.at(-1)!)(signal);
+      },
+      pack: async (parts, type) => new Blob(parts, { type }),
+      place: async () => null,
+      room: async () => true,
+      wait: (ms) => new Promise((done) => setTimeout(done, ms)),
+    });
+    return { held, asked };
+  };
+  /** `pieces` of ten bytes, `every` so many milliseconds, and then the end or nothing any more. */
+  const brings = (pieces: number, every: number, ends: boolean) => async (): Promise<Response> =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        async start(to) {
+          for (let k = 0; k < pieces; k += 1) {
+            await new Promise((done) => setTimeout(done, every));
+            to.enqueue(new Uint8Array(10).fill(k));
+          }
+          if (ends) to.close();
+        },
+      }),
+    );
+  const nothing = (): Promise<Response> => new Promise(() => undefined);
+
+  it('IS GIVEN UP ON AND ASKED AGAIN, where a page waited for ever: in the middle of a file, and before it began', async () => {
+    const { held, asked } = line([brings(3, 100, false), nothing, brings(4, 100, true)]);
+    const came: number[] = [];
+    let isHere = false;
+    void held.load('hall.bin', (bytes) => came.push(bytes)).then(() => (isHere = true));
+    await vi.advanceTimersByTimeAsync(19_000);
+    expect([asked.length, isHere]).toEqual([1, false]);
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect([asked.length, isHere]).toEqual([3, true]);
+    /* Those two are let go of, so that the browser takes another line. */
+    expect(asked.map((one) => one.aborted)).toEqual([true, true, false]);
+    /* What came of it is said as it comes, and begins again with it. */
+    expect(came).toEqual([10, 20, 30, 0, 0, 10, 20, 30, 40]);
+    expect((await held.read('hall.bin'))?.size).toBe(40);
+  });
+
+  it('AND A SLOW ONE IS WAITED FOR, however long it takes, as long as something comes', async () => {
+    const { held, asked } = line([brings(30, 15_000, true)]);
+    let isHere = false;
+    void held.load('hall.bin').then(() => (isHere = true));
+    await vi.advanceTimersByTimeAsync(440_000);
+    expect(isHere).toBe(false);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect([asked.length, isHere]).toEqual([1, true]);
+  });
+
+  it('and one that stays quiet is said to be lost, after as many tries as any other', async () => {
+    const { held, asked } = line([nothing]);
+    let wrong = '';
+    void held.load('hall.bin').catch((error: Error) => (wrong = error.message));
+    await vi.advanceTimersByTimeAsync(100_000);
+    expect(asked.length).toBe(4);
+    expect(wrong).toBe('hall.bin did not load. The connection may have dropped.');
+  });
+});
+
+/** A file of a hundred bytes on a host that hands out the rest of one, over a line that brings so many bytes each time and then nothing. */
+describe('a file that was half here', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  const WHOLE = Uint8Array.from({ length: 100 }, (_, k) => k);
+  const host = (
+    each: number,
+    told: { mark?: string; hasParts?: boolean; changes?: number } = {},
+  ) => {
+    const { mark = '"one"', hasParts = true, changes = Infinity } = told;
+    const asked: (string | undefined)[] = [];
+    const held = new Held({
+      get: async (_path, _signal, rest) => {
+        asked.push(rest?.['range']);
+        const now = asked.length > changes ? '"two"' : mark;
+        const from =
+          hasParts && rest?.['if-range'] === now ? Number(/\d+/.exec(rest['range']!)![0]) : 0;
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(to) {
+              const end = Math.min(100, from + each);
+              for (let k = from; k < end; k += 5) to.enqueue(WHOLE.slice(k, Math.min(end, k + 5)));
+              if (end === 100) to.close();
+            },
+          }),
+          {
+            status: from > 0 ? 206 : 200,
+            headers: {
+              ...(mark === '' ? {} : { etag: now }),
+              ...(from > 0 ? { 'content-range': `bytes ${from}-99/100` } : {}),
+            },
+          },
+        );
+      },
+      pack: async (parts, type) => new Blob(parts, { type }),
+      place: async () => null,
+      room: async () => true,
+      wait: (ms) => new Promise((done) => setTimeout(done, ms)),
+    });
+    return { held, asked };
+  };
+  const bytes = async (held: Held): Promise<number[]> => [
+    ...new Uint8Array(await (await held.read('hall.bin'))!.arrayBuffer()),
+  ];
+
+  it('GOES ON WHERE IT STOPPED, so that a line that dies after every so many bytes brings all of it in the end', async () => {
+    const { held, asked } = host(15);
+    const came: number[] = [];
+    let isHere = false;
+    void held.load('hall.bin', (size) => came.push(size)).then(() => (isHere = true));
+    await vi.advanceTimersByTimeAsync(200_000);
+    expect(isHere).toBe(true);
+    expect(asked).toEqual([undefined, ...[15, 30, 45, 60, 75, 90].map((from) => `bytes=${from}-`)]);
+    expect(await bytes(held)).toEqual([...WHOLE]);
+    /* And what is here never becomes less. */
+    expect(came).toEqual([...came].sort((a, b) => a - b));
+  });
+
+  it('and goes on after it was given up on, once somebody asks for it again', async () => {
+    const { held, asked } = host(60);
+    let isHere = false;
+    void held.load('hall.bin').then(() => (isHere = true));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect([isHere, asked.at(-1)]).toEqual([true, 'bytes=60-']);
+  });
+
+  it('and one that is all here, but for the word that it is, is asked for once more and had', async () => {
+    let times = 0;
+    const asked: (string | undefined)[] = [];
+    const held = new Held({
+      get: async (_path, _signal, rest) => {
+        asked.push(rest?.range);
+        if (rest !== undefined) return new Response(null, { status: 416 });
+        times += 1;
+        const ends = times === 2;
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(to) {
+              to.enqueue(WHOLE);
+              if (ends) to.close();
+            },
+          }),
+          { headers: { etag: '"one"' } },
+        );
+      },
+      pack: async (parts, type) => new Blob(parts, { type }),
+      place: async () => null,
+      room: async () => true,
+      wait: async () => undefined,
+    });
+    void held.load('hall.bin');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(asked).toEqual([undefined, 'bytes=100-', undefined]);
+    expect(await bytes(held)).toEqual([...WHOLE]);
+  });
+
+  it('BEGINS AGAIN where it is another file by now, where nobody says which it is, and where a host hands out no parts', async () => {
+    for (const told of [{ changes: 1 }, { mark: '' }, { mark: 'W/"one"' }, { hasParts: false }]) {
+      const { held, asked } = host(60, told);
+      let wrong = '';
+      void held.load('hall.bin').catch((error: Error) => (wrong = error.message));
+      await vi.advanceTimersByTimeAsync(130_000);
+      /* Sixty bytes each time and never the rest: as many tries as any other, and no file made of two. */
+      const name = JSON.stringify(told);
+      if (told.changes === 1) expect(await bytes(held), name).toEqual([...WHOLE]);
+      else
+        expect([wrong, asked.length], name).toEqual([
+          'hall.bin did not load. The connection may have dropped.',
+          4,
+        ]);
+    }
   });
 });

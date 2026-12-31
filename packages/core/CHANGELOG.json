@@ -1,5 +1,44 @@
 [
   {
+    "version": "4.35.1",
+    "date": "2026-12-31",
+    "packages": [
+      "@driftengine/animation",
+      "@driftengine/assets",
+      "@driftengine/core",
+      "@driftengine/create",
+      "@driftengine/editor",
+      "@driftengine/mcp"
+    ],
+    "entries": [
+      {
+        "kind": "fixed",
+        "text": "`solveTwoBone` could turn an arm or a leg that is bent by one to three degrees about itself, by up to half a turn from one picture to the next: since 4.34.0 so small a bend was taken for one that is meant where the pole stood within sixty degrees of it, and in a limb that is all but straight a bend is noise. An arm that climbs or hangs went over that border again and again. No small bend is taken for one that is meant now, and up to eight degrees of bend a limb turns by less than two and a half degrees for half a degree more. A limb whose elbow or knee has a limit never had it.",
+        "short": "No arm and no leg that is all but straight turns about itself from one picture to the next."
+      },
+      {
+        "kind": "added",
+        "text": "`solveTwoBone` takes `keepsBend: true` for a limb that is to go on bending the way it is bent now: that goes along as the limb is swung to its target, and the pole is asked only of one that is quite straight. Say it instead of giving the elbow itself for a pole, which is a place in the room and may stand on the far side by then.",
+        "short": "`keepsBend` in `solveTwoBone`: a limb that goes on bending the way it does."
+      },
+      {
+        "kind": "fixed",
+        "text": "A game's page gives up on a connection that goes quiet and asks again. A phone that goes from wifi to a mast has a line that is neither closed nor of any use, and a download that came over it stood still for ever, with no word. Files are read piece by piece now, and where nothing came for twenty seconds the line is let go of, however long the whole of it takes. A file goes on where it stopped wherever its host hands out the rest of one, so that a line that dies after every twenty megabytes still brings all of a game, and no byte twice. The page counts what is here as it comes, says when the connection is quiet, and has a button to go on with what is here where it does not come back. Every game delivered from the editor has it once it is delivered again.",
+        "short": "A download that stood still for ever where the connection went quiet goes on by itself, from where it stopped."
+      },
+      {
+        "kind": "added",
+        "text": "`fog` of a `'mote'` or a `'sprite'` pool takes a number from 0 to 1 beside true and false: at 0.5 it is as hazed as something half as far away. Dust that stands in dust is one flat wall with all of the haze, and with a share of it one cloud is told from the next.",
+        "short": "`fog` of a particle pool may be a share of the haze, from 0 to 1."
+      },
+      {
+        "kind": "added",
+        "text": "`@driftengine/assets/drftWorker`, `/pictureWorker` and `/bcWorker` are entries of their own. A game that is packed as one script has no place to start a worker from, and has its bundler put it inside: in Vite with `?worker&inline`.",
+        "short": "Each worker of `@driftengine/assets` is an entry of its own, for a game that is packed as one script."
+      }
+    ]
+  },
+  {
     "version": "4.35.0",
     "date": "2026-12-31",
     "packages": [

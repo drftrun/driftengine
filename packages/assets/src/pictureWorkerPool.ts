@@ -1,5 +1,5 @@
 /** A few picture workers and what waits for them: whoever is free takes the next. One that fails gives its work back, and the reason is said once by whoever asked. */
-import type { BcWorker } from './bcLoad.ts';
+import type { BcWorker, SpawnsWorker } from './bcLoad.ts';
 import type { PictureReply, PictureRequest } from './pictureAnswer.ts';
 
 export type PictureJob = Omit<PictureRequest, 'id'>;
@@ -16,14 +16,14 @@ export class PictureWorkerPool {
   /** Why nothing can be packed here, or empty. */
   reason = '';
 
-  constructor(spawn: (() => BcWorker) | undefined, count: number) {
+  constructor(spawn: SpawnsWorker | undefined, count: number) {
     if (spawn === undefined) {
       this.reason =
         'no worker was named: pass `worker: spawnPictureWorker`, exported by @driftengine/assets/pictureWorkers';
       return;
     }
     try {
-      for (let i = 0; i < count; i += 1) this.idle.push(this.listenTo(spawn()));
+      for (let i = 0; i < count; i += 1) this.idle.push(this.listenTo(spawn() as BcWorker));
     } catch (error) {
       if (this.idle.length === 0)
         this.reason = `no worker would start: ${error instanceof Error ? error.message : String(error)}`;

@@ -20,9 +20,11 @@ import type {
 import type { LogLine } from '@driftengine/game/player';
 import { SplashProgress, defaultStore, saySplash } from '@driftengine/core';
 import { fillThisPage } from './fill.ts';
+import { Fetching } from './fetching.ts';
 import { Held, ownFolder, roomForBlobs, sweepFolders } from './held.ts';
+import { packed } from './line.ts';
 import { showMeasured } from './measured.ts';
-import { downloading, sharesOf, starting, wentWrong } from './saying.ts';
+import { AGAIN, downloading, lost, quietly, sharesOf, starting, wentWrong } from './saying.ts';
 
 interface Packed {
   readonly project: ProjectData;
@@ -57,18 +59,41 @@ const tell = (message: Record<string, unknown>): void => {
   if (parent !== window) parent.postMessage({ driftgame: true, ...message }, '*');
 };
 
+const downloadingOf = (name: string) => (have: number, all: number) => downloading(name, have, all);
+
+/** The line is gone: a button on the badge, and it goes on by itself where the device says it has a line again. */
+const asksToGoOn = (why: unknown): Promise<void> =>
+  new Promise((done) => {
+    saySplash({ words: lost(why) });
+    const button = document.createElement('button');
+    button.textContent = AGAIN;
+    button.className = 'again';
+    const goOn = (): void => {
+      removeEventListener('online', goOn);
+      button.remove();
+      done();
+    };
+    button.addEventListener('click', goOn);
+    addEventListener('online', goOn);
+    plate.append(button);
+    button.focus();
+  });
+
 let knowWay: (way: ScreenWay) => void = () => undefined;
 fillThisPage(new Promise((resolve) => (knowWay = resolve)), tell);
 
 async function start(run: CodeRunner | null): Promise<void> {
   const held = new Held({
-    get: (path) => fetch(at(path)),
+    get: (path, signal, rest) =>
+      fetch(at(path), { signal, ...(rest === undefined ? {} : { headers: rest }) }),
+    pack: packed,
     place: ownFolder,
     room: roomForBlobs,
     wait: (ms) => new Promise((done) => setTimeout(done, ms)),
   });
   /* What the game is comes the same way as what it is made of, and is asked for again as that is. */
-  await held.load('game.json');
+  const fetching = new Fetching(held, asksToGoOn);
+  await fetching.all([['game.json', 0]]);
   const list = await held.read('game.json');
   if (list === null) throw new Error('There is no game here.');
   const { project, scripts, shaders, code = null } = JSON.parse(await list.text()) as Packed;
@@ -85,20 +110,13 @@ async function start(run: CodeRunner | null): Promise<void> {
   const paths = Object.entries(project.assets);
   const total = paths.reduce((sum, [, one]) => sum + one.size, 0) || 1;
   held.expect(total);
-  let have = 0;
   const isProgram = code !== null;
   const bar = new SplashProgress(sharesOf(total, isProgram));
-  bar.set('files', 0, downloading(name, have, total));
-  const queue = [...paths];
-  await Promise.all(
-    Array.from({ length: 6 }, async () => {
-      for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
-        const [path, asset] = next;
-        await held.load(path);
-        have += asset.size;
-        bar.set('files', have / total, downloading(name, have, total));
-      }
-    }),
+  bar.set('files', 0, downloading(name, 0, total));
+  await fetching.all(
+    paths.map(([path, asset]) => [path, asset.size]),
+    (have, isQuiet) =>
+      bar.set('files', have / total, (isQuiet ? quietly : downloadingOf(name))(have, total)),
   );
   bar.set('files', 1, starting(name));
   if (isProgram) saySplash({ done: null });

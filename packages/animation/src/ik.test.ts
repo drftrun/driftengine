@@ -474,6 +474,20 @@ describe('a limb that is nearly straight', () => {
     }
   });
 
+  it('A LIMB THAT IS ALL BUT STRAIGHT TURNS ABOUT ITSELF FOR NO BEND THAT NOBODY SEES, wherever round it its pole stands', () => {
+    /* A thigh turned by half a degree more of bend, for every bend up to forty degrees and a pole every five degrees round from where its knee is. */
+    for (let round = 0; round <= 90; round += 5) {
+      const turn = (round * Math.PI) / 180;
+      const pole = [Math.sin(turn) * 5, 0.5, Math.cos(turn) * 5];
+      let last = stood('x', 0.25, pole).thigh;
+      for (let degrees = 0.75; degrees <= 40; degrees += 0.5) {
+        const { thigh } = stood('x', degrees, pole);
+        expect(Math.abs(thigh - last), `bent by ${degrees}, ${round} round`).toBeLessThan(5);
+        last = thigh;
+      }
+    }
+  });
+
   /*
    * A pole is where a knee points, and says nothing where it lies on the line from the hip to the foot: told by the front of a thigh after the pelvis was tipped, a knee fell out to the side by a right angle, and
    * from picture to picture to the other.
@@ -503,8 +517,8 @@ describe('a limb that is nearly straight', () => {
 });
 
 /**
- * Two arms of people in a game, 3.6 degrees from straight, whose hands were sent where the elbow has to fold by 17. The pole is the
- * elbow where it is: "as it bends now". Swung with the target it came to stand on the far side, the bend was taken for a joint past
+ * Two arms of people in a game, 3.6 degrees from straight, whose hands were sent where the elbow has to fold by 17, as it bends now.
+ * Told by the elbow itself for a pole it goes wrong. Swung with the target it came to stand on the far side, the bend was taken for a joint past
  * straight, and the arm was folded the other way: 16.7 degrees the wrong way round.
  */
 describe('a limb that bends a little and is asked to keep to it', () => {
@@ -539,12 +553,82 @@ describe('a limb that bends a little and is asked to keep to it', () => {
       const u = cross([q[0]!, q[1]!, q[2]!], t);
       return v.map((x, i) => x + q[3]! * t[i]! + u[i]!);
     };
-    expect(solveTwoBone(skeleton, pose, 0, 1, 2, target, mid)).toBe(true);
+    expect(solveTwoBone(skeleton, pose, 0, 1, 2, target, mid, { keepsBend: true })).toBe(true);
     const [a, b, c] = [0, 1, 2].map((j) => worldOf(skeleton, j)) as [number[], number[], number[]];
     const now = cross(less(b, a), less(c, b));
     const was = turned(pose.rotation.subarray(0, 4) as Float32Array, hinge);
     const along = dot(now, was) / Math.hypot(...now) / Math.hypot(...was);
     expect(along, 'the cosine between the line it folds about and its hinge').toBeGreaterThan(0.99);
+  });
+});
+
+/**
+ * An arm of 0.27 and 0.22 that hangs, bent by so much, its hand sent a sixth of a turn away in one of eight ways, with a pole so far round from its elbow. How far its upper arm turns for half a degree more of
+ * bend or one degree more of where the pole stands is what is seen from one picture to the next: up to half a turn, while a small bend was taken for one that was meant.
+ */
+describe('an arm that is swung far', () => {
+  const D = Math.PI / 180;
+  const joints = [
+    { name: 'upper', parent: -1 },
+    { name: 'fore', parent: 0 },
+    { name: 'hand', parent: 1 },
+  ];
+  const skeleton = new Skeleton(joints, new Float32Array(48));
+  const upper = (bend: number, round: number, way: number, options = {}): number[] => {
+    const pose = createPose(3);
+    pose.translation.set([0, 0, 0, 0, -0.27, 0, 0, -0.22, 0]);
+    pose.scale.fill(1);
+    pose.rotation.set([
+      0,
+      0,
+      0,
+      1,
+      Math.sin((-bend * D) / 2),
+      0,
+      0,
+      Math.cos((-bend * D) / 2),
+      0,
+      0,
+      0,
+      1,
+    ]);
+    const target = [
+      0.47 * Math.sin(60 * D) * Math.sin(way),
+      -0.47 * Math.cos(60 * D),
+      0.47 * Math.sin(60 * D) * Math.cos(way),
+    ];
+    const pole = [-Math.sin(round * D) * 0.3, -0.27, -Math.cos(round * D) * 0.3];
+    solveTwoBone(skeleton, pose, 0, 1, 2, target, pole, options);
+    return [...pose.rotation.subarray(0, 4)];
+  };
+  const turn = (p: number[], q: number[]): number =>
+    (2 * Math.acos(Math.min(1, Math.abs(p.reduce((sum, x, i) => sum + x * q[i]!, 0))))) / D;
+  const leap = (bends: readonly number[], options = {}): number => {
+    let most = 0;
+    for (const bend of bends)
+      for (let round = 0; round <= 60; round += 3)
+        for (let k = 0; k < 8; k += 1) {
+          const way = (k * Math.PI) / 4 + 0.2;
+          const here = upper(bend, round, way, options);
+          most = Math.max(
+            most,
+            turn(here, upper(bend + 0.5, round, way, options)),
+            turn(here, upper(bend, round + 1, way, options)),
+          );
+        }
+    return most;
+  };
+
+  it('DOES NOT TURN ABOUT ITSELF FOR HALF A DEGREE OF BEND, wherever its pole stands', () => {
+    expect(leap([0.5, 1, 2, 3, 5, 8])).toBeLessThan(2.5);
+    /* Between all but straight and bent it goes over from bending there to turning there: 17 at the most, where it is bent right away from its pole. */
+    expect(leap([12, 16, 20, 25, 30, 40])).toBeLessThan(18);
+  });
+
+  it('and one that is to go on bending as it does does not turn for a pole at all', () => {
+    expect(
+      leap([0.5, 1, 2, 3, 5, 8, 12, 16, 20, 25, 30, 40, 60], { keepsBend: true }),
+    ).toBeLessThan(1);
   });
 });
 

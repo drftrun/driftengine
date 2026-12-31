@@ -1,3 +1,4 @@
+import { fogShareOf } from './backend/drawFog.ts';
 import { compileProgram, uniformLocations } from './shader.ts';
 import { resolveParticleCover } from './particleCover.ts';
 import { drawsImage, particleShaders, type ParticleMaterial } from './particleMaterial.ts';
@@ -24,7 +25,7 @@ const PARTICLE_UNIFORMS: readonly string[] = [
   'uDepthToViewZ',
   'uErosion',
   'uFade',
-  'uFogEnabled',
+  'uFogShare',
   'uSprite',
   'uStretchSec',
   'uSides[0]',
@@ -152,9 +153,12 @@ export interface ParticleBatchOptions {
    * the same haze as the rest of the world, matching every particle drawn before this option
    * existed. Defaults to false, because a caller reaching for `'mote'` over `'spark'`/`'smoke'`
    * is usually asking for exactly what those two cannot draw: an unlit point exactly its own
-   * colour, untouched by distance. See `PARTICLE_MOTE_FRAG`'s own comment on `uFogEnabled`.
+   * colour, untouched by distance. See `PARTICLE_MOTE_FRAG`'s own comment on `uFogShare`.
+   *
+   * **A number from 0 to 1 is a share of it**: at 0.5 it is as hazed as something half as far away, dust that stands in dust
+   * and is still to be told apart, where all of the haze leaves one flat wall. That is no longer what air does.
    */
-  fog?: boolean;
+  fog?: boolean | number;
   /**
    * Whether each particle is one camera-facing quad or a world-fixed cross of two.
    *
@@ -266,7 +270,7 @@ export class ParticleBatch {
   private readonly stretchSec: number;
   private readonly erosion: number;
   private readonly coreGain: number;
-  private readonly fog: boolean;
+  private readonly fog: number;
   private readonly facing: ParticleFacing;
   /** False when the program belongs to another batch, so `dispose` leaves it alone. */
   private readonly ownsProgram: boolean;
@@ -297,7 +301,7 @@ export class ParticleBatch {
     this.stretchSec = options.stretchSec ?? 0;
     this.erosion = options.erosion ?? 0;
     this.coreGain = options.coreGain ?? 1;
-    this.fog = options.fog ?? false;
+    this.fog = fogShareOf(options.fog);
     this.facing = options.facing ?? 'camera';
     this.texture = options.texture ?? null;
     this.cells = options.cells ?? [1, 1];
@@ -403,10 +407,10 @@ export class ParticleBatch {
     gl.uniform1f(u['uErosion'] ?? null, this.erosion);
     gl.uniform1f(u['uCoreGain'] ?? null, this.coreGain);
     gl.uniform4fv(u['uCover'] ?? null, this.cover);
-    /* Only the mote program declares uFogEnabled, so this is a no-op — not a leak into the
-       next draw — on the other two: `u['uFogEnabled']` is undefined there and gl.uniform1i
+    /* Only the mote and the sprite declare uFogShare, so this is a no-op — not a leak into the
+       next draw — on the other two: `u['uFogShare']` is undefined there and gl.uniform1f
        silently ignores a null location. */
-    gl.uniform1i(u['uFogEnabled'] ?? null, this.fog ? 1 : 0);
+    gl.uniform1f(u['uFogShare'] ?? null, this.fog);
   }
 
   /**

@@ -3,6 +3,8 @@
  *
  * A snippet, typechecked with the examples and quoted by the manual's `.drft` chapter.
  */
+import { DrftAside } from '@driftengine/assets';
+import DrftWorker from '@driftengine/assets/drftWorker?worker&inline';
 import type { DrftNode } from '@driftengine/drft';
 import { LoadTracker, MeshBuilder } from '@driftengine/core';
 import { readDrft, writeDrft } from '@driftengine/drft';
@@ -46,4 +48,9 @@ export function loadingLine(levelFraction: number): string {
 export function spawnPoints(nodes: readonly DrftNode[]): (readonly [number, number, number])[] {
   return nodes.filter((node) => node.props?.role === 'spawn').map((node) => node.translation);
 }
+// #endregion
+
+// #region inline
+/** A game that is packed as one script: its bundler puts the worker inside, which here is Vite. */
+export const aside = new DrftAside(() => new DrftWorker());
 // #endregion

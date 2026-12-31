@@ -24,7 +24,7 @@ import { uploadsCompressed } from '@driftengine/core';
 import type { CompressedTextureFormat, CompressedTextureSource } from '@driftengine/core';
 import type { BcImage } from '@driftengine/drft';
 
-import type { BcWorker } from './bcLoad.ts';
+import type { BcWorker, SpawnsWorker } from './bcLoad.ts';
 import type { Etc2Reply, Etc2Request } from './etc2Answer.ts';
 
 export type { Etc2Reply, Etc2Request } from './etc2Answer.ts';
@@ -66,7 +66,7 @@ interface Job {
 }
 
 /** An encoder over a worker `spawn` starts: the same factory the decoder is given. */
-export function createEtc2Encoder(spawn: () => BcWorker): Etc2Encoder {
+export function createEtc2Encoder(spawn: SpawnsWorker): Etc2Encoder {
   let worker: BcWorker | null = null;
   let reason = '';
   let running: Job | null = null;
@@ -106,7 +106,7 @@ export function createEtc2Encoder(spawn: () => BcWorker): Etc2Encoder {
   };
 
   try {
-    const started = spawn();
+    const started = spawn() as BcWorker;
     worker = started;
     started.onmessage = (event): void => {
       const reply = event.data as Etc2Reply;

@@ -129,7 +129,7 @@ export interface GpuParticles {
   readonly erosion: number;
   readonly coreGain: number;
   /** Whether the mote fragment stage mixes toward the medium. Ignored by the other materials. */
-  readonly fog: boolean;
+  readonly fog: number;
   /** A sprite's image view, or null for a procedural material. See `ParticleBatchOptions`. */
   readonly texture: GPUTextureView | null;
   readonly cells: readonly [number, number];
@@ -202,7 +202,7 @@ export function createGpuParticles(
   facing: ParticleFacing,
   erosion: number,
   coreGain: number,
-  fog: boolean,
+  fog: number,
   fragFields: UniformFields,
   fragSize: number,
   sprite: SpriteOptions | null = null,

@@ -15,7 +15,7 @@ import type {
   SurfaceTextureHandle,
   SurfaceTextureOptions,
 } from '@driftengine/core';
-import type { BcWorker } from './bcLoad.ts';
+import type { SpawnsWorker } from './bcLoad.ts';
 import { imageTypeFor } from './drftLoader.ts';
 import type { FetchLike } from './drftLoader.ts';
 import { describeImage } from './imageInfo.ts';
@@ -44,7 +44,7 @@ export interface SurfacePicturesOptions {
   /** Bytes on the card for all of them together: 512 MB where absent. `MemoryCare` answers one that goes by the device. */
   readonly budget?: number;
   /** Starts what packs them: `spawnPictureWorker` of `@driftengine/assets/pictureWorkers`. Without one they are held as they are. */
-  readonly worker?: () => BcWorker;
+  readonly worker?: SpawnsWorker;
   /** How many are packed at once: 3 where absent. */
   readonly atOnce?: number;
   readonly fetch?: FetchLike;

@@ -1,6 +1,6 @@
 {
   "name": "@driftengine/assets",
-  "version": "4.35.0",
+  "version": "4.35.1",
   "description": "Model readers and the streaming loader for the .drft container",
   "license": "Apache-2.0",
   "type": "module",
@@ -17,15 +17,30 @@
       "types": "./dist/bcWorkers.d.ts",
       "default": "./dist/bcWorkers.js"
     },
+    "./bcWorker": {
+      "drift-source": "./src/bcWorker.ts",
+      "types": "./dist/bcWorker.d.ts",
+      "default": "./dist/bcWorker.js"
+    },
     "./drftWorkers": {
       "drift-source": "./src/drftWorkers.ts",
       "types": "./dist/drftWorkers.d.ts",
       "default": "./dist/drftWorkers.js"
     },
+    "./drftWorker": {
+      "drift-source": "./src/drftWorker.ts",
+      "types": "./dist/drftWorker.d.ts",
+      "default": "./dist/drftWorker.js"
+    },
     "./pictureWorkers": {
       "drift-source": "./src/pictureWorkers.ts",
       "types": "./dist/pictureWorkers.d.ts",
       "default": "./dist/pictureWorkers.js"
+    },
+    "./pictureWorker": {
+      "drift-source": "./src/pictureWorker.ts",
+      "types": "./dist/pictureWorker.d.ts",
+      "default": "./dist/pictureWorker.js"
     },
     "./package.json": "./package.json",
     "./*": "./*"
@@ -50,7 +65,7 @@
     "@driftengine/texture": "^4.21.0"
   },
   "peerDependencies": {
-    "@driftengine/core": "^4.35.0"
+    "@driftengine/core": "^4.35.1"
   },
   "author": "Drift Technologies",
   "repository": {

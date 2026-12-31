@@ -29,3 +29,9 @@ export function fogModeOf(fog: boolean, additive: boolean): number {
   if (!fog) return FOG_OFF;
   return additive ? FOG_FADE : FOG_RECEDE;
 }
+
+/** How much of a pool's way to the eye is through the medium, from what its options say: all, none, or a share of it from 0 to 1. */
+export function fogShareOf(fog: boolean | number | undefined): number {
+  if (typeof fog !== 'number') return fog === true ? 1 : 0;
+  return fog > 0 ? Math.min(1, fog) : 0;
+}

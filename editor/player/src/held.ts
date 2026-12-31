@@ -9,15 +9,25 @@
  * way, and where there is no such folder they are bytes, and a Blob for as long as somebody reads one. One that is
  * refused all the same, in a browser that promised, moves the rest there as well.
  *
- * A line that drops for a moment is taken for a refusal where it drops in the middle of a file. That costs nothing but
- * the slower of two ways.
+ * **A line that goes quiet says nothing of it.** A phone that goes from wifi to a mast has a connection that is neither closed
+ * nor of any use, and all the files that came over it stood still for ever. So a file is read piece by piece, and given up on
+ * where nothing came for a while, however long the whole of it takes. That is a line that dropped, and it is asked for again.
+ *
+ * **From where it stopped**, where the host says which file it is and hands out the rest of one. Six files at once over a line
+ * that dies after thirty megabytes are six halves each time, and a game that began them again would never be here.
  */
+
+import { Line, begunBy, goesOn, joined, piecesOf, restOf } from './line.ts';
+import type { Begun, Rest } from './line.ts';
 
 /** Keeps something under a name and answers it as a file. */
 export type Place = (name: string, what: Blob | ArrayBuffer) => Promise<Blob>;
 
 export interface Around {
-  readonly get: (path: string) => Promise<Response>;
+  /** `signal` is given up on with it: whoever asks for a file gives it to the browser, which lets go of that line. */
+  readonly get: (path: string, signal: AbortSignal, rest?: Rest) => Promise<Response>;
+  /** Those bytes as one Blob, and an error where this browser will not have it. */
+  readonly pack: (parts: BlobPart[], type: string) => Promise<Blob>;
   /** The page's own folder, or null where this browser has none. */
   readonly place: () => Promise<Place | null>;
   /** Whether there is room for Blobs of so many bytes. It takes none of it. */
@@ -34,6 +44,9 @@ const SPARE = 16 * MB;
 /** Before a file that did not arrive is asked for again, each time, in milliseconds. */
 const WAITS = [400, 1500, 4000];
 
+/** So much of a file is put away at a time as it comes, or a page holds all of six large ones at once. */
+const PART = 2 * MB;
+
 type Kept = Blob | { readonly bytes: ArrayBuffer; readonly type: string };
 
 export class Held {
@@ -42,6 +55,7 @@ export class Held {
   private room: Promise<boolean> = Promise.resolve(true);
   /** Set where they may not, and from the first refusal on. What was held before is moved while it is waited for. */
   private moved: Promise<Place | null> | null = null;
+  private readonly begun = new Map<string, Begun>();
   private names = 0;
 
   constructor(private readonly around: Around) {}
@@ -52,22 +66,43 @@ export class Held {
     this.room = this.around.room(size + SPARE).catch(() => true);
   }
 
-  /** Have one here. One there is none of is none, and one that never arrives is an error that says which. */
-  async load(path: string): Promise<void> {
+  /**
+   * Have one here. One there is none of is none, and one that never arrives is an error that says which. `came` hears how many
+   * bytes of it are here, piece by piece, and 0 where it begins again.
+   */
+  async load(path: string, came: (bytes: number) => void = () => undefined): Promise<void> {
     for (let tries = 0; ;) {
       let wrong = `${path} did not load. The connection may have dropped.`;
+      const line = new Line();
+      const before = this.begun.get(path);
+      const had = before?.size ?? 0;
       try {
-        const answer = await this.around.get(path);
+        const answer = await line.within(this.around.get(path, line.signal, restOf(before)));
         if (answer.status === 404) return;
         if (answer.ok) {
-          if (await this.keep(path, answer)) return;
+          const isRest = before !== undefined && goesOn(answer, had);
+          if (!isRest) this.begun.delete(path);
+          const begun = isRest ? before : begunBy(answer);
+          this.begun.set(path, begun);
+          if (await this.keep(path, line, answer, begun, came)) return;
           /* Refused, and there is room for it now another way. */
+          came(0);
           continue;
         }
         wrong = `${path} did not load (${answer.status}).`;
+        /* There is no rest of it: what is here is all of it or of something else. */
+        if (answer.status === 416) this.begun.delete(path);
       } catch {
         /* Asked for again below. */
+      } finally {
+        line.end();
       }
+      const begun = this.begun.get(path);
+      if (begun !== undefined && restOf(begun) === undefined) this.begun.delete(path);
+      const has = this.begun.get(path)?.size ?? 0;
+      came(has);
+      /* A line that brought some of it is as good as a new one. */
+      if (has > had) tries = 0;
       const wait = WAITS[tries];
       if (wait === undefined) throw new Error(wrong);
       tries += 1;
@@ -81,11 +116,33 @@ export class Held {
     return kept instanceof Blob ? kept : new Blob([kept.bytes], { type: kept.type });
   }
 
-  /** False where the browser would not have it as a Blob, the first time it would not. */
-  private async keep(path: string, answer: Response): Promise<boolean> {
+  /** False where the browser would not have it as a Blob, the first time it would not. A line that drops is an error. */
+  private async keep(
+    path: string,
+    line: Line,
+    answer: Response,
+    begun: Begun,
+    came: (bytes: number) => void,
+  ): Promise<boolean> {
     if (!(await this.room)) this.moved ??= this.moveAll();
+    const type = answer.headers.get('content-type') ?? '';
+    /* The wait for that was not the line's. */
+    line.heard();
+    for await (const piece of piecesOf(answer, line)) {
+      begun.here.push(piece);
+      begun.size += piece.byteLength;
+      begun.held += piece.byteLength;
+      came(begun.size);
+      if (begun.held < PART || this.moved !== null) continue;
+      begun.away.push(new Blob(begun.here));
+      begun.here = [];
+      begun.held = 0;
+    }
+    /* All of it is here, and nothing of it is waited for any more. */
+    this.begun.delete(path);
+    const { away, here, size } = begun;
     if (this.moved === null) {
-      const blob = await answer.blob().catch(() => null);
+      const blob = await this.around.pack([...away, ...here], type).catch(() => null);
       if (blob !== null && this.moved === null) {
         this.files.set(path, blob);
         return true;
@@ -98,8 +155,7 @@ export class Held {
       this.files.set(path, await this.elsewhere(await this.moved, blob, blob.type));
       return true;
     }
-    const type = answer.headers.get('content-type') ?? '';
-    const bytes = await answer.arrayBuffer();
+    const bytes = await joined(away, here, size);
     this.files.set(path, await this.elsewhere(await this.moved, bytes, type));
     return true;
   }

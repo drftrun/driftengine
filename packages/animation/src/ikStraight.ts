@@ -24,9 +24,9 @@ import type { Skeleton } from './skeleton.ts';
  * **One that is bent the other way is bent back through straight**, as long as it is no more than `BENT`: no knee goes further past
  * straight than that, and an elbow that does is asked for from behind.
  *
- * **A bend the pole agrees with is meant**, however small it is, from a degree or two on. A game that wants an elbow kept as it is gives
- * the elbow itself for a pole, and once the target has swung that pole round the limb it may well stand on the far side: bent back through
- * straight, such an arm folded the other way. So the pole is looked at where the limb is now as well.
+ * **No small bend is taken for one that is meant.** From 4.34.0 to 4.35.0 one was, where its pole stood on the same side: there is a border then between turning to the pole and bending there, the two are up
+ * to half a turn apart once the target is far from where the limb is, and an arm that climbs went over it from one picture to the next. Whoever wants an elbow that is hardly bent to fold the way it does says so
+ * with `keepsBend`, and nothing is guessed.
  *
  * What it gives up is a limb whose bend of a few degrees was meant and whose pole says otherwise: the pole is believed. What would make it
  * wrong is a limb with a joint that says how it folds (`JointLimits`), and that never comes here.
@@ -40,12 +40,6 @@ const BENT = 25 * DEGREE;
 const AWAY = 20 * DEGREE;
 const AWAY_FROM = 90 * DEGREE;
 const AWAY_WHOLLY = 160 * DEGREE;
-/** From here on a bend is meant where the pole agrees with it, and from the second for all it is worth. */
-const MEANT = 1 * DEGREE;
-const MEANT_WHOLLY = 3 * DEGREE;
-/** So near the pole the bend is said to agree with it: the cosine of 45 degrees, and of 60, where none of it counts. */
-const AGREES = 0.7071;
-const DISAGREES = 0.5;
 /** What a limb with no bend at all is given to have a plane, as a share of its length: nothing anybody sees, and folded further at once. */
 const LEAST = 1e-3;
 
@@ -78,12 +72,6 @@ export function bendTowardPole(
   vec3.subtract(POLE, POLE, ROOT);
   projectOntoPlane(UPPER, ALONG, OUT);
   const out = vec3.length(OUT);
-  projectOntoPlane(POLE, ALONG, HERE);
-  const away = vec3.length(HERE) * out;
-  const agrees = away > EPSILON * EPSILON ? vec3.dot(HERE, OUT) / away : 0;
-  const meant =
-    eased((bent - MEANT) / (MEANT_WHOLLY - MEANT)) *
-    eased((agrees - DISAGREES) / (AGREES - DISAGREES));
   quat.conjugate(BACK, onto(SWING, ALONG, TO));
   vec3.transformQuat(POLE, POLE, BACK);
   projectOntoPlane(POLE, ALONG, POLE);
@@ -94,7 +82,7 @@ export function bendTowardPole(
   else vec3.scale(OUT, OUT, 1 / out);
   vec3.cross(ACROSS, OUT, POLE);
   const angle = Math.atan2(vec3.dot(ACROSS, ALONG), clampCosine(vec3.dot(OUT, POLE)));
-  const turn = turned(bent, angle, meant);
+  const turn = turned(bent, angle);
   quat.setAxisAngle(SWING, ALONG, angle - turn);
   vec3.transformQuat(OUT, OUT, SWING);
 
@@ -121,9 +109,9 @@ export function bendTowardPole(
  * Told by how far from the pole it was, a hundred degrees and whatever the bend, every limb bent by five to twenty-five turned by a quarter and more in the picture it went past that. What would
  * settle it for good is to remember which way it was, and that is `BendSide`.
  */
-function turned(bent: number, angle: number, meant: number): number {
+function turned(bent: number, angle: number): number {
   const later = AWAY * eased((Math.abs(angle) - AWAY_FROM) / (AWAY_WHOLLY - AWAY_FROM));
-  const share = Math.max(meant, eased((bent - NEARLY - later) / (BENT - NEARLY)));
+  const share = eased((bent - NEARLY - later) / (BENT - NEARLY));
   return Math.atan2(share * Math.sin(angle), 1 - share + share * Math.cos(angle));
 }
 
@@ -150,7 +138,6 @@ const LOWER = vec3.create();
 const ALONG = vec3.create();
 const TO = vec3.create();
 const POLE = vec3.create();
-const HERE = vec3.create();
 const OUT = vec3.create();
 const ACROSS = vec3.create();
 const WANTED = vec3.create();

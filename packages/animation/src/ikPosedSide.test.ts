@@ -72,8 +72,8 @@ function raised(options: ReachOptions): { readonly most: number; readonly off: n
 }
 
 test('A LIMB THAT REACHES GOES OVER TO ITS POLE WITH ITS WEIGHT, and does not roll about itself from one picture to the next', () => {
-  /* As it is without it, which is what was reported: a quarter round and more between two pictures, and since a limb that is nearly straight is turned by one rule still a third of that. */
-  expect(raised({}).most).toBeGreaterThan(30);
+  /* As it is without it, which is what was reported: a quarter round and more between two pictures, and since a limb that is nearly straight is turned by one rule still a quarter of that. */
+  expect(raised({}).most).toBeGreaterThan(20);
   /* Half round to be raised and half round for the side, in 60 pictures, and fastest in the middle. */
   const at = raised({ startsPosed: true });
   expect(at.most).toBeLessThan(14);

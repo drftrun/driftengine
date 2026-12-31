@@ -37,7 +37,7 @@ import { TextureSet, textureColorSpaces } from './drftTextures.ts';
 import { bcPlan, createBcDecoder } from './bcLoad.ts';
 import { createEtc2Encoder, etc2Plan } from './etc2Load.ts';
 import type { Etc2Encoder } from './etc2Load.ts';
-import type { BcDecoder, BcWorker } from './bcLoad.ts';
+import type { BcDecoder, SpawnsWorker } from './bcLoad.ts';
 import { decodeBc } from './bcDecode.ts';
 import { isCompressedSource, uploadsCompressed } from '@driftengine/core';
 import {
@@ -149,7 +149,7 @@ export interface DrftLoaderOptions {
    * image holds four. Nothing arrives later for it; see `etc2Load.ts` for what it costs. Without a worker
    * the textures stay RGBA.
    */
-  readonly bcWorker?: () => BcWorker;
+  readonly bcWorker?: SpawnsWorker;
   /**
    * The most parts one `update` may take, however cheap they turn out to be.
    *

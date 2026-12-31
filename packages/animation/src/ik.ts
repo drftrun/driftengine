@@ -63,6 +63,11 @@ export interface ReachOptions {
    * that is all but straight folds, and goes on the way round it began.
    */
   readonly startsPosed?: boolean;
+  /**
+   * It goes on bending the way it is bent now, and that goes along as the limb is swung: `poleHint` is asked only of one that is quite straight. **Say it rather than give the elbow itself for a pole**, which is a place in the
+   * room and may stand on the far side once the limb has been swung to its target: an arm that is hardly bent is folded the other way for it.
+   */
+  readonly keepsBend?: boolean;
   /** Written to: how far the target is out of its reach, too far for it out straight or too near for it folded as far as it goes. What a check is to fail on, since a limb goes as far as it can and is drawn all the same. */
   readonly lacks?: ReachLacks;
 }
@@ -125,6 +130,7 @@ export function solveTwoBone(
     side,
     hinge,
     startsPosed = false,
+    keepsBend = false,
   } = options;
   const joints = skeleton.joints;
   if (joints[mid]?.parent !== root || joints[tip]?.parent !== mid) {
@@ -167,7 +173,8 @@ export function solveTwoBone(
   if (options.lacks !== undefined)
     reachLacks(reach, upper, lower, limits, pose, mid, tip, options.lacks);
   if (weight < 1) weighed.keep(pose, root, mid, tip);
-  const asked = hinge === undefined ? poleHint : hinged(poleHint, hinge, longest);
+  const told = keepsBend && carriedBend(target) ? CARRIED : poleHint;
+  const asked = hinge === undefined ? told : hinged(told, hinge, longest);
   const pole = side === undefined ? asked : sided(side, asked, longest);
 
   if (startsPosed) {
@@ -250,6 +257,25 @@ function reachWholly(
   rollTowardPole(skeleton, pose, root, mid, pole);
   skeleton.applyPose(pose, root);
 }
+
+/** Where the middle is once the whole limb was swung toward its target, into `CARRIED`: a pole that has it bend as it does. Not for one that is straight, which has no such way. */
+function carriedBend(target: ArrayLike<number>): boolean {
+  vec3.subtract(UPPER_DIR, TIP_POS, ROOT_POS);
+  vec3.set(CARRIED, target[0] as number, target[1] as number, target[2] as number);
+  vec3.subtract(CARRIED, CARRIED, ROOT_POS);
+  if (vec3.length(UPPER_DIR) <= EPSILON || vec3.length(CARRIED) <= EPSILON) return false;
+  vec3.normalize(UPPER_DIR, UPPER_DIR);
+  vec3.normalize(CARRIED, CARRIED);
+  const swung = onto(SWUNG, UPPER_DIR, CARRIED);
+  vec3.subtract(CARRIED, MID_POS, ROOT_POS);
+  const along = vec3.dot(CARRIED, UPPER_DIR);
+  if (vec3.squaredLength(CARRIED) - along * along <= EPSILON) return false;
+  vec3.transformQuat(CARRIED, CARRIED, swung);
+  vec3.add(CARRIED, CARRIED, ROOT_POS);
+  return true;
+}
+const CARRIED = vec3.create();
+const SWUNG = quat.create();
 
 /** The pole, and the less it says the more of where the limb folds to about its own line. Reads `ROOT_POS` and `TO_TARGET`. */
 function hinged(

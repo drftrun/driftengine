@@ -251,7 +251,8 @@ export function stepFlipbook(particles: ParticleInstances): void {
 ```
 
 The `'sprite'` material draws an image, unlit, multiplied by each particle's colour and opacity. It ignores fog unless
-`fog: true`, as a mote does.
+`fog: true`, as a mote does. A number from 0 to 1 is a share of it, for dust that stands in dust: with `fog: 0.5` it is as
+hazed as something half as far away, and one cloud is still to be told from the next.
 `texture` is a surface texture of your own, and `cells` divides it into a flipbook of columns and
 rows, counted across then down from the top-left; each particle's `frames` value names its cell,
 and with `blendCells` its fraction blends toward the next. A pool leaves `frames` at zero, so step

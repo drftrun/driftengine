@@ -71,11 +71,11 @@ export class DrftAside {
   private next = 0;
   private isClosed = false;
 
-  /** `spawn` is `spawnDrftWorker`, or a host's own. */
-  constructor(spawn: () => DrftThread) {
+  /** `spawn` is `spawnDrftWorker`, a host's own, or starts the worker itself where a bundler put it inside the script. */
+  constructor(spawn: () => DrftThread | Worker) {
     let worker: DrftThread | null = null;
     try {
-      worker = spawn();
+      worker = spawn() as DrftThread;
     } catch {
       /* A runtime without workers, or a page that may start none: files are read here. */
     }

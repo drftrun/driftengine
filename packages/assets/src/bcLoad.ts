@@ -51,6 +51,9 @@ export interface BcWorker {
   onerror?: ((event: unknown) => void) | null;
 }
 
+/** Starts one: `spawnBcWorker` or `spawnPictureWorker`, a host's own, or the worker itself where a bundler put it inside the script. */
+export type SpawnsWorker = () => BcWorker | Worker;
+
 /** Level 0 of a BC image decoded to RGBA, off the main thread where one is to be had. */
 export interface BcDecoder {
   decode(image: BcImage, asImage: boolean): Promise<Uint8Array>;
@@ -83,7 +86,7 @@ function settle(reply: BcReply, pending: Pending): void {
  * the worker's factory lives behind its own specifier (`@driftengine/assets/bcWorkers`) and a caller
  * names it.
  */
-export function createBcDecoder(spawn: (() => BcWorker) | null = null): BcDecoder {
+export function createBcDecoder(spawn: SpawnsWorker | null = null): BcDecoder {
   let worker: BcWorker | null = null;
   let reason = '';
   const pending = new Map<number, Pending>();
@@ -105,7 +108,7 @@ export function createBcDecoder(spawn: (() => BcWorker) | null = null): BcDecode
       'that samples ETC2 and not BC, to re-encode them as ETC2 rather than hold them as RGBA';
   } else {
     try {
-      worker = spawn();
+      worker = spawn() as BcWorker;
       worker.onmessage = (event): void => {
         const reply = event.data as BcReply;
         const waiting = pending.get(reply.id);

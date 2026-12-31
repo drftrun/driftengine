@@ -494,6 +494,8 @@ An arm that is all but straight says little of where its elbow points, so the le
 - **A pole** says which way the middle points. Take it before anything bends the hips: told by the front of a
   thigh once the pelvis is tipped, it lies nearly along the leg, and the knee falls out to the side. Give a
   `BendSide` as `side`, one a limb, and the middle stays on the side it was on while the pole says nothing.
+  For an elbow that is to go on bending the way it does, say `keepsBend: true` and do not give the elbow itself as
+  the pole: that is a place in the room, and may stand on the far side once the arm has been swung to its target.
 - **Limits**, or a knee bends whichever way the pole has it. Their zero is not the pose a skeleton was bound
   in. `personLimits` counts from how a body is made, a thigh half lifted and an arm held a little ahead, so
   the same numbers hold for a skeleton bound with its arms out and for one with its arms down.

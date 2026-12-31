@@ -228,3 +228,22 @@ test('no package barrel reaches a worker construction', () => {
       '`@driftengine/physics/workers` is.',
   );
 });
+
+test('A WORKER OF THE READER HAS AN ENTRY OF ITS OWN, for a game that is packed as one script and has no place to start it from', () => {
+  const at = path.join(ROOT, 'packages', 'assets');
+  const { exports } = JSON.parse(readFileSync(path.join(at, 'package.json'), 'utf8'));
+  const entries = workerEntries().filter((file) => file.startsWith(at + path.sep));
+  assert.ok(entries.length >= 3, `only ${entries.length} workers were found`);
+  for (const file of entries) {
+    const name = path.basename(file, '.ts');
+    assert.deepEqual(
+      exports[`./${name}`],
+      {
+        'drift-source': `./src/${name}.ts`,
+        types: `./dist/${name}.d.ts`,
+        default: `./dist/${name}.js`,
+      },
+      `@driftengine/assets/${name} is not an entry of its own`,
+    );
+  }
+});

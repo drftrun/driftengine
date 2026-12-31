@@ -767,7 +767,7 @@ import {
 import { aimReflection, createGpuReflection, type GpuReflection } from './reflectionPass.ts';
 import { FrameBudget } from '../budget.ts';
 import { MaterialChanges, ownsMaterial } from '../materialChanges.ts';
-import { FOG_OFF, FOG_RECEDE, fogModeOf } from '../drawFog.ts';
+import { FOG_OFF, FOG_RECEDE, fogModeOf, fogShareOf } from '../drawFog.ts';
 import { DYNAMIC_ALIGNMENT as DYNAMIC_UNIFORM_ALIGNMENT, UniformRing } from './uniformRing.ts';
 import { DecalQueue, MAX_DRAWN_DECALS } from '../../decalQueue.ts';
 import { DistanceFieldScene } from '../../gi/fieldScene.ts';
@@ -6077,7 +6077,7 @@ export class WebGPURenderer implements RendererApi {
       options.facing ?? 'camera',
       options.erosion ?? 0,
       options.coreGain ?? 1,
-      options.fog ?? false,
+      fogShareOf(options.fog),
       layout.fields,
       layout.fragSize,
       {
@@ -6249,9 +6249,9 @@ export class WebGPURenderer implements RendererApi {
 
     const medium = resolveAtmosphere(env, camera.position[1] ?? 0, this.waterHere, this.medium);
     writeMediumFields(fields, f, medium);
-    /* Only the mote fragment declares this — spark and smoke stay unconditionally fogged and
+    /* Only the mote's and the sprite's fragment declare this: spark and smoke stay unconditionally fogged and
        have no such field. See ParticleBatchOptions.fog. */
-    if (has('uFogEnabled')) i[atF('uFogEnabled')] = batch.fog ? 1 : 0;
+    if (has('uFogShare')) f[atF('uFogShare')] = batch.fog;
     /* Every material's fragment stage declares these, so they are unconditional like
        `uCameraPos` rather than guarded like the material-specific fields above. */
     i[atF('uOutputTransform')] = this.passGrade();

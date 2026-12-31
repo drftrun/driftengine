@@ -567,7 +567,7 @@ uniform vec3 uCameraPos;
  * unlit point drawn exactly as its own colour says. 1 mixes toward mediumColor() by
  * mediumFog(), the same medium every other pass in the frame recedes into.
  */
-uniform int uFogEnabled;
+uniform float uFogShare;
 ${FOG_GLSL}
 
 out vec4 outColor;
@@ -588,8 +588,8 @@ void main() {
 
   vec3 color = vColor;
   float cover = coverShare(vAge);
-  if (uFogEnabled != 0) {
-    float dist = distance(vWorldPos, uCameraPos);
+  if (uFogShare > 0.0) {
+    float dist = distance(vWorldPos, uCameraPos) * uFogShare;
     color = throughMediumBy(color, cover, dist, vWorldPos.y, normalize(vWorldPos - uCameraPos));
   }
   /*
@@ -632,8 +632,8 @@ uniform mediump sampler2DArray uSprite;
 /** Columns, rows, and 1 to blend between cells. */
 uniform vec4 uCells;
 ${PARTICLE_FADES}uniform vec3 uCameraPos;
-/** Whether the colour recedes into the medium: \`ParticleBatchOptions.fog\`. */
-uniform int uFogEnabled;
+/** How much of its way to the eye is through the medium, 0 to 1: \`ParticleBatchOptions.fog\`. */
+uniform float uFogShare;
 ${FOG_GLSL}
 
 out vec4 outColor;
@@ -674,8 +674,8 @@ void main() {
     float most = max(image.a, max(color.r, max(color.g, color.b)));
     if (shown * most <= 0.001) discard;
     float hidden = image.a * cover;
-    if (uFogEnabled != 0) {
-      float dist = distance(vWorldPos, uCameraPos);
+    if (uFogShare > 0.0) {
+      float dist = distance(vWorldPos, uCameraPos) * uFogShare;
       color = throughMediumBy(color, hidden, dist, vWorldPos.y, normalize(vWorldPos - uCameraPos));
     }
     outColor = vec4(gradedLight(color, hidden) * shown, hidden * shown);
@@ -683,8 +683,8 @@ void main() {
   }
 
   if (alpha <= 0.001) discard;
-  if (uFogEnabled != 0) {
-    float dist = distance(vWorldPos, uCameraPos);
+  if (uFogShare > 0.0) {
+    float dist = distance(vWorldPos, uCameraPos) * uFogShare;
     color = throughMediumBy(color, cover, dist, vWorldPos.y, normalize(vWorldPos - uCameraPos));
   }
   outColor = laid(applyOutputTransform(color), alpha, cover);

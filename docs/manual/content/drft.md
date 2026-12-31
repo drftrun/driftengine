@@ -133,6 +133,17 @@ for them. `new DrftAside(spawnDrftWorker)` reads files in a worker instead: `awa
 `@driftengine/assets`, and `spawnDrftWorker` in `@driftengine/assets/drftWorkers`. Where a page may start no worker it
 reads the file itself.
 
+A game that is packed as one script has no place of its own to start a worker from, and `spawnDrftWorker` finds none there.
+Have your bundler put the worker inside: each worker of `@driftengine/assets` is an entry of its own. In Vite that is
+`import DrftWorker from '@driftengine/assets/drftWorker?worker&inline'`, and then
+
+```ts sample=snippets/drft.ts#inline
+/** A game that is packed as one script: its bundler puts the worker inside, which here is Vite. */
+export const aside = new DrftAside(() => new DrftWorker());
+```
+
+`pictureWorker` and `bcWorker` go the same way, for `SurfacePictures` and `DrftLoader`.
+
 ## Waiting for more than one thing
 
 ```ts sample=snippets/drft.ts#tracker
